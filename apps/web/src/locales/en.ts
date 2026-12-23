@@ -2860,14 +2860,10 @@ export const en = {
   teamTranscriptQueued: 'Queued · place {position}',
   teamQueueMarkQueued: 'Queued',
   teamQueueMarkRunning: 'Working',
-  teamQueueMarkWaiting: 'Waiting for Soty',
-  teamQueueWaitAway:
-    'Waiting for Soty to be opened on a computer. The files are made by themselves.',
-  teamQueueWaitUpdating: 'Soty is updating. The files are made by themselves after that.',
-  teamQueueWaitAgain: 'Soty closed in the middle of this file — making it once more.',
-  teamQueueCutOffFile: 'Not made: {name}. Soty closed in the middle of the work.',
-  teamQueueLinkLostFile:
-    'Not known if made: {name}. The link broke — check whether the file is there.',
+  teamQueueWaitUpdating: 'Soty is updating. The files are made after that.',
+  teamQueueWaitAgain: 'Soty closed — making the file once more.',
+  teamQueueCutOffFile: 'Not made: {name}. Soty closed.',
+  teamQueueLinkLostFile: 'Not known if made: {name}. Check whether the file is there.',
   teamTranscriptIngesting: 'The transcript is made; its text is on its way…',
   teamTranscriptRedo: 'Re-transcribe',
   teamTranscriptReused: '{name}: the same audio already had a transcript — copied it',
@@ -4674,8 +4670,7 @@ export const en = {
   teamExplorerUploadedWithSkipped: 'Uploaded {done}, skipped {skipped}',
   teamExplorerUploadedPartial: 'Uploaded {done} of {total}',
   teamExplorerUploadNoneDone: 'Could not upload: {count}. {reason}',
-  teamExplorerUploadUnread: '{line}. Could not be read on this computer: {names}.',
-  teamExplorerUploadUnreadMore: '{names} and {count} more',
+  teamExplorerUploadUnread: '{line}. Could not be read: {names}.',
   teamExplorerPendingQueued: 'Queued',
   teamExplorerPendingPreparing: 'Processing',
   teamExplorerPendingSending: 'Uploading',
@@ -5027,8 +5022,7 @@ export const en = {
   teamTranscribeFailedFile:
     'Nothing could be transcribed from “{name}” — it may have no speech, or no sound at all.',
   teamErrorProcessCanceled: 'The run was stopped.',
-  teamErrorProcessInterrupted:
-    'Soty closed in the middle of the work, and this file is not ready. Start it once more.',
+  teamErrorProcessInterrupted: 'Soty closed. Start the file once more.',
   teamErrorDownloadStalled: 'Soty on this computer did not answer, so the download was stopped.',
   teamErrorAuthRequired: 'Sign in again to continue.',
   teamErrorPermissionDenied: 'You do not have permission for this.',

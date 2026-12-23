@@ -160,7 +160,7 @@ export function withUnread<Line extends { tone: string; text: string }>(
     tone: line.tone === 'error' ? 'error' : 'warning',
     text: t('teamExplorerUploadUnread', {
       line: line.text.replace(/\.$/u, ''),
-      names: rest > 0 ? t('teamExplorerUploadUnreadMore', { names: named, count: rest }) : named
+      names: rest > 0 ? `${named}, +${rest}` : named
     }),
     sticky: true
   };

@@ -169,9 +169,9 @@ describe('files this computer would not give', () => {
     expect(withUnread(line, unread(1), en)).toEqual({
       tone: 'warning',
       sticky: true,
-      text: `${line.text}. Could not be read on this computer: a/0.png.`
+      text: `${line.text}. Could not be read: a/0.png.`
     });
-    expect(withUnread(line, unread(5), en).text).toContain('a/0.png, a/1.png, a/2.png and 2 more');
+    expect(withUnread(line, unread(5), en).text).toContain('a/0.png, a/1.png, a/2.png, +2');
   });
 
   it('change nothing when everything was read', () => {
@@ -196,7 +196,7 @@ describe('files this computer would not give', () => {
         items: [entry('cover.png', ok => ok(picture())), entry('gone.png', (_, no) => no())]
       }
     });
-    expect(await screen.findByText(/Could not be read on this computer: gone\.png/u)).toBeTruthy();
+    expect(await screen.findByText(/Could not be read: gone\.png/u)).toBeTruthy();
   });
 });
 

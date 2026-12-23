@@ -19,7 +19,7 @@ export function QueueMark({ id }: { id: string }) {
   const moving = mark.running && !mark.waiting;
   const Icon = moving ? AudioLines : Clock;
   const label = mark.waiting
-    ? t('teamQueueMarkWaiting')
+    ? t('catalogWordWaitsComputer')
     : mark.running
       ? t(mark.tool === 'transcription' ? 'teamTranscriptInProgress' : 'teamQueueMarkRunning')
       : t('teamQueueMarkQueued');

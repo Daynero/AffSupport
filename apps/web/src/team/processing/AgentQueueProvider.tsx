@@ -90,7 +90,7 @@ export function useAgentQueueMark(id: string): AgentQueueMark | null {
 }
 
 const WAIT_WORDS = {
-  away: 'teamQueueWaitAway',
+  away: 'catalogVideoCreationWaitingAgent',
   updating: 'teamQueueWaitUpdating',
   again: 'teamQueueWaitAgain'
 } as const satisfies Record<string, TranslationKey>;
