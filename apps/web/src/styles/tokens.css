@@ -1096,11 +1096,8 @@
 
 /* ---- Holiday decorations (lib/holiday-gate.ts) -----------------------------------------
    Only the lazy holiday sheets read these; outside a holiday's season nothing names them.
-   Winter: holly berries, settled snow and icicles, a garland's lights and falling flakes. */
+   Winter: settled snow and icicles, a garland's lights and falling flakes. */
 :root {
-  --holiday-berry-light: #ff7a8a;
-  --holiday-berry: #d7263d;
-  --holiday-berry-deep: #a3182e;
   /* On the light theme a drift sits on white cards and a white stage, so it is faintly
      blue all over and blue-grey underneath; pure white would vanish. */
   --holiday-snow: #f5f8fe;
@@ -1109,10 +1106,6 @@
   --holiday-cap-opacity: 1;
   --holiday-ice: #f2f8ff;
   --holiday-ice-shade: #a7c4e6;
-  /* The sprig of holly by the bee. */
-  --holiday-holly-light: #5cb86e;
-  --holiday-holly: #2e8043;
-  --holiday-holly-deep: #1b5329;
   /* The garland along the space's header: a dark wire and warm lights that glow. */
   --holiday-wire: rgba(74, 54, 38, 0.55);
   --holiday-light-warm: #ffc247;

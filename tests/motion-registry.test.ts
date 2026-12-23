@@ -31,7 +31,7 @@ describe('transition registry (058, FR-001/FR-026)', () => {
         .sort()
     );
     expect(motionBetween('/compressor', '/landing-preview?team=a')).toBe('swipe');
-    expect(motionBetween('/compressor', '/2fa')).toBe('page');
+    expect(motionBetween('/compressor', '/landing-editor')).toBe('page');
     expect(motionBetween('/', '/stitcher')).toBe('page');
     expect(motionBetween('/stitcher', '/stitcher')).toBe('none');
   });
