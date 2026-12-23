@@ -27,12 +27,6 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - name: Gates on these files
-        run: |
-          node scripts/check-migrations-additive.mjs
-          npx eslint tests/space-folder-db
-          npx prettier --check tests/space-folder-db
-          npx vitest run tests/migrations-no-retryable-business-errors.test.ts
       - name: Start local database
         run: |
           npm run build -w @video-compressor/shared
@@ -41,6 +35,13 @@ jobs:
         run: |
           npx supabase status -o env > "$RUNNER_TEMP/supabase.env"
           node tests/space-folder-db/run.mjs --env="$RUNNER_TEMP/supabase.env"
+      - name: Gates on these files
+        if: success() || failure()
+        run: |
+          node scripts/check-migrations-additive.mjs
+          npx eslint tests/space-folder-db
+          npx prettier --check tests/space-folder-db
+          npx vitest run tests/migrations-no-retryable-business-errors.test.ts
       - name: The database tests that were here before
         if: success() || failure()
         run: tests/space-folder-db/existing-tests.sh "$RUNNER_TEMP/supabase.env"

@@ -224,6 +224,23 @@ export async function journalProofs() {
   });
 
   await expectation(
+    'NAMES-SWAP',
+    'two names swapped in one transaction stay two plain names',
+    async () => {
+      const s = await space();
+      const [first, second] = [await file(s, 'a.txt'), await file(s, 'b.txt')];
+      await open(s);
+      const reader = await new Reader(s).start();
+      await db.query(
+        `update public.team_materials set name = case id when $1 then 'b.txt' else 'a.txt' end where id in ($1, $2)`,
+        [first, second]
+      );
+      const names = (await aliases(s, first, second)).join();
+      return names === 'b.txt,a.txt' ? mirrors(s, reader) : `the folder shows ${names}`;
+    }
+  );
+
+  await expectation(
     'NAMES-DISK',
     'names fit a disk: 255 bytes, NFC, no slash, case ignored',
     async () => {
