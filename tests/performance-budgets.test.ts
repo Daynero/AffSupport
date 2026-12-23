@@ -365,8 +365,9 @@ const FEATURE_UI_STABILITY_SHARED_ALLOWANCE = 3_000;
 const FEATURE_LINK_DROPS_SHARED_ALLOWANCE = 5_000;
 // 097, the landing editor, which only a build with VITE_LANDING_EDITOR=on carries. A build without
 // it has no chunk of the editor (about 33 KB, lazy), but every page still downloads its tool entry
-// and its words in the dictionaries. Measured on Mac against the line at e146cbfb0: 2 771 B of
-// shared code. Turning the editor on in production will need the page's own allowance.
+// and its words in the dictionaries. Measured in CI, two builds side by side, gzip: line
+// dbd553de6 against e3be83a4c, shared/existing 1 748 644 -> 1 751 437 = +2 793 B. Turning the
+// editor on in production will need the page's own allowance.
 const FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE = 3_000;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
