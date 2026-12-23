@@ -148,7 +148,12 @@ export function CatalogImageImport({
   // gallery that reads as "your pictures are gone".
   const [legacyOpen, setLegacyOpen] = useState(true);
   const [helpFromUpload, setHelpFromUpload] = useState(false);
-  const closeSurface = () => setSurface(surface === 'help' && helpFromUpload ? 'upload' : null);
+  const closeSurface = () => {
+    const back = surface === 'help' && helpFromUpload;
+    // What was left out belongs to that drop, not to the next time the window opens.
+    if (!back) setSkipped(null);
+    setSurface(back ? 'upload' : null);
+  };
   const [bulkConfirm, setBulkConfirm] = useState<{
     kind: 'remove' | 'revoke';
     entries: CatalogImageLibraryEntry[];
@@ -304,6 +309,7 @@ export function CatalogImageImport({
     fileDetailsOpen ?? Boolean(statusJob && statusJob.counts.failed + statusJob.counts.expired > 0);
   const startUpload = (sources?: () => Promise<readonly string[]>) => {
     setFileDetailsOpen(null);
+    setSkipped(null);
     setSurface('status');
     void state.start(sources);
   };
