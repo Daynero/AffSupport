@@ -5,9 +5,10 @@ import { ReasonButton } from '../catalog-updater/CatalogWindow';
 import { navigateTo } from '../../lib/navigation';
 import { catalogManagerRoute } from '../routes';
 import { Copy, ExternalLink, MoreHorizontal, Plus, RefreshCw, Trash2, X } from 'lucide-react';
-import type { TeamFileOperationResult } from '@video-compressor/shared';
 import type { ProductCatalogSummary, UnfinishedCatalogCreation } from '../../api/team';
-import { launchApi, teamApi } from '../../api/team';
+import { launchApi, teamApi, type TrashMaterialResult } from '../../api/team';
+import { DeleteItemsDialog } from '../DeleteItemsDialog';
+import { keptInTrash, keptMessage, type DeletionTold } from '../deletionEffect';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import {
   Button,
@@ -44,7 +45,15 @@ export interface VideoProductCatalogClient extends CreateProductCatalogClient {
     teamId: string;
     materialId: string;
     idempotencyKey: string;
-  }) => Promise<TeamFileOperationResult>;
+    permanent?: boolean;
+    withCatalogs?: readonly string[];
+  }) => Promise<TrashMaterialResult>;
+  /** R2 spaces: the way back a removed catalog's toast offers. */
+  restoreMaterial?: (input: {
+    teamId: string;
+    materialId: string;
+    idempotencyKey: string;
+  }) => Promise<unknown>;
   /** 1.4.3: the person's own unfinished creations for the video, from any browser. */
   listUnfinishedProductCatalogCreations?: (
     teamId: string,
@@ -335,21 +344,43 @@ export function ProductCatalogMenuDialog({
     }
   };
 
-  const remove = async (catalog: ProductCatalogSummary) => {
+  const restore = async (catalog: ProductCatalogSummary) => {
+    try {
+      await client.restoreMaterial?.({
+        teamId,
+        materialId: catalog.id,
+        idempotencyKey: `catalog-restore:${crypto.randomUUID()}`
+      });
+      push({ tone: 'success', text: t('teamToastRestored') });
+      onChanged?.();
+    } catch (cause) {
+      push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+    } finally {
+      void load();
+    }
+  };
+
+  const remove = async (catalog: ProductCatalogSummary, permanent = false, told?: DeletionTold) => {
     // Off the list at once; back on it only if the trash refused.
     setCatalogs(current => current.filter(item => item.id !== catalog.id));
     try {
-      await client.trashMaterial({
+      const result = await client.trashMaterial({
         teamId,
         materialId: catalog.id,
-        idempotencyKey: `catalog-remove:${crypto.randomUUID()}`
+        idempotencyKey: `catalog-remove:${crypto.randomUUID()}`,
+        ...(permanent ? { permanent: true, withCatalogs: told?.withCatalogs } : {})
       });
-      push({
-        tone: 'success',
-        text: t(spaceR2 ? 'productCatalogRemovedForever' : 'productCatalogRemoved', {
-          name: catalog.name
-        })
-      });
+      if (permanent && keptInTrash(result.deletion))
+        push({ tone: 'info', text: keptMessage(t, result.deletion, told?.standing) });
+      else if (permanent) push({ tone: 'success', text: t('teamToastDeletedForever') });
+      else
+        push({
+          tone: 'success',
+          text: t('productCatalogRemoved', { name: catalog.name }),
+          ...(spaceR2 && client.restoreMaterial
+            ? { action: { label: t('teamUndo'), run: () => void restore(catalog) } }
+            : {})
+        });
       onChanged?.();
     } catch (cause) {
       push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
@@ -525,13 +556,25 @@ export function ProductCatalogMenuDialog({
           }}
         />
       )}
-      {confirmRemove && (
+      {confirmRemove && spaceR2 && (
+        <DeleteItemsDialog
+          nested
+          teamId={teamId}
+          ids={[confirmRemove.id]}
+          names={[confirmRemove.name]}
+          onCancel={() => setConfirmRemove(null)}
+          onConfirm={(permanent, told) => {
+            const catalog = confirmRemove;
+            setConfirmRemove(null);
+            void remove(catalog, permanent, told);
+          }}
+        />
+      )}
+      {confirmRemove && !spaceR2 && (
         <ConfirmDialog
           nested
           title={t('catalogVideoR2DeleteTitle')}
-          body={t(spaceR2 ? 'catalogSpaceDeleteBody' : 'catalogVideoR2DeleteBody', {
-            name: confirmRemove.name
-          })}
+          body={t('catalogVideoR2DeleteBody', { name: confirmRemove.name })}
           confirmLabel={t('catalogVideoR2DeleteConfirm')}
           cancelLabel={t('teamCancel')}
           onCancel={() => setConfirmRemove(null)}

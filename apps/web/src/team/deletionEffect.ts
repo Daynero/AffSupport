@@ -144,3 +144,38 @@ export function keptMessage(
     });
   return t('deleteKeptInTrash');
 }
+
+/** Portions «empty the trash» goes on with before it says what is left. */
+const EMPTY_TRASH_ROUNDS = 20;
+
+export interface EmptiedTrash {
+  /** Absent when the server answered no count. */
+  deleted: number | undefined;
+  /** Stays because something still uses it. */
+  held: number;
+  /** Not reached: the server cuts the work by time. */
+  remaining: number;
+}
+
+/**
+ * Asks again while the server says there is more, as long as each portion erases something.
+ * A later portion that fails leaves the count of what is still there.
+ */
+export async function emptyTrashFully(empty: () => Promise<unknown>): Promise<EmptiedTrash> {
+  type Answer = { deleted?: number; held?: number; remaining?: number } | null | undefined;
+  let answer = (await empty()) as Answer;
+  const total: EmptiedTrash = {
+    deleted: answer?.deleted,
+    held: answer?.held ?? 0,
+    remaining: answer?.remaining ?? 0
+  };
+  for (let round = 1; total.remaining > 0 && round < EMPTY_TRASH_ROUNDS; round += 1) {
+    answer = await (empty() as Promise<Answer>).catch(() => null);
+    if (!answer) break;
+    total.deleted = (total.deleted ?? 0) + (answer.deleted ?? 0);
+    total.held = answer.held ?? 0;
+    total.remaining = answer.remaining ?? 0;
+    if (!answer.deleted) break;
+  }
+  return total;
+}

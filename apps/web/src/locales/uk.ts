@@ -6181,6 +6181,7 @@ export const uk: Record<keyof typeof en, string> = {
   spaceStorageEmptyTrashBody:
     'Звільнить {size} одразу. Повернути нічого не вийде; те, що ще використовує завдання чи каталог, лишиться в кошику.',
   spaceStorageTrashEmptied: 'Кошик очищено',
+  spaceStorageTrashKept: 'У кошику лишилось: {count}.',
   agentLockNote: 'Робить Soty на комп’ютері',
   agentLockSubject: '«{subject}» — це робить Soty на комп’ютері.',
   agentLockSizeNote: 'Файли понад 32 МБ з Google Drive скачує Soty на комп’ютері',

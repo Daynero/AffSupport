@@ -6205,6 +6205,7 @@ export const en = {
   spaceStorageEmptyTrashBody:
     'Frees {size} at once. Nothing in it can be brought back; whatever a task or a catalog still uses stays in the trash.',
   spaceStorageTrashEmptied: 'Trash emptied',
+  spaceStorageTrashKept: 'Left in the trash: {count}.',
   agentLockNote: 'Soty on a computer does this',
   agentLockSubject: '“{subject}” is done by Soty on a computer.',
   agentLockSizeNote: 'Files over 32 MB from Google Drive are downloaded by Soty on a computer',

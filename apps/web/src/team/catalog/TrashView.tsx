@@ -22,6 +22,7 @@ import { LabeledSkeleton } from '../../components/LabeledSkeleton';
 import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../errors';
+import { emptyTrashFully } from '../deletionEffect';
 import {
   beginWorkspaceOperation,
   type WorkspaceOperationFlow
@@ -364,9 +365,15 @@ function TrashViewScope({
     if (!client.emptyTrash) return;
     setEmptying(true);
     try {
-      await client.emptyTrash(teamId);
+      const empty = client.emptyTrash;
+      const emptied = await emptyTrashFully(() => empty(teamId));
       if (!owner.current()) return;
-      push({ tone: 'success', text: t('spaceStorageTrashEmptied') });
+      const left = emptied.held + emptied.remaining;
+      push(
+        left > 0
+          ? { tone: 'info', text: t('spaceStorageTrashKept', { count: left }) }
+          : { tone: 'success', text: t('spaceStorageTrashEmptied') }
+      );
       setConfirmingEmpty(false);
       setChosen(new Set());
       // What a task or a catalog still uses stays in the trash: the list is read again.
@@ -382,31 +389,34 @@ function TrashViewScope({
     if (!client.emptyTrash) return;
     setEmptying(true);
     try {
-      const result = (await client.emptyTrash(
-        teamId,
-        targets.map(item => item.id)
-      )) as { deleted?: number } | null;
+      const empty = client.emptyTrash;
+      const result = await emptyTrashFully(() =>
+        empty(
+          teamId,
+          targets.map(item => item.id)
+        )
+      );
       if (!owner.current()) return;
       setPurging(null);
       // A task or a catalog still holding it keeps it in the trash; saying "done" would lie.
-      const deleted = result?.deleted ?? targets.length;
-      if (deleted === 0) {
+      // What goes along with a video is counted too, so «stayed» is the server's own figure.
+      const deleted = result.deleted ?? targets.length;
+      const kept = result.held + result.remaining || Math.max(0, targets.length - deleted);
+      if (kept > 0 || deleted === 0) {
+        const done = targets.length - kept;
+        // Which ones stayed is the server's to say: the list is read again.
+        if (deleted > 0) {
+          setChosen(new Set());
+          requestPage(null);
+        }
         push({
           tone: 'info',
           text:
-            targets.length === 1
-              ? t('teamTrashDeleteKept', { name: targets[0]!.name })
-              : t('teamTrashDeleteKeptMany', { count: targets.length })
-        });
-        return;
-      }
-      if (deleted < targets.length) {
-        // Which ones stayed is the server's to say: the list is read again.
-        setChosen(new Set());
-        requestPage(null);
-        push({
-          tone: 'info',
-          text: t('teamTrashDeletedPartial', { done: deleted, kept: targets.length - deleted })
+            done > 0 && deleted > 0
+              ? t('teamTrashDeletedPartial', { done, kept })
+              : targets.length === 1
+                ? t('teamTrashDeleteKept', { name: targets[0]!.name })
+                : t('teamTrashDeleteKeptMany', { count: targets.length })
         });
         return;
       }

@@ -243,6 +243,7 @@ import {
   type SpaceMutationInput
 } from './space-storage';
 import { readSpaceText } from './space-text';
+import { emptyTrashFully } from '../team/deletionEffect';
 import { rememberSpaceRun, spaceStorageAgentEndpoints } from './space-operations';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
 import { spaceRead } from './space-reads';
@@ -2067,9 +2068,6 @@ async function mutateR2(
 /** A trash operation; `deletion` is there when a delete for good was answered with counts. */
 export type TrashMaterialResult = TeamFileOperationResult & { deletion?: SpaceDeletionCounts };
 
-/** Portions one delete for good goes on with before it reports what is left. */
-const DELETE_FOR_GOOD_ROUNDS = 20;
-
 /**
  * A trash in an R2 space. For good, the counts come back with it: a file the server kept must
  * never be reported as erased. The server cuts the erasing by time, so what it did not reach is
@@ -2107,15 +2105,16 @@ async function trashInSpace(input: {
     remaining: remaining ?? 0,
     ...(untoldCatalogs === undefined ? {} : { untoldCatalogs })
   };
-  for (let round = 0; counts.remaining > 0 && round < DELETE_FOR_GOOD_ROUNDS; round += 1) {
-    const next = await spaceStorageApi
-      .emptyTrash(input.teamId, [input.materialId])
-      .catch(() => null);
-    if (!next) break;
-    counts.deleted += next.deleted;
-    counts.held = next.held ?? 0;
-    counts.remaining = next.remaining ?? 0;
-    if (next.deleted === 0) break;
+  if (counts.remaining > 0) {
+    // The rest is erased through the trash, where the same files are still lying.
+    const rest = await emptyTrashFully(() =>
+      spaceStorageApi.emptyTrash(input.teamId, [input.materialId])
+    ).catch(() => null);
+    if (rest) {
+      counts.deleted += rest.deleted ?? 0;
+      counts.held = rest.held;
+      counts.remaining = rest.remaining;
+    }
   }
   return { ...receipt, deletion: counts };
 }
