@@ -45,6 +45,7 @@ import {
 } from './uploadVideoChoice';
 import { prepareTrimmedUpload } from './trimmedUpload';
 import { failedReason, SETTLE_MS, type UploadVideoQuestion } from './uploadBatch';
+import { useWaits } from './useWaits';
 import { openSpaceStorage, spaceStorageNotice } from '../storage/SpaceStorageWarning';
 import { useStorageWords } from '../storage/useSpaceStorage';
 import {
@@ -133,14 +134,15 @@ export function useExplorerUploads({
   const removePending = useCallback((ids: readonly string[]) => {
     setPending(current => current.filter(item => !ids.includes(item.id)));
   }, []);
+  const after = useWaits();
   const settlePending = useCallback(
     (ids: readonly string[]) => {
       setPending(current =>
         current.map(item => (ids.includes(item.id) ? { ...item, state: 'done' as const } : item))
       );
-      window.setTimeout(() => removePending(ids), SETTLE_MS);
+      after(() => removePending(ids), SETTLE_MS);
     },
-    [removePending]
+    [after, removePending]
   );
   const rowNames = useMemo(
     () => new Set(page.rows.map(row => row.name.toLocaleLowerCase())),
