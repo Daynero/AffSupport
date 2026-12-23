@@ -22,7 +22,7 @@ const image = docker(['inspect', '--format', '{{.Config.Image}}', `supabase_db_$
 if (!/^(?:public\.ecr\.aws|ghcr\.io)\/supabase\/postgres:[a-zA-Z0-9._-]+$/u.test(image))
   throw new Error('Expected a local Supabase PostgreSQL image.');
 const migration = readFileSync(
-  'supabase/migrations/20261202110000_operational_history_retention.sql',
+  'supabase/migrations/20270220100000_cron_history_reads_its_expired_end.sql',
   'utf8'
 );
 const cleaner = migration.match(
@@ -86,22 +86,21 @@ try {
     }
   }
   sql(`create schema if not exists private; create schema if not exists cron;
-    create table cron.job_run_details(runid bigint primary key,status text,end_time timestamptz);
+    create table cron.job_run_details(runid bigint primary key,status text,start_time timestamptz,end_time timestamptz);
     ${cleaner}`);
   const cases = [];
   for (const rows of [10_000, 500_000]) {
     for (const expired of [false, true]) {
       sql(`truncate cron.job_run_details;
         insert into cron.job_run_details
-        select n,'succeeded',clock_timestamp()-interval '${expired ? '8 days' : '1 day'}'
-        from generate_series(1,${rows}) n;
+        select n,'succeeded',ended,ended from (select n,
+          clock_timestamp()-interval '${expired ? '8 days' : '1 day'}' ended from generate_series(1,${rows}) n) runs;
         analyze cron.job_run_details;`);
-      // The exact victim-selection query from the cleaner, with the same bound.
+      // One page of the cleaner's walk, as it reads it.
       const plan = JSON.parse(
         sql(`explain (analyze,buffers,format json)
-        select d.runid from cron.job_run_details d
-        where d.end_time < current_timestamp-interval '7 days'
-        and d.status in ('succeeded','failed') order by d.runid limit 500;`)
+        select d.runid,d.status,d.start_time,d.end_time from cron.job_run_details d
+        where d.runid > -1 order by d.runid limit 500;`)
       );
       const started = performance.now();
       const removed = Number(sql('select private.cleanup_cron_history()'));

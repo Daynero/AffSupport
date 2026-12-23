@@ -3,6 +3,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { reinsertFindPrice, type FoundInserts } from '@video-compressor/shared';
 import type { ReinsertAsking, ReinsertScanHandlers } from '../apps/web/src/inserts/api';
+import { reportAgentLinked } from '../apps/web/src/api/agent-link';
 import { reinsertLabelsOf } from '../apps/web/src/inserts/finding';
 import { useFinding, type FindingOptions } from '../apps/web/src/inserts/useFinding';
 import {
@@ -205,6 +206,22 @@ describe('finding the old inserts', () => {
     await waitFor(() => expect(result.current.error).toBe('reinsertErrorFind'));
     expect(result.current.state).toBe('ready');
     expect(onFound).not.toHaveBeenCalled();
+  });
+
+  it('goes on by itself after a break in the link to the app', async () => {
+    mocks.scan.mockRejectedValueOnce(new Error('CONNECTION_FAILED')).mockResolvedValue(FOUND);
+    const onFound = vi.fn();
+    const { result } = renderHook(() => useFinding(options({ onFound })));
+    act(() => result.current.run());
+    await waitFor(() => expect(mocks.scan).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(result.current.state).toBe('running');
+      reportAgentLinked();
+    });
+    await waitFor(() => expect(onFound).toHaveBeenCalledTimes(1));
+    expect(mocks.scan).toHaveBeenCalledTimes(2);
+    expect(result.current.error).toBeNull();
   });
 
   it('ends the search when the paid step fails, and leaves its words to the step', async () => {
