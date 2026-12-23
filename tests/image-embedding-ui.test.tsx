@@ -247,7 +247,7 @@ describe('image embedding settings UI', () => {
         />
       );
       await user.click(screen.getByRole('radio', { name: 'Exact' }));
-      await user.click(screen.getByRole('button', { name: 'Random' }));
+      await user.click(screen.getByRole('radio', { name: 'Random' }));
       expect(update).toHaveBeenLastCalledWith({
         imageEmbedding: {
           finalDurationMode: 'random-centered',
