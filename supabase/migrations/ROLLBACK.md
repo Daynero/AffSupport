@@ -1,5 +1,13 @@
 # Rollback notes
 
+## 20270312100000 — a kept task file stays
+
+Adds the trigger `space_task_upload_kept` on `public.team_materials` and replaces the body of
+`public.service_claim_task_cleanup`. No row changes when it is applied. Undo:
+`drop trigger space_task_upload_kept on public.team_materials;`
+`drop function private.space_task_upload_kept();` and re-run the body from 20261226180000. Files
+moved or renamed meanwhile stay out of the clean-up: their `private.task_owned_uploads` rows are gone.
+
 ## 20270221105000 — a trashed folder leaves empty
 
 Replaces the body of `private.space_trash_delete_until`. Undo: re-run it from 20270221100000.

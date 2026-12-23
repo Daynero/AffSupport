@@ -1170,7 +1170,13 @@ export function TaskEditor({
     setDetachDelivered(flow);
     push({
       tone: 'info',
-      text: t('teamToastAttachmentDetached', { name: attachment.name }),
+      // Waiting: the file was uploaded for this task, and leaves with it unless it is kept.
+      text: t(
+        receipt?.state === 'waiting'
+          ? 'teamToastAttachmentDetachedTrash'
+          : 'teamToastAttachmentDetached',
+        { name: attachment.name }
+      ),
       action:
         !receipt || (client.undoTaskMaterialDetach && canOfferTaskDetachUndo(receipt))
           ? { label: t('teamUndo'), run: () => void undo() }
