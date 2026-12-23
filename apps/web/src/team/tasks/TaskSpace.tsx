@@ -33,6 +33,7 @@ import {
   SelectionBar
 } from '../../components/ui/index';
 import { buildTeamRoute } from '../routes';
+import { ListBesidePanel } from '../workspace/ListBesidePanel';
 import { useTaskActions, type TaskActionHandlers } from './useTaskActions';
 import { useTaskClipboard, type TaskCopyClient } from './useTaskClipboard';
 import { useTaskListSelection } from './useTaskListSelection';
@@ -82,6 +83,9 @@ function parseTaskAccountScope(value: unknown): TaskAccountScope | null {
   }
   return null;
 }
+
+/** The board's smallest card and its gap, as `.team-task-grid` draws them (styles.css). */
+const TASK_TILE = { min: 280, gap: 12 };
 
 export function TaskSpace({
   teamId,
@@ -458,6 +462,25 @@ export function TaskSpace({
   );
 
   /**
+   * Beside the board another task is opened over the one that is open, which then closes the same
+   * way: what was typed is written as it leaves, and a draft with nothing in it goes.
+   */
+  const openFromBoard = (task: TeamTaskSummary) => {
+    const left = draft.current;
+    if (!left || left.id === task.id) {
+      setOpenTask(task);
+      return;
+    }
+    draft.current = null;
+    setOpenTask(task);
+    if (left.touched) return;
+    void client
+      .deleteTask({ teamId, taskId: left.id })
+      .catch(() => undefined)
+      .then(() => tasks.refetch());
+  };
+
+  /**
    * A selection sent here from Files, Creatives or a landing: the task is made
    * with the asset's name and its materials already attached, then opened.
    */
@@ -635,6 +658,128 @@ export function TaskSpace({
   const boardEmpty = !tasks.loading && !tasks.error && tasks.tasks.length === 0 && !filtered;
   const toggleAll = () =>
     setExpandedIds(allExpanded ? new Set() : new Set(tasks.tasks.map(task => task.id)));
+
+  const board = (
+    <>
+      {/* The shape of the board that is coming — cards, not rows — so the cards
+          do not push the filters when they land, with the sentence still there,
+          because a shimmer alone is indistinguishable from a stuck screen. */}
+      <Reveal
+        busy={tasks.loading && tasks.tasks.length === 0}
+        placeholder={
+          <LabeledSkeleton
+            label="teamTasksLoadingList"
+            rows={6}
+            shape={view === 'list' ? 'row' : 'tile'}
+            className={view === 'list' ? 'team-task-list' : 'team-task-grid'}
+          />
+        }
+      >
+        <div
+          className={view === 'list' ? 'team-task-list' : 'team-task-grid'}
+          data-status-filter={tasks.statusFilter}
+        >
+          {tasks.tasks.map(task => {
+            const shared = {
+              task,
+              canEdit: can('edit'),
+              onDuplicate:
+                can('edit') && client.copyTasks
+                  ? () => taskClipboard.duplicate([task.id])
+                  : undefined,
+              duplicating: taskClipboard.copying,
+              onOpen: () => openFromBoard(task),
+              onUpdate: (patch: TeamTaskPatch) =>
+                tasks.update(task, patch, { checkVersion: false }),
+              members,
+              labels: labels.labels,
+              actions: can('edit') ? cardActions(task) : undefined,
+              selected: can('edit') ? selectedIds.has(task.id) : undefined,
+              onSelectedChange: can('edit')
+                ? (next: boolean, modifiers?: { shiftKey: boolean }) =>
+                    listSelection.select(task.id, next, modifiers?.shiftKey)
+                : undefined
+            };
+            return view === 'list' ? (
+              <TaskRow key={task.id} {...shared} />
+            ) : (
+              <TaskCard
+                key={task.id}
+                {...shared}
+                showProgress={progressShown}
+                expanded={expandedIds.has(task.id)}
+                onExpandedChange={next =>
+                  setExpandedIds(current => {
+                    const ids = new Set(current);
+                    if (next) ids.add(task.id);
+                    else ids.delete(task.id);
+                    return ids;
+                  })
+                }
+              />
+            );
+          })}
+        </div>
+      </Reveal>
+      {tasks.hasMore && (
+        <Button
+          type="button"
+          variant="secondary"
+          loading={tasks.loadingMore}
+          onClick={() => void tasks.loadMore()}
+        >
+          {t('teamTasksLoadMore')}
+        </Button>
+      )}
+    </>
+  );
+  /** Something was given to this task: a draft that has it is kept. */
+  const touched = (id: string) => {
+    if (draft.current?.id === id) draft.current = { id, touched: true };
+  };
+  const editor = openTask && (
+    <TaskEditor
+      key={openTask.id}
+      teamId={teamId}
+      task={openTask}
+      members={members}
+      canEdit={can('edit')}
+      client={client}
+      labels={labels.labels}
+      onClose={() => void closeEditor(openTask)}
+      onChanged={() => {
+        touched(openTask.id);
+        void tasks.refetch();
+      }}
+      onTagsChange={agents => {
+        touched(openTask.id);
+        tasks.setTaskAgents(openTask.id, agents);
+        setAccountsVersion(version => version + 1);
+      }}
+      onLabelsChange={next => {
+        touched(openTask.id);
+        tasks.setTaskLabels(openTask.id, next);
+        // The counts in settings follow the same tag write.
+        void labels.refetch();
+      }}
+      onLabelCreated={() => void labels.refetch()}
+      onDelete={
+        can('edit')
+          ? async task => {
+              try {
+                await client.deleteTask({ teamId, taskId: task.id });
+                draft.current = null;
+                setOpenTask(null);
+                await tasks.refetch();
+                push({ tone: 'success', text: t('teamToastTaskDeleted') });
+              } catch (cause) {
+                push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+              }
+            }
+          : undefined
+      }
+    />
+  );
 
   return (
     <section
@@ -817,118 +962,35 @@ export function TaskSpace({
           onConfirm={() => void removeConfirmed()}
         />
       )}
-      {/* The shape of the board that is coming — cards, not rows — so the cards
-          do not push the filters when they land, with the sentence still there,
-          because a shimmer alone is indistinguishable from a stuck screen. */}
-      <Reveal
-        busy={tasks.loading && tasks.tasks.length === 0}
-        placeholder={
-          <LabeledSkeleton
-            label="teamTasksLoadingList"
-            rows={6}
-            shape={view === 'list' ? 'row' : 'tile'}
-            className={view === 'list' ? 'team-task-list' : 'team-task-grid'}
-          />
-        }
-      >
-        <div
-          className={view === 'list' ? 'team-task-list' : 'team-task-grid'}
-          data-status-filter={tasks.statusFilter}
-        >
-          {tasks.tasks.map(task => {
-            const shared = {
-              task,
-              canEdit: can('edit'),
-              onDuplicate:
-                can('edit') && client.copyTasks
-                  ? () => taskClipboard.duplicate([task.id])
-                  : undefined,
-              duplicating: taskClipboard.copying,
-              onOpen: () => setOpenTask(task),
-              onUpdate: (patch: TeamTaskPatch) =>
-                tasks.update(task, patch, { checkVersion: false }),
-              members,
-              labels: labels.labels,
-              actions: can('edit') ? cardActions(task) : undefined,
-              selected: can('edit') ? selectedIds.has(task.id) : undefined,
-              onSelectedChange: can('edit')
-                ? (next: boolean, modifiers?: { shiftKey: boolean }) =>
-                    listSelection.select(task.id, next, modifiers?.shiftKey)
-                : undefined
-            };
-            return view === 'list' ? (
-              <TaskRow key={task.id} {...shared} />
-            ) : (
-              <TaskCard
-                key={task.id}
-                {...shared}
-                showProgress={progressShown}
-                expanded={expandedIds.has(task.id)}
-                onExpandedChange={next =>
-                  setExpandedIds(current => {
-                    const ids = new Set(current);
-                    if (next) ids.add(task.id);
-                    else ids.delete(task.id);
-                    return ids;
-                  })
+      {import.meta.env.VITE_SIDE_PANEL ? (
+        <ListBesidePanel
+          section="tasks"
+          item="data-task-id"
+          tile={view === 'list' ? null : TASK_TILE}
+          usual={520}
+          panel={
+            openTask && editor
+              ? {
+                  id: openTask.id,
+                  label: t('teamTaskEditTitle'),
+                  title: t('teamTaskEditTitle'),
+                  onClose: () => void closeEditor(openTask),
+                  content: editor
                 }
-              />
-            );
-          })}
-        </div>
-      </Reveal>
-      {tasks.hasMore && (
-        <Button
-          type="button"
-          variant="secondary"
-          loading={tasks.loadingMore}
-          onClick={() => void tasks.loadMore()}
-        >
-          {t('teamTasksLoadMore')}
-        </Button>
-      )}
-
-      {openTask && (
-        <TaskEditor
-          teamId={teamId}
-          task={openTask}
-          members={members}
-          canEdit={can('edit')}
-          client={client}
-          labels={labels.labels}
-          onClose={() => void closeEditor(openTask)}
-          onChanged={() => {
-            if (draft.current) draft.current = { ...draft.current, touched: true };
-            void tasks.refetch();
-          }}
-          onTagsChange={agents => {
-            if (draft.current) draft.current = { ...draft.current, touched: true };
-            tasks.setTaskAgents(openTask.id, agents);
-            setAccountsVersion(version => version + 1);
-          }}
-          onLabelsChange={next => {
-            if (draft.current) draft.current = { ...draft.current, touched: true };
-            tasks.setTaskLabels(openTask.id, next);
-            // The counts in settings follow the same tag write.
-            void labels.refetch();
-          }}
-          onLabelCreated={() => void labels.refetch()}
-          onDelete={
-            can('edit')
-              ? async task => {
-                  try {
-                    await client.deleteTask({ teamId, taskId: task.id });
-                    draft.current = null;
-                    setOpenTask(null);
-                    await tasks.refetch();
-                    push({ tone: 'success', text: t('teamToastTaskDeleted') });
-                  } catch (cause) {
-                    push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
-                  }
-                }
-              : undefined
+              : null
           }
-        />
+          onStep={id => {
+            const next = tasks.tasks.find(task => task.id === id);
+            if (next) openFromBoard(next);
+          }}
+        >
+          {board}
+        </ListBesidePanel>
+      ) : (
+        <>
+          {board}
+          {editor}
+        </>
       )}
     </section>
   );

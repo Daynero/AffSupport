@@ -75,14 +75,19 @@ const isRetryable = (error: unknown): boolean =>
 export function useTaskAutosave({
   write,
   read,
-  onSaved
+  onSaved,
+  onLost
 }: {
   /** The one call that writes; it is given the version to expect. */
   write: (patch: TeamTaskPatch) => Promise<TeamTaskSummary>;
   /** Re-read the task, to show what the other person put there. */
   read: () => Promise<TeamTaskSummary | null>;
   onSaved: (task: TeamTaskSummary) => void;
+  /** The last words were sent as the task was left, and did not get there. */
+  onLost?: () => void;
 }): TaskAutosave {
+  const lostRef = useRef(onLost);
+  lostRef.current = onLost;
   const [state, setState] = useState<AutosaveState>('idle');
   const [conflict, setConflict] = useState<TeamTaskSummary | null>(null);
   const refused = useRef<TeamTaskPatch | null>(null);
@@ -258,7 +263,8 @@ export function useTaskAutosave({
       if (blocked.current) return;
       // A write that failed gets its last chance here, with whatever was typed after it.
       const last = failed.current ? { ...refused.current, ...held } : held;
-      if (last && Object.keys(last).length) void writeRef.current(last).catch(() => undefined);
+      if (last && Object.keys(last).length)
+        void writeRef.current(last).catch(() => lostRef.current?.());
     };
   }, []);
 
