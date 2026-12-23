@@ -73,7 +73,7 @@ import {
   withRememberedDuration
 } from '../product-catalog/useDurationPreference';
 import { useRememberedCatalog } from '../product-catalog/useRememberedCatalog';
-import { withSpaceEndKind } from './RestitchModeControl';
+import { useDefaultRestitchMode, withNamedEnd, withSpaceEndKind } from './RestitchModeControl';
 import { withRememberedCatalog } from '../product-catalog/catalogPreferences';
 import { newLaunchDraft } from './launchDraftDefaults';
 import { withSeedCreatives, type LaunchSeedCreatives } from './launchSeed';
@@ -384,6 +384,7 @@ export function LaunchSession({
   const [defaultsVersion, setDefaultsVersion] = useState(defaults?.version ?? null);
   /* The general profile as last saved here, so the form can say it matches it. */
   const [generalProfile, setGeneralProfile] = useState(defaults);
+  const ownEnd = useDefaultRestitchMode(teamId);
   useEffect(() => setGeneralProfile(defaults), [defaults]);
   const [defaultsConflict, setDefaultsConflict] = useState<{ offerId?: string } | null>(null);
   const [defaultsReview, setDefaultsReview] = useState<{
@@ -1935,20 +1936,19 @@ export function LaunchSession({
                   : t('launchesAutosave')));
   /* Which saved profile the form matches right now: the buttons say so for as
      long as it is true, not only in a message that the next edit clears. */
-  const currentDefaultValues = profileValues(draft.config);
+  const currentDefaultValues = withNamedEnd(profileValues(draft.config), 'image');
+  // A profile that names no end stands for the person's own.
+  const savedValues = (profile: Parameters<typeof resolvedLaunchDefaults>[0]) =>
+    withNamedEnd(profileValues(resolvedLaunchDefaults(profile)), ownEnd ?? 'image');
   const savedScopes = {
     offer: Boolean(
       draft.config.offerId &&
       !offerDefaults.loading &&
       offerDefaults.profile &&
-      launchValuesEqual(
-        currentDefaultValues,
-        profileValues(resolvedLaunchDefaults(offerDefaults.profile))
-      )
+      launchValuesEqual(currentDefaultValues, savedValues(offerDefaults.profile))
     ),
     workspace: Boolean(
-      generalProfile &&
-      launchValuesEqual(currentDefaultValues, profileValues(resolvedLaunchDefaults(generalProfile)))
+      generalProfile && launchValuesEqual(currentDefaultValues, savedValues(generalProfile))
     )
   };
   const saveDefaultsDisabled = (scope: 'offer' | 'workspace') =>

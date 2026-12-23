@@ -47,6 +47,7 @@ const seams = vi.hoisted(() => ({
   saveWorkingCopy: vi.fn(),
   draftOtherWriters: vi.fn(),
   generate: vi.fn(),
+  originalVideo: vi.fn(),
   selection: vi.fn(),
   refreshSources: vi.fn(),
   upload: vi.fn(),
@@ -255,8 +256,10 @@ vi.mock('../apps/web/src/team/launches/LaunchGenerationProgress', () => ({
   LaunchGenerationProgress: ({
     generation,
     onOpenRestitchSettings,
+    onUseOriginalVideo,
     retryActions
   }: {
+    onUseOriginalVideo?: () => void;
     generation: { errorCode?: string } | null;
     onOpenRestitchSettings: () => void;
     retryActions?: React.ReactNode;
@@ -265,9 +268,13 @@ vi.mock('../apps/web/src/team/launches/LaunchGenerationProgress', () => ({
       {generation?.errorCode === 'RESTITCH_POOL_EMPTY' && (
         <button onClick={onOpenRestitchSettings}>Choose re-stitching images</button>
       )}
+      {onUseOriginalVideo && <button onClick={onUseOriginalVideo}>Original instead</button>}
       {retryActions}
     </section>
   )
+}));
+vi.mock('../apps/web/src/team/launches/originalVideo', () => ({
+  prepareOriginalVideo: seams.originalVideo
 }));
 vi.mock('../apps/web/src/team/launches/analytics', () => ({
   launchIntent: vi.fn(),
@@ -3225,4 +3232,99 @@ it('gives the creative to the reopened form instead of writing under it', async 
     expect(savedCreatives().some(config => config.includes(NEW_CREATIVE))).toBe(true)
   );
   expect(screen.queryByText('Creatives added to the launch: 1')).toBeNull();
+});
+
+it('creating with the original video keeps the edits made by hand', async () => {
+  seams.edit = true;
+  seams.realGeneration = true;
+  const config = launchConfig({
+    method: 'catalog',
+    catalog: {
+      productCount: 5,
+      restitchEnabled: true,
+      finalDurationMode: 'random-30-40',
+      customFinalDurationSeconds: null
+    }
+  });
+  const preview = launchPreview(config, launchSources);
+  if (!preview.ok) throw new Error('fixture');
+  const generation = {
+    id: 'generation',
+    requestKey: 'request',
+    inputVersion: '1',
+    state: 'failed' as const,
+    stage: 'restitching' as const,
+    stateVersion: '2',
+    progress: null,
+    errorCode: 'RESTITCH_SOURCE_READ_FAILED',
+    childOperationIds: []
+  };
+  const byHand = 'https://example.invalid/by-hand';
+  const current = {
+    ...detail(config.originalUrl),
+    draft: config,
+    generation,
+    activeRevision: {
+      id: 'made-before',
+      revisionNo: 1,
+      kind: 'generated' as const,
+      config,
+      sources: launchSources,
+      baselineRevisionId: null,
+      baseline: preview.value,
+      overrides: { advertisingUrl: byHand },
+      catalog: null,
+      createdAt: '2026-12-15T00:00:00Z'
+    }
+  };
+  seams.detail.mockResolvedValue(current);
+  seams.save.mockResolvedValue({ id: LAUNCH, version: '2' });
+  seams.generate.mockResolvedValue({});
+  seams.originalVideo.mockResolvedValue({
+    detail: { ...current, generation: { ...generation, state: 'canceled' } },
+    config: { ...config, catalog: { ...config.catalog!, restitchEnabled: false } },
+    sources: launchSources
+  });
+  render(<LaunchSpace teamId={TEAM} query={query} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Original instead' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Create with original video' }));
+  await waitFor(() => expect(seams.generate).toHaveBeenCalled());
+  expect(JSON.stringify(seams.generate.mock.calls[0])).toContain(byHand);
+});
+
+it('a restore keeps the note a colleague saved meanwhile', async () => {
+  seams.edit = true;
+  const note = (text: string) => [
+    { id: '79999999-0000-4000-8000-0000000000e2', title: 'Pixel', text }
+  ];
+  const current = detail('https://example.invalid/current');
+  const old = {
+    ...current,
+    activeRevision: { config: { ...current.draft, age: 20, notes: note('OLD_NOTE') } }
+  };
+  seams.detail
+    .mockResolvedValueOnce(current)
+    .mockResolvedValueOnce(old)
+    .mockResolvedValue({
+      ...current,
+      version: '2',
+      draft: { ...current.draft, notes: note('COLLEAGUE_NOTE') }
+    });
+  seams.history.mockResolvedValue([
+    {
+      id: 'old-revision',
+      revisionNo: 1,
+      createdAt: '2025-02-03T10:00:00Z',
+      kind: 'generated',
+      state: 'succeeded'
+    }
+  ]);
+  render(<LaunchSpace teamId={TEAM} query={query} />);
+  await screen.findByText('Age: 45');
+  fireEvent.click(screen.getByRole('button', { name: 'History' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Restore configuration' }));
+  await screen.findByText(/^Will change: /u);
+  fireEvent.click(screen.getAllByRole('button', { name: 'Restore configuration' })[0]!);
+  await screen.findByText('Age: 20');
+  expect(screen.getByText('Notes: COLLEAGUE_NOTE')).toBeTruthy();
 });

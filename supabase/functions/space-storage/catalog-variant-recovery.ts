@@ -186,7 +186,7 @@ export const SCREENS_REFUSED = 'RESTITCH_SCREEN_UNSUPPORTED';
 export async function drawScreens(
   deps: SpaceVariantRecoveryDeps,
   teamId: string,
-  settings: Record<string, unknown> | null,
+  settings: TeamRestitchDefaults | null,
   refusals: Array<{ slot: string; materialId: string; checksum: string }>
 ): Promise<unknown[] | null | typeof SCREENS_REFUSED> {
   const excluded: string[] = [];

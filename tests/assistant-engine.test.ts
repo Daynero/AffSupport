@@ -65,7 +65,11 @@ function model(...answers: unknown[]): ClaudeClient & { calls: number } {
 }
 
 function space(
-  options: { accounts?: unknown[]; materials?: Array<{ id: string; name: string }> } = {}
+  options: {
+    accounts?: unknown[];
+    materials?: Array<{ id: string; name: string }>;
+    endKind?: string;
+  } = {}
 ) {
   const launches = new Map<string, Launch>();
   const effects: Array<Record<string, unknown>> = [];
@@ -174,6 +178,8 @@ function space(
         return ok({
           items: (options.materials ?? MATERIALS).map(m => ({ ...m, mimeType: 'video/mp4' }))
         });
+      case 'get_effective_restitch_defaults':
+        return ok({ endKind: options.endKind });
       case 'get_launch_offer_defaults':
         return ok({
           config: profile,
@@ -1434,5 +1440,77 @@ describe('064 assistant — freeing ad accounts', () => {
       { agentRowId: id(946), label: 'g18-046', launches: 2, runs: 0, legacy: 0 }
     ]);
     expect(world.saves()).toHaveLength(0);
+  });
+
+  const restitched = (tail?: string) => ({
+    maxBudget: 40,
+    minBudget: 10,
+    budgetMode: 'auto',
+    method: 'catalog',
+    catalog: {
+      productCount: 60,
+      restitchEnabled: true,
+      finalDurationMode: 'random-30-40',
+      customFinalDurationSeconds: null,
+      ...(tail ? { restitchTail: tail } : {})
+    }
+  });
+  const tailOf = (draft: Record<string, unknown>) =>
+    (draft.catalog as { restitchTail?: string } | undefined)?.restitchTail;
+
+  it.each([
+    ['none', undefined, 'video'],
+    ['a picture', 'image', 'image']
+  ])('a draft from defaults that name %s for the end gets it right', async (_what, saved, end) => {
+    const world = space({ endKind: 'video' });
+    world.setProfile(restitched(saved));
+    await world.send(
+      '2 запуски ProCaps на G2',
+      model({
+        reply: 'ok',
+        actions: [action({ offer: 'ProCaps', accounts: ['G2'], count: 2, base: 'offer_defaults' })]
+      })
+    );
+    const drafts = [...world.launches.values()];
+    expect(drafts).toHaveLength(2);
+    for (const launch of drafts) expect(tailOf(launch.draft)).toBe(end);
+    // One read for the whole message, and none when the end is already named.
+    expect(world.calls.filter(([name]) => name === 'get_effective_restitch_defaults')).toHaveLength(
+      saved ? 0 : 1
+    );
+  });
+
+  it('a copied row keeps the end it has', async () => {
+    const world = space({ endKind: 'video' });
+    const created = await world.send(
+      '1 запуск ProCaps на G2',
+      model({
+        reply: 'ok',
+        actions: [action({ offer: 'ProCaps', accounts: ['G2'], count: 1, base: 'offer_defaults' })]
+      })
+    );
+    const source = [...world.launches.values()][0]!;
+    // Saved before the end could be named: a picture.
+    source.draft = { ...source.draft, ...restitched() };
+    await world.send(
+      'скопіюй перший на G3',
+      model({
+        reply: 'ok',
+        actions: [
+          action({
+            offer: 'ProCaps',
+            accounts: ['G3'],
+            count: 1,
+            base: 'copy_of_row',
+            baseRow: 1
+          })
+        ]
+      }),
+      firstCard(created).id
+    );
+    const drafts = [...world.launches.values()];
+    expect(drafts).toHaveLength(2);
+    expect((drafts[1]!.draft.catalog as { restitchEnabled: boolean }).restitchEnabled).toBe(true);
+    expect(tailOf(drafts[1]!.draft)).toBeUndefined();
   });
 });

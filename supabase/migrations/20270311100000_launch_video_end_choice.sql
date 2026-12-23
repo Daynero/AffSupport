@@ -150,9 +150,9 @@ begin
        or strpos(substr(d, strpos(d, seam) + length(seam)), seam) > 0 then
       raise exception 'LAUNCH_DEFAULTS_TAIL_SEAM_MISSING';
     end if;
-    -- Only 'video' is ever stored; no key is the picture.
+    -- No key: the profile names no end.
     execute replace(d, seam,
-      $r$'videoPublication','restitchTail')) or (c ? 'restitchTail' and c->'restitchTail' is distinct from '"video"'::jsonb) or not private.launch_profile_catalog_video_valid(c)$r$);
+      $r$'videoPublication','restitchTail')) or (c ? 'restitchTail' and c->'restitchTail' not in ('"image"'::jsonb,'"video"'::jsonb)) or not private.launch_profile_catalog_video_valid(c)$r$);
   end if;
 end
 $defaults$;

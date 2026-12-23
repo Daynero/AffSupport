@@ -405,9 +405,9 @@ export function QuickCatalogs({
   // end kind; a Drive space has no video pool and always takes the picture.
   const spaceTail = useDefaultRestitchMode(teamId);
   const [tailChoice, setTailChoice] = useState<'image' | 'video' | null>(remembered.tail ?? null);
-  const tail: 'image' | 'video' = !isR2Space(teamId)
+  const tail: 'image' | 'video' | null = !isR2Space(teamId)
     ? 'image'
-    : (tailChoice ?? (defaults?.restitchTail === 'video' ? 'video' : spaceTail));
+    : (tailChoice ?? defaults?.restitchTail ?? spaceTail);
   // 077: who would re-stitch, known before Start instead of from the rows after it.
   const agentLock = useAgentLock();
   const executor = useRestitchExecutor(teamId, restitch);
@@ -544,7 +544,7 @@ export function QuickCatalogs({
   const shared: LaunchCatalogConfig = {
     productCount,
     restitchEnabled: restitch,
-    ...(restitch && tail === 'video' ? { restitchTail: 'video' as const } : {}),
+    ...(restitch && tail ? { restitchTail: tail } : {}),
     videoVariationCount: variationCount,
     catalogVideoProtocolVersion: 1,
     videoPublication: publication,
@@ -746,7 +746,8 @@ export function QuickCatalogs({
           catalogImageContractVersion: 3,
           catalogVideoProtocolVersion: 1,
           restitchEnabled: makeVariants,
-          ...(makeVariants && isR2Space(teamId) ? { restitchTail: tail } : {}),
+          // Not known yet: the server takes the person's own end.
+          ...(makeVariants && tail && isR2Space(teamId) ? { restitchTail: tail } : {}),
           videoVariationCount: makeVariants ? Math.max(variationCount, creatives.length) : 1,
           videoPublication: publication,
           ...updateChoice.requestKey({

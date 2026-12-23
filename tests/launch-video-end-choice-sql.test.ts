@@ -189,10 +189,11 @@ describe('after the migration', () => {
     ).rejects.toThrow('INVALID_INPUT');
   });
 
-  it('saves the choice for an offer, and only the one value there is', async () => {
+  it('saves the choice for an offer, and only the two there are', async () => {
     await saveProfile({ restitchTail: 'video' });
+    await saveProfile({ restitchTail: 'image' });
     await saveProfile({});
-    await expect(saveProfile({ restitchTail: 'image' })).rejects.toThrow('INVALID_INPUT');
+    await expect(saveProfile({ restitchTail: 'film' })).rejects.toThrow('INVALID_INPUT');
     await expect(saveProfile({ unknown: 1 })).rejects.toThrow('INVALID_INPUT');
   });
 

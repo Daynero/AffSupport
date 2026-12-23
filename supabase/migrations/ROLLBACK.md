@@ -7226,7 +7226,7 @@ begin
     $r$(settings-'updatedAt'-'updatedBy'-'builtin') is distinct from (base-'updatedAt'-'updatedBy'-'builtin')$r$);
   d := pg_get_functiondef('private.validate_launch_defaults_row()'::regprocedure);
   execute replace(d,
-    $s$'videoPublication','restitchTail')) or (c ? 'restitchTail' and c->'restitchTail' is distinct from '"video"'::jsonb) or not private.launch_profile_catalog_video_valid(c)$s$,
+    $s$'videoPublication','restitchTail')) or (c ? 'restitchTail' and c->'restitchTail' not in ('"image"'::jsonb,'"video"'::jsonb)) or not private.launch_profile_catalog_video_valid(c)$s$,
     $r$'videoPublication')) or not private.launch_profile_catalog_video_valid(c)$r$);
   d := pg_get_functiondef('private.effective_restitch_defaults_json(uuid,uuid,text)'::regprocedure);
   d := private.restitch_patch_once(d, 'p_actor uuid, p_end text)', 'p_actor uuid)');
