@@ -18,6 +18,7 @@ export function useExplorerReveal({
   explorer,
   currentFolderId,
   page,
+  held,
   onPreview,
   onQueryChange,
   onNotFound
@@ -27,6 +28,8 @@ export function useExplorerReveal({
   explorer: ReturnType<typeof useExplorer>;
   currentFolderId: string | null;
   page: ReturnType<typeof useFolderPage>;
+  /** Read, but not shown until the video they belong to has been read too. */
+  held?: ReadonlySet<string>;
   onPreview?: (material: TeamMaterialSummary) => void;
   onQueryChange: (patch: Partial<TeamRouteQuery>) => void;
   /** The address named a folder or a file the space no longer has; told once per address. */
@@ -62,7 +65,7 @@ export function useExplorerReveal({
       return;
     }
     if (currentFolderId !== (query.folderId ?? null) || page.loading) return;
-    if (!page.rows.some(row => row.id === revealItemId)) {
+    if (held?.has(revealItemId) || !page.rows.some(row => row.id === revealItemId)) {
       if (page.hasMore) void page.loadMore();
       // Every page is in and the file is not among them. A folder that failed to load, or one
       // shown through a kind filter, proves nothing about the file.
@@ -98,6 +101,7 @@ export function useExplorerReveal({
   }, [
     currentFolderId,
     explorer.nodes,
+    held,
     nodeOf,
     onPreview,
     onQueryChange,
