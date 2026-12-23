@@ -6853,3 +6853,18 @@ agent's `disconnect` already takes: the delegation's pending/running `process` o
 canceled at once instead of waiting for the agent. No data or contract changes. To go back: re-run
 the function body from `20261206100000_team_recovery_delegation.sql` as `create or replace function`
 with the same `revoke`/`grant` lines. Operations already canceled stay canceled, as after a disconnect.
+
+## 20270211100000, 20270211200000 — payments core, switched off (097)
+
+Adds `private.billing_providers|settings|invoices|payments|journal`, `space_tariffs.extra_storage_gb`,
+`tariff_payments.billing_payment_id`, the source `paid`, the event kinds `paid` / `refunded`, the
+`billing_*`, `service_billing_*` and `admin_*_billing_*` functions, the `soty-billing-expire` job and
+the trigger `space_tariffs_drop_unpaid_storage`. Re-creates `admin_record_tariff_payment` (the body moved
+to `private.record_tariff_payment`) and `private.space_capacity_bytes`.
+To stop new payments: `update private.billing_settings set enabled = false`. Money for invoices that
+exist is still processed; do not drop anything while an invoice is `open`, `processing` or `review`.
+To go back while no invoice exists: unschedule the job, drop the trigger and the new functions, re-run
+`admin_record_tariff_payment` from 20270201600000 and `space_capacity_bytes` from 20270201700000, drop
+`tariff_payments_billing_idx` and the two columns, re-create `tariff_payments_once_idx` without its
+`where`, restore the two checks, drop the tables. After a real payment leave everything in place: the
+rows are the record of money.
