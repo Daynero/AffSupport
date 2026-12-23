@@ -47,8 +47,15 @@ const AdminPage = adminPage.Component;
  * is the space screen and the workspace shell behind it — the shell is what
  * fills the screen, and arriving without it would crossfade into a skeleton.
  */
+const billingPage = recoverableLazy(
+  () => import('./billing/BillingPage'),
+  module => module.default
+);
+const BillingPage = billingPage.Component;
+
 registerRoutePreparer(path => {
   const pathname = path.split(/[?#]/u, 1)[0] ?? path;
+  if (pathname === '/billing') return billingPage.preload();
   const tool = toolByPath(pathname);
   if (tool) return tool.preload();
   if (pathname !== '/team' && !pathname.startsWith('/team/')) return;
@@ -142,6 +149,18 @@ function ProtectedApplication({ path, route }: { path: string; route: string }) 
     return <ToolDeck path={path} render={opened => <ToolRoute tool={opened} />} />;
   if (tool) return <ToolRoute tool={tool} />;
   if (path === '/account') return <AccountPage />;
+  if (path === '/billing')
+    return (
+      <Suspense
+        fallback={
+          <main className="page-container">
+            <RouteSkeleton variant="lobby" />
+          </main>
+        }
+      >
+        <BillingPage route={route} />
+      </Suspense>
+    );
   if (path === '/admin')
     return (
       <Suspense

@@ -91,6 +91,7 @@ describe('the route matrix', () => {
       '/account',
       '/admin',
       '/auth/callback',
+      '/billing',
       '/design',
       '/design/nav',
       '/design/update'

@@ -1367,11 +1367,15 @@ export const en = {
   publicFaqCellsA: 'Units for AI actions. The price is always on the button before you click.',
   publicFaqGetQ: 'How do I get a plan?',
   publicFaqGetA: 'Sign in, choose a plan and message us. We set it up.',
+  publicFaqGetPaidA:
+    'Sign in, choose a plan and pay by card or in USDT. The plan turns on by itself.',
   publicFaqEndsQ: 'What happens when the plan ends?',
   publicFaqEndsA:
     'The space works for 3 more days. Then it is paused. Files, tasks and members are kept.',
   publicFaqChangeQ: 'Can I change the plan?',
   publicFaqChangeA: 'Yes. Message us and we change it.',
+  publicFaqChangePaidA:
+    'Yes. A bigger plan starts at once and the days you have left are credited. A smaller one starts when the paid term ends.',
   publicFaqMembersQ: 'Do members pay?',
   publicFaqMembersA: 'No. The space owner pays. A member takes a seat.',
   publicFooterContact: 'Questions? Message us',

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, CircleAlert, Clock, RotateCcw } from 'lucide-react';
 import type { BillingInvoice } from '@video-compressor/shared';
 import type { BillingClient } from '../api/billing';
-import { Alert, Button, Spinner } from '../components/ui/index';
+import { Alert, Button, Link, Spinner } from '../components/ui/index';
 import { useI18n } from '../i18n';
 import { supportEmail } from '../lib/support';
 import { formatTariffDay } from '../team/tariffs/format';
@@ -157,12 +157,12 @@ export function InvoiceScreen({
 
   const usd = (cents: number) => money(language, cents);
   const write = (
-    <a
-      className="billing-link"
+    <Link
+      variant="standalone"
       href={`mailto:${supportEmail}?subject=${encodeURIComponent(`${t('billingInvoice')} ${invoice.id}`)}`}
     >
       {t('billingWrite')}
-    </a>
+    </Link>
   );
   const again = sameOrder(invoice);
   const orderAgain = () =>

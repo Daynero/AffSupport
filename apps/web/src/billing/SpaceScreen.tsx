@@ -55,14 +55,22 @@ export const renewal = (plan: BillingSubscription): BillingOrder => ({
 });
 
 /** «Мої простори»: every space has a plan of its own. */
-export function SpacesScreen({ overview, onGo }: { overview: Open; onGo: Go }) {
+export function SpacesScreen({
+  overview,
+  onGo,
+  onNewSpace
+}: {
+  overview: Open;
+  onGo: Go;
+  onNewSpace: () => void;
+}) {
   const { t, language } = useI18n();
   return (
     <>
       <div className="billing-head">
         <h1 className="billing-title">{t('billingSpaces')}</h1>
         {overview.waiting ? (
-          <Button onClick={() => onGo({ screen: 'home', space: null })} color="primary">
+          <Button color="primary" onClick={onNewSpace}>
             {t('billingCreateSpace')}
           </Button>
         ) : (
@@ -117,7 +125,8 @@ export function SpaceScreen({
   space,
   plan,
   client,
-  onGo
+  onGo,
+  onNewSpace
 }: {
   overview: Open;
   /** Null for a plan that waits for its space. */
@@ -125,6 +134,8 @@ export function SpaceScreen({
   plan: BillingSubscription;
   client: BillingClient;
   onGo: Go;
+  /** Where a space is made: a plan bought ahead of it is taken there. */
+  onNewSpace: () => void;
 }) {
   const { t, language } = useI18n();
   const id = space?.id ?? null;
@@ -154,7 +165,25 @@ export function SpaceScreen({
           {t('billingSpaces')}
         </Button>
       )}
-      <h1 className="billing-title">{space?.name ?? t('billingNewSpace')}</h1>
+      <div className="billing-head">
+        <h1 className="billing-title">{space?.name ?? t('billingNewSpace')}</h1>
+        {!space ? (
+          <Button color="primary" onClick={onNewSpace}>
+            {t('billingCreateSpace')}
+          </Button>
+        ) : (
+          overview.spaces.length === 1 &&
+          overview.maxSpaces > 1 && (
+            <Button
+              variant="ghost"
+              color="neutral"
+              onClick={() => onGo({ screen: 'plans', space: null })}
+            >
+              {t('billingAddSpace')}
+            </Button>
+          )
+        )}
+      </div>
       {ending && (
         <Alert color={plan.active ? 'warning' : 'error'} action={extend || undefined}>
           {plan.active

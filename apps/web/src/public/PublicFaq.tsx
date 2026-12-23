@@ -48,3 +48,12 @@ export const PRICING_FAQ: ReadonlyArray<FaqEntry> = [
   { id: 'change', question: 'publicFaqChangeQ', answer: 'publicFaqChangeA' },
   { id: 'members', question: 'publicFaqMembersQ', answer: 'publicFaqMembersA' }
 ];
+
+/** The same questions while a person pays by themselves (099). */
+export const PRICING_FAQ_PAID: ReadonlyArray<FaqEntry> = PRICING_FAQ.map(entry =>
+  entry.id === 'get'
+    ? { ...entry, answer: 'publicFaqGetPaidA' }
+    : entry.id === 'change'
+      ? { ...entry, answer: 'publicFaqChangePaidA' }
+      : entry
+);

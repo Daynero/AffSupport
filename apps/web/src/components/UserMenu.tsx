@@ -3,6 +3,7 @@ import {
   BookOpen,
   ChevronDown,
   CircleUserRound,
+  CreditCard,
   Gift,
   KeyRound,
   Languages,
@@ -137,6 +138,17 @@ export function UserMenu() {
       trailing: here('/account') ? hereMark : undefined,
       onSelect: () => navigateTo('/account')
     },
+    ...(referralUi
+      ? [
+          {
+            id: 'billing',
+            label: t('billingPlan'),
+            icon: icon(CreditCard),
+            trailing: here('/billing') ? hereMark : undefined,
+            onSelect: () => navigateTo('/billing')
+          } satisfies MenuEntry
+        ]
+      : []),
     // The page of keys saved in Soty has no tile any more; whoever has some finds it here.
     ...(savedKeys
       ? [

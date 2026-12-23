@@ -1,0 +1,251 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import BillingPage from '../apps/web/src/billing/BillingPage';
+import { billingRoute } from '../apps/web/src/billing/route';
+import {
+  BILLING_SPACE,
+  billingInvoice,
+  billingOverview,
+  billingSubscription,
+  fakeBilling,
+  type FakeBilling
+} from './fixtures/billing';
+
+vi.mock('../apps/web/src/team/tariffs/PromoCodeRow', () => ({
+  PromoCodeRow: () => <div data-testid="promo" />
+}));
+
+const ORDER = billingRoute({
+  screen: 'order',
+  space: BILLING_SPACE,
+  order: { kind: 'plan', planCode: 'solo', buyers: 1, helpers: 0, storageGb: 0, period: 'month' }
+});
+
+/** The page under the real address bar: `navigateTo` moves it, as in the product. */
+function Page({ client }: { client: FakeBilling }) {
+  const [route, setRoute] = React.useState(location.pathname + location.search);
+  React.useEffect(() => {
+    const moved = () => setRoute(location.pathname + location.search);
+    window.addEventListener('popstate', moved);
+    window.addEventListener('wishly-navigation', moved);
+    return () => {
+      window.removeEventListener('popstate', moved);
+      window.removeEventListener('wishly-navigation', moved);
+    };
+  }, []);
+  return <BillingPage route={route} client={client} />;
+}
+const open = (client: FakeBilling, route: string) => {
+  history.replaceState(null, '', route);
+  return render(<Page client={client} />);
+};
+const address = () => location.pathname + location.search;
+
+beforeEach(() => {
+  localStorage.setItem('language', 'uk');
+  sessionStorage.clear();
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('choosing a plan', () => {
+  it('counts the price from the list and carries the choice to the order', async () => {
+    const client = fakeBilling();
+    open(client, '/billing');
+    const lead = await screen.findByRole('button', { name: /Команда/u, pressed: false });
+    fireEvent.click(lead);
+    const more = screen.getByRole('button', { name: 'Більше помічників' });
+    fireEvent.click(more);
+    fireEvent.click(screen.getByRole('button', { name: /^Далі/u }));
+    await waitFor(() => expect(address()).toContain('plan=lead'));
+    expect(address()).toContain('helpers=1');
+    expect(await screen.findByRole('heading', { name: 'Оплата' })).toBeTruthy();
+  });
+
+  it('says the storage in gigabytes, not as a place on the slider', async () => {
+    open(fakeBilling(), '/billing');
+    fireEvent.click(await screen.findByRole('button', { name: 'Більше сховища' }));
+    await waitFor(() =>
+      expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toBe('10 ГБ')
+    );
+  });
+
+  it('sells nothing while paying is closed', async () => {
+    open(fakeBilling({ enabled: false }), '/billing');
+    expect(await screen.findByText('Оплата зараз недоступна.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Далі/u })).toBeNull();
+  });
+});
+
+describe('the first screen', () => {
+  const second = { id: '33333333-3333-4333-8333-333333333333', name: 'Rara', subscription: null };
+  const paid = { id: BILLING_SPACE, name: 'Goor', subscription: billingSubscription() };
+
+  it('is the only space itself', async () => {
+    open(fakeBilling(billingOverview({ spaces: [paid], maxSpaces: 5 })), '/billing');
+    expect(await screen.findByRole('heading', { name: 'Goor' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Додати простір' }));
+    expect(address()).toBe('/billing?new=1');
+  });
+
+  it('is the list when there are several', async () => {
+    open(fakeBilling(billingOverview({ spaces: [paid, second], maxSpaces: 5 })), '/billing');
+    expect(await screen.findByRole('heading', { name: 'Мої простори' })).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Тариф' })[1]!);
+    expect(address()).toContain(`space=${second.id}`);
+  });
+
+  it('leads a plan bought ahead to the place a space is made in', async () => {
+    const waiting = billingSubscription();
+    for (const spaces of [[], [paid]]) {
+      open(fakeBilling(billingOverview({ spaces, waiting, maxSpaces: 5 })), '/billing');
+      fireEvent.click(await screen.findByRole('button', { name: 'Створити простір' }));
+      expect(address()).toBe('/team?all=1');
+      cleanup();
+    }
+  });
+});
+
+describe('the order', () => {
+  it('makes one invoice of two presses', async () => {
+    const client = fakeBilling();
+    open(client, ORDER);
+    const pay = await screen.findByRole('button', { name: /^Оплатити/u });
+    fireEvent.click(pay);
+    fireEvent.click(pay);
+    await waitFor(() => expect(address()).toContain('invoice='));
+    expect(client.requests).toHaveLength(1);
+    expect(client.invoices.size).toBe(1);
+  });
+
+  it('asks again under the same id after an answer that did not come', async () => {
+    const client = fakeBilling();
+    const create = client.create;
+    let lost = true;
+    client.create = async request => {
+      const reply = await create(request);
+      if (lost) {
+        lost = false;
+        throw new Error('network');
+      }
+      return reply;
+    };
+    open(client, ORDER);
+    fireEvent.click(await screen.findByRole('button', { name: /^Оплатити/u }));
+    expect(await screen.findByText('Не вдалося. Спробуйте ще раз.')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: /^Оплатити/u }));
+    await waitFor(() => expect(address()).toContain('invoice='));
+    expect(new Set(client.requests.map(request => request.requestId)).size).toBe(1);
+    expect(client.invoices.size).toBe(1);
+  });
+
+  it('shows the new price before it takes it', async () => {
+    const client = fakeBilling();
+    const { create, quote } = client;
+    let price = 2000;
+    client.quote = async (space, order) => {
+      const reply = await quote(space, order);
+      return reply.ok ? { ...reply, priceCents: price, amountCents: price } : reply;
+    };
+    client.create = async request => {
+      if (request.expectedCents !== 2500) {
+        price = 2500;
+        return { ok: false, code: 'PRICE_CHANGED', amountCents: 2500 };
+      }
+      return create(request);
+    };
+    open(client, ORDER);
+    fireEvent.click(await screen.findByRole('button', { name: 'Оплатити $20' }));
+    expect(await screen.findByText('Ціна змінилася. Перевірте суму.')).toBeTruthy();
+    expect(address()).toBe(ORDER);
+    fireEvent.click(await screen.findByRole('button', { name: 'Оплатити $25' }));
+    await waitFor(() => expect(address()).toContain('invoice='));
+    expect(client.requests.at(-1)?.expectedCents).toBe(2500);
+  });
+
+  it('asks for a friend’s code at the first payment only', async () => {
+    open(fakeBilling(), ORDER);
+    expect(await screen.findByTestId('promo')).toBeTruthy();
+    cleanup();
+    open(
+      fakeBilling(
+        billingOverview({
+          spaces: [{ id: BILLING_SPACE, name: 'Goor', subscription: billingSubscription() }]
+        })
+      ),
+      ORDER
+    );
+    await screen.findByRole('button', { name: /^Оплатити/u });
+    expect(screen.queryByTestId('promo')).toBeNull();
+  });
+
+  it('offers crypto only from its least sum', async () => {
+    open(
+      fakeBilling(),
+      billingRoute({ screen: 'order', space: BILLING_SPACE, order: { kind: 'cells', cells: 500 } })
+    );
+    const crypto = await screen.findByRole('radio', { name: /USDT/u });
+    expect((crypto as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByText('Від $10')).toBeTruthy();
+  });
+});
+
+describe('the invoice', () => {
+  const place = (id: string) => billingRoute({ screen: 'invoice', invoice: id, transaction: null });
+
+  it('turns to «paid» in every tab it is open in', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const client = fakeBilling();
+    const invoice = billingInvoice({ checkoutUrl: 'https://pay.example/1' });
+    client.invoices.set(invoice.id, invoice);
+    const first = open(client, place(invoice.id));
+    const second = render(<Page client={client} />);
+    for (const tab of [first, second])
+      expect(await within(tab.container).findByText('Рахунок чекає')).toBeTruthy();
+    client.set(invoice.id, { status: 'paid', paidAt: new Date().toISOString() });
+    await act(() => vi.advanceTimersByTimeAsync(2_100));
+    for (const tab of [first, second])
+      expect(within(tab.container).getByText('Сплачено $20')).toBeTruthy();
+  });
+
+  it('says «checking» to a person who came back from the page they paid on', async () => {
+    const client = fakeBilling();
+    const invoice = billingInvoice({ checkoutUrl: 'https://pay.example/1' });
+    client.invoices.set(invoice.id, invoice);
+    sessionStorage.setItem('soty.billing.sent.v1', invoice.id);
+    open(client, place(invoice.id));
+    expect(await screen.findByRole('heading', { name: 'Перевіряємо оплату' })).toBeTruthy();
+  });
+
+  it('shows the money when it came before the cancel did', async () => {
+    const client = fakeBilling();
+    const invoice = billingInvoice({ checkoutUrl: 'https://pay.example/1' });
+    client.invoices.set(invoice.id, invoice);
+    open(client, place(invoice.id));
+    const cancel = await screen.findByRole('button', { name: 'Скасувати рахунок' });
+    client.set(invoice.id, { status: 'paid', paidAt: new Date().toISOString() });
+    fireEvent.click(cancel);
+    expect(await screen.findByText('Сплачено $20')).toBeTruthy();
+    expect(address()).toBe(place(invoice.id));
+  });
+
+  it('names what is still to pay when less has come', async () => {
+    const client = fakeBilling();
+    const invoice = billingInvoice({
+      status: 'review',
+      underpaid: true,
+      method: 'crypto',
+      receivedCents: 1500,
+      checkoutUrl: 'https://pay.example/1'
+    });
+    client.invoices.set(invoice.id, invoice);
+    open(client, place(invoice.id));
+    expect(await screen.findByText('$15 із $20')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Доплатити $5' })).toBeTruthy();
+  });
+});

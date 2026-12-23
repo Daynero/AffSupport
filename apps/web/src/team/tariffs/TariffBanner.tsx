@@ -114,6 +114,8 @@ export function TariffBanner({ teamId }: { teamId: string }) {
             message={t('tariffMessageRenew', { plan, email })}
             subject={t('tariffMessageSubject')}
             label={t('tariffBannerRenew')}
+            buy={team?.tariff.isOwner ? { screen: 'home', space: teamId } : null}
+            buyLabel="tariffBannerRenew"
             size="sm"
             icon={false}
             color="neutral"

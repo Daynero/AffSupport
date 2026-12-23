@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import {
   billingMonthCents,
@@ -27,6 +27,7 @@ import {
   Slider
 } from '../components/ui/index';
 import { useI18n } from '../i18n';
+import { moveFromPlaces, rememberPlaces } from '../lib/layout-move';
 import { formatTariffDay } from '../team/tariffs/format';
 import { counted, money, planTitle, refusalKey, storageText } from './format';
 import type { BillingOrder } from './route';
@@ -56,12 +57,18 @@ function startingDraft(plan: BillingPlanPrice, current: BillingSubscription | nu
  * plan is worth is asked of the server.
  */
 export function PlanChooser({
+  asked,
+  heading = true,
   catalog,
   current,
   space,
   client,
   onNext
 }: {
+  /** The plan the person came for, from an entry that named one. */
+  asked?: string;
+  /** Off where the page has said what this is. */
+  heading?: boolean;
   catalog: BillingCatalog;
   current: BillingSubscription | null;
   space: string | null;
@@ -71,9 +78,9 @@ export function PlanChooser({
   const { t, language } = useI18n();
   const [period, setPeriod] = useState<BillingPeriod>('month');
   const [chosen, setChosen] = useState(() =>
-    current && billingPlan(catalog, current.planCode)
-      ? current.planCode
-      : (billingPlan(catalog, RECOMMENDED) ?? catalog.plans[0])?.code
+    [asked, current?.planCode, RECOMMENDED, catalog.plans[0]?.code].find(
+      code => code !== undefined && billingPlan(catalog, code)
+    )
   );
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const draftOf = (plan: BillingPlanPrice) => drafts[plan.code] ?? startingDraft(plan, current);
@@ -96,6 +103,16 @@ export function PlanChooser({
     [plan, draft?.buyers, draft?.helpers, draft?.storageGb, period]
   );
 
+  const plans = useRef<HTMLDivElement>(null);
+  const choose = (code: string) => {
+    if (code === chosen) return;
+    rememberPlaces(plans.current, '.billing-plan');
+    setChosen(code);
+  };
+  useLayoutEffect(() => {
+    moveFromPlaces(plans.current);
+  }, [chosen]);
+
   const quote = useQuote(client, space, current ? order : null);
   const gross = order && order.kind === 'plan' ? billingPriceCents(catalog, order, period) : null;
   const sum = quote?.ok ? quote.amountCents : gross;
@@ -108,7 +125,8 @@ export function PlanChooser({
 
   return (
     <div className="billing-chooser">
-      <div className="billing-bar">
+      <div className="billing-head">
+        {heading && <h1 className="billing-title">{t('billingPlan')}</h1>}
         <SegmentedControl<BillingPeriod>
           label={t('billingPeriod')}
           value={period}
@@ -131,7 +149,8 @@ export function PlanChooser({
           ]}
         />
       </div>
-      <div className="billing-plans">
+      {/* The cards travel to their new places; a copy dissolving over them would hide that. */}
+      <div ref={plans} className="billing-plans" data-crossfade="off">
         {catalog.plans.map(item => (
           <PlanCard
             key={item.code}
@@ -142,7 +161,7 @@ export function PlanChooser({
             selected={item.code === chosen}
             current={current?.planCode === item.code ? current : null}
             recommended={!current && item.code === RECOMMENDED}
-            onSelect={() => setChosen(item.code)}
+            onSelect={() => choose(item.code)}
             onDraft={next => setDrafts(all => ({ ...all, [item.code]: next }))}
           />
         ))}
@@ -386,6 +405,7 @@ function PlanCard({
                   max={points.length - 1}
                   step={1}
                   value={point}
+                  valueText={storageText(language, draft.storageGb)}
                   onChange={setPoint}
                 />
                 <p className={`billing-saving${saving > 0 ? ' is-on' : ''}`}>

@@ -67,6 +67,7 @@ export default function BillingPage({
     load();
     void refreshTeams?.();
   }, [load, refreshTeams]);
+  const newSpace = () => navigateTo(NEW_SPACE);
   const started = (invoice: BillingInvoice) => {
     // The order's place in history becomes the invoice: «Назад» from the provider lands on it.
     go({ screen: 'invoice', invoice: invoice.id, transaction: null }, true);
@@ -110,11 +111,16 @@ export default function BillingPage({
       );
     if (!overview.enabled) return <Alert color="neutral">{t('billingRefusedOff')}</Alert>;
 
-    const space = place.space
+    const named = place.space
       ? (overview.spaces.find(item => item.id === place.space) ?? null)
       : null;
     // A space that is not the person's own, or is gone.
-    if (place.space && !space) return <Alert color="warning">{t('billingRefusedSpace')}</Alert>;
+    if (place.space && !named) return <Alert color="warning">{t('billingRefusedSpace')}</Alert>;
+    // A person with one space has nothing to choose between. A plan chosen before a space was
+    // named — on the pricing page — is for the one that has none.
+    const bare = overview.waiting ? [] : overview.spaces.filter(item => !item.subscription);
+    const offered = place.screen === 'home' && !overview.waiting ? overview.spaces : bare;
+    const space = named ?? (offered.length === 1 ? offered[0]! : null);
     const plan = space ? space.subscription : overview.waiting;
 
     if (place.screen === 'order')
@@ -122,13 +128,13 @@ export default function BillingPage({
         <OrderScreen
           key={billingRoute(place)}
           overview={overview}
-          space={place.space}
+          space={space?.id ?? null}
           order={place.order}
           client={client}
           onBack={() =>
             go({
               screen: place.order.kind === 'plan' ? 'plans' : 'home',
-              space: place.space
+              space: space?.id ?? null
             })
           }
           onInvoice={started}
@@ -136,24 +142,24 @@ export default function BillingPage({
         />
       );
 
+    if (place.screen === 'plans' && !space && bare.length > 1)
+      return <SpacesScreen overview={overview} onGo={go} onNewSpace={newSpace} />;
+
     if (place.screen === 'home') {
       if (space && plan)
         return (
-          <SpaceScreen overview={overview} space={space} plan={plan} client={client} onGo={go} />
+          <SpaceScreen
+            overview={overview}
+            space={space}
+            plan={plan}
+            client={client}
+            onGo={go}
+            onNewSpace={newSpace}
+          />
         );
       if (!space) {
-        const only = overview.spaces.length === 1 ? overview.spaces[0]! : null;
-        if (only?.subscription && !overview.waiting && overview.maxSpaces <= 1)
-          return (
-            <SpaceScreen
-              overview={overview}
-              space={only}
-              plan={only.subscription}
-              client={client}
-              onGo={go}
-            />
-          );
-        if (overview.spaces.length > 0) return <SpacesScreen overview={overview} onGo={go} />;
+        if (overview.spaces.length > 0)
+          return <SpacesScreen overview={overview} onGo={go} onNewSpace={newSpace} />;
         if (overview.waiting)
           return (
             <SpaceScreen
@@ -162,22 +168,21 @@ export default function BillingPage({
               plan={overview.waiting}
               client={client}
               onGo={go}
+              onNewSpace={newSpace}
             />
           );
       }
     }
     return (
-      <>
-        <h1 className="billing-title">{t('billingPlan')}</h1>
-        <PlanChooser
-          key={place.space ?? 'new'}
-          catalog={overview.catalog}
-          current={plan}
-          space={place.space}
-          client={client}
-          onNext={order => go({ screen: 'order', space: place.space, order })}
-        />
-      </>
+      <PlanChooser
+        key={space?.id ?? 'new'}
+        asked={place.screen === 'plans' ? place.plan : undefined}
+        catalog={overview.catalog}
+        current={plan}
+        space={space?.id ?? null}
+        client={client}
+        onNext={order => go({ screen: 'order', space: space?.id ?? null, order })}
+      />
     );
   }
 }

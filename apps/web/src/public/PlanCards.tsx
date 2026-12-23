@@ -17,6 +17,7 @@ import {
 } from '../lib/tariff-plans';
 import { ReferralBanner } from '../components/ReferralBanner';
 import { PricingCode } from './PricingCode';
+import { planFromUsd, useBillingCatalog } from '../lib/billing-open';
 import { useReferralUi } from '../lib/referral-flag';
 
 /** Where a person who already has a session goes to ask for a plan: the lobby of their spaces. */
@@ -42,6 +43,7 @@ const perSeat = (plan: TariffPlanSpec) => plan.seatsIncluded > 1;
 /** Three short cards for the home page: name, price, storage, cells. */
 export function PlanCardsCompact() {
   const { t, language } = useI18n();
+  const catalog = useBillingCatalog();
   const usd = (amount: number) => formatUsd(language, amount);
   return (
     <ul className="public-plans">
@@ -59,7 +61,9 @@ export function PlanCardsCompact() {
             )}
           </div>
           <p className="public-plan-price">
-            {usd(plan.priceMonthUsd)} <small>{t('publicPricePerMonth')}</small>
+            {catalog && perSeat(plan) && <small>{t('tariffShowcaseFrom')} </small>}
+            {usd(planFromUsd(catalog, plan.code) ?? plan.priceMonthUsd)}{' '}
+            <small>{t('publicPricePerMonth')}</small>
           </p>
           <p>
             {t(perSeat(plan) ? 'publicPlanStorageEach' : 'publicPlanStorage', {

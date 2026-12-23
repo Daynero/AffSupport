@@ -1,5 +1,10 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { parseBillingOpen, type BillingCatalog } from '@video-compressor/shared';
+import {
+  billingMonthCents,
+  billingPlan,
+  parseBillingOpen,
+  type BillingCatalog
+} from '@video-compressor/shared';
 
 /**
  * Whether paying is open (099), from the one switch on the server — `billing_open()`. The payment
@@ -74,6 +79,19 @@ export function useBillingCatalog(): BillingCatalog | null {
     current,
     () => null
   );
+}
+
+/** Dollars a month a plan is sold from; null while the list has no such plan. */
+export function planFromUsd(list: BillingCatalog | null, code: string): number | null {
+  const plan = list && billingPlan(list, code);
+  if (!plan) return null;
+  const cents = billingMonthCents(list, {
+    planCode: code,
+    buyers: plan.buyersMin,
+    helpers: 0,
+    storageGb: 0
+  });
+  return cents === null ? null : cents / 100;
 }
 
 export const useBillingOpen = (): boolean => useBillingCatalog() !== null;

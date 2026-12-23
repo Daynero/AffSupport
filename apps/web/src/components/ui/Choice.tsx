@@ -3,7 +3,7 @@ import { Slider as HeroSlider } from '@heroui/react/slider';
 import { Switch as HeroSwitch } from '@heroui/react/switch';
 import { ToggleButton } from '@heroui/react/toggle-button';
 import { ToggleButtonGroup } from '@heroui/react/toggle-button-group';
-import { useId, useRef, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { heroSize, uiClasses, useNativeAttributes, type UiSize } from './types';
 
 /**
@@ -396,6 +396,8 @@ export interface SliderProps {
   onKeyDown?: (event: React.KeyboardEvent<HTMLDivElement>) => void;
   /** How the value is spoken (`aria-valuetext`): `{ style: 'unit', unit: 'percent' }` reads 50 as "50%". */
   formatOptions?: Intl.NumberFormatOptions;
+  /** The spoken value in words, for a slider whose steps are places in a list (099: gigabytes). */
+  valueText?: string;
   className?: string;
   'aria-label'?: string;
   'aria-labelledby'?: string;
@@ -417,12 +419,20 @@ export function Slider({
   onRangeChangeEnd,
   onKeyDown,
   formatOptions,
+  valueText,
   className,
   ...props
 }: SliderProps) {
+  const root = useRef<HTMLDivElement>(null);
+  // The library words the value itself and takes no other: its input is told after it has spoken.
+  useLayoutEffect(() => {
+    if (valueText !== undefined)
+      root.current?.querySelector('input')?.setAttribute('aria-valuetext', valueText);
+  }, [valueText, value]);
   const slider = (
     <HeroSlider
       {...props}
+      ref={root}
       formatOptions={formatOptions}
       value={rangeValue ? [...rangeValue] : value}
       defaultValue={defaultValue}

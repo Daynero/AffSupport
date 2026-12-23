@@ -59,12 +59,245 @@
   font-variant-numeric: tabular-nums;
 }
 
+.billing-row > dt,
+.billing-line-name {
+  min-width: 0;
+}
+
+.billing-row small,
+.billing-line-name small {
+  display: block;
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-body);
+}
+
+.billing-gain {
+  color: var(--color-success-text);
+  font-style: normal;
+  font-weight: var(--weight-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.billing-warning {
+  margin: 0;
+  color: var(--color-warning-text);
+}
+
+.billing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.billing-back {
+  justify-self: start;
+}
+
 .billing-plans,
 .billing-order,
-.billing-add {
+.billing-add,
+.billing-chooser {
   display: grid;
   gap: var(--space-4);
   align-items: start;
+}
+
+.billing-chooser {
+  gap: var(--space-5);
+}
+
+/* --- The plans ---------------------------------------------------------------------------- */
+
+.billing-plan {
+  position: relative;
+  gap: var(--space-4);
+  padding: var(--space-6);
+  cursor: pointer;
+  transition:
+    border-color var(--dur-control) var(--ease-standard),
+    box-shadow var(--dur-control) var(--ease-standard);
+}
+
+.billing-plan:hover {
+  border-color: var(--color-neutral-border-strong);
+}
+
+/* The second pixel of the outline is a shadow: the card keeps its size when it is chosen. */
+.billing-plan.is-chosen {
+  border-color: var(--color-primary-solid);
+  box-shadow: inset 0 0 0 1px var(--color-primary-solid);
+  cursor: default;
+}
+
+/* The name and the price are the button; the card around it answers to the pointer as well. */
+.ui-button.billing-pick {
+  height: auto;
+  min-height: 0;
+  justify-content: flex-start;
+  padding: 0;
+  background: none;
+  color: inherit;
+  text-align: start;
+}
+
+.billing-pick-body {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.billing-plan-name {
+  font-size: var(--text-section);
+  font-weight: var(--weight-heading);
+}
+
+.billing-price,
+.billing-sum {
+  margin: 0;
+  font-size: var(--text-display);
+  font-weight: var(--weight-heading);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-heading);
+}
+
+.billing-price small {
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-label);
+  font-weight: var(--weight-body);
+}
+
+.billing-plan-tag {
+  position: absolute;
+  inset-block-start: var(--space-5);
+  inset-inline-end: var(--space-5);
+}
+
+.billing-plan .billing-facts {
+  gap: var(--space-2);
+  color: var(--color-neutral-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.billing-calc-body {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-neutral-border);
+}
+
+.billing-line {
+  flex-wrap: nowrap;
+}
+
+.billing-stepper {
+  display: grid;
+  flex: none;
+  grid-template-columns: auto minmax(72px, auto) auto;
+  align-items: center;
+}
+
+.billing-stepper-value {
+  font-weight: var(--weight-label);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* Its line is always there: the discount shows up in it and nothing below moves. */
+.billing-saving {
+  justify-self: end;
+  margin: 0;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--color-success-soft);
+  color: var(--color-success-text);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-label);
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  visibility: hidden;
+  scale: 0.9;
+  transition:
+    opacity var(--dur-control) var(--ease-standard),
+    scale var(--dur-control) var(--ease-standard),
+    visibility var(--dur-control);
+}
+
+.billing-saving.is-on {
+  opacity: 1;
+  visibility: visible;
+  scale: 1;
+}
+
+.billing-foot {
+  justify-content: flex-end;
+}
+
+.billing-foot-note {
+  margin: 0;
+  color: var(--color-neutral-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- The order ---------------------------------------------------------------------------- */
+
+.billing-order-main,
+.billing-order-side {
+  gap: var(--space-5);
+  padding: var(--space-6);
+}
+
+.billing-total {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-neutral-border);
+  font-size: var(--text-section);
+  font-weight: var(--weight-heading);
+  font-variant-numeric: tabular-nums;
+}
+
+.billing-methods .ui-radio {
+  align-items: center;
+  padding: var(--space-3) var(--space-4);
+}
+
+/* --- The invoice -------------------------------------------------------------------------- */
+
+.billing-state {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-4);
+  max-width: 460px;
+  margin: calc(var(--space-6) * 2) auto;
+  text-align: center;
+}
+
+.billing-state > p {
+  margin: 0;
+}
+
+.billing-mark {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-full);
+  background: var(--color-secondary-soft);
+  color: var(--color-secondary-text);
+  animation: ui-surface-in var(--motion-spring) var(--ease-spring) both;
+}
+
+.billing-mark.is-success {
+  background: var(--color-success-soft);
+  color: var(--color-success-text);
+}
+
+.billing-mark.is-warning {
+  background: var(--color-warning-soft);
+  color: var(--color-warning-text);
+}
+
+.billing-mark.is-error {
+  background: var(--color-error-soft);
+  color: var(--color-error-text);
 }
 
 @media (min-width: 1024px) {
@@ -72,8 +305,21 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
+  /* The chosen plan has counters in it and takes the room for them. */
+  .billing-plans:has(> :nth-child(1).is-chosen) {
+    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .billing-plans:has(> :nth-child(2).is-chosen) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr) minmax(0, 1fr);
+  }
+
+  .billing-plans:has(> :nth-child(3).is-chosen) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.45fr);
+  }
+
   .billing-order {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) 360px;
   }
 
   .billing-add {
@@ -81,11 +327,19 @@
   }
 }
 
-.billing-state {
-  display: grid;
-  justify-items: center;
-  gap: var(--space-4);
-  max-width: 400px;
-  margin: calc(var(--space-6) * 2) auto;
-  text-align: center;
+/* A phone: the sum and its button stay at hand while the plans scroll under them. */
+@media (max-width: 640px) {
+  .billing-plan,
+  .billing-order-main,
+  .billing-order-side {
+    padding: var(--space-5);
+  }
+
+  .billing-methods.ui-radio-group--cards {
+    grid-auto-flow: row;
+  }
+
+  .billing-foot > .ui-button {
+    width: 100%;
+  }
 }

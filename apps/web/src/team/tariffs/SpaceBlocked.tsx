@@ -100,6 +100,8 @@ export function SpaceBlocked({
             <>
               <ContactAdminButton
                 contact={contact}
+                buy={{ screen: 'home', space: team.teamId }}
+                buyLabel="billingExtend"
                 message={
                   plan
                     ? t('tariffMessageRenew', { plan, email })
