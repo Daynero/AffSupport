@@ -57,7 +57,7 @@ function client(overrides: Partial<TaskEditorClient> = {}) {
     updateTask: vi.fn(async () => task()),
     detachTaskMaterial: vi.fn(async () => true),
     attachTaskMaterials: vi.fn(async ({ materialIds }: { materialIds: string[] }) => ({
-      attached: materialIds.map(materialId => ({ materialId, position: 0 })),
+      attached: materialIds,
       alreadyAttached: [],
       rejected: []
     })),
@@ -221,7 +221,7 @@ describe('files dropped on a task', () => {
       attachTaskMaterials: vi.fn(async ({ materialIds }: { materialIds: string[] }) => {
         await new Promise<void>(resolve => (link = resolve));
         return {
-          attached: materialIds.map(materialId => ({ materialId, position: 0 })),
+          attached: materialIds,
           alreadyAttached: [],
           rejected: []
         };
@@ -248,7 +248,7 @@ describe('files dropped on a task', () => {
   it('takes the upload’s tile away when the link is not written, and goes on', async () => {
     const attachTaskMaterials = vi
       .fn(async ({ materialIds }: { materialIds: string[] }) => ({
-        attached: materialIds.map(materialId => ({ materialId, position: 0 })),
+        attached: materialIds,
         alreadyAttached: [],
         rejected: []
       }))
