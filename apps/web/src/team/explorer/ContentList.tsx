@@ -194,7 +194,10 @@ export function ContentList({
         />
       )}
       <Reveal
-        busy={page.loading && page.rows.length === 0}
+        busy={
+          (page.loading && page.rows.length === 0) ||
+          (rows.length === 0 && page.hasMore && !page.error)
+        }
         placeholder={
           placeholderCount(expectedCount, 4) > 0 && (
             <LoadingState

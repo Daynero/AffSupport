@@ -18,6 +18,7 @@ export function useExplorerReveal({
   explorer,
   currentFolderId,
   page,
+  held,
   onPreview,
   onQueryChange
 }: {
@@ -26,6 +27,8 @@ export function useExplorerReveal({
   explorer: ReturnType<typeof useExplorer>;
   currentFolderId: string | null;
   page: ReturnType<typeof useFolderPage>;
+  /** Read, but not shown until the video they belong to has been read too. */
+  held?: ReadonlySet<string>;
   onPreview?: (material: TeamMaterialSummary) => void;
   onQueryChange: (patch: Partial<TeamRouteQuery>) => void;
 }) {
@@ -49,7 +52,7 @@ export function useExplorerReveal({
       return;
     }
     if (currentFolderId !== (query.folderId ?? null) || page.loading) return;
-    if (!page.rows.some(row => row.id === revealItemId)) {
+    if (held?.has(revealItemId) || !page.rows.some(row => row.id === revealItemId)) {
       if (page.hasMore) void page.loadMore();
       return;
     }
@@ -69,6 +72,7 @@ export function useExplorerReveal({
   }, [
     currentFolderId,
     explorer.nodes,
+    held,
     nodeOf,
     onPreview,
     onQueryChange,

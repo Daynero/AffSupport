@@ -1,0 +1,269 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { FolderPage, TeamMaterialRow, TeamMaterialRowKind } from '@video-compressor/shared';
+import { useCompanionFold } from '../apps/web/src/team/explorer/useCompanionFold';
+import { useFolderPage, type FolderPageClient } from '../apps/web/src/team/explorer/useFolderPage';
+import { useExplorerReveal } from '../apps/web/src/team/explorer/useExplorerReveal';
+import { ContentGrid } from '../apps/web/src/team/explorer/ContentGrid';
+import { ExplorerProvider } from '../apps/web/src/team/explorer/ExplorerProvider';
+
+/**
+ * A folder is read a hundred files at a time, sorted by name, and `X_v2_catalog` sorts before
+ * `X.mp4`: at the page boundary a video's catalogs arrived without the video and stood in the
+ * folder as files of their own until somebody scrolled far enough (prod 1.8.5, 2026-12-23).
+ */
+
+const row = (id: string, name: string, patch: Partial<TeamMaterialRow> = {}): TeamMaterialRow =>
+  ({
+    id,
+    teamId: 'team-1',
+    name,
+    category: 'video',
+    mimeType: 'video/mp4',
+    fileExtension: 'mp4',
+    sizeBytes: 1000,
+    kind: 'video',
+    driveFileId: `drive-${id}`,
+    parentFolderId: 'folder-1',
+    modifiedAt: '2026-09-17T10:00:00.000Z',
+    driveVersion: '1',
+    previewState: 'ready',
+    thumbnailReady: false,
+    ...patch
+  }) as TeamMaterialRow;
+
+const catalog = (id: string, name: string, of: string): TeamMaterialRow =>
+  ({
+    ...row(id, name, { kind: 'document', category: 'document' }),
+    companionOf: of,
+    companionKind: 'product_catalog'
+  }) as TeamMaterialRow;
+
+const fillers = (count: number, from = 0) =>
+  Array.from({ length: count }, (_, i) => row(`f${from + i}`, `a${from + i}.mp4`));
+
+/** Pages in the order given, the way the server's keyset walk hands them out. */
+function paged(files: TeamMaterialRow[], failFrom = Number.POSITIVE_INFINITY) {
+  const requests: number[] = [];
+  const client: FolderPageClient = {
+    listFolderPage: async (_team, input) => {
+      const start = input.after ? Number(input.after.id) : 0;
+      const limit = input.limit ?? 100;
+      requests.push(start / limit + 1);
+      if (start / limit + 1 >= failFrom) throw new Error('offline');
+      const end = start + limit;
+      return {
+        rows: files.slice(start, end),
+        total: files.length,
+        next: end < files.length ? { sortKey: `1|${files[end - 1]!.name}`, id: String(end) } : null
+      } as FolderPage;
+    }
+  };
+  return { client, requests };
+}
+
+const frames: { names: string[]; counts: Record<string, number> }[] = [];
+
+function Folder({
+  client,
+  kinds = []
+}: {
+  client: FolderPageClient;
+  kinds?: TeamMaterialRowKind[];
+}) {
+  const page = useFolderPage({
+    teamId: 'team-1',
+    client,
+    parentFolderId: 'folder-1',
+    ...(kinds.length ? { kinds } : {})
+  });
+  const { folded } = useCompanionFold(page.rows, 'grid', 'folder-1', page, kinds);
+  frames.push({
+    names: folded.rows.map(item => item.name),
+    counts: Object.fromEntries(folded.counts)
+  });
+  return (
+    <ul>
+      {folded.rows.map(item => (
+        <li key={item.id}>
+          {item.name}
+          {folded.counts.has(item.id) ? ` +${folded.counts.get(item.id)}` : ''}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Every name that was ever drawn as a file of its own. */
+const everShown = () => new Set(frames.flatMap(frame => frame.names));
+const catalogNames = (names: Set<string>) => [...names].filter(name => name.includes('_catalog'));
+
+beforeEach(() => {
+  frames.length = 0;
+  localStorage.setItem('language', 'en');
+});
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
+
+const six = (video: string) =>
+  [10, 11, 2, 3, 4, 5].map(n => catalog(`c${n}`, `X_v${n}_catalog`, video));
+
+describe('a video’s files and the page boundary', () => {
+  it('never deals out the catalogs the boundary cut off from their video', async () => {
+    const files = [...fillers(97), ...six('vx'), row('vx', 'X.mp4')];
+    const { client, requests } = paged(files);
+    render(<Folder client={client} />);
+
+    await screen.findByText('X.mp4 +6');
+    expect(catalogNames(everShown())).toEqual([]);
+    expect(requests).toEqual([1, 2]);
+  });
+
+  it('keeps reading until the video turns up on the third page', async () => {
+    const files = [...fillers(97), ...six('vx'), ...fillers(120, 200), row('vx', 'X.mp4')];
+    const { client, requests } = paged(files);
+    render(<Folder client={client} />);
+
+    await screen.findByText('X.mp4 +6');
+    expect(catalogNames(everShown())).toEqual([]);
+    expect(requests).toEqual([1, 2, 3]);
+  });
+
+  it('lets the files of a video that is not here stand on their own once every page is in', async () => {
+    const files = [...six('v-gone'), ...fillers(130)];
+    const { client, requests } = paged(files);
+    render(<Folder client={client} />);
+
+    await screen.findByText('X_v2_catalog');
+    expect(catalogNames(everShown())).toHaveLength(6);
+    expect(requests).toEqual([1, 2]);
+    // Not one of them before the walk ended.
+    const first = frames.findIndex(frame => frame.names.includes('X_v2_catalog'));
+    expect(frames[first]!.names).toContain('a129.mp4');
+  });
+
+  it('does not count a video’s files before the page that holds the rest of them', async () => {
+    const video = row('vx', 'X.mp4', { hasTranscriptCompanion: true } as never);
+    const transcript = {
+      ...row('t', 'X.txt', { kind: 'transcript', category: 'transcript' }),
+      companionOf: 'vx',
+      companionKind: 'transcript'
+    } as TeamMaterialRow;
+    const files = [...fillers(97), ...six('vx').slice(0, 2), video, transcript];
+    const { client, requests } = paged(files);
+    render(<Folder client={client} />);
+
+    await screen.findByText('X.mp4 +3');
+    expect(requests).toEqual([1, 2]);
+    expect(frames.map(frame => frame.counts.vx).filter(count => count !== undefined)).not.toContain(
+      2
+    );
+    expect(everShown().has('X.txt')).toBe(false);
+  });
+
+  it('reads no further than asked when nothing is waiting for its video', async () => {
+    const { client, requests } = paged(fillers(150));
+    render(<Folder client={client} />);
+
+    await screen.findByText('a0.mp4');
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(requests).toEqual([1]);
+  });
+
+  it('shows the files at once when the filter leaves their videos out', async () => {
+    const { client, requests } = paged([...six('vx'), ...fillers(130)]);
+    render(<Folder client={client} kinds={['document']} />);
+
+    await screen.findByText('X_v2_catalog');
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(requests).toEqual([1]);
+  });
+
+  it('asks once and waits for the person when the next page will not load', async () => {
+    const { client, requests } = paged([...fillers(97), ...six('vx'), row('vx', 'X.mp4')], 2);
+    render(<Folder client={client} />);
+
+    await waitFor(() => expect(requests).toContain(2));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(requests).toEqual([1, 2]);
+    expect(catalogNames(everShown())).toEqual([]);
+  });
+
+  it('holds them back on a return to the folder too, from the very first frame', async () => {
+    const files = [...fillers(97), ...six('vx'), row('vx', 'X.mp4')];
+    const whole = paged(files);
+    let stall = true;
+    const client: FolderPageClient = {
+      listFolderPage: (team, input) =>
+        stall && input.after
+          ? new Promise<FolderPage>(() => undefined)
+          : whole.client.listFolderPage(team, input)
+    };
+    const first = render(<Folder client={client} />);
+    await screen.findByText('a0.mp4');
+    first.unmount();
+    frames.length = 0;
+    stall = false;
+
+    render(<Folder client={client} />);
+    await screen.findByText('X.mp4 +6');
+    expect(catalogNames(everShown())).toEqual([]);
+  });
+});
+
+describe('around the fold', () => {
+  it('shows a placeholder, not an empty grid, while the whole first page waits for videos', () => {
+    const page = {
+      rows: [catalog('c', 'X_v2_catalog', 'vx')],
+      total: 101,
+      loading: false,
+      error: false,
+      hasMore: true,
+      loadMore: vi.fn(),
+      reload: vi.fn()
+    } as never;
+    render(
+      <ExplorerProvider teamId="team-1" client={{ listFolderTree: vi.fn().mockResolvedValue([]) }}>
+        <ContentGrid
+          page={page}
+          rows={[]}
+          expectedCount={101}
+          client={{ thumbnailUrl: () => null, openSession: async () => null } as never}
+        />
+      </ExplorerProvider>
+    );
+    expect(document.querySelector('.team-explorer-placeholder')).not.toBeNull();
+    // The grid stays mounted under the placeholder, out of sight.
+    expect(
+      document.querySelector('ul.team-explorer-grid[role="list"]')!.closest('[hidden]')
+    ).not.toBeNull();
+  });
+
+  it('goes on to the next page for a file the address names while it is still held back', () => {
+    const loadMore = vi.fn(async () => undefined);
+    const select = vi.fn();
+    renderHook(() =>
+      useExplorerReveal({
+        query: { folderId: null, itemId: 'c', q: '', kinds: [], trash: false } as never,
+        searching: false,
+        explorer: { select, nodeOf: () => null, pathTo: () => [], nodes: [] } as never,
+        currentFolderId: null,
+        page: {
+          rows: [catalog('c', 'X_v2_catalog', 'vx')],
+          loading: false,
+          error: false,
+          hasMore: true,
+          loadMore
+        } as never,
+        held: new Set(['c']),
+        onQueryChange: vi.fn()
+      })
+    );
+    expect(loadMore).toHaveBeenCalled();
+    expect(select).not.toHaveBeenCalled();
+  });
+});

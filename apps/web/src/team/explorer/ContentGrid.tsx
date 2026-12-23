@@ -219,7 +219,10 @@ export function ContentGrid({
       )}
       {/* Tiles stand in for tiles (058): rows here made the grid change shape twice. */}
       <Reveal
-        busy={page.loading && page.rows.length === 0}
+        busy={
+          (page.loading && page.rows.length === 0) ||
+          (rows.length === 0 && page.hasMore && !page.error)
+        }
         placeholder={
           placeholderCount(expectedCount, 8) > 0 && (
             <LoadingState
