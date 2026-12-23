@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NativeUpdateSnapshot } from '../packages/shared/src/native-app-updates';
 import { AgentContextOverride, type AgentContextValue } from '../apps/web/src/AgentContext';
 import { AgentLockProvider, useAgentLock } from '../apps/web/src/agent-lock/AgentLockProvider';
-import { translate } from '../apps/web/src/i18n';
+import { translateUpdate } from '../apps/web/src/updates/update-words';
 import { behaviourFlag } from '../apps/web/src/lib/feature-flags';
 import { UpdateButton, useUpdateSpeaksForLink } from '../apps/web/src/updates/UpdateButton';
 import { UpdateCenter } from '../apps/web/src/updates/UpdateCenter';
@@ -44,8 +44,8 @@ vi.mock('../apps/web/src/updates/webAutoReload', async original => ({
   pageBusy: () => h.busy
 }));
 
-const t = (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
-  translate('uk', key, params);
+const t = (key: Parameters<typeof translateUpdate>[1], params?: Record<string, string | number>) =>
+  translateUpdate('uk', key, params);
 const DAY = 24 * 60 * 60_000;
 
 function manifest(version = '9.0.0', native = false) {

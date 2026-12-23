@@ -2,11 +2,11 @@ import { useId, type ReactNode } from 'react';
 import { Check, X } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { Button, IconButton, Modal, Progress } from '../components/ui/index';
-import { useI18n } from '../i18n';
 import type { AppAbility } from './app-abilities';
 import { nativeUpdateReason } from './native-update-reason';
 import type { UpdateButtonState } from './update-button';
 import type { Os } from './update-memory';
+import { useUpdateWords } from './update-words';
 import './update-dialog.lazy.css';
 
 export interface UpdateActions {
@@ -65,7 +65,7 @@ export function UpdateDialog({
   onLater: () => void;
   onClose: () => void;
 }) {
-  const { t, language } = useI18n();
+  const { t, language } = useUpdateWords();
   const sentence = (text: string) => text.charAt(0).toLocaleUpperCase(language) + text.slice(1);
   const id = useId();
   // The installer is already on the computer: its window only says how to open it.

@@ -11,8 +11,8 @@ import {
 } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { Button, type UiColor, type UiVariant } from '../components/ui/index';
-import { useI18n, type Translate } from '../i18n';
 import type { UpdateButtonState } from './update-button';
+import { useUpdateWords, type UpdateTranslate } from './update-words';
 import './update-button.lazy.css';
 
 type Look = { icon: typeof Check; color: UiColor; variant: UiVariant };
@@ -41,7 +41,7 @@ function look(state: UpdateButtonState): Look {
   }
 }
 
-function buttonLabel(state: UpdateButtonState, t: Translate): string {
+function buttonLabel(state: UpdateButtonState, t: UpdateTranslate): string {
   const version = ('version' in state && state.version) || '';
   switch (state.kind) {
     case 'latest':
@@ -67,7 +67,7 @@ function buttonLabel(state: UpdateButtonState, t: Translate): string {
 }
 
 /** The whole fact for a phone, where the button is only its icon, and for a screen reader. */
-function buttonHint(state: UpdateButtonState, t: Translate): string {
+function buttonHint(state: UpdateButtonState, t: UpdateTranslate): string {
   const version = ('version' in state && state.version) || '';
   switch (state.kind) {
     case 'latest':
@@ -97,7 +97,7 @@ export function UpdateButtonView({
   onPress: () => void;
   ref?: Ref<HTMLButtonElement>;
 }) {
-  const { t } = useI18n();
+  const { t } = useUpdateWords();
   const { icon: Icon, color, variant } = look(state);
   const hint = buttonHint(state, t);
   const measured = state.kind === 'downloading' && state.fraction !== null;

@@ -3,7 +3,7 @@ import React from 'react';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { translate } from '../apps/web/src/i18n';
+import { translateUpdate } from '../apps/web/src/updates/update-words';
 import { UpdatePolicyCard } from '../apps/web/src/pages/admin/UpdatePolicyCard';
 
 const rpc = vi.hoisted(() => vi.fn());
@@ -12,7 +12,7 @@ vi.mock('../apps/web/src/lib/supabase', async original => ({
   requireSupabaseClient: () => ({ rpc })
 }));
 
-const t = (key: Parameters<typeof translate>[1]) => translate('uk', key);
+const t = (key: Parameters<typeof translateUpdate>[1]) => translateUpdate('uk', key);
 const save = () =>
   screen.getByRole<HTMLButtonElement>('button', { name: t('adminUpdatePolicySave') });
 

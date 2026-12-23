@@ -1,12 +1,12 @@
 import { useEffect, useId, useState } from 'react';
 import { Alert, Button, Card, FormField, Input, InputNumber } from '../../components/ui/index';
-import { useI18n } from '../../i18n';
 import { requireSupabaseClient } from '../../lib/supabase';
 import { parseUpdatePolicy, type UpdatePolicy } from '../../updates/update-reminder';
+import { useUpdateWords } from '../../updates/update-words';
 
 /** 098: whom Soty reminds of an update every day — the two numbers behind the daily window. */
 export function UpdatePolicyCard() {
-  const { t } = useI18n();
+  const { t } = useUpdateWords();
   const headingId = useId();
   const belowId = useId();
   const daysId = useId();
