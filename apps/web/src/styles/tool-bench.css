@@ -104,7 +104,8 @@
   border-radius: var(--radius-lg);
   background: var(--color-surface);
   content-visibility: auto;
-  contain-intrinsic-size: auto 72px;
+  /* The content alone: the row's own padding and edges come on top, 72px in all. */
+  contain-intrinsic-size: auto 50px;
   transition:
     border-color var(--dur-control) var(--ease-standard),
     background-color var(--dur-control) var(--ease-standard),
