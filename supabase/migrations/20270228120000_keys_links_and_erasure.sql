@@ -395,12 +395,14 @@ begin
     raise exception 'NAME_CONFLICT' using errcode = '23505';
   end if;
 
-  -- The carriers first, then the space's signal the inserts below raise: whoever deletes a task or
-  -- an ad account takes them in that order.
+  -- The carriers first, then the space's signal the inserts below raise: whoever deletes a task
+  -- takes them in that order. Deleting a social account raises the signal before it reaches its ad
+  -- accounts, so for those the accounts' own lock comes first, as in every change to them.
   if kept.scope = 'task' then
     perform 1 from public.team_tasks as task
     where task.team_id = p_team and task.id = any(kept.carriers) order by task.id for key share;
   elsif kept.scope = 'agent' then
+    perform private.account_workspace_lock(p_team, actor);
     perform 1 from public.team_account_agents as agent
     where agent.team_id = p_team and agent.id = any(kept.carriers) order by agent.id for key share;
   end if;
