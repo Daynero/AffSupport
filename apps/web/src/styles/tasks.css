@@ -1624,10 +1624,6 @@ button.team-task-label-chip:hover:not(:disabled),
   min-width: 0;
 }
 
-.launch-list-toolbar > .launch-list-new {
-  margin-inline-start: auto;
-}
-
 /* The selection takes the controls' place (070, phase 9ж), as it does in the explorer: the bar
    and the row share one grid cell, the row stays laid out under the bar — unseen and inert — so
    the cell keeps the row's height whatever the bar holds. A rectangle that selects a card moves
