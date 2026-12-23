@@ -4,42 +4,33 @@ import { quietImport } from '../../lib/quiet-import';
 import { OPEN_NEWS, type NewsPress } from './open';
 import type { WhatsNewRootProps } from './WhatsNewRoot';
 
+const fetchRoot = () => import('./WhatsNewRoot');
+
 /**
- * All «What's new» puts in the first screen: with the flag on, its code is fetched in idle
- * time, or at once on a press. An idle fetch that failed is left alone; a press asks again, and
- * then the page's own recovery may help.
+ * All «What's new» puts in the first screen: with the flag on, its code is fetched once the page
+ * has settled, or at once on a press. A fetch of its own accord that failed is left alone; a press
+ * asks again, and then the page's own recovery may help.
  */
 export function WhatsNewBoot() {
-  const [on] = useState(() => behaviourFlag('whatsNew'));
-  return on ? <ActiveBoot /> : null;
-}
-
-function ActiveBoot() {
   const [Root, setRoot] = useState<ComponentType<WhatsNewRootProps> | null>(null);
   const [asked, setAsked] = useState<NewsPress | null>(null);
 
   useEffect(() => {
-    let gone = false;
-    const fetchRoot = () => import('./WhatsNewRoot');
-    const load = (pressed: boolean) =>
-      void (pressed ? fetchRoot() : quietImport(fetchRoot))
+    if (!behaviourFlag('whatsNew')) return;
+    const load = (code: ReturnType<typeof fetchRoot>) =>
+      void code
         // While the recovery reloads the page, the import answers with no module at all.
-        .then(({ default: Root }) => gone || setRoot(() => Root))
-        .catch(() => gone || setAsked(null));
-    const loadIdle = () => load(false);
+        .then(({ default: Root }) => setRoot(() => Root))
+        .catch(() => setAsked(null));
     const open = (event: Event) => {
       setAsked((event as CustomEvent<NewsPress>).detail);
-      load(true);
+      load(fetchRoot());
     };
     window.addEventListener(OPEN_NEWS, open);
-    // Safari has no requestIdleCallback.
-    const idleApi = typeof requestIdleCallback === 'function';
-    const idle = idleApi ? requestIdleCallback(loadIdle) : window.setTimeout(loadIdle, 1_000);
+    const settled = window.setTimeout(() => load(quietImport(fetchRoot)), 1_000);
     return () => {
-      gone = true;
       window.removeEventListener(OPEN_NEWS, open);
-      if (idleApi) cancelIdleCallback(idle);
-      else window.clearTimeout(idle);
+      window.clearTimeout(settled);
     };
   }, []);
 

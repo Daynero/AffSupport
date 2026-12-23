@@ -374,6 +374,19 @@ export default defineConfig(({ mode }) => ({
               includeDependenciesRecursively: false,
               priority: 1
             },
+            /*
+             * What the signed-in page keeps awake for updates and news, one chunk: the reload
+             * watcher, who may take a candidate, the press that opens the news and the fetch that
+             * fails quietly. The first screen loads all four; the update window and the news want
+             * different pairs of them, and each pair became a file of a few hundred bytes. Nothing
+             * they import imports them back.
+             */
+            {
+              name: 'page-watch',
+              test: /[\\/]src[\\/](?:lib[\\/](?:quiet-import|release-tester)|updates[\\/](?:webAutoReload|whats-new[\\/]open))\.ts$/u,
+              includeDependenciesRecursively: false,
+              priority: 1
+            },
             /* The 2FA strip of the home page and the old page draw the same code, one chunk. */
             {
               name: 'two-factor-code',
