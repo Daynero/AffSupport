@@ -46,7 +46,9 @@ check(pauses(&slow, 1, .notReady, unattended: true) == [1], "never ready at sign
 slow.becameReady(at: 0)
 check(pauses(&slow, 1, .notReady) == [5], "was ready before")
 
-// A real kill -9: the leader goes, its children stay, and only the sweep ends them.
+// A real kill -9: the leader goes, its children stay, and only the sweep ends them. None of
+// them is suspended: the kernel hangs up a group left with a stopped member, and the count
+// below would then depend on who is first.
 func members(_ group: pid_t) -> [pid_t] {
   var found = [pid_t](repeating: 0, count: 64)
   let count = proc_listpgrppids(group, &found, Int32(found.count * MemoryLayout<pid_t>.size))
@@ -54,7 +56,7 @@ func members(_ group: pid_t) -> [pid_t] {
 }
 let agent = Process()
 agent.executableURL = URL(fileURLWithPath: "/bin/sh")
-agent.arguments = ["-c", "sleep 60 & sleep 60 & kill -STOP $!; wait"]
+agent.arguments = ["-c", "sleep 60 & sleep 60 & wait"]
 let ended = DispatchSemaphore(value: 0)
 agent.terminationHandler = { _ in ended.signal() }
 try agent.run()
@@ -68,6 +70,6 @@ ended.wait()
 check(members(pid).count == 2, "a killed agent leaves its children running")
 group?.stopLeftovers()
 usleep(300_000)
-check(members(pid).isEmpty, "the sweep ends them, suspended ones too")
+check(members(pid).isEmpty, "the sweep ends them")
 group?.stopLeftovers()
 print("ok")

@@ -383,7 +383,7 @@ jobs:
           msystem: MINGW64
           update: true
           install: >-
-            base-devel git make diffutils nasm yasm pkgconf
+            base-devel git make diffutils nasm pkgconf
             mingw-w64-x86_64-toolchain mingw-w64-x86_64-meson mingw-w64-x86_64-ninja
 
       - name: Build x264, dav1d and FFmpeg 7.1.1 (static, GPL)

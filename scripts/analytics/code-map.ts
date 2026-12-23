@@ -699,7 +699,7 @@ export const JOURNAL_CODES: Readonly<Record<string, JournalSpec>> = {
   'boot:started': {
     files: [AGENT_INDEX],
     check:
-      'A boot record: compare with the failure time to see whether the local app restarted. startReason=restart: the previous agent stopped by itself (crash, kill, exit 75) and the host brought it back; several in a row are a crash loop, paced by AgentRestart.swift / AgentRestart.cs.'
+      'A boot record: compare with the failure time to see whether the local app restarted. startReason=restart: the previous agent stopped by itself (crash, kill, exit 75) and the host brought it back; several in a row are a crash loop, paced by AgentRestart in the Windows host and the macOS launcher.'
   },
   'boot:login_item_changed': {
     files: ['apps/agent/src/login-item/service.ts', AGENT_INDEX],
