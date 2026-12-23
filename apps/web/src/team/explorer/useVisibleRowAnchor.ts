@@ -1,23 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
-
-type ScrollTarget = HTMLElement | Window;
-
-export function scrollTarget(element: HTMLElement): ScrollTarget {
-  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
-    const overflow = window.getComputedStyle(parent).overflowY;
-    if (/(auto|scroll)/.test(overflow) && parent.scrollHeight > parent.clientHeight) return parent;
-  }
-  return window;
-}
-
-export function viewportTop(target: ScrollTarget): number {
-  return target === window ? 0 : (target as HTMLElement).getBoundingClientRect().top;
-}
-
-export function shiftScroll(target: ScrollTarget, delta: number): void {
-  if (target === window) window.scrollBy(0, delta);
-  else (target as HTMLElement).scrollTop += delta;
-}
+import { scrollTarget, shiftScroll, viewportTop } from '../../lib/kept-eye';
 
 /** Keep the first visible material in place when an invalidated window is replaced. */
 export function useVisibleRowAnchor(
