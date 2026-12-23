@@ -60,7 +60,13 @@ export async function prepareLaunchCatalogVideoAdmission(
   const context = input.spaceStorage
     ? config.catalog.restitchEnabled
       ? await service
-          .rpc('service_space_catalog_variant_defaults', { p_team: teamId, p_actor: actorId })
+          // Counted for the end the Launch chose: it decides which pool, or Soty's own picture,
+          // closes the video. No tail is the picture, whatever the space's own end is.
+          .rpc('service_restitch_settings_for_end', {
+            p_team: teamId,
+            p_actor: actorId,
+            p_end: config.catalog.restitchTail ?? 'image'
+          })
           .then(result => ({
             data: { executorId: null, defaults: result.data },
             error: result.error

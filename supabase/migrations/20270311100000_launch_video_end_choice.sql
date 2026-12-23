@@ -15,14 +15,88 @@
 --    загальні» refused every Launch with a video end as INVALID_INPUT.
 --
 -- Now `endKind` is compared with the Launch, not with the space: private.launch_video_end_allowed.
--- Every other key is compared as before, and the digest is still computed over the settings sent, so
--- the sets and digests of Launches made before this are untouched.
+-- The digest is still computed over the settings sent, so the sets and digests of Launches made
+-- before this are untouched.
 --
--- Order: this migration first, drive-ops after it. A drive-ops built before the fix still sends the
--- space's video end for a Launch that says nothing; that is accepted as it was until it is replaced.
+-- 4. The end decides more than its own key: which pool counts as the end's own, and so whether
+--    Soty's standard picture stands in (`builtin`, `automaticEndFrame`, `endEnabled`). Counted for
+--    the space's video and then stripped of `endKind`, a picture end was left with neither: videos
+--    without their end, silently. private.effective_restitch_defaults_json takes the end to count
+--    for; the two-argument one asks for the member's own. drive-ops reads the settings for the
+--    end chosen (service_restitch_settings_for_end), and the acceptance compares with the same.
+-- 5. A variation's pictures were drawn by the space owner's settings, not by those its set froze:
+--    service_draw_restitch_screens_for_settings.
+--
+-- Order: this migration first, drive-ops and space-storage after it. A drive-ops built before the
+-- fix still sends the space's video end for a Launch that says nothing; that is accepted as it was
+-- until it is replaced.
 -- Function bodies only: no table, column or row changes. Applying it twice changes nothing.
 -- ROLLBACK.md names the reverse steps.
 begin;
+
+do $effective$
+declare
+  d text := pg_get_functiondef('private.effective_restitch_defaults_json(uuid,uuid)'::regprocedure);
+begin
+  if to_regprocedure('private.effective_restitch_defaults_json(uuid,uuid,text)') is null then
+    d := private.restitch_patch_once(d,
+      'effective_restitch_defaults_json(p_team uuid, p_actor uuid)',
+      'effective_restitch_defaults_json(p_team uuid, p_actor uuid, p_end text)');
+    d := private.restitch_patch_once(d,
+      $a$  if base->>'operation' = 'unstitch' then$a$,
+      $a$  -- The end chosen for this video, over the member's own; null keeps theirs.
+  if p_end = 'image' then
+    base := base - 'endKind';
+  elsif p_end = 'video' and private.space_is_r2(p_team) then
+    base := base || jsonb_build_object('endKind', 'video');
+  end if;
+  if base->>'operation' = 'unstitch' then$a$);
+    execute d;
+  end if;
+end
+$effective$;
+revoke all on function private.effective_restitch_defaults_json(uuid, uuid, text)
+  from public, anon, authenticated, service_role;
+
+create or replace function private.effective_restitch_defaults_json(p_team uuid, p_actor uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  -- end_kind_086 and end_pool_videos_086 are in the three-argument function.
+  return private.effective_restitch_defaults_json(p_team, p_actor, null);
+end
+$$;
+
+create or replace function public.service_restitch_settings_for_end(p_team uuid, p_actor uuid, p_end text)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  if p_end is null or p_end not in ('image', 'video') then
+    raise exception 'INVALID_INPUT' using errcode = '22023';
+  end if;
+  perform private.require_space_actor(p_team, p_actor, 'process');
+  return private.effective_restitch_defaults_json(p_team, p_actor, p_end);
+end
+$$;
+revoke all on function public.service_restitch_settings_for_end(uuid, uuid, text)
+  from public, anon, authenticated;
+grant execute on function public.service_restitch_settings_for_end(uuid, uuid, text) to service_role;
+
+-- The pool is the space's, as service_draw_restitch_screens has it; what is drawn from it is what
+-- the variation's own set froze.
+create or replace function public.service_draw_restitch_screens_for_settings(
+  p_team uuid, p_actor uuid, p_settings jsonb, p_exclude uuid[] default '{}'
+)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from public.teams where id = p_team) then
+    raise exception 'RESTITCH_INVALID' using errcode = '22023';
+  end if;
+  return private.draw_restitch_screens_for(p_team, null, p_settings, p_exclude);
+end
+$$;
+revoke all on function public.service_draw_restitch_screens_for_settings(uuid, uuid, jsonb, uuid[])
+  from public, anon, authenticated;
+grant execute on function public.service_draw_restitch_screens_for_settings(uuid, uuid, jsonb, uuid[])
+  to service_role;
 
 -- Whether the end a Launch's variations are frozen with is the one the Launch asked for.
 --   p_sent  settings.endKind as drive-ops froze it (absent = a picture)
@@ -47,16 +121,21 @@ declare
   fn constant regprocedure :=
     'public.service_accept_launch_catalog_video_generation(uuid,uuid,uuid,text,text,text,jsonb,jsonb,jsonb,jsonb)'::regprocedure;
   d text := pg_get_functiondef(fn);
+  counted constant text := $s$base:=private.effective_restitch_defaults_json(p_team,p_actor);$s$;
   seam constant text :=
     $s$(settings-'updatedAt'-'updatedBy'-'builtin') is distinct from (base-'updatedAt'-'updatedBy'-'builtin')$s$;
 begin
   if strpos(d, 'launch_video_end_allowed') = 0 then
     if strpos(d, seam) = 0
-       or strpos(substr(d, strpos(d, seam) + length(seam)), seam) > 0 then
+       or strpos(substr(d, strpos(d, seam) + length(seam)), seam) > 0
+       or length(d) - length(replace(d, counted, '')) <> length(counted) then
       raise exception 'LAUNCH_VIDEO_END_SEAM_MISSING';
     end if;
+    -- Counted for the end that was sent; whether that end may be sent is the last condition.
+    d := replace(d, counted,
+      $r$base:=private.effective_restitch_defaults_json(p_team,p_actor,coalesce(settings->>'endKind','image'));$r$);
     execute replace(d, seam,
-      $r$(settings-'updatedAt'-'updatedBy'-'builtin'-'endKind') is distinct from (base-'updatedAt'-'updatedBy'-'builtin'-'endKind') or not private.launch_video_end_allowed(p_team,settings->'endKind',base->'endKind',p_config#>'{catalog,restitchTail}')$r$);
+      $r$(settings-'updatedAt'-'updatedBy'-'builtin'-'endKind') is distinct from (base-'updatedAt'-'updatedBy'-'builtin'-'endKind') or not private.launch_video_end_allowed(p_team,settings->'endKind',private.effective_restitch_defaults_json(p_team,p_actor)->'endKind',p_config#>'{catalog,restitchTail}')$r$);
   end if;
 end
 $accept$;

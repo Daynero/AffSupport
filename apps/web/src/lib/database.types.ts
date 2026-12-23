@@ -12089,6 +12089,10 @@ export type GeneratedDatabase = {
         Args: { p_actor: string; p_exclude?: string[]; p_team: string };
         Returns: Json;
       };
+      service_draw_restitch_screens_for_settings: {
+        Args: { p_actor: string; p_exclude?: string[]; p_settings: Json; p_team: string };
+        Returns: Json;
+      };
       service_due_catalog_renames: { Args: { p_limit?: number }; Returns: Json };
       service_due_catalog_video_replacements: { Args: { p_limit?: number }; Returns: Json };
       service_end_material_group_execution: {
@@ -13603,6 +13607,10 @@ export type GeneratedDatabase = {
           mime_type: string;
           size_bytes: number;
         }[];
+      };
+      service_restitch_settings_for_end: {
+        Args: { p_actor: string; p_end: string; p_team: string };
+        Returns: Json;
       };
       service_restore_registered_launch_catalog: {
         Args: {

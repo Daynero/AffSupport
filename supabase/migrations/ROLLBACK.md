@@ -7205,7 +7205,7 @@ drop index concurrently if exists private.process_upload_ownership_unpublished_i
 
 ## 20270311100000_launch_video_end_choice.sql
 
-Roll drive-ops back first: with the comparison below, a drive-ops that reads an absent
+Roll drive-ops and space-storage back first: both call functions dropped here, and with the comparison below, a drive-ops that reads an absent
 `restitchTail` as a picture has its Launches refused in a space whose end is a video. After this a
 Launch with «Зашити відео» stops starting again in a space whose end is a picture, and a profile
 with a video end cannot be saved. Profiles already saved with `restitchTail` keep it; the next save
@@ -7218,16 +7218,32 @@ declare
 begin
   d := pg_get_functiondef('public.service_accept_launch_catalog_video_generation(uuid,uuid,uuid,text,text,text,jsonb,jsonb,jsonb,jsonb)'::regprocedure);
   if strpos(d, 'launch_video_end_allowed') = 0 then raise exception 'LAUNCH_VIDEO_END_NOT_APPLIED'; end if;
+  d := replace(d,
+    $s$base:=private.effective_restitch_defaults_json(p_team,p_actor,coalesce(settings->>'endKind','image'));$s$,
+    $r$base:=private.effective_restitch_defaults_json(p_team,p_actor);$r$);
   execute replace(d,
-    $s$(settings-'updatedAt'-'updatedBy'-'builtin'-'endKind') is distinct from (base-'updatedAt'-'updatedBy'-'builtin'-'endKind') or not private.launch_video_end_allowed(p_team,settings->'endKind',base->'endKind',p_config#>'{catalog,restitchTail}')$s$,
+    $s$(settings-'updatedAt'-'updatedBy'-'builtin'-'endKind') is distinct from (base-'updatedAt'-'updatedBy'-'builtin'-'endKind') or not private.launch_video_end_allowed(p_team,settings->'endKind',private.effective_restitch_defaults_json(p_team,p_actor)->'endKind',p_config#>'{catalog,restitchTail}')$s$,
     $r$(settings-'updatedAt'-'updatedBy'-'builtin') is distinct from (base-'updatedAt'-'updatedBy'-'builtin')$r$);
   d := pg_get_functiondef('private.validate_launch_defaults_row()'::regprocedure);
   execute replace(d,
     $s$'videoPublication','restitchTail')) or (c ? 'restitchTail' and c->'restitchTail' is distinct from '"video"'::jsonb) or not private.launch_profile_catalog_video_valid(c)$s$,
     $r$'videoPublication')) or not private.launch_profile_catalog_video_valid(c)$r$);
+  d := pg_get_functiondef('private.effective_restitch_defaults_json(uuid,uuid,text)'::regprocedure);
+  d := private.restitch_patch_once(d, 'p_actor uuid, p_end text)', 'p_actor uuid)');
+  execute private.restitch_patch_once(d,
+    $s$  -- The end chosen for this video, over the member's own; null keeps theirs.
+  if p_end = 'image' then
+    base := base - 'endKind';
+  elsif p_end = 'video' and private.space_is_r2(p_team) then
+    base := base || jsonb_build_object('endKind', 'video');
+  end if;
+$s$, '');
 end
 $rollback$;
 drop function private.launch_video_end_allowed(uuid, jsonb, jsonb, jsonb);
+drop function private.effective_restitch_defaults_json(uuid, uuid, text);
+drop function public.service_restitch_settings_for_end(uuid, uuid, text);
+drop function public.service_draw_restitch_screens_for_settings(uuid, uuid, jsonb, uuid[]);
 ```
 
 ## 20270311110000_launch_carries_manual_edits.sql

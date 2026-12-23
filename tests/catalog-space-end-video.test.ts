@@ -130,6 +130,7 @@ describe('the settings a set freezes', () => {
     const rpc = vi.fn(async (name: string, parameters: Record<string, unknown>) => {
       calls.push([name, parameters]);
       if (name === 'service_space_catalog_variant_defaults') return effective;
+      if (name === 'service_restitch_settings_for_end') return effective;
       if (name === 'service_catalog_publication_clock') return Date.now();
       if (name === 'service_admit_space_catalog_variants')
         return {
@@ -188,7 +189,7 @@ describe('a Launch’s catalog', () => {
     }) as LaunchConfig;
   const rpc = () =>
     vi.fn(async (name: string, _parameters?: Record<string, unknown>) =>
-      name === 'service_space_catalog_variant_defaults'
+      name === 'service_restitch_settings_for_end'
         ? { data: effective, error: null }
         : name === 'service_catalog_publication_clock'
           ? { data: Date.now(), error: null }
@@ -216,7 +217,7 @@ describe('a Launch’s catalog', () => {
   it('makes the picture the Launch chose in a space whose own end is a video', async () => {
     const own = rpc();
     own.mockImplementation(async (name: string) =>
-      name === 'service_space_catalog_variant_defaults'
+      name === 'service_restitch_settings_for_end'
         ? { data: { ...effective, endKind: 'video' }, error: null }
         : { data: Date.now(), error: null }
     );
@@ -225,5 +226,11 @@ describe('a Launch’s catalog', () => {
       { teamId: TEAM, actorId: ACTOR, config: catalog(false), spaceStorage: true }
     );
     expect(admitted.settings).not.toHaveProperty('endKind');
+    // Asked for the picture, so that the pictures behind it are counted too.
+    expect(own).toHaveBeenCalledWith('service_restitch_settings_for_end', {
+      p_team: TEAM,
+      p_actor: ACTOR,
+      p_end: 'image'
+    });
   });
 });

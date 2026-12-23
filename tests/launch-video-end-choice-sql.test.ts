@@ -14,6 +14,7 @@ const FIXTURE = 'supabase/tests/database/launch-space-catalog-variants.test.sql'
 const ACCEPT =
   'public.service_accept_launch_catalog_video_generation(uuid,uuid,uuid,text,text,text,jsonb,jsonb,jsonb,jsonb)';
 const DEFAULTS = 'private.validate_launch_defaults_row()';
+const EFFECTIVE = 'private.effective_restitch_defaults_json(uuid,uuid)';
 
 let db: TeamTestDb;
 let next = 0;
@@ -84,7 +85,7 @@ beforeAll(async () => {
     create trigger validate_tail_profile before insert on tail_profiles
       for each row execute function private.validate_launch_defaults_row();
   `);
-  was = [await body(ACCEPT), await body(DEFAULTS)];
+  was = [await body(ACCEPT), await body(DEFAULTS), await body(EFFECTIVE)];
 }, 240_000);
 afterAll(async () => {
   await db?.close();
@@ -146,6 +147,48 @@ describe('after the migration', () => {
     expect(await allowed('"video"', '"video"')).toBe(false);
   });
 
+  it('counts the pictures behind the end the Launch chose, not behind the space’s', async () => {
+    // The space ends on its own videos and has no picture of its own.
+    await db.db.exec(`
+      update public.team_restitch_defaults set end_kind='video', source_mode='drive', start_enabled=false
+        where team_id=pg_temp.team();
+      select private.replace_restitch_sources(pg_temp.team(),null,'end',
+        jsonb_build_array(jsonb_build_object('materialId',pg_temp.video(1))));`);
+    const forEnd = async (end: End) =>
+      (
+        await db.db.query<{ v: Record<string, unknown> }>(
+          'select public.service_restitch_settings_for_end(pg_temp.team(),pg_temp.owner(),$1) v',
+          [end]
+        )
+      ).rows[0]!.v;
+    const video = await forEnd('video');
+    expect(video).toMatchObject({ endKind: 'video', builtin: { end: false } });
+    expect(video).not.toHaveProperty('automaticEndFrame');
+    // Soty's standard picture stands in, instead of a video left without its end.
+    const picture = await forEnd('image');
+    expect(picture).toMatchObject({ automaticEndFrame: true, builtin: { end: true } });
+    expect(picture).not.toHaveProperty('endKind');
+    // The settings read for the member's own end are what they were.
+    const own = await db.db.query<{ v: Record<string, unknown> }>(
+      'select private.effective_restitch_defaults_json(pg_temp.team(),pg_temp.owner()) v'
+    );
+    expect(own.rows[0]!.v).toEqual(video);
+
+    // A variation is drawn by what its set froze: a video end needs no picture, a picture end does.
+    const draw = (settings: Record<string, unknown>) =>
+      db.db.query(
+        'select public.service_draw_restitch_screens_for_settings(pg_temp.team(),pg_temp.owner(),$1::jsonb)',
+        [JSON.stringify(settings)]
+      );
+    await expect(draw(video)).resolves.toBeTruthy();
+    await expect(draw({ ...video, endKind: 'image' })).rejects.toThrow('RESTITCH_POOL_EMPTY');
+    await expect(
+      db.db.query(
+        "select public.service_restitch_settings_for_end(pg_temp.team(),pg_temp.owner(),'film')"
+      )
+    ).rejects.toThrow('INVALID_INPUT');
+  });
+
   it('saves the choice for an offer, and only the one value there is', async () => {
     await saveProfile({ restitchTail: 'video' });
     await saveProfile({});
@@ -158,15 +201,15 @@ describe('after the migration', () => {
       '## 20270311100000_launch_video_end_choice.sql'
     )[1]!;
     const undo = /```sql\n([\s\S]*?)```/u.exec(section)![1]!;
-    const applied = [await body(ACCEPT), await body(DEFAULTS)];
+    const applied = [await body(ACCEPT), await body(DEFAULTS), await body(EFFECTIVE)];
     await db.db.exec(undo);
-    expect([await body(ACCEPT), await body(DEFAULTS)]).toEqual(was);
+    expect([await body(ACCEPT), await body(DEFAULTS), await body(EFFECTIVE)]).toEqual(was);
     const again = readFileSync(
       'supabase/migrations/20270311100000_launch_video_end_choice.sql',
       'utf8'
     );
     await db.db.exec(again);
     await db.db.exec(again);
-    expect([await body(ACCEPT), await body(DEFAULTS)]).toEqual(applied);
+    expect([await body(ACCEPT), await body(DEFAULTS), await body(EFFECTIVE)]).toEqual(applied);
   });
 });
