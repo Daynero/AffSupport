@@ -335,6 +335,23 @@ export default defineConfig(({ mode }) => ({
               priority: 1
             },
             /*
+             * What the queue tools share around their files (the free-tools redesign), one chunk:
+             * each piece is wanted by a different two or three of the tools. Only these modules.
+             */
+            {
+              name: 'tool-bench',
+              test: /[\\/]src[\\/](?:components[\\/](?:BatchBar|FileRow|batch-next|useSettingsOpen)|lib[\\/](?:use-tool-readiness|use-tool-state-read)|tools[\\/]FileList)\.tsx?$/u,
+              includeDependenciesRecursively: false,
+              priority: 1
+            },
+            /* The 2FA strip of the home page and the old page draw the same code, one chunk. */
+            {
+              name: 'two-factor-code',
+              test: /(?:[\\/]src[\\/]two-factor[\\/](?:clipboard|clock-skew|saved-keys|totp-clock)|shared[\\/]dist[\\/]totp)\.(?:ts|js)$/u,
+              includeDependenciesRecursively: false,
+              priority: 1
+            },
+            /*
              * The entry's small modules, one chunk. The sign-in screen's static closure had
              * a dozen files of a few hundred bytes to two kilobytes (the logo, the loader, the
              * modal, the theme and navigation helpers, the shared contract's small modules), each

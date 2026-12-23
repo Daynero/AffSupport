@@ -197,7 +197,7 @@ export function BatchBar({
         </div>
       </div>
       {progress ? (
-        <div className="batch-run">
+        <div key="run" className="batch-run">
           <span>{t('batchOf', { done: progress.done, total: progress.total })}</span>
           <Progress
             value={progress.value ?? undefined}
@@ -211,7 +211,10 @@ export function BatchBar({
           </span>
         </div>
       ) : settled > 0 && counts.active === 0 ? (
-        <div className={`batch-outcome ${counts.failed > 0 ? 'is-failed' : ''}`.trim()}>
+        <div
+          key="outcome"
+          className={`batch-outcome ${counts.failed > 0 ? 'is-failed' : ''}`.trim()}
+        >
           {counts.failed > 0 ? (
             <CircleAlert aria-hidden="true" />
           ) : (

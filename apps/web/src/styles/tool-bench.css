@@ -350,7 +350,8 @@
 .file-row.is-leaving,
 .drop-zone.is-leaving {
   transition: none;
-  animation: tool-part-leave var(--motion-base) var(--ease-fade) both;
+  /* Shorter than what arrives: two lists read through each other are a smear. */
+  animation: tool-part-leave var(--motion-fast) var(--ease-fade) both;
 }
 @keyframes tool-part-leave {
   to {

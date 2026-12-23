@@ -1034,7 +1034,7 @@ a {
 }
 
 .image-add-tile .image-drop-message > strong,
-.image-add-tile .image-drop-message > span {
+.image-add-tile .image-drop-message > span:not(.image-drop-icon) {
   min-width: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
@@ -1643,21 +1643,6 @@ input.is-invalid {
   animation-delay: -0.75s;
 }
 
-.estimate-panel {
-  border: 1px dashed var(--color-border-strong);
-}
-
-.estimate-panel.has-warning {
-  border-color: color-mix(in srgb, var(--color-warning) 42%, var(--color-border));
-  background: var(--color-warning-soft);
-}
-
-.result-panel {
-  border: 1px solid color-mix(in srgb, var(--color-success) 24%, var(--color-border));
-  background: var(--color-success-soft);
-  animation: success-in var(--dur-complete) var(--ease-enter);
-}
-
 /* Estimate → result morph (JobRow OutcomePanel). At rest the slot holds one
    panel in a single 1fr track. While a job completes, both phases mount and
    the row tracks flow 1fr 0fr → 0fr 1fr (the Collapse pattern), so the slot
@@ -1701,25 +1686,6 @@ input.is-invalid {
 
 .outcome-slot.is-morphing.is-run .outcome-phase-result {
   opacity: 1;
-}
-
-/* Match the estimate panel's title-row height (h4 + ≈ tag + help button), so
-   the size figure sits at the same offset in both phases of the morph. */
-.result-panel > h4 {
-  display: flex;
-  min-height: 21px;
-  align-items: center;
-}
-
-/* Estimation state: dots + shimmer inside the reserved block, so the
-   card height does not change when numbers arrive. */
-.panel-loading {
-  display: flex;
-  min-height: 28px;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--color-text-muted);
-  font-size: var(--text-xl);
 }
 
 .soty-dots {
@@ -1869,19 +1835,6 @@ input.is-invalid {
 /* ============================================================
    Checkbox
    ============================================================ */
-
-.soty-empty-state {
-  display: grid;
-  min-height: 120px;
-  place-content: center;
-  justify-items: center;
-  gap: var(--space-1);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  color: var(--color-text-muted);
-  background: var(--color-surface);
-  text-align: center;
-}
 
 .media-actions {
   border: 1px solid var(--color-border);
@@ -2321,21 +2274,6 @@ input.is-invalid {
   }
   to {
     stroke-dashoffset: 0;
-  }
-}
-
-@keyframes success-in {
-  0% {
-    opacity: 0.4;
-    transform: scale(0.99);
-  }
-  60% {
-    box-shadow: 0 0 0 5px color-mix(in srgb, var(--color-success) 12%, transparent);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1);
-    box-shadow: 0 0 0 0 transparent;
   }
 }
 
@@ -10526,10 +10464,6 @@ input[type='number'] {
 .batch-toolbar .batch-progress .ui-progress {
   flex: 1;
 }
-.batch-toolbar .batch-progress-value {
-  flex: 0 0 auto;
-  font-size: var(--text-lg);
-}
 .batch-toolbar .ui-progress {
   height: 3px;
   min-height: 0;
@@ -10542,11 +10476,6 @@ input[type='number'] {
 .batch-chips {
   line-height: 1;
 }
-.batch-progress-value {
-  color: var(--color-text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
 /* Toolbar per the reference: select-all checkbox, status chips in the middle,
    actions on the right. */
 .batch-toolbar .select-all-box {
@@ -10703,44 +10632,6 @@ input[type='number'] {
 .batch-toolbar .primary-actions .ui-button {
   font-weight: 700;
 }
-/* A status rail down the left edge with the card body floating beside it:
-   the rail paints the card's own background, and ::before lays the body over
-   it — inset by the rail's width and rounded on all four corners, so the dark
-   area meets the colour with a curve rather than a right angle. */
-.job-side > * {
-  position: relative;
-  z-index: 1;
-}
-/* The rail's colour is the card's own background, showing through the 8px
-   the body does not cover. */
-.job-side {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: var(--space-3);
-  min-width: 0;
-}
-/* Running: the progress panel owns the right side, cancel sits inline. */
-.job-progress-line {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-.job-progress-line .ui-progress {
-  flex: 1;
-  height: 8px;
-}
-.job-progress-value {
-  min-width: 48px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-/* The outcome panel and the action stack each keep their own cell. */
-.job-side > .outcome-slot {
-  min-width: 0;
-  margin: 0;
-}
-
 /* The primary settings row sits on the same dark slab as the embedding
    block, with fading hairlines between its groups (like the toolbar's). */
 .settings-primary-row {
@@ -10822,16 +10713,6 @@ input[type='number'] {
   transition: transform var(--dur-control) var(--ease-standard);
 }
 
-/* Processing panel: sizes on the left, timer, then the two actions in a row. */
-.job-progress-sizes {
-  color: var(--color-text);
-  font-weight: 600;
-  white-space: nowrap;
-}
-/* On a phone the running panel's line is a size, an elapsed time and two
-   controls, and it does not fit: it wrapped off the left edge of its own card,
-   taking "175 MB → ~49.6 MB" with it. It wraps onto two lines instead. */
-
 /* When the bar runs out of room the three actions drop their words and become
    square icon buttons — compress, delete, sweep. Their labels stay as hints
    (their `title`, drawn by the inventory's hint layer) so nothing is lost. */
@@ -10852,14 +10733,6 @@ input[type='number'] {
   padding: 0;
   justify-content: center;
 }
-
-/* Narrow windows: the card's two columns stack instead of squeezing.
- *
- * `.job-side` is `display: contents`, so its panels are the card's own grid
- * items — and the running panel asks for column 2. With one column declared
- * that request made an implicit second one, which took the width and left the
- * file's name a fifteen-pixel sliver on a phone. Everything spans the single
- * column here instead. */
 
 /* Second stage: the status words drop away and only their numbers remain,
    each keeping its colour and its hover hint. */
@@ -10909,13 +10782,6 @@ input[type='number'] {
    chips' auto margin disappears once they shrink to bare numbers. */
 .batch-toolbar-row .primary-actions {
   margin-left: auto;
-}
-
-/* The side wrapper stops being a box of its own so the outcome panel and the
-   action stack sit directly on the card's grid — that is what keeps the two
-   information columns equal. */
-.job-side {
-  display: contents;
 }
 
 /* ============================================================
