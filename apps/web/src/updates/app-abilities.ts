@@ -123,3 +123,16 @@ export function abilitiesGained(
     return order !== null && order <= 0 && !has(app, ability);
   });
 }
+
+/**
+ * Whether a missing ability is missing because the app is old. Asked the moment a person
+ * presses the action: «update» is said only when the offered version really does it.
+ */
+export function updateBrings(
+  id: string,
+  app: InstalledApp,
+  offered: string | null,
+  abilities: readonly AppAbility[] = APP_ABILITIES
+): AppAbility | null {
+  return abilitiesGained(app, offered, abilities).find(ability => ability.id === id) ?? null;
+}
