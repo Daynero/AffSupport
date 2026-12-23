@@ -92,7 +92,6 @@ import { useOptionalAuth } from '../../auth/AuthContext';
 import { LaunchListFilter } from './LaunchListFilter';
 import { useLaunchFold } from './launchMorph';
 import { ListBesidePanel } from '../workspace/ListBesidePanel';
-import { SIDE_PANEL } from '../../lib/side-panel-flag';
 
 import { DeferredLaunchSession, preloadLaunchSession } from './DeferredLaunchSession';
 import { prefetchCatalogVideoR2Availability } from '../product-catalog/useCatalogVideoR2Availability';
@@ -317,7 +316,7 @@ function LaunchSpaceContent({
   const [recentId, setRecentId] = useState<string | null>(null);
   const tileFor = (id: string) => grid.current?.querySelector(`[data-launch-id="${id}"]`) ?? null;
   // In the panel the board stays in use beside the launch: nothing grows out of the card.
-  const fold = useLaunchFold(SIDE_PANEL ? null : open, tileFor, setRecentId);
+  const fold = useLaunchFold(import.meta.env.VITE_SIDE_PANEL ? null : open, tileFor, setRecentId);
   const modalShown = open ?? fold.leaving;
   /*
    * «Створити запуск» from Explorer's selection: the full form opens on `launch=new` with the
@@ -1614,7 +1613,7 @@ function LaunchSpaceContent({
           }}
         />
       )}
-      {!SIDE_PANEL && modalShown && (
+      {!import.meta.env.VITE_SIDE_PANEL && modalShown && (
         <Modal
           key={fold.epoch}
           labelledBy="team-launch-dialog-title"
