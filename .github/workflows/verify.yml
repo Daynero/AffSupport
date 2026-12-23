@@ -36,9 +36,9 @@ jobs:
       - run: npm ci
       - run: node scripts/verify-all.mjs --form=fast --gates=static
 
-  # The whole suite on Linux: the first answer. Linux runners are plentiful and have
-  # four cores, so three shards overlap in a job and a broken test is named while
-  # the Macs are still in their queue. macOS and Windows below run the whole suite
+  # The whole suite on Linux: the first answer. Linux runners are plentiful, so
+  # every shard has its own, and a broken test is named while the Macs are still in
+  # their queue. macOS and Windows below run the whole suite
   # too: this job adds an early answer, it does not stand in for them.
   test-linux:
     name: test-linux
@@ -47,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shards: ['1,2,3', '4,5,6', '7,8']
+        shards: ['1', '2', '3', '4', '5', '6', '7', '8']
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -56,7 +56,13 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Install media test dependencies
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+        # Homebrew's ffmpeg is the one the Mac jobs use. Ubuntu's own is 6.1, older than the
+        # 7.1.1 Soty ships, and it never finishes a body whose sound starts late.
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libarchive-tools
+          /home/linuxbrew/.linuxbrew/bin/brew install --quiet ffmpeg
+          sudo ln -sf /home/linuxbrew/.linuxbrew/bin/ffmpeg /home/linuxbrew/.linuxbrew/bin/ffprobe /usr/local/bin/
+          ffmpeg -version | head -1
       - run: node scripts/verify-all.mjs --form=fast --gates=suite
         env:
           SOTY_SUITE_SHARDS: ${{ matrix.shards }}

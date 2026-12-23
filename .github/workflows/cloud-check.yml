@@ -84,7 +84,13 @@ jobs:
       - run: npm ci
       - run: npm run build -w @video-compressor/shared
       - name: Install media test dependencies
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+        # Homebrew's ffmpeg is the one the Mac jobs use. Ubuntu's own is 6.1, older than the
+        # 7.1.1 Soty ships, and it never finishes a body whose sound starts late.
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libarchive-tools
+          /home/linuxbrew/.linuxbrew/bin/brew install --quiet ffmpeg
+          sudo ln -sf /home/linuxbrew/.linuxbrew/bin/ffmpeg /home/linuxbrew/.linuxbrew/bin/ffprobe /usr/local/bin/
+          ffmpeg -version | head -1
       - run: node scripts/cloud-check-run.mjs tests "$BASE" ${{ matrix.runner }}
       - uses: actions/upload-artifact@v6
         if: always()
