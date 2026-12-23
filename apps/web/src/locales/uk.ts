@@ -1042,6 +1042,13 @@ export const uk: Record<keyof typeof en, string> = {
   launchesRestoreUnsaved:
     'Є незбережені зміни конфігурації або результату. Збережіть або відкиньте їх перед відновленням цієї конфігурації.',
   launchesSaveRestore: 'Зберегти й відновити',
+  launchesRestoreChanges: 'Зміниться: {fields}.',
+  launchesRestoreSame: 'Ці налаштування вже стоять у запуску.',
+  launchesRestoreKept: 'Теперішні налаштування залишаться в «Історії».',
+  launchesRestored: 'Відновлено #{version}',
+  launchesRestoredDraft: 'Чернетку відновлено',
+  launchesRestoreUndo: 'Повернути',
+  launchesRestoreUndoLocked: 'Зараз повернути не можна. Попередні налаштування — в «Історії».',
   launchesReviewTitle: 'Оновити запуск?',
   launchesReviewConfirm: 'Оновити запуск',
   launchesReviewBack: 'До редагування',

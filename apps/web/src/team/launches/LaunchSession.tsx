@@ -49,7 +49,7 @@ import { buildTeamRoute, emptyTeamRouteQuery, parseTeamRoute } from '../routes';
 import { BEFORE_NAVIGATION_EVENT, navigateTo } from '../../lib/navigation';
 import { DeferredLaunchEditor } from './DeferredLaunchEditor';
 import { LaunchResult } from './LaunchResult';
-import { LaunchHistory } from './LaunchHistory';
+import { LaunchHistory, type LaunchHistoryRow } from './LaunchHistory';
 import { LaunchChangeReview } from './LaunchChangeReview';
 import { resolvedLaunchDefaults, useOfferDefaults } from './useOfferDefaults';
 import { observeLaunchDefaults } from '../../analytics/launch-defaults';
@@ -90,6 +90,7 @@ import { useLaunchAutosave } from './useLaunchAutosave';
 import { useExitAfterUpload } from './useExitAfterUpload';
 import { addPickedCreatives } from './launchCreatives';
 import { useCreativeUploads } from './useCreativeUploads';
+import { LAUNCH_FIELD_LABELS, launchDraftChanges, undoLaunchRestore } from './launchFieldLabels';
 import { usePrivateCacheEpoch } from '../private-cache-scope';
 import { LaunchAssignmentControls } from './LaunchAssignmentControls';
 import { applyProfileValues, profileValues } from './profileValues';
@@ -133,32 +134,6 @@ const LAUNCH_ROW_FIELDS = new Set([
   'minBudget',
   'age'
 ]);
-/** The editor label of each field a parse or preview refusal can name. */
-const LAUNCH_FIELD_LABELS: Record<string, TranslationKey> = {
-  agentRowId: 'launchesAccount',
-  offerId: 'launchesOffer',
-  buyerId: 'launchesBuyer',
-  materialId: 'launchesCreative',
-  creativeAlias: 'launchesCreative',
-  creatives: 'launchesCreative',
-  campaignCount: 'launchesCampaignCount',
-  adsCount: 'launchesAdsCount',
-  minBudget: 'launchesMinBudget',
-  maxBudget: 'launchesMaxBudget',
-  budgets: 'launchesBudget',
-  age: 'launchesAge',
-  gender: 'launchesGender',
-  launchDate: 'launchesDate',
-  timezone: 'launchesDate',
-  method: 'launchesMethod',
-  productCount: 'launchesCatalogProductCount',
-  catalog: 'launchesCatalogProductCount',
-  originalUrl: 'launchesUrl',
-  subConfig: 'launchesSubSettings',
-  sub1: 'launchesSubSettings',
-  sub2: 'launchesSubSettings',
-  sub3: 'launchesSubSettings'
-};
 export function LaunchSession({
   onNameTemplate,
   campaignTemplate,
@@ -378,9 +353,14 @@ export function LaunchSession({
   const dictionaryRequests = useRef(0);
   const [submitted, setSubmitted] = useState(false);
   const [submitAttempt, setSubmitAttempt] = useState(0);
-  const [history, setHistory] = useState<Awaited<ReturnType<typeof launchApi.history>>>([]);
+  const [history, setHistory] = useState<LaunchHistoryRow[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [restoreTarget, setRestoreTarget] = useState<string | null>(null);
+  const [restoreTarget, setRestoreTarget] = useState<{
+    id: string;
+    /** The version's number; a kept draft has none. */
+    revisionNo: number | null;
+    config: LaunchDraft;
+  } | null>(null);
   const [retention, setRetention] = useState<{
     hasCatalog: boolean;
     hasRestitch: boolean;
@@ -1683,10 +1663,48 @@ export function LaunchSession({
     copying.busy,
     copying.hasUnresolvedRequest
   ]);
-  const restore = async (revisionId: string, saveEdits: boolean) => {
+  const readHistory = async (launchId: string): Promise<LaunchHistoryRow[]> => {
+    const [revisions, drafts] = await Promise.all([
+      launchApi.history(teamId, launchId),
+      launchApi.draftSnapshots(teamId, launchId)
+    ]);
+    return [...revisions, ...drafts].sort(
+      (left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime()
+    );
+  };
+  /** Reads what a restore would bring, so that the changes are named before it is pressed. */
+  const askRestore = async (row: LaunchHistoryRow) => {
+    if (!detail) return;
+    if (row.kind === 'draft') {
+      setRestoreTarget({ id: row.id, revisionNo: null, config: row.config });
+      return;
+    }
+    const old = await launchApi.detail(teamId, detail.id, row.id);
+    if (!inputAuthority.current.mounted || !inputAuthority.current.editable)
+      throw new TeamApiError('PERMISSION_DENIED', false);
+    if (!old.activeRevision) throw new TeamApiError('NOT_FOUND', false);
+    setRestoreTarget({
+      id: row.id,
+      revisionNo: row.revisionNo,
+      config: old.activeRevision.config
+    });
+  };
+  const undoRestore = (restored: LaunchDraft, previous: LaunchDraft) => {
+    const authority = inputAuthority.current;
+    if (!authority.mounted || !authority.editable || authority.generationLocked) {
+      toasts?.push({ tone: 'info', text: t('launchesRestoreUndoLocked') });
+      return;
+    }
+    lastIds.current = null;
+    draft.setConfig(now => undoLaunchRestore(now, restored, previous));
+    draft.setSources(null);
+  };
+  const undoRestoreRef = useRef(undoRestore);
+  undoRestoreRef.current = undoRestore;
+  const restore = async (target: NonNullable<typeof restoreTarget>, saveEdits: boolean) => {
     if (!detail) return;
     return launchMutation(
-      { flowId: crypto.randomUUID(), launchId: detail.id, revisionId },
+      { flowId: crypto.randomUUID(), launchId: detail.id, revisionId: target.id },
       'restore_config',
       async () => {
         let saved: Awaited<ReturnType<typeof launchApi.saveWorkingCopy>> | null = null;
@@ -1723,26 +1741,44 @@ export function LaunchSession({
           manual.acknowledge(intended.overrides ?? overrides);
           workingCopyIntent.current = null;
           onChange(latest);
-          setRestoreTarget(null);
         }
-        const old = await launchApi.detail(teamId, detail.id, revisionId);
+        // What stands there now goes to the history first: without it nothing is written over.
+        await launchApi.keepDraft(teamId, detail.id);
         if (!inputAuthority.current.mounted || !inputAuthority.current.editable)
           throw new TeamApiError('PERMISSION_DENIED', false);
         if (
           inputAuthority.current.generationLocked ||
-          launchInputsLocked(old.generation?.state ?? null, old.generation?.errorCode) ||
           launchInputsLocked(latest.generation?.state ?? null, latest.generation?.errorCode)
         )
           throw new TeamApiError('LAUNCH_BUSY', true);
-        if (!old.activeRevision) throw new TeamApiError('NOT_FOUND', false);
         if (!saved) manual.discard();
         workingCopyIntent.current = null;
         onChange(latest);
         lastIds.current = null;
-        draft.setConfig(old.activeRevision.config);
+        // Notes are said about the launch, not about a version of its settings.
+        const restored: LaunchDraft = { ...target.config };
+        if (draft.config.notes === undefined) delete restored.notes;
+        else restored.notes = draft.config.notes;
+        draft.setConfig(restored);
         draft.setSources(null);
         setRestoreTarget(null);
         onTab('settings');
+        toasts?.push({
+          tone: 'success',
+          text:
+            target.revisionNo === null
+              ? t('launchesRestoredDraft')
+              : t('launchesRestored', { version: target.revisionNo }),
+          action: {
+            label: t('launchesRestoreUndo'),
+            run: () => undoRestoreRef.current(restored, latest.draft)
+          }
+        });
+        void readHistory(detail.id)
+          .then(rows => {
+            if (inputAuthority.current.mounted) setHistory(rows);
+          })
+          .catch(() => undefined);
       }
     );
   };
@@ -2668,7 +2704,7 @@ export function LaunchSession({
                 return;
               }
               void run(async () => {
-                setHistory(await launchApi.history(teamId, detail.id));
+                setHistory(await readHistory(detail.id));
                 setHistoryOpen(true);
               });
             }}
@@ -2689,15 +2725,20 @@ export function LaunchSession({
           editable={editable}
           disabled={locked}
           confirming={restoreTarget !== null}
+          changes={restoreTarget ? launchDraftChanges(draft.config, restoreTarget.config) : []}
+          unsaved={draft.dirty || overridesDirty}
           decisionBusy={working || generationLocked}
           savePending={workingCopyIntent.current !== null}
           onView={onRevision}
-          onRestore={id => {
-            if (draft.dirty || overridesDirty) setRestoreTarget(id);
-            else void run(() => restore(id, false));
-          }}
+          onRestore={row => void run(() => askRestore(row))}
           onSave={() => {
-            if (restoreTarget) void run(() => restore(restoreTarget, true));
+            if (restoreTarget)
+              void run(() =>
+                restore(
+                  restoreTarget,
+                  draft.dirty || overridesDirty || workingCopyIntent.current !== null
+                )
+              );
           }}
           onDiscard={() => {
             if (restoreTarget && !workingCopyIntent.current)

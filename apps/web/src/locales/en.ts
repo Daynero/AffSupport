@@ -1047,6 +1047,13 @@ export const en = {
   launchesRestoreUnsaved:
     'There are unsaved configuration or result changes. Save or discard them before restoring this configuration.',
   launchesSaveRestore: 'Save and restore',
+  launchesRestoreChanges: 'Will change: {fields}.',
+  launchesRestoreSame: 'The launch already has these settings.',
+  launchesRestoreKept: 'The current settings stay in History.',
+  launchesRestored: 'Restored #{version}',
+  launchesRestoredDraft: 'Draft restored',
+  launchesRestoreUndo: 'Undo',
+  launchesRestoreUndoLocked: 'This can’t be undone now. The previous settings are in History.',
   launchesReviewTitle: 'Update launch?',
   launchesReviewConfirm: 'Update launch',
   launchesReviewBack: 'Back to editing',

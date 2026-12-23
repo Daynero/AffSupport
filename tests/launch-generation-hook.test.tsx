@@ -256,6 +256,33 @@ it('uses its own saved version after a refused generation of an existing Launch'
   expect(saved.mock.calls[0][0]).toMatchObject({ id: detail.id, version: '2', config });
 });
 
+it('sends the hand edits the person kept, and none with the next generation', async () => {
+  const config = launchConfig();
+  const detail = {
+    id: 'existing-launch',
+    version: '1',
+    draft: config,
+    expectedSourceSnapshot: null,
+    assigneeId: null,
+    workStatus: 'todo',
+    activeRevision: null,
+    generation: null
+  } satisfies LaunchDetail;
+  api.save.mockResolvedValue({ id: detail.id, version: '2' });
+  api.generate.mockResolvedValue({});
+  api.detail.mockResolvedValue({ ...detail, version: '3', generation: { state: 'succeeded' } });
+  const carry = { advertisingUrl: 'https://example.invalid/by-hand' };
+  const hook = renderHook(() => useLaunchGeneration('team', vi.fn(), vi.fn()));
+  await act(async () => {
+    await hook.result.current.generate(detail, { ...config, age: 50 }, null, '1', carry);
+  });
+  expect(JSON.stringify(api.generate.mock.calls[0])).toContain(JSON.stringify(carry));
+  await act(async () => {
+    await hook.result.current.generate(detail, { ...config, age: 51 }, null, '1');
+  });
+  expect(JSON.stringify(api.generate.mock.calls[1])).not.toContain('by-hand');
+});
+
 it('starts the accepted restitch after publishing its progress and cancels only the current child', async () => {
   const config = launchConfig({
     method: 'catalog',

@@ -1,11 +1,16 @@
 import { Button, Card, Badge, Empty } from '../../components/ui/index';
-import { useI18n } from '../../i18n';
+import { useI18n, type TranslationKey } from '../../i18n';
 import type { launchApi } from '../../api/launches';
+export type LaunchHistoryRow =
+  | Awaited<ReturnType<typeof launchApi.history>>[number]
+  | Awaited<ReturnType<typeof launchApi.draftSnapshots>>[number];
 export function LaunchHistory({
   rows,
   editable,
   disabled,
   confirming,
+  changes,
+  unsaved,
   decisionBusy,
   savePending,
   onView,
@@ -14,14 +19,18 @@ export function LaunchHistory({
   onDiscard,
   onCancel
 }: {
-  rows: Awaited<ReturnType<typeof launchApi.history>>;
+  rows: LaunchHistoryRow[];
   editable: boolean;
   disabled: boolean;
   confirming: boolean;
+  /** The fields the restore asked for would change. */
+  changes: TranslationKey[];
+  /** Edits on screen that are not saved yet. */
+  unsaved: boolean;
   decisionBusy: boolean;
   savePending: boolean;
   onView: (id: string) => void;
-  onRestore: (id: string) => void;
+  onRestore: (row: LaunchHistoryRow) => void;
   onSave: () => void;
   onDiscard: () => void;
   onCancel: () => void;
@@ -31,18 +40,33 @@ export function LaunchHistory({
     <>
       {confirming && (
         <Card role="section" title={t('launchesRestore')}>
-          <p>{t('launchesRestoreUnsaved')}</p>
+          <p>
+            {changes.length > 0
+              ? t('launchesRestoreChanges', {
+                  fields: changes.map(label => t(label)).join(', ')
+                })
+              : t('launchesRestoreSame')}
+          </p>
+          {unsaved ? (
+            <p>{t('launchesRestoreUnsaved')}</p>
+          ) : (
+            changes.length > 0 && <p>{t('launchesRestoreKept')}</p>
+          )}
           <div className="flex flex-wrap gap-2">
-            <Button variant="success" disabled={!editable || decisionBusy} onClick={onSave}>
-              {t('launchesSaveRestore')}
-            </Button>
-            <Button
-              variant="ghost"
-              disabled={!editable || decisionBusy || savePending}
-              onClick={onDiscard}
-            >
-              {t('launchesDiscardRestore')}
-            </Button>
+            {(unsaved || savePending || changes.length > 0) && (
+              <Button variant="success" disabled={!editable || decisionBusy} onClick={onSave}>
+                {t(unsaved || savePending ? 'launchesSaveRestore' : 'launchesRestore')}
+              </Button>
+            )}
+            {(unsaved || savePending) && (
+              <Button
+                variant="ghost"
+                disabled={!editable || decisionBusy || savePending}
+                onClick={onDiscard}
+              >
+                {t('launchesDiscardRestore')}
+              </Button>
+            )}
             <Button variant="ghost" disabled={decisionBusy || savePending} onClick={onCancel}>
               {t('launchesCancel')}
             </Button>
@@ -59,28 +83,39 @@ export function LaunchHistory({
           : '—';
         return (
           <div key={row.id} className="flex flex-wrap gap-2">
-            <Button
-              variant="ghost"
-              disabled={disabled || (row.kind === 'generated' && row.state !== 'succeeded')}
-              onClick={() => onView(row.id)}
-            >
-              #{row.revisionNo} · {label}
-            </Button>
-            <Badge
-              color={row.kind === 'manual' || row.state === 'succeeded' ? 'success' : 'warning'}
-            >
-              {t(
-                row.kind === 'manual'
-                  ? 'launchesManual'
-                  : row.state === 'succeeded'
-                    ? 'launchesReady'
-                    : row.state === 'canceled'
-                      ? 'teamOperationCanceled'
-                      : 'launchesNeedsAttention'
-              )}
-            </Badge>
+            {row.kind === 'draft' ? (
+              <>
+                <Button variant="ghost" disabled>
+                  {label}
+                </Button>
+                <Badge color="neutral">{t('launchesDraft')}</Badge>
+              </>
+            ) : (
+              <>
+                <Button
+                  variant="ghost"
+                  disabled={disabled || (row.kind === 'generated' && row.state !== 'succeeded')}
+                  onClick={() => onView(row.id)}
+                >
+                  #{row.revisionNo} · {label}
+                </Button>
+                <Badge
+                  color={row.kind === 'manual' || row.state === 'succeeded' ? 'success' : 'warning'}
+                >
+                  {t(
+                    row.kind === 'manual'
+                      ? 'launchesManual'
+                      : row.state === 'succeeded'
+                        ? 'launchesReady'
+                        : row.state === 'canceled'
+                          ? 'teamOperationCanceled'
+                          : 'launchesNeedsAttention'
+                  )}
+                </Badge>
+              </>
+            )}
             {editable && (
-              <Button color="neutral" disabled={disabled} onClick={() => onRestore(row.id)}>
+              <Button color="neutral" disabled={disabled} onClick={() => onRestore(row)}>
                 {t('launchesRestore')}
               </Button>
             )}

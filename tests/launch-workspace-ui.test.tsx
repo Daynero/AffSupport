@@ -40,6 +40,8 @@ const seams = vi.hoisted(() => ({
   editorMounts: 0,
   detail: vi.fn(),
   history: vi.fn(),
+  keepDraft: vi.fn(async () => undefined),
+  draftSnapshots: vi.fn(async (): Promise<unknown[]> => []),
   save: vi.fn(),
   saveWorkingCopy: vi.fn(),
   draftOtherWriters: vi.fn(),
@@ -98,6 +100,8 @@ vi.mock('../apps/web/src/api/team', () => ({
     metadata: seams.metadata,
     detail: seams.detail,
     history: seams.history,
+    keepDraft: seams.keepDraft,
+    draftSnapshots: seams.draftSnapshots,
     save: seams.save,
     saveWorkingCopy: seams.saveWorkingCopy,
     draftOtherWriters: seams.draftOtherWriters,
@@ -1090,7 +1094,7 @@ it('stages an old date and budget in the draft while keeping the current result 
   };
   seams.detail
     .mockResolvedValueOnce(current)
-    .mockResolvedValueOnce(current)
+    .mockResolvedValueOnce(historical)
     .mockResolvedValueOnce(historical)
     .mockResolvedValue(current);
   seams.history.mockResolvedValue([
@@ -1116,7 +1120,11 @@ it('stages an old date and budget in the draft while keeping the current result 
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'History' }));
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  });
+  // The person's own «Age 50» is among what the old version would take away.
+  expect(screen.getByText(/^Will change: .*Max budget/u)).toBeTruthy();
   const cancelRestore = screen
     .getAllByRole('button', { name: 'Cancel' })
     .find(button => !(button as HTMLButtonElement).disabled);
@@ -1124,11 +1132,14 @@ it('stages an old date and budget in the draft while keeping the current result 
   fireEvent.click(cancelRestore);
   expect(screen.getByText('Age: 50')).toBeTruthy();
   expect(screen.getByText('Date: 2026-10-20')).toBeTruthy();
-  expect(seams.detail).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  expect(seams.keepDraft).not.toHaveBeenCalled();
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  });
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discard and restore' }));
   });
+  expect(seams.keepDraft).toHaveBeenCalledWith(TEAM, LAUNCH);
   expect(screen.getByText('Date: 2025-02-03')).toBeTruthy();
   expect(screen.getByText('Max budget: 90')).toBeTruthy();
   await act(async () => {
@@ -1208,7 +1219,9 @@ it('keeps the current result when a restored historical material is unavailable'
   fireEvent.click(screen.getByRole('button', { name: 'History' }));
   await waitFor(() => expect(seams.selection).toHaveBeenCalled());
   fireEvent.click(await screen.findByRole('button', { name: 'Restore configuration' }));
+  await screen.findByText(/^Will change: /u);
   expect(screen.queryByRole('button', { name: 'Discard and restore' })).toBeNull();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Restore configuration' })[0]!);
   await waitFor(() =>
     expect(seams.selection).toHaveBeenCalledWith(
       TEAM,
@@ -1307,7 +1320,9 @@ it('keeps unsaved edits and the current result when a save before historical res
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'History' }));
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  });
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save and restore' }));
   });
@@ -1319,21 +1334,24 @@ it('keeps unsaved edits and the current result when a save before historical res
   expect(screen.getByText('Age: 50')).toBeTruthy();
   expect(screen.getByText('Date: 2026-10-20')).toBeTruthy();
   expect(seams.saveWorkingCopy).toHaveBeenCalledTimes(4);
-  expect(seams.detail).toHaveBeenCalledTimes(4);
+  expect(seams.detail).toHaveBeenCalledTimes(5);
+  expect(seams.keepDraft).not.toHaveBeenCalled();
   vi.useRealTimers();
   view.rerender(<LaunchSpace teamId={TEAM} query={{ ...query, launchTab: 'result' }} />);
   expect(await screen.findByText(currentPreview.value.advertisingUrl)).toBeTruthy();
 });
 
-it('acknowledges a saved working copy when the historical read fails afterward', async () => {
+it('writes nothing over the settings when they could not be kept in the history first', async () => {
   const { TeamApiError } = await import('../apps/web/src/api/team');
   seams.edit = true;
   const current = detail('https://example.invalid/current');
   const saved = { ...current, version: '2', draft: { ...current.draft, age: 50 } };
+  const old = { ...current, activeRevision: { config: { ...current.draft, age: 20 } } };
   seams.detail
     .mockResolvedValueOnce(current)
-    .mockResolvedValueOnce(saved)
-    .mockRejectedValueOnce(new TeamApiError('NOT_FOUND', false));
+    .mockResolvedValueOnce(old)
+    .mockResolvedValueOnce(saved);
+  seams.keepDraft.mockRejectedValueOnce(new TeamApiError('BACKEND_UNREACHABLE', true));
   seams.history.mockResolvedValue([
     {
       id: 'old-revision',
@@ -1357,7 +1375,9 @@ it('acknowledges a saved working copy when the historical read fails afterward',
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'History' }));
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  });
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save and restore' }));
   });
@@ -1366,6 +1386,14 @@ it('acknowledges a saved working copy when the historical read fails afterward',
   expect(screen.getByText('Age: 50')).toBeTruthy();
   expect(seams.saveWorkingCopy).toHaveBeenCalledOnce();
   expect(screen.queryByRole('button', { name: 'Save and restore' })).toBeNull();
+  // The edits are saved, so the same press again only keeps and restores.
+  seams.detail.mockResolvedValue(saved);
+  await act(async () => {
+    fireEvent.click(screen.getAllByRole('button', { name: 'Restore configuration' })[0]!);
+  });
+  expect(seams.saveWorkingCopy).toHaveBeenCalledOnce();
+  expect(seams.keepDraft).toHaveBeenCalledTimes(2);
+  expect(screen.getByText('Age: 20')).toBeTruthy();
   vi.useRealTimers();
 });
 

@@ -7250,3 +7250,14 @@ end
 $rollback$;
 drop function private.launch_carried_overrides(jsonb, integer);
 ```
+
+## 20270311120000_launch_draft_snapshots.sql
+
+Roll the web back first: its «History» and «Restore» call both functions. The kept drafts are lost;
+launches, their versions and their current settings are not touched.
+
+```sql
+drop function public.keep_launch_draft(uuid, uuid);
+drop function public.list_launch_draft_snapshots(uuid, uuid);
+drop table private.launch_draft_snapshots;
+```

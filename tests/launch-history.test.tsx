@@ -3,6 +3,10 @@ import React from 'react';
 import { cleanup, fireEvent, render, renderHook, act, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { LaunchHistory } from '../apps/web/src/team/launches/LaunchHistory';
+import {
+  launchDraftChanges,
+  undoLaunchRestore
+} from '../apps/web/src/team/launches/launchFieldLabels';
 import { useLaunchDraft } from '../apps/web/src/team/launches/useLaunchDraft';
 import { launchConfig, launchSources } from './fixtures/launches';
 import type { LaunchDetail } from '../packages/shared/src/team/launches';
@@ -21,6 +25,8 @@ function props() {
     editable: true,
     disabled: false,
     confirming: true,
+    changes: ['launchesMaxBudget' as const, 'launchesCreative' as const],
+    unsaved: true,
     decisionBusy: false,
     savePending: false,
     onView: vi.fn(),
@@ -219,4 +225,59 @@ it('explains an empty history without offering restore actions', () => {
   render(<LaunchHistory {...props()} rows={[]} confirming={false} />);
   expect(screen.getByRole('status').textContent).toBe('No versions yet');
   expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
+});
+
+it('names what a restore changes before it is pressed, and offers nothing when nothing would', () => {
+  const p = { ...props(), unsaved: false };
+  const view = render(<LaunchHistory {...p} rows={[]} />);
+  expect(screen.getByText('Will change: Max budget, Creative.')).toBeTruthy();
+  expect(screen.getByText('The current settings stay in History.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Discard and restore' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  expect(p.onSave).toHaveBeenCalledOnce();
+  view.rerender(<LaunchHistory {...p} rows={[]} changes={[]} />);
+  expect(screen.getByText('The launch already has these settings.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Restore configuration' })).toBeNull();
+});
+it('lists a kept draft, which can be restored but has no result to open', () => {
+  const draft = {
+    id: 'kept',
+    createdAt: '2026-10-14T10:00:00Z',
+    kind: 'draft' as const,
+    config: launchConfig()
+  };
+  const p = { ...props(), confirming: false, rows: [draft] };
+  render(<LaunchHistory {...p} />);
+  expect(screen.getByText('Draft')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  expect(p.onRestore).toHaveBeenCalledWith(draft);
+  expect(p.onView).not.toHaveBeenCalled();
+});
+it('names each changed setting once and leaves notes out', () => {
+  const now = launchConfig({ maxBudget: 40 });
+  expect(launchDraftChanges(now, now)).toEqual([]);
+  expect(
+    launchDraftChanges(now, {
+      ...now,
+      maxBudget: 90,
+      materialId: 'other',
+      creativeAlias: 'other',
+      notes: [],
+      catalog: { ...now.catalog, productCount: 7, restitchEnabled: !now.catalog.restitchEnabled }
+    })
+  ).toEqual([
+    'launchesMaxBudget',
+    'launchesCreative',
+    'launchesCatalogProductCount',
+    'launchesRestitch'
+  ]);
+});
+it('undoes a restore without touching what was changed after it', () => {
+  const previous = launchConfig({ maxBudget: 40, age: 30 });
+  const restored = { ...previous, maxBudget: 90, age: 50 };
+  expect(undoLaunchRestore({ ...restored, age: 60 }, restored, previous)).toEqual({
+    ...previous,
+    maxBudget: 40,
+    age: 60
+  });
 });

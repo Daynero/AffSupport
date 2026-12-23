@@ -648,6 +648,32 @@ export const launchApi = {
       return { id: r.id, revisionNo: r.revisionNo, createdAt: r.createdAt, kind: r.kind, state };
     });
   },
+  /** Keeps the saved draft in the history before a restore writes over it. */
+  async keepDraft(teamId: string, id: string) {
+    const { error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('keep_launch_draft', { p_team: teamId, p_launch: id })
+    );
+    throwRpc(error);
+  },
+  async draftSnapshots(teamId: string, id: string) {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('list_launch_draft_snapshots', { p_team: teamId, p_launch: id })
+    );
+    throwRpc(error);
+    if (!Array.isArray(data)) throw new TeamApiError('INVALID_RESPONSE', false);
+    return data.map(r => {
+      const config = isRecord(r) ? parseLaunchDraft(r.config) : null;
+      if (
+        !isRecord(r) ||
+        !config ||
+        typeof r.id !== 'string' ||
+        typeof r.createdAt !== 'string' ||
+        !Number.isFinite(new Date(r.createdAt).getTime())
+      )
+        throw new TeamApiError('INVALID_RESPONSE', false);
+      return { id: r.id, createdAt: r.createdAt, kind: 'draft' as const, config };
+    });
+  },
   async saveWorkingCopy(input: {
     teamId: string;
     id: string;
