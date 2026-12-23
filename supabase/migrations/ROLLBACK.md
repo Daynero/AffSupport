@@ -7,12 +7,19 @@ Replaces `service_clean_canceled_quick_r2_catalogs` (it erases nothing now) and
 `private.quick_catalog_delete_refused`, `private.quick_catalogs_in_trash_are_away` with their lines in
 `cancel_quick_catalog_row` and `cancel_quick_catalog_attempt`, the column
 `private.quick_catalog_rows.put_away_at`, and `and r.put_away_at is null` in the view
-`private.meta_ready_catalogs`. Undo, in this order: re-run the first body from 20261226650000 and the
-second from 20270220110000; take the added lines out of the two cancels; take the condition out of
-the view (`create or replace view … with (security_invoker = true)`); drop the three new functions;
-drop the column. After an undo the clean-up erases again, and at once, every catalog of a canceled
-row that somebody brought back from the trash: look for them first (`put_away_at is not null` and an
-active catalog).
+`private.meta_ready_catalogs`.
+
+Undo this one first, then 20270221110000, then 20270221106000:
+
+0. Put the older web and the older `space-storage` back first: the new ones call functions that go
+   away here.
+1. Look for catalogs somebody brought back (`put_away_at is not null` and an active catalog). The
+   old clean-up erases them at once and for good. While there is one, do not undo this migration:
+   20270221110000 cannot be undone without it either.
+2. In one transaction: re-run the first body from 20261226650000 and the second from
+   20270220110000; take the added lines out of the two cancels; take the condition out of the view
+   (`create or replace view … with (security_invoker = true)`); drop the three new functions; drop
+   the column.
 
 ## 20270221110000 — a catalog waits seven days in the R2 trash with its video
 
@@ -21,14 +28,16 @@ Replaces whole `service_purge_trashed_space_catalogs` (it erases nothing now),
 need `withCatalogs` to erase a catalog). Patches, one place each:
 `private.catalog_video_r2_release_removed` and `service_catalog_video_r2_retire_orphans` (the
 condition of a trashed catalog), `private.queue_orphan_cleanups`,
-`service_sweep_launch_creative_images`, `private.space_catalog_publication_claimable`; two places of
+`service_sweep_launch_creative_images`, `private.space_catalog_publication_claimable`,
+`public.mark_team_bulk_trash_request`; two places of
 `private.space_trash_delete_until`; three lines of `service_mutate_space_materials`. Adds
 `private.space_trash_companions`, `private.space_restore_companions`,
 `private.space_restore_transcripts_apart`, `private.space_trash_catalogs_along`,
 `private.retire_catalog_creative_images`, `service_empty_space_trash(uuid, uuid, uuid[], uuid[])`,
 `public.space_deletion_effect`, `public.space_trash_catalogs`. No row changes when it is applied.
 
-Undo:
+Undo, after the older web and `space-storage` are back and 20270221120000 is undone. Steps 2–5 are
+one transaction:
 
 1. Bring back what must live: after an undo a catalog that lies in the trash loses its public videos
    within a minute and comes back without an address.
@@ -39,9 +48,12 @@ where c.folder_trash_root = r.id and r.kind = 'file' and c.connection_id is null
 c.lifecycle = 'trashed';`
 3. Turn every patch round in the live body (`pg_get_functiondef` and `replace`), do not re-run an old
    migration: in the first two functions `(m.lifecycle='trashed' and m.connection_id is not null)`
-   goes back to `m.lifecycle='trashed'`. Their files of 20261227220000 and 20270101300000 are older
-   than 20261231500000 and later patches, which a re-run would lose.
-4. Re-run the three whole bodies from the newest migration before this one that defines them.
+   goes back to `m.lifecycle='trashed'`. Their files (20261207400200 for the first, 20261207193000
+   and later ones up to 20261231500000 for the second) lack later patches, which a re-run would lose.
+4. Re-run the three whole bodies as `create or replace function`, the bodies only:
+   `service_purge_trashed_space_catalogs` from 20261227220000,
+   `service_delete_space_materials_for_good` from 20270101300000, the three-argument
+   `service_empty_space_trash` from 20270221100000.
 5. Drop the eight new functions.
 
 ## 20270221106000 — a twin confirms the shared video

@@ -140,6 +140,20 @@ describe('«Delete» pressed before the names of what goes along have come', () 
     await vi.waitFor(() => expect(dialog.onConfirm).toHaveBeenCalledTimes(1));
   });
 
+  it('forgets the press when the tick is set and taken off again', async () => {
+    const user = userEvent.setup();
+    const dialog = pressEarly();
+    await vi.waitFor(() => expect(spaceStorageApi.deletionEffect).toHaveBeenCalled());
+    await user.click(dialog.button());
+    await user.click(screen.getByRole('checkbox'));
+    await user.click(screen.getByRole('checkbox'));
+    dialog.answer(effect([]));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(dialog.onConfirm).not.toHaveBeenCalled();
+    await user.click(dialog.button());
+    expect(dialog.onConfirm).toHaveBeenCalledTimes(1);
+  });
+
   it('does not wait past two seconds for an answer', async () => {
     const user = userEvent.setup();
     const dialog = pressEarly();

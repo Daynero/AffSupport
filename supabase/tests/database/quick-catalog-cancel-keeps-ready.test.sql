@@ -1,5 +1,5 @@
 begin;
-select plan(49);
+select plan(50);
 
 -- 20270221120000: a canceled quick catalog waits in the trash for seven days, «Скасувати» leaves what
 -- is ready, and a catalog the person brought back is not taken again.
@@ -130,17 +130,18 @@ select is(pg_temp.life('C1'),'active','it lives');
 -- 3. The whole batch deleted from the list -------------------------------------------------------
 select pg_sleep(0.01) is not null as later \gset
 select is((public.cancel_quick_catalog_attempt(pg_temp.team(),pg_temp.key(1),pg_temp.owner()))->>'canceled','true','the batch deleted after that');
-select is(pg_temp.clean(),2,'takes every catalog, the returned one too');
-select is(pg_temp.life('C1')||' '||pg_temp.life('C2')||' '||pg_temp.life('C3'),'trashed trashed active','to the trash');
-select is(pg_temp.act('restore',array[pg_temp.id('C2')]),'ok','one of them comes back');
+select is(pg_temp.clean(),1,'takes the catalogs nobody has brought back');
+select is(pg_temp.life('C1')||' '||pg_temp.life('C2')||' '||pg_temp.life('C3'),'active trashed active','the returned one stays: a person asked for it');
+select is(pg_temp.act('restore',array[pg_temp.id('C2')]),'ok','the other comes back');
 select is(pg_temp.clean()||' '||pg_temp.life('C2'),'0 active','and stays');
 create function pg_temp.ready() returns text language sql as $$
   select coalesce(string_agg(right(name,1),' ' order by name),'-') from private.meta_ready_catalogs where team_id=pg_temp.team() $$;
 update public.team_product_catalogs set feed_written_at=now(), feed_bytes=1024 where team_id=pg_temp.team();
-select is(pg_temp.ready(),'2 3','and can be uploaded to Meta again');
+select is(pg_temp.ready(),'1 2 3','both can be uploaded to Meta again');
+select is(pg_temp.act('trash',array[pg_temp.id('C1')]),'ok','one is deleted once more');
 select pg_temp.age('C1',8);
 select public.service_expire_space_trash(200) is not null as ran \gset
-select is(pg_temp.life('C1')||' '||pg_temp.life('C2')||' '||pg_temp.public_video('V'),'gone active ready','after seven days the other is erased');
+select is(pg_temp.life('C1')||' '||pg_temp.life('C2')||' '||pg_temp.public_video('V'),'gone active ready','after seven days it is erased');
 rollback to built;
 
 -- 3a. A catalog that lay in the trash before its batch was deleted -------------------------------

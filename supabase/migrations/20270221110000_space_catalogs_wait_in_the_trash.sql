@@ -78,11 +78,23 @@ $a$      delete from public.team_materials where id = v_id and team_id = p_team 
 $a$      perform private.retire_catalog_creative_images(v_id);
       delete from public.team_materials where id = v_id and team_id = p_team and lifecycle = 'trashed';$a$);
 -- What went to the trash with a video comes back with the video, not with the folder it lay in: it
--- does not hold the folder.
+-- does not hold the folder. Nor does a catalog or a transcript that went with the folder of its
+-- video: it comes back with that one, into the root.
 select private.patch_body_0221110000('private.space_trash_delete_until(uuid,uuid[],text,timestamptz)'::regprocedure,
 $a$        and (child.lifecycle = 'active' or child.folder_trash_root is not null))$a$,
 $a$        and (child.lifecycle = 'active' or exists (
-          select 1 from public.team_materials root where root.id = child.folder_trash_root and root.kind = 'folder')))$a$);
+          select 1 from public.team_materials root where root.id = child.folder_trash_root and root.kind = 'folder'
+             and (child.companion_of is null or root.id = v_id
+               or root.id = (select own.folder_trash_root from public.team_materials own where own.id = v_id)))))$a$);
+
+-- A bulk deletion that reaches a catalog its video has already taken along: it is where it was to
+-- go, and the row of the bulk is confirmed, not «unknown» for ever.
+select private.patch_body_0221110000('public.mark_team_bulk_trash_request(uuid,uuid,uuid,text)'::regprocedure,
+$a$set requested_at=now(),error_code=p_error where$a$,
+$a$set requested_at=now(),error_code=p_error,
+   r2_confirmed_at=coalesce(r2_confirmed_at, case when private.space_is_r2(p_team) and not exists (
+     select 1 from public.team_materials m where m.id=p_material and (m.lifecycle<>'trashed' or m.connection_id is not null))
+     then now() end) where$a$);
 
 -- Older space-storage functions still ask for this right after a trash: nothing is erased.
 create or replace function public.service_purge_trashed_space_catalogs(p_actor uuid, p_team uuid, p_ids uuid[])

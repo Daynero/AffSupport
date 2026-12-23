@@ -1,5 +1,5 @@
 begin;
-select plan(91);
+select plan(98);
 
 -- 20270221110000: a catalog of an R2 space waits seven days in the trash together with its video,
 -- its address alive, and comes back with it. The rows of the table «where it was deleted → what
@@ -261,6 +261,33 @@ select is(pg_temp.empty(array[pg_temp.id('folder')])-'contentRevision'-'purgesQu
 select is(pg_temp.act('restore',array[pg_temp.id('source')]),'ok','the video comes back');
 select is((select string_agg(distinct parent_folder_id,' ') from public.team_materials where id in (pg_temp.id('source'),pg_temp.id('cat')))||' '||pg_temp.lives(),
  pg_temp.root()::text||' active active active','it and the catalog lie in the root');
+rollback to built;
+
+-- 8d. The catalog lies in a folder of its own, the video in another ------------------------------
+insert into seen select 'folder2', (public.service_mutate_space_materials(pg_temp.owner(), pg_temp.team(),
+  jsonb_build_object('action','create_folder','name','Catalogs','materialIds','[]'::jsonb))->'materials'->0);
+update public.team_materials set parent_folder_id=pg_temp.id('folder')::text where id=pg_temp.id('source');
+update public.team_materials set parent_folder_id=pg_temp.id('folder2')::text where id=pg_temp.id('cat');
+select is(pg_temp.act('trash',array[pg_temp.id('folder')]),'ok','the folder of the video goes, the catalog with it');
+select is(pg_temp.act('trash',array[pg_temp.id('folder2')]),'ok','then the folder where the catalog lay');
+select is(pg_temp.empty(array[pg_temp.id('folder2')])-'contentRevision'-'purgesQueued','{"held":0,"deleted":1,"remaining":0}'::jsonb,'which is erased by itself');
+select is(pg_temp.act('restore',array[pg_temp.id('folder')]),'ok','the first one comes back');
+select is(pg_temp.lives()||' '||(select parent_folder_id::uuid=pg_temp.root() from public.team_materials where id=pg_temp.id('cat'))::text,
+ 'active active active true','with the catalog, in the root');
+rollback to built;
+
+-- 8e. A bulk deletion where the video comes before its catalog -----------------------------------
+select set_config('request.jwt.claims','{"sub":"05cd5b00-0000-4000-8000-000000000001","role":"authenticated","aal":"aal2"}',true) is not null as claimed \gset
+select public.start_team_bulk_trash(pg_temp.team(),'05cd5b00-0000-4000-8000-0000000000b1',array[pg_temp.id('source'),pg_temp.id('cat'),pg_temp.id('plain')]) is not null as started \gset
+create function pg_temp.bulk(p_label text) returns text language sql as $$
+  select case when r2_confirmed_at is not null then 'confirmed' when requested_at is not null then 'unknown' else 'queued' end
+    from private.team_bulk_trash_items where group_id='05cd5b00-0000-4000-8000-0000000000b1' and material_id=pg_temp.id(p_label) $$;
+select public.mark_team_bulk_trash_request(pg_temp.team(),'05cd5b00-0000-4000-8000-0000000000b1',pg_temp.id('source'));
+select is(pg_temp.act('trash',array[pg_temp.id('source')]),'ok','the video goes first');
+select public.mark_team_bulk_trash_request(pg_temp.team(),'05cd5b00-0000-4000-8000-0000000000b1',pg_temp.id('cat'));
+select public.mark_team_bulk_trash_request(pg_temp.team(),'05cd5b00-0000-4000-8000-0000000000b1',pg_temp.id('plain'));
+select is(pg_temp.bulk('source')||' '||pg_temp.bulk('cat')||' '||pg_temp.bulk('plain'),'confirmed confirmed unknown',
+ 'its catalog, asked for later, is confirmed too; a file that still lives is not');
 rollback to built;
 
 -- 9. The question before -------------------------------------------------------------------------

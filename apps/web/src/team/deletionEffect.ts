@@ -122,6 +122,8 @@ export function usePressAfterNames({
   const latest = useRef(run);
   latest.current = run;
   const waiting = held === choice;
+  // Back on the same choice the old press does not come to life again.
+  useEffect(() => setHeld(null), [choice]);
   useEffect(() => {
     if (!waiting) return;
     const timer = window.setTimeout(() => {

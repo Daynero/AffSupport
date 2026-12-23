@@ -7,8 +7,9 @@
 --
 -- * The clean-up only trashes. The week, the address and the way back are those of every other
 --   catalog of an R2 space (20270221110000). This makes the old web safe too.
--- * It takes a catalog once per cancel (`quick_catalog_rows.put_away_at`): a catalog the person
---   brought back from the trash is theirs, and would otherwise be trashed again a minute later.
+-- * It takes a catalog once (`quick_catalog_rows.put_away_at`): a catalog the person brought back
+--   from the trash is theirs. It would otherwise be trashed again a minute later, or by a cancel of
+--   the rest of the batch, also one by an editor who may not delete.
 -- * `cancel_quick_catalog_unfinished` stops the rows that have no catalog yet and leaves the ready
 --   ones in their batch. `cancel_quick_catalog_attempt` stays what it was: the whole batch goes,
 --   which is what deleting a batch in the list asks for.
@@ -25,7 +26,7 @@ set lock_timeout = '5s';
 
 alter table private.quick_catalog_rows add column if not exists put_away_at timestamptz;
 comment on column private.quick_catalog_rows.put_away_at is
-  'When the clean-up after a cancel put the catalog of this row into the trash. Only a later cancel puts it there again.';
+  'When the clean-up after a cancel put the catalog of this row into the trash. It does so once: a catalog brought back stays.';
 
 CREATE OR REPLACE FUNCTION public.service_clean_canceled_quick_r2_catalogs(p_limit integer DEFAULT 20)
  RETURNS integer
@@ -54,7 +55,7 @@ begin
     join public.team_materials m on m.id = c.material_id and m.team_id = c.team_id
     join public.teams t on t.id = m.team_id and t.storage_backend = 'r2'
     where (a.canceled_at is not null or r.canceled_at is not null)
-      and greatest(a.canceled_at, r.canceled_at) > coalesce(r.put_away_at, '-infinity'::timestamptz)
+      and r.put_away_at is null
       and m.connection_id is null and m.lifecycle = 'active'
     order by coalesce(a.canceled_at, r.canceled_at), m.id
     for update of m skip locked limit p_limit
@@ -87,13 +88,13 @@ AS $function$
       from private.quick_catalog_attempts a
       join private.quick_catalog_rows r on r.attempt_id = a.id and r.team_id = a.team_id
      where a.canceled_at is not null
-       and greatest(a.canceled_at, r.canceled_at) > coalesce(r.put_away_at, '-infinity'::timestamptz)
+       and r.put_away_at is null
     union all
     select r.team_id, a.actor_id, r.child_key
       from private.quick_catalog_rows r
       join private.quick_catalog_attempts a on a.id = r.attempt_id and a.team_id = r.team_id
      where r.canceled_at is not null and a.canceled_at is null
-       and r.canceled_at > coalesce(r.put_away_at, '-infinity'::timestamptz)
+       and r.put_away_at is null
   )
   select exists (
     select 1

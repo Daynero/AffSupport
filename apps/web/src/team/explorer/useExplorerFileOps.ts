@@ -298,7 +298,7 @@ export function useExplorerFileOps({
       const failures: unknown[] = [];
       // Deleted for good is only what the server says is gone (20270221110000).
       let kept = 0;
-      const keptCounts = { deleted: 0, held: 0, untoldCatalogs: 0 };
+      const keptCounts = { held: 0, untoldCatalogs: 0 };
       const progressToast = push({
         tone: 'info',
         sticky: true,
@@ -375,7 +375,9 @@ export function useExplorerFileOps({
           push({ tone: 'success', text: deletedText(trashed.length - kept, true) });
         }
         if (kept > 0) {
-          push({ tone: 'info', text: keptMessage(t, keptCounts, options?.standing) });
+          // «Nothing was erased» is said only when nothing was.
+          const counts = { ...keptCounts, deleted: trashed.length - kept };
+          push({ tone: 'info', text: keptMessage(t, counts, options?.standing) });
         }
         return;
       }
