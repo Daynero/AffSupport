@@ -26,9 +26,12 @@ const fake = vi.hoisted(() => {
       reason: 'active'
     })) as () => Promise<unknown>,
     stream: {
-      watchers: [] as Array<(status: { open: boolean; reason?: string }) => void>,
+      watchers: [] as Array<
+        (status: { open: boolean; reason?: string; shutdownFor?: string }) => void
+      >,
       configured: [] as Array<unknown>,
       restarts: 0,
+      resumes: 0,
       open: false
     },
     pairing: {
@@ -98,7 +101,11 @@ vi.mock('../apps/web/src/api/stream-client.js', () => ({
     restart: () => {
       fake.stream.restarts += 1;
     },
-    isOpen: () => fake.stream.open
+    isOpen: () => fake.stream.open,
+    isAlive: () => fake.stream.open,
+    resume: () => {
+      fake.stream.resumes += 1;
+    }
   }
 }));
 
@@ -159,7 +166,7 @@ function Probe() {
   );
 }
 
-const streamStatus = (status: { open: boolean; reason?: string }) => {
+const streamStatus = (status: { open: boolean; reason?: string; shutdownFor?: string }) => {
   fake.stream.open = status.open;
   for (const watcher of fake.stream.watchers) watcher(status);
 };
@@ -618,6 +625,144 @@ describe('the owner of the connection state', () => {
     expect((reported[1]![1] as { flow_id: string }).flow_id).toBe(
       (clicked![1] as { flow_id: string }).flow_id
     );
+    track.mockRestore();
+  });
+
+  /** The breaks analytics was told of, in order. */
+  const breaks = (track: { mock: { calls: unknown[][] } }) =>
+    track.mock.calls
+      .filter(([name]) => name === 'link_lost' || name === 'link_recovered')
+      .map(([name, props]) => ({ name, ...(props as Record<string, unknown>) }));
+
+  const refuse = async () => {
+    throw new Error('CONNECTION_FAILED');
+  };
+
+  it('does not call one refused request a loss when Soty answers the check', async () => {
+    const track = vi.spyOn(analytics, 'track').mockImplementation(() => {});
+    await boot();
+    await act(async () => {
+      for (const listener of fake.requestFailures) listener('connection_failed');
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    expect(text('connection')).toBe('connected');
+    expect(breaks(track)).toEqual([]);
+    track.mockRestore();
+  });
+
+  it('keeps the link when a check runs out of time while the stream is being heard', async () => {
+    const track = vi.spyOn(analytics, 'track').mockImplementation(() => {});
+    await boot();
+    fake.connect = async () => {
+      throw new Error('TIMEOUT');
+    };
+    await act(async () => {
+      for (const listener of fake.requestFailures) listener('connection_failed');
+      await vi.advanceTimersByTimeAsync(9_000);
+    });
+    expect(text('connection')).toBe('connected');
+    expect(breaks(track)).toEqual([]);
+    track.mockRestore();
+  });
+
+  it('says nothing about a restart that is over within the grace, and starts waiting work', async () => {
+    const track = vi.spyOn(analytics, 'track').mockImplementation(() => {});
+    await boot();
+    const linked = vi.fn();
+    const off = onAgentLinked(linked);
+    const shown: Array<string | null> = [];
+    fake.connect = refuse;
+    await act(async () => {
+      streamStatus({ open: false, reason: 'network' });
+      for (const listener of fake.requestFailures) listener('connection_failed');
+      await vi.advanceTimersByTimeAsync(900);
+    });
+    shown.push(text('connection'));
+    // Back, with a token this browser does not have yet.
+    const fresh = 'b'.repeat(64);
+    fake.connect = async () => {
+      if (fake.pairing.token !== fresh) throw new PairingRequired();
+      return healthy({ instanceId: 'run-2' });
+    };
+    fake.handshake = () => new Promise(resolve => setTimeout(() => resolve(fresh), 300));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    shown.push(text('connection'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    shown.push(text('connection'));
+    expect(shown).toEqual(['connected', 'connected', 'connected']);
+    expect(text('instance')).toBe('run-2');
+    expect(breaks(track)).toEqual([]);
+    expect(linked).toHaveBeenCalledTimes(1);
+    off();
+    track.mockRestore();
+  });
+
+  it('reports a real break as one pair with one flow, a reason and its whole length', async () => {
+    const track = vi.spyOn(analytics, 'track').mockImplementation(() => {});
+    await boot();
+    fake.connect = refuse;
+    await act(async () => {
+      streamStatus({ open: false, reason: 'network' });
+      await vi.advanceTimersByTimeAsync(500);
+      for (const listener of fake.requestFailures) listener('connection_failed');
+      await vi.advanceTimersByTimeAsync(9_500);
+    });
+    expect(text('connection')).toBe('disconnected');
+    fake.connect = async () => healthy({ instanceId: 'run-2' });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(text('connection')).toBe('connected');
+    const seen = breaks(track);
+    expect(seen.map(value => value.name)).toEqual(['link_lost', 'link_recovered']);
+    const [lost, recovered] = seen as [Record<string, unknown>, Record<string, unknown>];
+    expect(lost).toMatchObject({ link_transport: 'stream', link_reason: 'not_running' });
+    expect(recovered).toMatchObject({
+      flow_id: lost.flow_id,
+      link_transport: 'stream',
+      link_reason: 'not_running',
+      recovery_mode: 'auto',
+      instance_changed: true
+    });
+    expect(recovered.duration_ms).toBeGreaterThanOrEqual(10_000);
+    track.mockRestore();
+  });
+
+  it('is not disturbed by another tab taking the stream, or by a busy answer', async () => {
+    const track = vi.spyOn(analytics, 'track').mockImplementation(() => {});
+    await boot();
+    for (const reason of ['replaced', 'throttled']) {
+      await act(async () => {
+        streamStatus({ open: false, reason });
+        await vi.advanceTimersByTimeAsync(4_000);
+      });
+      expect(text('connection')).toBe('connected');
+    }
+    expect(breaks(track)).toEqual([]);
+    track.mockRestore();
+  });
+
+  it('says Soty is updating when Soty said so, for as long as an update takes', async () => {
+    const track = vi.spyOn(analytics, 'track').mockImplementation(() => {});
+    await boot();
+    fake.connect = refuse;
+    await act(async () => {
+      streamStatus({ open: false, reason: 'shutdown', shutdownFor: 'update' });
+      await vi.advanceTimersByTimeAsync(8_000);
+    });
+    expect(text('connection')).toBe('disconnected');
+    expect(text('reason')).toBe('update_in_progress');
+    expect(breaks(track)).toEqual([
+      expect.objectContaining({ name: 'link_lost', link_reason: 'update_in_progress' })
+    ]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4 * 60_000);
+    });
+    expect(text('reason')).toBe('not_running');
     track.mockRestore();
   });
 

@@ -38,8 +38,9 @@ export function useAgentEventStream<T>(input: {
    * Called before a retry, with why the connection ended. On the multiplexed path the
    * shared client retries by itself; this is the owner's chance to re-read the agent's
    * state, re-pair on `unauthorized`, or refresh the entitlement on `forbidden`.
+   * `shutdownFor` is the agent's own word on why it went, when it said goodbye.
    */
-  onReconnect?: (reason?: StreamEndReason) => void | Promise<void>;
+  onReconnect?: (reason?: StreamEndReason, shutdownFor?: string) => void | Promise<void>;
   reconnectDelayMs?: number;
   /**
    * How long an interruption must last before the interface hears about it.
@@ -83,7 +84,7 @@ export function useAgentEventStream<T>(input: {
           callbacks.current.onDisconnect?.(status.reason);
         }, callbacks.current.graceMs ?? DEFAULT_GRACE_MS);
       }
-      void callbacks.current.onReconnect?.(status.reason);
+      void callbacks.current.onReconnect?.(status.reason, status.shutdownFor);
     });
     return () => {
       unwatch();
