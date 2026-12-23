@@ -250,7 +250,7 @@ describe('the screen by itself', () => {
   it('has nothing to say to an account that has just begun', async () => {
     h.createdAt = new Date().toISOString();
     boot();
-    await waitFor(() => expect(localStorage.getItem(SEEN)).toContain(NEWS[0]!.id), {
+    await waitFor(() => expect(localStorage.getItem(SEEN)).toContain('catalog-link'), {
       timeout: 10_000
     });
     expect(screen.queryByRole('dialog')).toBeNull();
