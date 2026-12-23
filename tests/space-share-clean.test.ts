@@ -497,16 +497,27 @@ describe('tables that name the media', () => {
   });
 
   it('an animated picture keeps the box its still one is described in', () => {
-    const still = box('meta', u32(0), box('hdlr', u32(0, 0), text('pict'), u32(0, 0, 0)));
+    const hdlr = box('hdlr', u32(0, 0), text('pict'), u32(0, 0, 0));
+    const none = [box('iinf', new Uint8Array(6)), box('iloc', new Uint8Array(8))];
+    const still = box('meta', u32(0), hdlr, ...none);
     const { bytes } = file(at => [track('pict', [{ offset: at, size: 100 }])], { before: still });
     bytes.set(text('avis'), 8);
     const at = ftyp.length;
     const out = cleaned(bytes).subarray(at, at + still.length);
     expect(same(out, still)).toBe(true);
+
+    const tags = file(media => [track('vide', [{ offset: media, size: 100 }])], {
+      after: box('meta', u32(0), hdlr, box('ilst', text('+50.4501')))
+    });
+    tags.bytes.set(text('hevc'), 8);
+    expect(contains(cleaned(tags.bytes), '+50.4501')).toBe(false);
   });
 
   it.each(['pict', 'auxv'])('the frames of an animated picture stay (%s)', handler => {
     const { bytes, media } = file(at => [track(handler, [{ offset: at, size: 100 }])]);
+    // In a movie such a track is nobody's frames.
+    expect(contains(cleaned(bytes), 'trak')).toBe(false);
+    bytes.set(text('avis'), 8);
     const out = cleaned(bytes);
     expect(contains(out, 'trak')).toBe(true);
     expect(same(out.subarray(media, media + 100), bytes.subarray(media, media + 100))).toBe(true);

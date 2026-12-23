@@ -691,12 +691,15 @@ function readBoxHeader(bytes: Uint8Array, at: number, limit: number, base = 0): 
 const FREE = Uint8Array.from([0x66, 0x72, 0x65, 0x65]);
 /** Tracks a creative needs: pictures and sound. Everything else — timed metadata (Apple
  *  `mebx`, GoPro GPS), timecode (time of day on most cameras), text tracks (DJI telemetry),
- *  chapters, hint tracks — is erased. `pict` and `auxv` are the frames and the transparency of
- *  an animated AVIF or HEIF. */
-const KEPT_HANDLERS = new Set(['vide', 'soun', 'pict', 'auxv']);
+ *  chapters, hint tracks — is erased. */
+const KEPT_HANDLERS = new Set(['vide', 'soun']);
+/** The same of an animated AVIF or HEIF: its frames and their transparency. */
+const KEPT_PICTURE_HANDLERS = new Set([...KEPT_HANDLERS, 'pict', 'auxv']);
 const CONTAINERS_IN_TRACK = new Set(['mdia', 'minf', 'stbl', 'edts', 'dinf']);
 
 class PatchSet {
+  /** `pictures`: the file is a HEIF picture, still or moving, not a movie. */
+  constructor(readonly pictures: boolean) {}
   readonly patches: MediaMetadataPatch[] = [];
   /** Where the pictures and the sound lie by the file's own tables; asked only when needed. */
   readonly media: ((visit: RangeVisitor) => void)[] = [];
@@ -799,7 +802,7 @@ export function planIsoBmffMetadataPatches(source: MediaByteSource): MediaMetada
   const head = source.read(0, Math.min(source.size, 64));
   const format = detectMediaMetadataFormat(head);
   if (format !== 'isobmff' && format !== 'heif') return { format, supported: false, patches: [] };
-  const patches = new PatchSet();
+  const patches = new PatchSet(format === 'heif' || HEIF_SEQUENCE_BRANDS.has(ascii(head, 8, 4)));
   const erased: TopLevelStretch[] = [];
   let at = 0;
   let sawMoov = false;
@@ -825,10 +828,16 @@ export function planIsoBmffMetadataPatches(source: MediaByteSource): MediaMetada
       }
       case 'meta':
         // An animated AVIF or HEIF holds its still picture here, and does not open without it.
-        if (format === 'heif' || HEIF_SEQUENCE_BRANDS.has(ascii(head, 8, 4))) {
+        if (patches.pictures) {
           if (box.end - box.start > MEDIA_METADATA_MAX_HEADER_BYTES)
             return { format, supported: false, patches: [] };
-          scrubHeifMeta(source.read(box.start, box.end - box.start), box.start, patches, source);
+          scrubHeifMeta(
+            source.read(box.start, box.end - box.start),
+            box.start,
+            patches,
+            source,
+            format === 'isobmff'
+          );
         } else {
           erased.push({ start: box.start, end: box.end, box });
         }
@@ -939,7 +948,7 @@ function scrubTrack(
   source: MediaByteSource
 ): void {
   const handler = trackHandler(moov, trak, base);
-  if (!KEPT_HANDLERS.has(handler)) {
+  if (!(patches.pictures ? KEPT_PICTURE_HANDLERS : KEPT_HANDLERS).has(handler)) {
     for (const range of trackSampleRanges(moov, trak, base, source.size))
       patches.zero(range.offset, range.length);
     patches.free(trak);
@@ -1279,7 +1288,8 @@ function scrubHeifMeta(
   meta: Uint8Array,
   base: number,
   patches: PatchSet,
-  source: MediaByteSource
+  source: MediaByteSource,
+  movie: boolean
 ): void {
   const top: BoxHeader = { type: 'meta', start: base, headerSize: 8, end: base + meta.length };
   const boxes = children(meta, top.headerSize + 4, meta.length, base);
@@ -1287,7 +1297,11 @@ function scrubHeifMeta(
   const iloc = boxes.find(b => b.type === 'iloc');
   const idat = boxes.find(b => b.type === 'idat');
   for (const box of boxes) if (box.type === 'udta' || box.type === 'uuid') patches.free(box);
-  if (!iinf || !iloc) return;
+  if (!iinf || !iloc) {
+    // No picture is described here: tags of a movie under the brand of a moving picture.
+    if (movie) patches.free(top);
+    return;
+  }
   const kinds = new Map<number, 'exif' | 'xmp'>();
   const iinfBody = iinf.start - base + iinf.headerSize;
   const iinfVersion = meta[iinfBody]!;

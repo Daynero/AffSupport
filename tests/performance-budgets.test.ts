@@ -371,6 +371,18 @@ const FEATURE_UI_STABILITY_SHARED_ALLOWANCE = 3_000;
 // first. Both parts: 4 697 + 2 590 = 7 287 B. Allowed by the orchestrator on 2026-12-23: that and
 // 384 B for a build's own spread.
 const FEATURE_LINK_DROPS_SHARED_ALLOWANCE = 7_671;
+// «Close links» (a file, a folder with all in it, a selection) and public links without metadata,
+// 2026-12-24. MEASURED on one Mac, two builds side by side, gzip: base 6e5c05905 against acf68f013,
+// all assets 1 887 880 -> 1 894 406 = +6 526 B. Make-up:
+//   lazy, fetched by an action: the window with its own words 2 779, the cleaner of files +830
+//     (memory and time no longer grow with the samples of a file: a safety fix)
+//   the marks of open links 990 and `link-analytics` 630 (243 of it left AddToTask), chunks of
+//     their own; `space-share-clean` 246: which files have no link
+//   first screen, about 500: the action, its reasons and the request in space-small, transport,
+//     space-reads and the dictionaries
+// Allowed by the orchestrator on 2026-12-24: the measured number and 374 B for a build's own
+// spread. To be cut at the next re-baseline.
+const FEATURE_LINKS_CLOSE_SHARED_ALLOWANCE = 6_900;
 // 097, the landing editor, which only a build with VITE_LANDING_EDITOR=on carries. A build without
 // it has no chunk of the editor (about 33 KB, lazy), but every page still downloads its tool entry
 // and its words in the dictionaries. Measured in CI, two builds side by side, gzip: line
@@ -627,6 +639,7 @@ describeRequiring(
         FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
         FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
         FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+        FEATURE_LINKS_CLOSE_SHARED_ALLOWANCE +
         FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
@@ -773,6 +786,7 @@ describeRequiring(
             FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
             FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
             FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+            FEATURE_LINKS_CLOSE_SHARED_ALLOWANCE +
             FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
@@ -838,6 +852,7 @@ describeRequiring(
             FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
             FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
             FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+            FEATURE_LINKS_CLOSE_SHARED_ALLOWANCE +
             FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
@@ -869,6 +884,7 @@ describeRequiring(
         FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
         FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
         FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+        FEATURE_LINKS_CLOSE_SHARED_ALLOWANCE +
         FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
