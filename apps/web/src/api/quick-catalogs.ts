@@ -177,6 +177,23 @@ export const quickCatalogApi = {
     if (!isReceipt(data) || data.attemptKey !== attemptKey || !data.canceled)
       throw new TeamApiError('INVALID_RESPONSE', false);
   },
+  /**
+   * «Скасувати»: what is not ready stops, ready catalogs stay in the batch. With nothing ready the
+   * whole attempt is canceled, one that is not admitted yet too.
+   */
+  async cancelUnfinished(teamId: string, actorId: string, attemptKey: string) {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('cancel_quick_catalog_unfinished', {
+        p_team: teamId,
+        p_expected_actor: actorId,
+        p_attempt_key: attemptKey
+      })
+    );
+    throwRpc(error);
+    if (!isReceipt(data) || data.attemptKey !== attemptKey)
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    return data;
+  },
   /** One row out of an attempt (US2.6): it is canceled, and whatever it made is cleaned up. */
   async cancelRow(teamId: string, actorId: string, attemptKey: string, ordinal: number) {
     const { data, error } = await withFreshSession(() =>

@@ -1,0 +1,148 @@
+-- A quick catalog that is canceled waits in the trash for seven days, and «Скасувати» leaves what is
+-- ready.
+--
+-- The clean-up after a cancel (`service_clean_canceled_quick_r2_catalogs`) trashed the catalog and
+-- erased it in the same transaction: one click on «Скасувати все (готових: N)» or on a row's bin
+-- took a catalog whose address was already given to Facebook, and nothing could bring it back.
+--
+-- * The clean-up only trashes. The week, the address and the way back are those of every other
+--   catalog of an R2 space (20270221110000). This makes the old web safe too.
+-- * It takes a catalog once per cancel (`quick_catalog_rows.put_away_at`): a catalog the person
+--   brought back from the trash is theirs, and would otherwise be trashed again a minute later.
+-- * `cancel_quick_catalog_unfinished` stops the rows that have no catalog yet and leaves the ready
+--   ones in their batch. `cancel_quick_catalog_attempt` stays what it was: the whole batch goes,
+--   which is what deleting a batch in the list asks for.
+--
+-- Additive; reverse steps in ROLLBACK.md.
+
+set lock_timeout = '5s';
+
+alter table private.quick_catalog_rows add column if not exists put_away_at timestamptz;
+comment on column private.quick_catalog_rows.put_away_at is
+  'When the clean-up after a cancel put the catalog of this row into the trash. Only a later cancel puts it there again.';
+
+CREATE OR REPLACE FUNCTION public.service_clean_canceled_quick_r2_catalogs(p_limit integer DEFAULT 20)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  target record;
+  removed integer := 0;
+begin
+  if p_limit is null or p_limit not between 1 and 20 then
+    raise exception 'INVALID_INPUT' using errcode = '22023';
+  end if;
+  for target in
+    select m.id, m.team_id, r.attempt_id, r.ordinal
+    from private.quick_catalog_attempts a
+    join private.quick_catalog_rows r on r.attempt_id = a.id and r.team_id = a.team_id
+    join private.catalog_generation_intents i on i.team_id = a.team_id and i.actor_id = a.actor_id
+      and i.request_key = 'product-catalog:' || r.child_key and i.state = 'registered'
+    join public.team_product_catalogs c on c.team_id = i.team_id
+      and c.material_id = case
+        when i.result#>>'{catalog,materialId}' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        then (i.result#>>'{catalog,materialId}')::uuid
+      end
+    join public.team_materials m on m.id = c.material_id and m.team_id = c.team_id
+    join public.teams t on t.id = m.team_id and t.storage_backend = 'r2'
+    where (a.canceled_at is not null or r.canceled_at is not null)
+      and greatest(a.canceled_at, r.canceled_at) > coalesce(r.put_away_at, '-infinity'::timestamptz)
+      and m.connection_id is null and m.lifecycle = 'active'
+    order by coalesce(a.canceled_at, r.canceled_at), m.id
+    for update of m skip locked limit p_limit
+  loop
+    update public.team_materials
+    set lifecycle = 'trashed', trashed_at = clock_timestamp(), placement_state = 'ready'
+    where team_id = target.team_id and id = target.id and lifecycle = 'active';
+
+    update private.quick_catalog_rows set put_away_at = clock_timestamp()
+    where attempt_id = target.attempt_id and ordinal = target.ordinal;
+    removed := removed + 1;
+    perform private.space_content_changed(target.team_id, null);
+  end loop;
+  return removed;
+end;
+$function$;
+revoke all on function public.service_clean_canceled_quick_r2_catalogs(integer) from public, anon, authenticated;
+grant execute on function public.service_clean_canceled_quick_r2_catalogs(integer) to service_role;
+
+CREATE OR REPLACE FUNCTION private.quick_catalog_cleanup_due()
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+  -- 20270220110000: the canceled rows come from the two partial indexes of canceled work
+  -- (quick_catalog_attempts_canceled, quick_catalog_rows_canceled), not from every row there is.
+  with canceled as (
+    select r.team_id, a.actor_id, r.child_key
+      from private.quick_catalog_attempts a
+      join private.quick_catalog_rows r on r.attempt_id = a.id and r.team_id = a.team_id
+     where a.canceled_at is not null
+       and greatest(a.canceled_at, r.canceled_at) > coalesce(r.put_away_at, '-infinity'::timestamptz)
+    union all
+    select r.team_id, a.actor_id, r.child_key
+      from private.quick_catalog_rows r
+      join private.quick_catalog_attempts a on a.id = r.attempt_id and a.team_id = r.team_id
+     where r.canceled_at is not null and a.canceled_at is null
+       and r.canceled_at > coalesce(r.put_away_at, '-infinity'::timestamptz)
+  )
+  select exists (
+    select 1
+    from canceled q
+    join private.catalog_generation_intents i on i.team_id = q.team_id and i.actor_id = q.actor_id
+      and i.request_key = 'product-catalog:' || q.child_key and i.state = 'registered'
+    join public.team_product_catalogs c on c.team_id = i.team_id
+      and c.material_id = case
+        when i.result#>>'{catalog,materialId}' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        then (i.result#>>'{catalog,materialId}')::uuid
+      end
+    join public.team_materials m on m.id = c.material_id and m.team_id = c.team_id
+    join public.teams t on t.id = m.team_id and t.storage_backend = 'r2'
+    where m.connection_id is null and m.lifecycle = 'active'
+  )
+$function$;
+
+create or replace function public.cancel_quick_catalog_unfinished(p_team uuid, p_attempt_key uuid, p_expected_actor uuid)
+returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  actor uuid := auth.uid();
+  v_attempt uuid;
+  v_ordinal integer;
+begin
+  perform private.launch_access(p_team, 'upload');
+  if actor is distinct from p_expected_actor then
+    raise exception 'PERMISSION_DENIED' using errcode = '42501';
+  end if;
+  if p_attempt_key is null then
+    raise exception 'INVALID_INPUT' using errcode = '22023';
+  end if;
+  -- The lock both cancels take.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(p_team::text || actor::text || p_attempt_key::text || 'quick-catalog', 0)
+  );
+  select a.id into v_attempt from private.quick_catalog_attempts a
+   where a.team_id = p_team and a.actor_id = actor and a.attempt_key = p_attempt_key and a.canceled_at is null
+     and exists (select 1 from private.quick_catalog_rows r where r.attempt_id = a.id and r.state = 'ready');
+  if v_attempt is null then
+    -- Nothing ready to keep (or not admitted yet): the whole batch is canceled, a late admission too.
+    return public.cancel_quick_catalog_attempt(p_team, p_attempt_key, p_expected_actor);
+  end if;
+  for v_ordinal in
+    select r.ordinal from private.quick_catalog_rows r
+     where r.attempt_id = v_attempt and r.state in ('pending', 'running') order by r.ordinal
+     -- Locked and looked at again: a row that has just become ready stays ready.
+     for update
+  loop
+    perform public.cancel_quick_catalog_row(p_team, p_attempt_key, v_ordinal, p_expected_actor);
+  end loop;
+  return private.quick_catalog_receipt(v_attempt);
+end;
+$$;
+revoke all on function public.cancel_quick_catalog_unfinished(uuid, uuid, uuid) from public, anon;
+grant execute on function public.cancel_quick_catalog_unfinished(uuid, uuid, uuid) to authenticated;
+
+reset lock_timeout;

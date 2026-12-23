@@ -1,5 +1,14 @@
 # Rollback notes
 
+## 20270221120000 — a canceled quick catalog waits in the trash
+
+Replaces `service_clean_canceled_quick_r2_catalogs` (it erases nothing now) and
+`private.quick_catalog_cleanup_due`, adds `public.cancel_quick_catalog_unfinished` and the column
+`private.quick_catalog_rows.put_away_at`. Undo: re-run the first body from 20261226650000 and
+the second from 20270220110000, then drop the function and the column. After an undo the clean-up erases again, and at once, every catalog of a canceled row that
+somebody brought back from the trash: look for them first (`put_away_at is not null` and an active
+catalog).
+
 ## 20270221110000 — a catalog waits seven days in the R2 trash with its video
 
 Replaces `service_purge_trashed_space_catalogs` (it erases nothing now) and
