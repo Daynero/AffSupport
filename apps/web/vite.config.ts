@@ -194,6 +194,21 @@ function widgetPagePlugin(mode: string, revision: string): Plugin {
 
 const entryPreload = entryPreloadPlugin();
 
+/** The beta's agent accepts only 127.0.0.1; a page opened by the other name stood without Soty. */
+const betaHostPlugin = (mode: string): Plugin => ({
+  name: 'soty-beta-host',
+  apply: 'serve',
+  configureServer(server) {
+    if (mode !== 'beta') return;
+    server.middlewares.use((request, response, next) => {
+      const port = /^localhost:(\d+)$/.exec(request.headers.host ?? '')?.[1];
+      if (!port || !request.headers.accept?.includes('text/html')) return next();
+      response.writeHead(302, { Location: `http://127.0.0.1:${port}${request.url ?? '/'}` });
+      response.end();
+    });
+  }
+});
+
 export default defineConfig(({ mode }) => ({
   plugins: [
     // Root's I18nProvider supports uk-UA and en-GB. React Aria uses en-US as
@@ -201,6 +216,7 @@ export default defineConfig(({ mode }) => ({
     optimizeLocales.vite({ locales: ['en-US', 'en-GB', 'uk-UA'] }),
     compactLocalesPlugin(),
     react(),
+    betaHostPlugin(mode),
     tailwindcss(),
     siteOriginPlugin(),
     staticPublicPagesPlugin(),
