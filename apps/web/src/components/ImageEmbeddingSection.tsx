@@ -547,8 +547,13 @@ export function ImageDropArea({
       // A mixed set sorts itself: each kind goes to its own list.
       if (pictures.length) await uploadImages(slot, pictures);
       if (videos.length && videoTail) {
-        if (!videoTail.active) videoTail.activate();
-        await videoTail.upload(videos);
+        // The mode follows a video that arrived: a refused file must not take the picture away.
+        let active = videoTail.active;
+        for (const video of videos) {
+          await videoTail.upload([video]);
+          if (!active) videoTail.activate();
+          active = true;
+        }
       }
     } catch (error) {
       setErrorKey(imageErrorKey(error));
@@ -826,6 +831,9 @@ function imageErrorKey(error: unknown): TranslationKey {
     VIDEO_UNSUPPORTED_FORMAT: 'endVideoUnsupported',
     VIDEO_DAMAGED: 'endVideoUnsupported',
     VIDEO_UNAVAILABLE: 'endVideoGone',
+    VIDEO_MISSING: 'endVideoGone',
+    VIDEO_IMPORT_FAILED: 'endVideoUploadFailed',
+    TOOL_UNAVAILABLE: 'errorToolUnavailable',
     IMAGE_UNAVAILABLE: 'imageUnavailable',
     IMAGE_IMPORT_FAILED: 'imageUploadFailed',
     CONNECTION_FAILED: 'connectionFailed'
@@ -865,7 +873,7 @@ export function compressorDuration(
 }
 
 /** An older build allowed any number of minutes; the slider's scale ends at an hour. */
-function onScale(value: RestitchDurationValue): RestitchDurationValue {
+export function onScale(value: RestitchDurationValue): RestitchDurationValue {
   const seconds = value.customFinalDurationSeconds;
   return seconds && seconds > 3600 ? { ...value, customFinalDurationSeconds: 3600 } : value;
 }

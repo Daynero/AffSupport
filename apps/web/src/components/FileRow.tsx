@@ -177,5 +177,9 @@ export function FileRun({
 
 /** Why it did not work, in the person's language. */
 export function FileFailure({ children }: { children: ReactNode }) {
-  return <p className="file-row-failure">{children}</p>;
+  return (
+    <p className="file-row-failure" role="alert">
+      {children}
+    </p>
+  );
 }

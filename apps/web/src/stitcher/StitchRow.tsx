@@ -188,6 +188,9 @@ function Result({
         />
       </div>
       {job.tail?.kind === 'image' && <p className="file-row-warning">{t('stitcherTailImage')}</p>}
+      {job.tail?.source === 'global' && job.tail.failures.includes('VIDEO_UNAVAILABLE') && (
+        <p className="file-row-warning">{t('stitcherTailGlobal')}</p>
+      )}
       <div className="file-row-note">
         {job.outputPath && (
           <span className="file-row-output" title={job.outputPath}>

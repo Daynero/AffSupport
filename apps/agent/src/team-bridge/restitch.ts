@@ -225,6 +225,10 @@ export function spaceScreens(
       // The space's lists are already the enabled set; a second exclusion list here would
       // silently subtract one member's local preferences from everyone else's space.
       disabledImageIds: [],
+      selectedStartImageId: null,
+      selectedEndImageId: null,
+      // The space's own range is drawn just below.
+      finalDurationRangeSeconds: null,
       startEnabled: wantsScreens && defaults.startEnabled !== false,
       endEnabled: wantsScreens && defaults.endEnabled !== false,
       fitMode: defaults.fitMode,

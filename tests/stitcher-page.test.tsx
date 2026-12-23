@@ -396,6 +396,17 @@ describe('the runs list', () => {
     expect(await screen.findByText('The video failed — a picture is shown instead')).toBeTruthy();
   });
 
+  it('says that an own video was replaced by a Soty one', async () => {
+    renderPage(
+      stitcherStore([
+        job({ tail: { kind: 'video', source: 'global', failures: ['VIDEO_UNAVAILABLE'] } })
+      ])
+    );
+    expect(
+      await screen.findByText('Your video is no longer on the disk — a Soty video is used')
+    ).toBeTruthy();
+  });
+
   it('offers to stop a run that is still going, and nothing else', async () => {
     renderPage(stitcherStore([job({ status: 'running', stage: 'joining', outputPath: null })]));
     expect(await screen.findByText('Joining…')).toBeTruthy();
@@ -488,6 +499,37 @@ describe('the final video and its length', () => {
     });
     await waitFor(() => expect(uploadScreenVideo).toHaveBeenCalledWith(video));
     expect(store.updateSettings).toHaveBeenCalledWith({ endKind: 'video' });
+  });
+
+  it('keeps the picture end when the dropped video is refused', async () => {
+    uploadScreenVideo.mockRejectedValue(new Error('VIDEO_IMPORT_FAILED'));
+    const store = stitcherStore([ready()]);
+    renderPage(store, ['stitcher-end-video-v1']);
+    await openSettings();
+    fireEvent.drop(screen.getByRole('region', { name: 'Final' }), {
+      dataTransfer: { files: [new File(['v'], 'tail.mp4', { type: 'video/mp4' })] }
+    });
+    expect(await screen.findByText('The video could not be added.')).toBeTruthy();
+    expect(store.updateSettings).not.toHaveBeenCalled();
+  });
+
+  it('starts with what was just chosen while its save is still travelling', async () => {
+    const store = withSettings({ finalDurationRangeSeconds: [40 * 60, 50 * 60] });
+    vi.mocked(store.updateSettings).mockReturnValue(new Promise(() => undefined));
+    renderPage(store, ['stitcher-end-video-v1']);
+    await openSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'Exact' }));
+    expect((await start())?.[2]).toMatchObject({ finalDurationRangeSeconds: [2700, 2700] });
+  });
+
+  it('takes a refused choice back and says so', async () => {
+    const store = withSettings({ finalDurationRangeSeconds: [40 * 60, 50 * 60] });
+    vi.mocked(store.updateSettings).mockRejectedValue(new Error('CONNECTION_FAILED'));
+    renderPage(store, ['stitcher-end-video-v1']);
+    await openSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'Exact' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect((await start())?.[2]).toMatchObject({ finalDurationRangeSeconds: [2400, 3000] });
   });
 
   it('offers an older agent the picture and the compressor’s preset only', async () => {

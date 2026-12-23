@@ -433,9 +433,28 @@ export function screensFromEmbedding(
     return usable[Math.floor(Math.min(0.999999999, Math.max(0, random())) * usable.length)] ?? null;
   };
 
+  /** The picture chosen in the settings; one deleted or switched off since is left to chance. */
+  const chosen = (assets: readonly ImageAsset[], id: string | null | undefined) =>
+    id && !embedding.disabledImageIds.includes(id) && assets.some(asset => asset.id === id)
+      ? id
+      : undefined;
+  const pinned = <T>(asked: T | undefined, saved: T | undefined) =>
+    asked === undefined ? saved : asked;
+
   const start =
-    embedding.startEnabled === false ? null : pick(embedding.startImages, choice.startImageId);
-  const end = embedding.endEnabled === false ? null : pick(embedding.endImages, choice.endImageId);
+    embedding.startEnabled === false
+      ? null
+      : pick(
+          embedding.startImages,
+          pinned(choice.startImageId, chosen(embedding.startImages, embedding.selectedStartImageId))
+        );
+  const end =
+    embedding.endEnabled === false
+      ? null
+      : pick(
+          embedding.endImages,
+          pinned(choice.endImageId, chosen(embedding.endImages, embedding.selectedEndImageId))
+        );
   const range = choice.final?.finalDurationRangeSeconds;
   const drawn =
     choice.endDurationSeconds ??

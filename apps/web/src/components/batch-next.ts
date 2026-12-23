@@ -29,7 +29,8 @@ export function batchNext({
   done: number;
 }): BatchNext {
   if (running) return { kind: 'running' };
-  const again = repeatable.filter(id => selected.has(id));
+  // A cancelled row can be both «not started» and «able to run again»: it still runs once.
+  const again = repeatable.filter(id => selected.has(id) && !ready.includes(id));
   const fresh = ready.filter(id => selected.has(id));
   if (fresh.length) return { kind: 'start', ids: [...fresh, ...again] };
   if (again.length) return { kind: 'repeat', ids: again };

@@ -8,6 +8,8 @@ import { batchNext } from '../components/batch-next';
 import { toggleSelection } from '../queue-ui';
 import { Ban, Crown, Files, FolderOpen, Pause, Play, RefreshCw, Sparkles } from 'lucide-react';
 import {
+  LANDING_ERROR_CODES,
+  knownErrorCode,
   LANDING_JOB_LIFECYCLE,
   isSettled,
   type LandingEvent,
@@ -43,7 +45,7 @@ import { usePageEntrance } from '../lib/navigation';
 import { analytics } from '../analytics/service';
 import { analyticsRunId, toolJobActivityEvents } from '../analytics/tools';
 import { landingFailureError, trackToolError, type ToolErrorStage } from '../analytics/errors';
-import { LandingJobCard, landingJobProgress } from './LandingJobCard';
+import { LandingJobCard, landingErrorKey, landingJobProgress } from './LandingJobCard';
 import { Alert, HelpTip, RadioGroup, Spinner, Switch } from '../components/ui/index';
 
 interface ToastMessage {
@@ -136,7 +138,17 @@ export default function LandingOptimizerPage() {
   ) => {
     const message = error instanceof Error ? error.message : '';
     if (['CONNECTION_FAILED', 'TIMEOUT', 'PAIRING_REQUIRED'].includes(message)) reconnect();
-    addToast(message && message.length < 120 ? message : t('landingResultFailedTitle'), 'error');
+    // A code is for the journal; the person gets its sentence.
+    const code = knownErrorCode(LANDING_ERROR_CODES, message);
+    const isCode = /^[A-Z][A-Z_]+$/.test(message);
+    addToast(
+      code
+        ? t(landingErrorKey(code))
+        : message && message.length < 120 && !isCode
+          ? message
+          : t('landingResultFailedTitle'),
+      'error'
+    );
     // 031 FR-052: the code and the stage, never the message the toast just showed.
     const run = analyticsRunId(runId);
     trackToolError({
@@ -287,11 +299,11 @@ export default function LandingOptimizerPage() {
   };
 
   const start = async (jobId: string) => {
-    deselect([jobId]);
     try {
       applyState(
         await request<LandingState>(`/api/landing/jobs/${encodeURIComponent(jobId)}/start`, 'POST')
       );
+      deselect([jobId]);
       trackStarts([jobId]);
     } catch (error) {
       handleError(error, 'optimize', jobId);
@@ -301,32 +313,40 @@ export default function LandingOptimizerPage() {
   /*
    * The toolbar's run: the ready ones as they are, the finished ones prepared again first. The
    * agent's repeat only prepares a new landing, so its id is read off the snapshot and started
-   * with the rest.
+   * with the rest. One that cannot be prepared stays selected and holds nobody else back.
    */
   const run = async (ids: readonly string[]) => {
     setBusy(true);
     const fresh = ids.filter(id => ready.includes(id));
     const known = new Set(jobs.map(job => job.id));
+    const refused = new Set<string>();
     try {
       for (const job of jobs.filter(one => ids.includes(one.id) && one.status !== 'ready')) {
-        const next = await request<LandingState>(
-          `/api/landing/jobs/${encodeURIComponent(job.id)}/repeat`,
-          'POST'
-        );
-        applyState(next);
-        const added = next.jobs.filter(one => !known.has(one.id) && one.status === 'ready');
-        for (const one of added) {
-          known.add(one.id);
-          fresh.push(one.id);
+        try {
+          const next = await request<LandingState>(
+            `/api/landing/jobs/${encodeURIComponent(job.id)}/repeat`,
+            'POST'
+          );
+          applyState(next);
+          // The newest of the same name: a landing somebody adds meanwhile is not ours to start.
+          const added = next.jobs
+            .filter(one => !known.has(one.id) && one.status === 'ready' && one.name === job.name)
+            .at(-1);
+          for (const one of next.jobs) known.add(one.id);
+          if (!added) continue;
+          fresh.push(added.id);
+          // Such a row holds no result, and its replacement is now in the list.
+          if (job.status !== 'completed') await remove(job.id);
+        } catch (error) {
+          refused.add(job.id);
+          handleError(error, 'optimize', job.id);
         }
-        // Such a row holds no result, and its replacement is now in the list.
-        if (added.length && job.status !== 'completed') await remove(job.id);
       }
       if (fresh.length) {
         applyState(await requestBody<LandingState>('/api/landing/start', { ids: fresh }));
         trackStarts(fresh);
       }
-      deselect(ids);
+      deselect(ids.filter(id => !refused.has(id)));
     } catch (error) {
       handleError(error);
     } finally {

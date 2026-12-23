@@ -185,6 +185,17 @@ describe('the length', () => {
     // No range: the compressor's preset, as before.
     expect(screensFromEmbedding(library(), { final: {} }).endDurationSeconds).toBe(45 * 60);
   });
+
+  it('holds the picture chosen in the settings while it can still be used', () => {
+    const [photo] = library().endImages;
+    const endImages = [photo!, { ...photo!, id: 'second' }];
+    const held = (patch: Partial<ImageEmbeddingSettings>) =>
+      screensFromEmbedding(library({ endImages, ...patch }), {}, () => 0).endImageId;
+    expect(held({})).toBe('photo');
+    expect(held({ selectedEndImageId: 'second' })).toBe('second');
+    expect(held({ selectedEndImageId: 'second', disabledImageIds: ['second'] })).toBe('photo');
+    expect(held({ selectedEndImageId: 'deleted' })).toBe('photo');
+  });
 });
 
 describe('which video a file ends with', () => {
@@ -467,6 +478,19 @@ describe('a run, from the request to the row', () => {
       error: 'STITCH_VIDEO_UNAVAILABLE',
       errorCode: 'STITCH_VIDEO_UNAVAILABLE'
     });
+  });
+
+  it('repeats such a failure by what is chosen now, not by what failed', async () => {
+    const { post, start, repeat, job, setLibrary } = await harness({
+      settings: library({ endImages: [] })
+    });
+    await start({ endKind: 'video' });
+    await waitFor(() => job().status === 'failed');
+    setLibrary(library());
+    await post('settings', { endKind: 'image' });
+    await repeat();
+    await waitFor(() => job().status === 'done');
+    expect(job().tail ?? null).toBeNull();
   });
 
   it('asks for no video when the page never mentioned one', async () => {

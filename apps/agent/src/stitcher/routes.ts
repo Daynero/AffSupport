@@ -261,7 +261,10 @@ export function registerStitcherRoutes(app: FastifyInstance, ctx: StitcherContex
     if (!grant(job.sourcePath)) return reply.code(403).send({ error: 'PATH_NOT_GRANTED' });
 
     // A repeat keeps what the first run found, so it costs the search only once.
-    const final = job.final ?? finalOf(queue.currentSettings());
+    // Unless the final itself failed: its message says to choose another one.
+    const final =
+      (job.errorCode === 'STITCH_VIDEO_UNAVAILABLE' ? null : job.final) ??
+      finalOf(queue.currentSettings());
     const screens = screensFromEmbedding(ctx.embedding(), { final });
     queue.start(job.id, {
       profile: queue.profileOf(job.id) ?? placeholderProfile(job),

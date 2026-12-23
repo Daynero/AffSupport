@@ -135,15 +135,44 @@ describe('the landing optimizer queue', () => {
       errorCode: 'DISK_FULL',
       repeatable: true
     });
+    const again = job('again', { name: 'one' });
     await open([failed]);
     request.mockImplementation(async (url: string) =>
-      snapshot(url.endsWith('/repeat') ? [failed, job('again')] : [job('again')], 2)
+      snapshot(url.endsWith('/repeat') ? [failed, again] : [again], 2)
     );
     press('Repeat (1)');
     await waitFor(() =>
       expect(requestBody).toHaveBeenCalledWith('/api/landing/start', { ids: ['again'] })
     );
     expect(request).toHaveBeenCalledWith('/api/landing/jobs/one', 'DELETE');
+  });
+
+  it('runs the rest when one cannot be prepared again, and keeps that one selected', async () => {
+    const gone = done('gone', { repeatable: true });
+    await open([gone, job('fresh')]);
+    fireEvent.click(box('gone'));
+    fireEvent.click(box('fresh'));
+    request.mockRejectedValue(new Error('TRANSITION_NOT_ALLOWED'));
+    press('Optimize selected (2)');
+    await waitFor(() =>
+      expect(requestBody).toHaveBeenCalledWith('/api/landing/start', { ids: ['fresh'] })
+    );
+    await waitFor(() => expect((box('fresh') as HTMLInputElement).checked).toBe(false));
+    expect((box('gone') as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByText(/TRANSITION_NOT_ALLOWED/)).toBeNull();
+  });
+
+  it('never starts a landing that was added while another was being repeated', async () => {
+    const old = done('one', { repeatable: true });
+    await open([old]);
+    fireEvent.click(box('one'));
+    request.mockImplementation(async () =>
+      snapshot([old, job('stranger'), job('again', { name: 'one' })], 2)
+    );
+    press(/\(1\)$/);
+    await waitFor(() =>
+      expect(requestBody).toHaveBeenCalledWith('/api/landing/start', { ids: ['again'] })
+    );
   });
 
   it('opens the folder of the latest result once nothing is left to do', async () => {

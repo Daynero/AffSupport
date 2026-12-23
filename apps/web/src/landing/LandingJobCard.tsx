@@ -186,24 +186,24 @@ export function LandingJobCard({
         actionsLabel={t('fileActions', { name })}
         middle={
           busy ? (
-            // The one place this row speaks while it works.
-            <div aria-live="polite">
-              <FileRun
-                label={t('landingOverallProgress')}
-                value={progress ?? undefined}
-                flowing={running && !job.paused}
-                note={
-                  <>
-                    <span>{job.paused ? t('jobPaused') : landingPhaseLabel(job, t)}</span>
-                    {currentAsset && (
-                      <span className="file-row-output" title={currentAsset.relPath}>
-                        {currentAsset.relPath}
-                      </span>
-                    )}
-                  </>
-                }
-              />
-            </div>
+            <FileRun
+              label={t('landingOverallProgress')}
+              value={progress ?? undefined}
+              flowing={running && !job.paused}
+              note={
+                <>
+                  {/* The phase is spoken; the file under work changes far too often for that. */}
+                  <span aria-live="polite">
+                    {job.paused ? t('jobPaused') : landingPhaseLabel(job, t)}
+                  </span>
+                  {currentAsset && (
+                    <span className="file-row-output" title={currentAsset.relPath}>
+                      {currentAsset.relPath}
+                    </span>
+                  )}
+                </>
+              }
+            />
           ) : failed ? (
             <FileFailure>{t(landingFailureKey(job))}</FileFailure>
           ) : completed ? (
@@ -381,8 +381,10 @@ const FAILURE_KEYS: Record<LandingErrorCode, TranslationKey> = {
 /** Never the agent's own text. An older agent put the code itself in `error`. */
 function landingFailureKey(job: LandingJob): TranslationKey {
   const code = knownErrorCode(LANDING_ERROR_CODES, job.errorCode ?? job.error);
-  return code ? FAILURE_KEYS[code] : 'landingErrorUnknown';
+  return code ? landingErrorKey(code) : 'landingErrorUnknown';
 }
+
+export const landingErrorKey = (code: LandingErrorCode): TranslationKey => FAILURE_KEYS[code];
 
 /**
  * What the list is showing, and in what order.

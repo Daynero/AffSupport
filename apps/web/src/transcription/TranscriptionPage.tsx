@@ -341,8 +341,10 @@ export default function TranscriptionPage() {
     async (action: () => Promise<TranscriptionState>) => {
       try {
         applyState(await action());
+        return true;
       } catch (error) {
         handleError(error);
+        return false;
       }
     },
     [applyState, handleError]
@@ -518,8 +520,7 @@ export default function TranscriptionPage() {
   };
   const removeSelected = async () => {
     if (!removableSelected.length) return;
-    await run(() => transcriptionRemoveMany(removableSelected));
-    setSelected(new Set());
+    if (await run(() => transcriptionRemoveMany(removableSelected))) setSelected(new Set());
   };
   const clearFinished = async () => {
     await run(transcriptionClearFinished);

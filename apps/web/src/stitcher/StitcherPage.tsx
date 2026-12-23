@@ -1,14 +1,13 @@
 /**
  * Pick a video, pick a photo, press start.
  *
- * Built out of the compressor's own parts, and in several places out of the compressor's own
- * components: the `DropZone`, the `ImageEmbeddingSection` with its two galleries, its fit-mode
- * row and its duration ranges, the settings panel with its gear and summary, the action bar,
- * and the before/after card. The screens are the compressor's library, read and written
- * through the compressor's own endpoints — one library, one set of controls.
+ * Built out of the free tools' own parts: the `DropZone`, the settings panel with its summary,
+ * the `BatchBar`, the `FileRow`, and the compressor's `ImageEmbeddingSection` for the pictures,
+ * the final video and its length. The screens are the compressor's library, read and written
+ * through the compressor's own endpoints; the end kind and its range are this tool's own.
  *
- * What is genuinely this tool's own is the destination row (it can overwrite the original,
- * which the compressor cannot) and the line that says what was found and what will come out.
+ * What only this tool has is the destination row (it can overwrite the original, which the
+ * compressor cannot) and the line that says what was found and what will come out.
  */
 
 import { useToolActive, useToolOpened } from '../tools/tool-active';
@@ -41,6 +40,7 @@ import {
   EmbeddingFitField,
   finalDurationBounds,
   finalDurationSummary,
+  onScale,
   ImageEmbeddingSection,
   type FinalDurationBinding
 } from '../components/ImageEmbeddingSection';
@@ -108,7 +108,12 @@ export function Stitcher() {
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const settings: StitchSettings | null = state?.settings ?? null;
+  const { updateSettings: updateStitchSettings } = useStitcher();
+  // What was just chosen, until the agent has answered: a start and the next press must see it,
+  // and a refused save must take it back from the screen.
+  const [unsaved, setUnsaved] = useState<Partial<StitchSettings>>({});
+  const saving = useRef(0);
+  const settings: StitchSettings | null = state && { ...state.settings, ...unsaved };
   const jobs = useMemo(() => state?.jobs ?? [], [state]);
   const previousAnalyticsJobs = useRef<StitchJob[] | null>(null);
 
@@ -271,7 +276,7 @@ export function Stitcher() {
     setBusy(true);
     setMessage(null);
     try {
-      // Explicitly, not from what was last saved: a save may still be travelling.
+      // Explicitly, `unsaved` included: a save may still be travelling.
       const { state: next, failures } =
         videoCapable && settings
           ? await startStitchJobs(ids, operation, {
@@ -301,10 +306,22 @@ export function Stitcher() {
 
   const chooseFolder = async () => {
     const { path } = await selectStitchFolder();
-    if (path) await updateStitchSettings({ destination: { kind: 'folder', path } });
+    if (path) await saveSettings({ destination: { kind: 'folder', path } });
   };
 
-  const { updateSettings: updateStitchSettings } = useStitcher();
+  const saveSettings = async (patch: Partial<StitchSettings>) => {
+    saving.current += 1;
+    setUnsaved(current => ({ ...current, ...patch }));
+    try {
+      await updateStitchSettings(patch);
+    } catch (error) {
+      handleError(error);
+    } finally {
+      saving.current -= 1;
+      if (!saving.current) setUnsaved({});
+    }
+  };
+
   const startable = useMemo(
     () => jobs.filter(job => job.status !== 'queued' && job.status !== 'running'),
     [jobs]
@@ -449,7 +466,7 @@ export function Stitcher() {
           compressor={compressor}
           operation={operation}
           onOperation={setOperation}
-          updateSettings={updateStitchSettings}
+          updateSettings={saveSettings}
           updateEmbedding={updateEmbedding}
           uploadImages={uploadImages}
           removeImage={removeImage}
@@ -610,13 +627,19 @@ function StitchSettingsPanel({
     if (endKind) void updateSettings({ endKind });
     if (Object.keys(rest).length) updateEmbedding(rest);
   };
+  // Two ends dragged together are still a range: only the button turns it into an exact length.
+  const [keepRange, setKeepRange] = useState(false);
   const duration =
     compressor &&
     stitchDuration(
       settings,
       compressorDuration(compressor.imageEmbedding, videoCapable, updateEmbedding),
       videoCapable,
-      updateSettings
+      keepRange,
+      next => {
+        setKeepRange(next.finalDurationMode !== 'custom');
+        void updateSettings({ finalDurationRangeSeconds: finalDurationBounds(onScale(next)) });
+      }
     );
 
   return (
@@ -784,19 +807,22 @@ function stitchDuration(
   settings: StitchSettings,
   preset: FinalDurationBinding,
   ownRange: boolean,
-  save: (patch: Partial<StitchSettings>) => Promise<void>
+  keepRange: boolean,
+  onChange: FinalDurationBinding['onChange']
 ): FinalDurationBinding {
-  if (!ownRange) return preset;
+  // The stitcher holds a final for an hour at most, whatever an older preset says.
+  const shown = onScale(preset.value);
+  if (!ownRange) return { ...preset, value: shown };
   const own = settings.finalDurationRangeSeconds;
   return {
     value: own
       ? {
-          finalDurationMode: own[0] === own[1] ? 'custom' : 'random-centered',
+          finalDurationMode: own[0] === own[1] && !keepRange ? 'custom' : 'random-centered',
           customFinalDurationSeconds: Math.round((own[0] + own[1]) / 120) * 60,
           finalDurationRangeSeconds: own
         }
-      : preset.value,
-    onChange: next => void save({ finalDurationRangeSeconds: finalDurationBounds(next) })
+      : shown,
+    onChange
   };
 }
 
