@@ -378,6 +378,15 @@ export function ToolReviewCard({
   const danger = payload.danger === true;
   const done = card.state === 'confirmed';
   const dismissed = card.state === 'stale' || card.state === 'undone';
+  // A delete in an R2 space takes catalogs along: the card names them as the delete window does.
+  const trashed =
+    onR2 && !done && !dismissed && (tool === 'trash_materials' || tool === 'trash_catalogs')
+      ? ((payload.rows as Array<{ id?: unknown }> | undefined) ?? []).flatMap(row =>
+          typeof row.id === 'string' ? [row.id] : []
+        )
+      : [];
+  const { effect } = useDeletionEffect(team?.activeTeamId ?? '', trashed);
+  const along = leavingSentence(t, effect, trashed);
   const active = items.filter(item => !item.exists && !item.unchanged);
   const money = tool === 'set_finance';
   const show = (value: string | null | undefined) =>
@@ -506,6 +515,13 @@ export function ToolReviewCard({
             {t('assistantToolTrashFolders', { count: payload.folderCount })}
           </p>
         )}
+      {trashed.length > 0 && (
+        <Collapse open={Boolean(along)}>
+          <p className="assistant-note" aria-live="polite">
+            {along}
+          </p>
+        </Collapse>
+      )}
       {danger && !done && !dismissed && (
         <p className="assistant-note">
           {t(
