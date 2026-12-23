@@ -104,6 +104,7 @@ import { buildTeamRoute } from '../team/routes';
 import { useOptionalTeam } from '../team/TeamContext';
 import { useCoalescedWrite } from '../team/tasks/useCoalescedWrite';
 import { SettingsSection } from '../team/workspace/SettingsSection';
+import { KNOWLEDGE_UI_ENABLED } from '../lib/knowledge-flag';
 
 /**
  * 094 — the switch brings the guide's store and its calls with it, so it arrives with the
@@ -425,6 +426,8 @@ function ProfileSection({ profile, provider }: { profile: Profile; provider: str
 function AppearanceSection() {
   const { t } = useI18n();
   const holiday = useHolidayEnabled();
+  // Outside a holiday, with the guides hidden, there is nothing to switch: no empty section.
+  if (!KNOWLEDGE_UI_ENABLED && !holiday.holiday) return null;
   return (
     <SettingsSection
       icon={Palette}
@@ -434,25 +437,27 @@ function AppearanceSection() {
       className="account-appearance"
     >
       {/* The same row as the holiday's: the word and its mark on the left, the switch on the right. */}
-      <div className="account-preference">
-        <span className="account-preference-label" id="account-knowledge-guides-label">
-          <CirclePlay size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
-          {t('knowledgeGuidesSwitch')}
-        </span>
-        <Suspense
-          fallback={
-            <Switch
-              size="sm"
-              aria-labelledby="account-knowledge-guides-label"
-              checked
-              disabled
-              onChange={() => undefined}
-            />
-          }
-        >
-          <KnowledgeGuidesSwitch aria-labelledby="account-knowledge-guides-label" />
-        </Suspense>
-      </div>
+      {KNOWLEDGE_UI_ENABLED && (
+        <div className="account-preference">
+          <span className="account-preference-label" id="account-knowledge-guides-label">
+            <CirclePlay size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            {t('knowledgeGuidesSwitch')}
+          </span>
+          <Suspense
+            fallback={
+              <Switch
+                size="sm"
+                aria-labelledby="account-knowledge-guides-label"
+                checked
+                disabled
+                onChange={() => undefined}
+              />
+            }
+          >
+            <KnowledgeGuidesSwitch aria-labelledby="account-knowledge-guides-label" />
+          </Suspense>
+        </div>
+      )}
       {/* Only in a holiday's season: outside it there is nothing to switch. */}
       {holiday.holiday && (
         <div className="account-preference">

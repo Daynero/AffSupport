@@ -1915,8 +1915,6 @@ export const en = {
   imageTooLarge: 'The image is too large. Choose a file up to 50 MB.',
   teamTaskDetachPending: 'Removing attachment…',
   teamTaskCleanupWaiting: 'Attachment removed. File cleanup is awaiting confirmation.',
-  teamTaskCleanupRetained:
-    'Attachment removed. The file was kept because it may be used elsewhere or was not uploaded for a task.',
   teamTaskCleanupTrashed: 'Unused attachment file moved to the space trash.',
   teamBulkTrashFile: 'File {number}',
   teamBulkTrashHide: 'Hide this panel',
@@ -4706,6 +4704,7 @@ export const en = {
   teamDriveChooseAnother: 'Choose another folder',
   teamExplorerTreeLabel: 'Folders',
   teamExplorerTreeWidth: 'Folder tree width',
+  sidePanelWidth: 'Panel width',
   teamExplorerRootLabel: 'All files',
   teamExplorerBreadcrumbLabel: 'Location',
   teamExplorerHistoryLabel: 'Folder navigation',
