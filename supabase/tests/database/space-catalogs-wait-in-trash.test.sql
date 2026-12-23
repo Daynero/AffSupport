@@ -1,5 +1,5 @@
 begin;
-select plan(45);
+select plan(54);
 
 -- 20270221110000: a catalog of an R2 space waits seven days in the trash together with its video,
 -- its address alive, and comes back with it. The rows of the table «where it was deleted → what
@@ -171,6 +171,13 @@ select is(pg_temp.forever(array[pg_temp.id('source')],array[pg_temp.id('cat')])-
  '{"held":0,"deleted":3,"remaining":0}'::jsonb,'for good, the catalog named: all three are erased');
 select is(pg_temp.public_video('source')||' '||(pg_temp.queued()>0)::text,'gone true','and the public video leaves');
 rollback to built;
+-- A catalog that has been lying in the trash by itself has seven days of its own.
+select is(pg_temp.act('trash',array[pg_temp.id('cat')]),'ok','the catalog is deleted first');
+select is(pg_temp.forever(array[pg_temp.id('source')])-'materials'-'contentRevision'-'kind','{"deleted":0,"untoldCatalogs":1}'::jsonb,
+ 'then its video for good, the catalog not named: nothing is erased');
+select is(pg_temp.lives()||' '||pg_temp.public_video('source'),'trashed trashed trashed ready','the catalog can still come back');
+select is(pg_temp.forever(array[pg_temp.id('source')],array[pg_temp.id('cat')])->>'deleted','3','named, it goes with the video');
+rollback to built;
 
 -- 8. Seven days ----------------------------------------------------------------------------------
 select is(pg_temp.act('trash',array[pg_temp.id('source')]),'ok','the video lies in the trash');
@@ -191,6 +198,15 @@ select is(pg_temp.effect('second'),'- / clip catalog 1','deleting the second cre
 select is(pg_temp.effect('cat')||' | '||pg_temp.effect('plain'),'clip catalog 1 / - | - / -','a catalog is itself; a plain file is nobody''s');
 update public.team_materials set parent_folder_id=pg_temp.id('folder')::text where id=pg_temp.id('source');
 select is(pg_temp.effect('folder'),'clip catalog 1 / -','a folder answers for what lies in it');
+create function pg_temp.waiting(p_label text) returns text language sql as $$
+  select coalesce(string_agg(x->>'name',','),'-')
+    from jsonb_array_elements(public.space_deletion_effect(pg_temp.team(), array[pg_temp.id(p_label)])->'waiting') x $$;
+select is(pg_temp.waiting('source'),'-','nothing of the video lies in the trash');
+select is(pg_temp.act('trash',array[pg_temp.id('cat')]),'ok','the catalog is deleted by itself');
+select is(pg_temp.effect('source')||' | '||pg_temp.waiting('source')||' | '||pg_temp.waiting('folder')||' | '||pg_temp.waiting('plain'),
+ '- / - | clip catalog 1 | clip catalog 1 | -','now for good the video, or its folder, would take it from the trash');
+select is(pg_temp.act('trash',array[pg_temp.id('source')]),'ok','the video follows');
+select is(pg_temp.waiting('source'),'clip catalog 1','asked from the trash the answer is the same');
 select set_config('request.jwt.claims','{"sub":"05cd5b00-0000-4000-8000-000000000002","role":"authenticated"}',true) is not null as claimed \gset
 select throws_ok($$select pg_temp.effect('source')$$,'42501','PERMISSION_DENIED','a stranger is told nothing');
 

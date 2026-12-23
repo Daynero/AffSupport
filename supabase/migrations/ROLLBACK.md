@@ -18,10 +18,11 @@ Replaces `service_purge_trashed_space_catalogs` (it erases nothing now) and
 patches one condition in `private.catalog_video_r2_release_removed` and
 `service_catalog_video_r2_retire_orphans`, adds one line to the `trash` and one to the `restore`
 branch of `service_mutate_space_materials`, and adds `private.space_trash_companions`,
-`private.space_restore_companions`, `public.space_deletion_effect`. No row changes when it is
+`private.space_restore_companions`, `private.space_trash_catalogs_along`,
+`public.space_deletion_effect`. No row changes when it is
 applied. Undo: re-run the bodies of the first four from 20261227220000, 20270101300000 and the
 newest migration before this one that defines them, take the two `perform` lines out of
-`service_mutate_space_materials`, then drop the three new functions. After an undo a catalog that
+`service_mutate_space_materials`, then drop the four new functions. After an undo a catalog that
 lies in the trash loses its public videos within a minute and comes back without an address, so
 bring back what must live before undoing.
 

@@ -97,6 +97,10 @@ select pg_temp.batch(1, jsonb_build_array(
 savepoint built;
 
 -- 1. «Скасувати» stops what is not ready ---------------------------------------------------------
+-- The running row is past its last fence: its catalog arrives after the cancel.
+insert into private.catalog_generation_intents(team_id,actor_id,video_material_id,request_key,request_digest,request_payload,variant,state)
+ select pg_temp.team(),pg_temp.owner(),pg_temp.id('V'),'product-catalog:'||r.child_key::text,repeat('a',64),'{}',3,'finalized'
+  from private.quick_catalog_rows r join private.quick_catalog_attempts a on a.id=r.attempt_id where a.attempt_key=pg_temp.key(1) and r.ordinal=3;
 select is((public.cancel_quick_catalog_unfinished(pg_temp.team(),pg_temp.key(1),pg_temp.owner()))->>'canceled','false','the batch stays');
 select is(pg_temp.rows(1),'ready ready running* canceled* failed','only the unfinished rows are canceled, a running one ends its step first');
 select is(private.quick_catalog_cleanup_due(),false,'nothing to clean');
@@ -104,10 +108,10 @@ select is(pg_temp.clean(),0,'and nothing is taken');
 select is(pg_temp.life('C1')||' '||pg_temp.life('C2')||' '||pg_temp.public_video('V'),'active active ready','the ready catalogs live');
 
 -- What arrives after the cancel is wanted by nobody: the trash, not the void.
-insert into private.catalog_generation_intents(team_id,actor_id,video_material_id,request_key,request_digest,request_payload,variant,state,result)
- select pg_temp.team(),pg_temp.owner(),pg_temp.id('V'),'product-catalog:'||r.child_key::text,repeat('a',64),'{}',3,'registered',
-   jsonb_build_object('catalog',jsonb_build_object('materialId',pg_temp.id('C3')))
-  from private.quick_catalog_rows r join private.quick_catalog_attempts a on a.id=r.attempt_id where a.attempt_key=pg_temp.key(1) and r.ordinal=3;
+update private.catalog_generation_intents i set state='registered',
+   result=jsonb_build_object('catalog',jsonb_build_object('materialId',pg_temp.id('C3')))
+  from private.quick_catalog_rows r join private.quick_catalog_attempts a on a.id=r.attempt_id
+ where a.attempt_key=pg_temp.key(1) and r.ordinal=3 and i.request_key='product-catalog:'||r.child_key::text;
 select is(private.quick_catalog_cleanup_due(),true,'a catalog that comes after the cancel is to be cleaned');
 select is(pg_temp.clean(),1,'it is taken');
 select is(pg_temp.life('C3')||' '||pg_temp.life('C1'),'trashed active','to the trash, and nobody else');

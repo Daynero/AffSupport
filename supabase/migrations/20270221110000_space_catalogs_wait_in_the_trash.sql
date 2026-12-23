@@ -11,9 +11,11 @@
 --   deleted it (the explorer, the storage list, a folder, the assistant): one row in the trash,
 --   which brings everything back. A catalog that comes back brings its video.
 -- * «Видалити назавжди» erases a catalog only when the person was told its name: a catalog that
---   would leave with what was chosen and is not in `withCatalogs` sends the lot to the trash.
--- * `space_deletion_effect` tells the question before a deletion what it would take along, and
---   which catalogs go on standing on a chosen file.
+--   would be erased with what was chosen and is not in `withCatalogs` sends the lot to the trash.
+--   One that has been lying in the trash by itself counts too: its seven days are its own.
+-- * `space_deletion_effect` tells the question before a deletion what it would take along, which
+--   catalogs already in the trash erasing for good would take, and which ones go on standing on a
+--   chosen file.
 --
 -- Drive spaces see no change: every step looks only at rows without a connection.
 -- Additive; reverse steps in ROLLBACK.md.
@@ -146,6 +148,23 @@ drop function private.patch_body_0221110000(regprocedure, text, text);
 
 -- 3. For good, only what the person was told about ------------------------------------------------
 
+-- The catalogs in the trash that erasing these would erase: the same reach as
+-- `private.space_trash_delete_until` has when a person asks (20270221105000).
+create or replace function private.space_trash_catalogs_along(p_team uuid, p_ids uuid[]) returns setof uuid
+language sql stable security definer set search_path = '' as $$
+  with recursive reached as (
+    select material.id from public.team_materials material
+     where material.team_id = p_team and material.connection_id is null and material.id = any(p_ids)
+    union
+    select child.id from public.team_materials child
+      join reached on child.folder_trash_root = reached.id or child.companion_of = reached.id
+     where child.team_id = p_team and child.connection_id is null and child.lifecycle = 'trashed'
+  )
+  select material.id from reached join public.team_materials material on material.id = reached.id
+   where material.lifecycle = 'trashed' and material.companion_kind = 'product_catalog';
+$$;
+revoke all on function private.space_trash_catalogs_along(uuid, uuid[]) from public, anon, authenticated, service_role;
+
 create or replace function public.service_delete_space_materials_for_good(p_actor uuid, p_team uuid, p_input jsonb)
 returns jsonb
 language plpgsql security definer set search_path = '' as $$
@@ -176,10 +195,8 @@ begin
   end if;
   select coalesce(array_agg(value::uuid), array[]::uuid[]) into v_ids
   from jsonb_array_elements_text(coalesce(p_input -> 'materialIds', '[]'::jsonb));
-  select count(*) into v_untold from public.team_materials material
-   where material.team_id = p_team and material.folder_trash_root = any(v_ids)
-     and material.companion_kind = 'product_catalog'
-     and not material.id = any(v_ids) and not material.id = any(v_told);
+  select count(*) into v_untold from private.space_trash_catalogs_along(p_team, v_ids) along(id)
+   where not along.id = any(v_ids) and not along.id = any(v_told);
   if v_untold > 0 then
     return v_result || jsonb_build_object('deleted', 0, 'untoldCatalogs', v_untold);
   end if;
@@ -199,7 +216,9 @@ grant execute on function public.service_delete_space_materials_for_good(uuid, u
 -- 4. What a deletion would take along -------------------------------------------------------------
 
 -- `leaving`: catalogs that would go to the trash with the chosen files and folders.
+-- `waiting`: catalogs already in the trash that erasing the chosen for good would erase with them.
 -- `standing`: catalogs that stay and go on using one of them; the file is then not erased.
+-- What is chosen may lie in the trash itself: its catalogs there are `waiting`.
 create or replace function public.space_deletion_effect(p_team uuid, p_ids uuid[]) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 declare
@@ -229,9 +248,13 @@ begin
       select distinct hold.catalog_id as id, hold.catalog_name as name
         from private.space_catalog_holds(p_team, v_scope) hold
        where not exists (select 1 from leaving where leaving.id = hold.catalog_id)
+    ), waiting as (
+      select material.id, material.name from private.space_trash_catalogs_along(p_team, v_scope || p_ids) along(id)
+        join public.team_materials material on material.id = along.id
     )
     select jsonb_build_object(
       'leaving', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'name', name) order by name, id) from leaving), '[]'::jsonb),
+      'waiting', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'name', name) order by name, id) from waiting), '[]'::jsonb),
       'standing', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'name', name) order by name, id) from standing), '[]'::jsonb)));
 end;
 $$;
