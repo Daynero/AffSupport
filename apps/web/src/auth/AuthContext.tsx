@@ -411,7 +411,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const probe = beginReadProbe();
       probe.step('request');
       let seen: ProfileReadSeen | null = null;
+      // The computer slept, or the tab is out of sight and its requests stand still: the
+      // deadline passed, and nothing about the server is known from it.
+      let slept = false;
+      const startedAt = Date.now();
       const timeout = window.setTimeout(() => {
+        slept = Date.now() - startedAt > 15_000 || document.visibilityState === 'hidden';
         seen = seeProfileRead(began);
         request.abort();
       }, 10_000);
@@ -430,10 +435,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!owns()) observation.superseded();
         else {
           failed = true;
-          observation.failed(
-            request.signal.aborted ? 'PROFILE_REFRESH_TIMEOUT' : 'PROFILE_REFRESH_FAILED',
-            request.signal.aborted ? seen : null
-          );
+          if (slept) observation.superseded();
+          else
+            observation.failed(
+              request.signal.aborted ? 'PROFILE_REFRESH_TIMEOUT' : 'PROFILE_REFRESH_FAILED',
+              request.signal.aborted ? seen : null
+            );
         }
         // Keep the last known profile usable. A later activation retries the read.
       } finally {

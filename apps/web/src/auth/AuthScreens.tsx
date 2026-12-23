@@ -396,6 +396,13 @@ function HandoffDeparture() {
 export function AuthRecoveryScreen() {
   const { error, refreshProfile, signOut } = useAuth();
   const { t } = useI18n();
+  // The network came back: the page the person was opening opens, without a press.
+  useEffect(() => {
+    if (error === 'session' || error === 'signout') return;
+    const online = () => void refreshProfile();
+    window.addEventListener('online', online);
+    return () => window.removeEventListener('online', online);
+  }, [error, refreshProfile]);
   const message =
     error === 'network'
       ? t('authNetworkError')
