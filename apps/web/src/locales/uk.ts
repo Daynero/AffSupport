@@ -2254,6 +2254,7 @@ export const uk: Record<keyof typeof en, string> = {
   lastUpdated: 'Оновлено: 18 грудня 2026 року',
   landingOptimizer: 'Оптимізатор лендінгів',
   landingGallery: 'Перегляд лендінгів',
+  landingGalleryBack: 'До інструментів',
   landingGalleryOpenFolder: 'Обрати папку',
   landingGalleryTeamSourceLabel: 'Або відкрийте один зі своїх просторів',
   landingGalleryOpenTeamSpace: 'Відкрити {name}',

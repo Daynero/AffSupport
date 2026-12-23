@@ -2263,6 +2263,7 @@ export const en = {
   lastUpdated: 'Last updated: December 18, 2026',
   landingOptimizer: 'Landing Optimizer',
   landingGallery: 'Landing Preview',
+  landingGalleryBack: 'Back to tools',
   landingGalleryOpenFolder: 'Choose folder',
   landingGalleryTeamSourceLabel: 'Or open one of your spaces',
   landingGalleryOpenTeamSpace: 'Open {name}',
