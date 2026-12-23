@@ -222,7 +222,7 @@ describe('web tool registry', () => {
     expect(
       screen.getAllByRole('status', { hidden: true }).filter(node => node.textContent === said)
     ).toHaveLength(1);
-    expect(screen.queryByText(translate('en', 'agentRequired'))).toBeNull();
+    expect(screen.queryByText('Local Soty app required')).toBeNull();
     expect(screen.queryByRole('button', { name: translate('en', 'homeHowToStart') })).toBeNull();
   });
 

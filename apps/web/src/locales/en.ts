@@ -1437,7 +1437,6 @@ export const en = {
   googleDataUseLink: 'How Soty uses Google data',
   teamDriveDataUse:
     'Soty gets access only to the folders you pick in Google’s chooser and to the files it creates, and uses it only for this space’s files.',
-  homeTitle: 'Tools',
   homeHowToStart: 'How to start',
   homeGroupVideo: 'Video',
   homeGroupLanding: 'Landing pages',
@@ -1571,7 +1570,6 @@ export const en = {
   transcriptionModalLoadFailed: 'The transcript could not be loaded.',
   transcriptionSourceColumn: 'Original',
   transcriptionLanguageNoMatch: 'No language matches',
-  transcriptionLanguageSearch: 'Search languages',
   transcriptionCopyAll: 'Copy all',
   transcriptionCopySelection: 'Copy selection',
   transcriptionCopiedAll: 'Copied all text',
@@ -1638,7 +1636,6 @@ export const en = {
   comingSoon: 'Coming soon',
   inDevelopment: 'In development',
   betaTesting: 'Beta testing',
-  agentRequired: 'Local Soty app required',
   agentReconnecting: 'Reconnecting to Soty…',
   connectingAgent: 'Connecting to Soty…',
   lookingForAgent: 'Looking for Soty…',
@@ -1648,7 +1645,6 @@ export const en = {
   // from "Soty is running and the browser will not let me look", and it is the
   // second one whenever someone has the app open on another tab. Claiming the
   // app is off sends people to download one they already have.
-  agentNotRunning: 'Soty not connected',
   agentReady: 'Soty found',
   agentUpdateRequired: 'Soty update required',
   webUpdateRequired: 'Page update required',
@@ -1848,7 +1844,6 @@ export const en = {
   bitrateTooltip:
     'Data used for each second of video. A higher value means better quality and a larger file.',
   bitrateUnit: 'kbps',
-  invalidBitrate: 'Enter a whole number from {min} to {max} kbps.',
   saveResults: 'Save results',
   saveTooltip: 'Choose where the agent saves completed videos.',
   nextToOriginals: 'Next to originals',
