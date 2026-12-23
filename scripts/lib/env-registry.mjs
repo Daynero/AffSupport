@@ -189,7 +189,12 @@ const FORMATS = {
   'google-browser-key': value =>
     /^AIza[0-9A-Za-z_-]{20,}$/u.test(value.trim())
       ? null
-      : 'does not look like a Google browser key'
+      : 'does not look like a Google browser key',
+  // The API key begins `pdl_` and must never reach a browser build.
+  'paddle-client-token': value =>
+    /^(?:test|live)_[0-9A-Za-z]{10,}$/u.test(value.trim())
+      ? null
+      : 'does not look like a Paddle client-side token'
 };
 
 /**

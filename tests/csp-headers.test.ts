@@ -114,6 +114,14 @@ describe('the content policy', () => {
     expect(directive('script-src')).not.toContain('https://www.googleapis.com');
   });
 
+  it('admits the Paddle checkout window and none of its other hosts (099)', () => {
+    expect(directive('script-src')).toContain('https://cdn.paddle.com');
+    expect(directive('frame-src')).toContain('https://buy.paddle.com');
+    expect(directive('script-src')).not.toContain('sandbox');
+    expect(directive('script-src')).not.toContain('profitwell');
+    expect(directive('connect-src')).not.toContain('paddle');
+  });
+
   it("admits the knowledge guide's YouTube player and posters and nothing wider (094)", () => {
     expect(directive('frame-src')).toContain('https://www.youtube-nocookie.com');
     expect(directive('img-src')).toContain('https://i.ytimg.com');

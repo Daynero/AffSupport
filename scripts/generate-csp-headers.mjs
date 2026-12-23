@@ -87,25 +87,30 @@ const SPACE_FILES_ORIGIN = 'https://files.soty.pp.ua';
 const YOUTUBE_FRAME = 'https://www.youtube-nocookie.com';
 const YOUTUBE_POSTERS = 'https://i.ytimg.com';
 
+// 099: Paddle's checkout window, opened over an invoice's page. The hosts are read from its script
+// (Paddle publishes no list); the test pair is there for a check before real cards.
+const PADDLE_FILES = 'https://cdn.paddle.com https://sandbox-cdn.paddle.com';
+const PADDLE_FRAMES = 'https://buy.paddle.com https://sandbox-buy.paddle.com';
+
 const policy = [
   "default-src 'self'",
-  `script-src 'self' ${scriptHashes.join(' ')} ${PICKER_SCRIPT}`,
+  `script-src 'self' ${scriptHashes.join(' ')} ${PICKER_SCRIPT} https://cdn.paddle.com`,
   // The stylesheet is a file; inline styles assigned through `element.style`
   // are CSSOM writes and are not covered by this directive.
-  "style-src 'self' 'unsafe-inline'",
+  `style-src 'self' 'unsafe-inline' ${PADDLE_FILES}`,
   `connect-src 'self' ${SUPABASE_ORIGINS} ${LOCAL_APP} ${PICKER_SCRIPT} ${CATALOG_UPLOAD_ORIGIN} ${SPACE_FILES_ORIGIN}`,
   // `data:` for an inline SVG in the stylesheet, `blob:` for a generated
   // download preview, and the avatar host for signed-in users. Ticketed
   // Google Drive image previews are served by the Supabase transfer endpoint,
   // while Agent previews come from loopback, so both origins are required for
   // the browser's `<img>` fetch rather than only for fetch/XHR.
-  `img-src 'self' data: blob: https://lh3.googleusercontent.com https://*.supabase.co ${LOCAL_APP} ${CATALOG_MEDIA_ORIGIN} ${SPACE_FILES_ORIGIN} ${YOUTUBE_POSTERS}`,
+  `img-src 'self' data: blob: https://lh3.googleusercontent.com https://*.supabase.co ${LOCAL_APP} ${CATALOG_MEDIA_ORIGIN} ${SPACE_FILES_ORIGIN} ${YOUTUBE_POSTERS} ${PADDLE_FILES}`,
   // Video previews play straight from the Supabase transfer endpoint, a
   // ticketed `Range` stream (`drive-transfer/range`). `<video>` is governed by
   // media-src, not connect-src, so without the Supabase origin here the
   // browser refused every team video preview while the same URL fetched fine.
   `media-src 'self' blob: https://*.supabase.co ${LOCAL_APP} ${SPACE_FILES_ORIGIN}`,
-  `frame-src ${LOCAL_APP} ${PICKER_FRAME} ${YOUTUBE_FRAME}`,
+  `frame-src ${LOCAL_APP} ${PICKER_FRAME} ${YOUTUBE_FRAME} ${PADDLE_FRAMES}`,
   "frame-ancestors 'none'",
   "base-uri 'none'",
   // Sign-in is a redirect, not a form post. Widen to 'self' if a real form

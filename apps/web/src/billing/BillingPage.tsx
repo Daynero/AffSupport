@@ -87,6 +87,7 @@ export default function BillingPage({
         <InvoiceScreen
           key={place.invoice}
           id={place.invoice}
+          transaction={place.transaction}
           client={client}
           onGo={go}
           onSettled={settled}

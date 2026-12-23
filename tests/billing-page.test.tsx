@@ -234,6 +234,51 @@ describe('the invoice', () => {
     expect(address()).toBe(place(invoice.id));
   });
 
+  it('opens Paddle’s window over the page for its own transaction only', async () => {
+    const mine = `txn_${'a'.repeat(26)}`;
+    const paddle = {
+      Environment: { set: vi.fn() },
+      Initialize: vi.fn(),
+      Checkout: { open: vi.fn() }
+    };
+    vi.stubGlobal('Paddle', paddle);
+    vi.stubEnv('VITE_PADDLE_CLIENT_TOKEN', 'test_0123456789');
+    try {
+      const client = fakeBilling();
+      const invoice = billingInvoice();
+      const landing = (transaction: string) =>
+        billingRoute({ screen: 'invoice', invoice: invoice.id, transaction: null }) +
+        `&_ptxn=${transaction}`;
+      client.invoices.set(invoice.id, {
+        ...invoice,
+        checkoutUrl: `https://soty.example${landing(mine)}`
+      });
+      const foreign = open(client, landing(`txn_${'b'.repeat(26)}`));
+      await screen.findByRole('button', { name: 'Оплатити $20' });
+      expect(paddle.Initialize).not.toHaveBeenCalled();
+      foreign.unmount();
+
+      open(client, landing(mine));
+      await waitFor(() =>
+        expect(paddle.Checkout.open).toHaveBeenCalledWith(
+          expect.objectContaining({ transactionId: mine })
+        )
+      );
+      expect(paddle.Environment.set).toHaveBeenCalledWith('sandbox');
+      // A refresh shows the invoice, not the window again.
+      expect(address()).toBe(place(invoice.id));
+      const { eventCallback } = paddle.Initialize.mock.calls[0]![0] as {
+        eventCallback: (event: { name: string }) => void;
+      };
+      act(() => eventCallback({ name: 'checkout.completed' }));
+      expect(screen.queryByRole('button', { name: 'Оплатити $20' })).toBeNull();
+      expect(paddle.Checkout.open).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('names what is still to pay when less has come', async () => {
     const client = fakeBilling();
     const invoice = billingInvoice({

@@ -209,6 +209,14 @@
       "note": "Same pages, same caveat: the texts promise a contact address."
     },
     {
+      "name": "VITE_PADDLE_CLIENT_TOKEN",
+      "surface": "web",
+      "required": [],
+      "secret": false,
+      "format": "paddle-client-token",
+      "note": "Paddle's public client-side token (099). Without it an invoice paid by card through Paddle cannot open the provider's window."
+    },
+    {
       "name": "VITE_WEB_BUILD_ID",
       "surface": "web",
       "required": [],

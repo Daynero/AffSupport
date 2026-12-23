@@ -7,6 +7,7 @@ import { useI18n } from '../i18n';
 import { supportEmail } from '../lib/support';
 import { formatTariffDay } from '../team/tariffs/format';
 import { addedText, counted, invoiceText, money, planTitle } from './format';
+import { openPaddle, ownTransaction } from './paddle';
 import type { BillingOrder, BillingRoute } from './route';
 
 /** The person has been sent to the provider's page for this invoice (this tab). */
@@ -67,14 +68,17 @@ export const sameOrder = (invoice: BillingInvoice): BillingOrder | null => {
 /** One invoice, from «чекає» to «оплачено». It changes by itself, in every tab it is open in. */
 export function InvoiceScreen({
   id,
+  transaction = null,
   client,
   onGo,
   onSettled,
   onSpace
 }: {
   id: string;
+  /** The provider's window to open over this page, from its address. */
+  transaction?: string | null;
   client: BillingClient;
-  onGo: (route: BillingRoute) => void;
+  onGo: (route: BillingRoute, replace?: boolean) => void;
   /** The invoice reached its end while it was watched. */
   onSettled: () => void;
   onSpace: (space: string | null) => void;
@@ -82,7 +86,7 @@ export function InvoiceScreen({
   const { t, language } = useI18n();
   const [invoice, setInvoice] = useState<BillingInvoice | null>(null);
   const [failed, setFailed] = useState(false);
-  const [checking, setChecking] = useState(() => cameBack(id));
+  const [checking, setChecking] = useState(() => cameBack(id) && !transaction);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const told = useRef<string | null>(null);
@@ -145,6 +149,15 @@ export function InvoiceScreen({
     const timer = window.setTimeout(() => setChecking(false), CHECKING_MS);
     return () => window.clearTimeout(timer);
   }, [checking]);
+
+  const paying =
+    invoice?.status === 'open' ? ownTransaction(invoice.checkoutUrl, transaction) : null;
+  useEffect(() => {
+    if (!paying) return;
+    // Out of the address first: a refresh shows the invoice and not the window again.
+    onGo({ screen: 'invoice', invoice: id, transaction: null }, true);
+    openPaddle(paying, () => setChecking(true)).catch(() => setFailed(true));
+  }, [id, onGo, paying]);
 
   if (!invoice)
     return failed ? (
