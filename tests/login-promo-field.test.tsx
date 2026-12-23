@@ -1,12 +1,23 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+
+// The referral surfaces are off in the product (no payments yet); each case picks its state.
+const referral = vi.hoisted(() => ({ on: true }));
+vi.mock('../apps/web/src/lib/referral-flag', () => ({
+  get REFERRAL_UI_ENABLED() {
+    return referral.on;
+  }
+}));
 
 import { LoginPromoField } from '../apps/web/src/auth/LoginPromoField';
 import { pendingPromoCode } from '../apps/web/src/lib/acquisition';
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  referral.on = true;
+});
 afterEach(cleanup);
 
 describe('LoginPromoField (093 W6)', () => {
@@ -43,5 +54,12 @@ describe('LoginPromoField (093 W6)', () => {
     );
     // A friend's code only fills the field; it is not a stored promo code to activate.
     expect(pendingPromoCode()).toBeNull();
+  });
+
+  it('stays a closed link for a friend’s code while the referral program is switched off', () => {
+    referral.on = false;
+    localStorage.setItem('soty.acquisition.ref', 'K7M2PQ9X');
+    render(<LoginPromoField />);
+    expect(screen.queryByRole('textbox')).toBeNull();
   });
 });
