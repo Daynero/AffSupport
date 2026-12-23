@@ -111,13 +111,44 @@ it('sweeps unused copies in a job of its own, at the pace the minute had', async
     'utf8'
   );
   expect(sql).toContain("perform cron.schedule('soty-restitch-copy-retirement', '6-56/10 * * * *'");
-  expect(sql).toContain("private.retire_unused_restitch_copies(interval '1 hour', 250)");
+  expect(sql).toContain("'select private.sweep_unused_restitch_copies()'");
   const [row] = await db.root<{ d: string }>(
     "select pg_get_functiondef('private.invoke_catalog_updater_worker()'::regprocedure) d"
   );
   expect(row!.d).not.toContain('private.retire_unused_restitch_copies');
   // Nothing due: the tick answers null, as before.
   expect(await db.root('select private.invoke_catalog_updater_worker() r')).toEqual([{ r: null }]);
+});
+
+it('sweeps in the passes the minutes made: to the first empty one, ten at most', async () => {
+  // Stand-in passes: what each returns, or a failure.
+  const sweep = async (passes: (number | 'fails')[]) => {
+    await db.db.exec(`begin; create temp sequence passes;
+      create or replace function private.retire_unused_restitch_copies(
+        p_grace interval default interval '1 hour', p_limit integer default 25)
+      returns integer language plpgsql security definer set search_path = '' as $$
+      declare answer text := ('{${passes.join(',')}}'::text[])[nextval('pg_temp.passes')];
+      begin
+        if p_limit <> 25 or p_grace <> interval '1 hour' then raise exception 'another pass'; end if;
+        if answer = 'fails' then raise exception 'pass failed'; end if;
+        return coalesce(answer::integer, 0);
+      end $$;`);
+    try {
+      const [row] = await db.root<{ swept: number }>(
+        `select private.sweep_unused_restitch_copies() swept`
+      );
+      const [calls] = await db.root<{ n: number }>('select last_value::int n from pg_temp.passes');
+      return [row!.swept, calls!.n];
+    } finally {
+      await db.db.exec('rollback');
+    }
+  };
+  expect(await sweep([0, 25])).toEqual([0, 1]);
+  expect(await sweep([25, 25, 7, 0, 25])).toEqual([57, 4]);
+  expect(await sweep(Array.from({ length: 12 }, () => 25))).toEqual([250, 10]);
+  expect(await sweep([25, 'fails', 25])).toEqual([25, 2]);
+  await expect(sweep(['fails'])).rejects.toThrow('pass failed');
+  expect(await db.root('select private.sweep_unused_restitch_copies() r')).toEqual([{ r: 0 }]);
 });
 
 it('goes back by ROLLBACK.md to the very bodies it replaced, and forward again', async () => {

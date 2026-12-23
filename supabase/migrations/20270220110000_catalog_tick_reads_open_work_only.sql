@@ -16,12 +16,14 @@
 --    couple of times in a row's life.
 -- 2. Three bodies ask the cheap questions first. `service_list_space_catalog_creations` and
 --    `process_output_cleanup_due` keep their text and get an index.
--- 3. The copy sweep leaves the invoker for its own job, every ten minutes, with ten times the limit:
---    the same copies go, up to ten minutes later (they already wait an hour of grace). Its failure is
---    now a failed cron run instead of a swallowed exception.
+-- 3. The copy sweep leaves the invoker for its own job, every ten minutes: up to ten of the passes
+--    the minutes made, of 25 copies each, ending at the first that finds nothing. The same copies go,
+--    up to ten minutes later (they already wait an hour of grace). A sweep that cannot start is now
+--    a failed cron run instead of a swallowed exception.
 --
 -- Each index is built in a transaction of its own, so no table stays locked while another is read;
--- `if not exists` lets the file run again, or after the same indexes were made `concurrently` by hand.
+-- `if not exists` lets the file run again, or after the same indexes were made `concurrently` by hand
+-- (check `pg_index.indisvalid` then: a failed concurrent build leaves a name this file would accept).
 -- Rollback: ROLLBACK.md.
 
 begin;
@@ -323,12 +325,41 @@ begin
 end;
 $patch$;
 
+-- Passes of 25, not one of 250: a file a launch still holds takes a place in a pass and is skipped
+-- by its trigger, so a larger pass would reach copies the minute's sweep never did.
+create or replace function private.sweep_unused_restitch_copies()
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  swept integer := 0;
+  found integer;
+begin
+  for pass in 1..10 loop
+    begin
+      found := private.retire_unused_restitch_copies();
+    exception when others then
+      -- What the earlier passes retired stays; the next run begins with this pass and fails aloud.
+      if swept = 0 then raise; end if;
+      raise warning 'restitch copy sweep stopped at pass %: %', pass, sqlerrm;
+      exit;
+    end;
+    exit when found = 0;
+    swept := swept + found;
+  end loop;
+  return swept;
+end;
+$function$;
+revoke all on function private.sweep_unused_restitch_copies()
+  from public, anon, authenticated, service_role;
+
 do $cron$
 begin
   if exists (select 1 from pg_catalog.pg_namespace where nspname = 'cron') then
-    -- Ten minutes at 25 copies a minute was 250 copies: the job keeps that pace.
     perform cron.schedule('soty-restitch-copy-retirement', '6-56/10 * * * *',
-      $job$select private.retire_unused_restitch_copies(interval '1 hour', 250)$job$);
+      'select private.sweep_unused_restitch_copies()');
   end if;
 end;
 $cron$;

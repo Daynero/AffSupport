@@ -9,9 +9,10 @@
 -- than seven days old, lowest `runid` first, at most 500 a call. Rows it never removed (no
 -- `end_time`: a run lost to a restart) stay, are stepped over and cannot stop the walk.
 --
--- One difference is possible and heals itself: a run that waited more than ten minutes between its
--- row and its start may stop the walk early; what stands behind it goes once its own start is
--- seven days old.
+-- Two differences are possible. A run that waited more than ten minutes between its row and its
+-- start may stop the walk early; what stands behind it goes once its own start is seven days old.
+-- And if the sequence ever starts again below old rows (pg_cron re-created, its history kept), those
+-- old rows stay until somebody deletes them: ROLLBACK.md has the statement.
 --
 -- Same signature, lock, answer, grants and schedule. Rollback: ROLLBACK.md.
 begin;

@@ -58,9 +58,7 @@ describe.skipIf(!container)(
       ).toBe(
         'soty-cron-history-retention 2-57/5 * * * *\nsoty-restitch-copy-retirement 6-56/10 * * * *'
       );
-      expect(
-        await sql("select private.retire_unused_restitch_copies(interval '1 hour', 250);")
-      ).toBe('0');
+      expect(await sql('select private.sweep_unused_restitch_copies();')).toBe('0');
     }, 60_000);
   }
 );

@@ -6873,7 +6873,9 @@ readable, and they can no longer be undone.
 Replaces the body of `private.cleanup_cron_history(integer)`: same signature, lock, answer, grants and
 job (`soty-cron-history-retention`); it removes the same rows and no longer reads the whole history. No
 table, column, index or grant changes. To go back, run the previous body (20261202110000); nothing else
-is needed, and either body can follow the other at any time:
+is needed, and either body can follow the other at any time. If pg_cron is ever re-created with its old
+history kept, `runid` starts again below it and the new body does not reach the old rows; once, by hand:
+`delete from cron.job_run_details where end_time < now() - interval '7 days' and status in ('succeeded', 'failed')`.
 
 ```sql
 CREATE OR REPLACE FUNCTION private.cleanup_cron_history(p_limit integer DEFAULT 500)
@@ -6913,7 +6915,8 @@ $function$;
 
 Five partial indexes, three listings/probes rewritten with the same answers, and the sweep of unused
 re-stitched copies moved from `private.invoke_catalog_updater_worker()` to the job
-`soty-restitch-copy-retirement` (every ten minutes, 250 copies). No contract, data, table or column
+`soty-restitch-copy-retirement` (every ten minutes, `private.sweep_unused_restitch_copies()`: up to ten
+of the passes of 25 the invoker made each minute). No contract, data, table or column
 changes, so the previous edge and web work with either side.
 
 To go back, in this order. First the sweep: put the block back into the invoker, then stop the job (the
@@ -6937,6 +6940,7 @@ begin
 end;
 $x$;
 select cron.unschedule(jobid) from cron.job where jobname = 'soty-restitch-copy-retirement';
+drop function if exists private.sweep_unused_restitch_copies();
 commit;
 ```
 
