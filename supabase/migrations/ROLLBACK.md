@@ -7215,3 +7215,24 @@ end
 $rollback$;
 drop function private.launch_video_end_allowed(uuid, jsonb, jsonb, jsonb);
 ```
+
+## 20270311110000_launch_carries_manual_edits.sql
+
+Roll the web back first, or its «Перенести» is accepted and does nothing. Revisions already written
+with carried edits stay as they are: every reader takes `result_overrides` from any revision.
+
+```sql
+do $rollback$
+declare
+  d text := pg_get_functiondef('public.service_accept_launch_generation_unfenced(uuid,uuid,uuid,text,text,text,jsonb,jsonb,jsonb)'::regprocedure);
+begin
+  if strpos(d, 'launch_carried_overrides') = 0 then raise exception 'LAUNCH_CARRY_NOT_APPLIED'; end if;
+  execute replace(replace(d,
+    'config,sources,original_url,generated_url,sub_values,result_overrides,created_by)',
+    'config,sources,original_url,generated_url,sub_values,created_by)'),
+    $s$p_preview->'subValues',private.launch_carried_overrides(p_preview->'carryOverrides',(p_config->>'campaignCount')::integer),p_actor);$s$,
+    $r$p_preview->'subValues',p_actor);$r$);
+end
+$rollback$;
+drop function private.launch_carried_overrides(jsonb, integer);
+```

@@ -205,3 +205,61 @@ export function parseLaunchOverrides(
   }
   return Object.keys(errors).length ? { ok: false, errors } : { ok: true, value: result };
 }
+
+/** What a new generation may take over from the edits made by hand in the result. */
+export type LaunchCarriedOverrides = Pick<LaunchOverrides, 'advertisingUrl' | 'campaigns'>;
+export interface LaunchManualEdits {
+  /** The hand-made link; `moved` when the settings now give another one, so keeping it is a choice. */
+  link: { value: string; moved: boolean } | null;
+  /** Hand-made campaign names; `fits` is false once the campaigns are not the same in number. */
+  names: { ordinal: number; value: string }[];
+  fits: boolean;
+  /** The link to the catalog this generation replaces: it has no place in the new result. */
+  catalogUrl: string | null;
+}
+/** The edits a person made in the result, as «Update launch» has to show them before the press. */
+export function launchManualEdits(
+  overrides: LaunchOverrides,
+  previous: LaunchPreview,
+  next: LaunchPreview,
+  after: LaunchConfig
+): LaunchManualEdits | null {
+  const link =
+    overrides.advertisingUrl && overrides.advertisingUrl !== next.advertisingUrl
+      ? {
+          value: overrides.advertisingUrl,
+          // A SUB with the catalog's name is filled in later, with the new catalog's.
+          moved:
+            previous.advertisingUrl !== next.advertisingUrl ||
+            (after.method === 'catalog' &&
+              Object.values(after.subConfig).some(
+                part => Array.isArray(part) && (part as readonly string[]).includes('catalogName')
+              ))
+        }
+      : null;
+  const names = Object.entries(overrides.campaigns ?? {})
+    .flatMap(([ordinal, row]) =>
+      row.name && next.campaigns.find(c => c.ordinal === Number(ordinal))?.name !== row.name
+        ? [{ ordinal: Number(ordinal), value: row.name }]
+        : []
+    )
+    .sort((left, right) => left.ordinal - right.ordinal);
+  const catalogUrl = overrides.catalogUrl ?? null;
+  if (!link && names.length === 0 && !catalogUrl) return null;
+  return { link, names, fits: previous.campaigns.length === next.campaigns.length, catalogUrl };
+}
+/** The chosen edits in the shape the generation request carries; nothing chosen is `undefined`. */
+export function launchCarriedOverrides(
+  edits: LaunchManualEdits | null,
+  keep: { link: boolean; names: boolean }
+): LaunchCarriedOverrides | undefined {
+  const link = keep.link ? edits?.link : null;
+  const names = keep.names && edits?.fits ? edits.names : [];
+  if (!link && names.length === 0) return undefined;
+  return {
+    ...(link ? { advertisingUrl: link.value } : {}),
+    ...(names.length
+      ? { campaigns: Object.fromEntries(names.map(row => [row.ordinal, { name: row.value }])) }
+      : {})
+  };
+}

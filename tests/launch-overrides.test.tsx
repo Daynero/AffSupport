@@ -5,7 +5,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { LaunchResult } from '../apps/web/src/team/launches/LaunchResult';
 import { mergeLaunchOverrides } from '../apps/web/src/team/launches/useLaunchOverrides';
 import type { LaunchOverrides, LaunchRevision } from '../packages/shared/src/team/launches';
-import { launchPreview } from '../packages/shared/src/team/launches';
+import {
+  launchCarriedOverrides,
+  launchManualEdits,
+  launchPreview
+} from '../packages/shared/src/team/launches';
 import { launchConfig, launchSources } from './fixtures/launches';
 afterEach(() => {
   cleanup();
@@ -278,4 +282,50 @@ it('keeps stored budget and range overrides while showing only copyable campaign
   expect(copyValue('Campaign name #1')).toBe(revision.baseline.campaigns[0].name);
   expect(screen.getByText('$17')).toBeTruthy();
   expect(JSON.stringify(revision)).toBe(original);
+});
+
+it('lists the edits an update would leave behind, and carries only those that still fit', () => {
+  const config = launchConfig({ method: 'other' });
+  const of = (count: number, url = config.originalUrl) => {
+    const next = launchPreview(
+      { ...config, campaignCount: count, originalUrl: url },
+      launchSources
+    );
+    if (!next.ok) throw new Error('fixture');
+    return next.value;
+  };
+  const was = of(config.campaignCount);
+  const mine: LaunchOverrides = {
+    advertisingUrl: 'https://mine.test/',
+    campaigns: { 1: { name: 'Mine' } }
+  };
+  expect(launchManualEdits({}, was, was, config)).toBeNull();
+  const same = launchManualEdits(mine, was, was, config);
+  expect(same).toEqual({
+    link: { value: 'https://mine.test/', moved: false },
+    names: [{ ordinal: 1, value: 'Mine' }],
+    fits: true,
+    catalogUrl: null
+  });
+  expect(launchCarriedOverrides(same, { link: true, names: true })).toEqual(mine);
+  expect(launchCarriedOverrides(same, { link: false, names: false })).toBeUndefined();
+  // An edit the new result makes by itself is not an edit any more.
+  expect(
+    launchManualEdits({ campaigns: { 1: { name: was.campaigns[0]!.name } } }, was, was, config)
+  ).toBeNull();
+  expect(
+    launchManualEdits(mine, was, of(config.campaignCount, 'https://new.test/'), config)
+  ).toMatchObject({
+    link: { moved: true }
+  });
+  const fewer = launchManualEdits(
+    mine,
+    { ...was, campaigns: [...was.campaigns, was.campaigns[0]!] },
+    was,
+    config
+  );
+  expect(fewer?.fits).toBe(false);
+  expect(launchCarriedOverrides(fewer, { link: true, names: true })).toEqual({
+    advertisingUrl: 'https://mine.test/'
+  });
 });

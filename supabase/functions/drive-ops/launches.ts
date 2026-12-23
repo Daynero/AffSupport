@@ -106,7 +106,9 @@ async function generateLaunchUnchecked(
         !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/iu.test(
           input.expectedExecutorId
         ))) ||
-    (input.spaceForeground !== undefined && input.spaceForeground !== true)
+    (input.spaceForeground !== undefined && input.spaceForeground !== true) ||
+    // The result edits kept by the person; the acceptance checks each value (20270311110000).
+    (input.carryOverrides !== undefined && !isRecord(input.carryOverrides))
   )
     throw new TeamFunctionError('INVALID_INPUT');
   // 057 T119: only an R2 space's page hands its variations to the member's open Soty itself.
@@ -248,7 +250,8 @@ async function generateLaunchUnchecked(
         version: input.expectedVersion,
         config: parsed.value,
         sources: source,
-        ...(videoAdmission ? { catalogExecutorId: videoAdmission.executorId } : {})
+        ...(videoAdmission ? { catalogExecutorId: videoAdmission.executorId } : {}),
+        ...(input.carryOverrides ? { carryOverrides: input.carryOverrides } : {})
       })
     )
   );
@@ -268,14 +271,13 @@ async function generateLaunchUnchecked(
       p_digest: digest,
       p_config: parsed.value,
       p_sources: source,
-      p_preview:
-        nameTemplateVersion === undefined
-          ? preview.value
-          : {
-              ...preview.value,
-              nameTemplateVersion,
-              ...(catalogNameTemplate ? { catalogNameTemplate } : {})
-            },
+      p_preview: {
+        ...preview.value,
+        ...(input.carryOverrides ? { carryOverrides: input.carryOverrides } : {}),
+        ...(nameTemplateVersion === undefined
+          ? {}
+          : { nameTemplateVersion, ...(catalogNameTemplate ? { catalogNameTemplate } : {}) })
+      },
       ...(videoAdmission ? { p_video: videoAdmission } : {})
     }
   );

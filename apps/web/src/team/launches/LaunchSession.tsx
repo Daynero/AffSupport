@@ -12,6 +12,8 @@ import { Check, ChevronDown, Copy, History as HistoryIcon, Trash2, X } from 'luc
 import {
   launchInputsLocked,
   launchPreview,
+  launchCarriedOverrides,
+  launchManualEdits,
   launchRevisionImpact,
   launchValuesEqual,
   parseLaunchConfig,
@@ -20,6 +22,8 @@ import {
   type LaunchDraft,
   type LaunchConfig,
   type LaunchSourceSnapshot,
+  type LaunchCarriedOverrides,
+  type LaunchManualEdits,
   type LaunchOverrides,
   type TeamAccountSummary
 } from '@video-compressor/shared';
@@ -426,6 +430,8 @@ export function LaunchSession({
     version: string | null;
     key: string;
     impact: ReturnType<typeof launchRevisionImpact> | null;
+    /** Result edits made by hand, which this generation would otherwise leave behind. */
+    edits: LaunchManualEdits | null;
   };
   const [originalVideoReview, setOriginalVideoReview] = useState(false);
   const [originalVideoPreparing, setOriginalVideoPreparing] = useState(false);
@@ -435,6 +441,8 @@ export function LaunchSession({
   const ownedKey = useRef<string | null>(null);
   const pendingGeneration = useRef<string | null>(null);
   const approvedOutputs = useRef<LaunchOverrides | null>(null);
+  /** What the person kept in the last «Update launch», for the repeats of that same press. */
+  const approvedCarry = useRef<{ carry?: LaunchCarriedOverrides } | null>(null);
   const approvedConfig = useRef<{ config: LaunchConfig; sources: LaunchSourceSnapshot } | null>(
     null
   );
@@ -462,6 +470,7 @@ export function LaunchSession({
     ownedKey.current = null;
     approvedOutputs.current = null;
     approvedConfig.current = null;
+    approvedCarry.current = null;
     onChange(next, 'result');
   };
   const generation = useLaunchGeneration(
@@ -1307,6 +1316,7 @@ export function LaunchSession({
       }
     }
     if (signal.aborted || !inputAuthority.current.mounted) return;
+    const shown = detail?.activeRevision ?? active;
     const request: GenerationRequest = {
       detail,
       config: parsed.value,
@@ -1323,13 +1333,20 @@ export function LaunchSession({
               (detail?.activeRevision ?? active)!.sources,
               sources
             )
-          : null
+          : null,
+      edits: shown
+        ? launchManualEdits(overrides, shown.baseline, preview.value, parsed.value)
+        : null
     };
     // The member already reviewed the change on the click that was refused.
     if (active && !silent) setChangeReview(request);
-    else await executeGeneration(request);
+    else await executeGeneration(request, approvedCarry.current?.carry);
   };
-  const executeGeneration = async (submitted: GenerationRequest) => {
+  const executeGeneration = async (
+    submitted: GenerationRequest,
+    carry?: LaunchCarriedOverrides
+  ) => {
+    approvedCarry.current = { carry };
     // Hold exactly what is generated: the generation fills in the catalog video
     // defaults, and an editor left on the shorter shape would autosave it back.
     const request = { ...submitted, config: withCatalogGenerationDefaults(submitted.config) };
@@ -1349,7 +1366,13 @@ export function LaunchSession({
     approvedOutputs.current = overrides;
     approvedConfig.current = { config: request.config, sources: request.sources };
     try {
-      await generation.generate(request.detail, request.config, request.sources, request.version);
+      await generation.generate(
+        request.detail,
+        request.config,
+        request.sources,
+        request.version,
+        carry
+      );
     } catch (e) {
       if (!inputAuthority.current.mounted) return;
       // Restitch settings or a file changed after the sources were resolved: refresh them
@@ -1414,11 +1437,23 @@ export function LaunchSession({
         approvedOutputs.current = overrides;
         approvedConfig.current = { config: prepared.config, sources: prepared.sources };
         setOriginalVideoPreparing(false);
+        // The same update by another way: the edits it was to keep go with it. When this page never
+        // asked (it was reopened since), what «Update launch» would have ticked is kept.
+        const revision = prepared.detail.activeRevision;
+        const next = previewOf(prepared.config, prepared.sources);
+        const edits =
+          revision && next.ok
+            ? launchManualEdits(overrides, revision.baseline, next.value, prepared.config)
+            : null;
+        const carry = approvedCarry.current
+          ? approvedCarry.current.carry
+          : launchCarriedOverrides(edits, { link: edits?.link?.moved === false, names: true });
         await generation.generate(
           prepared.detail,
           prepared.config,
           prepared.sources,
-          prepared.detail.version
+          prepared.detail.version,
+          carry
         );
       } finally {
         if (originalVideoAbort.current === controller) originalVideoAbort.current = null;
@@ -2154,9 +2189,9 @@ export function LaunchSession({
           restitch={
             changeReview.config.method === 'catalog' && changeReview.config.catalog.restitchEnabled
           }
-          unsavedOutputs={overridesDirty}
+          edits={changeReview.edits}
           disabled={working || generationLocked}
-          onConfirm={() => void executeGeneration(changeReview)}
+          onConfirm={carry => void executeGeneration(changeReview, carry)}
           onCancel={() => {
             setChangeReview(null);
             generation.abandon();

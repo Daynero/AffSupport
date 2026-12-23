@@ -16,6 +16,7 @@ import {
   type LaunchDetail,
   type LaunchDraft,
   type LaunchSourceSnapshot,
+  type LaunchCarriedOverrides,
   type LaunchOverrides,
   parseTeamAccount,
   parseTeamRestitchDefaults,
@@ -549,7 +550,7 @@ export const launchApi = {
     expectedExecutorId?: string,
     foregroundExecutor?: CatalogForegroundExecutor,
     /** 057 T119: an R2 space's page hands its variations to the member's open Soty itself. */
-    options?: { spaceForeground?: boolean },
+    options?: { spaceForeground?: boolean; carryOverrides?: LaunchCarriedOverrides },
     signal?: AbortSignal
   ) {
     return invokeTeamFunction(
@@ -565,6 +566,8 @@ export const launchApi = {
             ? { expectedExecutorId }
             : {}),
         ...(options?.spaceForeground ? { spaceForeground: true } : {}),
+        // The result edits the person kept in «Update launch»; the new result is written with them.
+        ...(options?.carryOverrides ? { carryOverrides: options.carryOverrides } : {}),
         // The member's own catalog name template, when they keep one (1.8.2).
         ...personalCatalogTemplateFor(privateCacheActor(), teamId)
       },
