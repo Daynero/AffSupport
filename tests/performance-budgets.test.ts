@@ -290,6 +290,16 @@ const FEATURE_090_LAZY_ALLOWANCE = 4_800;
 // for 093 above. The same rule the orchestrator approved for 093 on 2026-12-21.
 const FEATURE_094_LAZY_ALLOWANCE = 14_400;
 const FEATURE_094_FIRST_SCREEN_ALLOWANCE = 4_600;
+// 098 (the header's update button, its window and reminders), 2026-12-23. An owner-approved
+// feature; the allowance is the orchestrator's decision of the same day: what CI measured and at
+// most 300 B over. Two builds of one job on GitHub's Linux runner, gzip (line 4424a12f8 -> branch
+// 0d9e18946): shared/existing +13 905 B, total +13 967 B, all of it lazy — UpdateEngine 7 070 + css
+// 702, fetched only with the `updateButton` flag on; the words of the button, the window and the
+// administrator's card in a chunk of their own; AdminPage +~390; and ReleaseUpdateNotice 3 326 +
+// css 276, the old notices, which left the first screen. The first screen itself (the static
+// closure of a space's route) is 2 941 B smaller than the line's, 706 386 -> 703 445.
+// When the old notices are removed, their weight (3 602 B) is subtracted here. Margin 233 B.
+const FEATURE_098_LAZY_ALLOWANCE = 14_200;
 // 093 (marketing polish: the open pages, tariffs, install, referral), 2026-12-21. Measured by its
 // author, two builds in a row in one tree, gzip (line 41d1d4533 -> b3f43a341, +21 732 B in all;
 // the table is fleur/marketing-polish/briefs/BUDGET-093.md):
@@ -540,6 +550,7 @@ describeRequiring(
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_098_LAZY_ALLOWANCE +
         FEATURE_093_LAZY_ALLOWANCE +
         FEATURE_093_FIRST_SCREEN_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
@@ -679,6 +690,7 @@ describeRequiring(
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_098_LAZY_ALLOWANCE +
             FEATURE_093_LAZY_ALLOWANCE +
             FEATURE_093_FIRST_SCREEN_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
@@ -737,6 +749,7 @@ describeRequiring(
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_098_LAZY_ALLOWANCE +
             FEATURE_093_LAZY_ALLOWANCE +
             FEATURE_093_FIRST_SCREEN_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
@@ -761,6 +774,7 @@ describeRequiring(
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_098_LAZY_ALLOWANCE +
         FEATURE_093_LAZY_ALLOWANCE +
         FEATURE_093_FIRST_SCREEN_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
