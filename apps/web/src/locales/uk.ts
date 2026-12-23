@@ -4200,6 +4200,10 @@ export const uk: Record<keyof typeof en, string> = {
   materialReasonStorageDisconnected: 'Сховище простору не підключене',
   materialReasonCatalogSettings: 'У просторі ще немає налаштувань каталогу',
   materialReasonRestitchUnconfigured: 'У просторі ще немає налаштувань перезашивки',
+  materialReasonNoLinkForFormat:
+    'Для цього формату посилання немає. Завантажте файл і надішліть його',
+  materialReasonNoLinkForSize:
+    'Для зображень понад 32 МБ посилання немає. Завантажте файл і надішліть його',
   materialReasonNotReady: 'Ще готується',
   materialReasonTrashed: 'Цей файл у кошику',
   materialReasonMissing: 'Цього файлу вже немає',

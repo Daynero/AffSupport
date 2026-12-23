@@ -22,6 +22,8 @@ import {
   type SpaceReadBucket,
   type SpaceReadDeps
 } from '../../../packages/shared/dist/team/space-read.js';
+// @deno-types="../../../packages/shared/dist/team/space-share-clean.d.ts"
+import { createSharePlanCache } from '../../../packages/shared/dist/team/space-share-clean.js';
 // @deno-types="../../../packages/shared/dist/team/space-share-read.d.ts"
 import {
   createCachedShareResolver,
@@ -127,6 +129,8 @@ export interface LocalSpaceReadDeps {
   shareResolve?: (token: string) => Promise<SpaceShareTarget | null>;
 }
 
+const sharePlans = createSharePlanCache();
+
 const absent = (): Response =>
   new Response(JSON.stringify({ error: 'NOT_FOUND' }), {
     status: 404,
@@ -154,7 +158,8 @@ export function serveLocalSpaceRead(
     return handleSpaceShareRead(request, {
       resolve: deps.shareResolve,
       bucket: deps.bucket,
-      pathPrefix: prefix
+      pathPrefix: prefix,
+      plans: sharePlans
     });
   }
   const read: SpaceReadDeps = {

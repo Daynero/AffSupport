@@ -4,6 +4,7 @@ import {
 } from '../../../packages/shared/src/team/catalog-global-alias.js';
 import { importSpaceReadGrantKey } from '../../../packages/shared/src/team/space-read-grant.js';
 import { SPACE_STORAGE_LIMITS } from '../../../packages/shared/src/team/space-storage.js';
+import { createSharePlanCache } from '../../../packages/shared/src/team/space-share-clean.js';
 import {
   createCachedShareResolver,
   handleSpaceShareRead
@@ -100,6 +101,7 @@ async function runtime(env: GlobalImageDeliveryEnv): Promise<GlobalImageDelivery
 type SpaceRuntime = SpaceReadDeps & {
   shareResolve: (token: string) => ReturnType<ReturnType<typeof supabaseShareResolver>>;
 };
+const sharePlans = createSharePlanCache();
 const spaceRuntimes = new WeakMap<GlobalImageDeliveryEnv, Promise<SpaceRuntime>>();
 async function spaceRuntime(env: GlobalImageDeliveryEnv): Promise<SpaceRuntime> {
   const environment = environmentOf(env.CATALOG_IMAGES_ENVIRONMENT);
@@ -206,7 +208,8 @@ export default {
         // Public single-file share link: the token is the authority (no grant).
         return handleSpaceShareRead(request, {
           resolve: deps.shareResolve,
-          bucket: deps.bucket
+          bucket: deps.bucket,
+          plans: sharePlans
         });
       }
       return handleSpaceRead(request, deps, context);

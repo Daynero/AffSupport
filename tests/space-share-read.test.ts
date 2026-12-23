@@ -14,11 +14,19 @@ const KEY = `t/${TEAM}/o/${'ab'.repeat(32)}`;
 const OTHER_KEY = `t/${OTHER}/o/${'cd'.repeat(32)}`;
 const STAGING = `t/${TEAM}/u/0f0f0f0f-1e1e-4d2d-a3c3-4b4b4b4b4b4b`;
 const TOKEN = 'A'.repeat(43);
-const BYTES = Uint8Array.from({ length: 100 }, (_, n) => n);
+/** A one-pixel GIF with nothing to remove, padded to 100 bytes by its own colour table. */
+const BYTES = Uint8Array.from([
+  ...new TextEncoder().encode('GIF89a'),
+  ...[1, 0, 1, 0, 0x83, 0, 0],
+  ...Array.from({ length: 48 }, (_, n) => n),
+  ...[0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 22],
+  ...Array.from({ length: 22 }, (_, n) => n),
+  ...[2, 0x4c, 0x01, 0, 0x3b]
+]);
 
 function setup(
-  target: SpaceShareTarget | null = { teamId: TEAM, key: KEY, fileName: 'Відео "1".mp4' },
-  storedType = 'video/mp4'
+  target: SpaceShareTarget | null = { teamId: TEAM, key: KEY, fileName: 'Відео "1".gif' },
+  storedType = 'image/gif'
 ) {
   const reads: string[] = [];
   const bucket: SpaceReadBucket = {
@@ -110,7 +118,7 @@ describe('handleSpaceShareRead', () => {
     const { call } = setup();
     const response = await call(`/s/${TOKEN}`);
     expect(response.status).toBe(200);
-    expect(response.headers.get('content-type')).toBe('video/mp4');
+    expect(response.headers.get('content-type')).toBe('image/gif');
     expect(response.headers.get('content-disposition')).toBe('inline');
     // Opened as a page of its own: a sandboxed (opaque) origin would block the page's own video.
     expect(response.headers.get('content-security-policy')).not.toContain('sandbox');
@@ -166,7 +174,7 @@ describe('handleSpaceShareRead', () => {
       new Request(`${HOST}/functions/v1/space-storage/files/s/${TOKEN}`),
       {
         pathPrefix: '/functions/v1/space-storage/files',
-        resolve: async () => ({ teamId: TEAM, key: KEY, fileName: 'a.mp4' }),
+        resolve: async () => ({ teamId: TEAM, key: KEY, fileName: 'a.txt' }),
         bucket: {
           head: async () => ({ size: 1, httpEtag: '"e"' }),
           get: async () => ({ size: 1, httpEtag: '"e"', body: new Response('x').body! })

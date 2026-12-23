@@ -38,7 +38,7 @@ import {
   Unlink,
   Upload
 } from 'lucide-react';
-import { isMetadataBearingFileName } from '@video-compressor/shared';
+import { isMetadataBearingFileName, shareLinkRefusal } from '@video-compressor/shared';
 import type { MaterialKind, TeamPermissionFlag, TeamPermissions } from '@video-compressor/shared';
 import type { Availability as LinkAvailability } from '../../AgentContext';
 import type { TranslationKey } from '../../i18n';
@@ -233,6 +233,9 @@ export const UNAVAILABLE_REASONS = [
   'STORAGE_DISCONNECTED',
   'CATALOG_SETTINGS_MISSING',
   'RESTITCH_UNCONFIGURED',
+  /** The file's public address gives it without metadata, and this file cannot be cleaned there. */
+  'NO_LINK_FOR_FORMAT',
+  'NO_LINK_FOR_SIZE',
   'NOT_READY',
   'TRASHED',
   'MISSING'
@@ -380,6 +383,14 @@ const onR2 = (material: MaterialRef, context: ActionContext): boolean =>
  */
 const linkIsTheFile = (material: MaterialRef, context: ActionContext): boolean =>
   isFile(material) || !onR2(material, context);
+
+/** Whether the files host can give this file by a public address (`space-share-clean.ts`). */
+const linkCanServe = (material: MaterialRef, context: ActionContext): Availability => {
+  if (!isFile(material) || !onR2(material, context)) return OK;
+  const refusal = shareLinkRefusal(material.name, material.sizeBytes);
+  if (refusal === null) return OK;
+  return no(refusal === 'size' ? 'NO_LINK_FOR_SIZE' : 'NO_LINK_FOR_FORMAT');
+};
 
 /**
  * The registry.
@@ -647,7 +658,7 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     applies: material => !material.draft,
     available: (material, context) =>
       linkIsTheFile(material, context) && !context.copiesCatalogAddress
-        ? all(ready(material), may(context, 'download'))
+        ? all(ready(material), may(context, 'download'), linkCanServe(material, context))
         : ready(material)
   },
   {

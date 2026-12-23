@@ -176,13 +176,12 @@ export function stripMediaMetadata(input: Uint8Array): MediaMetadataStripResult 
   try {
     switch (format) {
       case 'jpeg':
-        return rebuilt(format, input, stripJpeg(input));
       case 'png':
-        return rebuilt(format, input, stripPng(input));
       case 'webp':
-        return rebuilt(format, input, stripWebp(input));
-      case 'gif':
-        return rebuilt(format, input, stripGif(input));
+      case 'gif': {
+        const parts = stripImage(format, input);
+        return rebuilt(format, input, parts && joinParts(parts));
+      }
       case 'isobmff':
       case 'heif': {
         const plan = planIsoBmffMetadataPatches(memorySource(input));
@@ -237,22 +236,66 @@ export function applyMediaMetadataPatches(
   return out;
 }
 
-class ByteWriter {
-  private chunks: Uint8Array[] = [];
-  private total = 0;
-  push(chunk: Uint8Array): void {
-    this.chunks.push(chunk);
-    this.total += chunk.length;
+/** A cleaned picture in order: views into the input wherever nothing changed, new bytes elsewhere. */
+type ImageParts = Uint8Array[];
+
+function joinParts(parts: ImageParts): Uint8Array {
+  const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
   }
-  finish(): Uint8Array {
-    const out = new Uint8Array(this.total);
-    let at = 0;
-    for (const chunk of this.chunks) {
-      out.set(chunk, at);
-      at += chunk.length;
+  return out;
+}
+
+function stripImage(format: MediaMetadataFormat, input: Uint8Array): ImageParts | null {
+  switch (format) {
+    case 'jpeg':
+      return stripJpeg(input);
+    case 'png':
+      return stripPng(input);
+    case 'webp':
+      return stripWebp(input);
+    case 'gif':
+      return stripGif(input);
+    default:
+      return null;
+  }
+}
+
+/** A stretch of a cleaned file: bytes of the original as they are, or bytes of its own. */
+export type MediaMetadataPiece = { from: number; length: number } | { data: Uint8Array };
+
+/**
+ * The cleaned picture as a recipe over the original, for a server that streams it: nothing is
+ * copied, and the same recipe answers every later read without looking at the picture again.
+ * Null for anything `stripMediaMetadata` would not clean as a picture.
+ */
+export function planImageMetadataPieces(
+  input: Uint8Array
+): { size: number; pieces: MediaMetadataPiece[] } | null {
+  let parts: ImageParts | null;
+  try {
+    parts = stripImage(detectMediaMetadataFormat(input), input);
+  } catch {
+    return null;
+  }
+  if (!parts) return null;
+  let size = 0;
+  const pieces: MediaMetadataPiece[] = [];
+  for (const part of parts) {
+    size += part.length;
+    if (part.buffer !== input.buffer) {
+      pieces.push({ data: part });
+      continue;
     }
-    return out;
+    const from = part.byteOffset - input.byteOffset;
+    const last = pieces.at(-1);
+    if (last && 'from' in last && last.from + last.length === from) last.length += part.length;
+    else pieces.push({ from, length: part.length });
   }
+  return { size, pieces };
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -323,7 +366,7 @@ function minimalOrientationTiff(orientation: number): Uint8Array {
 
 const EXIF_HEADER = Uint8Array.from([0x45, 0x78, 0x69, 0x66, 0x00, 0x00]);
 
-function stripJpeg(input: Uint8Array): Uint8Array | null {
+function stripJpeg(input: Uint8Array): ImageParts | null {
   let at = 2;
   let orientation = 1;
   const kept: { marker: number; bytes: Uint8Array }[] = [];
@@ -339,7 +382,7 @@ function stripJpeg(input: Uint8Array): Uint8Array | null {
       // secondary image, a gain map, a vendor trailer — is another file with its own metadata.
       const end = findJpegEnd(input, at);
       if (end < 0) return null;
-      const out = new ByteWriter();
+      const out: ImageParts = [];
       out.push(input.subarray(0, 2));
       // JFIF must follow SOI directly, wherever the source had it.
       const jfif = kept.findIndex(segment => segment.marker === 0xe0);
@@ -353,7 +396,7 @@ function stripJpeg(input: Uint8Array): Uint8Array | null {
       }
       for (const segment of kept) out.push(segment.bytes);
       out.push(input.subarray(at, end));
-      return out.finish();
+      return out;
     }
     if ((marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) {
       at += 2;
@@ -384,7 +427,25 @@ function keepJpegSegment(marker: number, payload: Uint8Array): boolean {
 
 /** Offset just past the first EOI after a scan begins, or -1. */
 function findJpegEnd(input: Uint8Array, scanStart: number): number {
+  // Four bytes at a time: a photo is megabytes of scan, and a Worker has 10 ms of CPU for it.
+  const lead = (4 - (input.byteOffset & 3)) & 3;
+  const words = new Uint32Array(
+    input.buffer,
+    input.byteOffset + lead,
+    Math.max(0, input.length - lead) >> 2
+  );
   for (let i = scanStart + 2; i + 1 < input.length; i += 1) {
+    if (((i - lead) & 3) === 0 && i >= lead) {
+      let word = (i - lead) >> 2;
+      // No byte of the word is 0xFF: the usual "has a zero byte" test, on its complement.
+      while (
+        word < words.length &&
+        ((~words[word]! - 0x01010101) & words[word]! & 0x80808080) === 0
+      )
+        word += 1;
+      i = lead + word * 4;
+      if (i + 1 >= input.length) break;
+    }
     if (input[i] !== 0xff) continue;
     const next = input[i + 1]!;
     if (next === 0xd9) return i + 2;
@@ -459,8 +520,8 @@ function pngChunk(type: string, data: Uint8Array): Uint8Array {
   return out;
 }
 
-function stripPng(input: Uint8Array): Uint8Array | null {
-  const out = new ByteWriter();
+function stripPng(input: Uint8Array): ImageParts | null {
+  const out: ImageParts = [];
   out.push(input.subarray(0, 8));
   let at = 8;
   let orientation = 1;
@@ -492,7 +553,7 @@ function stripPng(input: Uint8Array): Uint8Array | null {
     if (chunk.type === 'IHDR' && orientation !== 1)
       out.push(pngChunk('eXIf', minimalOrientationTiff(orientation)));
   }
-  return out.finish();
+  return out;
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -501,11 +562,11 @@ function stripPng(input: Uint8Array): Uint8Array | null {
 
 const WEBP_KEPT = new Set(['VP8 ', 'VP8L', 'VP8X', 'ALPH', 'ANIM', 'ANMF', 'ICCP']);
 
-function stripWebp(input: Uint8Array): Uint8Array | null {
+function stripWebp(input: Uint8Array): ImageParts | null {
   let at = 12;
   const riffEnd = Math.min(input.length, 8 + u32le(input, 4));
   let orientation = 1;
-  const chunks: Uint8Array[] = [];
+  const chunks: ImageParts = [];
   let vp8xIndex = -1;
   while (at + 8 <= riffEnd) {
     const type = ascii(input, at, 4);
@@ -518,12 +579,13 @@ function stripWebp(input: Uint8Array): Uint8Array | null {
       if (orientation === 1) orientation = readTiffOrientation(tiff);
     } else if (WEBP_KEPT.has(type)) {
       if (type === 'VP8X') vp8xIndex = chunks.length;
-      chunks.push(new Uint8Array(input.subarray(at, Math.min(end, riffEnd))));
+      chunks.push(input.subarray(at, Math.min(end, riffEnd)));
     }
     at = end;
   }
   if (vp8xIndex >= 0) {
-    const vp8x = chunks[vp8xIndex]!;
+    const vp8x = new Uint8Array(chunks[vp8xIndex]!);
+    chunks[vp8xIndex] = vp8x;
     vp8x[8] = vp8x[8]! & ~0x0c; // EXIF and XMP flags
     if (orientation !== 1) vp8x[8] = vp8x[8]! | 0x08;
   }
@@ -536,15 +598,9 @@ function stripWebp(input: Uint8Array): Uint8Array | null {
     chunks.push(chunk); // EXIF goes after the image data
   }
   const body = chunks.reduce((sum, c) => sum + c.length, 0);
-  const out = new Uint8Array(12 + body);
-  out.set(input.subarray(0, 12));
-  new DataView(out.buffer).setUint32(4, 4 + body, true);
-  let w = 12;
-  for (const chunk of chunks) {
-    out.set(chunk, w);
-    w += chunk.length;
-  }
-  return out;
+  const riff = new Uint8Array(input.subarray(0, 12));
+  new DataView(riff.buffer).setUint32(4, 4 + body, true);
+  return [riff, ...chunks];
 }
 
 const u32le = (b: Uint8Array, o: number): number =>
@@ -556,9 +612,9 @@ const u32le = (b: Uint8Array, o: number): number =>
 
 const GIF_KEPT_APPLICATIONS = new Set(['NETSCAPE2.0', 'ANIMEXTS1.0', 'ICCRGBG1012']);
 
-function stripGif(input: Uint8Array): Uint8Array | null {
+function stripGif(input: Uint8Array): ImageParts | null {
   if (input.length < 13) return null;
-  const out = new ByteWriter();
+  const out: ImageParts = [];
   const flags = input[10]!;
   let at = 13 + (flags & 0x80 ? 3 * (1 << ((flags & 0x07) + 1)) : 0);
   if (at > input.length) return null;
@@ -576,7 +632,7 @@ function stripGif(input: Uint8Array): Uint8Array | null {
     const introducer = input[at]!;
     if (introducer === 0x3b) {
       out.push(input.subarray(at, at + 1));
-      return out.finish();
+      return out;
     }
     if (introducer === 0x21) {
       const label = input[at + 1]!;

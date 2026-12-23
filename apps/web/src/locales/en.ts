@@ -4221,6 +4221,8 @@ export const en = {
   materialReasonStorageDisconnected: 'The space’s storage is not connected',
   materialReasonCatalogSettings: 'The space has no catalog defaults yet',
   materialReasonRestitchUnconfigured: 'The space has no re-stitch settings yet',
+  materialReasonNoLinkForFormat: 'No link for this format. Download the file and send it',
+  materialReasonNoLinkForSize: 'No link for pictures over 32 MB. Download the file and send it',
   materialReasonNotReady: 'Still being prepared',
   materialReasonTrashed: 'This file is in the trash',
   materialReasonMissing: 'This file is gone',

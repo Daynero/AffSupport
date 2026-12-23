@@ -6,6 +6,7 @@ import {
   SPACE_READ_CSP,
   type SpaceReadBucket
 } from './space-read.js';
+import { planShare, shareBody, shareStretches, type SharePlanCache } from './space-share-clean.js';
 import { SPACE_KEY_PATTERN } from './space-storage.js';
 
 /**
@@ -13,7 +14,8 @@ import { SPACE_KEY_PATTERN } from './space-storage.js';
  * token is the whole authority, and the database can revoke it at any time, so nothing here is
  * cached as immutable. The token resolves to ONE object key; no other key is ever read, and a
  * staging key (`u/`) never resolves. Same serving rules as `handleSpaceRead` (Range/206, HEAD,
- * nosniff, no referrer); `?dl=1` downloads under the file's own name.
+ * nosniff, no referrer); `?dl=1` downloads under the file's own name. Pictures and videos leave
+ * without their metadata, as from «Download» (`space-share-clean.ts`).
  */
 
 export interface SpaceShareTarget {
@@ -29,6 +31,8 @@ export interface SpaceShareReadDeps {
   bucket: SpaceReadBucket;
   /** The path in front of `/s/<token>`: `''` on the files host, the function route on beta. */
   pathPrefix?: string;
+  /** How the objects read lately are cleaned; without it every request plans afresh. */
+  plans?: SharePlanCache;
 }
 
 export const SPACE_SHARE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
@@ -48,28 +52,42 @@ const isInlineType = (type: string): boolean =>
   !type.toLowerCase().startsWith('image/svg');
 
 /**
- * What a person sees at an address that no longer opens: one plain sentence instead of a code. It
- * does not say why (closed, deleted or never there) — that is nobody's business but the space's.
+ * What a person sees at an address that gives no file: one plain sentence instead of a code.
+ * `gone` does not say why (closed, deleted or never there) — that is nobody's business but the
+ * space's. `unclean` is a file that is there and cannot be given without its metadata.
  * No colour is spelled: the browser's own dark page and system font.
  */
-const GONE = {
-  uk: {
-    title: 'Файл більше не доступний',
-    body: 'Попросіть нове посилання в того, хто ним поділився.'
+const PAGES = {
+  gone: {
+    status: 404,
+    uk: {
+      title: 'Файл більше не доступний',
+      body: 'Попросіть нове посилання в того, хто ним поділився.'
+    },
+    en: {
+      title: 'This file is no longer available',
+      body: 'Ask the person who shared it for a new link.'
+    }
   },
-  en: {
-    title: 'This file is no longer available',
-    body: 'Ask the person who shared it for a new link.'
+  unclean: {
+    status: 415,
+    uk: {
+      title: 'Цей файл не відкривається за посиланням',
+      body: 'Попросіть того, хто ним поділився, надіслати сам файл.'
+    },
+    en: {
+      title: 'This file can’t be opened from a link',
+      body: 'Ask the person who shared it to send you the file itself.'
+    }
   }
 } as const;
 
-function goneLanguage(request: Request): keyof typeof GONE {
+function pageLanguage(request: Request): 'uk' | 'en' {
   const accepted = request.headers.get('accept-language') ?? '';
   return accepted === '' || /(?:^|[\s,])(?:uk|ru)\b/iu.test(accepted) ? 'uk' : 'en';
 }
 
-function gonePage(language: keyof typeof GONE): string {
-  const { title, body } = GONE[language];
+function pageHtml(language: 'uk' | 'en', title: string, body: string): string {
   return `<!doctype html>
 <html lang="${language}">
 <head>
@@ -89,9 +107,10 @@ p { margin: 0; opacity: 0.7; }
 `;
 }
 
-/** 404 as a page. HEAD answers the same headers without the body. */
-function gone(request: Request): Response {
-  const language = goneLanguage(request);
+/** The answer as a page. HEAD answers the same headers without the body. */
+function page(request: Request, kind: keyof typeof PAGES): Response {
+  const language = pageLanguage(request);
+  const { title, body } = PAGES[kind][language];
   const headers = new Headers({
     'cache-control': 'no-store',
     'referrer-policy': 'no-referrer',
@@ -102,11 +121,12 @@ function gone(request: Request): Response {
     'content-security-policy':
       "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
   });
-  return new Response(request.method === 'HEAD' ? null : gonePage(language), {
-    status: 404,
+  return new Response(request.method === 'HEAD' ? null : pageHtml(language, title, body), {
+    status: PAGES[kind].status,
     headers
   });
 }
+const gone = (request: Request): Response => page(request, 'gone');
 
 function respond(request: Request, status: number, code: string, extra?: HeadersInit): Response {
   const headers = new Headers({
@@ -158,14 +178,8 @@ export async function handleSpaceShareRead(
     return gone(request);
 
   try {
-    const rangeHeader = request.headers.get('range');
     const object = await deps.bucket.head(target.key);
     if (!object) return gone(request);
-    const range = parseRange(rangeHeader, object.size);
-    if (range.kind === 'bad')
-      return respond(request, 416, 'RANGE_NOT_SATISFIABLE', {
-        'content-range': `bytes */${object.size}`
-      });
     const stored = contentTypeOf(object);
     const declared = target.contentType?.trim();
     const contentType =
@@ -175,36 +189,60 @@ export async function handleSpaceShareRead(
       /[\r\n]/u.test(declared)
         ? stored
         : declared;
-    const etag = etagOf(object.httpEtag);
+
+    const planId = `${target.key} ${object.httpEtag} ${target.fileName} ${contentType}`;
+    let plan = deps.plans?.get(planId);
+    if (!plan) {
+      plan = await planShare(deps.bucket, {
+        key: target.key,
+        size: object.size,
+        fileName: target.fileName,
+        contentType
+      });
+      deps.plans?.set(planId, plan);
+    }
+    if (plan.kind === 'refused') return page(request, 'unclean');
+    const size = plan.kind === 'original' ? object.size : plan.size;
+    // Other bytes than the stored object's, so another etag: nobody may join halves of the two.
+    const storedEtag = etagOf(object.httpEtag);
+    const etag =
+      plan.kind === 'original' ? storedEtag : (storedEtag?.replace(/"$/u, '-clean1"') ?? null);
+
+    const ifRange = request.headers.get('if-range');
+    const range = parseRange(
+      ifRange !== null && ifRange !== etag ? null : request.headers.get('range'),
+      size
+    );
+    if (range.kind === 'bad')
+      return respond(request, 416, 'RANGE_NOT_SATISFIABLE', { 'content-range': `bytes */${size}` });
+    const { offset, length } = range.kind === 'ok' ? range : { offset: 0, length: size };
     const inline = !download && isInlineType(contentType);
     const headers = new Headers({
       'cache-control': CACHE_CONTROL,
       'accept-ranges': 'bytes',
       'content-type': contentType,
+      'content-length': String(length),
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer',
       'content-security-policy': inline ? SPACE_SHARE_INLINE_CSP : SPACE_READ_CSP,
       'content-disposition': inline ? 'inline' : safeDownloadDisposition(target.fileName)
     });
     if (etag !== null) headers.set('etag', etag);
-    if (range.kind === 'none') {
-      headers.set('content-length', String(object.size));
-      if (request.method === 'HEAD') return new Response(null, { status: 200, headers });
-      const body = await deps.bucket.get(target.key);
-      if (!body) return gone(request);
-      return new Response(body.body, { status: 200, headers });
+    if (range.kind === 'ok')
+      headers.set('content-range', `bytes ${offset}-${offset + length - 1}/${size}`);
+    const status = range.kind === 'ok' ? 206 : 200;
+    if (request.method === 'HEAD') return new Response(null, { status, headers });
+    if (plan.kind !== 'original') {
+      const stretches = shareStretches(plan, offset, length);
+      const body = await shareBody(deps.bucket, target.key, stretches, length);
+      return new Response(body, { status, headers });
     }
-    headers.set('content-length', String(range.length));
-    headers.set(
-      'content-range',
-      `bytes ${range.offset}-${range.offset + range.length - 1}/${object.size}`
+    const body = await deps.bucket.get(
+      target.key,
+      range.kind === 'ok' ? { range: { offset, length } } : undefined
     );
-    if (request.method === 'HEAD') return new Response(null, { status: 206, headers });
-    const body = await deps.bucket.get(target.key, {
-      range: { offset: range.offset, length: range.length }
-    });
     if (!body) return gone(request);
-    return new Response(body.body, { status: 206, headers });
+    return new Response(body.body, { status, headers });
   } catch {
     return respond(request, 503, 'STORAGE_UNAVAILABLE');
   }
