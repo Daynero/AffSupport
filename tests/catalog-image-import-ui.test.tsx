@@ -1893,6 +1893,54 @@ describe('what a person has chosen or is sending is not lost', () => {
     await act(async () => finish());
   });
 
+  it('sends the kept choice again after a cancel, as a new import', async () => {
+    const client = withPictures();
+    let finish!: () => void;
+    transfer.upload.mockImplementationOnce(() => new Promise<void>(resolve => (finish = resolve)));
+    mount(client);
+    await openUpload();
+    drop(screen.getByRole('button', { name: ZONE }), picture());
+    fireEvent.click(await screen.findByRole('button', { name: 'Upload' }));
+    await waitFor(() => expect(transfer.upload).toHaveBeenCalledTimes(1));
+    vi.mocked(client.getImport).mockResolvedValue(job('running'));
+    // The first answer to a cancel: the server has moved on meanwhile.
+    vi.mocked(client.cancel).mockRejectedValueOnce(new TeamApiError('WRONG_STATE', false));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel upload' }));
+    await waitFor(() => expect(client.cancel).toHaveBeenCalledTimes(2));
+    vi.mocked(client.getImport).mockResolvedValue(job('cancelled'));
+    await act(async () => finish());
+    closeSurface();
+    const waiting = (await screen.findByText('Images chosen: 1')).parentElement!;
+    fireEvent.click(within(waiting).getByRole('button'));
+    vi.mocked(client.getImport).mockResolvedValue(job('sealed'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Upload' }));
+    await waitFor(() => expect(transfer.upload).toHaveBeenCalledTimes(2));
+    const keys = vi.mocked(client.beginImport).mock.calls.map(([input]) => input.idempotencyKey);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it('keeps a library of several pages whole while an import renews it', async () => {
+    const client = withPictures();
+    const entries = managementEntries(150);
+    let revision = 1;
+    vi.mocked(client.readLibrary).mockImplementation(async (_team, cursor) => ({
+      ...libraryPage(
+        cursor ? entries.slice(100) : entries.slice(0, 100),
+        150,
+        cursor ? null : 'next'
+      ),
+      revision: revision++
+    }));
+    mount(client);
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage images' }));
+    const all = { name: 'Select all (150)' };
+    fireEvent.click(await screen.findByRole('checkbox', all));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
+    await waitFor(() => expect(client.readStorage).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('150 selected · 150 KB')).toBeTruthy();
+    expect((screen.getByRole('checkbox', all) as HTMLInputElement).checked).toBe(true);
+  });
+
   it('does not leave a refused choice on the screen once its window is closed', async () => {
     mount(withPictures());
     await openUpload();

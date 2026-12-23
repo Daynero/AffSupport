@@ -246,7 +246,10 @@ export function CatalogImageImport({
       else next.delete(id);
       return next;
     });
-  const selectedEntries = (state.library?.items ?? []).filter(entry => selected.has(entry.id));
+  const selectedEntries = (state.library?.items ?? []).filter(
+    // One whose deletion is still under way cannot be chosen, nor hold back the others.
+    entry => selected.has(entry.id) && selectable(entry)
+  );
   const selectedBytes = selectedEntries.reduce((sum, entry) => sum + entry.sizeBytes, 0);
   useEffect(() => {
     setSelected(new Set());
@@ -414,6 +417,14 @@ export function CatalogImageImport({
   };
   /** Chosen and not sent yet: kept when its window closes, so the screen has to say so. */
   const chosen = state.folder !== null || state.files.length > 0;
+  useEffect(() => {
+    // The zone's button that opened the files is gone with the first of them.
+    if (surface === 'upload' && chosen && document.activeElement === document.body)
+      windowBody.current
+        ?.closest('.ui-modal')
+        ?.querySelector<HTMLElement>('.catalog-image-send')
+        ?.focus({ preventScroll: true });
+  }, [surface, chosen]);
   /** What the server has not been given yet lives in this page alone. */
   const delivering = preparing || transferring;
   /** The one zone of the product: the empty screen's own, and the window's. */
@@ -670,7 +681,7 @@ export function CatalogImageImport({
               </Button>
             </div>
           )}
-          {state.storageError !== null && state.storageError !== state.readError && (
+          {state.storageError !== null && state.storageError !== state.error && (
             <div className="catalog-image-status" role="alert">
               <span>
                 {t(state.storage ? 'catalogImagesStorageStale' : 'catalogImagesStorageUnavailable')}
@@ -680,7 +691,7 @@ export function CatalogImageImport({
               </Button>
             </div>
           )}
-          {state.libraryError !== null && state.libraryError !== state.readError && (
+          {state.libraryError !== null && state.libraryError !== state.error && (
             <div className="catalog-image-status" role="alert">
               <span>{t('catalogImagesLibraryUnavailable')}</span>
               <Button variant="ghost" onClick={openStorage}>

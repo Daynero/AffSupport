@@ -309,6 +309,10 @@
   font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
 }
+/* A line of text with a hint, not a button: the touch floor would push its bar away. */
+:is(.catalog-image-storage, .catalog-image-manager-summary) > .catalog-image-storage-line {
+  min-height: 0;
+}
 .catalog-image-storage-line:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: var(--space-1);

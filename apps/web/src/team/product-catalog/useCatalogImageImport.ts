@@ -218,6 +218,8 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
   const observedFlows = useRef(new Map<string, string>());
   const inputFailureJob = useRef<string | null>(null);
   const choiceError = useRef<TeamApiError | null>(null);
+  const libraryNow = useRef(library);
+  libraryNow.current = library;
   const actionKey = (key: string) => {
     const existing = actionKeys.current.get(key);
     if (existing) return existing;
@@ -293,21 +295,22 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
         setStorageError(null);
       } else setStorageError(usage.reason);
       if (archived.status === 'fulfilled') {
-        const first = archived.value;
-        // The first page renews what it holds: the rest of the same library stays read, and
-        // with it what a person has selected there.
-        setLibrary(previous => {
-          if (
-            !first ||
-            !previous ||
-            previous.revision !== first.revision ||
-            previous.total !== first.total ||
-            previous.items.length <= first.items.length
-          )
-            return first;
-          const fresh = new Map(first.items.map(item => [item.id, item]));
-          return { ...previous, items: previous.items.map(item => fresh.get(item.id) ?? item) };
-        });
+        let page = archived.value;
+        // A library already read past its first page is read again as far: cut back to that
+        // page, it would take a person's selection with it.
+        const had = libraryNow.current;
+        if (page && had && had.items.length > page.items.length) {
+          const items = new Map(page.items.map(item => [item.id, item]));
+          const cursors = new Set<string>();
+          while (page.hasMore && page.nextCursor && !cursors.has(page.nextCursor)) {
+            cursors.add(page.nextCursor);
+            page = await client.readLibrary(teamId, page.nextCursor);
+            if (generation !== active.current) return;
+            for (const item of page.items) items.set(item.id, item);
+          }
+          page = { ...page, items: [...items.values()] };
+        }
+        setLibrary(page);
         setLibraryError(null);
       } else setLibraryError(archived.reason);
       const id =
@@ -564,15 +567,21 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
               item => item.file.name === entry.displayName && item.file.size === entry.declaredSize
             )
         );
-      current =
-        resume && resumableJob
-          ? await client.getImport(resumableJob.id)
-          : await client.beginImport({
-              teamId,
-              sourceKind,
-              idempotencyKey: intent.current,
-              ...(sourceKind !== 'local' ? { sourceMaterialIds } : {})
-            });
+      const begin = () =>
+        client.beginImport({
+          teamId,
+          sourceKind,
+          idempotencyKey: intent.current,
+          ...(sourceKind !== 'local' ? { sourceMaterialIds } : {})
+        });
+      current = resume && resumableJob ? await client.getImport(resumableJob.id) : await begin();
+      if (!resume && ['cancelled', 'failed', 'expired'].includes(current.state)) {
+        // The key of an import that is already over answers with that import: it would take no
+        // file, and the choice would be cleared as if it had been sent.
+        if (generation !== active.current || abort.signal.aborted) return;
+        intent.current = crypto.randomUUID();
+        current = await begin();
+      }
       if (generation !== active.current || abort.signal.aborted) return;
       acceptJob(current);
       setInputDelivery({
@@ -718,21 +727,34 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
     if (!job || (busy && kind !== 'cancel')) return;
     const generation = active.current;
     try {
-      // Every delivered file moves the revision on: a cancel in the middle of a transfer needs
-      // the current one, not the one the screen was drawn from.
-      const current = kind === 'cancel' && busy ? await client.getImport(job.id) : job;
-      if (generation !== active.current) return;
+      // Every delivered file and every step of the server moves the revision on: a cancel needs
+      // the current one, not the one the screen was drawn from, and may still be overtaken.
+      const cancel = async (attempt = 1): Promise<CatalogImageImportJob> => {
+        const current = await client.getImport(job.id);
+        if (generation !== active.current || terminal(current)) return current;
+        try {
+          return await client.cancel(job.id, {
+            revision: current.revision,
+            idempotencyKey: actionKey(`cancel:${job.id}:${current.revision}`)
+          });
+        } catch (cause) {
+          if (attempt < 4 && cause instanceof TeamApiError && cause.code === 'WRONG_STATE')
+            return cancel(attempt + 1);
+          throw cause;
+        }
+      };
       const snapshot =
         kind === 'cancel'
-          ? await client.cancel(job.id, {
-              revision: current.revision,
-              idempotencyKey: actionKey(`cancel:${job.id}:${current.revision}`)
-            })
+          ? await cancel()
           : await client.retry(job.id, {
               idempotencyKey: actionKey(`retry:${job.id}:${job.revision}`)
             });
       if (generation !== active.current) return;
-      if (kind === 'cancel') transfer.current?.abort();
+      if (kind === 'cancel') {
+        transfer.current?.abort();
+        // The same files sent again are a new import, not the cancelled one.
+        intent.current = crypto.randomUUID();
+      }
       if (kind === 'retry') setInputDelivery({ phase: 'idle', jobId: null });
       acceptJob(snapshot);
       await refresh();
@@ -846,7 +868,11 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
       const cursors = new Set<string>();
       for (;;) {
         if (generation !== active.current) return;
-        setLibrary({ ...page, items: [...items.values()] });
+        const read = { ...page, items: [...items.values()] };
+        // Read again, the list does not shrink to its first page on the way.
+        setLibrary(previous =>
+          page.hasMore && previous && previous.items.length > read.items.length ? previous : read
+        );
         if (!page.hasMore) {
           if (items.size !== page.total) throw new TeamApiError('INVALID_RESPONSE', false);
           stamp.succeed();
