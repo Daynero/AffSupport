@@ -9,6 +9,7 @@ import {
   settleCredits,
   type CreditFeature
 } from './ai-credits.ts';
+import { requireBoughtSpace } from './bought-space.ts';
 import { callStructured, type ClaudeClient, type ClaudeRequest } from './claude.ts';
 import { TeamFunctionError } from './errors.ts';
 
@@ -59,7 +60,10 @@ export interface PaidUnits {
 export interface PaidStepDeps {
   userId: string;
   serviceRpc: Rpc;
-  /** Database calls made as the person asking, for what only they may be told. */
+  /**
+   * Database calls made as the person asking, for what only they may be told: whether they have
+   * a bought space. Without it no step is run.
+   */
   callerRpc?: Rpc;
   client: ClaudeClient | null;
   signal?: AbortSignal;
@@ -90,6 +94,8 @@ export async function runPaidStep<Result extends object>(
   step: PaidStep<Result>,
   deps: PaidStepDeps
 ): Promise<PaidStepOutcome<Result>> {
+  // Whoever the page showed the button to, the shared key answers only a bought space.
+  await requireBoughtSpace(deps.callerRpc);
   // Checked before anything is charged: without a model there is nothing to pay for.
   const client = deps.client;
   if (!client) unavailable();

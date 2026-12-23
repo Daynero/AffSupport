@@ -34,6 +34,7 @@ import {
   Textarea
 } from '../components/ui/index';
 import { montageAddKey, reinsertFoundKey, useI18n, type TranslationKey } from '../i18n';
+import { useAiWithheld } from '../credits/access';
 import { PaidButton } from '../studio/ai/PaidButton';
 import { useFacts, useTile } from '../studio/media/hooks';
 import { MenuValue, PanelValue, SettingRow } from '../studio/montage/settings';
@@ -162,9 +163,13 @@ export interface RecipeFootProps extends RecipeFootInput {
 
 export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
   const { t, language } = useI18n();
+  const withheld = useAiWithheld();
   const foot = recipeFoot(input);
   if (!foot) return null;
-  const { body, error, retry } = foot;
+  const { error, retry } = foot;
+  // Without a bought space the montage is made by hand: composing it is the AI's.
+  const body = withheld && foot.body?.kind === 'compose' ? null : foot.body;
+  if (!body && !error) return null;
   const { plan, reading, finding } = input;
   // One cross for one line: it stops all that the line stands for.
   const stop = () => {

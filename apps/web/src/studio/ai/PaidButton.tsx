@@ -4,6 +4,7 @@
  */
 
 import { Button } from '../../components/ui/index';
+import { useAiWithheld } from '../../credits/access';
 import { useCellsVisible } from '../../credits/useCellsVisible';
 import { creditsCountKey, useI18n, type TranslationKey } from '../../i18n';
 
@@ -34,6 +35,9 @@ export function PaidButton({
 }: PaidButtonProps) {
   const { t, language } = useI18n();
   const cells = useCellsVisible();
+  const withheld = useAiWithheld();
+  // What costs nothing asks nothing of the model.
+  if (withheld && price > 0) return null;
   // Without чарунки the label is the action alone: its «· {price}» goes with the price.
   const words = !cells
     ? t(label, { count, price: '' }).replace(/\s*·\s*$/u, '')

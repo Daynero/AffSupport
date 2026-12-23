@@ -13,6 +13,12 @@ import type {
 } from '../supabase/functions/_shared/claude';
 import { TeamFunctionError } from '../supabase/functions/_shared/errors';
 
+/** The answer of `get_my_space_access` to a person with a bought space, and to one without. */
+const access = (bought: boolean) => async () => ({
+  data: { mode: 'workspace', canCreate: bought, teams: [], pendingTariff: null },
+  error: null
+});
+
 const USER = '64900000-0000-4000-8000-000000000002';
 
 const body = {
@@ -130,7 +136,12 @@ describe('reinsert-find paid in чарунки', () => {
   it('sends the pictures in the order of the frames and returns the labels', async () => {
     const { client, calls } = model({});
     const money = ledger();
-    const result = await findInsertsJob(job(), { userId: USER, serviceRpc: money.rpc, client });
+    const result = await findInsertsJob(job(), {
+      userId: USER,
+      callerRpc: access(true),
+      serviceRpc: money.rpc,
+      client
+    });
     expect(reinsertFindPrice(70_000)).toBe(3);
     expect(calls).toHaveLength(1);
     expect(calls[0]!.model).toBe(REINSERT_MODEL);
@@ -157,7 +168,7 @@ describe('reinsert-find paid in чарунки', () => {
   it('gives the kept answer back for free on a replay of the same job key', async () => {
     const { client, calls } = model({});
     const money = ledger();
-    const deps = { userId: USER, serviceRpc: money.rpc, client };
+    const deps = { userId: USER, callerRpc: access(true), serviceRpc: money.rpc, client };
     await findInsertsJob(job(), deps);
     const again = await findInsertsJob(job(), deps);
     expect(again).toMatchObject({ price: 0, reused: true });
@@ -169,7 +180,7 @@ describe('reinsert-find paid in чарунки', () => {
   it('refuses a stale label, an old client and a missing model before charging', async () => {
     const money = ledger();
     const { client } = model({});
-    const deps = { userId: USER, serviceRpc: money.rpc, client };
+    const deps = { userId: USER, callerRpc: access(true), serviceRpc: money.rpc, client };
     expect(await code(findInsertsJob(job({ expectedPrice: 2 }), deps))).toBe('PRICE_CHANGED');
     expect(await code(findInsertsJob(job({ priceVersion: 'v0' }), deps))).toBe('PRICE_CHANGED');
     expect(await code(findInsertsJob(job({ expectedPrice: undefined }), deps))).toBe(
@@ -184,6 +195,7 @@ describe('reinsert-find paid in чарунки', () => {
     const { client, calls } = model({});
     const error = await findInsertsJob(job(), {
       userId: USER,
+      callerRpc: access(true),
       serviceRpc: money.rpc,
       client
     }).catch((caught: unknown) => caught);
@@ -213,11 +225,28 @@ describe('reinsert-find paid in чарунки', () => {
     ] as const) {
       const money = ledger();
       const { client } = model(reply as Partial<ClaudeRawResult> | Error);
-      const deps = { userId: USER, serviceRpc: money.rpc, client };
+      const deps = { userId: USER, callerRpc: access(true), serviceRpc: money.rpc, client };
       const error = await findInsertsJob(job(), deps).catch((caught: unknown) => caught);
       expect(error).toMatchObject({ code: expected, details: { refunded: true } });
       expect(money.balance()).toBe(100);
       expect(await code(findInsertsJob(job(), deps))).toBe('KEY_REUSED');
     }
+  });
+
+  it('refuses a person without a bought space before the model and the money', async () => {
+    const { client, calls } = model({});
+    const money = ledger();
+    const balance = money.balance();
+    const deps = { userId: USER, serviceRpc: money.rpc, client };
+    await expect(
+      findInsertsJob(job(), { ...deps, callerRpc: access(false) })
+    ).rejects.toMatchObject({
+      code: 'PERMISSION_DENIED'
+    });
+    // Nobody to ask as: it cannot be told, and nothing is spent on a guess.
+    await expect(findInsertsJob(job(), deps)).rejects.toMatchObject({ code: 'MODEL_UNAVAILABLE' });
+    expect(calls).toHaveLength(0);
+    expect(money.jobs.size).toBe(0);
+    expect(money.balance()).toBe(balance);
   });
 });

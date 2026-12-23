@@ -74,6 +74,8 @@ supabase/functions/_shared/   paid-function.ts, paid-step.ts — платний 
    `apps/web/src/credits/features.ts`. Там же, у shared, ціна — чиста функція: кнопка й сервер рахують
    її однаково. Хвилини чи обсяг для ціни називає сторінка, тож `handler.ts` звіряє їх із надісланим.
 3. `supabase/functions/<функція>/index.ts` — лише `servePaidStep({ maxBodyBytes, run })`.
+   Чи має людина куплений простір, питає сам `runPaidStep`: безкоштовним ШІ не відповідає, хоч би що
+   показала сторінка.
    `handler.ts` — розбір тіла (кожне поле обмежене, перш ніж піде в модель) і `runPaidStep`: що
    спитати, як прочитати відповідь, як перевірити збережену. Взірець — `inserts-plan`. Рядок
    `[functions.<функція>]` — у `supabase/config.toml`.

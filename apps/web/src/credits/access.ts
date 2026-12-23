@@ -58,6 +58,14 @@ export function useCellsKnown(): boolean {
   return useSyncExternalStore(subscribePaidAccess, paidAccessState, paidAccessState).paid === true;
 }
 
+/**
+ * The person is known to have no bought space: the server refuses them every paid step, so none is
+ * offered. Until it is known the step stays, and the server's own answer stands.
+ */
+export function useAiWithheld(): boolean {
+  return useSyncExternalStore(subscribePaidAccess, paidAccessState, paidAccessState).paid === false;
+}
+
 /** For tests: the answer as if it had been read. */
 export function primeCellsVisible(paid: boolean | null, owner: string | null = null): void {
   generation += 1;

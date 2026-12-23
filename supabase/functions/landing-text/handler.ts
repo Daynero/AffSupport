@@ -6,7 +6,6 @@ import {
   type LandingAsk,
   type LandingTextAnswers
 } from '../../../packages/shared/dist/landing-editor/ask.js';
-import { requireBoughtSpace } from '../_shared/bought-space.ts';
 import type { ClaudeModel, ClaudeRequest } from '../_shared/claude.ts';
 import { TeamFunctionError } from '../_shared/errors.ts';
 import { runPaidStep, type PaidStepDeps } from '../_shared/paid-step.ts';
@@ -103,8 +102,6 @@ export async function landingTextJob(
   job: LandingTextJob,
   deps: PaidStepDeps
 ): Promise<LandingAnswer & { price: number; reused: boolean; credits: unknown }> {
-  // Only a bought space has the AI of the editor: nothing is reserved or asked without one.
-  await requireBoughtSpace(deps.callerRpc);
   const { ask } = job;
   const price = landingAskPrice(ask);
   if (price === null) invalid();

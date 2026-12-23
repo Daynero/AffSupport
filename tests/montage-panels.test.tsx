@@ -74,6 +74,7 @@ const plan = (over: Partial<PlanModel> = {}) =>
     state: 'ready',
     problem: null,
     price: 4,
+    adding: 0,
     missing: 0,
     error: null,
     places: [],
@@ -159,7 +160,13 @@ describe('recipeFoot', () => {
   });
 
   it('offers the paid step with its price, again once there is a montage', () => {
-    expect(foot({})?.body).toEqual({ kind: 'compose', price: 4, missing: 0, again: false });
+    expect(foot({})?.body).toEqual({
+      kind: 'compose',
+      price: 4,
+      missing: 0,
+      again: false,
+      adding: 0
+    });
     expect(foot({ made: true })?.body).toMatchObject({ kind: 'compose', again: true });
   });
 
@@ -985,6 +992,25 @@ describe('RecipeFoot', () => {
     const button = screen.getByRole('button', { name: /^Compose again/u }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     expect(screen.getByText('Short by · 2')).toBeTruthy();
+  });
+
+  it('names the variations a press adds, and what they cost', () => {
+    draw({ made: true, plan: plan({ adding: 1, price: 1 }) });
+    expect(screen.getByRole('button', { name: /^Add a variation · 1/u })).toBeTruthy();
+    cleanup();
+    draw({ made: true, plan: plan({ adding: 3, price: 3 }) });
+    expect(screen.getByRole('button', { name: /^Add 3 variations · 3/u })).toBeTruthy();
+  });
+
+  it('offers no AI to a person known to have no bought space', () => {
+    primeCellsVisible(false);
+    const { container } = draw({});
+    expect(container.firstChild).toBeNull();
+    cleanup();
+    // Not known yet: the step is there, without a price.
+    primeCellsVisible(null);
+    draw({});
+    expect(screen.getByRole('button', { name: 'Compose' })).toBeTruthy();
   });
 
   it('lets the reading be tried again from its error, and stopped while it runs', () => {
