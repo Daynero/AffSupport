@@ -76,6 +76,10 @@ const DesignSystemPage = import.meta.env.DEV ? lazy(() => import('./dev/DesignSy
 const NavPrototypesPage = import.meta.env.DEV
   ? lazy(() => import('./dev/nav/NavPrototypesPage'))
   : null;
+/** The update button's clickable mock (098): dev only, for the same reason. */
+const UpdateMockPage = import.meta.env.DEV
+  ? lazy(() => import('./dev/update/UpdateMockPage'))
+  : null;
 const MetaConnectPage = lazy(() =>
   import('./team/uploads/MetaConnectPage').then(module => ({ default: module.MetaConnectPage }))
 );
@@ -183,6 +187,13 @@ function Routes() {
     return (
       <Suspense fallback={<AuthLoadingScreen />}>
         <NavPrototypesPage />
+      </Suspense>
+    );
+  }
+  if (path === '/design/update' && UpdateMockPage) {
+    return (
+      <Suspense fallback={<AuthLoadingScreen />}>
+        <UpdateMockPage />
       </Suspense>
     );
   }

@@ -1,0 +1,214 @@
+/* The update button's mock (098, dev only). The button's and the window's own rules come first:
+   they move into the product with the components; the rest is the mock's desk. */
+
+@layer soty {
+  .update-button-slot {
+    --update-fraction: 0;
+    position: relative;
+    display: inline-flex;
+    flex: none;
+  }
+  .topbar .update-button {
+    height: var(--control-height-md);
+    min-height: var(--control-height-md);
+    font-size: var(--text-caption);
+    font-variant-numeric: tabular-nums;
+  }
+  .topbar .update-button[data-narrow] {
+    width: var(--control-height-md);
+    min-width: var(--control-height-md);
+    padding: 0;
+  }
+  .update-button-ring {
+    width: var(--space-4);
+    height: var(--space-4);
+    border-radius: var(--radius-full);
+    background: conic-gradient(
+      var(--color-primary-solid) calc(var(--update-fraction) * 1turn),
+      var(--color-border-strong) 0
+    );
+    mask: radial-gradient(farthest-side, transparent 68%, var(--color-text) 72%);
+  }
+  .update-button-spin {
+    animation: ui-spin var(--motion-spin) linear infinite;
+  }
+  .update-button-dot {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: var(--space-2);
+    height: var(--space-2);
+    border-radius: var(--radius-full);
+    background: var(--color-primary-solid);
+    box-shadow: 0 0 0 2px var(--color-surface);
+    pointer-events: none;
+  }
+
+  .update-dialog-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+  .update-dialog-heading h2 {
+    margin: 0;
+    font-size: var(--text-xl);
+    text-wrap: balance;
+    outline: none;
+  }
+  .update-dialog p {
+    margin: 0;
+  }
+  .update-dialog-version {
+    color: var(--color-text-muted);
+  }
+  .update-dialog-lines {
+    display: grid;
+    gap: var(--space-2);
+    margin-top: var(--space-4);
+  }
+  .update-dialog-lines h3 {
+    margin: 0;
+    font-size: var(--text-body);
+  }
+  .update-dialog-lines ul {
+    display: grid;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .update-dialog-lines li {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+  }
+  .update-dialog-lines svg {
+    flex: none;
+    margin-top: 2px;
+    color: var(--color-success-text);
+  }
+  .update-dialog-lines[data-lost] svg {
+    color: var(--color-warning-text);
+  }
+  .update-dialog-steps {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding-left: var(--space-5);
+    list-style: decimal;
+  }
+  .update-dialog-figure {
+    display: block;
+    width: 100%;
+    margin-top: var(--space-3);
+    border-radius: var(--radius-md);
+  }
+
+  .update-mock {
+    position: relative;
+    display: grid;
+    grid-template-columns: 320px minmax(0, 1fr);
+    min-height: 100vh;
+  }
+  .update-mock-desk {
+    display: grid;
+    align-content: start;
+    gap: var(--space-4);
+    padding: var(--space-4);
+    border-right: 1px solid var(--color-border);
+    background: var(--color-surface);
+  }
+  .update-mock-desk section {
+    display: grid;
+    gap: var(--space-2);
+  }
+  .update-mock-desk h2 {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--text-caption);
+  }
+  .update-mock-fact {
+    margin: 0;
+  }
+  .update-mock-states {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .update-mock-policy {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .update-mock-stage {
+    display: grid;
+    padding: var(--space-5);
+  }
+  .update-mock-window {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-lg);
+    background: var(--color-bg);
+  }
+  .update-mock-stage[data-width='phone'] .update-mock-window {
+    width: 390px;
+    max-height: 844px;
+    justify-self: center;
+  }
+  .update-mock-window > .topbar {
+    position: relative;
+    inset: auto;
+    width: 100%;
+  }
+  .update-mock-person {
+    display: grid;
+    place-items: center;
+    width: var(--control-height-md);
+    height: var(--control-height-md);
+    border-radius: var(--radius-full);
+    background: var(--color-surface-3);
+  }
+  .update-mock-page {
+    display: grid;
+    align-content: start;
+    gap: var(--space-4);
+    padding: var(--space-6);
+  }
+  .update-mock-page h1 {
+    margin: 0;
+    font-size: var(--text-title);
+  }
+  .update-mock-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .update-mock-files {
+    display: grid;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .update-mock-files li {
+    height: 56px;
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+  }
+  .update-mock-window > .update-mock-old {
+    position: absolute;
+  }
+
+  @media (max-width: 1024px) {
+    .update-mock {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .update-mock-stage {
+      order: -1;
+      padding: var(--space-3);
+    }
+  }
+}
