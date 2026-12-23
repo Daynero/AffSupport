@@ -188,8 +188,24 @@ function copyLiveState(from: HTMLElement, to: HTMLElement): Array<() => void> {
   return scrolls;
 }
 
+/* A chunk's loading frame and the window it stood for are two surfaces to React and one to the
+ * person. Played as a leave and an arrival, both are half-transparent at once: the page showed
+ * through the window and its title stood twice («Замінити вставки», filmed 2026-12-23). So when a
+ * surface leaves in the very commit that brings one with the same title, the new one goes on from
+ * where the frame's own entrance was, and only the frame's content fades, over a solid window.
+ * The two may differ in height, so the copy is moved to keep its title on the window's title. */
+
+/** The surface that came in the commit being made, for the one that leaves in it. */
+let arrived: HTMLElement | null = null;
+
+/** The title's own words; the guide's pin may already stand beside them. */
+const titleOf = (node: HTMLElement) => node.querySelector('h2')?.firstChild?.textContent;
+const titleTop = (node: HTMLElement) => node.querySelector('h2')?.getBoundingClientRect().top ?? 0;
+
+const motionsOf = (node: Element | null) => node?.getAnimations?.() ?? [];
+
 /** Copies `node` as it stands now; the returned call puts the copy up and plays it out. */
-function takeExitCopy(node: HTMLElement): (() => void) | null {
+function takeExitCopy(node: HTMLElement): ((next?: HTMLElement) => void) | null {
   if (typeof document === 'undefined' || !node.isConnected || reducedMotion()) return null;
   // An engine without Web Animations (jsdom) cannot play the motion, and a copy
   // that never animates would only sit in the document until its timeout.
@@ -218,8 +234,11 @@ function takeExitCopy(node: HTMLElement): (() => void) | null {
     }
   }
   const scrolls = copyLiveState(node, ghost);
-  return () => {
+  return next => {
+    if (next) ghost.classList.add('is-handover');
     document.body.appendChild(ghost);
+    if (next && ghost.firstElementChild instanceof HTMLElement)
+      ghost.firstElementChild.style.translate = `0 ${titleTop(next) - titleTop(ghost)}px`;
     // Scroll is kept only by an element that is laid out, so it is set once the copy is in.
     for (const scroll of scrolls) scroll();
     let removed = false;
@@ -251,15 +270,33 @@ export function useExitMotionRef<T extends HTMLElement>(
   return useCallback((node: T | null) => {
     assignRef(live.current, node);
     if (!node) return;
+    arrived = node;
+    // Queued after the leaving surface's own microtask, which was queued earlier in the commit.
+    queueMicrotask(() => {
+      if (arrived === node) arrived = null;
+    });
     return () => {
       // Copied while the node still holds its scroll and values, shown only if it really goes:
       // React also detaches a ref without removing the element (StrictMode's second mount, a
       // hidden tree), and a window that had just opened got its own closing copy laid over it —
       // the flicker of every window on the beta (owner, 2026-12-22).
       const show = takeExitCopy(node);
+      // No motion: the entrance is over. A null start: nothing of it has been painted yet.
+      // Not `currentTime`: on a busy main thread it is behind what is already on the screen,
+      // and the window went back to nothing for a frame (filmed 2026-12-23).
+      const began = motionsOf(node)[0]?.startTime;
       if (show)
         queueMicrotask(() => {
-          if (!node.isConnected) show();
+          if (node.isConnected) return;
+          const next = arrived;
+          const title = titleOf(node);
+          if (!next?.isConnected || !title || titleOf(next) !== title) return show();
+          for (const motion of [next, next.firstElementChild].flatMap(motionsOf)) {
+            if (began === undefined) motion.finish();
+            else if (began !== null) motion.startTime = began;
+          }
+          // A frame still coming in has shown nothing yet that would have to fade.
+          if (began === undefined) show(next);
         });
       assignRef(live.current, null);
     };
