@@ -149,7 +149,9 @@ export const quickCatalogApi = {
     attemptKey: string,
     rows: readonly Record<string, unknown>[],
     /** The member's own catalog name template (1.8.2); the space's when absent. */
-    catalogNameTemplate?: readonly unknown[] | null
+    catalogNameTemplate?: readonly unknown[] | null,
+    /** The person's own day, for a name that carries the date; the server's when absent. */
+    nameDate?: string
   ) {
     const value = await invokeTeamFunction(
       'drive-ops/quick-catalogs/admit',
@@ -158,7 +160,8 @@ export const quickCatalogApi = {
         expectedActorId,
         attemptKey,
         rows,
-        ...(catalogNameTemplate ? { catalogNameTemplate } : {})
+        ...(catalogNameTemplate ? { catalogNameTemplate } : {}),
+        ...(nameDate ? { nameDate } : {})
       },
       isReceipt
     );

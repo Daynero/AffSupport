@@ -838,7 +838,8 @@ export function WorkspaceShell({
 
   /*
    * «Швидкий запуск» on a file opens over the screen it was pressed on. It belongs to that
-   * screen: gone from it (a link inside the form, «Назад»), the form is gone too.
+   * screen: gone from it (a link inside the form, «Назад»), the form is gone too. The settings
+   * open over the form («Налаштування перезашивки») and closing them returns to it.
    */
   const [quickLaunch, setQuickLaunch] = useState<{ n: number; seed: LaunchSeed | null }>();
   const mayQuickLaunch = Boolean(user) && can('upload');
@@ -854,15 +855,7 @@ export function WorkspaceShell({
   );
   useEffect(
     () => closeQuickLaunch,
-    [
-      teamId,
-      section,
-      query?.taskId,
-      query?.folderId,
-      query?.settings,
-      query?.updater,
-      closeQuickLaunch
-    ]
+    [teamId, section, query?.taskId, query?.folderId, query?.updater, closeQuickLaunch]
   );
 
   /** Back to a clean explorer: root, nothing selected, no search or filter. */

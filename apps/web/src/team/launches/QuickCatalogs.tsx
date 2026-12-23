@@ -28,6 +28,7 @@ import {
   Alert,
   Badge,
   Button,
+  Collapse,
   FormField,
   IconButton,
   Input,
@@ -77,7 +78,15 @@ import {
   catalogPreferenceKey,
   readPersonalCatalogTemplate
 } from '../product-catalog/catalogPreferences';
-import { clampedCountText } from '../product-catalog/limits';
+import { clampedCountText, SOURCE_LINK_MAX, validateWebLink } from '../product-catalog/limits';
+import { localDay } from '../../updates/update-reminder';
+import {
+  readQuickCatalogDraft,
+  settleSentDraft,
+  writeQuickCatalogDraft,
+  type QuickCatalogDraft,
+  type QuickCatalogDraftRow
+} from './quickCatalogDraft';
 import { useProductCountMax } from '../product-catalog/useProductCountMax';
 import {
   CatalogUpdateChoice,
@@ -127,10 +136,25 @@ export function splitRowsByCreative(rows: readonly Row[]): Row[] {
 }
 
 const ROWS_MAX = 100;
+/** Typing settles this long before the draft is written. */
+const DRAFT_SETTLE_MS = 250;
+/** The pauses before a batch that did not get through is sent again. */
+const RESEND_MS = [2_000, 5_000, 10_000, 30_000];
 
-/** The links of a pasted column: every web address in it, in order. */
+/** `offer.com/?sub=1`: an address typed without its scheme. */
+const BARE_LINK = /^[\p{L}\d-]+(?:\.[\p{L}\d-]+)*\.\p{L}{2,}(?::\d+)?(?:[/?#]\S*)?$/u;
+
+/**
+ * The links of a pasted column: every web address in it, in order. A column of nothing but
+ * addresses may leave out the scheme, as the field and the server let it; beside other words
+ * only a full address is surely a link.
+ */
 export function pastedLinks(text: string): string[] {
-  return text.split(/\s+/u).filter(part => /^https?:\/\/\S+$/iu.test(part));
+  const parts = text.split(/\s+/u).filter(Boolean);
+  const full = (part: string) => /^https?:\/\/\S+$/iu.test(part);
+  if (parts.every(part => full(part) || BARE_LINK.test(part)))
+    return parts.map(part => (full(part) ? part : `https://${part}`));
+  return parts.filter(full);
 }
 
 /**
@@ -138,7 +162,12 @@ export function pastedLinks(text: string): string[] {
  * have no link yet, then adds rows holding this row's creatives. A row that already has a
  * link is never written over, and one with creatives of its own keeps them.
  */
-export function spreadLinks(rows: readonly Row[], rowId: string, links: readonly string[]): Row[] {
+export function spreadLinks(
+  rows: readonly Row[],
+  rowId: string,
+  links: readonly string[],
+  max = ROWS_MAX
+): Row[] {
   const at = rows.findIndex(row => row.id === rowId);
   if (at < 0 || !links.length) return [...rows];
   const source = rows[at]!;
@@ -156,18 +185,35 @@ export function spreadLinks(rows: readonly Row[], rowId: string, links: readonly
     };
   }
   const added = links
-    .slice(taken, taken + Math.max(0, ROWS_MAX - next.length))
+    .slice(taken, taken + Math.max(0, max - next.length))
     .map(sourceLink => ({ id: crypto.randomUUID(), sourceLink, config: source.config }));
   next.splice(end, 0, ...added);
   return next;
 }
+
+/** A row as the draft keeps it, and back (quickCatalogDraft.ts). */
+const keepRow = (row: Row): QuickCatalogDraftRow => ({
+  sourceLink: row.sourceLink,
+  kind: row.config.creativeKind ?? null,
+  creatives: draftCreatives(row.config)
+});
+const keptRow = (kept: QuickCatalogDraftRow, productCount: number): Row => {
+  const row = blank(productCount);
+  return {
+    ...row,
+    sourceLink: kept.sourceLink,
+    config: kept.creatives.length
+      ? { ...row.config, ...creativesPatch(row.config, kept.creatives, kept.kind) }
+      : row.config
+  };
+};
 
 const filled = (row: Row) => Boolean(row.sourceLink.trim() || draftCreatives(row.config).length);
 /** What keeps a started row from generating; a fully empty row is simply skipped. */
 const problemsOf = (row: Row) =>
   filled(row)
     ? {
-        link: !/^https?:\/\//iu.test(row.sourceLink.trim()),
+        link: !validateWebLink(row.sourceLink, SOURCE_LINK_MAX).ok,
         creative: draftCreatives(row.config).length === 0
       }
     : { link: false, creative: false };
@@ -385,11 +431,44 @@ export function QuickCatalogs({
   const storageKey = `soty.quick-catalogs.${teamId}.${actorId}`;
   /** Whether this row's videos are re-stitched: pictures never are. */
   const restitchApplies = (row: Row) => (row.config.creativeKind ?? 'video') === 'video';
-  const [rows, setRows] = useState<Row[]>(() => {
-    const first = blank(productCount);
-    if (!seed) return [first];
-    return [{ ...first, config: withSeedCreatives(first.config, seed.materials, seed.kind) }];
+  /**
+   * What the form opens with. The table left unsent last time comes back; when the window opens
+   * for something else — files brought from Explorer, a batch from the list — it waits beside
+   * the form instead, one press away.
+   */
+  const [opened] = useState(() => {
+    const draft = readQuickCatalogDraft(teamId, actorId);
+    const attempt = openAttempt ?? (seed ? null : localStorage.getItem(storageKey));
+    const underWay = draft.sent && draft.sent.key === attempt ? draft.sent : null;
+    if (underWay)
+      return {
+        rows: underWay.rows.map(row => keptRow(row, productCount)),
+        parked: [...draft.rows, ...draft.parked],
+        sent: draft.sent
+      };
+    if (seed) {
+      const first = blank(productCount);
+      return {
+        rows: [{ ...first, config: withSeedCreatives(first.config, seed.materials, seed.kind) }],
+        parked: [...draft.rows, ...draft.parked],
+        sent: draft.sent
+      };
+    }
+    // A table nobody finished is the form itself, even when the last window had it set aside.
+    const table = draft.rows.length ? draft.rows : draft.parked;
+    return {
+      rows: table.length
+        ? table.slice(0, ROWS_MAX).map(row => keptRow(row, productCount))
+        : [blank(productCount)],
+      parked: [...table.slice(ROWS_MAX), ...(draft.rows.length ? draft.parked : [])],
+      sent: draft.sent
+    };
   });
+  const [rows, setRows] = useState<Row[]>(opened.rows);
+  /** Rows waiting beside the form; «Add» brings them in, as many as fit. */
+  const [parked, setParked] = useState<readonly QuickCatalogDraftRow[]>(opened.parked);
+  /** The table of a batch the server has not confirmed yet. */
+  const [sentDraft, setSentDraft] = useState<QuickCatalogDraft['sent']>(opened.sent);
   /**
    * 062 US3.3: at least one variation per video. A row of several videos gets that many
    * anyway, and the field showed 1 over it (beta 2026-12-02); it now shows what will be made.
@@ -460,6 +539,66 @@ export function QuickCatalogs({
     currentAttempt.current = key;
     setAttemptState(key);
   };
+  /*
+   * The draft follows the form (quickCatalogDraft.ts). A form that only holds the files it was
+   * opened with is no work to keep: closing it leaves nothing behind.
+   */
+  const untouched =
+    Boolean(seed) &&
+    rows.length === 1 &&
+    rows[0]!.config === opened.rows[0]!.config &&
+    !rows[0]!.sourceLink.trim();
+  const draft: QuickCatalogDraft = {
+    rows:
+      untouched || (sentDraft && sentDraft.key === attempt) ? [] : rows.filter(filled).map(keepRow),
+    parked: [...parked],
+    sent: sentDraft
+  };
+  const latestDraft = useRef(draft);
+  latestDraft.current = draft;
+  const draftDue = useRef<number | null>(null);
+  const keepDraft = () => {
+    if (draftDue.current === null) return;
+    window.clearTimeout(draftDue.current);
+    draftDue.current = null;
+    writeQuickCatalogDraft(teamId, actorId, latestDraft.current);
+  };
+  const draftOpened = useRef(false);
+  useEffect(() => {
+    // Opening the window changes nothing: a second tab does not write over the first one's.
+    if (!draftOpened.current) {
+      draftOpened.current = true;
+      return;
+    }
+    if (draftDue.current !== null) window.clearTimeout(draftDue.current);
+    draftDue.current = window.setTimeout(keepDraft, DRAFT_SETTLE_MS);
+  }, [rows, parked, sentDraft, attempt]);
+  useEffect(() => {
+    // The last keystroke before Esc, «Back» or a reload is inside the pause above.
+    window.addEventListener('pagehide', keepDraft);
+    return () => {
+      window.removeEventListener('pagehide', keepDraft);
+      keepDraft();
+    };
+  }, []);
+  useEffect(() => {
+    // Sent from a window that never heard the answer, and no longer the batch on screen: the
+    // server knows whether that table is still unfinished.
+    const sent = opened.sent;
+    if (!sent || sent.key === attempt) return;
+    let current = true;
+    void quickCatalogApi.read(teamId, sent.key).then(
+      found => {
+        if (!current) return;
+        setSentDraft(value => (value?.key === sent.key ? null : value));
+        if (!found) setParked(value => [...sent.rows, ...value]);
+      },
+      () => undefined
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
   const [rename, setRename] = useState<{ id: string; name: string; key: string } | null>(null);
   /**
    * The furthest each sent row's fill has come, by batch and row: it never goes back, not even
@@ -522,8 +661,8 @@ export function QuickCatalogs({
       current = false;
     };
   }, [teamId, actorId, templateRevision]);
-  // The server dates the name by the attempt's UTC day.
-  const today = new Date().toISOString().slice(0, 10);
+  // The person's own day: it goes with the batch, so the server dates the names the same way.
+  const today = localDay(Date.now());
   const previewNames = rows.map((row, index) =>
     template === undefined || !filled(row)
       ? null
@@ -577,6 +716,12 @@ export function QuickCatalogs({
   };
   /** The server holds the batch, by the send's own answer or by a read that came first. */
   const countConfirmed = (key: string, count: number) => {
+    settleSentDraft(teamId, actorId, key);
+    if (!windowClosed.current && latestDraft.current.sent?.key === key) {
+      setSentDraft(null);
+      setRows([blank(productCount)]);
+    }
+    setUndelivered(0);
     if (sentFlow.current?.key !== key) return;
     const { flow } = sentFlow.current;
     sentFlow.current = null;
@@ -602,7 +747,13 @@ export function QuickCatalogs({
     };
   }, []);
   const inputs = useRef(new Map<string, HTMLInputElement>());
-  const frozen = useRef<{ key: string; rows: Record<string, unknown>[] } | null>(null);
+  const frozen = useRef<{
+    key: string;
+    rows: Record<string, unknown>[];
+    nameDate: string;
+  } | null>(null);
+  /** How many times in a row this batch did not get through; the server may still have it. */
+  const [undelivered, setUndelivered] = useState(0);
   const stuck = Boolean(attempt) && !receipt && missing && !frozen.current && !busy;
   const rowState = (row: { ordinal: number; state: string }) =>
     canceledRows.has(row.ordinal) ? 'canceled' : row.state;
@@ -702,7 +853,8 @@ export function QuickCatalogs({
     setRows(current => current.map(row => (row.id === id ? change(row) : row)));
 
   async function submit() {
-    if (active.current || updateChoice.waiting) return;
+    // A batch already put together is only sent again; nothing it waits for is read anew.
+    if (active.current || (!frozen.current && updateChoice.waiting)) return;
     if (!frozen.current) {
       const nonempty = rows.filter(filled);
       const invalid = nonempty
@@ -730,6 +882,7 @@ export function QuickCatalogs({
       const requestRows = nonempty.map(row => {
         const creativeKind = row.config.creativeKind ?? 'video';
         const picked = draftCreatives(row.config);
+        const link = validateWebLink(row.sourceLink, SOURCE_LINK_MAX);
         const rowCount = Math.max(productCount, picked.length);
         const creatives = balanceCopies(picked, rowCount).map(({ materialId, alias, copies }) => ({
           materialId,
@@ -738,7 +891,7 @@ export function QuickCatalogs({
         }));
         const makeVariants = restitch && restitchApplies(row);
         return {
-          sourceLink: row.sourceLink.trim(),
+          sourceLink: link.ok ? link.value : row.sourceLink.trim(),
           videoMaterialId: creatives[0]!.materialId,
           creatives,
           creativeKind,
@@ -767,13 +920,21 @@ export function QuickCatalogs({
             : {})
         };
       });
-      frozen.current = { key: crypto.randomUUID(), rows: requestRows };
+      frozen.current = { key: crypto.randomUUID(), rows: requestRows, nameDate: today };
+      const sending = { key: frozen.current.key, rows: nonempty.map(keepRow) };
+      // On disk before the request leaves: a tab closed in between still has the table.
+      setSentDraft(sending);
+      writeQuickCatalogDraft(teamId, actorId, {
+        rows: [],
+        parked: [...parked],
+        sent: sending
+      });
       setSentNames({
         key: frozen.current.key,
         names: rows.flatMap((row, index) => (filled(row) ? [previewNames[index] ?? null] : []))
       });
     }
-    const { key, rows: submitted } = frozen.current;
+    const { key, rows: submitted, nameDate } = frozen.current;
     active.current = key;
     setBusy(true);
     setError(undefined);
@@ -792,13 +953,14 @@ export function QuickCatalogs({
           actorId,
           key,
           sent,
-          readPersonalCatalogTemplate(catalogPreferenceKey('name', actorId, teamId))
+          readPersonalCatalogTemplate(catalogPreferenceKey('name', actorId, teamId)),
+          nameDate
         );
       const confirmed = await send(submitted).catch(async cause => {
         // An older server refuses the update choice as malformed: once more without it.
         const plain = isUnknownUpdateKey(cause) ? withoutUpdateProfile(submitted) : null;
         if (!plain) throw cause;
-        frozen.current = { key, rows: plain };
+        frozen.current = { key, rows: plain, nameDate };
         updateChoice.markUnset();
         return send(plain);
       });
@@ -822,6 +984,7 @@ export function QuickCatalogs({
         // Refused outright: nothing was admitted, so the rows go back to the form to be fixed
         // rather than leaving a "pending" that no server will ever answer.
         if (isFinalRefusal(cause)) discardAttempt();
+        else setUndelivered(count => count + 1);
       }
     } finally {
       if (active.current === key) {
@@ -830,6 +993,23 @@ export function QuickCatalogs({
       }
     }
   }
+
+  /*
+   * A batch that did not get through goes again by itself, under the same key: the server makes
+   * it once however often it is asked. Before, the rows read «Queued» while nothing was sent.
+   */
+  const resend = useRef(submit);
+  resend.current = submit;
+  useEffect(() => {
+    if (!undelivered || busy || receipt || frozen.current?.key !== attempt) return;
+    const again = () => void resend.current();
+    const timer = window.setTimeout(again, RESEND_MS[Math.min(undelivered, RESEND_MS.length) - 1]);
+    window.addEventListener('online', again);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('online', again);
+    };
+  }, [undelivered, busy, receipt, attempt]);
 
   /** Fence the attempt (R2 spaces), so a late admission is canceled, then forget it. */
   function cancelAttempt() {
@@ -898,6 +1078,12 @@ export function QuickCatalogs({
     }
   }
 
+  /** The count the folding line keeps while it closes. */
+  const parkedShown = useRef(parked.length);
+  if (parked.length) parkedShown.current = parked.length;
+  /** Rows there from the start stand still; one added later slides into its place. */
+  const [openedRows] = useState(() => new Set(opened.rows.map(row => row.id)));
+
   const closeWindow = () => onClose({ unsent: attempt === null });
   /** Forget the attempt and return to the (still filled) form, where a refused batch is fixed. */
   function discardAttempt() {
@@ -905,6 +1091,9 @@ export function QuickCatalogs({
     if (localStorage.getItem(storageKey) === currentAttempt.current)
       localStorage.removeItem(storageKey);
     setCanceledRows(new Set());
+    setUndelivered(0);
+    // Not confirmed: the table is the form's again.
+    setSentDraft(null);
     frozen.current = null;
     setMissing(false);
     setReceipt(null);
@@ -914,13 +1103,35 @@ export function QuickCatalogs({
   /**
    * «Новий пакет»: a clean form. The finished batch's links and videos stayed in it, to be
    * removed by hand before the next one (1.8.2 QA); the settings stay, they are remembered.
+   * They left it when the server confirmed the batch; what is there now is a table not sent yet.
    */
   function startNew() {
     discardAttempt();
     countNewForm();
-    setRows([blank(productCount)]);
     setChecked(false);
     setVariationText(null);
+  }
+
+  /** The rows waiting beside the form come into it: after what is there, up to a full table. */
+  function takeParked() {
+    const own = rows.filter(filled);
+    const room = Math.max(0, ROWS_MAX - own.length);
+    setRows([...own, ...parked.slice(0, room).map(row => keptRow(row, productCount))]);
+    setParked(parked.slice(room));
+    setChecked(false);
+  }
+  /** An empty table; what was in it waits beside the form until it is wanted or replaced. */
+  function clearTable() {
+    setParked([...rows.filter(filled).map(keepRow), ...parked]);
+    setRows([blank(productCount)]);
+    setChecked(false);
+  }
+  function pasteLinks(rowId: string, links: readonly string[]) {
+    const next = spreadLinks(rows, rowId, links, Number.POSITIVE_INFINITY);
+    setRows(next.slice(0, ROWS_MAX));
+    // Past a full table nothing is dropped: the next batch starts from these.
+    const over = next.slice(ROWS_MAX).filter(filled).map(keepRow);
+    if (over.length) setParked([...over, ...parked]);
   }
 
   /** A row's link to the clipboard; the button says copied, or that it could not. */
@@ -1417,11 +1628,11 @@ export function QuickCatalogs({
                       countNewForm();
                     }}
                   >
-                    {t('quickCatalogStartOver')}
+                    {t(rows.some(filled) ? 'quickCatalogBackToTable' : 'quickCatalogStartOver')}
                   </Button>
                 }
               >
-                {t('quickCatalogNotReceived')}
+                {t(rows.some(filled) ? 'quickCatalogNotReceivedKept' : 'quickCatalogNotReceived')}
               </Alert>
             ) : (
               // Sent, not yet answered: the rows it will be, already in their place and queued.
@@ -1449,7 +1660,7 @@ export function QuickCatalogs({
                     </span>
                     <div className="quick-catalog-result-main">
                       <span className="quick-catalog-result-status" role="status">
-                        {t('quickCatalogQueued')}
+                        {t(undelivered ? 'quickCatalogResending' : 'quickCatalogQueued')}
                       </span>
                     </div>
                     <div className="quick-catalog-row-actions" />
@@ -1460,12 +1671,29 @@ export function QuickCatalogs({
           </>
         ) : (
           <>
+            <Collapse open={parked.length > 0} className="quick-catalog-parked">
+              <Alert
+                color="info"
+                live="status"
+                action={
+                  <Button size="sm" disabled={busy || filledCount >= ROWS_MAX} onClick={takeParked}>
+                    {t('quickCatalogParkedAdd')}
+                  </Button>
+                }
+              >
+                {t('quickCatalogParked', { count: parked.length || parkedShown.current })}
+              </Alert>
+            </Collapse>
             <ol className="quick-catalog-list" aria-label={t('quickCatalogs')}>
               {rows.map((row, index) => {
                 const name = previewNames[index] ?? null;
                 const problems = checked ? problemsOf(row) : { link: false, creative: false };
                 return (
-                  <li key={row.id} className="quick-catalog-row">
+                  <li
+                    key={row.id}
+                    className="quick-catalog-row"
+                    data-arrived={openedRows.has(row.id) ? undefined : true}
+                  >
                     <span className="quick-catalog-row-title">
                       <strong>{t('quickCatalogRowTitle', { number: index + 1 })}</strong>
                       {name && (
@@ -1500,7 +1728,7 @@ export function QuickCatalogs({
                         const links = pastedLinks(event.clipboardData.getData('text'));
                         if (links.length < 2 || busy) return;
                         event.preventDefault();
-                        setRows(current => spreadLinks(current, row.id, links));
+                        pasteLinks(row.id, links);
                       }}
                     />
                     <div className="quick-catalog-row-actions">
@@ -1593,6 +1821,11 @@ export function QuickCatalogs({
                 >
                   <Split size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
                   {t('quickCatalogSplit')}
+                </Button>
+              )}
+              {filledCount > 1 && (
+                <Button variant="ghost" size="sm" disabled={busy} onClick={clearTable}>
+                  {t('quickCatalogClear')}
                 </Button>
               )}
             </div>
