@@ -23,6 +23,7 @@ import { useI18n } from '../i18n';
 import { navigateTo, useBrowserRoute } from '../lib/navigation';
 import { useHolidayEnabled } from '../lib/holiday-switch';
 import { analytics } from '../analytics/service';
+import { useCellsKnown } from '../credits/access';
 import { REFERRAL } from '../lib/tariff-plans';
 import { LazyReferralInfoDialog } from './LazyReferralInfoDialog';
 import { REFERRAL_UI_ENABLED } from '../lib/referral-flag';
@@ -63,6 +64,7 @@ import { useHasSavedKeys } from '../two-factor/saved-keys';
  *   the chips beside it. Under 720px only the avatar remains.
  */
 export function UserMenu() {
+  const cells = useCellsKnown();
   const { user, profile, isAdmin, signOut, status } = useAuth();
   const { t, language, setLanguage } = useI18n();
   const holiday = useHolidayEnabled();
@@ -276,7 +278,9 @@ export function UserMenu() {
           returnFocus={trigger.current}
         />
       )}
-      {referralOpen && <LazyReferralInfoDialog onClose={() => setReferralOpen(false)} />}
+      {referralOpen && (
+        <LazyReferralInfoDialog cells={cells} onClose={() => setReferralOpen(false)} />
+      )}
     </div>
   );
 }

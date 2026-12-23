@@ -90,6 +90,7 @@ export function HelpTip({ label, children }: { label: string; children: ReactNod
         type="button"
         className="tooltip-button"
         aria-label={label}
+        aria-haspopup="dialog"
         aria-expanded={open}
         aria-describedby={open ? id : undefined}
         onMouseEnter={() => interact('hover-in')}

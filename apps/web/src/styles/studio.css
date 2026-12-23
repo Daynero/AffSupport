@@ -186,7 +186,10 @@
   opacity: 1;
 }
 
+/* The square picture and, under it, the caption: a project's whole card. */
 .studio-projects-loading > .ui-skeleton {
+  box-sizing: content-box;
   aspect-ratio: 1;
   height: auto;
+  padding-bottom: calc(var(--space-5) * 4);
 }

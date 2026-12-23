@@ -47,6 +47,16 @@ const sleep = (ms: number, signal: AbortSignal) =>
     );
   });
 
+/**
+ * An app that no longer knows a job it has just started has restarted and lost it: a break in
+ * the link like any other (`overLink`), not a refusal.
+ */
+function restarted(error: unknown): never {
+  throw (error as { status?: number } | null)?.status === 404
+    ? new Error('CONNECTION_FAILED', { cause: error })
+    : error;
+}
+
 /** Reads a voiceover on this computer: length, frame and every word with its time. */
 export async function analyzeVoiceover(
   input: { contentKey: string; transfer: AgentTransfer; language?: string },
@@ -73,7 +83,7 @@ export async function analyzeVoiceover(
         `/api/inserts/analyze/${id}`,
         'GET',
         signal
-      );
+      ).catch(restarted);
       if (state.state === 'done') return state.analysis;
       if (state.state === 'failed') throw new Error(state.errorCode);
       onProgress(state);
@@ -151,7 +161,11 @@ export async function scanReinsert(
   let answered = false;
   try {
     for (;;) {
-      const state = await request<ReinsertScanState>(`/api/reinsert/scan/${id}`, 'GET', signal);
+      const state = await request<ReinsertScanState>(
+        `/api/reinsert/scan/${id}`,
+        'GET',
+        signal
+      ).catch(restarted);
       if (state.state === 'done') return state.found;
       if (state.state === 'failed') throw new Error(state.errorCode);
       if (state.state === 'asking') {
@@ -161,7 +175,9 @@ export async function scanReinsert(
           handlers.onProgress('asking', null);
           const labels = await handlers.ask(state);
           signal.throwIfAborted();
-          await requestBody(`/api/reinsert/scan/${id}/labels`, { labels }, 'POST', signal);
+          await requestBody(`/api/reinsert/scan/${id}/labels`, { labels }, 'POST', signal).catch(
+            restarted
+          );
         }
       } else handlers.onProgress(state.stage, state.progress);
       await sleep(700, signal);

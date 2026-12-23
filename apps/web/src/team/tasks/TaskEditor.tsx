@@ -733,10 +733,27 @@ export function TaskEditor({
         })),
     [persistedAttachments, teamId]
   );
+  /* Where a file picked a moment ago lives, until the task's own folders are read again. */
+  const [pickedFrom, setPickedFrom] = useState<ReadonlyMap<string, string | null>>(() => new Map());
+  const pathOfAttachment = (materialId: string): string | null =>
+    attachmentFolders.pathOf(materialId) ??
+    (pickedFrom.has(materialId)
+      ? folderPathLabel(
+          pickedFrom.get(materialId),
+          attachmentFolders.folders,
+          t('teamExplorerRootLabel')
+        )
+      : null);
   /* Paths only where they tell files apart: on a task whose files all share one folder the
-     same line under every tile says nothing. */
+     same line under every tile says nothing. A path not known yet is no second folder: counted
+     as one, every added file gave each tile a line for a second and took it back, and the whole
+     dialog grew and shrank (owner, 2026-12-22). */
   const pathsDiffer =
-    new Set(persistedAttachments.map(item => attachmentFolders.pathOf(item.materialId))).size > 1 ||
+    new Set(
+      persistedAttachments
+        .map(item => pathOfAttachment(item.materialId))
+        .filter(path => path !== null)
+    ).size > 1 ||
     new Set(persistedAttachments.map(item => item.name)).size < persistedAttachments.length;
 
   const loadMore = async () => {
@@ -777,6 +794,12 @@ export function TaskEditor({
     const optimistic = additions.map((material, index) =>
       draftAttachment(task.id, material, position + index + 1)
     );
+    setPickedFrom(current => {
+      const next = new Map(current);
+      for (const { id, parentFolderId } of additions)
+        if (parentFolderId !== undefined) next.set(id, parentFolderId);
+      return next;
+    });
     setPersistedAttachments(current => uniqueAttachments(current, optimistic));
     try {
       const result = await attachTaskMaterialsInChunks({
@@ -1732,7 +1755,9 @@ export function TaskEditor({
                   ))}
                   {(holdAttachments ? [] : visibleAttachments).map(attachment => (
                     <TaskAttachmentTile
-                      key={attachment.id}
+                      // By the file, not the row: the draft becomes the attachment in place,
+                      // with its picture, instead of being taken down and loaded again.
+                      key={attachment.materialId}
                       teamId={teamId}
                       attachment={attachment}
                       client={client}
@@ -1795,9 +1820,7 @@ export function TaskEditor({
                       }
                       browseClient={client}
                       companionsRevision={companionsRevision}
-                      folderPath={
-                        pathsDiffer ? attachmentFolders.pathOf(attachment.materialId) : null
-                      }
+                      folderPath={pathsDiffer ? pathOfAttachment(attachment.materialId) : null}
                       restitching={restitch.states[attachment.materialId]?.kind === 'running'}
                     />
                   ))}

@@ -45,6 +45,7 @@ import { AgentContextOverride } from '../apps/web/src/AgentContext';
 import { OPEN_NATIVE_APP_UPDATE } from '../apps/web/src/updates/openNativeAppUpdate';
 import { translate } from '../apps/web/src/i18n';
 import { fakeAgentValue } from './support/fake-agent';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
 
 beforeEach(() => {
   localStorage.clear();
@@ -57,6 +58,9 @@ afterEach(() => {
   referral.on = true;
   vi.restoreAllMocks();
 });
+
+// A person with a paid space, who is shown чарунки.
+beforeEach(() => primeCellsVisible(true));
 
 describe('the way to the keys saved before', () => {
   const entry = () => screen.queryByText(translate('en', 'twoFactorNotebook'));

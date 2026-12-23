@@ -610,15 +610,6 @@
   font-size: 0.9em;
   white-space: nowrap;
 }
-/* The row a menu is open in comes forward. Without it the menu is painted
-   under the rows after it — same stacking level, later in the DOM — and a
-   press meant for a colour landed on the file below. */
-.team-explorer-row:has(.team-tag-menu),
-.team-explorer-tile:has(.team-tag-menu) {
-  position: relative;
-  z-index: 3;
-}
-
 /* A narrow list keeps the name and drops the columns a person can read from
    the icon and the pane: the kind first, then the size. */
 .team-explorer-rows {
@@ -849,13 +840,14 @@
   background: var(--color-accent-soft);
 }
 /* A folder is a place to go into, not a picture to look at: one compact line — glyph, name,
-   count — so a folder full of folders reads as a list of places (090, FR-030). */
-.team-explorer-tile.is-folder {
+   count — so a folder full of folders reads as a list of places (090, FR-030). A file that never
+   has a picture (`is-plain`) is the same line: its frame was an empty box (owner, 2026-12-22). */
+.team-explorer-tile:is(.is-folder, .is-plain) {
   flex-direction: row;
   align-items: center;
   min-height: var(--control-height-lg);
 }
-.team-explorer-tile.is-folder .team-explorer-tile-visual {
+.team-explorer-tile:is(.is-folder, .is-plain) .team-explorer-tile-visual {
   flex: none;
   aspect-ratio: auto;
   width: var(--control-height-md);
@@ -889,13 +881,21 @@
   min-height: 0;
 }
 /* The check and the menu sit at the strip's ends, over the glyph and the count. */
-.team-explorer-tile.is-folder .team-explorer-tile-check,
-.team-explorer-tile.is-folder .team-explorer-tile-actions {
+.team-explorer-tile:is(.is-folder, .is-plain) .team-explorer-tile-check,
+.team-explorer-tile:is(.is-folder, .is-plain) .team-explorer-tile-actions {
   top: 50%;
   translate: 0 -50%;
 }
-.team-explorer-tile.is-folder .team-explorer-tile-check {
+.team-explorer-tile:is(.is-folder, .is-plain) .team-explorer-tile-check {
   left: 0;
+}
+/* A file's name is told by its end («_v10», «_v11»), so it keeps its two lines here. */
+.team-explorer-tile.is-plain .team-explorer-tile-caption {
+  justify-content: center;
+  padding: var(--space-1) var(--space-3) var(--space-1) 0;
+}
+.team-explorer-tile.is-plain .team-explorer-tile-name {
+  min-height: 0;
 }
 /* 057 (FR-038): an R2 file whose picture is still being made says so in words under its mark,
    and the mark breathes — a deliberate wait, not a broken picture. The file is already there. */

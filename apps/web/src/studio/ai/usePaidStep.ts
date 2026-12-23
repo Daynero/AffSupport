@@ -7,6 +7,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { cellsCopy } from '../../credits/access';
 import { refreshCredits, useCredits } from '../../credits/store';
 import { useI18n } from '../../i18n';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../../team/errors';
@@ -83,7 +84,7 @@ export function usePaidStep(action: StudioAction, flow: string): PaidStepHandle 
           if (freshKey) salt.current = crypto.randomUUID();
           // Not said when something else is on screen by now: it would be about the wrong thing.
           if (mounted.current && job.stands())
-            setError(copy ? t(copy) : teamErrorMessageFor(caught, t));
+            setError(copy ? t(cellsCopy(copy)) : teamErrorMessageFor(caught, t));
         }
       }
     },

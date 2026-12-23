@@ -109,6 +109,7 @@ import { AssistantWidget } from '../apps/web/src/team/assistant/AssistantWidget'
 import { CreditsButton } from '../apps/web/src/credits/CreditsButton';
 import { AiBudgetPanel } from '../apps/web/src/pages/admin/AiBudgetPanel';
 import { refreshCredits } from '../apps/web/src/credits/store';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
 
 const dialog = {
   conversationId: 'd1',
@@ -139,6 +140,9 @@ function assistant() {
   render(<AssistantWidget teamId="team" canEdit />);
   return bridge.launchRows;
 }
+
+// A person with a paid space, who is shown чарунки.
+beforeEach(() => primeCellsVisible(true, 'u'));
 
 describe('the space assistant', () => {
   it('folds into a corner button and opens again from it', async () => {

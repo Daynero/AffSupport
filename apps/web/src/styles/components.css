@@ -225,6 +225,16 @@
   grid-auto-rows: minmax(var(--launch-card-min-height), auto);
   align-items: stretch;
 }
+/* The body of «Replace inserts» is a picture of half the screen (--reinsert-frame-height, whose
+   stylesheet comes with the window), the name over it and the timeline under it. While its code is
+   on the way, the window already has that size and does not grow under the hand. */
+.catalog-reinsert-loading {
+  min-height: calc(50vh + var(--space-6) * 4 + var(--space-4));
+}
+/* A card on its way is a card's height: the row's, not a picture's. */
+.launch-grid > .ui-skeleton--tile {
+  aspect-ratio: auto;
+}
 /* The launch has one opening surface; only selection and actions stand apart. */
 .team-task-card.launch-card {
   display: grid;
@@ -2186,7 +2196,9 @@
 .ui-select-popover {
   display: flex;
   flex-direction: column;
-  max-width: calc(100vw - var(--space-4));
+  /* The list is the control opened: its left edge, and never narrower than it. */
+  min-width: var(--trigger-width);
+  max-width: min(max(340px, var(--trigger-width)), calc(100vw - var(--space-4)));
   overflow: hidden;
   z-index: var(--layer-anchored);
   padding: var(--space-1);
@@ -2206,9 +2218,11 @@
 .ui-select-option {
   display: flex;
   align-items: center;
-  min-height: var(--control-height-md);
+  gap: var(--space-2);
+  /* A menu's row: the same height, sides and hover (owner, 2026-12-22). */
+  min-height: calc(var(--control-height-sm) + var(--space-1));
   line-height: var(--leading-body);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-sm);
   color: var(--color-neutral-text);
   font-size: var(--text-label);
@@ -2217,11 +2231,20 @@
 }
 .ui-select-option[data-focused='true'],
 .ui-select-option[data-hovered='true'] {
-  background: var(--color-neutral-surface-subtle);
+  background: var(--color-neutral-surface-muted);
 }
-.ui-select-option[data-selected='true'] {
-  background: var(--color-secondary-softer);
-  color: var(--color-secondary-text);
+.ui-select-option-label {
+  flex: 1;
+  min-width: 0;
+}
+/* Its place is kept in every row, so choosing another moves no words. */
+.ui-select-option-check {
+  flex: none;
+  color: var(--color-primary-text);
+  visibility: hidden;
+}
+.ui-select-option[data-selected='true'] .ui-select-option-check {
+  visibility: visible;
 }
 
 /* Search field. One box, one magnifier, one clear — the product had five. */
@@ -2768,6 +2791,8 @@
 }
 .ui-skeleton {
   display: block;
+  /* Never wider than the place it holds, whatever its shape or its row asks for. */
+  max-width: 100%;
   border-radius: var(--radius-sm);
   /* One soft highlight on a still ground, travelling slowly across: the
      ground holds most of the width, so the bar never flashes as a whole. */
@@ -2792,6 +2817,10 @@
   height: 96px;
 }
 .ui-skeleton--tile {
+  /* The width comes from the column. Left to itself in a grid whose rows have a height of their
+     own, the tile took the row's height and made its width from it: wider than the column, over
+     its neighbour and out of the card (the launches, owner 2026-12-23). */
+  width: 100%;
   aspect-ratio: 16 / 10;
 }
 .ui-skeleton--circle {
@@ -4770,41 +4799,6 @@
   font-weight: var(--weight-label);
   border-top: var(--space-px) solid var(--color-neutral-border);
 }
-.team-accounts-table.finance-daily-table {
-  --team-agent-columns: var(--team-agent-rail) var(--team-agent-id-width)
-    repeat(3, minmax(var(--finance-date-column-width), 1fr)) var(--finance-row-actions-width);
-}
-.finance-daily-header {
-  position: sticky;
-  top: calc(var(--topbar-h, 62px) + var(--team-accounts-sticky-height, 0px));
-  z-index: var(--layer-sticky);
-  background: var(--color-surface);
-}
-.finance-daily-header .finance-daily-columns {
-  position: static;
-}
-.finance-daily-table .team-agent-row.finance-daily-row {
-  display: grid;
-  grid-template-columns: var(--team-agent-columns);
-  grid-template-areas: none;
-  background: none;
-}
-.finance-daily-table .finance-daily-actions,
-.finance-daily-table .team-agent-copy {
-  opacity: 0;
-}
-.finance-daily-table .team-agent-row:hover .finance-daily-actions,
-.finance-daily-table .team-agent-row:focus-within .finance-daily-actions,
-.finance-daily-table .team-agent-row:hover .team-agent-copy,
-.finance-daily-table .team-agent-row:focus-within .team-agent-copy {
-  opacity: 1;
-}
-@media (hover: none) {
-  .finance-daily-table .finance-daily-actions,
-  .finance-daily-table .team-agent-copy {
-    opacity: 1;
-  }
-}
 .finance-daily-fields {
   display: contents;
 }
@@ -4828,27 +4822,7 @@
   background: var(--color-success-soft);
   border-color: var(--color-success-border);
 }
-.finance-daily-table .ui-field-label {
-  display: none;
-}
-.finance-daily-table .team-agent-id,
-.finance-daily-table .finance-daily-actions {
-  grid-area: auto;
-}
 @media (max-width: 1024px) {
-  .finance-daily-table .finance-daily-columns {
-    display: none;
-  }
-  .finance-daily-table .team-agent-row.finance-daily-row {
-    grid-template-columns: var(--team-agent-rail) minmax(0, 1fr) auto;
-    grid-template-areas: 'rail id actions' 'rail fields fields';
-  }
-  .finance-daily-table .team-agent-id {
-    grid-area: id;
-  }
-  .finance-daily-table .finance-daily-actions {
-    grid-area: actions;
-  }
   .finance-daily-fields {
     grid-area: fields;
     display: flex;
@@ -4858,9 +4832,6 @@
   }
   .finance-cell {
     flex: 1 1 var(--finance-date-column-width);
-  }
-  .finance-daily-table .ui-field-label {
-    display: flex;
   }
 }
 

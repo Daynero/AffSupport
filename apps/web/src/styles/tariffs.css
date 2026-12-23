@@ -328,11 +328,6 @@
 .promo-code-row .promo-code-alert {
   flex: 1 1 100%;
 }
-/* What a friend's code gives, on its own line under the field. */
-.tariff-showcase-aux .tariff-showcase-code-hint {
-  flex: 1 1 100%;
-  margin-top: var(--space-1);
-}
 @container (max-width: 760px) {
   .tariff-showcase .tariff-showcase-card {
     grid-template-columns: minmax(0, 1fr);

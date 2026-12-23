@@ -66,6 +66,7 @@ vi.mock('../apps/web/src/analytics/service.js', () => ({
 }));
 
 import TranscriptionPage from '../apps/web/src/transcription/TranscriptionPage.js';
+import { reportAgentLinked } from '../apps/web/src/api/agent-link.js';
 import { forgetTranscriptDocuments } from '../apps/web/src/transcription/document-cache.js';
 
 const installedModel: TranscriptionModelInfo = {
@@ -206,6 +207,50 @@ async function shown(jobs: TranscriptionJob[]) {
   render(<TranscriptionPage />);
   await screen.findByRole('checkbox', { name: 'Вибрати все' });
 }
+
+describe('a drop on the transcription page', () => {
+  const file = (name: string) => new File(['x'], name, { type: 'video/mp4', lastModified: 7 });
+  const added = (name: string) => ({
+    ...job(name, 9, 'ready'),
+    fileName: name,
+    sourceKey: `${name}:1:7`
+  });
+  const dropTwo = async () => {
+    render(<TranscriptionPage />);
+    const zone = () => document.querySelector('.drop-zone')!;
+    await waitFor(() => expect(zone().getAttribute('aria-disabled')).toBe('false'));
+    fireEvent.drop(zone(), {
+      dataTransfer: { files: [file('one.mp4'), file('two.mp4')], types: ['Files'], items: [] }
+    });
+    await waitFor(() => expect(api.transcriptionUpload).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      reportAgentLinked();
+    });
+  };
+  const sent = () => api.transcriptionUpload.mock.calls.map(([dropped]) => (dropped as File).name);
+
+  beforeEach(() => {
+    api.transcriptionUpload
+      .mockReset()
+      .mockRejectedValueOnce(new Error('CONNECTION_FAILED'))
+      .mockResolvedValue({ state, warnings: [] });
+  });
+
+  it('sends the file the link broke at again, then the rest', async () => {
+    await dropTwo();
+    await waitFor(() => expect(sent()).toEqual(['one.mp4', 'one.mp4', 'two.mp4']));
+  });
+
+  it('does not send again a file that had arrived before the link broke', async () => {
+    api.request
+      .mockReset()
+      .mockResolvedValueOnce(state)
+      .mockResolvedValue({ ...state, jobs: [...state.jobs, added('one.mp4')] });
+    await dropTwo();
+    await waitFor(() => expect(sent()).toEqual(['one.mp4', 'two.mp4']));
+  });
+});
 
 describe('transcription page batch copy', () => {
   it('copies only finished original transcripts from the toolbar', async () => {

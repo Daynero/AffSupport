@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { analytics } from './analytics/service';
 import type { en } from './locales/en';
 import { pluralRules } from './lib/plural-rules';
+import { repaint } from './lib/repaint';
 import { dictionaryFor, isLanguageLoaded, loadLanguage } from './dictionaries';
 
 export type Language = 'en' | 'uk';
@@ -299,10 +300,13 @@ export function useI18n() {
       // A second choice made while this one was loading wins.
       if (languageRef.current === next || localStorage.getItem('language') !== next) return;
       languageRef.current = next;
-      update(next);
+      // Every word of the page changes at once: one dissolve, not a cut (owner, 2026-12-22).
+      repaint(() => {
+        update(next);
+        window.dispatchEvent(new CustomEvent('wishly-language-changed', { detail: next }));
+      });
       analytics.setLocale(next);
       analytics.track('language_changed', { language: next });
-      window.dispatchEvent(new CustomEvent('wishly-language-changed', { detail: next }));
     });
   }, []);
   const t = useMemo(

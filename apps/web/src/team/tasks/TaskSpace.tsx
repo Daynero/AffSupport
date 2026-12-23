@@ -826,8 +826,8 @@ export function TaskSpace({
           <LabeledSkeleton
             label="teamTasksLoadingList"
             rows={6}
-            shape="tile"
-            className="team-task-grid"
+            shape={view === 'list' ? 'row' : 'tile'}
+            className={view === 'list' ? 'team-task-list' : 'team-task-grid'}
           />
         }
       >

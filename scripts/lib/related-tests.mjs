@@ -28,6 +28,9 @@ const EVERYTHING = [
 const TYPE_ONLY = /(?:import|export)\s+type\s[^;'"]*?from\s*['"][^'"]+['"]/gu;
 const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\(\s*)['"]([^'"\n]+)['"]/gu;
 const LISTS_FILES = /\b(?:readdir|readdirSync|glob|globSync|ls-files)\b/u;
+// `path.join(import.meta.dirname, '.')`: a test that lists the folder it lives in, unnamed.
+const OWN_FOLDER =
+  /import\.meta\.dirname\s*(?:,\s*['"]\.\/?['"]\s*)?\)|new URL\(\s*['"]\.\/?['"]\s*,\s*import\.meta\.url/u;
 
 /** @param {string} file */
 export const isSuiteTest = file => TEST.test(file) && !E2E.test(file);
@@ -106,7 +109,9 @@ export function relatedTests({ files, changed, read }) {
     const text = testText.get(test) ?? '';
     return (
       changed.some(file => text.includes(file)) ||
-      (LISTS_FILES.test(text) && named.some(name => text.includes(name)))
+      (LISTS_FILES.test(text) &&
+        (named.some(name => text.includes(name)) ||
+          (OWN_FOLDER.test(text) && folders.has(path.posix.dirname(test)))))
     );
   });
   return { tests, everything: null };

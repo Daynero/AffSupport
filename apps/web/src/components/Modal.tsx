@@ -11,7 +11,13 @@ import type { KnowledgePlaceId } from '@video-compressor/shared';
 import { useKnowledgePlace } from '../knowledge/useKnowledgePlace';
 import { useToolActive } from '../tools/tool-active-context';
 import { IconButton } from './ui/Button';
-import { FOCUSABLE_SELECTOR, useDialogBehaviour, useExitMotionRef } from './ui/Overlay';
+import {
+  FOCUSABLE_SELECTOR,
+  RaisedLayer,
+  useDialogBehaviour,
+  useExitMotionRef,
+  useRaisedLayer
+} from './ui/Overlay';
 
 export type ModalSize = 'sm' | 'md' | 'lg' | 'xl';
 
@@ -140,11 +146,12 @@ export function Modal({
     returnFocus
   });
   const leaving = useExitMotionRef<HTMLDivElement>();
+  const raised = useRaisedLayer(nested);
 
   const backdropClasses = (
     bare
       ? backdropClassName
-      : `modal-backdrop ${nested ? 'modal-backdrop-nested' : ''} ${backdropClassName}`
+      : `modal-backdrop ${raised ? 'modal-backdrop-nested' : ''} ${backdropClassName}`
   )
     .replace(/\s+/g, ' ')
     .trim();
@@ -187,7 +194,7 @@ export function Modal({
             <X aria-hidden="true" />
           </IconButton>
         )}
-        {children}
+        <RaisedLayer.Provider value={raised}>{children}</RaisedLayer.Provider>
       </div>
     </div>,
     document.body

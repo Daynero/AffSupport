@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { StitchJob, StitchPlan, StitcherState } from '../packages/shared/src/stitcher.js';
 
 /**
@@ -19,6 +19,7 @@ const revealStitchOutput = vi.hoisted(() => vi.fn());
 const removeStitch = vi.hoisted(() => vi.fn());
 const cancelStitch = vi.hoisted(() => vi.fn());
 const fetchStitcherState = vi.hoisted(() => vi.fn());
+const resolveDroppedVideo = vi.hoisted(() => vi.fn());
 const request = vi.hoisted(() => vi.fn());
 const uploadScreenVideo = vi.hoisted(() => vi.fn());
 
@@ -27,7 +28,7 @@ vi.mock('../apps/web/src/stitcher/api', () => ({
   addStitchFiles,
   startStitchJobs,
   selectStitchSources,
-  resolveDroppedVideo: vi.fn(),
+  resolveDroppedVideo,
   selectStitchFolder: vi.fn(),
   cancelStitch,
   fetchStitcherState,
@@ -57,6 +58,7 @@ vi.mock('../apps/web/src/api/client', () => ({
 vi.mock('../apps/web/src/api/useSubresourceUrl', () => ({ useSubresourceUrl: () => null }));
 vi.mock('../apps/web/src/api/useAgentEventStream', () => ({ useAgentEventStream: () => {} }));
 
+import { reportAgentLinked } from '../apps/web/src/api/agent-link';
 import { AgentContextOverride } from '../apps/web/src/AgentContext';
 import {
   StitcherContextOverride,
@@ -179,6 +181,7 @@ beforeEach(() => {
   addStitchFiles.mockReset();
   startStitchJobs.mockReset();
   selectStitchSources.mockReset();
+  resolveDroppedVideo.mockReset();
   request.mockReset();
   revealStitchOutput.mockReset().mockResolvedValue({ state: stitcherStore().state });
   cancelStitch.mockReset();
@@ -198,6 +201,44 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+describe('a break in the link to Soty', () => {
+  const linkBack = () =>
+    act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      reportAgentLinked();
+    });
+
+  it('does not lose the rest of a drop', async () => {
+    resolveDroppedVideo
+      .mockRejectedValueOnce(new Error('CONNECTION_FAILED'))
+      .mockImplementation(async (file: File) => [`/Movies/${file.name}`]);
+    renderPage();
+    const files = ['a.mp4', 'b.mp4'].map(name => new File(['x'], name, { type: 'video/mp4' }));
+    fireEvent.drop(await screen.findByRole('button', { name: /Drag a video here/i }), {
+      dataTransfer: { files, types: ['Files'], items: [] }
+    });
+    await waitFor(() => expect(resolveDroppedVideo).toHaveBeenCalledTimes(1));
+    await linkBack();
+    await waitFor(() =>
+      expect(addStitchFiles).toHaveBeenCalledWith(['/Movies/a.mp4', '/Movies/b.mp4'])
+    );
+  });
+
+  it('stops every row, though one of them had ended or could not be stopped', async () => {
+    fetchStitcherState.mockResolvedValue({ state: stitcherStore().state });
+    cancelStitch
+      .mockRejectedValueOnce(new Error('STITCH_JOB_FINISHED'))
+      .mockRejectedValueOnce(new Error('OPERATION_FAILED'))
+      .mockResolvedValue({ state: stitcherStore().state });
+    const row = (id: string) =>
+      job({ id, sourceName: `${id}.mp4`, status: 'queued', outputPath: null, result: null });
+    renderPage(stitcherStore([row('one'), row('two'), row('three')]));
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop' }));
+    await waitFor(() => expect(cancelStitch).toHaveBeenCalledTimes(3));
+    expect(cancelStitch.mock.calls.map(([id]) => id)).toEqual(['one', 'two', 'three']);
+  });
 });
 
 describe('the first thing the page asks for', () => {

@@ -1,6 +1,8 @@
 import { OVERLAY_OPEN_EVENT } from '../../lib/overlayTips';
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useRef,
@@ -55,6 +57,19 @@ interface OverlayEntry {
 }
 
 const openStack: OverlayEntry[] = [];
+
+/**
+ * Whether the dialog around this one is already raised. A window opened from inside a raised
+ * window has to be raised too: on the ordinary layer it opened underneath, and the button that
+ * opened it looked dead («Додати папку» in «Замінити вставки», owner, 2026-12-22). The layer is
+ * read from where the window is written, so no caller has to remember to pass `nested`.
+ */
+export const RaisedLayer = createContext(false);
+
+/** The layer of a dialog: raised when it asks for it, or when the one around it is. */
+export function useRaisedLayer(nested: boolean): boolean {
+  return useContext(RaisedLayer) || nested;
+}
 
 /**
  * What Tab can reach inside a dialog.
@@ -144,14 +159,19 @@ function reducedMotion(): boolean {
   );
 }
 
-function copyLiveState(from: HTMLElement, to: HTMLElement) {
+function copyLiveState(from: HTMLElement, to: HTMLElement): Array<() => void> {
+  const scrolls: Array<() => void> = [];
   const sources = [from, ...from.querySelectorAll<HTMLElement>('*')];
   const targets = [to, ...to.querySelectorAll<HTMLElement>('*')];
   sources.forEach((source, index) => {
     const target = targets[index];
     if (!target) return;
-    if (source.scrollTop) target.scrollTop = source.scrollTop;
-    if (source.scrollLeft) target.scrollLeft = source.scrollLeft;
+    const { scrollTop, scrollLeft } = source;
+    if (scrollTop || scrollLeft)
+      scrolls.push(() => {
+        target.scrollTop = scrollTop;
+        target.scrollLeft = scrollLeft;
+      });
     // A file input's value can only be set to empty: copying a chosen file's name threw
     // InvalidStateError out of the exit motion when the upload menu closed on its pick
     // (070 T069). The copy only has to look the same, and a file input draws nothing.
@@ -165,13 +185,15 @@ function copyLiveState(from: HTMLElement, to: HTMLElement) {
       if (source instanceof HTMLInputElement) (target as HTMLInputElement).checked = source.checked;
     }
   });
+  return scrolls;
 }
 
-export function playExitMotion(node: HTMLElement) {
-  if (typeof document === 'undefined' || !node.isConnected || reducedMotion()) return;
+/** Copies `node` as it stands now; the returned call puts the copy up and plays it out. */
+function takeExitCopy(node: HTMLElement): (() => void) | null {
+  if (typeof document === 'undefined' || !node.isConnected || reducedMotion()) return null;
   // An engine without Web Animations (jsdom) cannot play the motion, and a copy
   // that never animates would only sit in the document until its timeout.
-  if (typeof document.getAnimations !== 'function') return;
+  if (typeof document.getAnimations !== 'function') return null;
   const fixedRoot =
     node.classList.contains('ui-overlay') || node.classList.contains('modal-backdrop');
   // The copy goes to the page's root, so it only stands where the original did if that is
@@ -181,8 +203,8 @@ export function playExitMotion(node: HTMLElement) {
     node.offsetParent === null ||
     node.offsetParent === document.body ||
     window.getComputedStyle(node).position === 'fixed';
-  if (!fixedRoot && !placedFromRoot) return;
-  if (node.querySelector('video, audio, iframe, canvas')) return;
+  if (!fixedRoot && !placedFromRoot) return null;
+  if (node.querySelector('video, audio, iframe, canvas')) return null;
   const ghost = node.cloneNode(true) as HTMLElement;
   ghost.classList.add(EXIT_CLASS);
   ghost.setAttribute('aria-hidden', 'true');
@@ -195,18 +217,26 @@ export function playExitMotion(node: HTMLElement) {
       element.removeAttribute(attribute);
     }
   }
-  document.body.appendChild(ghost);
-  copyLiveState(node, ghost);
-  let removed = false;
-  const remove = () => {
-    if (removed) return;
-    removed = true;
-    ghost.remove();
+  const scrolls = copyLiveState(node, ghost);
+  return () => {
+    document.body.appendChild(ghost);
+    // Scroll is kept only by an element that is laid out, so it is set once the copy is in.
+    for (const scroll of scrolls) scroll();
+    let removed = false;
+    const remove = () => {
+      if (removed) return;
+      removed = true;
+      ghost.remove();
+    };
+    ghost.addEventListener('animationend', event => {
+      if (event.target === ghost) remove();
+    });
+    window.setTimeout(remove, EXIT_REMOVE_MS);
   };
-  ghost.addEventListener('animationend', event => {
-    if (event.target === ghost) remove();
-  });
-  window.setTimeout(remove, EXIT_REMOVE_MS);
+}
+
+export function playExitMotion(node: HTMLElement) {
+  takeExitCopy(node)?.();
 }
 
 /**
@@ -222,7 +252,15 @@ export function useExitMotionRef<T extends HTMLElement>(
     assignRef(live.current, node);
     if (!node) return;
     return () => {
-      playExitMotion(node);
+      // Copied while the node still holds its scroll and values, shown only if it really goes:
+      // React also detaches a ref without removing the element (StrictMode's second mount, a
+      // hidden tree), and a window that had just opened got its own closing copy laid over it —
+      // the flicker of every window on the beta (owner, 2026-12-22).
+      const show = takeExitCopy(node);
+      if (show)
+        queueMicrotask(() => {
+          if (!node.isConnected) show();
+        });
       assignRef(live.current, null);
     };
   }, []);
@@ -453,13 +491,14 @@ export function Modal({
     returnFocus
   });
   const leaving = useExitMotionRef<HTMLDivElement>();
+  const raised = useRaisedLayer(nested);
 
   if (!open || typeof document === 'undefined') return null;
 
   return createPortal(
     <div
       ref={leaving}
-      className={uiClasses('overlay', { states: { nested } })}
+      className={uiClasses('overlay', { states: { nested: raised } })}
       onMouseDown={event => {
         if (closeOnBackdrop && event.target === event.currentTarget) close();
       }}
@@ -480,11 +519,13 @@ export function Modal({
         {title && (
           <div className="ui-modal-header">
             <h2 id={generatedId}>{title}</h2>
-            {headerAction}
+            <RaisedLayer.Provider value={raised}>{headerAction}</RaisedLayer.Provider>
           </div>
         )}
-        <div className="ui-modal-body">{children}</div>
-        {footer && <div className="ui-modal-footer">{footer}</div>}
+        <RaisedLayer.Provider value={raised}>
+          <div className="ui-modal-body">{children}</div>
+          {footer && <div className="ui-modal-footer">{footer}</div>}
+        </RaisedLayer.Provider>
       </div>
     </div>,
     document.body

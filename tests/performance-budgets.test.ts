@@ -335,6 +335,34 @@ const FEATURE_093_FIRST_SCREEN_ALLOWANCE = 9_100;
 // must live in tokens.css — index.css 14 338 -> 14 566 B, +228 B. The entry chunk is unchanged.
 const FEATURE_HOLIDAY_LAZY_ALLOWANCE = 4_800;
 const FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE = 1_150;
+// ui-stability (the owner's thirteen notes on jumps and flicker), 2026-12-23. MEASURED in CI, two
+// builds side by side, gzip: line 83f598bef against 82903cf15, which holds it, shared/existing
+// 1 740 130 -> 1 742 851 = +2 721 B. Make-up:
+//   first screen, +1 601 B: the dissolve of a language or holiday change and the rules of what may
+//     be copied (`repaint`, `auto-crossfade`) with the files they left (+900), the quick launch
+//     over a task in the shell and the picker's compact rows (+363), the raised layer of a window
+//     opened from a window and the tick of a select (+215), index.css (+186), the rest -63
+//   not on the first screen, +1 120 B: not attributed file by file; the windows changed there are
+//     «Replace inserts» with its pair of players and the task editor
+// Cut before asking, from +83 946: the quick launch goes through LaunchSpace, so launch code has
+// one way in again and stays in the launch graph; who opens it is a module apart; the small files
+// this work had split off are back in `app-entry` and `space-small`. Allowed by the orchestrator on
+// 2026-12-23: the measured number and at most 300 B. To be cut at the next re-baseline.
+const FEATURE_UI_STABILITY_SHARED_ALLOWANCE = 3_000;
+// link-drops (a dropped link between the page, Soty and the server no longer fails live work in
+// the queues, the tools and the export), 2026-12-23. MEASURED in CI, two builds side by side, gzip:
+// line 473dbccc6 against the merge bb76ec480, shared/existing 1 744 979 -> 1 749 676 = +4 697 B
+// (+4 689 B on the line before it). Make-up:
+//   first screen, +3 511 B: space-small +3 039 (`over-link`, `link-loss`, `agent-run`,
+//     `queueFailure` and the space's queues that wait a drop out), App +224, the entry +187
+//   not on the first screen, +1 186 B: the tools' pages, the inserts and the export; not
+//     attributed file by file
+// Cut before asking, from +5 980: the four small modules went into `space-small`, which also ended
+// two import circles between chunks. The rest is the recovery itself: the queues live on the first
+// screen, so what keeps them alive does too. Allowed by the orchestrator on 2026-12-23: the
+// measured number and 303 B for a build's own spread. The line's own 274 B over the 053 base at
+// 473dbccc6 are not covered here. To be cut at the next re-baseline.
+const FEATURE_LINK_DROPS_SHARED_ALLOWANCE = 5_000;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -548,6 +576,8 @@ describeRequiring(
         FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
         FEATURE_HOLIDAY_LAZY_ALLOWANCE +
         FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
+        FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -688,6 +718,8 @@ describeRequiring(
             FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
             FEATURE_HOLIDAY_LAZY_ALLOWANCE +
             FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
+            FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -747,6 +779,8 @@ describeRequiring(
             FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
             FEATURE_HOLIDAY_LAZY_ALLOWANCE +
             FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
+            FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -772,6 +806,8 @@ describeRequiring(
         FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
         FEATURE_HOLIDAY_LAZY_ALLOWANCE +
         FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
+        FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +

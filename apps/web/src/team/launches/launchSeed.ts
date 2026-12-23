@@ -10,6 +10,7 @@ import {
   type LaunchDraft
 } from '@video-compressor/shared';
 import { withInitialCreative } from './launchDraftDefaults';
+import { quickLaunchOver } from './quickLaunchHost';
 
 /**
  * «Створити запуск» on Explorer's selection (owner, 2026-12-04): the checked videos open the
@@ -170,13 +171,16 @@ export function startLaunchWith(
     mode === 'quick' ? (launchReturnTarget(teamId, currentRoute()) ?? undefined) : undefined;
   // Started from a file of an open task: the catalog or the launch is the task's result (089).
   const taskId = launchOriginTask(teamId, currentRoute());
-  const key = stashLaunchSeed(teamId, {
+  const seed: LaunchSeed = {
     mode,
     kind,
-    materials: [...materials],
+    materials: materials.slice(0, CATALOG_VARIANT_COUNT_MAX),
     ...(returnTo ? { returnTo } : {}),
     ...(taskId ? { taskId } : {})
-  });
+  };
+  // Asked from a file in Explorer or in a task: the form opens right over it.
+  if (returnTo && quickLaunchOver(teamId, seed)) return;
+  const key = stashLaunchSeed(teamId, seed);
   navigateTo(
     buildTeamRoute({
       spaceId: teamId,

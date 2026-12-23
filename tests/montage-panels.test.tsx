@@ -26,6 +26,7 @@ import { Inspector, inspectorShows } from '../apps/web/src/studio/montage/Inspec
 import { MontageFrame } from '../apps/web/src/studio/montage/MontageFrame';
 import type { MontageContext } from '../apps/web/src/studio/montage/document';
 import type { ClipFacts, MediaLibrary, MontageDoc } from '../apps/web/src/studio/montage/types';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
 
 /*
  * The editor's panels (087): what the foot of the recipe says in each state, that one gesture
@@ -90,6 +91,9 @@ const foot = (over: {
     plan: over.plan ?? plan(),
     made: over.made ?? false
   });
+
+// A person with a paid space, who is shown чарунки.
+beforeEach(() => primeCellsVisible(true));
 
 describe('recipeFoot', () => {
   it('says one wait in one line while the search and the reading fetch the same video', () => {

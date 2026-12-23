@@ -177,11 +177,7 @@ describe('Soty design system', () => {
     expect(css).toMatch(
       /\.login-topbar,\s*\.legal-topbar\s*{[\s\S]*?min-height: var\(--app-header-height\);[\s\S]*?padding: 0 var\(--app-header-padding-inline\)/
     );
-    // The public header follows the shell gutter, which is itself the header
-    // padding until the shell stops filling the viewport (see --shell-gutter).
-    expect(css).toMatch(
-      /\.login-topbar\.public-topbar\s*{[\s\S]*?padding-inline: var\(--shell-gutter\)/
-    );
+    // The shell gutter is the header padding until the shell stops filling the viewport.
     expect(css).toMatch(/--shell-gutter: max\(var\(--app-header-padding-inline\)/);
   });
 

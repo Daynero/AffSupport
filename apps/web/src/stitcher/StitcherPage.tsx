@@ -49,6 +49,7 @@ import { BatchBar } from '../components/BatchBar';
 import { batchNext } from '../components/batch-next';
 import { useSettingsOpen } from '../components/useSettingsOpen';
 import { ReconnectAction } from '../components/ReconnectAction';
+import { isLinkBreak, overLink } from '../api/over-link';
 import { toggleSelection } from '../queue-ui';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { OPERATION_KEYS, StitchRow } from './StitchRow';
@@ -116,6 +117,13 @@ export function Stitcher() {
   const settings: StitchSettings | null = state && { ...state.settings, ...unsaved };
   const jobs = useMemo(() => state?.jobs ?? [], [state]);
   const previousAnalyticsJobs = useRef<StitchJob[] | null>(null);
+  /** Ends with the page: what waits for Soty to come back stops waiting. */
+  const lifetime = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     for (const event of toolJobActivityEvents(
@@ -200,8 +208,9 @@ export function Stitcher() {
       setMessage(null);
       try {
         const before = new Set((state?.jobs ?? []).map(job => job.id));
+        // Safe to send twice: a path that already has a row waiting to be started gets no other.
         const { state: next, refused } = await observeStitchInput('input_probe', flowId, () =>
-          addStitchFiles(paths)
+          overLink(() => addStitchFiles(paths), { signal: lifetime.current?.signal })
         );
         applyState(next);
         const added = next.jobs.filter(job => !before.has(job.id)).map(job => job.id);
@@ -227,6 +236,7 @@ export function Stitcher() {
    */
   const takeDropped = async (files: File[]) => {
     const flowId = crypto.randomUUID();
+    const signal = lifetime.current?.signal;
     setBusy(true);
     try {
       // One file the agent cannot place must not lose the rest of the drop: each is
@@ -236,10 +246,14 @@ export function Stitcher() {
       for (const file of files) {
         try {
           found.push(
-            ...(await observeStitchInput('drop_resolve', flowId, () => resolveDroppedVideo(file)))
+            ...(await observeStitchInput('drop_resolve', flowId, () =>
+              overLink(() => resolveDroppedVideo(file), { signal })
+            ))
           );
         } catch (error) {
           lost = error;
+          // Soty was waited for already; every next file would only wait as long again.
+          if (isLinkBreak(error) || signal?.aborted) break;
         }
       }
       if (found.length) await addFiles(found, flowId);
@@ -380,13 +394,12 @@ export function Stitcher() {
   const settle = (call: Promise<{ state: StitcherState }>) =>
     call.then(({ state: next }) => applyState(next)).catch(handleError);
   /** The queue moves on while a press travels: a row that has just ended needs no stopping. */
-  const stop = (id: string) =>
-    settle(
-      cancelStitch(id).catch(error => {
-        if (OUTRUN_CODES.has(codeOf(error))) return fetchStitcherState();
-        throw error;
-      })
-    );
+  const cancelOrOutrun = (id: string) =>
+    cancelStitch(id).catch(error => {
+      if (OUTRUN_CODES.has(codeOf(error))) return fetchStitcherState();
+      throw error;
+    });
+  const stop = (id: string) => settle(cancelOrOutrun(id));
   const remove = async (id: string) => {
     try {
       applyState((await removeStitch(id)).state);
@@ -401,9 +414,22 @@ export function Stitcher() {
     void settle(repeatStitch(id));
   };
   const stopAll = async () => {
+    const signal = lifetime.current?.signal;
+    let failure: unknown = null;
     // The waiting ones first: stopping the running one would only start the next.
-    for (const status of ['queued', 'running'] as const)
-      for (const job of jobs.filter(one => one.status === status)) await stop(job.id);
+    const order = (['queued', 'running'] as const).flatMap(status =>
+      jobs.filter(job => job.status === status)
+    );
+    for (const { id } of order) {
+      try {
+        applyState((await overLink(() => cancelOrOutrun(id), { signal })).state);
+      } catch (error) {
+        // One row that could not be stopped leaves the others to be stopped all the same.
+        failure ??= error;
+        if (isLinkBreak(error) || signal?.aborted) break;
+      }
+    }
+    if (failure && !signal?.aborted) handleError(failure);
   };
   const removePicked = async () => {
     for (const id of picked) await remove(id);

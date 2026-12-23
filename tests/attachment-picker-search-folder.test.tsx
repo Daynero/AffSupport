@@ -76,3 +76,39 @@ it('starts at the root again the next time it is opened', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Open picker' }));
   await waitFor(() => expect(client.listMaterials).toHaveBeenLastCalledWith('team', null));
 });
+
+// Owner, 2026-12-22 (beta): opening a folder blinked «empty», then the placeholder, then the list.
+it('keeps the folder it left on screen until the next one has answered, never «empty»', async () => {
+  let answer: (items: unknown[]) => void = () => undefined;
+  const client = {
+    listMaterials: vi.fn((_team: string, parent: string | null) =>
+      parent === 'drive-turkey'
+        ? new Promise<unknown[]>(resolve => (answer = resolve))
+        : Promise.resolve([turkey])
+    ),
+    searchCatalog: vi.fn(async () => ({ items: [], total: 0 }))
+  };
+  render(
+    <TaskAttachmentPicker
+      teamId="team"
+      client={client as never}
+      attachedMaterialIds={new Set()}
+      onAdd={vi.fn()}
+      trigger={open => (
+        <button type="button" onClick={open}>
+          Open picker
+        </button>
+      )}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Open picker' }));
+  const results = () => document.querySelector('.modal-search-results')!;
+  expect(results().getAttribute('aria-busy')).toBe('true');
+  expect(results().textContent).toBe('');
+  fireEvent.click(await screen.findByRole('button', { name: /TR - Туреччина/u }));
+  expect(results().getAttribute('aria-busy')).toBe('true');
+  expect(results().textContent).toContain('TR - Туреччина');
+  answer([clip]);
+  expect(await screen.findByRole('button', { name: /TR1\.mp4/u })).toBeTruthy();
+  expect(results().textContent).not.toContain('TR - Туреччина');
+});

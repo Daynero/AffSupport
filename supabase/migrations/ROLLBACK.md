@@ -6874,3 +6874,278 @@ unknown kind to the older ones. To go back: re-run the bodies of `private.catalo
 `public.service_catalog_content_context` from 20270126100000, as
 `create or replace function`. Leave the check as it is: `find` changes already in the journal must stay
 readable, and they can no longer be undone.
+
+## 20270214100000 — a given-up creation holds a video no more; swaps settle within ten seconds (088)
+
+Re-creates `private.catalog_reinsert_targets(uuid, uuid)` (same signature and grants; `creating` now needs a live
+lease, a step within 24 hours or an unfinished video set) and reschedules `soty-catalog-video-swap-settle` and `soty-catalog-reinsert-settle`
+to every ten seconds, idle but for one run a minute while nothing is accepted. No data changes. To go back: re-run
+that function from 20270125100000 as `create or replace`, and `cron.schedule` both jobs with `* * * * *` and their
+old commands (20270120200000, 20270125100000).
+
+## 20270218100000 — the tariff reply says whether a paid tariff is current
+
+Re-creates `private.team_tariff_json(uuid, uuid)` with one more key, `current`. A web without it
+reads the state instead. To go back: re-run the function body from
+`20261206141000_tariff_time_seam.sql`.
+
+## 20270220100000 — the cron-history cleaner reads the expired end of the key
+
+Replaces the body of `private.cleanup_cron_history(integer)`: same signature, lock, answer, grants and
+job (`soty-cron-history-retention`); it removes the same rows and no longer reads the whole history. No
+table, column, index or grant changes. To go back, run the previous body (20261202110000); nothing else
+is needed, and either body can follow the other at any time. If pg_cron is ever re-created with its old
+history kept, `runid` starts again below it and the new body does not reach the old rows; once, by hand:
+`delete from cron.job_run_details where end_time < now() - interval '7 days' and status in ('succeeded', 'failed')`.
+
+```sql
+CREATE OR REPLACE FUNCTION private.cleanup_cron_history(p_limit integer DEFAULT 500)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  removed integer;
+  cutoff timestamptz := pg_catalog.clock_timestamp() - interval '7 days';
+begin
+  if pg_catalog.to_regclass('cron.job_run_details') is null then return 0; end if;
+  -- Managed cron history may permit SELECT/DELETE without UPDATE, which
+  -- SELECT FOR UPDATE would require. Serialize this cleaner without that grant.
+  if not pg_catalog.pg_try_advisory_xact_lock(
+    pg_catalog.hashtextextended('soty:cron-history-retention', 0)
+  ) then return 0; end if;
+  with victims as (
+    select d.runid from cron.job_run_details d
+    where d.end_time < cutoff
+      and d.status in ('succeeded', 'failed')
+    -- pg_cron owns this managed table. Reuse its runid primary key rather
+    -- than requiring ownership to create an additional extension-table index.
+    order by d.runid
+    limit least(greatest(coalesce(p_limit, 500), 1), 500)
+  )
+  delete from cron.job_run_details d using victims v
+  where d.runid = v.runid and d.end_time < cutoff and d.status in ('succeeded', 'failed');
+  get diagnostics removed = row_count;
+  return removed;
+end;
+$function$;
+```
+
+## 20270220110000 — the catalog tick reads open work only
+
+Five partial indexes, three listings/probes rewritten with the same answers, and the sweep of unused
+re-stitched copies moved from `private.invoke_catalog_updater_worker()` to the job
+`soty-restitch-copies-retirement` (every ten minutes, `private.sweep_unused_restitch_copies()`: up to ten
+of the passes of 25 the invoker made each minute). No contract, data, table or column
+changes, so the previous edge and web work with either side.
+
+To go back, in this order. First the sweep: put the block back into the invoker, then stop the job (the
+other way round the copies would wait). The anchor is the comment the migration left:
+
+```sql
+begin;
+do $x$
+declare
+  body text;
+  mark constant text := '  -- 20270220110000: unused re-stitched copies are swept by the job soty-restitch-copies-retirement.';
+begin
+  select pg_get_functiondef('private.invoke_catalog_updater_worker()'::regprocedure) into body;
+  if strpos(body, mark) = 0 then raise exception 'CATALOG_INVOKER_COPY_SWEEP_MARK_MOVED'; end if;
+  execute replace(body, mark, $block$  begin
+    perform private.retire_unused_restitch_copies();
+  exception when others then
+    -- Housekeeping must not prevent dispatch of accepted work.
+    null;
+  end;$block$);
+end;
+$x$;
+select cron.unschedule(jobid) from cron.job where jobname = 'soty-restitch-copies-retirement';
+drop function if exists private.sweep_unused_restitch_copies();
+commit;
+```
+
+Then the three previous bodies (each may also be put back alone; grants stay as they are):
+
+```sql
+CREATE OR REPLACE FUNCTION public.service_list_initial_catalog_recovery(p_limit integer DEFAULT 3)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+begin
+  if p_limit is null or p_limit not between 1 and 3 then
+    raise exception 'INVALID_INPUT' using errcode = '22023';
+  end if;
+  return coalesce((
+    with candidates as materialized (
+      -- Cheap columns first. An intent's checkpoint averages ~100 kB compressed, and every
+      -- read of it is a detoast, so only the few intents that can still owe a check read it.
+      select i.id, i.team_id, i.actor_id, i.request_key, i.next_attempt_at, i.state, i.created_at,
+             i.request_payload->>'restitchEnabled' as restitch,
+             i.request_payload#>>'{videoPublication,mode}' as publication_mode
+        from private.catalog_generation_intents i
+       where i.request_payload->>'catalogVideoProtocolVersion' = '1'
+         and i.request_key ~ '^product-catalog:[0-9a-f-]{36}$'
+         and (
+           (i.state in ('interrupted', 'create_started', 'created', 'finalized')
+             and i.next_attempt_at <= statement_timestamp()
+             and (i.lease_expires_at is null or i.lease_expires_at <= statement_timestamp()))
+           or (
+             i.state = 'registered'
+             and not exists (
+               select 1 from private.catalog_initial_publication_reverify r
+                where r.intent_id = i.id
+                  and (r.exhausted_at is not null or r.retry_after > statement_timestamp()))
+             and (
+               exists (
+                 select 1
+                   from private.catalog_initial_publication_checks ic
+                   join private.catalog_video_publication_jobs j on j.id = ic.job_id
+                  where ic.intent_id = i.id and ic.state = 'reading'
+                    and j.state = 'blocked' and j.blocked_reason = 'legacy_adoption_required')
+               or (
+                 i.created_at > statement_timestamp() - interval '7 days'
+                 and not exists (
+                   select 1 from private.catalog_initial_publication_checks ic where ic.intent_id = i.id)
+               )
+             )
+           )
+         )
+    ),
+    owed as materialized (
+      select c.*
+        from candidates c
+        join private.catalog_generation_intents i on i.id = c.id
+        left join lateral (
+          select jsonb_typeof(i.checkpoint->'initialVideoPlan') as plan_type,
+                 case when i.checkpoint->>'materialId'
+                           ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+                      then (i.checkpoint->>'materialId')::uuid end as material_id
+           where c.state = 'registered'
+        ) ck on true
+       where c.state <> 'registered'
+          or (
+            -- private.initial_publication_reverify_owed (20261207280000), by column; the
+            -- pacing and the parts without the checkpoint were already asked above.
+            ck.plan_type = 'object'
+            and ck.material_id is not null
+            and exists (
+              select 1 from public.team_materials m
+               where m.id = ck.material_id and m.team_id = c.team_id and m.lifecycle = 'active')
+            and (
+              exists (
+                select 1
+                  from private.catalog_initial_publication_checks ic
+                  join private.catalog_video_publication_jobs j on j.id = ic.job_id
+                 where ic.intent_id = c.id and ic.state = 'reading'
+                   and j.state = 'blocked' and j.blocked_reason = 'legacy_adoption_required')
+              or (
+                c.created_at > statement_timestamp() - interval '7 days'
+                and not exists (
+                  select 1 from private.catalog_initial_publication_checks ic where ic.intent_id = c.id)
+                and not exists (
+                  select 1 from private.catalog_video_publication_policies p
+                   where p.catalog_material_id = ck.material_id)
+              )
+            )
+          )
+    ),
+    listed as (
+      select o.team_id, o.actor_id, o.request_key, o.next_attempt_at, o.id,
+             (o.state = 'registered') as reverify
+        from owed o
+       where not private.space_is_r2(o.team_id)
+         and private.can(o.team_id, 'view', o.actor_id)
+         and private.can(o.team_id, 'upload', o.actor_id)
+         and (o.restitch = 'false' or private.can(o.team_id, 'process', o.actor_id))
+         and (
+           o.restitch = 'false'
+           or o.publication_mode = 'scheduled'
+           or exists (
+             select 1 from private.catalog_video_sets s
+              where s.catalog_intent_id = o.id and s.team_id = o.team_id
+                and s.actor_id = o.actor_id and s.state = 'ready')
+         )
+       order by (o.state = 'registered'), o.next_attempt_at, o.id
+       limit p_limit
+    )
+    select jsonb_agg(
+             jsonb_build_object('teamId', x.team_id, 'actorId', x.actor_id, 'idempotencyKey', x.request_key)
+             order by x.reverify, x.next_attempt_at, x.id)
+      from listed x
+  ), '[]'::jsonb);
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.service_list_space_catalog_completions(p_limit integer DEFAULT 3)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+begin
+  if p_limit is null or p_limit not between 1 and 3 then
+    raise exception 'INVALID_INPUT' using errcode = '22023';
+  end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('teamId', x.team_id, 'actorId', x.actor_id, 'idempotencyKey', x.request_key)
+             order by x.next_attempt_at, x.id)
+    from (
+      select i.id, i.team_id, i.actor_id, i.request_key, coalesce(i.next_attempt_at, '-infinity') as next_attempt_at
+      from private.space_catalog_variant_sets s
+      join private.catalog_generation_intents i on i.id = s.catalog_intent_id
+      where s.state = 'preparing'
+        and i.team_id = s.team_id and i.actor_id = s.actor_id
+        and i.request_key ~ '^product-catalog:[0-9a-f-]{36}$'
+        and i.request_payload ->> 'catalogVideoProtocolVersion' = '1'
+        and i.state in ('interrupted', 'create_started', 'created', 'finalized')
+        and coalesce(i.next_attempt_at, '-infinity') <= statement_timestamp()
+        and (i.lease_expires_at is null or i.lease_expires_at <= statement_timestamp())
+        and private.space_is_r2(i.team_id)
+        and private.can(i.team_id, 'view', i.actor_id)
+        and private.can(i.team_id, 'upload', i.actor_id)
+        and private.can(i.team_id, 'process', i.actor_id)
+        and private.space_catalog_variant_progress(s.id) ->> 'state' = 'ready'
+      order by coalesce(i.next_attempt_at, '-infinity'), i.id
+      limit p_limit
+    ) x
+  ), '[]'::jsonb);
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.quick_catalog_cleanup_due()
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+  select exists (
+    select 1
+    from private.quick_catalog_attempts a
+    join private.quick_catalog_rows r on r.attempt_id = a.id and r.team_id = a.team_id
+    join private.catalog_generation_intents i on i.team_id = a.team_id and i.actor_id = a.actor_id
+      and i.request_key = 'product-catalog:' || r.child_key and i.state = 'registered'
+    join public.team_product_catalogs c on c.team_id = i.team_id
+      and c.material_id = case
+        when i.result#>>'{catalog,materialId}' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        then (i.result#>>'{catalog,materialId}')::uuid
+      end
+    join public.team_materials m on m.id = c.material_id and m.team_id = c.team_id
+    join public.teams t on t.id = m.team_id and t.storage_backend = 'r2'
+    where (a.canceled_at is not null or r.canceled_at is not null)
+      and m.connection_id is null and m.lifecycle = 'active'
+  )
+$function$;
+```
+
+The indexes can stay: nothing depends on them. To drop them, outside a transaction, one at a time:
+
+```sql
+drop index concurrently if exists private.catalog_generation_intents_open_idx;
+drop index concurrently if exists private.catalog_generation_intents_registered_recent_idx;
+drop index concurrently if exists private.space_catalog_variant_sets_preparing_idx;
+drop index concurrently if exists private.catalog_video_sets_cancel_requested_idx;
+drop index concurrently if exists private.process_upload_ownership_unpublished_idx;
+```

@@ -11,7 +11,7 @@ export function PromoFlashNotice() {
   useEffect(() => {
     const done = takePromoFlash('done');
     if (done) {
-      const bound = REFERRAL_UI_ENABLED ? 'referralBound' : 'codeAccepted';
+      const bound = REFERRAL_UI_ENABLED ? 'referralBoundApp' : 'codeAccepted';
       push({ tone: 'success', text: t(done === 'ok' ? 'promoCodeSuccess' : bound) });
     }
   }, [push, t]);
