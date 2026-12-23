@@ -719,7 +719,7 @@ describe('the owner of the connection state', () => {
     expect(text('connection')).toBe('connected');
     const seen = breaks(track);
     expect(seen.map(value => value.name)).toEqual(['link_lost', 'link_recovered']);
-    const [lost, recovered] = seen as [Record<string, unknown>, Record<string, unknown>];
+    const [lost, recovered] = seen as Array<Record<string, unknown>>;
     expect(lost).toMatchObject({ link_transport: 'stream', link_reason: 'not_running' });
     expect(recovered).toMatchObject({
       flow_id: lost.flow_id,
