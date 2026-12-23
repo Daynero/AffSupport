@@ -1367,9 +1367,11 @@ begin
           case when previous.id is not null then private.space_tariff_snapshot(previous) end,
           private.space_tariff_snapshot(tariff) || jsonb_build_object('invoiceId', inv.id));
   perform private.billing_fit_seats(tariff.team_id);
-  if inv.kind = 'plan' and change.starts <> 'later' then
+  if inv.kind = 'plan' then
     -- A plan bought ahead sends its letter when it starts.
-    perform private.queue_space_tariff_letter(tariff.id, case when previous.id is null then 'granted' else 'renewed' end);
+    if change.starts <> 'later' then
+      perform private.queue_space_tariff_letter(tariff.id, case when previous.id is null then 'granted' else 'renewed' end);
+    end if;
   end if;
   perform private.after_space_tariff_change(tariff.team_id, was_allowed);
   return null;
