@@ -1369,7 +1369,7 @@ describe('copies nothing uses leave Drive', () => {
       )
     )[0]!.source;
     expect(source).not.toContain('private.retire_unused_restitch_copies');
-    expect(source).toContain('soty-restitch-copy-retirement');
+    expect(source).toContain('soty-restitch-copies-retirement');
   }, 60_000);
 
   it('retires the copies of a catalog re-created over it', async () => {

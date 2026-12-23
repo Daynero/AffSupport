@@ -6915,7 +6915,7 @@ $function$;
 
 Five partial indexes, three listings/probes rewritten with the same answers, and the sweep of unused
 re-stitched copies moved from `private.invoke_catalog_updater_worker()` to the job
-`soty-restitch-copy-retirement` (every ten minutes, `private.sweep_unused_restitch_copies()`: up to ten
+`soty-restitch-copies-retirement` (every ten minutes, `private.sweep_unused_restitch_copies()`: up to ten
 of the passes of 25 the invoker made each minute). No contract, data, table or column
 changes, so the previous edge and web work with either side.
 
@@ -6927,7 +6927,7 @@ begin;
 do $x$
 declare
   body text;
-  mark constant text := '  -- 20270220110000: unused re-stitched copies are swept by the job soty-restitch-copy-retirement.';
+  mark constant text := '  -- 20270220110000: unused re-stitched copies are swept by the job soty-restitch-copies-retirement.';
 begin
   select pg_get_functiondef('private.invoke_catalog_updater_worker()'::regprocedure) into body;
   if strpos(body, mark) = 0 then raise exception 'CATALOG_INVOKER_COPY_SWEEP_MARK_MOVED'; end if;
@@ -6939,7 +6939,7 @@ begin
   end;$block$);
 end;
 $x$;
-select cron.unschedule(jobid) from cron.job where jobname = 'soty-restitch-copy-retirement';
+select cron.unschedule(jobid) from cron.job where jobname = 'soty-restitch-copies-retirement';
 drop function if exists private.sweep_unused_restitch_copies();
 commit;
 ```

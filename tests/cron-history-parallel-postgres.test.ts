@@ -54,9 +54,9 @@ describe.skipIf(!container)(
     it('is scheduled apart from the updater, together with the sweep of unused copies', async () => {
       expect(
         await sql(`select jobname || ' ' || schedule from cron.job
-          where jobname in ('soty-cron-history-retention', 'soty-restitch-copy-retirement') order by 1;`)
+          where jobname in ('soty-cron-history-retention', 'soty-restitch-copies-retirement') order by 1;`)
       ).toBe(
-        'soty-cron-history-retention 2-57/5 * * * *\nsoty-restitch-copy-retirement 6-56/10 * * * *'
+        'soty-cron-history-retention 2-57/5 * * * *\nsoty-restitch-copies-retirement 6-56/10 * * * *'
       );
       expect(await sql('select private.sweep_unused_restitch_copies();')).toBe('0');
     }, 60_000);

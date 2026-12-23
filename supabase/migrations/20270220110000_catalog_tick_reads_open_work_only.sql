@@ -320,7 +320,7 @@ begin
       raise exception 'CATALOG_INVOKER_COPY_SWEEP_SEAM_MOVED';
     end if;
     execute pg_catalog.replace(body, seam,
-      E'  -- 20270220110000: unused re-stitched copies are swept by the job soty-restitch-copy-retirement.\n\n');
+      E'  -- 20270220110000: unused re-stitched copies are swept by the job soty-restitch-copies-retirement.\n\n');
   end if;
 end;
 $patch$;
@@ -358,7 +358,7 @@ revoke all on function private.sweep_unused_restitch_copies()
 do $cron$
 begin
   if exists (select 1 from pg_catalog.pg_namespace where nspname = 'cron') then
-    perform cron.schedule('soty-restitch-copy-retirement', '6-56/10 * * * *',
+    perform cron.schedule('soty-restitch-copies-retirement', '6-56/10 * * * *',
       'select private.sweep_unused_restitch_copies()');
   end if;
 end;

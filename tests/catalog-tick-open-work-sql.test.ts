@@ -110,7 +110,9 @@ it('sweeps unused copies in a job of its own, at the pace the minute had', async
     'supabase/migrations/20270220110000_catalog_tick_reads_open_work_only.sql',
     'utf8'
   );
-  expect(sql).toContain("perform cron.schedule('soty-restitch-copy-retirement', '6-56/10 * * * *'");
+  expect(sql).toContain(
+    "perform cron.schedule('soty-restitch-copies-retirement', '6-56/10 * * * *'"
+  );
   expect(sql).toContain("'select private.sweep_unused_restitch_copies()'");
   const [row] = await db.root<{ d: string }>(
     "select pg_get_functiondef('private.invoke_catalog_updater_worker()'::regprocedure) d"
