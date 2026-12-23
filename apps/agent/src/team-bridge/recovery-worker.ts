@@ -692,9 +692,7 @@ export class TeamRecoveryWorker {
     return Math.max(0, until - this.#now());
   }
   /** Before the redeem: nothing the old credential does may still be going on. */
-  async #settleBeforeRenewal(enrollment: RecoveryEnrollment) {
-    const id = enrollment.renewalDelegationId;
-    if (!id || !this.#renewSoon.has(id)) return;
+  async #settleBeforeRenewal(enrollment: RecoveryEnrollment, id: string) {
     enrollment.holdOldUntil = this.#now() + RECOVERY_BUDGET.enrollmentMs;
     const running = this.#running.get(id);
     if (running) {
@@ -814,9 +812,12 @@ export class TeamRecoveryWorker {
       if (id && enrollment.account) await this.#persistEnrollment(id, enrollment);
       if (enrollment.cancelled || enrollment.actorId !== this.options.currentActorId())
         throw new Error('PERMISSION_DENIED');
-      await this.#settleBeforeRenewal(enrollment);
-      if (enrollment.cancelled || enrollment.actorId !== this.options.currentActorId())
-        throw new Error('PERMISSION_DENIED');
+      const replaced = enrollment.renewalDelegationId;
+      if (replaced && this.#renewSoon.has(replaced)) {
+        await this.#settleBeforeRenewal(enrollment, replaced);
+        if (enrollment.cancelled || enrollment.actorId !== this.options.currentActorId())
+          throw new Error('PERMISSION_DENIED');
+      }
       const response = await this.#call(enrollment.endpoint, 'redeem', enrollment.ticket, {
         challengeId
       });
