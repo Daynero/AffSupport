@@ -105,6 +105,14 @@ const budget = vi.hoisted(() => ({
 }));
 vi.mock('../apps/web/src/api/ai-budget', () => ({ aiBudgetApi: budget }));
 
+// The assistant is off in the product (no videos yet).
+const assistantUi = vi.hoisted(() => ({ on: false }));
+vi.mock('../apps/web/src/lib/assistant-flag', () => ({
+  get ASSISTANT_UI_ENABLED() {
+    return assistantUi.on;
+  }
+}));
+
 import { AssistantWidget } from '../apps/web/src/team/assistant/AssistantWidget';
 import { CreditsButton } from '../apps/web/src/credits/CreditsButton';
 import { AiBudgetPanel } from '../apps/web/src/pages/admin/AiBudgetPanel';
@@ -663,6 +671,21 @@ describe('the space assistant', () => {
 });
 
 describe('the credits button', () => {
+  it('offers to open the assistant only while the assistant is on', async () => {
+    const user = userEvent.setup();
+    render(<CreditsButton />);
+    await user.click(await screen.findByRole('button', { name: /credits/u }));
+    const card = await screen.findByRole('dialog');
+    expect(within(card).queryByText(/assistant/iu)).toBeNull();
+    cleanup();
+
+    assistantUi.on = true;
+    render(<CreditsButton />);
+    await user.click(await screen.findByRole('button', { name: /credits/u }));
+    expect(within(await screen.findByRole('dialog')).getByText(/assistant/iu)).toBeTruthy();
+    assistantUi.on = false;
+  });
+
   it('shows the whole balance and splits it into daily and bonus, without a price list', async () => {
     const user = userEvent.setup();
     available = 97;

@@ -29,6 +29,14 @@ import { isCatalogSheet, rankByName } from '../apps/web/src/team/palette/usePale
  * the table the bindings read, so the two cannot drift apart; these hold that.
  */
 
+// The atlas and the guides are off in the product (no videos yet).
+const guides = vi.hoisted(() => ({ on: false }));
+vi.mock('../apps/web/src/lib/knowledge-flag', () => ({
+  get KNOWLEDGE_UI_ENABLED() {
+    return guides.on;
+  }
+}));
+
 const TEAM_ID = '26000000-0000-4000-8000-000000000010';
 
 beforeEach(() => {
@@ -59,6 +67,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  guides.on = false;
   localStorage.clear();
   vi.restoreAllMocks();
 });
@@ -89,6 +98,17 @@ describe('the workspace palette', () => {
     // step landed after the move and undid it — a pushed ⌘K led nowhere.
     expect(onClose).not.toHaveBeenCalled();
     expect(window.location.pathname + window.location.search).toBe(destination);
+  });
+
+  it('offers the atlas only when the guides are on', async () => {
+    palette();
+    expect(await screen.findByRole('option', { name: /Keyboard shortcuts/ })).toBeTruthy();
+    expect(screen.queryByRole('option', { name: /Atlas/ })).toBeNull();
+    cleanup();
+
+    guides.on = true;
+    palette();
+    expect(await screen.findByRole('option', { name: /Atlas/ })).toBeTruthy();
   });
 
   it('opens the shortcut sheet from the palette footer', async () => {

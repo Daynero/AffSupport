@@ -27,6 +27,14 @@ vi.mock('../apps/web/src/lib/config', () => ({
   builtForEnvironment: () => 'production'
 }));
 
+// The atlas and the guides are off in the product (no videos yet).
+const guides = vi.hoisted(() => ({ on: false }));
+vi.mock('../apps/web/src/lib/knowledge-flag', () => ({
+  get KNOWLEDGE_UI_ENABLED() {
+    return guides.on;
+  }
+}));
+
 import { AuthContextOverride, type AuthContextValue } from '../apps/web/src/auth/AuthContext';
 import {
   AuthCallbackPage,
@@ -202,7 +210,20 @@ describe('profile onboarding, account and blocked state', () => {
     });
   });
 
+  it('draws no empty «Appearance» section while the guides are hidden', () => {
+    render(
+      <AuthContextOverride value={authValue({ status: 'authenticated', user, session, profile })}>
+        <AgentContextOverride value={agentValue}>
+          <AccountPage />
+        </AgentContextOverride>
+      </AuthContextOverride>
+    );
+    expect(screen.queryByRole('switch', { name: 'Video hints' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Appearance' })).toBeNull();
+  });
+
   it('writes each account choice as it is made, with no Save button to press', async () => {
+    guides.on = true;
     const updateProfile = vi.fn().mockResolvedValue(profile);
     render(
       <AuthContextOverride
