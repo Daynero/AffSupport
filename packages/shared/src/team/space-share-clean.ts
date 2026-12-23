@@ -232,7 +232,7 @@ export function shareStretches(
   }
   const patches = mediaMetadataPatchesInWindow(offset, end, plan.patches);
   const sorted = [...patches].sort((a, b) => a.offset - b.offset);
-  let changed: { from: number; to: number }[] = [];
+  let changed: { from: number; to: number }[];
   for (let join = JOIN_BYTES; ; join *= 4) {
     changed = [];
     for (const patch of sorted) {

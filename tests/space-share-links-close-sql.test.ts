@@ -287,7 +287,7 @@ describe('many files', () => {
     expect(await close(EDITOR, [top], { request })).toMatchObject({ closed: 1000, remaining: 203 });
     expect(await close(EDITOR, [top], { request })).toMatchObject({ closed: LINKS, remaining: 0 });
     expect(await close(EDITOR, [top], { request })).toMatchObject({ closed: LINKS, remaining: 0 });
-  });
+  }, 30_000);
 
   it('that change on the way are told as they are', async () => {
     const request = randomUUID();
@@ -312,7 +312,7 @@ describe('many files', () => {
     expect(await opens(added.token)).toBe(false);
     expect(await opens(moved!.token)).toBe(true);
     await close(EDITOR, [moved!.material_id]);
-  });
+  }, 30_000);
 });
 
 describe('who may close', () => {

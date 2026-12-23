@@ -211,7 +211,7 @@ describe('what cannot be cleaned is not given', () => {
   ];
   it.each(refused)('%s', async (_name, bytes, fileName, type) => {
     const { call } = serve(bytes, fileName, { type });
-    for (const init of [{}, { range: 'bytes=0-9' }]) {
+    for (const init of [{}, { range: 'bytes=0-9' }] as Record<string, string>[]) {
       const response = await call({ 'accept-language': 'uk', ...init });
       expect(response.status).toBe(415);
       expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
