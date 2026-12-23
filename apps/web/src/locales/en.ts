@@ -6610,6 +6610,7 @@ export const en = {
   landingEditorDropTitle: 'Drop a landing ZIP',
   landingEditorDropActive: 'Release to open the landing',
   landingEditorDropFormats: 'A ZIP archive or a folder',
+  landingEditorChooseZip: 'Choose ZIP',
   landingEditorChooseFolder: 'Choose a folder',
   landingEditorOpening: 'Opening the landing…',
   landingEditorRecent: 'Recent',

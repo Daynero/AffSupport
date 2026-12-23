@@ -65,8 +65,11 @@ export function FileList({
   const letGo = () => {
     if (turns) {
       const page = pageOf(list.current);
-      for (const part of MORPHS)
-        leaveCopy(page?.querySelector<HTMLElement>(`${part}:not(.is-leaving)`), 'is-leaving');
+      for (const part of MORPHS) {
+        // Turned back before the last turn ended: one shape leaves at a time.
+        page?.querySelectorAll(`${part}.is-leaving`).forEach(copy => copy.remove());
+        leaveCopy(page?.querySelector<HTMLElement>(part), 'is-leaving');
+      }
     }
     const rows = [...(list.current?.querySelectorAll<HTMLElement>(`:scope > ${ROW}`) ?? [])];
     const stay = new Set(keys);

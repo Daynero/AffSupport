@@ -79,6 +79,8 @@ function clipTo(box: DOMRect, other: DOMRect, radius: string): string {
   return `inset(${cut.join(' ')} round ${radius})`;
 }
 
+const MORPH = 'tool-morph';
+
 /** An element that stands in a new box opens out of the one it had, or closes into it. */
 function growFrom(node: HTMLElement, from: DOMRect, leaving = false) {
   if (!moves(node) || !from.width) return;
@@ -91,7 +93,7 @@ function growFrom(node: HTMLElement, from: DOMRect, leaving = false) {
     translate: shift
   };
   const whole = { clipPath: `inset(0px round ${borderRadius})`, translate: '0px 0px' };
-  node.animate(leaving ? [whole, apart] : [apart, whole], slideTiming());
+  node.animate(leaving ? [whole, apart] : [apart, whole], { ...slideTiming(), id: MORPH });
 }
 
 /** What the card of an empty page and the page over a list share, each in its own shape. */
@@ -114,7 +116,14 @@ export function morphPage(page: HTMLElement) {
       page.querySelector<HTMLElement>(`${part}${which}`)
     );
     if (!left || !now) continue;
+    // A move still under way is ended first, so that `now` is read where it belongs.
+    now.getAnimations?.().forEach(move => move.id === MORPH && move.cancel());
     const from = left.getBoundingClientRect();
+    // A long list cleared far down the page: the card is a window or more away, not a move.
+    if (Math.abs(from.top - now.getBoundingClientRect().top) > window.innerHeight) {
+      left.remove();
+      continue;
+    }
     growFrom(left, restOf(now), true);
     growFrom(now, from);
   }

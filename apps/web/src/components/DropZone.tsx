@@ -112,6 +112,16 @@ export function DropZone({
 
   const invitation = title ?? t('dropTitle');
   const more = !spacious && !outcome && !importing;
+  const said =
+    outcome === 'ok'
+      ? t('dropOutcomeOk')
+      : outcome === 'fail'
+        ? (outcomeMessage ?? t('dropOutcomeFail'))
+        : importing
+          ? (importingLabel ?? t('importingFiles'))
+          : more
+            ? t('dropAddMore')
+            : invitation;
   const Glyph = outcome === 'ok' ? Check : outcome === 'fail' ? X : more ? Plus : Upload;
   return (
     <div
@@ -119,7 +129,7 @@ export function DropZone({
       role="button"
       tabIndex={disabled ? -1 : 0}
       aria-disabled={disabled}
-      aria-label={spacious ? invitation : `${t('dropAddMore')}. ${invitation}`}
+      aria-label={more ? `${said}. ${invitation}` : said}
       onClick={() => !disabled && chooseFiles()}
       onKeyDown={onKeyDown}
     >
@@ -128,17 +138,7 @@ export function DropZone({
         {importing && !outcome ? <Spinner size="sm" /> : <Glyph strokeWidth={ICON_STROKE} />}
       </span>
       <div>
-        <strong>
-          {outcome === 'ok'
-            ? t('dropOutcomeOk')
-            : outcome === 'fail'
-              ? (outcomeMessage ?? t('dropOutcomeFail'))
-              : importing
-                ? (importingLabel ?? t('importingFiles'))
-                : more
-                  ? t('dropAddMore')
-                  : invitation}
-        </strong>
+        <strong>{said}</strong>
         <span>{formats ?? t('dropFormats')}</span>
       </div>
       {/* The inventory's button keeps the press to itself (React Aria stops the click and the

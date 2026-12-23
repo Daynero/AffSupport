@@ -87,6 +87,7 @@ export function StartScreen({
           title={t('landingEditorDropTitle')}
           formats={t('landingEditorDropFormats')}
           importingLabel={t('landingEditorOpening')}
+          chooseLabel={t('landingEditorChooseZip')}
           secondaryAction={{
             label: t('landingEditorChooseFolder'),
             run: chooseFolder,

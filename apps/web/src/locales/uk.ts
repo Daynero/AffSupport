@@ -6584,6 +6584,7 @@ export const uk: Record<keyof typeof en, string> = {
   landingEditorDropTitle: 'Перетягніть ZIP лендінгу',
   landingEditorDropActive: 'Відпустіть, щоб відкрити лендінг',
   landingEditorDropFormats: 'ZIP-архів або папка',
+  landingEditorChooseZip: 'Обрати ZIP',
   landingEditorChooseFolder: 'Обрати папку',
   landingEditorOpening: 'Відкриваємо лендінг…',
   landingEditorRecent: 'Останні',

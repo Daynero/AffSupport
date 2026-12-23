@@ -30,12 +30,18 @@
 .workspace
   > .add-files-section:not(.is-leaving):has(> .drop-zone.is-spacious)
   + .is-leaving
+  + .settings-panel {
+  margin-top: calc(-1 * var(--space-3) - 1px);
+}
+.workspace > .add-files-section:not(.is-leaving):has(> .drop-zone.is-spacious) + .settings-panel,
+.workspace
+  > .add-files-section:not(.is-leaving):has(> .drop-zone.is-spacious)
+  + .is-leaving
   + .settings-panel,
 .workspace
   > .add-files-section.is-leaving:has(> .drop-zone.is-spacious)
   + .settings-panel
   + .settings-panel.is-leaving {
-  margin-top: calc(-1 * var(--space-3) - 1px);
   border-color: var(--color-border);
   border-top-right-radius: 0;
   border-top-left-radius: 0;
