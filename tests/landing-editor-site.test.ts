@@ -428,13 +428,13 @@ describe('the names of the pages', () => {
   };
 
   it('follow their <title> and fall back to what the landing came with', () => {
-    const state = editBlock(emptyLandingState('uk'), titled.blocks[0]!, 'uk', 'Питання');
+    const state = editBlock(emptyLandingState(), titled.blocks[0]!, 'uk', 'Питання');
     expect(pagesNow(state, titled.pages, titled.blocks, 'uk').map(one => one.title)).toEqual([
       'Питання',
       'b.html'
     ]);
     expect(
-      pagesNow(emptyLandingState('uk'), titled.pages, titled.blocks, 'uk').map(one => one.title)
+      pagesNow(emptyLandingState(), titled.pages, titled.blocks, 'uk').map(one => one.title)
     ).toEqual(['Відгуки & поради', 'b.html']);
   });
 });
