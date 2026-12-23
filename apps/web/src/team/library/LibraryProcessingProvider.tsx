@@ -40,7 +40,7 @@ import {
 } from './process-library-contract';
 
 const HEARTBEAT_MS = 25_000;
-/** How long the space keeps a job for this computer after an answered heartbeat. */
+/** How long the space keeps a job for this computer after a claim or an answered heartbeat. */
 const LEASE_MS = 90_000;
 /** How long the next job is asked for while the space does not answer, and how often. */
 const SERVER_WAIT_MS = 60_000;
@@ -528,6 +528,9 @@ export function LibraryProcessingProvider({
      * Only after a claim, so a queue that is truly empty ends at once.
      */
     let claimedSinceQueue = 0;
+    /* A claim whose answer was lost may have taken a file: nobody works on it, and the space
+       says NO_WORK about it until its lease runs out. The batch is not over before that. */
+    let unheardUntil: number | null = null;
     // Only a link this batch has had is worth waiting for.
     const linkedAtStart = availability.current === 'ready';
     const requeueDrifted = async (): Promise<number> => {
@@ -538,6 +541,19 @@ export function LibraryProcessingProvider({
         return (created?.transcription ?? 0) + (created?.landingOptimization ?? 0);
       } catch {
         return 0;
+      }
+    };
+    /** False when the batch was stopped or its space left meanwhile. */
+    const pause = async (ms: number, signal: AbortSignal): Promise<boolean> => {
+      const until = Date.now() + ms;
+      control.current.awaitingLink = true;
+      try {
+        while (Date.now() < until) await agentLinkOr(until - Date.now(), signal);
+        return !control.current.stopped;
+      } catch {
+        return false;
+      } finally {
+        control.current.awaitingLink = false;
       }
     };
     for (;;) {
@@ -570,26 +586,25 @@ export function LibraryProcessingProvider({
             interfaceLanguage: language,
             ...(sources.length > 0 ? { sourceMaterialIds: sources } : {})
           });
-        // A claim that landed unheard only holds its file until that lease runs out.
         const askUntil = Date.now() + SERVER_WAIT_MS;
         for (;;) {
           try {
             job = await claim();
             break;
           } catch (error) {
-            if (!unanswered(error) || Date.now() >= askUntil) throw error;
+            if (!unanswered(error)) throw error;
+            unheardUntil = Date.now() + LEASE_MS;
+            if (Date.now() >= askUntil) throw error;
           }
-          control.current.awaitingLink = true;
-          try {
-            await agentLinkOr(SERVER_ASK_MS, wait.signal);
-          } catch {
-            return;
-          } finally {
-            control.current.awaitingLink = false;
-          }
-          if (control.current.stopped) return;
+          if (!(await pause(SERVER_ASK_MS, wait.signal))) return;
         }
       } catch (error) {
+        if (safeErrorCode(error) === 'NO_WORK' && unheardUntil !== null) {
+          const left = unheardUntil - Date.now();
+          unheardUntil = null;
+          if (!(await pause(left, wait.signal))) return;
+          continue;
+        }
         if (safeErrorCode(error) === 'NO_WORK' && claimedSinceQueue > 0) {
           claimedSinceQueue = 0;
           const requeued = await requeueDrifted();
@@ -650,14 +665,22 @@ export function LibraryProcessingProvider({
           job.kind === 'landing_optimization'
             ? (toolContracts.landingOptimizer ?? 0)
             : (toolContracts.transcription ?? 0);
-        await client.heartbeatLibraryJob({
-          teamId,
-          attemptId: job.attemptId,
-          agentInstanceId: instanceId,
-          leaseToken: job.leaseToken,
-          progress: 5,
-          stage: 'preparing'
-        });
+        /* Counted from when the last answered heartbeat was sent: the space may have counted
+           from any moment after that, and never from an earlier one. */
+        let leaseUntil = 0;
+        const beat = async (progress: number, stage: 'preparing' | 'processing') => {
+          const asked = Date.now();
+          await client.heartbeatLibraryJob({
+            teamId,
+            attemptId: job.attemptId,
+            agentInstanceId: instanceId,
+            leaseToken: job.leaseToken,
+            progress,
+            stage
+          });
+          leaseUntil = Math.max(leaseUntil, asked + LEASE_MS);
+        };
+        await beat(5, 'preparing');
         const resultName = outputName(job, context);
         let started: Awaited<ReturnType<ProcessLibraryClient['startProcess']>>;
         try {
@@ -724,26 +747,13 @@ export function LibraryProcessingProvider({
         let leaseLost = false;
         /* A space that did not answer has not taken the lease away: the work goes on for as
            long as the last answered heartbeat holds it. */
-        let leaseUntil = Date.now() + LEASE_MS;
         heartbeat = window.setInterval(() => {
-          void client
-            .heartbeatLibraryJob({
-              teamId,
-              attemptId: job.attemptId,
-              agentInstanceId: instanceId,
-              leaseToken: job.leaseToken,
-              progress: 35,
-              stage: 'processing'
-            })
-            .then(() => {
-              leaseUntil = Date.now() + LEASE_MS;
-            })
-            .catch((error: unknown) => {
-              if (unanswered(error) && Date.now() + HEARTBEAT_MS < leaseUntil) return;
-              leaseLost = true;
-              void agent.cancel(job.attemptId).catch(() => undefined);
-              wait.abort(new Error('WRONG_STATE'));
-            });
+          void beat(35, 'processing').catch((error: unknown) => {
+            if (unanswered(error) && Date.now() + HEARTBEAT_MS < leaseUntil) return;
+            leaseLost = true;
+            void agent.cancel(job.attemptId).catch(() => undefined);
+            wait.abort(new Error('WRONG_STATE'));
+          });
         }, HEARTBEAT_MS);
         const request: Parameters<ProcessLibraryAgent['process']>[0] = {
           operationId,

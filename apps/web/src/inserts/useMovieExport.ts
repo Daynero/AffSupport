@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BurnedCaptions } from '@video-compressor/shared';
 import { request, requestBody } from '../api/client';
-import { isLinkBreak, overLink } from '../api/over-link';
+import { isLinkBreak, OVER_LINK_WAIT_MS, overLink } from '../api/over-link';
 import { spaceStorageApi } from '../api/space-storage';
 import { teamApi } from '../api/team';
 import { useToasts } from '../components/toast';
@@ -103,14 +103,41 @@ const LET_GO_MS = 15_000;
 
 /** Stops a job made on this computer once Soty is back, and waits until it has let go of it. */
 async function stopLocal(url: string, signal?: AbortSignal): Promise<void> {
-  await overLink(() => requestBody(url + '/cancel', {}), { signal });
-  const until = Date.now() + LET_GO_MS;
-  while (!signal?.aborted && Date.now() < until) {
-    // Gone, or not there at all: a 404 ends the wait as well as an end does.
-    const { state } = await request<{ state: string }>(url);
-    if (state !== 'running') return;
-    await new Promise(resolve => setTimeout(resolve, 300));
+  // One end for the whole of it: a Soty that takes the request and never answers would
+  // otherwise hold every export behind this one.
+  const bound = new AbortController();
+  const end = () => bound.abort();
+  signal?.addEventListener('abort', end, { once: true });
+  let timer = setTimeout(end, OVER_LINK_WAIT_MS);
+  try {
+    await overLink(() => requestBody(url + '/cancel', {}, 'POST', bound.signal), {
+      signal: bound.signal
+    });
+    clearTimeout(timer);
+    timer = setTimeout(end, LET_GO_MS);
+    while (!bound.signal.aborted) {
+      // Gone, or not there at all: a 404 ends the wait as well as an end does.
+      const { state } = await request<{ state: string }>(url, 'GET', bound.signal);
+      if (state !== 'running') return;
+      await new Promise(resolve => setTimeout(resolve, 300));
+    }
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', end);
   }
+}
+
+/** Waits for `work`, or for the person to stop: rejects with the signal's reason. */
+function orStopped(work: Promise<unknown>, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
+    const stop = () => reject(signal.reason);
+    signal.addEventListener('abort', stop, { once: true });
+    void work.finally(() => {
+      signal.removeEventListener('abort', stop);
+      resolve();
+    });
+  });
 }
 
 interface Waiting {
@@ -350,8 +377,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
       const used = exportUses({ placements, hook, music, now: Date.now() });
 
       if (item.target === 'local') {
-        await letGo.current;
-        controller.signal.throwIfAborted();
+        await orStopped(letGo.current, controller.signal);
         const source = await teamApi.requestDownload(now.teamId, voice.id, 'agent');
         if (source.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
         controller.signal.throwIfAborted();
@@ -364,6 +390,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
               // agent remembers what it made, but would make it once more if it were told to.
               if (sent && (await agentHas(url))) return;
               const options = sent ? await again() : run;
+              controller.signal.throwIfAborted();
               sent = true;
               await requestBody(url, {
                 source: {
@@ -377,9 +404,11 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
             },
             { signal: controller.signal }
           );
+          // Stopped while it was being handed over: Soty has it, and is told to stop.
+          if (mounted.current) controller.signal.throwIfAborted();
         } catch (caught) {
           if (controller.signal.aborted && mounted.current) {
-            // Stopped while Soty was away: it may have the job, so it is told when it is back.
+            // It may have the job, also when it is away now: it is told as soon as it is there.
             letGo.current = stopLocal(url, lifetime.current?.signal).catch(() => undefined);
             throw caught;
           }
@@ -416,8 +445,9 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
       const handOver = async () => {
         // Handed over again after a break, under the same id: a run the agent still has is
         // refused (`WRONG_STATE`), and one that has ended is not made a second time.
-        if (sent && (await ended(active))) throw new Error('WRONG_STATE');
+        // Asked last: the captions take their time, and the run may end while they go up.
         const options = sent ? await again() : run;
+        if (sent && (await ended(active))) throw new Error('WRONG_STATE');
         sent = true;
         return handOverRender(started, options);
       };

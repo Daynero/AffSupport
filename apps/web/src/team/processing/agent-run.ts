@@ -91,6 +91,8 @@ async function followRun<T>({
   let lost: unknown = null;
   /** Soty has shown this job to the page at least once. */
   let seen = false;
+  /** Soty said the job is done; it may restart after that and no longer say so. */
+  let finished = false;
   /** Since when nobody has been able to say where the job is. */
   let doubtSince: number | null = null;
   let askedServerAt = 0;
@@ -127,6 +129,7 @@ async function followRun<T>({
         pause = Math.min(SLOW_LOOK_MS, pause + 1_000);
         continue;
       }
+      if (run?.state === 'succeeded') finished = true;
       if (run?.state === 'failed') throw new Error(run.errorCode ?? 'PROCESS_FAILED');
       // Soty restores a job its own shutdown cut off as "canceled". Nobody stopped that one:
       // it is a lost job, and is reported as such below.
@@ -140,17 +143,17 @@ async function followRun<T>({
       let answer: Verdict<T> = { kind: 'unknown' };
       if (agent || Date.now() - askedServerAt >= SERVER_ASK_MS) {
         askedServerAt = Date.now();
-        answer = await verdict(run?.state === 'succeeded');
+        answer = await verdict(finished);
         stopIfAborted(signal);
       }
       if (answer.kind === 'done') return answer.result;
       if (answer.kind === 'over') throw answer.error;
 
       doubtSince ??= Date.now();
-      const patience = run?.state === 'succeeded' ? Math.max(waitMs, FINISHED_WAIT_MS) : waitMs;
+      const patience = finished ? Math.max(waitMs, FINISHED_WAIT_MS) : waitMs;
       if (Date.now() - doubtSince >= patience) throw lost;
       // Only an answer from both sides decides between "never arrived" and "lost".
-      if (!agent || answer.kind === 'unknown' || run?.state === 'succeeded') continue;
+      if (!agent || answer.kind === 'unknown' || finished) continue;
       if (!restarted && !seen) break;
       if (restarted) {
         if (seen || run || lasted >= AT_THE_DOOR_MS) throw lost;

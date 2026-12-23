@@ -998,12 +998,58 @@ describe('useMovieExport', () => {
     await act(() => sleep(0));
     act(() => result.current.exporting.running?.cancel?.());
     const first = mocks.local.mock.calls[0]![0] as string;
-    await waitFor(() => expect(mocks.local).toHaveBeenCalledWith(first + '/cancel', {}));
+    await waitFor(() => expect(mocks.local).toHaveBeenCalledTimes(2));
+    expect(mocks.local.mock.calls[1]![0]).toBe(first + '/cancel');
     await act(() => sleep(100));
     expect(mocks.local).toHaveBeenCalledTimes(2);
     running = false;
     await waitFor(() => expect(mocks.local).toHaveBeenCalledTimes(3), { timeout: 3000 });
     expect(mocks.local.mock.calls[2]![0]).not.toBe(first);
+  });
+
+  it('does not send an export stopped while its captions went up again', async () => {
+    let up = (_: string) => {};
+    mocks.captions
+      .mockResolvedValueOnce('captions-1')
+      .mockImplementationOnce(() => new Promise(resolve => (up = resolve)));
+    mocks.asked.mockImplementation(async (url: string) => {
+      if (url === '/api/inserts/folder') return { folder: null };
+      throw Object.assign(new Error('NOT_FOUND'), { status: 404 });
+    });
+    mocks.local.mockRejectedValueOnce(new Error('CONNECTION_FAILED')).mockResolvedValue({});
+    const { result } = harness();
+    act(() => result.current.exporting.setTarget('local'));
+    act(() => result.current.exporting.start([0]));
+    await waitFor(() => expect(mocks.local).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    await linkBack();
+    await waitFor(() => expect(mocks.captions).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    act(() => result.current.exporting.running?.cancel?.());
+    await act(async () => up('captions-2'));
+    await waitFor(() => expect(result.current.exporting.running).toBeNull(), { timeout: 3000 });
+    const first = mocks.local.mock.calls[0]![0] as string;
+    expect(mocks.local.mock.calls.filter(([url]) => url === first)).toHaveLength(1);
+    expect(result.current.ledger.job).toBeNull();
+  });
+
+  it('can stop the one that waits for Soty to let go of the last', async () => {
+    mocks.asked.mockImplementation((url: string) =>
+      url === '/api/inserts/folder'
+        ? Promise.resolve({ folder: null })
+        : // Soty took the question and never answers it.
+          new Promise(() => undefined)
+    );
+    mocks.local.mockRejectedValueOnce(new Error('CONNECTION_FAILED')).mockResolvedValue({});
+    const { result } = harness();
+    act(() => result.current.exporting.setTarget('local'));
+    act(() => result.current.exporting.start([0, 1]));
+    await waitFor(() => expect(mocks.local).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    await act(() => sleep(0));
+    act(() => result.current.exporting.running?.cancel?.());
+    await waitFor(() => expect(mocks.local).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    await act(() => sleep(50));
+    act(() => result.current.exporting.running?.cancel?.());
+    await waitFor(() => expect(result.current.exporting.running).toBeNull(), { timeout: 3000 });
+    expect(mocks.local).toHaveBeenCalledTimes(2);
   });
 
   it('hands a job in the space over again under the same operation, and not one that ended', async () => {

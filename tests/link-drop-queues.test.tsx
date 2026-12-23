@@ -232,6 +232,19 @@ describe('one job followed through a break', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  it('still knows the job was done when Soty goes away after saying so', async () => {
+    send.mockRejectedValueOnce(broken());
+    look.mockResolvedValueOnce(at({ state: 'succeeded', errorCode: null }));
+    look.mockResolvedValue({ startedAt: Date.now() + 60_000, run: null });
+    mocks.read.mockRejectedValue(new Error('TEAM_TRANSPORT_UNAVAILABLE'));
+    const result = follow();
+    await vi.advanceTimersByTimeAsync(3 * 60_000);
+    mocks.read.mockResolvedValue(operation('succeeded', 'result'));
+    await vi.advanceTimersByTimeAsync(6_000);
+    await expect(result).resolves.toMatchObject({ materialId: 'result' });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it('gives up on a Soty that does not come back', async () => {
     send.mockRejectedValue(broken());
     look.mockRejectedValue(broken());
@@ -565,7 +578,32 @@ describe('the library batch', () => {
     const process = vi.fn().mockResolvedValueOnce(made('op-1'));
     const { batch } = await startBatch(client, process);
     await advance(6_000);
+    expect(process).toHaveBeenCalledTimes(1);
+    // The unanswered claim may have taken another one: the end is not said before its lease is.
+    expect(batch.current!.outcome).toBeNull();
+    await advance(95_000);
     expect(batch.current!.outcome).toMatchObject({ kind: 'complete', done: 1, failed: 0 });
+  });
+
+  it('does the file a claim took when its answer was lost', async () => {
+    const client = makeClient(1);
+    const claim = client.claimLibraryJob.getMockImplementation()!;
+    let takenAt = 0;
+    client.claimLibraryJob.mockImplementation(async () => {
+      if (takenAt === 0) {
+        takenAt = Date.now();
+        throw silent();
+      }
+      if (Date.now() < takenAt + 90_000) throw new Error('NO_WORK');
+      return claim();
+    });
+    const process = vi.fn().mockResolvedValueOnce(made('op-1'));
+    const { batch } = await startBatch(client, process);
+    await advance(30_000);
+    expect(batch.current!.outcome).toBeNull();
+    await advance(70_000);
+    expect(batch.current!.outcome).toMatchObject({ kind: 'complete', done: 1, failed: 0 });
+    expect(process).toHaveBeenCalledTimes(1);
   });
 
   it('fails a file Soty really refused and goes on, as before', async () => {
