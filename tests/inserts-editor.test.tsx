@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InsertPlacement } from '@video-compressor/shared';
@@ -115,6 +115,8 @@ function made(over: Partial<InsertsProjectData> = {}): InsertsProjectData {
   return {
     ...blankData(RECIPE),
     composed: composeKey(RECIPE),
+    // Without the answer that was paid for, the editor offers to compose again.
+    answer: { themes: [], wish: [], without: [] },
     voice: { id: 'voice', contentId: null, fromTranscript: false, analysis },
     facts: [fact('voice', 40_000), ...CLIPS],
     docs: [doc, doc],
@@ -207,6 +209,9 @@ describe('the editor of auto inserts', () => {
 
   it('has no step to compose while the montage is made from this very recipe', async () => {
     await open(made());
+    // Until the clips are read there is nothing to offer, whatever the recipe says.
+    await waitFor(() => expect(mocks.folder).toHaveBeenCalled(), { timeout: 5_000 });
+    await act(async () => {});
     expect(screen.queryByRole('button', { name: /^Compose/u })).toBeNull();
   });
 
