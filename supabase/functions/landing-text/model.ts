@@ -488,6 +488,7 @@ export function readFormsAnswer(
 ): Record<string, LandingEntityForms> | null {
   const list = record(answer).languages;
   const result: Record<string, LandingEntityForms> = {};
+  let thrown = false;
   for (const item of Array.isArray(list) ? list : []) {
     const raw = record(item);
     const code = languageCode(raw.code);
@@ -496,6 +497,7 @@ export function readFormsAnswer(
     if ((ask.person && !person) || (ask.product && !product)) continue;
     const mine = person && ofTyped(ask.person!, person.forms, person.short);
     const goods = product && ofTyped(ask.product!, product.forms, {});
+    if ((person && !mine) || (product && !goods)) thrown = true;
     // A language whose cases were thrown away still stands, without them: the name goes in there
     // as it was typed, and the page says that there are no cases.
     result[code] = {
@@ -503,7 +505,12 @@ export function readFormsAnswer(
       ...(goods ? { product: { forms: goods.forms } } : {})
     };
   }
-  return Object.keys(result).length * 2 < ask.languages.length ? null : result;
+  if (Object.keys(result).length * 2 < ask.languages.length) return null;
+  // Cases of another word, and none of this one anywhere: nothing to pay for.
+  const cased = Object.values(result)
+    .flatMap(({ person, product }) => [person, product])
+    .some(one => one && Object.keys(one.forms).length > 1);
+  return thrown && !cased ? null : result;
 }
 
 // ---- The question as the model gets it ----

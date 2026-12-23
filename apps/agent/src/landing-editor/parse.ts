@@ -457,9 +457,9 @@ export function parsePage(
       const key = attribute(element, 'property') ?? attribute(element, 'name') ?? '';
       const value = attribute(element, 'content') ?? '';
       const described = (attribute(element, 'name') ?? '').toLowerCase() === 'description';
-      // An address is not words, though the product's name may stand in it.
-      // From the root, or a path with no space in it.
-      const address = SCHEME.test(value) || /^\s*(?:\/|\S*\/\S*\s*$)/u.test(value);
+      // An address is not words, though the product's name may stand in it: the web's, one from
+      // the root, or a path with no space in it. «Detoxin: …» is a title, not a scheme.
+      const address = /^\s*(?:(?:https?|data):|\/|\S*\/\S*\s*$)/iu.test(value);
       if (/^(?:og|twitter):/iu.test(key) && !described && !address) keep('content');
     }
     if (tagName === 'noscript' || tagName === 'template') {

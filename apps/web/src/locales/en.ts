@@ -6756,6 +6756,8 @@ export const en = {
     'The saved project in “{name}” is damaged and could not be read. A new one is open; the old folder is untouched.',
   landingEditorPartial:
     'Not everything was read: some texts, pictures or links are not in the editor. They stay as they were in the finished landing.',
+  landingEditorLost:
+    'Some of your changes found no place in the landing, so they are not here or in the finished landing. The project keeps them.',
   landingEditorScriptsOff:
     'Scripts from other sites are off in the preview. They work in the downloaded landing.',
   landingEditorLink: 'Link',

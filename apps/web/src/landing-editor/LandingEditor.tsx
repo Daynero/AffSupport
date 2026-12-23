@@ -142,6 +142,7 @@ export function LandingEditor({
         sticky: true
       });
     if (view.partial) push({ tone: 'info', text: t('landingEditorPartial'), sticky: true });
+    if (view.lost) push({ tone: 'info', text: t('landingEditorLost'), sticky: true });
   }, [push, t, view]);
   const project = useProject(view, code => reportSaveFailure(code, flow), setServed);
   const { state, boxes, files, change, current, addBoxes, addFile, settle, undo, redo, flush } =
@@ -474,7 +475,7 @@ export function LandingEditor({
           color="warning"
           className="landing-editor-alert"
           title={t(update ? 'toolRunsInSotyUpdate' : 'linkConnectSoty')}
-          action={update ?? <ReconnectAction surface="landing_optimizer" size="sm" />}
+          action={update || <ReconnectAction surface="landing_optimizer" size="sm" />}
         />
       ) : (
         project.failure !== null && (

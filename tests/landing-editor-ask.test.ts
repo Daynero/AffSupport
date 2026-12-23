@@ -440,8 +440,15 @@ describe('forms of a new name', () => {
       { ...ask, languages: ['uk'] },
       { languages: [one('uk', { n: 'Мария Шевчук', g: 'Марии Шевчук' }, { n: 'Мария' })] }
     );
-    // The language counts as answered, without cases of another word.
-    expect(other).toEqual({ uk: {} });
+    // Cases of another word and none of this one: not an answer, so the cells go back.
+    expect(other).toBeNull();
+    // Where one language has its cases, the other one stands without them.
+    const half = readFormsAnswer(
+      { ...ask, languages: ['uk', 'pl'] },
+      { languages: [languages[0]!, one('pl', { n: 'Мария Шевчук', g: 'Марии Шевчук' })] }
+    );
+    expect(Object.keys(half!.uk!.person!.forms)).toEqual(['n', 'g']);
+    expect(half!.pl).toEqual({});
     expect(readFormsAnswer(ask, { languages: languages.slice(0, 1) })).toBeNull();
   });
 

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import {
   emptyLandingState,
+  isLandingLanguage,
   LANDING_PROJECT_VERSION,
   LANDING_UNKNOWN_LANGUAGE,
   readLandingBoxes,
@@ -151,6 +152,22 @@ function readMediaFiles(value: unknown): Record<string, LandingMediaFile> {
 const isObject = (value: unknown): value is object =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** A language is a key of an object: `__proto__` from a stranger's file would reach them all. */
+function readKeptBlock(one: object): KeptBlock {
+  const { template, translations, edits } = one as Partial<Record<keyof KeptBlock, unknown>>;
+  const texts = (all: unknown) =>
+    Object.fromEntries(
+      Object.entries(isObject(all) ? all : {}).filter(
+        ([language, text]) => isLandingLanguage(language) && typeof text === 'string'
+      )
+    ) as Record<string, string>;
+  return {
+    ...(typeof template === 'string' ? { template } : {}),
+    ...(translations === undefined ? {} : { translations: texts(translations) }),
+    ...(edits === undefined ? {} : { edits: texts(edits) })
+  };
+}
+
 /** Only the shape: what of it goes back into the state is checked there, like the rest. */
 function readLost(value: unknown): LostWork {
   const part = <T>(all: unknown, fits: (one: unknown) => boolean) =>
@@ -159,7 +176,12 @@ function readLost(value: unknown): LostWork {
     ) as Record<string, T>;
   const { blocks, media, links } = (isObject(value) ? value : {}) as Partial<LostWork>;
   return {
-    blocks: part<KeptBlock>(blocks, isObject),
+    blocks: Object.fromEntries(
+      Object.entries(part<object>(blocks, isObject)).map(([name, one]) => [
+        name,
+        readKeptBlock(one)
+      ])
+    ),
     media: part<KeptMedia>(media, isObject),
     links: part<string>(links, one => typeof one === 'string')
   };
@@ -412,6 +434,12 @@ function followLanding(file: ProjectFile, landing: Landing): ProjectFile | null 
   };
 }
 
+/** Whether something a person made waits for a piece; a model's look at a picture is not that. */
+const lostWork = ({ blocks, media, links }: LostWork) =>
+  Object.keys(blocks).length > 0 ||
+  Object.keys(links).length > 0 ||
+  Object.values(media).some(one => one.change);
+
 /** A state may name only what this landing has: an export must not meet a stranger. */
 function fitsLanding(
   landing: Landing,
@@ -524,7 +552,7 @@ export class LandingProject {
   }
 
   view(): LandingProjectView {
-    const { id, revision, name, boxes, files, state, renamed, damaged } = this.file;
+    const { id, revision, name, boxes, files, state, renamed, damaged, lost } = this.file;
     const { pages, links, blocks, media } = this.landing;
     return {
       id,
@@ -545,6 +573,7 @@ export class LandingProject {
       blocks,
       media,
       ...(this.landing.partial ? { partial: true as const } : {}),
+      ...(lost && lostWork(lost) ? { lost: true as const } : {}),
       ...(renamed?.length ? { renamed } : {}),
       ...(this.landing.hidden.length ? { hidden: this.landing.hidden } : {}),
       // Said until the person starts on the new one.

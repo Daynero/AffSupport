@@ -94,7 +94,6 @@ export function placeNames(entries: readonly string[][]): Placed {
   return { places, renamed, names };
 }
 
-const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 /** As the bytes of a UTF-8 file, one character for each. */
 const bytes = (text: string) => Buffer.from(text, 'utf8').toString('latin1');
 
@@ -113,6 +112,56 @@ function spellings(old: string, name: string): [string, string][] {
   ]);
 }
 
+/** What may stand before a name, and after it. */
+const STARTS = /[/"'(=\s,>`]/g;
+/** A name with no sign of being one (`photo.`) is looked for only where an address begins. */
+const OPENS = /[/"'(=]/;
+const ENDS = /[/"'`)?#,<>&\\ \t\r\n]/;
+/** Where the address a name stands in may have begun. */
+const BREAKS = /["'`\s<>]|url\(/;
+/** An address of another site: with a scheme, or from `//` on. */
+const ELSEWHERE = /:\/\/|(?:^|[=(,;])\/\//;
+const MAX_ADDRESS_CHARS = 4096;
+
+interface Name {
+  to: string;
+  plain: boolean;
+  /** `aux`, `con`: a word or a class too, and a folder of that name only beside a slash. */
+  reserved: boolean;
+}
+
+/**
+ * The text with the landing's own files under their new names; `lengths` are those of the old
+ * ones, the longest first, since one spelling may begin another. One look at each place a name may
+ * start: a mirrored landing has hundreds of them, too many to search for one by one.
+ */
+function retold(text: string, all: ReadonlyMap<string, Name>, lengths: readonly number[]): string {
+  let out = '';
+  let done = 0;
+  const tryAt = (at: number) => {
+    if (at < done) return;
+    const before = text.charAt(at - 1);
+    for (const length of lengths) {
+      const end = at + length;
+      const after = text.charAt(end);
+      if (end > text.length || (after && !ENDS.test(after))) continue;
+      const found = all.get(text.slice(at, end));
+      if (!found) continue;
+      if (found.plain && before && !OPENS.test(before)) continue;
+      if (found.reserved && before !== '/' && after !== '/') continue;
+      // `https://fonts.example/css?family=a` is not the landing's file, whatever it ends with.
+      const head = text.slice(Math.max(0, at - MAX_ADDRESS_CHARS), at).replaceAll('\\/', '/');
+      if (ELSEWHERE.test(head.split(BREAKS).at(-1)!)) return;
+      out += text.slice(done, at) + found.to;
+      done = end;
+      return;
+    }
+  };
+  tryAt(0);
+  for (const { index } of text.matchAll(STARTS)) tryAt(index + 1);
+  return done ? out + text.slice(done) : text;
+}
+
 /**
  * Puts the new names into the landing's texts. Every other byte stays as it was, whatever the
  * encoding of the file is.
@@ -122,32 +171,20 @@ export async function tellNames(
   names: ReadonlyMap<string, string>
 ): Promise<void> {
   if (!names.size) return;
-  const all = new Map<string, string>();
-  /** The longest first: one spelling may begin another. */
-  const patterns: { from: string; before: string }[] = [];
+  const all = new Map<string, Name>();
   for (const [old, name] of names) {
-    // A name with no sign of being one (`photo.`) is looked for only where an address begins.
     const plain = old.search(BAD) < 0 && !KNOWN.test(old);
+    const reserved = plain && !old.includes('.') && RESERVED.test(old);
     for (const [from, to] of spellings(old, name)) {
       const key = bytes(from);
-      if (all.has(key)) continue;
-      all.set(key, bytes(to));
-      patterns.push({ from: key, before: plain ? '[/"\'(=]' : '[/"\'(=\\s,>`]' });
+      if (!all.has(key)) all.set(key, { to: bytes(to), plain, reserved });
     }
   }
-  const pattern = new RegExp(
-    patterns
-      .sort((a, b) => b.from.length - a.from.length)
-      .map(
-        ({ from, before }) => `(?<=^|${before})${escaped(from)}(?=$|[/"'\`)?#,<>&\\\\ \\t\\r\\n])`
-      )
-      .join('|'),
-    'g'
-  );
+  const lengths = [...new Set([...all.keys()].map(key => key.length))].sort((a, b) => b - a);
   for (const { file, size } of files) {
     if (!TEXT.test(file) || size > MAX_TEXT_BYTES) continue;
     const text = await readFile(file, 'latin1');
-    const told = text.replace(pattern, found => all.get(found) ?? found);
+    const told = retold(text, all, lengths);
     if (told !== text) await writeFile(file, told, 'latin1');
   }
 }

@@ -827,6 +827,8 @@ describe('work on a piece that a new reading does not find', () => {
     const without = await opener().openRecent(id);
     expect(without.view().state).toEqual(emptyLandingState());
     expect(without.view().boxes).toEqual({});
+    // The person is told that some of their changes are not on the page now.
+    expect(without.view().lost).toBe(true);
     // The landing's language is found out while the work waits; saving does not drop it.
     const spanish = { ...emptyLandingState(), language: 'es', languages: ['es'] };
     await without.save({ revision: 1, state: spanish });
@@ -841,10 +843,35 @@ describe('work on a piece that a new reading does not find', () => {
       edits: { es: { [block]: 'Mine' } }
     });
     expect(again.view().boxes).toEqual(boxes);
+    expect(again.view().lost).toBeUndefined();
     const written = JSON.parse(await readFile(path.join(folder, 'project.json'), 'utf8')) as {
       lost: unknown;
     };
     expect(written.lost).toEqual({ blocks: {}, media: {}, links: {} });
+  });
+});
+
+describe('a project somebody handed over', () => {
+  it('cannot write into every other landing through a language that is no language', async () => {
+    const from = await writeLandingFolder(path.join(root, 'site'), { 'index.html': '<p>One</p>' });
+    const first = await opener().open({ name: 'site', kind: 'folder', path: from, beside: root });
+    const { id, folder } = first;
+    const [block] = first.view().blocks;
+    await opener().close(id);
+
+    const written = path.join(folder, 'project.json');
+    const project = JSON.parse(await readFile(written, 'utf8')) as Record<string, unknown>;
+    const texts = JSON.parse('{"__proto__":"A stranger\'s","es":"Mine","fr":7}') as object;
+    project.blocks = [];
+    project.lost = {
+      blocks: { '0 ["index.html","One",null]': { edits: texts, translations: texts } }
+    };
+    await writeFile(written, JSON.stringify(project));
+
+    const again = await opener().openRecent(id);
+    expect(({} as Record<string, unknown>)[block!.id]).toBeUndefined();
+    expect(again.view().state.edits).toEqual({ es: { [block!.id]: 'Mine' } });
+    expect(again.view().state.translations).toEqual({ es: { [block!.id]: 'Mine' } });
   });
 });
 

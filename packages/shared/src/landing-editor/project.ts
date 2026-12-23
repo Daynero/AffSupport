@@ -43,6 +43,8 @@ export interface LandingProjectView {
    * than a project holds. What is missing stays in the export as it was.
    */
   partial?: true;
+  /** Some of the person's changes found no piece in this reading; the project keeps them. */
+  lost?: true;
   /** Files of the archive that could not keep their names, under new ones now. */
   renamed?: { from: string; to: string }[];
   /** An earlier project of this name could not be read: its folder, left where it is. */

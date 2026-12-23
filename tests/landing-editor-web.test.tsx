@@ -50,6 +50,13 @@ vi.mock('../apps/web/src/AgentContext', () => ({
     connectedOnce: true,
     capabilities: ['landing-editor-v1'],
     releaseBlocked: false
+  }),
+  // The one «Reconnect» button asks for it.
+  useOptionalAgent: () => ({
+    attempt: null,
+    connection: 'disconnected',
+    reason: null,
+    reconnect: vi.fn()
   })
 }));
 vi.mock('../apps/web/src/landing-editor/pictures', async importOriginal => ({
@@ -65,6 +72,7 @@ vi.mock('../apps/web/src/studio/ai/paidStep', async importOriginal => ({
   askPaid: (...args: unknown[]) => mocks.ask(...args)
 }));
 
+import { ToastProvider } from '../apps/web/src/components/toast';
 import { LandingEditor } from '../apps/web/src/landing-editor/LandingEditor';
 import LandingEditorPage from '../apps/web/src/landing-editor/LandingEditorPage';
 import { FrameDiff, pageUrl, takeFrameMessage } from '../apps/web/src/landing-editor/frame';
@@ -745,6 +753,40 @@ describe('a small picture and a narrow window', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('what of the person’s work found no place', () => {
+  it('is said once when the landing opens', async () => {
+    render(
+      <ToastProvider>
+        <LandingEditor
+          view={{ ...projectView(analysed()), lost: true }}
+          flow="11111111-1111-4111-8111-111111111111"
+          connected
+          onLeave={vi.fn()}
+          onReload={vi.fn()}
+        />
+      </ToastProvider>
+    );
+    expect(await screen.findByText(word('landingEditorLost'))).toBeTruthy();
+    expect(screen.getAllByText(word('landingEditorLost'))).toHaveLength(1);
+  });
+});
+
+describe('Soty gone while a landing is open', () => {
+  it('has the button to connect it again, where there is nothing to update', () => {
+    render(
+      <LandingEditor
+        view={projectView(analysed())}
+        flow="11111111-1111-4111-8111-111111111111"
+        connected={false}
+        update={false}
+        onLeave={vi.fn()}
+        onReload={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('button', { name: word('linkReconnect') })).toBeTruthy();
   });
 });
 

@@ -95,6 +95,37 @@ describe('a new name and price where no block is', () => {
     expect(made).toBe(page('Slim &amp; Co', '199 zł'));
   });
 
+  it('renames a title that begins like «Name: …», and leaves what is an address', async () => {
+    const head = (name: string) =>
+      '<meta charset="utf-8">' +
+      `<meta property="og:title" content="${name}: a natural way">` +
+      '<meta property="og:image" content="https://cdn.example.com/Detoxin">' +
+      '<meta name="twitter:app:url:iphone" content="app://Detoxin">';
+    const landing = await read({ 'index.html': `${head('Detoxin')}<p>One</p>` });
+    expect(build(landing, state()).texts.get('index.html')).toBe(
+      `${head('Slim &amp; Co')}<p>One</p>`
+    );
+  });
+
+  it('reads a sum with its thousands whole, however either side writes it', () => {
+    const field = (name: string, value: string) => ({ page: 'index.html', name, value });
+    const hidden = [
+      field('price', '1149'),
+      field('spaced', '1 149'),
+      field('cents', '39.99'),
+      field('dotted', '12.900,00'),
+      field('quantity', '1'),
+      field('thousands', '12')
+    ];
+    const names = (found: string) =>
+      hiddenWithOldWords({ ...state().entities, price: entity(found, '5') }, hidden).map(
+        one => one.name
+      );
+    expect(names('1\u00a0149 zł')).toEqual(['price', 'spaced']);
+    expect(names('39,99 €')).toEqual(['cents']);
+    expect(names('12 900 Ft')).toEqual(['dotted']);
+  });
+
   it('leaves hidden fields, and says which of them still hold the old words', async () => {
     const landing = await read({ 'index.html': page('Detoxin', '149 zł') });
     expect(hiddenWithOldWords(state().entities, landing.hidden).map(one => one.name)).toEqual([
