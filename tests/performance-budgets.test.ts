@@ -324,6 +324,20 @@ const FEATURE_093_FIRST_SCREEN_ALLOWANCE = 9_100;
 // must live in tokens.css — index.css 14 338 -> 14 566 B, +228 B. The entry chunk is unchanged.
 const FEATURE_HOLIDAY_LAZY_ALLOWANCE = 4_800;
 const FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE = 1_150;
+// ui-stability (the owner's thirteen notes on jumps and flicker), 2026-12-23. MEASURED in CI, two
+// builds side by side, gzip: line 4424a12f8 against 23867f7df merged into it, shared/existing
+// 1 728 154 -> 1 731 052 = +2 898 B. Make-up:
+//   first screen, +1 459 B: the dissolve of a language or holiday change and the rules of what may
+//     be copied (`repaint`, `auto-crossfade`) with the files they left (+722), the quick launch
+//     over a task in the shell and the picker's compact rows (+382), the raised layer of a window
+//     opened from a window and the tick of a select (+215), index.css (+177), the rest -37
+//   not on the first screen, +1 439 B: not attributed file by file; the windows changed there are
+//     «Replace inserts» with its pair of players and the task editor
+// Cut before asking, from +83 946: the quick launch goes through LaunchSpace, so launch code has
+// one way in again and stays in the launch graph; who opens it is a module apart; the small files
+// this work had split off are back in `app-entry` and `space-small`. Allowed by the orchestrator on
+// 2026-12-23: the measured number and at most 300 B. To be cut at the next re-baseline.
+const FEATURE_UI_STABILITY_SHARED_ALLOWANCE = 3_190;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -537,6 +551,7 @@ describeRequiring(
         FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
         FEATURE_HOLIDAY_LAZY_ALLOWANCE +
         FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -676,6 +691,7 @@ describeRequiring(
             FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
             FEATURE_HOLIDAY_LAZY_ALLOWANCE +
             FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -734,6 +750,7 @@ describeRequiring(
             FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
             FEATURE_HOLIDAY_LAZY_ALLOWANCE +
             FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -758,6 +775,7 @@ describeRequiring(
         FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
         FEATURE_HOLIDAY_LAZY_ALLOWANCE +
         FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
