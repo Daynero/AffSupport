@@ -8,6 +8,7 @@ import {
 } from '@video-compressor/shared';
 import { Alert, Button, FileTrigger, type FileTriggerHandle } from '../components/ui/index';
 import { useI18n } from '../i18n';
+import { leaveCopy } from '../lib/auto-crossfade';
 import { sourceUrl, mediaUrl, type FrameContent, type FrameMode } from './frame';
 import { acceptedTypes, fits, mediaAt, screenRects, type ScreenRect } from './media';
 import { MediaTools, type MediaActions } from './MediaTools';
@@ -20,6 +21,11 @@ export const DEVICE_WIDTH: Record<Device, number> = { phone: 390, tablet: 834, d
 
 /** `dragover` keeps coming while a file is held over the page; this long without it, it is gone. */
 const HELD_MS = 500;
+/** The page takes this long to settle in another width; its buttons come back after that. */
+const TURN_MS = 320;
+
+/** What is taken off the screen goes out where it stood. */
+export const fadeAway = (node: HTMLElement | null) => () => leaveCopy(node, 'is-leaving');
 
 /** The size of a node, followed as it changes. */
 function useSize(node: React.RefObject<HTMLElement | null>) {
@@ -45,6 +51,7 @@ const carriesFiles = (data: DataTransfer | null) => Boolean(data?.types.includes
  */
 export function Preview({
   active,
+  behind,
   content: latest,
   site,
   media,
@@ -58,6 +65,7 @@ export function Preview({
   onEdit,
   onEditing,
   onReady,
+  onShown,
   onReopen,
   onReplace,
   onDropRefused,
@@ -68,6 +76,8 @@ export function Preview({
 }: {
   /** The page on the stage; another one waits unseen, scrolled as it was left. */
   active: boolean;
+  /** Left just now, and seen until the next page has something to show. */
+  behind: boolean;
   site: LandingSite;
   content: FrameContent;
   /** Pictures and videos of this page. */
@@ -85,6 +95,8 @@ export function Preview({
   onEdit: (blockId: string, text: string, language: string, group: string) => void;
   onEditing: (editing: boolean) => void;
   onReady: () => void;
+  /** It is on the stage and painted. */
+  onShown: () => void;
   /** The page has not opened, and is asked for again. */
   onReopen: () => void;
   onReplace: (media: LandingMedia, file: File) => void;
@@ -136,17 +148,27 @@ export function Preview({
   });
   const { ready, send, editing, finish, redraw } = preview;
   useImperativeHandle(control, () => ({ editing, finish }), [editing, finish]);
-  const told = useRef({ onReady, onTarget });
-  told.current = { onReady, onTarget };
+  const shown = preview.drawn || preview.stuck;
+  const told = useRef({ onReady, onShown, onTarget });
+  told.current = { onReady, onShown, onTarget };
   useEffect(() => {
     if (ready && active) told.current.onReady();
   }, [ready, active]);
+  useEffect(() => {
+    if (shown && active) told.current.onShown();
+  }, [shown, active]);
   useEffect(() => {
     if (!ready || !active || !target) return;
     send({ type: 'scrollTo', id: target });
     setSelected(target);
     told.current.onTarget();
   }, [ready, active, target, send]);
+
+  const [settled, setSettled] = useState(device);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettled(device), TURN_MS);
+    return () => window.clearTimeout(timer);
+  }, [device]);
 
   const natural = DEVICE_WIDTH[device];
   const scale = size.width ? Math.min(1, size.width / natural) : 1;
@@ -233,7 +255,8 @@ export function Preview({
       className="landing-editor-stage"
       ref={stage}
       tabIndex={-1}
-      data-away={!active || undefined}
+      data-away={(!active && !behind) || undefined}
+      data-opening={((active || behind) && !shown) || undefined}
       aria-hidden={!active || undefined}
     >
       <div className="landing-editor-frame" data-device={device} style={{ width }}>
@@ -258,41 +281,47 @@ export function Preview({
             onPointerMove={() => document.hasFocus() && setAway(false)}
           />
         )}
-        <div className="landing-editor-layer" ref={layer}>
-          {active &&
-            mode.outline &&
-            media.map(item => {
-              const held = sizing?.id === item.id ? sizing.rect : null;
-              const rect = rects.get(item.id) ?? held;
-              if (!rect) return null;
-              return (
-                <MediaTools
-                  key={item.id}
-                  media={item}
-                  change={state.media[item.id]}
-                  rect={rect}
-                  held={held}
-                  onSizing={on => {
-                    setSizing(on ? { id: item.id, rect } : null);
-                    if (!on) redraw();
-                  }}
-                  stage={box}
-                  hidden={preview.moving.has(item.id)}
-                  selected={selected === item.id}
-                  sizable={Boolean(boxes[item.id]?.some(({ w, h }) => w > 0 && h > 0))}
-                  busy={busyMedia.has(item.id)}
-                  drawnWords={hasDrawnWords(state, item.id)}
-                  over={over === item.id}
-                  videoUrl={videoUrl(item)}
-                  actions={{
-                    ...actions,
-                    // A fresh object, so the same picture can be picked for twice in a row.
-                    pick: one => setPicking({ ...one }),
-                    live: (one, next) => send({ type: 'scale', mediaId: one.id, scale: next })
-                  }}
-                />
-              );
-            })}
+        <div
+          className="landing-editor-layer"
+          ref={layer}
+          data-turning={settled !== device || undefined}
+        >
+          {active && mode.outline && (
+            <div className="landing-editor-layer" ref={fadeAway}>
+              {media.map(item => {
+                const held = sizing?.id === item.id ? sizing.rect : null;
+                const rect = rects.get(item.id) ?? held;
+                if (!rect) return null;
+                return (
+                  <MediaTools
+                    key={item.id}
+                    media={item}
+                    change={state.media[item.id]}
+                    rect={rect}
+                    held={held}
+                    onSizing={on => {
+                      setSizing(on ? { id: item.id, rect } : null);
+                      if (!on) redraw();
+                    }}
+                    stage={box}
+                    hidden={preview.moving.has(item.id)}
+                    selected={selected === item.id}
+                    sizable={Boolean(boxes[item.id]?.some(({ w, h }) => w > 0 && h > 0))}
+                    busy={busyMedia.has(item.id)}
+                    drawnWords={hasDrawnWords(state, item.id)}
+                    over={over === item.id}
+                    videoUrl={videoUrl(item)}
+                    actions={{
+                      ...actions,
+                      // A fresh object, so the same picture can be picked for twice in a row.
+                      pick: one => setPicking({ ...one }),
+                      live: (one, next) => send({ type: 'scale', mediaId: one.id, scale: next })
+                    }}
+                  />
+                );
+              })}
+            </div>
+          )}
           {/* While an address is typed the page may move, and the field must stay. */}
           {link && (linkHeld || (linkRect.visible && !held && !preview.moving.size)) && (
             <LinkTools

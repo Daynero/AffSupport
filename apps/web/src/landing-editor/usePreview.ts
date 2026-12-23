@@ -44,6 +44,8 @@ export interface PreviewHandle extends StageControl {
   frame: RefObject<HTMLIFrameElement | null>;
   src: string;
   ready: boolean;
+  /** There is something to see in the frame: before that it is white. */
+  drawn: boolean;
   /** It did not open. */
   stuck: boolean;
   /** For the frame's `load`. */
@@ -102,6 +104,7 @@ export function usePreview({
   const [link, setLink] = useState<LandingRect | null>(null);
   const [diff] = useState(() => new FrameDiff());
   const [stuck, setStuck] = useState(false);
+  const [drawn, setDrawn] = useState(false);
   /** The landing went to another address by itself, so its scripts are off. */
   const [still, setStill] = useState(false);
   const { language } = content;
@@ -175,6 +178,8 @@ export function usePreview({
         drawing ||= requestAnimationFrame(() => {
           drawing = 0;
           setRects(last);
+          // Told from the page's own frame of animation, so it has been painted.
+          setDrawn(true);
         });
       } else if (message.type === 'focus') {
         if (!message.blockId) setTyping(null);
@@ -254,6 +259,7 @@ export function usePreview({
    * their visitor on. It comes back without its scripts, and if that is no help the person is told.
    */
   const loaded = useCallback(() => {
+    setDrawn(true);
     window.clearTimeout(silent.current);
     if (!spoken.current)
       silent.current = window.setTimeout(
@@ -262,5 +268,19 @@ export function usePreview({
       );
     spoken.current = false;
   }, [still]);
-  return { frame, src, ready, loaded, stuck, rects, moving, link, send, editing, finish, redraw };
+  return {
+    frame,
+    src,
+    ready,
+    drawn,
+    loaded,
+    stuck,
+    rects,
+    moving,
+    link,
+    send,
+    editing,
+    finish,
+    redraw
+  };
 }

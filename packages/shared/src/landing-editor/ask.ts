@@ -99,7 +99,7 @@ export const LANDING_PICTURE_MAX_EDGE = 640;
 /** Most base64 characters of one picture: a full question stays under the function's 4 MiB. */
 export const LANDING_PICTURE_MAX_CHARS = 160 * 1024;
 
-const PIECE = /\\([\\<{])|<\/?\d{1,4}(\/?)>|\{(?:([PpD])(?:\.[ngdai])?|price|old)\^?\}/gu;
+const PIECE = /\\([\\<{])|<\/?\d{1,4}(\/?)>|\{(?:([PpD])(?:\.[ngdaiv])?|price|old)\^?\}/gu;
 
 /** The words of a template: no marks, no tokens, escaped characters as they read. */
 export function landingPlainText(template: string): string {
@@ -310,7 +310,8 @@ export function landingPicturesPrice(count: number): number {
  *   rate a transcript is translated at;
  * - analyze: the answer and its thinking, about 2 000 tokens, are one credit and every started
  *   12 000 characters read are one more;
- * - forms: about 300 tokens a language and as many of thinking: one credit for three languages;
+ * - forms: about 350 tokens a language, fewer where names have no cases, and as many of thinking:
+ *   one credit for three languages;
  * - pictures: at most 550 tokens each at 640 px, so 24 are 13 000 in and up to 2 000 out, $0.0023:
  *   one credit for eight.
  */
