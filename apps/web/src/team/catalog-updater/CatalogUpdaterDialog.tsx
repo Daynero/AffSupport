@@ -400,7 +400,13 @@ function CatalogUpdaterDialogScope({
                   done: contentSummary.changed,
                   total: content.batch.items.length
                 })
-            : catalogContentSummaryLine(contentSummary, content.batch.stage, t, language),
+            : catalogContentSummaryLine(
+                contentSummary,
+                content.batch.stage,
+                t,
+                language,
+                content.batch.action.kind
+              ),
           working: contentWorking,
           onRevert:
             (contentStage === 'done' || contentStage === 'undone') && contentSummary.undoable > 0
