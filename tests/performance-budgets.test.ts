@@ -391,6 +391,15 @@ const FEATURE_SIDE_PANEL_SHARED_ALLOWANCE = 1_200;
 // Cut before asking, from 14 828 over: the styles and words of the old file cards, small chunks
 // joined. Allowed by the orchestrator on 2026-12-23. To be cut at the next re-baseline.
 const FEATURE_FREE_TOOLS_SHARED_ALLOWANCE = 14_260;
+// The start page (the accepted page a guest sees), 2026-12-23. Two builds of one job on GitHub's
+// Linux runner, gzip, the line b8f56b69d without this branch and with it: +37 589 B in all.
+//   lazy, ~36.9 kB — fetched only when its block comes on screen: SpaceScenes 10 341 + css 4 953,
+//     Showcase 8 517 + css 2 947, what the two share 2 662; and the public pages' own files, which
+//     a signed-in person does not open: PublicHomePage +5 547 + css 2 737, PricingPage +2 188,
+//     PublicFaq -1 866, the shell's css -544; the rest is code moving between shared files
+//   first screen, +675 B
+// The orchestrator's rule for this page: the worst measure plus 384 B, and never over 38 400.
+const FEATURE_START_PAGE_SHARED_ALLOWANCE = 37_973;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -609,6 +618,7 @@ describeRequiring(
         FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
+        FEATURE_START_PAGE_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -754,6 +764,7 @@ describeRequiring(
             FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
+            FEATURE_START_PAGE_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -818,6 +829,7 @@ describeRequiring(
             FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
+            FEATURE_START_PAGE_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -848,6 +860,7 @@ describeRequiring(
         FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
+        FEATURE_START_PAGE_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
