@@ -7,7 +7,6 @@ import {
   type ComponentType,
   type ReactNode
 } from 'react';
-import ReleaseUpdateNotice from '../components/ReleaseUpdateNotice';
 import { behaviourFlag } from '../lib/feature-flags';
 import type { UpdateButtonState } from './update-button';
 
@@ -34,6 +33,11 @@ const UpdateCenterContext = createContext<UpdateCenterValue | null>(null);
 /** Null with the flag off, and outside the app shell. */
 export const useUpdateCenter = () => useContext(UpdateCenterContext);
 
+// Their code left the first screen with 098: a notice may come a moment after the page.
+const ReleaseUpdateNotice = lazy<ComponentType>(() =>
+  import('../components/ReleaseUpdateNotice').catch(() => ({ default: () => null }))
+);
+
 const UpdateEngine = lazy<ComponentType<UpdateEngineProps>>(() =>
   // Without its code the person still hears of an update, the way they did before.
   import('./UpdateEngine').catch(() => ({ default: () => <ReleaseUpdateNotice /> }))
@@ -50,13 +54,9 @@ export function UpdateCenter({ children }: { children: ReactNode }) {
   return (
     <UpdateCenterContext.Provider value={value}>
       {children}
-      {on ? (
-        <Suspense fallback={null}>
-          <UpdateEngine publish={publish} />
-        </Suspense>
-      ) : (
-        <ReleaseUpdateNotice />
-      )}
+      <Suspense fallback={null}>
+        {on ? <UpdateEngine publish={publish} /> : <ReleaseUpdateNotice />}
+      </Suspense>
     </UpdateCenterContext.Provider>
   );
 }

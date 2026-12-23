@@ -7,7 +7,6 @@ import {
 import { useAgent } from '../AgentContext';
 import { analytics } from '../analytics/service';
 import { InstallerDownload } from '../components/InstallerDownload';
-import { windowsNeedsManualUpdate } from '../components/ReleaseUpdateNotice';
 import { useI18n } from '../i18n';
 import { siteChannel } from '../lib/config';
 import { currentBrowserPlatform, platformFromAgentCapabilities } from '../lib/platform';
@@ -45,6 +44,7 @@ import {
 import type { UpdateCenterValue, UpdateEngineProps, UpdateSubject } from './UpdateCenter';
 import { UpdateDialog, type AskedAct } from './UpdateDialog';
 import { useNativeAppUpdate } from './useNativeAppUpdate';
+import { windowsNeedsManualUpdate } from './windows-manual-update';
 import { pageBusy } from './webAutoReload';
 
 export { UpdateButtonView } from './UpdateButtonView';

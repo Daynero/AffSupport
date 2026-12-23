@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { compareProductVersions } from '@video-compressor/shared';
 import { useOptionalAgent } from '../../AgentContext.js';
-import { windowsNeedsManualUpdate } from '../../components/ReleaseUpdateNotice.js';
+import { windowsNeedsManualUpdate } from '../../updates/windows-manual-update.js';
 import { disableBackgroundRecovery, type BackgroundRecoveryStatus } from '../../api/recovery.js';
 import { analytics } from '../../analytics/service.js';
 import { Alert, Button } from '../../components/ui/index.js';
