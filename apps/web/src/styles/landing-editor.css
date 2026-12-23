@@ -202,6 +202,20 @@
 
 /* The landing -------------------------------------------------------------- */
 
+/* After a remount nothing may be painted yet: the ground would stand empty. */
+.landing-editor-waiting {
+  position: absolute;
+  inset: 0;
+  display: none;
+  place-items: center;
+}
+
+.landing-editor-stages:not(:has(> .landing-editor-stage:not([data-opening], [data-away])))
+  > .landing-editor-waiting {
+  display: grid;
+  animation: ui-fade-in var(--motion-base) var(--ease-fade) var(--motion-slow) both;
+}
+
 .landing-editor-stage {
   position: absolute;
   inset: 0;

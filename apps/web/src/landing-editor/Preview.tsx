@@ -256,7 +256,7 @@ export function Preview({
       ref={stage}
       tabIndex={-1}
       data-away={(!active && !behind) || undefined}
-      data-opening={(active && !shown) || undefined}
+      data-opening={((active || behind) && !shown) || undefined}
       aria-hidden={!active || undefined}
     >
       <div className="landing-editor-frame" data-device={device} style={{ width }}>

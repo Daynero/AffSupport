@@ -34,7 +34,7 @@ import {
 } from '@video-compressor/shared';
 import { useOptionalToasts } from '../components/toast';
 import { ReconnectAction } from '../components/ReconnectAction';
-import { Alert, Button, ConfirmDialog } from '../components/ui/index';
+import { Alert, Button, ConfirmDialog, Spinner } from '../components/ui/index';
 import type { TranslationKey } from '../i18n';
 import { repaint } from '../lib/repaint';
 import {
@@ -483,7 +483,12 @@ export function LandingEditor({
             />
           )}
           <div className="landing-editor-stages">
-            {pages.kept.map(path => (
+            {/* In sight only while no page is painted: the styles decide that. */}
+            <div className="landing-editor-waiting">
+              <Spinner size="md" />
+            </div>
+            {/* The painted page is kept past the limit: it is what is in sight meanwhile. */}
+            {(pages.kept.includes(painted) ? pages.kept : [...pages.kept, painted]).map(path => (
               <Preview
                 key={`${path} ${previewUrl} ${reloads}`}
                 active={path === page}

@@ -67,9 +67,9 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     '.soty-hl-product soty-hit[data-h=product]{background:rgb(20 184 166 / .3)}',
     '.soty-hl-price soty-hit[data-h=price],.soty-hl-oldPrice soty-hit[data-h=oldPrice]{background:rgb(234 179 8 / .35)}',
     '.soty-hl-own soty-hit[data-h=own]{background:rgb(236 72 153 / .3)}',
-    '::view-transition{pointer-events:none}',
-    '::view-transition-old(root),::view-transition-new(root){animation-duration:.22s}',
-    '@media (prefers-reduced-motion:reduce){::view-transition-old(root),::view-transition-new(root){animation:none}}'
+    '::view-transition{pointer-events:none!important}',
+    '::view-transition-old(root),::view-transition-new(root){animation-duration:.22s!important}',
+    '@media (prefers-reduced-motion:reduce){::view-transition-old(root),::view-transition-new(root){animation:none!important}}'
   ].join('\n');
 
   const blocks = new Map();
@@ -363,9 +363,12 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
   // Capture phase, first script of the page: links, buttons and the landing's handlers stay quiet.
   const target = event => (event.target instanceof Element ? event.target : null);
   addEventListener('click', event => {
-    const at = target(event);
+    let at = target(event);
     if (!event.isTrusted || !at) return;
     flush();
+    // A held change redraws the words: the click then lands on what stands there now.
+    if (!at.isConnected) at = document.elementFromPoint(event.clientX, event.clientY);
+    if (!at) return;
     const link = event.metaKey || event.ctrlKey ? linkAt(at) : null;
     if (link) {
       event.preventDefault();
