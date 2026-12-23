@@ -17,6 +17,7 @@ import {
 } from '../lib/tariff-plans';
 import { ReferralBanner } from '../components/ReferralBanner';
 import { PricingCode } from './PricingCode';
+import { REFERRAL_UI_ENABLED } from '../lib/referral-flag';
 
 /** Where a person who already has a session goes to ask for a plan: the lobby of their spaces. */
 const SPACES_LOBBY = '/team?all=1';
@@ -103,7 +104,7 @@ export function PlanCardsFull() {
         </div>
         <div className="public-code-stack">
           <PricingCode onFriendCode={setFriendCode} />
-          <ReferralBanner />
+          {REFERRAL_UI_ENABLED && <ReferralBanner />}
         </div>
       </div>
       <ul className="public-plans public-plans--aligned">
@@ -215,7 +216,7 @@ function PlanCard({
         </li>
         <li>
           {t(team ? 'publicPlanCellsEach' : 'publicPlanCells', { n: plan.cellsPerSeat })}{' '}
-          {friendCode && (
+          {REFERRAL_UI_ENABLED && friendCode && (
             <Badge color="primary" variant="soft" size="xs">
               {t('publicPlanCellsBonus', {
                 times: REFERRAL.cellsMultiplier,
