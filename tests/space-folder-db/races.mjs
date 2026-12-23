@@ -13,6 +13,7 @@ import {
   mirrors,
   mount,
   mountState,
+  move,
   open,
   proof,
   Reader,
@@ -326,8 +327,8 @@ export async function raceProofs() {
         try {
           const content = await db.one(
             `insert into public.space_objects (team_id, content_id, byte_size, content_type, r2_key)
-           values ($1, repeat('e', 64), 5, 'text/plain', 't/' || $1::text || '/o/' || repeat('e', 64)) returning id`,
-            [s.team]
+           values ($1, $2, 5, 'text/plain', $3) returning id`,
+            [s.team, 'e'.repeat(64), `t/${s.team}/o/${'e'.repeat(64)}`]
           );
           await two.query('begin');
           await two.query('update public.team_materials set space_object_id = $2 where id = $1', [
@@ -438,105 +439,118 @@ export async function raceProofs() {
     }
   });
 
+  /**
+   * Six connections change one space at random; two computers read it meanwhile. A rename comes without the
+   * lock of the space, as the catalogs, the transcripts and the video variants write; the rest takes it, as
+   * the web does. Answers with everything the database refused.
+   */
+  const storm = async (s, { read }) => {
+    const folders = [s.root, await folder(s, 'One'), await folder(s, 'Two')];
+    const files = [];
+    for (let index = 0; index < 18; index += 1)
+      files.push(await file(s, 'a.txt', folders[index % 3]));
+    if (read) await mount(s, s.owner);
+    const from = read ? await seqOf(s) : 0;
+    const clients = await connections(8);
+    const refused = [];
+    const pick = list => list[Math.floor(Math.random() * list.length)];
+    const names = ['a.txt', 'A.txt', 'b.txt', 'a 2.txt'];
+    const underTeams = async (client, action) => {
+      await client.query('begin');
+      try {
+        await client.query('select 1 from public.teams where id = $1 for no key update', [s.team]);
+        await action();
+        await client.query('commit');
+      } catch (error) {
+        await client.query('rollback');
+        throw error;
+      }
+    };
+    const actions = {
+      rename: (client, id) => client.query(RENAME, [id, pick(names)]),
+      move: (client, id) => move(s, id, pick(folders), client),
+      content: (client, id) => underTeams(client, () => replace(s, id, client)),
+      trash: (client, id) => trash(s, id, client),
+      restore: (client, id) => restore(s, id, client),
+      create: client =>
+        underTeams(client, async () =>
+          files.push(await file(s, pick(names), pick(folders), client))
+        ),
+      folder: async client => {
+        const id = pick(folders.slice(1));
+        await trash(s, id, client);
+        await restore(s, id, client);
+      }
+    };
+    try {
+      const readers = read ? [await new Reader(s).start(), await new Reader(s).start()] : [];
+      let writing = true;
+      const reading = readers.map(async (reader, index) => {
+        while (writing) {
+          if ((await reader.read(clients[6 + index], 5)) !== 'ok')
+            refused.push('a reader was sent back');
+          await sleep(Math.random() * 20);
+        }
+      });
+      await Promise.all(
+        clients.slice(0, 6).map(async client => {
+          for (let step = 0; step < 40; step += 1) {
+            const name = pick(['rename', 'rename', ...Object.keys(actions)]);
+            try {
+              await actions[name](client, pick(files));
+            } catch (error) {
+              // The web refuses to move what is in the trash or into it: an answer, not a fault.
+              if (name === 'move' && ['WRONG_STATE', 'NOT_FOUND'].includes(error.message)) continue;
+              refused.push(
+                `${name}: ${error.code} ${error.message} ${(error.where ?? '').split('\n')[0]}`
+              );
+            }
+          }
+        })
+      );
+      writing = false;
+      await Promise.all(reading);
+      return { refused, readers, from, files: files.length };
+    } finally {
+      await closing(clients);
+    }
+  };
+
   await expectation(
     'STRESS',
     'six connections, 40 changes each: no refusal, no gap, every reader agrees',
     async () => {
+      const without = await storm(await space(), { read: false });
+      fact('the same storm in a space without the folder, refusals', [...new Set(without.refused)]);
       const s = await space();
-      const folders = [s.root, await folder(s, 'One'), await folder(s, 'Two')];
-      const files = [];
-      for (let index = 0; index < 18; index += 1)
-        files.push(await file(s, `a.txt`, folders[index % 3]));
-      await open(s);
-      await mount(s, s.owner);
-      const channel = await channelOf(s);
-      const from = await seqOf(s);
-      const clients = await connections(8);
-      const refused = [];
-      const pick = list => list[Math.floor(Math.random() * list.length)];
-      const names = ['a.txt', 'A.txt', 'b.txt', 'a 2.txt'];
-      try {
-        const readers = [await new Reader(s).start(), await new Reader(s).start()];
-        let writing = true;
-        const reading = readers.map(async (reader, index) => {
-          while (writing) {
-            if ((await reader.read(clients[6 + index], 5)) !== 'ok')
-              refused.push('a reader was sent back to the start');
-            await sleep(Math.random() * 20);
-          }
-        });
-        await Promise.all(
-          clients.slice(0, 6).map(async client => {
-            for (let step = 0; step < 40; step += 1) {
-              const id = pick(files);
-              const action = pick([
-                'rename',
-                'rename',
-                'move',
-                'content',
-                'trash',
-                'restore',
-                'new',
-                'folder'
-              ]);
-              try {
-                if (action === 'rename') await client.query(RENAME, [id, pick(names)]);
-                else if (action === 'move')
-                  await client.query(
-                    `update public.team_materials set parent_folder_id = $2 where id = $1 and lifecycle = 'active'`,
-                    [id, pick(folders)]
-                  );
-                else if (action === 'content') await replace(s, id, client);
-                else if (action === 'trash') await trash(s, id, client);
-                else if (action === 'restore') await restore(s, id, client);
-                else if (action === 'new')
-                  files.push(await file(s, pick(names), pick(folders), client));
-                else {
-                  const f = pick(folders.slice(1));
-                  await trash(s, f, client);
-                  await restore(s, f, client);
-                }
-              } catch (error) {
-                refused.push(`${action}: ${error.code} ${error.message}`);
-              }
-            }
-          })
-        );
-        writing = false;
-        await Promise.all(reading);
-        if (refused.length)
-          return `${refused.length} refusals: ${[...new Set(refused)].slice(0, 4).join(' | ')}`;
-        for (const reader of readers) {
-          const problem = await mirrors(s, reader);
-          if (problem) return problem;
-        }
-        let last = from;
-        const signals = (await messagesIn(channel))
-          .map(({ payload }) => payload)
-          .sort((a, b) => a.seq - b.seq);
-        for (const { prev, seq } of signals) {
-          if (prev !== last || seq <= prev) return `a gap: ${last}, then ${prev} -> ${seq}`;
-          last = seq;
-        }
-        if (last !== (await seqOf(s)))
-          return `the last signal says ${last}, the stream ${await seqOf(s)}`;
-        const aliases = [...(await wholeJournal(s)).values()].filter(
-          item => item.state === 'active'
-        );
-        const taken = new Set(aliases.map(item => `${item.parentId} ${item.name.toLowerCase()}`));
-        if (taken.size !== aliases.length) return 'two files of one folder have the same name';
-        const dirty = await db.one(
-          'select count(*) from private.space_folder_entries where team_id = $1 and seq is null',
-          [s.team]
-        );
-        const marks = await db.one('select count(*) from private.space_folder_commits');
-        if (Number(dirty) || Number(marks))
-          return `${dirty} rows without a number and ${marks} marks were left`;
-        fact('stress', { signals: signals.length, numbers: last - from, files: files.length });
-        return null;
-      } finally {
-        await closing(clients);
+      const { refused, readers, from, files } = await storm(s, { read: true });
+      if (refused.length)
+        return `${refused.length} refusals: ${[...new Set(refused)].slice(0, 6).join(' | ')}`;
+      for (const reader of readers) {
+        const problem = await mirrors(s, reader);
+        if (problem) return problem;
       }
+      let last = from;
+      const signals = (await messagesIn(await channelOf(s)))
+        .map(({ payload }) => payload)
+        .sort((a, b) => a.seq - b.seq);
+      for (const { prev, seq } of signals) {
+        if (prev !== last || seq <= prev) return `a gap: ${last}, then ${prev} -> ${seq}`;
+        last = seq;
+      }
+      if (last !== (await seqOf(s)))
+        return `the last signal says ${last}, the stream ${await seqOf(s)}`;
+      const rows = [...(await wholeJournal(s)).values()].filter(item => item.state === 'active');
+      const taken = new Set(rows.map(item => `${item.parentId} ${item.name.toLowerCase()}`));
+      if (taken.size !== rows.length) return 'two files of one folder have the same name';
+      const dirty = await db.one(
+        'select count(*) from private.space_folder_entries where seq is null'
+      );
+      const marks = await db.one('select count(*) from private.space_folder_commits');
+      if (Number(dirty) || Number(marks))
+        return `${dirty} rows without a number and ${marks} marks were left`;
+      fact('stress', { signals: signals.length, numbers: last - from, files });
+      return null;
     }
   );
 }

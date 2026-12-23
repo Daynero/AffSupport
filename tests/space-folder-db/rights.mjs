@@ -5,13 +5,12 @@ import {
   db,
   expectation,
   file,
+  folder,
   messagesIn,
   mount,
   mountState,
-  open,
   proof,
   removeMember,
-  rename,
   space
 } from './lib.mjs';
 
@@ -67,15 +66,21 @@ export async function rightsProofs() {
         for (const key of Object.keys(s.people)) computers[key] = await mount(s, s.people[key]);
         if (computers.viewer.kind !== 'refused') return 'a viewer opened the folder';
         delete computers.viewer;
-        const states = async () =>
-          Object.fromEntries(
-            await Promise.all(
-              Object.entries(computers).map(async ([key, computer]) => [
-                key,
-                await mountState(computer)
-              ])
-            )
-          );
+        const states = async () => {
+          const out = {};
+          for (const [key, computer] of Object.entries(computers))
+            out[key] = await mountState(computer);
+          return out;
+        };
+        // Every computer asks for changes, and so learns the name the channel has now.
+        const everybodyAsks = async () => {
+          for (const computer of Object.values(computers)) {
+            await db.query('select public.service_space_folder_changes($1, $2)', [
+              computer.hash,
+              computer.seq
+            ]);
+          }
+        };
         let mounted = Object.fromEntries(Object.keys(computers).map(key => [key, 'active']));
         problem = differs('after mounting', mounted, await states());
         if (problem) return problem;
@@ -137,6 +142,7 @@ export async function rightsProofs() {
             ])
         };
         for (const [key, lose] of Object.entries(losses)) {
+          await everybodyAsks();
           const name = await channelOf(s);
           await lose();
           expected = { ...expected, [key]: 'RIGHT_LOST' };
@@ -258,27 +264,46 @@ export async function rightsProofs() {
   );
 
   await expectation(
-    'SPACE-DELETED',
-    'a space deleted for good leaves no rows of the folder behind',
+    'SILENT-LOSS',
+    'a lost right renames nothing when that person never learned the current name',
+    async () => {
+      const s = await space({ members: { first: { role: 'editor' }, second: { role: 'editor' } } });
+      await mount(s, s.people.first);
+      const second = await mount(s, s.people.second);
+      await removeMember(s, s.people.first);
+      const name = await channelOf(s);
+      await removeMember(s, s.people.second);
+      if ((await mountState(second)) !== 'closed RIGHT_LOST')
+        return 'the second person kept the folder';
+      return (await channelOf(s)) === name ? null : 'the channel got a new name for nobody';
+    }
+  );
+
+  await expectation(
+    'SPACE-REMOVED',
+    'a removed space closes its folders; one deleted for good leaves no rows',
     async () => {
       const s = await space();
-      const id = await file(s, 'a.txt');
-      await open(s);
-      await mount(s, s.owner);
-      await rename(s, id, 'b.txt');
-      const error = await db.query('delete from public.teams where id = $1', [s.team]).then(
-        () => null,
-        reason => reason
-      );
-      // A space with files may refuse to go for reasons of its own; then there is nothing to prove here.
-      if (error) return `the space itself was not deleted: ${error.message}`;
+      await file(s, 'a.txt');
+      const computer = await mount(s, s.owner);
+      const name = await channelOf(s);
+      await db.query(`update public.teams set status = 'archived' where id = $1`, [s.team]);
+      const state = await mountState(computer);
+      if (state !== 'closed RIGHT_LOST') return `an archived space: ${state}`;
+      if ((await channelOf(s)) === name) return 'an archived space kept the name of its channel';
+
+      // Only a space without files can be deleted for good; its objects refuse the rest.
+      const empty = await space();
+      await folder(empty, 'Folder');
+      await mount(empty, empty.owner);
+      await db.query('delete from public.teams where id = $1', [empty.team]);
       const left = await db.one(
         `select (select count(*) from private.space_folder_streams where team_id = $1)
-            + (select count(*) from private.space_folder_entries where team_id = $1)
-            + (select count(*) from private.space_folder_commits where team_id = $1)
-            + (select count(*) from private.space_folder_flags where team_id = $1)
-            + (select count(*) from private.space_folder_mounts where team_id = $1)`,
-        [s.team]
+              + (select count(*) from private.space_folder_entries where team_id = $1)
+              + (select count(*) from private.space_folder_commits where team_id = $1)
+              + (select count(*) from private.space_folder_flags where team_id = $1)
+              + (select count(*) from private.space_folder_mounts where team_id = $1)`,
+        [empty.team]
       );
       return Number(left) === 0 ? null : `${left} rows stayed`;
     }

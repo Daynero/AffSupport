@@ -1,6 +1,6 @@
 // What a writer pays: 5 000 files to the trash and back, and 5 000 renamed, in one transaction. The numbers
 // are of a GitHub runner, so only the ratio between the modes says anything.
-import { connect, db, fact, folder, object, open, proof, space } from './lib.mjs';
+import { connect, db, fact, folder, open, proof, space } from './lib.mjs';
 import { perRowStamp } from './races.mjs';
 
 const FILES = 5000;
@@ -8,10 +8,19 @@ const FILES = 5000;
 async function bigFolder() {
   const s = await space();
   const f = await folder(s, 'Big');
+  // An object of its own for every file: 5 000 files on one object is not a space anybody has.
   await db.query(
-    `insert into public.team_materials (team_id, parent_folder_id, name, kind, category, size_bytes, space_object_id, placement_state)
-     select $1, $2, 'file ' || n || '.txt', 'file', 'other', 1000, $3, 'ready' from generate_series(1, $4::int) n`,
-    [s.team, f, await object(s), FILES]
+    `with content as (
+       select n, encode(sha256(convert_to($1::text || n, 'UTF8')), 'hex') as id from generate_series(1, $3::int) n
+     ), objects as (
+       insert into public.space_objects (team_id, content_id, byte_size, content_type, r2_key)
+       select $1::uuid, content.id, 1000, 'text/plain', 't/' || $1::text || '/o/' || content.id from content
+       returning id, content_id
+     )
+     insert into public.team_materials (team_id, parent_folder_id, name, kind, category, size_bytes, space_object_id, placement_state)
+     select $1::uuid, $2::text, 'file ' || content.n || '.txt', 'file', 'other', 1000, objects.id, 'ready'
+       from objects join content on content.id = objects.content_id`,
+    [s.team, f, FILES]
   );
   return { s, f };
 }
