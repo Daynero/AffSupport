@@ -518,7 +518,8 @@ export function TaskSpace({
    */
   const openFromBoard = (task: TeamTaskSummary) => {
     const left = draft.current;
-    if (!left || left.id === task.id) {
+    // A window over the board closes first, and takes its draft with it.
+    if (!import.meta.env.VITE_SIDE_PANEL || !left || left.id === task.id) {
       setOpenTask(task);
       return;
     }

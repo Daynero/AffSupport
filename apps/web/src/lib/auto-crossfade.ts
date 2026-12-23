@@ -330,10 +330,11 @@ export function leaveCopy(
   if (!node?.isConnected || !node.parentElement || still()) return;
   // A sheet fixed to the window is placed from the window, which a copy in the page is not.
   const fixed = getComputedStyle(node).position === 'fixed';
-  if (fixed && !sheet) return;
+  // Only the side panel asks for it.
+  if (fixed && !(import.meta.env.VITE_SIDE_PANEL && sheet)) return;
   const copy = copyOf(node, ['auto-leaving', className]);
   if (!copy) return;
-  if (fixed) {
+  if (import.meta.env.VITE_SIDE_PANEL && fixed) {
     const rect = node.getBoundingClientRect();
     copy.style.position = 'fixed';
     copy.style.left = `${rect.left}px`;

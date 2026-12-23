@@ -734,14 +734,3 @@
     display: none;
   }
 }
-/* Where the settings begin under the result: clear of the launch's own head. */
-.launch-settings-part {
-  scroll-margin-top: calc(var(--control-height-lg) * 2);
-}
-/* In the side panel the launch's own head stands under the panel's and covers its padding. */
-.ui-side-panel .launch-detail-header {
-  top: calc(0px - var(--space-4));
-  margin-top: calc(0px - var(--space-4));
-  padding-block: var(--space-2) var(--space-1);
-  background: var(--color-surface);
-}

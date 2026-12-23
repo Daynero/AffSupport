@@ -1115,7 +1115,8 @@ function LaunchSpaceContent({
       />
     );
   // By its address a launch is open before, or without, its card in the list.
-  const openRow = items.find(value => value.id === open);
+  const openRow =
+    import.meta.env.VITE_SIDE_PANEL && items.find(value => value.id === open);
   const openSources =
     visibleDetail?.activeRevision?.sources ?? visibleDetail?.expectedSourceSnapshot;
   const openName = openRow
