@@ -379,7 +379,6 @@ export const en = {
   catalogImagesLegacySources: 'Existing Google Drive sources',
   catalogImagesPublicNotice:
     'Uploaded images will be publicly accessible through catalog links. Only add images you have the right to publish.',
-  catalogImagesDescription: 'Upload pictures once and reuse their ready links in catalogs.',
   catalogImagesLoading: 'Loading picture status…',
   catalogImagesSetupRequired:
     'Image uploads are not enabled for this space yet. Existing pictures and catalogs remain available.',
@@ -3051,8 +3050,6 @@ export const en = {
     'Could not upload the images to the space. Check your internet connection and try saving again. Your settings have not been saved.',
   teamRestitchForbidden: 'You cannot change this space.',
   teamSettingsTabProductCatalog: 'Catalogs',
-  productCatalogSettingsDescription:
-    'Every catalog made in this space repeats these values on each product.',
   productCatalogTitleLabel: 'Title',
   productCatalogDescriptionLabel: 'Description',
   productCatalogImageLinkLabel: 'Image link',
@@ -3128,8 +3125,6 @@ export const en = {
   catalogDefaultsUnavailable: 'Editing unavailable',
   catalogDefaultsLoadFailed: 'Could not load',
   productCatalogSummaryTitle: 'Catalog settings',
-  productCatalogSummaryDescription:
-    'Every row draws its own from what is below; this says whether there is anything to draw.',
   productCatalogSummaryPriceUnsaved: 'Price — not saved yet',
   productCatalogSummaryReady: 'Ready to create a catalog',
   productCatalogSummaryBlocked: 'Add missing content and save the price.',
@@ -3387,10 +3382,7 @@ export const en = {
   catalogCardAddress: 'Address',
   catalogCardState: 'State',
   catalogCardUpdates: 'Updates',
-  catalogCardVideo: 'Video',
   catalogCardFile: 'File',
-  catalogCardUpdatedAt: 'Updated: {date}',
-  catalogCardNextAt: 'Next: {date}',
   catalogUpdaterSaveShort: 'Save',
   catalogBulkKeep: 'Keep',
   catalogBulkOn: 'Turn on',
@@ -3485,8 +3477,6 @@ export const en = {
     'Delete {count} selected catalogs forever? Their ad videos go at once. The original videos stay in the space.',
   catalogUpdaterTitle: 'Catalogs',
   catalogUpdaterFilters: 'Filters',
-  catalogUpdaterProfileActiveAttempt:
-    'An update is already running. Saved settings apply to the next attempt.',
   catalogUpdaterProfileUnknown: 'Update settings unavailable',
   catalogUpdaterBrowseFiles: 'Choose a source video in Files',
   catalogUpdaterSpaceSettings: 'Catalog settings',
@@ -3514,10 +3504,7 @@ export const en = {
   catalogIconsReadinessWarning: 'Video preparation failed.',
   catalogCreatedShort: 'Created',
   catalogCreatedFilter: 'Creation date',
-  catalogCreatedFrom: 'From',
-  catalogCreatedTo: 'Through',
   catalogCreatedClear: 'Clear creation dates',
-  catalogCreatedOlder30: 'Older than 30 days',
   catalogCreatedChooseRange: 'Select creation period',
   catalogCreatedBefore: 'Through {date}',
   catalogCreatedAfter: 'From {date}',
@@ -3591,7 +3578,6 @@ export const en = {
   catalogUpdaterClose: 'Close',
   catalogUpdaterSearch: 'Video or catalog',
   catalogUpdaterClearSearch: 'Clear search',
-  catalogUpdaterCurrentProblem: 'Current problem:',
   // 072 П5 — a running catalog, its moving work, its Drive folder, its history.
   catalogLockedWhileRunning: 'An update is running — change the settings after it ends, or stop it',
   catalogLockedWhileChecking:
@@ -3629,20 +3615,8 @@ export const en = {
   catalogUpdaterUnknownTime: 'unknown time',
   catalogUpdaterRetry: 'Retry',
   catalogUpdaterMixed: 'Mixed values',
-  catalogUpdaterProfile: 'Update settings',
   catalogUpdaterSaveProfile: 'Save settings',
-  catalogUpdaterProfilePreview: 'Next update changes: {changes}',
-  catalogUpdaterProfileSchedulePreview: 'Schedule after saving: {interval}',
   catalogUpdaterProfileConflict: 'Settings changed elsewhere since you opened them.',
-  catalogUpdaterProfileConflictAction:
-    'Review the changes above, then save your choices against the latest settings.',
-  catalogUpdaterSaveWithLatest: 'Save against latest settings',
-  catalogUpdaterProfileOverlap:
-    'Both you and someone else changed: {changes}. Saving your choice will replace their value.',
-  catalogUpdaterKeepOtherChanges: 'Keep their values for these fields',
-  catalogUpdaterConfirmOverwrite: 'Review and confirm replacement',
-  catalogUpdaterConfirmOverwriteAgain:
-    'Your choice will replace the other change. Select “Save against latest settings” to finish.',
   catalogUpdaterEndedAt: 'Finished {date}',
   catalogUpdaterActualChanges: 'Updated: {changes}',
   catalogUpdaterNoActualEvidence: 'change details unavailable',
@@ -3674,12 +3648,6 @@ export const en = {
   catalogUpdaterPartialVideoKept: 'The video stayed the previous one.',
   catalogUpdaterPartialUnknown:
     'A partial result was recorded, but the delivered part cannot be verified. Check the sheet before retrying.',
-  catalogUpdaterRestitchReadiness:
-    'Soty prepares a replacement using the space settings. Keep the desktop app connected. A manual update waits until the video is ready.',
-  catalogUpdaterRestitchReady: 'Spare video is ready.',
-  catalogUpdaterRestitchPreparing: 'A desktop agent is preparing a spare video.',
-  catalogUpdaterRestitchWaiting:
-    'No spare video is ready yet. Agent availability is not confirmed.',
   catalogUpdaterLinkVariationEffect: 'Adds a random variation to product links.',
   catalogUpdaterImagesEffect:
     'Selects available images. If text updates are off, images must match the retained names and descriptions.',

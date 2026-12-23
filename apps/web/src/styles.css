@@ -13309,9 +13309,6 @@ input[type='number'] {
 .team-updater-header h2 {
   margin: 0;
 }
-.team-updater-countdown {
-  font-variant-numeric: tabular-nums;
-}
 .team-updater-search {
   flex: 1 1 24rem;
   min-width: 0;
@@ -13336,25 +13333,6 @@ input[type='number'] {
 .team-updater-filter-field > span {
   font-size: var(--text-sm);
   color: var(--color-text-muted);
-}
-.team-updater-profile {
-  grid-column: 1 / -1;
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-3);
-  border-top: 1px solid var(--color-border);
-}
-.team-updater-profile-choices,
-.team-updater-profile-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-}
-@media (max-width: 640px) {
-  .team-updater-profile {
-    grid-area: 3 / 1 / 4 / -1;
-  }
 }
 .team-updater-row-actions {
   display: inline-flex;

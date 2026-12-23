@@ -375,8 +375,6 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesLegacySources: 'Наявні джерела Google Drive',
   catalogImagesPublicNotice:
     'Завантажені картинки будуть публічно доступні за посиланнями для каталогів. Додавайте лише те, що можете публікувати.',
-  catalogImagesDescription:
-    'Один раз завантажте картинки й використовуйте готові посилання в каталогах.',
   catalogImagesLoading: 'Завантажуємо стан картинок…',
   catalogImagesSetupRequired:
     'Завантаження зображень ще не підключене для цього простору. Чинні картинки й каталоги залишаються доступними.',
@@ -3043,8 +3041,6 @@ export const uk: Record<keyof typeof en, string> = {
     'Не вдалося завантажити зображення в простір. Перевірте інтернет і повторіть збереження. Налаштування не збережено.',
   teamRestitchForbidden: 'Ви не можете змінювати цей простір.',
   teamSettingsTabProductCatalog: 'Каталоги',
-  productCatalogSettingsDescription:
-    'Кожен каталог у цьому просторі повторює ці значення в кожному товарі.',
   productCatalogTitleLabel: 'Назва',
   productCatalogDescriptionLabel: 'Опис',
   productCatalogImageLinkLabel: 'Посилання на картинку',
@@ -3120,8 +3116,6 @@ export const uk: Record<keyof typeof en, string> = {
   catalogDefaultsUnavailable: 'Зміна недоступна',
   catalogDefaultsLoadFailed: 'Не вдалося завантажити',
   productCatalogSummaryTitle: 'Налаштування каталогу',
-  productCatalogSummaryDescription:
-    'Кожен рядок бере своє з того, що нижче; тут видно, чи є з чого брати.',
   productCatalogSummaryPriceUnsaved: 'Ціна — ще не збережена',
   productCatalogSummaryReady: 'Готово до створення каталогу',
   productCatalogSummaryBlocked: 'Додайте відсутні матеріали та збережіть ціну.',
@@ -3378,10 +3372,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogCardAddress: 'Адреса',
   catalogCardState: 'Стан',
   catalogCardUpdates: 'Оновлення',
-  catalogCardVideo: 'Відео',
   catalogCardFile: 'Файл',
-  catalogCardUpdatedAt: 'Оновлено: {date}',
-  catalogCardNextAt: 'Наступне: {date}',
   catalogUpdaterSaveShort: 'Зберегти',
   catalogBulkKeep: 'Не змінювати',
   catalogBulkOn: 'Увімкнути',
@@ -3476,8 +3467,6 @@ export const uk: Record<keyof typeof en, string> = {
     'Видалити {count} вибраних каталогів назавжди? Їхні відео для реклами зникнуть одразу. Оригінали відео лишаться у просторі.',
   catalogUpdaterTitle: 'Каталоги',
   catalogUpdaterFilters: 'Фільтри',
-  catalogUpdaterProfileActiveAttempt:
-    'Оновлення вже виконується. Збережені налаштування застосуються до наступної спроби.',
   catalogUpdaterProfileUnknown: 'Налаштування оновлення недоступні',
   catalogUpdaterBrowseFiles: 'Обрати вихідне відео у Провіднику',
   catalogUpdaterSpaceSettings: 'Налаштування каталогів',
@@ -3505,10 +3494,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogIconsReadinessWarning: 'Не вдалося підготувати відео.',
   catalogCreatedShort: 'Створено',
   catalogCreatedFilter: 'Дата створення',
-  catalogCreatedFrom: 'Від',
-  catalogCreatedTo: 'До',
   catalogCreatedClear: 'Скинути дати створення',
-  catalogCreatedOlder30: 'Старіші за 30 днів',
   catalogCreatedChooseRange: 'Оберіть період створення',
   catalogCreatedBefore: 'До {date}',
   catalogCreatedAfter: 'Від {date}',
@@ -3581,7 +3567,6 @@ export const uk: Record<keyof typeof en, string> = {
   catalogUpdaterClose: 'Закрити',
   catalogUpdaterSearch: 'Відео або каталог',
   catalogUpdaterClearSearch: 'Очистити пошук',
-  catalogUpdaterCurrentProblem: 'Поточна проблема:',
   // 072 П5 — a running catalog, its moving work, its Drive folder, its history.
   catalogLockedWhileRunning:
     'Іде оновлення — налаштування можна змінити після нього або зупиніть оновлення',
@@ -3620,20 +3605,8 @@ export const uk: Record<keyof typeof en, string> = {
   catalogUpdaterUnknownTime: 'час невідомий',
   catalogUpdaterRetry: 'Повторити',
   catalogUpdaterMixed: 'Різні значення',
-  catalogUpdaterProfile: 'Налаштування оновлення',
   catalogUpdaterSaveProfile: 'Зберегти налаштування',
-  catalogUpdaterProfilePreview: 'Наступне оновлення змінить: {changes}',
-  catalogUpdaterProfileSchedulePreview: 'Розклад після збереження: {interval}',
   catalogUpdaterProfileConflict: 'Налаштування змінилися в іншому місці після відкриття.',
-  catalogUpdaterProfileConflictAction:
-    'Перевірте зміни вище, а потім збережіть свій вибір поверх актуальних налаштувань.',
-  catalogUpdaterSaveWithLatest: 'Зберегти поверх актуальних налаштувань',
-  catalogUpdaterProfileOverlap:
-    'Ви та інший користувач змінили: {changes}. Збереження вашого вибору замінить його значення.',
-  catalogUpdaterKeepOtherChanges: 'Зберегти значення іншого користувача',
-  catalogUpdaterConfirmOverwrite: 'Переглянути й підтвердити заміну',
-  catalogUpdaterConfirmOverwriteAgain:
-    'Ваш вибір замінить іншу зміну. Натисніть «Зберегти поверх актуальних налаштувань», щоб завершити.',
   catalogUpdaterEndedAt: 'Завершено {date}',
   catalogUpdaterActualChanges: 'Що оновлено: {changes}',
   catalogUpdaterNoActualEvidence: 'деталі змін недоступні',
@@ -3661,11 +3634,6 @@ export const uk: Record<keyof typeof en, string> = {
   catalogUpdaterPartialVideoKept: 'Відео лишилось попереднє.',
   catalogUpdaterPartialUnknown:
     'Зафіксовано частковий результат, але доставлену частину не вдалося підтвердити. Перевірте таблицю перед повтором.',
-  catalogUpdaterRestitchReadiness:
-    'Soty підготує відео з налаштуваннями простору. Залиште комп’ютерний застосунок підключеним. Ручне оновлення дочекається готового відео.',
-  catalogUpdaterRestitchReady: 'Резервне відео готове.',
-  catalogUpdaterRestitchPreparing: 'Комп’ютерний агент готує резервне відео.',
-  catalogUpdaterRestitchWaiting: 'Резервне відео ще не готове. Доступність агента не підтверджено.',
   catalogUpdaterLinkVariationEffect: 'Додає випадкову варіацію до посилань товарів.',
   catalogUpdaterImagesEffect:
     'Обирає доступні зображення. Якщо оновлення текстів вимкнене, картинки мають відповідати збереженим назвам і описам.',

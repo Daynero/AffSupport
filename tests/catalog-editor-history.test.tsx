@@ -3,7 +3,6 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CatalogUpdateAttempt, CatalogUpdateProfile } from '@video-compressor/shared';
-import { CatalogProfileEditor } from '../apps/web/src/team/catalog-updater/CatalogProfileEditor';
 import { CatalogStatusDetails } from '../apps/web/src/team/catalog-updater/CatalogStatusDetails';
 
 beforeEach(() => localStorage.setItem('language', 'en'));
@@ -18,25 +17,6 @@ const profile: CatalogUpdateProfile = {
   growProducts: false,
   restitch: false
 };
-it('keeps the draft and original expected version when server data refreshes', async () => {
-  const save = vi.fn().mockResolvedValue(profile);
-  const props = {
-    catalogName: 'Catalog',
-    interval: null,
-    save,
-    onSaved: vi.fn(),
-    onClose: vi.fn()
-  };
-  const view = render(<CatalogProfileEditor {...props} profile={profile} />);
-  fireEvent.click(screen.getAllByRole('checkbox')[0]);
-  view.rerender(
-    <CatalogProfileEditor {...props} profile={{ ...profile, version: 2, refreshTexts: false }} />
-  );
-  expect((screen.getAllByRole('checkbox')[0] as HTMLInputElement).checked).toBe(false);
-  expect((screen.getAllByRole('checkbox')[2] as HTMLInputElement).checked).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
-  await waitFor(() => expect(save).toHaveBeenCalledWith(1, { randomLinkVariation: false }));
-});
 const attempt = (
   result: CatalogUpdateAttempt['result'],
   startedAt: string
@@ -74,47 +54,6 @@ it('retries the latest failed attempt even when history arrives out of order', a
   fireEvent.click(await screen.findByRole('button', { name: 'Try again now' }));
   expect(onRetry).toHaveBeenCalledWith('failed');
 });
-it('keeps navigation guarded while saving and hands confirmed flow to the visible result owner', async () => {
-  let resolveSave!: (value: CatalogUpdateProfile) => void;
-  const save = vi.fn().mockImplementation(
-    () =>
-      new Promise<CatalogUpdateProfile>(resolve => {
-        resolveSave = resolve;
-      })
-  );
-  const onSaved = vi.fn();
-  const onDirtyChange = vi.fn();
-  const onPendingChange = vi.fn();
-  const view = render(
-    <CatalogProfileEditor
-      catalogName="Catalog"
-      profile={profile}
-      interval={null}
-      save={save}
-      onSaved={onSaved}
-      onDirtyChange={onDirtyChange}
-      onPendingChange={onPendingChange}
-      onClose={vi.fn()}
-    />
-  );
-  fireEvent.click(screen.getAllByRole('checkbox')[0]);
-  fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
-  expect((screen.getByRole('button', { name: 'Close' }) as HTMLButtonElement).disabled).toBe(true);
-  expect(onDirtyChange).toHaveBeenLastCalledWith(true);
-  expect(onPendingChange).toHaveBeenLastCalledWith(true);
-  resolveSave(profile);
-  await waitFor(() =>
-    expect(onSaved).toHaveBeenCalledWith(
-      expect.objectContaining({ complete: expect.any(Function), id: expect.any(String) }),
-      profile,
-      null
-    )
-  );
-  // The pending flag drops in the effect of the render after the save settles.
-  await waitFor(() => expect(onPendingChange).toHaveBeenLastCalledWith(false));
-  view.unmount();
-  expect(onPendingChange).toHaveBeenLastCalledWith(false);
-});
 it('locks retry while it is pending and refreshes history after acceptance', async () => {
   let accept!: () => void;
   const onRetry = vi.fn(
@@ -136,28 +75,6 @@ it('locks retry while it is pending and refreshes history after acceptance', asy
   accept();
   await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Try again now' })).toBeNull());
-});
-it('clears the dirty draft when all changes are reverted', async () => {
-  const onDirtyChange = vi.fn();
-  render(
-    <CatalogProfileEditor
-      catalogName="Catalog"
-      profile={profile}
-      interval={null}
-      save={vi.fn()}
-      onSaved={vi.fn()}
-      onClose={vi.fn()}
-      onDirtyChange={onDirtyChange}
-    />
-  );
-  const checkbox = screen.getAllByRole('checkbox')[0]!;
-  fireEvent.click(checkbox);
-  expect(onDirtyChange).toHaveBeenLastCalledWith(true);
-  fireEvent.click(checkbox);
-  expect(onDirtyChange).toHaveBeenLastCalledWith(false);
-  expect(
-    (screen.getByRole('button', { name: 'Save settings' }) as HTMLButtonElement).disabled
-  ).toBe(true);
 });
 it('shows delivered changes outside collapsed history details', async () => {
   const load = vi.fn().mockResolvedValue([

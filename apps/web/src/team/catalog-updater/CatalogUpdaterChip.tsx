@@ -2,7 +2,7 @@ import type { MouseEvent } from 'react';
 import { CalendarClock, RefreshCw, TriangleAlert } from 'lucide-react';
 import { catalogCountKey, useI18n } from '../../i18n';
 import type { CatalogUpdaterState } from '../../api/team';
-import { useRemaining } from './UpdaterCountdown';
+import { useRemaining } from './useRemaining';
 import { WorkspaceChip } from '../workspace/WorkspaceChip';
 import { teamErrorMessageFor } from '../errors';
 import { preloadCatalogUpdater } from './LazyCatalogUpdaterDialog';

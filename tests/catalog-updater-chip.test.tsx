@@ -8,8 +8,7 @@ import type { CatalogUpdaterState } from '../apps/web/src/api/team';
 
 const { CatalogUpdaterChip } =
   await import('../apps/web/src/team/catalog-updater/CatalogUpdaterChip');
-const { formatRemaining, useRemaining } =
-  await import('../apps/web/src/team/catalog-updater/UpdaterCountdown');
+const { useRemaining } = await import('../apps/web/src/team/catalog-updater/useRemaining');
 
 const NOW = Date.parse('2026-09-15T12:00:00.000Z');
 
@@ -159,18 +158,6 @@ describe('the chip while re-stitching', () => {
     renderChip({ ...running, restitch: true, spareReadyCount: 2 });
     expect(screen.getByRole('link').textContent).not.toContain('copies 2/3');
     expect(screen.getByRole('link').textContent).toContain('Next update in');
-  });
-});
-
-describe('formatRemaining', () => {
-  it.each([
-    [0, '0:00:00'],
-    [999, '0:00:01'],
-    [3_600_000, '1:00:00'],
-    [86_399_000, '23:59:59'],
-    [86_400_000 * 6 + 3_660_000, '6d 01:01']
-  ])('formats %i ms as %s', (ms, text) => {
-    expect(formatRemaining(ms)).toBe(text);
   });
 });
 
