@@ -768,7 +768,7 @@
 .lc-mini u {
   display: block;
   height: 4px;
-  border-radius: 2px;
+  border-radius: calc(var(--radius-sm) / 3);
   background: var(--color-text-muted);
 }
 
