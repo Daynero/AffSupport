@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { PencilLine, Plus } from 'lucide-react';
 import { MATERIAL_NOTE_MAX } from '@video-compressor/shared';
-import { Button, IconButton, Modal, Popover, Textarea } from '../../components/ui/index';
+import { Alert, Button, IconButton, Modal, Popover, Textarea } from '../../components/ui/index';
 import { ICON_STROKE } from '../../components/icons';
 import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 import {
+  NOTE_CHANGED,
   keepNoteDraft,
   noteDraft,
+  sameNote,
   saveMaterialNote,
   useMaterialNote,
   type MaterialNoteClient
@@ -45,10 +47,19 @@ export function MaterialNoteEditor({
   // Left unsaved before: the words are back in the field, which then does not take the focus
   // from the list the file was chosen in.
   const [restored] = useState(() => noteDraft(teamId, materialId));
-  const [draft, setDraft] = useState(restored ?? initial);
+  const [draft, setDraft] = useState(restored?.text ?? initial);
+  const [over, setOver] = useState(restored?.over ?? initial);
   const [busy, setBusy] = useState(false);
+  // Somebody else wrote the note meanwhile: neither text goes over the other unasked. Where
+  // nothing is typed here, or it says the same, the newer note is simply taken.
+  const moved = !busy && !sameNote(initial, over);
+  const conflict = moved && !sameNote(draft, over) && !sameNote(draft, initial);
+  if (moved && !conflict) {
+    setOver(initial);
+    setDraft(initial);
+  }
   const tooLong = draft.trim().length > MATERIAL_NOTE_MAX;
-  const unchanged = draft.trim() === initial.trim();
+  const unchanged = sameNote(draft, initial);
 
   useEffect(() => {
     const node = field.current;
@@ -70,7 +81,7 @@ export function MaterialNoteEditor({
     if (shown.current) onDone();
   };
 
-  const save = async () => {
+  const save = async (over: string) => {
     if (busy || tooLong) return;
     if (unchanged) {
       finish();
@@ -78,13 +89,23 @@ export function MaterialNoteEditor({
     }
     setBusy(true);
     try {
-      const saved = await saveMaterialNote(teamId, materialId, draft, client);
+      const saved = await saveMaterialNote(teamId, materialId, draft, client, over);
       push({ tone: 'success', text: t(saved ? 'materialNoteSaved' : 'materialNoteRemoved') });
       finish();
     } catch (cause) {
-      push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+      // Still open here, the two notes are shown side by side instead.
+      if (cause !== NOTE_CHANGED || !shown.current)
+        push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
       setBusy(false);
     }
+  };
+  const submit = () => {
+    if (!conflict) void save(over);
+  };
+  const keepMine = () => {
+    setOver(initial);
+    keepNoteDraft(teamId, materialId, { text: draft, over: initial });
+    void save(initial);
   };
 
   return (
@@ -92,7 +113,7 @@ export function MaterialNoteEditor({
       className="team-material-note-editor"
       onSubmit={event => {
         event.preventDefault();
-        void save();
+        submit();
       }}
     >
       <Textarea
@@ -107,12 +128,12 @@ export function MaterialNoteEditor({
         onChange={event => {
           const text = event.target.value;
           setDraft(text);
-          keepNoteDraft(teamId, materialId, text.trim() === initial.trim() ? null : text);
+          keepNoteDraft(teamId, materialId, sameNote(text, initial) ? null : { text, over });
         }}
         onKeyDown={event => {
           if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();
-            void save();
+            submit();
           }
           if (event.key === 'Escape') {
             event.preventDefault();
@@ -121,6 +142,11 @@ export function MaterialNoteEditor({
           }
         }}
       />
+      {conflict && (
+        <Alert color="warning" live="alert" title={t('materialNoteConflict')}>
+          {initial || t('materialNoteRemoved')}
+        </Alert>
+      )}
       <div className="team-material-note-editor-bar">
         <span className={tooLong ? 'team-material-note-count is-over' : 'team-material-note-count'}>
           {draft.trim().length > MATERIAL_NOTE_MAX * 0.8
@@ -128,17 +154,20 @@ export function MaterialNoteEditor({
             : t('materialNoteSaveHint')}
         </span>
         <Button type="button" size="sm" color="neutral" variant="ghost" onClick={finish}>
-          {t('teamCancel')}
+          {t(conflict ? 'teamTaskConflictTakeNewer' : 'teamCancel')}
         </Button>
         <Button
-          type="submit"
+          // Two buttons, not one renamed: a press meant for «Save» must not answer the question.
+          key={conflict ? 'mine' : 'save'}
+          type={conflict ? 'button' : 'submit'}
+          onClick={conflict ? keepMine : undefined}
           size="sm"
           color="primary"
           variant="solid"
           loading={busy}
           disabled={tooLong}
         >
-          {t('materialNoteSave')}
+          {t(conflict ? 'teamTaskConflictKeepMine' : 'materialNoteSave')}
         </Button>
       </div>
     </form>

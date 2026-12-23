@@ -125,6 +125,74 @@ describe('a file’s note', () => {
     expect(notes.setMaterialNote).not.toHaveBeenCalled();
   });
 
+  /** Words typed over «Old» and left; by the time they are looked at again it says `now`. */
+  const leftOver = async (now: string | null) => {
+    const OTHER = '24000000-0000-4000-8000-000000000004';
+    const notes = client('Old');
+    const card = (materialId: string, revision = 0) => (
+      <ToastProvider>
+        <MaterialNoteBlock
+          teamId={TEAM}
+          materialId={materialId}
+          canEdit
+          revision={revision}
+          client={notes}
+        />
+      </ToastProvider>
+    );
+    const { rerender } = render(card(FILE));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit the note' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'Mine' } });
+    rerender(card(OTHER));
+    await screen.findByRole('button', { name: 'Edit the note' });
+    await notes.setMaterialNote(TEAM, FILE, now ?? '');
+    notes.setMaterialNote.mockClear();
+    rerender(card(FILE, 1));
+    return notes;
+  };
+  const field = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Note' });
+
+  it('shows both notes when somebody else wrote one over the words left unsaved', async () => {
+    const notes = await leftOver('Theirs');
+    expect(await screen.findByText('Somebody else changed this note')).toBeTruthy();
+    expect(screen.getByText('Theirs')).toBeTruthy();
+    expect(field().value).toBe('Mine');
+    // The usual way to save answers nothing here.
+    fireEvent.keyDown(field(), { key: 'Enter', metaKey: true });
+    expect(notes.setMaterialNote).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep mine' }));
+    await waitFor(() => expect(notes.setMaterialNote).toHaveBeenCalledWith(TEAM, FILE, 'Mine'));
+    expect(await screen.findByRole('button', { name: 'Edit the note' })).toBeTruthy();
+    expect(screen.getByText('Mine')).toBeTruthy();
+  });
+
+  it('lets the newer note stand, even one that was emptied', async () => {
+    const notes = await leftOver(null);
+    expect(await screen.findByText('Note removed')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Take their version' }));
+    expect(await screen.findByRole('button', { name: 'Add a note' })).toBeTruthy();
+    expect(notes.setMaterialNote).not.toHaveBeenCalled();
+  });
+
+  it('asks when the note changed under an open editor, and is read only as it is saved', async () => {
+    const notes = client('Old');
+    render(
+      <ToastProvider>
+        <MaterialNoteBlock teamId={TEAM} materialId={FILE} canEdit client={notes} />
+      </ToastProvider>
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit the note' }));
+    fireEvent.change(field(), { target: { value: 'Mine' } });
+    await notes.setMaterialNote(TEAM, FILE, 'Theirs');
+    notes.setMaterialNote.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Somebody else changed this note')).toBeTruthy();
+    expect(screen.getByText('Theirs')).toBeTruthy();
+    expect(field().value).toBe('Mine');
+    expect(notes.setMaterialNote).not.toHaveBeenCalled();
+  });
+
   it('a save from the dialog shows in the card at once', async () => {
     const notes = client(null);
     render(
