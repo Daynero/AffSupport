@@ -172,6 +172,15 @@ export function useTeamRealtime(input: {
       else domain.forEach(value => domains.add(value));
       if (!refreshing) schedule();
     };
+    /** The read after a break every open tab went through, each in its own moment. */
+    const catchUpSoon = () => {
+      const line = document.visibilityState === 'hidden' ? 'hidden' : 'visible';
+      if (catchUp !== null) window.clearTimeout(catchUp);
+      catchUp = window.setTimeout(() => {
+        catchUp = null;
+        refetch();
+      }, Math.random() * REALTIME_CATCH_UP_SPREAD_MS[line]);
+    };
     const workspace: RealtimeChannel = supabase
       .channel(realtimeTopic(`team-workspace:${teamId}`))
       .on(
@@ -343,17 +352,7 @@ export function useTeamRealtime(input: {
         if (!lost.current) refetch();
         else {
           lost.current = false;
-          if (catchUp !== null) window.clearTimeout(catchUp);
-          catchUp = window.setTimeout(
-            () => {
-              catchUp = null;
-              refetch();
-            },
-            Math.random() *
-              REALTIME_CATCH_UP_SPREAD_MS[
-                document.visibilityState === 'hidden' ? 'hidden' : 'visible'
-              ]
-          );
+          catchUpSoon();
         }
       } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
         subscribed = false;
@@ -370,7 +369,7 @@ export function useTeamRealtime(input: {
     // two minutes left to run.
     const onOnline = () => {
       if (subscribed) {
-        refetch();
+        catchUpSoon();
         return;
       }
       if (watchdog === null) return;

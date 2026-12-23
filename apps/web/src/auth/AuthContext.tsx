@@ -88,7 +88,8 @@ export type AuthContextValue = AuthSnapshot & {
   adoptHandoffTicket: (ticket: string) => Promise<void>;
   signOut: () => Promise<void>;
   updateProfile: (patch: EditableProfilePatch) => Promise<Profile>;
-  refreshProfile: () => Promise<void>;
+  /** `quiet` keeps what is on screen while it asks, for a retry nobody pressed. */
+  refreshProfile: (options?: { quiet?: boolean }) => Promise<void>;
 };
 
 const initialSnapshot: AuthSnapshot = {
@@ -823,16 +824,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return data;
   }, []);
 
-  const refreshProfile = useCallback(async () => {
-    if (LOCAL_DEV_AUTH) return;
-    const current = snapshotRef.current;
-    if (!current.session) {
-      setSnapshot({ ...initialSnapshot, status: 'unauthenticated' });
-      return;
-    }
-    setSnapshot(value => ({ ...value, status: 'initializing', error: null }));
-    await establishIdentity(current.session);
-  }, [establishIdentity]);
+  const refreshProfile = useCallback(
+    async (options?: { quiet?: boolean }) => {
+      if (LOCAL_DEV_AUTH) return;
+      const current = snapshotRef.current;
+      if (!current.session) {
+        setSnapshot({ ...initialSnapshot, status: 'unauthenticated' });
+        return;
+      }
+      if (!options?.quiet)
+        setSnapshot(value => ({ ...value, status: 'initializing', error: null }));
+      await establishIdentity(current.session);
+    },
+    [establishIdentity]
+  );
 
   const loading = ['initializing', 'authenticating', 'signing-out'].includes(snapshot.status);
 

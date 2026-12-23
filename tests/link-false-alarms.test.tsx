@@ -10,6 +10,7 @@ import { adminAuthStub } from './support/auth-stub';
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -51,21 +52,37 @@ describe('a stopped upload', () => {
 
 describe('the screen of a page that could not open', () => {
   const show = (error: 'network' | 'session') => {
+    vi.useFakeTimers();
     const auth = adminAuthStub({ status: 'error', error });
     render(
       <AuthContextOverride value={auth}>
         <AuthRecoveryScreen />
       </AuthContextOverride>
     );
-    act(() => void window.dispatchEvent(new Event('online')));
     return auth.refreshProfile;
   };
 
-  it('tries again by itself when the network is back', () => {
-    expect(show('network')).toHaveBeenCalledTimes(1);
+  it('tries again by itself when the network is back, without taking the screen away', async () => {
+    const refresh = show('network');
+    window.dispatchEvent(new Event('online'));
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledWith({ quiet: true });
   });
 
-  it('leaves an ended session to the person', () => {
-    expect(show('session')).not.toHaveBeenCalled();
+  it('asks a server that was away again, ever slower', async () => {
+    const refresh = show('network');
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(10 * 60_000));
+    expect(vi.mocked(refresh).mock.calls.length).toBeLessThanOrEqual(9);
+    expect(vi.mocked(refresh).mock.calls.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('leaves an ended session to the person', async () => {
+    const refresh = show('session');
+    window.dispatchEvent(new Event('online'));
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(refresh).not.toHaveBeenCalled();
   });
 });
