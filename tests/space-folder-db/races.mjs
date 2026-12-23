@@ -313,10 +313,7 @@ export async function raceProofs() {
     {
       old: {
         functions: {
-          'private.space_folder_number(uuid,bigint)': swap(
-            'for update skip locked) neighbour',
-            'for update) neighbour'
-          )
+          'private.space_folder_number(uuid,bigint)': swap('for update skip locked;', 'for update;')
         }
       },
       check: async () => {
@@ -442,9 +439,10 @@ export async function raceProofs() {
   /**
    * Six connections change one space at random; two computers read it meanwhile. A rename comes without the
    * lock of the space, as the catalogs, the transcripts and the video variants write; the rest takes it, as
-   * the web does. Answers with everything the database refused.
+   * the web does. `locked: false` leaves that lock out: nobody writes so today, and it shows whose the
+   * deadlocks are then. Answers with everything the database refused.
    */
-  const storm = async (s, { read }) => {
+  const storm = async (s, { read, locked = true }) => {
     const folders = [s.root, await folder(s, 'One'), await folder(s, 'Two')];
     const files = [];
     for (let index = 0; index < 18; index += 1)
@@ -458,7 +456,10 @@ export async function raceProofs() {
     const underTeams = async (client, action) => {
       await client.query('begin');
       try {
-        await client.query('select 1 from public.teams where id = $1 for no key update', [s.team]);
+        if (locked)
+          await client.query('select 1 from public.teams where id = $1 for no key update', [
+            s.team
+          ]);
         await action();
         await client.query('commit');
       } catch (error) {
@@ -549,6 +550,14 @@ export async function raceProofs() {
       const marks = await db.one('select count(*) from private.space_folder_commits');
       if (Number(dirty) || Number(marks))
         return `${dirty} rows without a number and ${marks} marks were left`;
+      const count = ({ refused: list }) => list.filter(text => text.includes('40P01')).length;
+      const bare = await space();
+      const watched = await space();
+      await open(watched);
+      fact('files written without the lock of the space, which no web request does; 40P01', {
+        withoutTheFolder: count(await storm(bare, { read: false, locked: false })),
+        withTheFolder: count(await storm(watched, { read: false, locked: false }))
+      });
       fact('stress', { signals: signals.length, numbers: last - from, files });
       return null;
     }

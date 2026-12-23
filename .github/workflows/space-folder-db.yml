@@ -33,7 +33,7 @@ jobs:
           npx supabase start -x studio,imgproxy,logflare,vector,mailpit,edge-runtime,storage-api,postgres-meta
       - name: Prove
         env:
-          SPACE_FOLDER_ONLY: price
+          SPACE_FOLDER_ONLY: diagnose
         run: |
           npx supabase status -o env > "$RUNNER_TEMP/supabase.env"
           node tests/space-folder-db/run.mjs --env="$RUNNER_TEMP/supabase.env"

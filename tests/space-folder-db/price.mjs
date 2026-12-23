@@ -5,7 +5,7 @@ import { perRowStamp } from './races.mjs';
 
 const FILES = 5000;
 
-async function bigFolder() {
+export async function bigFolder() {
   const s = await space();
   const f = await folder(s, 'Big');
   // An object of its own for every file: 5 000 files on one object is not a space anybody has.

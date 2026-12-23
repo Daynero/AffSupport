@@ -5,6 +5,7 @@
 // result with it would mean that the checks see nothing. SPACE_FOLDER_ONLY=<group> runs one group.
 import { appendFileSync } from 'node:fs';
 import { closeAll, facts, results } from './lib.mjs';
+import { diagnose } from './diagnose.mjs';
 import { channelProofs } from './channel.mjs';
 import { journalProofs } from './journal.mjs';
 import { priceProofs } from './price.mjs';
@@ -16,7 +17,8 @@ const groups = {
   channel: channelProofs,
   rights: rightsProofs,
   races: raceProofs,
-  price: priceProofs
+  price: priceProofs,
+  diagnose
 };
 const only = process.env.SPACE_FOLDER_ONLY;
 for (const [name, group] of Object.entries(groups)) {
