@@ -181,7 +181,7 @@ export function ShowcasePreview({
   return (
     <>
       <section className="show-card show-bar">
-        <div className="show-bar-row">
+        <div className="show-bar-row is-whole">
           <Tool Icon={ArrowLeft} label={word('previous')} onClick={() => turn(-1)} />
           <b className="show-place">{word('of', { n: current + 1, all: rows.length })}</b>
           <Tool Icon={ArrowRight} label={word('next')} onClick={() => turn(1)} />

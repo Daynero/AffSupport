@@ -198,6 +198,7 @@
   place-items: center;
   width: 32px;
   height: 32px;
+  min-height: 0;
   padding: 0;
   border: 0;
   border-radius: var(--radius-md);
@@ -520,6 +521,7 @@
   align-items: center;
   gap: 7px;
   height: 32px;
+  min-height: 0;
   padding: 0 12px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
@@ -760,7 +762,7 @@
 
   .show-drop:not(.is-big) > span,
   .show-counts,
-  .show-bar-row > :is(.show-b, .show-i:last-child, .show-i.is-danger),
+  .show-bar-row:not(.is-whole) > :is(.show-b, .show-i:last-child, .show-i.is-danger),
   .show-side,
   .show-row .show-note {
     display: none;
@@ -806,10 +808,15 @@
     font-size: var(--text-caption);
   }
 
-  .show-acts .show-b {
+  .show .show-acts .show-b {
     width: 32px;
     padding: 0;
     border: 0;
+  }
+
+  .show .show-acts .show-b svg {
+    width: 16px;
+    height: 16px;
   }
 
   .show-acts .show-b span {

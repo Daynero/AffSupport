@@ -121,7 +121,7 @@
   color: var(--color-text);
   background: var(--color-surface-raised);
   font-size: var(--t13);
-  font-weight: var(--weight-label);
+  font-weight: var(--weight-body);
   line-height: 1;
   white-space: nowrap;
   transition:
@@ -161,9 +161,9 @@
   border-radius: var(--radius-full);
   color: var(--color-text-muted);
   background: var(--color-surface-muted);
-  font-size: var(--t12);
-  font-weight: var(--weight-label);
-  line-height: 1.6;
+  font-size: var(--t14);
+  font-weight: var(--weight-body);
+  line-height: 1.4;
   white-space: nowrap;
 }
 
@@ -207,6 +207,7 @@
   flex: none;
   width: 17px;
   height: 17px;
+  min-height: 0;
   padding: 0;
   place-items: center;
   border: 1.5px solid var(--color-border-strong);
@@ -667,8 +668,6 @@
   z-index: 1;
   width: var(--lc-lang);
   color: var(--color-text-muted);
-  font-size: var(--t13);
-  font-weight: var(--weight-label);
   line-height: 34px;
   text-align: center;
   transition:
@@ -829,6 +828,7 @@
 
 .sc .lc-price {
   margin-top: 4px;
+  font-family: var(--font-sans, system-ui, sans-serif);
   font-size: var(--t13);
   line-height: 1.55;
 }
@@ -865,6 +865,7 @@
 }
 
 .lc-edit {
+  min-height: 0;
   display: grid;
   justify-items: start;
   width: max-content;
@@ -1389,9 +1390,6 @@ button.lc-edit:hover,
   padding: 0 5px;
   border-radius: calc(var(--radius-sm) - 1px);
   background: color-mix(in srgb, var(--color-black) 66%, transparent);
-  font-size: var(--t11);
-  font-weight: var(--weight-label);
-  line-height: 1.6;
 }
 
 .ln-sheet {
@@ -1506,8 +1504,6 @@ button.lc-edit:hover,
   border: 1px solid var(--color-border);
   border-radius: calc(var(--radius-md) - 2px);
   color: var(--color-text-muted);
-  font-size: var(--t11);
-  font-weight: var(--weight-heading);
 }
 
 .ct-what .is-on {
@@ -1658,7 +1654,6 @@ button.lc-edit:hover,
   border-radius: 50%;
   color: var(--color-on-accent);
   background: var(--color-accent);
-  font-weight: var(--weight-heading);
 }
 
 .fl-states {
@@ -1682,8 +1677,8 @@ button.lc-edit:hover,
   border-radius: calc(var(--radius-md) - 1px);
   color: var(--color-text-muted);
   background: none;
-  font-size: calc(var(--text-micro) * 12.5 / 11);
-  font-weight: var(--weight-label);
+  font-size: var(--t13);
+  font-weight: var(--weight-body);
   line-height: 1.2;
   transition:
     background-color var(--motion-slow) linear,
