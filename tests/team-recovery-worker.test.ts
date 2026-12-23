@@ -18,6 +18,7 @@ import {
   type RecoveryWorkerOptions
 } from '../apps/agent/src/team-bridge/recovery-worker';
 import {
+  RECOVERY_MAX_SPACES,
   RecoveryJournal,
   type RecoveryRegistration
 } from '../apps/agent/src/team-bridge/recovery-journal';
@@ -2392,10 +2393,12 @@ describe('background recovery worker', () => {
     await f.worker.load();
     const endpoint = 'http://127.0.0.1:54321/functions/v1/team-recovery';
     const space = (n: number) => `4${String(n).padStart(7, '0')}-0000-4000-8000-000000000001`;
-    for (let n = 1; n <= 6; n += 1) await f.worker.beginAutomatic(space(n), endpoint, ACTOR);
-    await expect(f.worker.beginAutomatic(space(7), endpoint, ACTOR)).rejects.toThrow('WRONG_STATE');
+    const last = space(RECOVERY_MAX_SPACES + 1);
+    for (let n = 1; n <= RECOVERY_MAX_SPACES; n += 1)
+      await f.worker.beginAutomatic(space(n), endpoint, ACTOR);
+    await expect(f.worker.beginAutomatic(last, endpoint, ACTOR)).rejects.toThrow('WRONG_STATE');
     await vi.advanceTimersByTimeAsync(17 * 60_000);
-    await expect(f.worker.beginAutomatic(space(7), endpoint, ACTOR)).resolves.toMatchObject({
+    await expect(f.worker.beginAutomatic(last, endpoint, ACTOR)).resolves.toMatchObject({
       enrollmentId: expect.any(String)
     });
     expect((await f.journal.load()).enrollments).toHaveLength(1);
@@ -3005,8 +3008,8 @@ describe('a held job the server will not settle', () => {
   );
 });
 
-/** Six spaces a computer, and a space withdrawn when a person asks. */
-describe('setting a space up again on a full computer', () => {
+/** A computer of many spaces, and a space withdrawn when a person asks. */
+describe('setting a space up again on a computer of many spaces', () => {
   const ENDPOINT = 'http://127.0.0.1:54321/functions/v1/team-recovery';
   const space = (n: number) => `34000000-0000-4000-8000-0000000001${String(n).padStart(2, '0')}`;
   async function sixSpaces() {
@@ -3028,7 +3031,7 @@ describe('setting a space up again on a full computer', () => {
     return f;
   }
 
-  it('renews any of six spaces, one after another, and still refuses a seventh', async () => {
+  it('renews any of six spaces, one after another, and takes a seventh', async () => {
     const f = await sixSpaces();
     let installationId = '';
     // Every space of this computer is refused by the server: each asks for setup again.
@@ -3056,8 +3059,6 @@ describe('setting a space up again on a full computer', () => {
     await vi.advanceTimersByTimeAsync(0);
     await f.worker.idle();
     expect(f.worker.status(TEAM).automaticSetup).toBe('eligible');
-    await expect(f.worker.beginAutomatic(space(9), ENDPOINT, ACTOR)).rejects.toThrow('WRONG_STATE');
-    // The space being renewed is one of the six, not a seventh.
     const setup = await f.worker.beginAutomatic(TEAM, ENDPOINT, ACTOR);
     if (!('enrollmentId' in setup)) throw new Error('expected a renewal');
     expect(setup.renewalDelegationId).toBe(DELEGATION);
@@ -3065,11 +3066,12 @@ describe('setting a space up again on a full computer', () => {
     await expect(f.worker.enroll(setup.enrollmentId, REQUEST)).resolves.toMatchObject({
       enabled: true
     });
-    // Its own setup, confirmed a moment ago, is not a second place either: the next space
-    // of the six renews at once.
     const next = await f.worker.beginAutomatic(space(1), ENDPOINT, ACTOR);
     expect(next).toMatchObject({ renewalDelegationId: space(51) });
-    await expect(f.worker.beginAutomatic(space(9), ENDPOINT, ACTOR)).rejects.toThrow('WRONG_STATE');
+    // A seventh space used to be refused for good, and nobody was told.
+    await expect(f.worker.beginAutomatic(space(9), ENDPOINT, ACTOR)).resolves.toMatchObject({
+      enrollmentId: expect.any(String)
+    });
   });
 
   it('withdraws a space at once when asked, whatever pause the worker set itself', async () => {

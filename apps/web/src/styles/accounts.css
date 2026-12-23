@@ -124,30 +124,6 @@
   min-width: 0;
 }
 
-/* Accounts and agents are two numbers, and until now only the second was on
-   screen — on a page called Accounts, over chips that count agents. */
-.team-accounts-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-2);
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-
-.team-accounts-summary > span:not(:first-child)::before {
-  content: '·';
-  margin-right: var(--space-2);
-  color: var(--color-border-strong);
-}
-
-/* The chips count agents. They always did; now the row says so. */
-.team-accounts-occupancy-label {
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-  white-space: nowrap;
-}
-
 /* --- Toolbar: search left, occupancy right ---------------------------------- */
 
 .team-accounts-toolbar {
@@ -1382,13 +1358,6 @@
  * word — the height is the thing a phone has to spare.
  */
 @media (max-width: 640px) {
-  /* Three chips and their counts need the whole row on a narrow phone; the
-     word before them is what gives way, and the group keeps saying "agents"
-     to a screen reader through its own label. */
-  .team-accounts-occupancy-label {
-    display: none;
-  }
-
   /* The buttons follow the run, not the task count: on a phone "Make free"
      had drifted two lines below the run it clears. */
   .team-agent-row {

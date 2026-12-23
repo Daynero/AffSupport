@@ -32,6 +32,12 @@ interface LandingDeps {
   clock?: () => number;
 }
 
+/**
+ * A page sends a folder's files one after another, so a session with no file on its way for this
+ * long has lost its page: the link broke, or the page was closed or reloaded.
+ */
+export const FOLDER_UPLOAD_ABANDONED_MS = 15_000;
+
 export function registerLandingRoutes(app: FastifyInstance, deps: LandingDeps) {
   const { optimizer, events, acceptingNewTasks } = deps;
   const folderUploadLimits = deps.folderUploadLimits ?? FOLDER_UPLOAD_LIMITS;
@@ -43,13 +49,41 @@ export function registerLandingRoutes(app: FastifyInstance, deps: LandingDeps) {
    * ended — has no budget and is refused, so the per-session limits cannot be sidestepped by
    * never calling `begin`.
    */
-  let folderSession: { inputDir: string; budget: FolderUploadBudget } | null = null;
+  let folderSession: {
+    inputDir: string;
+    budget: FolderUploadBudget;
+    /** Files on their way now, and when the last one ended: what tells a live page from a gone one. */
+    receiving: number;
+    seenAt: number;
+  } | null = null;
 
   /** Ends the session the budget belonged to: temporary directory removed, nothing half-kept. */
   async function exceedBudget(reply: any) {
     folderSession = null;
     await optimizer.abortUpload().catch(() => {});
     return reply.code(413).send({ error: UPLOAD_BUDGET_EXCEEDED });
+  }
+
+  /**
+   * Clears the folder upload whose page is gone, so that it does not stand in the way of the next
+   * one. A live upload, from another tab, is left alone, and so is one being finished: `finish`
+   * takes the session first.
+   */
+  async function closeAbandonedUpload() {
+    const session = folderSession;
+    if (!session || session.receiving > 0) return;
+    if (clock() - session.seenAt < FOLDER_UPLOAD_ABANDONED_MS) return;
+    folderSession = null;
+    // The session may have ended by itself, and the upload in progress be a ZIP's.
+    if (currentInputDir() === session.inputDir) await optimizer.abortUpload().catch(() => {});
+  }
+
+  function currentInputDir(): string | null {
+    try {
+      return optimizer.currentInputDir();
+    } catch {
+      return null;
+    }
   }
 
   app.get('/api/landing/state', async () => optimizer.state());
@@ -186,6 +220,7 @@ export function registerLandingRoutes(app: FastifyInstance, deps: LandingDeps) {
       part.file.resume();
       return reply.code(400).send({ error: 'Only ZIP archives are supported.' });
     }
+    let began = false;
     try {
       // Mirror the video compressor: if the dropped archive still exists on
       // disk, optimize from that original so the result is written next to it
@@ -200,13 +235,17 @@ export function registerLandingRoutes(app: FastifyInstance, deps: LandingDeps) {
         await optimizer.prepareFromZipPath(droppedSource);
         return optimizer.state();
       }
+      await closeAbandonedUpload();
       await optimizer.beginUpload('zip', meta.fileName);
+      began = true;
       const target = optimizer.zipStagingPath();
       await pipeline(part.file, createWriteStream(target));
       if (part.file.truncated) throw new Error('The archive is too large.');
       await optimizer.finishZipUpload(target);
       return optimizer.state();
     } catch (error) {
+      // Refused before it began: the upload in progress is another page's, and goes on.
+      if (!began) return reply.code(400).send({ error: failureCode(error) });
       return failPreparation(reply, optimizer, error);
     }
   });
@@ -216,13 +255,20 @@ export function registerLandingRoutes(app: FastifyInstance, deps: LandingDeps) {
     async (request, reply) => {
       const name = typeof request.body?.name === 'string' ? request.body.name : 'landing';
       try {
+        await closeAbandonedUpload();
         const inputDir = await optimizer.beginUpload('folder', name);
-        folderSession = { inputDir, budget: new FolderUploadBudget(folderUploadLimits, clock) };
+        folderSession = {
+          inputDir,
+          budget: new FolderUploadBudget(folderUploadLimits, clock),
+          receiving: 0,
+          seenAt: clock()
+        };
         return optimizer.state();
       } catch (error) {
         /* An upload already in progress used to reach the browser as a bare 500, and the one
-           that was in progress was usually a dead one nobody could clear. */
-        return failPreparation(reply, optimizer, error);
+           that was in progress was usually a dead one nobody could clear. The dead one is closed
+           above; what refuses this one is alive, and the refusal must not end it. */
+        return reply.code(400).send({ error: failureCode(error) });
       }
     }
   );
@@ -230,16 +276,12 @@ export function registerLandingRoutes(app: FastifyInstance, deps: LandingDeps) {
   app.post('/api/landing/upload/folder/file', async (request, reply) => {
     // Looked up before the body is read, so the file's ceiling can be the smaller of its own
     // and what the session has left.
-    let currentDir: string | null;
-    try {
-      currentDir = optimizer.currentInputDir();
-    } catch {
-      currentDir = null;
-    }
-    const budget =
+    const currentDir = currentInputDir();
+    const session =
       folderSession && currentDir !== null && folderSession.inputDir === currentDir
-        ? folderSession.budget
+        ? folderSession
         : null;
+    const budget = session?.budget ?? null;
     const budgetCapsFile = budget !== null && budget.remainingBytes() < MAX_LANDING_ASSET_BYTES;
     const fileSize = budget
       ? Math.min(MAX_LANDING_ASSET_BYTES, budget.remainingBytes())
@@ -256,7 +298,7 @@ export function registerLandingRoutes(app: FastifyInstance, deps: LandingDeps) {
       part.file.resume();
       return reply.code(400).send({ error: 'Invalid file path.' });
     }
-    if (currentDir === null || budget === null) {
+    if (currentDir === null || session === null || budget === null) {
       part.file.resume();
       return reply.code(409).send({ error: 'No landing upload is in progress.' });
     }
@@ -270,6 +312,7 @@ export function registerLandingRoutes(app: FastifyInstance, deps: LandingDeps) {
       part.file.resume();
       return reply.code(400).send({ error: 'Invalid file path.' });
     }
+    session.receiving += 1;
     try {
       await mkdir(path.dirname(target), { recursive: true });
       await pipeline(part.file, createWriteStream(target));
@@ -295,6 +338,9 @@ export function registerLandingRoutes(app: FastifyInstance, deps: LandingDeps) {
          ends the upload it belonged to. */
       await optimizer.abortUpload().catch(() => {});
       return reply.code(400).send({ error: failureCode(error) });
+    } finally {
+      session.receiving -= 1;
+      session.seenAt = clock();
     }
   });
 

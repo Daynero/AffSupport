@@ -320,6 +320,37 @@ describe('createInsertsDelegate', () => {
     expect(await again.made('e'.repeat(36))).toBeNull();
   });
 
+  it('says one is stopped only when the next may start', async () => {
+    const { workspace, downloadSource } = await setup();
+    const own = path.join(workspace, 'Soty');
+    await mkdir(own);
+    const local = new LocalMovieExports({
+      actor: () => 'actor',
+      saved: new SavedMovies(path.join(workspace, 'studio-movies.json')),
+      ownFolder: async () => own,
+      transfer: { downloadSource },
+      render: ({ signal }) =>
+        new Promise((_, reject) =>
+          signal.addEventListener('abort', () => reject(new Error('stopped')), { once: true })
+        )
+    });
+    const body = {
+      source: { contentKey: 'voice', ...clip('a').transfer },
+      options: options(),
+      name: 'Відео.mp4'
+    };
+    const [first, second] = ['a'.repeat(36), 'b'.repeat(36)];
+    expect(local.start(first, body)).not.toBeNull();
+    await vi.waitFor(() => expect(downloadSource).toHaveBeenCalled());
+    local.cancel(first);
+    while (local.status(first)?.state === 'running')
+      await new Promise(resolve => setImmediate(resolve));
+    expect(local.status(first)).toEqual({ state: 'canceled' });
+    expect(local.start(second, body)).not.toBeNull();
+    expect(await readdir(own)).toEqual([]);
+    await local.stop();
+  });
+
   it('removes what a run that was killed left, and nothing it did not make', async () => {
     const { downloadSource, workspace } = await setup();
     const own = path.join(workspace, 'Soty');

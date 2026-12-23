@@ -6,6 +6,7 @@ import {
 } from '@video-compressor/shared';
 import { agentCanRestitch, startTeamAgentProcess } from '../../api/client';
 import { teamApi } from '../../api/team';
+import { runOverLink } from '../processing/agent-run';
 import { ensureRestitchImages } from '../restitch/images';
 import { prepareRestitchScreens } from '../restitch/screens';
 import type { CreateProductCatalogClient } from './CreateProductCatalogDialog';
@@ -51,6 +52,7 @@ export async function prepareCatalogRestitch(input: {
     | 'startProcess'
     | 'runAgentProcess'
     | 'cancelOperation'
+    | 'getOperation'
   >;
 }): Promise<CatalogRestitchReceipt> {
   const { teamId, video, durationMode, customSeconds, durationRangeSeconds, client } = input;
@@ -142,7 +144,7 @@ export async function prepareCatalogRestitch(input: {
   try {
     input.onOperationStarted?.(started.operationId);
     await input.checkpoint?.started(receipt);
-    const finished = await (client.runAgentProcess ?? startTeamAgentProcess)({
+    const request: Parameters<typeof startTeamAgentProcess>[0] = {
       operationId: started.operationId,
       toolId: 'restitch',
       options: {
@@ -160,7 +162,19 @@ export async function prepareCatalogRestitch(input: {
       },
       sourceGrant: started.sourceGrant,
       finalizeGrant: started.finalizeGrant
-    });
+    };
+    const send = () => (client.runAgentProcess ?? startTeamAgentProcess)(request);
+    // A Launch keeps its own record of the child and looks for it itself; anyone else has only
+    // this request, so a lost answer is followed here. A cancel from the progress window is
+    // seen in what Soty and the space say about the operation.
+    const finished = await (input.checkpoint
+      ? send()
+      : runOverLink({
+          teamId,
+          operationId: started.operationId,
+          readOperation: client.getOperation,
+          send
+        }));
     if (finished.state !== 'succeeded' || !finished.materialId) throw new Error('PROCESS_FAILED');
     await input.checkpoint?.finished(receipt);
     return receipt;

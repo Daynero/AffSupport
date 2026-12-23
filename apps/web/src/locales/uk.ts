@@ -2625,8 +2625,6 @@ export const uk: Record<keyof typeof en, string> = {
   teamRoleAdmin: 'Адміністратор',
   teamRoleEditor: 'Редактор',
   teamRoleViewer: 'Переглядач',
-  teamRoleOwnerDescription:
-    'Усі дозволи, передача власності та керування підключеним коренем сховища.',
   teamRoleAdminDescription:
     'Керування учасниками, вмістом і спільними налаштуваннями. Передача володіння та зміна кореня сховища — лише власнику.',
   teamRoleEditorDescription:
@@ -3938,8 +3936,6 @@ export const uk: Record<keyof typeof en, string> = {
     'Копіювання посилання на закритий файл не змінює доступ — без питання.',
   creativeLibraryShareAskAgain: 'Питати знову',
   creativeLibraryShareSettingsTitle: 'Поширення посилань Drive',
-  creativeLibraryShareSettingsDescription:
-    'Тут можна скинути вибір для простору, який дозволяє доступ «усім, хто має посилання» під час копіювання посилання на файл з обмеженим доступом.',
   creativeLibraryShareResetFailed: 'Не вдалося скинути вибір поширення.',
   creativeLibraryCopyLinkFor: 'Скопіювати посилання на {name}',
   teamTasksTitle: 'Завдання',
@@ -5378,6 +5374,9 @@ export const uk: Record<keyof typeof en, string> = {
   tariffHomeCaption: 'Креативи, завдання, каталоги й команда — в одному місці',
   tariffHomeHow: 'Як підключити',
   tariffHomeUntil: 'до {date}',
+  homePausedOwner: 'Тариф завершився {date}. Усе збережено — напишіть нам, і продовжимо.',
+  homePausedOwnerNoDate: 'Тариф завершився. Усе збережено — напишіть нам, і продовжимо.',
+  homePausedHow: 'Як відновити',
   tariffStateActive: 'Діє',
   tariffStateExpiring: 'Закінчується',
   tariffStateGrace: 'Після строку',
