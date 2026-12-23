@@ -12,6 +12,9 @@
 -- * `cancel_quick_catalog_unfinished` stops the rows that have no catalog yet and leaves the ready
 --   ones in their batch. `cancel_quick_catalog_attempt` stays what it was: the whole batch goes,
 --   which is what deleting a batch in the list asks for.
+-- * A ready catalog is deleted only by who may delete. Both cancels asked for `upload` alone, so an
+--   editor, whom every other way refuses, took ready catalogs away through them. What is still being
+--   made is stopped with `upload`, as before.
 --
 -- Additive; reverse steps in ROLLBACK.md.
 
@@ -124,17 +127,18 @@ begin
   perform pg_catalog.pg_advisory_xact_lock(
     pg_catalog.hashtextextended(p_team::text || actor::text || p_attempt_key::text || 'quick-catalog', 0)
   );
+  -- Locked first, as the settle of a row does: a row is ready before this cancel or canceled by it.
   select a.id into v_attempt from private.quick_catalog_attempts a
    where a.team_id = p_team and a.actor_id = actor and a.attempt_key = p_attempt_key and a.canceled_at is null
-     and exists (select 1 from private.quick_catalog_rows r where r.attempt_id = a.id and r.state = 'ready');
-  if v_attempt is null then
+     for update;
+  if v_attempt is null
+     or not exists (select 1 from private.quick_catalog_rows r where r.attempt_id = v_attempt and r.state = 'ready') then
     -- Nothing ready to keep (or not admitted yet): the whole batch is canceled, a late admission too.
     return public.cancel_quick_catalog_attempt(p_team, p_attempt_key, p_expected_actor);
   end if;
   for v_ordinal in
     select r.ordinal from private.quick_catalog_rows r
      where r.attempt_id = v_attempt and r.state in ('pending', 'running') order by r.ordinal
-     -- Locked and looked at again: a row that has just become ready stays ready.
      for update
   loop
     perform public.cancel_quick_catalog_row(p_team, p_attempt_key, v_ordinal, p_expected_actor);
@@ -144,5 +148,52 @@ end;
 $$;
 revoke all on function public.cancel_quick_catalog_unfinished(uuid, uuid, uuid) from public, anon;
 grant execute on function public.cancel_quick_catalog_unfinished(uuid, uuid, uuid) to authenticated;
+
+-- A ready catalog needs the right to delete ------------------------------------------------------
+
+create or replace function private.require_quick_catalog_delete(p_attempt uuid, p_ordinal integer) returns void
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if exists (
+    select 1 from private.quick_catalog_rows r
+      join public.team_materials m on m.team_id = r.team_id and m.id = r.catalog_id and m.lifecycle = 'active'
+     where r.attempt_id = p_attempt and (p_ordinal is null or r.ordinal = p_ordinal)
+       and r.state = 'ready' and r.canceled_at is null
+       and not private.can(r.team_id, 'delete', auth.uid())
+  ) then
+    raise exception 'PERMISSION_DENIED' using errcode = '42501';
+  end if;
+end;
+$$;
+revoke all on function private.require_quick_catalog_delete(uuid, integer) from public, anon, authenticated, service_role;
+
+create function private.patch_body_0221120000(p_function regprocedure, p_from text, p_to text) returns void
+language plpgsql set search_path = '' as $$
+declare v_body text := pg_catalog.pg_get_functiondef(p_function);
+begin
+  if position(p_to in v_body) > 0 then return; end if;
+  if (length(v_body) - length(replace(v_body, p_from, ''))) <> length(p_from) then
+    raise exception 'QUICK_CANCEL_BODY_MOVED %', p_function using errcode = '55000';
+  end if;
+  execute replace(v_body, p_from, p_to);
+end;
+$$;
+
+select private.patch_body_0221120000('public.cancel_quick_catalog_row(uuid,uuid,integer,uuid)'::regprocedure,
+$a$  -- A running row finishes its step first; its settle (or the expired lease) ends it canceled.
+$a$,
+$a$  perform private.require_quick_catalog_delete(attempt.id, p_ordinal);
+  -- A running row finishes its step first; its settle (or the expired lease) ends it canceled.
+$a$);
+select private.patch_body_0221120000('public.cancel_quick_catalog_attempt(uuid,uuid,uuid)'::regprocedure,
+$a$    returning * into attempt;
+
+  update private.quick_catalog_rows$a$,
+$a$    returning * into attempt;
+  perform private.require_quick_catalog_delete(attempt.id, null);
+
+  update private.quick_catalog_rows$a$);
+
+drop function private.patch_body_0221120000(regprocedure, text, text);
 
 reset lock_timeout;

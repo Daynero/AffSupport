@@ -1,12 +1,13 @@
 begin;
-select plan(26);
+select plan(36);
 
 -- 20270221120000: a canceled quick catalog waits in the trash for seven days, «Скасувати» leaves what
 -- is ready, and a catalog the person brought back is not taken again.
 
 insert into auth.users(id,aud,role,email,raw_app_meta_data,raw_user_meta_data) values
  ('0c5cd5b0-0000-4000-8000-000000000001','authenticated','authenticated','quick-owner@test.invalid','{}','{}'),
- ('0c5cd5b0-0000-4000-8000-000000000002','authenticated','authenticated','quick-stranger@test.invalid','{}','{}');
+ ('0c5cd5b0-0000-4000-8000-000000000002','authenticated','authenticated','quick-stranger@test.invalid','{}','{}'),
+ ('0c5cd5b0-0000-4000-8000-000000000003','authenticated','authenticated','quick-editor@test.invalid','{}','{}');
 update private.catalog_video_r2_config set enabled=true, public_origin='https://videos.test', policy_confirmed_at=now();
 insert into public.storage_r2_pilots(user_id,max_space_bytes) values
  ('0c5cd5b0-0000-4000-8000-000000000001',1000000);
@@ -140,6 +141,27 @@ select is((public.cancel_quick_catalog_unfinished(pg_temp.team(),pg_temp.key(2),
 select is((public.cancel_quick_catalog_unfinished(pg_temp.team(),pg_temp.key(3),pg_temp.owner()))->>'canceled','true','one that is not admitted yet is fenced');
 select throws_ok($$select public.cancel_quick_catalog_unfinished(pg_temp.team(),pg_temp.key(1),'0c5cd5b0-0000-4000-8000-000000000002')$$,'42501','PERMISSION_DENIED','another person''s batch is refused');
 select is(has_function_privilege('anon','public.cancel_quick_catalog_unfinished(uuid,uuid,uuid)','execute'),false,'a stranger cannot call it');
+rollback to built;
+
+-- 5. Who may not delete does not delete a ready catalog this way either --------------------------
+insert into public.team_members(team_id,user_id,base_role) values (pg_temp.team(),'0c5cd5b0-0000-4000-8000-000000000003','editor');
+update private.quick_catalog_attempts set actor_id='0c5cd5b0-0000-4000-8000-000000000003' where attempt_key=pg_temp.key(1);
+select pg_temp.batch(2, '[{"state":"pending"},{"state":"failed"}]'::jsonb);
+update private.quick_catalog_attempts set actor_id='0c5cd5b0-0000-4000-8000-000000000003' where attempt_key=pg_temp.key(2);
+select set_config('request.jwt.claims', '{"sub":"0c5cd5b0-0000-4000-8000-000000000003","role":"authenticated","aal":"aal2"}', true) is not null as editor \gset
+select is(private.can(pg_temp.team(),'upload')::text||' '||private.can(pg_temp.team(),'delete')::text,'true false','an editor makes catalogs and does not delete them');
+savepoint editor;
+select throws_ok($$select public.cancel_quick_catalog_row(pg_temp.team(),pg_temp.key(1),1,'0c5cd5b0-0000-4000-8000-000000000003')$$,'42501','PERMISSION_DENIED','a ready row is refused');
+select throws_ok($$select public.cancel_quick_catalog_attempt(pg_temp.team(),pg_temp.key(1),'0c5cd5b0-0000-4000-8000-000000000003')$$,'42501','PERMISSION_DENIED','a batch with ready catalogs is refused');
+select is(pg_temp.rows(1),'ready ready running pending failed','and nothing changed');
+select is(public.cancel_quick_catalog_row(pg_temp.team(),pg_temp.key(1),4,'0c5cd5b0-0000-4000-8000-000000000003') is not null,true,'a row still waiting is canceled');
+select is((public.cancel_quick_catalog_unfinished(pg_temp.team(),pg_temp.key(1),'0c5cd5b0-0000-4000-8000-000000000003'))->>'canceled','false','«Скасувати» works for an editor');
+select is(pg_temp.rows(1)||' '||pg_temp.clean()::text,'ready ready running* canceled* failed 0','and leaves what is ready');
+select is((public.cancel_quick_catalog_attempt(pg_temp.team(),pg_temp.key(2),'0c5cd5b0-0000-4000-8000-000000000003'))->>'canceled','true','a batch with nothing ready goes');
+rollback to editor;
+update public.team_materials set lifecycle='trashed', trashed_at=now() where id in (pg_temp.id('C1'),pg_temp.id('C2'));
+select is((public.cancel_quick_catalog_attempt(pg_temp.team(),pg_temp.key(1),'0c5cd5b0-0000-4000-8000-000000000003'))->>'canceled','true','so does one whose catalogs are in the trash already');
+select is(has_function_privilege('authenticated','private.require_quick_catalog_delete(uuid,integer)','execute'),false,'the check is not callable from outside');
 
 select * from finish();
 rollback;
