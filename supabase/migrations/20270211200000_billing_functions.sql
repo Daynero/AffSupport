@@ -530,16 +530,17 @@ begin
 end;
 $$;
 
--- The held part of the bonus account goes back. Safe to repeat.
+-- The held part of the bonus account goes back. Safe to repeat. The row goes away instead of being
+-- «rejected»: nobody refused anything, and the cabinet would say so. The invoice keeps the sum and
+-- the journal keeps the story.
 create function private.billing_release_bonus(p_invoice uuid)
 returns void
 language sql
 security definer
 set search_path = ''
 as $$
-  update public.referral_requests as r
-     set status = 'rejected', decided_at = clock_timestamp(), admin_note = 'billing: released'
-    from private.billing_invoices as i
+  delete from public.referral_requests as r
+   using private.billing_invoices as i
    where i.id = p_invoice and r.id = i.bonus_request_id and r.status = 'done';
 $$;
 
@@ -854,6 +855,12 @@ begin
       -- Part of the money went back: a person decides, the plan stays.
       update private.billing_invoices as i
          set attention = 'PARTLY_REFUNDED', updated_at = clock_timestamp() where i.id = inv.id;
+      -- The friend's share is of the money that stayed.
+      update public.referral_accruals as a
+         set amount_usd = least(a.amount_usd,
+               round((b.amount_cents - b.refunded_cents) * a.percent / 10000, 2))
+        from public.tariff_payments as p join private.billing_payments as b on b.id = p.billing_payment_id
+       where b.invoice_id = inv.id and a.payment_id = p.id and a.voided_at is null;
       return 'partly_refunded';
     end if;
     -- `refunded` first: the invoice no longer counts among the paid ones while its days are taken.

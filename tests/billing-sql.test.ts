@@ -455,3 +455,74 @@ describe('the bonus account', () => {
     expect(await count('public.tariff_payments where payer_id = $1', [user])).toBe(0);
   });
 });
+
+describe('the share of whoever brought the buyer', () => {
+  const shares = (buyer: string) =>
+    harness.root<{ amount: number; hold: number; live: boolean }>(
+      `select a.amount_usd::float8 as amount, a.confirm_after - private.kyiv_today() as hold,
+              a.voided_at is null as live
+         from public.referral_accruals as a join public.tariff_payments as p on p.id = a.payment_id
+        where p.payer_id = $1 order by a.created_at`,
+      [buyer]
+    );
+  async function broughtBuyer() {
+    const friend = await person();
+    const user = await person();
+    await harness.root(
+      `insert into public.referral_attributions (referred_id, referrer_id, code) values ($1, $2, 'TEST')`,
+      [user, friend]
+    );
+    return { friend, user, team: await space(user) };
+  }
+
+  it('is 15% of the money, waits the hold, and shrinks or goes with the refund', async () => {
+    const { user, team } = await broughtBuyer();
+    const id = (await create(user, { team, plan: 'solo', cents: 2000 })).invoice!.id;
+    await event('paid', id, { cents: 2000 });
+    await event('paid', id, { cents: 2000 });
+    expect(await shares(user)).toEqual([{ amount: 3, hold: 30, live: true }]);
+    await event('refunded', id, { cents: 500 });
+    expect(await shares(user)).toEqual([{ amount: 2.25, hold: 30, live: true }]);
+    await event('refunded', id, { cents: 2000 });
+    expect((await shares(user))[0]).toMatchObject({ live: false });
+  });
+
+  it('comes from every payment of the first year, and never from the bonus account', async () => {
+    const { user, team, friend } = await broughtBuyer();
+    const first = (await create(user, { team, plan: 'solo', cents: 2000 })).invoice!.id;
+    await event('paid', first, { cents: 2000 });
+    // The buyer has $5 of their own: $15 of the next $20 is money.
+    const other = await paidPlan();
+    await harness.root(
+      `insert into public.referral_accruals (payment_id, referrer_id, referred_id, percent, amount_usd, confirm_after)
+       select id, $1, payer_id, 15, 5, private.kyiv_today() - 1 from public.tariff_payments where payer_id = $2`,
+      [user, other.user]
+    );
+    const second = (await create(user, { team, plan: 'solo', cents: 2000, bonus: true })).invoice!;
+    await event('paid', second.id, { cents: 1500 });
+    expect((await shares(user)).map(row => row.amount)).toEqual([3, 2.25]);
+    // Past the twelve months nothing is earned.
+    await harness.root(
+      `update public.tariff_payments set paid_on = paid_on - 400 where payer_id = $1`,
+      [user]
+    );
+    const late = (await create(user, { team, plan: 'solo', cents: 2000 })).invoice!.id;
+    await event('paid', late, { cents: 2000 });
+    expect(await shares(user)).toHaveLength(2);
+    expect(await count('public.referral_accruals where referrer_id = $1', [friend])).toBe(2);
+  });
+
+  it('does not call an abandoned invoice a rejected request', async () => {
+    const user = await person();
+    const team = await space(user);
+    const other = await paidPlan();
+    await harness.root(
+      `insert into public.referral_accruals (payment_id, referrer_id, referred_id, percent, amount_usd, confirm_after)
+       select id, $1, payer_id, 15, 5, private.kyiv_today() - 1 from public.tariff_payments where payer_id = $2`,
+      [user, other.user]
+    );
+    const made = await create(user, { team, plan: 'solo', cents: 2000, bonus: true });
+    await harness.asUser(user, 'select public.billing_cancel($1)', [made.invoice!.id]);
+    expect(await count('public.referral_requests where user_id = $1', [user])).toBe(0);
+  });
+});

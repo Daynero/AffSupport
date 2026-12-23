@@ -7,6 +7,7 @@ import { getCatalogImageDiagnosis, getCatalogImageUserDiagnosis } from './catalo
 import { getCatalogVideoR2Diagnosis } from './catalog-video-r2.js';
 import { getSpaceStorageDiagnosis } from './space-storage.js';
 import { getTailVideos, formatTailVideos } from './tail-videos.js';
+import { getBilling, formatBilling } from './billing.js';
 import { getAcquisition, formatAcquisition } from './acquisition.js';
 import { getMaterialActions, formatMaterialActions } from './material-actions.js';
 import { getCreativeRankDiagnosis } from './creative-ranks.js';
@@ -161,6 +162,7 @@ Commands:
   catalog-video-r2 <team-id|catalog-id|copy-id>  Catalog video copies to R2: stages, proof limits, reasons, cleanup
   space-storage [team-id]  R2 spaces (057): ledger, purge delay, reconciliation, orphans, derivative queue
   tail-videos         Re-stitch tail videos (086): the shared pool and what tails were made from
+  billing [invoice-id]  Payments (099): invoices by state, what waits for a person, one invoice's journal
   acquisition         Where accounts came from (code, ref, src, direct) and how many hold a plan now (093)
   actions             Which actions over files and folders were chosen, from which surface (090)
   creative-rank <material-id|launch-id|catalog-id|team-id>  Why a creative has its launch count and league (059)
@@ -607,6 +609,10 @@ export async function executeCommand(
     case 'acquisition': {
       const data = await getAcquisition(period);
       return done(data, formatAcquisition(data));
+    }
+    case 'billing': {
+      const data = await getBilling(period, args.positional[0] ?? null);
+      return done(data, formatBilling(data));
     }
     case 'tail-videos': {
       const data = await getTailVideos(period);

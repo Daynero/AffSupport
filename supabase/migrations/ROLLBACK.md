@@ -6868,3 +6868,6 @@ To go back while no invoice exists: unschedule the job, drop the trigger and the
 `tariff_payments_billing_idx` and the two columns, re-create `tariff_payments_once_idx` without its
 `where`, restore the two checks, drop the tables. After a real payment leave everything in place: the
 rows are the record of money.
+
+`20270211300000` adds two read-only views for analytics; `drop view public.analytics_billing_invoices,
+public.analytics_billing_journal` removes them and `analytics billing` then answers «unknown».

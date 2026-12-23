@@ -60,6 +60,9 @@ export const ADMIN_TARIFF_EVENT_KINDS = [
   'bound',
   'claimed',
   'owner_deleted',
+  // 099: the provider's money came in, or went back.
+  'paid',
+  'refunded',
   'settings'
 ] as const;
 export type AdminTariffEventKind = (typeof ADMIN_TARIFF_EVENT_KINDS)[number];
@@ -207,7 +210,7 @@ export interface AdminTariffRow {
   revokedAt: string | null;
   state: AdminTariffState;
   legacyAlso: boolean;
-  source: 'manual' | 'trial';
+  source: 'manual' | 'trial' | 'paid';
   externalRef: string | null;
   note: string | null;
   grantedBy: string | null;
@@ -604,7 +607,7 @@ export function parseAdminTariffRow(value: unknown): AdminTariffRow | null {
     // active: it shows its dates and offers the ordinary actions.
     state: oneOf(ADMIN_TARIFF_STATES, row.state) ?? 'active',
     legacyAlso: flag(row.legacyAlso),
-    source: row.source === 'trial' ? 'trial' : 'manual',
+    source: oneOf(['trial', 'paid'] as const, row.source) ?? 'manual',
     externalRef: text(row.externalRef),
     note: text(row.note),
     grantedBy: text(row.grantedBy),

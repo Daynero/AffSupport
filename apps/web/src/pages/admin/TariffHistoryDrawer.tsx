@@ -131,6 +131,24 @@ function describe(
       return t('adminTariffEventBound', { space: eventField(after, 'teamName') ?? '' });
     case 'claimed':
       return t('adminTariffEventClaimed');
+    case 'paid': {
+      const seats =
+        (eventNumber(after, 'extraSeats') ?? 0) - (eventNumber(before, 'extraSeats') ?? 0);
+      const storage =
+        (eventNumber(after, 'extraStorageGb') ?? 0) - (eventNumber(before, 'extraStorageGb') ?? 0);
+      const parts = [
+        t('adminTariffEventPaid', {
+          actor,
+          plan: historyPlan(after, language),
+          date: day(eventField(after, 'endsOn'))
+        })
+      ];
+      if (seats > 0) parts.push(t('adminTariffEventPaidSeats', { count: seats }));
+      if (storage > 0) parts.push(t('adminTariffEventPaidStorage', { count: storage }));
+      return parts.join(' · ');
+    }
+    case 'refunded':
+      return t('adminTariffEventRefunded', { date: day(eventField(after, 'endsOn')) });
     case 'owner_deleted':
       return t('adminTariffEventOwnerDeleted');
     case 'settings':
@@ -141,6 +159,8 @@ function describe(
 const TONE: Partial<Record<AdminTariffEvent['kind'], 'success' | 'warning' | 'error'>> = {
   granted: 'success',
   extended: 'success',
+  paid: 'success',
+  refunded: 'warning',
   ended_today: 'warning',
   ended_now: 'error',
   owner_deleted: 'error',
