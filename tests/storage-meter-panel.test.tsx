@@ -187,9 +187,8 @@ describe('StorageItemsList', () => {
         trashed: false
       });
       fireEvent.click(screen.getByRole('button', { name: 'Move to trash' }));
-      const move = await screen.findAllByRole('button', { name: 'Move to trash' });
-      expect(move).toHaveLength(2);
-      fireEvent.click(move[move.length - 1]!);
+      // A file of an R2 space is asked in the one delete window (20270221110000).
+      fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
       await waitFor(() =>
         expect(client.mutate).toHaveBeenCalledWith({
           teamId: TEAM,

@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DeleteItemsDialog } from '../apps/web/src/team/DeleteItemsDialog';
 import { resetDeleteForeverForTests } from '../apps/web/src/team/deleteForeverPreference';
-import { rememberSpaceBackend } from '../apps/web/src/api/space-storage';
+import { rememberSpaceBackend, spaceStorageApi } from '../apps/web/src/api/space-storage';
 import { deleteItemsManyTitleKey, translate } from '../apps/web/src/i18n';
 
 /**
@@ -19,11 +19,23 @@ beforeEach(() => {
   window.localStorage.clear();
   resetDeleteForeverForTests();
   rememberSpaceBackend(R2, 'r2');
+  vi.spyOn(spaceStorageApi, 'deletionEffect').mockResolvedValue({ leaving: [], standing: [] });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const open = (names: string[], onConfirm = vi.fn(), onCancel = vi.fn()) =>
-  render(<DeleteItemsDialog teamId={R2} names={names} onCancel={onCancel} onConfirm={onConfirm} />);
+  render(
+    <DeleteItemsDialog
+      teamId={R2}
+      ids={names.map((_, index) => `item-${index}`)}
+      names={names}
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+    />
+  );
 
 describe('the delete dialog', () => {
   it('puts Cancel before Delete and opens with the focus on Cancel, not on the tick', async () => {
@@ -59,8 +71,10 @@ describe('the delete dialog', () => {
     const onConfirm = vi.fn();
     open(['a.mp4'], onConfirm);
     await user.click(screen.getByRole('checkbox'));
+    await vi.waitFor(() => expect(spaceStorageApi.deletionEffect).toHaveBeenCalled());
     await user.click(screen.getByRole('button', { name: translate('en', 'deleteItemsConfirm') }));
-    expect(onConfirm).toHaveBeenCalledWith(true);
+    // A delete for good waits for the names, then says which catalogs were shown.
+    expect(onConfirm).toHaveBeenCalledWith(true, { withCatalogs: [], standing: [] });
   });
 
   it('names one item and counts several', () => {
