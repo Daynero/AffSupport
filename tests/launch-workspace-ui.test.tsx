@@ -8,7 +8,11 @@ import { teamApi } from '../apps/web/src/api/team';
 import { emptyTeamRouteQuery } from '../apps/web/src/team/routes';
 import { quickRangeValue } from '../apps/web/src/team/tasks/useTasks';
 import { launchConfig, launchSources } from './fixtures/launches';
-import { launchPreview, type LaunchDetail } from '../packages/shared/src/team/launches';
+import {
+  launchPreview,
+  type LaunchDetail,
+  type LaunchDraft
+} from '../packages/shared/src/team/launches';
 import { setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope.js';
 import { batchReceipt, batchUuid } from './fixtures/launch-batches.js';
 import { launchAction } from '../apps/web/src/team/launches/analytics';
