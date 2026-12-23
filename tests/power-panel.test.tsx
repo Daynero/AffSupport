@@ -111,21 +111,6 @@ describe('header control', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(button);
   });
-
-  it('is the shared surface, so it arrives and leaves like the menus beside it', async () => {
-    const user = userEvent.setup();
-    renderPanel({ limitPercent: 40 });
-    const button = screen.getByRole('button', { name: /power limit/i });
-    await user.click(button);
-    // A panel of its own markup appeared and vanished in one frame.
-    const dialog = screen.getByRole('dialog');
-    expect(dialog.classList.contains('ui-popover')).toBe(true);
-    expect(dialog.parentElement).toBe(document.body);
-    // Out of the header, it no longer inherits the live colour: it carries its own.
-    const panel = document.getElementById(button.getAttribute('aria-controls') ?? '');
-    expect(dialog.contains(panel)).toBe(true);
-    expect(panel?.style.getPropertyValue('--power-level-color')).toContain('hsl(');
-  });
 });
 
 describe('the lever', () => {

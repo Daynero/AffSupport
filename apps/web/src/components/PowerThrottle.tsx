@@ -7,7 +7,7 @@ import { useSotyLoad } from '../lib/soty-load';
 import { PowerLever } from './PowerLever';
 import { PowerLoadMeter, useLoadMeter } from './PowerLoadMeter';
 import { PowerReadout, PowerThrottleNotice } from './PowerReadout';
-import { IconButton, Popover, Switch } from './ui/index';
+import { IconButton, Switch } from './ui/index';
 
 /**
  * The header control: a power icon that opens the throttle.
@@ -31,6 +31,7 @@ export function PowerThrottle() {
     keepAwakeFailed
   } = usePower();
   const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const panelId = useId();
   // One reading for the button and for the panel's line, so they cannot disagree.
@@ -42,8 +43,8 @@ export function PowerThrottle() {
   const disabled = status === 'unsupported';
   const powerTravel = (limitPercent - POWER_LIMIT_MIN) / (POWER_LIMIT_MAX - POWER_LIMIT_MIN);
   // Purple at minimum, warming continuously through magenta/red into Soty
-  // honey at full power. The button and the panel, which stands in the body, take
-  // the same style, so every visual signal shares exactly the same live colour.
+  // honey at full power. Keeping this on the parent makes every visual signal
+  // share exactly the same live colour.
   const powerHue = 258 + powerTravel * 140;
   const powerLightness = 62 - powerTravel * 9;
   const powerStyle = {
@@ -51,7 +52,10 @@ export function PowerThrottle() {
     ...meter.style
   } as CSSProperties;
 
-  const close = useCallback(() => setOpen(false), []);
+  const close = useCallback(() => {
+    setOpen(false);
+    buttonRef.current?.focus();
+  }, []);
 
   // Measurement runs only while the panel is open, on both sides of the wire.
   useEffect(() => {
@@ -59,8 +63,24 @@ export function PowerThrottle() {
     return watch();
   }, [open, watch]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: globalThis.PointerEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') close();
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [close, open]);
+
   return (
-    <div className="power-throttle" style={powerStyle}>
+    <div className="power-throttle" ref={containerRef} style={powerStyle}>
       <IconButton
         ref={buttonRef}
         className="power-toggle"
@@ -93,15 +113,8 @@ export function PowerThrottle() {
         <PowerIcon />
         {limited ? <span className="power-toggle__badge">{limitPercent}</span> : null}
       </IconButton>
-      <Popover
-        open={open}
-        onClose={close}
-        anchor={buttonRef}
-        placement="bottom-end"
-        label={t('powerControl')}
-        className="power-popover"
-      >
-        <div className="power-panel" id={panelId} style={powerStyle}>
+      {open ? (
+        <div className="power-panel" id={panelId} role="dialog" aria-label={t('powerControl')}>
           <div className="power-panel__heading">
             <p className="power-panel__title">{t('powerPanelTitle')}</p>
             <p
@@ -142,7 +155,7 @@ export function PowerThrottle() {
             <p className="power-panel__error">{t('powerKeepAwakeFailed')}</p>
           ) : null}
         </div>
-      </Popover>
+      ) : null}
     </div>
   );
 }
