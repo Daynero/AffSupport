@@ -42,8 +42,9 @@ jobs:
           npx eslint tests/space-folder-db
           npx prettier --check tests/space-folder-db
           npx vitest run tests/migrations-no-retryable-business-errors.test.ts
+      # Twelve minutes, so once for a finished piece of work: a commit asks for it in its message.
       - name: The database tests that were here before
-        if: success() || failure()
+        if: (success() || failure()) && contains(github.event.head_commit.message, '[old database tests]')
         run: tests/space-folder-db/existing-tests.sh "$RUNNER_TEMP/supabase.env"
       - name: Stop local database
         if: always()
