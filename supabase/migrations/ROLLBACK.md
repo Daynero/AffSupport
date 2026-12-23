@@ -4,7 +4,8 @@
 
 Adds `private.space_erasure_targets`, `private.erase_removed_space`, `private.erase_removed_spaces`
 and the job `soty-space-erasure`; replaces the body of `private.guard_restitch_selection_deletion`.
-Undo, the job first: `select cron.unschedule('soty-space-erasure');`, drop the three functions, re-run
+Undo, the job first: `select cron.unschedule('soty-space-erasure');`, drop the view
+`public.analytics_space_removals` and the three functions, re-run
 the guard's body from 20261207159000. A space already erased cannot be brought back; one half erased
 (`erasing_at` set, `erased_at` null) stays archived and incomplete.
 

@@ -16,6 +16,7 @@ import { configuredTeamDirectAddMode } from '../lib/config';
 import { readRememberedSpaceId, useTeam } from './TeamContext';
 import { readDriveAuthorization, type DriveAuthorizationTarget } from './drive/authorizationReturn';
 import { SpaceLobby } from './lobby/SpaceLobby';
+import type { RemovedSpaceClient } from './lobby/RemovedSpaceList';
 import { SpaceRemovalDialog, type SpaceRemovalClient } from './lobby/SpaceRemovalDialog';
 import {
   buildTeamRoute,
@@ -65,7 +66,8 @@ export type TeamSpaceClient = {
   readLinkedInvitation?: InvitationAnswerClient['readLinkedInvitation'];
 } & CreateSpaceWizardClient &
   WorkspaceShellClient &
-  SpaceRemovalClient;
+  SpaceRemovalClient &
+  RemovedSpaceClient;
 
 /** What the address, the loaded spaces, and the local cache add up to. */
 export type TeamEntry =
@@ -697,7 +699,9 @@ export function TeamSpace({
         onResume={teamId => setFlow({ mode: 'resume', teamId })}
         onCreate={() => setFlow({ mode: 'create' })}
         onRemove={setRemoving}
+        onRestored={() => void refreshTeams()}
         invitationClient={client}
+        removedClient={client}
       />
       {removing && (
         <SpaceRemovalDialog

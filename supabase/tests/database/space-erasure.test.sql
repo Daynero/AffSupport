@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(41);
+select plan(43);
 
 -- 20270309110000: seven days after its deletion a space is erased in portions. Everything of it goes
 -- or is queued to go, nothing of another space moves by a byte, and a failure costs one portion.
@@ -117,6 +117,8 @@ select ok(private.task_cleanup_coverage_verified(), 'the new table leaves the ta
 select ok(not has_function_privilege('authenticated','private.erase_removed_spaces()','execute')
   and not has_function_privilege('service_role','private.erase_removed_space(uuid,timestamptz)','execute')
   and not has_function_privilege('anon','public.restore_space(uuid)','execute'), 'nobody outside the database can erase');
+select ok(not has_table_privilege('authenticated','public.analytics_space_removals','select')
+  and not has_table_privilege('anon','public.analytics_space_removals','select'), 'nor read who deleted what');
 
 -- 3. The week --------------------------------------------------------------------------------------
 select pg_temp.as_user(1);
@@ -168,6 +170,8 @@ create trigger a_erasure_refuses before delete on public.team_product_catalogs f
 select is(private.erase_removed_spaces(), 0, 'a table that refuses keeps the space');
 select ok((select erased_rows > 0 and erased_at is null and last_refusal like '%team_product_catalogs P0001%' from private.space_removals
   where team_ref=pg_temp.space(1)), 'what went before it stays gone, and the journal names the table');
+select is((select state||' '||last_error from public.analytics_space_removals where team_id=pg_temp.space(1)), 'erasing SYNTHETIC_FAILURE',
+  'an agent can read where it stands');
 select is((select last_code from private.settle_row_failures where scope='space_erase' and row_id=pg_temp.space(1)), 'SYNTHETIC_FAILURE',
   'the failure is noted');
 select is(private.erase_removed_spaces(), 0, 'and the next minute leaves it alone');

@@ -5,6 +5,7 @@ import { Button, ConfirmDialog, ErrorState, LoadingState, Modal } from '../../co
 import { useToasts } from '../../components/toast';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
+import { dayAndMonth } from './day-and-month';
 import { OwnershipTransferDialog } from '../members/OwnershipTransferDialog';
 
 export interface SpaceRemovalClient {
@@ -59,7 +60,7 @@ export function SpaceRemovalDialog({
   /** Someone else owns the space now; the person stays in it. */
   onTransferred: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { push } = useToasts();
   const isOwner = space.role === 'owner';
   const [preview, setPreview] = useState<SpaceRemovalPreview | null>(null);
@@ -175,11 +176,12 @@ export function SpaceRemovalDialog({
     );
   }
 
+  const date = dayAndMonth(preview.purgeAfter ?? '', language);
   const remove = async () => {
     setBusy(true);
     try {
       await client.deleteSpace(space.id);
-      push({ tone: 'success', text: t('spaceRemovalDeletedToast', { name: space.name }) });
+      push({ tone: 'success', text: t('spaceRemovalDeletedToast', { name: space.name, date }) });
       onRemoved();
     } catch (cause) {
       fail(cause);
@@ -193,7 +195,7 @@ export function SpaceRemovalDialog({
       title={t('spaceRemovalDeleteTitle', { name: space.name })}
       body={
         <div className="space-removal-body">
-          <p>{t('spaceRemovalDeleteLead')}</p>
+          <p>{t('spaceRemovalDeleteLead', { date })}</p>
           <ul className="space-removal-list">
             {goes.map(([key, label]) => (
               <li key={key}>
@@ -205,13 +207,17 @@ export function SpaceRemovalDialog({
               <span>{t('spaceRemovalGoesHistory')}</span>
             </li>
           </ul>
-          <p className="space-removal-stays">
-            {space.storageBackend === 'r2'
-              ? t('spaceRemovalGoesR2Files')
-              : preview.driveFolder
+          {(preview.storedVideos > 0 ||
+            (space.storageBackend === 'r2' && preview.catalogs > 0)) && (
+            <p className="space-removal-stays">{t('spaceRemovalFacebookUntil', { date })}</p>
+          )}
+          {space.storageBackend !== 'r2' && (
+            <p className="space-removal-stays">
+              {preview.driveFolder
                 ? t('spaceRemovalStaysDrive', { folder: preview.driveFolder })
                 : t('spaceRemovalStaysDriveNoFolder')}
-          </p>
+            </p>
+          )}
           {preview.tariff && <p className="space-removal-stays">{t('spaceRemovalTariffMoves')}</p>}
         </div>
       }

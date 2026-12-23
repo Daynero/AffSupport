@@ -296,6 +296,26 @@ end;
 $$;
 revoke all on function private.erase_removed_spaces() from public, anon, authenticated, service_role;
 
+-- What an agent reads to say where a deleted space stands. No name, no person.
+create view public.analytics_space_removals with (security_invoker = false) as
+select r.team_ref as team_id, r.removed_at, r.purge_after, r.restored_at, r.erasing_at, r.erased_at,
+       r.erased_rows, r.last_refusal, f.last_code as last_error, f.attempts, f.retry_after,
+       case when r.restored_at is not null then 'restored'
+            when r.erased_at is not null then 'erased'
+            when r.erasing_at is not null then 'erasing'
+            when r.purge_after <= statement_timestamp() then 'due'
+            else 'waiting' end as state
+  from private.space_removals as r
+  left join private.settle_row_failures as f on f.scope = 'space_erase' and f.row_id = r.team_ref;
+revoke all on public.analytics_space_removals from public, anon, authenticated, service_role;
+do $grant$
+begin
+  if exists (select 1 from pg_catalog.pg_roles where rolname = 'wishly_analytics_ro') then
+    grant select on public.analytics_space_removals to wishly_analytics_ro;
+  end if;
+end;
+$grant$;
+
 do $cron$
 begin
   if exists (select 1 from pg_catalog.pg_namespace where nspname = 'cron') then

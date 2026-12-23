@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { TeamApiError } from '../apps/web/src/api/team';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { TeamSpace } from '../apps/web/src/team/TeamSpace';
 import { makeClient, makeTeam } from './team-space-fixtures';
@@ -113,7 +114,8 @@ describe('team space lobby', () => {
         accounts: 0,
         storedVideos: 0,
         tariff: false,
-        driveFolder: 'Media'
+        driveFolder: 'Media',
+        purgeAfter: '2026-12-31T12:00:00Z'
       })
     });
     const user = userEvent.setup();
@@ -140,7 +142,8 @@ describe('team space lobby', () => {
         accounts: 0,
         storedVideos: 0,
         tariff: true,
-        driveFolder: 'Media'
+        driveFolder: 'Media',
+        purgeAfter: '2026-12-31T12:00:00Z'
       })
     });
     const user = userEvent.setup();
@@ -154,10 +157,87 @@ describe('team space lobby', () => {
     expect(dialog.textContent).toContain(
       'The “Media” folder and every file in your Google Drive stay'
     );
-    expect(dialog.textContent).toContain('moves to the next space you create');
+    expect(dialog.textContent).toContain('You can bring the space back until December 31.');
+    expect(dialog.textContent).toContain('it waits for this space or a new one');
+    // Its catalogs read a sheet and videos in the person's own Drive: nothing ends there.
+    expect(dialog.textContent).not.toContain('Facebook');
     // A click is not a decision.
     await user.click(screen.getByRole('button', { name: 'Delete space' }));
     expect(client.deleteSpace).not.toHaveBeenCalled();
+  });
+
+  it('says until when Facebook reads the catalogs of a space on Soty storage', async () => {
+    history.replaceState(null, '', '/team?all=1');
+    const client = makeClient({
+      listTeams: vi
+        .fn()
+        .mockResolvedValue([makeTeam({ connectionState: 'needs_reauth', storageBackend: 'r2' })]),
+      getSpaceRemovalPreview: vi.fn().mockResolvedValue({
+        role: 'owner',
+        otherMembers: 0,
+        pendingInvitations: 0,
+        files: 11,
+        catalogs: 2,
+        tasks: 0,
+        launches: 0,
+        accounts: 0,
+        storedVideos: 2,
+        tariff: false,
+        driveFolder: null,
+        purgeAfter: '2026-12-31T12:00:00Z'
+      })
+    });
+    const user = userEvent.setup();
+    renderSpace(client);
+    await user.click(await screen.findByRole('button', { name: 'Space actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete space…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete “Media buyers”?' });
+    expect(dialog.textContent).toContain('keep working in Facebook until December 31.');
+    expect(dialog.textContent).not.toContain('Google Drive');
+  });
+
+  it('brings a deleted space back, also when no other is left', async () => {
+    history.replaceState(null, '', '/team?all=1');
+    const removed = {
+      id: '20000000-0000-4000-8000-000000000009',
+      name: 'Old buyers',
+      purgeAfter: '2026-12-31T12:00:00Z'
+    };
+    const client = makeClient({
+      listTeams: vi.fn().mockResolvedValue([]),
+      listRemovedSpaces: vi.fn().mockResolvedValue([removed]),
+      restoreSpace: vi
+        .fn()
+        .mockRejectedValueOnce(new TeamApiError('SPACE_LIMIT_REACHED', false))
+        .mockResolvedValue(true)
+    });
+    const user = userEvent.setup();
+    renderSpace(client);
+    const list = await screen.findByRole('region', { name: 'Deleted spaces' });
+    expect(list.textContent).toContain('Old buyers');
+    expect(list.textContent).toContain('Gone for good on December 31');
+    const back = within(list).getByRole('button', { name: 'Bring back' });
+    await user.click(back);
+    expect(await screen.findByText(/as many spaces on Soty storage/)).toBeTruthy();
+    const reads = vi.mocked(client.listTeams).mock.calls.length;
+    await user.click(back);
+    expect(client.restoreSpace).toHaveBeenLastCalledWith(removed.id);
+    await waitFor(() => expect(screen.queryByText('Old buyers')).toBeNull());
+    await waitFor(() =>
+      expect(vi.mocked(client.listTeams).mock.calls.length).toBeGreaterThan(reads)
+    );
+  });
+
+  it('says nothing of deleted spaces when the question gets no answer', async () => {
+    history.replaceState(null, '', '/team?all=1');
+    const client = makeClient({
+      listTeams: vi.fn().mockResolvedValue([]),
+      listRemovedSpaces: vi.fn().mockRejectedValue(new TeamApiError('UNKNOWN', true))
+    });
+    renderSpace(client);
+    await waitFor(() => expect(client.listRemovedSpaces).toHaveBeenCalled());
+    expect(screen.queryByText('Deleted spaces')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('lets the owner enter an existing space with a missing Drive root for recovery', async () => {

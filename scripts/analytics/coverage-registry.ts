@@ -824,6 +824,24 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     note: 'Phase 1 (20261231920000–922000). pg_cron runs private.vady_run_checks every 5 minutes: each enabled class is one SQL check returning the subjects wrong now; a finding is class + cause, deduplicated by fingerprint, with subjects, a journal (private.vady_events) and a record of every pass (private.vady_runs). A failing check is the finding vady.check_broken; a silent detector is vady.detector_stale, written by a separate job. `npm run analytics -- vady [--approved] [--status s] [--id uuid]` reads public.analytics_vady_* (findings, subjects, journal kinds without chat or token data, runs, classes) and reports `unsupported`, never an empty list, before those views exist. Statuses change only through private.vady_set_status; the CLI never writes. Telegram delivery, the written report and the admin tab are later phases: until then notify_reason shows who is still to be told.'
   },
   {
+    id: 'team.space_removal',
+    tool: 'team',
+    title: 'Team · a deleted space, its seven days and its erasing',
+    stages: ['waiting', 'due', 'erasing', 'erased', 'restored'],
+    stageEvents: {},
+    start: [],
+    terminal: [],
+    platforms: BOTH,
+    producerStatus: 'emitted',
+    source: 'authoritative_table',
+    unobservable: [
+      'Opening the window or letting go of the button before the five seconds are over leaves no row: only a deletion that happened is known.',
+      'A space deleted before 20270309100000 has no row and is never erased on its own.',
+      'Erased rows do not prove the files left R2; the tombstone in space-storage and the purge queues do.'
+    ],
+    note: 'private.space_removals holds one content-free row per deleted space: when, until when, brought back, erasing begun, erased, how many rows went and which table refused with which code. The journal of attempts is private.settle_row_failures, scope space_erase. `npm run analytics -- space-removals [team-id]` reads public.analytics_space_removals and reports `unsupported`, never an empty list, before it exists. The space itself keeps team.deleted and team.restored in its own history until it is erased.'
+  },
+  {
     id: 'team.space_storage',
     tool: 'team',
     title: 'Team · Soty space storage on R2',

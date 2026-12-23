@@ -1497,7 +1497,19 @@ export interface SpaceRemovalPreview {
   storedVideos: number;
   tariff: boolean;
   driveFolder: string | null;
+  /** Until when the deleted space can be brought back; its owner always gets it. */
+  purgeAfter: string | null;
 }
+
+/** A deleted space its owner can still bring back. */
+export interface RemovedSpace {
+  id: string;
+  name: string;
+  purgeAfter: string;
+}
+
+const instant = (value: unknown) =>
+  typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : null;
 
 export function parseSpaceRemovalPreview(value: unknown): SpaceRemovalPreview | null {
   const row = asRecord(value);
@@ -1506,6 +1518,9 @@ export function parseSpaceRemovalPreview(value: unknown): SpaceRemovalPreview | 
     const raw = row[key];
     return typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 ? raw : 0;
   };
+  const purgeAfter = instant(row.purgeAfter);
+  // A server that names no day deletes for good at once: that is not what the window promises.
+  if (row.role === 'owner' && !purgeAfter) return null;
   return {
     role: row.role as TeamRole,
     otherMembers: count('otherMembers'),
@@ -1517,8 +1532,20 @@ export function parseSpaceRemovalPreview(value: unknown): SpaceRemovalPreview | 
     accounts: count('accounts'),
     storedVideos: count('storedVideos'),
     tariff: row.tariff === true,
-    driveFolder: typeof row.driveFolder === 'string' ? row.driveFolder : null
+    driveFolder: typeof row.driveFolder === 'string' ? row.driveFolder : null,
+    purgeAfter
   };
+}
+
+export function parseRemovedSpaces(value: unknown): RemovedSpace[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap(item => {
+    const row = asRecord(item);
+    const purgeAfter = instant(row?.purge_after);
+    return row && typeof row.id === 'string' && typeof row.name === 'string' && purgeAfter
+      ? [{ id: row.id, name: row.name, purgeAfter }]
+      : [];
+  });
 }
 
 function mapTeamContext(value: unknown): TeamContextSnapshot | null {
@@ -6790,11 +6817,25 @@ export const teamApi = {
 
   /**
    * Delete a space its owner is alone in. The server archives it — out of every
-   * list, no background work — and releases what it held in R2; Drive is not
+   * list, no background work — and erases it seven days later; Drive is not
    * touched. Another member in it answers `OWNER_TRANSFER_REQUIRED`.
    */
   async deleteSpace(teamId: string): Promise<true> {
     const data = await invokeTeamRpc('delete_space', { p_team: teamId });
+    if (!Array.isArray(data) || asRecord(data[0])?.ok !== true) {
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    }
+    return true;
+  },
+
+  /** The person's own deleted spaces that can still come back, the latest first. */
+  async listRemovedSpaces(options: { signal?: AbortSignal } = {}): Promise<RemovedSpace[]> {
+    return parseRemovedSpaces(await invokeTeamRpc('list_removed_spaces', {}, options));
+  },
+
+  /** Bring a deleted space back as it was, within its seven days. */
+  async restoreSpace(teamId: string): Promise<true> {
+    const data = await invokeTeamRpc('restore_space', { p_team: teamId });
     if (!Array.isArray(data) || asRecord(data[0])?.ok !== true) {
       throw new TeamApiError('INVALID_RESPONSE', false);
     }

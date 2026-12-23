@@ -6,6 +6,7 @@ import { Button } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { SpaceCard } from './SpaceCard';
 import { InvitationList, type InvitationListClient } from './InvitationList';
+import { RemovedSpaceList, type RemovedSpaceClient } from './RemovedSpaceList';
 import { LabeledSkeleton } from '../../components/LabeledSkeleton';
 
 /**
@@ -21,7 +22,9 @@ export function SpaceLobby({
   onResume,
   onCreate,
   onRemove,
-  invitationClient
+  onRestored,
+  invitationClient,
+  removedClient
 }: {
   teams: TeamContextSnapshot[];
   loading: boolean;
@@ -31,10 +34,20 @@ export function SpaceLobby({
   onCreate: () => void;
   /** Leaves a space, or deletes one its owner is alone in (2026-11-25). */
   onRemove?: (space: TeamContextSnapshot) => void;
+  /** A deleted space came back. */
+  onRestored?: () => void;
+  removedClient?: RemovedSpaceClient;
   /** Reads and answers invitations; falls back to the live API. */
   invitationClient?: InvitationListClient;
 }) {
   const { t } = useI18n();
+  const removed = removedClient && onRestored && (
+    <RemovedSpaceList
+      client={removedClient}
+      spaces={teams.map(space => space.id).join()}
+      onRestored={onRestored}
+    />
+  );
 
   if (loading && teams.length === 0) {
     return (
@@ -69,6 +82,7 @@ export function SpaceLobby({
           }
         />
         {error && <ErrorState message={error} />}
+        {removed}
       </section>
     );
   }
@@ -99,6 +113,7 @@ export function SpaceLobby({
       <Button type="button" variant="secondary" onClick={onCreate}>
         {t('teamSpaceCreateNew')}
       </Button>
+      {removed}
     </section>
   );
 }
