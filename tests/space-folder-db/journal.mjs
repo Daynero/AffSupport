@@ -371,7 +371,7 @@ export async function journalProofs() {
   await proof('PURGE', 'after old tombstones are cleaned, a computer that missed them gets 410', {
     old: {
       functions: {
-        'private.space_folder_purge(uuid,timestamptz)': swap(
+        'private.space_folder_purge(uuid,timestamptz,integer)': swap(
           'set min_seq = greatest(s.min_seq, v_seq)',
           'set min_seq = s.min_seq'
         )

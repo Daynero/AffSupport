@@ -92,6 +92,8 @@ create table private.space_folder_streams (
   channel_epoch bigint not null default 1,
   mounts integer not null default 0 check (mounts >= 0),
   opened_at timestamptz,
+  -- When the daily cleaning was here last.
+  cleaned_at timestamptz not null default now(),
   constraint space_folder_streams_seq_check check (min_seq >= 0 and seq >= min_seq),
   constraint space_folder_streams_channel_check check (channel ~ '^space-folder:[0-9a-f]{64}$')
 );
@@ -666,14 +668,17 @@ begin
 end;
 $$;
 
--- Nobody has the folder any more: the copy of the tree goes, the number stays.
+-- Nobody has the folder any more: the copy of the tree goes, the number stays. The channel gets a new name:
+-- while the space is closed nobody watches its rights, so whoever loses one meanwhile and knows the old
+-- name would hear the space again as soon as somebody opens it.
 create function private.space_folder_retire(p_team uuid) returns text
 language plpgsql volatile security definer set search_path = '' as $$
 begin
   if not pg_catalog.pg_try_advisory_xact_lock(20270320, private.space_folder_slot(p_team)) then
     return 'busy';
   end if;
-  update private.space_folder_streams s set opened_at = null, min_seq = s.seq
+  update private.space_folder_streams s set opened_at = null, min_seq = s.seq,
+    channel = private.space_folder_new_channel(), channel_epoch = s.channel_epoch + 1
    where s.team_id = p_team and s.opened_at is not null and s.mounts = 0;
   if not found then return 'kept'; end if;
   delete from private.space_folder_entries e where e.team_id = p_team;
@@ -738,9 +743,12 @@ language sql volatile security definer set search_path = '' as $$
     from bounds left join stream on true;
 $$;
 
--- Tombstones older than p_before leave, and the cursors that have not read them get 410.
-create function private.space_folder_purge(p_team uuid, p_before timestamptz default now() - interval '30 days')
-returns integer
+-- Tombstones older than p_before leave, p_limit of them at most, and the cursors that have not read them
+-- get 410. A tombstone that a transaction is changing right now stays for the next time: that transaction
+-- waits for the stream row at its commit, and waiting for it here would close a ring.
+create function private.space_folder_purge(
+  p_team uuid, p_before timestamptz default now() - interval '30 days', p_limit integer default 5000
+) returns integer
 language plpgsql volatile security definer set search_path = '' as $$
 declare
   v_deleted integer;
@@ -748,11 +756,15 @@ declare
 begin
   perform 1 from private.space_folder_streams s where s.team_id = p_team for update;
   with old as (
-    delete from private.space_folder_entries e
+    select e.material_id from private.space_folder_entries e
      where e.team_id = p_team and e.state = 'gone' and e.seq is not null and e.changed_at < p_before
+     order by e.changed_at limit p_limit for update skip locked
+  ), erased as (
+    delete from private.space_folder_entries e using old
+     where e.team_id = p_team and e.material_id = old.material_id
     returning e.seq
   )
-  select count(*), max(old.seq) into v_deleted, v_seq from old;
+  select count(*), max(erased.seq) into v_deleted, v_seq from erased;
   if v_deleted > 0 then
     update private.space_folder_streams s set min_seq = greatest(s.min_seq, v_seq) where s.team_id = p_team;
   end if;
@@ -784,5 +796,5 @@ revoke all on function
   private.space_folder_retire(uuid),
   private.space_folder_new_epoch(),
   private.space_folder_changes(uuid, uuid, bigint, integer),
-  private.space_folder_purge(uuid, timestamptz)
+  private.space_folder_purge(uuid, timestamptz, integer)
 from public, anon, authenticated, service_role;

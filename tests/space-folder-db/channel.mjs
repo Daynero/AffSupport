@@ -16,8 +16,7 @@ import {
   sleep,
   space,
   swap,
-  timed,
-  wholeJournal
+  timed
 } from './lib.mjs';
 import { call, Computer, join, stranger } from './client-model.mjs';
 
@@ -34,7 +33,6 @@ const anyName = {
 export async function sharedSpace() {
   const s = await space({ members: { leaver: { role: 'editor' }, stays: { role: 'editor' } } });
   s.file = await file(s, 'plan.txt');
-  s.snapshot = () => wholeJournal(s);
   return s;
 }
 export const renameDirectly = (id, name, client = db) =>

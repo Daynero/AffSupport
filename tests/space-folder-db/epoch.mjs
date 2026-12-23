@@ -84,7 +84,7 @@ export async function epochProofs() {
       if (quiet) return `nothing changed, and the check says ${JSON.stringify(quiet)}`;
       for (const epoch of [uuid(), null, 'not an epoch']) {
         const answer = await rareCheck(computer, { epoch });
-        if (answer?.state !== 'behind' || answer.epoch !== computer.epoch)
+        if (answer?.kind !== 'behind' || answer.epoch !== computer.epoch)
           return `asked with the epoch ${epoch}: ${JSON.stringify(answer ?? 'nothing new')}`;
       }
       return null;

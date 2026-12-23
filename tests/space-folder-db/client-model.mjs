@@ -6,6 +6,7 @@ import {
   apiUrl,
   newHost,
   newToken,
+  readList,
   serviceKey,
   sha256,
   shownInFolder,
@@ -58,6 +59,7 @@ export class Computer {
     this.user = user;
     this.options = {
       checkMs: 1500,
+      pageSize: 1000,
       missedGraceMs: 300,
       otherRightsMs: 200,
       trustSeq: false,
@@ -91,14 +93,29 @@ export class Computer {
     this.device = answer.device;
     this.epoch = answer.epoch;
     this.root = answer.rootId;
-    this.items = await this.s.snapshot();
-    this.cursor = Number(answer.seq);
     this.state = 'open';
-    // The channel first, then one reading from the own cursor: nothing falls between the two.
-    await this.listen(answer.channel);
+    // The list, then the changes after it, which bring the name of the channel. The channel is joined there,
+    // and one more reading from the own cursor follows: nothing falls between the two.
+    await this.list();
+    await this.read('after the list');
     await this.read('start');
     if (this.options.checkMs) this.timer = setInterval(() => this.check(), this.options.checkMs);
     return this;
+  }
+
+  /** `/snapshot`, page after page. A refusal is left for `/changes`, which says the same. */
+  async list() {
+    const { refused, ...list } = await readList(({ after, cursor }) =>
+      call('service_space_folder_snapshot', {
+        p_token_hash: this.tokenHash,
+        p_host_hash: this.host,
+        p_after: after,
+        p_cursor: cursor,
+        p_limit: this.options.pageSize
+      })
+    );
+    if (refused) return;
+    ({ items: this.items, cursor: this.cursor, epoch: this.epoch } = list);
   }
 
   async listen(channel) {
@@ -144,6 +161,7 @@ export class Computer {
       if (this.state !== 'open') return;
       this.log.push(`changes (${why})`);
       let answer;
+      let rebuilt = 0;
       do {
         answer = await call('service_space_folder_changes', {
           p_token_hash: this.tokenHash,
@@ -152,9 +170,13 @@ export class Computer {
           p_since: this.cursor,
           p_missed: missed
         });
+        missed = false;
         if (answer.kind === 'ok') this.apply(answer);
-      } while (answer.more);
-      if (answer.kind === 'expired') await this.rebuild(answer);
+        if (answer.kind === 'expired') {
+          if ((rebuilt += 1) > 3) throw new Error('410 after every new list');
+          await this.rebuild(answer);
+        }
+      } while (answer.more || answer.kind === 'expired');
       if (answer.kind === 'unknown') {
         // 401: the folder stays as it is and waits for a new sign-in.
         this.state = 'signed out';
@@ -170,7 +192,7 @@ export class Computer {
         clearInterval(this.timer);
         return;
       }
-      if (answer.channelHash && answer.channelHash !== sha256(this.channel))
+      if (answer.channelHash && answer.channelHash !== (this.channel && sha256(this.channel)))
         await this.listen(answer.channel);
     });
     return this.busy;
@@ -180,11 +202,9 @@ export class Computer {
    * 410. The same epoch: the new list is the truth, and what is not in it was deleted. Another epoch:
    * what is on this disk may be nowhere else, so it is put aside first, whole.
    */
-  async rebuild({ epoch, seq }) {
+  async rebuild({ epoch }) {
     if (this.options.epochInChanges && epoch !== this.epoch) this.aside.push(this.shown());
-    this.epoch = epoch;
-    this.cursor = Number(seq);
-    this.items = await this.s.snapshot();
+    await this.list();
   }
 
   /** `/check`: one cheap question; a longer one only when the space is behind. */
@@ -205,7 +225,7 @@ export class Computer {
         ]
       });
       if (!behind.length) return;
-      this.log.push(`check: ${behind[0].state}`);
+      this.log.push(`check: ${behind[0].kind}`);
       await sleep(this.options.missedGraceMs);
       if (this.cursor === cursor) await this.read('check', true);
     } finally {

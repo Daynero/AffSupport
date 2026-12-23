@@ -9,6 +9,7 @@ import {
   mount,
   mountState,
   newHost,
+  openMounts,
   proof,
   rareCheck,
   removeMember,
@@ -18,39 +19,38 @@ import {
   waitsForLock
 } from './lib.mjs';
 
-const STANDING = 'private.space_folder_standing(private.space_folder_mounts,text)';
-const CLOSED = `when m.state = 'closed' then 'closed'`;
+export const STANDING = 'private.space_folder_standing(private.space_folder_mounts,text,text)';
+const CLOSED = `when m.state = 'closed' then jsonb_build_object('kind', 'closed', 'reason', m.reason)`;
 const HOST = 'when m.host_hash is distinct from p_host_hash then';
-const TERM = `when m.expires_at <= now() then 'expired'`;
+const TERM = `when m.expires_at > now() then jsonb_build_object('kind', 'ok')`;
+const PAST = `jsonb_build_object('kind', 'unknown', 'expired', true)`;
 
 /** What the three requests of a computer are told, each as `kind reason`. */
-async function told(mounted, options) {
+export async function told(mounted, options) {
   const said = (kind, reason) => [kind, reason].filter(Boolean).join(' ');
   const [read, checked] = [await changes(mounted, options), await rareCheck(mounted, options)];
   const left = await unmount(mounted, options);
   return {
     changes: said(read.kind, read.reason),
-    check: said(checked?.state ?? 'nothing new', checked?.reason),
+    check: said(checked?.kind ?? 'nothing new', checked?.reason),
     unmount: said(left.kind, left.reason)
   };
 }
-const others = (answers, expected) => {
+export const others = (answers, expected) => {
   const wrong = Object.entries(answers).filter(([, answer]) => answer !== expected);
   return wrong.length
     ? `${wrong.map(([request, answer]) => `${request} says "${answer}"`).join(', ')}, not "${expected}"`
     : null;
 };
-const setTerm = (mounted, from) =>
+export const setTerm = (mounted, from) =>
   db.query(
     'update private.space_folder_mounts set expires_at = now() + $2::interval where id = $1',
     [mounted.mountId, from]
   );
-const openMounts = s =>
-  db.one('select mounts from private.space_folder_streams where team_id = $1', [s.team]);
 
 export async function passProofs() {
   await proof('HOST', 'a pass copied to other hardware is not known there', {
-    old: { functions: { [STANDING]: swap(`${HOST} 'unknown'`, `when false then 'unknown'`) } },
+    old: { functions: { [STANDING]: swap(HOST, 'when false then') } },
     check: async () => {
       const s = await space();
       await file(s, 'plan.txt');
@@ -86,7 +86,7 @@ export async function passProofs() {
     await setTerm(computer, '-1 second');
     const answers = {
       changes: (await changes(computer)).kind,
-      check: (await rareCheck(computer))?.state ?? 'nothing new'
+      check: (await rareCheck(computer))?.kind ?? 'nothing new'
     };
     const problem = others(answers, 'unknown');
     if (problem) return `after the end: ${problem}`;
@@ -104,14 +104,18 @@ export async function passProofs() {
     return null;
   };
   await proof('EXPIRED', 'a pass past its term is not known', {
-    old: { functions: { [STANDING]: swap(TERM, `when false then 'expired'`) } },
+    old: { functions: { [STANDING]: swap(TERM, TERM.replace('m.expires_at > now()', 'true')) } },
     check: term
   });
   await proof(
     'EXPIRED-KEEPS',
     'the end of a pass is "sign in again", never the end of the folder',
     {
-      old: { functions: { [STANDING]: swap(TERM, `when m.expires_at <= now() then 'closed'`) } },
+      old: {
+        functions: {
+          [STANDING]: swap(PAST, `jsonb_build_object('kind', 'closed', 'reason', 'EXPIRED')`)
+        }
+      },
       check: term
     }
   );
@@ -160,7 +164,8 @@ export async function passProofs() {
       functions: {
         [STANDING]: swap(
           CLOSED,
-          `when m.state = 'closed' then case when m.reason in ('RIGHT_LOST', 'FOLDER_OFF') then 'closed' else 'unknown' end`
+          `when m.state = 'closed' and m.reason not in ('RIGHT_LOST', 'FOLDER_OFF') then jsonb_build_object('kind', 'unknown')
+    ${CLOSED}`
         )
       }
     },
@@ -168,7 +173,9 @@ export async function passProofs() {
   });
   await proof('CLOSED-FIRST', 'a closed computer hears it also after its pass has ended', {
     old: {
-      functions: { [STANDING]: swap(CLOSED, `${TERM}\n    ${CLOSED}`) }
+      functions: {
+        [STANDING]: swap(CLOSED, `when m.expires_at <= now() then ${PAST}\n    ${CLOSED}`)
+      }
     },
     check: closed
   });
@@ -202,9 +209,9 @@ export async function passProofs() {
     {
       old: {
         functions: {
-          'public.service_space_folder_changes(text,text,uuid,bigint,integer,boolean)': swap(
-            'select * into m from private.space_folder_mounts x where x.id = m.id;',
-            `m.state := 'closed'; m.reason := 'RIGHT_LOST';`
+          'private.space_folder_closed_meanwhile(uuid)': swap(
+            `'reason', m.reason`,
+            `'reason', 'RIGHT_LOST'`
           )
         }
       },

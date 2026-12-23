@@ -8,7 +8,10 @@ on:
     paths:
       - '.github/workflows/space-folder-db.yml'
       - 'supabase/migrations/2027032*'
+      - 'supabase/functions/space-folder/**'
+      - 'supabase/config.toml'
       - 'tests/space-folder-db/**'
+      - 'tests/space-folder-function.test.ts'
 permissions:
   contents: read
 concurrency:
@@ -28,10 +31,16 @@ jobs:
             groups: journal,writers,epoch,rights,passes
           - part: channel-and-races
             groups: channel,races
+          - part: list-and-upkeep
+            groups: list,renewal,upkeep
           - part: price
             groups: price
+          # The only one that needs the runtime of the edge functions.
+          - part: http
+            groups: http
     env:
       SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+      WITHOUT: studio,imgproxy,logflare,vector,mailpit,storage-api,postgres-meta${{ matrix.part != 'http' && ',edge-runtime' || '' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -42,8 +51,11 @@ jobs:
       - name: Start local database
         run: |
           npm run build -w @video-compressor/shared
-          npx supabase start -x studio,imgproxy,logflare,vector,mailpit,edge-runtime,storage-api,postgres-meta
+          npx supabase start -x "$WITHOUT"
           npx supabase status -o env > "$RUNNER_TEMP/supabase.env"
+      - name: The edge function against a fake database
+        if: matrix.part == 'http'
+        run: npx vitest run tests/space-folder-function.test.ts tests/edge-function-cors.test.ts
       - name: Prove
         env:
           SPACE_FOLDER_ONLY: ${{ matrix.groups }}
@@ -54,8 +66,8 @@ jobs:
         if: (success() || failure()) && matrix.part == 'price'
         run: |
           node scripts/check-migrations-additive.mjs
-          npx eslint tests/space-folder-db
-          npx prettier --check tests/space-folder-db
+          npx eslint tests/space-folder-db tests/space-folder-function.test.ts supabase/functions/space-folder
+          npx prettier --check tests/space-folder-db tests/space-folder-function.test.ts supabase/functions/space-folder
           npx vitest run tests/migrations-no-retryable-business-errors.test.ts
           # A group that does not exist and an empty choice must be errors, not a green run of nothing.
           for choice in journal,no-such-group ''; do

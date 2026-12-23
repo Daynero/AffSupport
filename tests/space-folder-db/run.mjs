@@ -8,11 +8,15 @@ import { appendFileSync, writeFileSync } from 'node:fs';
 import { closeAll, facts, results } from './lib.mjs';
 import { channelProofs } from './channel.mjs';
 import { epochProofs } from './epoch.mjs';
+import { httpProofs } from './http.mjs';
 import { journalProofs } from './journal.mjs';
+import { listProofs } from './list.mjs';
 import { passProofs } from './passes.mjs';
 import { priceProofs } from './price.mjs';
 import { raceProofs } from './races.mjs';
+import { renewalProofs } from './renewal.mjs';
 import { rightsProofs } from './rights.mjs';
+import { upkeepProofs } from './upkeep.mjs';
 import { writerProofs } from './writers.mjs';
 
 const groups = {
@@ -22,8 +26,12 @@ const groups = {
   epoch: epochProofs,
   rights: rightsProofs,
   passes: passProofs,
+  list: listProofs,
+  renewal: renewalProofs,
+  upkeep: upkeepProofs,
   races: raceProofs,
-  price: priceProofs
+  price: priceProofs,
+  http: httpProofs
 };
 // A name with a mistake in it, or an empty choice, would be a green run that proved nothing.
 const only = process.env.SPACE_FOLDER_ONLY?.split(',') ?? Object.keys(groups);

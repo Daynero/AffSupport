@@ -1,12 +1,25 @@
 // What a writer pays: 5 000 files to the trash and back, and 5 000 renamed, in one transaction. The numbers
 // are of a GitHub runner, so only the ratio between the modes says anything.
-import { connect, db, epochOf, fact, folder, open, proof, seqOf, space } from './lib.mjs';
+import {
+  connect,
+  db,
+  epochOf,
+  fact,
+  folder,
+  listPage,
+  mount,
+  open,
+  proof,
+  readList,
+  seqOf,
+  space
+} from './lib.mjs';
 import { perRowStamp } from './races.mjs';
 
 const FILES = 5000;
 
-export async function bigFolder() {
-  const s = await space();
+export async function bigFolder({ s, files = FILES } = {}) {
+  s ??= await space();
   const f = await folder(s, 'Big');
   // An object of its own for every file: 5 000 files on one object is not a space anybody has.
   await db.query(
@@ -20,7 +33,7 @@ export async function bigFolder() {
      insert into public.team_materials (team_id, parent_folder_id, name, kind, category, size_bytes, space_object_id, placement_state)
      select $1::uuid, $2::text, 'file ' || content.n || '.txt', 'file', 'other', 1000, objects.id, 'ready'
        from objects join content on content.id = objects.content_id`,
-    [s.team, f, FILES]
+    [s.team, f, files]
   );
   return { s, f };
 }
@@ -207,4 +220,15 @@ export async function priceProofs() {
     ({ seq: since, more } = answer);
   }
   fact(`reading ${FILES} changes, ms for every 1 000`, pages);
+
+  // The first list of the same space, through the request of a computer.
+  const computer = await mount(s, s.owner);
+  const times = [];
+  const list = await readList(async page => {
+    const before = performance.now();
+    const answer = await listPage(computer, page);
+    times.push(Math.round(performance.now() - before));
+    return answer;
+  });
+  fact(`the first list of ${FILES} files, ms for every page`, { times, rows: list.pages });
 }

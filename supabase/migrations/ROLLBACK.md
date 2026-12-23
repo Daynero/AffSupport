@@ -7291,11 +7291,11 @@ drop function if exists public.erase_removed_team_label(uuid, uuid);
 Leave `private.removed_labels`: it is the only copy of the tags removed since. Stored keys and
 issued links are not touched either way.
 
-## 20270320100000, 20270320110000 — a space as a folder: the journal, the right, the channel
+## 20270320100000, 20270320110000, 20270320120000 — a space as a folder
 
 Additive: three triggers on `team_materials`, one on `team_members`, `teams` and `profiles`, five
-private tables, five `service_space_folder_*` functions, one policy on `realtime.messages`. Off for
-every space until `service_space_folder_enable(team, true)`.
+private tables, seven `service_space_folder_*` functions, one policy on `realtime.messages`, one `cron`
+job. Off for every space until `service_space_folder_enable(team, true)`.
 
 To switch it off for one space: `select public.service_space_folder_enable(team, false)`. Its
 computers are closed with `FOLDER_OFF` and the channel gets a new name in the same transaction. For all
@@ -7312,6 +7312,13 @@ drop trigger space_folder_member_rights on public.team_members;
 drop trigger space_folder_team_rights on public.teams;
 drop trigger space_folder_profile_rights on public.profiles;
 drop policy space_folder_listen on realtime.messages;
+```
+
+The daily cleaning alone, if it is the one that is in the way: nothing breaks without it, the tables
+only grow.
+
+```sql
+select cron.unschedule('soty-space-folder-cleaning');
 ```
 
 Then, when nothing calls the edge function, drop the `service_space_folder_*` functions, the

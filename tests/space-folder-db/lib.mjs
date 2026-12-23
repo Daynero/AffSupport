@@ -170,8 +170,8 @@ export async function person(client = db) {
 }
 
 /** An R2 space on a paid tariff, its owner, its members by role, and nobody else's privileges. */
-export async function space({ members = {}, enabled = true, name = 'Proof' } = {}) {
-  const owner = await person();
+export async function space({ members = {}, enabled = true, name = 'Proof', owner } = {}) {
+  owner ??= await person();
   const team = uuid();
   const root = uuid();
   // One statement: a space without its owner among the members is refused at commit.
@@ -492,14 +492,14 @@ export async function waitsForLock(client) {
   throw new Error('The connection never waited for a lock');
 }
 
-/** A computer that opens the folder: what the edge function would do for this person. */
-export async function mount(
+/** The opening of the folder alone, as a page asks for it: nobody has told this computer the channel. */
+export async function mountOnly(
   s,
   user,
   client = db,
-  { installation = `computer-${uuid()}`, host = newHost() } = {}
+  { installation = `computer-${uuid()}`, host = newHost(), secret = newToken() } = {}
 ) {
-  const { token, hash } = newToken();
+  const { token, hash } = secret;
   const answer = await client.one('select public.service_space_folder_mount($1, $2, $3, $4, $5)', [
     user,
     s.team,
@@ -508,6 +508,13 @@ export async function mount(
     hash
   ]);
   return { ...answer, token, hash, user, installation, host };
+}
+/** A computer that opens the folder and asks for the changes once: from then on it knows the channel. */
+export async function mount(s, user, client = db, options = {}) {
+  const mounted = await mountOnly(s, user, client, options);
+  if (mounted.kind !== 'ok') return mounted;
+  const { channel, channelHash } = await changes(mounted, {}, client);
+  return { ...mounted, channel, channelHash };
 }
 /** `/changes` of that computer, with what it was told when it opened the folder. */
 export const changes = (mounted, { host = mounted.host, missed = false } = {}, client = db) =>
@@ -534,6 +541,57 @@ export const rareCheck = async (mounted, { host = mounted.host, ...asked } = {})
   ]);
   return answers[0];
 };
+/** `/token/renew` of that computer; `secret` is the new one it has made. */
+export const renew = (mounted, secret, { host = mounted.host } = {}, client = db) =>
+  client.one('select public.service_space_folder_renew($1, $2, $3)', [
+    mounted.hash,
+    host,
+    secret.hash
+  ]);
+/** One page of `/snapshot` of that computer. */
+export const listPage = (
+  mounted,
+  { after = null, cursor = null, limit = 1000, host = mounted.host } = {},
+  client = db
+) =>
+  client.one('select public.service_space_folder_snapshot($1, $2, $3, $4, $5)', [
+    mounted.hash,
+    host,
+    after,
+    cursor,
+    limit
+  ]);
+
+/**
+ * The whole list, page after page, by the rules of the client: another epoch or 410 on the way starts it
+ * again. `ask({after, cursor})` gets a page, `between(number)` runs before every page but the first.
+ * Answers {items, cursor, epoch, pages}, or {refused} with the answer that ended it.
+ */
+export async function readList(ask, { between } = {}) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const items = new Map();
+    const pages = [];
+    let [after, cursor, epoch] = [null, null, null];
+    do {
+      if (pages.length) await between?.(pages.length);
+      const page = await ask({ after, cursor });
+      if (page.kind === 'expired' || (page.kind === 'ok' && epoch && page.epoch !== epoch)) {
+        epoch = null;
+        break;
+      }
+      if (page.kind !== 'ok') return { refused: page };
+      ({ after, cursor, epoch } = page);
+      pages.push(page.items.length);
+      for (const item of page.items) items.set(item.id, item);
+    } while (after);
+    if (epoch) return { items, cursor: Number(cursor), epoch, pages };
+  }
+  throw new Error('The list started again five times');
+}
+
+/** How many computers a signal is sent for. */
+export const openMounts = s =>
+  db.one('select mounts from private.space_folder_streams where team_id = $1', [s.team]);
 export const unmount = (mounted, { host = mounted.host } = {}, client = db) =>
   client.one('select public.service_space_folder_unmount($1, $2)', [mounted.hash, host]);
 export const mountState = async mounted =>
