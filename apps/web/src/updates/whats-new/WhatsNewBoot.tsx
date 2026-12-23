@@ -7,9 +7,8 @@ import type { WhatsNewRootProps } from './WhatsNewRoot';
 const fetchRoot = () => import('./WhatsNewRoot');
 
 /**
- * All «What's new» puts in the first screen: with the flag on, its code is fetched once the page
- * has settled, or at once on a press. A fetch of its own accord that failed is left alone; a press
- * asks again, and then the page's own recovery may help.
+ * Waits for the page to settle, or for a press, and fetches the news' code. A fetch of its own
+ * accord that failed is left alone; a press asks again, and then the page's own recovery may help.
  */
 export function WhatsNewBoot() {
   const [Root, setRoot] = useState<ComponentType<WhatsNewRootProps> | null>(null);

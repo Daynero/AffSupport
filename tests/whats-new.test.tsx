@@ -206,7 +206,6 @@ describe('the screen by itself', () => {
     localStorage.removeItem('soty.flag.whatsNew');
     expect(behaviourFlag('whatsNew')).toBe(false);
     boot();
-    act(() => openWhatsNew('menu'));
     await quiet();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(localStorage.getItem(SEEN)).toBeNull();
@@ -257,9 +256,10 @@ describe('the screen by itself', () => {
   }, 20_000);
 
   it('opens again from the menu, over any app, and leads to the feature', async () => {
-    boot(app({ agentVersion: '1.0.0' }));
     const from = document.body.appendChild(document.createElement('button'));
-    act(() => openWhatsNew('menu', from));
+    // Pressed before the one who answers has come: it is answered when it comes.
+    openWhatsNew('menu', from);
+    boot(app({ agentVersion: '1.0.0' }));
     await dialog();
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(document.activeElement).toBe(from));

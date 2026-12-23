@@ -5,7 +5,7 @@ import { Header } from './App';
 import { ProfileOnboarding } from './auth/AuthScreens';
 import HomePage from './HomePage';
 import FeatureLockDialog, { FeatureLockQuestion } from './components/FeatureLockDialog';
-import { isInBuild, useFeatureLock, type FeatureId } from './lib/feature-flags';
+import { behaviourFlag, isInBuild, useFeatureLock, type FeatureId } from './lib/feature-flags';
 import { isOffered, toolByPath, type WebTool } from './lib/tool-registry';
 import { toolTabIndex } from './lib/motion-registry';
 import { ToolDeck } from './tools/ToolDeck';
@@ -24,7 +24,6 @@ import { teamApi } from './api/team';
 import { PowerProvider } from './lib/power';
 import { AutoReload } from './updates/AutoReload';
 import { UpdateCenter } from './updates/UpdateCenter';
-import { WhatsNewBoot } from './updates/whats-new/WhatsNewBoot';
 import { TeamProvider } from './team/TeamContext';
 import { parseTeamRoute } from './team/routes';
 import { useActiveHoliday } from './lib/holiday-gate';
@@ -67,6 +66,14 @@ registerRoutePreparer(path => {
 const HolidayLayer = lazy(() =>
   // Decoration only: a chunk that does not arrive leaves the page as it is, never an error.
   import('./holiday/HolidayLayer').catch(() => ({ default: () => null }))
+);
+
+/** The news of a release: a chunk of its own, and none at all while their flag is off. */
+const WhatsNewBoot = lazy(() =>
+  import('./updates/whats-new/WhatsNewBoot')
+    // While the recovery in main.tsx reloads the page, the import answers with no module at all.
+    .then(module => ({ default: module.WhatsNewBoot }))
+    .catch(() => ({ default: () => null }))
 );
 
 function HolidayDecorations() {
@@ -131,7 +138,11 @@ function ApplicationShell({ path, route }: { path: string; route: string }) {
       <HintLayer />
       {/* 094: one read of the person's guide state, and the lazy guide it may open. */}
       <KnowledgeBoot />
-      <WhatsNewBoot />
+      {behaviourFlag('whatsNew') && (
+        <Suspense fallback={null}>
+          <WhatsNewBoot />
+        </Suspense>
+      )}
       <Header connection={settledConnection ?? connection} t={t} />
       <div className="page-viewport">
         <ProtectedApplication path={path} route={route} />
