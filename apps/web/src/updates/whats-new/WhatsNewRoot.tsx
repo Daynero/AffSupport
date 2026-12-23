@@ -9,7 +9,8 @@ import { readRememberedSpaceId, useTeam } from '../../team/TeamContext';
 import { useUpdateCenter } from '../UpdateCenter';
 import { pageHoldsWork } from '../webAutoReload';
 import { alsoFor, newsFor, spaceFor, type NewsItem, type NewsWorld } from './news';
-import { newsVersion, type NewsPress } from './open';
+import { newsVersion } from './news-version';
+import type { NewsPress } from './open';
 import { appHasNews, claimNews, keepSeen, newAccount, unseen } from './seen';
 import type { WhatsNewProps } from './WhatsNew';
 

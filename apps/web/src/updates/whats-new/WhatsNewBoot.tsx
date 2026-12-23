@@ -1,7 +1,7 @@
 import { useEffect, useState, type ComponentType } from 'react';
 import { behaviourFlag } from '../../lib/feature-flags';
 import { quietImport } from '../../lib/quiet-import';
-import { OPEN_NEWS, type NewsPress } from './open';
+import { answerNews, type NewsPress } from './open';
 import type { WhatsNewRootProps } from './WhatsNewRoot';
 
 const fetchRoot = () => import('./WhatsNewRoot');
@@ -22,14 +22,13 @@ export function WhatsNewBoot() {
         // While the recovery reloads the page, the import answers with no module at all.
         .then(({ default: Root }) => setRoot(() => Root))
         .catch(() => setAsked(null));
-    const open = (event: Event) => {
-      setAsked((event as CustomEvent<NewsPress>).detail);
+    answerNews(press => {
+      setAsked(press);
       load(fetchRoot());
-    };
-    window.addEventListener(OPEN_NEWS, open);
+    });
     const settled = window.setTimeout(() => load(quietImport(fetchRoot)), 1_000);
     return () => {
-      window.removeEventListener(OPEN_NEWS, open);
+      answerNews(null);
       window.clearTimeout(settled);
     };
   }, []);

@@ -47,7 +47,8 @@ import { UpdateDialog, type AskedAct } from './UpdateDialog';
 import { useNativeAppUpdate } from './useNativeAppUpdate';
 import { windowsNeedsManualUpdate } from './windows-manual-update';
 import { pageBusy } from './webAutoReload';
-import { newsVersion, openWhatsNew } from './whats-new/open';
+import { newsVersion } from './whats-new/news-version';
+import { openWhatsNew } from './whats-new/open';
 
 export { UpdateButtonView } from './UpdateButtonView';
 
