@@ -153,7 +153,7 @@ describe('a page that only keeps what was saved before', () => {
     expect(click).toHaveBeenCalledTimes(1);
     expect(made).toHaveLength(1);
     expect(keysAsText([entry({ name: 'A\tB' }), entry({ name: 'Beta', seed: OTHER_SEED })])).toBe(
-      `A B\t${SEED}\nBeta\t${OTHER_SEED}\n`
+      `otpauth://totp/A%09B?secret=${SEED}\notpauth://totp/Beta?secret=${OTHER_SEED}\n`
     );
     click.mockRestore();
     vi.unstubAllGlobals();

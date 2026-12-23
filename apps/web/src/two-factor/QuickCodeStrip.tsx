@@ -13,7 +13,6 @@ import {
   useState,
   type ClipboardEvent,
   type CSSProperties,
-  type DragEvent,
   type MouseEvent
 } from 'react';
 import { Check, Copy, KeyRound, QrCode, X } from 'lucide-react';
@@ -76,6 +75,7 @@ export function QuickCodeStrip() {
   const [usedAt, setUsedAt] = useState(0);
   const [clockOffBy, setClockOffBy] = useState<number | null>(null);
   const field = useRef<HTMLInputElement>(null);
+  const strip = useRef<HTMLElement>(null);
   const picker = useRef<FileTriggerHandle>(null);
   /** Only the latest picture may answer: a slow one must not write over what came after it. */
   const reading = useRef(0);
@@ -145,37 +145,60 @@ export function QuickCodeStrip() {
     return () => controller.abort();
   }, [working]);
 
-  const carriesFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files');
+  const readRef = useRef(readPicture);
+  readRef.current = readPicture;
+  // A file lands anywhere on the page: a picture is read here, and nothing opens in place of Soty.
+  useEffect(() => {
+    const held = (event: DragEvent) =>
+      !event.defaultPrevented &&
+      Array.from(event.dataTransfer?.types ?? []).includes('Files') &&
+      !(event.target instanceof HTMLInputElement && event.target.type === 'file');
+    const onOver = (event: DragEvent) => {
+      if (!held(event)) return setOver(false);
+      event.preventDefault();
+      // The type is not always told before the drop; one that is told decides.
+      setOver(
+        Array.from(event.dataTransfer?.items ?? []).every(
+          item => item.type === '' || item.type.startsWith('image/')
+        )
+      );
+    };
+    const onLeave = (event: DragEvent) => {
+      if (event.relatedTarget === null) setOver(false);
+    };
+    const onDrop = (event: DragEvent) => {
+      setOver(false);
+      if (!held(event)) return;
+      event.preventDefault();
+      const image = imageIn(event.dataTransfer?.files ?? []);
+      if (image) void readRef.current(image);
+      else if (event.target instanceof Node && strip.current?.contains(event.target)) {
+        take('');
+        setPicture('unreadable');
+      }
+    };
+    window.addEventListener('dragover', onOver);
+    window.addEventListener('dragleave', onLeave);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragover', onOver);
+      window.removeEventListener('dragleave', onLeave);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, []);
+
   const quiet = error === 'TOO_SHORT' && typing;
   const note = picture !== 'none' ? t(PICTURE_TEXT[picture]) : error && t(KEY_ERRORS[error]);
 
   return (
     <section
+      ref={strip}
       className={over ? 'home-code is-over' : 'home-code'}
       aria-label={t('quickCodeTitle')}
       onKeyDown={event => {
         if (event.key !== 'Escape' || (value === '' && picture === 'none')) return;
         take('');
         field.current?.focus();
-      }}
-      onDragOver={event => {
-        if (!carriesFiles(event)) return;
-        event.preventDefault();
-        setOver(true);
-      }}
-      onDragLeave={event => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false);
-      }}
-      onDrop={event => {
-        setOver(false);
-        if (!carriesFiles(event)) return;
-        event.preventDefault();
-        const image = imageIn(event.dataTransfer.files);
-        if (image) void readPicture(image);
-        else {
-          take('');
-          setPicture('unreadable');
-        }
       }}
     >
       <span className="home-code-title">{t('quickCodeTitle')}</span>
@@ -302,8 +325,8 @@ function CodePlate({ read, onCopied }: { read: TwoFactorKey; onCopied: () => voi
   return (
     <>
       <Button
-        color="neutral"
-        variant="ghost"
+        color="secondary"
+        variant="soft"
         className={`home-code-plate${state}`}
         aria-label={t('quickCodeCopy', { code: shown })}
         onClick={copy}
@@ -319,7 +342,12 @@ function CodePlate({ read, onCopied }: { read: TwoFactorKey; onCopied: () => voi
           <span
             key={`life-${step.counter}`}
             className="home-code-life"
-            style={{ animationDuration: `${periodSeconds}s`, animationDelay: `-${elapsed}ms` }}
+            style={
+              {
+                '--home-code-period': `${periodSeconds}s`,
+                animationDelay: `-${elapsed}ms`
+              } as CSSProperties
+            }
           />
         </span>
         <Mark className="home-code-mark" size={18} strokeWidth={ICON_STROKE} aria-hidden="true" />

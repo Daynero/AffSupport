@@ -23,27 +23,27 @@ import type { TranslationKey, Translate } from '../i18n';
 import { imageContentPath } from '../api/subresource-paths';
 import {
   Crop,
-  Image as ImageIcon,
   Minimize2,
+  Pin,
   Plus,
   Timer,
   UnfoldVertical,
   Video,
-  X
+  X,
+  type LucideIcon
 } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from './icons';
 import { useSubresourceUrl } from '../api/useSubresourceUrl';
 import {
   Alert,
+  Button,
   Collapse,
   FileTrigger,
-  HelpTip,
   IconButton,
   Input,
   RadioGroup,
   SegmentedControl,
   RestitchDurationControl,
-  Select,
   Spinner,
   Switch,
   type FileTriggerHandle,
@@ -130,6 +130,7 @@ export function ImageEmbeddingSection({
           remove: removeEndVideo
         }
       : undefined;
+  const startEnabled = settings.startEnabled !== false;
   const endEnabled = settings.endEnabled !== false;
 
   const disabledIds = new Set(settings.disabledImageIds ?? []);
@@ -137,8 +138,27 @@ export function ImageEmbeddingSection({
     const next = disabledIds.has(id)
       ? (settings.disabledImageIds ?? []).filter(item => item !== id)
       : [...(settings.disabledImageIds ?? []), id];
-    update({ disabledImageIds: next });
+    // A picture taken out of the draw cannot stay the one that is always taken.
+    const pinned = disabledIds.has(id)
+      ? {}
+      : {
+          ...(settings.selectedStartImageId === id ? { selectedStartImageId: null } : {}),
+          ...(settings.selectedEndImageId === id ? { selectedEndImageId: null } : {})
+        };
+    update({ disabledImageIds: next, ...pinned });
   };
+  const pinTo = (slot: ImageSlot, id: string | null) =>
+    update(slot === 'start' ? { selectedStartImageId: id } : { selectedEndImageId: id });
+  const unpin = (slot: ImageSlot) => pinTo(slot, null);
+  const pinFor = (slot: ImageSlot): PinProps | undefined =>
+    explicitChoiceAllowed
+      ? {
+          id:
+            (slot === 'start' ? settings.selectedStartImageId : settings.selectedEndImageId) ??
+            null,
+          set: id => pinTo(slot, id)
+        }
+      : undefined;
 
   return (
     <div className="image-embedding-settings">
@@ -149,9 +169,8 @@ export function ImageEmbeddingSection({
             checked={settings.enabled}
             disabled={disabled}
             onChange={next => update({ enabled: next })}
-            label={<strong>{t('embedImages')}</strong>}
+            label={<strong title={t('embedImagesTooltip')}>{t('embedImages')}</strong>}
           />
-          <HelpTip label={t('embedImagesTooltip')}>{t('embedImagesTooltip')}</HelpTip>
         </div>
       )}
 
@@ -166,11 +185,12 @@ export function ImageEmbeddingSection({
                     checked={settings.replaceExisting}
                     disabled={disabled}
                     onChange={next => update({ replaceExisting: next })}
-                    label={<strong>{t('replaceExistingImages')}</strong>}
+                    label={
+                      <strong title={t('replaceExistingImagesHint')}>
+                        {t('replaceExistingImages')}
+                      </strong>
+                    }
                   />
-                  <HelpTip label={t('replaceExistingImagesHint')}>
-                    {t('replaceExistingImagesHint')}
-                  </HelpTip>
                 </div>
               )}
               {!fitElsewhere && (
@@ -183,106 +203,65 @@ export function ImageEmbeddingSection({
               slot="start"
               title={t('embeddingStartTitle')}
               description={t('startImageDescription')}
-              slotEnabled={settings.startEnabled !== false}
-              onToggleSlot={() => update({ startEnabled: settings.startEnabled === false })}
+              slotEnabled={startEnabled}
+              onToggleSlot={() => update({ startEnabled: !startEnabled })}
               assets={settings.startImages}
               disabled={disabled}
               uploadImages={uploadImages}
               removeImage={removeImage}
               disabledIds={disabledIds}
               onToggleImage={toggleImage}
+              pin={pinFor('start')}
+              heading={
+                <>
+                  <SegmentedControl
+                    label={t('startImageDuration')}
+                    size="sm"
+                    value={settings.startDurationMode === 'one-frame' ? 'one-frame' : 'custom'}
+                    disabled={disabled || !startEnabled}
+                    options={[
+                      { value: 'one-frame', label: t('startDurationOneFrame') },
+                      {
+                        value: 'custom',
+                        title: t('customDuration'),
+                        label: (
+                          <Timer size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                        )
+                      }
+                    ]}
+                    onChange={startDurationMode => update({ startDurationMode })}
+                  />
+                  {startEnabled && settings.startDurationMode === 'custom' && (
+                    <Input
+                      className="custom-duration-input"
+                      width="narrow"
+                      size="sm"
+                      suffix={t('millisecondsUnit')}
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="100"
+                      value={customStartMs}
+                      disabled={disabled}
+                      aria-label={t('customStartDurationInput')}
+                      invalid={Boolean(customStartMs) && !customStartMsValid}
+                      onChange={event => {
+                        const value = event.target.value;
+                        setCustomStartMs(value);
+                        const ms = parseMillisecondsInput(value);
+                        if (ms !== null) update({ customStartDurationMs: ms }, true);
+                      }}
+                    />
+                  )}
+                </>
+              }
               t={t}
             >
-              <div className="embedding-column-fields">
-                {explicitChoiceAllowed && (
-                  <>
-                    <Select
-                      aria-label={t('chooseStartImage')}
-                      value={settings.selectedStartImageId ?? 'random'}
-                      disabled={disabled}
-                      options={[
-                        { value: 'random', label: t('imageSelectionRandom') },
-                        ...settings.startImages
-                          .filter(asset => !disabledIds.has(asset.id))
-                          .map(asset => ({ value: asset.id, label: asset.fileName }))
-                      ]}
-                      onChange={id => update({ selectedStartImageId: id === 'random' ? null : id })}
-                    />
-                    {selectionError === 'start' && (
-                      <Alert color="warning" variant="soft" live="alert">
-                        {t('imageUnavailable')}
-                      </Alert>
-                    )}
-                  </>
-                )}
-
-                <div className="field-group start-duration-field">
-                  <div className="start-duration-row">
-                    <RadioGroup
-                      className="fit-mode-pictos"
-                      variant="pictos"
-                      label={t('startImageDuration')}
-                      value={settings.startDurationMode === 'one-frame' ? 'one-frame' : 'custom'}
-                      disabled={disabled}
-                      onChange={startDurationMode => update({ startDurationMode })}
-                      options={[
-                        {
-                          value: 'one-frame',
-                          label: t('startDurationOneFrame'),
-                          icon: (
-                            <ImageIcon
-                              size={ICON_SIZE}
-                              strokeWidth={ICON_STROKE}
-                              aria-hidden="true"
-                            />
-                          )
-                        },
-                        {
-                          value: 'custom',
-                          label: t('customDuration'),
-                          icon: (
-                            <Timer size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                          )
-                        }
-                      ]}
-                    />
-                    {settings.startDurationMode === 'custom' && (
-                      <>
-                        <Input
-                          className="custom-duration-input"
-                          width="narrow"
-                          size="sm"
-                          suffix={t('millisecondsUnit')}
-                          type="text"
-                          inputMode="numeric"
-                          placeholder="100"
-                          value={customStartMs}
-                          disabled={disabled}
-                          aria-label={t('customStartDurationInput')}
-                          invalid={Boolean(customStartMs) && !customStartMsValid}
-                          onChange={event => {
-                            const value = event.target.value;
-                            setCustomStartMs(value);
-                            const ms = parseMillisecondsInput(value);
-                            if (ms !== null) update({ customStartDurationMs: ms }, true);
-                          }}
-                        />
-                        <Collapse open={!customStartMsValid}>
-                          <span className="soty-field-error">
-                            {t('invalidCustomStartDuration')}
-                          </span>
-                        </Collapse>
-                      </>
-                    )}
-                  </div>
-                  <span className="optimal-summary">
-                    {`${t('duration')}: `}
-                    {settings.startDurationMode === 'one-frame'
-                      ? t('startDurationOneFrame')
-                      : `${settings.customStartDurationMs} ${t('millisecondsUnit')}`}
-                  </span>
-                </div>
-              </div>
+              <Collapse open={settings.startDurationMode === 'custom' && !customStartMsValid}>
+                <span className="soty-field-error">{t('invalidCustomStartDuration')}</span>
+              </Collapse>
+              {explicitChoiceAllowed && selectionError === 'start' && (
+                <PinGone onRandom={() => unpin('start')} t={t} />
+              )}
             </ImageColumn>
             <ImageColumn
               slot="end"
@@ -312,32 +291,13 @@ export function ImageEmbeddingSection({
               removeImage={removeImage}
               disabledIds={disabledIds}
               onToggleImage={toggleImage}
+              pin={pinFor('end')}
               footer={endVideoMode && <p className="embedding-hint">{t('endVideoRule')}</p>}
               t={t}
             >
-              <div className="embedding-column-fields">
-                {explicitChoiceAllowed && !endVideoMode && (
-                  <>
-                    <Select
-                      aria-label={t('chooseEndImage')}
-                      value={settings.selectedEndImageId ?? 'random'}
-                      disabled={disabled}
-                      options={[
-                        { value: 'random', label: t('imageSelectionRandom') },
-                        ...settings.endImages
-                          .filter(asset => !disabledIds.has(asset.id))
-                          .map(asset => ({ value: asset.id, label: asset.fileName }))
-                      ]}
-                      onChange={id => update({ selectedEndImageId: id === 'random' ? null : id })}
-                    />
-                    {selectionError === 'end' && (
-                      <Alert color="warning" variant="soft" live="alert">
-                        {t('imageUnavailable')}
-                      </Alert>
-                    )}
-                  </>
-                )}
-              </div>
+              {explicitChoiceAllowed && selectionError === 'end' && (
+                <PinGone onRandom={() => unpin('end')} t={t} />
+              )}
             </ImageColumn>
             <section
               className="image-column embedding-duration-group"
@@ -348,7 +308,8 @@ export function ImageEmbeddingSection({
               </div>
               <Collapse open={endEnabled}>
                 <RestitchDurationControl
-                  value={onScale(finalDuration.value)}
+                  value={finalDuration.value}
+                  fixedWindow={finalDuration.fixedWindow}
                   disabled={disabled}
                   labels={{
                     duration: t('finalDurationTitle'),
@@ -389,8 +350,10 @@ function ImageColumn({
   children,
   heading,
   footer,
+  pin,
   t
 }: {
+  pin?: PinProps;
   heading?: React.ReactNode;
   footer?: React.ReactNode;
   videoTail?: VideoTailProps;
@@ -426,8 +389,7 @@ function ImageColumn({
           aria-label={title}
           onChange={onToggleSlot}
         />
-        <h3>{title}</h3>
-        <HelpTip label={description}>{description}</HelpTip>
+        <h3 title={description}>{title}</h3>
         {heading}
       </div>
       <Collapse open={slotEnabled}>
@@ -444,12 +406,37 @@ function ImageColumn({
             removeImage={removeImage}
             disabledIds={disabledIds}
             onToggleImage={onToggleImage}
+            pin={pin}
             t={t}
           />
           {footer}
         </div>
       </Collapse>
     </section>
+  );
+}
+
+/** One picture taken every time instead of a random one of the active. */
+interface PinProps {
+  id: string | null;
+  set: (id: string | null) => void;
+}
+
+/** The pinned picture is gone or switched off: nothing runs until the choice is random again. */
+function PinGone({ onRandom, t }: { onRandom: () => void; t: Translate }) {
+  return (
+    <Alert
+      color="warning"
+      variant="soft"
+      live="alert"
+      action={
+        <Button size="xs" variant="secondary" onClick={onRandom}>
+          {t('durationRandom')}
+        </Button>
+      }
+    >
+      {t('imageUnavailable')}
+    </Alert>
   );
 }
 
@@ -475,6 +462,7 @@ export function ImageDropArea({
   onToggleImage,
   dropTarget,
   onDraggingChange,
+  pin,
   t
 }: {
   slot: ImageSlot;
@@ -488,6 +476,7 @@ export function ImageDropArea({
   removeImage: (slot: ImageSlot, id: string) => Promise<void>;
   disabledIds?: ReadonlySet<string>;
   onToggleImage?: (id: string) => void;
+  pin?: PinProps;
   t: Translate;
 }) {
   const picker = useRef<FileTriggerHandle>(null);
@@ -523,14 +512,10 @@ export function ImageDropArea({
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorKey, setErrorKey] = useState<TranslationKey | null>(null);
-  useEffect(() => {
-    if (!errorKey) return;
-    const timeout = window.setTimeout(() => setErrorKey(null), 2000);
-    return () => window.clearTimeout(timeout);
-  }, [errorKey]);
 
   const choose = () => {
     if (disabled || busy) return;
+    setErrorKey(null);
     picker.current?.open();
   };
   const accept = async (files: File[]) => {
@@ -635,6 +620,8 @@ export function ImageDropArea({
       setBusy(false);
     }
   };
+  const active = assets.filter(asset => !disabledIds?.has(asset.id));
+  const pinned = active.find(asset => asset.id === pin?.id)?.id ?? null;
   return (
     <div
       className={`image-drop-wrapper ${dragging ? 'is-dragging' : ''}`}
@@ -728,7 +715,7 @@ export function ImageDropArea({
             <div
               className={`selected-image-tile ${
                 disabledIds?.has(asset.id) ? 'is-inactive' : 'is-active'
-              }`}
+              }${pinned && pinned !== asset.id ? ' is-passed-over' : ''}`}
               key={asset.id}
               title={disabledIds?.has(asset.id) ? t('imageInactiveHint') : t('imageActiveHint')}
               role={onToggleImage ? 'button' : undefined}
@@ -748,6 +735,20 @@ export function ImageDropArea({
             >
               <AssetThumbnail id={asset.id} fileName={asset.fileName} />
 
+              {pin && (pinned === asset.id || (active.length > 1 && active.includes(asset))) && (
+                <IconButton
+                  className="selected-image-action is-pin"
+                  label={t(pinned === asset.id ? 'imageUnpin' : 'imagePin')}
+                  aria-pressed={pinned === asset.id}
+                  disabled={disabled || busy}
+                  onClick={event => {
+                    event.stopPropagation();
+                    pin.set(pinned === asset.id ? null : asset.id);
+                  }}
+                >
+                  <Pin size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                </IconButton>
+              )}
               <IconButton
                 className="selected-image-action is-delete"
                 label={t('deleteImage')}
@@ -844,6 +845,8 @@ function imageErrorKey(error: unknown): TranslationKey {
 export interface FinalDurationBinding {
   value: RestitchDurationValue;
   onChange: (value: RestitchDurationValue) => void;
+  /** The agent keeps a random length as a centre alone: ten minutes that move as one piece. */
+  fixedWindow?: boolean;
 }
 
 /** The compressor's own final length; an older agent gets the centre of a range only. */
@@ -853,6 +856,7 @@ export function compressorDuration(
   update: (patch: ImageEmbeddingSettingsPatch) => void
 ): FinalDurationBinding {
   return {
+    fixedWindow: !durationRange,
     value: {
       finalDurationMode: settings.finalDurationMode,
       customFinalDurationSeconds: settings.customFinalDurationSeconds,
@@ -908,7 +912,9 @@ export function EmbeddingFitField({
 }) {
   return (
     <div className="field-group embedding-fit-row">
-      <FieldLabel label={t('frameFit')} tooltip={t('frameFitTooltip')} />
+      <div className="field-label">
+        <span title={t('frameFitTooltip')}>{t('frameFit')}</span>
+      </div>
       <RadioGroup
         className="fit-mode-pictos"
         variant="pictos"
@@ -920,29 +926,21 @@ export function EmbeddingFitField({
           {
             value: 'cover',
             label: t('fitCover'),
-            icon: <Crop size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            short: <PictoWord icon={Crop} word={t('fitCoverWord')} />
           },
           {
             value: 'contain',
             label: t('fitContain'),
-            icon: <Minimize2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            short: <PictoWord icon={Minimize2} word={t('fitContainWord')} />
           },
           {
             value: 'stretch',
             label: t('fitStretch'),
-            icon: <UnfoldVertical size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            title: t('fitStretchWarning'),
+            short: <PictoWord icon={UnfoldVertical} word={t('fitStretch')} />
           }
         ]}
       />
-      <span className="optimal-summary">
-        {t(
-          settings.fitMode === 'cover'
-            ? 'fitCover'
-            : settings.fitMode === 'contain'
-              ? 'fitContain'
-              : 'fitStretch'
-        )}
-      </span>
       {settings.fitMode === 'stretch' && (
         <span className="field-hint">{t('fitStretchWarning')}</span>
       )}
@@ -950,12 +948,13 @@ export function EmbeddingFitField({
   );
 }
 
-function FieldLabel({ label, tooltip }: { label: string; tooltip?: string }) {
+/** An icon and its word on one plate: a choice of this row says what it is without a tip. */
+export function PictoWord({ icon: Icon, word }: { icon: LucideIcon; word: string }) {
   return (
-    <div className="field-label">
-      <span>{label}</span>
-      {tooltip && <HelpTip label={tooltip}>{tooltip}</HelpTip>}
-    </div>
+    <>
+      <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+      <span>{word}</span>
+    </>
   );
 }
 

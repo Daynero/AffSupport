@@ -1,9 +1,15 @@
-/** The saved keys as a plain file: a name and a key on every line, which any editor or sheet opens. */
+/** The saved keys as a plain file: a link on every line, which the home page and other apps take. */
 
 import type { TwoFactorEntry } from '../api/two-factor';
 
 export function keysAsText(entries: readonly Pick<TwoFactorEntry, 'name' | 'seed'>[]): string {
-  return entries.map(entry => `${entry.name.replace(/\s+/gu, ' ')}\t${entry.seed}\n`).join('');
+  return entries
+    .map(({ name, seed }) => {
+      // Letters of any alphabet stay as they are: the file is read by people too.
+      const label = name.trim().replace(/[^\p{L}\p{N}._-]+/gu, encodeURIComponent);
+      return `otpauth://totp/${label}?secret=${seed}\n`;
+    })
+    .join('');
 }
 
 /** Made in the browser and handed to the browser: the keys go nowhere else. */

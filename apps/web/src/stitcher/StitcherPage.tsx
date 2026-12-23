@@ -42,6 +42,7 @@ import {
   finalDurationSummary,
   onScale,
   ImageEmbeddingSection,
+  PictoWord,
   type FinalDurationBinding
 } from '../components/ImageEmbeddingSection';
 import { useEndVideoPoolSession } from '../lib/end-video-pool-session';
@@ -75,7 +76,7 @@ import {
   uploadScreenImage,
   uploadScreenVideo
 } from './api';
-import { Alert, Collapse, HelpTip, Input, RadioGroup } from '../components/ui/index';
+import { Alert, Collapse, Input, RadioGroup } from '../components/ui/index';
 
 export default function StitcherPage() {
   return (
@@ -701,8 +702,7 @@ function StitchSettingsPanel({
         <div className="embedding-settings-row">
           <div className="field-group">
             <div className="field-label">
-              <span>{t('stitcherOperation')}</span>
-              <HelpTip label={t('stitcherOperationHint')}>{t('stitcherOperationHint')}</HelpTip>
+              <span title={t('stitcherOperationHint')}>{t('stitcherOperation')}</span>
             </div>
             <RadioGroup
               className="fit-mode-pictos"
@@ -715,27 +715,25 @@ function StitchSettingsPanel({
                 {
                   value: 'restitch',
                   label: t('stitcherOpRestitch'),
-                  icon: <Replace size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  short: <PictoWord icon={Replace} word={t('stitcherOpRestitch')} />
                 },
                 {
                   value: 'stitch',
                   label: t('stitcherOpStitch'),
-                  icon: <Plus size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  short: <PictoWord icon={Plus} word={t('stitcherOpStitch')} />
                 },
                 {
                   value: 'unstitch',
                   label: t('stitcherOpUnstitch'),
-                  icon: <Eraser size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  short: <PictoWord icon={Eraser} word={t('stitcherOpUnstitchWord')} />
                 }
               ]}
             />
-            <span className="optimal-summary">{t(OPERATION_KEYS[operation])}</span>
           </div>
 
           <div className="field-group">
             <div className="field-label">
-              <span>{t('saveResults')}</span>
-              <HelpTip label={t('stitcherDestinationHint')}>{t('stitcherDestinationHint')}</HelpTip>
+              <span title={t('stitcherDestinationHint')}>{t('saveResults')}</span>
             </div>
             <div className="output-control-row">
               <RadioGroup
@@ -754,19 +752,18 @@ function StitchSettingsPanel({
                   {
                     value: 'beside',
                     label: t('nextToOriginals'),
-                    icon: <Files size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                    short: <PictoWord icon={Files} word={t('nextToOriginalsWord')} />
                   },
                   {
                     value: 'folder',
                     label: t('chooseFolder'),
-                    icon: (
-                      <FolderOpen size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                    )
+                    short: <PictoWord icon={FolderOpen} word={t('chooseFolderWord')} />
                   },
                   {
                     value: 'overwrite',
                     label: t('stitcherDestinationOverwrite'),
-                    icon: <Replace size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                    title: t('stitcherDestinationHint'),
+                    short: <PictoWord icon={Replace} word={t('stitcherDestinationOverwriteWord')} />
                   }
                 ]}
               />
@@ -784,9 +781,6 @@ function StitchSettingsPanel({
                 onChange={event => void updateSettings({ outputSuffix: event.target.value })}
               />
             </div>
-            <span className="optimal-summary output-mode-summary">
-              {destinationLabel(settings.destination, t)}
-            </span>
             {settings.destination.kind === 'folder' && (
               <span className="selected-folder" title={settings.destination.path}>
                 {compactPath(settings.destination.path)}

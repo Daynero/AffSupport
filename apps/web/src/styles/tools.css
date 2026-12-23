@@ -156,9 +156,52 @@
 .settings-panel .embedding-tail-row > .embedding-duration-group {
   flex: 2 1 22rem;
 }
-/* One thumbnail height for both galleries. */
+/* One thumbnail height for both galleries, and one line they both start from: whatever a group
+   can be set to stands in its heading. */
 .settings-panel .embedding-tail-row .image-grid-scroll {
-  --image-grid-row-height: calc(var(--space-6) * 4);
+  --image-grid-row-height: calc(var(--space-6) * 3);
+}
+.settings-panel .embedding-tail-row .selected-image-action {
+  width: var(--control-height-xs);
+  min-width: var(--control-height-xs);
+  height: var(--control-height-xs);
+  min-height: var(--control-height-xs);
+  border-radius: var(--radius-sm);
+}
+.settings-panel .embedding-tail-row .selected-image-action svg {
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+}
+.settings-panel .embedding-tail-row .image-add-tile {
+  min-height: 0;
+}
+/* The pin answers the pointer and the keyboard, and stays while it holds a picture. */
+.selected-image-tile .selected-image-action.is-pin {
+  right: auto;
+  left: var(--space-1);
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease-fade);
+}
+.selected-image-tile:is(:hover, :focus-within) .selected-image-action.is-pin,
+.selected-image-tile .selected-image-action.is-pin[aria-pressed='true'] {
+  opacity: 1;
+}
+.selected-image-tile .selected-image-action.is-pin[aria-pressed='true'] {
+  color: var(--color-secondary-on-solid);
+  background: var(--color-secondary-solid);
+}
+@media (hover: none) {
+  .selected-image-tile .selected-image-action.is-pin {
+    opacity: 1;
+  }
+}
+/* Switched on, but the pinned one is taken instead. */
+.selected-image-tile.is-passed-over {
+  outline-color: transparent;
+  box-shadow: none;
+}
+.selected-image-tile.is-passed-over img {
+  opacity: 0.45;
 }
 /* A file held over a group answers from the whole group, which is its drop area. */
 .settings-panel .embedding-tail-row > .image-column.is-dragging {
@@ -185,7 +228,33 @@
 }
 /* The kind of the end sits in its heading; the others stand as tall, so the fields line up. */
 .settings-panel .embedding-tail-row .image-column-heading {
-  min-height: calc(var(--control-height-md) + var(--space-1));
+  min-height: calc(var(--control-height-sm) + var(--space-2));
+}
+/* The scale stands on the panel itself, level with the thumbnails beside it. */
+.settings-panel .embedding-duration-group .restitch-duration-control {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+/* A choice of the panel's rows: its icon and its word, at the height of the field beside it. */
+.settings-panel .fit-mode-pictos button.is-labeled {
+  height: var(--control-height-sm);
+  padding: 0 var(--space-3);
+  font-size: var(--text-label);
+  font-weight: 600;
+}
+.settings-panel .fit-mode-pictos button.is-labeled svg {
+  flex: none;
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+}
+@media (max-width: 480px) {
+  .settings-panel .fit-mode-pictos {
+    flex-wrap: nowrap;
+  }
+  .settings-panel .fit-mode-pictos button.is-labeled:has(> span) > svg {
+    display: none;
+  }
 }
 
 /* A gallery's name is a line's label, not a section title. */

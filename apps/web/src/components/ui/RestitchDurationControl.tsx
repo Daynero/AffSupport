@@ -1,6 +1,6 @@
 import type { FinalImageDurationMode } from '@video-compressor/shared';
 import { Button } from './Button';
-import { DurationSlider } from './DurationSlider';
+import { centeredRange, DurationSlider, windowCenter } from './DurationSlider';
 
 /** Seconds at the boundary; the control displays whole minutes on a 1–60 scale. */
 export interface RestitchDurationValue {
@@ -12,12 +12,10 @@ export interface RestitchDurationValue {
 export interface RestitchDurationControlProps {
   value: RestitchDurationValue;
   disabled?: boolean;
+  /** Only the centre is kept, so the ten minutes around it move as one piece. */
+  fixedWindow?: boolean;
   labels: { duration: string; range: string; exact: string; unit: string };
   onChange: (value: RestitchDurationValue) => void;
-}
-
-function centeredRange(center: number): readonly [number, number] {
-  return [Math.max(1, center - 5), Math.min(60, center + 5)];
 }
 
 function sliderValue(value: RestitchDurationValue): readonly [number, number] {
@@ -37,6 +35,7 @@ function sliderValue(value: RestitchDurationValue): readonly [number, number] {
 export function RestitchDurationControl({
   value,
   disabled,
+  fixedWindow = false,
   labels,
   onChange
 }: RestitchDurationControlProps) {
@@ -47,7 +46,11 @@ export function RestitchDurationControl({
     onChange({
       finalDurationMode: useRange ? 'random-centered' : 'custom',
       customFinalDurationSeconds:
-        (useRange ? Math.round((minutes[0] + minutes[1]) / 2) : minutes[0]) * 60,
+        (!useRange
+          ? minutes[0]
+          : fixedWindow
+            ? windowCenter(minutes)
+            : Math.round((minutes[0] + minutes[1]) / 2)) * 60,
       finalDurationRangeSeconds: useRange ? [minutes[0] * 60, minutes[1] * 60] : undefined
     });
   };
@@ -56,6 +59,7 @@ export function RestitchDurationControl({
       <DurationSlider
         value={current}
         range={range}
+        fixedWindow={fixedWindow}
         disabled={disabled}
         label={range ? labels.range : labels.duration}
         unit={labels.unit}
@@ -65,7 +69,9 @@ export function RestitchDurationControl({
             variant="secondary"
             disabled={disabled}
             onClick={() => {
-              const center = range ? Math.round((current[0] + current[1]) / 2) : current[0];
+              const center = range
+                ? Math.round((current[0] + current[1]) / 2)
+                : Math.min(60, current[0]);
               // Preserve the selected point as the legacy center when opening a clipped window.
               if (!range) {
                 const next = centeredRange(center);

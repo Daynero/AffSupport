@@ -11116,7 +11116,8 @@ input[type='number'] {
 
 @media (prefers-reduced-motion: reduce) {
   .tfa-countdown-fill {
-    animation-duration: 30s;
+    animation-duration: 30s !important;
+    animation-iteration-count: infinite !important;
     animation-timing-function: steps(30, end);
   }
 }
