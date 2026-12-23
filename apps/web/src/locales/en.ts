@@ -161,7 +161,7 @@ export const en = {
   catalogPublicationBlockedInvalidDue:
     'The publication time is not valid. Choose a new time and save.',
   catalogPublicationNoRoom:
-    'The space has no room for the video. Free some up and the links are written by themselves.',
+    'The space has no room for the video. Make some room and the links are written by themselves.',
   catalogPublicationRetryWait:
     'The write to the sheet did not succeed the first time — we retry automatically in a minute.',
   catalogPublicationVerifyingWrite: 'Checking whether the links reached the sheet…',

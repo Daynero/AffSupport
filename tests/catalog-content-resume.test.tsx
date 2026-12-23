@@ -45,7 +45,7 @@ function server() {
   const writes = new Map<string, number>();
   const client: CatalogContentClient = {
     preview: vi.fn(async () => {
-      throw new TeamApiError('UNKNOWN', false);
+      throw new TeamApiError('NOT_FOUND', false);
     }),
     apply: vi.fn(async request => {
       const known = made.get(request.changeId);
@@ -72,7 +72,7 @@ function server() {
       return receipt;
     }),
     status: vi.fn(async request => ({
-      receipts: (request.changeIds ?? []).flatMap(changeId => made.get(changeId) ?? [])
+      receipts: (request.changeIds ?? []).flatMap((changeId: string) => made.get(changeId) ?? [])
     }))
   };
   return { client, made, writes };
