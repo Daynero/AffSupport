@@ -307,6 +307,13 @@ export const SPACES: ReadonlyArray<MockSpace> = [
   }
 ];
 
+/** The clickable mock of variant C makes and renames spaces: it says here which there are. */
+let spaceSource: () => ReadonlyArray<MockSpace> = () => SPACES;
+
+export function setSpaceSource(read: () => ReadonlyArray<MockSpace>): void {
+  spaceSource = read;
+}
+
 /** Who may change the space's settings; the rest read them. */
 export function canManage(space: MockSpace): boolean {
   return space.role !== 'Учасник';
@@ -513,7 +520,7 @@ export function parseRoute(route: string): ProtoRoute {
     variant,
     place,
     sub: subPart ? decodeURIComponent(subPart) : null,
-    spaceId: SPACES.find(space => space.id === spaceParam)?.id ?? SPACES[0]!.id,
+    spaceId: spaceSource().find(space => space.id === spaceParam)?.id ?? SPACES[0]!.id,
     more: url.searchParams.get('more') === '1',
     state: PROTO_STATES.find(item => item.id === stateParam)?.id ?? 'ok'
   };
@@ -530,12 +537,57 @@ export function buildRoute(route: ProtoRoute): string {
   return `/design/nav-${route.variant}/${route.place}${tail}${search ? `?${search}` : ''}`;
 }
 
+/** How the address on screen was reached; a screen's entrance and its scroll follow it. */
+export type RouteMove = 'push' | 'replace' | 'back' | 'forward';
+
+interface HistoryMark {
+  /** The entry's place in this tab's trail. */
+  navIndex: number;
+  /** The route it was opened from. */
+  navFrom: string | null;
+}
+
+let lastMove: RouteMove = 'replace';
+let trailIndex = 0;
+
+function readMark(): HistoryMark | null {
+  const state: unknown = typeof window === 'undefined' ? null : window.history.state;
+  return state && typeof state === 'object' && 'navIndex' in state ? (state as HistoryMark) : null;
+}
+
+if (typeof window !== 'undefined') {
+  trailIndex = readMark()?.navIndex ?? 0;
+  // Registered before any screen subscribes, so the move is known when the route is read.
+  window.addEventListener('popstate', () => {
+    const index = readMark()?.navIndex ?? 0;
+    lastMove = index < trailIndex ? 'back' : 'forward';
+    trailIndex = index;
+  });
+}
+
+export function routeMove(): RouteMove {
+  return lastMove;
+}
+
+/** The route the open entry was pushed from; `null` where the tab began. */
+export function cameFrom(): ProtoRoute | null {
+  const from = readMark()?.navFrom;
+  return from ? parseRoute(from) : null;
+}
+
 function commit(path: string, replace: boolean) {
-  if (readRoute() === path) return;
+  const from = readRoute();
+  if (from === path) return;
   const target = routeHref(path);
+  lastMove = replace ? 'replace' : 'push';
   try {
-    if (replace) window.history.replaceState(window.history.state, '', target);
-    else window.history.pushState(null, '', target);
+    if (replace) {
+      window.history.replaceState(window.history.state, '', target);
+    } else {
+      const mark: HistoryMark = { navIndex: trailIndex + 1, navFrom: from };
+      window.history.pushState(mark, '', target);
+      trailIndex += 1;
+    }
   } catch {
     // A browser that will not rewrite a file's address still follows its `#`.
     window.location.hash = path;
@@ -556,7 +608,7 @@ export interface ProtoNav extends ProtoRoute {
   setState: (state: ProtoState) => void;
   toVariant: (variant: VariantId | null) => void;
   /** Several parts of the address at once, as one step. */
-  to: (patch: Partial<ProtoRoute>) => void;
+  to: (patch: Partial<ProtoRoute>, replace?: boolean) => void;
   back: () => void;
 }
 
@@ -597,12 +649,13 @@ export function useProtoNav(): ProtoNav {
     [route]
   );
   const to = useCallback(
-    (patch: Partial<ProtoRoute>) => commit(buildRoute({ ...route, sub: null, ...patch }), false),
+    (patch: Partial<ProtoRoute>, replace = false) =>
+      commit(buildRoute({ ...route, sub: null, ...patch }), replace),
     [route]
   );
   const back = useCallback(() => window.history.back(), []);
 
-  const space = SPACES.find(item => item.id === route.spaceId) ?? SPACES[0]!;
+  const space = spaceSource().find(item => item.id === route.spaceId) ?? SPACES[0]!;
   return {
     ...route,
     space,

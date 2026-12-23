@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect } from 'react';
-import { followInApp, useProtoNav, VARIANTS, type VariantId } from './model';
+import { followInApp, STANDALONE, useProtoNav, VARIANTS, type VariantId } from './model';
 import { ProtoBar } from './shared/index';
 import './nav-prototypes.lazy.css';
 
@@ -11,7 +11,7 @@ import './nav-prototypes.lazy.css';
 const SHELLS: Record<VariantId, ReturnType<typeof lazy>> = {
   a: lazy(() => import('./variants/ShellA')),
   b: lazy(() => import('./variants/ShellB')),
-  c: lazy(() => import('./variants/ShellC'))
+  c: lazy(() => import('./mock-c/MockShell'))
 };
 
 function Chooser() {
@@ -71,7 +71,7 @@ export default function NavPrototypesPage() {
       <Suspense fallback={null}>
         <Shell />
       </Suspense>
-      <ProtoBar />
+      {!STANDALONE && <ProtoBar />}
     </div>
   );
 }

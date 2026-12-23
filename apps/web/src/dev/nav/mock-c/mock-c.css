@@ -1,0 +1,648 @@
+/* The clickable mock of variant C: movement between screens, and the screens themselves. */
+
+/* ── One screen giving way to another ───────────────────────────────────── */
+
+.np-c-stage {
+  position: relative;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.np-c-layer {
+  position: absolute;
+  inset: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  opacity: 1;
+  transform: none;
+  outline: none;
+  transition:
+    opacity var(--motion-base) var(--ease-out-curve),
+    transform var(--motion-base) var(--ease-out-curve);
+}
+
+/* Where a screen stands while it is not on the screen: deeper is on the right. */
+.np-c-layer[data-side='deeper'] {
+  --np-c-off: translateX(var(--space-6));
+}
+
+.np-c-layer[data-side='back'] {
+  --np-c-off: translateX(calc(var(--space-6) * -1));
+}
+
+.np-c-layer[data-side='level'] {
+  --np-c-off: translateY(var(--space-2));
+}
+
+@starting-style {
+  .np-c-layer {
+    opacity: 0;
+    transform: var(--np-c-off);
+  }
+}
+
+.np-c-layer[data-leaving='true'] {
+  opacity: 0;
+  pointer-events: none;
+  transition-duration: var(--motion-fast);
+}
+
+.np-c-layer[data-leaving='true']:not([data-side='level']) {
+  transform: var(--np-c-off);
+}
+
+.np-c-content-still {
+  overflow: hidden;
+}
+
+/* A list that grows by a line keeps the width it had. */
+.np-c-layer .np-page-body {
+  scrollbar-gutter: stable;
+}
+
+/* ── The answer to a press ──────────────────────────────────────────────── */
+
+.np-c-item:active .np-c-glyph {
+  background: var(--surface-tertiary);
+  transform: scale(0.94);
+}
+
+.np-c-glyph {
+  z-index: var(--layer-raised);
+  transition:
+    background-color var(--motion-fast),
+    transform var(--motion-press) var(--ease-out-curve);
+}
+
+:is(
+  .np-c-stat,
+  .np-c-card-link,
+  .np-c-step,
+  .np-c-recent-row,
+  .np-c-setrow,
+  .np-c-file-link,
+  .np-c-task,
+  .np-c-space,
+  .np-c-cmd,
+  .np-folder
+) {
+  transition:
+    background-color var(--motion-fast),
+    transform var(--motion-press) var(--ease-out-curve);
+}
+
+:is(
+  .np-c-stat,
+  .np-c-card-link,
+  .np-c-step,
+  .np-c-recent-row,
+  .np-c-setrow,
+  .np-c-file-link,
+  .np-c-task,
+  .np-c-space,
+  .np-c-cmd,
+  .np-folder
+):active {
+  background: var(--surface-tertiary);
+  transform: scale(0.985);
+}
+
+:is(
+  .np-c-file-link,
+  .np-c-task,
+  .np-c-space,
+  .np-c-row-link,
+  .np-c-link,
+  .np-c-work
+):focus-visible {
+  outline: calc(var(--border-width) * 2) solid var(--focus);
+  outline-offset: calc(var(--border-width) * -2);
+}
+
+/* ── Rail ───────────────────────────────────────────────────────────────── */
+
+.np-c-tools {
+  position: relative;
+}
+
+/* Inside its own cell: the word above keeps its room. */
+.np-c-mark {
+  top: 0;
+  right: 0;
+}
+
+.np-c-item[aria-current='page'] .np-c-glyph svg {
+  color: var(--color-secondary-text);
+}
+
+.np-c-cmd {
+  min-height: 36px;
+}
+
+.np-c-topbar .np-stack-item + .np-stack-item,
+.np-c-hub .np-stack-item + .np-stack-item {
+  margin-inline-start: 0;
+}
+
+/* The open place: one mark that slides between the cells. */
+.np-c-indicator {
+  position: absolute;
+  top: 0;
+  left: calc(50% - var(--space-6));
+  width: calc(var(--space-6) * 2);
+  border-radius: var(--radius-md);
+  background: var(--color-secondary-soft);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform var(--motion-base) var(--ease-out-curve),
+    opacity var(--motion-fast);
+}
+
+.np-c-item[aria-current='page'] .np-c-glyph {
+  background: transparent;
+}
+
+.np-c-tools .np-c-pop,
+.np-c-tools .np-c-item {
+  flex: none;
+}
+
+.np-c-bell-dot {
+  opacity: 0;
+  transform: scale(0.4);
+  transition:
+    opacity var(--motion-fast),
+    transform var(--motion-base) var(--ease-spring);
+}
+
+.np-c-bell-dot[data-on='true'] {
+  opacity: 1;
+  transform: none;
+}
+
+.np-c-notes-list {
+  max-height: 60dvh;
+  overflow-y: auto;
+}
+
+.np-c-work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 88px;
+}
+
+/* ── Files, montages ────────────────────────────────────────────────────── */
+
+.np-c-stage.np-explorer-main {
+  display: block;
+  height: auto;
+}
+
+.np-place[data-drop='true'] .np-page-body {
+  outline: calc(var(--border-width) * 2) dashed var(--color-secondary-solid);
+  outline-offset: calc(var(--space-2) * -1);
+}
+
+.np-c-files {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.np-c-file {
+  position: relative;
+}
+
+.np-c-file-link {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-lg);
+  color: inherit;
+  text-decoration: none;
+}
+
+.np-c-file-link:hover {
+  background: var(--surface-secondary);
+}
+
+.np-c-file-preview,
+.np-c-viewer,
+.np-c-screen {
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-md);
+  background: linear-gradient(145deg, var(--np-c-tone, transparent), var(--surface-tertiary));
+  color: var(--muted);
+}
+
+[data-tone='0'] {
+  --np-c-tone: var(--color-secondary-soft);
+}
+
+[data-tone='1'] {
+  --np-c-tone: var(--color-info-soft);
+}
+
+[data-tone='2'] {
+  --np-c-tone: var(--color-success-soft);
+}
+
+[data-tone='3'] {
+  --np-c-tone: var(--color-primary-soft);
+}
+
+[data-tone='4'] {
+  --np-c-tone: var(--color-error-soft);
+}
+
+.np-c-file-preview {
+  height: 104px;
+  margin-bottom: var(--space-1);
+}
+
+.np-c-viewer {
+  height: 240px;
+  margin-bottom: var(--space-4);
+}
+
+.np-c-file-name {
+  padding: 0 var(--space-1);
+  overflow: hidden;
+  font-size: var(--text-label);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.np-c-file-sub {
+  display: grid;
+  align-items: center;
+  height: var(--space-4);
+  padding: 0 var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+.np-c-file-tool {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  opacity: 0;
+  transition: opacity var(--motion-fast);
+}
+
+.np-c-file:hover .np-c-file-tool,
+.np-c-file:focus-within .np-c-file-tool {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .np-c-file-tool {
+    opacity: 1;
+  }
+}
+
+.np-c-montage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+  max-width: 640px;
+}
+
+.np-c-screen {
+  align-content: center;
+  gap: var(--space-2);
+  aspect-ratio: 16 / 9;
+}
+
+.np-c-track {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+/* ── Lists and one thing's page ─────────────────────────────────────────── */
+
+.np-c-table {
+  overflow-x: auto;
+}
+
+.np-c-row {
+  position: relative;
+}
+
+/* The whole row leads where its name does. */
+.np-c-row-link {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.np-c-row-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.np-c-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  width: 100%;
+  max-width: 640px;
+}
+
+.np-c-detail-progress {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.np-c-facts {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.np-c-fact {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-2) 0;
+  border-bottom: var(--border-width) solid var(--border);
+  font-size: var(--text-label);
+}
+
+.np-c-fact:last-child {
+  border-bottom: 0;
+}
+
+.np-c-fact dt {
+  flex: none;
+  color: var(--muted);
+}
+
+.np-c-fact dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+
+.np-c-links {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.np-c-link {
+  border-radius: var(--radius-sm);
+  color: var(--color-secondary-text);
+  text-decoration: none;
+}
+
+.np-c-link:hover {
+  text-decoration: underline;
+}
+
+.np-c-nothing {
+  display: grid;
+  flex: 1;
+  place-items: center;
+}
+
+.np-c-task {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-lg);
+  color: inherit;
+  font-size: var(--text-label);
+  text-decoration: none;
+}
+
+.np-c-task:hover {
+  background: var(--surface-secondary);
+}
+
+.np-c-people,
+.np-c-spaces,
+.np-c-plans {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  max-width: 720px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.np-c-person,
+.np-c-space,
+.np-c-plan {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: var(--space-2) var(--space-4);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  color: inherit;
+  text-decoration: none;
+}
+
+.np-c-space:hover {
+  background: var(--surface-secondary);
+}
+
+.np-c-invite {
+  border-color: var(--color-secondary-border);
+  background: var(--color-secondary-soft);
+}
+
+.np-c-role-select {
+  flex: none;
+  width: 160px;
+}
+
+.np-c-storage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.np-c-storage-sum {
+  font-size: var(--text-section);
+}
+
+.np-c-plan[data-current='true'] {
+  border-color: var(--color-secondary-border);
+}
+
+.np-c-plan-name {
+  flex: none;
+  width: 72px;
+  font-weight: 600;
+}
+
+.np-c-plan .np-row-hint {
+  flex: 1;
+}
+
+/* ── Settings ───────────────────────────────────────────────────────────── */
+
+/* The list of pages stands; only the page beside it changes. */
+.np-c-settings-layout {
+  grid-template-columns: 240px minmax(0, 1fr);
+  height: 100%;
+}
+
+.np-c-settings-nav {
+  overflow-y: auto;
+}
+
+.np-c-settings-pane .np-pane {
+  max-width: 672px;
+}
+
+/* ── Overview ───────────────────────────────────────────────────────────── */
+
+button.np-c-step {
+  width: 100%;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+/* ── What was just done ─────────────────────────────────────────────────── */
+
+.np-c-main {
+  position: relative;
+}
+
+.np-c-toast-place {
+  position: absolute;
+  right: 0;
+  bottom: var(--space-5);
+  left: 0;
+  z-index: var(--layer-sticky);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.np-c-toast {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: calc(100% - var(--space-6));
+  min-height: 48px;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-tertiary);
+  font-size: var(--text-label);
+  pointer-events: auto;
+  transition:
+    opacity var(--motion-base) var(--ease-out-curve),
+    transform var(--motion-base) var(--ease-out-curve);
+}
+
+@starting-style {
+  .np-c-toast {
+    opacity: 0;
+    transform: translateY(var(--space-3));
+  }
+}
+
+/* ── Signed out ─────────────────────────────────────────────────────────── */
+
+.np-c-signin {
+  display: grid;
+  place-items: center;
+  height: 100dvh;
+}
+
+.np-c-signin-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 280px;
+  padding: var(--space-6);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+/* ── Narrower windows ───────────────────────────────────────────────────── */
+
+@media (max-width: 1024px) {
+  .np-c-settings-layout {
+    grid-template-columns: 200px minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  .np-explorer-side {
+    display: none;
+  }
+
+  .np-board {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .np-c-settings-layout {
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .np-c-settings-nav {
+    max-height: 40dvh;
+    border-right: 0;
+    border-bottom: var(--border-width) solid var(--border);
+  }
+
+  .np-c-hub {
+    margin: var(--space-3);
+    padding: var(--space-4);
+  }
+
+  .np-c-crumb-space {
+    display: none;
+  }
+
+  .np-c-person {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 480px) {
+  .np-c-shell {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+
+  .np-c-item {
+    width: 60px;
+  }
+
+  .np-c-cards,
+  .np-c-stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

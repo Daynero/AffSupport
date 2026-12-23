@@ -5,3 +5,4 @@
 @import './variants/shell-a.css' layer(soty);
 @import './variants/shell-b.css' layer(soty);
 @import './variants/shell-c.css' layer(soty);
+@import './mock-c/mock-c.css' layer(soty);

@@ -287,41 +287,6 @@ button.np-c-item {
   font-weight: 600;
 }
 
-/* The guide's pin stands after the place's name; its caption opens over the bar's empty part. */
-.np-c-crumb-guide {
-  flex: none;
-  margin-left: var(--space-2);
-  overflow: visible;
-}
-
-.np-c-guide {
-  position: relative;
-  display: block;
-}
-
-.np-c-guide .kg-trigger {
-  cursor: pointer;
-}
-
-.np-c-guide-video {
-  position: relative;
-  display: grid;
-  place-items: center;
-  aspect-ratio: 16 / 9;
-  border-radius: var(--radius-md);
-  background: var(--surface-tertiary);
-}
-
-.np-c-guide-play {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-full);
-  background: var(--color-primary-solid);
-  color: var(--color-primary-on-solid);
-}
-
 .np-c-crumbs a,
 .np-c-crumbs span[aria-current] {
   padding: var(--space-1) var(--space-2);
@@ -408,19 +373,6 @@ button.np-c-item {
   overflow-y: auto;
 }
 
-/* ── The shell in trouble ───────────────────────────────────────────────── */
-
-.np-c-strip {
-  flex: none;
-  border-bottom: var(--border-width) solid var(--border);
-  background: var(--surface);
-}
-
-.np-c-strip > .ui-alert {
-  border: 0;
-  border-radius: 0;
-}
-
 .np-c-center {
   display: grid;
   place-items: center;
@@ -432,15 +384,6 @@ button.np-c-item {
   padding: calc(var(--space-6) * 2) var(--space-6);
   border: var(--border-width) solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--surface);
-}
-
-.np-c-loading {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-height: 100%;
-  padding: var(--space-6);
   background: var(--surface);
 }
 
