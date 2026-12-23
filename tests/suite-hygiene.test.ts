@@ -37,6 +37,8 @@ const SLEEP_IS_THE_POINT: Record<string, string> = {
     'an execution that takes time, so that the peak of generations run at once is the assertion',
   'quick-catalog-admission.test.ts':
     'a claim that takes time, so that two lanes overlapping within the product budget is the assertion',
+  'recovery-many-spaces.test.ts':
+    'a credential store and a server that take time, on the fake clock, are the scenario',
   'restitch-multi-variation-reuse.test.ts':
     'a stub tool that holds two variations in the body build at once to prove they share one',
   'restitch-outage-converge.test.ts': 'fake-clock outage windows that are the scenario under test',

@@ -460,6 +460,8 @@ export class TeamRecoveryWorker {
   /** Probe spacing survives a restart and includes request latency and Retry-After. */
   #probeNotBefore = new Map<string, number>();
   #rateLimitActions = new Map<string, NonNullable<RecoveryCheckpoint['rateLimitAction']>>();
+  /** The latest time this worker has seen: an earlier one means the clock was set back. */
+  #clock = 0;
   /** Each delegation's last claim: when, and under which request id (none: it was refused). */
   #claims = new Map<string, { at: number; requestId: string }>();
   /** The computer's own share of the server's rolling minute, one queue for all its spaces. */
@@ -556,12 +558,23 @@ export class TeamRecoveryWorker {
           requestId: checkpoint.requestId
         });
         this.#claimTurns.seed(checkpoint.claimedAt);
+        // Only the last claim is kept. The one before it, if this minute holds one, was at
+        // least this much earlier.
+        this.#claimTurns.seed(checkpoint.claimedAt - CLAIM_MIN_GAP_MS);
       }
       if (checkpoint.rateLimitAction)
         this.#rateLimitActions.set(checkpoint.delegationId, checkpoint.rateLimitAction);
       if (checkpoint.reportedBlock)
         this.#reportedBlocks.set(checkpoint.delegationId, checkpoint.reportedBlock);
     }
+    // Written in the future: the clock was set back while the agent did not run.
+    this.#followClock(
+      Math.max(
+        0,
+        ...saved.checkpoints.map(item => Date.parse(item.updatedAt) || 0),
+        ...saved.checkpoints.map(item => item.claimedAt ?? 0)
+      )
+    );
     for (const metadata of saved.enrollments ?? []) {
       let endpoint: string;
       try {
@@ -1529,6 +1542,31 @@ export class TeamRecoveryWorker {
         }
       : {};
   }
+  /**
+   * A clock set back leaves every pause ending at a moment of the old time: the space would wait
+   * the difference too, hours of it, and through every restart. The pauses move with the clock.
+   */
+  #followClock(seen = this.#clock) {
+    const now = this.#now();
+    this.#clock = now;
+    const back = seen - now;
+    if (back <= 0) return;
+    for (const pauses of [this.#retryNotBefore, this.#serverRetryNotBefore, this.#probeNotBefore])
+      for (const [id, at] of pauses) if (at > 0) pauses.set(id, Math.max(1, at - back));
+    for (const claim of this.#claims.values()) claim.at -= back;
+    for (const failure of this.#failures.values()) failure.since -= back;
+    for (const outage of this.#outages.values()) outage.since -= back;
+    for (const [id, tries] of this.#episodes)
+      this.#episodes.set(
+        id,
+        tries.map(at => at - back)
+      );
+    this.#checkpoints = this.#checkpoints.map(checkpoint =>
+      Date.parse(checkpoint.updatedAt) > now
+        ? { ...checkpoint, updatedAt: new Date(now).toISOString() }
+        : checkpoint
+    );
+  }
   #probeDelay(r: RecoveryRegistration) {
     return Math.max(0, (this.#probeNotBefore.get(r.delegationId) ?? 0) - this.#now());
   }
@@ -1545,11 +1583,17 @@ export class TeamRecoveryWorker {
    */
   #claimWait(r: RecoveryRegistration, saved: RecoveryCheckpoint | undefined) {
     const last = this.#claims.get(r.delegationId);
-    // The clock was set back: waiting for the old time could take hours, or never end.
-    if (last && last.at > this.#now()) last.at = this.#now();
     const repeated = saved?.stage === 'claiming' && saved.requestId === last?.requestId;
     const gap = last && !repeated ? last.at + CLAIM_MIN_GAP_MS - this.#now() : 0;
     return gap > 0 ? gap : this.#claimTurns.wait(r.delegationId);
+  }
+  async #claim(r: RecoveryRegistration, credential: string, body: Record<string, unknown>) {
+    const ended = this.#claimTurns.sent(r.delegationId);
+    try {
+      return await this.#call(r.endpoint, 'claim', credential, body);
+    } finally {
+      ended();
+    }
   }
   #rateLimitResumed(
     r: RecoveryRegistration,
@@ -1575,7 +1619,7 @@ export class TeamRecoveryWorker {
     );
     await this.#save();
     let retryAfter = 0;
-    const answered = this.#probeTurns.sent(r.delegationId);
+    const ended = this.#probeTurns.sent(r.delegationId);
     try {
       const value = await this.#call(r.endpoint, 'probe', refresh, body);
       this.#rateLimitResumed(r, 'probe');
@@ -1587,7 +1631,7 @@ export class TeamRecoveryWorker {
       retryAfter = error instanceof RecoveryRequestError ? error.retryAfterMs : 0;
       throw error;
     } finally {
-      answered();
+      ended();
       this.#probeNotBefore.set(r.delegationId, this.#now() + Math.max(PROBE_GAP_MS, retryAfter));
       // The previous conservative reservation is durable even if this write fails.
       await this.#save().catch(() => undefined);
@@ -1992,6 +2036,7 @@ export class TeamRecoveryWorker {
         await this.#retire(r);
         return;
       }
+      this.#followClock();
       const retryDelay = (this.#retryNotBefore.get(r.delegationId) ?? 0) - this.#now();
       if (retryDelay > 0) {
         this.#schedule(r, retryDelay);
@@ -2297,10 +2342,9 @@ export class TeamRecoveryWorker {
       if (!secrets.active) this.#claims.set(r.delegationId, { at: this.#now(), requestId });
       await this.#checkpoint(r, requestId, null, 'claiming');
       if (!(await this.#checkIdentity(r))) return;
-      const answered = secrets.active ? null : this.#claimTurns.sent(r.delegationId);
       const value =
         secrets.active ??
-        (await this.#call(r.endpoint, 'claim', secrets.claim, {
+        (await this.#claim(r, secrets.claim, {
           requestId,
           restitchContractVersion: RESTITCH_CONTRACT_VERSION,
           // 057: the workspace contract this agent speaks; an R2 space's work is claimed only by
@@ -2315,10 +2359,7 @@ export class TeamRecoveryWorker {
         }));
       // The server may have recorded the claim any time before its answer.
       const claimedAt = Date.now();
-      if (answered) {
-        answered();
-        this.#claims.set(r.delegationId, { at: this.#now(), requestId });
-      }
+      if (!secrets.active) this.#claims.set(r.delegationId, { at: this.#now(), requestId });
       if (!(await this.#checkIdentity(r))) return;
       if (!secrets.active) this.#rateLimitResumed(r, 'claim');
       if (value.pending === true) {

@@ -71,17 +71,47 @@ describe('the queue of one computer’s requests', () => {
     expect(turns.wait('b')).toBe(60_000);
     expect(turns.wait('c')).toBe(120_000);
     clock.now += 65_000;
+    // Quicker than the one before it, and still behind it.
+    expect(turns.wait('c')).toBe(60_000);
     expect(turns.wait('b')).toBe(0);
   });
   it('moves a turn when the request before it was counted later than promised', () => {
     const { clock, turns } = queue(1);
     turns.wait('a');
-    const answered = turns.sent('a');
+    const ended = turns.sent('a');
     expect(turns.wait('b')).toBe(60_000);
     clock.now += 7_000;
-    answered();
+    ended();
     clock.now += 53_000;
     expect(turns.wait('b')).toBe(7_000);
+  });
+  it.each([
+    ['one quick space among slow ones', 50, (n: number) => (n === 0 ? 0 : 2_500)],
+    ['every space slow in its own way', 50, (n: number) => n * 100],
+    ['one slow space among quick ones', 20, (n: number) => (n === 0 ? 4_000 : 0)]
+  ])('shares the turns fairly: %s', (_name, spaces, late) => {
+    const { clock, turns } = queue(12);
+    const from = clock.now;
+    const due = Array.from({ length: spaces }, (_, n) => from + late(n));
+    const asked = due.map(() => [from]);
+    const all: number[] = [];
+    for (; clock.now < from + 3_600_000; clock.now += 100)
+      for (let n = 0; n < spaces; n += 1) {
+        if (due[n]! > clock.now) continue;
+        const wait = turns.wait(String(n));
+        if (wait === 0) {
+          turns.sent(String(n));
+          asked[n]!.push(clock.now);
+          all.push(clock.now);
+        }
+        due[n] = clock.now + (wait || 30_000) + late(n);
+      }
+    // The fair share, and a little for those who come late themselves.
+    const share = Math.ceil(spaces / 12) * 60_000;
+    for (const times of asked) expect(widestGap(times, from, clock.now)).toBeLessThan(share * 1.5);
+    all.forEach((at, index) => {
+      if (index >= 12) expect(at - all[index - 12]!).toBeGreaterThanOrEqual(60_000);
+    });
   });
   it('gives a free turn to one report, not to every one that asks at once', () => {
     const { turns } = queue(2);
@@ -95,7 +125,7 @@ describe('the queue of one computer’s requests', () => {
     turns.forget('b');
     expect(turns.wait('c')).toBe(60_000);
   });
-  it('starts over when the clock is set back instead of waiting for the old time', () => {
+  it('waits no longer than before when the clock is set back', () => {
     const { clock, turns } = queue();
     for (const name of ['a', 'b', 'c']) {
       turns.wait(name);
@@ -103,7 +133,7 @@ describe('the queue of one computer’s requests', () => {
     }
     expect(turns.wait('d')).toBeGreaterThan(0);
     clock.now -= 86_400_000;
-    expect(turns.wait('d')).toBe(0);
+    expect(turns.wait('d')).toBe(60_000);
   });
 });
 
@@ -265,7 +295,7 @@ describe('a computer of many spaces', () => {
       const { server, start } = await computer(spaces);
       server.setLatency(1_500);
       const from = Date.now();
-      await start(2_500);
+      const worker = await start(2_500);
       await vi.advanceTimersByTimeAsync(15 * 60_000);
       expect(server.refused).toEqual([]);
       for (const n of server.all)
@@ -281,6 +311,10 @@ describe('a computer of many spaces', () => {
       expect(server.refused).toEqual([]);
       for (const n of server.all)
         expect((server.claims.get(n) ?? []).some(at => at > back)).toBe(true);
+      // A tick in progress ends only as the fake clock goes on.
+      const closing = worker.shutdown();
+      await vi.advanceTimersByTimeAsync(30_000);
+      await closing;
     },
     30_000
   );
@@ -306,6 +340,23 @@ describe('a computer of many spaces', () => {
     await run(worker, 62_000);
     expect(server.claims.get(0)?.length).toBeGreaterThan(0);
   });
+  it.each([false, true])(
+    'a paused space comes back on time after the clock is set back (restarted: %s)',
+    async restarted => {
+      const { server, start } = await computer(1);
+      server.setPaused(true);
+      let worker = await start();
+      await run(worker, 2 * 60_000);
+      if (restarted) await worker.shutdown();
+      vi.setSystemTime(Date.now() - 3 * 3_600_000);
+      server.probes.clear();
+      server.claims.clear();
+      server.setPaused(false);
+      if (restarted) worker = await start();
+      await run(worker, 5 * 60_000);
+      expect(server.claims.get(0)?.length).toBeGreaterThan(0);
+    }
+  );
   it('goes on after a quick restart as soon as the server allows, without a refusal', async () => {
     const { server, start } = await computer(8);
     const first = await start();
