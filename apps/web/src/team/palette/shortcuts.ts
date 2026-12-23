@@ -60,6 +60,7 @@ const SECTION_LABEL = {
   launches: 'launchesTitle',
   studio: 'studioTitle',
   uploads: 'uploadsTitle',
+  'landing-editor': 'landingEditor',
   accounts: 'teamSectionAccounts',
   members: 'teamSectionMembers'
 } as const satisfies Record<keyof typeof SECTION_LETTERS, TranslationKey>;

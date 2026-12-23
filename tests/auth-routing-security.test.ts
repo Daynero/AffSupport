@@ -10,6 +10,8 @@ import { translate } from '../apps/web/src/i18n';
 describe('protected routing and safe OAuth returns', () => {
   it('preserves only known internal Soty routes', () => {
     expect(safeReturnPath('/compressor')).toBe('/compressor');
+    // 097 — no tool any more, and still an address a person can be on the way to.
+    expect(safeReturnPath('/landing-editor')).toBe('/landing-editor');
     expect(safeReturnPath('/account?tab=privacy')).toBe('/account?tab=privacy');
     expect(safeReturnPath('/admin#users')).toBe('/admin#users');
     expect(safeReturnPath('https://evil.example/steal')).toBe('/');

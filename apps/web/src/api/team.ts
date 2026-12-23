@@ -34,6 +34,7 @@ import { beginPaidAccess, settlePaidAccess } from '../credits/access';
 import { catalogImageClient, getGlobalCatalogImageReadiness } from './team-catalog-images';
 import { catalogVideoR2Client } from './team-catalog-video-r2';
 import { taskRpc } from '../team/tasks/diagnostics';
+import { writeOnce } from './write-once';
 import { announceTasksWritten } from '../team/tasks/taskChangeEvents';
 import {
   SPACE_TASK_DROP_FOLDER_NAME,
@@ -1937,6 +1938,37 @@ function isTransientServerFailure(error: { message: string; code?: string }): bo
     error.message
   );
 }
+
+type RpcAnswer = { data: unknown; error: { message: string; code?: string } | null };
+
+/**
+ * One RPC that makes a row, repeated under its own id when the answer is lost. A server that
+ * predates the `_once` functions answers PGRST202 and is asked the old way, without a repeat.
+ */
+function writeOnceRpc(
+  what: unknown,
+  once: (requestId: string) => PromiseLike<RpcAnswer>,
+  plain: () => PromiseLike<RpcAnswer>
+): Promise<unknown> {
+  // A request lost under one login is never asked again under another.
+  const actor = privateCacheActor();
+  let repeatable = true;
+  return writeOnce(
+    JSON.stringify([actor, what]),
+    async requestId => {
+      if (privateCacheActor() !== actor) throw new TeamApiError('AUTH_REQUIRED', false);
+      let answer = await withFreshSession(() => once(requestId));
+      if (answer.error?.code === 'PGRST202') {
+        repeatable = false;
+        answer = await withFreshSession(plain);
+      }
+      throwRpc(answer.error);
+      return answer.data;
+    },
+    cause => repeatable && cause instanceof TeamApiError && cause.retryable
+  );
+}
+
 /** One authenticated, abortable RPC seam; each consumer still validates its own payload. */
 /** 057: set once PostgREST says `list_my_teams_v2` is not there, so the old list is asked directly. */
 let teamListV2Missing = false;
@@ -6159,16 +6191,18 @@ export const teamApi = {
       ) {
         throw new TeamApiError('INVALID_INPUT', false);
       }
-      const { data, error } = await withFreshSession(() =>
-        requireSupabaseClient().rpc('create_team_task', {
-          p_team: input.teamId,
-          p_title: title,
-          p_note: input.note ?? undefined,
-          p_assignee: input.assigneeId ?? undefined,
-          p_initial_material: input.initialMaterialId ?? undefined
-        })
+      const args = {
+        p_team: input.teamId,
+        p_title: title,
+        p_note: input.note ?? undefined,
+        p_assignee: input.assigneeId ?? undefined,
+        p_initial_material: input.initialMaterialId ?? undefined
+      };
+      const data = await writeOnceRpc(
+        ['task', args],
+        p_request => requireSupabaseClient().rpc('create_team_task_once', { ...args, p_request }),
+        () => requireSupabaseClient().rpc('create_team_task', args)
       );
-      throwRpc(error);
       const task = mapTeamTask(data);
       if (!task) throw new TeamApiError('INVALID_RESPONSE', false);
       announceTasksWritten();
@@ -7160,14 +7194,12 @@ export const teamApi = {
   }): Promise<TeamAccountAgentSummary> {
     const note = normalizeTeamAgentNote(input.note);
     if (!note) throw new TeamApiError('INVALID_INPUT', false);
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('add_team_agent_run', {
-        p_team: input.teamId,
-        p_agent: input.agentRowId,
-        p_note: note
-      })
+    const args = { p_team: input.teamId, p_agent: input.agentRowId, p_note: note };
+    const data = await writeOnceRpc(
+      ['agent_run', args],
+      p_request => requireSupabaseClient().rpc('add_team_agent_run_once', { ...args, p_request }),
+      () => requireSupabaseClient().rpc('add_team_agent_run', args)
     );
-    throwRpc(error);
     const agent = parseTeamAccountAgent(data);
     if (!agent) throw new TeamApiError('INVALID_RESPONSE', false);
     return agent;

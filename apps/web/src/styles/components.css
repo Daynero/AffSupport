@@ -3128,6 +3128,20 @@
 .modal-backdrop.is-closing > .modal {
   animation: ui-surface-out var(--motion-base) var(--ease-fade) both;
 }
+/* A loading frame giving way to its window: that window already stands there, solid, so only the
+   frame's content fades, without a second veil and without shrinking away from the same title. A
+   skeleton in it is already on screen, and does not wait out its delay again. */
+.is-closing.is-handover {
+  background: transparent;
+  backdrop-filter: none;
+  pointer-events: none;
+  animation: ui-fade-out var(--motion-base) var(--ease-fade) both;
+}
+.ui-overlay.is-handover > .ui-modal,
+.modal-backdrop.is-handover > .modal,
+.is-handover .ui-route-skeleton {
+  animation: none;
+}
 .ui-popover.is-closing {
   pointer-events: none;
   animation: ui-surface-out var(--motion-fast) var(--ease-fade) both;

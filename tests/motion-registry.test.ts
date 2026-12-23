@@ -31,7 +31,7 @@ describe('transition registry (058, FR-001/FR-026)', () => {
         .sort()
     );
     expect(motionBetween('/compressor', '/landing-preview?team=a')).toBe('swipe');
-    expect(motionBetween('/compressor', '/2fa')).toBe('page');
+    expect(motionBetween('/compressor', '/landing-editor')).toBe('page');
     expect(motionBetween('/', '/stitcher')).toBe('page');
     expect(motionBetween('/stitcher', '/stitcher')).toBe('none');
   });
@@ -40,8 +40,9 @@ describe('transition registry (058, FR-001/FR-026)', () => {
     for (const tool of webTools) expect(screenOf(tool.path)).toBe('tool');
     for (const section of TEAM_SECTIONS) {
       const route = buildTeamRoute({ spaceId: 'space-1', section, query: emptyTeamRouteQuery() });
-      // The studio is a screen of its own since 092 (migration 20270128700000).
-      expect(screenOf(route)).toBe(`team_${section}`);
+      // The studio is a screen of its own since 092 (migration 20270128700000). The landing
+      // editor has no name of its own: the database would refuse one no migration declares.
+      expect(screenOf(route)).toBe(section === 'landing-editor' ? 'other' : `team_${section}`);
     }
     expect(screenOf('/')).toBe('tools_home');
     expect(screenOf('/account')).toBe('account');
