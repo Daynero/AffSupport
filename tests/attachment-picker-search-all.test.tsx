@@ -90,7 +90,11 @@ it('offers to ask again when the server did not answer, and the second answer is
   fireEvent.click(screen.getByRole('button', { name: 'Open picker' }));
   fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'tr' } });
   fireEvent.click(
-    await screen.findByRole('button', { name: /^(Спробувати знову|Try again)$/u }, { timeout: 3000 })
+    await screen.findByRole(
+      'button',
+      { name: /^(Спробувати знову|Try again)$/u },
+      { timeout: 3000 }
+    )
   );
   expect(await screen.findByRole('button', { name: /TR_1\.mp4/u }, { timeout: 3000 })).toBeTruthy();
   expect(screen.queryByRole('button', { name: /^(Спробувати знову|Try again)$/u })).toBeNull();
