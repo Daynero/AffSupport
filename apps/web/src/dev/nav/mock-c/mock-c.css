@@ -592,7 +592,18 @@ button.np-c-step {
 
 /* ── Narrower windows ───────────────────────────────────────────────────── */
 
+/* The trail is the longest thing in the bar: it gets the wider side. */
+@media (max-width: 1280px) {
+  .np-c-topbar {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 280px) minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 1024px) {
+  .np-c-topbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
   .np-c-settings-layout {
     grid-template-columns: 200px minmax(0, 1fr);
   }
@@ -613,18 +624,18 @@ button.np-c-step {
   }
 
   .np-c-settings-nav {
-    max-height: 40dvh;
     border-right: 0;
     border-bottom: var(--border-width) solid var(--border);
+  }
+
+  /* The pages stand in lines, so that the page itself keeps the window. */
+  .np-c-settings-nav .np-snav-list {
+    flex-flow: row wrap;
   }
 
   .np-c-hub {
     margin: var(--space-3);
     padding: var(--space-4);
-  }
-
-  .np-c-crumb-space {
-    display: none;
   }
 
   .np-c-person {
@@ -639,6 +650,15 @@ button.np-c-step {
 
   .np-c-item {
     width: 60px;
+  }
+
+  /* The tile of the rail names the space; the gear stays. */
+  .np-c-crumb-space a {
+    display: none;
+  }
+
+  .np-c-crumbs li.is-current {
+    flex: 0 1 auto;
   }
 
   .np-c-cards,
