@@ -11,7 +11,7 @@
  * and both row actions remain visible with comfortable targets.
  */
 
-import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Bot, ChevronDown, Pencil, Plus, Tag, Tags, Trash2, Undo2 } from 'lucide-react';
 import {
   TEAM_TASK_LABEL_MAX,
@@ -27,6 +27,7 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Modal } from '../../components/Modal';
 import { useToasts } from '../../components/toast';
 import { useI18n, type TranslationKey } from '../../i18n';
+import { crossfadePart } from '../../lib/auto-crossfade';
 import { teamApi } from '../../api/team';
 import { useTeam } from '../TeamContext';
 import { teamErrorMessageFor } from '../errors';
@@ -151,18 +152,38 @@ export function TaskLabelsSection({
   };
 
   /* Only an extra: when it cannot be read, what is on screen stays. */
+  const removedRead = useRef(0);
   const readRemoved = useCallback(async () => {
+    const read = ++removedRead.current;
     if (!canEdit || !source.listRemovedTaskLabels) return;
     try {
-      setRemoved(await source.listRemovedTaskLabels(teamId, scope));
+      const next = await source.listRemovedTaskLabels(teamId, scope);
+      // A later read, or a tag put back meanwhile, knows better.
+      if (read === removedRead.current) setRemoved(next);
     } catch {
       // The next read brings it.
     }
   }, [canEdit, scope, source, teamId]);
-  useEffect(() => setRemoved([]), [scope, teamId]);
+  useEffect(() => {
+    setRemoved([]);
+    setRemovedOpen(false);
+    setErasing(null);
+  }, [scope, teamId]);
   useEffect(() => {
     void readRemoved();
   }, [readRemoved, revision]);
+
+  /* The row goes, or the whole block with the last one, and what stood below moves up: the
+     settings dissolve into that instead of jumping to it. */
+  const dropRemoved = (id: string) => {
+    removedRead.current += 1;
+    const title = document.getElementById(titleId);
+    crossfadePart(
+      title?.closest<HTMLElement>('[data-section-panel]') ?? title?.closest<HTMLElement>('section'),
+      { brief: true }
+    );
+    setRemoved(current => current.filter(item => item.id !== id));
+  };
 
   const restore = async (label: Pick<TeamTaskLabel, 'id' | 'name'>) => {
     setBusy(true);
@@ -171,7 +192,7 @@ export function TaskLabelsSection({
       await labels.restore(label.id);
       written();
       saveState.setState('saved');
-      setRemoved(current => current.filter(item => item.id !== label.id));
+      dropRemoved(label.id);
       push({ tone: 'success', text: t('teamTaskTagRestored', { name: label.name }) });
     } catch (cause) {
       if (codeOf(cause) === 'WRONG_STATE') {
@@ -191,7 +212,7 @@ export function TaskLabelsSection({
       saveState.setState('saving');
       await source.eraseTaskLabel?.({ teamId, labelId: label.id });
       saveState.setState('saved');
-      setRemoved(current => current.filter(item => item.id !== label.id));
+      dropRemoved(label.id);
       setErasing(null);
     } catch (cause) {
       fail(cause);

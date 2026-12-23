@@ -374,6 +374,11 @@
   gap: var(--space-3);
   min-width: 0;
 }
+@media (max-width: 640px) {
+  .account-invitations .team-invitation-inbox li {
+    align-items: flex-start;
+  }
+}
 
 /* ---- Session -------------------------------------------------------------- */
 
