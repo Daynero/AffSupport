@@ -55,26 +55,26 @@ describe('the tray host is a launcher, on the same contract as the macOS one', (
   it('handles the agent exit codes the macOS launcher uses', () => {
     // The agent uses 75 to request a restart and 76 to signal a drained update
     // handoff. Windows can also report native termination statuses, so every
-    // non-handoff exit gets the same bounded restart budget as 75.
-    for (const code of ['75', '76']) {
-      expect(launcher, `Launcher.swift should handle exit ${code}`).toContain(code);
-      expect(trayApplication, `TrayApplication.cs should handle exit ${code}`).toContain(code);
-    }
-    expect(trayApplication).toContain('UpdateHandoffExitCode');
-    expect(trayApplication).toContain('runtimeRestartAttempts < MaxRuntimeRestarts');
+    // non-handoff exit is treated like 75: the agent is brought back.
+    expect(launcher).toContain('updateHandoffExitStatus: Int32 = 76');
+    expect(trayApplication).toContain('UpdateHandoffExitCode = 76');
+    expect(launcher).toContain('restartPolicy.pause(');
+    expect(trayApplication).toContain('restartPolicy.PauseAfter(');
   });
 
   it('waits for a port another copy took over, rather than calling it a crash', () => {
-    // macOS checks whether something still answers on the port before declaring
-    // the exit a failure. The bounded wait already exists on this side; it just
-    // was not reached.
-    const exited = trayApplication.slice(
-      trayApplication.indexOf('private async void OnAgentExited')
+    // Every restart looks at the port first, and a copy that still answers there after the
+    // wait is looked for again later instead of being reported to the person.
+    const start = trayApplication.slice(
+      trayApplication.indexOf('private async Task StartAgentWhenPortIsFreeAsync'),
+      trayApplication.indexOf('private void SpawnAgent()')
     );
-    const probe = exited.indexOf('ProbeAsync');
-    const failure = exited.indexOf('ShowFailure');
+    const probe = start.indexOf('ProbeAsync');
+    const quiet = start.indexOf('if (restartingAgent) RecoverAgent(');
+    const failure = start.indexOf('else ShowFailure(');
     expect(probe).toBeGreaterThan(-1);
-    expect(probe).toBeLessThan(failure);
+    expect(probe).toBeLessThan(quiet);
+    expect(quiet).toBeLessThan(failure);
   });
 
   it('takes a sibling host down with its agent during a handoff', () => {
@@ -378,8 +378,8 @@ describe('smoke harness covers the gates the release depends on', () => {
       trayApplication.indexOf('private async Task<InstalledRelease?>')
     );
     expect(exitHandler).toContain('exitCode == UpdateHandoffExitCode');
-    expect(exitHandler).toContain('runtimeRestartAttempts < MaxRuntimeRestarts');
-    expect(exitHandler).not.toContain('exitCode == RestartableExitCode');
+    expect(exitHandler).toContain('RecoverAgent(');
+    expect(exitHandler).not.toContain('ShowFailure(');
   });
 
   it('treats a skipped check as a failed gate', () => {

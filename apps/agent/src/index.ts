@@ -49,6 +49,7 @@ import { LandingEditor } from './landing-editor/routes.js';
 import { LandingPreviewCatalog } from './landing-preview/catalog.js';
 import { MediaActionQueue } from './media-actions/queue.js';
 import { JobQueue } from './queue/queue.js';
+import { planCrashResume, settleCrashResume } from './queue/crash-resume.js';
 import { defaultStatePath, loadState, saveState } from './queue/store.js';
 import {
   defaultTranscriptionStatePath,
@@ -84,6 +85,7 @@ import { resolveSessionToken } from './server/session-token.js';
 import { ChannelHub, EventChannel, type ShutdownReason } from './server/sse.js';
 import { createToolModules } from './server/tools.js';
 import { StitchQueue } from './stitcher/queue.js';
+import { runStitchAgain } from './stitcher/routes.js';
 import { loadStitcherState, saveStitcherState, stitcherStatePath } from './stitcher/store.js';
 import { TeamPreviewBridge } from './team-bridge/preview.js';
 import { TeamOperationEvents, type TeamOperationEvent } from './team-bridge/events.js';
@@ -266,6 +268,17 @@ const transcriptionEvents = new EventChannel<TranscriptionEvent>(allowedOrigins,
   type: 'transcription:state',
   state: transcriptionQueue.state()
 }));
+// Read before the first save below rewrites the lists: what a crashed agent left unfinished.
+const crashResumeFile = path.join(applicationSupportRoot(), 'crash-resume.json');
+const crashResumePlan = await planCrashResume({
+  restarted: loginItem.startReason === 'restart',
+  states: {
+    compression: defaultStatePath(),
+    transcription: defaultTranscriptionStatePath(),
+    stitcher: stitcherStatePath()
+  },
+  memoryFile: crashResumeFile
+});
 const restoredTranscription = await loadTranscriptionState(undefined, {
   fallbackQuality: defaultQualityForInstalledModels()
 });
@@ -1500,6 +1513,7 @@ try {
   nativeUpdates?.afterListening();
   // Only now: a second copy of the app gets no port, and must not remove what the first one makes.
   void localMovies.clear();
+  void resumeAfterCrash();
 } catch (error) {
   app.log.error(error);
   // The port is the usual reason, and it is a category, not a secret.
@@ -1510,6 +1524,41 @@ try {
   });
   await diagnosticsLog.close();
   process.exit(1);
+}
+
+/** Starts again what the previous agent was doing when it stopped by itself. */
+async function resumeAfterCrash(): Promise<void> {
+  const { compression, transcription, stitcher } = crashResumePlan;
+  if (!compression.length && !transcription.length && !stitcher.length) return;
+  await settleCrashResume(crashResumeFile);
+  if (shuttingDown) return;
+  let refused = 0;
+  const attempt = async (start: () => boolean | Promise<boolean>) => {
+    try {
+      if (!(await start())) refused += 1;
+    } catch (error) {
+      // The row stays in the list and can be started by hand, as before.
+      refused += 1;
+      logError(error, 'Could not resume work after a restart');
+    }
+  };
+  if (compression.length) await attempt(() => queue.start(compression));
+  for (const id of transcription) {
+    const job = transcriptionQueue.state().jobs.find(candidate => candidate.id === id);
+    if (job)
+      await attempt(() => transcriptionQueue.start([id], job.quality, job.requestedLanguage));
+  }
+  for (const id of stitcher) {
+    const job = stitchQueue.state().jobs.find(candidate => candidate.id === id);
+    if (job)
+      await attempt(() => runStitchAgain(stitchQueue, job, queue.state().settings.imageEmbedding));
+  }
+  diagnosticsLog.record('boot', 'work_resumed', {
+    compression: compression.length,
+    transcription: transcription.length,
+    stitcher: stitcher.length,
+    refused
+  });
 }
 
 /** `EADDRINUSE`, `EACCES` or `other`: a closed vocabulary for the journal, never the message. */

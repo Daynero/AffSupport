@@ -474,7 +474,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var lockFD: Int32 = -1
   private var isTerminating = false
   private var restartingIntoInstalledBuild = false
-  private var runtimeRestartAttempts = 0
+  private var restartPolicy = AgentRestartPolicy()
+  /// The one start waiting for its pause to end; nil when none is.
+  private var agentRestartTimer: Timer?
+  private var agentGroup: AgentProcessGroup?
+  /// The agent being started now replaces one that stopped by itself.
+  private var restartingAgent = false
   private var pendingFinderActions: [FinderActionPayload] = []
   private var nativeStartupAttempt = UUID()
   private var agentReady = false
@@ -596,6 +601,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     updateMonitorTimer?.invalidate()
     updateWaitTimer?.invalidate()
     busyPollTimer?.invalidate()
+    cancelAgentRestart()
     NSApp.servicesProvider = nil
     if let process, process.isRunning {
       process.terminate()
@@ -617,6 +623,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
           // A handoff proven not to have replaced this bundle gives the person their agent back.
           nativeUpdates?.onAgentRestartRequired = { [weak self] in
             guard let self, !self.isTerminating, self.process == nil else { return }
+            self.cancelAgentRestart()
             self.startAgentWhenPortIsFree()
           }
           refreshNativeUpdateMenu()
@@ -1202,7 +1209,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     return compareNumbers(first.build, second.build)
   }
 
+  // MARK: Bringing a stopped agent back (rules: packaging/MenuBar/AgentRestart.swift)
+
+  /// Quietly starts the agent again after a pause, or — when a restart cannot help — says why
+  /// Soty cannot work.
+  private func recoverAgent(
+    after failure: AgentRestartPolicy.Failure, _ message: String, details: String
+  ) {
+    guard !isTerminating, agentRestartTimer == nil else { return }
+    guard
+      let pause = restartPolicy.pause(
+        after: failure, at: ProcessInfo.processInfo.systemUptime,
+        unattended: startReason == "login")
+    else {
+      showFailure(message, details: details)
+      return
+    }
+    // Alive but never ready: it holds the port, so it has to go before another can start.
+    if let unready = process, unready.isRunning { stopUnreadyAgent(unready) }
+    launcherLogger.error(
+      "\(message, privacy: .public) Restart \(self.restartPolicy.attempts, privacy: .public) in \(pause, privacy: .public) s. \(details, privacy: .private)"
+    )
+    // Common modes: a menu or an alert left open must not hold the restart back.
+    let timer = Timer(timeInterval: pause, repeats: false) { [weak self] _ in
+      self?.restartAgentNow()
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    agentRestartTimer = timer
+  }
+
+  private func restartAgentNow() {
+    cancelAgentRestart()
+    // A new build taking over starts its own agent; if it does not, checkInstalledBuild
+    // tries it again. An unready agent still on its way out brings the restart when it ends.
+    guard !isTerminating, !restartingIntoInstalledBuild, process == nil else { return }
+    restartingAgent = true
+    stderrText = ""
+    portWaitAttempts = 0
+    startAgentWhenPortIsFree()
+  }
+
+  private func cancelAgentRestart() {
+    agentRestartTimer?.invalidate()
+    agentRestartTimer = nil
+  }
+
+  private func stopUnreadyAgent(_ unready: Process) {
+    unready.terminate()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+      if unready.isRunning { _ = Darwin.kill(unready.processIdentifier, SIGKILL) }
+    }
+  }
+
   private func spawnAgent() {
+    if process?.isRunning == true {
+      // Two waits can end at the same moment (the port, a restart, the updater). The agent
+      // that is already there is the one to wait for.
+      if !agentReady { beginReadinessChecks() }
+      return
+    }
     nativeStartupAttempt = UUID()
     let startupAttempt = nativeStartupAttempt
     recordNativeStartup(.boot, .begin, startupAttempt)
@@ -1219,8 +1284,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       })
     else {
       recordNativeStartup(.runtime_check, FileManager.default.isExecutableFile(atPath: executable.path) ? .runtimeMissing : .nodeMissing, startupAttempt)
-      showFailure(
-        "The bundled media runtime is unavailable.",
+      recoverAgent(
+        after: .filesMissing, "The bundled media runtime is unavailable.",
         details:
           "Reinstall Soty in Applications. Your local queue and original files are safe."
       )
@@ -1259,9 +1324,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       "AGENT_NATIVE_TOKEN": nativeToken,
       "AGENT_ENTITLEMENT_PUBLIC_KEY": "__AGENT_ENTITLEMENT_PUBLIC_KEY__",
       // This launcher serves «Open Soty at Login» (packaging/MenuBar/LoginItem.swift) and says
-      // how it was started: login, manual or update (packages/shared/src/login-item.ts).
+      // how it was started: login, manual or update, and restart for an agent that replaces
+      // one that stopped by itself (packages/shared/src/login-item.ts).
       "AGENT_LOGIN_ITEM": loginItem == nil ? "0" : "1",
-      "AGENT_START_REASON": startReason,
+      "AGENT_START_REASON": restartingAgent ? "restart" : startReason,
     ]
     if let updater = nativeUpdates {
       packagedEnvironment["AGENT_NATIVE_UPDATES"] = "1"
@@ -1298,19 +1364,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.stopBusyMonitoring()
         self.readinessTimer?.invalidate()
         self.process = nil
+        let status = finished.terminationStatus
+        let group = self.agentGroup
+        self.agentGroup = nil
+        if status != updateHandoffExitStatus { group?.stopLeftovers() }
         if let updater = self.nativeUpdates, updater.awaitingAgentExit {
-          updater.agentDidExit(finished.terminationStatus)
-          return // Sparkle must retain this host until its replacement handoff.
+          updater.agentDidExit(status)
+          // Sparkle must retain this host until its replacement handoff. An agent that died
+          // instead of handing over ends the attempt, and is brought back like any other.
+          if status == updateHandoffExitStatus { return }
         }
-        self.nativeUpdates?.agentDidExit(finished.terminationStatus)
-        if finished.terminationStatus == updateHandoffExitStatus, let updater = self.nativeUpdates,
+        self.nativeUpdates?.agentDidExit(status)
+        if status == updateHandoffExitStatus, let updater = self.nativeUpdates,
           updater.releasedWithoutHandoff {
           // The agent left for a native update that ended (proven) without a handoff — Sparkle
           // failed in the same instant. Bring the agent back instead of quitting Soty.
           self.startAgentWhenPortIsFree()
           return
         }
-        if finished.terminationStatus == updateHandoffExitStatus {
+        if status == updateHandoffExitStatus {
           // The Agent accepted a coordinated update drain. When this app was
           // updated in place, reopen the new payload; when a newer launcher is
           // already waiting, simply release our lock for it.
@@ -1321,21 +1393,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
           }
           return
         }
-        if finished.terminationStatus == 75 && self.runtimeRestartAttempts < 2 {
-          self.runtimeRestartAttempts += 1
-          self.portWaitAttempts = 0
-          DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) {
-            guard !self.isTerminating else { return }
-            self.startAgentWhenPortIsFree()
-          }
-          return
-        }
         if self.portIsOccupied() {
+          // Another copy owns the port: wait for it to go, do not run against it.
+          self.restartingAgent = true
           self.waitForPortToBecomeAvailable()
           return
         }
-        self.showFailure(
-          "The local agent exited with status \(finished.terminationStatus).",
+        self.recoverAgent(
+          after: .stopped, "The local agent exited with status \(status).",
           details: self.stderrText
         )
       }
@@ -1344,12 +1409,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       recordNativeStartup(.spawn, .begin, startupAttempt)
       try child.run()
       process = child
+      agentGroup = AgentProcessGroup(leader: child.processIdentifier)
       nativeUpdates?.agentPid = child.processIdentifier
       beginReadinessChecks()
     } catch {
       recordNativeStartup(.spawn, nativeStartupFailureCode(error), startupAttempt)
-      showFailure(
-        "The bundled agent runtime could not be started.", details: error.localizedDescription)
+      recoverAgent(
+        after: .stopped, "The bundled agent runtime could not be started.",
+        details: error.localizedDescription)
     }
   }
 
@@ -1375,6 +1442,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.readinessTimer?.invalidate()
         recordNativeStartup(.readiness, .ready, startupAttempt)
         self.agentReady = true
+        self.restartPolicy.becameReady(at: ProcessInfo.processInfo.systemUptime)
+        self.restartingAgent = false
         self.beginBusyMonitoring()
         self.flushFinderActions()
         self.openSiteOnFirstLaunch()
@@ -1393,10 +1462,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 5 min — longer than the native 2 min target-readiness deadline, which then records
         // the slow target first and lets it still prove itself late.
         self.readinessTimer?.invalidate()
-        if self.portIsOccupied() {
+        // The port may well be held by this very agent, and it is no other session to wait for.
+        if self.process?.isRunning != true, self.portIsOccupied() {
           self.waitForPortToBecomeAvailable()
         } else {
-          self.showFailure("The local agent did not become ready.", details: self.stderrText)
+          self.recoverAgent(
+            after: .notReady, "The local agent did not become ready.", details: self.stderrText)
         }
       }
     }
@@ -1472,6 +1543,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   // The packaged web interface and Agent are built from the same contract. Opening the
   // loopback copy makes UI/Agent updates atomic and also avoids browser private-network rules.
   @objc private func openInterface() {
+    // Somebody is waiting now: do not sit out the rest of a restart pause.
+    if agentRestartTimer != nil { restartAgentNow() }
     NSWorkspace.shared.open(agentBaseURL.appendingPathComponent("local"))
   }
 

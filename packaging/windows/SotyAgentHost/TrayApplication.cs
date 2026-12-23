@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Win32;
 
 namespace Soty.AgentHost;
 
@@ -20,10 +21,10 @@ internal sealed class TrayApplication : ApplicationContext
   // that was a few seconds from ready — on exactly the start nobody was watching.
   private const int MaxReadinessAttempts = 120;
   private const int MaxReadinessAttemptsAtSignIn = 720;
-  private const int MaxRuntimeRestarts = 2;
   // The agent exits with 76 when it has drained its work for a coordinated update handoff.
-  // Every other unexpected exit gets the bounded crash-restart budget below, including
-  // Windows termination statuses that cannot be expressed as the agent's EX_TEMPFAIL (75).
+  // Every other exit while this host lives is one nobody asked for, including Windows
+  // termination statuses that cannot be expressed as the agent's EX_TEMPFAIL (75): the agent
+  // is brought back by the rules in AgentRestart.cs.
   private const int UpdateHandoffExitCode = 76;
 
   private readonly NotifyIcon notifyIcon;
@@ -39,6 +40,9 @@ internal sealed class TrayApplication : ApplicationContext
   private readonly System.Windows.Forms.Timer handoffTimer;
   private readonly System.Windows.Forms.Timer readinessTimer;
   private readonly System.Windows.Forms.Timer updateMonitorTimer;
+  /// <summary>The one start waiting for its pause to end; enabled only while one is.</summary>
+  private readonly System.Windows.Forms.Timer restartTimer;
+  private readonly AgentRestartPolicy restartPolicy = new();
 
   private SynchronizationContext? uiContext;
   private Mutex? instanceLock;
@@ -53,7 +57,10 @@ internal sealed class TrayApplication : ApplicationContext
   private int handoffAttempts;
   private int portWaitAttempts;
   private int readinessAttempts;
-  private int runtimeRestartAttempts;
+  /// <summary>The agent being started now replaces one that stopped by itself.</summary>
+  private bool restartingAgent;
+  /// <summary>When Windows last said the session is ending (tick count), or null.</summary>
+  private long? sessionEndingAt;
 
   public TrayApplication(string[] args)
   {
@@ -73,6 +80,10 @@ internal sealed class TrayApplication : ApplicationContext
     readinessTimer.Tick += async (_, _) => await CheckReadinessAsync();
     updateMonitorTimer = new System.Windows.Forms.Timer { Interval = 3_000 };
     updateMonitorTimer.Tick += async (_, _) => await CheckInstalledBuildAsync();
+
+    restartTimer = new System.Windows.Forms.Timer();
+    restartTimer.Tick += async (_, _) => await RestartAgentNowAsync();
+    SystemEvents.SessionEnding += OnSessionEnding;
 
     // Defer startup into the message loop so async continuations land on the
     // WinForms synchronization context (the applicationDidFinishLaunching analogue).
@@ -317,38 +328,102 @@ internal sealed class TrayApplication : ApplicationContext
       }
       else
       {
-        ShowFailure(
-          $"An old Agent process is still using port {HostConfig.AgentPort}.",
-          $"Running: {AgentHealthClient.Describe(health)}. Quit the old Agent and try again."
-        );
+        var message = $"An old Agent process is still using port {HostConfig.AgentPort}.";
+        var details = $"Running: {AgentHealthClient.Describe(health)}. Quit the old Agent and try again.";
+        // Another copy of Soty serves this port. After a crash that is no question for the
+        // person: look again later, less and less often.
+        if (restartingAgent) RecoverAgent(AgentRestartPolicy.Failure.Stopped, message, details);
+        else ShowFailure(message, details);
       }
       return;
+    }
+    if (restartingAgent)
+    {
+      await Task.Run(() => AgentLeftovers.Stop(Path.Combine(resourceRoot, "runtime")));
+      if (isTerminating) return;
     }
     SpawnAgent();
   }
 
+  // MARK: Bringing a stopped agent back (rules: AgentRestart.cs)
+
+  /// <summary>
+  /// Quietly starts the agent again after a pause, or — when a restart cannot help — says why
+  /// Soty cannot work.
+  /// </summary>
+  private void RecoverAgent(AgentRestartPolicy.Failure failure, string message, string details)
+  {
+    if (isTerminating || restartTimer.Enabled) return;
+    var pause = restartPolicy.PauseAfter(
+      failure,
+      TimeSpan.FromMilliseconds(Environment.TickCount64),
+      unattended: startReason == "login"
+    );
+    if (pause is not { } wait)
+    {
+      ShowFailure(message, details);
+      return;
+    }
+    // Sign-out and shutdown end the agent before this host. A new one could not even load
+    // then, and Windows would say so in a window; if the sign-out is called off, it starts.
+    if (
+      sessionEndingAt is { } ending
+      && Environment.TickCount64 - ending < 60_000
+      && wait < TimeSpan.FromSeconds(30)
+    )
+    {
+      wait = TimeSpan.FromSeconds(30);
+    }
+    notifyIcon.Text = $"{HostConfig.ApplicationName} — restarting";
+    restartTimer.Interval = (int)wait.TotalMilliseconds;
+    restartTimer.Start();
+  }
+
+  private async Task RestartAgentNowAsync()
+  {
+    restartTimer.Stop();
+    if (isTerminating || restartingIntoInstalledBuild || agent is not null) return;
+    restartingAgent = true;
+    portWaitAttempts = 0;
+    await StartAgentWhenPortIsFreeAsync();
+  }
+
+  private void OnSessionEnding(object sender, SessionEndingEventArgs arguments) =>
+    sessionEndingAt = Environment.TickCount64;
+
   private void SpawnAgent()
   {
+    // Two waits can end at the same moment; the agent that is already there is the one.
+    if (agent is not null) return;
     agentReady = false;
     var missing = AgentProcess.MissingRuntimeFiles(resourceRoot);
     if (missing.Count > 0)
     {
-      ShowFailure(
+      RecoverAgent(
+        AgentRestartPolicy.Failure.FilesMissing,
         "The bundled media runtime is unavailable.",
         "Reinstall Soty. Your local queue and original files are safe.\n\n"
           + $"Missing: {string.Join(", ", missing)}"
       );
       return;
     }
-    var child = new AgentProcess(resourceRoot, nativeToken, startReason);
-    child.Exited += exitCode => uiContext?.Post(_ => OnAgentExited(exitCode), null);
+    var child = new AgentProcess(
+      resourceRoot,
+      nativeToken,
+      restartingAgent ? "restart" : startReason
+    );
+    child.Exited += exitCode => uiContext?.Post(_ => OnAgentExited(child, exitCode), null);
     try
     {
       child.Start();
     }
     catch (Exception error)
     {
-      ShowFailure("The bundled agent runtime could not be started.", error.Message);
+      RecoverAgent(
+        AgentRestartPolicy.Failure.Stopped,
+        "The bundled agent runtime could not be started.",
+        error.Message
+      );
       return;
     }
     agent = child;
@@ -359,49 +434,31 @@ internal sealed class TrayApplication : ApplicationContext
   /// Mirrors the terminationHandler in Launcher.swift, branch for branch. An exit code
   /// the agent uses to say something specific must not be read here as a crash.
   /// </summary>
-  private async void OnAgentExited(int exitCode)
+  private async void OnAgentExited(AgentProcess exited, int exitCode)
   {
-    if (isTerminating) return;
+    // One that was already replaced, or stopped on purpose, has nothing more to say.
+    if (isTerminating || !ReferenceEquals(exited, agent)) return;
     agentReady = false;
     readinessTimer.Stop();
+    agent = null;
+    var output = exited.OutputTail;
+    // It has exited: this only lets go of its handles.
+    exited.Stop();
 
     if (exitCode == UpdateHandoffExitCode)
     {
       // The agent accepted a coordinated update drain — it finished its work and
       // stepped aside on purpose. Reporting that as "exited with status 76" showed
       // the user a crash dialog and quit, in the middle of a successful update.
-      agent = null;
       if (InstalledBuildDiffers(await ReadInstalledReleaseAsync())) RestartIntoInstalledBuild();
       else ExitHost();
       return;
     }
 
-    if (runtimeRestartAttempts < MaxRuntimeRestarts)
-    {
-      runtimeRestartAttempts += 1;
-      agent = null;
-      portWaitAttempts = 0;
-      await Task.Delay(750);
-      if (!isTerminating) await StartAgentWhenPortIsFreeAsync();
-      return;
-    }
-
-    // Something is still answering on the port, so this agent did not so much fail as
-    // lose the port to another copy. Waiting for it to go is what macOS does, and the
-    // wait below is bounded — it gives up with a failure of its own.
-    var occupant = await healthClient.ProbeAsync(TimeSpan.FromMilliseconds(350));
-    if (isTerminating) return;
-    if (occupant is not null)
-    {
-      agent = null;
-      portWaitAttempts = 0;
-      await StartAgentWhenPortIsFreeAsync();
-      return;
-    }
-
-    ShowFailure(
+    RecoverAgent(
+      AgentRestartPolicy.Failure.Stopped,
       $"The local agent exited with status {exitCode}.",
-      agent?.OutputTail ?? string.Empty
+      output
     );
   }
 
@@ -442,6 +499,8 @@ internal sealed class TrayApplication : ApplicationContext
     {
       readinessTimer.Stop();
       agentReady = true;
+      restartingAgent = false;
+      restartPolicy.BecameReady(TimeSpan.FromMilliseconds(Environment.TickCount64));
       notifyIcon.Text = $"{HostConfig.ApplicationName} — ready";
       OpenSiteOnFirstLaunch();
     }
@@ -466,6 +525,8 @@ internal sealed class TrayApplication : ApplicationContext
     else if (health is not null && !AgentHealthClient.MatchesExpectedBuild(health))
     {
       readinessTimer.Stop();
+      // It took the port, so this agent is about to exit; its exit brings the next look.
+      if (restartingAgent) return;
       ShowFailure(
         "A different Agent answered the readiness check.",
         $"Running: {AgentHealthClient.Describe(health)}; expected build {HostConfig.ExpectedBuildId}."
@@ -477,7 +538,15 @@ internal sealed class TrayApplication : ApplicationContext
     )
     {
       readinessTimer.Stop();
-      ShowFailure("The local agent did not become ready.", agent?.OutputTail ?? string.Empty);
+      var output = agent?.OutputTail ?? string.Empty;
+      // Alive but never ready: it holds the port, so it has to go before another can start.
+      agent?.Stop();
+      agent = null;
+      RecoverAgent(
+        AgentRestartPolicy.Failure.NotReady,
+        "The local agent did not become ready.",
+        output
+      );
     }
   }
 
@@ -501,7 +570,8 @@ internal sealed class TrayApplication : ApplicationContext
 
     var health = await healthClient.ProbeAsync(TimeSpan.FromSeconds(1));
     if (isTerminating || restartingIntoInstalledBuild) return;
-    if (health?.Busy == false)
+    // Nothing runs while the agent is between a crash and its restart.
+    if (health?.Busy == false || restartTimer.Enabled)
     {
       RestartIntoInstalledBuild();
     }
@@ -634,6 +704,8 @@ internal sealed class TrayApplication : ApplicationContext
   // rules (same rationale as Launcher.swift).
   private void OpenInterface()
   {
+    // Somebody is waiting now: do not sit out the rest of a restart pause.
+    if (restartTimer.Enabled) _ = RestartAgentNowAsync();
     try
     {
       Process.Start(new ProcessStartInfo
@@ -721,6 +793,8 @@ internal sealed class TrayApplication : ApplicationContext
     handoffTimer.Stop();
     readinessTimer.Stop();
     updateMonitorTimer.Stop();
+    restartTimer.Stop();
+    SystemEvents.SessionEnding -= OnSessionEnding;
     agent?.Stop();
     agent = null;
     ReleaseInstanceLock();
@@ -737,6 +811,7 @@ internal sealed class TrayApplication : ApplicationContext
       handoffTimer.Dispose();
       readinessTimer.Dispose();
       updateMonitorTimer.Dispose();
+      restartTimer.Dispose();
       instanceLock?.Dispose();
     }
     base.Dispose(disposing);
