@@ -4,14 +4,19 @@
  */
 
 import { ArrowLeft } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Button, Input, SegmentedControl } from '../../components/ui/index';
 import { CreditsButton } from '../../credits/CreditsButton';
 import { useI18n } from '../../i18n';
+import { leaveCopy } from '../../lib/auto-crossfade';
+import { BeforeChange } from '../../lib/before-change';
+import { moveFromPlaces, rememberPlaces } from '../../lib/layout-move';
 
 /** More than this many variations are told by their numbers alone: the words would not fit. */
 const NAMED_VARIATIONS = 4;
+
+const TABS = '.ui-segmented:not([data-auto-ghost])';
 
 export interface MontageBarProps {
   name: string;
@@ -41,8 +46,25 @@ export function MontageBar({
   nameRef
 }: MontageBarProps) {
   const { t } = useI18n();
+  const slot = useRef<HTMLDivElement>(null);
+  const named = variations <= NAMED_VARIATIONS;
+  // A variation that goes fades where it stood, and the rest travel to close the gap or open one.
+  const makeWay = () => {
+    const tabs = slot.current?.querySelector<HTMLElement>(TABS);
+    if (!tabs) return;
+    const each = [...tabs.querySelectorAll<HTMLElement>(':scope > button:not([data-auto-ghost])')];
+    // The last pair goes whole, and so do words that give way to numbers.
+    if (variations < 2 || named !== each.length <= NAMED_VARIATIONS)
+      return leaveCopy(tabs, 'is-leaving');
+    rememberPlaces(slot.current, `${TABS}, ${TABS} > button`);
+    for (const tab of each.slice(variations)) leaveCopy(tab, 'is-leaving');
+  };
+  useLayoutEffect(() => {
+    moveFromPlaces(slot.current);
+  }, [variations]);
   return (
     <header className="montage-bar">
+      <BeforeChange of={variations} run={makeWay} />
       <div className="montage-bar-side">
         <Button
           size="sm"
@@ -58,24 +80,21 @@ export function MontageBar({
           <MontageName name={name} onRename={onRename} />
         </span>
       </div>
-      {variations > 1 ? (
-        <SegmentedControl
-          size="sm"
-          label={t('insertsVariations')}
-          value={String(index)}
-          onChange={value => onVariation(Number(value))}
-          options={Array.from({ length: variations }, (_, at) => {
-            const full = t('insertsVariationTab', { number: at + 1 });
-            return {
-              value: String(at),
-              label: variations > NAMED_VARIATIONS ? String(at + 1) : full,
-              title: full
-            };
-          })}
-        />
-      ) : (
-        <span />
-      )}
+      <div ref={slot} className="montage-bar-variations">
+        {variations > 1 && (
+          <SegmentedControl
+            key={named ? 'words' : 'numbers'}
+            size="sm"
+            label={t('insertsVariations')}
+            value={String(index)}
+            onChange={value => onVariation(Number(value))}
+            options={Array.from({ length: variations }, (_, at) => {
+              const full = t('insertsVariationTab', { number: at + 1 });
+              return { value: String(at), label: named ? full : String(at + 1), title: full };
+            })}
+          />
+        )}
+      </div>
       <div className="montage-bar-side is-end">
         {unsaved && (
           <Button size="sm" variant="soft" color="error" onClick={onSave}>

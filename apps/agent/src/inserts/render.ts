@@ -341,15 +341,20 @@ export async function encodeInserts(
       ...(steps.length > 1 ? { pieces: steps.length - 1 } : {})
     };
     diagnostics.record('team', 'inserts_encode', { ...props, stage: 'started' });
-    let result = await runStep(steps[0]!);
+    let last = steps[0]!;
+    let result = await runStep(last);
     for (const step of steps.slice(1)) {
       if (!toolSucceeded(result) || request.signal?.aborted) break;
+      last = step;
       result = await runStep(step);
     }
     const cancelled = result.cancelled || request.signal?.aborted;
     const reason = cancelled ? 'cancelled' : encodeFailure(result);
+    // The join encodes no picture: another encoder would do every piece again to fail there too.
+    const joining = steps.length > 1 && last === steps.at(-1);
     const retry =
       encoder === 'h264_videotoolbox' &&
+      !joining &&
       (reason === 'encoder_unavailable' || reason === 'ffmpeg_exit');
     const stage = cancelled ? 'cancelled' : !reason ? 'done' : retry ? 'fallback' : 'failed';
     diagnostics.record('team', 'inserts_encode', {

@@ -52,7 +52,9 @@ const mocks = vi.hoisted(() => {
     spaceRoot: vi.fn(),
     hooksAndMusic: { hooks: [] as unknown[], music: [] as unknown[] },
     agentPercent: { value: null as number | null },
-    finishers: [] as ((outcome: unknown) => void)[]
+    finishers: [] as ((outcome: unknown) => void)[],
+    /** What the space and the agent's events say of a run, for the real observer. */
+    cloud: {} as Record<string, unknown>
   };
 });
 
@@ -127,6 +129,9 @@ vi.mock('../apps/web/src/inserts/job', async original => ({
     placements: input.placements,
     captionsId: input.captionsId
   })
+}));
+vi.mock('../apps/web/src/team/processing/useTeamOperation', () => ({
+  useTeamOperation: () => mocks.cloud
 }));
 vi.mock('../apps/web/src/studio/export/useMovieProgress', () => ({
   useMovieProgress: (
@@ -455,6 +460,49 @@ describe('useMontage', () => {
     ]);
     act(() => result.current.undo());
     expect(result.current.docs.map(doc => doc.hookText)).toEqual(['', '']);
+  });
+
+  it('ends a change to every variation before the person’s own step, or an undo', () => {
+    const laid = () => ({ ...blankDoc(), placements: [placement(0), placement(1)] });
+    const open = () =>
+      renderHook(() => useMontage({ docs: [laid(), laid()], blank: blankDoc(), composed: true }))
+        .result;
+    const shifted = (doc: MontageDoc): MontageDoc => ({
+      ...doc,
+      placements: doc.placements.map(item => ({ ...item, volume: 0.3 }))
+    });
+
+    const own = open();
+    act(() => own.current.editAll(shifted, true));
+    act(() =>
+      own.current.edit(doc => ({
+        ...doc,
+        placements: doc.placements.map(item =>
+          item.slotIndex === 1 ? { ...item, volume: 0.9 } : item
+        )
+      }))
+    );
+    expect(own.current.doc.placements.map(item => item.byHand)).toEqual([undefined, true]);
+    act(() => own.current.undo());
+    expect(own.current.doc.placements.map(item => item.volume)).toEqual([0.3, 0.3]);
+
+    const back = open();
+    act(() => back.current.edit(doc => ({ ...doc, hookText: 'mine' })));
+    act(() => back.current.editAll(shifted, true));
+    act(() => back.current.undo());
+    expect(back.current.doc.hookText).toBe('mine');
+    for (const doc of back.current.docs)
+      expect(doc.placements.some(item => item.volume === 0.3)).toBe(false);
+    act(() => back.current.redo());
+    for (const doc of back.current.docs)
+      expect(doc.placements.every(item => item.volume === 0.3)).toBe(true);
+
+    // The quiet that ends the common change does not end a drag that has begun since.
+    const drag = open();
+    act(() => drag.current.editAll(shifted, true));
+    act(() => drag.current.edit(doc => ({ ...doc, hookText: 'a' }), true));
+    act(() => drag.current.settleAll());
+    expect(drag.current.live).toBe(true);
   });
 
   it('shows as many variations as are wanted, and keeps the others with their history', () => {
@@ -987,9 +1035,11 @@ describe('usePlan', () => {
     act(() => result.current.plan.run());
     await waitFor(() => expect(result.current.plan.price).toBe(9), { timeout: 3000 });
     expect(result.current.plan.state).toBe('ready');
+    expect(result.current.plan.error).toBe('insertsPriceMoved');
     act(() => result.current.plan.run());
     await waitFor(() => expect(result.current.plan.state).toBe('fresh'), { timeout: 3000 });
     expect(mocks.plan.mock.calls[1][1].expectedPrice).toBe(9);
+    expect(result.current.plan.error).toBeNull();
   });
 
   it('asks again under the same key after a failure that charged nothing', async () => {
@@ -1314,6 +1364,52 @@ describe('useMovieExport', () => {
     expect(ids).not.toContain('fail-0');
     expect(ids).toEqual(expect.arrayContaining(['fail-1', 'done-0']));
     expect(ids).toHaveLength(3);
+  });
+
+  it('carries the reason of a failure to the screen, from the app and from the space', async () => {
+    const { useMovieProgress } = await vi.importActual<
+      typeof import('../apps/web/src/studio/export/useMovieProgress')
+    >('../apps/web/src/studio/export/useMovieProgress');
+    const job = (target: 'local' | 'space'): MovieJob => ({
+      id: `job-${target}`,
+      index: 0,
+      target,
+      started: 1,
+      folderId: null
+    });
+    const endOf = async (target: 'local' | 'space') => {
+      const finish = vi.fn();
+      const watched = job(target);
+      const { unmount } = renderHook(() => useMovieProgress(watched, 'space', { finish }));
+      await waitFor(() => expect(finish).toHaveBeenCalled(), { timeout: 3000 });
+      unmount();
+      return finish.mock.calls[0]![0];
+    };
+    mocks.cloud = { operation: null, localState: null, localErrorCode: null, refetch: vi.fn() };
+    mocks.asked.mockResolvedValue({ state: 'failed', code: 'render', reason: 'INSERTS_DISK_FULL' });
+    expect(await endOf('local')).toEqual({ state: 'failed', code: 'INSERTS_DISK_FULL' });
+    mocks.cloud = {
+      ...mocks.cloud,
+      localState: 'failed',
+      localErrorCode: 'INSERTS_CLIPS_EXPIRED'
+    };
+    expect(await endOf('space')).toEqual({ state: 'failed', code: 'INSERTS_CLIPS_EXPIRED' });
+
+    const failed = (code: string): MovieRecord => ({
+      ...job('space'),
+      id: code,
+      result: { state: 'failed', code }
+    });
+    const { result } = harness(
+      null,
+      ['INSERTS_DISK_FULL', 'INSERTS_CLIPS_EXPIRED', 'PROCESS_FAILED', 'render'].map(failed)
+    );
+    expect(result.current.exporting.results.map(row => row.text)).toEqual([
+      'insertsErrorDiskFull',
+      'insertsErrorClipsExpired',
+      'studioFailed',
+      'studioFailed'
+    ]);
   });
 
   it('does not show a smaller percent when the work passes from preparing to the render', async () => {

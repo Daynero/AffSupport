@@ -46,7 +46,7 @@ import { studioDevice } from '../studio/device';
 import { studioAttempt } from '../studio/diagnostics';
 import type { VoiceoverAnalysis } from './api';
 import { appendJournal, exportOutputName, exportUses } from './job';
-import { exportFailure } from './plan';
+import { exportFailure, RUN_ERROR_KEYS } from './plan';
 import { RESULTS_LIMIT } from './project';
 import { handOverRender, renderRunOf, startSpaceRender } from './render';
 
@@ -565,7 +565,10 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
             : result.state === 'canceled'
               ? t('studioCanceled')
               : (result.message ??
-                t(result.code === 'destination' ? 'studioCannotSave' : 'studioFailed'));
+                t(
+                  RUN_ERROR_KEYS[result.code ?? ''] ??
+                    (result.code === 'destination' ? 'studioCannotSave' : 'studioFailed')
+                ));
         return {
           id: record.id,
           variation: record.index,

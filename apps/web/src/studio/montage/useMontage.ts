@@ -39,6 +39,8 @@ export interface MontageHandle extends MontageModel {
    * It is one change, so «undo» takes it back wherever it is still the last one.
    */
   editAll(change: (doc: MontageDoc, index: number) => MontageDoc, live?: boolean): void;
+  /** Ends a live `editAll`, and leaves alone what the person is dragging or typing. */
+  settleAll(): void;
   /** Every document (`kept`) as it is now: what is typed or dragged at the moment is in them. */
   snapshot(): MontageDoc[];
 }
@@ -98,9 +100,6 @@ export function useMontage(input: {
       const current = shownIndex(ref.current, wanted.current);
       change((history, at) => (at === current ? step(history) : history));
     };
-    // A change to one variation is the person's own: what it does to an insert is their choice.
-    const edit: MontageEdit = (make, live) =>
-      onCurrent(history => edited(history, doc => byHand(history.anchor ?? doc, make(doc)), live));
     /** One change made in several variations: the documents it ended in, and what it was. */
     const together = new WeakMap<MontageDoc, symbol>();
     const changeTogether = (step: (history: MontageHistory, at: number) => MontageHistory) => {
@@ -111,12 +110,26 @@ export function useMontage(input: {
         return next;
       });
     };
+    /** A change to every variation is still going (a number being stepped). */
+    let going = false;
+    /** What the person does next is a step of its own, and is never taken for a part of it. */
+    const settleAll = () => {
+      if (!going) return;
+      going = false;
+      changeTogether(settled);
+    };
+    // A change to one variation is the person's own: what it does to an insert is their choice.
+    const edit: MontageEdit = (make, live) => {
+      settleAll();
+      onCurrent(history => edited(history, doc => byHand(history.anchor ?? doc, make(doc)), live));
+    };
     /** Undo and redo: where the step on screen was one of several, the others go with it. */
     const travel = (
       step: (history: MontageHistory) => MontageHistory,
       /** The document a step ended in, which is what it is known by. */
       endOf: (history: MontageHistory) => MontageDoc | undefined
     ) => {
+      settleAll();
       const now = ref.current;
       const current = shownIndex(now, wanted.current);
       const end = endOf(now.histories[current]);
@@ -129,7 +142,11 @@ export function useMontage(input: {
     };
     return {
       edit,
-      settle: () => changeTogether(settled),
+      settle: () => {
+        going = false;
+        changeTogether(settled);
+      },
+      settleAll,
       undo: () => travel(undone, history => (history.past.length ? history.now : undefined)),
       redo: () => travel(redone, history => history.future.at(-1)),
       show: (index: number) => {
@@ -139,6 +156,7 @@ export function useMontage(input: {
       },
       replace: (docs: readonly MontageDoc[]) => {
         if (!docs.length) return;
+        going = false;
         const now = ref.current;
         commit({
           histories: docs.map((doc, at) => {
@@ -149,8 +167,10 @@ export function useMontage(input: {
           composed: true
         });
       },
-      editAll: (make: (doc: MontageDoc, index: number) => MontageDoc, live?: boolean) =>
-        changeTogether((history, at) => edited(history, doc => make(doc, at), live)),
+      editAll: (make: (doc: MontageDoc, index: number) => MontageDoc, live?: boolean) => {
+        going = Boolean(live);
+        changeTogether((history, at) => edited(history, doc => make(doc, at), live));
+      },
       snapshot: () => ref.current.histories.map(history => history.now)
     };
   }, [commit]);

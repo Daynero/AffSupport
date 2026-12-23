@@ -56,7 +56,9 @@ export const INSERTS_RUN_ERROR_CODES = [
   'INSERTS_CLIPS_EXPIRED',
   'INSERTS_HOOK_TOO_SHORT',
   'INSERTS_PLACEMENT_PAST_END',
-  'INSERTS_RENDER_FAILED'
+  'INSERTS_RENDER_FAILED',
+  /** No room left on this computer's disk, wherever in the export it ran out. */
+  'INSERTS_DISK_FULL'
 ] as const;
 export type InsertsRunErrorCode = (typeof INSERTS_RUN_ERROR_CODES)[number];
 

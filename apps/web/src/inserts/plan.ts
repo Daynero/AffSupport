@@ -51,6 +51,7 @@ export const RUN_ERROR_KEYS: Record<string, TranslationKey> = {
   INSERTS_HOOK_TOO_SHORT: 'insertsErrorHookShort',
   INSERTS_PLACEMENT_PAST_END: 'insertsErrorPastEnd',
   INSERTS_RENDER_FAILED: 'insertsErrorRender',
+  INSERTS_DISK_FULL: 'insertsErrorDiskFull',
   INSERTS_DESTINATION_MISSING: 'insertsDestinationMissing',
   AGENT_UPDATE_REQUIRED: 'insertsAgentUpdate'
 };

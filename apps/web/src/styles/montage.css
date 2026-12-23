@@ -104,6 +104,15 @@
   justify-content: flex-end;
 }
 
+.montage-bar-variations {
+  display: grid;
+}
+
+/* A tab that goes leaves its copy in here, and is carried with the rest. */
+.montage-bar-variations > .ui-segmented {
+  position: relative;
+}
+
 .montage-name {
   overflow: hidden;
   min-width: 0;
@@ -150,10 +159,11 @@
 
 /* ---- The panel on the left ----------------------------------------------------- */
 
+/* The foot's room is kept while it has nothing to say: what scrolls over it never jumps. */
 .montage-panel {
   grid-area: panel;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) minmax(var(--montage-foot-height), auto);
 }
 
 /* As tall as the head of the right column, so the two columns start on one line. */
@@ -186,14 +196,24 @@
   min-height: var(--montage-foot-height);
   padding: var(--space-2) var(--space-3);
   border-top: 1px solid var(--color-neutral-border);
+  /* On its way to a lower edge it passes over what scrolls. */
+  background: var(--color-neutral-surface);
 }
 
 /* What the foot says, and the variations' tabs, come in where they stay. An animation and not a
    transition: the parts keep the transitions they have of their own. */
+.montage-panel-foot,
 .montage-panel-foot > *,
-.montage-bar > .ui-segmented,
-.montage-bar > .ui-segmented > button {
+.montage-bar-variations > .ui-segmented,
+.montage-bar-variations > .ui-segmented > button {
   animation: montage-part-arrive var(--motion-base) var(--ease-fade) backwards;
+}
+/* What goes is a copy (`leaveCopy`), out sooner than the next thing is in. */
+.montage-panel-foot.is-leaving,
+.montage-bar-variations > .ui-segmented.is-leaving,
+.montage-bar-variations > .ui-segmented > button.is-leaving {
+  margin: 0;
+  animation: ui-fade-out var(--motion-fast) var(--ease-fade) both;
 }
 @keyframes montage-part-arrive {
   from {
@@ -1441,7 +1461,7 @@
     overflow-x: auto;
   }
 
-  .montage-bar > .ui-segmented {
+  .montage-bar-variations > .ui-segmented {
     margin-top: var(--space-1-5);
   }
 

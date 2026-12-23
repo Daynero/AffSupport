@@ -19,7 +19,7 @@ import {
   type InsertZoom
 } from '@video-compressor/shared';
 import { ChevronRight, Film, Folder, Pencil, Plus, Replace, X } from 'lucide-react';
-import { useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import {
   Button,
@@ -35,6 +35,10 @@ import {
 } from '../components/ui/index';
 import { montageAddKey, reinsertFoundKey, useI18n, type TranslationKey } from '../i18n';
 import { useAiWithheld } from '../credits/access';
+import { useCellsVisible } from '../credits/useCellsVisible';
+import { crossfadePart, leaveCopy } from '../lib/auto-crossfade';
+import { BeforeChange } from '../lib/before-change';
+import { moveFromPlaces, rememberPlaces } from '../lib/layout-move';
 import { PaidButton } from '../studio/ai/PaidButton';
 import { useFacts, useTile } from '../studio/media/hooks';
 import { MenuValue, PanelValue, SettingRow } from '../studio/montage/settings';
@@ -161,15 +165,42 @@ export interface RecipeFootProps extends RecipeFootInput {
   agent: ReactNode;
 }
 
+/**
+ * The foot's box, and how it changes: what it said dissolves into what it says now, a taller or
+ * shorter foot travels to its new edge, and one with nothing left to say fades where it stood.
+ */
+function Foot({ shows, children }: { shows: string | null; children?: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const change = () => {
+    if (shows === null) return leaveCopy(box.current, 'is-leaving');
+    rememberPlaces(box.current?.parentElement, '.montage-panel-foot, .montage-panel-foot > *');
+    crossfadePart(box.current, { keep: true, brief: true });
+  };
+  useLayoutEffect(() => {
+    moveFromPlaces(box.current?.parentElement);
+  }, [shows]);
+  return (
+    <>
+      <BeforeChange of={shows} run={change} />
+      {shows !== null && (
+        <div ref={box} className="montage-panel-foot">
+          {children}
+        </div>
+      )}
+    </>
+  );
+}
+
 export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
   const { t, language } = useI18n();
   const withheld = useAiWithheld();
+  const cells = useCellsVisible();
   const foot = recipeFoot(input);
-  if (!foot) return null;
+  if (!foot) return <Foot shows={null} />;
   const { error, retry } = foot;
   // Without a bought space the montage is made by hand: composing it is the AI's.
   const body = withheld && foot.body?.kind === 'compose' ? null : foot.body;
-  if (!body && !error) return null;
+  if (!body && !error) return <Foot shows={null} />;
   const { plan, reading, finding } = input;
   // One cross for one line: it stops all that the line stands for.
   const stop = () => {
@@ -177,8 +208,10 @@ export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
     if (body.search) finding?.cancel();
     if (reading.voice === 'running' || reading.clips === 'running') reading.cancel();
   };
+  // Not the share read so far: its bar moves by itself.
+  const shows = JSON.stringify([body && { ...body, fraction: null }, error, retry, cells]);
   return (
-    <div className="montage-panel-foot">
+    <Foot shows={shows}>
       {error && (
         <p className="montage-foot-error" role="alert">
           {error}
@@ -244,7 +277,7 @@ export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
         />
       )}
       {body?.kind === 'problem' && <p className="montage-muted">{t(body.text)}</p>}
-    </div>
+    </Foot>
   );
 }
 

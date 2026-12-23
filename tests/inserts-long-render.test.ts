@@ -230,6 +230,16 @@ describe('the runs of a long video', () => {
     ]);
   });
 
+  it('does not make the pieces again when only the join has failed', async () => {
+    const run = vi
+      .fn<typeof runTool>()
+      .mockImplementation(async (_command, args) =>
+        args.at(-1) === '/v/out.mp4' ? { ...ok, code: 1, stderr: 'boom' } : ok
+      );
+    expect((await encodeInserts(long, job, dir, true, run)).code).toBe(1);
+    expect(run).toHaveBeenCalledTimes(4);
+  });
+
   it('runs nothing more after a stop', async () => {
     const controller = new AbortController();
     const run = vi.fn<typeof runTool>().mockImplementation(async () => {

@@ -91,11 +91,14 @@ describe('inserts run contract', () => {
   it('is an agent capability and a tool a space may run', () => {
     expect(INSERTS_TOOL_CONTRACT_VERSION).toBe(AGENT_TOOL_CONTRACTS.inserts);
     expect(insertsExportSupported(AGENT_TOOL_CONTRACTS)).toBe(true);
+    // Revision 1 cannot read the packed caption frames the page sends now.
+    expect(insertsExportSupported({ inserts: 1 })).toBe(false);
     expect(insertsExportSupported({ compressor: 3 })).toBe(false);
     expect(insertsExportSupported(null)).toBe(false);
+    // The space's own least revision: what the page and the agent say to each other passes it by.
     expect(PROCESS_TOOL_RULES.inserts).toEqual({
       categories: ['video'],
-      contractVersion: INSERTS_TOOL_CONTRACT_VERSION,
+      contractVersion: 1,
       outputMimeType: 'video/mp4'
     });
   });
@@ -573,6 +576,43 @@ describe('createInsertsDelegate', () => {
     await expect(delegate(input(options({ captionsId: 'a'.repeat(32) })))).rejects.toThrow(
       'INSERTS_CAPTIONS_EXPIRED'
     );
+  });
+
+  it("tells a full disk from a failed render, without FFmpeg's own words", async () => {
+    const { workspace, downloadSource, input } = await setup();
+    const full = async () => ({
+      ok: false,
+      result: { stderr: '/Users/x/out.mp4: No space left on device' } as never,
+      elapsedMs: 1
+    });
+    const delegate = createInsertsDelegate({
+      transfer: { downloadSource } as never,
+      captions: new InsertsCaptionsStore(),
+      probe: async () => video(10),
+      render: full
+    });
+    await expect(delegate(input(options()))).rejects.toThrow(/^INSERTS_DISK_FULL$/u);
+
+    // The video made on this computer says the same beside the code an older page reads.
+    const local = new LocalMovieExports({
+      actor: () => 'actor',
+      saved: new SavedMovies(path.join(workspace, 'studio-movies.json')),
+      ownFolder: async () => workspace,
+      transfer: { downloadSource },
+      render: delegate
+    });
+    const id = 'a'.repeat(36);
+    local.start(id, {
+      source: { contentKey: 'voice', ...clip('a').transfer },
+      options: options(),
+      name: 'Відео.mp4'
+    });
+    await vi.waitFor(() => expect(local.busy()).toBe(false));
+    expect(local.status(id)).toEqual({
+      state: 'failed',
+      code: 'render',
+      reason: 'INSERTS_DISK_FULL'
+    });
   });
 
   it('says that the permits ran out, not that the person may not', async () => {

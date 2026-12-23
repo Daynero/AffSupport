@@ -5750,7 +5750,9 @@ export const en = {
   aiRejectedPlain: 'The AI’s answer didn’t fit. Try again.',
   aiPriceChangedPlain: 'Something was recalculated. Press it again.',
   aiMonthExhausted: 'The monthly AI budget is used up. Ask the admin.',
-  aiPriceChanged: 'The price changed. Check it and send again.',
+  aiPriceChanged: 'The price changed. Check it and press again.',
+  insertsPriceMoved:
+    'The folders or the words changed, so this is a new montage. The new price is on the button; nothing was charged.',
   aiClientUpgrade: 'Reload the page to continue.',
   assistantDisabled: 'The assistant is not enabled in this space yet.',
   assistantForbidden: 'You cannot edit launches in this space.',
@@ -6375,6 +6377,7 @@ export const en = {
     'The clips took too long to download. Press Export again: it will go on from here.',
   insertsErrorPastEnd: 'An insert runs past the end of the video. Move it and export again.',
   insertsErrorRender: 'The render failed on this computer.',
+  insertsErrorDiskFull: 'The disk is full. Free up some space and press Export again.',
   insertsErrorAnalyze: 'Could not read the main video on this computer.',
   // 087 — the Studio's home and its montage editor.
   studioHomeEmpty: 'Your projects will be here',

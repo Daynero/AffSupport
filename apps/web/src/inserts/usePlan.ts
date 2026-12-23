@@ -24,6 +24,7 @@ import {
   type InsertsAnswer
 } from '@video-compressor/shared';
 import { TeamApiError } from '../api/team';
+import { useI18n } from '../i18n';
 import { useMissingCredits, usePaidStep } from '../studio/ai/usePaidStep';
 import { insertClipOf } from '../studio/montage/document';
 import type { MontageDoc } from '../studio/montage/types';
@@ -63,7 +64,8 @@ export function usePlan(options: PlanOptions): PlanModel {
   const { setup, reading, composed, found = null } = options;
   const replacing = options.mode === REINSERT_TOOL;
   const [flow] = useState(() => options.flow ?? crypto.randomUUID());
-  const { running, error, run: pay } = usePaidStep('plan', flow);
+  const { t } = useI18n();
+  const { running, error: failure, run: pay } = usePaidStep('plan', flow);
 
   const { analysis } = reading;
   const { clips } = reading.library;
@@ -85,6 +87,9 @@ export function usePlan(options: PlanOptions): PlanModel {
         ? adding * INSERTS_VARIATION_PRICE
         : insertsJobPrice(analysis.durationMs, variations);
   const missing = useMissingCredits(price);
+  // Said about the recipe that price is for: with the recipe changed there is nothing to say.
+  const [moved, setMoved] = useState<string | null>(null);
+  const error = moved === null ? failure : moved === counting ? t('insertsPriceMoved') : null;
 
   const longestFillMs = useMemo(
     // Until the clips are read the lane says what it would with clips of any length.
@@ -168,7 +173,10 @@ export function usePlan(options: PlanOptions): PlanModel {
       },
       // Another video was chosen while this ran: its montage is not this one's.
       stands: () => live.current.setup.voice?.id === asked.voice?.id,
-      repriced: now => setCounted({ of, price: now }),
+      repriced: now => {
+        setCounted({ of, price: now });
+        setMoved(of);
+      },
       done: answer => {
         const { scope, setup: now, reading: latest, montage, onComposed } = live.current;
         const current = montage.snapshot();
@@ -197,7 +205,9 @@ export function usePlan(options: PlanOptions): PlanModel {
     });
     // The transcript goes into the space now that the person has chosen to go on; a failure of
     // that is its own small note, never this montage's.
-    if (started) press.saveTranscript();
+    if (!started) return;
+    setMoved(null);
+    press.saveTranscript();
   }, [pay, replacing]);
 
   return { state, problem, price, adding, missing, error, run, places };

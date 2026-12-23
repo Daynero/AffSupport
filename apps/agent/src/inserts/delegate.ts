@@ -48,6 +48,12 @@ export class InsertsRunError extends Error {
   }
 }
 
+/** The system's own word for it, or FFmpeg's in what it wrote; neither leaves the agent. */
+export function isDiskFull(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException | null)?.code === 'ENOSPC';
+}
+const DISK_FULL_OUTPUT = /no space left on device/iu;
+
 export function createInsertsDelegate(deps: InsertsDelegateDependencies): TeamProcessDelegate {
   const probe = deps.probe ?? probeMedia;
   const render = deps.render ?? renderInsertsVariation;
@@ -105,7 +111,12 @@ export function createInsertsDelegate(deps: InsertsDelegateDependencies): TeamPr
         onProgress: fraction => input.onProgress(DOWNLOAD_SHARE + fraction * (100 - DOWNLOAD_SHARE))
       });
       input.signal.throwIfAborted();
-      if (!result.ok) throw new InsertsRunError('INSERTS_RENDER_FAILED');
+      if (!result.ok)
+        throw new InsertsRunError(
+          DISK_FULL_OUTPUT.test(result.result.stderr)
+            ? 'INSERTS_DISK_FULL'
+            : 'INSERTS_RENDER_FAILED'
+        );
       const output = await stat(request.outputPath);
       return {
         file: request.outputPath,
@@ -115,6 +126,7 @@ export function createInsertsDelegate(deps: InsertsDelegateDependencies): TeamPr
       };
     } catch (error) {
       await finished();
+      if (isDiskFull(error)) throw new InsertsRunError('INSERTS_DISK_FULL');
       throw error;
     }
   };

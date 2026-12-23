@@ -26,7 +26,14 @@ import { Inspector, inspectorShows } from '../apps/web/src/studio/montage/Inspec
 import { MontageFrame } from '../apps/web/src/studio/montage/MontageFrame';
 import type { MontageContext } from '../apps/web/src/studio/montage/document';
 import type { ClipFacts, MediaLibrary, MontageDoc } from '../apps/web/src/studio/montage/types';
+import { MontageBar } from '../apps/web/src/studio/montage/MontageBar';
 import { primeCellsVisible } from '../apps/web/src/credits/access';
+
+const motion = vi.hoisted(() => ({ leaveCopy: vi.fn(), crossfadePart: vi.fn() }));
+vi.mock('../apps/web/src/lib/auto-crossfade', async original => ({
+  ...(await original<object>()),
+  ...motion
+}));
 
 /*
  * The editor's panels (087): what the foot of the recipe says in each state, that one gesture
@@ -1013,6 +1020,30 @@ describe('RecipeFoot', () => {
     expect(screen.getByRole('button', { name: 'Compose' })).toBeTruthy();
   });
 
+  it('dissolves a new price in place, and leaves a copy when nothing is left to say', () => {
+    const at = (over: Partial<PlanModel>) => (
+      <RecipeFoot
+        agent={null}
+        recipe={recipe()}
+        reading={reading()}
+        plan={plan(over)}
+        made={false}
+      />
+    );
+    motion.leaveCopy.mockClear();
+    motion.crossfadePart.mockClear();
+    const { container, rerender } = render(at({ price: 4 }));
+    const box = container.firstChild;
+    rerender(at({ price: 4 }));
+    expect(motion.crossfadePart).not.toHaveBeenCalled();
+    rerender(at({ price: 5 }));
+    expect(motion.crossfadePart.mock.calls.map(([node]) => node)).toEqual([box]);
+    expect(motion.leaveCopy).not.toHaveBeenCalled();
+    rerender(at({ state: 'fresh' }));
+    expect(motion.leaveCopy.mock.calls).toEqual([[box, 'is-leaving']]);
+    expect(container.firstChild).toBeNull();
+  });
+
   it('lets the reading be tried again from its error, and stopped while it runs', () => {
     const retry = vi.fn();
     const cancel = vi.fn();
@@ -1023,5 +1054,37 @@ describe('RecipeFoot', () => {
     draw({ reading: reading({ voice: 'running', step: 'clips', fraction: 0.4, cancel } as never) });
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(cancel).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('MontageBar', () => {
+  it('leaves a copy of the variation that goes, and of them all when one is left', () => {
+    const at = (variations: number) => (
+      <MontageBar
+        name="Montage"
+        onRename={vi.fn()}
+        onBack={vi.fn()}
+        variations={variations}
+        index={0}
+        onVariation={vi.fn()}
+        unsaved={false}
+        onSave={vi.fn()}
+        exportSlot={null}
+      />
+    );
+    motion.leaveCopy.mockClear();
+    const { container, rerender } = render(at(3));
+    const tabs = container.querySelector('.ui-segmented')!;
+    const last = tabs.lastElementChild;
+    rerender(at(2));
+    expect(motion.leaveCopy.mock.calls).toEqual([[last, 'is-leaving']]);
+    expect(container.querySelector('.ui-segmented')).toBe(tabs);
+    rerender(at(1));
+    expect(motion.leaveCopy).toHaveBeenLastCalledWith(tabs, 'is-leaving');
+    // Words give way to numbers: the row changes whole, not letter by letter.
+    rerender(at(4));
+    const words = container.querySelector('.ui-segmented');
+    rerender(at(5));
+    expect(motion.leaveCopy).toHaveBeenLastCalledWith(words, 'is-leaving');
   });
 });
