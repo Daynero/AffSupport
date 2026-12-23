@@ -1110,6 +1110,8 @@ export const en = {
   launchesRetentionVideo: 'The catalog and restitched video will remain in the workspace.',
   launchesSuppress: 'Do not show again',
   launchesUnsaved: 'There are unsaved changes. Discard them?',
+  launchesExitUnsaved: 'Changes to this launch are not saved',
+  launchesExitWithoutSaving: 'Leave without saving',
   launchesEmpty: 'No launches yet',
   launchesOneFile: 'Choose one video or image',
   launchCreativeAdd: 'Add',

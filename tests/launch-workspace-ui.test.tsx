@@ -1221,6 +1221,43 @@ it('keeps the current result when a restored historical material is unavailable'
   expect(await screen.findByText(currentPreview.value.advertisingUrl)).toBeTruthy();
 });
 
+it('does not drop unsaved settings on a second press elsewhere, and names both ways on', async () => {
+  const { TeamApiError } = await import('../apps/web/src/api/team');
+  const { navigateTo } = await import('../apps/web/src/lib/navigation');
+  const { buildTeamRoute } = await import('../apps/web/src/team/routes');
+  seams.edit = true;
+  const address = (launchId: string | null) =>
+    buildTeamRoute({
+      spaceId: TEAM,
+      section: 'launches',
+      query: { ...query, launchId, launchTab: null }
+    });
+  const here = address(LAUNCH);
+  const there = address(null);
+  window.history.replaceState({}, '', here);
+  seams.save.mockRejectedValue(new TeamApiError('BACKEND_UNREACHABLE', false));
+  seams.saveWorkingCopy.mockRejectedValue(new TeamApiError('BACKEND_UNREACHABLE', false));
+  const at = () => window.location.pathname + window.location.search;
+  try {
+    render(<LaunchSpace teamId={TEAM} query={query} />);
+    const age = await screen.findByRole('button', { name: 'Age 50' });
+    await waitFor(() => expect(age).toHaveProperty('disabled', false));
+    fireEvent.click(age);
+    act(() => navigateTo(there));
+    expect(await screen.findByText('Changes to this launch are not saved')).toBeTruthy();
+    const tries = seams.saveWorkingCopy.mock.calls.length;
+    act(() => navigateTo(there));
+    await waitFor(() => expect(seams.saveWorkingCopy.mock.calls.length).toBe(tries + 1));
+    expect(await screen.findByText('Changes to this launch are not saved')).toBeTruthy();
+    expect(at()).toBe(here);
+    expect(screen.getByText('Age: 50')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Leave without saving' }));
+    await waitFor(() => expect(at()).toBe(there));
+  } finally {
+    window.history.replaceState({}, '', '/');
+  }
+});
+
 it('keeps unsaved edits and the current result when a save before historical restore keeps conflicting', async () => {
   const { TeamApiError } = await import('../apps/web/src/api/team');
   seams.edit = true;

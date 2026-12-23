@@ -1106,6 +1106,8 @@ export const uk: Record<keyof typeof en, string> = {
   launchesRetentionVideo: 'Каталог і перезашите відео залишаться у просторі.',
   launchesSuppress: 'Не показувати знову',
   launchesUnsaved: 'Є незбережені зміни. Відкинути їх?',
+  launchesExitUnsaved: 'Зміни в запуску не збережено',
+  launchesExitWithoutSaving: 'Вийти без збереження',
   launchesEmpty: 'Запусків ще немає',
   launchesOneFile: 'Оберіть одне відео або зображення',
   launchCreativeAdd: 'Додати',

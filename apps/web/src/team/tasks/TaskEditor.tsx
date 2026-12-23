@@ -59,7 +59,8 @@ import {
   dropUnsentTaskEdit,
   keepUnsentTaskEdit,
   unsentEditIsStale,
-  unsentTaskEdit
+  unsentTaskEdit,
+  type UnsentTaskEdit
 } from './unsentTaskEdits';
 import { TaskStatusControl } from './TaskStatusControl';
 import { TaskAgentTagsEditor, type TaskAgentTagsClient } from './TaskAgentTags';
@@ -1178,8 +1179,20 @@ export function TaskEditor({
     unsent && unsentEditIsStale(unsent, initialTask) ? unsent.base.updatedAt : null
   );
 
+  /* What the last write was made over. A read that lands behind a refused write must not pass
+     for the version the text was typed over, or the text would go over somebody else's. */
+  const sentOver = useRef<Pick<UnsentTaskEdit, 'base' | 'behind'>>(unsent ?? { base: initialTask });
+
   const autosave = useTaskAutosave({
     write: async patch => {
+      if (!restoredOver.current) {
+        const known = confirmedTask.current;
+        const updatedAt = versionRef.current;
+        sentOver.current = {
+          base: { ...known, updatedAt },
+          behind: known.updatedAt !== updatedAt
+        };
+      }
       const response = await client.updateTask(teamId, task.id, {
         ...patch,
         expectedUpdatedAt: restoredOver.current ?? versionRef.current
@@ -1202,8 +1215,8 @@ export function TaskEditor({
     },
     onEdit,
     onLost: patch => {
-      const base = confirmedTask.current;
-      keepUnsentTaskEdit(base, patch);
+      const { base, behind } = sentOver.current;
+      keepUnsentTaskEdit({ base, behind, patch });
       push({
         tone: 'error',
         sticky: true,

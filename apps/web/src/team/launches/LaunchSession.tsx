@@ -361,6 +361,10 @@ export function LaunchSession({
   const exitInFlight = useRef(false);
   /** The last save on the way out failed: the next close leaves anyway. */
   const exitFailed = useRef(false);
+  /** The same, on screen: what is unsaved is named, with the two ways on from it. */
+  const [exitHeld, setExitHeld] = useState(false);
+  /** Leaving without the unsaved edits was chosen, so nothing stands in the way of it. */
+  const leavingUnsaved = useRef(false);
   const workingRef = useRef(false);
   const [uploading, setUploading] = useState(false);
   const requestExitRef = useRef<(leave: () => void) => void>(() => {});
@@ -386,6 +390,8 @@ export function LaunchSession({
   // A new edit after a failed save on the way out is saved again before the dialog goes.
   useEffect(() => {
     exitFailed.current = false;
+    leavingUnsaved.current = false;
+    setExitHeld(false);
   }, [draft.config, manual.overrides]);
   const defaultsObservation = useRef<ReturnType<typeof observeLaunchDefaults> | null>(null);
   useEffect(() => () => defaultsObservation.current?.finish('cancelled'), []);
@@ -725,16 +731,7 @@ export function LaunchSession({
         waitForUpload(() => navigateTo(path, replace, animate));
         return;
       }
-      // The save on the way out failed and said so: like the close button, the next press goes.
-      if (
-        import.meta.env.VITE_SIDE_PANEL &&
-        leavingSection &&
-        exitFailed.current &&
-        !autosaving &&
-        !exitInFlight.current &&
-        !workingRef.current
-      )
-        return;
+      if (leavingSection && leavingUnsaved.current) return;
       if (
         leavingSection &&
         (draft.isDirty() || manual.isDirty() || autosaving || exitInFlight.current)
@@ -1102,6 +1099,7 @@ export function LaunchSession({
       const previousError = autosaveError.current;
       if (previousError) setError(current => (current === previousError ? null : current));
       autosaveError.current = null;
+      setExitHeld(false);
       ownSavedId.current = result.id;
       // A save rebased onto a newer launch sent the merged settings, not the first request's.
       const config = result.config ?? request.config;
@@ -1493,6 +1491,7 @@ export function LaunchSession({
       return;
     }
     exitInFlight.current = true;
+    setExitHeld(false);
     void run(async () => {
       try {
         await saveForExit();
@@ -1500,6 +1499,7 @@ export function LaunchSession({
         // Closing is never held hostage by a save: the error is shown, and the next close
         // goes (1.8.2, owner: «an error will not let me close»).
         exitFailed.current = true;
+        if (inputAuthority.current.mounted) setExitHeld(true);
         throw error;
       }
       exitInFlight.current = false;
@@ -1539,6 +1539,15 @@ export function LaunchSession({
     }
   };
   exitAction.current = saveAndLeave;
+  // The press that was held back came from the list: what holds it is brought into view.
+  // An autosave that goes on failing holds it just the same, and tries again by itself.
+  const exitNamed =
+    exitHeld ||
+    (pendingExit !== null && autosaving && error !== null && error === autosaveError.current);
+  const exitNotice = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (exitNamed) exitNotice.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [exitNamed]);
   /**
    * Every way out — the close button, a click beside the dialog, Escape — keeps the
    * launch: unsaved edits are saved before the dialog goes. A creative still uploading
@@ -1550,6 +1559,7 @@ export function LaunchSession({
       return;
     }
     if (exitFailed.current && !exitInFlight.current && !workingRef.current) {
+      leavingUnsaved.current = true;
       leave();
       return;
     }
@@ -2049,7 +2059,42 @@ export function LaunchSession({
           {t('retry')}
         </Button>
       )}
-      {error && !showProgress && !detail?.generation?.errorCode && (
+      {exitNamed && (
+        <div ref={exitNotice}>
+          <Alert
+            color="error"
+            live="alert"
+            title={t('launchesExitUnsaved')}
+            action={
+              <>
+                <Button
+                  size="sm"
+                  color="error"
+                  variant="ghost"
+                  onClick={() => {
+                    leavingUnsaved.current = true;
+                    followExit.current();
+                  }}
+                >
+                  {t('launchesExitWithoutSaving')}
+                </Button>
+                {exitHeld && (
+                  <Button
+                    size="sm"
+                    color="neutral"
+                    onClick={() => exitAction.current(() => followExit.current())}
+                  >
+                    {t('retry')}
+                  </Button>
+                )}
+              </>
+            }
+          >
+            {requestErrorDefinitive ? error : null}
+          </Alert>
+        </div>
+      )}
+      {error && !exitNamed && !showProgress && !detail?.generation?.errorCode && (
         // A refusal of the whole launch reads as an alert, not as a line of body text above
         // the form (next QA 2026-11-21); the field it is about is marked in the editor.
         <Alert color="error" live="alert">

@@ -411,7 +411,8 @@ export function TaskSpace({
   /** Nothing was given to it here, and its row on the board says the same: another member writes too. */
   const isEmptyDraft = ({ id, touched: given, made }: NonNullable<typeof draft.current>) => {
     if (given) return false;
-    const row = tasks.tasks.find(task => task.id === id);
+    // Among all of them: a filter that hides the draft says nothing about what is in it.
+    const row = tasks.allTasks.find(task => task.id === id);
     if (!row) return true;
     return (
       row.attachmentCount === made.attachmentCount &&

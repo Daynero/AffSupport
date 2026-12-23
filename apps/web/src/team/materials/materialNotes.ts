@@ -2,6 +2,7 @@ import { withReadDeadline } from '../readCoordinator';
 import { useEffect, useState } from 'react';
 import { teamApi } from '../../api/team';
 import {
+  privateCacheActor,
   privateCacheEpoch,
   privateClientId,
   privateCacheSuperseded,
@@ -39,6 +40,17 @@ function put(key: string, entry: Entry) {
   }
   listeners.get(key)?.forEach(listener => listener());
 }
+/** Words typed into a note and not saved yet: another file may be chosen before they are. */
+const drafts = new Map<string, string>();
+const draftKey = (teamId: string, materialId: string) =>
+  JSON.stringify([privateCacheActor(), teamId, materialId]);
+export const noteDraft = (teamId: string, materialId: string): string | undefined =>
+  drafts.get(draftKey(teamId, materialId));
+export function keepNoteDraft(teamId: string, materialId: string, text: string | null): void {
+  if (text === null) drafts.delete(draftKey(teamId, materialId));
+  else drafts.set(draftKey(teamId, materialId), text);
+}
+
 export function saveMaterialNote(
   teamId: string,
   materialId: string,

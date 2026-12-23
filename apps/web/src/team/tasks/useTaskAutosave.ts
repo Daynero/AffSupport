@@ -273,7 +273,12 @@ export function useTaskAutosave({
       if (retryTimer.current !== null) window.clearTimeout(retryTimer.current);
       const held = pending.current;
       pending.current = null;
-      if (blocked.current) return;
+      // Left with the two versions still side by side: nothing is sent over the other person's.
+      if (blocked.current) {
+        const typed = { ...refused.current, ...held };
+        if (Object.keys(typed).length) lostRef.current?.(typed);
+        return;
+      }
       // A write that failed gets its last chance here, with whatever was typed after it.
       const last = failed.current ? { ...refused.current, ...held } : held;
       if (!last || !Object.keys(last).length) return;

@@ -189,6 +189,21 @@ it('gives back what was typed when a task whose write failed is opened again', a
   expect(updateTask).toHaveBeenCalledOnce();
 });
 
+it('keeps what was typed when the task is left with two versions side by side', async () => {
+  const updateTask = vi.fn().mockRejectedValue({ code: 'SOURCE_CHANGED' });
+  board(client({ updateTask }));
+  await screen.findByText('Task c');
+  fireEvent.click(card('c'));
+  await waitFor(() => expect(title()).toBe('Task c'));
+  fireEvent.change(document.querySelector('#team-task-title')!, { target: { value: 'Mine' } });
+  fireEvent.blur(document.querySelector('#team-task-title')!);
+  expect(await screen.findByRole('button', { name: /mine/i })).toBeTruthy();
+  fireEvent.click(card('b'));
+  expect(await screen.findByText('Changes to “Mine” were not saved.')).toBeTruthy();
+  // Left, not decided: nothing went over the other person's version.
+  expect(updateTask).toHaveBeenCalledOnce();
+});
+
 it('does not put restored text over what somebody else wrote since', () => {
   const base = task('a');
   const edit = { base, patch: { title: 'Mine' } };
@@ -196,6 +211,9 @@ it('does not put restored text over what somebody else wrote since', () => {
   expect(unsentEditIsStale(edit, { ...base, status: 'done' })).toBe(false);
   expect(unsentEditIsStale(edit, { ...base, title: 'Mine' })).toBe(false);
   expect(unsentEditIsStale(edit, { ...base, title: 'Theirs' })).toBe(true);
+  // A newer task was read before it was left: what changed in between is not known.
+  expect(unsentEditIsStale({ ...edit, behind: true }, base)).toBe(false);
+  expect(unsentEditIsStale({ ...edit, behind: true }, { ...base, updatedAt: 'later' })).toBe(true);
 });
 
 it('keeps the order when a task is left with one write on its way and more typed', async () => {
