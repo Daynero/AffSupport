@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
 
 type ScrollTarget = HTMLElement | Window;
 
-function scrollTarget(element: HTMLElement): ScrollTarget {
+export function scrollTarget(element: HTMLElement): ScrollTarget {
   for (let parent = element.parentElement; parent; parent = parent.parentElement) {
     const overflow = window.getComputedStyle(parent).overflowY;
     if (/(auto|scroll)/.test(overflow) && parent.scrollHeight > parent.clientHeight) return parent;
@@ -10,11 +10,11 @@ function scrollTarget(element: HTMLElement): ScrollTarget {
   return window;
 }
 
-function viewportTop(target: ScrollTarget): number {
+export function viewportTop(target: ScrollTarget): number {
   return target === window ? 0 : (target as HTMLElement).getBoundingClientRect().top;
 }
 
-function shiftScroll(target: ScrollTarget, delta: number): void {
+export function shiftScroll(target: ScrollTarget, delta: number): void {
   if (target === window) window.scrollBy(0, delta);
   else (target as HTMLElement).scrollTop += delta;
 }

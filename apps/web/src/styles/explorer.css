@@ -2323,3 +2323,64 @@
 .team-explorer-content-keys:focus-visible:has([aria-selected='true']) {
   outline: none;
 }
+
+/* --- The shared side panel beside the files ------------------------------------------------- */
+
+/* The panel is a column of its own width; the tree keeps the width its edge was left at and gives
+   way only when the window has no other room. The tiles keep the size they had without the panel
+   (`--explorer-tile-kept`, measured from the space both share), so what changes is how many stand
+   in a row and nothing in the reader's eye grows or shrinks. */
+.team-explorer.has-side-panel {
+  --side-panel-top: calc(
+    var(--topbar-h, 62px) + var(--explorer-header-height, 0px) + var(--space-3)
+  );
+  grid-template-columns:
+    minmax(200px, var(--explorer-tree-width, 280px)) minmax(0, 1fr)
+    auto;
+}
+.team-explorer > .ui-side-panel {
+  grid-column: 3;
+  grid-row: 2;
+}
+@media (width > 768px) {
+  .team-explorer.has-side-panel .team-explorer-grid {
+    grid-template-columns: repeat(auto-fill, min(100%, var(--explorer-tile-kept, 184px)));
+  }
+  .team-explorer.has-side-panel .team-explorer-folders {
+    grid-template-columns: repeat(
+      auto-fill,
+      min(100%, var(--explorer-folder-kept, var(--folder-tile-min)))
+    );
+  }
+}
+/* With the tree in its drawer the files and the panel are the two columns there are. */
+.team-explorer.has-side-panel.has-tree-drawer {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.team-explorer.has-side-panel.has-tree-drawer > .team-explorer-header {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+.team-explorer.has-side-panel.has-tree-drawer > .team-explorer-main {
+  grid-column: 1;
+  grid-row: 2;
+}
+.team-explorer.has-side-panel.has-tree-drawer > .ui-side-panel {
+  grid-column: 2;
+}
+@media (max-width: 768px) {
+  .team-explorer.has-side-panel.has-tree-drawer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* In the panel the card is its content: the frame, the scroll and the arrival are the panel's. */
+.ui-side-panel .team-explorer-pane {
+  position: static;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  overflow: visible;
+  animation: none;
+}

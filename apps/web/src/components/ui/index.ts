@@ -120,6 +120,12 @@ export type { HexGlyphName, HexGlyphProps, HexGlyphTone } from './HexGlyph';
 export { Splitter } from './Splitter';
 export type { SplitterProps } from './Splitter';
 
+/* The panel beside a list, and the width a person gave it. */
+export { SidePanel, useInsideSidePanel } from './SidePanel';
+export type { SidePanelProps } from './SidePanel';
+export { SIDE_PANEL_WIDTH, useInnerWidth, useSidePanelWidth } from './useSidePanelWidth';
+export type { SidePanelSize } from './useSidePanelWidth';
+
 export { Breadcrumb, Link, Pagination, Tabs, Toolbar } from './Navigation';
 /* A row of actions that gives up words before room, measured rather than guessed (070 T034). */
 export { useCompactToolbar, useToolbarStages } from './useCompactToolbar';

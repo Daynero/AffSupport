@@ -31,6 +31,8 @@ export type SplitterProps = {
   onChange: (value: number) => void;
   /** Called once when a drag or a key press is over, with the value it ended on. */
   onChangeEnd?: (value: number) => void;
+  /** A double click on the edge: back to the usual size. */
+  onReset?: () => void;
   /** What the edge resizes, for a reader: "Folder tree width". */
   label: string;
   /**
@@ -53,6 +55,7 @@ export function Splitter({
   max,
   onChange,
   onChangeEnd,
+  onReset,
   label,
   orientation = 'vertical',
   side = 'start',
@@ -129,6 +132,7 @@ export function Splitter({
         .filter(Boolean)
         .join(' ')}
       onKeyDown={onKeyDown}
+      onDoubleClick={onReset}
     />
   );
 }

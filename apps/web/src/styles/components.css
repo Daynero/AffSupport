@@ -4011,6 +4011,108 @@
 }
 
 /* ============================================================
+   SidePanel — what was pressed in a list, in full, beside the list.
+
+   It takes a column of its section and stays in the window while the list scrolls. The frame is
+   the window's height from the first file to the last, so nothing in it jumps when another row is
+   pressed: only the body scrolls. The section says where the panel sticks (`--side-panel-top`)
+   and how wide the gap before it is (`--side-panel-gap`), which is where its edge is held.
+   ============================================================ */
+.ui-side-panel {
+  --side-panel-stick: var(--side-panel-top, calc(var(--topbar-h, 62px) + var(--space-3)));
+  position: sticky;
+  top: var(--side-panel-stick);
+  z-index: calc(var(--layer-header) + 1);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: var(--side-panel-width);
+  min-width: 0;
+  height: calc(100vh - var(--side-panel-stick) - var(--space-3));
+  height: calc(100dvh - var(--side-panel-stick) - var(--space-3));
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+}
+.ui-side-panel-edge {
+  position: absolute;
+  inset-block: 0;
+  left: calc(-1 * (var(--side-panel-gap, var(--space-4)) + var(--space-2)) / 2);
+}
+/* The edge is drawn when a hand comes to it: between two cards a rule at rest is noise. */
+.ui-side-panel-edge::before {
+  background-color: transparent;
+}
+.ui-side-panel-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height-lg);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+.ui-side-panel-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-side-panel-body {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-4);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ui-side-panel-foot {
+  flex: none;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ui-side-panel {
+    animation: ui-side-panel-in var(--motion-base) var(--ease-soft-out);
+  }
+  .ui-side-panel.is-leaving {
+    animation: ui-side-panel-out var(--motion-fast) var(--ease-fade) both;
+  }
+}
+@keyframes ui-side-panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--space-6));
+  }
+}
+@keyframes ui-side-panel-out {
+  to {
+    opacity: 0;
+    transform: translateX(var(--space-6));
+  }
+}
+/* On a phone there is no room beside the list: the panel is the screen. */
+@media (max-width: 768px) {
+  .ui-side-panel {
+    position: fixed;
+    inset: 0;
+    z-index: var(--layer-overlay);
+    width: auto;
+    height: auto;
+    border: 0;
+    border-radius: 0;
+    padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+  }
+  .ui-side-panel-edge {
+    display: none;
+  }
+}
+
+/* ============================================================
    Patterns
    ============================================================ */
 .ui-selection-bar {

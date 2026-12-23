@@ -1666,6 +1666,9 @@ export const en = {
   lookingForAgent: 'Looking for Soty…',
   agentConnected: 'Soty connected',
   agentDisconnected: 'Soty disconnected',
+  agentMarkOn: 'Soty is connected',
+  agentMarkAgain: 'Soty is reconnecting',
+  agentMarkOff: 'Soty is not connected',
   // Deliberately not "Soty is not running": this page cannot tell that apart
   // from "Soty is running and the browser will not let me look", and it is the
   // second one whenever someone has the app open on another tab. Claiming the
@@ -4710,6 +4713,7 @@ export const en = {
   teamDriveChooseAnother: 'Choose another folder',
   teamExplorerTreeLabel: 'Folders',
   teamExplorerTreeWidth: 'Folder tree width',
+  sidePanelWidth: 'Panel width',
   teamExplorerRootLabel: 'All files',
   teamExplorerBreadcrumbLabel: 'Location',
   teamExplorerHistoryLabel: 'Folder navigation',
