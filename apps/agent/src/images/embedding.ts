@@ -36,7 +36,8 @@ export function freezeImageEmbedding(
         : randomFinalImageDurationSeconds(
             draft.finalDurationMode,
             random,
-            settings.customFinalDurationSeconds
+            settings.customFinalDurationSeconds,
+            draft.finalDurationRangeSeconds
           )
   };
   if (draft.endKind !== 'video') return frozen;

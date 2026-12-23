@@ -11,6 +11,7 @@ import {
   believableDetection,
   STITCH_MIN_BODY_SECONDS,
   clampStitchEndDuration,
+  drawFinalDurationSeconds,
   planStitch,
   randomFinalImageDurationSeconds,
   startImageDurationSeconds,
@@ -18,10 +19,12 @@ import {
   type ImageAsset,
   type ImageEmbeddingSettings,
   type SourceProfile,
+  type StitchFinalChoice,
   type StitchOperation,
   type StitchPlan,
   type StitchPlanFailure,
-  type StitchScreens
+  type StitchScreens,
+  type VideoAsset
 } from '@video-compressor/shared';
 import { staticEdgeScan, type StaticEdgeScan } from '../images/static-edges.js';
 import { ffprobePath } from '../ffmpeg/tools.js';
@@ -407,6 +410,10 @@ export async function inspectSource(
  * either image — the interface does, so the photo the user clicked is the photo that is used —
  * and the drawn duration is carried from the preview into the run so the promised length is
  * the produced one.
+ *
+ * `final` is the local stitcher's own choice of a final part. The library's `endKind` is not a
+ * substitute for it: a space's re-stitch passes the same library here, and draws its videos
+ * elsewhere.
  */
 export function screensFromEmbedding(
   embedding: ImageEmbeddingSettings,
@@ -414,6 +421,7 @@ export function screensFromEmbedding(
     startImageId?: string | null;
     endImageId?: string | null;
     endDurationSeconds?: number | null;
+    final?: StitchFinalChoice;
   } = {},
   random: () => number = Math.random
 ): StitchScreens {
@@ -425,18 +433,41 @@ export function screensFromEmbedding(
     return usable[Math.floor(Math.min(0.999999999, Math.max(0, random())) * usable.length)] ?? null;
   };
 
+  /** The picture chosen in the settings; one deleted or switched off since is left to chance. */
+  const chosen = (assets: readonly ImageAsset[], id: string | null | undefined) =>
+    id && !embedding.disabledImageIds.includes(id) && assets.some(asset => asset.id === id)
+      ? id
+      : undefined;
+  const pinned = <T>(asked: T | undefined, saved: T | undefined) =>
+    asked === undefined ? saved : asked;
+
   const start =
-    embedding.startEnabled === false ? null : pick(embedding.startImages, choice.startImageId);
-  const end = embedding.endEnabled === false ? null : pick(embedding.endImages, choice.endImageId);
+    embedding.startEnabled === false
+      ? null
+      : pick(
+          embedding.startImages,
+          pinned(choice.startImageId, chosen(embedding.startImages, embedding.selectedStartImageId))
+        );
+  const end =
+    embedding.endEnabled === false
+      ? null
+      : pick(
+          embedding.endImages,
+          pinned(choice.endImageId, chosen(embedding.endImages, embedding.selectedEndImageId))
+        );
+  const range = choice.final?.finalDurationRangeSeconds;
   const drawn =
     choice.endDurationSeconds ??
-    (embedding.finalDurationMode === 'custom'
-      ? embedding.customFinalDurationSeconds
-      : randomFinalImageDurationSeconds(
-          embedding.finalDurationMode,
-          random,
-          embedding.customFinalDurationSeconds
-        ));
+    (range
+      ? drawFinalDurationSeconds(range, random)
+      : embedding.finalDurationMode === 'custom'
+        ? embedding.customFinalDurationSeconds
+        : randomFinalImageDurationSeconds(
+            embedding.finalDurationMode,
+            random,
+            embedding.customFinalDurationSeconds,
+            embedding.finalDurationRangeSeconds
+          ));
 
   return {
     startImageId: start?.id ?? null,
@@ -452,8 +483,31 @@ export function screensFromEmbedding(
               customStartDurationMs: embedding.customStartDurationMs
             },
             30
-          )
+          ),
+    ...(choice.final?.endKind === 'video' && embedding.endEnabled !== false
+      ? {
+          endKind: 'video' as const,
+          endVideo: drawEndVideo(embedding, choice.final.endVideoIds ?? null, random)
+        }
+      : {})
   };
+}
+
+/**
+ * The own video one file ends with, or null for Soty's shared pool — the compressor's rule.
+ *
+ * A chosen id that has since left the library drops out of the draw rather than failing the run:
+ * the choice is remembered in the settings, and the library is edited in another tool.
+ */
+function drawEndVideo(
+  embedding: ImageEmbeddingSettings,
+  chosen: readonly string[] | null,
+  random: () => number
+): VideoAsset | null {
+  const usable = (embedding.endVideos ?? []).filter(video =>
+    chosen ? chosen.includes(video.id) : !embedding.disabledImageIds.includes(video.id)
+  );
+  return usable[Math.floor(Math.min(0.999999999, Math.max(0, random())) * usable.length)] ?? null;
 }
 
 function clamp(value: number, low: number, high: number): number {

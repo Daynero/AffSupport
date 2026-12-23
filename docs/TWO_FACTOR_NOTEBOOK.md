@@ -5,6 +5,14 @@ one press that computes the six-digit code and puts it on the clipboard. Feature
 016; the reasoning behind every choice below, and what was rejected, is in
 `specs/016-totp-notebook/research.md`.
 
+**Since 2026-12 the notebook takes no new keys.** A code for any key is read on the
+home page (`QuickCodeStrip.tsx`): the key is typed, pasted, or read from a picture of
+its QR code, it lives in that component's memory for at most five minutes, and it is
+never stored, sent, logged or put in an event. `/2fa` keeps what was saved before, in
+full working order, and offers it as a file. It has no tile; people who have saved
+keys find it in the profile menu, and an empty one sends its visitor home. The table,
+the vault and the four functions stay as they are.
+
 Personal in this version — one notebook per person, no sharing. Team-space 2FA is
 a later feature and is deliberately not half-built here.
 
@@ -16,9 +24,10 @@ a later feature and is deliberately not half-built here.
 | Table, vault link, four RPCs                       | `supabase/migrations/20260903100000_two_factor_notebook.sql` |
 | Client wrappers and row mapping                    | `apps/web/src/api/two-factor.ts`                             |
 | Page, header, sorting, selection                   | `apps/web/src/two-factor/TwoFactorPage.tsx`                  |
-| Row: reading, editing, adding, overflow menu       | `apps/web/src/two-factor/TwoFactorRow.tsx`                   |
-| The code cluster, shared by row and quick bar      | `apps/web/src/two-factor/CodeReadout.tsx`                    |
-| A code for a key that is not stored                | `apps/web/src/two-factor/QuickCode.tsx`                      |
+| Row: reading and renaming                          | `apps/web/src/two-factor/TwoFactorRow.tsx`                   |
+| The home page's line: a key in, a code out         | `apps/web/src/two-factor/QuickCodeStrip.tsx`                 |
+| QR reader, loaded with the first picture           | `apps/web/src/two-factor/qr-decode.ts`, `read-qr.ts`         |
+| Whether the menu shows the way to `/2fa`           | `apps/web/src/two-factor/saved-keys.ts`                      |
 | Clipboard helper                                   | `apps/web/src/two-factor/clipboard.ts`                       |
 | Clock check                                        | `apps/web/src/two-factor/clock-skew.ts`                      |
 | Registry entry (`runtime: 'browser'`)              | `apps/web/src/lib/tool-registry.ts`                          |
@@ -85,13 +94,11 @@ clipboard. There is no separate copy button and no press needed to see a code:
 the column that would otherwise be several hundred pixels of nothing between a
 name and a button is the reason to look at the page.
 
-Everything else is deliberately quiet. The add control is not the loud thing on
-screen, because an account is added once and a code is taken twenty times a day.
+Everything else is deliberately quiet.
 The row's four actions — copy the key, show it, rename, delete — sit in the row
 at 55% opacity and come to full contrast when the pointer is on it: present at a
 glance, one click away, and not competing with the digits.
-Editing happens in the row itself — and adding uses the same row, so there is one
-editor rather than two that drift apart. Sorting, selection and a bulk delete sit
+Renaming happens in the row itself. Sorting, selection and a bulk delete sit
 where a table puts them, and the checkboxes stay out of sight until the table is
 touched.
 
@@ -122,13 +129,6 @@ back, with no control to find and nothing to configure. See
 `totp-clock.ts` for the one step counter and the one idle watch that serve every
 row: N timers would be N re-renders a second and rows whose digits change a beat
 apart.
-
-Above the table, always, is the **quick-code bar**: paste a key that is not
-stored — bare or as an `otpauth://` link — and take its code without saving
-anything. It is the case a wallet otherwise handles badly, when somebody sends
-you a key or you are half-way through enrolling an account. It sits behind no
-toggle on purpose: a bar you have to open first is a bar nobody remembers exists
-at the moment they need it.
 
 ## What the interface deliberately does not do
 

@@ -2,9 +2,8 @@
  * One account in the table, in whichever of its two states it is in.
  *
  * Reading it: a name and its live code, which is also the button that copies
- * it. Being corrected: two fields and a confirm/cancel pair, edited where the
- * row already is — adding an account uses the same row, so there is one editor
- * and not two that drift apart.
+ * it. Being renamed: the name's field and a confirm/cancel pair, where the row
+ * already is. The key itself is not edited: no new ones are taken here.
  *
  * The actions sit in the row rather than behind an overflow button, and they are
  * quiet rather than absent: borderless and muted at rest, full contrast when the
@@ -18,7 +17,6 @@
 
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { Check, Copy, Eye, EyeOff, KeyRound, Pencil, Trash2, X } from 'lucide-react';
-import { parseTwoFactorSeed, type TwoFactorSeedError } from '@video-compressor/shared';
 import { Modal } from '../components/Modal';
 import { Button, Checkbox, IconButton, Input } from '../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
@@ -29,15 +27,7 @@ import { copyText } from './clipboard';
 import { CodeCell } from './CodeCell';
 import type { TotpStep } from './totp-clock';
 
-const SEED_ERROR_KEYS: Record<TwoFactorSeedError, TranslationKey> = {
-  EMPTY: 'twoFactorSeedErrorEmpty',
-  NOT_BASE32: 'twoFactorSeedErrorNotBase32',
-  TOO_SHORT: 'twoFactorSeedErrorTooShort',
-  URI_WITHOUT_SECRET: 'twoFactorSeedErrorUriWithoutSecret'
-};
-
 function apiErrorKey(code: TwoFactorErrorCode): TranslationKey {
-  if (code === 'INVALID_SECRET') return 'twoFactorSeedErrorNotBase32';
   if (code === 'INVALID_NAME') return 'twoFactorNameRequired';
   return 'twoFactorSaveFailed';
 }
@@ -209,24 +199,20 @@ export function TwoFactorRow({
 }
 
 // ---------------------------------------------------------------------------
-// Correcting a row, and adding one
+// Renaming a row
 // ---------------------------------------------------------------------------
 
 export function TwoFactorEditRow({
-  initialName = '',
-  /** A new row must be given a key; an existing one may be renamed alone. */
-  requireSeed,
+  initialName,
   onSave,
   onCancel
 }: {
-  initialName?: string;
-  requireSeed: boolean;
-  onSave: (name: string, seed: string | null) => Promise<TwoFactorErrorCode | null>;
+  initialName: string;
+  onSave: (name: string) => Promise<TwoFactorErrorCode | null>;
   onCancel: () => void;
 }) {
   const { t } = useI18n();
   const [name, setName] = useState(initialName);
-  const [seed, setSeed] = useState('');
   const [error, setError] = useState<TranslationKey | null>(null);
   const [saving, setSaving] = useState(false);
   const nameField = useRef<HTMLInputElement>(null);
@@ -235,19 +221,6 @@ export function TwoFactorEditRow({
     nameField.current?.focus();
   }, []);
 
-  /**
-   * An enrolment link carries the account it belongs to, so an empty name is
-   * filled from it — the one piece of typing a paste cannot avoid. A name
-   * already written is never overwritten.
-   */
-  const takeSeed = (value: string) => {
-    setSeed(value);
-    setError(null);
-    if (name.trim() !== '') return;
-    const parsed = parseTwoFactorSeed(value);
-    if (parsed.ok && parsed.label) setName(parsed.label);
-  };
-
   const submit = async () => {
     const cleanName = name.trim();
     if (cleanName === '') {
@@ -255,21 +228,9 @@ export function TwoFactorEditRow({
       return;
     }
 
-    let value: string | null = null;
-    if (requireSeed || seed.trim() !== '') {
-      const parsed = parseTwoFactorSeed(seed);
-      if (!parsed.ok) {
-        setError(SEED_ERROR_KEYS[parsed.error]);
-        return;
-      }
-      value = parsed.secret;
-    }
-
     setSaving(true);
-    const failure = await onSave(cleanName, value);
+    const failure = await onSave(cleanName);
     setSaving(false);
-    // Typed values survive a refusal: retyping a 32-character key because the
-    // name was too long would be its own small punishment.
     if (failure) setError(apiErrorKey(failure));
   };
 
@@ -287,9 +248,6 @@ export function TwoFactorEditRow({
   return (
     <tr className="tfa-row is-editing">
       <td className="tfa-cell-check" />
-      {/* One cell across both columns, so the two fields can be equal. The read
-          row's split is sized for a name and six digits; a name you are typing
-          and a key you are pasting are the same shape as each other. */}
       <td colSpan={2}>
         <div className="tfa-edit-fields">
           <div className="tfa-edit-field">
@@ -304,20 +262,7 @@ export function TwoFactorEditRow({
               onKeyDown={onKeyDown}
               focused
             />
-            {error === 'twoFactorNameRequired' && (
-              <span className="tfa-edit-error" role="alert">
-                {t(error)}
-              </span>
-            )}
-          </div>
-          <div className="tfa-edit-field tfa-edit-key">
-            <ClearableField
-              value={seed}
-              label={requireSeed ? t('twoFactorKeyPlaceholder') : t('twoFactorKeyPlaceholderKeep')}
-              onChange={takeSeed}
-              onKeyDown={onKeyDown}
-            />
-            {error !== null && error !== 'twoFactorNameRequired' && (
+            {error !== null && (
               <span className="tfa-edit-error" role="alert">
                 {t(error)}
               </span>
