@@ -49,6 +49,7 @@ import {
   cancelStitch,
   clearFinishedStitches,
   fetchCompressorState,
+  fetchStitcherState,
   openStitchOutput,
   removeScreenImage,
   removeStitch,
@@ -129,7 +130,7 @@ export function Stitcher() {
     previousAnalyticsJobs.current = jobs;
   }, [jobs]);
 
-  useToolOpened('stitcher', 'Soty — Video Stitcher');
+  useToolOpened('stitcher', t('pageTitleStitcher'));
 
   // The pictures and durations are shared with the compressor: read again on each return from it.
   const onScreen = useToolActive();
@@ -239,12 +240,19 @@ export function Stitcher() {
     }
   };
 
+  /** A started row has had its press: left selected, it would offer itself again once done. */
+  const deselect = (ids: string[]) => {
+    setSelected(current => new Set([...current].filter(id => !ids.includes(id))));
+    setLastSelectedIndex(null);
+  };
+
   const run = async (ids: string[]) => {
     setBusy(true);
     setMessage(null);
     try {
       const { state: next, failures } = await startStitchJobs(ids, operation);
       applyState(next);
+      deselect(ids);
       if (failures.length) setMessage(planFailureMessage(failures[0]!.error, t));
       // One start per accepted job, carrying the id its terminal will carry (031 FR-050).
       const refused = new Set(failures.map(failure => failure.id));
@@ -284,6 +292,7 @@ export function Stitcher() {
   const failed = jobs.filter(job => job.status === 'failed');
   const ready = startable.filter(job => job.status === 'ready').map(job => job.id);
   const empty = jobs.length === 0;
+  const progress = useRunProgress(jobs);
   const next = batchNext({
     // Rows can join a queue that is already going, so only an explicit choice counts as «next».
     running: active > 0 && !ready.some(id => picked.has(id)),
@@ -323,12 +332,34 @@ export function Stitcher() {
 
   const settle = (call: Promise<{ state: StitcherState }>) =>
     call.then(({ state: next }) => applyState(next)).catch(handleError);
+  /** The queue moves on while a press travels: a row that has just ended needs no stopping. */
+  const stop = (id: string) =>
+    settle(
+      cancelStitch(id).catch(error => {
+        if (OUTRUN_CODES.has(codeOf(error))) return fetchStitcherState();
+        throw error;
+      })
+    );
+  const remove = async (id: string) => {
+    try {
+      applyState((await removeStitch(id)).state);
+    } catch (error) {
+      // Gone already is what was asked for; started meanwhile is worth a word.
+      if (codeOf(error) === 'STITCH_JOB_RUNNING') setMessage(t('activeJobsNotRemoved'));
+      else if (codeOf(error) !== 'STITCH_JOB_UNKNOWN') handleError(error);
+    }
+  };
+  const repeat = (id: string) => {
+    deselect([id]);
+    void settle(repeatStitch(id));
+  };
   const stopAll = async () => {
-    for (const job of jobs.filter(one => one.status === 'running' || one.status === 'queued'))
-      await settle(cancelStitch(job.id));
+    // The waiting ones first: stopping the running one would only start the next.
+    for (const status of ['queued', 'running'] as const)
+      for (const job of jobs.filter(one => one.status === status)) await stop(job.id);
   };
   const removePicked = async () => {
-    for (const id of picked) await settle(removeStitch(id));
+    for (const id of picked) await remove(id);
   };
 
   return (
@@ -436,11 +467,7 @@ export function Stitcher() {
             disabled: startable.length === ready.length,
             run: () => void settle(clearFinishedStitches())
           }}
-          progress={
-            active > 0
-              ? { value: ((done.length + failed.length) / jobs.length) * 100, paused: false }
-              : null
-          }
+          progress={progress}
         />
       )}
 
@@ -465,18 +492,36 @@ export function Stitcher() {
               setSelected(update.selected);
               setLastSelectedIndex(update.lastIndex ?? index);
             }}
-            onCancel={() => void settle(cancelStitch(job.id))}
+            onCancel={() => void stop(job.id)}
             onStart={() => void run([job.id])}
             onReveal={() => void revealStitchOutput(job.id).catch(handleError)}
             onOpen={() => void openStitchOutput(job.id).catch(handleError)}
-            onRepeat={() => void settle(repeatStitch(job.id))}
-            onRemove={() => void settle(removeStitch(job.id))}
+            onRepeat={() => repeat(job.id)}
+            onRemove={() => void remove(job.id)}
             t={t}
           />
         ))}
       </section>
     </main>
   );
+}
+
+/**
+ * How much of what is running now is over, or null while nothing runs.
+ *
+ * The agent keeps no batch for this tool, so the page remembers which rows have been at work
+ * since the queue last stood still; earlier results in the list are not part of it.
+ */
+function useRunProgress(jobs: readonly StitchJob[]) {
+  const [run, setRun] = useState<ReadonlySet<string>>(new Set());
+  const active = jobs.filter(job => job.status === 'running' || job.status === 'queued');
+  const joined = active.some(job => !run.has(job.id));
+  if (joined) setRun(new Set([...run, ...active.map(job => job.id)]));
+  else if (!active.length && run.size) setRun(new Set());
+  if (!active.length) return null;
+  const total = jobs.filter(job => run.has(job.id)).length || active.length;
+  const done = total - active.length;
+  return { value: (done / total) * 100, paused: false, done, total };
 }
 
 /* ── Settings ──────────────────────────────────────────────────────────────
@@ -674,9 +719,16 @@ function destinationLabel(destination: StitchDestination, t: Translate): string 
   return t('chooseFolder');
 }
 
+/** The answers to a stop that came after the run had ended by itself. */
+const OUTRUN_CODES = new Set(['STITCH_JOB_FINISHED', 'STITCH_JOB_UNKNOWN']);
+
+function codeOf(error: unknown): string {
+  return error instanceof Error ? error.message : '';
+}
+
 /** One sentence per machine code, chosen here so the agent never sends prose. */
 function messageFor(error: unknown, t: Translate): string {
-  const code = error instanceof Error ? error.message : '';
+  const code = codeOf(error);
   const reason = (error as { reason?: string } | null)?.reason;
   if (code === 'STITCH_NOTHING_TO_REMOVE') return t('stitcherNothingToRemove');
   if (code === 'STITCH_NO_SCREENS_CHOSEN') return t('stitcherNoScreensChosen');
@@ -689,5 +741,6 @@ function messageFor(error: unknown, t: Translate): string {
     return t('stitcherUnsupportedUnreadable');
   }
   if (code === 'STITCH_PATH_INVALID') return t('stitcherFailedPath');
+  if (code === 'STITCH_VIDEO_UNKNOWN') return t('stitcherFailedEndVideo');
   return t('stitcherFailedTool');
 }

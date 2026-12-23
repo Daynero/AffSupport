@@ -17,6 +17,8 @@ const startStitchJobs = vi.hoisted(() => vi.fn());
 const selectStitchSources = vi.hoisted(() => vi.fn());
 const revealStitchOutput = vi.hoisted(() => vi.fn());
 const removeStitch = vi.hoisted(() => vi.fn());
+const cancelStitch = vi.hoisted(() => vi.fn());
+const fetchStitcherState = vi.hoisted(() => vi.fn());
 const request = vi.hoisted(() => vi.fn());
 
 vi.mock('../apps/web/src/stitcher/api', () => ({
@@ -26,8 +28,8 @@ vi.mock('../apps/web/src/stitcher/api', () => ({
   selectStitchSources,
   resolveDroppedVideo: vi.fn(),
   selectStitchFolder: vi.fn(),
-  cancelStitch: vi.fn(),
-  fetchStitcherState: vi.fn(),
+  cancelStitch,
+  fetchStitcherState,
   updateStitcherSettings: vi.fn(),
   revealStitchOutput,
   openStitchOutput: vi.fn(),
@@ -151,8 +153,8 @@ function job(overrides: Partial<StitchJob>): StitchJob {
   };
 }
 
-function renderPage(store = stitcherStore()) {
-  return render(
+function page(store: StitcherStore) {
+  return (
     <AgentContextOverride
       value={agentContextStub({ capabilities: ['native-file-picker', 'stitcher'] })}
     >
@@ -163,6 +165,8 @@ function renderPage(store = stitcherStore()) {
   );
 }
 
+const renderPage = (store = stitcherStore()) => render(page(store));
+
 beforeEach(() => {
   localStorage.clear();
   localStorage.setItem('language', 'en');
@@ -172,6 +176,8 @@ beforeEach(() => {
   selectStitchSources.mockReset();
   request.mockReset();
   revealStitchOutput.mockReset().mockResolvedValue({ state: stitcherStore().state });
+  cancelStitch.mockReset();
+  fetchStitcherState.mockReset();
   removeStitch.mockReset().mockResolvedValue({ state: stitcherStore().state });
   EMBEDDING.endImages = IMAGES;
   selectStitchSources.mockResolvedValue({ paths: ['/Users/x/Movies/creative.mp4'] });
@@ -257,6 +263,56 @@ describe('the first thing the page asks for', () => {
     expect(revealStitchOutput).toHaveBeenCalledWith('job-2');
   });
 
+  it('lets go of what it has started, so a finished selection ends on the folder', async () => {
+    const ready = job({ status: 'ready', outputPath: null, result: null, elapsedMs: null });
+    const store = stitcherStore([ready]);
+    startStitchJobs.mockResolvedValue({ state: store.state, failures: [] });
+    const view = renderPage(store);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'creative.mp4' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Re-stitch (1)' }));
+    await waitFor(() => expect(startStitchJobs).toHaveBeenCalledWith(['job-1'], 'restitch'));
+    view.rerender(page(stitcherStore([job({})])));
+    expect(await screen.findByRole('button', { name: 'Open folder' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Repeat (1)' })).toBeNull();
+  });
+
+  it('stops the waiting rows first and is quiet about one that has just ended', async () => {
+    const going = job({ status: 'running', stage: 'joining', outputPath: null });
+    const queued = job({ id: 'job-2', status: 'queued', outputPath: null });
+    const store = stitcherStore([going, queued]);
+    cancelStitch.mockImplementation(async (id: string) => {
+      if (id === 'job-1') throw new Error('STITCH_JOB_FINISHED');
+      return { state: store.state };
+    });
+    fetchStitcherState.mockResolvedValue({ state: store.state });
+    renderPage(store);
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop' }));
+    await waitFor(() => expect(fetchStitcherState).toHaveBeenCalled());
+    expect(cancelStitch.mock.calls).toEqual([['job-2'], ['job-1']]);
+    expect(document.querySelector('.stitch-note.is-error')).toBeNull();
+  });
+
+  it('says that a row which has started meanwhile was left', async () => {
+    removeStitch.mockRejectedValue(new Error('STITCH_JOB_RUNNING'));
+    renderPage(stitcherStore([job({})]));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'creative.mp4' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove selected' }));
+    expect(await screen.findByText('Active jobs were left in the list.')).toBeTruthy();
+  });
+
+  it('measures the run that is going, not the results that were there before', async () => {
+    const going = job({ id: 'job-2', status: 'running', stage: 'joining', outputPath: null });
+    const waiting = job({ id: 'job-3', status: 'queued', outputPath: null });
+    const view = renderPage(stitcherStore([job({}), going, waiting]));
+    const bar = () => screen.getByRole('progressbar', { name: 'Overall batch progress' });
+    await screen.findByRole('button', { name: 'Stop' });
+    expect(bar().getAttribute('aria-valuenow')).toBe('0');
+    view.rerender(
+      page(stitcherStore([job({}), job({ id: 'job-2' }), { ...waiting, status: 'running' }]))
+    );
+    expect(bar().getAttribute('aria-valuenow')).toBe('50');
+  });
+
   it('lets a chosen file join a queue that is already going', async () => {
     const ready = job({ status: 'ready', outputPath: null, result: null, elapsedMs: null });
     const going = job({
@@ -308,6 +364,18 @@ describe('the runs list', () => {
       ])
     );
     expect(await screen.findByText(/did not match what was promised/i)).toBeTruthy();
+  });
+
+  it('calls a full disk a full disk', async () => {
+    renderPage(
+      stitcherStore([job({ status: 'failed', error: 'DISK_FULL', outputPath: null, result: null })])
+    );
+    expect(await screen.findByText(/not enough free space/i)).toBeTruthy();
+  });
+
+  it('tells a reader that the file has grown', async () => {
+    renderPage(stitcherStore([job({})]));
+    expect(await screen.findByText(/% larger than the original/)).toBeTruthy();
   });
 
   it('says why the planner refused, whichever spelling the agent sends', async () => {

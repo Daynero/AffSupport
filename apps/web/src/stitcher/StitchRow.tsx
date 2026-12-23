@@ -164,7 +164,7 @@ function Result({
     ? Math.round((1 - result.sizeBytes / job.source.sizeBytes) * 100)
     : null;
   const change =
-    saving === null
+    saving === null || saving === 0
       ? undefined
       : t(saving > 0 ? 'actualSaving' : 'largerActual', { value: Math.abs(saving) });
   return (
@@ -179,6 +179,7 @@ function Result({
           percent={saving !== null && saving > 0 ? saving : null}
           percentLabel={change}
         />
+        {saving !== null && saving < 0 && <span className="sr-only">{change}</span>}
         <FileFacts
           items={facts(result, language, t).map((fact, index) => ({
             ...fact,
@@ -251,7 +252,8 @@ const FAILURE_KEYS: Record<string, TranslationKey> = {
   STITCH_PLAN_UNREADABLE: 'stitcherUnsupportedUnreadable',
   STITCH_PLAN_NOTHING_TO_REMOVE: 'stitcherNothingToRemove',
   STITCH_PLAN_NO_SCREENS: 'stitcherNoScreensChosen',
-  MEDIA_TOOL_UNAVAILABLE: 'errorToolUnavailable'
+  MEDIA_TOOL_UNAVAILABLE: 'errorToolUnavailable',
+  DISK_FULL: 'errorDiskFull'
 };
 
 /** The raw code of an older agent carries hyphens inside: `STITCH_PLAN_VIDEO-CODEC`. */

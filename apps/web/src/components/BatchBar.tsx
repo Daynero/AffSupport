@@ -41,8 +41,8 @@ export interface BatchBarProps {
   extra?: ReactNode;
   remove: { disabled: boolean; run: () => void };
   clear: { label?: string; disabled: boolean; run: () => void };
-  /** While something runs. */
-  progress?: { value: number; paused: boolean } | null;
+  /** While something runs: how much of this run is over, not of the whole list. */
+  progress?: { value: number; paused: boolean; done: number; total: number } | null;
   /** «175 МБ → 52 МБ» and the share saved, where the tool makes files smaller. */
   saved?: { sizes: string; percent: number } | null;
 }
@@ -192,7 +192,7 @@ export function BatchBar({
       </div>
       {progress ? (
         <div className="batch-run">
-          <span>{t('batchOf', { done: settled, total: total.count })}</span>
+          <span>{t('batchOf', { done: progress.done, total: progress.total })}</span>
           <Progress
             value={progress.value}
             label={t('overallProgress')}

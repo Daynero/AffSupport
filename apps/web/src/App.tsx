@@ -767,7 +767,12 @@ export default function CompressorPage() {
             }}
             progress={
               state.batch && (state.running || metrics.processing > 0)
-                ? { value: metrics.progress, paused: allPaused }
+                ? {
+                    value: metrics.progress,
+                    paused: allPaused,
+                    done: metrics.completed + metrics.failed,
+                    total: metrics.total
+                  }
                 : null
             }
             saved={
