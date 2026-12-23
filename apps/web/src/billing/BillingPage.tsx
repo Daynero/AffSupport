@@ -1,0 +1,183 @@
+import '../styles/billing.lazy.css';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { BillingInvoice, BillingOverview } from '@video-compressor/shared';
+import { billingApi, type BillingClient } from '../api/billing';
+import { ToastProvider } from '../components/toast';
+import { Alert, Button, Skeleton } from '../components/ui/index';
+import { useI18n } from '../i18n';
+import { navigateTo } from '../lib/navigation';
+import { useOptionalTeam } from '../team/TeamContext';
+import { InvoiceScreen, leaveToPay } from './InvoiceScreen';
+import { OrderScreen } from './OrderScreen';
+import { PlanChooser } from './PlanChooser';
+import { billingRoute, parseBillingRoute, type BillingRoute } from './route';
+import { SpaceScreen, SpacesScreen } from './SpaceScreen';
+
+/** Another space is made in the lobby. */
+const NEW_SPACE = '/team?all=1';
+
+/**
+ * Paying for Soty (099): plans, the order, the invoice and what a space has. A chunk of its own;
+ * while paying is closed on the server the page says so and sells nothing.
+ */
+export default function BillingPage({
+  route,
+  client = billingApi
+}: {
+  route: string;
+  client?: BillingClient;
+}) {
+  const { t } = useI18n();
+  const place = parseBillingRoute(route);
+  const [overview, setOverview] = useState<BillingOverview | null>(null);
+  const [failed, setFailed] = useState(false);
+  const refreshTeams = useOptionalTeam()?.refreshTeams;
+  const turn = useRef(0);
+
+  const load = useCallback(() => {
+    turn.current += 1;
+    const mine = turn.current;
+    client
+      .overview()
+      .then(reply => {
+        if (mine !== turn.current) return;
+        setOverview(reply);
+        setFailed(false);
+      })
+      .catch(() => mine === turn.current && setFailed(true));
+  }, [client]);
+  useEffect(() => {
+    load();
+    // Another tab may have paid meanwhile.
+    const look = () => document.visibilityState !== 'hidden' && load();
+    document.addEventListener('visibilitychange', look);
+    return () => {
+      turn.current += 1;
+      document.removeEventListener('visibilitychange', look);
+    };
+  }, [load]);
+  useEffect(() => {
+    document.title = `${t('billingPlan')} — Soty`;
+  }, [t]);
+
+  const go = useCallback((next: BillingRoute, replace = false) => {
+    navigateTo(billingRoute(next), { replace, motion: 'page' });
+  }, []);
+  const settled = useCallback(() => {
+    load();
+    void refreshTeams?.();
+  }, [load, refreshTeams]);
+  const started = (invoice: BillingInvoice) => {
+    // The order's place in history becomes the invoice: «Назад» from the provider lands on it.
+    go({ screen: 'invoice', invoice: invoice.id, transaction: null }, true);
+    if (invoice.status === 'open') leaveToPay(invoice);
+  };
+
+  return (
+    <ToastProvider>
+      <main className="page-container billing-page">{content()}</main>
+    </ToastProvider>
+  );
+
+  function content() {
+    // An invoice is shown even while paying is closed: money may be on its way to it.
+    if (place.screen === 'invoice')
+      return (
+        <InvoiceScreen
+          key={place.invoice}
+          id={place.invoice}
+          client={client}
+          onGo={go}
+          onSettled={settled}
+          onSpace={space => navigateTo(space ? `/team/${space}` : NEW_SPACE)}
+        />
+      );
+    if (!overview)
+      return failed ? (
+        <Alert
+          color="error"
+          live="alert"
+          action={
+            <Button size="sm" variant="outline" onClick={load}>
+              {t('billingRetry')}
+            </Button>
+          }
+        >
+          {t('billingUnreachable')}
+        </Alert>
+      ) : (
+        <Skeleton shape="block" count={3} label={t('loading')} />
+      );
+    if (!overview.enabled) return <Alert color="neutral">{t('billingRefusedOff')}</Alert>;
+
+    const space = place.space
+      ? (overview.spaces.find(item => item.id === place.space) ?? null)
+      : null;
+    // A space that is not the person's own, or is gone.
+    if (place.space && !space) return <Alert color="warning">{t('billingRefusedSpace')}</Alert>;
+    const plan = space ? space.subscription : overview.waiting;
+
+    if (place.screen === 'order')
+      return (
+        <OrderScreen
+          key={billingRoute(place)}
+          overview={overview}
+          space={place.space}
+          order={place.order}
+          client={client}
+          onBack={() =>
+            go({
+              screen: place.order.kind === 'plan' ? 'plans' : 'home',
+              space: place.space
+            })
+          }
+          onInvoice={started}
+          onChanged={load}
+        />
+      );
+
+    if (place.screen === 'home') {
+      if (space && plan)
+        return (
+          <SpaceScreen overview={overview} space={space} plan={plan} client={client} onGo={go} />
+        );
+      if (!space) {
+        const only = overview.spaces.length === 1 ? overview.spaces[0]! : null;
+        if (only?.subscription && !overview.waiting && overview.maxSpaces <= 1)
+          return (
+            <SpaceScreen
+              overview={overview}
+              space={only}
+              plan={only.subscription}
+              client={client}
+              onGo={go}
+            />
+          );
+        if (overview.spaces.length > 0) return <SpacesScreen overview={overview} onGo={go} />;
+        if (overview.waiting)
+          return (
+            <SpaceScreen
+              overview={overview}
+              space={null}
+              plan={overview.waiting}
+              client={client}
+              onGo={go}
+            />
+          );
+      }
+    }
+    return (
+      <>
+        <h1 className="billing-title">{t('billingPlan')}</h1>
+        <PlanChooser
+          key={place.space ?? 'new'}
+          catalog={overview.catalog}
+          current={plan}
+          space={place.space}
+          client={client}
+          onNext={order => go({ screen: 'order', space: place.space, order })}
+        />
+      </>
+    );
+  }
+}

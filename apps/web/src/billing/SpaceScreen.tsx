@@ -1,0 +1,359 @@
+import { useEffect, useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import {
+  billingPlan,
+  billingStorageTotal,
+  type BillingInvoice,
+  type BillingOverview,
+  type BillingSpace,
+  type BillingSubscription
+} from '@video-compressor/shared';
+import type { BillingClient } from '../api/billing';
+import { ICON_SIZE, ICON_STROKE } from '../components/icons';
+import { Alert, Badge, Button, Card, Skeleton, type UiColor } from '../components/ui/index';
+import { useI18n, type TranslationKey } from '../i18n';
+import { formatTariffDay } from '../team/tariffs/format';
+import { counted, invoiceText, money, planTitle, storageText, termsText } from './format';
+import { Row } from './OrderScreen';
+import type { BillingOrder, BillingRoute } from './route';
+
+type Open = Extract<BillingOverview, { enabled: true }>;
+type Go = (route: BillingRoute) => void;
+
+/** Days before the end when «Продовжити» moves to the top. */
+const ENDING_DAYS = 5;
+/** The days a space stays open after its plan. */
+const GRACE_DAYS = 3;
+const STORAGE_PACKS = [10, 50, 200];
+const DAY_MS = 86_400_000;
+
+/**
+ * Days a space stays open after its plan, today included. Counted from the end itself: the
+ * server's `daysLeft` stops at zero.
+ */
+export function graceDays(endsOn: string, now = new Date()): number {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv' }).format(now);
+  const past = Math.round((Date.parse(today) - Date.parse(endsOn)) / DAY_MS);
+  return Math.min(GRACE_DAYS, Math.max(0, GRACE_DAYS + 1 - past));
+}
+
+export const renewal = (plan: BillingSubscription): BillingOrder => ({
+  kind: 'plan',
+  planCode: plan.planCode,
+  buyers: plan.buyers,
+  helpers: plan.helpers,
+  storageGb: plan.storageGb,
+  period: 'month'
+});
+
+/** «Мої простори»: every space has a plan of its own. */
+export function SpacesScreen({ overview, onGo }: { overview: Open; onGo: Go }) {
+  const { t, language } = useI18n();
+  return (
+    <>
+      <div className="billing-head">
+        <h1 className="billing-title">{t('billingSpaces')}</h1>
+        {overview.waiting ? (
+          <Button onClick={() => onGo({ screen: 'home', space: null })} color="primary">
+            {t('billingCreateSpace')}
+          </Button>
+        ) : (
+          overview.spaces.length < overview.maxSpaces && (
+            <Button color="primary" onClick={() => onGo({ screen: 'plans', space: null })}>
+              {t('billingAddSpace')}
+            </Button>
+          )
+        )}
+      </div>
+      <Card>
+        <dl className="billing-rows">
+          {overview.spaces.map(space => (
+            <Row
+              key={space.id}
+              strong
+              name={
+                <>
+                  <strong>{space.name}</strong>
+                  <span className="billing-quiet billing-under">
+                    {space.subscription
+                      ? t('billingPlanUntil', {
+                          plan: planTitle(language, space.subscription.planCode),
+                          date: formatTariffDay(space.subscription.endsOn, language)
+                        })
+                      : t('billingNoPlan')}
+                  </span>
+                </>
+              }
+            >
+              <Button
+                variant="outline"
+                color="neutral"
+                onClick={() =>
+                  onGo({ screen: space.subscription ? 'home' : 'plans', space: space.id })
+                }
+              >
+                {t('billingPlan')}
+              </Button>
+            </Row>
+          ))}
+        </dl>
+      </Card>
+      <Payments invoices={overview.invoices} onGo={onGo} />
+    </>
+  );
+}
+
+/** One space's plan: until when, how much of what, what can be added, what was paid. */
+export function SpaceScreen({
+  overview,
+  space,
+  plan,
+  client,
+  onGo
+}: {
+  overview: Open;
+  /** Null for a plan that waits for its space. */
+  space: BillingSpace | null;
+  plan: BillingSubscription;
+  client: BillingClient;
+  onGo: Go;
+}) {
+  const { t, language } = useI18n();
+  const id = space?.id ?? null;
+  const known = billingPlan(overview.catalog, plan.planCode);
+  const ending = plan.daysLeft <= ENDING_DAYS && !plan.next;
+  const cells = (known?.cells ?? 0) * plan.buyers + overview.catalog.helper.cells * plan.helpers;
+  const extend = known && !plan.next && (
+    <Button
+      color="primary"
+      onClick={() => onGo({ screen: 'order', space: id, order: renewal(plan) })}
+    >
+      {ending && plan.monthCents !== null
+        ? t('billingExtendFor', { sum: money(language, plan.monthCents) })
+        : t('billingExtend')}
+    </Button>
+  );
+  return (
+    <>
+      {overview.spaces.length > 1 && (
+        <Button
+          variant="ghost"
+          color="neutral"
+          className="billing-back"
+          leading={<ArrowLeft size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
+          onClick={() => onGo({ screen: 'home', space: null })}
+        >
+          {t('billingSpaces')}
+        </Button>
+      )}
+      <h1 className="billing-title">{space?.name ?? t('billingNewSpace')}</h1>
+      {ending && (
+        <Alert color={plan.active ? 'warning' : 'error'} action={extend || undefined}>
+          {plan.active
+            ? t('billingEndsOn', { date: formatTariffDay(plan.endsOn, language) })
+            : t('billingGrace', {
+                days: counted(language, 'day', graceDays(plan.endsOn))
+              })}
+        </Alert>
+      )}
+      <Card as="section">
+        <div className="billing-head">
+          <div>
+            <h2 className="billing-subtitle">{termsText(language, plan)}</h2>
+            <p className="billing-quiet">
+              {t('billingUntil', { date: formatTariffDay(plan.endsOn, language) })}
+              {plan.active && plan.daysLeft > 0
+                ? ` · ${t('billingLeft', { days: counted(language, 'day', plan.daysLeft) })}`
+                : ''}
+              {plan.next
+                ? ` · ${t('billingThen', {
+                    plan: termsText(language, plan.next),
+                    date: formatTariffDay(plan.next.startsOn, language)
+                  })}`
+                : ''}
+            </p>
+          </div>
+          <div className="billing-actions">
+            <Button
+              variant="outline"
+              color="neutral"
+              onClick={() => onGo({ screen: 'plans', space: id })}
+            >
+              {t('billingChangePlan')}
+            </Button>
+            {!ending && extend}
+          </div>
+        </div>
+        <dl className="billing-rows">
+          <Row name={t('billingStorage')}>
+            {storageText(language, billingStorageTotal(overview.catalog, plan))}
+          </Row>
+          <Row name={t('billingCellsDaily')}>{cells}</Row>
+          {overview.bonusCents > 0 && (
+            <Row name={t('billingBonus')}>{money(language, overview.bonusCents)}</Row>
+          )}
+        </dl>
+      </Card>
+      {plan.active && known?.addons && (
+        <div className="billing-add">
+          <AddToPlan key={plan.endsOn} client={client} space={id} plan={plan} onGo={onGo} />
+          <Card as="section">
+            <h2 className="billing-subtitle">{t('billingAddCells')}</h2>
+            <dl className="billing-rows">
+              {overview.catalog.cellPacks.map(([amount, cents]) => (
+                <Row key={amount} name={counted(language, 'cell', amount)} strong>
+                  <Button
+                    variant="outline"
+                    color="neutral"
+                    onClick={() =>
+                      onGo({ screen: 'order', space: id, order: { kind: 'cells', cells: amount } })
+                    }
+                  >
+                    {money(language, cents)}
+                  </Button>
+                </Row>
+              ))}
+            </dl>
+          </Card>
+        </div>
+      )}
+      <Payments invoices={overview.invoices.filter(invoice => invoice.teamId === id)} onGo={onGo} />
+    </>
+  );
+}
+
+/** What can be added to a plan that runs, at the server's price for the days left. */
+function AddToPlan({
+  client,
+  space,
+  plan,
+  onGo
+}: {
+  client: BillingClient;
+  space: string | null;
+  plan: BillingSubscription;
+  onGo: Go;
+}) {
+  const { t, language } = useI18n();
+  const [prices, setPrices] = useState<(number | null)[] | null>(null);
+  const [offers] = useState(() => {
+    const none = { kind: 'adjust' as const, buyers: 0, helpers: 0, storageGb: 0 };
+    return [
+      { ...none, buyers: 1 },
+      { ...none, helpers: 1 },
+      ...STORAGE_PACKS.map(storageGb => ({ ...none, storageGb }))
+    ];
+  });
+  useEffect(() => {
+    let active = true;
+    void Promise.all(
+      offers.map(order =>
+        client.quote(space, order).then(
+          reply => (reply.ok ? reply.amountCents : null),
+          () => null
+        )
+      )
+    ).then(reply => active && setPrices(reply));
+    return () => {
+      active = false;
+    };
+  }, [client, offers, space]);
+  // What this plan does not sell more of is not a row.
+  const sold = offers.flatMap((order, index) => {
+    const cents = prices?.[index] ?? null;
+    return cents === null ? [] : [{ order, cents }];
+  });
+  if (prices && sold.length === 0) return null;
+  return (
+    <Card as="section">
+      <h2 className="billing-subtitle">{t('billingAddMore')}</h2>
+      {prices ? (
+        <dl className="billing-rows content-appear">
+          {sold.map(({ order, cents }) => (
+            <Row
+              key={JSON.stringify(order)}
+              strong
+              name={
+                order.storageGb > 0
+                  ? `+${storageText(language, order.storageGb)}`
+                  : `+${counted(language, order.buyers ? 'buyer' : 'helper', 1)}`
+              }
+            >
+              <Button
+                variant="outline"
+                color="neutral"
+                onClick={() => onGo({ screen: 'order', space, order })}
+              >
+                {t('billingSumUntil', {
+                  sum: money(language, cents),
+                  date: formatTariffDay(plan.endsOn, language)
+                })}
+              </Button>
+            </Row>
+          ))}
+        </dl>
+      ) : (
+        <Skeleton shape="row" count={3} label={t('loading')} />
+      )}
+    </Card>
+  );
+}
+
+const STATUS: Partial<Record<BillingInvoice['status'], [TranslationKey, UiColor]>> = {
+  open: ['billingStatusOpen', 'warning'],
+  processing: ['billingStatusProcessing', 'warning'],
+  review: ['billingStatusReview', 'warning'],
+  refunded: ['billingStatusRefunded', 'neutral']
+};
+
+/** Money that came, went back or is on its way. Closed invoices nobody paid are not here. */
+function Payments({ invoices, onGo }: { invoices: BillingInvoice[]; onGo: Go }) {
+  const { t, language } = useI18n();
+  const shown = invoices.filter(invoice => invoice.status === 'paid' || STATUS[invoice.status]);
+  if (shown.length === 0) return null;
+  return (
+    <Card as="section">
+      <h2 className="billing-subtitle">{t('billingPayments')}</h2>
+      <dl className="billing-rows">
+        {shown.map(invoice => {
+          const status = STATUS[invoice.status];
+          const waits = status && invoice.status !== 'refunded';
+          return (
+            <Row
+              key={invoice.id}
+              strong
+              name={
+                <>
+                  {invoiceText(language, invoice)}
+                  <span className="billing-quiet billing-under">
+                    {formatTariffDay((invoice.paidAt ?? invoice.createdAt).slice(0, 10), language)}
+                  </span>
+                </>
+              }
+            >
+              {status && (
+                <Badge color={status[1]} variant="soft">
+                  {t(status[0])}
+                </Badge>
+              )}
+              {waits ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  color="neutral"
+                  onClick={() =>
+                    onGo({ screen: 'invoice', invoice: invoice.id, transaction: null })
+                  }
+                >
+                  {money(language, invoice.dueCents)}
+                </Button>
+              ) : (
+                <span>{money(language, invoice.amountCents)}</span>
+              )}
+            </Row>
+          );
+        })}
+      </dl>
+    </Card>
+  );
+}
