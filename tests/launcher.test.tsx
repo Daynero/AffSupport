@@ -52,13 +52,12 @@ describe('Soty product launcher', () => {
   it('groups the tools by errand without reordering the registry', () => {
     // The declaration order above is untouched; the group is a field, and the
     // home screen draws one row per group in `HOME_GROUPS` order.
-    expect(HOME_GROUPS).toEqual(['video', 'landing', 'other']);
+    expect(HOME_GROUPS).toEqual(['video', 'landing']);
     expect(
       catalogueByGroup().map(row => ({ group: row.group, ids: row.tools.map(tool => tool.id) }))
     ).toEqual([
       { group: 'video', ids: ['compressor', 'stitcher', 'transcription'] },
-      { group: 'landing', ids: ['landingOptimizer', 'landingPreview', 'landingEditor'] },
-      { group: 'other', ids: ['twoFactor'] }
+      { group: 'landing', ids: ['landingOptimizer', 'landingPreview', 'landingEditor'] }
     ]);
   });
 
@@ -84,16 +83,11 @@ describe('Soty product launcher', () => {
   });
 
   it('localizes launcher content in EN and UA', () => {
-    // The home is a launcher now, not a hero: a short title on the content
-    // axis, and the tools in three rows named by the errand.
-    expect(translate('en', 'homeTitle')).toBe('Tools');
-    expect(translate('uk', 'homeTitle')).toBe('Інструменти');
+    // The home is a launcher now, not a hero: the tools in rows named by the errand.
     expect(translate('en', 'homeGroupVideo')).toBe('Video');
     expect(translate('uk', 'homeGroupVideo')).toBe('Відео');
     expect(translate('en', 'homeGroupLanding')).toBe('Landing pages');
     expect(translate('uk', 'homeGroupLanding')).toBe('Лендінги');
-    expect(translate('en', 'homeGroupOther')).toBe('Other');
-    expect(translate('uk', 'homeGroupOther')).toBe('Інше');
     expect(translate('uk', 'homeHowToStart')).toBe('Як запустити');
     expect(translate('en', 'comingSoon')).toBe('Coming soon');
     expect(translate('uk', 'comingSoon')).toBe('Незабаром');

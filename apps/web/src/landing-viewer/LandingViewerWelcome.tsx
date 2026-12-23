@@ -39,6 +39,7 @@ export function LandingViewerWelcome({
     <main className="workspace lv-welcome">
       <section className="add-files-section" aria-label={t('landingGalleryDropTitle')}>
         <DropZone
+          tool="landingPreview"
           disabled={!canChooseFolder}
           importing={false}
           chooseFiles={chooseFolder}
@@ -46,7 +47,6 @@ export function LandingViewerWelcome({
           onDropData={onDropData}
           title={t('landingGalleryDropTitle')}
           formats={t('landingGalleryDropFormats')}
-          activeLabel={t('landingGalleryDropActive')}
           secondaryAction={
             canChooseFolder
               ? { label: t('landingGalleryOpenFolder'), run: chooseFolder }

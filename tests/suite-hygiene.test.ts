@@ -33,6 +33,8 @@ const SLEEP_IS_THE_POINT: Record<string, string> = {
     'readbacks that hold the lane for a while — one at a time, in arrival order, is the assertion',
   'entitlement.test.ts':
     'the first re-read has to pass before asserting that nobody was signed back in',
+  'explorer-companion-paging.test.tsx':
+    'the assertion is that no further page is asked for: there is nothing to wait for, only time to give',
   'launch-recovery.test.ts':
     'an execution that takes time, so that the peak of generations run at once is the assertion',
   'quick-catalog-admission.test.ts':
