@@ -141,11 +141,15 @@ export async function writeCaptionStream(
 
 const even = (value: number) => Math.max(2, Math.round(value / 2) * 2);
 
+/** What a program dies of by itself. Any other signal is sent to it, as the app closes. */
+const CRASHES = new Set<string>(['SIGSEGV', 'SIGABRT', 'SIGBUS', 'SIGILL', 'SIGFPE']);
+
 // Only completed, unsuccessful encoder processes are eligible for a software retry.
 // Do not include raw FFmpeg output in the journal.
 function encodeFailure(result: ToolResult) {
   if (result.spawnErrorCode) return 'spawn_failed';
   if (result.stalled) return 'stalled';
+  if (result.signal && CRASHES.has(result.signal)) return 'crashed';
   if (result.code === null) return 'interrupted';
   if (result.code === 0) return undefined;
   if (
@@ -160,13 +164,16 @@ function encodeFailure(result: ToolResult) {
 }
 
 /**
- * FFmpeg ended with an error of its own. A full disk, a missing encoder and a stall would be the
+ * FFmpeg ended with an error of its own, or crashed. A full disk, a missing encoder and a stall would be the
  * same again; an FFmpeg that was told to stop (the app is closing) is not to be started anew.
  */
-const worthRepeating = (result: ToolResult) =>
-  !result.cancelled &&
-  encodeFailure(result) === 'ffmpeg_exit' &&
-  !/received signal/iu.test(result.stderr);
+const worthRepeating = (result: ToolResult) => {
+  if (result.cancelled) return false;
+  const reason = encodeFailure(result);
+  return (
+    reason === 'crashed' || (reason === 'ffmpeg_exit' && !/received signal/iu.test(result.stderr))
+  );
+};
 
 /**
  * The caption layer's writer for one encoding attempt (088), or null when the run has none.
@@ -377,7 +384,7 @@ export async function encodeInserts(
     const retry =
       encoder === 'h264_videotoolbox' &&
       !joining &&
-      (reason === 'encoder_unavailable' || reason === 'ffmpeg_exit');
+      (reason === 'encoder_unavailable' || reason === 'ffmpeg_exit' || reason === 'crashed');
     const stage = cancelled ? 'cancelled' : !reason ? 'done' : retry ? 'fallback' : 'failed';
     diagnostics.record('team', 'inserts_encode', {
       ...props,

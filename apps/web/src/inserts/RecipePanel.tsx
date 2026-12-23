@@ -290,11 +290,13 @@ export interface RecipePanelProps extends RecipeFootProps {
   onPick(what: 'video' | 'folder' | 'hook' | 'music'): void;
   /** The tool lays inserts on this montage by itself, now or since it was paid for once. */
   assisted: boolean;
+  /** How many variations the montage has, the ones not shown among them. */
+  laid: number;
   /** Set while nothing lies on the timeline and only the person can lay it: to the clips. */
   onLay: (() => void) | null;
 }
 
-export function RecipePanel({ library, onPick, assisted, onLay, ...foot }: RecipePanelProps) {
+export function RecipePanel({ library, onPick, assisted, laid, onLay, ...foot }: RecipePanelProps) {
   const { t } = useI18n();
   const withheld = useAiWithheld();
   const { recipe, reading, mode, finding } = foot;
@@ -355,7 +357,7 @@ export function RecipePanel({ library, onPick, assisted, onLay, ...foot }: Recip
             onPick={onPick}
             replacing={replacing}
             assisted={assisted}
-            withheld={withheld}
+            mostVariations={withheld ? laid : INSERTS_MAX_VARIATIONS}
           />
         </section>
       </div>
@@ -800,7 +802,7 @@ function Settings({
   onPick,
   replacing,
   assisted,
-  withheld
+  mostVariations
 }: {
   recipe: RecipeModel;
   onPick(what: 'hook' | 'music'): void;
@@ -808,8 +810,8 @@ function Settings({
   replacing: boolean;
   /** The rhythm is what the tool lays inserts by: with nothing for it to lay there is none. */
   assisted: boolean;
-  /** More variations are composed, not laid by hand. */
-  withheld: boolean;
+  /** Without a bought space no more are composed: there are the ones that were made. */
+  mostVariations: number;
 }) {
   const { t, language } = useI18n();
   const { setup } = recipe;
@@ -975,21 +977,21 @@ function Settings({
           />
         </SettingRow>
       )}
-      {!withheld && (
+      {mostVariations > 1 && (
         <SettingRow label={t('insertsVariations')}>
           <InputNumber
             size="sm"
             steppers
             aria-label={t('insertsVariations')}
-            value={setup.variations}
+            value={Math.min(mostVariations, setup.variations)}
             min={1}
-            max={INSERTS_MAX_VARIATIONS}
+            max={mostVariations}
             step={1}
             stepUpLabel={t('insertsMoreVariations')}
             stepDownLabel={t('insertsFewerVariations')}
             onChange={value =>
               recipe.change({
-                variations: Math.min(INSERTS_MAX_VARIATIONS, Math.max(1, Math.round(value || 1)))
+                variations: Math.min(mostVariations, Math.max(1, Math.round(value || 1)))
               })
             }
           />

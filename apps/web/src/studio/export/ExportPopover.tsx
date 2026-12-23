@@ -88,7 +88,8 @@ export function ExportPopover({
         color={quiet ? 'neutral' : 'primary'}
         variant={quiet ? 'soft' : 'solid'}
         size="md"
-        disabled={disabled}
+        // What is being made is stopped from here, whatever became of the montage since.
+        disabled={disabled && !running && waiting.length === 0}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(value => !value)}

@@ -135,6 +135,8 @@ export interface MontageContext {
   music?: readonly InsertClip[];
   /** The gap kept between the hook's end and the first insert. */
   hookGapMs: number;
+  /** How an insert put in by hand moves; as its neighbour when it is not said. */
+  zoom?: InsertZoom;
 }
 
 export const insertClipOf = (facts: ClipFacts): InsertClip => ({
@@ -429,24 +431,22 @@ export function putClip(
   if (length < INSERTS_MIN_SLOT_MS) return null;
   const startMs = Math.round(Math.min(Math.max(atMs, floor), ceiling - length));
   const slot = freeSlot(doc.placements);
-  return {
-    slot,
-    doc: withPlacements(doc, [
-      ...doc.placements,
-      {
-        slotIndex: slot,
-        startMs,
-        endMs: startMs + Math.round(length),
-        folder: clip.folder,
-        kind: 'fill',
-        clipKey: clip.key,
-        clipOffsetMs: window.startMs,
-        loop: false,
-        reused: false,
-        zoom: (before ?? after)?.zoom ?? 'combo'
-      }
-    ])
-  };
+  const laid = withPlacements(doc, [
+    ...doc.placements,
+    {
+      slotIndex: slot,
+      startMs,
+      endMs: startMs + Math.round(length),
+      folder: clip.folder,
+      kind: 'fill',
+      clipKey: clip.key,
+      clipOffsetMs: window.startMs,
+      loop: false,
+      reused: false,
+      zoom: (before ?? after)?.zoom ?? 'combo'
+    }
+  ]);
+  return { slot, doc: context.zoom ? withZoom(laid, context.zoom, slot) : laid };
 }
 
 /** The folder's least seen other clip in an insert's place; the same document when none is left. */

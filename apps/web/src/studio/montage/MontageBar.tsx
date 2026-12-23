@@ -11,7 +11,13 @@ import { CreditsButton } from '../../credits/CreditsButton';
 import { useI18n } from '../../i18n';
 import { leaveCopy } from '../../lib/auto-crossfade';
 import { BeforeChange } from '../../lib/before-change';
-import { moveEdgeFrom, moveFromPlaces, rememberPlaces, seenWidth } from '../../lib/layout-move';
+import {
+  holdEdge,
+  moveEdgeFrom,
+  moveFromPlaces,
+  rememberPlaces,
+  seenWidth
+} from '../../lib/layout-move';
 
 /** More than this many variations are told by their numbers alone: the words would not fit. */
 const NAMED_VARIATIONS = 4;
@@ -59,8 +65,10 @@ export function MontageBar({
     if (!tabs) return;
     const each = [...tabs.querySelectorAll<HTMLElement>(TAB)];
     // The last pair goes whole, and so do words that give way to numbers.
-    if (variations < 2 || named !== each.length <= NAMED_VARIATIONS)
+    if (variations < 2 || named !== each.length <= NAMED_VARIATIONS) {
+      holdEdge(frameOf());
       return leaveCopy(tabs, 'is-leaving');
+    }
     wide.current = seenWidth(frameOf());
     rememberPlaces(slot.current, `${TABS}, ${TABS} ${TAB}`);
     for (const tab of each.slice(variations)) leaveCopy(tab, 'is-leaving');

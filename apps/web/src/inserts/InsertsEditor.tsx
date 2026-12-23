@@ -268,6 +268,8 @@ export function InsertsEditor({
   // are laid by hand, in both modes, and what comes of it is exported as any montage is.
   const byHand = withheld && !begun && voiceId !== null;
   const assisted = !withheld || answer !== null || found !== null;
+  // A paid search that is not offered asks for nothing; a free one still says what it needs.
+  const aside = withheld && finding.price !== 0;
   const foot = {
     recipe,
     reading,
@@ -275,7 +277,7 @@ export function InsertsEditor({
     made,
     agent: <AgentNote />,
     mode,
-    ...(replacing ? { finding: withheld ? { ...finding, needsAgent: false } : finding } : {})
+    ...(replacing ? { finding: aside ? { ...finding, needsAgent: false } : finding } : {})
   };
   // Where the captions may not carry over whole, in the video's own time.
   const doubts = useMemo(
@@ -329,6 +331,7 @@ export function InsertsEditor({
           )
         }}
         hookGapMs={Math.round(setup.timing.leadInSeconds * 1000)}
+        zoom={setup.zoom}
         places={data.composed === null && assisted ? plan.places : null}
         panel={{
           label: t('insertsLaneInserts'),
@@ -339,6 +342,7 @@ export function InsertsEditor({
               library={media}
               onPick={pick}
               assisted={assisted}
+              laid={montage.kept.length}
               onLay={byHand ? toClips : null}
             />
           ),
@@ -367,7 +371,7 @@ export function InsertsEditor({
             flow={flow}
             doing={doing}
             shown={shown}
-            disabled={!analysis || !montage.made || (replacing && !found && !withheld)}
+            disabled={!analysis || !montage.made}
             quiet={!begun}
             agent={agentReady ? null : <AgentNote />}
             onPickFolder={() => setPicking('destination')}

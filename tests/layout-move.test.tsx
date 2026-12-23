@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BeforeChange } from '../apps/web/src/lib/before-change';
 import {
+  holdEdge,
   moveEdgeFrom,
   moveFromPlaces,
   rememberPlaces,
@@ -229,6 +230,17 @@ describe('a frame that changes its width', () => {
     expect(surface!.cancel).toHaveBeenCalled();
     expect(box.style.insetInlineEnd).toBe('');
     expect(runs[2]!.cuts).toEqual(['50px', '0px']);
+  });
+
+  it('stands at the width it is seen at when a copy is to be made of it', () => {
+    const box = frame();
+    width = 200;
+    moveEdgeFrom(box, 300);
+    runs[0]!.progress = 0.5;
+    holdEdge(box);
+    expect(runs[0]!.cancel).toHaveBeenCalled();
+    expect(box.style.insetInlineEnd).toBe('-50px');
+    expect(seenWidth(box)).toBe(250);
   });
 
   it('is there at once when it has not changed, or for a person who asked for less motion', () => {

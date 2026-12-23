@@ -256,9 +256,16 @@ describe('the editor in replace-inserts mode', () => {
     await user.click(
       await screen.findByRole('button', { name: 'Place clips' }, { timeout: 5_000 })
     );
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Clips' }));
     await user.click(await screen.findByRole('button', { name: 'a1.mp4' }));
     await waitFor(() => expect(blocks()).toHaveLength(1));
     await waitFor(() => expect(exporting().disabled).toBe(false));
+    // A space bought meanwhile, or an answer not here yet, takes nothing away.
+    for (const paid of [true, null]) {
+      act(() => primeCellsVisible(paid));
+      expect(exporting().disabled).toBe(false);
+    }
+    act(() => primeCellsVisible(false));
     expect(
       screen.queryByRole('button', { name: /^(?:Compose|Find inserts|To the words|Add a var)/u })
     ).toBeNull();

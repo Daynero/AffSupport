@@ -663,17 +663,19 @@ describe('ExportPopover', () => {
         cancel: null
       }
     });
+    // The montage has nothing to export any more, and what is being made is still led to.
     const { container } = renderExport(
       <ExportPopover
         model={model}
         variations={1}
         current={0}
         library={library}
-        disabled={false}
+        disabled
         onPickFolder={vi.fn()}
       />
     );
     expect(container.querySelector('.montage-stable-text')?.textContent).toBe('Export · 34%');
+    expect(container.querySelector('button')!.disabled).toBe(false);
     expect(container.querySelector('.montage-stable-ghost')?.textContent).toBe('Export · 100%');
   });
 
@@ -913,6 +915,7 @@ describe('RecipePanel', () => {
         library={library}
         onPick={vi.fn()}
         assisted
+        laid={1}
         onLay={null}
         {...over}
       />
@@ -952,6 +955,19 @@ describe('RecipePanel', () => {
     expect(screen.getByText('Motion')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Place clips' }));
     expect(onLay).toHaveBeenCalledTimes(1);
+  });
+
+  it('still leads to the variations that were made once the space is no longer bought', () => {
+    primeCellsVisible(false);
+    const { recipe, change } = model({ variations: 1 });
+    panel(recipe, { laid: 3 });
+    fireEvent.click(screen.getByRole('button', { name: 'More variations' }));
+    expect(change).toHaveBeenCalledWith({ variations: 2 });
+    cleanup();
+    // No more than there are: the next one would have to be composed.
+    panel(model({ variations: 3 }).recipe, { laid: 3 });
+    const more = screen.getByRole('button', { name: 'More variations' }) as HTMLButtonElement;
+    expect(more.disabled).toBe(true);
   });
 
   it('names the video with its length cut to whole seconds, and offers to replace it', () => {

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   INSERTS_SLOT_LIMIT,
   type InsertClip,
-  type InsertPlacement
+  type InsertPlacement,
+  type InsertZoom
 } from '@video-compressor/shared';
 import {
   dragInsert,
@@ -182,6 +183,16 @@ describe('putClip', () => {
     expect(made.startMs).toBe(9_000);
     expect(made.endMs - made.startMs).toBe(3_000);
     expect(made.endMs).toBeLessThanOrEqual(12_000);
+  });
+
+  it('moves a new insert as the recipe says, whatever the ones beside it do', () => {
+    const zoomOf = (zoom: InsertZoom) =>
+      find(putClip(base, clip, 9_000, { ...context, zoom })!.doc, 2).zoom;
+    expect(zoomOf('none')).toBe('none');
+    // Between the two there are, so it is the second in turn.
+    expect(zoomOf('alternate')).toBe('out');
+    const alone = putClip(doc([]), clip, 0, { ...context, zoom: 'none' })!;
+    expect(alone.doc.placements[0]!.zoom).toBe('none');
   });
 
   it('answers null where there is no room for one', () => {

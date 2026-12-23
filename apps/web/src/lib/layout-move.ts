@@ -162,6 +162,14 @@ export function seenWidth(frame: HTMLElement | null | undefined): number {
   return width - edge.from - (edge.to - edge.from) * gone;
 }
 
+/** Stops a frame at the width it is seen at now: the copy made of it is drawn as it was. */
+export function holdEdge(frame: HTMLElement | null | undefined): void {
+  if (!frame || !edges.has(frame)) return;
+  const seen = seenWidth(frame);
+  edges.get(frame)!.end();
+  frame.style.insetInlineEnd = `${frame.getBoundingClientRect().width - seen}px`;
+}
+
 /**
  * A frame that has just become wider or narrower: its end travels from where it was seen, at the
  * pace of `moveFromPlaces`. It is cut (`clip-path`) and not stretched or laid out anew, so its

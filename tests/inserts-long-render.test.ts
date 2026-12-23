@@ -263,10 +263,29 @@ describe('the runs of a long video', () => {
     ]);
   });
 
+  it('makes a piece again after FFmpeg has crashed, then goes over to the software encoder', async () => {
+    const crash = { ...ok, code: null, signal: 'SIGSEGV' as const };
+    const once = vi.fn<typeof runTool>().mockResolvedValueOnce(crash).mockResolvedValue(ok);
+    expect((await encodeInserts(long, job, dir, true, once)).code).toBe(0);
+    expect(runsOf(once).slice(0, 3)).toEqual([
+      ['piece-0.mp4', HARD],
+      ['piece-0.mp4', HARD],
+      ['piece-1.mp4', HARD]
+    ]);
+    const twice = vi
+      .fn<typeof runTool>()
+      .mockResolvedValueOnce(crash)
+      .mockResolvedValueOnce(crash)
+      .mockResolvedValue(ok);
+    expect((await encodeInserts(long, job, dir, true, twice)).code).toBe(0);
+    expect(runsOf(twice)[2]).toEqual(['piece-0.mp4', 'libx264']);
+  });
+
   it.each([
     ['a full disk', { ...boom, stderr: 'No space left on device' }],
     ['an app that is closing', { ...ok, code: 255, stderr: 'Exiting, received signal 15.' }],
-    ['a stall', { ...boom, stalled: true }]
+    ['a stall', { ...boom, stalled: true }],
+    ['a kill from outside', { ...ok, code: null, signal: 'SIGTERM' as const }]
   ])('does not repeat a piece after %s', async (_, failure) => {
     const run = vi.fn<typeof runTool>().mockResolvedValue(failure);
     expect((await encodeInserts(long, job, dir, false, run)).code).toBe(failure.code);

@@ -23,7 +23,8 @@ import {
   fixedWords,
   insertHookPool,
   withCaptionFix,
-  type InsertWord
+  type InsertWord,
+  type InsertZoom
 } from '@video-compressor/shared';
 import { Film, type LucideIcon } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
@@ -122,6 +123,8 @@ export interface MontageEditorProps {
   pool: ClipPool;
   /** The gap kept between the hook's end and the first insert. */
   hookGapMs: number;
+  /** The motion of a clip that is put in by hand. */
+  zoom: InsertZoom;
   /** Where the tool would put inserts, drawn on the lane while it is empty; null for nothing. */
   places: TimelineProps['places'];
   /** The tool's own tab. `foot` stands under the clips too: it is the step the tool offers next. */
@@ -162,6 +165,7 @@ export function MontageEditor({
   video,
   pool,
   hookGapMs,
+  zoom,
   places,
   panel,
   start,
@@ -249,9 +253,10 @@ export function MontageEditor({
       clips,
       hooks: insertHookPool(pool.hooks.map(insertClipOf), clips),
       music: pool.music.map(insertClipOf),
-      hookGapMs
+      hookGapMs,
+      zoom
     };
-  }, [totalMs, facts, media, pool.clips, pool.hooks, pool.music, hookGapMs]);
+  }, [totalMs, facts, media, pool.clips, pool.hooks, pool.music, hookGapMs, zoom]);
 
   const source = useMemo(
     () =>
@@ -307,7 +312,18 @@ export function MontageEditor({
     [editing, player, words, doc.captionFixes]
   );
   const [tab, setTab] = useState<'tool' | 'clips'>('tool');
-  const toClips = useCallback(() => setTab('clips'), []);
+  // The button that leads to the clips goes with its tab: the focus goes on to the one it opened.
+  const strip = useRef<HTMLDivElement>(null);
+  const led = useRef(false);
+  const toClips = useCallback(() => {
+    led.current = true;
+    setTab('clips');
+  }, []);
+  useLayoutEffect(() => {
+    if (!led.current) return;
+    led.current = false;
+    strip.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+  }, [tab]);
   const [clipDrag] = useState(createClipDrag);
 
   const clips = useMemo<readonly ClipFacts[]>(() => {
@@ -337,7 +353,7 @@ export function MontageEditor({
       <Glyph size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
     );
     return (
-      <div className="montage-panel-tabs">
+      <div ref={strip} className="montage-panel-tabs">
         <Tabs
           size="sm"
           label={t('montagePanel')}

@@ -1480,8 +1480,8 @@
   .montage-bar > :nth-child(2) {
     grid-column: 1 / -1;
     grid-row: 2;
-    justify-self: center;
-    max-width: 100%;
+    /* The whole line and not the tabs' width: it scrolls, so it would cut their frame on its way. */
+    justify-content: safe center;
     overflow-x: auto;
   }
 
