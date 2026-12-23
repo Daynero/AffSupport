@@ -34,10 +34,16 @@ function ReferralFailed({ onClose, retry }: { onClose: () => void; retry: (() =>
   );
 }
 
-export function LazyReferralInfoDialog({ onClose }: { onClose: () => void }) {
+export function LazyReferralInfoDialog({
+  onClose,
+  cells
+}: {
+  onClose: () => void;
+  cells?: boolean;
+}) {
   return (
     <Suspense fallback={null}>
-      <ReferralInfoDialog onClose={onClose} />
+      <ReferralInfoDialog onClose={onClose} cells={cells} />
     </Suspense>
   );
 }

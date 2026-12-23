@@ -28,6 +28,11 @@
   grid-auto-rows: auto;
   align-items: stretch;
 }
+/* A card on its way is a short card's height, not a picture's. */
+.team-task-grid:not(.launch-grid) > .ui-skeleton--tile {
+  height: var(--task-card-height);
+  aspect-ratio: auto;
+}
 
 /* "+2": the rest of the accounts, folded. */
 .team-task-card .team-task-agent-chip.is-more {
@@ -1955,6 +1960,12 @@ button.team-task-label-chip:hover:not(:disabled),
 }
 .team-task-picker-tile {
   cursor: pointer;
+}
+/* Folders, pictures and plain files are three runs, each from its own row: a line beside a
+   picture would be stretched to the picture's height. */
+.team-task-picker-tile.is-folder + .team-task-picker-tile:not(.is-folder),
+.team-task-picker-tile:not(.is-plain) + .team-task-picker-tile.is-plain {
+  grid-column-start: 1;
 }
 .team-task-picker-tile .team-explorer-tile-icon svg {
   width: 32px;

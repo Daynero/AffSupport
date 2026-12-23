@@ -6874,3 +6874,17 @@ unknown kind to the older ones. To go back: re-run the bodies of `private.catalo
 `public.service_catalog_content_context` from 20270126100000, as
 `create or replace function`. Leave the check as it is: `find` changes already in the journal must stay
 readable, and they can no longer be undone.
+
+## 20270214100000 — a given-up creation holds a video no more; swaps settle within ten seconds (088)
+
+Re-creates `private.catalog_reinsert_targets(uuid, uuid)` (same signature and grants; `creating` now needs a live
+lease, a step within 24 hours or an unfinished video set) and reschedules `soty-catalog-video-swap-settle` and `soty-catalog-reinsert-settle`
+to every ten seconds, idle but for one run a minute while nothing is accepted. No data changes. To go back: re-run
+that function from 20270125100000 as `create or replace`, and `cron.schedule` both jobs with `* * * * *` and their
+old commands (20270120200000, 20270125100000).
+
+## 20270218100000 — the tariff reply says whether a paid tariff is current
+
+Re-creates `private.team_tariff_json(uuid, uuid)` with one more key, `current`. A web without it
+reads the state instead. To go back: re-run the function body from
+`20261206141000_tariff_time_seam.sql`.

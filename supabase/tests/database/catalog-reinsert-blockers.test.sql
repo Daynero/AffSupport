@@ -1,5 +1,5 @@
 begin;
-select plan(30);
+select plan(33);
 
 -- 088 (20270120200000): what stops an accept (7). Each blocker of the video or of any of its
 -- catalogs refuses the whole accept with the list, before anything is written: the video keeps its
@@ -163,6 +163,20 @@ update private.catalog_video_publication_policies set mode='immediate' where cat
 insert into private.catalog_generation_intents(team_id,video_material_id,actor_id,request_key,request_digest,request_payload,variant,state)
 values (pg_temp.team(),pg_temp.v('clip'),pg_temp.editor(),'reinsert-creating-1',repeat('0',64),'{}',90,'planning');
 select ok(pg_temp.refused('creating', null), 'a creation from the video refuses');
+-- 20270214100000: one nobody has touched for a day was given up, and holds the video no more.
+update private.catalog_generation_intents set state='interrupted', lease_expires_at=null, updated_at=now()-interval '25 hours'
+ where request_key='reinsert-creating-1';
+select is((select count(*) from private.catalog_reinsert_targets(pg_temp.team(), pg_temp.v('clip')) target where target.blocker='creating'), 0::bigint,
+ 'a creation given up a day ago does not');
+insert into private.space_catalog_variant_sets(id,team_id,actor_id,source_material_id,source_content_id,settings,settings_digest,variant_count,state,catalog_intent_id)
+select gen_random_uuid(),pg_temp.team(),pg_temp.editor(),pg_temp.v('clip'),pg_temp.cid('a'),'{}',repeat('3',64),1,'preparing',intent.id
+ from private.catalog_generation_intents intent where intent.request_key='reinsert-creating-1';
+select is((select count(*) from private.catalog_reinsert_targets(pg_temp.team(), pg_temp.v('clip')) target where target.blocker='creating'), 1::bigint,
+ 'one whose videos still wait for a computer does');
+delete from private.space_catalog_variant_sets where settings_digest=repeat('3',64);
+update private.catalog_generation_intents set lease_expires_at=now()+interval '5 minutes' where request_key='reinsert-creating-1';
+select is((select count(*) from private.catalog_reinsert_targets(pg_temp.team(), pg_temp.v('clip')) target where target.blocker='creating'), 1::bigint,
+ 'one somebody holds now does, however old its last step');
 update private.catalog_generation_intents set state='canceled' where request_key='reinsert-creating-1';
 
 -- restitch: variations of the video in the making; a catalog's re-stitch being made now. A spare
@@ -270,7 +284,7 @@ select ok(strpos(pg_get_functiondef('private.catalog_reinsert_targets(uuid,uuid)
  'the blocker check is a stable read');
 select is(public.service_settle_catalog_reinserts(50), 0, 'the settle waits for both lanes');
 select throws_ok($$select public.service_settle_catalog_reinserts(0)$$, 'INVALID_INPUT', 'the settle takes a bounded batch');
-select ok(exists(select 1 from cron.job where jobname='soty-catalog-reinsert-settle' and schedule='* * * * *'), 'the settle runs every minute');
+select ok(exists(select 1 from cron.job where jobname='soty-catalog-reinsert-settle' and schedule='10 seconds'), 'the settle runs every ten seconds');
 
 select * from finish();
 rollback;

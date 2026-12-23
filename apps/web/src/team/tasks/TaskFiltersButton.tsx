@@ -32,6 +32,7 @@ export function TaskFiltersButton({
         size={size}
         {...(count > 0 ? ({ variant: 'soft', color: 'secondary' } as const) : { variant: 'ghost' })}
         className="task-filter-more-trigger"
+        aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={name}
         title={name}

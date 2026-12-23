@@ -5,6 +5,7 @@ import { IconButton, Spinner } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { TaskNoteText } from './TaskNoteEditor';
+import { onTasksWritten } from './taskChangeEvents';
 import { copyText, launchUrl } from './taskLaunchLinks';
 
 /**
@@ -62,11 +63,14 @@ export function TaskWork({
       if (document.visibilityState === 'visible') void read();
     };
     document.addEventListener('visibilitychange', visible);
+    // A quick launch sent over the open task is linked to it a moment later.
+    const offWritten = onTasksWritten(visible);
     return () => {
       active = false;
       if (timer) clearTimeout(timer);
       controller.abort();
       document.removeEventListener('visibilitychange', visible);
+      offWritten();
     };
   }, [teamId, taskId]);
 

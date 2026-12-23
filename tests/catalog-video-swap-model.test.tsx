@@ -340,6 +340,26 @@ describe('the manager’s model', () => {
     expect(result.current.swapTargetOf(after)).toEqual(ask);
   });
 
+  it('asks at once when the list says the catalog was written (note L, 2026-12-22)', async () => {
+    server = 'accepted';
+    const after = row(CATALOG, NEW);
+    const { result, rerender } = renderHook(
+      ({ rows }: { rows: CatalogRegistryRow[] }) =>
+        useCatalogReinsert(TEAM, rows, DEFAULT_ROLE_PERMISSIONS.owner),
+      { initialProps: { rows: [after] } }
+    );
+    await waitFor(() => expect(result.current.stateOf(after)).toBe('swapping'));
+    const reads = read.mock.calls.length;
+    // The same list again asks nothing.
+    rerender({ rows: [{ ...after }] });
+    expect(read).toHaveBeenCalledTimes(reads);
+    // The round is over: the row does not wait for the poll's next turn (five seconds here).
+    server = 'applied';
+    rerender({ rows: [{ ...after, lastUpdatedAt: '2026-12-21T22:32:37.000Z' }] });
+    await waitFor(() => expect(result.current.stateOf(after)).toBeNull());
+    expect(read).toHaveBeenCalledTimes(reads + 1);
+  });
+
   it('knows the video to go back to while its file is there', async () => {
     server = 'applied';
     const after = row(CATALOG, NEW);
