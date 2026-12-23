@@ -700,10 +700,13 @@ function compressionDelegate(queue: JobQueue, embedding: boolean): TeamProcessDe
 function compressionSettings(queue: JobQueue, value: unknown, embedding: boolean): AgentSettings {
   if (!record(value)) throw new Error('INVALID_INPUT');
   const current = queue.state().settings;
-  const parsed = parseSettingsPatch(value as AgentSettingsPatch, current.imageEmbedding);
+  // The range is the member's own choice in the compressor; a team task brings its own or has none.
+  const own = { ...current.imageEmbedding };
+  delete own.finalDurationRangeSeconds;
+  const parsed = parseSettingsPatch(value as AgentSettingsPatch, own);
   if (!parsed.ok) throw new Error('INVALID_INPUT');
   const imageEmbedding = {
-    ...current.imageEmbedding,
+    ...own,
     ...(parsed.patch.imageEmbedding ?? {}),
     enabled: embedding
   };

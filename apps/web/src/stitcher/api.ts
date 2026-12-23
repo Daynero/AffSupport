@@ -13,11 +13,12 @@ import type {
   QueueState,
   SourceProfile,
   StitchDestination,
+  StitchFinalChoice,
   StitchPlan,
   StitchSettingsPatch,
   StitcherState
 } from '@video-compressor/shared';
-import { request, requestBody, uploadForm, uploadImage } from '../api/client';
+import { request, requestBody, uploadEndVideo, uploadForm, uploadImage } from '../api/client';
 
 export interface StitchInspection {
   profile: SourceProfile;
@@ -64,11 +65,13 @@ export function addStitchFiles(paths: string[]): Promise<{
 /** Start the chosen rows — the compressor's "compress selected". */
 export function startStitchJobs(
   ids: string[],
-  operation: 'stitch' | 'restitch' | 'unstitch'
+  operation: 'stitch' | 'restitch' | 'unstitch',
+  /** Sent only to an agent that knows a video end; over the saved settings. */
+  final?: StitchFinalChoice
 ): Promise<{ state: StitcherState; failures: { id: string; error: string }[] }> {
   return requestBody<{ state: StitcherState; failures: { id: string; error: string }[] }>(
     '/api/stitcher/start',
-    { ids, operation }
+    { ids, operation, ...final }
   );
 }
 
@@ -174,4 +177,12 @@ export function selectStitchSources(): Promise<{ paths: string[] }> {
 
 export function selectStitchFolder(): Promise<{ path: string | null }> {
   return request<{ path: string | null }>('/api/stitcher/select-folder', 'POST');
+}
+
+export function uploadScreenVideo(file: File): Promise<QueueState> {
+  return uploadEndVideo(file);
+}
+
+export function removeScreenVideo(id: string): Promise<QueueState> {
+  return request<QueueState>(`/api/end-videos/${encodeURIComponent(id)}`, 'DELETE');
 }

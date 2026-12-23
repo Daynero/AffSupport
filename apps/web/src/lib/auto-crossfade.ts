@@ -110,7 +110,8 @@ function scopeOf(control: Element): HTMLElement | null {
   return (
     document.querySelector<HTMLElement>(
       '.team-space-shell-body > [data-section-panel]:not([hidden])'
-    ) ?? document.querySelector<HTMLElement>('.page-viewport > main')
+    ) ??
+    document.querySelector<HTMLElement>('.page-viewport > main, .tool-pane:not([inert]) > main')
   );
 }
 

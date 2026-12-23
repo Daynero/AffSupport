@@ -157,6 +157,9 @@ export function Reveal({ busy, placeholder, children, className }: RevealProps) 
   );
 }
 
+/** Longer than the fold takes (`--dur-section`). */
+const COLLAPSE_SETTLE_MS = 1000;
+
 export interface CollapseProps {
   open: boolean;
   children: ReactNode;
@@ -178,7 +181,11 @@ export interface CollapseProps {
 export function Collapse({ open, children, className }: CollapseProps) {
   const [settled, setSettled] = useState(open);
   useEffect(() => {
-    if (!open) setSettled(false);
+    if (!open) return setSettled(false);
+    // Opened behind another tab, or hidden halfway: no transition ends there, and the focus rings
+    // would stay clipped for good.
+    const timer = setTimeout(() => setSettled(true), COLLAPSE_SETTLE_MS);
+    return () => clearTimeout(timer);
   }, [open]);
   return (
     <div

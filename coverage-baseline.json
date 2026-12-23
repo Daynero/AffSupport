@@ -677,7 +677,6 @@
     "apps/web/src/transcription/ModelGate.tsx": 7.4,
     "apps/web/src/transcription/TranscriptPlayer.tsx": 86.82,
     "apps/web/src/transcription/TranscriptTextModal.tsx": 86.33,
-    "apps/web/src/transcription/TranscriptionCopyMenu.tsx": 96.42,
     "apps/web/src/transcription/TranscriptionPage.tsx": 77.87,
     "apps/web/src/transcription/TranscriptionRow.tsx": 89.08,
     "apps/web/src/transcription/TranscriptionSettingsPanel.tsx": 97.05,
@@ -696,7 +695,6 @@
     "apps/web/src/transcription/useTranscriptSelection.ts": 95.87,
     "apps/web/src/two-factor/CodeCell.tsx": 93.87,
     "apps/web/src/two-factor/Countdown.tsx": 100,
-    "apps/web/src/two-factor/QuickCode.tsx": 100,
     "apps/web/src/two-factor/TwoFactorContext.tsx": 89.61,
     "apps/web/src/two-factor/TwoFactorPage.tsx": 87.71,
     "apps/web/src/two-factor/TwoFactorRow.tsx": 95.58,
@@ -906,6 +904,16 @@
       "coverage": 100,
       "removed_in": "3f07e6921a06459b06b740b1da6dcfef38928fdc",
       "reason": "091: the countdown component had no caller left and was removed without a successor. Global and remaining numeric floors unchanged."
+    },
+    "apps/web/src/transcription/TranscriptionCopyMenu.tsx": {
+      "coverage": 96.42,
+      "removed_in": "c55f586f932caf99c2ba3d185cc7430f0d7238c9",
+      "reason": "The copy menu gave way to the one copy button of the row (TranscriptionRow), which carries its own floor. Global and remaining numeric floors unchanged."
+    },
+    "apps/web/src/two-factor/QuickCode.tsx": {
+      "coverage": 100,
+      "removed_in": "4fedab2e920b5df4f8b455d314cba36cbe1e5905",
+      "reason": "The old quick-code page was replaced by the code row on the home page (QuickCodeStrip), which carries its own tests. Global and remaining numeric floors unchanged."
     }
   }
 }

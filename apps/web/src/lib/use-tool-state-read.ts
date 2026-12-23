@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAgent } from '../AgentContext';
 import type { AnalyticsTool } from '../analytics/events';
-import { safeErrorCode } from '../analytics/errors';
-import { trackToolReady } from '../analytics/readiness';
+import { useToolReadiness } from './use-tool-readiness';
 
 /**
  * A tool page's first read of its state, done again after every recovery (032, FR-005).
@@ -21,8 +20,8 @@ export const STATE_READ_RETRIES = 3;
 
 export interface ToolStateReadOptions {
   /**
-   * 031 FR-051 — the tool whose `tool_ready` this read decides: emitted once per transition
-   * into `connected`, `success` on the first read that lands, `failure` once the retries are
+   * 031 FR-051 — the tool whose `tool_ready` this read decides: emitted once per time the
+   * tool is on screen and connected, `success` on the first read that lands, `failure` once the retries are
    * spent. Absent, nothing is tracked.
    */
   tool?: AnalyticsTool;
@@ -36,29 +35,10 @@ export function useToolStateRead<T>(
   const { connection, attempt } = useAgent();
   const [stateError, setStateError] = useState(false);
   const [revision, setRevision] = useState(0);
-  const latest = useRef({ read, apply, tool: options.tool });
-  latest.current = { read, apply, tool: options.tool };
+  const latest = useRef({ read, apply });
+  latest.current = { read, apply };
 
-  // One readiness verdict per connected period: when it began, and whether it was given.
-  const readiness = useRef<{ since: number; reported: boolean } | null>(null);
-  if (connection !== 'connected') readiness.current = null;
-  else if (readiness.current === null) readiness.current = { since: Date.now(), reported: false };
-  const reportReady = (outcome: 'success' | 'failure', error?: unknown) => {
-    const current = readiness.current;
-    const tool = latest.current.tool;
-    if (!tool || !current || current.reported) return;
-    current.reported = true;
-    trackToolReady({
-      tool,
-      outcome,
-      durationMs: Date.now() - current.since,
-      ...(outcome === 'failure'
-        ? { stage: 'initial_read' as const, errorCode: safeErrorCode(error) }
-        : {})
-    });
-  };
-  const reportReadyRef = useRef(reportReady);
-  reportReadyRef.current = reportReady;
+  const reportReady = useToolReadiness(options.tool, connection === 'connected');
 
   // Each attempt that ends while connected is a recovery to re-read after.
   const lastAttempt = useRef<string | null>(null);
@@ -84,7 +64,7 @@ export function useToolStateRead<T>(
           if (!active) return;
           setStateError(false);
           latest.current.apply(value);
-          reportReadyRef.current('success');
+          reportReady('success');
         })
         .catch((error: unknown) => {
           if (!active) return;
@@ -92,7 +72,7 @@ export function useToolStateRead<T>(
           if (tries <= STATE_READ_RETRIES) timer = setTimeout(run, STATE_READ_RETRY_MS);
           else {
             setStateError(true);
-            reportReadyRef.current('failure', error);
+            reportReady('failure', error);
           }
         });
     };
@@ -101,7 +81,7 @@ export function useToolStateRead<T>(
       active = false;
       if (timer) clearTimeout(timer);
     };
-  }, [connection, revision]);
+  }, [connection, revision, reportReady]);
 
   const retry = useCallback(() => setRevision(value => value + 1), []);
   return { stateError, retry };

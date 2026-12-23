@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { SettingsPanelHeader } from './SettingsPanelHeader';
+import { useSettingsOpen } from './useSettingsOpen';
+import { SettingsBody, SettingsPanelHeader } from './SettingsPanelHeader';
 import {
   Files,
   Film,
@@ -30,7 +31,11 @@ import { compactPath } from '../format';
 import { isValidIntegerInput } from '../queue-ui';
 import type { Translate } from '../i18n';
 import { Collapse, HelpTip, Input, RadioGroup, Slider, Switch } from './ui/index';
-import { ImageEmbeddingSection } from './ImageEmbeddingSection';
+import {
+  compressorDuration,
+  finalDurationSummary,
+  ImageEmbeddingSection
+} from './ImageEmbeddingSection';
 
 // The presets are exactly the pictos on the row. A value outside them (25 fps,
 // 1440p) opens the custom field with that value in it; a preset list wider
@@ -39,8 +44,6 @@ const FPS_OPTIONS = [24, 30, 60];
 const RESOLUTION_OPTIONS = [720, 1080];
 
 type UpdateSettings = (patch: AgentSettingsPatch, debounce?: boolean) => void;
-
-const SETTINGS_OPEN_KEY = 'wishly.compressor.settings-open.v1';
 
 export function SettingsPanel({
   settings,
@@ -53,6 +56,8 @@ export function SettingsPanel({
   removeEndVideo,
   onEmbeddingValidityChange = () => {},
   explicitImageChoice = false,
+  durationRange = false,
+  empty = true,
   t
 }: {
   settings: AgentSettings;
@@ -67,26 +72,12 @@ export function SettingsPanel({
   imageUrl?: (id: string) => string;
   onEmbeddingValidityChange?: (valid: boolean) => void;
   explicitImageChoice?: boolean;
+  durationRange?: boolean;
+  /** Nothing in the queue yet: the settings are what the page has to show. */
+  empty?: boolean;
   t: Translate;
 }) {
-  // The whole panel folds down to its title line so the file list can own
-  // the screen once the settings are set — and the choice survives a reload,
-  // because re-collapsing it after every refresh is the kind of small chore
-  // that makes a tool feel forgetful.
-  const [open, setOpen] = useState(() => {
-    try {
-      return localStorage.getItem(SETTINGS_OPEN_KEY) !== 'closed';
-    } catch {
-      return true;
-    }
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem(SETTINGS_OPEN_KEY, open ? 'open' : 'closed');
-    } catch {
-      // Private windows and blocked site data: the panel simply opens by default.
-    }
-  }, [open]);
+  const [open, toggleOpen] = useSettingsOpen('compressor', empty);
   // The optimal preset overrides the custom fields, so the summary reads the
   // encoding that will actually run rather than the untouched form values.
   const summary = encodingFromSettings(settings);
@@ -104,7 +95,7 @@ export function SettingsPanel({
         titleId="settings-title"
         bodyId="settings-body"
         open={open}
-        onToggle={() => setOpen(current => !current)}
+        onToggle={toggleOpen}
         summary={
           <>
             <span>
@@ -125,10 +116,21 @@ export function SettingsPanel({
             </span>
             {/* Embedding is only worth a word when it is on. */}
             {settings.imageEmbedding.enabled && <span>{t('settingsSummaryEmbedding')}</span>}
+            {settings.imageEmbedding.enabled && settings.imageEmbedding.endEnabled !== false && (
+              <span>
+                <span className="settings-summary-key">{t('endKindLabel')}</span>
+                {finalDurationSummary(
+                  t,
+                  Boolean(uploadEndVideos && removeEndVideo) &&
+                    settings.imageEmbedding.endKind === 'video',
+                  compressorDuration(settings.imageEmbedding, durationRange, () => {}).value
+                )}
+              </span>
+            )}
           </>
         }
       />
-      <div id="settings-body" className="settings-body" hidden={!open}>
+      <SettingsBody id="settings-body" open={open}>
         <div className="settings-primary-row">
           <div className="field-group">
             <FieldLabel label={t('compressionMode')} />
@@ -222,10 +224,11 @@ export function SettingsPanel({
           videoTail={Boolean(uploadEndVideos && removeEndVideo)}
           uploadEndVideos={uploadEndVideos}
           removeEndVideo={removeEndVideo}
+          durationRange={durationRange}
           onValidityChange={onEmbeddingValidityChange}
           t={t}
         />
-      </div>
+      </SettingsBody>
     </section>
   );
 }
