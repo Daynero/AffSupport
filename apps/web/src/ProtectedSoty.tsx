@@ -26,7 +26,6 @@ import { AutoReload } from './updates/AutoReload';
 import { UpdateCenter } from './updates/UpdateCenter';
 import { TeamProvider } from './team/TeamContext';
 import { parseTeamRoute } from './team/routes';
-import { useSpaceOffersReconnect } from './components/ReconnectAction';
 import { useActiveHoliday } from './lib/holiday-gate';
 
 const teamSpace = recoverableLazy(
@@ -118,7 +117,6 @@ function ApplicationShell({ path, route }: { path: string; route: string }) {
   useInstallHandoff(connection, path);
   // A space's header carries its own reconnect (070 T031); while it is on screen the bar
   // keeps the fact and drops its copy of the button, so the screen has one (070 T069).
-  const spaceReconnects = useSpaceOffersReconnect();
   // A space takes a wide screen, and the bar above it stands on the same axis.
   const inSpace = parseTeamRoute(route) !== null;
   // The honeycomb is drawn outside this shell, so the body carries the word for it.
@@ -132,7 +130,7 @@ function ApplicationShell({ path, route }: { path: string; route: string }) {
       <HintLayer />
       {/* 094: one read of the person's guide state, and the lazy guide it may open. */}
       <KnowledgeBoot />
-      <Header connection={settledConnection ?? connection} t={t} reconnect={!spaceReconnects} />
+      <Header connection={settledConnection ?? connection} t={t} />
       <div className="page-viewport">
         <ProtectedApplication path={path} route={route} />
       </div>
