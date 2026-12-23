@@ -21,6 +21,7 @@ import {
 } from '../../components/ui/index';
 import { teamErrorMessageFor } from '../errors';
 import { DeleteItemsDialog } from '../DeleteItemsDialog';
+import { trackMaterialAction } from '../materials/materialActionAnalytics';
 import { emptyTrashFully, keptInTrash, keptMessage, type DeletionTold } from '../deletionEffect';
 import { STORAGE_CATEGORY_LABEL, useStorageWords } from './useSpaceStorage';
 
@@ -188,6 +189,7 @@ export function StorageItemsList({
               }
             : {})
         })) as SpaceDeletionCounts | null | undefined;
+        trackMaterialAction({ action: 'trash', surface: 'inline', count: 1, teamId });
         if (permanent && keptInTrash(counts ?? undefined))
           kept = keptMessage(t, counts ?? undefined, told?.standing);
       }

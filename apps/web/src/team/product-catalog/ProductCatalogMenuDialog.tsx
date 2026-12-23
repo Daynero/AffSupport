@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { noteCatalogUi } from '../catalog-updater/analytics';
+import { trackMaterialAction } from '../materials/materialActionAnalytics';
 import '../catalog-updater/catalog-windows.css';
 import { ReasonButton } from '../catalog-updater/CatalogWindow';
 import { navigateTo } from '../../lib/navigation';
@@ -369,6 +370,7 @@ export function ProductCatalogMenuDialog({
         idempotencyKey: `catalog-remove:${crypto.randomUUID()}`,
         ...(permanent ? { permanent: true, withCatalogs: told?.withCatalogs } : {})
       });
+      trackMaterialAction({ action: 'trash', surface: 'inline', count: 1, teamId });
       if (permanent && keptInTrash(result.deletion))
         push({ tone: 'info', text: keptMessage(t, result.deletion, told?.standing) });
       else if (permanent) push({ tone: 'success', text: t('teamToastDeletedForever') });
