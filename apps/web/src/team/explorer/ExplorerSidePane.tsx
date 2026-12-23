@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import type { TeamMaterialRow } from '@video-compressor/shared';
-import { SidePanel, type SidePanelSize } from '../../components/ui/index';
+import { SidePanel } from '../../components/ui/SidePanel';
+import { type SidePanelSize } from '../../components/ui/useSidePanelWidth';
 import { useI18n } from '../../i18n';
-import { SIDE_PANEL } from '../../lib/side-panel-flag';
 import { DetailsSummary } from './DetailsSummary';
 import { kindLabelKey } from './rowKinds';
 
@@ -50,7 +50,8 @@ export function ExplorerSidePane({
     />
   );
   const host = <div ref={setHost} className="team-explorer-pane-host" />;
-  if (!SIDE_PANEL) {
+  // The literal and not `SIDE_PANEL`: the bundler drops what stands behind it.
+  if (!import.meta.env.VITE_SIDE_PANEL) {
     return (
       <>
         {shown && content}

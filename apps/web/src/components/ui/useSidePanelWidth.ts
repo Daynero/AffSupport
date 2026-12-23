@@ -55,7 +55,7 @@ export function sidePanelBounds(hostWidth: number, reserve: number): { min: numb
  * What was chosen is stored as it was chosen. A narrower window shows less of it, and the wide
  * one gets it back.
  */
-export function useSidePanelWidth({
+function useWidth({
   section,
   owner,
   hostWidth,
@@ -100,6 +100,20 @@ export function useSidePanelWidth({
     reset: useCallback(() => store(null), [store])
   };
 }
+
+const NO_PANEL: SidePanelSize = {
+  width: SIDE_PANEL_WIDTH.initial,
+  min: SIDE_PANEL_WIDTH.min,
+  max: SIDE_PANEL_WIDTH.max,
+  dragging: false,
+  onChange: () => {},
+  onChangeEnd: () => {},
+  reset: () => {}
+};
+
+/** `useWidth`; in a build without the panel, nothing (`lib/side-panel-flag.ts`). */
+export const useSidePanelWidth: typeof useWidth =
+  import.meta.env.VITE_SIDE_PANEL === false ? () => NO_PANEL : useWidth;
 
 /** The width inside an element's padding, kept current; 0 until it has been measured. */
 export function useInnerWidth(ref: RefObject<HTMLElement | null>, enabled = true): number {

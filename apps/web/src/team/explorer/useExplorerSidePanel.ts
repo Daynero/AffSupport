@@ -12,7 +12,7 @@ import {
   useInnerWidth,
   useSidePanelWidth,
   type SidePanelSize
-} from '../../components/ui/index';
+} from '../../components/ui/useSidePanelWidth';
 import { moveFromPlaces, rememberPlaces } from '../../lib/layout-move';
 import { SIDE_PANEL } from '../../lib/side-panel-flag';
 import { useMediaQuery } from '../../lib/useMediaQuery';
