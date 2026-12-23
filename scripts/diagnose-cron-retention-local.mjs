@@ -22,7 +22,7 @@ const image = docker(['inspect', '--format', '{{.Config.Image}}', `supabase_db_$
 if (!/^(?:public\.ecr\.aws|ghcr\.io)\/supabase\/postgres:[a-zA-Z0-9._-]+$/u.test(image))
   throw new Error('Expected a local Supabase PostgreSQL image.');
 const migration = readFileSync(
-  'supabase/migrations/20261202110000_operational_history_retention.sql',
+  'supabase/migrations/20270220100000_cron_history_reads_its_expired_end.sql',
   'utf8'
 );
 const cleaner = migration.match(
@@ -86,7 +86,7 @@ try {
     }
   }
   sql(`create schema if not exists private; create schema if not exists cron;
-    create table cron.job_run_details(runid bigint primary key,status text,end_time timestamptz);
+    create table cron.job_run_details(runid bigint primary key,status text,start_time timestamptz,end_time timestamptz);
     ${cleaner}`);
   const cases = [];
   for (const rows of [10_000, 500_000]) {
