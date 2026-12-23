@@ -9,6 +9,7 @@ import {
   expectation,
   fact,
   file,
+  newHost,
   proof,
   removeMember,
   shownInSoty,
@@ -30,17 +31,17 @@ const anyName = {
   down: `${dropPolicy} ${newPolicy}`
 };
 
-async function sharedSpace() {
+export async function sharedSpace() {
   const s = await space({ members: { leaver: { role: 'editor' }, stays: { role: 'editor' } } });
   s.file = await file(s, 'plan.txt');
   s.snapshot = () => wholeJournal(s);
   return s;
 }
-const renameDirectly = (id, name, client = db) =>
+export const renameDirectly = (id, name, client = db) =>
   timed(client, 'update public.team_materials set name = $2 where id = $1', [id, name]);
 const nameOf = message => message.payload?.items?.[0]?.title;
 
-async function until(condition, waitMs) {
+export async function until(condition, waitMs) {
   const deadline = Date.now() + waitMs;
   while (Date.now() < deadline) {
     if (await condition()) return true;
@@ -65,7 +66,7 @@ async function withoutSignals(action, holdMs = 0) {
   }
 }
 
-const problemOf = async (s, computer) => difference(await shownInSoty(s), computer.shown());
+export const problemOf = async (s, computer) => difference(await shownInSoty(s), computer.shown());
 
 export async function channelProofs() {
   // The local Realtime starts a tenant, its partitions and its reader of the log on the first join.
@@ -263,6 +264,7 @@ export async function channelProofs() {
         p_actor: s.owner,
         p_team: s.team,
         p_installation: 'computer-commit',
+        p_host_hash: newHost(),
         p_token_hash: 'c'.repeat(32) + s.team.replaceAll('-', '')
       });
       const commit = await withoutSignals(() => renameDirectly(s.file, 'quick.txt'), 3000);
@@ -271,7 +273,7 @@ export async function channelProofs() {
     }
   });
 
-  const forged = { prev: 0, seq: 999_999_999, by: null, items: [] };
+  const forged = { epoch: null, prev: 0, seq: 999_999_999, by: null, items: [] };
   const byRest = (topic, isPrivate) =>
     fetch(`${apiUrl}/realtime/v1/api/broadcast`, {
       method: 'POST',
@@ -439,13 +441,20 @@ export async function channelProofs() {
             text: await response.text()
           };
         };
-        const token = { p_token_hash: computer.tokenHash };
+        const token = { p_token_hash: computer.tokenHash, p_host_hash: computer.host };
         const answers = [
           await ask('space_folder_streams?select=channel'),
           await ask('space_folder_streams?select=channel', 'private'),
           await ask('messages?select=topic', 'realtime'),
-          await ask('rpc/service_space_folder_changes', undefined, { ...token, p_since: 0 }),
-          await ask('rpc/service_space_folder_check', undefined, { p_spaces: [] }),
+          await ask('rpc/service_space_folder_changes', undefined, {
+            ...token,
+            p_epoch: computer.epoch,
+            p_since: 0
+          }),
+          await ask('rpc/service_space_folder_check', undefined, {
+            p_host_hash: computer.host,
+            p_spaces: []
+          }),
           await ask('rpc/service_space_folder_unmount', undefined, token),
           await ask('rpc/space_folder_channel_open', 'private', {})
         ];

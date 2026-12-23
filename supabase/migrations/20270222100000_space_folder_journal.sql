@@ -7,7 +7,15 @@
 --      says, and marks the difference (seq = null). It gives no number and no alias.
 --   2. private.space_folder_commits gets one mark per transaction and space. Its deferred trigger
 --      goes to the end of the queue once (round 0 -> 1), after every other deferred trigger, and
---      then stamps: one lock on the stream row, seq + 1 ... seq + n, the aliases, one signal.
+--      then stamps: one lock on the stream row, seq + 1 ... seq + n, the aliases, who made the change,
+--      one signal.
+--
+-- Two more things a computer needs before it may take anything from a disk or from the space:
+--   * `epoch`: which history the numbers belong to. A database restored from a copy counts on from the
+--     copy, so the same numbers get other changes under them; a new epoch says so to every computer.
+--   * `seq_other`: the last change of a row that its last writer did not make. A request of a folder
+--     puts the number of its computer into `soty.space_folder_by` for its transaction; a change without
+--     one (the web, the catalogs, the cleaner) is somebody else's for every computer.
 --
 -- The order of numbers is the order of commits, because the lock on the stream row is held to the
 -- end of the transaction.
@@ -22,7 +30,7 @@
 --     `teams ... for update`;
 --   * on the stream row it closes a ring between two writers that both reach their stamp;
 --   * on team_materials it would remove the tombstone together with the material.
--- The rows of a deleted space are removed by its last stamp.
+-- The rows of a deleted space are removed by its last stamp, all but its closed computers.
 
 -- 1. Names -------------------------------------------------------------------------------------
 
@@ -77,6 +85,7 @@ $$;
 -- triggers then treat the space as not opened.
 create table private.space_folder_streams (
   team_id uuid primary key,
+  epoch uuid not null default pg_catalog.gen_random_uuid(),
   seq bigint not null default 0,
   min_seq bigint not null default 0,
   channel text not null default private.space_folder_new_channel() unique,
@@ -114,7 +123,14 @@ create table private.space_folder_entries (
   -- null: changed by a transaction that has not reached its stamp. No committed row has null here.
   seq bigint,
   changed_at timestamptz not null default now(),
-  -- The name this row let go in the current transaction. The stamp offers it to a neighbour.
+  -- The computer that made the last change, as its request named itself; null for everybody else.
+  changed_by_installation text,
+  -- The last change that was not made by `changed_by_installation`; 0 when there was none. Read it with
+  -- private.space_folder_seq_of_others.
+  seq_other bigint not null default 0,
+  -- Only between a change and its stamp: the number this row had before, and the name it let go. The
+  -- stamp needs the first for `seq_other` and offers the second to a neighbour.
+  was_seq bigint,
   freed_parent_id uuid,
   freed_key text,
   primary key (team_id, material_id),
@@ -247,7 +263,7 @@ begin
      where m.folder_trash_root = p_root and m.lifecycle <> 'active'
   )
   update private.space_folder_entries e set
-    state = 'trashed', seq = null, meta_v = e.meta_v + 1,
+    state = 'trashed', seq = null, was_seq = coalesce(e.was_seq, e.seq), meta_v = e.meta_v + 1,
     freed_parent_id = coalesce(e.freed_parent_id, case when e.alias_key is not null then e.parent_id end),
     freed_key = coalesce(e.freed_key, e.alias_key),
     alias_key = null
@@ -286,7 +302,8 @@ begin
     -- that folder may come back, and this row will not.
     if v_known and e.state <> 'gone' then
       update private.space_folder_entries x set
-        state = 'gone', content_v = null, seq = null, meta_v = x.meta_v + 1,
+        state = 'gone', content_v = null, seq = null, was_seq = coalesce(x.was_seq, x.seq),
+        meta_v = x.meta_v + 1,
         freed_parent_id = coalesce(x.freed_parent_id, case when x.alias_key is not null then x.parent_id end),
         freed_key = coalesce(x.freed_key, x.alias_key),
         alias_key = null
@@ -318,7 +335,7 @@ begin
     if v_moved or e.content_v is distinct from v_content then
       update private.space_folder_entries x set
         name = new.name, parent_id = v_parent, kind = v_kind, state = v_state, content_v = v_content,
-        seq = null,
+        seq = null, was_seq = coalesce(x.was_seq, x.seq),
         meta_v = x.meta_v + case when v_moved then 1 else 0 end,
         -- The alias stays as a wish while the name is the same. The key is given by the stamp only, so
         -- the unique index cannot refuse a rename, a move or a restore made in the web.
@@ -375,9 +392,17 @@ language sql stable security definer set search_path = '' as $$
   end;
 $$;
 
--- Aliases and numbers for every changed row of this transaction; how many rows got a number. The
--- caller holds the stream row: nobody else gives a name or a number in this space meanwhile.
-create function private.space_folder_number(p_team uuid, p_from bigint) returns bigint
+-- The last change of a row that this computer did not make: what a person had not seen when it is newer
+-- than their list. 0 when nobody else ever touched the row.
+create function private.space_folder_seq_of_others(e private.space_folder_entries, p_device text) returns bigint
+language sql immutable set search_path = '' as $$
+  select case when e.changed_by_installation = p_device then e.seq_other else e.seq end;
+$$;
+
+-- Aliases and numbers for every changed row of this transaction, all of them made by p_by (null: not by
+-- a folder); how many rows got a number. The caller holds the stream row: nobody else gives a name or a
+-- number in this space meanwhile.
+create function private.space_folder_number(p_team uuid, p_from bigint, p_by text) returns bigint
 language plpgsql security definer set search_path = '' as $$
 declare
   r record;
@@ -458,19 +483,25 @@ begin
     update private.space_folder_entries e
        set alias = private.space_folder_suffixed(e.name, ''), alias_key = e.name_key,
            freed_parent_id = e.parent_id, freed_key = e.alias_key,
-           seq = null, meta_v = e.meta_v + 1
+           seq = null, was_seq = coalesce(e.was_seq, e.seq), meta_v = e.meta_v + 1
       from heir where e.team_id = p_team and e.material_id = heir.material_id;
     exit when not found;
   end loop;
 
-  -- Folders first, so that a page rarely names a parent the reader has not seen.
+  -- Folders first, so that a page rarely names a parent the reader has not seen. A computer that changes
+  -- a row again keeps what it knew of the others; one that takes the row over leaves them the number the
+  -- row had. A change of its own must never hide a change of somebody else.
   with numbered as (
     select e.material_id,
            row_number() over (order by e.kind <> 'folder', e.born_at, e.material_id) as place
       from private.space_folder_entries e where e.team_id = p_team and e.seq is null
   )
   update private.space_folder_entries e
-     set seq = p_from + numbered.place, changed_at = now(), freed_parent_id = null, freed_key = null
+     set seq = p_from + numbered.place, changed_at = now(), changed_by_installation = p_by,
+         seq_other = case when p_by is null then p_from + numbered.place
+           when e.changed_by_installation = p_by then e.seq_other
+           else coalesce(e.was_seq, 0) end,
+         was_seq = null, freed_parent_id = null, freed_key = null
     from numbered where e.team_id = p_team and e.material_id = numbered.material_id;
   get diagnostics v_count = row_count;
   return v_count;
@@ -502,6 +533,8 @@ declare
   s private.space_folder_streams%rowtype;
   v_rights boolean;
   v_count bigint;
+  -- After a transaction that set it, the same connection reads an empty text and not null.
+  v_by text := nullif(pg_catalog.current_setting('soty.space_folder_by', true), '');
 begin
   delete from private.space_folder_commits mark
    where mark.team_id = p_team and mark.txid = pg_catalog.pg_current_xact_id()
@@ -516,8 +549,8 @@ begin
   if v_rights then
     perform private.space_folder_settle_rights(p_team);
     if not exists (select 1 from public.teams t where t.id = p_team) then
+      -- Its computers stay, closed: one that wakes up later must hear why, or it would keep the files.
       delete from private.space_folder_entries e where e.team_id = p_team;
-      delete from private.space_folder_mounts m where m.team_id = p_team;
       delete from private.space_folder_flags f where f.team_id = p_team;
       delete from private.space_folder_streams x where x.team_id = p_team;
       return;
@@ -525,7 +558,7 @@ begin
     select * into s from private.space_folder_streams x where x.team_id = p_team;
   end if;
 
-  v_count := private.space_folder_number(p_team, s.seq);
+  v_count := private.space_folder_number(p_team, s.seq, v_by);
   if v_count = 0 then return; end if;
   from_seq := s.seq;
   to_seq := s.seq + v_count;
@@ -534,8 +567,7 @@ begin
   -- A blocked space is silent: who has the folder open may read only what is already there.
   if s.mounts > 0 and private.team_workspace_allowed(p_team) then
     perform private.space_folder_send(s.channel, 'change', jsonb_build_object(
-      'prev', from_seq, 'seq', to_seq,
-      'by', nullif(pg_catalog.current_setting('soty.space_folder_by', true), ''),
+      'epoch', s.epoch, 'prev', from_seq, 'seq', to_seq, 'by', v_by,
       'items', case when v_count <= 20 then (
         select jsonb_agg(private.space_folder_item(e) order by e.seq) from private.space_folder_entries e
          where e.team_id = p_team and e.seq > from_seq) end));
@@ -626,7 +658,8 @@ begin
 
   -- min_seq goes to the new number, not to the old one: a cursor from before the pause must get 410,
   -- because nothing here can tell it what was deleted during the pause.
-  v_seq := v_seq + greatest(private.space_folder_number(p_team, v_seq), 1);
+  -- Nobody is named as the writer: who changed what before the opening is not known.
+  v_seq := v_seq + greatest(private.space_folder_number(p_team, v_seq, null), 1);
   update private.space_folder_streams s set seq = v_seq, min_seq = v_seq, opened_at = now()
    where s.team_id = p_team;
   return 'open';
@@ -648,15 +681,39 @@ begin
 end;
 $$;
 
+-- One request of a person, after the database was restored from a copy and before anybody asks it again
+-- (supabase/migrations/ROLLBACK.md). Every computer then gets 410 with an epoch it does not know, puts
+-- aside what it has and builds the folder anew. The channels get new names as well: who was told a name after
+-- the copy was made is not written down any more, so a right lost later would not retire that name.
+create function private.space_folder_new_epoch() returns integer
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_count integer;
+begin
+  -- In the order of the stamps, so that it closes no ring with one of them.
+  perform 1 from private.space_folder_streams s order by s.team_id for update;
+  update private.space_folder_streams s set epoch = pg_catalog.gen_random_uuid(),
+    channel = private.space_folder_new_channel(), channel_epoch = s.channel_epoch + 1;
+  get diagnostics v_count = row_count;
+  return v_count;
+end;
+$$;
+
 -- What changed after p_since. One statement, so the bounds and the rows come from one snapshot:
 -- between two statements a cleaning could remove a tombstone the reader then never hears of.
 --   closed   the space is not opened
---   expired  410: the cursor is older than the oldest tombstone kept, or newer than the stream
+--   expired  410: the cursor is older than the oldest tombstone kept, newer than the stream, or of
+--            another epoch (none named is another one too). It carries the epoch and no change at all:
+--            the same epoch -> a new list, what is not in it was deleted; another one -> the files on
+--            that disk may be nowhere else, so the computer deletes nothing.
 --   ok       every change in (prev, seq]; `more` when there is a next page from `seq`
-create function private.space_folder_changes(p_team uuid, p_since bigint, p_limit integer default 1000) returns jsonb
+create function private.space_folder_changes(
+  p_team uuid, p_epoch uuid, p_since bigint, p_limit integer default 1000
+) returns jsonb
 language sql volatile security definer set search_path = '' as $$
   with stream as (
-    select s.seq, s.min_seq, p_since between s.min_seq and s.seq as reachable
+    select s.epoch, s.seq, s.min_seq,
+           s.epoch = p_epoch and p_since between s.min_seq and s.seq as reachable
       from private.space_folder_streams s where s.team_id = p_team and s.opened_at is not null
   ), page as (
     select e.seq, private.space_folder_item(e) as item,
@@ -672,8 +729,8 @@ language sql volatile security definer set search_path = '' as $$
   select case
     when stream.seq is null then jsonb_build_object('kind', 'closed')
     when stream.reachable is not true then
-      jsonb_build_object('kind', 'expired', 'seq', stream.seq, 'minSeq', stream.min_seq)
-    else jsonb_build_object('kind', 'ok', 'prev', p_since,
+      jsonb_build_object('kind', 'expired', 'epoch', stream.epoch, 'seq', stream.seq, 'minSeq', stream.min_seq)
+    else jsonb_build_object('kind', 'ok', 'epoch', stream.epoch, 'prev', p_since,
       'seq', case when bounds.more then bounds.last_seq else stream.seq end,
       'more', bounds.more, 'complete', true,
       'items', coalesce((select jsonb_agg(page.item order by page.seq) from page
@@ -717,13 +774,15 @@ revoke all on function
   private.space_folder_restate(uuid, uuid, uuid),
   private.space_folder_track(),
   private.space_folder_item(private.space_folder_entries),
-  private.space_folder_number(uuid, bigint),
+  private.space_folder_seq_of_others(private.space_folder_entries, text),
+  private.space_folder_number(uuid, bigint, text),
   private.space_folder_send(text, text, jsonb),
   private.space_folder_stamp(uuid),
   private.space_folder_commit_due(),
   private.space_folder_finish(uuid),
   private.space_folder_open(uuid),
   private.space_folder_retire(uuid),
-  private.space_folder_changes(uuid, bigint, integer),
+  private.space_folder_new_epoch(),
+  private.space_folder_changes(uuid, uuid, bigint, integer),
   private.space_folder_purge(uuid, timestamptz)
 from public, anon, authenticated, service_role;

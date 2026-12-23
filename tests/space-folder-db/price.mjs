@@ -1,6 +1,6 @@
 // What a writer pays: 5 000 files to the trash and back, and 5 000 renamed, in one transaction. The numbers
 // are of a GitHub runner, so only the ratio between the modes says anything.
-import { connect, db, fact, folder, open, proof, seqOf, space } from './lib.mjs';
+import { connect, db, epochOf, fact, folder, open, proof, seqOf, space } from './lib.mjs';
 import { perRowStamp } from './races.mjs';
 
 const FILES = 5000;
@@ -192,11 +192,16 @@ export async function priceProofs() {
   const { s, f } = await bigFolder();
   await open(s);
   let since = await seqOf(s);
+  const epoch = await epochOf(s);
   await renameAll(db, { s, f });
   const pages = [];
   for (let more = true; more;) {
     const before = performance.now();
-    const answer = await db.one('select private.space_folder_changes($1, $2)', [s.team, since]);
+    const answer = await db.one('select private.space_folder_changes($1, $2, $3)', [
+      s.team,
+      epoch,
+      since
+    ]);
     pages.push(Math.round(performance.now() - before));
     if (answer.kind !== 'ok') throw new Error(`The reading answered ${answer.kind}`);
     ({ seq: since, more } = answer);

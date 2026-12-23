@@ -203,7 +203,7 @@ export async function journalProofs() {
   await proof('NAMES-FREED', 'the plain name goes to the oldest neighbour when it is free', {
     old: {
       functions: {
-        'private.space_folder_number(uuid,bigint)': swap(
+        'private.space_folder_number(uuid,bigint,text)': swap(
           'where e.team_id = p_team and e.seq is null and e.freed_key is not null',
           'where false and e.team_id = p_team and e.seq is null and e.freed_key is not null'
         )
@@ -400,7 +400,7 @@ export async function journalProofs() {
   await proof('FUTURE', 'a cursor newer than the stream gets 410, not silence', {
     old: {
       functions: {
-        'private.space_folder_changes(uuid,bigint,integer)': swap(
+        'private.space_folder_changes(uuid,uuid,bigint,integer)': swap(
           'p_since between s.min_seq and s.seq as reachable',
           'p_since >= s.min_seq as reachable'
         )

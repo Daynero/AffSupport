@@ -7188,4 +7188,18 @@ drop policy space_folder_listen on realtime.messages;
 Then, when nothing calls the edge function, drop the `service_space_folder_*` functions, the
 `private.space_folder_*` functions and the tables `private.space_folder_streams`, `_commits`,
 `_entries`, `_mounts`, `_flags`. No other data depends on them: the tables hold a copy of the tree
-and the hashes of the tokens, nothing that a person made.
+and the hashes of the tokens and of the hardware numbers, nothing that a person made.
+
+### After the database was restored from a copy
+
+The journal counts on from the copy, so the cursors of the computers point into a history that is no
+longer there. Before the edge function is started again, and once:
+
+```sql
+select private.space_folder_new_epoch();
+```
+
+It gives every space a new epoch and its channel a new name, and answers with the number of spaces.
+Each computer then gets `410` with an epoch it does not know, puts aside what it has and builds its
+folder anew; nothing on a disk is deleted. Without this query a computer goes on from its old cursor:
+it deletes files that Soty has and shows files that Soty has not.

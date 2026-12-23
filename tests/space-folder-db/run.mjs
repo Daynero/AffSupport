@@ -6,15 +6,21 @@
 import { appendFileSync } from 'node:fs';
 import { closeAll, facts, results } from './lib.mjs';
 import { channelProofs } from './channel.mjs';
+import { epochProofs } from './epoch.mjs';
 import { journalProofs } from './journal.mjs';
+import { passProofs } from './passes.mjs';
 import { priceProofs } from './price.mjs';
 import { raceProofs } from './races.mjs';
 import { rightsProofs } from './rights.mjs';
+import { writerProofs } from './writers.mjs';
 
 const groups = {
   journal: journalProofs,
+  writers: writerProofs,
   channel: channelProofs,
+  epoch: epochProofs,
   rights: rightsProofs,
+  passes: passProofs,
   races: raceProofs,
   price: priceProofs
 };

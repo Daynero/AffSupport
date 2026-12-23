@@ -106,13 +106,13 @@ export async function raceProofs() {
       // The same answer in two statements of plpgsql, with the pause that makes the gap visible.
       old: {
         functions: {
-          'private.space_folder_changes(uuid,bigint,integer)': () =>
-            `create or replace function private.space_folder_changes(p_team uuid, p_since bigint, p_limit integer default 1000)
+          'private.space_folder_changes(uuid,uuid,bigint,integer)': () =>
+            `create or replace function private.space_folder_changes(p_team uuid, p_epoch uuid, p_since bigint, p_limit integer default 1000)
              returns jsonb language plpgsql volatile security definer set search_path = '' as $$
            declare s private.space_folder_streams%rowtype; v_items jsonb;
            begin
              select * into s from private.space_folder_streams x where x.team_id = p_team;
-             if p_since < s.min_seq or p_since > s.seq then return jsonb_build_object('kind', 'expired'); end if;
+             if p_since < s.min_seq or p_since > s.seq then return jsonb_build_object('kind', 'expired', 'epoch', s.epoch); end if;
              perform pg_catalog.pg_advisory_xact_lock(4242);
              select coalesce(jsonb_agg(private.space_folder_item(e) order by e.seq), '[]') into v_items
                from private.space_folder_entries e where e.team_id = p_team and e.seq > p_since;
@@ -313,7 +313,7 @@ export async function raceProofs() {
     {
       old: {
         functions: {
-          'private.space_folder_number(uuid,bigint)': swap(
+          'private.space_folder_number(uuid,bigint,text)': swap(
             'for update skip locked) neighbour',
             'for update) neighbour'
           )
@@ -405,7 +405,7 @@ export async function raceProofs() {
   await proof('RIGHT-AND-MOUNT', 'a right is taken while that person opens the folder', {
     old: {
       functions: {
-        'public.service_space_folder_mount(uuid,uuid,text,text)': swap(
+        'public.service_space_folder_mount(uuid,uuid,text,text,text)': swap(
           '  v_answer := private.space_folder_allowed(p_team, p_actor);\n',
           ''
         )
@@ -439,6 +439,17 @@ export async function raceProofs() {
     }
   });
 
+  const COMPUTERS = ['computer 1', 'computer 2', 'computer 3'];
+  const numbers = async s =>
+    (
+      await db.rows(
+        `select e.material_id as id, e.seq, array(select private.space_folder_seq_of_others(e, device)
+                  from unnest($2::text[]) with ordinality asked(device, place) order by place) as others
+           from private.space_folder_entries e where e.team_id = $1`,
+        [s.team, COMPUTERS]
+      )
+    ).map(row => ({ ...row, seq: Number(row.seq) }));
+
   /**
    * Six connections change one space at random; two computers read it meanwhile. A rename comes without the
    * lock of the space, as the catalogs, the transcripts and the video variants write; the rest takes it, as
@@ -452,7 +463,14 @@ export async function raceProofs() {
       files.push(await file(s, 'a.txt', folders[index % 3]));
     if (read) await mount(s, s.owner);
     const from = read ? await seqOf(s) : 0;
+    const opened = read ? await numbers(s) : [];
     const clients = await connections(8);
+    // Three of the six are computers with the folder, the others are the web.
+    if (read)
+      for (const [index, device] of COMPUTERS.entries())
+        await clients[index].query(`select set_config('soty.space_folder_by', $1, false)`, [
+          device
+        ]);
     const refused = [];
     const pick = list => list[Math.floor(Math.random() * list.length)];
     const names = ['a.txt', 'A.txt', 'b.txt', 'a 2.txt'];
@@ -514,7 +532,7 @@ export async function raceProofs() {
       );
       writing = false;
       await Promise.all(reading);
-      return { refused, readers, from, files: files.length };
+      return { refused, readers, from, opened, files: files.length };
     } finally {
       await closing(clients);
     }
@@ -527,7 +545,7 @@ export async function raceProofs() {
       const without = await storm(await space(), { read: false });
       fact('the same storm in a space without the folder, refusals', [...new Set(without.refused)]);
       const s = await space();
-      const { refused, readers, from, files } = await storm(s, { read: true });
+      const { refused, readers, from, opened, files } = await storm(s, { read: true });
       if (refused.length)
         return `${refused.length} refusals: ${[...new Set(refused)].slice(0, 6).join(' | ')}`;
       for (const reader of readers) {
@@ -544,6 +562,23 @@ export async function raceProofs() {
       }
       if (last !== (await seqOf(s)))
         return `the last signal says ${last}, the stream ${await seqOf(s)}`;
+      // Who wrote what, told by the signals alone, against what the rows say.
+      const written = new Map(opened.map(({ id, seq }) => [id, { web: seq }]));
+      for (const { by, items } of signals) {
+        if (!items) return 'a signal without its items: the writers cannot be compared';
+        for (const { id, seq } of items)
+          written.set(id, { ...written.get(id), [by ?? 'web']: seq });
+      }
+      for (const { id, others } of await numbers(s)) {
+        for (const [index, device] of COMPUTERS.entries()) {
+          const expected = Math.max(
+            0,
+            ...Object.entries(written.get(id) ?? {}).map(([by, seq]) => (by === device ? 0 : seq))
+          );
+          if (Number(others[index]) !== expected)
+            return `${device}: the last change of others is ${others[index]}, by the signals ${expected}`;
+        }
+      }
       const rows = [...(await wholeJournal(s)).values()].filter(item => item.state === 'active');
       const taken = new Set(rows.map(item => `${item.parentId} ${item.name.toLowerCase()}`));
       if (taken.size !== rows.length) return 'two files of one folder have the same name';

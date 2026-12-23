@@ -1,6 +1,7 @@
 // B4: whose fault a refusal is. The real private.can, the real functions of the web.
 import {
   as,
+  changes,
   channelOf,
   db,
   expectation,
@@ -74,12 +75,7 @@ export async function rightsProofs() {
         };
         // Every computer asks for changes, and so learns the name the channel has now.
         const everybodyAsks = async () => {
-          for (const computer of Object.values(computers)) {
-            await db.query('select public.service_space_folder_changes($1, $2)', [
-              computer.hash,
-              computer.seq
-            ]);
-          }
+          for (const computer of Object.values(computers)) await changes(computer);
         };
         let mounted = Object.fromEntries(Object.keys(computers).map(key => [key, 'active']));
         problem = differs('after mounting', mounted, await states());
@@ -282,7 +278,7 @@ export async function rightsProofs() {
 
   await expectation(
     'SPACE-REMOVED',
-    'a removed space closes its folders; one deleted for good leaves no rows',
+    'a removed space closes its folders; one deleted for good leaves only its closed computers',
     async () => {
       const s = await space();
       await file(s, 'a.txt');
@@ -303,7 +299,7 @@ export async function rightsProofs() {
               + (select count(*) from private.space_folder_entries where team_id = $1)
               + (select count(*) from private.space_folder_commits where team_id = $1)
               + (select count(*) from private.space_folder_flags where team_id = $1)
-              + (select count(*) from private.space_folder_mounts where team_id = $1)`,
+              + (select count(*) from private.space_folder_mounts where team_id = $1 and state = 'active')`,
         [empty.team]
       );
       return Number(left) === 0 ? null : `${left} rows stayed`;

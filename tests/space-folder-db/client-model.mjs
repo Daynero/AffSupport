@@ -4,6 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 import {
   anonKey,
   apiUrl,
+  newHost,
   newToken,
   serviceKey,
   sha256,
@@ -60,9 +61,13 @@ export class Computer {
       missedGraceMs: 300,
       otherRightsMs: 200,
       trustSeq: false,
+      epochInSignal: true,
+      epochInChanges: true,
       ...options
     };
     this.items = new Map();
+    // What was put aside when the history became another one: whole trees, each as it was on the disk.
+    this.aside = [];
     this.state = 'closed';
     this.log = [];
     this.client = stranger();
@@ -73,14 +78,18 @@ export class Computer {
     const { token, hash } = newToken();
     this.tokenHash = hash;
     this.token = token;
+    this.host = newHost();
     const answer = await call('service_space_folder_mount', {
       p_actor: this.user,
       p_team: this.s.team,
       p_installation: `computer-${uuid()}`,
+      p_host_hash: this.host,
       p_token_hash: hash
     });
     if (answer.kind !== 'ok') throw new Error(`mount: ${JSON.stringify(answer)}`);
     this.mountId = answer.mountId;
+    this.device = answer.device;
+    this.epoch = answer.epoch;
     this.root = answer.rootId;
     this.items = await this.s.snapshot();
     this.cursor = Number(answer.seq);
@@ -107,6 +116,8 @@ export class Computer {
   changed(signal) {
     this.log.push(`signal ${signal.prev}->${signal.seq}`);
     this.lastSignal = Math.max(this.lastSignal ?? 0, Number(signal.seq));
+    if (this.options.epochInSignal && signal.epoch !== this.epoch)
+      return this.read('another epoch');
     if (this.options.trustSeq && signal.items) return this.apply(signal);
     if (Number(signal.seq) <= this.cursor) return undefined;
     if (signal.items && Number(signal.prev) === this.cursor) return this.apply(signal);
@@ -136,12 +147,24 @@ export class Computer {
       do {
         answer = await call('service_space_folder_changes', {
           p_token_hash: this.tokenHash,
+          p_host_hash: this.host,
+          p_epoch: this.epoch,
           p_since: this.cursor,
           p_missed: missed
         });
         if (answer.kind === 'ok') this.apply(answer);
       } while (answer.more);
-      if (answer.kind === 'refused' && answer.reason !== 'SPACE_BLOCKED') {
+      if (answer.kind === 'expired') await this.rebuild(answer);
+      if (answer.kind === 'unknown') {
+        // 401: the folder stays as it is and waits for a new sign-in.
+        this.state = 'signed out';
+        clearInterval(this.timer);
+        return;
+      }
+      if (
+        answer.kind === 'closed' ||
+        (answer.kind === 'refused' && answer.reason !== 'SPACE_BLOCKED')
+      ) {
         this.state = `removed ${answer.reason}`;
         this.items = new Map();
         clearInterval(this.timer);
@@ -153,6 +176,17 @@ export class Computer {
     return this.busy;
   }
 
+  /**
+   * 410. The same epoch: the new list is the truth, and what is not in it was deleted. Another epoch:
+   * what is on this disk may be nowhere else, so it is put aside first, whole.
+   */
+  async rebuild({ epoch, seq }) {
+    if (this.options.epochInChanges && epoch !== this.epoch) this.aside.push(this.shown());
+    this.epoch = epoch;
+    this.cursor = Number(seq);
+    this.items = await this.s.snapshot();
+  }
+
   /** `/check`: one cheap question; a longer one only when the space is behind. */
   async check() {
     if (this.checking || this.state !== 'open') return;
@@ -160,7 +194,15 @@ export class Computer {
     try {
       const cursor = this.cursor;
       const behind = await call('service_space_folder_check', {
-        p_spaces: [{ token: this.tokenHash, seq: cursor, channelHash: sha256(this.channel) }]
+        p_host_hash: this.host,
+        p_spaces: [
+          {
+            token: this.tokenHash,
+            epoch: this.epoch,
+            seq: cursor,
+            channelHash: sha256(this.channel)
+          }
+        ]
       });
       if (!behind.length) return;
       this.log.push(`check: ${behind[0].state}`);

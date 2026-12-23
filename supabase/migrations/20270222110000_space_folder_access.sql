@@ -12,6 +12,13 @@
 -- private.can alone cannot tell them apart: it contains the tariff, so a late payment would take the
 -- folder from everybody. It also answers `false` about anyone but the caller, so a trigger that runs
 -- while the owner removes one member would close the folder of every other member.
+--
+-- Before the right comes the pass of the computer (private.space_folder_standing), with two refusals that
+-- must not be mixed up:
+--   unknown  401: the pass is not known, its term is over, or it came from other hardware. "Sign in again";
+--            the folder and what waits to be sent stay.
+--   closed   403, with the reason: this folder is over on this computer, and its files go. Never 401, or a
+--            computer that was off when its person left would keep the files.
 
 -- 1. The switch and the computers --------------------------------------------------------------
 
@@ -21,13 +28,28 @@ create table private.space_folder_flags (
   changed_at timestamptz not null default now()
 );
 
+-- The number of a computer: the same after every new sign-in, another one for another person and on other
+-- hardware. The installation of Soty alone is not enough: it is a file, so a Mac set up from the copy of
+-- an old one has it too, and the two would pass for one computer and delete each other's changes unseen.
+-- It goes to the other computers of the space (`by` of a signal), so it does not show what it is made of.
+create function private.space_folder_device(p_user uuid, p_installation text, p_host_hash text) returns text
+language sql immutable strict set search_path = '' as $$
+  select pg_catalog.left(pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
+    p_user::text || ' ' || p_host_hash || ' ' || p_installation, 'UTF8')), 'hex'), 32);
+$$;
+
 create table private.space_folder_mounts (
   id uuid primary key default gen_random_uuid(),
   team_id uuid not null,
   user_id uuid not null,
   installation text not null check (char_length(installation) between 8 and 128),
+  -- SHA-256 of the number of the hardware. The pass works on that hardware only.
+  host_hash text not null check (host_hash ~ '^[0-9a-f]{64}$'),
+  device text not null generated always as (private.space_folder_device(user_id, installation, host_hash)) stored,
   -- SHA-256 of the token; the token itself is only on the computer.
   token_hash text not null unique check (token_hash ~ '^[0-9a-f]{64}$'),
+  -- The term of the pass, not of the folder: a computer past it stays `active` and is asked to sign in.
+  expires_at timestamptz not null default now() + interval '90 days',
   -- The newest channel name this computer was told. Also kept after it is closed: a computer that
   -- unmounted still knows the name.
   channel_epoch bigint not null default 0,
@@ -37,10 +59,11 @@ create table private.space_folder_mounts (
   reason text,
   created_at timestamptz not null default now(),
   closed_at timestamptz,
-  constraint space_folder_mounts_closed_check check ((state = 'closed') = (closed_at is not null))
+  constraint space_folder_mounts_closed_check check (
+    (state = 'closed') = (closed_at is not null) and (state = 'closed') = (reason is not null))
 );
 create unique index space_folder_mounts_computer_idx
-  on private.space_folder_mounts (team_id, user_id, installation) where state = 'active';
+  on private.space_folder_mounts (team_id, device) where state = 'active';
 
 alter table private.space_folder_flags enable row level security;
 alter table private.space_folder_flags force row level security;
@@ -77,6 +100,20 @@ language sql stable security definer set search_path = '' as $$
     when not private.space_is_r2(p_team) or not exists (
       select 1 from private.space_folder_flags f where f.team_id = p_team and f.enabled) then 'FOLDER_OFF'
     when not private.team_workspace_allowed(p_team) then 'SPACE_BLOCKED'
+    else 'ok' end;
+$$;
+
+-- What the pass of a request is worth; the only place that says so. The request brings the token and the
+-- hardware it runs on, both as hashes. A closed computer is `closed` first of all, also after its term
+-- and on other hardware: its files have to go either way.
+--   expired  401 like `unknown`; told apart only because such a computer may still leave.
+create function private.space_folder_standing(m private.space_folder_mounts, p_host_hash text) returns text
+language sql stable set search_path = '' as $$
+  select case
+    when m.id is null then 'unknown'
+    when m.state = 'closed' then 'closed'
+    when m.host_hash is distinct from p_host_hash then 'unknown'
+    when m.expires_at <= now() then 'expired'
     else 'ok' end;
 $$;
 
@@ -188,15 +225,16 @@ begin
 end;
 $$;
 
--- `busy`: ask again in 100-300 ms, in a new transaction.
+-- `busy`: ask again in 100-300 ms, in a new transaction. `epoch`: a computer that already has files of
+-- this space under another one puts them aside first. `device` is `by` in the signals of its own changes.
 create function public.service_space_folder_mount(
-  p_actor uuid, p_team uuid, p_installation text, p_token_hash text
+  p_actor uuid, p_team uuid, p_installation text, p_host_hash text, p_token_hash text
 ) returns jsonb
 language plpgsql volatile security definer set search_path = '' as $$
 declare
   s private.space_folder_streams%rowtype;
   v_answer text := private.space_folder_allowed(p_team, p_actor);
-  v_mount uuid;
+  m private.space_folder_mounts%rowtype;
   v_replaced integer;
 begin
   if v_answer <> 'ok' then return jsonb_build_object('kind', 'refused', 'reason', v_answer); end if;
@@ -208,14 +246,16 @@ begin
   v_answer := private.space_folder_allowed(p_team, p_actor);
   if v_answer <> 'ok' then return jsonb_build_object('kind', 'refused', 'reason', v_answer); end if;
 
-  update private.space_folder_mounts m set state = 'closed', reason = 'REPLACED', closed_at = now()
-   where m.team_id = p_team and m.user_id = p_actor and m.installation = p_installation and m.state = 'active';
+  update private.space_folder_mounts x set state = 'closed', reason = 'REPLACED', closed_at = now()
+   where x.team_id = p_team and x.state = 'active'
+     and x.device = private.space_folder_device(p_actor, p_installation, p_host_hash);
   get diagnostics v_replaced = row_count;
-  insert into private.space_folder_mounts (team_id, user_id, installation, token_hash, channel_epoch)
-  values (p_team, p_actor, p_installation, p_token_hash, s.channel_epoch) returning id into v_mount;
+  insert into private.space_folder_mounts (team_id, user_id, installation, host_hash, token_hash, channel_epoch)
+  values (p_team, p_actor, p_installation, p_host_hash, p_token_hash, s.channel_epoch) returning * into m;
   update private.space_folder_streams x set mounts = x.mounts + 1 - v_replaced where x.team_id = p_team;
 
-  return jsonb_build_object('kind', 'ok', 'mountId', v_mount, 'seq', s.seq,
+  return jsonb_build_object('kind', 'ok', 'mountId', m.id, 'device', m.device, 'expiresAt', m.expires_at,
+    'epoch', s.epoch, 'seq', s.seq,
     'rootId', (select t.storage_root_material_id from public.teams t where t.id = p_team),
     'channel', s.channel, 'channelHash', private.space_folder_channel_hash(s.channel));
 end;
@@ -227,81 +267,104 @@ language sql immutable strict set search_path = '' as $$
   select pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_channel, 'UTF8')), 'hex');
 $$;
 
-create function public.service_space_folder_unmount(p_token_hash text) returns boolean
+-- Leaving. Answers `closed` with the reason that came first, however often it is asked, or `unknown`: other
+-- hardware cannot close the folder of the computer it was copied from. A pass past its term can still
+-- leave; otherwise that computer would count as one that has the folder for ever.
+create function public.service_space_folder_unmount(p_token_hash text, p_host_hash text) returns jsonb
 language plpgsql volatile security definer set search_path = '' as $$
 declare
-  v_team uuid;
+  m private.space_folder_mounts%rowtype;
 begin
-  select m.team_id into v_team from private.space_folder_mounts m
-   where m.token_hash = p_token_hash and m.state = 'active';
-  if not found then return false; end if;
-  perform 1 from private.space_folder_streams x where x.team_id = v_team for update;
-  update private.space_folder_mounts m set state = 'closed', reason = 'UNMOUNTED', closed_at = now()
-   where m.token_hash = p_token_hash and m.state = 'active';
-  if not found then return false; end if;
-  update private.space_folder_streams x set mounts = x.mounts - 1 where x.team_id = v_team;
-  return true;
+  select * into m from private.space_folder_mounts x where x.token_hash = p_token_hash;
+  if private.space_folder_standing(m, p_host_hash) = 'unknown' then
+    return jsonb_build_object('kind', 'unknown');
+  end if;
+  if m.state = 'active' then
+    perform 1 from private.space_folder_streams x where x.team_id = m.team_id for update;
+    update private.space_folder_mounts x set state = 'closed', reason = 'UNMOUNTED', closed_at = now()
+     where x.id = m.id and x.state = 'active';
+    if found then
+      update private.space_folder_streams x set mounts = x.mounts - 1 where x.team_id = m.team_id;
+    end if;
+  end if;
+  return (select jsonb_build_object('kind', 'closed', 'reason', x.reason)
+    from private.space_folder_mounts x where x.id = m.id);
 end;
 $$;
 
--- The changes after a cursor, with the current name of the channel. Answers:
---   unknown                     401: no such open computer
---   refused {reason}            403 RIGHT_LOST or FOLDER_OFF, 409 SPACE_BLOCKED
---   expired, closed, ok         private.space_folder_changes
+-- The changes after a cursor of an epoch, with the current name of the channel. Answers:
+--   unknown                     401
+--   closed {reason}             403 MOUNT_CLOSED
+--   refused {reason}            403 RIGHT_LOST or FOLDER_OFF, 409 SPACE_BLOCKED: the computer is still open
+--   expired {epoch}, ok         private.space_folder_changes
 create function public.service_space_folder_changes(
-  p_token_hash text, p_since bigint, p_limit integer default 1000, p_missed boolean default false
+  p_token_hash text, p_host_hash text, p_epoch uuid, p_since bigint,
+  p_limit integer default 1000, p_missed boolean default false
 ) returns jsonb
 language plpgsql volatile security definer set search_path = '' as $$
 declare
   m private.space_folder_mounts%rowtype;
+  v_standing text;
   v_answer text;
   v_channel text;
   v_changes jsonb;
 begin
-  select * into m from private.space_folder_mounts x where x.token_hash = p_token_hash and x.state = 'active';
-  if not found then
-    -- A computer closed for a reason hears that reason: "sign in again" would be the wrong advice.
-    select x.reason into v_answer from private.space_folder_mounts x where x.token_hash = p_token_hash;
-    if v_answer in ('RIGHT_LOST', 'FOLDER_OFF') then
-      return jsonb_build_object('kind', 'refused', 'reason', v_answer);
-    end if;
-    return jsonb_build_object('kind', 'unknown');
-  end if;
+  select * into m from private.space_folder_mounts x where x.token_hash = p_token_hash;
+  v_standing := private.space_folder_standing(m, p_host_hash);
+  if v_standing = 'closed' then return jsonb_build_object('kind', 'closed', 'reason', m.reason); end if;
+  if v_standing <> 'ok' then return jsonb_build_object('kind', 'unknown'); end if;
   v_answer := private.space_folder_allowed(m.team_id, m.user_id);
   if v_answer <> 'ok' then return jsonb_build_object('kind', 'refused', 'reason', v_answer); end if;
 
-  v_changes := private.space_folder_changes(m.team_id, p_since, p_limit);
+  v_changes := private.space_folder_changes(m.team_id, p_epoch, p_since, p_limit);
 
-  -- Telling the name is a write, so that a right lost in the same moment knows who was told: either
-  -- the stamp of the loss sees this row, or this update finds the computer closed and tells nothing.
-  select s.channel into v_channel from private.space_folder_streams s
-   where s.team_id = m.team_id and s.channel_epoch = m.channel_epoch;
-  if not found or p_missed then
-    update private.space_folder_mounts x set
-      channel_epoch = s.channel_epoch,
-      missed_signals = x.missed_signals + case when p_missed then 1 else 0 end,
-      last_missed_at = case when p_missed then now() else x.last_missed_at end
-    from private.space_folder_streams s
-    where x.id = m.id and x.state = 'active' and s.team_id = x.team_id
-    returning s.channel into v_channel;
-    if not found then return jsonb_build_object('kind', 'refused', 'reason', 'RIGHT_LOST'); end if;
+  if v_changes ->> 'kind' <> 'closed' then
+    -- Telling the name is a write, so that a right lost in the same moment knows who was told: either
+    -- the stamp of the loss sees this row, or this update finds the computer closed and tells nothing.
+    select s.channel into v_channel from private.space_folder_streams s
+     where s.team_id = m.team_id and s.channel_epoch = m.channel_epoch;
+    if not found or p_missed then
+      update private.space_folder_mounts x set
+        channel_epoch = s.channel_epoch,
+        missed_signals = x.missed_signals + case when p_missed then 1 else 0 end,
+        last_missed_at = case when p_missed then now() else x.last_missed_at end
+      from private.space_folder_streams s
+      where x.id = m.id and x.state = 'active' and s.team_id = x.team_id
+      returning s.channel into v_channel;
+    end if;
+    if found then
+      return v_changes || jsonb_build_object('channel', v_channel,
+        'channelHash', private.space_folder_channel_hash(v_channel));
+    end if;
   end if;
-  return v_changes || jsonb_build_object('channel', v_channel,
-    'channelHash', private.space_folder_channel_hash(v_channel));
+
+  -- Closed while this request was running. The reason is there by now, and it need not be a lost right.
+  -- Without one nobody closed it, and `closed` would cost the person their files.
+  select * into m from private.space_folder_mounts x where x.id = m.id;
+  if m.state = 'closed' then return jsonb_build_object('kind', 'closed', 'reason', m.reason); end if;
+  return jsonb_build_object('kind', 'unknown');
 end;
 $$;
 
--- The rare check: [{token, seq, channelHash}] of one computer in, only the spaces that fell behind out.
--- An empty answer is 204. No names and no numbers leave here: the computer then asks for changes.
-create function public.service_space_folder_check(p_spaces jsonb) returns jsonb
+-- The rare check: [{token, epoch, seq, channelHash}] of one computer in, only the spaces that need
+-- something out. An empty answer is 204. No names and no numbers leave here:
+--   behind {epoch}    ask for changes. Another epoch is behind also when the number is the same
+--   closed {reason}   what 403 MOUNT_CLOSED is to a request about one space
+--   unknown           what 401 is
+create function public.service_space_folder_check(p_host_hash text, p_spaces jsonb) returns jsonb
 language sql volatile security definer set search_path = '' as $$
-  select coalesce(jsonb_agg(jsonb_build_object('token', asked.token,
-      'state', case when m.id is null or m.state <> 'active' then 'closed' else 'behind' end)), '[]'::jsonb)
-    from jsonb_to_recordset(p_spaces) as asked(token text, seq bigint, "channelHash" text)
+  select coalesce(jsonb_agg(jsonb_build_object('token', asked.token) || told.answer), '[]'::jsonb)
+    from jsonb_to_recordset(p_spaces) as asked(token text, epoch text, seq bigint, "channelHash" text)
     left join private.space_folder_mounts m on m.token_hash = asked.token
     left join private.space_folder_streams s on s.team_id = m.team_id
-   where m.id is null or m.state <> 'active' or s.seq is distinct from asked.seq
-      or private.space_folder_channel_hash(s.channel) is distinct from asked."channelHash";
+    cross join lateral (select case private.space_folder_standing(m, p_host_hash)
+      when 'closed' then jsonb_build_object('state', 'closed', 'reason', m.reason)
+      when 'ok' then case
+        when s.epoch::text is distinct from asked.epoch or s.seq is distinct from asked.seq
+          or private.space_folder_channel_hash(s.channel) is distinct from asked."channelHash"
+        then jsonb_build_object('state', 'behind', 'epoch', s.epoch) end
+      else jsonb_build_object('state', 'unknown') end as answer) told
+   where told.answer is not null;
 $$;
 
 -- 5. Listening ---------------------------------------------------------------------------------
@@ -329,6 +392,8 @@ end;
 $$;
 
 revoke all on function
+  private.space_folder_device(uuid, text, text),
+  private.space_folder_standing(private.space_folder_mounts, text),
   private.space_folder_person(uuid, uuid),
   private.space_folder_allowed(uuid, uuid),
   private.space_folder_settle_rights(uuid),
@@ -337,18 +402,18 @@ revoke all on function
   private.space_folder_channel_hash(text),
   private.space_folder_channel_open(),
   public.service_space_folder_enable(uuid, boolean),
-  public.service_space_folder_mount(uuid, uuid, text, text),
-  public.service_space_folder_unmount(text),
-  public.service_space_folder_changes(text, bigint, integer, boolean),
-  public.service_space_folder_check(jsonb)
+  public.service_space_folder_mount(uuid, uuid, text, text, text),
+  public.service_space_folder_unmount(text, text),
+  public.service_space_folder_changes(text, text, uuid, bigint, integer, boolean),
+  public.service_space_folder_check(text, jsonb)
 from public, anon, authenticated, service_role;
 -- The policy runs as the listener. `anon` has no usage on the schema `private`, so it cannot call this
 -- by name; the policy keeps the function by its id.
 grant execute on function private.space_folder_channel_open() to anon;
 grant execute on function
   public.service_space_folder_enable(uuid, boolean),
-  public.service_space_folder_mount(uuid, uuid, text, text),
-  public.service_space_folder_unmount(text),
-  public.service_space_folder_changes(text, bigint, integer, boolean),
-  public.service_space_folder_check(jsonb)
+  public.service_space_folder_mount(uuid, uuid, text, text, text),
+  public.service_space_folder_unmount(text, text),
+  public.service_space_folder_changes(text, text, uuid, bigint, integer, boolean),
+  public.service_space_folder_check(text, jsonb)
 to service_role;

@@ -30,6 +30,8 @@ export const newToken = () => {
   const token = randomBytes(32).toString('hex');
   return { token, hash: sha256(token) };
 };
+/** The number of some hardware, as the program sends it: only its hash. */
+export const newHost = () => sha256(uuid());
 
 const opened = new Set();
 /** A statement that waits for ever is a red proof, not a job that hangs. */
@@ -329,7 +331,7 @@ export async function wholeJournal(s) {
   );
 }
 
-/** A computer that only ever reads `/changes`: a cursor and the rows it has seen. */
+/** A computer that only ever reads `/changes`: an epoch, a cursor and the rows it has seen. */
 export class Reader {
   constructor(s) {
     this.s = s;
@@ -337,21 +339,29 @@ export class Reader {
     this.cursor = null;
   }
   async start() {
-    this.items = await wholeJournal(this.s);
-    this.cursor = Number(
-      await db.one('select seq from private.space_folder_streams where team_id = $1', [this.s.team])
+    const [stream] = await db.rows(
+      'select epoch, seq from private.space_folder_streams where team_id = $1',
+      [this.s.team]
     );
+    this.epoch = stream.epoch;
+    this.cursor = Number(stream.seq);
+    this.items = await wholeJournal(this.s);
     return this;
   }
-  /** One reading, page after page. 410 rebuilds the mirror and says so. */
+  /**
+   * One reading, page after page. 410 rebuilds the mirror and says so; 410 of another epoch leaves
+   * everything as it is.
+   */
   async read(client = db, limit = 1000) {
     for (;;) {
-      const answer = await client.one('select private.space_folder_changes($1, $2, $3)', [
+      const answer = await client.one('select private.space_folder_changes($1, $2, $3, $4)', [
         this.s.team,
+        this.epoch,
         this.cursor,
         limit
       ]);
       if (answer.kind === 'expired') {
+        if (answer.epoch !== this.epoch) return 'another epoch';
         await this.start();
         return 'expired';
       }
@@ -384,8 +394,36 @@ export async function mirrors(s, reader) {
 
 export const seqOf = async s =>
   Number(await db.one('select seq from private.space_folder_streams where team_id = $1', [s.team]));
+export const epochOf = s =>
+  db.one('select epoch from private.space_folder_streams where team_id = $1', [s.team]);
 export const channelOf = s =>
   db.one('select channel from private.space_folder_streams where team_id = $1', [s.team]);
+
+/** One request of the folder from this computer, or without one a change of the web. */
+export async function by(device, action, { client = db, forTransaction = true } = {}) {
+  await client.query('begin');
+  try {
+    if (device)
+      await client.query(`select set_config('soty.space_folder_by', $1, $2)`, [
+        device,
+        forTransaction
+      ]);
+    await action(client);
+    await client.query('commit');
+  } catch (error) {
+    await client.query('rollback');
+    throw error;
+  }
+}
+/** The last change of a row that this computer did not make. */
+export const seqOfOthers = async (s, id, device) =>
+  Number(
+    await db.one(
+      `select private.space_folder_seq_of_others(e, $3) from private.space_folder_entries e
+        where e.team_id = $1 and e.material_id = $2`,
+      [s.team, id, device]
+    )
+  );
 
 /** Runs a query and answers {ms} or {ms, code}: a refusal of the database is a result here. */
 export async function timed(client, text, values) {
@@ -400,6 +438,44 @@ export async function timed(client, text, values) {
       message: error.message
     };
   }
+}
+
+/**
+ * The rows of one space as a copy of the database keeps them. The answer puts them back the way a
+ * restored database has them: no trigger runs, and nobody is told.
+ */
+export async function databaseCopy(s) {
+  const admin = await connect('supabase_admin');
+  const tables = [];
+  for (const name of [
+    'public.team_materials',
+    'private.space_folder_streams',
+    'private.space_folder_entries',
+    'private.space_folder_mounts'
+  ]) {
+    const kept = `space_folder_copy_${tables.length}`;
+    const columns = await admin.one(
+      `select string_agg(quote_ident(attname), ', ') from pg_attribute
+        where attrelid = $1::regclass and attnum > 0 and not attisdropped and attgenerated = ''`,
+      [name]
+    );
+    await admin.query(
+      `create temp table ${kept} as select ${columns} from ${name} where team_id = '${s.team}'`
+    );
+    tables.push({ name, kept, columns });
+  }
+  return async () => {
+    await admin.query('begin');
+    await admin.query('set local session_replication_role = replica');
+    for (const { name, kept, columns } of tables) {
+      await admin.query(`delete from ${name} where team_id = '${s.team}'`);
+      await admin.query(
+        `insert into ${name} (${columns}) overriding system value select ${columns} from ${kept}`
+      );
+    }
+    await admin.query('commit');
+    await admin.close();
+  };
 }
 
 /** Waits until this connection stands in a queue for a lock. */
@@ -417,16 +493,49 @@ export async function waitsForLock(client) {
 }
 
 /** A computer that opens the folder: what the edge function would do for this person. */
-export async function mount(s, user, client = db) {
+export async function mount(
+  s,
+  user,
+  client = db,
+  { installation = `computer-${uuid()}`, host = newHost() } = {}
+) {
   const { token, hash } = newToken();
-  const answer = await client.one('select public.service_space_folder_mount($1, $2, $3, $4)', [
+  const answer = await client.one('select public.service_space_folder_mount($1, $2, $3, $4, $5)', [
     user,
     s.team,
-    `computer-${uuid()}`,
+    installation,
+    host,
     hash
   ]);
-  return { ...answer, token, hash, user };
+  return { ...answer, token, hash, user, installation, host };
 }
+/** `/changes` of that computer, with what it was told when it opened the folder. */
+export const changes = (mounted, { host = mounted.host, missed = false } = {}, client = db) =>
+  client.one('select public.service_space_folder_changes($1, $2, $3, $4, 1000, $5)', [
+    mounted.hash,
+    host,
+    mounted.epoch,
+    mounted.seq,
+    missed
+  ]);
+/** `/check` of that computer about its one space: the answer about it, or undefined. */
+export const rareCheck = async (mounted, { host = mounted.host, ...asked } = {}) => {
+  const answers = await db.one('select public.service_space_folder_check($1, $2)', [
+    host,
+    JSON.stringify([
+      {
+        token: mounted.hash,
+        epoch: mounted.epoch,
+        seq: mounted.seq,
+        channelHash: mounted.channelHash,
+        ...asked
+      }
+    ])
+  ]);
+  return answers[0];
+};
+export const unmount = (mounted, { host = mounted.host } = {}, client = db) =>
+  client.one('select public.service_space_folder_unmount($1, $2)', [mounted.hash, host]);
 export const mountState = async mounted =>
   (
     await db.rows('select state, reason from private.space_folder_mounts where id = $1', [
