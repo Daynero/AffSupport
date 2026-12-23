@@ -4678,6 +4678,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamDriveChooseAnother: 'Обрати іншу папку',
   teamExplorerTreeLabel: 'Папки',
   teamExplorerTreeWidth: 'Ширина дерева папок',
+  sidePanelWidth: 'Ширина панелі',
   teamExplorerRootLabel: 'Усі файли',
   teamExplorerBreadcrumbLabel: 'Розташування',
   teamExplorerHistoryLabel: 'Навігація папками',

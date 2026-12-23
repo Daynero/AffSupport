@@ -4704,6 +4704,7 @@ export const en = {
   teamDriveChooseAnother: 'Choose another folder',
   teamExplorerTreeLabel: 'Folders',
   teamExplorerTreeWidth: 'Folder tree width',
+  sidePanelWidth: 'Panel width',
   teamExplorerRootLabel: 'All files',
   teamExplorerBreadcrumbLabel: 'Location',
   teamExplorerHistoryLabel: 'Folder navigation',
