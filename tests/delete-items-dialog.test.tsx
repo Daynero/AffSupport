@@ -97,3 +97,54 @@ describe('the delete dialog', () => {
     }
   });
 });
+
+describe('«Delete» pressed before the names of what goes along have come', () => {
+  const effect = (leaving: { id: string; name: string }[]) => ({ leaving, standing: [] });
+
+  function pressEarly() {
+    let answer!: (value: ReturnType<typeof effect>) => void;
+    vi.mocked(spaceStorageApi.deletionEffect).mockReturnValue(
+      new Promise(resolve => {
+        answer = resolve;
+      })
+    );
+    const onConfirm = vi.fn();
+    open(['a.mp4'], onConfirm);
+    const button = () =>
+      screen.getByRole('button', { name: translate('en', 'deleteItemsConfirm') });
+    return { onConfirm, button, answer: (value: ReturnType<typeof effect>) => answer(value) };
+  }
+
+  it('shows a catalog that turns out to go, and deletes only on a second press', async () => {
+    const user = userEvent.setup();
+    const dialog = pressEarly();
+    await vi.waitFor(() => expect(spaceStorageApi.deletionEffect).toHaveBeenCalled());
+    await user.click(dialog.button());
+    expect(dialog.onConfirm).not.toHaveBeenCalled();
+    dialog.answer(effect([{ id: 'c1', name: 'TR 1' }]));
+    expect(await screen.findByText(/TR 1/u)).toBeTruthy();
+    expect(dialog.onConfirm).not.toHaveBeenCalled();
+    await user.click(dialog.button());
+    expect(dialog.onConfirm).toHaveBeenCalledWith(false, {
+      withCatalogs: ['c1', 'item-0'],
+      standing: []
+    });
+  });
+
+  it('goes through as pressed when nothing goes along', async () => {
+    const user = userEvent.setup();
+    const dialog = pressEarly();
+    await vi.waitFor(() => expect(spaceStorageApi.deletionEffect).toHaveBeenCalled());
+    await user.click(dialog.button());
+    dialog.answer(effect([]));
+    await vi.waitFor(() => expect(dialog.onConfirm).toHaveBeenCalledTimes(1));
+  });
+
+  it('does not wait past two seconds for an answer', async () => {
+    const user = userEvent.setup();
+    const dialog = pressEarly();
+    await user.click(dialog.button());
+    expect(dialog.onConfirm).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(dialog.onConfirm).toHaveBeenCalledTimes(1), { timeout: 4_000 });
+  });
+});

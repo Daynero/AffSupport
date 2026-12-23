@@ -7,6 +7,7 @@ import {
   standingSentence,
   toldBy,
   useDeletionEffect,
+  usePressAfterNames,
   type DeletionTold
 } from './deletionEffect';
 
@@ -16,8 +17,8 @@ import {
  * the person left it (`useDeleteForever`), and with it the confirm button is the solid danger one.
  *
  * It names the catalogs that go along (20270221110000), and for good the ones that keep the file
- * in the trash. A plain delete does not wait for those names; a delete for good does, up to five
- * seconds, because only what was shown is erased.
+ * in the trash. A delete for good waits for those names, up to five seconds, because only what
+ * was shown is erased; a plain delete pressed before them holds the press for two.
  *
  * «Скасувати» stands on the left and «Видалити» on the right, quiet until the tick makes it
  * final, and the focus opens on «Скасувати» (090, FR-011): a key pressed in a hurry keeps the
@@ -53,7 +54,14 @@ export function DeleteItemsDialog({
   const standing = choice.checked ? standingSentence(t, effect?.standing ?? []) : '';
   // With one file that stays, «it cannot be restored» would be untrue.
   const warns = !(standing && names.length === 1 && !folder);
+  // A delete for good does not take a press before the names; a plain one holds it briefly.
   const waiting = choice.checked && pending;
+  const press = usePressAfterNames({
+    choice: `${ids.join('\n')}\n${choice.checked}`,
+    pending,
+    along,
+    run: () => onConfirm(choice.checked, toldBy(effect, ids))
+  });
   return (
     <Modal
       nested={nested}
@@ -81,8 +89,8 @@ export function DeleteItemsDialog({
           <Button
             color="error"
             variant={choice.checked ? 'solid' : 'soft'}
-            loading={busy || waiting}
-            onClick={() => onConfirm(choice.checked, toldBy(effect, ids))}
+            loading={busy || waiting || press.waiting}
+            onClick={press.press}
           >
             {t('deleteItemsConfirm')}
           </Button>

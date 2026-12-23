@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   SPACE_DELETION_MAX,
   spaceStorageApi,
@@ -95,6 +95,49 @@ export function useDeletionEffect(
   return state.key === key
     ? { effect: state.effect, pending: state.pending }
     : { effect: null, pending: true };
+}
+
+/** How long a press of a plain «Видалити» waits for names that have not come yet. */
+export const DELETION_PRESS_WAIT_MS = 2_000;
+
+/**
+ * A yes pressed before the names came. It waits, up to two seconds: a catalog that then turns out
+ * to go along is shown and waits for a second press; with none, or nothing read, the press stands.
+ * `choice` is what was pressed on: a change of it takes the press back.
+ */
+export function usePressAfterNames({
+  choice,
+  pending,
+  along,
+  run
+}: {
+  choice: string;
+  pending: boolean;
+  /** The sentence naming what goes along, empty when nothing does. */
+  along: string;
+  run: () => void;
+}): { waiting: boolean; press: () => void } {
+  const [held, setHeld] = useState<string | null>(null);
+  const latest = useRef(run);
+  latest.current = run;
+  const waiting = held === choice;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setTimeout(() => {
+      setHeld(null);
+      latest.current();
+    }, DELETION_PRESS_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [waiting]);
+  useEffect(() => {
+    if (!waiting || pending) return;
+    setHeld(null);
+    if (!along) latest.current();
+  }, [waiting, pending, along]);
+  return {
+    waiting,
+    press: () => (pending ? setHeld(choice) : latest.current())
+  };
 }
 
 /** «А», «Б» і ще 3 */

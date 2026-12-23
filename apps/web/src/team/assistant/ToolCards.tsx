@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { AlertTriangle, CheckCircle2, Copy, Trash2, Wrench } from 'lucide-react';
 import type { AssistantCard } from '@video-compressor/shared';
 import { Button, Collapse } from '../../components/ui/index.js';
-import { leavingSentence, useDeletionEffect } from '../deletionEffect';
+import { leavingSentence, useDeletionEffect, usePressAfterNames } from '../deletionEffect';
 import { ICON_STROKE } from '../../components/icons.js';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { spaceOnR2 } from '../storage/spaceSignals';
@@ -385,8 +385,14 @@ export function ToolReviewCard({
     onR2 && !done && !dismissed && (tool === 'trash_materials' || tool === 'trash_catalogs')
       ? items.flatMap(item => (typeof item.id === 'string' ? [item.id] : []))
       : [];
-  const { effect } = useDeletionEffect(team?.activeTeamId ?? '', trashed);
+  const { effect, pending: reading } = useDeletionEffect(team?.activeTeamId ?? '', trashed);
   const along = leavingSentence(t, effect, trashed);
+  const press = usePressAfterNames({
+    choice: trashed.join('\n'),
+    pending: trashed.length > 0 && reading,
+    along,
+    run: onRun
+  });
   const active = items.filter(item => !item.exists && !item.unchanged);
   const money = tool === 'set_finance';
   const show = (value: string | null | undefined) =>
@@ -548,10 +554,10 @@ export function ToolReviewCard({
               size="sm"
               variant={danger ? 'soft' : 'primary'}
               color={danger ? 'error' : undefined}
-              loading={pending}
+              loading={pending || press.waiting}
               disabled={disabled}
               leading={danger ? <Trash2 size={16} strokeWidth={ICON_STROKE} /> : undefined}
-              onClick={onRun}
+              onClick={press.press}
             >
               {t(REVIEW_GO[tool] ?? 'assistantToolGoApply', { count: active.length })}
             </Button>
