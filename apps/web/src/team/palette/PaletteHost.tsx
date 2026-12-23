@@ -16,11 +16,12 @@ import {
   Upload,
   UserPlus,
   UserRound,
-  Users
+  Users,
+  PenLine
 } from 'lucide-react';
 import { currentRoute, navigateTo } from '../../lib/navigation';
 import { motionBetween } from '../../lib/motion-registry';
-import { askToUnlock, isLocked } from '../../lib/feature-flags';
+import { askToUnlock, isInBuild, isLocked } from '../../lib/feature-flags';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { analytics } from '../../analytics/service';
 import { Button } from '../../components/ui/index';
@@ -90,6 +91,7 @@ const SECTION_LABEL: Record<TeamSection, TranslationKey> = {
   launches: 'launchesTitle',
   studio: 'studioTitle',
   uploads: 'uploadsTitle',
+  'landing-editor': 'landingEditor',
   accounts: 'teamSectionAccounts',
   members: 'teamSectionMembers'
 };
@@ -100,6 +102,7 @@ const SECTION_ICON = {
   launches: Rocket,
   studio: Clapperboard,
   uploads: Upload,
+  'landing-editor': PenLine,
   accounts: UserRound,
   members: Users
 } satisfies Record<TeamSection, PaletteResult['icon']>;
@@ -214,7 +217,9 @@ export function PaletteHost({
   const commands = useMemo<PaletteCommand[]>(() => {
     const filesWritable = can('upload') && (space?.browsable ?? true) && !space?.readOnly;
     const list: PaletteCommand[] = TEAM_SECTIONS.filter(
-      section => section !== 'uploads' || space?.uploads
+      section =>
+        (section !== 'uploads' || space?.uploads) &&
+        (section !== 'landing-editor' || isInBuild('landingEditor'))
     ).map(section => ({
       id: section,
       kind: 'section' as const,

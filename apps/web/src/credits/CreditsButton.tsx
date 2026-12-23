@@ -6,7 +6,7 @@
  */
 import { useRef, useState } from 'react';
 import { useOptionalAuth } from '../auth/AuthContext';
-import { Button, Popover, Progress } from '../components/ui/index.js';
+import { Button, Popover, Progress, StatusPill } from '../components/ui/index.js';
 import { CreditIcon } from '../components/icons.js';
 import { creditsCountKey, useI18n } from '../i18n';
 import { useBrowserRoute } from '../lib/navigation';
@@ -43,22 +43,19 @@ export function CreditsButton({ compact = false, offerAssistant = true }: Credit
   const percent = status && status.grant > 0 ? Math.round((status.daily / status.grant) * 100) : 0;
   return (
     <>
-      <Button
+      <StatusPill
         ref={trigger}
-        size="sm"
-        variant="soft"
-        color="primary"
-        className={compact ? 'credits-chip is-compact' : 'credits-chip'}
+        className="credits-chip"
+        // Honey is the cell's own colour, so it stays on the mark; the plate speaks only at zero.
+        tone={available === 0 ? 'attention' : 'calm'}
+        mark={{ id: 'cell', node: <CreditIcon size={19} /> }}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={label}
-        // Larger than the 16 px of a plain icon: the cell's frame takes room, and at 16 the sparkle
-        // inside read as a dot next to the number (owner, 2026-11-22).
-        leading={<CreditIcon size={19} />}
+        label={label}
         onClick={() => setOpen(value => !value)}
       >
-        {compact ? (available ?? '—') : label}
-      </Button>
+        {compact ? String(available ?? '—') : label}
+      </StatusPill>
       <Popover
         open={open}
         onClose={() => setOpen(false)}

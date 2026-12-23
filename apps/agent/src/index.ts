@@ -13,6 +13,7 @@ import { NativeRestitchJournal } from './team-bridge/native-restitch-journal.js'
 import { ScreenCacheError } from './team-bridge/screen-cache.js';
 import { TeamRecoveryWorker } from './team-bridge/recovery-worker.js';
 import { RecoveryJournal } from './team-bridge/recovery-journal.js';
+import { RunJournal } from './team-bridge/run-journal.js';
 import { createAgentInstance } from './server/instance.js';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -120,7 +121,8 @@ import { TeamSourceCache } from './team-bridge/source-cache.js';
 import { defaultQualityForInstalledModels, whisperAvailable } from './whisper/tools.js';
 import { sweepAbandonedTempDirectories, VIDEO_TEMP_PREFIXES } from './whisper/transcriber.js';
 import { pathGrants } from './files/path-grants.js';
-import { AgentUpdateCoordinator } from './update/coordinator.js';
+import { AgentUpdateCoordinator, AppUpdateError } from './update/coordinator.js';
+import { createUpdateHandoff, nextWrite } from './update/handoff.js';
 import { NativeAppUpdateService } from './update/service.js';
 import { syncUpdateStateFiles } from './update/receipt.js';
 import { loginItemServiceFromEnvironment } from './login-item/service.js';
@@ -677,6 +679,14 @@ for (;;) {
   teamHistoryCursor = records[records.length - 1]!.seq;
 }
 teamOperationEvents.restoreFailures(teamHistory);
+// The runs a killed Soty left open. Their leftovers go once the port is ours.
+const teamRunJournal = await RunJournal.open(
+  path.join(applicationSupportRoot(), 'Runs', config.environment)
+);
+teamOperationEvents.restoreRuns({
+  done: teamRunJournal.recent('done'),
+  interrupted: teamRunJournal.recent('interrupted')
+});
 const teamEvents = new EventChannel<TeamOperationEvent>(allowedOrigins, () =>
   teamOperationEvents.snapshot()
 );
@@ -775,7 +785,9 @@ entitlementGate.onBeforeActorChange(async () => {
 const teamProcessBridge = new TeamProcessBridge({
   transfer: teamCachedTransfer,
   delegates: teamDelegates,
-  events: teamOperationEvents
+  events: teamOperationEvents,
+  ending: () => shuttingDown,
+  journal: teamRunJournal
 });
 const catalogRuntimeBootId = randomUUID();
 const protectedCatalogVariantProcess: NonNullable<
@@ -956,7 +968,9 @@ const creativeLibraryProcessBridge = new CreativeLibraryProcessBridge({
 const teamDownloadBridge = new TeamDownloadBridge({
   transfer: teamTransfer,
   delegates: teamDelegates,
-  events: teamOperationEvents
+  events: teamOperationEvents,
+  ending: () => shuttingDown,
+  journal: teamRunJournal
 });
 /**
  * Looking at a space's materials ahead of time, so a download does not have to.
@@ -1229,20 +1243,23 @@ keepAwake.start();
 // Every background producer is paused through its own admission seam. Existing
 // claims continue; the final flush proves their results reached durable storage.
 async function flushUpdateWorkload() {
-  saveChain = saveChain.then(() => saveState(queue.persisted()));
-  await saveChain;
+  const state = nextWrite(saveChain, () => saveState(queue.persisted()));
+  saveChain = state.chain;
+  await state.done;
   if (transcriptionPersistTimer) {
     clearTimeout(transcriptionPersistTimer);
     transcriptionPersistTimer = null;
   }
-  transcriptionSaveChain = transcriptionSaveChain.then(() =>
+  const transcripts = nextWrite(transcriptionSaveChain, () =>
     saveTranscriptionState(transcriptionQueue.persisted())
   );
-  await transcriptionSaveChain;
-  stitcherSaveChain = stitcherSaveChain.then(() =>
+  transcriptionSaveChain = transcripts.chain;
+  await transcripts.done;
+  const stitches = nextWrite(stitcherSaveChain, () =>
     saveStitcherState(stitchQueue.state(), undefined, true)
   );
-  await stitcherSaveChain;
+  stitcherSaveChain = stitches.chain;
+  await stitches.done;
   // Which part refused is recorded: «APP_UPDATE_BUSY» alone left a refused update on
   // the owner's Mac to be diagnosed by elimination (next QA, 2026-11-17).
   const participant = async (name: string, flush: (() => Promise<void>) | undefined) => {
@@ -1408,25 +1425,18 @@ await teamRecoveryWorker
  * canonical module list reports that all current work has settled. This lets a
  * replacement launcher take over without interrupting a user's active task.
  */
-function requestUpdateDrain(targetBuildId: string) {
-  if (shuttingDown || !updateBarrier.accepting()) return;
-  queue.requestUpdateDrain(targetBuildId);
-  const attempt = randomUUID();
-  const epoch = updateBarrier.acquire(attempt);
-  void updateBarrier
-    .drain(attempt, epoch, new AbortController().signal)
-    .then(async () => {
-      updateBarrier.commit(attempt, epoch);
-      await shutdown(UPDATE_HANDOFF_EXIT_CODE, 'update');
+const requestUpdateDrain = createUpdateHandoff({
+  barrier: updateBarrier,
+  queue,
+  closing: () => shuttingDown,
+  handOver: () => shutdown(UPDATE_HANDOFF_EXIT_CODE, 'update'),
+  // A failed flush never becomes exit 76: Soty goes on working.
+  failed: error =>
+    diagnosticsLog.record('update', 'native_update_stage', {
+      stage: 'failed',
+      error_code: error instanceof AppUpdateError ? error.code : 'unknown'
     })
-    .catch(() => {
-      diagnosticsLog.record('update', 'native_update_stage', {
-        stage: 'failed',
-        error_code: 'APP_UPDATE_FLUSH_FAILED'
-      });
-      // Legacy queue remains visibly pending. A failed flush never becomes exit 76.
-    });
-}
+});
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const app = await buildServer({
@@ -1549,6 +1559,9 @@ try {
   // Only now: a second copy of the app gets no port, and must not remove what the first one makes.
   void localMovies.clear();
   void resumeAfterCrash();
+  void teamRunJournal.removeLeftovers();
+  // Again later: a drive comes back, a scanner lets go. Nothing is read when nothing is left.
+  setInterval(() => void teamRunJournal.removeLeftovers(), 60 * 60_000).unref();
 } catch (error) {
   app.log.error(error);
   // The port is the usual reason, and it is a category, not a secret.

@@ -41,6 +41,9 @@ import {
   Skeleton,
   Slider,
   Spinner,
+  pillDot,
+  pillSpinner,
+  StatusPill,
   Splitter,
   Switch,
   Table,
@@ -135,6 +138,27 @@ function syncStatusSample(state: (typeof SYNC_STATES)[number]): FolderSyncStatus
     cancelable: !terminal && state !== 'blocked',
     sharedWith: state === 'running' ? 1 : 0
   };
+}
+
+const PILL_STEPS = ['Soty 1.8.5', 'Оновити до 1.8.6', 'Завантажується 45%', 'Soty 1.8.6'];
+function PillMorphSample() {
+  const [step, setStep] = useState(0);
+  const text = PILL_STEPS[step % PILL_STEPS.length]!;
+  return (
+    <span className="topbar-actions" data-pill-row="">
+      <StatusPill mark={pillDot('off')} label="Neighbour" onClick={() => {}}>
+        {String(99 + step)}
+      </StatusPill>
+      <StatusPill
+        tone={step % PILL_STEPS.length === 1 ? 'action' : 'calm'}
+        mark={step % PILL_STEPS.length === 2 ? pillSpinner : pillDot('on')}
+        label={text}
+        onClick={() => setStep(value => value + 1)}
+      >
+        {text}
+      </StatusPill>
+    </span>
+  );
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -324,6 +348,32 @@ export default function DesignSystemPage() {
                   />
                 </svg>
               </IconButton>
+            </Row>
+          </Section>
+
+          <Section title="StatusPill — the header's one control">
+            <Row title="tones">
+              <StatusPill mark={pillDot('on')} label="Calm" onClick={() => {}}>
+                Soty 1.8.5
+              </StatusPill>
+              {(['attention', 'action', 'error'] as const).map(tone => (
+                <StatusPill
+                  key={tone}
+                  tone={tone}
+                  mark={{ id: 'link', node: <Link2 size={16} aria-hidden="true" /> }}
+                  label={tone}
+                  onClick={() => {}}
+                >
+                  {tone}
+                </StatusPill>
+              ))}
+              <StatusPill mark={pillSpinner} label="A fact, not a button">
+                Soty оновлюється
+              </StatusPill>
+              <StatusPill mark={pillDot('off')} label="Mark only" onClick={() => {}} />
+            </Row>
+            <Row title="press it: the words and the row flow">
+              <PillMorphSample />
             </Row>
           </Section>
 

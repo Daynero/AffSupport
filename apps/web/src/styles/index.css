@@ -145,6 +145,7 @@
    header and its account menu, the tools home, the account page. Loaded last
    so they refine everything above. */
 @import './shell.css' layer(soty);
+@import './status-pill.css' layer(soty);
 @import './home.css' layer(soty);
 @import './account.css' layer(soty);
 /* The sign-in screen, refined over the legacy sheet the same way (070, 9k). */

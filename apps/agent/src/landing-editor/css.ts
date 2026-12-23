@@ -78,7 +78,10 @@ export function readBackgrounds(
     }
   const backgrounds = new Map<string, CssBackground>();
   for (const [file, { pages, uses, shifts }] of byFile) {
-    if (counters.media >= limit) break;
+    if (counters.media >= limit) {
+      counters.cut = true;
+      break;
+    }
     counters.media += 1;
     const id = `m${counters.media}`;
     // Cut out at different places of one file: a sheet of small pictures, not a background.

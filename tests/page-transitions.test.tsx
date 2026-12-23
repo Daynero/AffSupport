@@ -15,12 +15,6 @@ vi.mock('../apps/web/src/App.js', async () => {
 });
 vi.mock('../apps/web/src/landing/LandingOptimizerPage.js', () => ({ default: () => null }));
 vi.mock('../apps/web/src/transcription/TranscriptionPage.js', () => ({ default: () => null }));
-vi.mock('../apps/web/src/landing-editor/LandingEditorPage.js', async () => {
-  const ReactModule = await import('react');
-  return {
-    default: () => ReactModule.createElement('main', { 'data-testid': 'landing-editor-page' })
-  };
-});
 vi.mock('../apps/web/src/pages/AccountPage.js', async () => {
   const ReactModule = await import('react');
   return {
@@ -243,17 +237,17 @@ describe('the studio, while still locked', () => {
   });
 });
 
-describe('the landing editor, a page only some builds carry', () => {
+describe('the address of the landing editor, which is a tab of a space', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });
 
-  it('is its own address in a build that says so', async () => {
+  it('leads into a space in a build that has the editor', () => {
     vi.stubEnv('VITE_LANDING_EDITOR', 'on');
     history.replaceState(null, '', '/landing-editor');
     render(<ProtectedSoty path="/landing-editor" />);
-    expect(await screen.findByTestId('landing-editor-page')).toBeTruthy();
-    expect(location.pathname).toBe('/landing-editor');
+    // The team entry picks the space, as it does for `/team`, and remembers where to open it.
+    expect(location.pathname + location.search).toBe('/team?to=landing-editor');
   });
 
   it('leads home everywhere else, and asks nobody whether to open it', () => {
@@ -262,7 +256,6 @@ describe('the landing editor, a page only some builds carry', () => {
     history.replaceState(null, '', '/landing-editor');
     render(<ProtectedSoty path="/landing-editor" />);
     expect(location.pathname).toBe('/');
-    expect(screen.queryByTestId('landing-editor-page')).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
