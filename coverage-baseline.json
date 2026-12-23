@@ -911,32 +911,32 @@
     },
     "apps/web/src/api/two-factor.ts": {
       "coverage": 27.71,
-      "removed_in": "f874377f4a07c8c2d43c14727ecc385e980d66b6",
+      "removed_in": "3658c1ef4a52bdd5acb50ff368b1fff9474bb452",
       "reason": "The page of saved 2FA keys was removed by the owner's word: nobody but test accounts had any. The code for a key lives on the home page (QuickCodeStrip), which keeps its own floor. Global and all remaining numeric coverage floors are unchanged."
     },
     "apps/web/src/two-factor/CodeCell.tsx": {
       "coverage": 93.87,
-      "removed_in": "f874377f4a07c8c2d43c14727ecc385e980d66b6",
+      "removed_in": "3658c1ef4a52bdd5acb50ff368b1fff9474bb452",
       "reason": "The page of saved 2FA keys was removed by the owner's word: nobody but test accounts had any. The code for a key lives on the home page (QuickCodeStrip), which keeps its own floor. Global and all remaining numeric coverage floors are unchanged."
     },
     "apps/web/src/two-factor/Countdown.tsx": {
       "coverage": 100,
-      "removed_in": "f874377f4a07c8c2d43c14727ecc385e980d66b6",
+      "removed_in": "3658c1ef4a52bdd5acb50ff368b1fff9474bb452",
       "reason": "The page of saved 2FA keys was removed by the owner's word: nobody but test accounts had any. The code for a key lives on the home page (QuickCodeStrip), which keeps its own floor. Global and all remaining numeric coverage floors are unchanged."
     },
     "apps/web/src/two-factor/TwoFactorContext.tsx": {
       "coverage": 89.61,
-      "removed_in": "f874377f4a07c8c2d43c14727ecc385e980d66b6",
+      "removed_in": "3658c1ef4a52bdd5acb50ff368b1fff9474bb452",
       "reason": "The page of saved 2FA keys was removed by the owner's word: nobody but test accounts had any. The code for a key lives on the home page (QuickCodeStrip), which keeps its own floor. Global and all remaining numeric coverage floors are unchanged."
     },
     "apps/web/src/two-factor/TwoFactorPage.tsx": {
       "coverage": 87.71,
-      "removed_in": "f874377f4a07c8c2d43c14727ecc385e980d66b6",
+      "removed_in": "3658c1ef4a52bdd5acb50ff368b1fff9474bb452",
       "reason": "The page of saved 2FA keys was removed by the owner's word: nobody but test accounts had any. The code for a key lives on the home page (QuickCodeStrip), which keeps its own floor. Global and all remaining numeric coverage floors are unchanged."
     },
     "apps/web/src/two-factor/TwoFactorRow.tsx": {
       "coverage": 95.58,
-      "removed_in": "f874377f4a07c8c2d43c14727ecc385e980d66b6",
+      "removed_in": "3658c1ef4a52bdd5acb50ff368b1fff9474bb452",
       "reason": "The page of saved 2FA keys was removed by the owner's word: nobody but test accounts had any. The code for a key lives on the home page (QuickCodeStrip), which keeps its own floor. Global and all remaining numeric coverage floors are unchanged."
     }
   }
