@@ -2,9 +2,13 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TeamPermissions } from '@video-compressor/shared';
 import { ToastProvider } from '../apps/web/src/components/toast';
+import { teamApi } from '../apps/web/src/api/team';
+import { useExplorerFileOps } from '../apps/web/src/team/explorer/useExplorerFileOps';
+import { useExplorerTrashAsk } from '../apps/web/src/team/explorer/useExplorerTrashAsk';
+import { releaseRowsWorking } from '../apps/web/src/team/explorer/workingRows';
 import { rememberSpaceBackend, spaceStorageApi } from '../apps/web/src/api/space-storage';
 import { setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope';
 import { resetDeleteForeverForTests } from '../apps/web/src/team/deleteForeverPreference';
@@ -99,6 +103,27 @@ it('the file menu names the catalog that goes and sends it with a delete for goo
   );
 });
 
+it('names a catalog already in the trash only for a delete for good, and sends it then', async () => {
+  const WAITING = '66666666-6666-4666-8666-666666666666';
+  vi.spyOn(spaceStorageApi, 'deletionEffect').mockResolvedValue({
+    leaving: [{ id: CATALOG, name: 'TR 1' }],
+    standing: [],
+    waiting: [{ id: WAITING, name: 'TR 0' }]
+  });
+  const trash = vi.fn().mockResolvedValue(answer({ deleted: 1, held: 0, remaining: 0 }));
+  await deleteFromMenu(trash);
+  expect(screen.queryByText(/TR 0/u)).toBeNull();
+  await userEvent.click(screen.getByRole('checkbox'));
+  expect(await screen.findByText('The catalogs “TR 1”, “TR 0” go too.')).toBeTruthy();
+  expect(trash).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  await waitFor(() =>
+    expect(trash).toHaveBeenCalledWith(
+      expect.objectContaining({ permanent: true, withCatalogs: [CATALOG, WAITING] })
+    )
+  );
+});
+
 it('never says «deleted forever» when the server kept the file in the trash', async () => {
   const trash = vi.fn().mockResolvedValue(answer({ deleted: 0, untoldCatalogs: 1 }));
   await deleteFromMenu(trash);
@@ -151,4 +176,97 @@ it('the storage list asks in the same window, naming the catalog', async () => {
     )
   );
   expect(await screen.findByText(/Nothing was erased/u)).toBeTruthy();
+});
+
+const TRANSCRIPT = '55555555-5555-4555-8555-555555555555';
+
+function Explorer({ trashMaterial }: { trashMaterial: ReturnType<typeof vi.fn> }) {
+  const ops = useExplorerFileOps({
+    teamId: TEAM,
+    actionsClient: { trashMaterial, restoreMaterial: vi.fn() } as unknown as MaterialActionsClient,
+    page: { rows: [] } as never,
+    currentFolderId: null,
+    permissions,
+    workspaceOperations: null as never,
+    changed: vi.fn(),
+    clearSelection: vi.fn(),
+    select: vi.fn(),
+    nodeOf: () => null,
+    pathTo: () => []
+  });
+  const ask = useExplorerTrashAsk({
+    teamId: TEAM,
+    permissions,
+    inTrash: false,
+    trashRows: ops.trashRows
+  });
+  return (
+    <>
+      <button
+        onClick={() =>
+          ask.askTrash([{ id: VIDEO, name: 'clip.mp4', category: 'video', kind: 'file' }])
+        }
+      >
+        Go
+      </button>
+      {ask.dialog}
+    </>
+  );
+}
+
+describe('the explorer', () => {
+  let companion: ReturnType<typeof vi.spyOn>;
+  let catalogs: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    companion = vi
+      .spyOn(teamApi, 'getTranscriptCompanion')
+      .mockResolvedValue({ id: TRANSCRIPT, name: 'clip.txt' } as never);
+    catalogs = vi
+      .spyOn(teamApi, 'listProductCatalogs')
+      .mockResolvedValue([{ id: CATALOG, name: 'TR 1', variant: 1 }] as never);
+  });
+  afterEach(() => releaseRowsWorking([VIDEO]));
+
+  async function press(trash: ReturnType<typeof vi.fn>) {
+    render(
+      <ToastProvider>
+        <Explorer trashMaterial={trash} />
+      </ToastProvider>
+    );
+    await userEvent.click(screen.getByText('Go'));
+  }
+
+  it.each([
+    ['a catalog nobody named', { deleted: 0, untoldCatalogs: 1 }, /Nothing was erased/u],
+    ['the file is held', { deleted: 0, held: 1 }, /Not erased for good/u]
+  ])(
+    'names the catalog, sends it for good and is honest when %s',
+    async (_case, deletion, said) => {
+      const trash = vi.fn().mockResolvedValue(answer(deletion));
+      await press(trash);
+      expect(await screen.findByText(SENTENCE)).toBeTruthy();
+      expect(trash).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole('checkbox'));
+      await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      expect(await screen.findByText(said)).toBeTruthy();
+      expect(screen.queryByText(/deleted forever/iu)).toBeNull();
+      // One call, for the video: the catalog and the transcript are the server's to move.
+      expect(trash).toHaveBeenCalledOnce();
+      expect(trash).toHaveBeenCalledWith(
+        expect.objectContaining({ materialId: VIDEO, permanent: true, withCatalogs: [CATALOG] })
+      );
+      expect(companion).not.toHaveBeenCalled();
+      expect(catalogs).not.toHaveBeenCalled();
+    }
+  );
+
+  it('in a Drive space asks nothing new and sends the transcript and the catalog itself', async () => {
+    rememberSpaceBackend(TEAM, 'drive');
+    const trash = vi.fn().mockResolvedValue(answer());
+    await press(trash);
+    await waitFor(() => expect(trash).toHaveBeenCalledTimes(3));
+    expect(trash.mock.calls.map(call => call[0].materialId)).toEqual([VIDEO, TRANSCRIPT, CATALOG]);
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
 });

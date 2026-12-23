@@ -49,7 +49,7 @@ export function DeleteItemsDialog({
   const choice = useDeleteForever(teamId);
   const { effect, pending } = useDeletionEffect(teamId, ids);
   const bodyId = useId();
-  const along = leavingSentence(t, effect, ids);
+  const along = leavingSentence(t, effect, ids, choice.checked);
   const standing = choice.checked ? standingSentence(t, effect?.standing ?? []) : '';
   // With one file that stays, «it cannot be restored» would be untrue.
   const warns = !(standing && names.length === 1 && !folder);

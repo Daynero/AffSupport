@@ -4,7 +4,8 @@ import {
   keptInTrash,
   keptMessage,
   leavingSentence,
-  standingSentence
+  standingSentence,
+  toldBy
 } from '../apps/web/src/team/deletionEffect';
 
 /**
@@ -35,6 +36,21 @@ describe('what deleting says', () => {
     expect(standingSentence(t('uk'), [catalog('c', 'В')])).toBe(
       'Файл лишиться в кошику: його використовує каталог «В».'
     );
+  });
+
+  it('for good names what already lies in the trash too, within one limit for both', () => {
+    const effect = {
+      leaving: [catalog('a', 'TR 1')],
+      standing: [],
+      waiting: [catalog('b', 'TR 2')]
+    };
+    expect(leavingSentence(t('uk'), effect, [])).toBe('Разом піде каталог «TR 1».');
+    expect(leavingSentence(t('uk'), effect, [], true)).toBe(
+      'Разом підуть каталоги «TR 1», «TR 2».'
+    );
+    expect(toldBy(effect).withCatalogs).toEqual(['a', 'b']);
+    const many = Array.from({ length: 1000 }, (_, at) => catalog(`w${at}`, 'x'));
+    expect(toldBy({ ...effect, waiting: many }).withCatalogs).toBeUndefined();
   });
 
   it('counts what stayed as not erased', () => {

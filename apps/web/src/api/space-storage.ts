@@ -1150,6 +1150,7 @@ export const spaceStorageApi = {
     const unique = [...new Set(materialIds)];
     const leaving = new Map<string, SpaceEffectCatalog>();
     const standing = new Map<string, SpaceEffectCatalog>();
+    const waiting = new Map<string, SpaceEffectCatalog>();
     for (let at = 0; at < unique.length; at += SPACE_DELETION_MAX) {
       const effect = await readRpc(
         'space_deletion_effect',
@@ -1158,10 +1159,12 @@ export const spaceStorageApi = {
       );
       for (const catalog of effect.leaving) leaving.set(catalog.id, catalog);
       for (const catalog of effect.standing) standing.set(catalog.id, catalog);
+      for (const catalog of effect.waiting ?? []) waiting.set(catalog.id, catalog);
     }
     return {
       leaving: [...leaving.values()],
-      standing: [...standing.values()].filter(catalog => !leaving.has(catalog.id))
+      standing: [...standing.values()].filter(catalog => !leaving.has(catalog.id)),
+      waiting: [...waiting.values()].filter(catalog => !leaving.has(catalog.id))
     };
   },
 
@@ -1210,11 +1213,14 @@ export interface SpaceEffectCatalog {
 /**
  * What deleting files and folders would do to catalogs (`space_deletion_effect`): `leaving` go to
  * the trash with them (chosen catalogs are among these), `standing` stay and go on using one of
- * them, so that file is not erased even when asked to delete for good.
+ * them, so that file is not erased even when asked to delete for good; `waiting` are already in the
+ * trash and a delete for good would erase them too.
  */
 export interface SpaceDeletionEffect {
   leaving: SpaceEffectCatalog[];
   standing: SpaceEffectCatalog[];
+  /** Absent in an older answer, which means none. */
+  waiting?: SpaceEffectCatalog[];
 }
 
 /** What a delete for good answered: how much left, and what stayed in the trash. */
@@ -1238,10 +1244,13 @@ function parseEffectCatalogs(value: unknown): SpaceEffectCatalog[] | null {
 }
 
 function parseDeletionEffect(value: unknown): SpaceParsed<SpaceDeletionEffect> {
-  const record = value as { leaving?: unknown; standing?: unknown } | null;
+  const record = value as { leaving?: unknown; standing?: unknown; waiting?: unknown } | null;
   const leaving = parseEffectCatalogs(record?.leaving);
   const standing = parseEffectCatalogs(record?.standing);
-  return leaving && standing ? { ok: true, value: { leaving, standing } } : { ok: false };
+  const waiting = parseEffectCatalogs(record?.waiting ?? []);
+  return leaving && standing && waiting
+    ? { ok: true, value: { leaving, standing, waiting } }
+    : { ok: false };
 }
 
 export type SpaceMutationInput =

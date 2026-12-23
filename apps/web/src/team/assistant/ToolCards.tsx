@@ -359,6 +359,7 @@ export function ToolReviewCard({
   const tool = String(payload.tool ?? '');
   const items =
     (payload.items as Array<{
+      id?: unknown;
       label: string;
       from?: string | null;
       to?: string | null;
@@ -382,9 +383,7 @@ export function ToolReviewCard({
   // A delete in an R2 space takes catalogs along: the card names them as the delete window does.
   const trashed =
     onR2 && !done && !dismissed && (tool === 'trash_materials' || tool === 'trash_catalogs')
-      ? ((payload.rows as Array<{ id?: unknown }> | undefined) ?? []).flatMap(row =>
-          typeof row.id === 'string' ? [row.id] : []
-        )
+      ? items.flatMap(item => (typeof item.id === 'string' ? [item.id] : []))
       : [];
   const { effect } = useDeletionEffect(team?.activeTeamId ?? '', trashed);
   const along = leavingSentence(t, effect, trashed);

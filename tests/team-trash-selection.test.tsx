@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { TrashView, type TrashViewClient } from '../apps/web/src/team/catalog/TrashView';
-import { rememberSpaceBackend } from '../apps/web/src/api/space-storage';
+import { rememberSpaceBackend, spaceStorageApi } from '../apps/web/src/api/space-storage';
 import {
   TRASH_DAYS,
   trashDaysLeft,
@@ -63,6 +63,7 @@ const choose = (name: string) =>
   userEvent.click(screen.getByRole('checkbox', { name: t('teamExplorerSelectNamed', { name }) }));
 
 beforeEach(() => {
+  vi.spyOn(spaceStorageApi, 'deletionEffect').mockResolvedValue({ leaving: [], standing: [] });
   rememberSpaceBackend(R2, 'r2');
   rememberSpaceBackend(DRIVE, 'drive');
   setPrivateCacheScope('90000000-0000-4000-8000-0000000000a9', 'trash-owner');

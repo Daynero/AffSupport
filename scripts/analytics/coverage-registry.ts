@@ -1895,7 +1895,8 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     terminal: [{ event: 'team_file_attempt_completed', correlate: 'attempt_id' }],
     platforms: BOTH,
     unobservable: [
-      'browser save-to-disk after download handoff; native destination names and folder hierarchy are never collected; clipboard contents after copying and link use in another application'
+      'browser save-to-disk after download handoff; native destination names and folder hierarchy are never collected; clipboard contents after copying and link use in another application',
+      'Delete from a Soty-storage space (files, folders, catalogs; 20270221110000): events do not say whether a delete for good erased the file or left it in the trash (a catalog nobody named, or one still using it), which catalogs went along, or whether the toast’s Undo restored them. The safe evidence is the server’s answer (deleted, held, remaining, untoldCatalogs), which reaches only that browser, and the state of the material rows in the database. A selected delete action is not proof of erasure; no file or catalog names are collected.'
     ],
     producerStatus: 'emitted',
     source: 'events',

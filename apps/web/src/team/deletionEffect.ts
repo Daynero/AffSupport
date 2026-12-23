@@ -23,7 +23,10 @@ type Translate = ReturnType<typeof useI18n>['t'];
 
 /** What the person was shown when they pressed «Видалити». */
 export interface DeletionTold {
-  /** The catalogs that go along; absent when they could not be read, so none is named. */
+  /**
+   * The catalogs that go along, with those already in the trash that only a delete for good
+   * erases; the server ignores an id it has no use for. Absent when they could not be read.
+   */
   withCatalogs?: string[];
   /** The catalogs that stay and keep a file from being erased. */
   standing: SpaceEffectCatalog[];
@@ -31,10 +34,11 @@ export interface DeletionTold {
 
 export function toldBy(effect: SpaceDeletionEffect | null): DeletionTold {
   if (!effect) return { standing: [] };
+  const named = [
+    ...new Set([...effect.leaving, ...(effect.waiting ?? [])].map(catalog => catalog.id))
+  ];
   return {
-    ...(effect.leaving.length <= SPACE_DELETION_MAX
-      ? { withCatalogs: effect.leaving.map(catalog => catalog.id) }
-      : {}),
+    ...(named.length <= SPACE_DELETION_MAX ? { withCatalogs: named } : {}),
     standing: effect.standing
   };
 }
@@ -99,13 +103,18 @@ export function catalogNames(t: Translate, catalogs: readonly SpaceEffectCatalog
   return rest > 0 ? t('deleteEffectMore', { names, count: rest }) : names;
 }
 
-/** «Разом піде каталог «А».» — without the catalogs that were chosen themselves. */
+/**
+ * «Разом піде каталог «А».» — without the catalogs that were chosen themselves. For good, those
+ * already in the trash go too.
+ */
 export function leavingSentence(
   t: Translate,
   effect: SpaceDeletionEffect | null,
-  chosen: readonly string[]
+  chosen: readonly string[],
+  forever = false
 ): string {
-  const along = effect?.leaving.filter(catalog => !chosen.includes(catalog.id)) ?? [];
+  const going = [...(effect?.leaving ?? []), ...(forever ? (effect?.waiting ?? []) : [])];
+  const along = going.filter(catalog => !chosen.includes(catalog.id));
   if (along.length === 0) return '';
   return t(along.length === 1 ? 'deleteEffectLeavingOne' : 'deleteEffectLeavingMany', {
     names: catalogNames(t, along)

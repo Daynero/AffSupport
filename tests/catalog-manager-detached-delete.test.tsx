@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook } from '@testing-library/react';
+import React from 'react';
+import { act, cleanup, render, renderHook, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
+import { rememberSpaceBackend, spaceStorageApi } from '../apps/web/src/api/space-storage';
 import { TeamApiError, teamApi, type CatalogRegistryRow } from '../apps/web/src/api/team';
+import { ToastProvider, useToasts } from '../apps/web/src/components/toast';
+import { useI18n } from '../apps/web/src/i18n';
+import { CatalogUpdaterSideDialogs } from '../apps/web/src/team/catalog-updater/CatalogUpdaterSideDialogs';
+import { resetDeleteForeverForTests } from '../apps/web/src/team/deleteForeverPreference';
 import { catalogErrorMessageFor } from '../apps/web/src/team/catalogFixActions';
 import { useCatalogManagerTrash } from '../apps/web/src/team/catalog-updater/useCatalogManagerTrash';
 
@@ -70,4 +77,77 @@ it('takes catalogs in the previous Drive folder out of Soty and trashes the rest
   expect(trash.mock.calls[0]![0]).toMatchObject({ teamId, materialId: current });
   expect(setConfirmDelete).toHaveBeenLastCalledWith([]);
   expect(reload).toHaveBeenCalled();
+});
+
+function Manager({ catalogId }: { catalogId: string }) {
+  const { t } = useI18n();
+  const { push } = useToasts();
+  const rows = [{ catalogId, name: 'TR 1' } as unknown as CatalogRegistryRow];
+  const [confirmDelete, setConfirmDelete] = React.useState<string[]>([catalogId]);
+  const { deleteSelected } = useCatalogManagerTrash({
+    teamId,
+    rows,
+    permissions: null,
+    owner: { current: () => true } as never,
+    withBusy: async (_ids, work) => work(),
+    setSelected: () => undefined,
+    confirmDelete,
+    setConfirmDelete,
+    reload: () => undefined,
+    push,
+    t
+  });
+  const closed = {
+    teamId,
+    confirmDelete,
+    setConfirmDelete,
+    deleteSelected,
+    busyIds: new Set<string>(),
+    rowsById: new Map(rows.map(row => [row.catalogId, row]))
+  };
+  return <CatalogUpdaterSideDialogs {...(closed as never)} />;
+}
+
+// 20270221110000: an R2 catalog is deleted through the one window, and «for good» is only said
+// when the server erased it.
+it.each([
+  { deleted: 0, untoldCatalogs: 1 },
+  { deleted: 0, held: 1 }
+])('names the chosen catalog first and never calls a kept one erased (%o)', async deletion => {
+  localStorage.setItem('language', 'en');
+  resetDeleteForeverForTests();
+  rememberSpaceBackend(teamId, 'r2');
+  const catalogId = id(4);
+  vi.spyOn(spaceStorageApi, 'deletionEffect').mockResolvedValue({
+    leaving: [{ id: catalogId, name: 'TR 1' }],
+    standing: []
+  });
+  const trash = vi.spyOn(teamApi, 'trashMaterial').mockResolvedValue({
+    state: 'succeeded',
+    materialId: catalogId,
+    deletion
+  } as never);
+  try {
+    render(
+      <ToastProvider>
+        <Manager catalogId={catalogId} />
+      </ToastProvider>
+    );
+    expect(screen.getByRole('dialog', { name: /TR 1/u })).toBeTruthy();
+    expect(trash).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('checkbox'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText(/Not erased for good/u)).toBeTruthy();
+    expect(screen.queryByText(/deleted forever/iu)).toBeNull();
+    expect(trash).toHaveBeenCalledWith(
+      expect.objectContaining({
+        materialId: catalogId,
+        permanent: true,
+        withCatalogs: [catalogId]
+      })
+    );
+  } finally {
+    resetDeleteForeverForTests();
+    rememberSpaceBackend(teamId, 'drive');
+  }
 });
