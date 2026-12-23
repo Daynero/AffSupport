@@ -13,7 +13,7 @@ import {
 } from '../apps/web/src/team/explorer/ExplorerShell';
 import { emptyTeamRouteQuery } from '../apps/web/src/team/routes';
 import { SETTLE_MS } from '../apps/web/src/team/explorer/uploadBatch';
-import { batchSummary } from '../apps/web/src/team/explorer/pendingUploadState';
+import { batchSummary, withUnread } from '../apps/web/src/team/explorer/pendingUploadState';
 import { translate } from '../apps/web/src/i18n';
 import { MATERIAL_ACTION_SURFACES } from '../apps/web/src/team/materials/materialActionAnalytics';
 import { uploadTeamFile } from '../apps/web/src/team/catalog/material-actions-client';
@@ -151,6 +151,45 @@ const en = (key: Parameters<typeof translate>[1], values?: Record<string, string
   translate('en', key, values);
 const summary = (tally: { total: number; uploaded: number; skipped: number; failed: number }) =>
   batchSummary(tally, { name: 'cover.png', reason: 'Because.' }, 'en', en);
+
+describe('files this computer would not give', () => {
+  const unread = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({ code: 'UNREADABLE', relativePath: `a/${i}.png` }));
+  const line = summary({ total: 117, uploaded: 117, skipped: 0, failed: 0 });
+
+  it('are named instead of a green "uploaded", and the line stays', () => {
+    expect(withUnread(line, unread(1), en)).toEqual({
+      tone: 'warning',
+      sticky: true,
+      text: `${line.text}. Could not be read on this computer: a/0.png.`
+    });
+    expect(withUnread(line, unread(5), en).text).toContain('a/0.png, a/1.png, a/2.png and 2 more');
+  });
+
+  it('change nothing when everything was read', () => {
+    expect(withUnread(line, [], en)).toBe(line);
+  });
+
+  it('are told of when a folder with one of them is dropped', async () => {
+    vi.mocked(uploadTeamFile).mockResolvedValue({ state: 'succeeded', materialId: 'm1' } as never);
+    render(shell());
+    await waitFor(() => expect(document.querySelector('.team-explorer-dropzone')).toBeTruthy());
+    const good = { name: 'cover.png', isFile: true, isDirectory: false };
+    const entry = (name: string, file: (ok: (f: File) => void, no: () => void) => void) => ({
+      kind: 'file',
+      getAsFile: () => null,
+      webkitGetAsEntry: () => ({ ...good, name, file })
+    });
+    fireEvent.drop(document.querySelector('.team-explorer-dropzone')!, {
+      dataTransfer: {
+        types: ['Files'],
+        files: [],
+        items: [entry('cover.png', ok => ok(picture())), entry('gone.png', (_, no) => no())]
+      }
+    });
+    expect(await screen.findByText(/Could not be read on this computer: gone\.png/u)).toBeTruthy();
+  });
+});
 
 describe('placeholders', () => {
   it('stand in the folder before the server answers, then give way without a second copy', async () => {

@@ -137,3 +137,31 @@ export function batchSummary(
     })
   };
 }
+
+/** Names said in full; a folder nobody could open may hold hundreds. */
+const UNREAD_NAMED = 3;
+
+/**
+ * The same line when this computer would not give some of the files: they were never sent, and
+ * the person may be about to delete the originals. Named, never green, and it stays until closed.
+ */
+export function withUnread<Line extends { tone: string; text: string }>(
+  line: Line,
+  issues: ReadonlyArray<{ code: string; relativePath?: string }>,
+  t: (key: TranslationKey, values?: Record<string, string | number>) => string
+): Line | { tone: 'error' | 'warning'; text: string; sticky: true } {
+  const unread = issues.flatMap(issue =>
+    issue.code === 'UNREADABLE' && issue.relativePath ? [issue.relativePath] : []
+  );
+  if (unread.length === 0) return line;
+  const named = unread.slice(0, UNREAD_NAMED).join(', ');
+  const rest = unread.length - UNREAD_NAMED;
+  return {
+    tone: line.tone === 'error' ? 'error' : 'warning',
+    text: t('teamExplorerUploadUnread', {
+      line: line.text.replace(/\.$/u, ''),
+      names: rest > 0 ? t('teamExplorerUploadUnreadMore', { names: named, count: rest }) : named
+    }),
+    sticky: true
+  };
+}

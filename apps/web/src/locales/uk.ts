@@ -4645,6 +4645,8 @@ export const uk: Record<keyof typeof en, string> = {
   teamExplorerUploadedWithSkipped: 'Завантажено {done}, пропущено {skipped}',
   teamExplorerUploadedPartial: 'Завантажено {done} з {total}',
   teamExplorerUploadNoneDone: 'Не вдалося завантажити: {count}. {reason}',
+  teamExplorerUploadUnread: '{line}. Не вдалося прочитати на комп’ютері: {names}.',
+  teamExplorerUploadUnreadMore: '{names} і ще {count}',
   teamExplorerPendingQueued: 'В черзі',
   teamExplorerPendingPreparing: 'Обробляється',
   teamExplorerPendingSending: 'Вантажиться',

@@ -4673,6 +4673,8 @@ export const en = {
   teamExplorerUploadedWithSkipped: 'Uploaded {done}, skipped {skipped}',
   teamExplorerUploadedPartial: 'Uploaded {done} of {total}',
   teamExplorerUploadNoneDone: 'Could not upload: {count}. {reason}',
+  teamExplorerUploadUnread: '{line}. Could not be read on this computer: {names}.',
+  teamExplorerUploadUnreadMore: '{names} and {count} more',
   teamExplorerPendingQueued: 'Queued',
   teamExplorerPendingPreparing: 'Processing',
   teamExplorerPendingSending: 'Uploading',
