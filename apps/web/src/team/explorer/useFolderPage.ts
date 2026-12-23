@@ -509,7 +509,7 @@ export function useFolderPage(input: {
     total: dataScope === scopeKey ? total : (seen?.total ?? null),
     loading: loading || (dataScope !== scopeKey && !seen && !failedHere),
     error: failedHere,
-    hasMore: dataScope === scopeKey && next !== null,
+    hasMore: dataScope === scopeKey ? next !== null : Boolean(seen?.next),
     loadMore: () => {
       if (appendRead.current) return appendRead.current;
       if (dataScope !== scopeKey || !next || loading || coordinator.current?.isRunning())
