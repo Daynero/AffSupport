@@ -395,6 +395,16 @@ begin
     raise exception 'NAME_CONFLICT' using errcode = '23505';
   end if;
 
+  -- The carriers first, then the space's signal the inserts below raise: whoever deletes a task or
+  -- an ad account takes them in that order.
+  if kept.scope = 'task' then
+    perform 1 from public.team_tasks as task
+    where task.team_id = p_team and task.id = any(kept.carriers) order by task.id for key share;
+  elsif kept.scope = 'agent' then
+    perform 1 from public.team_account_agents as agent
+    where agent.team_id = p_team and agent.id = any(kept.carriers) order by agent.id for key share;
+  end if;
+
   insert into public.team_labels (id, team_id, created_by, name, color, scope, created_at)
   values (
     kept.label_id, p_team,
