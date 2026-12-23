@@ -141,7 +141,8 @@ const tree = (agent: AgentContextValue) => (
 /** The engine's chunk is a real import: it settles outside of the fake clock. */
 const drawn = (agent: AgentContextValue) => render(tree(agent));
 const button = (name: string | RegExp) =>
-  within(screen.getByRole('banner')).findByRole('button', { name });
+  // An open window hides the page from assistive tech; the button is still what it says.
+  within(screen.getByRole('banner', { hidden: true })).findByRole('button', { name, hidden: true });
 const oldNotice = () =>
   document.querySelector('.release-update-notice, .native-update-notice, .native-update-dialog');
 
@@ -314,8 +315,8 @@ describe('an act the installed app cannot do', () => {
 
 describe('the daily window', () => {
   const old = () => app({ agentVersion: '1.7.2', toolContracts: { teamWorkspace: 2 } });
-  const mounted = async (agent: AgentContextValue) => {
-    localStorage.removeItem('soty.update.shown.v1');
+  const mounted = async (agent: AgentContextValue, shownToday = false) => {
+    if (!shownToday) localStorage.removeItem('soty.update.shown.v1');
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const publish = vi.fn();
     render(
@@ -336,8 +337,7 @@ describe('the daily window', () => {
     expect(localStorage.getItem('soty.update.shown.v1')).toBe(localDay(Date.now()));
     cleanup();
     // Another tab of the same browser, the same day.
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    render(tree(old()));
+    await mounted(old(), true);
     await look();
     await look();
     expect(screen.queryByRole('dialog')).toBeNull();
