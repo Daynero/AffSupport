@@ -2,7 +2,7 @@ import Fastify from 'fastify';
 import fastifyMultipart from '@fastify/multipart';
 import { LocalMovieExports } from '../apps/agent/src/inserts/local-export.js';
 import { SavedMovies } from '../apps/agent/src/inserts/saved-movies.js';
-import { mkdir, mkdtemp, readdir, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -13,7 +13,13 @@ import {
   insertsExportSupported,
   parseInsertsCaptionsUpload,
   parseInsertsRunOptions,
+  CAPTION_FRAME_FILE,
   encodeQoi,
+  INSERTS_MAX_PLACEMENTS,
+  INSERTS_RUN_MAX_BODY_BYTES,
+  INSERTS_RUN_MAX_CLIPS,
+  packCaptionPicture,
+  unpackCaptionPicture,
   type InsertPlacement,
   type TeamTransferGrant
 } from '@video-compressor/shared';
@@ -24,6 +30,7 @@ import {
 } from '../apps/agent/src/inserts/analyze.js';
 import { InsertsCaptionsStore } from '../apps/agent/src/inserts/captions-store.js';
 import { registerInsertsRoutes } from '../apps/agent/src/inserts/routes.js';
+import { writeCaptionStream } from '../apps/agent/src/inserts/render.js';
 import { createInsertsDelegate } from '../apps/agent/src/inserts/delegate.js';
 import type { MediaInfo } from '../apps/agent/src/ffmpeg/tools.js';
 import type { TeamProcessDelegateInput } from '../apps/agent/src/team-bridge/process.js';
@@ -150,6 +157,55 @@ describe('parseInsertsRunOptions', () => {
   });
 });
 
+describe('a long montage', () => {
+  /** As large as the space makes them: a ticket and an address at their limits. */
+  const longest = (key: string) => ({
+    key,
+    transfer: {
+      transferUrl: `https://x.test/${'a'.repeat(1_900)}`,
+      grant: { ...grant(), ticket: 't'.repeat(2_048) }
+    }
+  });
+  const montage = (inserts: number, clips: number) =>
+    options({
+      clips: Array.from({ length: clips }, (_, i) => longest(`clip-${i}`)),
+      placements: Array.from({ length: inserts }, (_, i) => ({
+        ...placement(i, i * 3000, i * 3000 + 3000, `clip-${i % clips}`),
+        folder: 'п'.repeat(80),
+        volume: 0.123456789,
+        frame: { scale: 1.23456789, x: 0.123456789, y: -0.123456789 }
+      }))
+    });
+
+  it('is a run the app takes, with all it may have', () => {
+    const most = montage(INSERTS_MAX_PLACEMENTS, INSERTS_RUN_MAX_CLIPS);
+    expect(parseInsertsRunOptions(most)?.placements).toHaveLength(3600);
+    const body = Buffer.byteLength(JSON.stringify({ options: most }));
+    expect(body).toBeLessThan(INSERTS_RUN_MAX_BODY_BYTES - 64 * 1024);
+    expect(parseInsertsRunOptions(montage(501, INSERTS_RUN_MAX_CLIPS + 1))).toBeNull();
+    expect(parseInsertsRunOptions(montage(INSERTS_MAX_PLACEMENTS + 1, 10))).toBeNull();
+  });
+
+  it('is let in by the route that saves it to this computer', async () => {
+    const app = Fastify({ bodyLimit: 16_384 });
+    const start = vi.fn(() => ({ state: 'running' }));
+    registerInsertsRoutes(app, {
+      analyzer: {} as never,
+      captions: {} as never,
+      local: { start } as never,
+      acceptingNewTasks: () => true
+    });
+    const answer = await app.inject({
+      method: 'POST',
+      url: '/api/inserts/local/some-id',
+      payload: { options: montage(420, 170) }
+    });
+    await app.close();
+    expect(answer.statusCode).toBe(200);
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('caption uploads', () => {
   const letter = encodeQoi(4, 4, new Uint8Array(16).fill(255), 1);
   const blank = encodeQoi(4, 4, new Uint8Array(0));
@@ -198,6 +254,43 @@ describe('caption uploads', () => {
     expect(kept).toMatchObject({ width: 4, height: 4, segments: said().segments });
     now = 61 * 60 * 1000;
     expect(store.get(body.id!)).toBeNull();
+  });
+
+  it('takes packed pictures and lays them out whole', async () => {
+    const side = 400;
+    const rows = new Uint8Array(side * 4 * 3).fill(200);
+    const picture = encodeQoi(side, side, rows, 300);
+    const packed = packCaptionPicture(picture);
+    expect(packed.length).toBeLessThan(picture.length / 10);
+    expect(unpackCaptionPicture(packed, 1 << 20)).toEqual(picture);
+    expect(unpackCaptionPicture(packed, 100)).toBeNull();
+    for (const other of [letter, blank, new Uint8Array([1, 0xfd, 2, 0xfd, 0xfd, 3])])
+      expect(unpackCaptionPicture(packCaptionPicture(other), 1 << 20)).toEqual(other);
+
+    const store = new InsertsCaptionsStore();
+    const track = {
+      width: side,
+      height: side,
+      packed: true,
+      sizes: [packed.length],
+      segments: [{ startMs: 0, endMs: 1000, frame: 0 }]
+    };
+    const { status, body } = await post(store, track, [packed]);
+    expect(status).toBe(200);
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'inserts-packed-'));
+    try {
+      await writeCaptionStream(dir, store.get(body.id!)!, side, side);
+      expect(new Uint8Array(await readFile(path.join(dir, CAPTION_FRAME_FILE(0))))).toEqual(
+        picture
+      );
+    } finally {
+      await removeTemporaryDirectory(dir);
+    }
+    const broken = packed.slice();
+    broken[4] = 0xff;
+    expect(await post(store, track, [broken])).toMatchObject({
+      body: { error: 'CAPTIONS_NOT_QOI' }
+    });
   });
 
   it('refuses what does not fit together', async () => {
@@ -479,6 +572,27 @@ describe('createInsertsDelegate', () => {
     await expect(delegate(input(options({ captionsId: 'a'.repeat(32) })))).rejects.toThrow(
       'INSERTS_CAPTIONS_EXPIRED'
     );
+  });
+
+  it('says that the permits ran out, not that the person may not', async () => {
+    const { input } = await setup();
+    const delegate = createInsertsDelegate({
+      transfer: {
+        downloadSource: async () => {
+          throw new Error('PERMISSION_DENIED');
+        }
+      } as never,
+      captions: new InsertsCaptionsStore(),
+      probe: async () => video(10)
+    });
+    const aged = (key: string, expiresAt: string) => {
+      const made = clip(key);
+      return { ...made, transfer: { ...made.transfer, grant: { ...grant(), expiresAt } } };
+    };
+    const run = (expiresAt: string) =>
+      delegate(input(options({ clips: [aged('a', expiresAt), aged('b', expiresAt)] })));
+    await expect(run('2020-01-01T00:00:00Z')).rejects.toThrow('INSERTS_CLIPS_EXPIRED');
+    await expect(run('2100-01-01T00:00:00Z')).rejects.toThrow('PERMISSION_DENIED');
   });
 
   it('refuses an insert past the end of the voiceover', async () => {

@@ -6366,6 +6366,12 @@ export const en = {
   insertsErrorSource: 'Soty cannot read the main video.',
   insertsErrorClip: 'A clip could not be read from the space.',
   insertsErrorHookShort: 'The hook clip is too short.',
+  insertsErrorCaptionsBig:
+    'The captions of this video are too large. Choose a style that does not light up each word.',
+  insertsErrorManyClips: 'Too many different clips in one video: 500 at most. Repeat some of them.',
+  insertsErrorManyInserts: 'Too many inserts in one video: 3,600 at most. Remove some of them.',
+  insertsErrorClipsExpired:
+    'The clips took too long to download. Press Export again: it will go on from here.',
   insertsErrorPastEnd: 'An insert runs past the end of the video. Move it and export again.',
   insertsErrorRender: 'The render failed on this computer.',
   insertsErrorAnalyze: 'Could not read the main video on this computer.',

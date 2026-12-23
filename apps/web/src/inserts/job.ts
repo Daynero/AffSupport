@@ -199,9 +199,12 @@ export const INSERTS_EXPORT_CRF = 23;
  */
 export const REINSERT_EXPORT_CRF = 18;
 
-/** x264 wants even sides; the captions are drawn at the size the render will have. */
+/**
+ * x264 wants even sides; the captions are drawn at the size the render will have, which rounds
+ * the same way (`even` in the app's render): drawn otherwise, an odd-sized video is refused.
+ */
 export function evenSide(value: number): number {
-  return Math.max(2, Math.floor(value / 2) * 2);
+  return Math.max(2, Math.round(value / 2) * 2);
 }
 
 /** A row the inserts can use as a picture: any video file. */

@@ -15,7 +15,9 @@ import {
   captionConcatScript,
   createCaptionLayerer,
   encodeQoi,
-  type CaptionFrameRef
+  INSERTS_CAPTIONS_MAX_PICTURES,
+  type CaptionFrameRef,
+  unpackCaptionPicture
 } from '@video-compressor/shared';
 import { capabilities } from '../platform/platform.js';
 import { diagnostics, durationBucket } from '../server/diagnostics-log.js';
@@ -45,13 +47,15 @@ import { fitReinsertQuality } from './reinsert-quality.js';
 
 const CAPTIONS_SCRIPT = 'captions.ffconcat';
 /** More pictures than this is not a caption track: a 3-hour karaoke video stays well under. */
-export const CAPTION_MAX_FRAMES = 20_000;
+export const CAPTION_MAX_FRAMES = INSERTS_CAPTIONS_MAX_PICTURES;
 /** A full-frame caption picture is mostly one run of clear pixels; 8 MB is far above any. */
 export const CAPTION_MAX_FRAME_BYTES = 8 * 1024 * 1024;
 
 export interface RenderCaptions {
   /** QOI pictures the size of the output frame, drawn by the web. */
   frames: readonly Uint8Array[];
+  /** They are packed (`packCaptionPicture`), and unpacked one by one onto the disk. */
+  packed?: true;
   /** When each picture is on screen, in the output's time; gaps need no entry. */
   segments: readonly CaptionFrameRef[];
 }
@@ -79,11 +83,16 @@ export function progressFraction(line: string, totalMs: number): number | null {
   return Math.min(1, Number(match[1]) / 1000 / totalMs);
 }
 
+/** A picture of a track as plain QOI; null when it was packed wrong. */
+const captionPicture = (captions: RenderCaptions, frame: Uint8Array) =>
+  captions.packed ? unpackCaptionPicture(frame, CAPTION_MAX_FRAME_BYTES) : frame;
+
 /** Why a caption track cannot be used, or null when it can. */
 export function captionsProblem(captions: RenderCaptions): string | null {
   if (captions.frames.length > CAPTION_MAX_FRAMES) return 'CAPTIONS_TOO_MANY';
-  for (const frame of captions.frames) {
-    if (frame.length > CAPTION_MAX_FRAME_BYTES) return 'CAPTIONS_FRAME_TOO_BIG';
+  for (const sent of captions.frames) {
+    const frame = captionPicture(captions, sent);
+    if (!frame || frame.length > CAPTION_MAX_FRAME_BYTES) return 'CAPTIONS_FRAME_TOO_BIG';
     // "qoif", then width and height, then 4 channels.
     const magic = frame.length >= 14 && String.fromCharCode(...frame.subarray(0, 4)) === 'qoif';
     if (!magic || frame[12] !== 4) return 'CAPTIONS_NOT_QOI';
@@ -121,7 +130,10 @@ export async function writeCaptionStream(
     const frame = segment.frame!;
     if (written.has(frame)) continue;
     written.add(frame);
-    await writeFile(path.join(dir, CAPTION_FRAME_FILE(frame)), captions.frames[frame]);
+    await writeFile(
+      path.join(dir, CAPTION_FRAME_FILE(frame)),
+      captionPicture(captions, captions.frames[frame]!)!
+    );
   }
   await writeFile(path.join(dir, CAPTIONS_SCRIPT), captionConcatScript(captions.segments), 'utf8');
   return CAPTIONS_SCRIPT;

@@ -8,14 +8,17 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import type { InsertsCaptionsUpload } from '@video-compressor/shared';
+import { INSERTS_CAPTIONS_MAX_BYTES, type InsertsCaptionsUpload } from '@video-compressor/shared';
 import { captionsProblem, type RenderCaptions } from './render.js';
 
 export const INSERTS_CAPTIONS_TTL_MS = 60 * 60 * 1000;
 export const INSERTS_CAPTIONS_MAX_TRACKS = 8;
+/** All the kept tracks together: the one being exported and as much again. */
+const STORE_MAX_BYTES = 2 * INSERTS_CAPTIONS_MAX_BYTES;
 
 interface StoredTrack {
   captions: RenderCaptions;
+  bytes: number;
   width: number;
   height: number;
   storedAt: number;
@@ -37,11 +40,19 @@ export class InsertsCaptionsStore {
     let end = 0;
     const frames = upload.sizes.map(size => pictures.subarray(end, (end += size)));
     if (end !== pictures.length) return { error: 'CAPTIONS_CUT_SHORT' };
-    const captions: RenderCaptions = { frames, segments: upload.segments };
+    const captions: RenderCaptions = {
+      frames,
+      segments: upload.segments,
+      ...(upload.packed ? { packed: true } : {})
+    };
     const problem = captionsProblem(captions);
     if (problem) return { error: problem };
     this.#sweep();
-    while (this.#tracks.size >= INSERTS_CAPTIONS_MAX_TRACKS) {
+    const kept = () => [...this.#tracks.values()].reduce((sum, track) => sum + track.bytes, 0);
+    while (
+      this.#tracks.size >= INSERTS_CAPTIONS_MAX_TRACKS ||
+      kept() + pictures.length > STORE_MAX_BYTES
+    ) {
       const oldest = this.#tracks.keys().next().value;
       if (oldest === undefined) break;
       this.#tracks.delete(oldest);
@@ -49,6 +60,7 @@ export class InsertsCaptionsStore {
     const id = randomBytes(16).toString('hex');
     this.#tracks.set(id, {
       captions,
+      bytes: pictures.length,
       width: upload.width,
       height: upload.height,
       storedAt: this.#now()

@@ -32,6 +32,7 @@ import { renderInsertsVariation, type RenderVariationRequest } from './render.js
 export const INSERTS_CLIP_MAX_BYTES = 2 * 1024 * 1024 * 1024;
 /** Of the delegate's own 0–100: reading the clips, then the render. */
 const DOWNLOAD_SHARE = 30;
+const DOWNLOADS_AT_ONCE = 4;
 
 export interface InsertsDelegateDependencies {
   transfer: Pick<TeamProcessTransfer, 'downloadSource'>;
@@ -68,19 +69,37 @@ export function createInsertsDelegate(deps: InsertsDelegateDependencies): TeamPr
     };
     try {
       const files = new Map<string, string>();
-      for (const [index, clip] of options.clips.entries()) {
-        input.signal.throwIfAborted();
-        const downloaded = await downloadClip(deps.transfer, input, clip, index);
-        downloads.push(downloaded);
-        files.set(clip.key, downloaded.file);
-        input.onProgress(((index + 1) / options.clips.length) * DOWNLOAD_SHARE);
-      }
+      // Several at once: the permits of hundreds of clips run out together, minutes from now.
+      const failed = new AbortController();
+      const signal = AbortSignal.any([input.signal, failed.signal]);
+      const waiting = [...options.clips.entries()];
+      const lane = async () => {
+        for (let next = waiting.shift(); next; next = waiting.shift()) {
+          signal.throwIfAborted();
+          const [index, clip] = next;
+          const downloaded = await downloadClip(deps.transfer, { ...input, signal }, clip, index);
+          downloads.push(downloaded);
+          files.set(clip.key, downloaded.file);
+          input.onProgress((files.size / options.clips.length) * DOWNLOAD_SHARE);
+        }
+      };
+      // Every lane is over before the files are let go, and the first failure is the one told.
+      let failure: { error: unknown } | null = null;
+      await Promise.all(
+        Array.from({ length: DOWNLOADS_AT_ONCE }, () =>
+          lane().catch(error => {
+            failure ??= { error };
+            failed.abort();
+          })
+        )
+      );
       input.signal.throwIfAborted();
+      if (failure) throw (failure as { error: unknown }).error;
       const request = await renderRequest(options, files, main, input, probe);
       const result = await render({
         ...request,
         operationId: input.operationId,
-        captions: captions ? { frames: captions.frames, segments: captions.segments } : null,
+        captions,
         threads: deps.threads?.() ?? null,
         signal: input.signal,
         onProgress: fraction => input.onProgress(DOWNLOAD_SHARE + fraction * (100 - DOWNLOAD_SHARE))
@@ -103,7 +122,7 @@ export function createInsertsDelegate(deps: InsertsDelegateDependencies): TeamPr
 
 async function downloadClip(
   transfer: InsertsDelegateDependencies['transfer'],
-  input: TeamProcessDelegateInput,
+  input: Pick<TeamProcessDelegateInput, 'operationId' | 'signal'>,
   clip: InsertsRunClip,
   index: number
 ): Promise<DownloadedTeamSource> {
@@ -111,16 +130,28 @@ async function downloadClip(
   const purpose = clip.transfer.grant.purpose;
   if (purpose !== 'download_range') throw new InsertsRunError('INSERTS_CLIP_UNAVAILABLE');
   const grant: TeamTransferGrant = { ...clip.transfer.grant, purpose };
-  return transfer.downloadSource(
-    {
-      operationId: `inserts:${input.operationId.slice(0, 120)}:${index}`,
-      transferUrl: clip.transfer.transferUrl,
-      grant,
-      maxTotalBytes: INSERTS_CLIP_MAX_BYTES,
-      maxRetries: 2
-    },
-    input.signal
-  );
+  try {
+    return await transfer.downloadSource(
+      {
+        operationId: `inserts:${input.operationId.slice(0, 120)}:${index}`,
+        transferUrl: clip.transfer.transferUrl,
+        grant,
+        maxTotalBytes: INSERTS_CLIP_MAX_BYTES,
+        maxRetries: 2
+      },
+      input.signal
+    );
+  } catch (error) {
+    // Refused for its age, not for the person's rights: what was read stays in the cache, and
+    // the next try goes on from there with new permits.
+    if (
+      error instanceof Error &&
+      error.message === 'PERMISSION_DENIED' &&
+      Date.parse(grant.expiresAt) <= Date.now()
+    )
+      throw new InsertsRunError('INSERTS_CLIPS_EXPIRED');
+    throw error;
+  }
 }
 
 /**

@@ -6344,6 +6344,13 @@ export const uk: Record<keyof typeof en, string> = {
   insertsErrorSource: 'Soty не може прочитати основне відео.',
   insertsErrorClip: 'Не вдалося прочитати кліп із простору.',
   insertsErrorHookShort: 'Кліп хука закороткий.',
+  insertsErrorCaptionsBig:
+    'Субтитри цього відео завеликі. Виберіть стиль без підсвічування кожного слова.',
+  insertsErrorManyClips:
+    'Забагато різних кліпів в одному відео: можна до 500. Повторіть деякі з них.',
+  insertsErrorManyInserts: 'Забагато вставок в одному відео: можна до 3600. Приберіть кілька.',
+  insertsErrorClipsExpired:
+    'Кліпи завантажувалися задовго. Натисніть «Експорт» ще раз — почнеться з цього місця.',
   insertsErrorPastEnd: 'Вставка виходить за кінець відео. Посуньте її й експортуйте ще раз.',
   insertsErrorRender: 'Рендер на цьому комп’ютері не вдався.',
   insertsErrorAnalyze: 'Не вдалося прочитати основне відео на цьому комп’ютері.',

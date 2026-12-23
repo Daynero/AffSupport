@@ -13,7 +13,7 @@ import {
   INSERT_HOOK_MIN_MS,
   INSERT_VOLUME_MAX,
   insertFrame,
-  INSERTS_MAX_SLOTS,
+  INSERTS_SLOT_LIMIT,
   INSERTS_MIN_SLOT_MS,
   insertZoomScale,
   pickHookClip,
@@ -257,7 +257,7 @@ export function replaceClip(doc: MontageDoc, slot: number, clip: InsertClip): Mo
  */
 export function freeSlot(placements: readonly InsertPlacement[]): number {
   const next = Math.max(-1, ...placements.map(item => item.slotIndex)) + 1;
-  if (next <= INSERTS_MAX_SLOTS * 4 - 1) return next;
+  if (next < INSERTS_SLOT_LIMIT) return next;
   const taken = new Set(placements.map(item => item.slotIndex));
   let slot = 0;
   while (taken.has(slot)) slot += 1;

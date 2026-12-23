@@ -24,6 +24,7 @@ import {
   INSERT_HOOK_MIN_MS,
   INSERT_SHOWN_MAX_MS,
   INSERT_SHOWN_MIN_MS,
+  INSERTS_MAX_PLACEMENTS,
   INSERTS_MAX_SLOTS,
   INSERTS_MAX_VARIATIONS,
   pickHookClip,
@@ -510,7 +511,7 @@ function layInserts(input: LayInsertsInput): LaidInsert[] {
   const laid: LaidInsert[] = [];
   for (let at = bestOf([...subject[end], ...filler[end], ...video[end]]); at; at = at.before)
     if (at.insert) laid.push(at.insert);
-  return laid.reverse().slice(0, INSERTS_MAX_SLOTS);
+  return laid.reverse().slice(0, INSERTS_MAX_PLACEMENTS);
 }
 
 // ---------------------------------------------------------------- the folders
