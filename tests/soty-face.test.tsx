@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { linkFace } from '../apps/web/src/components/SotyPill';
 import type { ConnectionState } from '../apps/web/src/connection';

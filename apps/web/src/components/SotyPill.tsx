@@ -139,6 +139,8 @@ export function SotyPill({ connection }: { connection: ConnectionState }) {
     if (update) return () => center?.press();
     switch (connection) {
       case 'disconnected':
+        // Soty is replacing itself: there is nothing to reconnect to until it is back.
+        return agent?.reason === 'update_in_progress' ? undefined : reconnect;
       case 'pairing_required':
       case 'entitlement_blocked':
         return reconnect;

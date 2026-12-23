@@ -157,10 +157,10 @@ describe('load meter on the power button', () => {
     expect(button().getAttribute('title')).toBe('Soty load: CPU 47% · GPU 12% · Power limit: 100%');
   });
 
-  it('follows the graphics when they are the busier of the two', () => {
-    const { send, figure } = renderButton();
+  it('names the graphics too when they are the busier of the two', () => {
+    const { button, send } = renderButton();
     send(reading(1, 81));
-    expect(figure()).toBe('81%');
+    expect(button().getAttribute('title')).toBe('Soty load: CPU 1% · GPU 81% · Power limit: 100%');
   });
 
   it('leaves the graphics out of the tooltip where they cannot be attributed', () => {
