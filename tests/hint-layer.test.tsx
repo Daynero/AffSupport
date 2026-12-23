@@ -279,6 +279,8 @@ it("shows a setting's hint to a keyboard, and hands it to a screen reader", asyn
   expect(bubble()).toBe('How a picture meets the frame');
   await user.keyboard('{Escape}');
   expect(bubble()).toBeUndefined();
+  // Back to the chosen one: the group leaves by Tab from there.
+  await user.keyboard('{ArrowLeft}');
   await user.tab({ shift: true });
   expect(bubble()).toBe('Removes the camera data');
   await user.tab({ shift: true });
