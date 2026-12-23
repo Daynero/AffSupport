@@ -92,8 +92,9 @@ function fragmented(fragments: number): Uint8Array {
     box('ftyp', text('iso5'), u32(0), text('iso5')),
     box('moov', box('mvhd', u32(0, 0xaaaaaaaa, 0xbbbbbbbb, 1000, 1000)), track('vide', []))
   ];
+  const media = box('mdat', noise(70_000));
   for (let n = 0; n < fragments; n += 1) {
-    parts.push(box('moof', box('mfhd', u32(0, n + 1))), box('mdat', noise(70_000)));
+    parts.push(box('moof', box('mfhd', u32(0, n + 1))), media);
     if (n === 150) parts.push(box('gpsd', text('iPhone +50.4501')));
   }
   return concat(...parts);
@@ -216,14 +217,26 @@ describe('a public link gives the file without its metadata', () => {
     if (plan.kind !== 'patches') throw new Error(plan.kind);
     // The first place is near the headers and is read with them; the other 29 stay apart.
     expect(throughScript(plan).bytes).toBeLessThan(256 * 1024);
-    expect(throughScript(plan).stretches).toBe(30);
+    expect(throughScript(plan).stretches).toBe(1);
   });
 
-  it('keeps the reads of one answer under what a Worker may make', () => {
-    const patches = Array.from({ length: 5_000 }, (_, n) => ({ offset: n * 1e6 + 9, length: 20 }));
-    expect(throughScript({ kind: 'patches', size: 5e9, patches }).stretches).toBeLessThanOrEqual(
-      200
-    );
+  it.each([
+    // Two records a second: four minutes, then a quarter of an hour, then an hour.
+    [480, 0],
+    [1_800, 0.9],
+    [7_200, 1]
+  ])('keeps the reads of one answer to %i records under what a Worker may make', (count, share) => {
+    const patches = Array.from({ length: count }, (_, n) => ({
+      offset: n * 1_400_000 + 9,
+      length: 20
+    }));
+    const plan = { kind: 'patches' as const, size: count * 1_400_000 + 9, patches };
+    const parts = shareStretches(plan, 0, plan.size);
+    expect(parts.filter(part => !('data' in part)).length).toBeLessThanOrEqual(500);
+    expect(
+      parts.reduce((sum, part) => sum + ('data' in part ? part.data.length : part.length), 0)
+    ).toBe(plan.size);
+    expect(throughScript(plan).bytes / plan.size).toBeLessThanOrEqual(share);
   });
 
   it('plans a movie in hundreds of fragments within its reads, and refuses thousands', async () => {
@@ -323,6 +336,7 @@ describe('a document is given as it is', () => {
     ['an icon', noise(300), 'a.ico', 'image/x-icon'],
     ['a layered original', concat(text('8BPS'), noise(300)), 'a.psd', 'image/vnd.adobe.photoshop'],
     ['an archive', concat(text('PK'), noise(300)), 'a.zip', 'application/zip'],
+    ['a sound in Matroska', concat(EBML, noise(300)), 'a.mka', 'audio/x-matroska'],
     ['nothing', new Uint8Array(0), 'a.txt', 'text/plain']
   ])('%s', async (_name, bytes, fileName, type) => {
     const response = await serve(bytes, fileName, { type }).call();

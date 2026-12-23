@@ -4,6 +4,7 @@ import {
   createCachedShareResolver,
   handleSpaceShareRead,
   parseSpaceShareRows,
+  SPACE_SHARE_CACHE_MS,
   type SpaceShareTarget
 } from '../packages/shared/src/team/space-share-read.js';
 
@@ -208,12 +209,14 @@ describe('share resolver helpers', () => {
         return null;
       },
       nowMs: () => now,
-      ttlMs: 30_000
+      ttlMs: SPACE_SHARE_CACHE_MS
     });
     await resolve(TOKEN);
     await resolve(TOKEN);
     expect(loads).toBe(1);
-    now = 30_001;
+    // A person closed the link and sends word of it: the old address has to be dead by then.
+    expect(SPACE_SHARE_CACHE_MS).toBeLessThanOrEqual(5_000);
+    now = SPACE_SHARE_CACHE_MS + 1;
     await resolve(TOKEN);
     expect(loads).toBe(2);
   });

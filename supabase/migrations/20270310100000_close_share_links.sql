@@ -110,12 +110,13 @@ language sql stable security definer set search_path = '' as $$
     select intent.request_payload ->> 'sourceLink' from private.catalog_generation_intents intent
     where intent.team_id = p_team and intent.state not in ('registered', 'canceled')
   )
-  -- `%2F` and `%252F` too: an address often travels inside another one, or inside two.
+  -- `%2F` and `%252F` too: an address often travels inside another one, or inside two. `like` for
+  -- each spelling: `ilike` over every space takes several times as long.
   select distinct found[1]
   from pasted,
     lateral regexp_matches(pasted.body, '(?:/|%(?:25)?2[Ff])s(?:/|%(?:25)?2[Ff])([A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])', 'g') found
-  where pasted.body like '%/s/%' or pasted.body ilike '%\%2Fs\%2F%'
-    or pasted.body ilike '%\%252Fs\%252F%';
+  where pasted.body like any (array['%/s/%', '%\%2Fs\%2F%', '%\%2fs\%2f%', '%\%252Fs\%252F%',
+    '%\%252fs\%252f%']);
 $$;
 
 -- The checks every function below starts with. Returns whether the caller manages the files.
@@ -219,7 +220,8 @@ begin
   from public.space_share_links link
   where link.id in (select held.link_id from private.space_share_links_held(p_team, p_materials) held)
     and (v_manages or link.created_by = v_actor);
-  if cardinality(v_due) > 0 then
+  -- Nothing to set apart when the person closes those as well.
+  if cardinality(v_due) > 0 and not p_include_ads then
     v_ads := array(
       select ads.token from private.space_share_tokens_in_ads(p_team) ads
       join public.space_share_links link on link.token = ads.token

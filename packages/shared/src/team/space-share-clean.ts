@@ -16,9 +16,9 @@ import type { SpaceReadBucket } from './space-read.js';
  * bytes are cleaned on their way out, so links given long ago are clean too.
  *
  * The files host is a Worker with 128 MB of memory, 10 ms of CPU and 1000 reads of R2 per request
- * (Workers Free, December 2026), so nothing here passes a whole video through JavaScript. The headers are read once into a plan;
- * the stretches the plan leaves alone go from R2 to the reader natively, and only the stretches
- * it changes are touched.
+ * (Workers Free, December 2026), so a video is not passed through JavaScript. The headers are
+ * read once into a plan; the stretches the plan leaves alone go from R2 to the reader natively,
+ * and only the stretches it changes are touched.
  *
  * A picture or a video that cannot be cleaned is refused, never passed on as it is.
  */
@@ -45,10 +45,13 @@ const HEAD_BYTES = 64 * KiB;
 /** Changed stretches closer than this are one read. */
 const JOIN_BYTES = 256 * KiB;
 /**
- * Separate changed stretches of one answer; each costs up to two reads. An iPhone writes a record
- * twice a second all over the video, and joining those would pass the whole of it through here.
+ * Reads of one answer: the untouched stretches, and the changed ones that are not all new bytes.
+ * An iPhone writes a record twice a second all over the video, and joining those would pass the
+ * video through here, so past this number only the nearest are joined.
  */
-const MAX_STRETCHES = 200;
+const MAX_ANSWER_READS = 500;
+/** A stretch of new bytes up to this size is made here and not read. */
+const MADE_HERE_BYTES = 64 * KiB;
 /** Pieces of a rebuilt picture; the small ones travel inside the plan. */
 const MAX_PIECES = 16;
 const WINDOW_BYTES = 4 * MiB;
@@ -73,8 +76,13 @@ const TIFF_LIKE = ['II*\0', 'II+\0', 'MM\0*', 'MM\0+', 'IIRO', 'IIRS', 'IIU\0', 
 const isTiffLike = (head: Uint8Array): boolean =>
   TIFF_LIKE.includes(String.fromCharCode(...head.subarray(0, 4)));
 
+/** Sound in the same containers: «Download» gives it as it is. */
+const FOREIGN_SOUND = /\.(?:wma|mka|weba)$/iu;
+
 /** Containers only FFmpeg can clean, under whatever name: WebM and MKV, AVI, WMV, FLV. */
-const isForeignVideo = (head: Uint8Array): boolean => {
+const isForeignVideo = (head: Uint8Array, fileName: string, contentType: string): boolean => {
+  if (FOREIGN_SOUND.test(fileName) || contentType.trim().toLowerCase().startsWith('audio/'))
+    return false;
   const latin = String.fromCharCode(...head.subarray(0, 12));
   return (
     latin.startsWith('\x1a\x45\xdf\xa3') ||
@@ -120,7 +128,9 @@ export async function planShare(
   const head = await readRange(bucket, key, 0, Math.min(HEAD_BYTES, size));
   const format = detectMediaMetadataFormat(head);
   const unclean = (): SharePlan =>
-    isTiffLike(head) || isForeignVideo(head) || isMedia(object.fileName, object.contentType)
+    isTiffLike(head) ||
+    isForeignVideo(head, object.fileName, object.contentType) ||
+    isMedia(object.fileName, object.contentType)
       ? { kind: 'refused' }
       : { kind: 'original' };
   if (format === 'unknown') return unclean();
@@ -227,6 +237,31 @@ export type SharePlanCache = ReturnType<typeof createSharePlanCache>;
 type Stretch =
   { data: Uint8Array } | { from: number; length: number; patches: MediaMetadataPatch[] };
 
+interface Changed {
+  from: number;
+  to: number;
+  /** How much of it is new bytes. */
+  covered: number;
+  patches: MediaMetadataPatch[];
+}
+
+/** Neighbours in file order as one stretch wherever `near` says so for the gap before the n-th. */
+function joined(parts: readonly Changed[], near: (gap: number, n: number) => boolean): Changed[] {
+  const out: Changed[] = [];
+  for (const [n, part] of parts.entries()) {
+    const last = out.at(-1);
+    if (last && near(part.from - last.to, n)) {
+      last.covered += part.covered;
+      last.to = part.to;
+      last.patches.push(...part.patches);
+    } else out.push({ ...part, patches: [...part.patches] });
+  }
+  return out;
+}
+
+const madeHere = (part: Changed): boolean =>
+  part.covered === part.to - part.from && part.covered <= MADE_HERE_BYTES;
+
 /** The stretches that make up `[offset, offset + length)` of the cleaned file. */
 export function shareStretches(
   plan: Extract<SharePlan, { kind: 'patches' | 'pieces' }>,
@@ -252,22 +287,33 @@ export function shareStretches(
     return out;
   }
   const patches = mediaMetadataPatchesInWindow(offset, end, plan.patches);
-  const sorted = [...patches].sort((a, b) => a.offset - b.offset);
-  let changed: { from: number; to: number }[];
-  for (let join = JOIN_BYTES; ; join *= 4) {
-    changed = [];
-    for (const patch of sorted) {
-      const last = changed.at(-1);
-      const to = patch.offset + patch.length;
-      if (last && patch.offset - last.to <= join) last.to = Math.max(last.to, to);
-      else changed.push({ from: patch.offset, to });
-    }
-    if (changed.length <= MAX_STRETCHES) break;
+  const each = patches
+    .map(patch => ({
+      from: patch.offset,
+      to: patch.offset + patch.length,
+      covered: patch.length,
+      patches: [patch]
+    }))
+    .sort((a, b) => a.from - b.from);
+  let changed = joined(each, gap => gap <= JOIN_BYTES);
+  if (changed.reduce((reads, part) => reads + (madeHere(part) ? 1 : 2), 1) > MAX_ANSWER_READS) {
+    const gapBefore = (n: number) => changed[n]!.from - changed[n - 1]!.to;
+    const widest = new Set(
+      Array.from({ length: changed.length - 1 }, (_, n) => n + 1)
+        .sort((a, b) => gapBefore(b) - gapBefore(a))
+        .slice(0, MAX_ANSWER_READS / 2 - 1)
+    );
+    changed = joined(changed, (_gap, n) => !widest.has(n));
   }
   let at = offset;
-  for (const { from, to } of changed) {
+  for (const part of changed) {
+    const { from, to } = part;
     if (at < from) out.push({ from: at, length: from - at, patches: [] });
-    out.push({ from, length: to - from, patches: mediaMetadataPatchesInWindow(from, to, patches) });
+    if (madeHere(part))
+      out.push({
+        data: applyMediaMetadataPatchesToWindow(new Uint8Array(to - from), from, part.patches)
+      });
+    else out.push({ from, length: to - from, patches: part.patches });
     at = to;
   }
   if (at < end) out.push({ from: at, length: end - at, patches: [] });

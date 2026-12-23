@@ -697,6 +697,8 @@ const CONTAINERS_IN_TRACK = new Set(['mdia', 'minf', 'stbl', 'edts', 'dinf']);
 
 class PatchSet {
   readonly patches: MediaMetadataPatch[] = [];
+  /** Where the pictures and the sound lie by the file's own tables; asked only when needed. */
+  readonly media: (() => ByteRange[])[] = [];
   zero(offset: number, length: number): void {
     if (length > 0) this.patches.push({ offset, length });
   }
@@ -708,8 +710,38 @@ class PatchSet {
     this.write(box.start + 4, FREE);
     this.zero(box.start + box.headerSize, box.end - box.start - box.headerSize);
   }
+  /**
+   * Blanks top-level stretches, all but the media in them. A header can lie: an `mdat` whose size
+   * wrapped at 4 GB or was never filled in plays, because players go by the sample tables, and
+   * everything after its stated end looks like a trailer. What the tables point at stays.
+   */
+  erase(stretches: readonly TopLevelStretch[]): void {
+    let media: ByteRange[] | null = null;
+    for (const { start, end, box } of stretches) {
+      const body = box ? start + box.headerSize : start;
+      if (body === end) {
+        if (box && !FREE_SPACE.has(box.type)) this.free(box);
+        continue;
+      }
+      media ??= this.media.flatMap(ranges => ranges());
+      let from = end;
+      let to = start;
+      for (const range of media) {
+        const rangeEnd = range.offset + range.length;
+        if (range.offset >= end || rangeEnd <= start) continue;
+        from = Math.min(from, Math.max(start, range.offset));
+        to = Math.max(to, Math.min(end, rangeEnd));
+      }
+      if (from < to) {
+        this.zero(body, from - body);
+        this.zero(Math.max(body, to), end - Math.max(body, to));
+      } else if (!box) this.freeTail(start, end - start);
+      else if (FREE_SPACE.has(box.type)) this.zero(body, end - body);
+      else this.free(box);
+    }
+  }
   /** Blanks what follows the last box: one `free` box of that size, so the file stays all boxes. */
-  freeTail(offset: number, length: number): void {
+  private freeTail(offset: number, length: number): void {
     if (length < 8) return this.zero(offset, length);
     const header = new Uint8Array(8);
     // Size 0 means «to the end of the file», for a tail that does not fit in 32 bits.
@@ -719,6 +751,16 @@ class PatchSet {
     this.zero(offset + 8, length - 8);
   }
 }
+
+/** A top-level box to blank, or what follows the last box. */
+interface TopLevelStretch {
+  start: number;
+  end: number;
+  box?: BoxHeader;
+}
+
+/** Free space is where editors leave what they replaced; it may hold yesterday's tags. */
+const FREE_SPACE = new Set(['free', 'skip', 'wide']);
 
 /** Boxes of a file that hold or index its pictures and sound. Phones and cameras put everything
  *  else beside them: a motion photo's whole clip (`mpvd`), Samsung's `sefd`, previews, telemetry. */
@@ -743,6 +785,7 @@ export function planIsoBmffMetadataPatches(source: MediaByteSource): MediaMetada
   const format = detectMediaMetadataFormat(head);
   if (format !== 'isobmff' && format !== 'heif') return { format, supported: false, patches: [] };
   const patches = new PatchSet();
+  const erased: TopLevelStretch[] = [];
   let at = 0;
   let sawMoov = false;
   while (at + 8 <= source.size) {
@@ -769,27 +812,18 @@ export function planIsoBmffMetadataPatches(source: MediaByteSource): MediaMetada
             return { format, supported: false, patches: [] };
           scrubHeifMeta(source.read(box.start, box.end - box.start), box.start, patches, source);
         } else {
-          patches.free(box);
+          erased.push({ start: box.start, end: box.end, box });
         }
         break;
-      case 'udta':
-      case 'uuid':
-        patches.free(box);
-        break;
-      case 'free':
-      case 'skip':
-      case 'wide':
-        // Free space is where editors leave what they replaced; it may hold yesterday's tags.
-        patches.zero(box.start + box.headerSize, box.end - box.start - box.headerSize);
-        break;
       default:
-        if (!KEPT_TOP_LEVEL.has(box.type)) patches.free(box);
+        if (!KEPT_TOP_LEVEL.has(box.type)) erased.push({ start: box.start, end: box.end, box });
         break;
     }
     at = box.end;
   }
-  if (at < source.size) patches.freeTail(at, source.size - at);
+  if (at < source.size) erased.push({ start: at, end: source.size });
   if (format === 'isobmff' && !sawMoov) return { format, supported: false, patches: [] };
+  patches.erase(erased);
   return { format, supported: true, patches: patches.patches };
 }
 
@@ -887,6 +921,7 @@ function scrubTrack(
     patches.free(trak);
     return;
   }
+  patches.media.push(() => trackSampleRanges(moov, trak, base, source.size));
   const visit = (parent: BoxHeader): void => {
     for (const box of children(
       moov,
@@ -1186,7 +1221,6 @@ function scrubHeifMeta(
       if (contentType.includes('rdf+xml')) kinds.set(id, 'xmp');
     }
   }
-  if (kinds.size === 0) return;
   const body = iloc.start - base + iloc.headerSize;
   const version = meta[body]!;
   const offsetSize = meta[body + 4]! >> 4;
@@ -1201,24 +1235,30 @@ function scrubHeifMeta(
     return value;
   };
   const itemCount = read(version < 2 ? 2 : 4);
-  for (let i = 0; i < itemCount; i += 1) {
+  const pictures: ByteRange[] = [];
+  patches.media.push(() => pictures);
+  for (let i = 0; i < itemCount && p < meta.length; i += 1) {
     const id = read(version < 2 ? 2 : 4);
     const construction = version >= 1 ? read(2) & 0x0f : 0;
     read(2); // data_reference_index
     const baseOffset = read(baseOffsetSize);
     const extents = read(2);
-    for (let e = 0; e < extents; e += 1) {
+    for (let e = 0; e < extents && p < meta.length; e += 1) {
       if (indexSize > 0) read(indexSize);
       const offset = read(offsetSize);
       const length = read(lengthSize);
       const kind = kinds.get(id);
-      if (!kind || length === 0) continue;
+      if (length === 0) continue;
       let absolute: number;
       if (construction === 0) absolute = baseOffset + offset;
       else if (construction === 1 && idat)
         absolute = idat.start + idat.headerSize + baseOffset + offset;
       else continue;
-      if (absolute + length > source.size) continue;
+      if (!(absolute + length <= source.size)) continue;
+      if (!kind) {
+        if (construction === 0) pictures.push({ offset: absolute, length });
+        continue;
+      }
       if (kind === 'exif' && e === 0 && length >= 18) {
         // exif_tiff_header_offset = 0, then a TIFF with an empty IFD0: a valid "no EXIF". Written
         // as one patch beside one zero fill — patches never overlap, so a reader can check each.
@@ -1255,8 +1295,6 @@ class MissingRange extends Error {
 
 /** Smallest read made while planning; box headers are 8–16 bytes and live close together. */
 const PLANNING_READ_BYTES = 64 * 1024;
-/** Between fragments: a fragment's own headers, then the media box that is skipped. */
-const FRAGMENT_READ_BYTES = 16 * 1024;
 const PLANNING_MAX_READS = 64;
 
 /**
@@ -1302,16 +1340,11 @@ export async function planIsoBmffMetadataPatchesRemote(
   };
   // The headers of the top level first, one after another: a fragmented file has hundreds, and
   // planning anew after each of them would cost their square.
-  let fragments = false;
   for (let at = 0; at + 8 <= size;) {
-    const header = await withReads(
-      () => source.read(at, 16),
-      fragments ? FRAGMENT_READ_BYTES : PLANNING_READ_BYTES
-    );
+    const header = await withReads(() => source.read(at, 16), PLANNING_READ_BYTES);
     if (!header) return unsupported;
     const box = readTopLevelHeader(header, at, size);
     if (!box) break;
-    fragments ||= box.type === 'moof';
     at = box.end;
   }
   return (
