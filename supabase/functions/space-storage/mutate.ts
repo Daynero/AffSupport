@@ -38,6 +38,9 @@ const refuse = (code: ConstructorParameters<typeof TeamFunctionError>[0]): never
   throw new TeamFunctionError(code, { retryable: false });
 };
 
+/** The most catalogs one deletion for good may name. */
+const SPACE_DELETION_CATALOGS = 1000;
+
 export interface MutateCommand {
   teamId: string;
   action: SpaceMutationAction;
@@ -49,6 +52,7 @@ export interface MutateCommand {
   ensure?: boolean;
   /** 'trash' only: delete for good at once, past the trash (20270101300000). */
   permanent?: boolean;
+  withCatalogs?: string[];
 }
 
 /** The role each action needs (the same mapping as the Drive routes of drive-ops). */
@@ -103,6 +107,17 @@ export function parseMutateCommand(body: unknown): MutateCommand {
     if (typeof body.permanent !== 'boolean' || (body.permanent && action !== 'trash'))
       return refuse('INVALID_INPUT');
     if (body.permanent) command.permanent = true;
+  }
+  if (body.withCatalogs !== undefined) {
+    // The catalogs the person was told would leave too; without them nothing is erased.
+    if (
+      !command.permanent ||
+      !Array.isArray(body.withCatalogs) ||
+      body.withCatalogs.length > SPACE_DELETION_CATALOGS ||
+      !body.withCatalogs.every(isSpaceUuid)
+    )
+      return refuse('INVALID_INPUT');
+    command.withCatalogs = [...new Set(body.withCatalogs as string[])];
   }
   if (action === 'move' || action === 'copy') {
     // Null: the root of the space.
@@ -205,6 +220,7 @@ export async function mutateMaterials(
           action: command.action,
           materialIds: command.materialIds,
           expectedRevisions: command.expectedRevisions,
+          ...(command.withCatalogs === undefined ? {} : { withCatalogs: command.withCatalogs }),
           ...(command.name === undefined ? {} : { name: command.name }),
           ...(command.targetFolderId === undefined
             ? {}
@@ -229,28 +245,8 @@ export async function mutateMaterials(
     if (!isRecord(value) || value.kind !== 'ok') return refuse('INVALID_RESPONSE');
     const parsed = parseSpaceMutationResult(value);
     if (!parsed.ok) return refuse('INVALID_RESPONSE');
-    if (command.action === 'trash' && !command.permanent) await purgeTrashedCatalogs(command, deps);
     return parsed.value;
   });
-}
-
-/**
- * A catalog of the space does not wait in the trash (20261227220000, owner 2026-12-05): trashing
- * it retires its videos in the same transaction, so nothing could bring it back to work — it is
- * deleted for good right away, whoever trashed it and from where. The database picks the catalogs
- * out of what was trashed; everything else stays in the trash. Best effort: a purge that fails
- * leaves the catalog in the trash, where «Видалити назавжди» still takes it.
- */
-async function purgeTrashedCatalogs(command: MutateCommand, deps: MutateDeps): Promise<void> {
-  try {
-    await deps.rpc('service_purge_trashed_space_catalogs', {
-      p_actor: deps.actorId,
-      p_team: command.teamId,
-      p_ids: command.materialIds
-    });
-  } catch {
-    // The trash itself succeeded and is what the caller is answered with.
-  }
 }
 
 export async function emptyTrash(

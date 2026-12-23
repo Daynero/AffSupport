@@ -112,7 +112,9 @@ select is(pg_temp.life('second')||' '||pg_temp.public_video('second'),'active re
 rollback to built;
 
 -- 3. The catalog's own video ---------------------------------------------------------------------
-select is(pg_temp.act('trash',array[pg_temp.id('source'),pg_temp.id('plain')]),'ok','its video goes to the trash beside a plain file');
+-- Since 20270221110000 a video takes its catalog along; this is a video that lay in the trash before.
+update public.team_materials set lifecycle='trashed', trashed_at=now() where id=pg_temp.id('source');
+select is(pg_temp.act('trash',array[pg_temp.id('plain')]),'ok','its video lies in the trash beside a plain file');
 select is((pg_temp.empty(null)-'contentRevision'),'{"deleted":1,"purgesQueued":1,"remaining":0,"held":1}'::jsonb,
  'emptying the trash takes the plain file; the video no longer stops it');
 select is(pg_temp.life('source')||' '||pg_temp.life('cat')||' '||pg_temp.life('plain'),'trashed active gone','the catalog lives on its video');
@@ -129,7 +131,8 @@ savepoint paired;
 select is(pg_temp.act('trash',array[pg_temp.id('plain'),pg_temp.id('text')]),'ok','a video and its transcript in the trash');
 select is(pg_temp.empty(array[pg_temp.id('plain')])->>'deleted','2','the video takes its trashed transcript along');
 rollback to paired;
-select is(pg_temp.act('trash',array[pg_temp.id('plain')]),'ok','a video alone in the trash');
+update public.team_materials set lifecycle='trashed', trashed_at=now() where id=pg_temp.id('plain');
+select is(pg_temp.life('text'),'active','a video that went alone, before 20270221110000');
 select is(pg_temp.empty(null)->>'deleted','1','leaves');
 select is((select lifecycle||' '||coalesce(companion_kind,'none') from public.team_materials where id=pg_temp.id('text')),
  'active none','its transcript stays as a file of its own');
