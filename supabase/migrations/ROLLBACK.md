@@ -6895,6 +6895,20 @@ to every ten seconds, idle but for one run a minute while nothing is accepted. N
 that function from 20270125100000 as `create or replace`, and `cron.schedule` both jobs with `* * * * *` and their
 old commands (20270120200000, 20270125100000).
 
+## 20270215100000 — a task and a launch on an agent are made once per request
+
+Adds `create_team_task_once` and `add_team_agent_run_once` beside the functions they call, and their receipts. A web
+that does not find them calls `create_team_task` and `add_team_agent_run` as before, so leaving them is harmless and
+no web has to go back first. To go back:
+
+```sql
+drop function if exists public.create_team_task_once(uuid, uuid, text, text, uuid, uuid);
+drop function if exists public.add_team_agent_run_once(uuid, uuid, uuid, text);
+drop function if exists private.write_once_begin(uuid, uuid, uuid, text);
+drop function if exists private.write_once_end(uuid, uuid, uuid, text, uuid);
+drop table if exists private.write_once_receipts;
+```
+
 ## 20270218100000 — the tariff reply says whether a paid tariff is current
 
 Re-creates `private.team_tariff_json(uuid, uuid)` with one more key, `current`. A web without it
