@@ -18,7 +18,7 @@ async function bigFolder() {
 
 /** Milliseconds of the statement and of the commit; the middle one of three rounds. */
 async function measure({ s, f }) {
-  const client = await connect();
+  const client = await connect('postgres', { statementMs: 0 });
   const rounds = { trash: [], restore: [], rename: [] };
   const steps = {
     trash: [

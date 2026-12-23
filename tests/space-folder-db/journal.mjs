@@ -332,8 +332,8 @@ export async function journalProofs() {
       const f = await folder(s, `Folder ${index}`);
       await file(s, 'a.txt', f);
       const second = await file(s, 'a.txt', f);
-      if (index % 3 === 0) await trash(s, f);
       if (index % 4 === 1) await move(s, second, s.root);
+      if (index % 3 === 0) await trash(s, f);
     }
     await reader.read(db, 7);
     return mirrors(s, reader);

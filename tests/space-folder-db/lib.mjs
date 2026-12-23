@@ -32,10 +32,14 @@ export const newToken = () => {
 };
 
 const opened = new Set();
-export async function connect(user = 'postgres') {
+/** A statement that waits for ever is a red proof, not a job that hangs. */
+export async function connect(user = 'postgres', { statementMs = 60_000 } = {}) {
   const url = new URL(databaseUrl);
   url.username = user;
-  const client = new pg.Client({ connectionString: url.toString() });
+  const client = new pg.Client({
+    connectionString: url.toString(),
+    statement_timeout: statementMs
+  });
   client.on('error', () => {});
   await client.connect();
   opened.add(client);
@@ -78,6 +82,19 @@ export const swap = (from, to) => source => {
   return source.replace(from, () => to);
 };
 
+/** Four minutes for one check: longer means that it waits for something that will not come. */
+async function within(running, limitMs = 240_000) {
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`No answer in ${limitMs / 1000} s`)), limitMs);
+  });
+  try {
+    return await Promise.race([running, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * One claim, judged twice by the same check. `check` returns null when the claim holds and a sentence
  * saying what broke when it does not; anything it throws is an error of the proof itself and is red.
@@ -89,7 +106,7 @@ export const swap = (from, to) => source => {
 export async function proof(id, claim, { old, check }) {
   const started = Date.now();
   const run = async withOld => {
-    if (!withOld) return check({ old: false, rule: undefined });
+    if (!withOld) return within(check({ old: false, rule: undefined }));
     const saved = [];
     for (const [signature, edit] of Object.entries(old.functions ?? {})) {
       saved.push(await definition(signature));
@@ -97,7 +114,7 @@ export async function proof(id, claim, { old, check }) {
     }
     if (old.up) await db.query(old.up);
     try {
-      return await check({ old: true, rule: old.client });
+      return await within(check({ old: true, rule: old.client }));
     } finally {
       if (old.down) await db.query(old.down);
       for (const source of saved) await db.query(source);
@@ -127,7 +144,7 @@ export async function proof(id, claim, { old, check }) {
 export async function expectation(id, claim, check) {
   const result = { id, claim, old: undefined };
   try {
-    result.new = await check();
+    result.new = await within(check());
     result.ok = result.new === null;
   } catch (error) {
     result.ok = false;
