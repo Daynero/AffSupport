@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useI18n } from '../i18n';
 import { prefersReducedMotion } from '../lib/navigation';
-import { DROP_KINDS, heldFiles, type DropTool } from './drop-kinds';
+import { heldFiles, kindOf, type DropKind, type DropTool } from './drop-kinds';
 import { flyTo, runWave, stretchFrame, type Point } from './page-drop-motion';
 import { useToolActive } from './tool-active';
 import '../styles/page-drop.lazy.css';
@@ -53,14 +53,14 @@ export function PageDrop({
   disabled,
   take
 }: {
-  tool: DropTool;
+  tool: DropTool | DropKind;
   disabled: boolean;
   /** Handles the drop, in its event. False when nothing in it fits the tool. */
   take: (data: DataTransfer) => boolean;
 }) {
   const { t, language } = useI18n();
   const active = useToolActive();
-  const kind = DROP_KINDS[tool];
+  const kind = kindOf(tool);
   const [shown, setShown] = useState<Shown>(null);
   // What was last said stays readable while the effect fades out.
   const [said, setSaid] = useState<NonNullable<Shown>>({ count: 0, refused: false });

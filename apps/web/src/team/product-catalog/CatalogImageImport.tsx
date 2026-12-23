@@ -5,9 +5,9 @@ import {
   ExternalLink,
   Folder,
   Image,
-  Lightbulb,
   MoreHorizontal,
   RefreshCw,
+  Sparkles,
   Trash2,
   Upload,
   X
@@ -38,9 +38,9 @@ import {
   Tooltip,
   type FileTriggerHandle
 } from '../../components/ui/index';
-import { useI18n, type TranslationKey } from '../../i18n';
+import { fileCountKey, useI18n, type TranslationKey } from '../../i18n';
 import { WindowEdge } from '../../lib/window-edge';
-import { DROP_KINDS, droppedFolders, skippedMessage, sortDropped } from '../../tools/drop-kinds';
+import { droppedFolders, skippedMessage, sortDropped, type DropKind } from '../../tools/drop-kinds';
 import { PageDrop } from '../../tools/PageDrop';
 import { FolderPicker, type FolderPickerClient } from '../catalog/FolderPicker';
 import { teamErrorMessageFor } from '../errors';
@@ -50,6 +50,16 @@ import { PickedPictures, type PictureTile } from './PickedPictures';
 import { CATALOG_IMAGE_PROMPT, recordCatalogImagePrompt } from './catalogImagePrompt';
 import { useCatalogImageImport } from './useCatalogImageImport';
 import './catalog-image-import.css';
+
+/** What the zone takes. It comes with this window rather than with the first screen. */
+const PICTURES: DropKind = {
+  icon: Image,
+  title: 'pageDropCatalogImages',
+  refusal: 'pageDropCatalogImagesRefusal',
+  mime: /^image\/(jpeg|png|webp)$/iu,
+  name: /\.(png|jpe?g|webp)$/iu,
+  count: fileCountKey
+};
 
 const stageKeys: Record<CatalogImageEntryState | CatalogImageImportState, TranslationKey> = {
   collecting: 'catalogImagesStageCollecting',
@@ -408,11 +418,10 @@ export function CatalogImageImport({
   };
   /** Files let go over a screen that already has pictures: the same way in as the zone. */
   const takeDropped = (data: DataTransfer) => {
-    const kind = DROP_KINDS.catalogImages;
-    const fit = sortDropped(kind, droppedFiles(data.files), droppedFolders(data));
+    const fit = sortDropped(PICTURES, droppedFiles(data.files), droppedFolders(data));
     if (!fit.any) return false;
     queue(fit.files);
-    if (fit.skipped) setSkipped(skippedMessage(kind, fit.skipped, t));
+    if (fit.skipped) setSkipped(skippedMessage(PICTURES, fit.skipped, t));
     return true;
   };
   /** Chosen and not sent yet: kept when its window closes, so the screen has to say so. */
@@ -430,7 +439,7 @@ export function CatalogImageImport({
   /** The one zone of the product: the empty screen's own, and the window's. */
   const intake = (spacious: boolean) => (
     <DropZone
-      tool="catalogImages"
+      tool={PICTURES}
       spacious={spacious}
       disabled={state.busy}
       importing={false}
@@ -460,7 +469,7 @@ export function CatalogImageImport({
             setSurface('help');
           }}
         >
-          <Lightbulb size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          <Sparkles size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
           {t('catalogImagesHelpTitle')}
         </Button>
         {/* Nothing to send yet: the zone's own button is the step. */}
@@ -908,9 +917,7 @@ export function CatalogImageImport({
         onSelect={queue}
       />
       {/* The empty screen has the zone itself; with pictures on it the page still takes files. */}
-      {enabled && !invites && (
-        <PageDrop tool="catalogImages" disabled={state.busy} take={takeDropped} />
-      )}
+      {enabled && !invites && <PageDrop tool={PICTURES} disabled={state.busy} take={takeDropped} />}
       {/* One window for everything about the pictures: it keeps its size and its place, and only
           what is inside it changes. */}
       {surface !== null && (

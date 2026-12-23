@@ -4,11 +4,12 @@ import { Button, Spinner } from './ui/index';
 import { Check, Plus, Upload, X } from 'lucide-react';
 import { ICON_STROKE } from './icons';
 import {
-  DROP_KINDS,
   droppedFolders,
+  kindOf,
   skippedMessage,
   sortDropped,
   sortDroppedPaths,
+  type DropKind,
   type DropTool
 } from '../tools/drop-kinds';
 import '../styles/tool-bench.lazy.css';
@@ -40,7 +41,7 @@ export function DropZone({
   chooseLabel,
   t
 }: {
-  tool: DropTool;
+  tool: DropTool | DropKind;
   disabled: boolean;
   importing: boolean;
   /** Confirmation flash after an import ('ok' | 'fail'). */
@@ -73,7 +74,7 @@ export function DropZone({
   t: Translate;
 }) {
   const take = (data: DataTransfer) => {
-    const kind = DROP_KINDS[tool];
+    const kind = kindOf(tool);
     const report = (skipped: number) => skipped && onSkipped?.(skippedMessage(kind, skipped, t));
     const paths = onDropData || addDroppedFilePaths ? droppedFilePaths(data) : [];
     if (paths.length) {
