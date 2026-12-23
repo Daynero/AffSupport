@@ -1,16 +1,16 @@
-import { PRODUCT_VERSION } from '@video-compressor/shared';
 import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
 import { useAgentStatus } from '../../AgentContext';
 import { analytics } from '../../analytics/service';
 import { useAuth } from '../../auth/AuthContext';
 import { isLocked } from '../../lib/feature-flags';
 import { navigateTo } from '../../lib/navigation';
+import { quietImport } from '../../lib/quiet-import';
 import { readRememberedSpaceId, useTeam } from '../../team/TeamContext';
 import { useUpdateCenter } from '../UpdateCenter';
 import { pageHoldsWork } from '../webAutoReload';
-import { newsFor, type NewsItem } from './news';
-import type { NewsSource } from './open';
-import { appHasNews, claimNews, hasUnseen, keepSeen, newAccount } from './seen';
+import { alsoFor, newsFor, spaceFor, type NewsItem, type NewsWorld } from './news';
+import { newsVersion, type NewsPress } from './open';
+import { appHasNews, claimNews, keepSeen, newAccount, unseen } from './seen';
 import type { WhatsNewProps } from './WhatsNew';
 
 /** How often a page with news to show looks for a free moment. */
@@ -18,13 +18,14 @@ export const NEWS_LOOK_MS = 3_000;
 
 export interface WhatsNewRootProps {
   /** A press that has not been answered yet. */
-  asked: NewsSource | null;
+  asked: NewsPress | null;
   onAnswered: () => void;
 }
 
 interface Showing {
   Screen: ComponentType<WhatsNewProps>;
   items: readonly NewsItem[];
+  from: HTMLElement | null;
   at: number;
 }
 
@@ -38,34 +39,51 @@ export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
   const update = useUpdateCenter();
   const [showing, setShowing] = useState<Showing | null>(null);
   const busy = useRef(false);
+  /** A press made while the code was on its way: it is answered by the showing under way. */
+  const pressed = useRef<NewsPress | null>(null);
+  /** The code did not come by itself once; from then on only a press asks for it. */
+  const failed = useRef(false);
 
   const connected = connection === 'connected';
-  const items = () =>
-    newsFor(
-      { locked: isLocked, can: name => !connected || capabilities.includes(name) },
-      teams.length > 0
-    );
-  const latest = useRef(items);
-  latest.current = items;
+  const here = activeTeamId ?? readRememberedSpaceId();
+  const world: NewsWorld = {
+    locked: isLocked,
+    can: name => !connected || capabilities.includes(name),
+    spaces: [...teams.filter(team => team.id === here), ...teams.filter(team => team.id !== here)]
+  };
+  const latest = useRef(world);
+  latest.current = world;
 
-  const show = useCallback(async (source: NewsSource) => {
+  const show = useCallback(async (press: NewsPress | null) => {
+    if (press) pressed.current = press;
     if (busy.current) return;
     busy.current = true;
     try {
-      const Screen = await loadScreen();
-      const news = latest.current();
-      const ids = news.map(item => item.id);
-      if (source === 'update') {
+      const Screen = await (press ? loadScreen() : quietImport(loadScreen));
+      let items = newsFor(latest.current);
+      const ids = items.map(item => item.id);
+      if (!pressed.current) {
         // The code took its time: the person may have begun something, or another tab was first.
-        if (pageHoldsWork() || !(await claimNews(ids))) return;
-      } else keepSeen(ids);
-      setShowing({ Screen, items: news, at: Date.now() });
-      analytics.track('whats_new_shown', { source_kind: source });
+        if (pageHoldsWork()) return;
+        const mine = await claimNews(ids);
+        if (!pressed.current) {
+          if (mine.length === 0) return;
+          items = items.filter(item => mine.includes(item.id));
+        }
+      }
+      const answered = pressed.current;
+      pressed.current = null;
+      if (answered) keepSeen(ids);
+      setShowing({ Screen, items, from: answered?.from ?? null, at: Date.now() });
+      analytics.track('whats_new_shown', { source_kind: answered?.source ?? 'update' });
     } catch {
-      // The code did not arrive: the next look or press asks again.
+      if (press) pressed.current = null;
+      else failed.current = true;
     } finally {
       busy.current = false;
     }
+    // Pressed while a fetch of its own accord was failing: now it is asked for by a person.
+    if (pressed.current) void show(pressed.current);
   }, []);
 
   useEffect(() => {
@@ -76,20 +94,18 @@ export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
 
   // The spaces first: they decide what the list says and where its buttons lead.
   const due =
-    status === 'authenticated' &&
-    connected &&
-    !loading &&
-    appHasNews(agentVersion, PRODUCT_VERSION);
+    status === 'authenticated' && connected && !loading && appHasNews(agentVersion, newsVersion());
   const born = user?.created_at;
   useEffect(() => {
     if (!due) return;
     if (newAccount(born, Date.now())) {
-      keepSeen(latest.current().map(item => item.id));
+      keepSeen(newsFor(latest.current).map(item => item.id));
       return;
     }
     const look = () => {
-      if (!hasUnseen(latest.current().map(item => item.id))) return;
-      if (!pageHoldsWork()) void show('update');
+      if (failed.current || unseen(newsFor(latest.current).map(item => item.id)).length === 0)
+        return;
+      if (!pageHoldsWork()) void show(null);
     };
     const timer = window.setInterval(look, NEWS_LOOK_MS);
     return () => window.clearInterval(timer);
@@ -97,19 +113,20 @@ export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
 
   if (!showing) return null;
   const { Screen } = showing;
-  const spaceId =
-    [activeTeamId, readRememberedSpaceId()].find(id => teams.some(team => team.id === id)) ??
-    teams[0]?.id ??
-    null;
   const close = () => {
     analytics.track('whats_new_closed', { duration_ms: Date.now() - showing.at });
     setShowing(null);
   };
-  const offered = update?.state?.kind === 'available' && !update.state.back;
+  const offered =
+    update?.state?.kind === 'available' &&
+    !update.state.back &&
+    !appHasNews(agentVersion, newsVersion());
   return (
     <Screen
-      version={PRODUCT_VERSION}
+      version={newsVersion()}
       items={showing.items}
+      also={alsoFor(world)}
+      returnFocus={showing.from}
       hasSpace={teams.length > 0}
       onClose={close}
       onUpdate={
@@ -123,7 +140,7 @@ export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
       onTry={item => {
         analytics.track('whats_new_tried', { feature_identifier: item.id });
         close();
-        navigateTo(item.go(spaceId));
+        navigateTo(item.go(spaceFor(item, world.spaces)));
       }}
     />
   );

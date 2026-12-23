@@ -56,7 +56,8 @@
     outline: 0;
     scroll-snap-type: y proximity;
   }
-  .wn-list:focus-visible:not(.is-fresh) .is-active .wn-stage {
+  .wn-list:focus-visible:not(.is-fresh) .is-active .wn-stage,
+  .wn-item:focus-visible .wn-stage {
     outline: 2px solid var(--color-focus);
     outline-offset: 3px;
   }
@@ -67,6 +68,7 @@
     gap: var(--space-5);
     padding: calc(var(--space-6) + var(--space-1)) 0 var(--space-6);
     scroll-snap-align: start;
+    outline: 0;
   }
   .wn-item:last-child {
     grid-template-rows: auto auto 1fr;

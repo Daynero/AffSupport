@@ -11,7 +11,7 @@ const uk = {
   scope: '1 каталог · 100 рядків',
   done: 'Посилання замінено',
   back: 'Повернути',
-  go: 'Змінити',
+  go: 'Замінити',
   goods: ['Серум', 'Навушники', 'Лампа', 'Сумка', 'Чашка', 'Годинник', 'Набір', 'Постер']
 };
 const en: typeof uk = {
@@ -23,7 +23,7 @@ const en: typeof uk = {
   scope: '1 catalog · 100 rows',
   done: 'Link replaced',
   back: 'Revert',
-  go: 'Change',
+  go: 'Replace',
   goods: ['Serum', 'Headphones', 'Lamp', 'Bag', 'Cup', 'Watch', 'Set', 'Poster']
 };
 

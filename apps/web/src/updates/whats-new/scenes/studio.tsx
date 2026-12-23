@@ -17,16 +17,16 @@ const uk = {
 };
 const en: typeof uk = {
   said: ['Here is my', 'COFFEE', 'my', 'BAG', 'my', 'WATCH', 'a new', 'PARCEL', 'and', 'SUN'],
-  back: 'Edits',
+  back: 'Projects',
   name: 'My morning',
-  ready: 'Video ready',
+  ready: 'The video is ready',
   exp: 'Export',
   inserts: 'Auto inserts',
   clips: 'Clips',
-  build: 'Build the edit',
-  again: 'Build again',
+  build: 'Compose',
+  again: 'Compose again',
   listen: 'Listening to the video',
-  match: 'Matching clips'
+  match: 'Choosing clips'
 };
 
 /** Which said word has a clip; the rest is talk. */

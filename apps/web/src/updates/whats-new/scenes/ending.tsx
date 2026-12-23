@@ -4,7 +4,7 @@ import { Pic, Pics, newsScene } from '../stage';
 
 const uk = {
   title: 'Фінальне відео',
-  picture: 'Зображення',
+  picture: 'Картинка',
   video: 'Відео',
   end: 'Фінал',
   yours: 'Ваш ролик',
@@ -14,9 +14,9 @@ const uk = {
 };
 const en: typeof uk = {
   title: 'Final video',
-  picture: 'Image',
+  picture: 'Picture',
   video: 'Video',
-  end: 'Ending',
+  end: 'Final',
   yours: 'Your video',
   file: 'final',
   press: 'Compress',

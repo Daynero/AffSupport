@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  PRODUCT_VERSION,
   releaseArtifactName,
   type NativeUpdateAction,
   type ReleasePlatform
@@ -48,7 +47,7 @@ import { UpdateDialog, type AskedAct } from './UpdateDialog';
 import { useNativeAppUpdate } from './useNativeAppUpdate';
 import { windowsNeedsManualUpdate } from './windows-manual-update';
 import { pageBusy } from './webAutoReload';
-import { openWhatsNew } from './whats-new/open';
+import { newsVersion, openWhatsNew } from './whats-new/open';
 
 export { UpdateButtonView } from './UpdateButtonView';
 
@@ -415,12 +414,11 @@ export default function UpdateEngine({ publish }: UpdateEngineProps) {
   }, [agentVersion, fetchedOn, missesCore, policy, reminds, show, since, status]);
 
   if (!open || !state) return null;
-  // The page knows the news of its own release and of no other.
   const hasNews =
     behaviourFlag('whatsNew') &&
     (state.kind === 'available' || state.kind === 'latest') &&
     !goingBack &&
-    state.version === PRODUCT_VERSION;
+    state.version === newsVersion();
   return (
     <UpdateDialog
       state={state}

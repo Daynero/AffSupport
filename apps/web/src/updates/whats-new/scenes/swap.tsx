@@ -19,8 +19,8 @@ const en: typeof uk = {
   was: 'Before',
   now: 'After',
   no: 'Decline',
-  go: 'Swap',
-  done: 'Video swapped'
+  go: 'Replace',
+  done: 'Video replaced'
 };
 
 const gridOf = (phone: boolean) => (phone ? { count: 6, columns: 3 } : { count: 10, columns: 5 });

@@ -228,7 +228,7 @@ export function watchForUpdates({
   askBusy = busy;
   const holds = () => {
     const page = facts(false);
-    return page.hidden || page.idleMs < STILL_MS || !isSafeToReload(page, true);
+    return page.hidden || page.idleMs < STILL_MS || busy() || !isSafeToReload(page, true);
   };
   askHolds = holds;
 

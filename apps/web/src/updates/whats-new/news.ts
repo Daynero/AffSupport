@@ -1,3 +1,4 @@
+import type { TeamPermissions } from '@video-compressor/shared';
 import {
   Clapperboard,
   Film,
@@ -9,10 +10,19 @@ import {
 } from 'lucide-react';
 import type { Language } from '../../i18n';
 import type { FeatureId } from '../../lib/feature-flags';
+import { studioAvailable } from '../../studio/availability';
+import { formatShortcut } from '../../team/palette/keys';
 import { buildTeamRoute } from '../../team/routes';
 import type { SceneFor } from './stage';
 
 type Words = Record<Language, string>;
+
+/** What a space says about itself, as far as the news ask. */
+export interface NewsSpace {
+  id: string;
+  storageBackend?: 'drive' | 'r2';
+  permissions: TeamPermissions;
+}
 
 /** What decides whether a piece of news is true for this person. */
 export interface NewsWorld {
@@ -20,6 +30,8 @@ export interface NewsWorld {
   locked(feature: FeatureId): boolean;
   /** False only when the app has answered and cannot do it. */
   can(capability: string): boolean;
+  /** The person's spaces, the one they work in first. */
+  spaces: readonly NewsSpace[];
 }
 
 export interface NewsItem {
@@ -31,8 +43,8 @@ export interface NewsItem {
   scene?: () => Promise<{ default: SceneFor }>;
   /** Where «Try it» leads. Of a feature of spaces, null is «no space yet». */
   go: (spaceId: string | null) => string;
-  /** The feature lives in a space. */
-  space?: boolean;
+  /** The feature lives in a space; answers whether this person has it in this one. */
+  space?: (space: NewsSpace) => boolean;
   /** The feature's own switch: while it is off, so is the news. */
   when?: (world: NewsWorld) => boolean;
 }
@@ -41,9 +53,13 @@ const inSpace =
   (route: Omit<Parameters<typeof buildTeamRoute>[0], 'spaceId'>) => (spaceId: string | null) =>
     spaceId ? buildTeamRoute({ ...route, spaceId }) : '/team';
 
+// The same questions the features ask before they show themselves.
+const inStudio = (space: NewsSpace) => studioAvailable(space.storageBackend, space.permissions);
+const changesCatalogs = ({ storageBackend, permissions }: NewsSpace) =>
+  storageBackend === 'r2' && permissions.edit && permissions.process;
+
 /**
- * The news of the release, the most important first; its number is the build's own
- * (`PRODUCT_VERSION`). To add one: a line here and a file in `scenes/`. To drop one: its line.
+ * The news of the release, the most important first. To add one: a line here and a file in `scenes/`. To drop one: its line.
  */
 export const NEWS: readonly NewsItem[] = [
   {
@@ -52,7 +68,7 @@ export const NEWS: readonly NewsItem[] = [
     icon: Clapperboard,
     scene: () => import('./scenes/studio'),
     go: inSpace({ section: 'studio' }),
-    space: true,
+    space: inStudio,
     when: ({ locked }) => !locked('studio')
   },
   {
@@ -61,7 +77,7 @@ export const NEWS: readonly NewsItem[] = [
     icon: Replace,
     scene: () => import('./scenes/inserts'),
     go: inSpace({ section: 'studio', query: { studioTool: 'reinsert' } }),
-    space: true,
+    space: inStudio,
     when: ({ locked }) => !locked('studio')
   },
   {
@@ -70,7 +86,7 @@ export const NEWS: readonly NewsItem[] = [
     icon: Link2,
     scene: () => import('./scenes/link'),
     go: inSpace({ query: { updater: true } }),
-    space: true
+    space: changesCatalogs
   },
   {
     id: 'catalog-video',
@@ -78,7 +94,7 @@ export const NEWS: readonly NewsItem[] = [
     icon: Film,
     scene: () => import('./scenes/swap'),
     go: inSpace({ query: { updater: true } }),
-    space: true
+    space: changesCatalogs
   },
   {
     id: 'task-catalog',
@@ -86,7 +102,7 @@ export const NEWS: readonly NewsItem[] = [
     icon: ListChecks,
     scene: () => import('./scenes/task'),
     go: inSpace({ section: 'tasks' }),
-    space: true
+    space: ({ permissions }) => permissions.upload
   },
   {
     id: 'final-video',
@@ -99,19 +115,34 @@ export const NEWS: readonly NewsItem[] = [
 ];
 
 /** Said in a line at the end. */
-export const ALSO: readonly Words[] = [
-  { uk: '⌘K знаходить файли, завдання й запуски', en: '⌘K finds files, tasks and launches' },
-  { uk: 'Soty відкривається разом із комп’ютером', en: 'Soty starts with the computer' }
+export const ALSO: readonly { text: Words; when?: (world: NewsWorld) => boolean }[] = [
+  {
+    text: {
+      uk: `${formatShortcut('mod+k')} знаходить файли, завдання й запуски`,
+      en: `${formatShortcut('mod+k')} finds files, tasks and launches`
+    }
+  },
+  {
+    text: { uk: 'Soty відкривається разом із комп’ютером', en: 'Soty starts with the computer' },
+    when: ({ can }) => can('login-item-v1')
+  }
 ];
 
-/** The news this person can use, as they read it: without a space, what needs one comes last. */
-export function newsFor(
-  world: NewsWorld,
-  hasSpace: boolean,
-  news: readonly NewsItem[] = NEWS
-): NewsItem[] {
+/** The space an item is about: the first of the person's that has the feature. */
+export const spaceFor = (item: NewsItem, spaces: readonly NewsSpace[]) =>
+  spaces.find(space => item.space?.(space))?.id ?? null;
+
+/**
+ * The news this person can use, as they read it. Without a space, what needs one comes last;
+ * with spaces of which none has the feature, it is no news to them.
+ */
+export function newsFor(world: NewsWorld, news: readonly NewsItem[] = NEWS): NewsItem[] {
+  const { spaces } = world;
   const shown = news.filter(item => item.when?.(world) ?? true);
-  return hasSpace
-    ? shown
+  return spaces.length > 0
+    ? shown.filter(item => !item.space || spaceFor(item, spaces) !== null)
     : [...shown.filter(item => !item.space), ...shown.filter(item => item.space)];
 }
+
+export const alsoFor = (world: NewsWorld): Words[] =>
+  ALSO.filter(line => line.when?.(world) ?? true).map(line => line.text);

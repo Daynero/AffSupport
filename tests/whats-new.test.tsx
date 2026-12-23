@@ -5,17 +5,26 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PRODUCT_VERSION } from '@video-compressor/shared';
+import { PRODUCT_VERSION, type TeamPermissions } from '@video-compressor/shared';
 import { AgentContextOverride } from '../apps/web/src/AgentContext';
 import { loadLanguage } from '../apps/web/src/i18n';
 import { behaviourFlag } from '../apps/web/src/lib/feature-flags';
-import { ALSO, NEWS, newsFor } from '../apps/web/src/updates/whats-new/news';
+import {
+  ALSO,
+  NEWS,
+  alsoFor,
+  newsFor,
+  spaceFor,
+  type NewsSpace,
+  type NewsWorld
+} from '../apps/web/src/updates/whats-new/news';
 import { openWhatsNew } from '../apps/web/src/updates/whats-new/open';
 import {
   appHasNews,
-  hasUnseen,
+  claimNews,
   keepSeen,
-  newAccount
+  newAccount,
+  unseen
 } from '../apps/web/src/updates/whats-new/seen';
 import { WhatsNew } from '../apps/web/src/updates/whats-new/WhatsNew';
 import { WhatsNewBoot } from '../apps/web/src/updates/whats-new/WhatsNewBoot';
@@ -23,10 +32,17 @@ import { NEWS_LOOK_MS } from '../apps/web/src/updates/whats-new/WhatsNewRoot';
 import { fakeAgentValue } from './support/fake-agent';
 
 const SPACE = '11111111-1111-4111-8111-111111111111';
+const may = (...flags: string[]) =>
+  Object.fromEntries(flags.map(flag => [flag, true])) as unknown as TeamPermissions;
+const FULL: NewsSpace = {
+  id: SPACE,
+  storageBackend: 'r2',
+  permissions: may('view', 'upload', 'edit', 'process')
+};
 const h = vi.hoisted(() => ({
   holds: false,
   createdAt: '2020-01-01T00:00:00Z',
-  teams: [] as { id: string }[],
+  teams: [] as object[],
   track: vi.fn(),
   navigate: vi.fn()
 }));
@@ -39,7 +55,11 @@ vi.mock('../apps/web/src/auth/AuthContext', () => ({
   useOptionalAuth: () => null
 }));
 vi.mock('../apps/web/src/team/TeamContext', () => ({
-  useTeam: () => ({ teams: h.teams, activeTeamId: h.teams[0]?.id ?? null, loading: false }),
+  useTeam: () => ({
+    teams: h.teams,
+    activeTeamId: (h.teams[0] as { id: string } | undefined)?.id ?? null,
+    loading: false
+  }),
   readRememberedSpaceId: () => null
 }));
 vi.mock('../apps/web/src/analytics/service', () => ({ analytics: { track: h.track } }));
@@ -49,7 +69,8 @@ vi.mock('../apps/web/src/lib/navigation', async original => ({
 }));
 
 const SEEN = 'soty.whats-new.seen.v1';
-const all = { locked: () => false, can: () => true };
+const all: NewsWorld = { locked: () => false, can: () => true, spaces: [FULL] };
+const idsFor = (over: Partial<NewsWorld>) => newsFor({ ...all, ...over }).map(item => item.id);
 const app = (over: object = {}) =>
   fakeAgentValue({
     connection: 'connected',
@@ -81,7 +102,7 @@ beforeEach(() => {
   localStorage.setItem('soty.flag.whatsNew', 'on');
   h.holds = false;
   h.createdAt = '2020-01-01T00:00:00Z';
-  h.teams = [{ id: SPACE }];
+  h.teams = [FULL];
   h.track.mockReset();
   h.navigate.mockReset();
 });
@@ -93,7 +114,7 @@ afterEach(() => {
 describe('the list of news', () => {
   it('has unique ids, both languages, and a scene behind every item', async () => {
     expect(new Set(NEWS.map(item => item.id)).size).toBe(NEWS.length);
-    for (const words of [...NEWS.map(item => item.title), ...ALSO]) {
+    for (const words of [...NEWS.map(item => item.title), ...ALSO.map(line => line.text)]) {
       expect(words.uk).toMatch(/[а-яіїє]/u);
       expect(words.en).not.toMatch(/[а-яіїє]/iu);
     }
@@ -108,16 +129,27 @@ describe('the list of news', () => {
   });
 
   it('hides what is behind a lock, and what the installed app cannot do', () => {
-    const ids = (world: Partial<typeof all>) =>
-      newsFor({ ...all, ...world } as never, true).map(item => item.id);
-    expect(ids({})).toHaveLength(NEWS.length);
-    expect(ids({ locked: () => true })).not.toContain('studio-inserts');
-    expect(ids({ locked: () => true })).not.toContain('replace-inserts');
-    expect(ids({ can: () => false })).not.toContain('final-video');
+    expect(idsFor({})).toHaveLength(NEWS.length);
+    expect(idsFor({ locked: () => true })).not.toContain('studio-inserts');
+    expect(idsFor({ locked: () => true })).not.toContain('replace-inserts');
+    expect(idsFor({ can: () => false })).not.toContain('final-video');
+    expect(alsoFor({ ...all, can: () => false })).toHaveLength(ALSO.length - 1);
+  });
+
+  it('hides what none of the person’s spaces has, and leads to the one that does', () => {
+    const drive: NewsSpace = { ...FULL, id: 'drive', storageBackend: 'drive' };
+    const viewer: NewsSpace = { ...FULL, id: 'viewer', permissions: may('view') };
+    const uploader: NewsSpace = { ...FULL, id: 'uploader', permissions: may('view', 'upload') };
+    expect(idsFor({ spaces: [drive] })).toEqual(['task-catalog', 'final-video']);
+    expect(idsFor({ spaces: [viewer] })).toEqual(['final-video']);
+    expect(idsFor({ spaces: [uploader] })).toEqual(['task-catalog', 'final-video']);
+    const studio = NEWS.find(item => item.id === 'studio-inserts')!;
+    expect(spaceFor(studio, [drive, viewer, FULL])).toBe(SPACE);
+    expect(idsFor({ spaces: [drive, FULL] })).toHaveLength(NEWS.length);
   });
 
   it('puts what needs a space last for a person without one', () => {
-    const items = newsFor(all, false);
+    const items = newsFor({ ...all, spaces: [] });
     expect(items[0]!.id).toBe('final-video');
     expect(items).toHaveLength(NEWS.length);
     expect(items.at(-1)!.go(null)).toBe('/team');
@@ -140,10 +172,20 @@ describe('the list of news', () => {
 describe('what the browser remembers', () => {
   it('knows news by id and survives a broken record', () => {
     localStorage.setItem(SEEN, '{');
-    expect(hasUnseen(['never-shown'])).toBe(true);
+    expect(unseen(['never-shown'])).toEqual(['never-shown']);
     keepSeen(['never-shown']);
-    expect(hasUnseen(['never-shown'])).toBe(false);
-    expect(hasUnseen(['never-shown', 'newer'])).toBe(true);
+    expect(unseen(['never-shown'])).toEqual([]);
+    expect(unseen(['never-shown', 'newer'])).toEqual(['newer']);
+  });
+
+  it('gives the showing to one tab, and to none where it cannot be remembered', async () => {
+    expect(await claimNews(['first-tab'])).toEqual(['first-tab']);
+    expect(await claimNews(['first-tab'])).toEqual([]);
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    expect(await claimNews(['not-kept'])).toEqual([]);
+    full.mockRestore();
   });
 
   it('tells a new account and an app that already has the news', () => {
@@ -162,9 +204,27 @@ describe('the screen by itself', () => {
   it('is off until a build says so', async () => {
     localStorage.removeItem('soty.flag.whatsNew');
     expect(behaviourFlag('whatsNew')).toBe(false);
+    boot();
+    act(() => openWhatsNew('menu'));
+    await quiet();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(localStorage.getItem(SEEN)).toBeNull();
     vi.stubEnv('VITE_WHATS_NEW', 'on');
     expect(behaviourFlag('whatsNew')).toBe(true);
-  });
+  }, 20_000);
+
+  it('after the update shows only what the person has not looked at before it', async () => {
+    // Looked through with the old app, which could not do the last one.
+    keepSeen(idsFor({ can: () => false }));
+    boot();
+    const opened = await dialog();
+    expect(
+      within(opened)
+        .getAllByRole('heading', { level: 3 })
+        .map(h3 => h3.textContent)
+    ).toEqual([NEWS.find(item => item.id === 'final-video')!.title.uk]);
+    await userEvent.keyboard('{Escape}');
+  }, 20_000);
 
   it('waits for the page to be free, opens once, and stays closed after that', async () => {
     h.holds = true;
@@ -188,6 +248,13 @@ describe('the screen by itself', () => {
 
   it('opens again from the menu, over any app, and leads to the feature', async () => {
     boot(app({ agentVersion: '1.0.0' }));
+    const from = document.body.appendChild(document.createElement('button'));
+    act(() => openWhatsNew('menu', from));
+    await dialog();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(document.activeElement).toBe(from));
+    from.remove();
+
     act(() => openWhatsNew('menu'));
     const opened = await dialog();
     const link = NEWS.find(item => item.id === 'catalog-link')!;
@@ -207,7 +274,8 @@ describe('the screen', () => {
       <>
         <WhatsNew
           version="1.9.0"
-          items={newsFor(all, true)}
+          items={newsFor(all)}
+          also={alsoFor(all)}
           hasSpace
           onClose={onClose}
           onTry={vi.fn()}
@@ -233,6 +301,23 @@ describe('the screen', () => {
     expect(current()).toBe(NEWS[2]!.title.uk);
     fireEvent.keyDown(list, { key: 'ArrowUp' });
     expect(current()).toBe(NEWS[1]!.title.uk);
+  });
+
+  it('opens with Enter the news the arrows led to', async () => {
+    const onTry = vi.fn();
+    draw({ onTry });
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{Tab}{Enter}');
+    expect(onTry).toHaveBeenCalledWith(NEWS[2]);
+    await userEvent.keyboard('{ArrowDown}{Tab}{Enter}');
+    expect(onTry).toHaveBeenLastCalledWith(NEWS[3]);
+  });
+
+  it('draws the cell of an item whose scene did not arrive', async () => {
+    const gone = { ...NEWS[0]!, scene: () => Promise.reject(new Error('gone')) };
+    // What the page's own recovery turns a failed import into.
+    const empty = { ...NEWS[1]!, scene: () => Promise.resolve(undefined as never) };
+    draw({ items: [gone, empty] });
+    await waitFor(() => expect(document.querySelectorAll('.wn-hive')).toHaveLength(2));
   });
 
   it('stands still on the telling moment for a person who asked for less motion', async () => {

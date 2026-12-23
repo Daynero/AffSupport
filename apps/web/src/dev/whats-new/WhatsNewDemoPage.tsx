@@ -1,8 +1,9 @@
-import { PRODUCT_VERSION } from '@video-compressor/shared';
+import { ROLE_PERMISSIONS } from '@video-compressor/shared';
 import { useEffect, useState } from 'react';
 import { Button } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
-import { newsFor } from '../../updates/whats-new/news';
+import { alsoFor, newsFor, type NewsWorld } from '../../updates/whats-new/news';
+import { newsVersion } from '../../updates/whats-new/open';
 import { WhatsNew } from '../../updates/whats-new/WhatsNew';
 
 /** `#lang=en&space=0&update=1&closed=1` opens a state of the screen. */
@@ -16,6 +17,13 @@ export default function WhatsNewDemoPage() {
   }, [lang, language, setLanguage]);
   const hasSpace = asked.get('space') !== '0';
   const close = () => setOpen(false);
+  const world: NewsWorld = {
+    locked: () => false,
+    can: () => true,
+    spaces: hasSpace
+      ? [{ id: 'demo', storageBackend: 'r2', permissions: ROLE_PERMISSIONS.owner }]
+      : []
+  };
   return (
     <main className="page-container">
       <Button color="primary" onClick={() => setOpen(true)}>
@@ -23,8 +31,9 @@ export default function WhatsNewDemoPage() {
       </Button>
       {open && (
         <WhatsNew
-          version={PRODUCT_VERSION}
-          items={newsFor({ locked: () => false, can: () => true }, hasSpace)}
+          version={newsVersion()}
+          items={newsFor(world)}
+          also={alsoFor(world)}
           hasSpace={hasSpace}
           onClose={close}
           onTry={close}

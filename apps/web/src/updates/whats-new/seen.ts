@@ -6,7 +6,7 @@ const KEPT = 60;
 /** An account younger than this has no «before» to compare the news with. */
 const NEW_ACCOUNT_MS = 3 * 24 * 60 * 60_000;
 
-/** Where nothing can be kept, a page still shows itself once. */
+/** Where nothing can be kept, this page still knows what it has shown. */
 let seenHere: string[] = [];
 
 export function seenNews(): string[] {
@@ -20,26 +20,30 @@ export function seenNews(): string[] {
   return seenHere;
 }
 
-export function keepSeen(ids: readonly string[]): void {
+/** Answers whether the next page will know it too. */
+export function keepSeen(ids: readonly string[]): boolean {
   seenHere = [...new Set([...seenNews(), ...ids])].slice(-KEPT);
   try {
     localStorage.setItem(SEEN, JSON.stringify(seenHere));
+    return true;
   } catch {
-    // `seenHere` keeps them for this page.
+    return false;
   }
 }
 
-export const hasUnseen = (ids: readonly string[]) => {
+export const unseen = (ids: readonly string[]) => {
   const seen = new Set(seenNews());
-  return ids.some(id => !seen.has(id));
+  return ids.filter(id => !seen.has(id));
 };
 
-/** Takes the showing for this tab, or answers that another tab already has it. */
-export async function claimNews(ids: readonly string[]): Promise<boolean> {
+/**
+ * Takes for this tab the news nobody has seen here; none, if another tab was first. None as well
+ * where it cannot be kept: the screen would open by itself on every page.
+ */
+export async function claimNews(ids: readonly string[]): Promise<readonly string[]> {
   const take = () => {
-    if (!hasUnseen(ids)) return false;
-    keepSeen(ids);
-    return true;
+    const mine = unseen(ids);
+    return mine.length > 0 && keepSeen(mine) ? mine : [];
   };
   if (!navigator.locks) return take();
   return navigator.locks.request('soty.whats-new', take);

@@ -9,10 +9,11 @@ import {
 } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { Button, Modal } from '../../components/ui/index';
-import { useI18n } from '../../i18n';
+import { useI18n, type Language } from '../../i18n';
+import { quietImport } from '../../lib/quiet-import';
 import { LiveScene, type Scene } from '../../start/LiveScene';
 import { useCalm } from '../../start/stage-clock';
-import { ALSO, type NewsItem } from './news';
+import type { NewsItem } from './news';
 import { newsWords } from './news-words';
 import { standPictures } from './stage';
 import './stage.lazy.css';
@@ -21,11 +22,15 @@ import './whats-new.lazy.css';
 export interface WhatsNewProps {
   version: string;
   items: readonly NewsItem[];
+  /** Smaller news, said in a line at the end. */
+  also: readonly Record<Language, string>[];
   hasSpace: boolean;
   onClose: () => void;
   onTry: (item: NewsItem) => void;
   /** Given while this computer still has the version before the news. */
   onUpdate?: () => void;
+  /** What was pressed to open it. */
+  returnFocus?: HTMLElement | null;
 }
 
 const STEPS: Readonly<Record<string, number>> = {
@@ -38,7 +43,16 @@ const STEPS: Readonly<Record<string, number>> = {
 const GLIDE_MS = 900;
 
 /** The release as a list of live scenes: one plays at a time, the one the person stands at. */
-export function WhatsNew({ version, items, hasSpace, onClose, onTry, onUpdate }: WhatsNewProps) {
+export function WhatsNew({
+  version,
+  items,
+  also,
+  hasSpace,
+  onClose,
+  onTry,
+  onUpdate,
+  returnFocus
+}: WhatsNewProps) {
   const { language } = useI18n();
   const w = newsWords[language];
   const id = useId();
@@ -82,9 +96,19 @@ export function WhatsNew({ version, items, hasSpace, onClose, onTry, onUpdate }:
     const step = STEPS[event.key];
     if (!step || event.altKey || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
-    setFresh(false);
     go((goal.current ?? active) + step);
+    // The next Tab or Enter is about the news the person now looks at.
+    sections()[goal.current ?? 0]?.focus({ preventScroll: true });
   };
+
+  const more = also.length > 0 && (
+    <div className="wn-also">
+      <b>{w.also}</b>
+      {also.map(words => (
+        <span key={words.en}>{words[language]}</span>
+      ))}
+    </div>
+  );
 
   return (
     <Modal
@@ -95,6 +119,7 @@ export function WhatsNew({ version, items, hasSpace, onClose, onTry, onUpdate }:
       className="wn-screen"
       // It opens by itself: a key already on its way must not answer it.
       initialFocus=".wn-list"
+      returnFocus={returnFocus}
     >
       <header className="wn-top">
         <h2 id={id}>
@@ -134,9 +159,14 @@ export function WhatsNew({ version, items, hasSpace, onClose, onTry, onUpdate }:
         }}
       >
         {items.map((item, index) => (
-          <section key={item.id} className={`wn-item${index === active ? ' is-active' : ''}`}>
+          <section
+            key={item.id}
+            className={`wn-item${index === active ? ' is-active' : ''}`}
+            aria-labelledby={`${id}-${item.id}`}
+            tabIndex={-1}
+          >
             <div className="wn-head">
-              <h3>{item.title[language]}</h3>
+              <h3 id={`${id}-${item.id}`}>{item.title[language]}</h3>
               {item.space && !hasSpace && <span className="wn-chip">{w.spaces}</span>}
               {!onUpdate && (
                 <Button
@@ -151,16 +181,10 @@ export function WhatsNew({ version, items, hasSpace, onClose, onTry, onUpdate }:
               )}
             </div>
             <NewsStage item={item} play={index === active} />
-            {index === items.length - 1 && ALSO.length > 0 && (
-              <div className="wn-also">
-                <b>{w.also}</b>
-                {ALSO.map(words => (
-                  <span key={words.en}>{words[language]}</span>
-                ))}
-              </div>
-            )}
+            {index === items.length - 1 && more}
           </section>
         ))}
+        {items.length === 0 && more}
       </div>
       <nav className="wn-dots" aria-label={w.list}>
         {items.map((item, index) => (
@@ -202,10 +226,9 @@ function NewsStage({ item, play }: { item: NewsItem; play: boolean }) {
   useEffect(() => {
     if (!near || !item.scene) return;
     let gone = false;
-    item.scene().then(
-      module => gone || setScene(module.default(language)),
-      () => gone || setScene('missing')
-    );
+    quietImport(item.scene)
+      .then(module => gone || setScene(module.default(language)))
+      .catch(() => gone || setScene('missing'));
     return () => {
       gone = true;
     };

@@ -181,7 +181,7 @@ export function UserMenu() {
             // Two words not worth a line in the locale files every reader downloads first.
             label: language === 'uk' ? 'Що нового' : 'What’s new',
             icon: icon(Sparkles),
-            onSelect: () => openWhatsNew('menu')
+            onSelect: () => openWhatsNew('menu', trigger.current)
           } satisfies MenuEntry
         ]
       : []),
