@@ -52,9 +52,7 @@ export function updateFace(state: UpdateButtonState, t: UpdateTranslate): SotyFa
                 />
               )
             },
-            ...plain(
-              t('updateButtonProgress', { percent: Math.round(state.fraction * 100) })
-            )
+            ...plain(t('updateButtonProgress', { percent: Math.round(state.fraction * 100) }))
           };
     case 'installing':
       return {

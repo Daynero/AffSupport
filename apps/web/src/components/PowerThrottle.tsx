@@ -153,7 +153,7 @@ function PowerGauge({ travel }: { travel: number }) {
   return (
     <svg
       className="power-gauge"
-      style={{ '--needle': `${Math.round(travel * 200 - 100)}deg` } as CSSProperties}
+      style={{ '--needle': `${Math.round(travel * 150 - 75)}deg` } as CSSProperties}
       viewBox="0 0 24 24"
       aria-hidden="true"
       fill="none"

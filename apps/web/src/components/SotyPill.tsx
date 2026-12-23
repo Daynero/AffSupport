@@ -28,7 +28,11 @@ export const sotySpinner: StatusPillProps['mark'] = {
 /** What the link itself has to say, when the app's update has nothing more important. */
 export function linkFace(
   state: ConnectionState,
-  { version, reason, trying }: { version: string | null; reason: LinkReason | null; trying: boolean },
+  {
+    version,
+    reason,
+    trying
+  }: { version: string | null; reason: LinkReason | null; trying: boolean },
   t: Translate
 ): SotyFace {
   const reconnect = (words: string, tone: SotyFace['tone']): SotyFace => ({

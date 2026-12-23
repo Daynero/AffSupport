@@ -48,7 +48,6 @@ import { useNativeAppUpdate } from './useNativeAppUpdate';
 import { windowsNeedsManualUpdate } from './windows-manual-update';
 import { pageBusy } from './webAutoReload';
 
-
 /** How often a tab with a reminder due looks for a quiet moment. */
 export const REMINDER_LOOK_MS = 3_000;
 /** The download starts first, then the window turns to how the file is opened. */

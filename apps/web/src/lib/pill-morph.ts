@@ -9,7 +9,7 @@
  *     that need more room appear as the room does and never lie over a neighbour;
  *   - a word or a digit both faces share travels from its old place to its new one, and what
  *     came beside it travels along while it fades in;
- *   - what left fades out on the plate;
+ *   - what left fades out on the plate, carried along by the part it stood beside;
  *   - a neighbour that was pushed slides (`translate`).
  *
  * Interrupted, everything starts again from where it is seen, never from where it was headed.
@@ -52,6 +52,15 @@ function milliseconds(name: string, fallback: number): number {
   return raw.endsWith('ms') ? value : value * 1000;
 }
 
+/** How much of the way is behind when a new word begins to show. */
+const ROOM = 0.5;
+
+/** The way of the part at `index`, or of the nearest part that has one: the next, then the last. */
+const beside = (ways: (number | null)[], index: number) =>
+  ways.slice(index).find(way => way !== null) ??
+  ways.slice(0, index).findLast(way => way !== null) ??
+  0;
+
 const animated = () =>
   typeof document !== 'undefined' &&
   document.visibilityState !== 'hidden' &&
@@ -76,12 +85,18 @@ export function rememberPills(row: Element | null | undefined) {
   const seen = new Map<HTMLElement, Seen>();
   for (const pill of pillsOf(row)) {
     const pieces: Seen['pieces'] = new Map();
-    for (const piece of piecesOf(pill))
+    // What is still fading out from the change before is seen too, and goes on fading.
+    const fading = pill.querySelectorAll<HTMLElement>('[data-pill-plate] > [data-piece]');
+    for (const piece of [...piecesOf(pill), ...fading]) {
+      const { opacity } = getComputedStyle(piece);
+      const known = pieces.get(piece.dataset.piece!);
+      if (known && Number(known.opacity) >= Number(opacity)) continue;
       pieces.set(piece.dataset.piece!, {
         node: piece.cloneNode(true) as HTMLElement,
         rect: piece.getBoundingClientRect(),
-        opacity: getComputedStyle(piece).opacity
+        opacity
       });
+    }
     seen.set(pill, { ...edgesOf(pill), figure: figureOf(pill), pieces });
   }
   remembered.set(row, seen);
@@ -120,9 +135,7 @@ export function morphPills(row: Element | null | undefined) {
     const pushed = resized || still ? 0 : from.left - to.left;
 
     if (Math.abs(pushed) > 0.5)
-      started.push(
-        pill.animate([{ translate: `${pushed}px 0` }, { translate: '0 0' }], move)
-      );
+      started.push(pill.animate([{ translate: `${pushed}px 0` }, { translate: '0 0' }], move));
 
     const wide: Edges = {
       left: Math.min(from.left, to.left),
@@ -152,12 +165,7 @@ export function morphPills(row: Element | null | undefined) {
       return before ? before.left + before.width / 2 - rect.left - rect.width / 2 - pushed : null;
     });
     now.forEach(({ node }, index) => {
-      const x = still
-        ? 0
-        : (ways[index] ??
-          ways.slice(index).find(way => way !== null) ??
-          ways.slice(0, index).findLast(way => way !== null) ??
-          0);
+      const x = still ? 0 : beside(ways, index);
       const key = node.dataset.piece!;
       if (kept.has(key)) {
         // Caught halfway into a fade, it goes on from there.
@@ -179,6 +187,8 @@ export function morphPills(row: Element | null | undefined) {
         node.animate(
           [
             { opacity: 0, translate: `${x}px ${lift}` },
+            // A word waits for its room: shown at once it would lie over the mark before it.
+            ...(still || isMark(key) ? [] : [{ opacity: 0, offset: ROOM }]),
             { opacity: 1, translate: '0 0' }
           ],
           still ? { duration: fade, easing: soft } : move
@@ -188,8 +198,14 @@ export function morphPills(row: Element | null | undefined) {
     if (plate) {
       const ground = pill.getBoundingClientRect();
       const origin = resized && !still ? wide.left : to.left + pushed;
-      for (const [key, { node, rect, opacity }] of from.pieces) {
-        if (kept.has(key)) continue;
+      const left = [...from.pieces];
+      const newWay = (match: (key: string) => boolean) => {
+        const way = ways[now.findIndex(({ node }) => match(node.dataset.piece!))];
+        return way === null || way === undefined ? null : -way;
+      };
+      const drifts = left.map(([key]) => newWay(isMark(key) ? isMark : other => other === key));
+      left.forEach(([key, { node, rect, opacity }], index) => {
+        if (kept.has(key)) return;
         node.style.position = 'absolute';
         node.style.margin = '0';
         node.style.left = `${rect.left - origin}px`;
@@ -197,15 +213,21 @@ export function morphPills(row: Element | null | undefined) {
         plate.append(node);
         ghosts.push(node);
         started.push(
+          node.animate([{ opacity }, { opacity: 0 }], {
+            duration: fade,
+            easing: soft,
+            fill: 'forwards'
+          })
+        );
+        if (still) return;
+        const drop = isMark(key) ? '0' : `${0.55 * way}em`;
+        started.push(
           node.animate(
-            [
-              { opacity, translate: '0 0' },
-              { opacity: 0, translate: still || isMark(key) ? '0 0' : `0 ${0.55 * way}em` }
-            ],
-            { duration: fade, easing: soft, fill: 'forwards' }
+            [{ translate: '0 0' }, { translate: `${beside(drifts, index)}px ${drop}` }],
+            move
           )
         );
-      }
+      });
     }
     if (!started.length) continue;
 

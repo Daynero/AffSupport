@@ -262,10 +262,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .power-meter__band,
-  .power-gauge__scale {
-  opacity: 0.75;
-}
-.power-gauge__needle {
+  .power-gauge__needle {
     transition: none;
   }
   .ui-pill-dot[data-light='wait'],
