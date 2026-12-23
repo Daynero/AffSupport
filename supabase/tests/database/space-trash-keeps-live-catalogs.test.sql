@@ -1,5 +1,5 @@
 begin;
-select plan(38);
+select plan(40);
 
 -- 20270221100000: the trash of an R2 space erases nothing a live catalog stands on, and one file
 -- that cannot leave does not stop the rest. Each row of the table «where it was deleted → what
@@ -175,6 +175,16 @@ savepoint given_up;
 update public.team_product_catalogs set current_video_link=(select 'https://videos.test/'||object_key
   from private.catalog_video_r2_copies where source_material_id=pg_temp.id('second')) where material_id=pg_temp.id('cat');
 select is(public.service_retire_space_restitch_copies(10),0,'while it is the address of the catalog, the clean-up leaves it');
+rollback to given_up;
+insert into public.team_catalog_updaters(team_id) values (pg_temp.team()) on conflict (team_id) do nothing;
+insert into public.team_catalog_updater_items(catalog_material_id,team_id,lease_owner,lease_expires_at)
+ values (pg_temp.id('cat'),pg_temp.team(),'round',clock_timestamp()+interval '5 minutes')
+ on conflict (catalog_material_id) do update set lease_owner=excluded.lease_owner, lease_expires_at=excluded.lease_expires_at;
+select is(public.service_retire_space_restitch_copies(10),0,'while a round of the catalog is open, the feed may carry it: it stays');
+rollback to given_up;
+insert into private.catalog_update_reconciliations(catalog_material_id,marker,expected_count,product_count,settings_snapshot)
+ values (pg_temp.id('cat'),gen_random_uuid(),1,3,'{}'::jsonb);
+select is(public.service_retire_space_restitch_copies(10),0,'and while the round is not confirmed');
 rollback to given_up;
 select is(public.service_retire_space_restitch_copies(10),1,'one the catalog gave up is removed');
 select is(pg_temp.life('second')||' '||pg_temp.life('cat'),'gone active','and the catalog lives on');
