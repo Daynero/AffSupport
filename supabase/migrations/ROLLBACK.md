@@ -6863,10 +6863,11 @@ function reminds by its built-in defaults, so either order with the web is safe.
 
 ## 20270225100000, 20270225200000 — payments core, switched off (099)
 
-Adds `private.billing_providers|settings|invoices|payments|journal`, `space_tariffs.extra_storage_gb`,
-`tariff_payments.billing_payment_id`, the source `paid`, the event kinds `paid` / `refunded`, the
-`billing_*`, `service_billing_*` and `admin_*_billing_*` functions, the `soty-billing-expire` and
-`soty-billing-finish` jobs and the trigger `space_tariffs_drop_unpaid_storage`. Re-creates `admin_record_tariff_payment` (the body moved
+Adds `private.billing_providers|settings|price_rules|storage_points|cell_packs|invoices|payments|credits|scheduled|journal`,
+`space_tariffs.extra_storage_gb` and `helper_seats`, `seat_kind` of `team_members` and `team_invitations`,
+`tariff_payments.billing_payment_id`, the source `paid`, the event kinds `paid` / `refunded` / `switched`, the
+`billing_*`, `service_billing_*` and `admin_*_billing_*` functions, the `soty-billing-expire`,
+`soty-billing-finish` and `soty-billing-switch` jobs and the trigger `space_tariffs_drop_unpaid_storage`. Re-creates `admin_record_tariff_payment` (the body moved
 to `private.record_tariff_payment`) and `private.space_capacity_bytes`.
 Also re-creates `admin_void_tariff_payment` (refuses a provider's payment) and `private.r2_space_limit`
 (a paid subscription without a space opens one more), and adds the trigger `teams_bind_paid_pilot_space`:
@@ -6875,11 +6876,11 @@ to go back, their bodies are in 20270201600000 and 20261229410000. `private.spac
 go back before the column `extra_storage_gb` is dropped. `private.space_tariff_reference_lost` (body in 20261206141000) goes back before `private.billing_invoices` is dropped, and `transfer_ownership` calls
 `private.r2_space_ordinary_limit`: put `private.r2_space_limit` back in it before dropping that one.
 To stop new payments: `update private.billing_settings set enabled = false`. Money for invoices that
-exist is still processed; do not drop anything while an invoice is `open`, `processing` or `review`.
-To go back while no invoice exists: unschedule both jobs, drop the trigger and the new functions, re-run
+exist is still processed, and a plan bought ahead still begins; do not drop anything while an invoice is `open`, `processing` or `review`.
+To go back while no invoice exists: unschedule the three jobs, drop the triggers and the new functions, re-run
 `admin_record_tariff_payment` from 20270201600000 and `space_capacity_bytes` from 20270201700000, drop
 `tariff_payments_billing_idx` and the two columns, re-create `tariff_payments_once_idx` without its
-`where`, restore the two checks, drop the tables. After a real payment leave everything in place: the
+`where`, restore the two checks, drop the seat columns, drop the tables. After a real payment leave everything in place: the
 rows are the record of money.
 
 `20270225300000` adds two read-only views for analytics; `drop view public.analytics_billing_invoices,
