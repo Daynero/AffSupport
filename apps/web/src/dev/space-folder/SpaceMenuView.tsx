@@ -12,12 +12,26 @@ import {
   Trash2
 } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { Button, DropdownMenu, IconButton, type MenuEntry } from '../../components/ui/index';
+import { Badge, Button, DropdownMenu, IconButton, type MenuEntry } from '../../components/ui/index';
+import { useLingering } from './motion';
+import { countFiles } from './words';
 
 const icon = (Icon: typeof Settings) => (
   <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
 );
 const nothing = () => undefined;
+
+/** How many files are stuck: it grows in where it stands, and moves nothing around it. */
+function Count({ value }: { value: number }) {
+  const { shown, leaving } = useLingering(value || null);
+  return shown === null ? null : (
+    <span className="sf-count" data-leaving={leaving} aria-hidden="true">
+      <Badge color="error" variant="solid" size="xs">
+        {shown}
+      </Badge>
+    </span>
+  );
+}
 
 /**
  * The space's header with its menu, as the workspace draws them, plus the folder. The rows of
@@ -36,10 +50,15 @@ export function SpaceMenuView({
   open: boolean;
   onOpen: () => void;
   onClose: () => void;
-  /** Absent without the right. `onStatus` is there once the folder is switched on. */
-  folder?: { onOpen: () => void; onStatus?: () => void };
+  /**
+   * Absent without the right. `onStatus` is there once the folder is switched on; `stuck` counts
+   * the files that did not go up.
+   */
+  folder?: { onOpen: () => void; onStatus?: () => void; stuck: number };
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
+  const stuck = folder?.stuck ?? 0;
+  const said = stuck ? `, не надіслано ${countFiles(stuck)}` : '';
   const items: MenuEntry[] = [
     {
       id: 'settings',
@@ -62,7 +81,9 @@ export function SpaceMenuView({
           {
             id: 'folder-status',
             label: 'Папка на цьому комп’ютері',
+            ariaLabel: `Папка на цьому комп’ютері${said}`,
             icon: icon(HardDrive),
+            trailing: stuck ? <Count value={stuck} /> : undefined,
             onSelect: folder.onStatus
           } satisfies MenuEntry
         ]
@@ -109,19 +130,23 @@ export function SpaceMenuView({
         >
           Перейти до…
         </Button>
-        <Button
-          ref={trigger}
-          size="sm"
-          variant="outline"
-          color="neutral"
-          className="team-space-shell-pill"
-          aria-haspopup="menu"
-          aria-expanded={open}
-          trailing={<ChevronDown size={14} strokeWidth={ICON_STROKE} />}
-          onClick={open ? onClose : onOpen}
-        >
-          Простір
-        </Button>
+        <span className="sf-counted">
+          <Button
+            ref={trigger}
+            size="sm"
+            variant="outline"
+            color="neutral"
+            className="team-space-shell-pill"
+            aria-label={`Простір${said}`}
+            aria-haspopup="menu"
+            aria-expanded={open}
+            trailing={<ChevronDown size={14} strokeWidth={ICON_STROKE} />}
+            onClick={open ? onClose : onOpen}
+          >
+            Простір
+          </Button>
+          <Count value={stuck} />
+        </span>
         <DropdownMenu
           open={open}
           onClose={onClose}

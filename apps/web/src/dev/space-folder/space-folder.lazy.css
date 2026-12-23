@@ -35,14 +35,16 @@
 
   /* ── The window ───────────────────────────────────────────────────────────────────── */
 
-  /* Its top edge stays where it is while the window grows and shrinks under it. */
+  /* The tallest of its everyday states stands in the middle of the screen, and its top edge
+     stays there while the window grows and shrinks under it. */
   .ui-overlay:has(> .sf-dialog) {
+    --sf-top: max(var(--space-6), calc((100vh - 464px) / 2));
     align-items: start;
-    padding-top: 12vh;
+    padding-top: var(--sf-top);
   }
   .sf-dialog {
     --sf-shift: 0px;
-    max-height: calc(88vh - var(--space-6));
+    max-height: calc(100vh - var(--sf-top) - var(--space-6));
     transform: translateX(var(--sf-shift));
     transition: transform var(--motion-slow) var(--ease-in-out-curve);
     animation-name: sf-dialog-in;
@@ -511,32 +513,27 @@
     list-style: none;
   }
   .sf-problem {
-    display: grid;
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    min-height: calc(var(--control-height-lg) + var(--space-4));
     padding: var(--space-2) 0;
     border-top: 1px solid var(--color-neutral-border);
   }
-  .sf-problem > * {
-    grid-area: 1 / 1;
-    min-width: 0;
-    transition: opacity var(--motion-base) var(--ease-fade);
-  }
-  .sf-problem-said,
-  .sf-problem-edit {
-    display: flex;
-    gap: var(--space-3);
-    align-items: center;
-    justify-content: space-between;
-    min-height: var(--control-height-lg);
-  }
-  .sf-problem-said > .ui-button {
+  .sf-problem > :is(.ui-button, .ui-icon-button) {
     flex: none;
   }
-  .sf-problem-file {
+  .sf-problem-said {
     display: grid;
     flex: 1;
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;
     min-width: 0;
+    line-height: var(--leading-caption);
+  }
+  .sf-problem-who {
+    color: var(--color-neutral-text-muted);
+    font-size: var(--text-caption);
   }
   .sf-problem-why {
     display: flex;
@@ -548,17 +545,6 @@
   .sf-problem-why svg {
     width: 14px;
     height: 14px;
-  }
-  .sf-problem-edit .ui-input {
-    flex: 1;
-  }
-  .sf-problem-edit .ui-icon-button {
-    flex: none;
-  }
-  .sf-problem[data-editing='false'] .sf-problem-edit,
-  .sf-problem[data-editing='true'] .sf-problem-said {
-    opacity: 0;
-    pointer-events: none;
   }
   .sf-unsent {
     display: flex;
@@ -655,6 +641,11 @@
     min-height: var(--control-height-lg);
     padding-top: var(--space-3);
   }
+  /* One width for every answer: choosing another moves nothing. */
+  .sf-limit {
+    justify-content: space-between;
+    min-width: 152px;
+  }
   .sf-storage-whole .ui-switch {
     width: 100%;
   }
@@ -685,12 +676,40 @@
     margin-left: -14px;
   }
 
+  /* ── How many files are stuck ─────────────────────────────────────────────────────── */
+
+  .sf-counted {
+    position: relative;
+    display: inline-flex;
+  }
+  .sf-counted > .sf-count {
+    position: absolute;
+    top: -12px;
+    right: -10px;
+    pointer-events: none;
+  }
+  .sf-count {
+    display: inline-flex;
+    font-variant-numeric: tabular-nums;
+    transition:
+      opacity var(--motion-base) var(--ease-fade),
+      transform var(--motion-base) var(--ease-in-out-curve);
+    animation: sf-count-in var(--motion-slow) var(--ease-soft-out);
+  }
+  .sf-count[data-leaving='true'] {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  @keyframes sf-count-in {
+    from {
+      opacity: 0;
+      transform: scale(0.6);
+    }
+  }
+
   @media (max-width: 480px) {
     .ui-overlay:has(> .sf-dialog) {
-      padding-top: var(--space-6);
-    }
-    .sf-dialog {
-      max-height: calc(100vh - var(--space-6) * 2);
+      --sf-top: var(--space-6);
     }
     .sf-acts > .ui-button {
       flex: 1 1 auto;

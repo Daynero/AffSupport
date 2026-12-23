@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { Check, CircleAlert, CloudUpload } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { CircleAlert, CloudUpload, X } from 'lucide-react';
 import { ICON_STROKE } from '../../components/icons';
-import { Button, Collapse, FileName, IconButton, Input, Progress } from '../../components/ui/index';
+import { Button, Collapse, FileName, IconButton, Progress } from '../../components/ui/index';
 import { useLeaving } from './motion';
 
 export interface FolderFile {
@@ -9,74 +9,88 @@ export interface FolderFile {
   name: string;
   /** 0–1 on its way up; absent while the file waits or cannot go. */
   fraction?: number;
-  problem?: { reason: string; fix: 'rename' | 'space-storage'; suggestion?: string };
+  problem?: { reason: string; fix: 'space-storage' | 'show' | 'again' };
+}
+
+/** What happened to the folder and waits for the reader; the Mac's notification says the same. */
+export interface FolderEvent {
+  id: string;
+  text: string;
+  detail?: string;
+  action: { label: string };
 }
 
 export interface FolderFixes {
-  onRename: (id: string, name: string) => void;
+  /** Making room in the space is the owner's to do; everyone else is told whose. */
+  mayFree: boolean;
+  onAgain: (id: string) => void;
+  onShowFile: (id: string) => void;
   onSpaceStorage: () => void;
 }
 
+const FIX = { 'space-storage': 'Пам’ять простору', show: 'Показати у Finder', again: 'Повторити' };
+
+/** Rows that open and close by themselves as things come and go. */
+function Rows<T extends { id: string }>({
+  items,
+  label,
+  children
+}: {
+  items: readonly T[];
+  label: string;
+  children: (item: T) => ReactNode;
+}) {
+  const { items: drawn, leaving } = useLeaving(items, '--motion-slow');
+  return (
+    <ul className="sf-files" aria-label={label}>
+      {drawn.map(item => (
+        <li key={item.id}>
+          <Collapse open={!leaving.has(item.id)}>{children(item)}</Collapse>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** One file that could not go up: its name, why, and the one thing that helps. */
-function ProblemRow({ file, onRename, onSpaceStorage }: { file: FolderFile } & FolderFixes) {
-  const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(file.problem?.suggestion ?? file.name);
+function ProblemRow({
+  file,
+  mayFree,
+  onAgain,
+  onShowFile,
+  onSpaceStorage
+}: { file: FolderFile } & FolderFixes) {
   // Kept while the row leaves: the reason must not vanish before its line does.
   const [problem] = useState(file.problem);
-  const field = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (editing) field.current?.focus();
-  }, [editing]);
-  const save = () => {
-    const next = name.trim();
-    if (!next || next.includes('/')) return;
-    setEditing(false);
-    onRename(file.id, next);
-  };
+  if (!problem) return null;
+  const { fix, reason } = problem;
+  const others = fix === 'space-storage' && !mayFree;
   return (
-    <div className="sf-problem" data-editing={editing}>
-      <div className="sf-problem-said" inert={editing}>
-        <span className="sf-problem-file">
-          <FileName name={file.name} />
-          <span className="sf-problem-why">
-            <CircleAlert strokeWidth={ICON_STROKE} aria-hidden="true" />
-            {problem?.reason}
-          </span>
+    <div className="sf-problem">
+      <span className="sf-problem-said">
+        <FileName name={file.name} />
+        <span className="sf-problem-why">
+          <CircleAlert strokeWidth={ICON_STROKE} aria-hidden="true" />
+          {reason}
         </span>
+        {others && <span className="sf-problem-who">Місце звільняє власник або адміністратор</span>}
+      </span>
+      {!others && (
         <Button
           size="sm"
           variant="outline"
           color="neutral"
-          onClick={() => (problem?.fix === 'rename' ? setEditing(true) : onSpaceStorage())}
+          onClick={() =>
+            fix === 'again'
+              ? onAgain(file.id)
+              : fix === 'show'
+                ? onShowFile(file.id)
+                : onSpaceStorage()
+          }
         >
-          {problem?.fix === 'rename' ? 'Перейменувати' : 'Пам’ять простору'}
+          {FIX[fix]}
         </Button>
-      </div>
-      <form
-        className="sf-problem-edit"
-        inert={!editing}
-        onSubmit={event => {
-          event.preventDefault();
-          save();
-        }}
-        onKeyDown={event => {
-          if (event.key !== 'Escape') return;
-          // Escape leaves the field, not the window around it.
-          event.stopPropagation();
-          setEditing(false);
-        }}
-      >
-        <Input
-          ref={field}
-          aria-label="Нова назва"
-          value={name}
-          invalid={name.includes('/')}
-          onChange={event => setName(event.target.value)}
-        />
-        <IconButton label="Зберегти назву" title="" type="submit" color="primary" variant="solid">
-          <Check strokeWidth={ICON_STROKE} />
-        </IconButton>
-      </form>
+      )}
     </div>
   );
 }
@@ -85,45 +99,67 @@ export function SpaceFolderProblems({
   files,
   ...fixes
 }: { files: readonly FolderFile[] } & FolderFixes) {
-  const { items, leaving } = useLeaving(files, '--motion-slow');
   return (
-    <ul className="sf-files" aria-label="Не надіслано">
-      {items.map(file => (
-        <li key={file.id}>
-          <Collapse open={!leaving.has(file.id)}>
-            <ProblemRow file={file} {...fixes} />
-          </Collapse>
-        </li>
-      ))}
-    </ul>
+    <Rows items={files} label="Не надіслано">
+      {file => <ProblemRow file={file} {...fixes} />}
+    </Rows>
+  );
+}
+
+/** The same events the notifications tell of, for a reader who saw none of them. */
+export function SpaceFolderEvents({
+  events,
+  onEvent,
+  onEventClose
+}: {
+  events: readonly FolderEvent[];
+  onEvent: (id: string) => void;
+  onEventClose: (id: string) => void;
+}) {
+  return (
+    <Rows items={events} label="Події">
+      {event => (
+        <div className="sf-problem">
+          <span className="sf-problem-said">
+            <span>{event.text}</span>
+            {event.detail && (
+              <span className="sf-problem-who">
+                <FileName name={event.detail} />
+              </span>
+            )}
+          </span>
+          <Button size="sm" variant="outline" color="neutral" onClick={() => onEvent(event.id)}>
+            {event.action.label}
+          </Button>
+          <IconButton label="Прибрати" title="" size="sm" onClick={() => onEventClose(event.id)}>
+            <X size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          </IconButton>
+        </div>
+      )}
+    </Rows>
   );
 }
 
 /** What has not reached the space yet, before the folder is switched off. */
 export function UnsentFiles({ files }: { files: readonly FolderFile[] }) {
-  const { items, leaving } = useLeaving(files, '--motion-slow');
   return (
-    <ul className="sf-files" aria-label="Ще не надіслано">
-      {items.map(file => (
-        <li key={file.id}>
-          <Collapse open={!leaving.has(file.id)}>
-            <div className="sf-unsent">
-              <FileName name={file.name} />
-              {file.problem ? (
-                <CircleAlert
-                  className="is-stopped"
-                  strokeWidth={ICON_STROKE}
-                  aria-label={file.problem.reason}
-                />
-              ) : file.fraction ? (
-                <Progress circular size="sm" value={file.fraction * 100} label="Надсилається" />
-              ) : (
-                <CloudUpload strokeWidth={ICON_STROKE} aria-label="Чекає" />
-              )}
-            </div>
-          </Collapse>
-        </li>
-      ))}
-    </ul>
+    <Rows items={files} label="Ще не надіслано">
+      {file => (
+        <div className="sf-unsent">
+          <FileName name={file.name} />
+          {file.problem ? (
+            <CircleAlert
+              className="is-stopped"
+              strokeWidth={ICON_STROKE}
+              aria-label={file.problem.reason}
+            />
+          ) : file.fraction ? (
+            <Progress circular size="sm" value={file.fraction * 100} label="Надсилається" />
+          ) : (
+            <CloudUpload strokeWidth={ICON_STROKE} aria-label="Чекає" />
+          )}
+        </div>
+      )}
+    </Rows>
   );
 }

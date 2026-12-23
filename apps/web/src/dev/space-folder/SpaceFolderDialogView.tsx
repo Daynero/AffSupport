@@ -1,4 +1,4 @@
-import { ArrowLeft, CircleAlert, CircleCheck, PlugZap, X } from 'lucide-react';
+import { ArrowLeft, CircleAlert, CircleCheck, CreditCard, PlugZap, WifiOff, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import {
@@ -12,8 +12,10 @@ import {
 } from '../../components/ui/index';
 import { EnableArt, FolderArt } from './FolderArt';
 import {
+  SpaceFolderEvents,
   SpaceFolderProblems,
   UnsentFiles,
+  type FolderEvent,
   type FolderFile,
   type FolderFixes
 } from './SpaceFolderProblems';
@@ -23,7 +25,7 @@ import {
   type FolderStorageActs
 } from './SpaceFolderStorage';
 import { Swap } from './Swap';
-import { countFiles, gb, whole } from './words';
+import { countFiles, gb, plural, whole } from './words';
 
 export interface SpaceFolderStatus {
   /** `leave` asks what to do with files on their way; `waiting` lets them finish first. */
@@ -37,6 +39,9 @@ export interface SpaceFolderStatus {
   storage: FolderStorage;
   /** Downloads wait until the computer is plugged in. */
   power: boolean;
+  /** Nothing goes up: there is no network, or the plan has run out. */
+  stopped: 'offline' | 'plan' | null;
+  events: readonly FolderEvent[];
 }
 
 export interface SpaceFolderDialogViewProps extends FolderFixes, FolderStorageActs {
@@ -54,6 +59,8 @@ export interface SpaceFolderDialogViewProps extends FolderFixes, FolderStorageAc
   onWait: () => void;
   onSetAside: () => void;
   onBack: () => void;
+  onEvent: (id: string) => void;
+  onEventClose: (id: string) => void;
 }
 
 const glyph = { size: ICON_SIZE, strokeWidth: ICON_STROKE, 'aria-hidden': true } as const;
@@ -88,7 +95,7 @@ function steps({ phase, step, listed, total }: SpaceFolderStatus): {
 
 /** The one line that says how the folder is doing. */
 function headline(status: SpaceFolderStatus): { id: string; icon: ReactNode; text: string } | null {
-  const { phase, unsent, storage } = status;
+  const { phase, unsent, storage, stopped } = status;
   const moving = unsent.filter(file => !file.problem);
   const ring = (fraction: number) => (
     <Progress circular decorative size="md" value={Math.max(4, fraction * 100)} />
@@ -100,6 +107,18 @@ function headline(status: SpaceFolderStatus): { id: string; icon: ReactNode; tex
     text: `Надсилається ${countFiles(moving.length)}`
   };
   if (phase === 'leaving') return { id: 'leaving', icon: ring(0.3), text: 'Вимикаємо папку' };
+  if (stopped && (phase === 'on' || phase === 'waiting')) {
+    const count = moving.length;
+    const why = stopped === 'offline' ? 'Немає мережі' : 'Тариф скінчився';
+    const Icon = stopped === 'offline' ? WifiOff : CreditCard;
+    return {
+      id: stopped,
+      icon: <Icon {...glyph} data-tone="warning" />,
+      text: count
+        ? `${why}, ${countFiles(count)} ${plural(count, 'чекає', 'чекають', 'чекають')}`
+        : why
+    };
+  }
   if (phase === 'waiting') return sending;
   if (phase === 'leave')
     return {
@@ -124,9 +143,9 @@ function headline(status: SpaceFolderStatus): { id: string; icon: ReactNode; tex
           text: `Завантажується ${gb(storage.used)} з ${gb(storage.space)} ГБ`
         };
   return {
-    id: 'saved',
+    id: 'sent',
     icon: <CircleCheck {...glyph} data-tone="success" />,
-    text: 'Усе збережено'
+    text: 'Усе надіслано'
   };
 }
 
@@ -148,7 +167,11 @@ export function SpaceFolderDialogView({
   onWait,
   onSetAside,
   onBack,
-  onRename,
+  onEvent,
+  onEventClose,
+  mayFree,
+  onAgain,
+  onShowFile,
   onSpaceStorage,
   ...storageActs
 }: SpaceFolderDialogViewProps) {
@@ -237,8 +260,15 @@ export function SpaceFolderDialogView({
           <div className="sf-on">
             <SpaceFolderProblems
               files={problems}
-              onRename={onRename}
+              mayFree={mayFree}
+              onAgain={onAgain}
+              onShowFile={onShowFile}
               onSpaceStorage={onSpaceStorage}
+            />
+            <SpaceFolderEvents
+              events={status.events}
+              onEvent={onEvent}
+              onEventClose={onEventClose}
             />
             <SpaceFolderStorage storage={status.storage} {...storageActs} />
             <div className="sf-acts">
@@ -266,7 +296,7 @@ export function SpaceFolderDialogView({
                 color={moving ? 'neutral' : 'primary'}
                 onClick={onSetAside}
               >
-                Вимкнути й відкласти файли
+                Вимкнути, файли лишити на Mac
               </Button>
               {moving && (
                 <Button loading={phase === 'waiting'} onClick={onWait}>

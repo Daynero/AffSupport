@@ -1,5 +1,8 @@
-import type { CSSProperties } from 'react';
-import { Alert, Button, Collapse, SegmentedControl, Switch } from '../../components/ui/index';
+import { ChevronDown } from 'lucide-react';
+import { useRef, useState, type CSSProperties } from 'react';
+import { ICON_STROKE } from '../../components/icons';
+import { Alert, Button, Collapse, DropdownMenu, Switch } from '../../components/ui/index';
+import { Swap } from './Swap';
 import { gb } from './words';
 
 export type FolderLimit = 'auto' | '10' | '50' | '100' | '200';
@@ -26,11 +29,57 @@ export interface FolderStorageActs {
 
 const LIMITS: ReadonlyArray<{ value: FolderLimit; label: string }> = [
   { value: 'auto', label: 'Автоматично' },
-  { value: '10', label: '10' },
-  { value: '50', label: '50' },
-  { value: '100', label: '100' },
+  { value: '10', label: '10 ГБ' },
+  { value: '50', label: '50 ГБ' },
+  { value: '100', label: '100 ГБ' },
   { value: '200', label: '200 ГБ' }
 ];
+
+/** «Межа · Автоматично»: one row; the other answers are behind the press. */
+function LimitRow({
+  limit,
+  onLimit
+}: {
+  limit: FolderLimit;
+  onLimit: (limit: FolderLimit) => void;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const now = LIMITS.find(item => item.value === limit)?.label;
+  return (
+    <div className="sf-storage-row">
+      <span>Межа</span>
+      <Button
+        ref={trigger}
+        size="sm"
+        variant="outline"
+        color="neutral"
+        className="sf-limit"
+        aria-label={`Межа: ${now}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        trailing={<ChevronDown size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+        onClick={() => setOpen(!open)}
+      >
+        <Swap value={limit}>{now}</Swap>
+      </Button>
+      <DropdownMenu
+        open={open}
+        onClose={() => setOpen(false)}
+        anchor={trigger}
+        label="Межа місця на цьому комп’ютері"
+        placement="bottom-end"
+        selection="single"
+        items={LIMITS.map(({ value, label }) => ({
+          id: value,
+          label,
+          checked: value === limit,
+          onSelect: () => onLimit(value)
+        }))}
+      />
+    </div>
+  );
+}
 
 /** Room on this computer: what is taken, the limit, and the whole space kept at hand. */
 export function SpaceFolderStorage({
@@ -60,27 +109,18 @@ export function SpaceFolderStorage({
       <div
         className="sf-meter"
         role="img"
-        aria-label={`Займає ${gb(used)} ГБ, з них закріплено ${gb(kept)} ГБ`}
+        aria-label={`Займає ${gb(used)} ГБ, з них зберігається ${gb(kept)} ГБ`}
         style={{ '--sf-used': share(used), '--sf-kept': share(kept) } as CSSProperties}
       >
         <span className="sf-meter-used" />
         <span className="sf-meter-kept" />
       </div>
       <div className="sf-storage-legend">
-        <span data-mark="kept">Закріплено {gb(kept)} ГБ</span>
+        <span data-mark="kept">Зберігається {gb(kept)} ГБ</span>
         <span>Вільно {gb(free)} ГБ</span>
       </div>
       <Collapse open={!storage.whole}>
-        <div className="sf-storage-row">
-          <span>Межа</span>
-          <SegmentedControl
-            size="sm"
-            label="Межа місця на цьому комп’ютері"
-            value={limit}
-            options={LIMITS}
-            onChange={onLimit}
-          />
-        </div>
+        <LimitRow limit={limit} onLimit={onLimit} />
       </Collapse>
       <div className="sf-storage-row sf-storage-whole">
         <Switch
