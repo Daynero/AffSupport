@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import React, { useState } from 'react';
+import React, { StrictMode, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Modal } from '../apps/web/src/components/ui/Overlay';
@@ -18,6 +18,12 @@ function Harness({ initiallyOpen = true }: { initiallyOpen?: boolean }) {
   );
 }
 
+/** The copy goes up in a microtask, once the surface has really left. */
+async function press(name: string) {
+  fireEvent.click(screen.getByText(name));
+  await act(async () => Promise.resolve());
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   // jsdom has no Web Animations; a real browser does, and only there is the
@@ -34,10 +40,10 @@ afterEach(() => {
 });
 
 describe('leaving overlays (058, FR-019)', () => {
-  it('leaves an inert copy in a closed dialog’s place that plays out and removes itself', () => {
+  it('leaves an inert copy in a closed dialog’s place that plays out and removes itself', async () => {
     render(<Harness />);
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Draft' } });
-    fireEvent.click(screen.getByText('toggle'));
+    await press('toggle');
 
     expect(screen.queryByRole('dialog')).toBeNull();
     const ghost = document.body.querySelector<HTMLElement>('.ui-overlay.is-closing');
@@ -56,32 +62,46 @@ describe('leaving overlays (058, FR-019)', () => {
     expect(document.body.querySelector('.ui-overlay.is-closing')).toBeNull();
   });
 
-  it('removes the copy as soon as its own animation ends', () => {
+  it('removes the copy as soon as its own animation ends', async () => {
     render(<Harness />);
-    fireEvent.click(screen.getByText('toggle'));
+    await press('toggle');
     const ghost = document.body.querySelector<HTMLElement>('.ui-overlay.is-closing')!;
     fireEvent.animationEnd(ghost);
     expect(document.body.querySelector('.ui-overlay.is-closing')).toBeNull();
   });
 
-  it('leaves at once under reduced motion', () => {
+  it('lays no closing copy over a window that is only opening', async () => {
+    // StrictMode, which the beta runs, detaches every ref once right after mounting.
+    render(
+      <StrictMode>
+        <Harness initiallyOpen={false} />
+      </StrictMode>
+    );
+    await press('toggle');
+    expect(screen.queryByRole('dialog')).not.toBeNull();
+    expect(document.body.querySelector('.is-closing')).toBeNull();
+    await press('toggle');
+    expect(document.body.querySelectorAll('.ui-overlay.is-closing')).toHaveLength(1);
+  });
+
+  it('leaves at once under reduced motion', async () => {
     vi.stubGlobal(
       'matchMedia',
       vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
     );
     render(<Harness />);
-    fireEvent.click(screen.getByText('toggle'));
+    await press('toggle');
     expect(document.body.querySelector('.is-closing')).toBeNull();
   });
 
-  it('makes no copy in an engine that cannot animate it', () => {
+  it('makes no copy in an engine that cannot animate it', async () => {
     Reflect.deleteProperty(document, 'getAnimations');
     render(<Harness />);
-    fireEvent.click(screen.getByText('toggle'));
+    await press('toggle');
     expect(document.body.querySelector('.is-closing')).toBeNull();
   });
 
-  it('does not copy a surface that holds media', () => {
+  it('does not copy a surface that holds media', async () => {
     function WithVideo() {
       const [open, setOpen] = useState(true);
       return (
@@ -96,7 +116,7 @@ describe('leaving overlays (058, FR-019)', () => {
       );
     }
     render(<WithVideo />);
-    fireEvent.click(screen.getByText('close'));
+    await press('close');
     expect(document.body.querySelector('.is-closing')).toBeNull();
   });
 });

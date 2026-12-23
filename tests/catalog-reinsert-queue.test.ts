@@ -445,6 +445,21 @@ describe('review fixes', () => {
     expect(queue.snapshot().blocked.has(VIDEO_A)).toBe(false);
   });
 
+  it('asks again about a video that waits, until nothing holds it (note I, 2026-12-22)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const free = { ...accepted(false), candidate: null };
+    const read = vi
+      .spyOn(catalogReinsertApi, 'read')
+      .mockResolvedValueOnce([{ ...free, blocker: 'creating' }])
+      .mockResolvedValue([free]);
+    await queue.refresh([VIDEO_A]);
+    expect(queue.snapshot().videos.get(VIDEO_A)?.blocker).toBe('creating');
+    await vi.advanceTimersByTimeAsync(REINSERT_POLL_MS);
+    expect(queue.snapshot().videos.get(VIDEO_A)?.blocker).toBeNull();
+    await vi.advanceTimersByTimeAsync(REINSERT_POLL_MAX_MS * 3);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
   it('C9: the poll slows down to its most, waits while the page is hidden, and stops after a while', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     vi.spyOn(teamApi, 'requestCatalogUpdateCommand').mockImplementation(async (_t, _a, input) =>

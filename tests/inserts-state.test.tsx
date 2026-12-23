@@ -29,6 +29,7 @@ import {
 } from '../apps/web/src/studio/project/useProject';
 import { reportAgentLinked } from '../apps/web/src/api/agent-link';
 import { MemoryStudioDatabase, replaceStudioDatabase } from '../apps/web/src/studio/store/db';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
 
 const mocks = vi.hoisted(() => {
   const content = new Map<string, string>();
@@ -250,6 +251,9 @@ const blueprint: ProjectBlueprint<Data> = {
   video: data => data.video,
   summary: () => ({ cover: null, variations: 1, durationMs: null, ready: [] })
 };
+
+// A person with a paid space, who is shown чарунки.
+beforeEach(() => primeCellsVisible(true));
 
 describe('useProject', () => {
   // One store for the screen, as the page has: a new one at every draw would reopen the project.

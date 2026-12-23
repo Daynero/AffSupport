@@ -12,6 +12,7 @@ import {
   resetFoundMemory
 } from '../apps/web/src/inserts/reinsert/foundMemory';
 import { setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
 
 /*
  * The search for the old inserts as a machine of states, with the Soty app and the paid step
@@ -111,6 +112,9 @@ afterEach(() => {
   resetFoundMemory();
   for (const mock of [mocks.scan, mocks.invoke, mocks.download]) mock.mockReset();
 });
+
+// A person with a paid space, who is shown чарунки.
+beforeEach(() => primeCellsVisible(true));
 
 describe('finding the old inserts', () => {
   it('says what the button costs once the video and the app are there', () => {
