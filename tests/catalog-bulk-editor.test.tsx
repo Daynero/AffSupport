@@ -713,3 +713,92 @@ describe('how many products, for several catalogs at once', () => {
     expect(row.textContent).toContain('On');
   });
 });
+
+it('says a bulk save that never arrived is not saved and sends the same version again', async () => {
+  let stored = profile('A');
+  let offline = true;
+  const save = vi.fn(async (_id: string, version: number, patch: CatalogUpdateProfilePatch) => {
+    if (offline) throw new TypeError('offline');
+    stored = { ...stored, ...patch, version: version + 1 };
+    return stored;
+  });
+  render(
+    <CatalogBulkEditor
+      items={items.slice(0, 1)}
+      save={save}
+      read={async () => ({ profile: stored, interval: null })}
+      onSaved={() => {}}
+      onClose={() => {}}
+    />
+  );
+  await choose('Replace video', 'Turn on');
+  await userEvent.click(screen.getByRole('button', { name: /^Save for/ }));
+  const retry = await screen.findByRole('button', { name: 'Retry' });
+  expect(screen.getByRole('alert').textContent).toContain('Catalog A: Not saved');
+  expect(screen.queryByRole('button', { name: 'Check current settings' })).toBeNull();
+  offline = false;
+  await userEvent.click(retry);
+  await screen.findByText('Saved 1 catalogs');
+  expect(save.mock.calls).toEqual([
+    ['A', 1, { restitch: true }],
+    ['A', 1, { restitch: true }]
+  ]);
+});
+
+it('checks an unknown bulk save by itself when the connection is back', async () => {
+  const save = vi.fn().mockRejectedValue(new TypeError('offline'));
+  const read = vi
+    .fn()
+    .mockRejectedValueOnce(new TypeError('offline'))
+    .mockResolvedValue({ profile: profile('A'), interval: null });
+  render(
+    <CatalogBulkEditor
+      items={items.slice(0, 1)}
+      save={save}
+      read={read}
+      onSaved={() => {}}
+      onClose={() => {}}
+    />
+  );
+  await choose('Replace video', 'Turn on');
+  await userEvent.click(screen.getByRole('button', { name: /^Save for/ }));
+  await screen.findByRole('button', { name: 'Check current settings' });
+  await act(async () => {
+    window.dispatchEvent(new Event('online'));
+  });
+  expect(await screen.findByRole('button', { name: 'Retry' })).toBeTruthy();
+  expect(save).toHaveBeenCalledTimes(1);
+});
+
+it('names both switches the server turned off and gives both back', async () => {
+  const on = { ...profile('A'), restitch: true, growProducts: true };
+  let stored: CatalogUpdateProfile = on;
+  const save = vi.fn(async (_id: string, version: number, patch: CatalogUpdateProfilePatch) => {
+    stored = { ...stored, ...patch, version: version + 1 };
+    // R2, several videos: products are added only with a new video.
+    if (stored.restitch === false) stored = { ...stored, growProducts: false };
+    return stored;
+  });
+  const onReceipts = vi.fn();
+  render(
+    <CatalogBulkEditor
+      items={[{ ...items[0]!, profile: on }]}
+      save={save}
+      read={async () => ({ profile: stored, interval: null })}
+      onSaved={() => {}}
+      onClose={() => {}}
+      onReceipts={onReceipts}
+    />
+  );
+  await choose('Replace video', 'Turn off');
+  await userEvent.click(screen.getByRole('button', { name: /^Save for/ }));
+  expect(await screen.findByText('Saved 1 catalogs · 1–5 new products: Off')).toBeTruthy();
+  expect(onReceipts).toHaveBeenLastCalledWith([
+    expect.objectContaining({ catalogId: 'A', patch: { restitch: false } })
+  ]);
+  await userEvent.click(screen.getByRole('button', { name: 'Undo saved changes' }));
+  await screen.findByText('Settings restored: 1');
+  expect(save).toHaveBeenLastCalledWith('A', 2, { restitch: true, growProducts: true });
+  expect(stored).toMatchObject({ restitch: true, growProducts: true });
+  expect(onReceipts).toHaveBeenLastCalledWith([]);
+});

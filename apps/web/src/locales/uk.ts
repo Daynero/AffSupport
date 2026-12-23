@@ -3305,6 +3305,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogContentDoneLink: 'Посилання замінено',
   catalogContentReverted: 'Повернуто',
   catalogContentRevert: 'Повернути',
+  catalogContentResume: 'Продовжити',
   catalogContentRetrySkipped: 'Повторити для пропущених',
   catalogContentPickVideo: 'Обрати',
   catalogContentHistory: 'Зміни вмісту',
@@ -3493,6 +3494,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogIconsClearRecent: 'Очистити список',
   catalogIconsRecent: 'Останні зміни',
   catalogIconsUndoInvalid: 'Після цього налаштування змінилися. Відредагуйте поточний стан.',
+  catalogIconsNotSaved: 'Не збережено',
   catalogIconsUnknown: 'Результат збереження невідомий. Перевірте поточні налаштування.',
   catalogIconsConflict:
     'Налаштування змінилися в іншому місці. Показано поточний стан; за потреби застосуйте зміну повторно.',

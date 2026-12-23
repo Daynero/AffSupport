@@ -10,7 +10,7 @@ import { withReadDeadline } from '../readCoordinator';
 import { beginCatalogUiFlow, type CatalogUiFlow, type CatalogUiFailure } from './analytics';
 import { profilePatchMatches } from './profilePatchMatches';
 import { saveCatalogProfile } from './saveCatalogProfile';
-import type { CatalogSnapshot } from './useCatalogInlineChanges';
+import { switchedAlong, type CatalogSnapshot } from './useCatalogInlineChanges';
 
 export interface CatalogBulkUndoReceipt {
   catalogId: string;
@@ -21,13 +21,13 @@ export interface CatalogBulkUndoReceipt {
 }
 
 type Result = {
-  phase: 'working' | 'restored' | 'conflict' | 'unknown' | 'failed';
+  phase: 'working' | 'restored' | 'conflict' | 'unknown' | 'failed' | 'not_saved';
   error?: unknown;
 };
 const keyFor = (receipt: CatalogBulkUndoReceipt) =>
   `${receipt.catalogId}:${receipt.after.profile.version}`;
 
-/** Restore only fields this batch changed; frequency and its calendar form one setting. */
+/** Restore only fields this batch changed, with those the server switched along; frequency and its calendar form one setting. */
 function restorePatch(
   receipt: CatalogBulkUndoReceipt,
   legacyImages = true
@@ -47,6 +47,12 @@ function restorePatch(
   ] as const)
     if ((legacyImages || key !== 'refreshImages') && receipt.patch[key] !== undefined)
       patch[key] = receipt.before.profile[key];
+  for (const { field, before } of switchedAlong(
+    receipt.before,
+    receipt.after,
+    Object.keys(receipt.patch)
+  ))
+    if (legacyImages || field !== 'refreshImages') Object.assign(patch, { [field]: before });
   if (receipt.patch.updateInterval !== undefined || receipt.patch.schedule !== undefined) {
     patch.updateInterval = receipt.before.interval;
     patch.schedule = receipt.before.profile.schedule ?? null;
@@ -54,19 +60,7 @@ function restorePatch(
   return patch;
 }
 
-/** A verified per-item inverse, never a replay of an uncertain write. */
-export function CatalogBulkUndo({
-  receipts,
-  allowedIds,
-  read,
-  save,
-  disabled,
-  parentFlowId,
-  onStart,
-  onConfirmed,
-  onSaved,
-  onActivityChange
-}: {
+export interface CatalogBulkUndoProps {
   receipts: CatalogBulkUndoReceipt[];
   allowedIds: string[];
   read: (id: string, options?: { signal?: AbortSignal }) => Promise<CatalogSnapshot>;
@@ -76,12 +70,29 @@ export function CatalogBulkUndo({
     patch: CatalogUpdateProfilePatch
   ) => Promise<CatalogUpdateProfile>;
   disabled: boolean;
+  /** One line, for a strip: what failed is said beside the button, not in a list under it. */
+  inline?: boolean;
   parentFlowId?: string;
   onStart: () => void;
   onConfirmed: (receipt: CatalogBulkUndoReceipt) => void;
   onSaved: () => void;
   onActivityChange: (activity: { pending: boolean; uncertain: boolean }) => void;
-}) {
+}
+
+/** A verified per-item inverse, never a replay of an uncertain write. */
+export function CatalogBulkUndo({
+  receipts,
+  allowedIds,
+  read,
+  save,
+  disabled,
+  inline = false,
+  parentFlowId,
+  onStart,
+  onConfirmed,
+  onSaved,
+  onActivityChange
+}: CatalogBulkUndoProps) {
   const legacyImages = useLegacyCatalogImageSettings();
   const { t } = useI18n();
   const mounted = useRef(true);
@@ -202,7 +213,7 @@ export function CatalogBulkUndo({
               } else {
                 unknownBases.current.delete(key);
                 result = {
-                  phase: outcome.kind === 'conflict' ? 'conflict' : 'failed',
+                  phase: outcome.kind === 'rejected' ? 'failed' : outcome.kind,
                   error: outcome.error
                 };
                 flow.stage(
@@ -252,10 +263,38 @@ export function CatalogBulkUndo({
     }
   };
 
+  // Back online: what could not be read back is read by itself. Nothing is written by it.
+  const check = useRef(() => {});
+  check.current = () => {
+    if (unknown) void apply();
+  };
+  useEffect(() => {
+    const online = () => check.current();
+    window.addEventListener('online', online);
+    return () => window.removeEventListener('online', online);
+  }, []);
+
+  const notSaved = candidates.some(receipt => results[keyFor(receipt)]?.phase === 'not_saved');
   const restored = visible.filter(receipt => results[keyFor(receipt)]?.phase === 'restored').length;
   const observed = visible.filter(receipt => results[keyFor(receipt)]);
+  const resultText = (result: Result) =>
+    result.phase === 'restored'
+      ? t('catalogUpdaterBulkResultRestored')
+      : result.phase === 'conflict'
+        ? t('catalogIconsUndoInvalid')
+        : result.phase === 'unknown'
+          ? t('catalogIconsUnknown')
+          : result.phase === 'not_saved'
+            ? t('catalogIconsNotSaved')
+            : result.phase === 'working'
+              ? t('catalogUpdaterBulkRestoring')
+              : teamErrorMessageFor(result.error, t);
+  const failed = observed
+    .filter(receipt => ['conflict', 'failed'].includes(results[keyFor(receipt)]!.phase))
+    .map(receipt => `${receipt.name}: ${resultText(results[keyFor(receipt)]!)}`)
+    .join(' · ');
   return (
-    <div className="grid gap-2">
+    <div className={inline ? 'flex min-w-0 items-center gap-2' : 'grid gap-2'}>
       {candidates.length > 0 && (
         <Button
           type="button"
@@ -264,11 +303,23 @@ export function CatalogBulkUndo({
           disabled={disabled || pending}
           onClick={() => void apply()}
         >
-          {t(unknown ? 'catalogIconsCheck' : 'catalogUpdaterBulkUndo')}
+          {t(
+            unknown
+              ? 'catalogIconsCheck'
+              : notSaved
+                ? 'catalogUpdaterRetry'
+                : 'catalogUpdaterBulkUndo'
+          )}
         </Button>
       )}
+      {notSaved && <p role="alert">{t('catalogIconsNotSaved')}</p>}
       {restored > 0 && <p role="status">{t('catalogUpdaterBulkRestored', { count: restored })}</p>}
-      {observed.length > 0 && (
+      {inline && failed && (
+        <span className="truncate" role="alert" title={failed}>
+          {failed}
+        </span>
+      )}
+      {!inline && observed.length > 0 && (
         <details>
           <summary>{t('catalogUpdaterBulkUndoResults', { count: observed.length })}</summary>
           <ul>
@@ -276,16 +327,7 @@ export function CatalogBulkUndo({
               const result = results[keyFor(receipt)]!;
               return (
                 <li key={keyFor(receipt)}>
-                  <strong>{receipt.name}</strong>:{' '}
-                  {result.phase === 'restored'
-                    ? t('catalogUpdaterBulkResultRestored')
-                    : result.phase === 'conflict'
-                      ? t('catalogIconsUndoInvalid')
-                      : result.phase === 'unknown'
-                        ? t('catalogIconsUnknown')
-                        : result.phase === 'working'
-                          ? t('catalogUpdaterBulkRestoring')
-                          : teamErrorMessageFor(result.error, t)}
+                  <strong>{receipt.name}</strong>: {resultText(result)}
                 </li>
               );
             })}

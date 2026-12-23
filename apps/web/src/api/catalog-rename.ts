@@ -18,10 +18,13 @@ export interface CatalogRenameRead {
 export interface CatalogRenameClient {
   context(input: CatalogRenameRead, signal?: AbortSignal): Promise<CatalogRenameContext>;
   submit(input: CatalogRenameRequest, signal?: AbortSignal): Promise<CatalogRenameReceipt>;
+  /** `newName` is what the request asked for, while the page that sent it still knows. */
   status(
-    input: CatalogRenameRead & { requestKey: string },
+    input: CatalogRenameRead & { requestKey: string; newName?: string },
     signal?: AbortSignal
   ): Promise<CatalogRenameReceipt | null>;
+  /** The server keeps no record of a request: only the name itself says whether it arrived. */
+  readonly settlesByName?: boolean;
 }
 function capture(expectedActorId: string) {
   const epoch = privateCacheEpoch();
@@ -73,7 +76,7 @@ export const catalogRenameApi: CatalogRenameClient = {
     current();
     return matchingCatalogRenameReceipt(result, command);
   },
-  async status(input, signal) {
+  async status({ newName: _, ...input }, signal) {
     const current = capture(input.expectedActorId);
     const result = await invokeTeamFunction(
       'drive-ops/catalogs/rename-status',
@@ -122,10 +125,21 @@ export const r2CatalogRenameApi: CatalogRenameClient = {
       errorCode: null
     };
   },
-  // The mutation is one request: a fence left by a closed tab settles on the
-  // name the server holds now.
-  async status(input, signal) {
+  settlesByName: true,
+  // The mutation is one request: a fence settles on the name the server holds now. When that is
+  // not the name asked for, the request never arrived, and saying «renamed» would be a lie.
+  async status({ newName, ...input }, signal) {
     const context = await catalogRenameApi.context(input, signal);
+    if (newName !== undefined && context.currentName !== newName.normalize('NFC'))
+      return {
+        teamId: input.teamId,
+        materialId: input.materialId,
+        requestKey: input.requestKey,
+        operationId: null,
+        state: 'failed',
+        currentName: null,
+        errorCode: 'NOT_FOUND'
+      };
     return {
       teamId: input.teamId,
       materialId: input.materialId,

@@ -29,7 +29,18 @@ export interface InlineChangeState {
   phase: 'pending' | 'saved' | 'error' | 'unknown' | 'conflict';
   field: CatalogField;
   intended: Value;
+  /** `NOT_SAVED`: the write never arrived; anything else is the server's own code. */
   code?: string;
+  /** What was asked of the same catalog meanwhile: written next, one after another. */
+  queued?: Partial<Record<CatalogField, Value>>;
+  /** The change was an undo: a retry goes back the same way. */
+  undoing?: boolean;
+}
+/** A setting the server switched along with the asked one (091: videos off, new products off). */
+export interface CatalogSettingAlong {
+  field: CatalogField;
+  before: boolean;
+  after: boolean;
 }
 export interface CatalogUndo {
   catalogId: string;
@@ -37,9 +48,29 @@ export interface CatalogUndo {
   before: Value;
   after: Value;
   version: number;
+  along?: CatalogSettingAlong[];
   invalid?: boolean;
 }
-const readValue = (snapshot: CatalogSnapshot, field: CatalogField): Value =>
+interface SaveResult {
+  confirmed: boolean;
+  error?: unknown;
+}
+interface WaitingChange {
+  field: CatalogField;
+  value: Value;
+  done: ((result: SaveResult) => void)[];
+}
+const SWITCHES = [
+  'restitch',
+  'refreshImages',
+  'refreshTexts',
+  'growProducts',
+  'changeIds',
+  'randomLinkVariation'
+] as const;
+/** A schedule and its interval are one choice: the later one replaces the earlier. */
+const slotOf = (field: CatalogField) => (field === 'schedule' ? 'updateInterval' : field);
+export const readValue = (snapshot: CatalogSnapshot, field: CatalogField): Value =>
   field === 'schedule'
     ? { interval: snapshot.interval, schedule: snapshot.profile.schedule ?? null }
     : field === 'videoVariantCount'
@@ -58,6 +89,18 @@ const equal = (a: Value, b: Value) =>
       a.schedule?.weekday === b.schedule?.weekday &&
       a.schedule?.timeZone === b.schedule?.timeZone
     : a === b;
+
+/** The switches that differ between two versions, besides the ones that were asked for. */
+export const switchedAlong = (
+  before: CatalogSnapshot,
+  after: CatalogSnapshot,
+  asked: readonly string[]
+): CatalogSettingAlong[] =>
+  SWITCHES.flatMap(field => {
+    const was = readValue(before, field) === true;
+    const is = readValue(after, field) === true;
+    return was === is || asked.includes(field) ? [] : [{ field, before: was, after: is }];
+  });
 
 /** One writer shared by the row and detail surface. No retry until an uncertain write is read back. */
 export function useCatalogInlineChanges({
@@ -87,11 +130,18 @@ export function useCatalogInlineChanges({
         patch: CatalogUpdateProfilePatch;
         field: CatalogField;
         value: Value;
-        before: Value;
         isUndo: boolean;
       }
     >()
   );
+  /** Changes asked for while the catalog's previous one is being written (one write a version). */
+  const waiting = useRef(new Map<string, WaitingChange[]>());
+  const dropWaiting = () => {
+    const error = new DOMException('Catalog scope changed', 'AbortError');
+    const dropped = [...waiting.current.values()].flat();
+    waiting.current.clear();
+    for (const item of dropped) item.done.forEach(done => done({ confirmed: false, error }));
+  };
   const previousScope = useRef({ teamId, client, privateEpoch });
   if (
     previousScope.current.teamId !== teamId ||
@@ -101,6 +151,7 @@ export function useCatalogInlineChanges({
     generation.current += 1;
     snapshotCache.current.clear();
     unknownIntents.current.clear();
+    dropWaiting();
     previousScope.current = { teamId, client, privateEpoch };
   }
   const owner = useMemo(() => {
@@ -110,6 +161,9 @@ export function useCatalogInlineChanges({
   const readControllers = useRef(new Set<AbortController>());
   const [snapshots, setSnapshots] = useState<Record<string, CatalogSnapshot>>({});
   const [states, setStates] = useState<Record<string, InlineChangeState>>({});
+  /** The same states before their render: a second press of one tick must see the first. */
+  const shownStates = useRef(states);
+  shownStates.current = states;
   const [undo, setUndo] = useState<CatalogUndo[]>([]);
   const locks = useRef(new Set<string>());
   const rowById = useMemo(() => new Map(rows.map(row => [row.catalogId, row])), [rows]);
@@ -122,6 +176,7 @@ export function useCatalogInlineChanges({
       mounted.current = false;
       generation.current += 1;
       unknownIntents.current.clear();
+      dropWaiting();
       for (const controller of readControllers.current) controller.abort();
       for (const flow of visibleFlows.current.values()) flow.cancel();
     };
@@ -202,23 +257,58 @@ export function useCatalogInlineChanges({
       readControllers.current.delete(controller);
     }
   };
+  const show = (id: string, state: Omit<InlineChangeState, 'queued'>) => {
+    const rest = waiting.current.get(id);
+    const queued = rest?.length
+      ? (Object.fromEntries(rest.map(item => [item.field, item.value])) as Partial<
+          Record<CatalogField, Value>
+        >)
+      : undefined;
+    const next = queued ? { ...state, queued } : state;
+    shownStates.current = { ...shownStates.current, [id]: next };
+    setStates(current => ({ ...current, [id]: next }));
+  };
   const settle = (
     id: string,
     field: CatalogField,
     value: Value,
-    before: Value,
+    base: CatalogSnapshot,
     snapshot: CatalogSnapshot,
     flow: CatalogUiFlow,
     isUndo: boolean
   ) => {
     publish(id, snapshot);
-    setStates(current => ({ ...current, [id]: { phase: 'saved', field, intended: value } }));
+    // A second press that asked for what is saved by now has nothing left to write.
+    const rest = (waiting.current.get(id) ?? []).filter(item => {
+      if (!equal(readValue(snapshot, item.field), item.value)) return true;
+      item.done.forEach(done => done({ confirmed: true }));
+      return false;
+    });
+    if (rest.length) waiting.current.set(id, rest);
+    else waiting.current.delete(id);
+    const next = rest[0];
+    show(
+      id,
+      next
+        ? { phase: 'pending', field: next.field, intended: next.value }
+        : { phase: 'saved', field, intended: value }
+    );
+    const along = switchedAlong(base, snapshot, [field]).filter(
+      item => legacyImages || item.field !== 'refreshImages'
+    );
     setUndo(current =>
       isUndo
         ? current.filter(item => !(item.catalogId === id && item.field === field))
         : [
             ...current.filter(item => !(item.catalogId === id && item.field === field)),
-            { catalogId: id, field, before, after: value, version: snapshot.profile.version }
+            {
+              catalogId: id,
+              field,
+              before: readValue(base, field),
+              after: value,
+              version: snapshot.profile.version,
+              ...(along.length ? { along } : {})
+            }
           ]
     );
     visibleFlows.current.get(id)?.cancel();
@@ -231,7 +321,7 @@ export function useCatalogInlineChanges({
     field: CatalogField,
     value: Value,
     undoEntry?: CatalogUndo
-  ): Promise<{ confirmed: boolean; error?: unknown }> => {
+  ): Promise<SaveResult> => {
     const epoch = generation.current;
     const active = () => generation.current === epoch && owner.current();
     const obsolete = () => ({
@@ -249,11 +339,16 @@ export function useCatalogInlineChanges({
       return { confirmed: false, error: new TeamApiError('WRONG_STATE', false) };
     const base = snapshotFor(id);
     if (!base) return { confirmed: false, error: new TeamApiError('NOT_FOUND', false) };
-    if (!undoEntry && equal(readValue(base, field), value)) return { confirmed: true };
+    if (!undoEntry && equal(readValue(base, field), value)) {
+      if (shownStates.current[id] || waiting.current.has(id))
+        show(id, { phase: 'saved', field, intended: value });
+      return { confirmed: true };
+    }
     let confirmed = false;
     let failure: unknown = new Error('Catalog save outcome is unknown');
     locks.current.add(id);
-    setStates(current => ({ ...current, [id]: { phase: 'pending', field, intended: value } }));
+    const asked = { field, intended: value, ...(undoEntry ? { undoing: true } : {}) };
+    show(id, { phase: 'pending', ...asked });
     const flow = beginCatalogUiFlow('profile', {
       count: 1,
       // The number belongs to the growth setting; analytics keeps its closed list of fields.
@@ -261,7 +356,6 @@ export function useCatalogInlineChanges({
         field === 'schedule' ? 'updateInterval' : field === 'growCount' ? 'growProducts' : field
     });
     flow.stage(undoEntry ? 'undo_requested' : 'draft_changed');
-    const before = readValue(base, field);
     let expected = base;
     let writeSent = false;
     const patch = (
@@ -270,7 +364,11 @@ export function useCatalogInlineChanges({
             updateInterval: (value as CatalogScheduleSelection).interval,
             schedule: (value as CatalogScheduleSelection).schedule
           }
-        : { [field]: value }
+        : {
+            [field]: value,
+            // The server refuses some of these on their own: they go back together, or not at all.
+            ...Object.fromEntries(undoEntry?.along?.map(item => [item.field, item.before]) ?? [])
+          }
     ) as CatalogUpdateProfilePatch;
     const controller = new AbortController();
     readControllers.current.add(controller);
@@ -280,7 +378,6 @@ export function useCatalogInlineChanges({
         patch,
         field,
         value,
-        before,
         isUndo: Boolean(undoEntry)
       });
     try {
@@ -298,10 +395,7 @@ export function useCatalogInlineChanges({
           setUndo(current =>
             current.map(item => (item === undoEntry ? { ...item, invalid: true } : item))
           );
-          setStates(current => ({
-            ...current,
-            [id]: { phase: 'conflict', field, intended: value, code: 'STALE_RESULT' }
-          }));
+          show(id, { phase: 'conflict', field, intended: value, code: 'STALE_RESULT' });
           flow.fail('CONFLICT');
           return { confirmed: false, error: new TeamApiError('STALE_RESULT', false) };
         }
@@ -334,10 +428,7 @@ export function useCatalogInlineChanges({
       if (outcome.kind === 'confirmed') {
         if ((snapshotFor(id)?.profile.version ?? 0) > outcome.snapshot.profile.version) {
           failure = new TeamApiError('STALE_RESULT', false);
-          setStates(current => ({
-            ...current,
-            [id]: { phase: 'conflict', field, intended: value, code: 'STALE_RESULT' }
-          }));
+          show(id, { phase: 'conflict', field, intended: value, code: 'STALE_RESULT' });
           setUndo(current =>
             current.map(item => (item.catalogId === id ? { ...item, invalid: true } : item))
           );
@@ -347,22 +438,25 @@ export function useCatalogInlineChanges({
 
         confirmed = true;
         flow.stage('save_confirmed');
-        settle(id, field, value, before, outcome.snapshot, flow, Boolean(undoEntry));
+        settle(id, field, value, expected, outcome.snapshot, flow, Boolean(undoEntry));
       } else {
         failure = outcome.error;
         if ('snapshot' in outcome && outcome.snapshot) publish(id, outcome.snapshot);
-        const phase = outcome.kind === 'rejected' ? 'error' : outcome.kind;
+        const phase =
+          outcome.kind === 'rejected' || outcome.kind === 'not_saved' ? 'error' : outcome.kind;
         const code =
           outcome.kind === 'rejected'
             ? outcome.error.code
-            : outcome.kind === 'conflict'
-              ? 'STALE_RESULT'
-              : 'UNKNOWN';
-        setStates(current => ({ ...current, [id]: { phase, field, intended: value, code } }));
+            : outcome.kind === 'not_saved'
+              ? 'NOT_SAVED'
+              : outcome.kind === 'conflict'
+                ? 'STALE_RESULT'
+                : 'UNKNOWN';
+        show(id, { phase, ...asked, code });
         flow.fail(
           outcome.kind === 'conflict'
             ? 'CONFLICT'
-            : outcome.kind === 'rejected'
+            : outcome.kind === 'rejected' || outcome.kind === 'not_saved'
               ? outcome.error.code
               : 'UNKNOWN'
         );
@@ -374,19 +468,12 @@ export function useCatalogInlineChanges({
       }
       failure = cause;
       if (writeSent) rememberUnknown();
-      setStates(current => ({
-        ...current,
-        [id]: {
-          phase: writeSent ? 'unknown' : 'error',
-          field,
-          intended: value,
-          code: writeSent
-            ? 'UNKNOWN'
-            : cause instanceof TeamApiError
-              ? cause.code
-              : 'DRIVE_UNAVAILABLE'
-        }
-      }));
+      show(id, {
+        phase: writeSent ? 'unknown' : 'error',
+        ...asked,
+        // Nothing was sent: the settings are the ones on the server.
+        code: writeSent ? 'UNKNOWN' : cause instanceof TeamApiError ? cause.code : 'NOT_SAVED'
+      });
       flow.fail(writeSent ? 'UNKNOWN' : 'READ_FAILED');
     } finally {
       readControllers.current.delete(controller);
@@ -394,8 +481,80 @@ export function useCatalogInlineChanges({
     }
     return { confirmed, error: confirmed ? undefined : failure };
   };
-  const change = async (id: string, field: CatalogField, value: Value, undoEntry?: CatalogUndo) =>
-    (await mutate(id, field, value, undoEntry)).confirmed;
+  /**
+   * Writes one change and then what was asked meanwhile. A failure stops there: the rest is kept
+   * beside it, so one «Retry» sends all of it and nothing asked for goes missing without a word.
+   */
+  const run = async (
+    id: string,
+    field: CatalogField,
+    value: Value,
+    undoEntry?: CatalogUndo
+  ): Promise<SaveResult> => {
+    const epoch = generation.current;
+    const result = await mutate(id, field, value, undoEntry);
+    if (generation.current !== epoch) return result;
+    if (result.confirmed) {
+      carryOn(id);
+      return result;
+    }
+    for (const item of waiting.current.get(id) ?? [])
+      item.done.splice(0).forEach(done => done(result));
+    // Refused before it was sent: what was shown as being saved is not.
+    if (!locks.current.has(id) && shownStates.current[id]?.phase === 'pending')
+      show(id, { phase: 'error', field, intended: value, code: 'NOT_SAVED' });
+    return result;
+  };
+  const carryOn = (id: string) => {
+    if (!owner.current() || locks.current.has(id) || unknownIntents.current.has(id)) return;
+    const [next, ...rest] = waiting.current.get(id) ?? [];
+    if (!next) return;
+    if (rest.length) waiting.current.set(id, rest);
+    else waiting.current.delete(id);
+    void run(id, next.field, next.value).then(result => next.done.forEach(done => done(result)));
+  };
+  /** The one way in for a new change: now, or right after the one being written. */
+  const submit = (id: string, field: CatalogField, value: Value): Promise<SaveResult> => {
+    if (!owner.current())
+      return Promise.resolve({
+        confirmed: false,
+        error: new DOMException('Catalog scope changed', 'AbortError')
+      });
+    if (unknownIntents.current.has(id))
+      return Promise.resolve({ confirmed: false, error: new TeamApiError('WRONG_STATE', false) });
+    if (!locks.current.has(id)) {
+      // What an earlier failure left was shown as not saved; a new choice starts from there.
+      waiting.current.delete(id);
+      return run(id, field, value);
+    }
+    return new Promise(resolve => {
+      const items = waiting.current.get(id) ?? [];
+      const same = items.find(item => slotOf(item.field) === slotOf(field));
+      waiting.current.set(id, [
+        ...items.filter(item => item !== same),
+        { field, value, done: [...(same?.done ?? []), resolve] }
+      ]);
+      const state = shownStates.current[id];
+      if (state) show(id, state);
+    });
+  };
+  const change = async (id: string, field: CatalogField, value: Value) =>
+    (await submit(id, field, value)).confirmed;
+  const undoChange = async (entry: CatalogUndo) => {
+    const id = entry.catalogId;
+    if (locks.current.has(id) || unknownIntents.current.has(id)) return false;
+    waiting.current.delete(id);
+    return (await run(id, entry.field, entry.before, entry)).confirmed;
+  };
+  /** Sends again what did not reach the server, and what was waiting behind it. */
+  const retry = async (id: string) => {
+    const state = shownStates.current[id];
+    if (!state || !['error', 'conflict'].includes(state.phase) || locks.current.has(id)) return;
+    const entry = state.undoing
+      ? undo.find(item => item.catalogId === id && item.field === state.field && !item.invalid)
+      : undefined;
+    await run(id, state.field, state.intended, entry);
+  };
   /**
    * A save started from a field of the settings window: a refusal belongs to that field and is
    * thrown back to it, so it never stays on the catalog's row after the window closes (prod
@@ -403,11 +562,16 @@ export function useCatalogInlineChanges({
    * still stays on the row, where its check lives.
    */
   const changeFromField = async (id: string, field: CatalogField, value: Value) => {
-    const result = await mutate(id, field, value);
+    const result = await submit(id, field, value);
     if (result.confirmed) return;
     setStates(current => {
       const state = current[id];
-      if (!state || state.field !== field || !['error', 'conflict'].includes(state.phase))
+      if (
+        !state ||
+        state.field !== field ||
+        state.queued ||
+        !['error', 'conflict'].includes(state.phase)
+      )
         return current;
       const next = { ...current };
       delete next[id];
@@ -416,7 +580,7 @@ export function useCatalogInlineChanges({
     throw result.error ?? new TeamApiError('PROCESS_RESULT_UNCERTAIN', true);
   };
   const saveSchedule = async (id: string, selection: CatalogScheduleSelection) => {
-    const result = await mutate(id, 'schedule', selection);
+    const result = await submit(id, 'schedule', selection);
     if (!result.confirmed) throw result.error;
   };
   const reconcile = async (id: string) => {
@@ -424,6 +588,7 @@ export function useCatalogInlineChanges({
     const active = () => generation.current === epoch && owner.current();
     if (!active() || locks.current.has(id)) return;
     locks.current.add(id);
+    let goesOn = true;
     const flow = beginCatalogUiFlow('profile', { count: 1 });
     flow.stage('readback_requested');
     try {
@@ -450,30 +615,30 @@ export function useCatalogInlineChanges({
             id,
             intent.field,
             intent.value,
-            intent.before,
+            intent.base,
             outcome.snapshot,
             flow,
             intent.isUndo
           );
         } else {
+          goesOn = false;
           if ('snapshot' in outcome && outcome.snapshot) publish(id, outcome.snapshot);
           const conflict = outcome.kind === 'conflict' || outcome.kind === 'confirmed';
+          const missing = outcome.kind === 'not_saved';
+          if (conflict || missing) unknownIntents.current.delete(id);
           if (conflict) {
-            unknownIntents.current.delete(id);
             setUndo(current =>
               current.map(item => (item.catalogId === id ? { ...item, invalid: true } : item))
             );
           }
-          setStates(current => ({
-            ...current,
-            [id]: {
-              phase: conflict ? 'conflict' : 'unknown',
-              field: intent.field,
-              intended: intent.value,
-              code: conflict ? 'STALE_RESULT' : 'UNKNOWN'
-            }
-          }));
-          flow.fail(conflict ? 'CONFLICT' : 'UNKNOWN');
+          show(id, {
+            phase: conflict ? 'conflict' : missing ? 'error' : 'unknown',
+            field: intent.field,
+            intended: intent.value,
+            code: conflict ? 'STALE_RESULT' : missing ? 'NOT_SAVED' : 'UNKNOWN',
+            ...(intent.isUndo && !conflict ? { undoing: true } : {})
+          });
+          flow.fail(conflict ? 'CONFLICT' : missing ? outcome.error.code : 'UNKNOWN');
         }
         return;
       }
@@ -494,9 +659,22 @@ export function useCatalogInlineChanges({
       if (active()) flow.fail('READ_FAILED');
       else flow.cancel();
     } finally {
-      if (active()) locks.current.delete(id);
+      if (active()) {
+        locks.current.delete(id);
+        if (goesOn) carryOn(id);
+      }
     }
   };
+  // The connection is back: what nobody could say while it was gone is asked by itself.
+  const reconcileUnknown = useRef(() => {});
+  reconcileUnknown.current = () => {
+    for (const id of [...unknownIntents.current.keys()]) void reconcile(id);
+  };
+  useEffect(() => {
+    const online = () => reconcileUnknown.current();
+    window.addEventListener('online', online);
+    return () => window.removeEventListener('online', online);
+  }, []);
   const blocked = (id: string) => locks.current.has(id) || states[id]?.phase === 'unknown';
   const delivered = (id: string) => {
     const flow = visibleFlows.current.get(id);
@@ -539,11 +717,15 @@ export function useCatalogInlineChanges({
     changeFromField,
     saveSchedule,
     reconcile,
+    /** Something is being written, or its result is unknown. */
     blocked,
+    /** Nothing new is taken until the last result is known; a save on its way is no reason. */
+    uncertain: (id: string) => unknownIntents.current.has(id) || states[id]?.phase === 'unknown',
+    retry,
     hasPending,
     delivered,
     clearUndo: () => setUndo([]),
-    undoChange: (entry: CatalogUndo) => change(entry.catalogId, entry.field, entry.before, entry)
+    undoChange
   };
 }
 export type CatalogInlineChanges = ReturnType<typeof useCatalogInlineChanges>;

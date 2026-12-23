@@ -112,6 +112,10 @@ function CatalogRenameSession({
   const submittingRef = useRef(false);
   const [error, setError] = useState<unknown>(persistence.error);
   const [notSubmitted, setNotSubmitted] = useState(false);
+  /** The name asked for and not answered yet, or refused: it stays in the field. Never stored. */
+  const requested = useRef<{ name: string; failure?: { error: unknown; absent: boolean } } | null>(
+    null
+  );
   const attempt = useRef<TeamFileAttemptFlow | null>(null);
   const delivered = useRef<string | null>(null);
   useEffect(() => {
@@ -124,11 +128,13 @@ function CatalogRenameSession({
     if (!open) return;
     setContext(null);
     setReadBlocked(false);
-    initialContext.current = true;
-    setName(currentName);
+    // A rename that is still on its way, or failed while the window was shut, is not a draft.
+    const kept = requested.current;
+    initialContext.current = !kept;
+    setName(kept?.name ?? currentName);
     setConfirming(false);
-    setError(persistence.error);
-    setNotSubmitted(false);
+    setError(kept?.failure?.error ?? persistence.error);
+    setNotSubmitted(kept?.failure?.absent ?? false);
     // A reopening always obtains a fresh impact proof; typed drafts never persist.
   }, [open]);
   useEffect(() => {
@@ -170,10 +176,14 @@ function CatalogRenameSession({
     // Failure to remove the durable fence must never enable a new request.
     persistence.journal?.confirmed(intent.id);
     setPending(null);
-    if (receipt.state === 'confirmed') callbacks.current.onClose();
-    else {
+    if (receipt.state === 'confirmed') {
+      requested.current = null;
+      callbacks.current.onClose();
+    } else {
       const failure = new TeamApiError(receipt.errorCode as TeamErrorCode, false);
-      setNotSubmitted(receipt.errorCode === 'NOT_FOUND' && receipt.operationId === null);
+      const absent = receipt.errorCode === 'NOT_FOUND' && receipt.operationId === null;
+      if (requested.current) requested.current.failure = { error: failure, absent };
+      setNotSubmitted(absent);
       setError(failure);
       report(failure);
       setContext(null);
@@ -195,10 +205,23 @@ function CatalogRenameSession({
     load: async signal => {
       if (!actor || !current()) return null;
       try {
+        if (pending && client.settlesByName && !requested.current) {
+          // Left by a closed page: nobody knows the name it asked for, so nobody says it is done.
+          // The field shows the name the catalog has.
+          persistence.journal?.confirmed(pending.id);
+          setPending(null);
+          return null;
+        }
         if (pending) {
           begin(pending.id);
           const receipt = await client.status(
-            { teamId, materialId, expectedActorId: actor, requestKey: pending.id },
+            {
+              teamId,
+              materialId,
+              expectedActorId: actor,
+              requestKey: pending.id,
+              ...(client.settlesByName ? { newName: requested.current!.name } : {})
+            },
             signal
           );
           if (receipt) observe(receipt, pending);
@@ -211,6 +234,16 @@ function CatalogRenameSession({
         if (current() && !signal.aborted) {
           if (snapshot.teamId !== teamId || snapshot.materialId !== materialId)
             throw new TeamApiError('INVALID_RESPONSE', false);
+          if (
+            requested.current?.failure?.absent &&
+            snapshot.currentName === requested.current.name.normalize('NFC')
+          ) {
+            // It was only late: the catalog has the name by now.
+            requested.current = null;
+            callbacks.current.onRenamed(snapshot.currentName);
+            callbacks.current.onClose();
+            return snapshot;
+          }
           setContext(snapshot);
           if (initialContext.current) {
             initialContext.current = false;
@@ -257,6 +290,7 @@ function CatalogRenameSession({
       return;
     }
     submittingRef.current = true;
+    requested.current = { name: name.trim() };
     setSubmitting(true);
     setPending(intent);
     setError(null);
@@ -291,6 +325,7 @@ function CatalogRenameSession({
         } catch {
           /* Retain uncertain storage fence. */
         }
+        requested.current = null;
         setError(cause);
         report(cause);
         setContext(null);
@@ -304,6 +339,11 @@ function CatalogRenameSession({
   };
   if (!open) return null;
   const waiting = Boolean(pending || submitting);
+  const close = () => {
+    // A failure that was seen goes with the window; one still on its way keeps its name.
+    if (!waiting) requested.current = null;
+    onClose();
+  };
   const valid =
     name.trim().length > 0 && name.trim().length <= 1024 && !/[\p{Cc}\p{Cs}]/u.test(name);
   return (
@@ -311,7 +351,7 @@ function CatalogRenameSession({
       nested
       size="sm"
       title={t('launchCatalogRenameTitle')}
-      onClose={onClose}
+      onClose={close}
       initialFocus={`#${CSS.escape(inputId)}`}
     >
       <form
@@ -363,7 +403,7 @@ function CatalogRenameSession({
           </p>
         )}
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" onClick={close}>
             {t(waiting ? 'teamClose' : 'teamCancel')}
           </Button>
           <Button
@@ -374,7 +414,13 @@ function CatalogRenameSession({
               disabled || waiting || !context || !valid || name.trim() === context.currentName
             }
           >
-            {t(confirming ? 'launchCatalogRenameOk' : 'teamFileRename')}
+            {t(
+              confirming
+                ? 'launchCatalogRenameOk'
+                : notSubmitted
+                  ? 'catalogUpdaterRetry'
+                  : 'teamFileRename'
+            )}
           </Button>
         </div>
       </form>

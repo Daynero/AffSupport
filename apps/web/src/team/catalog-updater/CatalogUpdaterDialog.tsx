@@ -9,6 +9,7 @@ import { useOptionalSpaceAgentQueue } from '../processing/AgentQueueProvider';
 import { createPortal } from 'react-dom';
 import { TeamApiError } from '../../api/team';
 import {
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -41,7 +42,11 @@ import {
   useCatalogUpdater,
   type CatalogUpdaterClient
 } from './useCatalogUpdater';
+import type { CatalogBulkUndoReceipt } from './CatalogBulkUndo';
+import { CatalogBulkUndoStrip } from './CatalogBulkUndoStrip';
+import { catalogSwitchLine } from './catalogSwitchLine';
 import { CatalogCommandNotices } from './CatalogCommandNotices';
+import { readCatalogSnapshot } from './readCatalogSnapshot';
 import type { CatalogRowContext } from './CatalogUpdaterRow';
 import { CatalogUpdaterList } from './CatalogUpdaterList';
 import { CatalogUpdaterFooter, CatalogUpdaterHeader } from './CatalogUpdaterToolbar';
@@ -52,7 +57,12 @@ import type { CatalogReinsertTarget } from './reinsert/CatalogReinsertWindow';
 import { reinsertTargetsOf, useCatalogReinsert } from './reinsert/useCatalogReinsert';
 import { LazyCatalogContentWindow } from './content/LazyCatalogContentWindow';
 import { catalogContentStoreFor, useCatalogContentStore } from './content/catalogContentStore';
-import { catalogContentSummary, catalogContentSummaryLine } from './content/catalogContentSummary';
+import {
+  catalogContentGoesBack,
+  catalogContentProgressLine,
+  catalogContentSummary,
+  catalogContentSummaryLine
+} from './content/catalogContentSummary';
 import {
   asCatalogSort,
   asCatalogStatusFilter,
@@ -279,6 +289,15 @@ function CatalogUpdaterDialogScope({
   const [editorDirty, setEditorDirty] = useState(false);
   const [editorPending, setEditorPending] = useState(false);
   const [editorUncertain, setEditorUncertain] = useState(false);
+  /** The catalogs the settings window is open for, and what its last save can still give back. */
+  const [bulkIds, setBulkIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [bulkReceipts, setBulkReceipts] = useState<CatalogBulkUndoReceipt[]>([]);
+  const bulkRestored = useRef(new Set<CatalogBulkUndoReceipt>());
+  useEffect(() => setBulkReceipts([]), [teamId]);
+  const noteBulkUndo = useCallback((activity: { pending: boolean; uncertain: boolean }) => {
+    setEditorPending(activity.pending);
+    setEditorUncertain(activity.uncertain);
+  }, []);
   const [discardAction, setDiscardAction] = useState<(() => void) | null>(null);
   const inlinePending = Object.values(inline.states).some(state => state.phase === 'pending');
   const closeUncertain =
@@ -389,30 +408,28 @@ function CatalogUpdaterDialogScope({
     // The reload is the registry's own; the stage is what is being waited for.
   }, [contentStage]);
   const contentWorking = contentStage === 'applying' || contentStage === 'undoing';
+  const contentPaused = contentStage === 'paused';
   const contentSummary = content.batch ? catalogContentSummary(content.batch) : null;
   const contentStrip =
     content.batch && contentSummary
       ? {
-          line: contentWorking
-            ? contentStage === 'undoing'
-              ? t('catalogContentProgressBack', {
-                  done: contentSummary.reverted,
-                  total: contentSummary.undoTotal
-                })
-              : t('catalogContentProgress', {
-                  done: contentSummary.changed,
-                  total: content.batch.items.length
-                })
-            : catalogContentSummaryLine(
-                contentSummary,
-                content.batch.stage,
-                t,
-                language,
-                content.batch.action.kind
-              ),
+          line:
+            contentWorking || contentPaused
+              ? catalogContentProgressLine(content.batch, contentSummary, t)
+              : catalogContentSummaryLine(
+                  contentSummary,
+                  content.batch.stage,
+                  t,
+                  language,
+                  content.batch.action.kind
+                ),
           working: contentWorking,
+          // The page was closed in the middle: what is done stays done, the rest waits for a word.
+          onResume: contentPaused ? () => contentStore.resume() : undefined,
           onRevert:
-            (contentStage === 'done' || contentStage === 'undone') && contentSummary.undoable > 0
+            !contentWorking &&
+            !(contentPaused && catalogContentGoesBack(content.batch)) &&
+            contentSummary.undoable > 0
               ? () => contentStore.undo()
               : undefined,
           onRetry:
@@ -537,7 +554,9 @@ function CatalogUpdaterDialogScope({
     return () => clearTimeout(timer);
   }, [query, listRead]);
   const liveSelected = rows.filter(row => selected.has(row.catalogId));
-  const shownChosen = shown.filter(row => selected.has(row.catalogId)).length;
+  // What the panel counts and acts on: a ticked catalog behind a filter is not touched unseen.
+  const shownSelected = shown.filter(row => selected.has(row.catalogId));
+  const shownChosen = shownSelected.length;
   useEffect(() => setVisibleCount(60), [query, statusFilter, sortBy, createdRange]);
   const allShownChosen = shown.length > 0 && shownChosen === shown.length;
 
@@ -663,21 +682,25 @@ function CatalogUpdaterDialogScope({
     return executeNow(ids);
   };
 
+  /** Whether a catalog's settings can be asked to change; a save on its way only puts it behind. */
+  const takesChange = (row: CatalogRegistryRow) =>
+    owner.current() &&
+    mayRun &&
+    !inline.uncertain(row.catalogId) &&
+    !commands.blocked(row.catalogId) &&
+    !busyRef.current.has(row.catalogId) &&
+    // 072 П5: a running catalog's settings wait for the round (the server refuses them too).
+    !isRunning(row);
+  /** The row keeps its place in the list until the change is on the server. */
+  const hold = (row: CatalogRegistryRow) => {
+    if (!heldRows.current.has(row.catalogId)) heldRows.current.set(row.catalogId, row);
+  };
   const changeField = (
     row: CatalogRegistryRow,
     field: import('./useCatalogInlineChanges').CatalogField,
     value: import('./useCatalogInlineChanges').Value
   ) => {
-    if (
-      !owner.current() ||
-      !mayRun ||
-      inline.blocked(row.catalogId) ||
-      commands.blocked(row.catalogId) ||
-      busyRef.current.has(row.catalogId) ||
-      // 072 П5: a running catalog's settings wait for the round (the server refuses them too).
-      isRunning(row)
-    )
-      return;
+    if (!takesChange(row)) return;
     // A schedule that would re-stitch in a space with both screens off is not saved.
     const schedulesRestitch =
       (field === 'updateInterval' && value !== null && wantsRestitch(row)) ||
@@ -686,8 +709,19 @@ function CatalogUpdaterDialogScope({
       markRestitchRefused([row.catalogId]);
       return;
     }
-    heldRows.current.set(row.catalogId, row);
+    hold(row);
     void inline.change(row.catalogId, field, value);
+  };
+  const retryField = (row: CatalogRegistryRow) => {
+    if (!takesChange(row)) return;
+    const state = inline.states[row.catalogId];
+    const restitchOn = state?.field === 'restitch' && state.intended === true;
+    if (restitchOn && row.updateInterval !== null && restitchSettings.state === 'missing') {
+      markRestitchRefused([row.catalogId]);
+      return;
+    }
+    hold(row);
+    void inline.retry(row.catalogId);
   };
   useEffect(() => {
     for (const row of shown.slice(0, visibleCount)) inline.delivered(row.catalogId);
@@ -738,6 +772,7 @@ function CatalogUpdaterDialogScope({
     shortWhen,
     createdDate: createdDateFormat,
     changeField,
+    retryField,
     saveSchedule: async (row, interval, schedule) => {
       if (!mayRun) throw new TeamApiError('PERMISSION_DENIED', false);
       if (busyRef.current.has(row.catalogId) || isRunning(row))
@@ -868,7 +903,7 @@ function CatalogUpdaterDialogScope({
    * portal) is not ours to take.
    */
   const releaseSelectionOnEscape = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'Escape' || event.defaultPrevented || selected.size === 0) return;
+    if (event.key !== 'Escape' || event.defaultPrevented || shownChosen === 0) return;
     const target = event.target as HTMLElement;
     if (!event.currentTarget.contains(target)) return;
     if (target.id === searchId && query !== '') return;
@@ -1050,35 +1085,67 @@ function CatalogUpdaterDialogScope({
         />
       )}
       <CatalogUpdaterFooter
-        selected={liveSelected.length}
+        selected={shownChosen}
         hidden={liveSelected.length - shownChosen}
         mayRun={mayRun}
         canConfigure={
-          Boolean(client.patchCatalogUpdateProfile) && liveSelected.every(row => row.profile)
+          Boolean(client.patchCatalogUpdateProfile) && shownSelected.every(row => row.profile)
         }
-        pending={inline.hasPending}
+        pending={inline.hasPending || editorPending || editorUncertain}
         onConfigure={mode => {
+          setBulkIds(new Set(shownSelected.map(row => row.catalogId)));
+          setBulkReceipts(left => left.filter(receipt => !bulkRestored.current.has(receipt)));
           setBulkMode(mode);
           setBulkOpen(true);
         }}
-        onRunNow={() => void updateNow(liveSelected.map(row => row.catalogId))}
+        onRunNow={() => void updateNow(shownSelected.map(row => row.catalogId))}
         onContent={
-          contentAllowed && liveSelected.length > 0
-            ? () => openContent(liveSelected, 'selection')
+          contentAllowed && shownChosen > 0
+            ? () => openContent(shownSelected, 'selection')
             : undefined
         }
         content={contentStrip}
         onReinsert={
-          liveSelected.some(reinsert.offers) ? () => openReinsert(liveSelected) : undefined
+          shownSelected.some(reinsert.offers) ? () => openReinsert(shownSelected) : undefined
         }
         onDelete={
-          can('delete') ? () => setConfirmDelete(liveSelected.map(row => row.catalogId)) : undefined
+          can('delete')
+            ? () => setConfirmDelete(shownSelected.map(row => row.catalogId))
+            : undefined
         }
         onClear={() => setSelected(new Set())}
+        bulkUndo={
+          bulkReceipts.length > 0 && !bulkOpen && mayRun && client.patchCatalogUpdateProfile ? (
+            <CatalogBulkUndoStrip
+              receipts={bulkReceipts}
+              allowedIds={rows.map(row => row.catalogId)}
+              read={(id, options) => readCatalogSnapshot(client, teamId, id, options?.signal)}
+              save={(id, version, patch) =>
+                client.patchCatalogUpdateProfile!(teamId, id, version, patch, owner.options())
+              }
+              disabled={false}
+              onSaved={() => {
+                if (!owner.current()) return;
+                registry.reload();
+                onChanged?.();
+              }}
+              onConfirmed={receipt => bulkRestored.current.add(receipt)}
+              onActivityChange={noteBulkUndo}
+              onDismiss={() => setBulkReceipts([])}
+            />
+          ) : null
+        }
         undo={
           undoToast
             ? {
                 name: rowsById.get(undoToast.catalogId)?.name ?? '',
+                detail:
+                  undoToast.along && typeof undoToast.after === 'boolean'
+                    ? catalogSwitchLine(
+                        [{ field: undoToast.field, after: undoToast.after }, ...undoToast.along],
+                        t
+                      )
+                    : undefined,
                 disabled:
                   !mayRun ||
                   inline.blocked(undoToast.catalogId) ||
@@ -1113,7 +1180,8 @@ function CatalogUpdaterDialogScope({
         ctx={ctx}
         rows={rows}
         rowsById={rowsById}
-        liveSelected={liveSelected}
+        bulkRows={rows.filter(row => bulkIds.has(row.catalogId))}
+        onBulkReceipts={setBulkReceipts}
         mayRun={mayRun}
         permissions={permissions}
         clockOffsetMs={updater.offsetMs}

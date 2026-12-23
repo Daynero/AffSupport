@@ -3317,6 +3317,7 @@ export const en = {
   catalogContentDoneLink: 'Link replaced',
   catalogContentReverted: 'Reverted',
   catalogContentRevert: 'Revert',
+  catalogContentResume: 'Continue',
   catalogContentRetrySkipped: 'Retry skipped',
   catalogContentPickVideo: 'Choose',
   catalogContentHistory: 'Content changes',
@@ -3506,6 +3507,7 @@ export const en = {
   catalogIconsClearRecent: 'Clear list',
   catalogIconsRecent: 'Recent changes',
   catalogIconsUndoInvalid: 'A newer change prevents undo. Edit the current settings.',
+  catalogIconsNotSaved: 'Not saved',
   catalogIconsUnknown: 'Save result unknown. Check current settings before continuing.',
   catalogIconsConflict:
     'Settings changed elsewhere. Current settings are shown; apply your change again if needed.',

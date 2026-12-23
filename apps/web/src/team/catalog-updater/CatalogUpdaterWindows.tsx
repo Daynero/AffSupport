@@ -4,6 +4,7 @@ import { TeamApiError, type CatalogRegistryRow } from '../../api/team';
 import { Alert, Button } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { CatalogBulkEditor } from './CatalogBulkEditor';
+import type { CatalogBulkUndoReceipt } from './CatalogBulkUndo';
 import { CatalogCard } from './CatalogCard';
 import { CatalogStateLine } from './CatalogStateLine';
 import { CatalogContentHistory } from './content/CatalogContentHistory';
@@ -15,6 +16,7 @@ import type { CatalogRowContext } from './CatalogUpdaterRow';
 import { CatalogWindow } from './CatalogWindow';
 import { catalogRowActivity, catalogSettingsLock } from './catalogRowActivity';
 import { catalogRowWord } from './catalogRowWord';
+import { catalogSwitchLine } from './catalogSwitchLine';
 import type { captureCatalogMutationOwner } from './captureCatalogMutationOwner';
 import { readCatalogSnapshot } from './readCatalogSnapshot';
 import { intervalLabel } from './UpdaterIntervalPicker';
@@ -35,7 +37,9 @@ export interface CatalogUpdaterWindowsProps {
   ctx: CatalogRowContext;
   rows: readonly CatalogRegistryRow[];
   rowsById: ReadonlyMap<string, CatalogRegistryRow>;
-  liveSelected: readonly CatalogRegistryRow[];
+  /** The catalogs the settings window was opened for: a filter does not take them out of it. */
+  bulkRows: readonly CatalogRegistryRow[];
+  onBulkReceipts: (receipts: CatalogBulkUndoReceipt[]) => void;
   mayRun: boolean;
   permissions: TeamPermissions | null | undefined;
   clockOffsetMs: number;
@@ -76,7 +80,8 @@ export function CatalogUpdaterWindows({
   ctx,
   rows,
   rowsById,
-  liveSelected,
+  bulkRows,
+  onBulkReceipts,
   mayRun,
   permissions,
   clockOffsetMs,
@@ -112,7 +117,7 @@ export function CatalogUpdaterWindows({
   const activityOf = (row: CatalogRegistryRow) =>
     catalogRowActivity(row, Date.now() + clockOffsetMs);
   const lockOf = (row: CatalogRegistryRow) => catalogSettingsLock(row, Date.now() + clockOffsetMs);
-  const bulkRunning = liveSelected.filter(row => lockOf(row));
+  const bulkRunning = bulkRows.filter(row => lockOf(row));
   const closeBulk = () =>
     guard(() => {
       setBulkOpen(false);
@@ -269,7 +274,7 @@ export function CatalogUpdaterWindows({
               </Alert>
             ) : undefined
           }
-          items={liveSelected
+          items={bulkRows
             .filter(row => row.profile && !inline.blocked(row.catalogId) && !lockOf(row))
             .map(row => ({
               catalogId: row.catalogId,
@@ -285,6 +290,7 @@ export function CatalogUpdaterWindows({
           onDirtyChange={setEditorDirty}
           onPendingChange={setEditorPending}
           onUncertainChange={setEditorUncertain}
+          onReceipts={onBulkReceipts}
           onSaved={() => {
             if (!owner.current()) return;
             registryReload();
@@ -341,6 +347,7 @@ export function CatalogUpdaterWindows({
                                 : entry.after,
                               t
                             )}
+                    {entry.along ? ` · ${catalogSwitchLine(entry.along, t)}` : ''}
                   </span>
                   {invalid && <small>{t('catalogIconsUndoInvalid')}</small>}
                   <Button

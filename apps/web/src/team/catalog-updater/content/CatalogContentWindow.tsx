@@ -41,7 +41,12 @@ import {
 } from './catalogContentWords';
 import { diffLinks } from './catalogContentDiff';
 import { type CatalogContentStore, useCatalogContentStore } from './catalogContentStore';
-import { catalogContentSummary, catalogContentSummaryLine } from './catalogContentSummary';
+import {
+  catalogContentGoesBack,
+  catalogContentProgressLine,
+  catalogContentSummary,
+  catalogContentSummaryLine
+} from './catalogContentSummary';
 import { useCatalogContentLinks, type CatalogContentLinkReader } from './useCatalogContentLinks';
 import {
   CatalogContentFindForm,
@@ -173,7 +178,8 @@ export function CatalogContentWindow({
     snapshot.batch &&
     (snapshot.batch.id === seed.current ||
       snapshot.batch.stage === 'applying' ||
-      snapshot.batch.stage === 'undoing')
+      snapshot.batch.stage === 'undoing' ||
+      snapshot.batch.stage === 'paused')
       ? snapshot.batch
       : null;
   const nameOf = useMemo(() => new Map(rows.map(row => [row.catalogId, row.name])), [rows]);
@@ -606,27 +612,35 @@ export function CatalogContentWindow({
   }, [allDone]);
   const result: ReactNode = mine && summary && (
     <div className="catalog-content-result">
-      {(mine.stage === 'applying' || mine.stage === 'undoing') && (
+      {(mine.stage === 'applying' || mine.stage === 'undoing' || mine.stage === 'paused') && (
         <div className="catalog-content-progress" role="status">
-          <strong>
-            {mine.stage === 'undoing'
-              ? t('catalogContentProgressBack', {
-                  done: summary.reverted,
-                  total: summary.undoTotal
-                })
-              : t('catalogContentProgress', { done: summary.changed, total: mine.items.length })}
-          </strong>
+          <strong>{catalogContentProgressLine(mine, summary, t)}</strong>
           <Progress
             size="sm"
             value={Math.round(
               (100 *
-                (mine.stage === 'undoing'
+                (catalogContentGoesBack(mine)
                   ? summary.reverted + summary.notReverted
                   : summary.changed + summary.skipped)) /
-                Math.max(1, mine.stage === 'undoing' ? summary.undoTotal : mine.items.length)
+                Math.max(1, catalogContentGoesBack(mine) ? summary.undoTotal : mine.items.length)
             )}
-            label={t('catalogContentProgress', { done: summary.changed, total: mine.items.length })}
+            label={catalogContentProgressLine(mine, summary, t)}
           />
+        </div>
+      )}
+      {mine.stage === 'paused' && (
+        <div className="catalog-card-line">
+          <Button size="sm" color="primary" onClick={() => store.resume()}>
+            {t('catalogContentResume')}
+          </Button>
+          {!catalogContentGoesBack(mine) && summary.undoable > 0 && (
+            <Button size="sm" variant="outline" color="neutral" onClick={() => store.undo()}>
+              {t('catalogContentRevert')}
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" onClick={() => store.dismiss()}>
+            {t('catalogContentDismiss')}
+          </Button>
         </div>
       )}
       {(mine.stage === 'done' || mine.stage === 'undone') && (
