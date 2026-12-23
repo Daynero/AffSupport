@@ -6402,6 +6402,7 @@ export const en = {
   montageBack: 'To projects',
   montagePanel: 'What is in the project',
   montageClips: 'Clips',
+  montageLayClips: 'Place clips',
   montageSource: 'Replace the video',
   montageStart: 'Choose a video with a voice',
   montageWish: 'What to show more, what to avoid',

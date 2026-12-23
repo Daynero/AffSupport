@@ -86,6 +86,8 @@ export interface ClipPool {
   /** The folder the hooks come from, as the clips' tab names it. */
   hooksTitle: string;
   loading: boolean;
+  /** Stands in the clips' tab while no folder was picked: the way to the first one. */
+  empty?: ReactNode;
 }
 
 /** What is put into the project after an edit. */
@@ -123,7 +125,13 @@ export interface MontageEditorProps {
   /** Where the tool would put inserts, drawn on the lane while it is empty; null for nothing. */
   places: TimelineProps['places'];
   /** The tool's own tab. `foot` stands under the clips too: it is the step the tool offers next. */
-  panel: { label: string; icon: LucideIcon; content: ReactNode; foot: ReactNode };
+  panel: {
+    label: string;
+    icon: LucideIcon;
+    /** `toClips` opens the clips' tab. */
+    content(toClips: () => void): ReactNode;
+    foot: ReactNode;
+  };
   /** Stands where the picture will be while there is no video. */
   start: ReactNode;
   /**
@@ -299,6 +307,7 @@ export function MontageEditor({
     [editing, player, words, doc.captionFixes]
   );
   const [tab, setTab] = useState<'tool' | 'clips'>('tool');
+  const toClips = useCallback(() => setTab('clips'), []);
   const [clipDrag] = useState(createClipDrag);
 
   const clips = useMemo<readonly ClipFacts[]>(() => {
@@ -368,7 +377,7 @@ export function MontageEditor({
         <>
           {tabs}
           {tab === 'tool' ? (
-            panel.content
+            panel.content(toClips)
           ) : (
             <>
               <ClipsPanel
@@ -379,6 +388,7 @@ export function MontageEditor({
                 first={clips.find(clip => clip.key === inUse)?.folder ?? null}
                 library={media}
                 loading={pool.loading}
+                empty={pool.empty}
                 onPick={pick}
                 drag={clipDrag}
               />

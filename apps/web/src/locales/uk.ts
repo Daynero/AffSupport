@@ -6381,6 +6381,7 @@ export const uk: Record<keyof typeof en, string> = {
   montageBack: 'До монтажів',
   montagePanel: 'Що в монтажі',
   montageClips: 'Кліпи',
+  montageLayClips: 'Покласти кліпи',
   montageSource: 'Замінити відео',
   montageStart: 'Оберіть відео з голосом',
   montageWish: 'Що показати частіше, чого уникати',

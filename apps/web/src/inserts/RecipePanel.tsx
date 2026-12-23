@@ -198,8 +198,10 @@ export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
   const foot = recipeFoot(input);
   if (!foot) return <Foot shows={null} />;
   const { error, retry } = foot;
-  // Without a bought space the montage is made by hand: composing it is the AI's.
-  const body = withheld && foot.body?.kind === 'compose' ? null : foot.body;
+  // Without a bought space the montage is made by hand: composing it, and what stands in the way
+  // of composing it, are the AI's.
+  const kind = foot.body?.kind;
+  const body = withheld && (kind === 'compose' || kind === 'problem') ? null : foot.body;
   if (!body && !error) return <Foot shows={null} />;
   const { plan, reading, finding } = input;
   // One cross for one line: it stops all that the line stands for.
@@ -286,12 +288,22 @@ export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
 export interface RecipePanelProps extends RecipeFootProps {
   library: MediaLibrary;
   onPick(what: 'video' | 'folder' | 'hook' | 'music'): void;
+  /** The tool lays inserts on this montage by itself, now or since it was paid for once. */
+  assisted: boolean;
+  /** Set while nothing lies on the timeline and only the person can lay it: to the clips. */
+  onLay: (() => void) | null;
 }
 
-export function RecipePanel({ library, onPick, ...foot }: RecipePanelProps) {
+export function RecipePanel({ library, onPick, assisted, onLay, ...foot }: RecipePanelProps) {
   const { t } = useI18n();
+  const withheld = useAiWithheld();
   const { recipe, reading, mode, finding } = foot;
   const replacing = mode === REINSERT_TOOL;
+  // The search is a paid step but for a video whose places are kept here.
+  const search =
+    replacing &&
+    finding &&
+    (!withheld || finding.state === 'done' || finding.price === 0 || finding.error !== null);
   const { setup } = recipe;
   return (
     <>
@@ -304,32 +316,47 @@ export function RecipePanel({ library, onPick, ...foot }: RecipePanelProps) {
             onPick={() => onPick('video')}
           />
         </section>
-        {replacing && finding && (
+        {search && (
           <section className="montage-section">
             <Finding finding={finding} />
           </section>
         )}
         <section className="montage-section">
           <Folders recipe={recipe} reading={reading} onAdd={() => onPick('folder')} />
-          <Checkbox
-            size="sm"
-            label={t('insertsMemory')}
-            checked={setup.rememberAcrossJobs}
-            onChange={rememberAcrossJobs => recipe.change({ rememberAcrossJobs })}
-          />
+          {onLay && reading.library.clips.length > 0 && (
+            <Button block color="primary" onClick={onLay}>
+              {t('montageLayClips')}
+            </Button>
+          )}
+          {assisted && (
+            <Checkbox
+              size="sm"
+              label={t('insertsMemory')}
+              checked={setup.rememberAcrossJobs}
+              onChange={rememberAcrossJobs => recipe.change({ rememberAcrossJobs })}
+            />
+          )}
         </section>
         <section className="montage-section">
-          <Textarea
-            size="sm"
-            className="montage-wish"
-            rows={2}
-            maxLength={400}
-            value={setup.wish}
-            placeholder={t('montageWish')}
-            aria-label={t('montageWish')}
-            onChange={event => recipe.change({ wish: event.target.value })}
+          {!withheld && (
+            <Textarea
+              size="sm"
+              className="montage-wish"
+              rows={2}
+              maxLength={400}
+              value={setup.wish}
+              placeholder={t('montageWish')}
+              aria-label={t('montageWish')}
+              onChange={event => recipe.change({ wish: event.target.value })}
+            />
+          )}
+          <Settings
+            recipe={recipe}
+            onPick={onPick}
+            replacing={replacing}
+            assisted={assisted}
+            withheld={withheld}
           />
-          <Settings recipe={recipe} onPick={onPick} replacing={replacing} />
         </section>
       </div>
       <RecipeFoot {...foot} />
@@ -678,6 +705,8 @@ function Describe({
   part: 'button' | 'line';
 }) {
   const { t } = useI18n();
+  // What is written of a folder is read by the model alone.
+  if (useAiWithheld()) return null;
   if (part === 'button') {
     if (group.off) return null;
     return (
@@ -769,12 +798,18 @@ function leadInAsked(value: number, before: number): number {
 function Settings({
   recipe,
   onPick,
-  replacing
+  replacing,
+  assisted,
+  withheld
 }: {
   recipe: RecipeModel;
   onPick(what: 'hook' | 'music'): void;
   /** The inserts of a finished video are replaced: no rhythm, no opening, no music. */
   replacing: boolean;
+  /** The rhythm is what the tool lays inserts by: with nothing for it to lay there is none. */
+  assisted: boolean;
+  /** More variations are composed, not laid by hand. */
+  withheld: boolean;
 }) {
   const { t, language } = useI18n();
   const { setup } = recipe;
@@ -793,7 +828,7 @@ function Settings({
 
   return (
     <ul className="montage-rows">
-      {!replacing && (
+      {!replacing && assisted && (
         <SettingRow label={t('montageRhythm')}>
           <PanelValue label={t('montageRhythm')} value={rhythm}>
             <div className="montage-fields">
@@ -940,24 +975,26 @@ function Settings({
           />
         </SettingRow>
       )}
-      <SettingRow label={t('insertsVariations')}>
-        <InputNumber
-          size="sm"
-          steppers
-          aria-label={t('insertsVariations')}
-          value={setup.variations}
-          min={1}
-          max={INSERTS_MAX_VARIATIONS}
-          step={1}
-          stepUpLabel={t('insertsMoreVariations')}
-          stepDownLabel={t('insertsFewerVariations')}
-          onChange={value =>
-            recipe.change({
-              variations: Math.min(INSERTS_MAX_VARIATIONS, Math.max(1, Math.round(value || 1)))
-            })
-          }
-        />
-      </SettingRow>
+      {!withheld && (
+        <SettingRow label={t('insertsVariations')}>
+          <InputNumber
+            size="sm"
+            steppers
+            aria-label={t('insertsVariations')}
+            value={setup.variations}
+            min={1}
+            max={INSERTS_MAX_VARIATIONS}
+            step={1}
+            stepUpLabel={t('insertsMoreVariations')}
+            stepDownLabel={t('insertsFewerVariations')}
+            onChange={value =>
+              recipe.change({
+                variations: Math.min(INSERTS_MAX_VARIATIONS, Math.max(1, Math.round(value || 1)))
+              })
+            }
+          />
+        </SettingRow>
+      )}
     </ul>
   );
 }

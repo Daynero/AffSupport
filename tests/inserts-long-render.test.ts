@@ -212,22 +212,71 @@ describe('the runs of a long video', () => {
     expect(seen[0]).toBeLessThan(0.4);
   });
 
-  it('starts over with the software encoder when the hardware one fails half way', async () => {
+  /** Which piece every run made, and with what. */
+  const runsOf = (run: { mock: { calls: Parameters<typeof runTool>[] } }) =>
+    run.mock.calls.map(([, args]) => [args.at(-1), args[args.indexOf('-c:v') + 1]]);
+  const HARD = 'h264_videotoolbox';
+  const boom: ToolResult = { ...ok, code: 1, stderr: 'boom' };
+
+  it('makes only the piece that failed once more, and goes on', async () => {
+    const seen: number[] = [];
+    const answers = [ok, boom];
+    const run = vi.fn<typeof runTool>().mockImplementation(async (_, __, hooks) => {
+      hooks?.onLine?.('out_time_us=40000000');
+      return answers.shift() ?? ok;
+    });
+    const result = await encodeInserts(
+      long,
+      { ...job, onProgress: share => seen.push(share) },
+      dir,
+      true,
+      run
+    );
+    expect(result.code).toBe(0);
+    expect(runsOf(run)).toEqual([
+      ['piece-0.mp4', HARD],
+      ['piece-1.mp4', HARD],
+      ['piece-1.mp4', HARD],
+      ['piece-2.mp4', HARD],
+      ['/v/out.mp4', 'copy']
+    ]);
+    // The bar does not go back for it.
+    expect(seen).toEqual([...seen].sort((a, b) => a - b));
+  });
+
+  it('starts over with the software encoder when the same piece fails twice', async () => {
     const run = vi
       .fn<typeof runTool>()
       .mockResolvedValueOnce(ok)
-      .mockResolvedValueOnce({ ...ok, code: 1, stderr: 'boom' })
+      .mockResolvedValueOnce(boom)
+      .mockResolvedValueOnce(boom)
       .mockResolvedValue(ok);
     expect((await encodeInserts(long, job, dir, true, run)).code).toBe(0);
-    const encoders = run.mock.calls.map(call => call[1][call[1].indexOf('-c:v') + 1]);
-    expect(encoders).toEqual([
-      'h264_videotoolbox',
-      'h264_videotoolbox',
-      'libx264',
-      'libx264',
-      'libx264',
-      'copy'
+    expect(runsOf(run)).toEqual([
+      ['piece-0.mp4', HARD],
+      ['piece-1.mp4', HARD],
+      ['piece-1.mp4', HARD],
+      ['piece-0.mp4', 'libx264'],
+      ['piece-1.mp4', 'libx264'],
+      ['piece-2.mp4', 'libx264'],
+      ['/v/out.mp4', 'copy']
     ]);
+  });
+
+  it.each([
+    ['a full disk', { ...boom, stderr: 'No space left on device' }],
+    ['an app that is closing', { ...ok, code: 255, stderr: 'Exiting, received signal 15.' }],
+    ['a stall', { ...boom, stalled: true }]
+  ])('does not repeat a piece after %s', async (_, failure) => {
+    const run = vi.fn<typeof runTool>().mockResolvedValue(failure);
+    expect((await encodeInserts(long, job, dir, false, run)).code).toBe(failure.code);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not repeat a video made in one pass', async () => {
+    const run = vi.fn<typeof runTool>().mockResolvedValue(boom);
+    expect((await encodeInserts(base(many(3)), job, dir, false, run)).code).toBe(1);
+    expect(run).toHaveBeenCalledTimes(1);
   });
 
   it('does not make the pieces again when only the join has failed', async () => {

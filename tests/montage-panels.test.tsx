@@ -912,9 +912,47 @@ describe('RecipePanel', () => {
         agent={<p>Install the app</p>}
         library={library}
         onPick={vi.fn()}
+        assisted
+        onLay={null}
         {...over}
       />
     );
+
+  it('shows nothing that leads only to the AI to a person known to have no bought space', () => {
+    primeCellsVisible(false);
+    const onLay = vi.fn();
+    const clip = { key: 'a', folder: 'Inserts' } as ClipFacts;
+    const finding = {
+      state: 'ready',
+      stage: null,
+      count: 0,
+      price: 3,
+      missing: 0,
+      fraction: null,
+      needsAgent: false,
+      error: null,
+      run: vi.fn(),
+      cancel: vi.fn()
+    } as FindModel;
+    const library = { clips: [clip], hooks: [], music: [], truncated: false, unreadable: 0 };
+    const { container } = panel(model().recipe, {
+      mode: 'reinsert',
+      finding,
+      reading: reading({ library }),
+      assisted: false,
+      onLay
+    });
+    expect(screen.queryByRole('textbox')).toBeNull();
+    for (const word of ['Variations', 'Rhythm']) expect(screen.queryByText(word)).toBeNull();
+    for (const name of [/^Find inserts/u, /^Description/u, /^To the words/u, /^Compose/u])
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    // No section stands empty where the search was.
+    for (const section of container.querySelectorAll('.montage-section'))
+      expect(section.childElementCount).toBeGreaterThan(0);
+    expect(screen.getByText('Motion')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Place clips' }));
+    expect(onLay).toHaveBeenCalledTimes(1);
+  });
 
   it('names the video with its length cut to whole seconds, and offers to replace it', () => {
     const onPick = vi.fn();
@@ -1014,6 +1052,9 @@ describe('RecipeFoot', () => {
     const { container } = draw({});
     expect(container.firstChild).toBeNull();
     cleanup();
+    // What keeps the montage from being composed is not said to a person who lays it by hand.
+    expect(draw({ plan: plan({ problem: 'no-room' }) }).container.firstChild).toBeNull();
+    cleanup();
     // Not known yet: the step is there, without a price.
     primeCellsVisible(null);
     draw({});
@@ -1074,16 +1115,16 @@ describe('MontageBar', () => {
     );
     motion.leaveCopy.mockClear();
     const { container, rerender } = render(at(3));
-    const tabs = container.querySelector('.ui-segmented')!;
-    const last = tabs.lastElementChild;
+    const tabs = container.querySelector('.montage-bar-tabs')!;
+    const last = tabs.querySelector('.ui-segmented')!.lastElementChild;
     rerender(at(2));
     expect(motion.leaveCopy.mock.calls).toEqual([[last, 'is-leaving']]);
-    expect(container.querySelector('.ui-segmented')).toBe(tabs);
+    expect(container.querySelector('.montage-bar-tabs')).toBe(tabs);
     rerender(at(1));
     expect(motion.leaveCopy).toHaveBeenLastCalledWith(tabs, 'is-leaving');
     // Words give way to numbers: the row changes whole, not letter by letter.
     rerender(at(4));
-    const words = container.querySelector('.ui-segmented');
+    const words = container.querySelector('.montage-bar-tabs');
     rerender(at(5));
     expect(motion.leaveCopy).toHaveBeenLastCalledWith(words, 'is-leaving');
   });

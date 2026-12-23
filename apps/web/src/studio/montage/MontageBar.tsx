@@ -11,12 +11,14 @@ import { CreditsButton } from '../../credits/CreditsButton';
 import { useI18n } from '../../i18n';
 import { leaveCopy } from '../../lib/auto-crossfade';
 import { BeforeChange } from '../../lib/before-change';
-import { moveFromPlaces, rememberPlaces } from '../../lib/layout-move';
+import { moveEdgeFrom, moveFromPlaces, rememberPlaces, seenWidth } from '../../lib/layout-move';
 
 /** More than this many variations are told by their numbers alone: the words would not fit. */
 const NAMED_VARIATIONS = 4;
 
-const TABS = '.ui-segmented:not([data-auto-ghost])';
+/** The tabs with the frame drawn behind them: the frame's end travels, which a border cannot. */
+const TABS = '.montage-bar-tabs:not([data-auto-ghost])';
+const TAB = '.ui-segmented > button:not([data-auto-ghost])';
 
 export interface MontageBarProps {
   name: string;
@@ -49,18 +51,23 @@ export function MontageBar({
   const slot = useRef<HTMLDivElement>(null);
   const named = variations <= NAMED_VARIATIONS;
   // A variation that goes fades where it stood, and the rest travel to close the gap or open one.
+  const wide = useRef(0);
+  const frameOf = () => slot.current?.querySelector<HTMLElement>(`${TABS} > .montage-bar-frame`);
   const makeWay = () => {
+    wide.current = 0;
     const tabs = slot.current?.querySelector<HTMLElement>(TABS);
     if (!tabs) return;
-    const each = [...tabs.querySelectorAll<HTMLElement>(':scope > button:not([data-auto-ghost])')];
+    const each = [...tabs.querySelectorAll<HTMLElement>(TAB)];
     // The last pair goes whole, and so do words that give way to numbers.
     if (variations < 2 || named !== each.length <= NAMED_VARIATIONS)
       return leaveCopy(tabs, 'is-leaving');
-    rememberPlaces(slot.current, `${TABS}, ${TABS} > button`);
+    wide.current = seenWidth(frameOf());
+    rememberPlaces(slot.current, `${TABS}, ${TABS} ${TAB}`);
     for (const tab of each.slice(variations)) leaveCopy(tab, 'is-leaving');
   };
   useLayoutEffect(() => {
     moveFromPlaces(slot.current);
+    moveEdgeFrom(frameOf(), wide.current);
   }, [variations]);
   return (
     <header className="montage-bar">
@@ -82,17 +89,19 @@ export function MontageBar({
       </div>
       <div ref={slot} className="montage-bar-variations">
         {variations > 1 && (
-          <SegmentedControl
-            key={named ? 'words' : 'numbers'}
-            size="sm"
-            label={t('insertsVariations')}
-            value={String(index)}
-            onChange={value => onVariation(Number(value))}
-            options={Array.from({ length: variations }, (_, at) => {
-              const full = t('insertsVariationTab', { number: at + 1 });
-              return { value: String(at), label: named ? full : String(at + 1), title: full };
-            })}
-          />
+          <div key={named ? 'words' : 'numbers'} className="montage-bar-tabs">
+            <span className="montage-bar-frame" aria-hidden="true" />
+            <SegmentedControl
+              size="sm"
+              label={t('insertsVariations')}
+              value={String(index)}
+              onChange={value => onVariation(Number(value))}
+              options={Array.from({ length: variations }, (_, at) => {
+                const full = t('insertsVariationTab', { number: at + 1 });
+                return { value: String(at), label: named ? full : String(at + 1), title: full };
+              })}
+            />
+          </div>
         )}
       </div>
       <div className="montage-bar-side is-end">

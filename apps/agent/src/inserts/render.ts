@@ -160,6 +160,15 @@ function encodeFailure(result: ToolResult) {
 }
 
 /**
+ * FFmpeg ended with an error of its own. A full disk, a missing encoder and a stall would be the
+ * same again; an FFmpeg that was told to stop (the app is closing) is not to be started anew.
+ */
+const worthRepeating = (result: ToolResult) =>
+  !result.cancelled &&
+  encodeFailure(result) === 'ffmpeg_exit' &&
+  !/received signal/iu.test(result.stderr);
+
+/**
  * The caption layer's writer for one encoding attempt (088), or null when the run has none.
  * A new reader is started for every attempt: the stream is consumed once.
  */
@@ -342,12 +351,25 @@ export async function encodeInserts(
     };
     diagnostics.record('team', 'inserts_encode', { ...props, stage: 'started' });
     let last = steps[0]!;
-    let result = await runStep(last);
-    for (const step of steps.slice(1)) {
-      if (!toolSucceeded(result) || request.signal?.aborted) break;
+    let result: ToolResult;
+    let repeated = false;
+    for (const step of steps) {
       last = step;
       result = await runStep(step);
+      // One piece of a long video that failed is made once more before anything is made anew: the
+      // ones before it are whole, and a failure of the moment costs a piece and not the montage.
+      if (step.piece && !request.signal?.aborted && worthRepeating(result)) {
+        repeated = true;
+        diagnostics.record('team', 'inserts_encode', {
+          ...props,
+          stage: 'repeat',
+          piece: steps.indexOf(step) + 1
+        });
+        result = await runStep(step);
+      }
+      if (!toolSucceeded(result) || request.signal?.aborted) break;
     }
+    result = result!;
     const cancelled = result.cancelled || request.signal?.aborted;
     const reason = cancelled ? 'cancelled' : encodeFailure(result);
     // The join encodes no picture: another encoder would do every piece again to fail there too.
@@ -361,6 +383,7 @@ export async function encodeInserts(
       ...props,
       stage,
       ...(reason ? { reason } : {}),
+      ...(repeated ? { repeated } : {}),
       duration: durationBucket(Date.now() - started)
     });
     if (stage === 'done') request.onProgress?.(1);

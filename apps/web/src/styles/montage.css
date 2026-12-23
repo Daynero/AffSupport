@@ -108,9 +108,33 @@
   display: grid;
 }
 
-/* A tab that goes leaves its copy in here, and is carried with the rest. */
-.montage-bar-variations > .ui-segmented {
+.montage-bar-tabs {
   position: relative;
+  display: grid;
+}
+
+/* The tabs' frame, drawn behind them so that its end can travel (`moveEdgeFrom`): the edge is the
+   box's ground and the surface lies on it a line smaller, as a border would be cut off. */
+.montage-bar-frame {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-neutral-border);
+}
+
+.montage-bar-frame::before {
+  position: absolute;
+  inset: 1px;
+  border-radius: calc(var(--radius-md) - 1px);
+  background: var(--color-neutral-surface-subtle);
+  content: '';
+}
+
+/* A tab that goes leaves its copy in here, and is carried with the rest. */
+.montage-bar-tabs > .ui-segmented {
+  position: relative;
+  border-color: transparent;
+  background: none;
 }
 
 .montage-name {
@@ -204,14 +228,14 @@
    transition: the parts keep the transitions they have of their own. */
 .montage-panel-foot,
 .montage-panel-foot > *,
-.montage-bar-variations > .ui-segmented,
-.montage-bar-variations > .ui-segmented > button {
+.montage-bar-tabs,
+.montage-bar-tabs > .ui-segmented > button {
   animation: montage-part-arrive var(--motion-base) var(--ease-fade) backwards;
 }
 /* What goes is a copy (`leaveCopy`), out sooner than the next thing is in. */
 .montage-panel-foot.is-leaving,
-.montage-bar-variations > .ui-segmented.is-leaving,
-.montage-bar-variations > .ui-segmented > button.is-leaving {
+.montage-bar-tabs.is-leaving,
+.montage-bar-tabs > .ui-segmented > button.is-leaving {
   margin: 0;
   animation: ui-fade-out var(--motion-fast) var(--ease-fade) both;
 }
@@ -1461,7 +1485,7 @@
     overflow-x: auto;
   }
 
-  .montage-bar-variations > .ui-segmented {
+  .montage-bar-tabs {
     margin-top: var(--space-1-5);
   }
 
