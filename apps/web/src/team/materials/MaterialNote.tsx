@@ -6,7 +6,13 @@ import { ICON_STROKE } from '../../components/icons';
 import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
-import { saveMaterialNote, useMaterialNote, type MaterialNoteClient } from './materialNotes';
+import {
+  keepNoteDraft,
+  noteDraft,
+  saveMaterialNote,
+  useMaterialNote,
+  type MaterialNoteClient
+} from './materialNotes';
 
 /**
  * A note on a file (024): a few words a person leaves for the next one — what the video was made
@@ -36,29 +42,45 @@ export function MaterialNoteEditor({
   const { t } = useI18n();
   const { push } = useToasts();
   const field = useRef<HTMLTextAreaElement>(null);
-  const [draft, setDraft] = useState(initial);
+  // Left unsaved before: the words are back in the field, which then does not take the focus
+  // from the list the file was chosen in.
+  const [restored] = useState(() => noteDraft(teamId, materialId));
+  const [draft, setDraft] = useState(restored ?? initial);
   const [busy, setBusy] = useState(false);
   const tooLong = draft.trim().length > MATERIAL_NOTE_MAX;
   const unchanged = draft.trim() === initial.trim();
 
   useEffect(() => {
     const node = field.current;
-    if (!node) return;
+    if (!node || restored !== undefined) return;
     node.focus();
     node.setSelectionRange(node.value.length, node.value.length);
+  }, [restored]);
+
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
   }, []);
+  /** Saved or given up: nothing is held for this file, and only its own editor is closed. */
+  const finish = () => {
+    keepNoteDraft(teamId, materialId, null);
+    if (shown.current) onDone();
+  };
 
   const save = async () => {
     if (busy || tooLong) return;
     if (unchanged) {
-      onDone();
+      finish();
       return;
     }
     setBusy(true);
     try {
       const saved = await saveMaterialNote(teamId, materialId, draft, client);
       push({ tone: 'success', text: t(saved ? 'materialNoteSaved' : 'materialNoteRemoved') });
-      onDone();
+      finish();
     } catch (cause) {
       push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
       setBusy(false);
@@ -82,7 +104,11 @@ export function MaterialNoteEditor({
         disabled={busy}
         aria-label={t('materialNoteTitle')}
         placeholder={t('materialNotePlaceholder')}
-        onChange={event => setDraft(event.target.value)}
+        onChange={event => {
+          const text = event.target.value;
+          setDraft(text);
+          keepNoteDraft(teamId, materialId, text.trim() === initial.trim() ? null : text);
+        }}
         onKeyDown={event => {
           if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();
@@ -91,7 +117,7 @@ export function MaterialNoteEditor({
           if (event.key === 'Escape') {
             event.preventDefault();
             event.stopPropagation();
-            onDone();
+            finish();
           }
         }}
       />
@@ -101,7 +127,7 @@ export function MaterialNoteEditor({
             ? `${draft.trim().length} / ${MATERIAL_NOTE_MAX}`
             : t('materialNoteSaveHint')}
         </span>
-        <Button type="button" size="sm" color="neutral" variant="ghost" onClick={onDone}>
+        <Button type="button" size="sm" color="neutral" variant="ghost" onClick={finish}>
           {t('teamCancel')}
         </Button>
         <Button
@@ -159,9 +185,13 @@ export function MaterialNoteBlock({
 }) {
   const { t } = useI18n();
   const entry = useMaterialNote(teamId, materialId, { revision, client });
-  const [editing, setEditing] = useState(false);
-
-  useEffect(() => setEditing(false), [materialId]);
+  const [editing, setEditing] = useState(() => noteDraft(teamId, materialId) !== undefined);
+  // Another file in the same card: its own note, or the words left unsaved in it.
+  const [shownId, setShownId] = useState(materialId);
+  if (shownId !== materialId) {
+    setShownId(materialId);
+    setEditing(noteDraft(teamId, materialId) !== undefined);
+  }
 
   // Being read: nothing to show yet, but a card that is replacing another waits for this (058),
   // so that the note's row does not drop out and come back.
@@ -170,10 +200,11 @@ export function MaterialNoteBlock({
   if (entry.state !== 'ready') return null;
   const note = entry.note;
 
-  if (editing) {
+  if (editing && canEdit) {
     return (
       <section className="team-material-note is-editing" aria-label={t('materialNoteTitle')}>
         <MaterialNoteEditor
+          key={materialId}
           teamId={teamId}
           materialId={materialId}
           initial={note ?? ''}

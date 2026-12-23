@@ -49,7 +49,7 @@ export const COMPARE_LONGER_SECONDS = 1;
 const CAN_GO_ON = 3;
 /** `HTMLMediaElement.HAVE_ENOUGH_DATA`: the browser expects to reach the end without a stop. */
 const ENOUGH = 4;
-/** Until a player says its size, the frame has the common shape of a clip. */
+/** A player that never says its size gets the common shape of a clip. */
 const DEFAULT_ASPECT = 16 / 9;
 
 export type CompareSide = 'before' | 'after';
@@ -136,14 +136,26 @@ export function ReinsertCompare({
     after: null
   });
   const [sound, setSound] = useState<CompareSide>('after');
-  const [aspect, setAspect] = useState(DEFAULT_ASPECT);
+  /** The size each player said, and the address it could not play. */
+  const [shapes, setShapes] = useState<Partial<Record<CompareSide, number>>>({});
+  const [failed, setFailed] = useState<Partial<Record<CompareSide, string | null>>>({});
+  /**
+   * Null until the shape is known: the frame is not painted before that, or a wide one was
+   * drawn first and turned narrow under the reader's eyes.
+   */
+  const [shape, setShape] = useState<number | null>(null);
+  /** The address whose first picture has come, by side: a new address fades in again. */
+  const [shown, setShown] = useState<Partial<Record<CompareSide, string | null>>>({});
   const [waiting, setWaiting] = useState(false);
   const [slow, setSlow] = useState(false);
+  // One wait from the first request to the picture: the address and then the size, not a spinner each.
+  const holding = waiting || shape === null;
+  const loading = holding || !before.src || (after !== null && !after.src);
   useEffect(() => {
-    if (!waiting) return setSlow(false);
+    if (!loading) return setSlow(false);
     const timer = setTimeout(() => setSlow(true), COMPARE_SPINNER_MS);
     return () => clearTimeout(timer);
-  }, [waiting]);
+  }, [loading]);
 
   /** Alone, «Before» is heard whatever the switch says. */
   const heard: CompareSide = after ? sound : 'before';
@@ -158,6 +170,20 @@ export function ReinsertCompare({
   const single = alone || !after;
   /** The frame has the shape of «After» when it is there: that is what the catalogs will show. */
   const shapeSide: CompareSide = after ? 'after' : 'before';
+  const lead = after ?? before;
+  const otherSide: CompareSide = after ? 'before' : 'after';
+  // The other one's size stands in only when the main one has none to wait for: whichever
+  // answered first gave the frame its shape, and the main one then changed it in one frame.
+  const settled =
+    shapes[shapeSide] ??
+    (lead.src && !failed[shapeSide]
+      ? null
+      : (shapes[otherSide] ??
+        (failed[otherSide] || (failed[shapeSide] && !(after && before.src))
+          ? DEFAULT_ASPECT
+          : null)));
+  // Kept while a new version's size is on its way: a painted frame is not taken away.
+  if (settled !== null && settled !== shape) setShape(settled);
   /** «After» is the clock when it is there, unless «Before» is the longer one; alone, «Before». */
   const clockSide: CompareSide =
     !after ||
@@ -282,6 +308,12 @@ export function ReinsertCompare({
     setWaiting(false);
   };
 
+  const paint = (side: CompareSide, src: string | null) =>
+    setShown(known => (known[side] === src ? known : { ...known, [side]: src }));
+  /** It could not be played and has no picture to leave there: the dark place says so. */
+  const lost = (side: CompareSide, src: string) =>
+    shape !== null && failed[side] === src && shown[side] !== src;
+
   const ready = Boolean(before.src && (!after || after.src));
   const clock = (seconds: number) => {
     const whole = Math.max(0, Math.floor(seconds));
@@ -291,7 +323,7 @@ export function ReinsertCompare({
   return (
     <div
       className="catalog-reinsert-compare"
-      style={{ '--reinsert-aspect': String(aspect) } as CSSProperties}
+      style={{ '--reinsert-aspect': String(shape ?? DEFAULT_ASPECT) } as CSSProperties}
     >
       <div className="catalog-reinsert-players" data-alone={single || undefined}>
         {(
@@ -309,75 +341,94 @@ export function ReinsertCompare({
                   {names?.[side] && <FileName name={names[side]} />}
                 </figcaption>
               )}
-              <div className="catalog-reinsert-frame">
-                {!source ? null : source.src ? (
-                  <video
-                    ref={element => {
-                      ref.current = element;
-                      element?.setAttribute('referrerpolicy', 'no-referrer');
-                    }}
-                    src={source.src}
-                    playsInline
-                    preload="auto"
-                    disablePictureInPicture
-                    muted={heard !== side}
-                    // Alone, it is the version the catalogs show now.
-                    aria-label={t(
-                      side === 'after' || alone ? 'catalogReinsertAfter' : 'catalogReinsertBefore'
-                    )}
-                    onLoadedMetadata={event => {
-                      const { videoWidth, videoHeight, duration: length } = event.currentTarget;
-                      if (side === shapeSide && videoWidth > 0 && videoHeight > 0)
-                        setAspect(videoWidth / videoHeight);
-                      if (Number.isFinite(length))
-                        setLengths(known =>
-                          known[side] === length ? known : { ...known, [side]: length }
-                        );
-                      // A new address goes on from the second the timeline shows: after a
-                      // replace both sides get new addresses at once, so neither can be asked.
-                      if (at > 0 && Number.isFinite(length))
-                        event.currentTarget.currentTime = Math.min(at, length);
-                    }}
-                    onTimeUpdate={
-                      side === clockSide && !playing
-                        ? event => {
-                            // A player emptied for a new address says zero: that is not a seek.
-                            if (event.currentTarget.readyState > 0)
-                              setAt(event.currentTarget.currentTime);
-                          }
-                        : undefined
-                    }
-                    onEnded={side === clockSide ? ended : undefined}
-                    onError={source.onFailed}
-                  />
-                ) : (
-                  <Spinner />
-                )}
-                {source?.src && slow && (
-                  <span className="catalog-reinsert-loading">
-                    <Spinner />
-                  </span>
-                )}
-                {!single && (
-                  <span className="catalog-reinsert-sound">
-                    <IconButton
-                      size="sm"
-                      title=""
-                      variant="soft"
-                      label={`${t('catalogReinsertSound')} · ${t(
-                        side === 'before' ? 'catalogReinsertBefore' : 'catalogReinsertAfter'
-                      )}`}
-                      aria-pressed={heard === side}
-                      onClick={() => setSound(side)}
-                    >
-                      {heard === side ? (
-                        <Volume2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                      ) : (
-                        <VolumeX size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <div className="catalog-reinsert-stage">
+                <div className="catalog-reinsert-frame" data-shaped={shape !== null || undefined}>
+                  {source?.src && (
+                    <video
+                      ref={element => {
+                        ref.current = element;
+                        element?.setAttribute('referrerpolicy', 'no-referrer');
+                      }}
+                      src={source.src}
+                      data-shown={shown[side] === source.src || undefined}
+                      onLoadedData={() => paint(side, source.src)}
+                      // Safari on iOS may have no first picture to report before «Play».
+                      onCanPlay={() => paint(side, source.src)}
+                      onPlaying={() => paint(side, source.src)}
+                      playsInline
+                      preload="auto"
+                      disablePictureInPicture
+                      muted={heard !== side}
+                      // Alone, it is the version the catalogs show now.
+                      aria-label={t(
+                        side === 'after' || alone ? 'catalogReinsertAfter' : 'catalogReinsertBefore'
                       )}
-                    </IconButton>
-                  </span>
-                )}
+                      onLoadedMetadata={event => {
+                        const { videoWidth, videoHeight, duration: length } = event.currentTarget;
+                        const sized = videoWidth > 0 && videoHeight > 0;
+                        setShapes(known => ({
+                          ...known,
+                          [side]: sized ? videoWidth / videoHeight : (known[side] ?? DEFAULT_ASPECT)
+                        }));
+                        if (Number.isFinite(length))
+                          setLengths(known =>
+                            known[side] === length ? known : { ...known, [side]: length }
+                          );
+                        // A new address goes on from the second the timeline shows: after a
+                        // replace both sides get new addresses at once, so neither can be asked.
+                        if (at > 0 && Number.isFinite(length))
+                          event.currentTarget.currentTime = Math.min(at, length);
+                      }}
+                      onTimeUpdate={
+                        side === clockSide && !playing
+                          ? event => {
+                              // A player emptied for a new address says zero: that is not a seek.
+                              if (event.currentTarget.readyState > 0)
+                                setAt(event.currentTarget.currentTime);
+                            }
+                          : undefined
+                      }
+                      onEnded={side === clockSide ? ended : undefined}
+                      onError={() => {
+                        setFailed(known => ({ ...known, [side]: source.src }));
+                        source.onFailed();
+                      }}
+                    />
+                  )}
+                  {source?.src && lost(side, source.src) ? (
+                    <span className="catalog-reinsert-loading">
+                      {t('teamTaskPreviewUnavailable')}
+                    </span>
+                  ) : (
+                    source &&
+                    slow &&
+                    (holding || !source.src) && (
+                      <span className="catalog-reinsert-loading">
+                        <Spinner />
+                      </span>
+                    )
+                  )}
+                  {!single && (
+                    <span className="catalog-reinsert-sound">
+                      <IconButton
+                        size="sm"
+                        title=""
+                        variant="soft"
+                        label={`${t('catalogReinsertSound')} · ${t(
+                          side === 'before' ? 'catalogReinsertBefore' : 'catalogReinsertAfter'
+                        )}`}
+                        aria-pressed={heard === side}
+                        onClick={() => setSound(side)}
+                      >
+                        {heard === side ? (
+                          <Volume2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                        ) : (
+                          <VolumeX size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                        )}
+                      </IconButton>
+                    </span>
+                  )}
+                </div>
               </div>
             </figure>
           ))}

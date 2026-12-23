@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { POWER_LIMIT_MAX, POWER_LIMIT_MIN } from '@video-compressor/shared';
 import { analytics } from '../analytics/service';
 import { useI18n } from '../i18n';
@@ -7,7 +7,7 @@ import { useSotyLoad } from '../lib/soty-load';
 import { PowerLever } from './PowerLever';
 import { PowerLoadMeter, useLoadMeter } from './PowerLoadMeter';
 import { PowerReadout, PowerThrottleNotice } from './PowerReadout';
-import { IconButton, Switch } from './ui/index';
+import { IconButton, Popover, Switch } from './ui/index';
 
 /**
  * The header control: a power icon that opens the throttle.
@@ -31,7 +31,6 @@ export function PowerThrottle() {
     keepAwakeFailed
   } = usePower();
   const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement | null>(null);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const panelId = useId();
   // One reading for the button and for the panel's line, so they cannot disagree.
@@ -43,8 +42,8 @@ export function PowerThrottle() {
   const disabled = status === 'unsupported';
   const powerTravel = (limitPercent - POWER_LIMIT_MIN) / (POWER_LIMIT_MAX - POWER_LIMIT_MIN);
   // Purple at minimum, warming continuously through magenta/red into Soty
-  // honey at full power. Keeping this on the parent makes every visual signal
-  // share exactly the same live colour.
+  // honey at full power. The button and the panel, which stands in the body, take
+  // the same style, so every visual signal shares exactly the same live colour.
   const powerHue = 258 + powerTravel * 140;
   const powerLightness = 62 - powerTravel * 9;
   const powerStyle = {
@@ -52,35 +51,14 @@ export function PowerThrottle() {
     ...meter.style
   } as CSSProperties;
 
-  const close = useCallback(() => {
-    setOpen(false);
-    buttonRef.current?.focus();
-  }, []);
-
   // Measurement runs only while the panel is open, on both sides of the wire.
   useEffect(() => {
     if (!open) return;
     return watch();
   }, [open, watch]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: globalThis.PointerEvent) => {
-      if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') close();
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [close, open]);
-
   return (
-    <div className="power-throttle" ref={containerRef} style={powerStyle}>
+    <div className="power-throttle" style={powerStyle}>
       <IconButton
         ref={buttonRef}
         className="power-toggle"
@@ -113,8 +91,17 @@ export function PowerThrottle() {
         <PowerIcon />
         {limited ? <span className="power-toggle__badge">{limitPercent}</span> : null}
       </IconButton>
-      {open ? (
-        <div className="power-panel" id={panelId} role="dialog" aria-label={t('powerControl')}>
+      <Popover
+        open={open}
+        onClose={() => setOpen(false)}
+        anchor={buttonRef}
+        placement="bottom-end"
+        label={t('powerControl')}
+        className="power-popover"
+        // The panel stands in the body: Tab from the button would pass it by.
+        initialFocus='[role="slider"]'
+      >
+        <div className="power-panel" id={panelId} style={powerStyle}>
           <div className="power-panel__heading">
             <p className="power-panel__title">{t('powerPanelTitle')}</p>
             <p
@@ -155,7 +142,7 @@ export function PowerThrottle() {
             <p className="power-panel__error">{t('powerKeepAwakeFailed')}</p>
           ) : null}
         </div>
-      ) : null}
+      </Popover>
     </div>
   );
 }
