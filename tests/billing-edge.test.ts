@@ -541,8 +541,8 @@ describe('NOWPayments', () => {
     });
     for (const signature of ['', 'zz', sign(payment), sign({ ...payment, actually_paid: 1 })])
       await expect(read(payment, signature)).rejects.toMatchObject({ reason: 'SIGNATURE' });
-    const deep = JSON.parse('['.repeat(5000) + ']'.repeat(5000)) as unknown;
-    await expect(read({ deep }, 'aa')).rejects.toMatchObject({ reason: 'SIGNATURE' });
+    const deep = `{"deep":${'['.repeat(5000)}${']'.repeat(5000)}}`;
+    await expect(read(deep, 'aa')).rejects.toMatchObject({ reason: 'SIGNATURE' });
   });
 
   it('counts the share of the asked coins that came', () => {

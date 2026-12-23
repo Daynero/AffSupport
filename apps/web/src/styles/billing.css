@@ -247,11 +247,14 @@
 }
 
 .billing-total {
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--color-neutral-border);
   font-size: var(--text-section);
   font-weight: var(--weight-heading);
   font-variant-numeric: tabular-nums;
+}
+
+.billing-rows + .billing-total {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-neutral-border);
 }
 
 .billing-methods .ui-radio {

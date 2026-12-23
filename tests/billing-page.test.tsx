@@ -71,7 +71,7 @@ describe('choosing a plan', () => {
     open(fakeBilling(), '/billing');
     fireEvent.click(await screen.findByRole('button', { name: 'Більше сховища' }));
     await waitFor(() =>
-      expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toBe('10 ГБ')
+      expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toBe('10\u00a0ГБ')
     );
   });
 
