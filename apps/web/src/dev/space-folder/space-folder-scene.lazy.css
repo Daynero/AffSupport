@@ -1,0 +1,608 @@
+/* The stage of the «Відкрити як папку» mock (dev only): the desk, the space's page behind the
+   window, and Finder with the system's own questions as macOS draws them in the dark. */
+
+@layer soty {
+  :root:has(.sf-scene) {
+    --sf-desk: 0px;
+    --sf-finder: 656px;
+    /* The middle of what the desk leaves free, from the right edge. */
+    --sf-middle: calc((100vw - var(--sf-desk)) / 2);
+  }
+  :root:has(.sf-scene[data-desk='on']) {
+    --sf-desk: 236px;
+  }
+  .sf-scene {
+    display: grid;
+    grid-template-columns: var(--sf-desk) minmax(0, 1fr);
+    min-height: 100vh;
+  }
+  .sf-scene[data-desk='off'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* The desk stays in reach while a window is open. */
+  .ui-overlay:has(> .sf-dialog) {
+    left: var(--sf-desk);
+  }
+  .sf-dialog.is-aside {
+    --sf-shift: calc(230px + var(--space-6) - var(--sf-middle));
+  }
+
+  .sf-desk {
+    position: sticky;
+    top: 0;
+    z-index: var(--layer-toast);
+    display: grid;
+    align-content: start;
+    gap: var(--space-3);
+    overflow: auto;
+    height: 100vh;
+    padding: var(--space-3);
+    border-right: 1px solid var(--color-neutral-border);
+    background: var(--color-neutral-surface);
+  }
+  .sf-desk section {
+    display: grid;
+    justify-items: stretch;
+  }
+  .sf-desk section .ui-button {
+    justify-content: flex-start;
+  }
+  .sf-desk h2 {
+    margin: 0 0 var(--space-1);
+    padding-left: var(--space-2);
+    color: var(--color-neutral-text-muted);
+    font-size: var(--text-micro);
+  }
+
+  /* ── The space in the browser ─────────────────────────────────────────────────────── */
+
+  .sf-page {
+    display: grid;
+    align-content: start;
+    gap: var(--space-5);
+    min-width: 0;
+    padding: var(--space-4) var(--space-6);
+  }
+  .sf-page h1 {
+    font-size: var(--text-title);
+  }
+  .sf-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+    gap: var(--space-3);
+    padding: 0;
+    margin: 0;
+    list-style: none;
+  }
+  .sf-tiles li {
+    display: grid;
+    gap: var(--space-2);
+    min-width: 0;
+    padding: var(--space-2) var(--space-2) var(--space-3);
+    border: 1px solid var(--color-neutral-border);
+    border-radius: var(--radius-lg);
+    background: var(--color-neutral-surface);
+    font-size: var(--text-caption);
+    transition: opacity var(--motion-fast) var(--ease-fade);
+  }
+  .sf-tiles li[data-leaving] {
+    opacity: 0;
+  }
+  .sf-tiles li > span:first-child {
+    display: grid;
+    place-items: center;
+    height: 104px;
+    border-radius: var(--radius-md);
+    background: var(--color-neutral-surface-muted);
+  }
+  .sf-tiles .file-name {
+    padding: 0 var(--space-1);
+  }
+  .sf-stub {
+    display: grid;
+    gap: var(--space-4);
+    justify-items: center;
+    padding-top: 18vh;
+    animation: sf-appear var(--motion-slow) var(--ease-fade);
+  }
+  .sf-stub h2 {
+    margin: 0;
+    font-size: var(--text-title);
+  }
+
+  /* ── macOS ────────────────────────────────────────────────────────────────────────── */
+
+  .sf-mac {
+    --mac-window: color-mix(in srgb, var(--color-black) 86%, var(--color-white));
+    --mac-side: color-mix(in srgb, var(--color-black) 82%, var(--purple-300));
+    --mac-raised: color-mix(in srgb, var(--color-black) 78%, var(--color-white));
+    --mac-line: color-mix(in srgb, var(--color-white) 12%, transparent);
+    --mac-stripe: color-mix(in srgb, var(--color-white) 5%, transparent);
+    --mac-text: color-mix(in srgb, var(--color-white) 90%, transparent);
+    --mac-quiet: color-mix(in srgb, var(--color-white) 56%, transparent);
+    --mac-blue: var(--blue-600);
+    color: var(--mac-text);
+    font-size: var(--text-caption);
+  }
+  .sf-mac .sf-mac-button {
+    --ui-softer: color-mix(in srgb, var(--color-white) 22%, transparent);
+    color: var(--mac-text);
+    border-color: transparent;
+    border-radius: var(--radius-full);
+    background: color-mix(in srgb, var(--color-white) 14%, transparent);
+  }
+  .sf-mac .sf-mac-button.is-safe {
+    color: var(--color-white);
+    background: var(--mac-blue);
+  }
+  .sf-mac .sf-mac-button.is-safe:hover {
+    background: var(--blue-500);
+  }
+
+  .sf-finder {
+    position: fixed;
+    top: 12vh;
+    right: var(--space-6);
+    z-index: var(--layer-modal-nested);
+    display: grid;
+    grid-template-columns: 168px minmax(0, 1fr);
+    overflow: hidden;
+    width: min(var(--sf-finder), 100vw - var(--space-4) * 2);
+    height: 520px;
+    border: 1px solid var(--mac-line);
+    border-radius: var(--radius-xl);
+    background: var(--mac-window);
+    box-shadow: var(--shadow-stage);
+    -webkit-user-select: none;
+    user-select: none;
+    transition:
+      transform var(--motion-slow) var(--ease-in-out-curve),
+      opacity var(--motion-base) var(--ease-fade);
+  }
+  .sf-finder[data-place='away'] {
+    opacity: 0;
+    pointer-events: none;
+    transform: translate(0, var(--space-4)) scale(0.98);
+  }
+  .sf-finder[data-place='alone'] {
+    transform: translateX(calc(var(--sf-finder) / 2 + var(--space-6) - var(--sf-middle)));
+  }
+  .sf-finder-side {
+    display: grid;
+    align-content: start;
+    min-width: 0;
+    padding: var(--space-4) var(--space-2);
+    border-right: 1px solid var(--mac-line);
+    background: var(--mac-side);
+  }
+  .sf-finder-side .sf-lights {
+    gap: var(--space-2);
+    padding: 0 var(--space-2);
+    margin-bottom: var(--space-4);
+  }
+  .sf-finder-side .sf-lights i {
+    width: 12px;
+    height: 12px;
+  }
+  .sf-finder-side .sf-lights i:nth-child(1) {
+    background: var(--red-400);
+  }
+  .sf-finder-side .sf-lights i:nth-child(2) {
+    background: var(--amber-500);
+  }
+  .sf-finder-side .sf-lights i:nth-child(3) {
+    background: var(--green-450);
+  }
+  .sf-finder-side h3 {
+    padding: 0 var(--space-2);
+    margin: var(--space-3) 0 var(--space-1);
+    color: var(--mac-quiet);
+    font-size: var(--text-micro);
+    font-weight: var(--weight-label);
+  }
+  .sf-finder-side > span:not(.sf-lights) {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    min-width: 0;
+    height: 30px;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-md);
+    transition: background-color var(--motion-fast) var(--ease-fade);
+  }
+  .sf-finder-side > span > :is(svg, img) {
+    flex: none;
+  }
+  .sf-finder-side > .is-here {
+    background: color-mix(in srgb, var(--color-white) 11%, transparent);
+  }
+  .sf-finder-side > [data-over] {
+    background: var(--mac-blue);
+  }
+  .sf-finder-here {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sf-finder-main {
+    display: grid;
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
+    min-width: 0;
+    min-height: 0;
+  }
+  .sf-finder-tools {
+    display: flex;
+    gap: var(--space-3);
+    align-items: center;
+    height: 56px;
+    padding: 0 var(--space-3);
+  }
+  .sf-finder-tools > strong {
+    flex: 1;
+    overflow: hidden;
+    min-width: 0;
+    font-size: var(--text-label);
+    font-weight: var(--weight-heading);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sf-finder-pill {
+    display: inline-flex;
+    gap: var(--space-2);
+    align-items: center;
+    height: 34px;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-full);
+    background: color-mix(in srgb, var(--color-white) 7%, transparent);
+    color: var(--mac-quiet);
+  }
+  .sf-finder-pill .is-on {
+    color: var(--mac-text);
+  }
+  .sf-finder-pill .is-off {
+    opacity: 0.4;
+  }
+  .sf-finder-pill .ui-button {
+    min-height: 24px;
+    color: var(--mac-text);
+  }
+  .sf-finder-enable {
+    display: flex;
+    gap: var(--space-3);
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-3) var(--space-4);
+    border-top: 1px solid var(--mac-line);
+    background: var(--mac-raised);
+    line-height: var(--leading-caption);
+  }
+  .sf-finder-enable .ui-button {
+    flex: none;
+  }
+  /* The one thing to press here calls for the hand, softly. */
+  .sf-mac .sf-mac-button.is-calling {
+    overflow: visible;
+  }
+  .sf-mac-button.is-calling::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: 0 0 0 3px var(--blue-500);
+    pointer-events: none;
+    animation: sf-call calc(var(--motion-slow) * 5) var(--ease-soft-out) infinite;
+  }
+  @keyframes sf-call {
+    0% {
+      opacity: 0.8;
+      transform: scale(1);
+    }
+    70%,
+    100% {
+      opacity: 0;
+      transform: scale(1.14, 1.4);
+    }
+  }
+  .sf-finder-columns,
+  .sf-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 118px 58px;
+    column-gap: var(--space-2);
+    align-items: center;
+  }
+  .sf-finder-columns {
+    height: 28px;
+    padding: 0 var(--space-4);
+    border-bottom: 1px solid var(--mac-line);
+    color: var(--mac-quiet);
+    font-size: var(--text-micro);
+  }
+  .sf-finder-columns b {
+    padding-left: 38px;
+    color: var(--mac-text);
+  }
+  .sf-finder-columns > :last-child {
+    text-align: right;
+  }
+  .sf-finder-list {
+    position: relative;
+    overflow: hidden auto;
+    padding: var(--space-1) var(--space-2);
+    outline: none;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--color-white) 24%, transparent) transparent;
+  }
+  .sf-row {
+    grid-template-columns: 14px 16px minmax(0, 1fr) 18px 118px 58px;
+    height: 28px;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-sm);
+    cursor: default;
+    transition: opacity var(--motion-fast) var(--ease-fade);
+    animation: sf-appear var(--motion-base) var(--ease-fade);
+  }
+  .sf-row:nth-child(even) {
+    background: var(--mac-stripe);
+  }
+  .sf-row[data-leaving] {
+    opacity: 0;
+  }
+  .sf-row[aria-selected='true'] {
+    background: color-mix(in srgb, var(--mac-blue) 48%, transparent);
+  }
+  .sf-finder-list:focus-within .sf-row[aria-selected='true'],
+  .sf-finder-list:focus .sf-row[aria-selected='true'] {
+    background: var(--mac-blue);
+  }
+  .sf-row-arrow {
+    display: grid;
+    place-items: center;
+    width: 14px;
+    height: 28px;
+    color: var(--mac-quiet);
+    transform: translateX(calc(var(--sf-depth) * 18px));
+  }
+  .sf-row-arrow svg {
+    transition: transform var(--motion-fast) var(--ease-out-curve);
+  }
+  .sf-row-arrow[data-open='true'] svg {
+    transform: rotate(90deg);
+  }
+  .sf-row > :is(.sf-kind, .soty-mark) {
+    transform: translateX(calc(var(--sf-depth) * 18px));
+  }
+  .sf-row > .file-name {
+    margin-left: calc(var(--sf-depth) * 18px);
+  }
+  .sf-kind {
+    color: var(--mac-quiet, var(--color-neutral-text-muted));
+  }
+  .sf-kind[data-kind='folder'] {
+    fill: currentColor;
+    color: var(--sky-300);
+  }
+  .sf-row[aria-selected='true'] .sf-kind:not([data-kind='folder']) {
+    color: var(--mac-text);
+  }
+  .sf-place {
+    display: inline-grid;
+    justify-self: end;
+    width: 18px;
+    height: 18px;
+    place-items: center;
+    color: var(--mac-quiet);
+  }
+  .sf-place .sf-swap > * {
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+  }
+  .sf-place [data-tone='error'] {
+    color: var(--red-400);
+  }
+  .sf-row[aria-selected='true'] :is(.sf-place, .sf-row-date, .sf-row-size, .sf-row-arrow) {
+    color: var(--mac-text);
+  }
+  .sf-row-date,
+  .sf-row-size {
+    overflow: hidden;
+    color: var(--mac-quiet);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .sf-row-size {
+    text-align: right;
+  }
+  .sf-finder-path,
+  .sf-finder-foot {
+    display: flex;
+    gap: var(--space-1-5);
+    align-items: center;
+    height: 28px;
+    padding: 0 var(--space-4);
+    border-top: 1px solid var(--mac-line);
+    color: var(--mac-quiet);
+    font-size: var(--text-micro);
+  }
+  .sf-finder-foot {
+    justify-content: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .sf-mac-menu {
+    background: var(--mac-raised);
+  }
+
+  /* ── What macOS asks ──────────────────────────────────────────────────────────────── */
+
+  .sf-ask-veil {
+    position: absolute;
+    inset: 0;
+    z-index: var(--layer-content);
+    display: grid;
+    place-items: center;
+    padding: var(--space-4);
+    background: color-mix(in srgb, var(--color-black) 42%, transparent);
+    transition: opacity var(--motion-base) var(--ease-fade);
+    animation: sf-appear var(--motion-base) var(--ease-fade);
+  }
+  .sf-ask-veil[data-leaving='true'] {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .sf-ask {
+    display: grid;
+    gap: var(--space-4);
+    justify-items: center;
+    width: min(340px, 100%);
+    padding: var(--space-5) var(--space-4) var(--space-4);
+    border: 1px solid var(--mac-line);
+    border-radius: var(--radius-xl);
+    background: var(--mac-raised);
+    box-shadow: var(--shadow-stage);
+    text-align: center;
+    transition: transform var(--motion-base) var(--ease-fade);
+    animation: ui-surface-in var(--motion-base) var(--ease-soft-out);
+  }
+  .sf-ask-veil[data-leaving='true'] .sf-ask {
+    transform: scale(0.97);
+  }
+  .sf-ask p {
+    margin: 0;
+    font-size: var(--text-label);
+    font-weight: var(--weight-label);
+    line-height: var(--leading-body);
+    text-wrap: balance;
+  }
+  .sf-ask-answers {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: var(--space-2);
+    width: 100%;
+  }
+  .sf-ask-answers > .ui-button {
+    width: 100%;
+  }
+
+  /* ── Notifications of the Mac ─────────────────────────────────────────────────────── */
+
+  .sf-notices {
+    position: fixed;
+    top: var(--space-4);
+    right: var(--space-4);
+    z-index: var(--layer-toast);
+    display: grid;
+    gap: var(--space-2);
+    width: min(420px, 100vw - var(--space-4) * 2);
+    padding: 0;
+    margin: 0;
+    pointer-events: none;
+    list-style: none;
+  }
+  .sf-notice {
+    display: flex;
+    gap: var(--space-3);
+    align-items: center;
+    padding: var(--space-3);
+    border: 1px solid var(--mac-line);
+    border-radius: var(--radius-xl);
+    background: var(--mac-raised);
+    box-shadow: var(--shadow-menu);
+    pointer-events: auto;
+    transition:
+      opacity var(--motion-base) var(--ease-fade),
+      transform var(--motion-base) var(--ease-in-out-curve);
+    animation: sf-notice-in var(--motion-slow) var(--ease-soft-out);
+  }
+  .sf-notice[data-leaving='true'] {
+    opacity: 0;
+    transform: translateX(var(--space-6));
+  }
+  @keyframes sf-notice-in {
+    from {
+      opacity: 0;
+      transform: translateX(var(--space-6));
+    }
+  }
+  .sf-notice > :is(.ui-button, .ui-icon-button, img) {
+    flex: none;
+  }
+  .sf-notice-said {
+    display: grid;
+    flex: 1;
+    gap: 2px;
+    min-width: 0;
+    line-height: var(--leading-caption);
+  }
+  .sf-notice-said > span {
+    color: var(--mac-quiet);
+  }
+
+  .sf-drag {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: var(--layer-top);
+    display: inline-flex;
+    gap: var(--space-1);
+    align-items: center;
+    height: 28px;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-md);
+    background: var(--blue-600);
+    color: var(--color-white);
+    font-size: var(--text-caption);
+    pointer-events: none;
+    transform: translate(calc(var(--sf-x) + 10px), calc(var(--sf-y) + 6px));
+  }
+
+  /* ── Narrow: the desk goes under the page, Finder lies over it ───────────────────── */
+
+  @media (max-width: 1024px) {
+    :root:has(.sf-scene[data-desk='on']) {
+      --sf-desk: 0px;
+    }
+    .sf-scene {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .sf-desk {
+      position: static;
+      order: 1;
+      height: auto;
+      border-top: 1px solid var(--color-neutral-border);
+      border-right: 0;
+    }
+    .sf-page {
+      min-height: 100vh;
+      padding: var(--space-4);
+    }
+  }
+  @media (max-width: 768px) {
+    .sf-finder,
+    .sf-finder[data-place='alone'] {
+      right: var(--space-4);
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .sf-finder:not([data-place='away']) {
+      transform: none;
+    }
+    .sf-finder-side {
+      display: none;
+    }
+    .sf-row {
+      grid-template-columns: 14px 16px minmax(0, 1fr) 18px 58px;
+    }
+    .sf-finder-columns {
+      grid-template-columns: minmax(0, 1fr) 58px;
+    }
+    .sf-row-date,
+    .sf-finder-columns > :nth-child(2) {
+      display: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sf-mac-button.is-calling::after {
+      animation: none;
+    }
+  }
+}

@@ -80,6 +80,10 @@ const NavPrototypesPage = import.meta.env.DEV
 const UpdateMockPage = import.meta.env.DEV
   ? lazy(() => import('./dev/update/UpdateMockPage'))
   : null;
+/** The clickable mock of a space opened as a folder: dev only, for the same reason. */
+const SpaceFolderMockPage = import.meta.env.DEV
+  ? lazy(() => import('./dev/space-folder/SpaceFolderMockPage'))
+  : null;
 const MetaConnectPage = lazy(() =>
   import('./team/uploads/MetaConnectPage').then(module => ({ default: module.MetaConnectPage }))
 );
@@ -194,6 +198,13 @@ function Routes() {
     return (
       <Suspense fallback={<AuthLoadingScreen />}>
         <UpdateMockPage />
+      </Suspense>
+    );
+  }
+  if (path === '/design/space-folder' && SpaceFolderMockPage) {
+    return (
+      <Suspense fallback={<AuthLoadingScreen />}>
+        <SpaceFolderMockPage />
       </Suspense>
     );
   }
