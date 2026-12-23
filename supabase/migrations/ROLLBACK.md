@@ -6861,7 +6861,7 @@ Adds the one-row table `public.app_update_settings` and the functions `public.ap
 Nothing existing changes. To go back: drop the two functions, then the table. A page that finds no
 function reminds by its built-in defaults, so either order with the web is safe.
 
-## 20270211100000, 20270211200000 — payments core, switched off (099)
+## 20270225100000, 20270225200000 — payments core, switched off (099)
 
 Adds `private.billing_providers|settings|invoices|payments|journal`, `space_tariffs.extra_storage_gb`,
 `tariff_payments.billing_payment_id`, the source `paid`, the event kinds `paid` / `refunded`, the
@@ -6882,7 +6882,7 @@ To go back while no invoice exists: unschedule both jobs, drop the trigger and t
 `where`, restore the two checks, drop the tables. After a real payment leave everything in place: the
 rows are the record of money.
 
-`20270211300000` adds two read-only views for analytics; `drop view public.analytics_billing_invoices,
+`20270225300000` adds two read-only views for analytics; `drop view public.analytics_billing_invoices,
 public.analytics_billing_journal` removes them and `analytics billing` then answers «unknown».
 
 ## 20270217100000 — «Change content»: find → replace everywhere; an undo keeps «refresh texts» off under a later change (091 wave 5b)

@@ -117,7 +117,7 @@ export async function getBilling(
   );
   if (!probe?.present) {
     empty.blind_spots.push(
-      'The payment projections are absent (migration 20270211300000) or the SELECT-only role lacks its grant; payments are unknown, not zero.'
+      'The payment projections are absent (migration 20270225300000) or the SELECT-only role lacks its grant; payments are unknown, not zero.'
     );
     return empty;
   }

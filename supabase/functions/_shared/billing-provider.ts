@@ -1,7 +1,7 @@
 /**
  * What a payment provider is to Soty (099).
  *
- * The core (20270211200000_billing_functions.sql) knows no provider. An adapter does two things:
+ * The core (20270225200000_billing_functions.sql) knows no provider. An adapter does two things:
  * opens the provider's payment page for an invoice, and turns a signed webhook into one of the
  * core's words. It never decides what an invoice costs or what a payment gives.
  */

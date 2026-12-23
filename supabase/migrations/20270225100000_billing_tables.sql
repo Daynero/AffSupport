@@ -2,7 +2,7 @@
 --
 -- The core knows no provider. A provider is a row here and an adapter in the edge function; an
 -- adapter turns its own webhook into one of six words (pending, paid, failed, refunded,
--- disputed, restored) and the functions of 20270211200000 decide what happens to the invoice and the plan.
+-- disputed, restored) and the functions of 20270225200000 decide what happens to the invoice and the plan.
 --
 -- Money is integer cents. No jsonb, no reference to team materials and no team_/launch_/catalog_
 -- name: nothing here joins the cleanup fence. Every table is reachable only through
@@ -50,13 +50,100 @@ create table private.billing_settings (
 insert into private.billing_settings (id) values (true);
 
 -- ---------------------------------------------------------------------------------------------
+-- The price list: the one place a price lives (owner, 2026-12-23: the grid is approved for now, so
+-- it has to change in one place). `tariff_plans.price_month_usd` holds what a plan starts from
+-- (Start, Buyer, the lead's cabinet); the rest is here. Screens read `billing_catalog()`.
+
+create table private.billing_price_rules (
+  id boolean primary key default true,
+  -- The k-th person costs `first - step * (k - 1)`, never less than the floor.
+  buyer_first_cents integer not null default 2000,
+  buyer_step_cents integer not null default 25,
+  buyer_floor_cents integer not null default 1200,
+  helper_first_cents integer not null default 500,
+  helper_step_cents integer not null default 25,
+  helper_floor_cents integer not null default 250,
+  -- What one helper's seat holds. A buyer's seat holds what its plan says.
+  helper_storage_gb integer not null default 2,
+  helper_cells integer not null default 15,
+  -- Helpers beside a single buyer; buyers and helpers of a team.
+  solo_helpers_max integer not null default 20,
+  team_buyers_max integer not null default 500,
+  team_helpers_max integer not null default 500,
+  -- A month of a plan with more than one person is rounded down to this.
+  round_cents integer not null default 100,
+  -- A year costs this many months.
+  year_months integer not null default 10,
+  -- What a gigabyte costs with no discount: the saving is shown against it.
+  storage_full_cents_per_gb integer not null default 15,
+  constraint billing_price_rules_one_row check (id),
+  constraint billing_price_rules_buyer_check check (
+    buyer_floor_cents > 0 and buyer_step_cents >= 0 and buyer_first_cents >= buyer_floor_cents),
+  constraint billing_price_rules_helper_check check (
+    helper_floor_cents >= round_cents and helper_step_cents >= 0 and helper_first_cents >= helper_floor_cents),
+  constraint billing_price_rules_limits_check check (
+    solo_helpers_max between 0 and 900 and team_buyers_max between 2 and 900
+    and team_helpers_max between 0 and 900 and helper_storage_gb >= 0 and helper_cells >= 0
+    and round_cents between 1 and 1000 and year_months between 1 and 12 and storage_full_cents_per_gb > 0)
+);
+insert into private.billing_price_rules (id) values (true);
+
+-- Bought storage a month. Between two points the price runs straight; the last point is the most
+-- one plan can add. More is never dearer per gigabyte: the trigger refuses a list that breaks it.
+create table private.billing_storage_points (
+  gb integer primary key,
+  cents integer not null,
+  constraint billing_storage_points_gb_check check (gb between 10 and 10000 and gb % 10 = 0),
+  constraint billing_storage_points_cents_check check (cents > 0)
+);
+create function private.billing_storage_points_get_cheaper()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if exists (
+    select 1 from (
+      select p.gb, p.cents, lag(p.gb) over (order by p.gb) as prior_gb,
+             lag(p.cents) over (order by p.gb) as prior_cents
+      from private.billing_storage_points as p) as step
+    where step.prior_gb is not null
+      and (step.cents::bigint * step.prior_gb > step.prior_cents::bigint * step.gb or step.cents < step.prior_cents)
+  ) then
+    raise exception 'STORAGE_PRICE_GROWS' using errcode = '23514';
+  end if;
+  return null;
+end;
+$$;
+create constraint trigger billing_storage_points_get_cheaper
+  after insert or update or delete on private.billing_storage_points
+  deferrable initially deferred
+  for each row execute function private.billing_storage_points_get_cheaper();
+insert into private.billing_storage_points (gb, cents) values
+  (10, 150), (20, 280), (30, 400), (50, 600), (100, 1100), (150, 1550), (200, 2000), (300, 2800),
+  (400, 3600), (500, 4300), (1000, 8000), (1500, 11200), (2000, 14000), (3000, 19500),
+  (4000, 24600), (5000, 29500), (6000, 34000);
+
+create table private.billing_cell_packs (
+  cells integer primary key,
+  cents integer not null,
+  constraint billing_cell_packs_check check (cells > 0 and cents > 0)
+);
+insert into private.billing_cell_packs (cells, cents) values (100, 150), (500, 500), (2000, 1500);
+
+-- ---------------------------------------------------------------------------------------------
 -- What the plan holds beyond its seats. Bought storage lives and is renewed with the plan, like
 -- the extra seats do.
 
 alter table public.space_tariffs
   add column extra_storage_gb integer not null default 0,
   add constraint space_tariffs_extra_storage_check
-    check (extra_storage_gb between 0 and 2000 and extra_storage_gb % 10 = 0);
+    check (extra_storage_gb between 0 and 10000 and extra_storage_gb % 10 = 0),
+  -- How many of `extra_seats` are helpers' seats. `extra_seats` stays every seat beyond the plan's
+  -- own, so whatever counts seats counts them already.
+  add column helper_seats integer not null default 0,
+  add constraint space_tariffs_helper_seats_check check (helper_seats between 0 and extra_seats);
 
 alter table public.space_tariffs drop constraint space_tariffs_source_check;
 alter table public.space_tariffs add constraint space_tariffs_source_check
@@ -65,8 +152,21 @@ alter table public.space_tariffs add constraint space_tariffs_source_check
 alter table public.space_tariff_events drop constraint space_tariff_events_kind_check;
 alter table public.space_tariff_events add constraint space_tariff_events_kind_check check (kind in (
   'granted', 'updated', 'extended', 'ended_today', 'ended_now', 'undone', 'member_removed',
-  'invitation_revoked', 'bound', 'claimed', 'owner_deleted', 'paid', 'refunded'
+  'invitation_revoked', 'bound', 'claimed', 'owner_deleted', 'paid', 'refunded', 'switched'
 ));
+
+-- Who sits in a helper's seat. It means something only while the plan has helpers' seats: without
+-- them everybody is a buyer. An owner is always one.
+alter table public.team_members
+  add column seat_kind text not null default 'buyer',
+  add constraint team_members_seat_kind_check check (seat_kind in ('buyer', 'helper'));
+alter table public.team_invitations
+  add column seat_kind text not null default 'buyer',
+  add constraint team_invitations_seat_kind_check check (seat_kind in ('buyer', 'helper'));
+
+-- The free place for a person someone invited (owner, 2026-12-23: «не учні а помічники»). Not
+-- «Assistant»: that is what Soty's AI is called.
+update public.tariff_plans set name_uk = 'Помічник', name_en = 'Helper' where code = 'student';
 
 -- ---------------------------------------------------------------------------------------------
 -- Invoices
@@ -81,17 +181,31 @@ create table private.billing_invoices (
   -- 'plan': what is bought. 'adjust': the plan it was added to.
   plan_code text references public.tariff_plans(code) on delete restrict,
   extra_seats integer not null default 0,
+  -- How many of `extra_seats` are helpers.
+  helper_seats integer not null default 0,
   storage_gb integer not null default 0,
   months integer,
   cells integer,
-  -- 'plan', 'adjust': the terms the tariff had (plan|seats|storage|last day), or 'none'. While the
+  -- 'plan', 'adjust': the terms the tariff had (plan|seats|helpers|storage|last day), or 'none'. While the
   -- invoice waits, the terms it was priced against; once granted, the terms it replaced.
   basis text,
   -- Days of those terms nobody had paid for, dropped by this purchase; its refund returns them.
   lost_days integer not null default 0,
   -- What the tariff was before anything was bought for it ('trial', 'manual'); null for a new one.
   source_before text,
+  -- The list price, and what the person pays of it.
+  price_cents integer not null,
   amount_cents integer not null,
+  -- The unused, paid part of the terms this purchase replaces (owner, 2026-12-23: a dearer plan
+  -- starts at once and the days that are left are taken off its price), and those days. What is
+  -- over the price becomes more days of the new plan.
+  credit_cents integer not null default 0,
+  credit_days integer not null default 0,
+  -- 'new', 'now': from the day it is granted. 'extend': from the last day. 'later': a cheaper
+  -- plan, from the last day too, and the plan itself changes then.
+  starts text,
+  -- The change that was planned before this purchase replaced it (plan|seats|helpers|storage|last day before it).
+  next_before text,
   -- The part held from the person's bonus account, and the row that holds it.
   bonus_cents integer not null default 0,
   bonus_request_id uuid references public.referral_requests(id) on delete set null,
@@ -121,8 +235,15 @@ create table private.billing_invoices (
     or (kind = 'cells' and cells > 0)),
   constraint billing_invoices_lost_check check (lost_days >= 0),
   constraint billing_invoices_seats_check check (extra_seats between 0 and 1999),
-  constraint billing_invoices_storage_check check (storage_gb between 0 and 2000),
-  constraint billing_invoices_amount_check check (amount_cents between 1 and 100000000),
+  constraint billing_invoices_helpers_check check (helper_seats between 0 and extra_seats),
+  constraint billing_invoices_storage_check check (storage_gb between 0 and 10000),
+  constraint billing_invoices_amount_check check (
+    amount_cents between 0 and 100000000 and (amount_cents > 0 or credit_cents > 0)),
+  constraint billing_invoices_price_check check (price_cents between amount_cents and 100000000 and price_cents > 0),
+  constraint billing_invoices_starts_check check (
+    (kind = 'plan') = (starts is not null) and starts in ('new', 'now', 'extend', 'later')),
+  constraint billing_invoices_credit_check check (
+    credit_cents >= 0 and credit_days >= 0 and (kind = 'plan' or credit_cents = 0)),
   constraint billing_invoices_bonus_check check (bonus_cents between 0 and amount_cents),
   constraint billing_invoices_status_check check (status in (
     'open', 'processing', 'paid', 'review', 'failed', 'expired', 'canceled', 'refunded')),
@@ -184,6 +305,45 @@ create unique index tariff_payments_once_idx
 create unique index tariff_payments_billing_idx
   on public.tariff_payments (billing_payment_id) where billing_payment_id is not null;
 
+-- What each purchase took over from the terms it replaced: one row per earlier invoice, or per
+-- payment an administrator had recorded. A refund follows these rows both ways.
+create table private.billing_credits (
+  id uuid primary key default gen_random_uuid(),
+  to_invoice uuid not null references private.billing_invoices(id) on delete restrict,
+  from_invoice uuid references private.billing_invoices(id) on delete restrict,
+  from_payment uuid references public.tariff_payments(id) on delete restrict,
+  cents integer not null,
+  days integer not null,
+  -- The days of that invoice as they were: a refund of the purchase puts them back.
+  period_from date,
+  period_to date,
+  -- The purchase was refunded and the days went back, or the money behind them did.
+  closed_at timestamptz,
+  created_at timestamptz not null default clock_timestamp(),
+  constraint billing_credits_source_check check ((from_invoice is null) <> (from_payment is null)),
+  constraint billing_credits_amount_check check (cents >= 0 and days > 0)
+);
+create index billing_credits_to_idx on private.billing_credits (to_invoice);
+create index billing_credits_from_invoice_idx on private.billing_credits (from_invoice) where from_invoice is not null;
+create index billing_credits_from_payment_idx on private.billing_credits (from_payment) where from_payment is not null;
+
+-- A cheaper plan starts when the one that runs ends (owner, 2026-12-23). `space_tariffs.ends_on` is
+-- the end of both, so nothing calls a paid plan «expiring»; these are the terms it turns into the
+-- day after `current_ends_on`.
+create table private.billing_scheduled (
+  tariff_id uuid primary key references public.space_tariffs(id) on delete cascade,
+  plan_code text not null references public.tariff_plans(code) on delete restrict,
+  extra_seats integer not null,
+  helper_seats integer not null,
+  storage_gb integer not null,
+  current_ends_on date not null,
+  created_at timestamptz not null default clock_timestamp(),
+  constraint billing_scheduled_terms_check check (
+    extra_seats >= 0 and helper_seats between 0 and extra_seats and storage_gb >= 0)
+);
+create index billing_scheduled_day_idx on private.billing_scheduled (current_ends_on);
+create index billing_scheduled_plan_idx on private.billing_scheduled (plan_code);
+
 -- ---------------------------------------------------------------------------------------------
 -- The journal. Rows are only added. No addresses, no card or wallet data, no provider payload:
 -- its SHA-256 is enough to prove which body was read.
@@ -232,16 +392,17 @@ create trigger billing_journal_no_truncate
 -- ---------------------------------------------------------------------------------------------
 -- Nobody reads or writes these directly.
 
-alter table private.billing_providers enable row level security;
-alter table private.billing_providers force row level security;
-alter table private.billing_settings enable row level security;
-alter table private.billing_settings force row level security;
-alter table private.billing_invoices enable row level security;
-alter table private.billing_invoices force row level security;
-alter table private.billing_payments enable row level security;
-alter table private.billing_payments force row level security;
-alter table private.billing_journal enable row level security;
-alter table private.billing_journal force row level security;
-revoke all on private.billing_providers, private.billing_settings, private.billing_invoices,
-  private.billing_payments, private.billing_journal from public, anon, authenticated, service_role;
-revoke all on function private.billing_journal_is_append_only() from public, anon, authenticated, service_role;
+do $closed$
+declare
+  t text;
+begin
+  foreach t in array array['billing_providers', 'billing_settings', 'billing_price_rules',
+    'billing_storage_points', 'billing_cell_packs', 'billing_invoices', 'billing_payments',
+    'billing_credits', 'billing_scheduled', 'billing_journal'] loop
+    execute format('alter table private.%I enable row level security', t);
+    execute format('alter table private.%I force row level security', t);
+    execute format('revoke all on private.%I from public, anon, authenticated, service_role', t);
+  end loop;
+end $closed$;
+revoke all on function private.billing_journal_is_append_only(), private.billing_storage_points_get_cheaper()
+  from public, anon, authenticated, service_role;
