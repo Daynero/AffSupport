@@ -362,7 +362,15 @@ const FEATURE_UI_STABILITY_SHARED_ALLOWANCE = 3_000;
 // screen, so what keeps them alive does too. Allowed by the orchestrator on 2026-12-23: the
 // measured number and 303 B for a build's own spread. The line's own 274 B over the 053 base at
 // 473dbccc6 are not covered here. To be cut at the next re-baseline.
-const FEATURE_LINK_DROPS_SHARED_ALLOWANCE = 5_000;
+//
+// The second part, the same day. MEASURED in CI, two builds side by side, gzip: line 7261a0450
+// against the merge 4a8a0fff0, shared/existing 1 760 150 -> 1 762 740 = +2 590 B, of it
+// space-small +1 789 and space-reads +305: a file Soty dropped is made once more and exactly once,
+// the queue says what it waits for and waits an update of Soty out, a task or a launch whose answer
+// was lost is not made twice, and files the computer would not give are named. The texts were cut
+// first. Both parts: 4 697 + 2 590 = 7 287 B. Allowed by the orchestrator on 2026-12-23: that and
+// 384 B for a build's own spread.
+const FEATURE_LINK_DROPS_SHARED_ALLOWANCE = 7_671;
 // 097, the landing editor, which only a build with VITE_LANDING_EDITOR=on carries. A build without
 // it has no chunk of the editor (about 33 KB, lazy), but every page still downloads its tool entry
 // and its words in the dictionaries. Measured in CI, two builds side by side, gzip: line
@@ -405,9 +413,17 @@ const FEATURE_FREE_TOOLS_SHARED_ALLOWANCE = 14_260;
 //     PublicFaq -1 866, the shell's css -544; the rest is code moving between shared files
 //   first screen, +675 B
 // The orchestrator's rule for this page: the worst measure plus 384 B, and never over 38 400.
-// After the review's fixes the same job measured +38 212 B (first screen +702 B). The number was not
-// raised with it: the 239 B over are held by the line's own room under the ceiling.
+// With the review's fixes, the product's words and two more buttons the same job measured +37 989 B
+// (bac877f7b against line 4a8a0fff0, first screen +736 B). The number was not raised with it: the
+// 16 B over are held by the line's own room under the ceiling.
 const FEATURE_START_PAGE_SHARED_ALLOWANCE = 37_973;
+// The header's right side as one pill that flows between its states (StatusPill, pill-morph).
+// MEASURED in CI, two builds side by side, gzip: d047a089b against line 4a45eb2c1, total
+// 1 886 311 -> 1 887 627 = +1 316 B, shared/existing 1 768 615 -> 1 769 976 = +1 361 B. Cut before
+// asking: the update's code no longer pulls the pill's shell with it, and the space's mid-size
+// chunk stays off the screen before sign-in. The orchestrator allowed 1 700 B on 2026-12-23, the
+// measured total and 384 B for a build's own spread.
+const FEATURE_HEADER_STATUS_SHARED_ALLOWANCE = 1_700;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -627,6 +643,7 @@ describeRequiring(
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
         FEATURE_START_PAGE_SHARED_ALLOWANCE +
+        FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -773,6 +790,7 @@ describeRequiring(
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
             FEATURE_START_PAGE_SHARED_ALLOWANCE +
+            FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -838,6 +856,7 @@ describeRequiring(
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
             FEATURE_START_PAGE_SHARED_ALLOWANCE +
+            FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -869,6 +888,7 @@ describeRequiring(
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
         FEATURE_START_PAGE_SHARED_ALLOWANCE +
+        FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +

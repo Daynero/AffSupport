@@ -8,6 +8,7 @@ import {
   type ReactNode
 } from 'react';
 import { behaviourFlag } from '../lib/feature-flags';
+import type { SotyFace } from '../components/SotyPill';
 import type { UpdateButtonState } from './update-button';
 
 /** What was asked of an app that cannot do it: the control's own words, or an `AppAbility` id. */
@@ -19,6 +20,8 @@ export interface UpdateSubject {
 export interface UpdateCenterValue {
   /** What the header's button says; null while there is nothing to say. */
   state: UpdateButtonState | null;
+  /** The same in the header's words, whose code comes with the engine. */
+  face: SotyFace | null;
   press(): void;
   /** Opens the window naming the act. False when an update is not the answer to it. */
   explain(what: UpdateSubject): boolean;
