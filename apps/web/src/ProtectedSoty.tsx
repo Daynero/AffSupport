@@ -5,7 +5,7 @@ import { Header } from './App';
 import { ProfileOnboarding } from './auth/AuthScreens';
 import HomePage from './HomePage';
 import FeatureLockDialog, { FeatureLockQuestion } from './components/FeatureLockDialog';
-import { useFeatureLock, type FeatureId } from './lib/feature-flags';
+import { isInBuild, useFeatureLock, type FeatureId } from './lib/feature-flags';
 import { isOffered, toolByPath, type WebTool } from './lib/tool-registry';
 import { toolTabIndex } from './lib/motion-registry';
 import { ToolDeck } from './tools/ToolDeck';
@@ -26,7 +26,6 @@ import { AutoReload } from './updates/AutoReload';
 import { UpdateCenter } from './updates/UpdateCenter';
 import { TeamProvider } from './team/TeamContext';
 import { parseTeamRoute } from './team/routes';
-import { useSpaceOffersReconnect } from './components/ReconnectAction';
 import { useActiveHoliday } from './lib/holiday-gate';
 
 const teamSpace = recoverableLazy(
@@ -128,7 +127,6 @@ function ApplicationShell({ path, route }: { path: string; route: string }) {
   useInstallHandoff(connection, path);
   // A space's header carries its own reconnect (070 T031); while it is on screen the bar
   // keeps the fact and drops its copy of the button, so the screen has one (070 T069).
-  const spaceReconnects = useSpaceOffersReconnect();
   // A space takes a wide screen, and the bar above it stands on the same axis.
   const inSpace = parseTeamRoute(route) !== null;
   // The honeycomb is drawn outside this shell, so the body carries the word for it.
@@ -142,7 +140,7 @@ function ApplicationShell({ path, route }: { path: string; route: string }) {
       <HintLayer />
       {/* 094: one read of the person's guide state, and the lazy guide it may open. */}
       <KnowledgeBoot />
-      <Header connection={settledConnection ?? connection} t={t} reconnect={!spaceReconnects} />
+      <Header connection={settledConnection ?? connection} t={t} />
       <div className="page-viewport">
         <ProtectedApplication path={path} route={route} />
       </div>
@@ -157,6 +155,10 @@ function ProtectedApplication({ path, route }: { path: string; route: string }) 
   if (tool && toolTabIndex(path) !== -1)
     return <ToolDeck path={path} render={opened => <ToolRoute tool={opened} />} />;
   if (tool) return <ToolRoute tool={tool} />;
+  // The landing editor lives in a space (097). Its old address leads there — the resolver picks
+  // the space as it does for `/team` — and home in a build that does not carry it.
+  if (path === '/landing-editor')
+    return isInBuild('landingEditor') ? <LeadsTo to="/team?to=landing-editor" /> : <RedirectHome />;
   if (path === '/account') return <AccountPage />;
   if (path === '/admin')
     return (
@@ -192,6 +194,12 @@ function ProtectedApplication({ path, route }: { path: string; route: string }) 
       </Suspense>
     );
   return <HomePage navigate={navigateTo} />;
+}
+
+/** An address that only points at another one. */
+function LeadsTo({ to }: { to: string }) {
+  useEffect(() => navigateTo(to, true), [to]);
+  return null;
 }
 
 function ToolRoute({ tool }: { tool: WebTool }) {

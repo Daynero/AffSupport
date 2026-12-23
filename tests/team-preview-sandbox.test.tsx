@@ -202,6 +202,8 @@ describe('team archive and landing preview isolation', () => {
     ).toEqual([]);
     expect(await readdir(path.join(temporaryRoot, 'wishly-landing-preview-cache'))).toHaveLength(1);
 
+    // Open, but no work: an update must not wait for a page that may never close it.
+    expect(bridge.busy()).toBe(false);
     expect(await bridge.close('landing-session')).toBe(true);
     // Closing the viewer must not take the unpacked copy with it.
     expect(await readdir(path.join(temporaryRoot, 'wishly-landing-preview-cache'))).toHaveLength(1);

@@ -48,7 +48,13 @@ import { failedReason, type UploadVideoQuestion } from './uploadBatch';
 import { usePendingUploads } from './usePendingUploads';
 import { openSpaceStorage, spaceStorageNotice } from '../storage/SpaceStorageWarning';
 import { useStorageWords } from '../storage/useSpaceStorage';
-import { batchSummary, pendingKind, visiblePending, type UploadTally } from './pendingUploadState';
+import {
+  batchSummary,
+  pendingKind,
+  visiblePending,
+  withUnread,
+  type UploadTally
+} from './pendingUploadState';
 
 export type { UploadVideoQuestion };
 
@@ -641,7 +647,7 @@ export function useExplorerUploads({
           group.state === 'succeeded' && manifest.roots.length === 1 && tally.skipped === 0;
         if (group.state === 'canceled') push({ tone: 'warning', text: t('teamWorkspaceCanceled') });
         else if (group.state === 'failed' && tally.uploaded === 0)
-          push({ tone: 'error', text: failedReason(group, t) });
+          push(withUnread({ tone: 'error', text: failedReason(group, t) }, manifest.issues, t));
         else if (one)
           // A dropped folder, or one file: named, as before.
           push({
@@ -653,7 +659,10 @@ export function useExplorerUploads({
               }
             )
           });
-        else push(batchSummary(tally, { name, reason: failedReason(group, t) }, language, t));
+        else {
+          const line = batchSummary(tally, { name, reason: failedReason(group, t) }, language, t);
+          push(withUnread(line, manifest.issues, t));
+        }
       } catch (cause) {
         push({
           tone: 'error',

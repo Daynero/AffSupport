@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   POWER_LIMIT_MAX,
@@ -84,7 +84,7 @@ describe('header control', () => {
     renderPanel({ limitPercent: 40 });
     const button = screen.getByRole('button', { name: /power limit/i });
     expect(button.getAttribute('data-limited')).toBe('true');
-    expect(within(button).getByText('40')).toBeTruthy();
+    expect(button.textContent).toBe('40%');
   });
 
   it('opens and closes on the button', async () => {
