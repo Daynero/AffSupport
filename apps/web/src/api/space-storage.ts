@@ -1168,10 +1168,19 @@ export const spaceStorageApi = {
     };
   },
 
-  emptyTrash(teamId: string, materialIds?: readonly string[]): Promise<SpaceTrashEmptied> {
+  emptyTrash(
+    teamId: string,
+    materialIds?: readonly string[],
+    /** With `materialIds`: the catalogs the person was shown; one unnamed stops the erasing. */
+    withCatalogs?: readonly string[]
+  ): Promise<SpaceTrashEmptied> {
     return callSpaceStorage(
       'trash/empty',
-      { teamId, ...(materialIds ? { materialIds: [...materialIds] } : {}) },
+      {
+        teamId,
+        ...(materialIds ? { materialIds: [...materialIds] } : {}),
+        ...(materialIds && withCatalogs?.length ? { withCatalogs: [...withCatalogs] } : {})
+      },
       parseSpaceTrashEmptied
     );
   },

@@ -6122,6 +6122,7 @@ export const en = {
   deleteKeptUsedOne: 'The file stayed in the trash: the catalog {names} uses it.',
   deleteKeptUsedMany: 'The file stayed in the trash: the catalogs {names} use it.',
   deleteKeptInTrash: 'Not erased for good: it is in the trash.',
+  deleteEraseRefused: 'Not erased: a catalog would go too. Try again.',
   deleteKeptUntold:
     'Nothing was erased: a catalog nobody named went too. Everything is in the trash.',
   deleteItemsManyTitleOne: 'Delete {count} item?',

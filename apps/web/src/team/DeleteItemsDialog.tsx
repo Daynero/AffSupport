@@ -82,7 +82,7 @@ export function DeleteItemsDialog({
             color="error"
             variant={choice.checked ? 'solid' : 'soft'}
             loading={busy || waiting}
-            onClick={() => onConfirm(choice.checked, toldBy(effect))}
+            onClick={() => onConfirm(choice.checked, toldBy(effect, ids))}
           >
             {t('deleteItemsConfirm')}
           </Button>

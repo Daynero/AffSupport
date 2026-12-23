@@ -72,7 +72,11 @@ export interface TrashViewClient {
    * 057: an R2 space's own trash is emptied for good at once (FR-048) — all of it, or the
    * items named (owner, 2026-12-04: one file, not only the whole bin).
    */
-  emptyTrash?: (teamId: string, materialIds?: readonly string[]) => Promise<unknown>;
+  emptyTrash?: (
+    teamId: string,
+    materialIds?: readonly string[],
+    withCatalogs?: readonly string[]
+  ) => Promise<unknown>;
   /** Rows whose catalog's schedule is on hold while they are here; it resumes when they return. */
   listCatalogScheduleHolds?: (input: { teamId: string; signal?: AbortSignal }) => Promise<string[]>;
 }
@@ -80,7 +84,8 @@ export interface TrashViewClient {
 const defaultClient: TrashViewClient = {
   listTrashedMaterials: input => teamApi.listTrashedMaterials(input),
   restoreMaterial: input => teamApi.restoreMaterial(input),
-  emptyTrash: (teamId, materialIds) => spaceStorageApi.emptyTrash(teamId, materialIds),
+  emptyTrash: (teamId, materialIds, withCatalogs) =>
+    spaceStorageApi.emptyTrash(teamId, materialIds, withCatalogs),
   listCatalogScheduleHolds: input => teamApi.listCatalogScheduleHolds(input)
 };
 const PAGE_SIZE = 50;
@@ -151,7 +156,7 @@ function TrashViewScope({
   const [purging, setPurging] = useState<TeamTrashedMaterial[] | null>(null);
   // Erasing a video also erases its catalogs lying in the trash: the question names them.
   const purgingIds = purging?.map(item => item.id) ?? [];
-  const erasedAlong = useErasedAlong(teamId, purgingIds);
+  const { withCatalogs: erasedIds, ...erasedAlong } = useErasedAlong(teamId, purgingIds);
   /** Chosen rows (090, FR-040), the anchor a Shift press counts from, and the open row menu. */
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set());
   const anchor = useRef<string | null>(null);
@@ -397,11 +402,20 @@ function TrashViewScope({
       const result = await emptyTrashFully(() =>
         empty(
           teamId,
-          targets.map(item => item.id)
+          targets.map(item => item.id),
+          erasedIds
         )
       );
       if (!owner.current()) return;
       setPurging(null);
+      if (result.untoldCatalogs) {
+        if ((result.deleted ?? 0) > 0) {
+          setChosen(new Set());
+          requestPage(null);
+        }
+        push({ tone: 'info', text: t('deleteEraseRefused') });
+        return;
+      }
       // A task or a catalog still holding it keeps it in the trash; saying "done" would lie.
       // What goes along with a video is counted too, so «stayed» is the server's own figure.
       const deleted = result.deleted ?? targets.length;

@@ -25,22 +25,26 @@ type Translate = ReturnType<typeof useI18n>['t'];
 export interface DeletionTold {
   /**
    * The catalogs that go along, with those already in the trash that only a delete for good
-   * erases; the server ignores an id it has no use for. Absent when they could not be read.
+   * erases, and what was chosen (a catalog chosen itself has to be named too); the server ignores
+   * an id it has no use for. Only the chosen ones when the names could not be read.
    */
   withCatalogs?: string[];
   /** The catalogs that stay and keep a file from being erased. */
   standing: SpaceEffectCatalog[];
 }
 
-export function toldBy(effect: SpaceDeletionEffect | null): DeletionTold {
-  if (!effect) return { standing: [] };
-  const named = [
-    ...new Set([...effect.leaving, ...(effect.waiting ?? [])].map(catalog => catalog.id))
-  ];
-  return {
-    ...(named.length <= SPACE_DELETION_MAX ? { withCatalogs: named } : {}),
-    standing: effect.standing
-  };
+export function toldBy(
+  effect: SpaceDeletionEffect | null,
+  chosen: readonly string[]
+): DeletionTold {
+  const named = effect
+    ? [...effect.leaving, ...(effect.waiting ?? [])].map(catalog => catalog.id)
+    : [];
+  // The names shown come first: past the server's limit the chosen ids are what is dropped.
+  const withCatalogs = [[...named, ...chosen], named]
+    .map(list => [...new Set(list)])
+    .find(list => list.length > 0 && list.length <= SPACE_DELETION_MAX);
+  return { ...(withCatalogs ? { withCatalogs } : {}), standing: effect?.standing ?? [] };
 }
 
 /**
@@ -146,7 +150,9 @@ export function keptMessage(
   counts: SpaceDeletionCounts | undefined,
   standing: readonly SpaceEffectCatalog[] = []
 ): string {
-  if ((counts?.untoldCatalogs ?? 0) > 0) return t('deleteKeptUntold');
+  // After a portion that did erase, «nothing was erased» would be untrue.
+  if ((counts?.untoldCatalogs ?? 0) > 0)
+    return t((counts?.deleted ?? 0) > 0 ? 'deleteEraseRefused' : 'deleteKeptUntold');
   if (standing.length > 0 && (counts?.held ?? 0) > 0)
     return t(standing.length === 1 ? 'deleteKeptUsedOne' : 'deleteKeptUsedMany', {
       names: catalogNames(t, standing)
@@ -164,6 +170,8 @@ export interface EmptiedTrash {
   held: number;
   /** Not reached: the server cuts the work by time. */
   remaining: number;
+  /** Set when the server refused a portion: a catalog the person was not told about would go. */
+  untoldCatalogs?: number;
 }
 
 /**
@@ -171,16 +179,29 @@ export interface EmptiedTrash {
  * A later portion that fails leaves the count of what is still there.
  */
 export async function emptyTrashFully(empty: () => Promise<unknown>): Promise<EmptiedTrash> {
-  type Answer = { deleted?: number; held?: number; remaining?: number } | null | undefined;
+  type Answer =
+    | { deleted?: number; held?: number; remaining?: number; untoldCatalogs?: number }
+    | null
+    | undefined;
   let answer = (await empty()) as Answer;
   const total: EmptiedTrash = {
     deleted: answer?.deleted,
     held: answer?.held ?? 0,
-    remaining: answer?.remaining ?? 0
+    remaining: answer?.remaining ?? 0,
+    ...(answer?.untoldCatalogs ? { untoldCatalogs: answer.untoldCatalogs } : {})
   };
-  for (let round = 1; total.remaining > 0 && round < EMPTY_TRASH_ROUNDS; round += 1) {
+  for (
+    let round = 1;
+    !total.untoldCatalogs && total.remaining > 0 && round < EMPTY_TRASH_ROUNDS;
+    round += 1
+  ) {
     answer = await (empty() as Promise<Answer>).catch(() => null);
     if (!answer) break;
+    // A refusal erased nothing and counts nothing: what was left is still there.
+    if (answer.untoldCatalogs) {
+      total.untoldCatalogs = answer.untoldCatalogs;
+      break;
+    }
     total.deleted = (total.deleted ?? 0) + (answer.deleted ?? 0);
     total.held = answer.held ?? 0;
     total.remaining = answer.remaining ?? 0;

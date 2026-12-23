@@ -184,10 +184,11 @@ describe('several rows in the trash', () => {
     expect(api.emptyTrash).not.toHaveBeenCalled();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete forever' }));
     await waitFor(() =>
-      expect(api.emptyTrash).toHaveBeenCalledWith(R2, [
-        '90000000-0000-4000-8000-0000000000b1',
-        '90000000-0000-4000-8000-0000000000b2'
-      ])
+      expect(api.emptyTrash).toHaveBeenCalledWith(
+        R2,
+        ['90000000-0000-4000-8000-0000000000b1', '90000000-0000-4000-8000-0000000000b2'],
+        ['90000000-0000-4000-8000-0000000000b1', '90000000-0000-4000-8000-0000000000b2']
+      )
     );
     expect(await screen.findByText(t('teamTrashDeletedMany', { count: 2 }))).toBeTruthy();
     await waitFor(() => expect(screen.queryByText('clip-2.mp4')).toBeNull());

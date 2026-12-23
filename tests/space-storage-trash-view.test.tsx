@@ -158,7 +158,7 @@ describe('one item out of the trash for good (owner, 2026-12-04)', () => {
       name: translate('en', 'spaceStorageDeleteForever')
     });
     await userEvent.click(buttons.at(-1)!);
-    await waitFor(() => expect(api.emptyTrash).toHaveBeenCalledWith(R2, [ITEM]));
+    await waitFor(() => expect(api.emptyTrash).toHaveBeenCalledWith(R2, [ITEM], [ITEM]));
     await waitFor(() => expect(screen.queryByText('old.mp4')).toBeNull());
   });
 
@@ -250,6 +250,18 @@ describe('a deletion the server does in portions', () => {
     expect(screen.queryByText(translate('en', 'spaceStorageTrashEmptied'))).toBeNull();
   });
 
+  it('says nothing more was erased when a later portion is refused for an unnamed catalog', async () => {
+    const api = client();
+    api.emptyTrash
+      .mockResolvedValueOnce({ deleted: 1, remaining: 2 })
+      .mockResolvedValue({ deleted: 0, untoldCatalogs: 1 });
+    await press(api, 'forever');
+    expect(await screen.findByText(translate('en', 'deleteEraseRefused'))).toBeTruthy();
+    expect(
+      screen.queryByText(translate('en', 'spaceStorageDeleted', { name: 'old.mp4' }))
+    ).toBeNull();
+  });
+
   it('does the same for one chosen item, without calling a kept one deleted', async () => {
     const api = client();
     api.emptyTrash
@@ -260,7 +272,7 @@ describe('a deletion the server does in portions', () => {
       await screen.findByText(translate('en', 'teamTrashDeleteKept', { name: 'old.mp4' }))
     ).toBeTruthy();
     expect(api.emptyTrash).toHaveBeenCalledTimes(2);
-    expect(api.emptyTrash).toHaveBeenLastCalledWith(R2, [ITEM]);
+    expect(api.emptyTrash).toHaveBeenLastCalledWith(R2, [ITEM], [ITEM]);
     expect(
       screen.queryByText(translate('en', 'spaceStorageDeleted', { name: 'old.mp4' }))
     ).toBeNull();

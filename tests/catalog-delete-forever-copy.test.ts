@@ -48,9 +48,12 @@ describe('what deleting says', () => {
     expect(leavingSentence(t('uk'), effect, [], true)).toBe(
       'Разом підуть каталоги «TR 1», «TR 2».'
     );
-    expect(toldBy(effect).withCatalogs).toEqual(['a', 'b']);
+    expect(toldBy(effect, []).withCatalogs).toEqual(['a', 'b']);
+    // A catalog chosen itself has to be named too, and an unread effect still names it.
+    expect(toldBy(effect, ['v']).withCatalogs).toEqual(['a', 'b', 'v']);
+    expect(toldBy(null, ['v']).withCatalogs).toEqual(['v']);
     const many = Array.from({ length: 1000 }, (_, at) => catalog(`w${at}`, 'x'));
-    expect(toldBy({ ...effect, waiting: many }).withCatalogs).toBeUndefined();
+    expect(toldBy({ ...effect, waiting: many }, []).withCatalogs).toBeUndefined();
   });
 
   it('counts what stayed as not erased', () => {

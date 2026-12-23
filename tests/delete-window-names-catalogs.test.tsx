@@ -98,7 +98,7 @@ it('the file menu names the catalog that goes and sends it with a delete for goo
   await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
   await waitFor(() =>
     expect(trash).toHaveBeenCalledWith(
-      expect.objectContaining({ permanent: true, withCatalogs: [CATALOG] })
+      expect.objectContaining({ permanent: true, withCatalogs: [CATALOG, VIDEO] })
     )
   );
 });
@@ -119,7 +119,7 @@ it('names a catalog already in the trash only for a delete for good, and sends i
   await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
   await waitFor(() =>
     expect(trash).toHaveBeenCalledWith(
-      expect.objectContaining({ permanent: true, withCatalogs: [CATALOG, WAITING] })
+      expect.objectContaining({ permanent: true, withCatalogs: [CATALOG, WAITING, VIDEO] })
     )
   );
 });
@@ -172,7 +172,7 @@ it('the storage list asks in the same window, naming the catalog', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
   await waitFor(() =>
     expect(client.mutate).toHaveBeenCalledWith(
-      expect.objectContaining({ permanent: true, withCatalogs: [CATALOG] })
+      expect.objectContaining({ permanent: true, withCatalogs: [CATALOG, VIDEO] })
     )
   );
   expect(await screen.findByText(/Nothing was erased/u)).toBeTruthy();
@@ -254,7 +254,11 @@ describe('the explorer', () => {
       // One call, for the video: the catalog and the transcript are the server's to move.
       expect(trash).toHaveBeenCalledOnce();
       expect(trash).toHaveBeenCalledWith(
-        expect.objectContaining({ materialId: VIDEO, permanent: true, withCatalogs: [CATALOG] })
+        expect.objectContaining({
+          materialId: VIDEO,
+          permanent: true,
+          withCatalogs: [CATALOG, VIDEO]
+        })
       );
       expect(companion).not.toHaveBeenCalled();
       expect(catalogs).not.toHaveBeenCalled();

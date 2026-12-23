@@ -6096,6 +6096,7 @@ export const uk: Record<keyof typeof en, string> = {
   deleteKeptUsedOne: 'Файл лишився в кошику: його використовує каталог {names}.',
   deleteKeptUsedMany: 'Файл лишився в кошику: його використовують каталоги {names}.',
   deleteKeptInTrash: 'Не стерто назавжди: лежить у кошику.',
+  deleteEraseRefused: 'Не стерто: разом пішов би й каталог. Спробуйте ще раз.',
   deleteKeptUntold: 'Нічого не стерто: разом пішов каталог, якого не було названо. Усе в кошику.',
   deleteItemsManyTitleOne: 'Видалити {count} елемент?',
   deleteItemsManyTitleFew: 'Видалити {count} елементи?',

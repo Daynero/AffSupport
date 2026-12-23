@@ -91,6 +91,6 @@ describe('the delete-forever tick', () => {
         name: translate('en', 'deleteItemsConfirm')
       })
     );
-    expect(onConfirm).toHaveBeenCalledWith(true, { withCatalogs: [], standing: [] });
+    expect(onConfirm).toHaveBeenCalledWith(true, { withCatalogs: ['item-1'], standing: [] });
   });
 });

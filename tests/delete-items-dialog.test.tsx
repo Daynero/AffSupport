@@ -74,7 +74,7 @@ describe('the delete dialog', () => {
     await vi.waitFor(() => expect(spaceStorageApi.deletionEffect).toHaveBeenCalled());
     await user.click(screen.getByRole('button', { name: translate('en', 'deleteItemsConfirm') }));
     // A delete for good waits for the names, then says which catalogs were shown.
-    expect(onConfirm).toHaveBeenCalledWith(true, { withCatalogs: [], standing: [] });
+    expect(onConfirm).toHaveBeenCalledWith(true, { withCatalogs: ['item-0'], standing: [] });
   });
 
   it('names one item and counts several', () => {

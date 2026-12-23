@@ -240,6 +240,7 @@ import {
   spaceRootOf,
   spaceStorageApi,
   spaceStorageRequestHeaders,
+  SPACE_DELETION_MAX,
   type SpaceDeletionCounts,
   type SpaceMutationInput
 } from './space-storage';
@@ -2112,16 +2113,14 @@ async function trashInSpace(input: {
   permanent?: boolean;
   withCatalogs?: readonly string[];
 }): Promise<TrashMaterialResult> {
+  // What was chosen is named even by a caller that names nothing: a catalog chosen itself counts.
+  const all = [...new Set([...(input.withCatalogs ?? []), input.materialId])];
+  const withCatalogs = all.length <= SPACE_DELETION_MAX ? all : [...(input.withCatalogs ?? [])];
   const result = await spaceStorageApi.mutate({
     teamId: input.teamId,
     action: 'trash',
     materialIds: [input.materialId],
-    ...(input.permanent
-      ? {
-          permanent: true as const,
-          ...(input.withCatalogs?.length ? { withCatalogs: [...input.withCatalogs] } : {})
-        }
-      : {})
+    ...(input.permanent ? { permanent: true as const, withCatalogs } : {})
   });
   const receipt: TrashMaterialResult = {
     operationId: input.idempotencyKey,
@@ -2140,12 +2139,13 @@ async function trashInSpace(input: {
   if (counts.remaining > 0) {
     // The rest is erased through the trash, where the same files are still lying.
     const rest = await emptyTrashFully(() =>
-      spaceStorageApi.emptyTrash(input.teamId, [input.materialId])
+      spaceStorageApi.emptyTrash(input.teamId, [input.materialId], withCatalogs)
     ).catch(() => null);
     if (rest) {
       counts.deleted += rest.deleted ?? 0;
       counts.held = rest.held;
       counts.remaining = rest.remaining;
+      if (rest.untoldCatalogs) counts.untoldCatalogs = rest.untoldCatalogs;
     }
   }
   return { ...receipt, deletion: counts };

@@ -36,7 +36,11 @@ export interface StorageItemsClient {
     permanent?: true;
     withCatalogs?: string[];
   }): Promise<unknown>;
-  emptyTrash(teamId: string, materialIds?: readonly string[]): Promise<unknown>;
+  emptyTrash(
+    teamId: string,
+    materialIds?: readonly string[],
+    withCatalogs?: readonly string[]
+  ): Promise<unknown>;
 }
 
 /** Where a thing of the list lives, for the screen that opens it. */
@@ -103,7 +107,7 @@ export function StorageItemsList({
     confirming && confirming !== 'trash' && confirming.trashed && confirming.id
       ? [confirming.id]
       : [];
-  const erasedAlong = useErasedAlong(teamId, erasing);
+  const { withCatalogs: erasedIds, ...erasedAlong } = useErasedAlong(teamId, erasing);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const latest = useRef(0);
@@ -181,8 +185,9 @@ export function StorageItemsList({
       // What stayed in the trash although it was to be erased.
       let kept: string | null = null;
       if (item.trashed) {
-        const emptied = await emptyTrashFully(() => client.emptyTrash(teamId, [id]));
-        if (keptInTrash(emptied)) kept = keptMessage(t, emptied);
+        const emptied = await emptyTrashFully(() => client.emptyTrash(teamId, [id], erasedIds));
+        if (emptied.untoldCatalogs) kept = t('deleteEraseRefused');
+        else if (keptInTrash(emptied)) kept = keptMessage(t, emptied);
       } else {
         const counts = (await client.mutate({
           teamId,
