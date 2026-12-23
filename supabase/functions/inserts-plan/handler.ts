@@ -20,7 +20,10 @@ import {
   type InsertsPlanRequest
 } from '../../../packages/shared/dist/inserts-ask.js';
 // @deno-types="../../../packages/shared/dist/team/ai-credits.d.ts"
-import { insertsJobPrice } from '../../../packages/shared/dist/team/ai-credits.js';
+import {
+  INSERTS_VARIATION_PRICE,
+  insertsJobPrice
+} from '../../../packages/shared/dist/team/ai-credits.js';
 import type { ClaudeModel } from '../_shared/claude.ts';
 import { TeamFunctionError } from '../_shared/errors.ts';
 import { runPaidStep, type PaidStepDeps } from '../_shared/paid-step.ts';
@@ -38,7 +41,8 @@ import { runPaidStep, type PaidStepDeps } from '../_shared/paid-step.ts';
  * never reaches the renderer.
  *
  * The money, the key of the job and the replay of a lost answer are the shared paid step's
- * (_shared/paid-step.ts); the price is insertsJobPrice.
+ * (_shared/paid-step.ts); the price is insertsJobPrice, and for variations added to a plan that
+ * was paid for, INSERTS_VARIATION_PRICE each.
  */
 
 export const INSERTS_FEATURE = 'video_inserts' as const;
@@ -167,6 +171,28 @@ export interface InsertsPlanResult {
   credits: unknown;
 }
 
+/**
+ * What a plan is about, as a digest: the words and their moments, the video's length, the wish,
+ * and the folders with their descriptions, in whatever order they were sent. The number of
+ * variations is not in it, nor is what the clips are called: a file added to a folder does not
+ * make a paid reading a new one. Another word, folder, description or wish does.
+ */
+export async function insertsPlanSubject(job: InsertsJobRequest): Promise<string> {
+  const { folders, phrases, wish, language } = job.plan;
+  const made = JSON.stringify([
+    'inserts-plan/1',
+    job.voiceoverMs,
+    language ?? null,
+    wish,
+    folders
+      .map(folder => [folder.name, folder.description ?? ''])
+      .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)),
+    phrases.map(phrase => [phrase.atSeconds, phrase.text])
+  ]);
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(made));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 export async function planInsertsJob(
   job: InsertsJobRequest,
   deps: PaidStepDeps
@@ -186,7 +212,13 @@ export async function planInsertsJob(
       maxInputTokens: INSERTS_PLAN_MAX_INPUT_TOKENS,
       // The model answers folders by number; the kept and returned plan names them.
       read: answer => checked(insertsAnswerFolderNames(answer, job.plan.folders)),
-      revive: checked
+      revive: checked,
+      // The talk is read once: a variation more of the same plan costs only itself.
+      metered: {
+        subject: await insertsPlanSubject(job),
+        units: job.variations,
+        unitPrice: INSERTS_VARIATION_PRICE
+      }
     },
     deps
   );

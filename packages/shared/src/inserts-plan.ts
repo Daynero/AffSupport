@@ -725,6 +725,11 @@ export interface InsertsCut {
    * shorter.
    */
   fixed?: readonly { startMs: number; endMs: number }[];
+  /**
+   * Which variation the first of `hooks` is: 0 when absent. The variations before it stand, and
+   * what they show is in `history`.
+   */
+  from?: number;
 }
 
 /** A seed of its own for every variation. */
@@ -757,9 +762,10 @@ export function cutInserts(
   hooks: readonly (InsertHook | null)[]
 ): InsertPlacement[][] {
   let { history } = cut;
-  const { fixed } = cut;
+  const { fixed, from = 0 } = cut;
   const library = libraryOf(clips, answer);
-  return hooks.map((hook, variation) => {
+  return hooks.map((hook, index) => {
+    const variation = from + index;
     const seed = seedOf(at, variation);
     const laid = fixed
       ? laidOnFixed(fixed, answer)

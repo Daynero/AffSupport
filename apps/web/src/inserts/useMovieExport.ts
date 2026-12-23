@@ -505,7 +505,12 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
           queue.current.some(item => item.variation === variation)
         )
           continue;
-        queue.current.push({ variation, doc, count: docs.length, target: now.target });
+        queue.current.push({
+          variation,
+          doc,
+          count: now.montage.docs.length,
+          target: now.target
+        });
       }
       setWaiting(queue.current.map(item => item.variation));
       pump();

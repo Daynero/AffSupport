@@ -6,6 +6,7 @@ import {
   edited,
   freeSlot,
   historyOf,
+  laidAround,
   putClip,
   redone,
   rerollHook,
@@ -20,6 +21,7 @@ import {
   type MontageContext
 } from '../apps/web/src/studio/montage/document';
 import type { ClipFacts, MontageDoc } from '../apps/web/src/studio/montage/types';
+import { blankDoc } from '../apps/web/src/inserts/plan';
 
 /**
  * The montage document's arithmetic: its history (a drag is one step), trimming from the left
@@ -361,5 +363,46 @@ describe('the preview of a finished video', () => {
     expect(previewSourceOf(plain, { ...input, burned }).burned).toBe(burned);
     expect(previewSourceOf(plain, { ...input, burned: null }).burned).toBeNull();
     expect(previewSourceOf(plain, input)).not.toHaveProperty('burned');
+  });
+});
+
+describe('another rhythm around what a person placed', () => {
+  const at = (slotIndex: number, startMs: number, endMs: number, own = false): InsertPlacement => ({
+    slotIndex,
+    startMs,
+    endMs,
+    folder: 'A',
+    kind: 'fill',
+    clipKey: `clip-${own ? 'own' : 'new'}-${slotIndex}`,
+    clipOffsetMs: 0,
+    loop: false,
+    reused: false,
+    zoom: 'none',
+    ...(own ? { byHand: true as const } : {})
+  });
+  const holding = (...placements: InsertPlacement[]) => ({ ...blankDoc(), placements });
+
+  it('leaves it where it is, trims what would lie on it and drops what has no room', () => {
+    const own = at(1, 10_000, 14_000, true);
+    const doc = holding(at(0, 0, 5_000), own);
+    const next = laidAround(doc, [
+      at(0, 2_000, 8_000),
+      at(1, 8_000, 12_000), // 2 s are left of it before the person's own
+      at(2, 12_000, 18_000), // 4 s are left after it
+      at(3, 20_000, 24_000)
+    ]).placements;
+    expect(next).toContainEqual(own);
+    expect(next.map(({ startMs, endMs }) => [startMs, endMs])).toEqual([
+      [2_000, 8_000],
+      [10_000, 14_000],
+      [14_000, 18_000],
+      [20_000, 24_000]
+    ]);
+    expect(new Set(next.map(item => item.slotIndex)).size).toBe(next.length);
+  });
+
+  it('lays the rhythm as it is when nothing was placed by hand', () => {
+    const laid = [at(0, 1_000, 5_000)];
+    expect(laidAround(holding(at(0, 0, 4_000)), laid).placements).toBe(laid);
   });
 });

@@ -164,13 +164,13 @@ export function MontageEditor({
 }: MontageEditorProps) {
   const { t } = useI18n();
   const { revision } = useTeam();
-  const { doc, docs, index, live } = montage;
+  const { doc, docs, kept: all, index, live } = montage;
   const { key: mainKey, heard, burned, doubts } = video;
   const finished = burned !== undefined;
 
   // ------------------------------------------------------------ the files
 
-  const files = useMemo(() => filesOf(mainKey, docs), [mainKey, docs]);
+  const files = useMemo(() => filesOf(mainKey, all), [mainKey, all]);
   const facts = useFactsOf(media, files);
 
   // The space is asked about the files when the project opens and whenever the space changes:
@@ -185,7 +185,8 @@ export function MontageEditor({
 
   // ------------------------------------------------------------ what is kept
 
-  const kept = useRef<{ docs: readonly MontageDoc[]; index: number }>({ docs, index });
+  // The variations that are not shown are kept with the others.
+  const kept = useRef<{ docs: readonly MontageDoc[]; index: number }>({ docs: all, index });
   const unkept = useRef<(() => void) | null>(null);
   useEffect(() => {
     const keep = () => {
@@ -193,16 +194,16 @@ export function MontageEditor({
       const before = kept.current;
       if (
         index === before.index &&
-        docs.length === before.docs.length &&
-        docs.every((entry, at) => entry === before.docs[at])
+        all.length === before.docs.length &&
+        all.every((entry, at) => entry === before.docs[at])
       )
         return;
-      kept.current = { docs, index };
-      onKeep({ docs, index, facts });
+      kept.current = { docs: all, index };
+      onKeep({ docs: all, index, facts });
     };
     if (live) unkept.current = keep;
     else keep();
-  }, [docs, index, live, facts, onKeep]);
+  }, [all, index, live, facts, onKeep]);
   // A line still being typed when the screen closes is kept too (a layout effect: it ends
   // before the project's session does).
   useLayoutEffect(() => () => unkept.current?.(), []);

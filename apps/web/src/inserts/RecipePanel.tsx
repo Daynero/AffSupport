@@ -33,7 +33,7 @@ import {
   Spinner,
   Textarea
 } from '../components/ui/index';
-import { reinsertFoundKey, useI18n, type TranslationKey } from '../i18n';
+import { montageAddKey, reinsertFoundKey, useI18n, type TranslationKey } from '../i18n';
 import { PaidButton } from '../studio/ai/PaidButton';
 import { useFacts, useTile } from '../studio/media/hooks';
 import { MenuValue, PanelValue, SettingRow } from '../studio/montage/settings';
@@ -85,7 +85,7 @@ export interface RecipeFootState {
     | { kind: 'stopped' }
     | { kind: 'reading'; step: TranslationKey; fraction: number | null; search?: true }
     | { kind: 'composing' }
-    | { kind: 'compose'; price: number; missing: number; again: boolean }
+    | { kind: 'compose'; price: number; missing: number; again: boolean; adding: number }
     | { kind: 'problem'; text: TranslationKey }
     | null;
   /** In the person's words, over the button. */
@@ -144,7 +144,13 @@ export function recipeFoot({
   if (plan.problem) return done({ kind: 'problem', text: PROBLEM[plan.problem] });
   return done(
     plan.state === 'ready' && plan.price !== null
-      ? { kind: 'compose', price: plan.price, missing: plan.missing, again: made }
+      ? {
+          kind: 'compose',
+          price: plan.price,
+          missing: plan.missing,
+          again: made,
+          adding: plan.adding
+        }
       : null
   );
 }
@@ -155,7 +161,7 @@ export interface RecipeFootProps extends RecipeFootInput {
 }
 
 export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const foot = recipeFoot(input);
   if (!foot) return null;
   const { body, error, retry } = foot;
@@ -214,17 +220,21 @@ export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
       {body?.kind === 'compose' && (
         <PaidButton
           label={
-            input.mode === REINSERT_TOOL
-              ? body.again
-                ? 'reinsertComposeAgain'
-                : 'reinsertCompose'
-              : body.again
-                ? 'montageComposeAgain'
-                : 'montageCompose'
+            body.adding > 0
+              ? montageAddKey(language, body.adding)
+              : input.mode === REINSERT_TOOL
+                ? body.again
+                  ? 'reinsertComposeAgain'
+                  : 'reinsertCompose'
+                : body.again
+                  ? 'montageComposeAgain'
+                  : 'montageCompose'
           }
           price={body.price}
           missing={body.missing}
-          quiet={body.again}
+          count={body.adding}
+          // Variations that were asked for and are not there are not «another one instead».
+          quiet={body.again && body.adding === 0}
           onPress={plan.run}
         />
       )}

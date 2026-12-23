@@ -242,7 +242,8 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
           },
           montage.snapshot()
         );
-        editOn('rhythm', (doc, index) => ({ ...doc, placements: inserts[index] }));
+        // What the person placed or chose stays; the rhythm is laid around it.
+        editOn('rhythm', (doc, index) => laidAround(doc, inserts[index]));
       }
     };
 

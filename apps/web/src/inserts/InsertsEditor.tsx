@@ -120,7 +120,8 @@ export function InsertsEditor({
     docs: data.docs,
     blank,
     composed: data.composed !== null,
-    index: data.variation
+    index: data.variation,
+    count: setup.variations
   });
   const { answer, at } = data;
   const untouched = data.composed === null && !data.docs.some(isLaid);
@@ -184,6 +185,7 @@ export function InsertsEditor({
     montage,
     // A montage whose answer was not kept can be made again, not laid by another rhythm.
     composed: answer && data.composed,
+    at,
     onComposed: made => update({ data: made }),
     flow,
     mode,

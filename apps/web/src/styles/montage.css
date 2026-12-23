@@ -188,6 +188,19 @@
   border-top: 1px solid var(--color-neutral-border);
 }
 
+/* What the foot says, and the variations' tabs, come in where they stay. An animation and not a
+   transition: the parts keep the transitions they have of their own. */
+.montage-panel-foot > *,
+.montage-bar > .ui-segmented,
+.montage-bar > .ui-segmented > button {
+  animation: montage-part-arrive var(--motion-base) var(--ease-fade) backwards;
+}
+@keyframes montage-part-arrive {
+  from {
+    opacity: 0;
+  }
+}
+
 .montage-foot-run {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

@@ -314,7 +314,8 @@ export function exportRunOptions(input: {
     return { key, transfer: { transferUrl: transfer.transferUrl, grant: transfer.grant } };
   });
   const candidate = {
-    placements: input.placements.map(placement => ({ ...placement })),
+    // Whose hand put it there is the editor's own business.
+    placements: input.placements.map(({ byHand: _, ...placement }) => placement),
     clips,
     hook: input.hook,
     music: input.music ? { clipKey: input.music.clipKey, offsetMs: input.music.offsetMs } : null,

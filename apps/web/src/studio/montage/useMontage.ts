@@ -9,12 +9,25 @@
  */
 
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { edited, historyOf, redone, settled, undone, type MontageHistory } from './document';
+import {
+  byHand,
+  edited,
+  historyOf,
+  redone,
+  settled,
+  undone,
+  type MontageHistory
+} from './document';
 import type { MontageDoc, MontageEdit, MontageModel } from './types';
 
 export interface MontageHandle extends MontageModel {
   /** A drag or a line being typed is still going: the documents are not settled yet. */
   live: boolean;
+  /**
+   * Every document there is. `docs` are the ones on screen; the others are variations the person
+   * does not want now, kept with their history for when they are wanted again.
+   */
+  kept: readonly MontageDoc[];
   /**
    * A new montage: each variation takes a step of history, so «undo» brings back the one that
    * was there; variations the new montage has no more of are dropped.
@@ -23,9 +36,10 @@ export interface MontageHandle extends MontageModel {
   /**
    * One change to every variation (`index` is the variation's), a step in each. `live`: the
    * change is still going (a line being typed); `settle()` makes it one step in every variation.
+   * It is one change, so «undo» takes it back wherever it is still the last one.
    */
   editAll(change: (doc: MontageDoc, index: number) => MontageDoc, live?: boolean): void;
-  /** The documents as they are on screen: what is typed or dragged now is in them. */
+  /** Every document (`kept`) as it is now: what is typed or dragged at the moment is in them. */
   snapshot(): MontageDoc[];
 }
 
@@ -35,6 +49,10 @@ interface State {
   /** The tool made the documents. */
   composed: boolean;
 }
+
+/** The variation on screen: the one that was chosen, or the last one there is to show. */
+const shownIndex = ({ histories, index }: State, count: number): number =>
+  Math.max(0, Math.min(index, histories.length - 1, count - 1));
 
 /** Something stands on the timeline besides the video itself. */
 export const isLaid = (doc: MontageDoc): boolean =>
@@ -51,6 +69,8 @@ export function useMontage(input: {
   composed: boolean;
   /** The variation to open on (the one the project was left on); kept inside the documents. */
   index?: number;
+  /** How many variations are wanted; the documents past it are kept and not shown. */
+  count?: number;
 }): MontageHandle {
   const [state, setState] = useState<State>(() => {
     const docs = input.docs.length ? input.docs : [input.blank];
@@ -58,6 +78,9 @@ export function useMontage(input: {
     return { histories: docs.map(historyOf), index, composed: input.composed };
   });
   const ref = useRef(state);
+  const { count = Infinity } = input;
+  const wanted = useRef(count);
+  wanted.current = count;
   const commit = useCallback((next: State) => {
     ref.current = next;
     setState(next);
@@ -71,17 +94,47 @@ export function useMontage(input: {
       if (histories.some((history, at) => history !== now.histories[at]))
         commit({ ...now, histories });
     };
-    const onCurrent = (step: (history: MontageHistory) => MontageHistory) =>
-      change((history, at) => (at === ref.current.index ? step(history) : history));
-    const edit: MontageEdit = (make, live) => onCurrent(history => edited(history, make, live));
+    const onCurrent = (step: (history: MontageHistory) => MontageHistory) => {
+      const current = shownIndex(ref.current, wanted.current);
+      change((history, at) => (at === current ? step(history) : history));
+    };
+    // A change to one variation is the person's own: what it does to an insert is their choice.
+    const edit: MontageEdit = (make, live) =>
+      onCurrent(history => edited(history, doc => byHand(history.anchor ?? doc, make(doc)), live));
+    /** One change made in several variations: the documents it ended in, and what it was. */
+    const together = new WeakMap<MontageDoc, symbol>();
+    const changeTogether = (step: (history: MontageHistory, at: number) => MontageHistory) => {
+      const made = Symbol('change');
+      change((history, at) => {
+        const next = step(history, at);
+        if (next.past !== history.past) together.set(next.now, made);
+        return next;
+      });
+    };
+    /** Undo and redo: where the step on screen was one of several, the others go with it. */
+    const travel = (
+      step: (history: MontageHistory) => MontageHistory,
+      /** The document a step ended in, which is what it is known by. */
+      endOf: (history: MontageHistory) => MontageDoc | undefined
+    ) => {
+      const now = ref.current;
+      const current = shownIndex(now, wanted.current);
+      const end = endOf(now.histories[current]);
+      const shared = end && together.get(end);
+      change((history, at) => {
+        if (at === current) return step(history);
+        const other = shared && endOf(history);
+        return other && together.get(other) === shared ? step(history) : history;
+      });
+    };
     return {
       edit,
-      settle: () => change(settled),
-      undo: () => onCurrent(undone),
-      redo: () => onCurrent(redone),
+      settle: () => changeTogether(settled),
+      undo: () => travel(undone, history => (history.past.length ? history.now : undefined)),
+      redo: () => travel(redone, history => history.future.at(-1)),
       show: (index: number) => {
         const now = ref.current;
-        const next = Math.min(Math.max(0, Math.trunc(index)), now.histories.length - 1);
+        const next = shownIndex({ ...now, index: Math.trunc(index) }, wanted.current);
         if (next !== now.index && Number.isFinite(next)) commit({ ...now, index: next });
       },
       replace: (docs: readonly MontageDoc[]) => {
@@ -97,18 +150,24 @@ export function useMontage(input: {
         });
       },
       editAll: (make: (doc: MontageDoc, index: number) => MontageDoc, live?: boolean) =>
-        change((history, at) => edited(history, doc => make(doc, at), live)),
+        changeTogether((history, at) => edited(history, doc => make(doc, at), live)),
       snapshot: () => ref.current.histories.map(history => history.now)
     };
   }, [commit]);
 
-  const history = state.histories[state.index];
+  const index = shownIndex(state, count);
+  const history = state.histories[index];
   // The same list while the documents in it are the same ones, so it can be compared and kept.
-  const docs = useMemo(() => state.histories.map(entry => entry.now), [state.histories]);
+  const kept = useMemo(() => state.histories.map(entry => entry.now), [state.histories]);
+  const docs = useMemo(
+    () => (count < kept.length ? kept.slice(0, Math.max(1, count)) : kept),
+    [kept, count]
+  );
   return useMemo<MontageHandle>(
     () => ({
       docs,
-      index: state.index,
+      kept,
+      index,
       doc: history.now,
       made: state.composed || docs.some(isLaid),
       live: state.histories.some(entry => entry.anchor !== null),
@@ -116,6 +175,6 @@ export function useMontage(input: {
       canRedo: history.future.length > 0,
       ...actions
     }),
-    [docs, state, history, actions]
+    [docs, kept, index, state, history, actions]
   );
 }

@@ -410,6 +410,8 @@ export interface InsertPlacement extends InsertPool {
   volume?: number;
   /** Where the clip stands in the picture; absent, it fills the frame. */
   frame?: InsertFrame;
+  /** The person moved it, or chose something of it: another rhythm lays the others around it. */
+  byHand?: true;
 }
 
 export interface PickClipsOptions {

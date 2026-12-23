@@ -28,6 +28,7 @@ import type { ClipFacts, MontageDoc, MontageTracks } from '../studio/montage/typ
 import {
   activeGroups,
   distinctFolderNames,
+  exportUses,
   groupName,
   groupsOf,
   readJournal,
@@ -163,6 +164,8 @@ export interface MontageSource {
    * the rhythm is not asked.
    */
   fixed?: readonly { startMs: number; endMs: number }[];
+  /** The first variations, which stand: the ones laid come after them and keep off their clips. */
+  standing?: readonly MontageDoc[];
 }
 
 /** What was exported before the montage was composed. Its own exports do not change it. */
@@ -174,7 +177,7 @@ export function insertsOf(
   source: MontageSource,
   docs: readonly Pick<MontageDoc, 'hook'>[]
 ): InsertPlacement[][] {
-  const { setup, answer, at, words, durationMs } = source;
+  const { setup, answer, at, words, durationMs, standing = [] } = source;
   return cutInserts(
     {
       answer,
@@ -184,7 +187,11 @@ export function insertsOf(
       timing: setup.timing,
       zoom: setup.zoom,
       at,
-      history: historyOf(source),
+      history: [
+        ...historyOf(source),
+        ...standing.flatMap((doc, index) => exportUses({ ...doc, now: at + index }))
+      ],
+      from: standing.length,
       ...(source.fixed ? { fixed: source.fixed } : {})
     },
     docs.map(doc => doc.hook)
@@ -195,7 +202,7 @@ export function insertsOf(
  * The answer turned into a document for every variation. The captions, where they stand, the
  * volumes and the lanes come from the documents there are: variation N from the N-th, a new one
  * from the first. The hook and the music that stand stay where the recipe still names them; the
- * inserts are new.
+ * inserts are new. The variations in `standing` are left as they are, and the others added.
  */
 export function composedDocs(
   source: MontageSource & {
@@ -206,7 +213,7 @@ export function composedDocs(
     current: readonly MontageDoc[];
   }
 ): MontageDoc[] {
-  const { setup, durationMs, at, current } = source;
+  const { setup, durationMs, at, current, standing = [] } = source;
   const openings = pickOpenings({
     hooks:
       setup.hook.source === 'folder'
@@ -220,10 +227,12 @@ export function composedDocs(
     history: historyOf(source),
     standing: current
   });
-  const docs = openings.map(({ hook, music }, index): MontageDoc => {
-    const base = current[index] ?? current[0] ?? blankDoc();
-    return { ...base, hook, hookText: hook ? setup.hook.text : '', music };
-  });
+  const docs = openings
+    .map(({ hook, music }, index): MontageDoc => {
+      const base = current[index] ?? current[0] ?? blankDoc();
+      return { ...base, hook, hookText: hook ? setup.hook.text : '', music };
+    })
+    .slice(standing.length);
   const inserts = insertsOf(source, docs);
-  return docs.map((doc, index) => ({ ...doc, placements: inserts[index] }));
+  return [...standing, ...docs.map((doc, index) => ({ ...doc, placements: inserts[index] }))];
 }
