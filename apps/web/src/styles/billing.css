@@ -51,8 +51,15 @@
   gap: var(--space-3);
 }
 
+/* A long name breaks into lines beside its value: the sums keep to one edge. */
+.billing-row {
+  flex-wrap: nowrap;
+}
+
 .billing-row dd {
   display: flex;
+  justify-content: flex-end;
+  text-align: end;
   align-items: center;
   gap: var(--space-2);
   margin: 0;
