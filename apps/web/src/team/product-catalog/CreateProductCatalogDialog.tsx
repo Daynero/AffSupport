@@ -570,7 +570,8 @@ export function CreateProductCatalogDialog({
     return () => {
       active = false;
     };
-  }, [client, teamId, workspaceRevision, agent?.connection]);
+    // A quick restart of Soty keeps the connection and changes only the instance.
+  }, [client, teamId, workspaceRevision, agent?.connection, agent?.lastKnownAgent?.instanceId]);
 
   useEffect(() => {
     if (!durationPreference.current || durationPreference.current.key !== preferenceKey) {
