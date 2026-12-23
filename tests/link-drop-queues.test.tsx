@@ -477,6 +477,34 @@ describe('the explorer’s queue', () => {
     expect(hook.result.current.finished).toMatchObject({ id: 'b', ok: true });
   });
 
+  it.each([
+    { added: [] as string[], done: ['a', 'a'] },
+    { added: ['c'], done: ['a', 'a', 'c'] }
+  ])(
+    'finishes the current file after "stop after this one", then only what was added: $added',
+    async ({ added, done }) => {
+      let runs = 0;
+      mocks.start.mockImplementation(async () => ({ operationId: `op-${(runs += 1)}` }));
+      let cutOff: (cause: Error) => void = () => undefined;
+      mocks.run
+        .mockImplementationOnce(() => new Promise((_, reject) => (cutOff = reject)))
+        .mockImplementation(async ({ operationId }) => made(operationId));
+      mocks.cancel.mockResolvedValue(operation('canceled'));
+      const hook = setup();
+      act(() => hook.result.current.enqueue([job('a'), job('b')]));
+      await advance(1_000);
+      act(() => hook.result.current.clearQueued(true));
+      act(() => hook.result.current.enqueue(added.map(id => job(id))));
+      cutOff(interrupted());
+      nextSoty(1_000);
+      await advance(10_000);
+      expect(mocks.start.mock.calls.map(([request]) => request.materialId)).toEqual(done);
+      expect(hook.result.current.finished).toMatchObject({ id: done.at(-1), ok: true });
+      expect(hook.result.current.active).toBeNull();
+      expect(errors()).toHaveLength(0);
+    }
+  );
+
   it('gives up on a file that Soty ends with twice, and says so', async () => {
     mocks.start
       .mockResolvedValueOnce({ operationId: 'op-1' })

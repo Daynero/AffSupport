@@ -561,8 +561,8 @@ export function useAgentQueue({
           );
         if (activeRun.current === run) activeRun.current = null;
         if (repeats) {
-          // Stop may have emptied the queue meanwhile; then there is nothing to put back.
-          setTQueue(current => current.map(job => (job === next ? { ...job, repeats } : job)));
+          // "Stop after this one" may have taken it off the list; it is still the one to finish.
+          setTQueue(current => [{ ...next, repeats }, ...current.filter(job => job !== next)]);
           setTActive(null);
         } else {
           setTFinished(current => ({
