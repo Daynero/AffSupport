@@ -525,7 +525,7 @@ describe('the owner of the connection state', () => {
     };
     await act(async () => {
       streamStatus({ open: false, reason: 'unauthorized' });
-      await vi.advanceTimersByTimeAsync(50);
+      await vi.advanceTimersByTimeAsync(3_100);
     });
     expect(text('connection')).toBe('pairing_required');
     const calls = fake.connectCalls;
@@ -764,6 +764,102 @@ describe('the owner of the connection state', () => {
     });
     expect(text('reason')).toBe('not_running');
     track.mockRestore();
+  });
+
+  it('reads Soty again after the tab was put away, although the stream is open again', async () => {
+    await boot();
+    const linked = vi.fn();
+    const off = onAgentLinked(linked);
+    await act(async () => {
+      streamStatus({ open: false, reason: 'parked' });
+      await vi.advanceTimersByTimeAsync(120_000);
+    });
+    // Restarted meanwhile: its queue counts from zero again.
+    fake.connect = async () => healthy({ instanceId: 'run-2', state: { jobs: [], revision: 1 } });
+    await act(async () => {
+      streamStatus({ open: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('pageshow'));
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    expect(text('instance')).toBe('run-2');
+    expect(text('revision')).toBe('1');
+    expect(linked).toHaveBeenCalledTimes(1);
+    off();
+  });
+
+  it('comes back as soon as the stream opens, not when the slow retry is due', async () => {
+    await boot();
+    fake.connect = refuse;
+    await act(async () => {
+      streamStatus({ open: false, reason: 'network' });
+      await vi.advanceTimersByTimeAsync(12_000);
+    });
+    expect(text('connection')).toBe('disconnected');
+    fake.connect = async () => healthy();
+    await act(async () => {
+      streamStatus({ open: true });
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(text('connection')).toBe('connected');
+  });
+
+  it('repairs a token that was refused too often, as one that was refused', async () => {
+    await boot();
+    const fresh = 'b'.repeat(64);
+    fake.connect = async () => {
+      if (fake.pairing.token !== fresh)
+        throw Object.assign(new Error('TOO_MANY_ATTEMPTS'), { status: 429 });
+      return healthy({ instanceId: 'run-2' });
+    };
+    fake.handshake = async () => fresh;
+    await act(async () => {
+      for (const listener of fake.requestFailures) listener('connection_failed');
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(text('connection')).toBe('connected');
+    expect(text('instance')).toBe('run-2');
+  });
+
+  it('waits out the grace for a token another tab is fetching', async () => {
+    const track = vi.spyOn(analytics, 'track').mockImplementation(() => {});
+    await boot();
+    fake.pairingBudget = 0;
+    fake.connect = async () => {
+      throw new PairingRequired();
+    };
+    await act(async () => {
+      streamStatus({ open: false, reason: 'unauthorized' });
+      await vi.advanceTimersByTimeAsync(1_500);
+    });
+    expect(text('connection')).toBe('connected');
+    fake.connect = async () => healthy({ instanceId: 'run-2' });
+    await act(async () => {
+      fake.pairing.token = 'b'.repeat(64);
+      for (const listener of fake.pairing.listeners) listener();
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(text('instance')).toBe('run-2');
+    expect(breaks(track)).toEqual([]);
+    track.mockRestore();
+  });
+
+  it('notices by itself that the Soty it asked to update is updated', async () => {
+    fake.connect = async () => healthy({ apiVersion: AGENT_API_VERSION - 1 });
+    render(
+      <AgentProvider>
+        <Probe />
+      </AgentProvider>
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(text('connection')).toBe('agent_update_required');
+    fake.connect = async () => healthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_100);
+    });
+    expect(text('connection')).toBe('connected');
   });
 
   it('checks the link when the tab comes back, but not when it is already live', async () => {

@@ -262,6 +262,7 @@ class StreamClient {
     this.retryTimer = null;
     this.failures = 0;
     this.lastEnd = null;
+    this.open = false;
     void this.connect();
   }
 

@@ -17,6 +17,12 @@ export const LINK_DOUBT_RETRY_MS = 1_000;
 /** An update that has not brought Soty back by now is not "updating" any more. */
 export const LINK_UPDATE_MS = 3 * 60_000;
 
+/**
+ * A doubt that old was not being checked all that time: the computer slept, or the tab was put
+ * away. What was seen before says nothing now, and hours of sleep are not a break.
+ */
+const LINK_DOUBT_STALE_MS = 30_000;
+
 export interface LinkLoss {
   /** The first sign of trouble, not the moment the page said so. */
   since: number;
@@ -49,12 +55,17 @@ export function createLinkLoss(now: () => number = Date.now) {
   return {
     /** The first sign keeps its time: later ones are the same trouble seen again. */
     suspect(input: LinkDoubtInput): void {
+      const fresh = (since: number) => {
+        const age = now() - since;
+        return age >= 0 && age <= LINK_DOUBT_STALE_MS;
+      };
+      if (doubt && !doubt.announced && !fresh(doubt.since)) doubt = null;
       if (doubt) {
         if (input.updating) doubt.updating = true;
         return;
       }
       doubt = {
-        since: input.since ?? now(),
+        since: input.since !== undefined && fresh(input.since) ? input.since : now(),
         transport: input.transport,
         flowId: input.flowId,
         reason: 'unknown',

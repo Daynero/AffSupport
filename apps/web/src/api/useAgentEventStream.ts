@@ -34,6 +34,8 @@ export function useAgentEventStream<T>(input: {
   onMessage: (event: T) => void;
   onOpen?: () => void;
   onDisconnect?: (reason?: StreamEndReason) => void;
+  /** The connection was put away with the hidden tab: not a loss, but news stops until it opens. */
+  onParked?: () => void;
   /**
    * Called before a retry, with why the connection ended. On the multiplexed path the
    * shared client retries by itself; this is the owner's chance to re-read the agent's
@@ -76,7 +78,10 @@ export function useAgentEventStream<T>(input: {
         return;
       }
       // Parking is not a loss: the tab is hidden and will reconnect when looked at.
-      if (status.reason === 'parked') return;
+      if (status.reason === 'parked') {
+        callbacks.current.onParked?.();
+        return;
+      }
       if (graceTimer === null && !reportedDisconnect) {
         graceTimer = setTimeout(() => {
           graceTimer = null;
