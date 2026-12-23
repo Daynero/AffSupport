@@ -1,25 +1,37 @@
-import { ArrowLeft } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { SotyLogo, SotyMark } from '../../components/SotyLogo';
+import { SotyLogo } from '../../components/SotyLogo';
 import { ToastProvider, useToasts } from '../../components/toast';
-import { Button, FileName } from '../../components/ui/index';
+import { Alert, Button, Collapse, FileName } from '../../components/ui/index';
 import { useMediaQuery } from '../../lib/useMediaQuery';
-import { askBeforeTakeOut, askBeforeTrash, setKept, freeUp, stem, unsentOf } from './finder-model';
+import {
+  askBeforeTakeOut,
+  askBeforeTrash,
+  freeUp,
+  setKept,
+  shownName,
+  unsentOf,
+  type Entry
+} from './finder-model';
 import { FinderWindow, KindIcon, type FinderActs } from './FinderWindow';
 import { MacNotices } from './MacDialogs';
+import { StubPage, VideoSwapStub } from './MockStubs';
 import {
+  again,
+  asideFiles,
+  asideText,
+  askToSignOut,
   enable,
   FOLDER,
-  GROUPS,
-  isState,
   keepWhole,
   mayDelete,
-  open as openState,
-  rename,
+  putAside,
   restore,
   setLimit,
+  showAside,
+  signOut,
   SPACE,
+  swapOf,
+  swapVideo,
   tick,
   TOTAL_FILES,
   trash,
@@ -29,12 +41,13 @@ import {
   withFolder,
   type Notice,
   type Role,
-  type StateId,
   type World
 } from './model';
-import { useLeaving } from './motion';
+import { useLeaving, useLingering } from './motion';
+import { AccountMenu, SignOutDialogView } from './SignOutView';
 import { SpaceFolderDialogView, type SpaceFolderStatus } from './SpaceFolderDialogView';
 import { SpaceMenuView } from './SpaceMenuView';
+import { GROUPS, isState, open as openState, type StateId } from './states';
 import './space-folder.lazy.css';
 import './space-folder-scene.lazy.css';
 
@@ -98,22 +111,18 @@ function SpaceFolderMock() {
     let toast: number | null = null;
     const revoke = () => {
       setWorld(next);
+      // Files that stayed here are said by the Mac and by the row over the space's own files.
+      if (next.aside.length) return;
       toast = push({
         tone: 'warning',
         text: `Доступ до папки „${SPACE}“ на цьому комп’ютері закрито`,
-        sticky: true,
-        action: next.leftover
-          ? {
-              label: 'Показати файли',
-              run: () => setWorld(current => ({ ...current, finder: 'alone' }))
-            }
-          : undefined
+        sticky: true
       });
     };
     let timer = 0;
     if (address.still) revoke();
     else {
-      setWorld({ ...openState(next.leftover ? 'sending' : 'saved', 'owner') });
+      setWorld({ ...openState(next.aside.length ? 'sending' : 'sent', 'owner') });
       timer = window.setTimeout(revoke, REVOKE_MS);
     }
     return () => {
@@ -146,16 +155,31 @@ function SpaceFolderMock() {
   const status = useMemo(() => statusOf(world), [world]);
   const beside = wide && world.finder === 'beside';
 
-  const showFinder = () =>
-    change(now =>
-      wide ? { ...now, finder: 'beside' } : { ...now, dialog: false, finder: 'alone' }
-    );
+  /** Finder beside the window where there is room for both, in its place where there is not. */
+  const inFront = (now: World): World => {
+    const both = wide && now.dialog;
+    return {
+      ...now,
+      dialog: both,
+      finder: both ? 'beside' : 'alone',
+      leftover: false,
+      inside: now.leftover ? null : now.inside,
+      selected: now.leftover ? [] : now.selected
+    };
+  };
+  const showFinder = () => change(inFront);
+  const showFile = (id: string) =>
+    change(now => ({
+      ...inFront(now),
+      inside: now.entries.find(entry => entry.id === id)?.parent ?? null,
+      selected: [id]
+    }));
   const openDialog = () =>
     change(now => ({
       ...now,
       menu: false,
       dialog: true,
-      finder: now.finder === 'away' || !wide ? 'away' : 'beside'
+      finder: now.finder === 'away' || now.leftover || !wide ? 'away' : 'beside'
     }));
   const closeDialog = () =>
     change(now => ({
@@ -163,14 +187,14 @@ function SpaceFolderMock() {
       dialog: false,
       finder: now.finder === 'beside' ? 'alone' : now.finder
     }));
-  const openCatalog = (catalog: string) =>
+  const openInSoty = (opened: Pick<Entry, 'name' | 'kind'>) =>
     change(now => ({
       ...now,
       ask: null,
       dialog: false,
       finder: 'away',
-      view: 'catalog',
-      catalog
+      view: opened.kind === 'catalog' ? 'catalog' : 'file',
+      opened
     }));
 
   const finder: FinderActs = {
@@ -186,22 +210,26 @@ function SpaceFolderMock() {
     onKeep: on => change(now => ({ ...now, entries: setKept(now.entries, now.selected, on) })),
     onTrash: () =>
       change(now => {
-        const ask = askBeforeTrash(now.entries, now.selected, mayDelete(now.role));
+        // Files put aside are the reader's own: they go without a question.
+        const ask = now.leftover
+          ? null
+          : askBeforeTrash(now.entries, now.selected, mayDelete(now.role));
         return ask ? { ...now, ask } : trash(now, now.selected);
       }),
     onTakeOut: () =>
-      change(now => ({
-        ...now,
-        ask: askBeforeTakeOut(now.entries, now.selected, mayDelete(now.role))
-      })),
-    onUndo: () => change(restore),
-    onCatalog: entry => openCatalog(stem(entry)),
+      change(now =>
+        now.leftover
+          ? trash(now, now.selected)
+          : { ...now, ask: askBeforeTakeOut(now.entries, now.selected, mayDelete(now.role)) }
+      ),
+    onUndo: () => change(now => restore(now)),
+    onSoty: openInSoty,
+    onSignIn: () => change(now => ({ ...now, session: true })),
     onMenuClosed: () => change(now => (now.fileMenu ? { ...now, fileMenu: false } : now)),
     onAnswer: answer => {
       const { ask } = world;
       if (!ask) return;
-      if (answer === 'open' && ask.catalog) openCatalog(ask.catalog);
-      else if (answer === 'trash') change(now => trash(now, ask.ids));
+      if (answer === 'trash') change(now => trash(now, ask.ids));
       // The file is on the desk now: nothing went to the bin of this Mac to tell about.
       else if (answer === 'take-out')
         change(now => ({ ...trash(now, ask.ids), notices: now.notices }));
@@ -209,18 +237,37 @@ function SpaceFolderMock() {
     }
   };
   const onNotice = (notice: Notice) => {
-    const { action } = notice;
-    if (action?.does === 'open-catalog' && action.what) openCatalog(action.what);
-    if (action?.does === 'restore') change(restore);
-    if (action?.does === 'show-version')
-      change(now => ({ ...now, finder: 'alone', inside: null, selected: [action.what ?? ''] }));
-    closeNotice(notice.id);
+    const { does, what = '' } = notice.action;
+    if (does === 'restore') return change(now => restore(now, notice.id));
+    // Offered until it is done: closing the window of the swap loses nothing.
+    if (does === 'swap') {
+      // The browser comes forward with its window; Finder stays only beside the folder's own.
+      change(now => ({ ...now, swap: what, finder: now.dialog ? now.finder : 'away' }));
+      return closeBanner(notice.id);
+    }
+    if (does === 'open-catalog') openInSoty({ name: `${what}.sotycatalog`, kind: 'catalog' });
+    if (does === 'show-folder') openDialog();
+    if (does === 'show-aside') change(now => ({ ...now, ...showAside() }));
+    dropNotice(notice.id);
   };
-  const closeNotice = (id: string) =>
+  const dropNotice = (id: string) =>
     change(now => ({ ...now, notices: now.notices.filter(notice => notice.id !== id) }));
+  /** The banner goes; what it said stays in the folder's window. */
+  const closeBanner = (id: string) =>
+    change(now => ({
+      ...now,
+      notices: now.notices.flatMap(notice =>
+        notice.id !== id ? notice : notice.bannerOnly ? [] : { ...notice, quiet: true }
+      )
+    }));
 
   const on = world.folder.phase !== 'off';
-  const allowed = world.allowed && world.role !== 'viewer';
+  const out = world.view === 'signed-out';
+  const allowed = world.allowed && world.role !== 'viewer' && !out;
+  const { shown: left, leaving: sorted } = useLingering(
+    asideFiles(world).length || null,
+    '--motion-slow'
+  );
   return (
     <div className="sf-scene" data-desk={address.desk ? 'on' : 'off'} data-still={still}>
       {address.desk && (
@@ -252,47 +299,85 @@ function SpaceFolderMock() {
         </aside>
       )}
 
-      <main className="sf-page">
+      <main
+        className="sf-page"
+        onPointerDown={event => {
+          // A press on the browser brings it in front of Finder, as it does on the Mac.
+          if (event.currentTarget.contains(event.target as Node))
+            change(now => (now.finder === 'alone' ? { ...now, finder: 'away' } : now));
+        }}
+      >
         <div className="sf-topbar">
           <SotyLogo name="Soty" />
+          {!out && (
+            <AccountMenu
+              open={world.account}
+              onOpen={() => change(now => ({ ...now, account: true }))}
+              onClose={() => change(now => ({ ...now, account: false }))}
+              onSignOut={() => change(askToSignOut)}
+            />
+          )}
         </div>
-        <SpaceMenuView
-          space={SPACE}
-          owner={world.role === 'owner'}
-          open={world.menu}
-          onOpen={() => change(now => ({ ...now, menu: true }))}
-          onClose={() => change(now => ({ ...now, menu: false }))}
-          folder={
-            allowed
-              ? {
-                  onOpen: on
-                    ? () => change(now => ({ ...now, menu: false, finder: 'alone' }))
-                    : openDialog,
-                  onStatus: on ? openDialog : undefined
-                }
-              : undefined
-          }
-        />
+        {!out && (
+          <SpaceMenuView
+            space={SPACE}
+            owner={world.role === 'owner'}
+            open={world.menu}
+            onOpen={() => change(now => ({ ...now, menu: true }))}
+            onClose={() => change(now => ({ ...now, menu: false }))}
+            folder={
+              allowed
+                ? {
+                    onOpen: on
+                      ? () => change(now => inFront({ ...now, menu: false, dialog: false }))
+                      : () => change(turnOn),
+                    onStatus: on ? openDialog : undefined,
+                    stuck: on ? status.unsent.filter(file => file.problem).length : 0
+                  }
+                : undefined
+            }
+          />
+        )}
         {world.view === 'files' ? (
-          <SpaceTiles world={world} onCatalog={openCatalog} />
+          <div className="sf-space">
+            <Collapse open={!sorted}>
+              <div className="sf-aside">
+                <Alert
+                  color="warning"
+                  action={
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      color="neutral"
+                      onClick={() => change(now => ({ ...now, ...showAside() }))}
+                    >
+                      Показати
+                    </Button>
+                  }
+                >
+                  {asideText(left ?? 0)}
+                </Alert>
+              </div>
+            </Collapse>
+            <SpaceTiles world={world} onOpen={openInSoty} />
+          </div>
         ) : (
-          <section className="sf-stub" key={world.view}>
-            <SotyMark size={56} />
-            <h2>{world.view === 'catalog' ? `Каталог „${world.catalog}“` : 'Пам’ять простору'}</h2>
-            <Button
-              variant="outline"
-              color="neutral"
-              leading={<ArrowLeft size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
-              onClick={() => change(now => ({ ...now, view: 'files' }))}
-            >
-              Назад до файлів
-            </Button>
-          </section>
+          <StubPage
+            world={world}
+            onBack={() => change(now => ({ ...now, view: 'files', opened: null }))}
+          />
         )}
       </main>
 
       <FinderWindow world={world} {...finder} />
-      <MacNotices notices={world.notices} still={still} onAct={onNotice} onClose={closeNotice} />
+      <MacNotices
+        permission={world.permission}
+        onPermission={yes => change(now => ({ ...now, permission: yes ? 'allowed' : 'denied' }))}
+        notices={world.notices}
+        still={still}
+        onAct={onNotice}
+        onClose={closeBanner}
+      />
       <SpaceFolderDialogView
         open={world.dialog && allowed}
         onClose={closeDialog}
@@ -304,9 +389,16 @@ function SpaceFolderMock() {
         onShow={showFinder}
         onTurnOff={() => change(turnOff)}
         onWait={() => change(now => withFolder(now, { phase: 'waiting' }))}
-        onSetAside={() => change(now => withFolder(now, { phase: 'leaving', step: 0 }))}
+        onSetAside={() => change(putAside)}
         onBack={() => change(now => withFolder(now, { phase: 'on' }))}
-        onRename={(id, name) => change(now => rename(now, id, name))}
+        onEvent={id => {
+          const notice = world.notices.find(item => item.id === id);
+          if (notice) onNotice(notice);
+        }}
+        onEventClose={dropNotice}
+        mayFree={world.role === 'owner'}
+        onAgain={id => change(now => again(now, id))}
+        onShowFile={showFile}
         onSpaceStorage={() =>
           change(now => ({ ...now, dialog: false, finder: 'away', view: 'storage' }))
         }
@@ -318,6 +410,23 @@ function SpaceFolderMock() {
             entries: freeUp(now.entries)
           }))
         }
+      />
+      <SignOutDialogView
+        open={world.signing !== null}
+        waiting={world.signing === 'waiting'}
+        files={status.unsent}
+        onClose={() => change(now => ({ ...now, signing: null }))}
+        onWait={() => change(now => ({ ...now, signing: 'waiting' }))}
+        onLeave={() => change(signOut)}
+      />
+      <VideoSwapStub
+        pair={swapOf(world)}
+        nested={world.dialog && allowed}
+        onClose={() => change(now => ({ ...now, swap: null }))}
+        onSwap={() => {
+          change(swapVideo);
+          push({ tone: 'success', text: 'Замінено' });
+        }}
       />
     </div>
   );
@@ -348,6 +457,8 @@ function statusOf(world: World): SpaceFolderStatus {
     total: TOTAL_FILES,
     unsent: unsentOf(entries),
     power: folder.power,
+    stopped: folder.stopped,
+    events: world.notices.filter(notice => !notice.bannerOnly),
     storage: {
       ...room,
       space: folder.spaceGb,
@@ -359,7 +470,13 @@ function statusOf(world: World): SpaceFolderStatus {
 }
 
 /** The same files in the browser: what the folder does is seen here too. */
-function SpaceTiles({ world, onCatalog }: { world: World; onCatalog: (name: string) => void }) {
+function SpaceTiles({
+  world,
+  onOpen
+}: {
+  world: World;
+  onOpen: (opened: Pick<Entry, 'name' | 'kind'>) => void;
+}) {
   const root = useMemo(
     () => world.entries.filter(entry => entry.parent === null && entry.place !== 'error'),
     [world.entries]
@@ -372,12 +489,12 @@ function SpaceTiles({ world, onCatalog }: { world: World; onCatalog: (name: stri
           key={entry.id}
           data-kind={entry.kind}
           data-leaving={leaving.has(entry.id) || undefined}
-          onDoubleClick={() => entry.kind === 'catalog' && onCatalog(stem(entry))}
+          onDoubleClick={() => entry.kind === 'catalog' && onOpen(entry)}
         >
           <span>
             <KindIcon kind={entry.kind} size={32} />
           </span>
-          <FileName name={entry.kind === 'catalog' ? stem(entry) : entry.name} />
+          <FileName name={shownName(entry)} />
         </li>
       ))}
     </ul>
