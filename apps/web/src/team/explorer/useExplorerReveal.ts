@@ -53,7 +53,8 @@ export function useExplorerReveal({
     }
     if (currentFolderId !== (query.folderId ?? null) || page.loading) return;
     if (held?.has(revealItemId) || !page.rows.some(row => row.id === revealItemId)) {
-      if (page.hasMore) void page.loadMore();
+      // Not after a page that would not load: every render would ask for it again, without end.
+      if (page.hasMore && !page.error) void page.loadMore();
       return;
     }
     revealedItem.current = revealItemId;

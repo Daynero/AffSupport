@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FolderPage, TeamMaterialRow, TeamMaterialRowKind } from '@video-compressor/shared';
 import { useCompanionFold } from '../apps/web/src/team/explorer/useCompanionFold';
@@ -85,14 +85,19 @@ function Folder({
     counts: Object.fromEntries(folded.counts)
   });
   return (
-    <ul>
-      {folded.rows.map(item => (
-        <li key={item.id}>
-          {item.name}
-          {folded.counts.has(item.id) ? ` +${folded.counts.get(item.id)}` : ''}
-        </li>
-      ))}
-    </ul>
+    <>
+      <button type="button" onClick={() => void page.loadMore()}>
+        scroll on
+      </button>
+      <ul>
+        {folded.rows.map(item => (
+          <li key={item.id}>
+            {item.name}
+            {folded.counts.has(item.id) ? ` +${folded.counts.get(item.id)}` : ''}
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -157,12 +162,49 @@ describe('a video’s files and the page boundary', () => {
     const { client, requests } = paged(files);
     render(<Folder client={client} />);
 
+    await screen.findByText('X.mp4');
+    // A count alone is not worth a read: it arrives with the scroll.
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(requests).toEqual([1]);
+    fireEvent.click(screen.getByText('scroll on'));
     await screen.findByText('X.mp4 +3');
-    expect(requests).toEqual([1, 2]);
     expect(frames.map(frame => frame.counts.vx).filter(count => count !== undefined)).not.toContain(
       2
     );
     expect(everShown().has('X.txt')).toBe(false);
+  });
+
+  it('does not walk a folder of transcribed videos for the sake of their counts', async () => {
+    const pairs = Array.from({ length: 120 }, (_, i) => [
+      row(`v${i}`, `v${i}.mp4`, { hasTranscriptCompanion: true } as never),
+      {
+        ...row(`t${i}`, `v${i}.txt`, { kind: 'transcript', category: 'transcript' }),
+        companionOf: `v${i}`,
+        companionKind: 'transcript'
+      } as TeamMaterialRow
+    ]).flat();
+    const { client, requests } = paged(pairs);
+    render(<Folder client={client} />);
+
+    await screen.findByText('v0.mp4 +1');
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(requests).toEqual([1]);
+  });
+
+  it('spends two more pages on a file whose video is gone, and shows it at the end', async () => {
+    const orphan = catalog('o', 'X_v2_catalog', 'gone');
+    const { client, requests } = paged([orphan, ...fillers(450)]);
+    render(<Folder client={client} />);
+
+    await waitFor(() => expect(requests).toEqual([1, 2, 3]));
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(requests).toEqual([1, 2, 3]);
+    expect(everShown().has('X_v2_catalog')).toBe(false);
+    fireEvent.click(screen.getByText('scroll on'));
+    await screen.findByText('a298.mp4');
+    await new Promise(resolve => setTimeout(resolve, 30));
+    fireEvent.click(screen.getByText('scroll on'));
+    await screen.findByText('X_v2_catalog');
   });
 
   it('reads no further than asked when nothing is waiting for its video', async () => {
@@ -264,6 +306,30 @@ describe('around the fold', () => {
       })
     );
     expect(loadMore).toHaveBeenCalled();
+    expect(select).not.toHaveBeenCalled();
+  });
+
+  it('does not ask again, render after render, for a page that would not load', () => {
+    const loadMore = vi.fn(async () => undefined);
+    const select = vi.fn();
+    renderHook(() =>
+      useExplorerReveal({
+        query: { folderId: null, itemId: 'c', q: '', kinds: [], trash: false } as never,
+        searching: false,
+        explorer: { select, nodeOf: () => null, pathTo: () => [], nodes: [] } as never,
+        currentFolderId: null,
+        page: {
+          rows: [catalog('c', 'X_v2_catalog', 'vx')],
+          loading: false,
+          error: true,
+          hasMore: true,
+          loadMore
+        } as never,
+        held: new Set(['c']),
+        onQueryChange: vi.fn()
+      })
+    );
+    expect(loadMore).not.toHaveBeenCalled();
     expect(select).not.toHaveBeenCalled();
   });
 });

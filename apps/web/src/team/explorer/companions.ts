@@ -64,6 +64,7 @@ export function companionWait(
   if (parent) unsettled = present.has(parent) ? parent : null;
   // `.txt` sorts after `.mp4`: a transcript the video says it has may be the next file.
   else if (
+    (kinds.length === 0 || kinds.includes('transcript')) &&
     last?.hasTranscriptCompanion &&
     !rows.some(row => row.kind === 'transcript' && companionOf(row) === last.id)
   )
