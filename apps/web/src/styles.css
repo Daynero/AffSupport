@@ -12620,25 +12620,6 @@ input[type='number'] {
 
 /* Add and its caret: the inventory's outline button with an icon button joined to its right
    edge, drawn with the same border (070 T038). */
-.tfa-add {
-  display: flex;
-  align-items: stretch;
-}
-
-.tfa-add .ui-button.tfa-add-main {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-
-.tfa-add .ui-icon-button.tfa-add-more {
-  width: 34px;
-  min-width: 34px;
-  height: auto;
-  border: 1px solid var(--ui-border);
-  border-left-width: 0;
-  border-radius: 0 var(--radius-md) var(--radius-md) 0;
-}
-
 /* --- Menus ----------------------------------------------------------------- */
 
 .tfa-menu-anchor {
@@ -12658,54 +12639,6 @@ input[type='number'] {
   border-radius: var(--radius-md);
   background: var(--color-surface);
   box-shadow: var(--shadow-menu);
-}
-
-/* --- A code for a key that is not stored ----------------------------------- */
-
-/* Its own heading, because without one it was a wide input with a placeholder
-   directly under a wide input with a placeholder, and people typed account
-   searches into it. */
-/* One line. It is the least-used thing on the page and it was the second
-   largest, standing above the content it is not — the heading sits inline
-   rather than on a line of its own.
-
-   The table's actions column is what stands between the code column's edge and
-   the frame's, so the bar reserves the same width and the one-off code lands
-   exactly where the stored ones are. */
-.tfa-quick {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  padding-right: calc(var(--tfa-actions-width) + var(--space-4));
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-}
-
-.tfa-quick-heading {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.tfa-quick .tfa-code {
-  flex: 0 0 auto;
-}
-
-/* The inventory's field (070 T038); here it only takes the bar's spare width. */
-.ui-input.tfa-quick-field {
-  flex: 1 1 auto;
-  width: auto;
-}
-
-.tfa-quick-error {
-  color: var(--color-error);
-  font-size: var(--text-sm);
 }
 
 /* --- The code, which is also the button that copies it --------------------- */
@@ -13252,16 +13185,6 @@ input[type='number'] {
    squeezing it to its icon, and a revealed key takes a line above the code instead of one
    character per line beside it. */
 @media (max-width: 640px) {
-  .tfa-quick {
-    flex-wrap: wrap;
-    padding-right: var(--space-4);
-  }
-
-  .ui-input.tfa-quick-field {
-    flex-basis: 100%;
-    order: 1;
-  }
-
   .tfa-code-cell {
     flex-wrap: wrap;
   }

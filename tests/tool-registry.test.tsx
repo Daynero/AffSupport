@@ -139,12 +139,13 @@ describe('web tool registry', () => {
     const rank = { available: 0, beta: 1, 'coming-soon': 2, 'in-development': 3 } as const;
     const shown = catalogueTools.map(tool => rank[tool.status]);
     expect(shown).toEqual([...shown].sort((a, b) => a - b));
-    // Every tool is still in it, and equal standing keeps declaration order —
-    // the sort carries the catalogue, it does not filter it.
-    expect(catalogueTools).toHaveLength(webTools.length);
+    // Every tool with a place on the home screen is in it, and equal standing
+    // keeps declaration order.
+    expect(catalogueTools).toEqual(expect.arrayContaining(webTools.filter(tool => tool.group)));
+    expect(catalogueTools.map(tool => tool.id)).not.toContain('twoFactor');
     const available = catalogueTools.filter(tool => tool.status === 'available');
     expect(available.map(tool => tool.id)).toEqual(
-      webTools.filter(tool => tool.status === 'available').map(tool => tool.id)
+      webTools.filter(tool => tool.group && tool.status === 'available').map(tool => tool.id)
     );
   });
 
@@ -179,7 +180,7 @@ describe('web tool registry', () => {
 
   it('renders a home-page tile for every registered tool, and the tile is a link', () => {
     renderHome();
-    for (const tool of webTools) {
+    for (const tool of catalogueTools) {
       // The tile's title is the link, so its accessible name is the tool's name
       // and nothing else; the caption describes it rather than being part of it.
       const link = screen.getByRole('link', { name: translate('en', tool.labelKey) });
@@ -209,18 +210,18 @@ describe('web tool registry', () => {
     expect(headings).toEqual([
       translate('en', 'teamWorkspace'),
       translate('en', 'homeGroupVideo'),
-      translate('en', 'homeGroupLanding'),
-      translate('en', 'homeGroupOther')
+      translate('en', 'homeGroupLanding')
     ]);
   });
 
   it('leaves "connected" to the header, and says nothing per tile', () => {
     renderHome();
     // The fact is still in the tree for a reader that asks; it is not drawn twice.
-    expect(screen.queryByRole('status')).toBeNull();
-    expect(screen.getByRole('status', { hidden: true }).textContent).toBe(
-      translate('en', 'agentConnected')
-    );
+    const said = translate('en', 'agentConnected');
+    expect(screen.queryAllByRole('status').map(node => node.textContent)).not.toContain(said);
+    expect(
+      screen.getAllByRole('status', { hidden: true }).filter(node => node.textContent === said)
+    ).toHaveLength(1);
     expect(screen.queryByText(translate('en', 'agentRequired'))).toBeNull();
     expect(screen.queryByRole('button', { name: translate('en', 'homeHowToStart') })).toBeNull();
   });
@@ -282,7 +283,7 @@ describe('web tool registry', () => {
   it('leaves a modified click to the browser', () => {
     const navigate = vi.fn();
     renderHome(navigate);
-    const link = screen.getByRole('link', { name: translate('en', 'twoFactorNotebook') });
+    const link = screen.getByRole('link', { name: translate('en', 'videoCompressor') });
     fireEvent.click(link, { metaKey: true });
     expect(navigate).not.toHaveBeenCalled();
   });
@@ -319,27 +320,12 @@ describe('a tool that runs in the browser', () => {
     }
   });
 
-  it('opens with the local app closed, without asking the agent anything', () => {
+  it('has no tile: its code is on the home page itself, whatever the agent does', () => {
     agent.connection = 'disconnected';
-    agent.toolAvailable.mockImplementation(() => false);
-    const navigate = vi.fn();
-
-    for (const tool of browserTools) {
-      if (tool.featureFlag)
-        localStorage.setItem(`wishly.feature-unlock.${tool.featureFlag}`, 'true');
-    }
-    renderHome(navigate);
-
-    for (const tool of browserTools) {
-      fireEvent.click(tileFor(tool.labelKey));
-      expect(navigate).toHaveBeenCalledWith(tool.path);
-      // And it does not claim to need what it never calls.
-      expect(tileFor(tool.labelKey).getAttribute('aria-describedby')).not.toMatch(/-note/);
-    }
-    // Not merely "it navigated anyway": the agent was never consulted at all.
-    for (const call of agent.toolAvailable.mock.calls) {
-      expect(browserTools.map(tool => tool.id)).not.toContain(call[0]);
-    }
+    renderHome();
+    for (const tool of browserTools)
+      expect(screen.queryByRole('link', { name: translate('en', tool.labelKey) })).toBeNull();
+    expect(screen.getByRole('textbox', { name: translate('en', 'quickCodeField') })).toBeTruthy();
   });
 
   it('says an agent tool needs Soty on a computer, and still opens its page', () => {

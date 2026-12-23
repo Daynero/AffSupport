@@ -1590,7 +1590,7 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     unobservable: ['codes and secrets (never collected)'],
     producerStatus: 'emitted',
     source: 'events',
-    note: 'Opens and feature_enabled only; there is no operation to terminate, so the capability is at best partial.'
+    note: 'feature_enabled `home-code` is the first copied code of a key on the home page, which has no open of its own; tool_opened is the page of keys saved before. No operation to terminate, so the capability is at best partial.'
   },
 
   /* --------------------------------------------------------------------- *

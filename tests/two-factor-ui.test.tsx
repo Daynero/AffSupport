@@ -37,7 +37,8 @@ vi.mock('../apps/web/src/analytics/service.js', () => ({
 }));
 
 import TwoFactorPage from '../apps/web/src/two-factor/TwoFactorPage';
-import { TwoFactorApiError, type TwoFactorEntry } from '../apps/web/src/api/two-factor';
+import { type TwoFactorEntry } from '../apps/web/src/api/two-factor';
+import { keysAsText } from '../apps/web/src/two-factor/save-keys';
 import { translate } from '../apps/web/src/i18n';
 
 const SEED = 'JBSWY3DPEHPK3PXP';
@@ -102,30 +103,15 @@ function rowFor(name: string): HTMLElement {
   return row as HTMLElement;
 }
 
-/** The one row being edited — a correction, or the draft for a new account. */
+/** The one row being renamed. */
 function editRow(): HTMLElement {
   const row = document.querySelector('tr.is-editing');
   expect(row).toBeTruthy();
   return row as HTMLElement;
 }
 
-function fillEditRow(name: string, seed: string) {
-  const row = editRow();
-  fireEvent.change(within(row).getByLabelText(en('twoFactorNamePlaceholder')), {
-    target: { value: name }
-  });
-  const keyField =
-    within(row).queryByLabelText(en('twoFactorKeyPlaceholder')) ??
-    within(row).getByLabelText(en('twoFactorKeyPlaceholderKeep'));
-  fireEvent.change(keyField, { target: { value: seed } });
-}
-
 function saveEditRow() {
   fireEvent.click(within(editRow()).getByRole('button', { name: en('twoFactorSave') }));
-}
-
-function openAdd() {
-  fireEvent.click(screen.getByRole('button', { name: en('twoFactorAdd') }));
 }
 
 /** A row's own action, now that they sit in the row rather than behind a menu. */
@@ -135,102 +121,42 @@ function rowAction(name: string, action: Parameters<typeof translate>[1]): HTMLE
 
 const names = () => [...document.querySelectorAll('.tfa-name')].map(node => node.textContent);
 
-describe('an empty wallet', () => {
-  it('says it is empty rather than showing a blank page', async () => {
+describe('a page that only keeps what was saved before', () => {
+  it('goes home when there is nothing saved', async () => {
+    history.replaceState(null, '', '/2fa');
     await openWallet([]);
-    expect(screen.getByText(en('twoFactorEmpty'))).toBeTruthy();
-  });
-});
-
-describe('adding an account', () => {
-  it('stores it and shows one row, with the key nowhere on screen', async () => {
-    await openWallet([]);
-    api.createEntry.mockResolvedValue(entry());
-
-    openAdd();
-    fillEditRow('Facebook — main BM', SEED);
-    saveEditRow();
-
-    await waitFor(() => expect(screen.getByText('Facebook — main BM')).toBeTruthy());
-    expect(api.createEntry).toHaveBeenCalledWith('Facebook — main BM', SEED);
-    // The key is never a column: a screen full of keys is a screen anyone
-    // standing behind you can photograph.
-    expect(document.body.textContent).not.toContain(SEED);
+    await waitFor(() => expect(location.pathname).toBe('/'));
   });
 
-  it('normalises the shapes services actually print', async () => {
-    await openWallet([]);
-    api.createEntry.mockResolvedValue(entry());
-
-    openAdd();
-    fillEditRow('Google', 'jbsw y3dp ehpk 3pxp');
-    saveEditRow();
-
-    await waitFor(() => expect(api.createEntry).toHaveBeenCalledWith('Google', SEED));
-  });
-
-  it('refuses a key that is not one, and sends nothing', async () => {
-    await openWallet([]);
-    openAdd();
-    fillEditRow('Broken', 'nope!');
-    saveEditRow();
-
-    await waitFor(() => expect(screen.getByText(en('twoFactorSeedErrorNotBase32'))).toBeTruthy());
+  it('stays, and takes no new keys, when there is something', async () => {
+    history.replaceState(null, '', '/2fa');
+    await openWallet([entry()]);
+    expect(location.pathname).toBe('/2fa');
+    expect(screen.getByText(en('twoFactorClosing'))).toBeTruthy();
+    fireEvent.click(rowAction('Facebook — main BM', 'twoFactorEdit'));
+    expect(within(editRow()).getAllByRole('textbox')).toHaveLength(1);
     expect(api.createEntry).not.toHaveBeenCalled();
   });
 
-  it('names the specific rule a key breaks', async () => {
-    await openWallet([]);
-    openAdd();
-
-    fillEditRow('Short', 'JBSWY3DPEHPK3PX');
-    saveEditRow();
-    await waitFor(() => expect(screen.getByText(en('twoFactorSeedErrorTooShort'))).toBeTruthy());
-
-    fillEditRow('Empty', '   ');
-    saveEditRow();
-    await waitFor(() => expect(screen.getByText(en('twoFactorSeedErrorEmpty'))).toBeTruthy());
-
-    expect(api.createEntry).not.toHaveBeenCalled();
-  });
-
-  it('requires a name', async () => {
-    await openWallet([]);
-    openAdd();
-    fillEditRow('  ', SEED);
-    saveEditRow();
-
-    await waitFor(() => expect(screen.getByText(en('twoFactorNameRequired'))).toBeTruthy());
-    expect(api.createEntry).not.toHaveBeenCalled();
-  });
-
-  it('fills an empty name from an enrolment link', async () => {
-    await openWallet([]);
-    openAdd();
-
-    fireEvent.change(within(editRow()).getByLabelText(en('twoFactorKeyPlaceholder')), {
-      target: { value: `otpauth://totp/Example:alice@example.com?secret=${SEED}&issuer=Example` }
-    });
-
-    await waitFor(() =>
-      expect(
-        (within(editRow()).getByLabelText(en('twoFactorNamePlaceholder')) as HTMLInputElement).value
-      ).toBe('Example:alice@example.com')
+  it('hands every key over as a file made in the browser', async () => {
+    const made: Blob[] = [];
+    vi.stubGlobal(
+      'URL',
+      Object.assign(URL, {
+        createObjectURL: (blob: Blob) => (made.push(blob), 'blob:keys'),
+        revokeObjectURL: () => undefined
+      })
     );
-  });
-
-  it('keeps what was typed when the save is refused', async () => {
-    await openWallet([]);
-    api.createEntry.mockRejectedValue(new TwoFactorApiError('INVALID_SECRET'));
-
-    openAdd();
-    fillEditRow('Rejected', SEED);
-    saveEditRow();
-
-    await waitFor(() => expect(screen.getByText(en('twoFactorSeedErrorNotBase32'))).toBeTruthy());
-    expect(
-      (within(editRow()).getByLabelText(en('twoFactorNamePlaceholder')) as HTMLInputElement).value
-    ).toBe('Rejected');
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    await openWallet([entry(), entry({ id: 'b', name: 'Beta', seed: OTHER_SEED })]);
+    fireEvent.click(screen.getByRole('button', { name: en('twoFactorTakeAway') }));
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(made).toHaveLength(1);
+    expect(keysAsText([entry({ name: 'A\tB' }), entry({ name: 'Beta', seed: OTHER_SEED })])).toBe(
+      `A B\t${SEED}\nBeta\t${OTHER_SEED}\n`
+    );
+    click.mockRestore();
+    vi.unstubAllGlobals();
   });
 });
 
@@ -348,82 +274,6 @@ describe('the code of a stored account', () => {
     fireEvent.click(codeButton('Facebook — main BM'));
 
     await waitFor(() => expect(screen.getByText(en('twoFactorCopyFailed'))).toBeTruthy());
-  });
-});
-
-describe('a code for a key that is not stored', () => {
-  const AT = Date.parse('2026-09-03T10:00:05.000Z');
-
-  beforeEach(() => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    vi.setSystemTime(AT);
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  const quickBar = () => screen.getByRole('region', { name: en('twoFactorQuickCode') });
-
-  function paste(value: string) {
-    fireEvent.change(within(quickBar()).getByLabelText(en('twoFactorQuickPlaceholder')), {
-      target: { value }
-    });
-  }
-
-  it('is there without being asked for', async () => {
-    await openWallet([]);
-    // Not behind a toggle: the moment somebody needs a code for a key they have
-    // not stored is not a moment to go looking for the control that makes one.
-    expect(quickBar()).toBeTruthy();
-    expect(within(quickBar()).getByLabelText(en('twoFactorQuickPlaceholder'))).toBeTruthy();
-  });
-
-  it('answers as the key is pasted, with nothing to press first', async () => {
-    await openWallet([]);
-    paste(SEED);
-
-    const expected = generateTotp(SEED, AT);
-    expect(
-      within(quickBar()).getByText(`${expected.slice(0, 3)} ${expected.slice(3)}`)
-    ).toBeTruthy();
-    // And nothing typed here reaches the database.
-    expect(api.createEntry).not.toHaveBeenCalled();
-  });
-
-  it('copies from a press on the digits, like any other code', async () => {
-    await openWallet([]);
-    paste(SEED);
-    fireEvent.click(
-      within(quickBar()).getByRole('button', {
-        name: enWith('twoFactorCopyCodeFor', { name: en('twoFactorQuickCode') })
-      })
-    );
-    expect(writeText).toHaveBeenCalledWith(generateTotp(SEED, AT));
-  });
-
-  it('accepts an enrolment link as readily as a bare key', async () => {
-    await openWallet([]);
-    paste(`otpauth://totp/Example?secret=${SEED}`);
-    const expected = generateTotp(SEED, AT);
-    expect(
-      within(quickBar()).getByText(`${expected.slice(0, 3)} ${expected.slice(3)}`)
-    ).toBeTruthy();
-  });
-
-  it('says which rule a bad key breaks instead of producing digits', async () => {
-    await openWallet([]);
-    paste('nope!');
-    expect(within(quickBar()).getByText(en('twoFactorSeedErrorNotBase32'))).toBeTruthy();
-    expect(writeText).not.toHaveBeenCalled();
-  });
-
-  it('stays quiet while there is too little typed to be wrong about', async () => {
-    await openWallet([]);
-    paste('JB');
-    // Complaining at the second character would be shouting at somebody
-    // mid-paste.
-    expect(within(quickBar()).queryByRole('alert')).toBeNull();
   });
 });
 
@@ -560,25 +410,9 @@ describe('correcting an account', () => {
     });
     saveEditRow();
 
-    // `null` for the key: an untouched key field means "rename only", because
-    // the stored key is not something the row can show and so cannot be retyped.
+    // `null` for the key: the row renames, and the saved key stays as it is.
     await waitFor(() => expect(api.updateEntry).toHaveBeenCalledWith('a', 'Alpha renamed', null));
     await waitFor(() => expect(names()).toEqual(['Alpha renamed', 'Beta']));
-  });
-
-  it('replaces the key when a new one is typed', async () => {
-    await openWallet(two);
-    api.updateEntry.mockResolvedValue({ ...two[0]!, seed: 'MFRGGZDFMZTWQ2LK' });
-
-    fireEvent.click(rowAction('Alpha', 'twoFactorEdit'));
-    fireEvent.change(within(editRow()).getByLabelText(en('twoFactorKeyPlaceholderKeep')), {
-      target: { value: 'mfrg gzdf mztw q2lk' }
-    });
-    saveEditRow();
-
-    await waitFor(() =>
-      expect(api.updateEntry).toHaveBeenCalledWith('a', 'Alpha', 'MFRGGZDFMZTWQ2LK')
-    );
   });
 });
 
