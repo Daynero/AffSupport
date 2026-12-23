@@ -435,7 +435,10 @@ describe('inserts-plan paid in чарунки', () => {
       'CLIENT_UPGRADE'
     );
     expect(await code(planInsertsJob(job(), { ...deps, client: null }))).toBe('MODEL_UNAVAILABLE');
-    expect(money.calls).toEqual([]);
+    // Only the stale label reached the journal, which names the price; it wrote nothing.
+    expect(money.calls).toEqual(['service_ai_job_claim_units']);
+    expect(money.jobs.size).toBe(0);
+    expect(money.balance()).toBe(100);
   });
 
   it('keeps the key free when there are not enough credits', async () => {

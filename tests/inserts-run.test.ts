@@ -289,7 +289,7 @@ describe('caption uploads', () => {
     const broken = packed.slice();
     broken[4] = 0xff;
     expect(await post(store, track, [broken])).toMatchObject({
-      body: { error: 'CAPTIONS_NOT_QOI' }
+      body: { error: 'CAPTIONS_FRAME_TOO_BIG' }
     });
   });
 
@@ -439,8 +439,9 @@ describe('createInsertsDelegate', () => {
     while (local.status(first)?.state === 'running')
       await new Promise(resolve => setImmediate(resolve));
     expect(local.status(first)).toEqual({ state: 'canceled' });
-    expect(local.start(second, body)).not.toBeNull();
+    // Read before the next one starts: it makes a folder of its own at once.
     expect(await readdir(own)).toEqual([]);
+    expect(local.start(second, body)).not.toBeNull();
     await local.stop();
   });
 

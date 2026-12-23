@@ -199,8 +199,11 @@ export async function planInsertsJob(
 ): Promise<InsertsPlanResult> {
   const price = insertsJobPrice(job.voiceoverMs, job.variations);
   if (price === null) invalid();
-  const checked = (plan: unknown) =>
-    parseInsertsAiPlan(plan, job.plan.folders, job.plan.phrases.length);
+  const checked = (plan: unknown) => {
+    // The parser reads anything as a plan, an empty one if need be: that is not worth a чарунка.
+    if (typeof plan !== 'object' || plan === null) throw new Error('not a plan');
+    return parseInsertsAiPlan(plan, job.plan.folders, job.plan.phrases.length);
+  };
   const { result, ...receipt } = await runPaidStep<InsertsAiPlan>(
     {
       feature: INSERTS_FEATURE,
