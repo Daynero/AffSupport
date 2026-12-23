@@ -1723,6 +1723,7 @@ export function TaskEditor({
             <ErrorState
               message={t(error === 'read' ? 'teamTaskReadFailed' : 'teamTaskSaveFailed')}
               onRetry={error === 'read' ? () => void load({ hydrate: true }) : undefined}
+              retryLabel={t('teamTaskRetrySave')}
             />
           )}
         </form>
@@ -2038,6 +2039,7 @@ export function TaskEditor({
               <ErrorState
                 message={t('teamTaskReadFailed')}
                 onRetry={() => void autosave.review()}
+                retryLabel={t('teamTaskRetrySave')}
               />
             )}
             {autosave.conflict && (

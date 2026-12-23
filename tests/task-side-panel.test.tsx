@@ -120,9 +120,11 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
 });
 afterEach(() => {
-  cleanup();
-  // Words the server never took are held outside the board, and would open in the next test.
+  // Words the server never took are held outside the board, and would open in the next test. They
+  // are held for the person signed in, who is gone once the board is.
   dropUnsentTaskEdit('a');
+  dropUnsentTaskEdit('c');
+  cleanup();
   localStorage.clear();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
