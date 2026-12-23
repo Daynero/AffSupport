@@ -218,7 +218,7 @@ describe('image embedding settings UI', () => {
     render(<SettingsHarness enabled endImage={asset('end.webp')} onPatch={update} />);
     // The stored preset shows as the range it is.
     expect(screen.getByText('40–50 minutes')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Exact' }));
+    await user.click(screen.getByRole('radio', { name: 'Exact' }));
     expect(screen.getByText('45 minutes')).toBeTruthy();
     expect(update).toHaveBeenLastCalledWith({
       imageEmbedding: { finalDurationMode: 'custom', customFinalDurationSeconds: 45 * 60 }
@@ -246,7 +246,7 @@ describe('image embedding settings UI', () => {
           onPatch={update}
         />
       );
-      await user.click(screen.getByRole('button', { name: 'Exact' }));
+      await user.click(screen.getByRole('radio', { name: 'Exact' }));
       await user.click(screen.getByRole('button', { name: 'Random' }));
       expect(update).toHaveBeenLastCalledWith({
         imageEmbedding: {
@@ -263,8 +263,12 @@ describe('image embedding settings UI', () => {
     const user = userEvent.setup();
     const validity = vi.fn();
     render(<SettingsHarness enabled startImage={asset('opening.png')} onValidity={validity} />);
-    expect(screen.getByRole('button', { name: '1 frame', pressed: true })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Custom duration' }));
+    expect(screen.getByRole('radio', { name: '1 frame', checked: true })).toBeTruthy();
+    // A preset says its numbers in its tip, beside the word on it.
+    expect(screen.getByRole('radio', { name: 'Optimal' }).getAttribute('title')).toBe(
+      'Original FPS · original resolution · CRF 26'
+    );
+    await user.click(screen.getByRole('radio', { name: 'Custom duration' }));
     const custom = screen.getByLabelText('Custom duration in milliseconds');
     await user.clear(custom);
     await user.type(custom, '0');

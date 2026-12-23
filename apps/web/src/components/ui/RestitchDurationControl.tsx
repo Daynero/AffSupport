@@ -1,5 +1,5 @@
 import type { FinalImageDurationMode } from '@video-compressor/shared';
-import { Button } from './Button';
+import { SegmentedControl } from './Choice';
 import { centeredRange, DurationSlider, windowCenter } from './DurationSlider';
 
 /** Seconds at the boundary; the control displays whole minutes on a 1–60 scale. */
@@ -54,8 +54,34 @@ export function RestitchDurationControl({
       finalDurationRangeSeconds: useRange ? [minutes[0] * 60, minutes[1] * 60] : undefined
     });
   };
+  const choose = (mode: 'exact' | 'range') => {
+    if (disabled || (mode === 'range') === range) return;
+    const center = range ? Math.round((current[0] + current[1]) / 2) : Math.min(60, current[0]);
+    if (range) {
+      commit([center, 0], false);
+      return;
+    }
+    // Preserve the selected point as the legacy center when opening a clipped window.
+    const next = centeredRange(center);
+    onChange({
+      finalDurationMode: 'random-centered',
+      customFinalDurationSeconds: center * 60,
+      finalDurationRangeSeconds: [next[0] * 60, next[1] * 60]
+    });
+  };
   return (
     <div className="restitch-duration-control">
+      <SegmentedControl
+        size="sm"
+        label={labels.duration}
+        value={range ? 'range' : 'exact'}
+        disabled={disabled}
+        options={[
+          { value: 'exact', label: labels.exact },
+          { value: 'range', label: labels.range }
+        ]}
+        onChange={choose}
+      />
       <DurationSlider
         value={current}
         range={range}
@@ -63,29 +89,6 @@ export function RestitchDurationControl({
         disabled={disabled}
         label={range ? labels.range : labels.duration}
         unit={labels.unit}
-        modeAction={
-          <Button
-            size="xs"
-            variant="secondary"
-            disabled={disabled}
-            onClick={() => {
-              const center = range
-                ? Math.round((current[0] + current[1]) / 2)
-                : Math.min(60, current[0]);
-              // Preserve the selected point as the legacy center when opening a clipped window.
-              if (!range) {
-                const next = centeredRange(center);
-                onChange({
-                  finalDurationMode: 'random-centered',
-                  customFinalDurationSeconds: center * 60,
-                  finalDurationRangeSeconds: [next[0] * 60, next[1] * 60]
-                });
-              } else commit([center, 0], false);
-            }}
-          >
-            {range ? labels.exact : labels.range}
-          </Button>
-        }
         onCommit={minutes => commit(minutes, range)}
       />
     </div>

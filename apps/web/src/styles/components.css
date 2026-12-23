@@ -1086,7 +1086,12 @@
 .launch-editor-budget-currency {
   color: var(--color-text-muted);
 }
+/* The two kinds of a length stand beside the scale, and above it where the row is short. */
 .restitch-duration-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
   width: 100%;
   min-width: 0;
   padding: var(--space-3) var(--space-4);
@@ -1096,6 +1101,8 @@
 }
 .duration-slider {
   position: relative;
+  flex: 1 1 16rem;
+  min-width: 0;
   padding-top: calc(var(--space-6) * 2);
 }
 .duration-slider-value {
@@ -1186,13 +1193,6 @@
   height: var(--space-2);
   background: var(--color-text-muted);
   content: '';
-}
-.duration-slider-mode {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: max-content;
-  /* Initial collision positioning must settle before paint, without a slide on every open. */
 }
 .launch-editor-fields-row {
   display: flex;

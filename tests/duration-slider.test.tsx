@@ -149,31 +149,6 @@ it('animates a split at the upper boundary and respects reduced motion', () => {
     vi.unstubAllGlobals();
   }
 });
-it('slides the mode action away from the minutes badge without bouncing in the middle', () => {
-  const props = {
-    range: true,
-    label: 'Duration',
-    unit: 'min',
-    onCommit: vi.fn(),
-    modeAction: <button>Exact time</button>
-  };
-  const view = render(<DurationSlider {...props} value={[25, 35]} />);
-  const root = view.container.querySelector('.duration-slider')! as HTMLElement;
-  const badge = view.container.querySelector('.duration-slider-value')! as HTMLElement;
-  const action = view.container.querySelector('.duration-slider-mode')! as HTMLElement;
-  vi.spyOn(root, 'clientWidth', 'get').mockReturnValue(324);
-  vi.spyOn(badge, 'offsetWidth', 'get').mockReturnValue(90);
-  vi.spyOn(action, 'offsetWidth', 'get').mockReturnValue(80);
-  view.rerender(<DurationSlider {...props} value={[26, 36]} />);
-  expect(action.style.transform).toBe('translateX(244px)');
-  view.rerender(<DurationSlider {...props} value={[50, 60]} />);
-  expect(action.style.transform).toBe('translateX(0px)');
-  view.rerender(<DurationSlider {...props} value={[25, 35]} />);
-  expect(action.style.transform).toBe('translateX(0px)');
-  view.rerender(<DurationSlider {...props} value={[1, 11]} />);
-  expect(action.style.transform).toBe('translateX(244px)');
-});
-
 it.each(['outside release', 'lost capture', 'window blur', 'missed release'])(
   'stops dragging after %s and commits once',
   reason => {

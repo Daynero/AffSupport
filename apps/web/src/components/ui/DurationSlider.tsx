@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { GripVertical } from 'lucide-react';
 
 export function moveDurationSelection(
@@ -27,8 +27,7 @@ export function DurationSlider({
   disabled,
   label,
   unit,
-  onCommit,
-  modeAction
+  onCommit
 }: {
   value: readonly [number, number];
   range: boolean;
@@ -37,16 +36,9 @@ export function DurationSlider({
   disabled?: boolean;
   label: string;
   unit: string;
-  modeAction?: ReactNode;
   onCommit: (value: readonly [number, number]) => void;
 }) {
   const [live, setLive] = useState(value);
-  const root = useRef<HTMLDivElement>(null);
-  const badge = useRef<HTMLDivElement>(null);
-  const action = useRef<HTMLDivElement>(null);
-  const actionSide = useRef<'left' | 'right'>('right');
-  const centerRef = useRef(0);
-  const [actionOffset, setActionOffset] = useState(0);
   const liveRef = useRef(value);
   const track = useRef<HTMLDivElement>(null);
   const thumbs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -148,53 +140,9 @@ export function DurationSlider({
   // An older build kept lengths past the scale: the number is said as it is, the thumb waits at the end.
   const percent = (n: number) => `${((Math.min(60, n) - 1) / 59) * 100}%`;
   const center = range ? (live[0] + live[1]) / 2 : live[0];
-  centerRef.current = center;
-  useLayoutEffect(() => {
-    const positionAction = () => {
-      if (!root.current || !badge.current || !action.current) return;
-      const width = root.current.clientWidth;
-      const badgeWidth = badge.current.offsetWidth;
-      const actionWidth = action.current.offsetWidth;
-      if (width <= 0 || actionWidth <= 0) return;
-      const gap =
-        Number.parseFloat(getComputedStyle(root.current).getPropertyValue('--space-3')) || 12;
-      const clampInset =
-        Number.parseFloat(getComputedStyle(root.current).getPropertyValue('--space-5')) * 2 || 40;
-      const badgeCenter = Math.max(
-        clampInset,
-        Math.min(width - clampInset, ((centerRef.current - 1) / 59) * width)
-      );
-      const leftClearance = badgeCenter - badgeWidth / 2;
-      const rightClearance = width - badgeCenter - badgeWidth / 2;
-      const currentClearance = actionSide.current === 'right' ? rightClearance : leftClearance;
-      const otherClearance = actionSide.current === 'right' ? leftClearance : rightClearance;
-      // Only move on collision, and only to a safer corner. This hysteresis
-      // avoids bouncing when a narrow viewport cannot fit either corner.
-      if (currentClearance < actionWidth + gap && otherClearance > currentClearance + gap) {
-        actionSide.current = actionSide.current === 'right' ? 'left' : 'right';
-      }
-      setActionOffset(actionSide.current === 'right' ? Math.max(0, width - actionWidth) : 0);
-    };
-    positionAction();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(positionAction);
-    for (const element of [root.current, badge.current, action.current])
-      if (element) observer.observe(element);
-    return () => observer.disconnect();
-  }, [center, modeAction]);
   return (
-    <div ref={root} className={`duration-slider ${range ? 'is-range' : 'is-exact'}`}>
-      {modeAction && (
-        <div
-          ref={action}
-          className="duration-slider-mode"
-          style={{ transform: `translateX(${actionOffset}px)` }}
-        >
-          {modeAction}
-        </div>
-      )}
+    <div className={`duration-slider ${range ? 'is-range' : 'is-exact'}`}>
       <div
-        ref={badge}
         className="duration-slider-value"
         style={{
           left: `clamp(calc(var(--space-5) * 2), ${percent(center)}, calc(100% - calc(var(--space-5) * 2)))`

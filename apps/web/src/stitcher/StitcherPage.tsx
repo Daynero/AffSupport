@@ -53,7 +53,6 @@ import { useSettingsOpen } from '../components/useSettingsOpen';
 import { ReconnectAction } from '../components/ReconnectAction';
 import { isLinkBreak, overLink } from '../api/over-link';
 import { toggleSelection } from '../queue-ui';
-import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { OPERATION_KEYS, StitchRow } from './StitchRow';
 import { StitcherProvider, useStitcher } from './StitcherContext';
 import {

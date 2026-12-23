@@ -64,8 +64,8 @@ describe('compression settings UI', () => {
       />
     );
     expect(markup).toContain('settings-primary-row');
-    // Each choice of the row carries its word; the preset's numbers are its tip.
-    expect(markup).toContain('title="Original FPS · original resolution · CRF 26"');
+    // Each choice of the row carries its word; the preset's numbers are its tip, which the
+    // button takes once it is on the page (image-embedding-ui looks at it there).
     expect(picto(markup, 'Optimal', true)).toBe(true);
     // Custom settings stay mounted for smooth expand/collapse, but they are
     // hidden from assistive tech and their controls are disabled.
