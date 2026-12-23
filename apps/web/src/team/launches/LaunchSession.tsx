@@ -88,6 +88,9 @@ import { useGenerateShortcut } from './useGenerateShortcut';
 import { stoppedForSilence } from './computerWait';
 import { useLaunchAutosave } from './useLaunchAutosave';
 import { useExitAfterUpload } from './useExitAfterUpload';
+import { addPickedCreatives } from './launchCreatives';
+import { useCreativeUploads } from './useCreativeUploads';
+import { usePrivateCacheEpoch } from '../private-cache-scope';
 import { LaunchAssignmentControls } from './LaunchAssignmentControls';
 import { applyProfileValues, profileValues } from './profileValues';
 import { launchCreativesRefusal } from './launchCreativesRefusal';
@@ -370,9 +373,7 @@ export function LaunchSession({
   /** Leaving without the unsaved edits was chosen, so nothing stands in the way of it. */
   const leavingUnsaved = useRef(false);
   const workingRef = useRef(false);
-  const [uploading, setUploading] = useState(false);
   const requestExitRef = useRef<(leave: () => void) => void>(() => {});
-  const waitForUpload = useExitAfterUpload(uploading, leave => requestExitRef.current(leave));
   const [dictionaryBusy, setDictionaryBusy] = useState(false);
   const dictionaryRequests = useRef(0);
   const [submitted, setSubmitted] = useState(false);
@@ -556,6 +557,35 @@ export function LaunchSession({
     sessionBusy ||
     launchInputsLocked(detail?.generation?.state ?? null, detail?.generation?.errorCode);
   const locked = inputLocked || autosaving;
+  const formShown = useRef(true);
+  const cacheEpoch = usePrivateCacheEpoch();
+  /* The session, not the settings form, carries an upload: the form closes with its tab and
+     locks with every save, and the files still have to reach this launch. */
+  const creativeUploads = useCreativeUploads({
+    teamId,
+    scope: `${cacheEpoch}:${teamId}`,
+    ready: editable && !historical && !inputLocked,
+    onArrived: picked => {
+      const { patch, refusal } = addPickedCreatives(draft.config, picked);
+      if (patch)
+        draft.setConfig(old => ({ ...old, ...(addPickedCreatives(old, picked).patch ?? {}) }));
+      return refusal;
+    },
+    onFailed: cause => {
+      // Beside the drop zone when the form is there, said aloud when it is not.
+      if (!formShown.current)
+        toasts?.push({
+          tone: 'error',
+          text: t('launchCreativeUploadFailed', { reason: teamErrorMessageFor(cause, t) })
+        });
+    }
+  });
+  const uploading = creativeUploads.transferring;
+  const waitForUpload = useExitAfterUpload(
+    uploading,
+    leave => requestExitRef.current(leave),
+    creativeUploads.held
+  );
   // Deleting waits for the same things as editing, except a cancelled launch that is only
   // removing its leftovers: it can be deleted, its inputs stay closed.
   const deleteLocked =
@@ -743,7 +773,11 @@ export function LaunchSession({
       if (leavingSection && leavingUnsaved.current) return;
       if (
         leavingSection &&
-        (draft.isDirty() || manual.isDirty() || autosaving || exitInFlight.current)
+        (draft.isDirty() ||
+          manual.isDirty() ||
+          autosaving ||
+          exitInFlight.current ||
+          creativeUploads.held)
       ) {
         event.preventDefault();
         // Pressed again while the edits are being saved: it is the last press that is followed.
@@ -767,6 +801,7 @@ export function LaunchSession({
     t,
     autosaving,
     uploading,
+    creativeUploads.held,
     waitForUpload,
     copying.busy,
     copying.hasUnresolvedRequest
@@ -1246,7 +1281,7 @@ export function LaunchSession({
     setSubmitted(true);
     setSubmitAttempt(attempt => attempt + 1);
     const key = generation.intent(draft.config.method ?? 'other', detail?.id);
-    if (uploading || sourcesPending || dictionaryRequests.current > 0) {
+    if (uploading || creativeUploads.held || sourcesPending || dictionaryRequests.current > 0) {
       generation.blocked('WRONG_STATE');
       setError(
         t(
@@ -1604,6 +1639,7 @@ export function LaunchSession({
     if (
       !draft.isDirty() &&
       !manual.isDirty() &&
+      !creativeUploads.held &&
       !autosaving &&
       !workingRef.current &&
       !copying.busy &&
@@ -1629,11 +1665,18 @@ export function LaunchSession({
       copying.hasUnresolvedRequest
     )
       return;
+    if (creativeUploads.held) {
+      // What arrived while the form was closed goes with the launch; the next pass saves it.
+      creativeUploads.flush();
+      return;
+    }
     const leave = pendingExit;
     setPendingExit(null);
     exitAction.current(leave);
   }, [
     pendingExit,
+    creativeUploads.held,
+    creativeUploads.flush,
     autosaving,
     working,
     sourcesPending,
@@ -1786,6 +1829,7 @@ export function LaunchSession({
   const tabCorrected = shownTab !== tab;
   // In the side panel one scroll holds both: what came out, then what it was made from.
   const inPanel = useInsideSidePanel();
+  formShown.current = shownTab !== 'result' || inPanel;
   const resultShown = shownTab === 'result' || (inPanel && (resultAvailable || resultSeen));
   const settingsPart = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -1800,10 +1844,10 @@ export function LaunchSession({
   useEffect(() => {
     if (tabCorrected) onTab('settings', true);
   }, [tabCorrected, onTab]);
-  const preparationStatus = historical
-    ? null
-    : uploading
-      ? t('launchesPreparingCreative')
+  const preparationStatus = uploading
+    ? t('launchesPreparingCreative')
+    : historical
+      ? null
       : sourcesPending
         ? t('launchesCheckingSources')
         : dictionaryBusy
@@ -1822,7 +1866,7 @@ export function LaunchSession({
     (autosaving || (unsavedChanges && (!inputLocked || overridesIntent.current !== null)));
   const statusBusy = !saveNeedsAttention && (savingChanges || Boolean(preparationStatus));
   const saveStatus = historical
-    ? t('launchesSavedVersion')
+    ? t(uploading ? 'launchesPreparingCreative' : 'launchesSavedVersion')
     : saveNeedsAttention
       ? t('launchesDraftPending')
       : uploading
@@ -2012,6 +2056,9 @@ export function LaunchSession({
                 unsavedChanges || preparationStatus ? 'launchesCopySavedNotice' : 'launchesCopy'
               )}
               disabled={
+                // The files on their way belong to this launch, not to its copy.
+                creativeUploads.transferring ||
+                creativeUploads.held ||
                 working ||
                 copying.busy ||
                 generation.busy ||
@@ -2428,7 +2475,7 @@ export function LaunchSession({
                 />
               ) : undefined
             }
-            onUploadBusyChange={setUploading}
+            creativeUploads={creativeUploads}
             submitted={submitted}
             submitAttempt={submitAttempt}
             keptFields={keptFields}
@@ -2562,6 +2609,7 @@ export function LaunchSession({
                       offerDefaults.loading ||
                       historical ||
                       uploading ||
+                      creativeUploads.held ||
                       dictionaryBusy ||
                       sourcesPending ||
                       sourceChanged ||

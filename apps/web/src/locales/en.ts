@@ -919,6 +919,7 @@ export const en = {
   launchCreativeComputer: 'From computer',
   launchCreativeWorkspace: 'From workspace',
   launchCreativeUploading: 'Uploading…',
+  launchCreativeUploadFailed: 'Not every creative was added to the launch. {reason}',
   launchSettingsCampaignCount: 'Campaign count',
   launchSettingsAdsCount: 'Ad count',
   launchSettingsBudgetFrom: 'From',

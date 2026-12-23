@@ -914,6 +914,7 @@ export const uk: Record<keyof typeof en, string> = {
   launchCreativeComputer: 'З комп’ютера',
   launchCreativeWorkspace: 'З простору',
   launchCreativeUploading: 'Завантажуємо…',
+  launchCreativeUploadFailed: 'Не всі креативи додано до запуску. {reason}',
   launchSettingsCampaignCount: 'Кількість кампаній',
   launchSettingsAdsCount: 'Кількість оголошень',
   launchSettingsBudgetFrom: 'Від',
