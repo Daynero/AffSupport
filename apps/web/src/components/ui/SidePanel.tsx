@@ -4,12 +4,14 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   type ReactNode,
   type Ref
 } from 'react';
 import { X } from 'lucide-react';
-import { leaveCopy } from '../../lib/auto-crossfade';
+import { crossfadePart, leaveCopy } from '../../lib/auto-crossfade';
+import { BeforeChange } from '../../lib/before-change';
 import { ICON_SIZE, ICON_STROKE } from '../icons';
 import { IconButton } from './Button';
 import { Splitter } from './Splitter';
@@ -41,6 +43,11 @@ export interface SidePanelProps {
   returnFocus?: () => HTMLElement | null | undefined;
   /** Stands under the scroll and does not move with it. */
   footer?: ReactNode;
+  /**
+   * Which item is shown. Another one dissolves into its place while the frame stands still. Left
+   * out by a section whose content does that itself.
+   */
+  shows?: string;
   bodyRef?: Ref<HTMLDivElement>;
   className?: string;
   children: ReactNode;
@@ -57,6 +64,9 @@ export function useInsideSidePanel(): boolean {
 const OVERLAYS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 const FIELDS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
 
+/** A width that changes by less than this is a step of a move and is not drawn as one. */
+const SEEN_RESIZE = 24;
+
 const onScreen = (node: Element) => node.getClientRects().length > 0;
 
 export function SidePanel({
@@ -69,6 +79,7 @@ export function SidePanel({
   onClose,
   returnFocus,
   footer,
+  shows,
   bodyRef,
   className,
   children
@@ -79,12 +90,40 @@ export function SidePanel({
     if (!node) return;
     return () => {
       panel.current = null;
-      leaveCopy(node, 'is-leaving');
+      leaveCopy(node, 'is-leaving', { sheet: true });
     };
   }, []);
 
-  const latest = useRef({ onClose, returnFocus });
-  latest.current = { onClose, returnFocus };
+  const latest = useRef({ onClose, returnFocus, size });
+  latest.current = { onClose, returnFocus, size };
+  const swap = useCallback(() => {
+    crossfadePart(panel.current?.querySelector<HTMLElement>('.ui-side-panel-body'), { keep: true });
+  }, []);
+
+  /* A width that is not under the hand — a double click, a key, a narrower window — flows: the
+     old panel dissolves as its edge draws in, the new one opens from where the edge stood. */
+  const widthBefore = useRef(0);
+  const beforeWidth = useCallback(() => {
+    const node = panel.current;
+    const { dragging, width } = latest.current.size;
+    if (!node || dragging) return;
+    const from = node.getBoundingClientRect().width;
+    if (Math.abs(width - from) < SEEN_RESIZE) return;
+    widthBefore.current = from;
+    leaveCopy(node, 'is-resizing');
+  }, []);
+  useLayoutEffect(() => {
+    const from = widthBefore.current;
+    widthBefore.current = 0;
+    const node = panel.current;
+    if (!from || !node) return;
+    const grown = node.getBoundingClientRect().width - from;
+    node.style.setProperty('--side-panel-grown', `${Math.max(0, grown)}px`);
+    node.classList.remove('is-resized');
+    void node.offsetWidth;
+    node.classList.add('is-resized');
+  }, [size.width]);
+
   const close = useCallback(() => {
     const target = latest.current.returnFocus?.();
     latest.current.onClose();
@@ -116,6 +155,8 @@ export function SidePanel({
       aria-label={label}
       style={{ '--side-panel-width': `${size.width}px` } as CSSProperties}
     >
+      <BeforeChange of={shows} run={swap} />
+      <BeforeChange of={size.width} run={beforeWidth} />
       <Splitter
         className="ui-side-panel-edge"
         label={widthLabel}

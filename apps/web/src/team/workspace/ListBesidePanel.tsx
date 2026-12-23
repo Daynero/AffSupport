@@ -151,6 +151,7 @@ export function ListBesidePanel({
           title={panel.title}
           actions={panel.actions}
           footer={panel.footer}
+          shows={panel.id}
           closeLabel={t('teamClose')}
           widthLabel={t('sidePanelWidth')}
           size={size}

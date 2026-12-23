@@ -319,12 +319,24 @@ const LEAVE_REMOVE_MS = 600;
  * page that is unmounted — the copy is what is seen going. Call it while the
  * node is still in the page (a ref's cleanup is early enough).
  */
-export function leaveCopy(node: HTMLElement | null | undefined, className: string) {
+export function leaveCopy(
+  node: HTMLElement | null | undefined,
+  className: string,
+  /** `sheet`: a node fixed to the window leaves a copy too, placed from the window. */
+  { sheet = false }: { sheet?: boolean } = {}
+) {
   if (!node?.isConnected || !node.parentElement || still()) return;
   // A sheet fixed to the window is placed from the window, which a copy in the page is not.
-  if (getComputedStyle(node).position === 'fixed') return;
+  const fixed = getComputedStyle(node).position === 'fixed';
+  if (fixed && !sheet) return;
   const copy = copyOf(node, ['auto-leaving', className]);
   if (!copy) return;
+  if (fixed) {
+    const rect = node.getBoundingClientRect();
+    copy.style.position = 'fixed';
+    copy.style.left = `${rect.left}px`;
+    copy.style.top = `${rect.top}px`;
+  }
   const scrolls = copyState(node, copy);
   node.after(copy);
   for (const scroll of scrolls) scroll();
