@@ -41,7 +41,7 @@ const STEPS: Readonly<Record<string, number>> = {
   Home: -Infinity,
   End: Infinity
 };
-/** A glide that never reports its end (interrupted, or nowhere to go) is over by now. */
+/** A glide that has not moved for this long is over, wherever it stopped. */
 const GLIDE_MS = 900;
 
 /** The release as a list of live scenes: one plays at a time, the one the person stands at. */
@@ -82,17 +82,27 @@ export function WhatsNew({
   useEffect(() => () => window.clearTimeout(glide.current), []);
   useEffect(() => {
     const box = list.current;
-    box?.addEventListener('scrollend', settle);
-    return () => box?.removeEventListener('scrollend', settle);
+    // A press during a glide ends that glide too, half-way: only the end at the goal counts.
+    const ended = () => {
+      const to = goal.current === null ? undefined : sections()[goal.current];
+      const top = box && to && Math.min(to.offsetTop, box.scrollHeight - box.clientHeight);
+      if (box && top !== undefined && Math.abs(top - box.scrollTop) > 2) return;
+      settle();
+    };
+    box?.addEventListener('scrollend', ended);
+    return () => box?.removeEventListener('scrollend', ended);
   }, [settle]);
+  const wait = () => {
+    window.clearTimeout(glide.current);
+    glide.current = window.setTimeout(settle, GLIDE_MS);
+  };
 
   const go = (to: number) => {
     const next = Math.max(0, Math.min(items.length - 1, to));
     goal.current = next;
     setActive(next);
     sections()[next]?.scrollIntoView?.({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
-    window.clearTimeout(glide.current);
-    glide.current = window.setTimeout(settle, GLIDE_MS);
+    wait();
   };
   const onKeyDown = (event: KeyboardEvent) => {
     const step = STEPS[event.key];
@@ -152,6 +162,7 @@ export function WhatsNew({
         onBlur={() => setFresh(false)}
         onScroll={() => {
           if (goal.current === null) settle();
+          else wait();
         }}
         onWheel={() => {
           goal.current = null;

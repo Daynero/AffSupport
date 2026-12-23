@@ -317,6 +317,31 @@ describe('the screen', () => {
     expect(current()).toBe(NEWS[0]!.title.uk);
   });
 
+  it('keeps its goal when a press cuts the glide under way short', () => {
+    draw();
+    const list = screen.getByRole('region', { name: 'Новини' });
+    const sections = [...list.querySelectorAll('.wn-item')];
+    sections.forEach((section, index) =>
+      Object.defineProperty(section, 'offsetTop', { value: index * 800 })
+    );
+    Object.defineProperty(list, 'clientHeight', { value: 800 });
+    Object.defineProperty(list, 'scrollHeight', { value: sections.length * 800 });
+    fireEvent.keyDown(list, { key: 'ArrowDown' });
+    fireEvent.keyDown(list, { key: 'ArrowDown' });
+    // The browser says the first glide is over where the second one caught it.
+    list.scrollTop = 300;
+    fireEvent(list, new Event('scrollend'));
+    expect(current()).toBe(NEWS[2]!.title.uk);
+    fireEvent.keyDown(list, { key: 'ArrowDown' });
+    expect(current()).toBe(NEWS[3]!.title.uk);
+    list.scrollTop = 2_400;
+    fireEvent(list, new Event('scrollend'));
+    // Arrived: from here the person's own scrolling decides again.
+    list.scrollTop = 800;
+    fireEvent.scroll(list);
+    expect(current()).toBe(NEWS[1]!.title.uk);
+  });
+
   it('opens with Enter the news the arrows led to', async () => {
     const onTry = vi.fn();
     draw({ onTry });
