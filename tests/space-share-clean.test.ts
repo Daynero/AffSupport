@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { stripMediaMetadata } from '../packages/shared/src/media-metadata.js';
+import {
+  applyMediaMetadataPatchesToWindow,
+  planIsoBmffMetadataPatches,
+  stripMediaMetadata,
+  type MediaMetadataPatch
+} from '../packages/shared/src/media-metadata.js';
 import type { SpaceReadBucket } from '../packages/shared/src/team/space-read.js';
 import {
   createSharePlanCache,
@@ -374,4 +379,137 @@ it('reads only what a range needs', () => {
   expect(shareStretches({ ...plan, patches: [...plan.patches] }, 5e8, 100)).toEqual([
     { from: 5e8, length: 100, patches: [] }
   ]);
+});
+
+it('gives overlapping changes as the whole file gets them', () => {
+  const original = noise(3_000_000);
+  let seed = 7;
+  const next = (below: number) => (seed = (seed * 48_271) % 2_147_483_647) % below;
+  for (let round = 0; round < 60; round += 1) {
+    const patches: MediaMetadataPatch[] = Array.from({ length: 1 + next(30) }, () => {
+      const offset = next(original.length - 200_000);
+      const length = 1 + next(next(2) ? 200 : 200_000);
+      if (next(3)) return { offset, length };
+      const data = new Uint8Array(Math.min(length, 60)).fill(1 + next(250));
+      return { offset, length: data.length, data };
+    });
+    const whole = applyMediaMetadataPatchesToWindow(original, 0, patches);
+    const from = round % 2 ? next(original.length - 1) : 0;
+    const parts = shareStretches(
+      { kind: 'patches', size: original.length, patches },
+      from,
+      original.length - from
+    ).map(part =>
+      'data' in part
+        ? part.data
+        : applyMediaMetadataPatchesToWindow(
+            original.subarray(part.from, part.from + part.length),
+            part.from,
+            part.patches
+          )
+    );
+    expect(same(concat(...parts), whole.subarray(from)), `round ${round}`).toBe(true);
+  }
+});
+
+describe('tables that name the media', () => {
+  const ftyp = box('ftyp', text('isom'), u32(0), text('isom'));
+  const place = box('uuid', text('+50.4501+030.5234/ iPhone'));
+  /** `ftyp`, whatever stands before the headers, the headers, 100 bytes of media, then the tail. */
+  const file = (
+    tracks: (media: number) => Uint8Array[],
+    { before = new Uint8Array(), stated = 108, after = place } = {}
+  ) => {
+    const build = (media: number) => box('moov', ...tracks(media));
+    const media = ftyp.length + before.length + build(0).length + 8;
+    const mdat = concat(u32(stated), text('mdat'), noise(100));
+    return { bytes: concat(ftyp, before, build(media), mdat, after), media };
+  };
+  const cleaned = (bytes: Uint8Array) => {
+    const result = stripMediaMetadata(bytes);
+    expect(result.supported).toBe(true);
+    return result.bytes;
+  };
+  const uniform = (samples: number, offset: number) =>
+    box(
+      'trak',
+      box(
+        'mdia',
+        box('hdlr', u32(0, 0), text('soun'), u32(0, 0, 0)),
+        box(
+          'minf',
+          box(
+            'stbl',
+            box('stsz', u32(0, 4, samples)),
+            box('stsc', u32(0, 1, 1, samples, 1)),
+            box('stco', u32(0, 1, offset))
+          )
+        )
+      )
+    );
+
+  it('an hour of uncompressed sound costs no more than a second of it', () => {
+    // 172 million samples: one object for each would end the process.
+    const { bytes } = file(media => [uniform(172_800_000, media)]);
+    const size = 172_800_000 * 4 + bytes.length;
+    const plan = planIsoBmffMetadataPatches({
+      size,
+      read: (offset, length) => {
+        const out = new Uint8Array(Math.min(length, size - offset));
+        out.set(bytes.subarray(offset, offset + out.length));
+        return out;
+      }
+    });
+    expect(plan.supported).toBe(true);
+  });
+
+  it('a damaged count is no more than its box holds', () => {
+    const { bytes } = file(media => [track('vide', [{ offset: media, size: 100 }])]);
+    for (const [name, at] of [
+      ['stsz', 12],
+      ['stco', 8],
+      ['stsc', 8]
+    ] as const)
+      new DataView(bytes.buffer).setUint32(Buffer.from(bytes).indexOf(name) + at, 0x7fffffff);
+    expect(contains(cleaned(bytes), '+50.4501')).toBe(false);
+  });
+
+  it('a wrong address does not keep a place that stands before the media', () => {
+    const { bytes } = file(
+      media => [
+        track('vide', [
+          { offset: 0, size: 100 },
+          { offset: media, size: 100 }
+        ])
+      ],
+      { before: place }
+    );
+    expect(contains(cleaned(bytes), '+50.4501')).toBe(false);
+  });
+
+  it('a picture that looks like an empty box under a header that lies stays whole', () => {
+    const { bytes, media } = file(at => [track('vide', [{ offset: at, size: 100 }])], {
+      stated: 8,
+      after: new Uint8Array()
+    });
+    bytes.set(concat(u32(8), text('abcd')), media);
+    expect(same(cleaned(bytes).subarray(media), bytes.subarray(media))).toBe(true);
+  });
+
+  it('an animated picture keeps the box its still one is described in', () => {
+    const still = box('meta', u32(0), box('hdlr', u32(0, 0), text('pict'), u32(0, 0, 0)));
+    const { bytes } = file(at => [track('pict', [{ offset: at, size: 100 }])], { before: still });
+    bytes.set(text('avis'), 8);
+    const at = ftyp.length;
+    const out = cleaned(bytes).subarray(at, at + still.length);
+    expect(same(out, still)).toBe(true);
+  });
+
+  it.each(['pict', 'auxv'])('the frames of an animated picture stay (%s)', handler => {
+    const { bytes, media } = file(at => [track(handler, [{ offset: at, size: 100 }])]);
+    const out = cleaned(bytes);
+    expect(contains(out, 'trak')).toBe(true);
+    expect(same(out.subarray(media, media + 100), bytes.subarray(media, media + 100))).toBe(true);
+    expect(contains(out, '+50.4501')).toBe(false);
+  });
 });

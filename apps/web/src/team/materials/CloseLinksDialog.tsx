@@ -11,9 +11,9 @@ import {
   Reveal
 } from '../../components/ui/index';
 import { useToasts } from '../../components/toast';
-import { closeLinksKey, useI18n } from '../../i18n';
 import { TeamApiError } from '../../api/team';
 import { teamErrorMessageFor } from '../errors';
+import { closeLinksKey, useCloseLinksWords } from './close-links-words';
 import { closeLinks, countLinks, type CloseLinksClient } from './closeLinks';
 import { beginMaterialLinkFlow } from './link-analytics';
 import { refreshOpenLinks } from './openLinks';
@@ -37,7 +37,7 @@ export function CloseLinksDialog({
   onClose: () => void;
   client?: CloseLinksClient;
 }) {
-  const { t, language } = useI18n();
+  const { t, language } = useCloseLinksWords();
   const { push } = useToasts();
   // What was chosen when it opened: a list that changes behind it does not change the question.
   const [ids] = useState(() => materials.map(material => material.id));

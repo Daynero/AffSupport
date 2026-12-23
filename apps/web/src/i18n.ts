@@ -53,7 +53,7 @@ export function translate(
  * translated into yet. Writing them out again would be reimplementing a table
  * that ships with the platform, and getting it wrong the same way.
  */
-function pluralCategory(language: Language, count: number): 'one' | 'few' | 'many' {
+export function pluralCategory(language: Language, count: number): 'one' | 'few' | 'many' {
   const category = pluralRules(language).select(count);
   if (category === 'one') return 'one';
   if (category === 'few') return 'few';
@@ -83,24 +83,6 @@ export function deleteItemsManyTitleKey(language: Language, count: number): Tran
   const category = pluralCategory(language, count);
   if (category === 'one') return 'deleteItemsManyTitleOne';
   return category === 'few' ? 'deleteItemsManyTitleFew' : 'deleteItemsManyTitleMany';
-}
-
-/** «Закрити 24 посилання?», «…25 посилань?», and the same words once it is done. */
-export function closeLinksKey(
-  language: Language,
-  count: number,
-  say: 'title' | 'done' | 'ads' | 'others' | 'left'
-): TranslationKey {
-  const category = pluralCategory(language, count);
-  const form = category === 'one' ? 'One' : category === 'few' ? 'Few' : 'Many';
-  const stem = {
-    title: 'closeLinksTitle',
-    done: 'closeLinksDone',
-    ads: 'closeLinksInAds',
-    others: 'closeLinksOthers',
-    left: 'closeLinksLeft'
-  } as const;
-  return `${stem[say]}${form}`;
 }
 
 /** 090 — «Видалено 21 елемент», «…3 елементи», «…5 елементів»: the one summary of a delete. */

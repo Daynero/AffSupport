@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { en } from '../apps/web/src/locales/en';
 import { uk } from '../apps/web/src/locales/uk';
+import { closeLinksWords } from '../apps/web/src/team/materials/close-links-words';
 import { updateWords } from '../apps/web/src/updates/update-words';
 
 /**
@@ -13,8 +14,8 @@ import { updateWords } from '../apps/web/src/updates/update-words';
  */
 
 const LOCALES = {
-  uk: { ...uk, ...updateWords.uk },
-  en: { ...en, ...updateWords.en }
+  uk: { ...uk, ...updateWords.uk, ...closeLinksWords.uk },
+  en: { ...en, ...updateWords.en, ...closeLinksWords.en }
 } as const;
 
 /** Lines that name Google, Drive, Sheets or Gmail on purpose: Google sign-in, spaces that still live on Drive, and the errors that Drive spaces get. */

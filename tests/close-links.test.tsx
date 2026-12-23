@@ -11,9 +11,13 @@ import {
 import { rememberSpaceBackend, spaceStorageApi } from '../apps/web/src/api/space-storage';
 import { TeamApiError } from '../apps/web/src/api/team';
 import { ToastProvider } from '../apps/web/src/components/toast';
-import { closeLinksKey, translate } from '../apps/web/src/i18n';
+import { translate } from '../apps/web/src/i18n';
 import { MATERIAL_ACTION_BY_ID, type MaterialRef } from '../apps/web/src/team/materials/actions';
 import { CloseLinksDialog } from '../apps/web/src/team/materials/CloseLinksDialog';
+import {
+  closeLinksKey,
+  translateCloseLinks
+} from '../apps/web/src/team/materials/close-links-words';
 import {
   closeLinks,
   countLinks,
@@ -235,7 +239,8 @@ describe('the question', () => {
     );
     return onClose;
   };
-  const confirm = () => screen.findByRole('button', { name: translate('en', 'closeLinksConfirm') });
+  const confirm = () =>
+    screen.findByRole('button', { name: translateCloseLinks('en', 'closeLinksConfirm') });
 
   it('says how many before anything is closed, then what was closed', async () => {
     const user = userEvent.setup();
@@ -276,11 +281,13 @@ describe('the question', () => {
       .mockResolvedValue(done(24));
     const onClose = show(clientOf({ closeShareLinks }));
     await user.click(await confirm());
-    await screen.findByText(translate('en', 'closeLinksStopped'));
+    await screen.findByText(translateCloseLinks('en', 'closeLinksStopped'));
     expect(screen.getByText('10 of 24 closed')).toBeTruthy();
     // Ten are closed and some are not: neither «will no longer open» nor a second «Close».
-    expect(screen.queryByText(translate('en', 'closeLinksBody'))).toBeNull();
-    expect(screen.getByRole('button', { name: translate('en', 'closeLinksFinish') })).toBeTruthy();
+    expect(screen.queryByText(translateCloseLinks('en', 'closeLinksBody'))).toBeNull();
+    expect(
+      screen.getByRole('button', { name: translateCloseLinks('en', 'closeLinksFinish') })
+    ).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: translate('en', 'retry') }));
     await screen.findByText('24 links closed.');
@@ -289,13 +296,18 @@ describe('the question', () => {
 
   it('offers no button when nothing is open', async () => {
     show(clientOf({ countShareLinks: async () => ({ closable: 0, inAds: 0, notYours: 0 }) }));
-    await screen.findByText(translate('en', 'closeLinksNothing'));
-    expect(screen.queryByRole('button', { name: translate('en', 'closeLinksConfirm') })).toBeNull();
+    await screen.findByText(translateCloseLinks('en', 'closeLinksNothing'));
+    expect(
+      screen.queryByRole('button', { name: translateCloseLinks('en', 'closeLinksConfirm') })
+    ).toBeNull();
   });
 
   it('counts in the right form', () => {
     const title = (count: number) =>
-      translate('uk', closeLinksKey('uk', count, 'title')).replace('{count}', String(count));
+      translateCloseLinks('uk', closeLinksKey('uk', count, 'title')).replace(
+        '{count}',
+        String(count)
+      );
     expect([1, 24, 25].map(title)).toEqual([
       'Закрити 1 посилання?',
       'Закрити 24 посилання?',

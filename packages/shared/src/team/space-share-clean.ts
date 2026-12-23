@@ -242,7 +242,8 @@ interface Changed {
   to: number;
   /** How much of it is new bytes. */
   covered: number;
-  patches: MediaMetadataPatch[];
+  /** Each with its place in the plan: where two overlap, the later one is what the file gets. */
+  patches: { order: number; patch: MediaMetadataPatch }[];
 }
 
 /** Neighbours in file order as one stretch wherever `near` says so for the gap before the n-th. */
@@ -251,8 +252,8 @@ function joined(parts: readonly Changed[], near: (gap: number, n: number) => boo
   for (const [n, part] of parts.entries()) {
     const last = out.at(-1);
     if (last && near(part.from - last.to, n)) {
-      last.covered += part.covered;
-      last.to = part.to;
+      last.covered += part.to <= last.to ? 0 : Math.min(part.covered, part.to - last.to);
+      last.to = Math.max(last.to, part.to);
       last.patches.push(...part.patches);
     } else out.push({ ...part, patches: [...part.patches] });
   }
@@ -288,11 +289,11 @@ export function shareStretches(
   }
   const patches = mediaMetadataPatchesInWindow(offset, end, plan.patches);
   const each = patches
-    .map(patch => ({
+    .map((patch, order) => ({
       from: patch.offset,
       to: patch.offset + patch.length,
       covered: patch.length,
-      patches: [patch]
+      patches: [{ order, patch }]
     }))
     .sort((a, b) => a.from - b.from);
   let changed = joined(each, gap => gap <= JOIN_BYTES);
@@ -308,12 +309,13 @@ export function shareStretches(
   let at = offset;
   for (const part of changed) {
     const { from, to } = part;
+    const inOrder = part.patches.sort((a, b) => a.order - b.order).map(({ patch }) => patch);
     if (at < from) out.push({ from: at, length: from - at, patches: [] });
     if (madeHere(part))
       out.push({
-        data: applyMediaMetadataPatchesToWindow(new Uint8Array(to - from), from, part.patches)
+        data: applyMediaMetadataPatchesToWindow(new Uint8Array(to - from), from, inOrder)
       });
-    else out.push({ from, length: to - from, patches: part.patches });
+    else out.push({ from, length: to - from, patches: inOrder });
     at = to;
   }
   if (at < end) out.push({ from: at, length: end - at, patches: [] });
