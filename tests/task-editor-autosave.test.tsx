@@ -550,6 +550,79 @@ describe('the task editor saves itself', () => {
     );
   });
 
+  /** A server that holds a teammate's name at 11:00 and refuses a write made over an older copy. */
+  const changedByAPeer = () => {
+    let held = task({ title: 'Theirs', updatedAt: '2026-09-05T11:00:00.000Z' });
+    const updateTask = vi.fn(async (_team: string, _id: string, patch: Record<string, unknown>) => {
+      const { expectedUpdatedAt, ...fields } = patch;
+      if (expectedUpdatedAt && expectedUpdatedAt !== held.updatedAt)
+        throw new Error('SOURCE_CHANGED');
+      const updatedAt = new Date(Date.parse(held.updatedAt) + 60_000).toISOString();
+      held = { ...held, ...fields, updatedAt };
+      return held;
+    });
+    return { updateTask, title: () => held.title, read: () => ({ task: held, attachments: [] }) };
+  };
+  const titleField = () => document.querySelector('#team-task-title') as HTMLInputElement;
+  const moveProgress = () =>
+    fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowRight', code: 'ArrowRight' });
+
+  it("shows a teammate's words that came back with the progress, so the next letter is typed over them", async () => {
+    const server = changedByAPeer();
+    const api = client({
+      updateTask: server.updateTask,
+      getTask: vi.fn(async () => ({ task: task({ title: 'Old' }), attachments: [] }))
+    });
+    open(api, vi.fn(), task({ title: 'Old' }));
+    await screen.findByRole('heading', { name: 'Task details' });
+    expect(titleField().value).toBe('Old');
+    moveProgress();
+    await waitFor(() => expect(titleField().value).toBe('Theirs'));
+    fireEvent.change(titleField(), { target: { value: 'Theirs!' } });
+    fireEvent.blur(titleField());
+    await waitFor(() => expect(server.title()).toBe('Theirs!'));
+  });
+
+  it("does not let the progress carry typed words over a teammate's", async () => {
+    const server = changedByAPeer();
+    const api = client({
+      updateTask: server.updateTask,
+      getTask: vi
+        .fn()
+        .mockResolvedValueOnce({ task: task({ title: 'Old' }), attachments: [] })
+        .mockImplementation(async () => server.read())
+    });
+    open(api, vi.fn(), task({ title: 'Old' }));
+    await screen.findByRole('heading', { name: 'Task details' });
+    fireEvent.change(titleField(), { target: { value: 'Mine' } });
+    moveProgress();
+    await waitFor(() => expect(server.updateTask).toHaveBeenCalled());
+    await act(async () => {});
+    fireEvent.blur(titleField());
+    expect(
+      await screen.findByRole('heading', { name: 'Somebody else changed this task' })
+    ).toBeTruthy();
+    expect(server.title()).toBe('Theirs');
+    expect(titleField().value).toBe('Mine');
+  });
+
+  it("does not call one's own progress somebody else's change", async () => {
+    const server = changedByAPeer();
+    const api = client({
+      updateTask: server.updateTask,
+      getTask: vi.fn(async () => server.read())
+    });
+    open(api, vi.fn(), server.read().task);
+    await screen.findByRole('heading', { name: 'Task details' });
+    fireEvent.change(titleField(), { target: { value: 'Mine' } });
+    moveProgress();
+    await waitFor(() => expect(server.updateTask).toHaveBeenCalled());
+    await act(async () => {});
+    fireEvent.blur(titleField());
+    await waitFor(() => expect(server.title()).toBe('Mine'));
+    expect(screen.queryByRole('heading', { name: 'Somebody else changed this task' })).toBeNull();
+  });
+
   it('offers a choice rather than a snap-back when somebody else got there first', async () => {
     const theirs = task({ title: 'What they called it', updatedAt: '2026-09-05T11:00:00.000Z' });
     const api = client({

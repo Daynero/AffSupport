@@ -465,6 +465,7 @@ export function useTasks({
     if (!supabase || !teamId) return;
 
     let active = true;
+    let away = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const scheduleRefetch = () => {
       invalidateSpaceReads(teamId, ['tasks']);
@@ -526,10 +527,17 @@ export function useTasks({
       )
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'team_task_labels', filter: `team_id=eq.${teamId}` },
+        { event: '*', schema: 'public', table: 'team_labels', filter: `team_id=eq.${teamId}` },
         scheduleRefetch
       )
-      .subscribe();
+      .subscribe(status => {
+        // What changed while the channel was away is not replayed.
+        if (status !== 'SUBSCRIBED') away = true;
+        else if (away) {
+          away = false;
+          scheduleRefetch();
+        }
+      });
 
     return () => {
       active = false;

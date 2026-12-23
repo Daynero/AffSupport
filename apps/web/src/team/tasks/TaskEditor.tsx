@@ -213,6 +213,9 @@ function canDrop(event: { dataTransfer: DataTransfer | null }): boolean {
   return Boolean(event.dataTransfer && Array.from(event.dataTransfer.types).includes('Files'));
 }
 
+/** What a write carries together with the version it was typed over; the scale goes without one. */
+const GUARDED_FIELDS = ['title', 'note', 'status', 'assigneeId', 'dateOn'] as const;
+
 function draftAttachment(
   taskId: string,
   material: TaskAttachmentCandidate,
@@ -359,6 +362,16 @@ export function TaskEditor({
   const taskRef = useRef(task);
   taskRef.current = task;
   const confirmedTask = useRef(initialTask);
+  /**
+   * Every field writes itself (024).
+   *
+   * The version the write expects is the newest one this editor has seen, held
+   * in a ref rather than read from state: two changes a keystroke apart would
+   * otherwise both quote the version before the first, and the second would be
+   * refused as a conflict with the reader's own edit.
+   */
+  const versionRef = useRef(task.updatedAt);
+  versionRef.current = task.updatedAt;
   const pendingConflictChoice = useRef<ReturnType<typeof taskAttempt> | null>(null);
   useEffect(
     () => () => {
@@ -565,6 +578,26 @@ export function TaskEditor({
     );
   };
 
+  /*
+   * A newer copy of the task, from wherever it came. The version and the fields move together: the
+   * version alone let a sentence typed over the old words go over a teammate's as if it had seen
+   * them. So what is untouched takes the new words, and where something is typed and somebody else
+   * wrote meanwhile the version stays, for the server to refuse and the person to choose.
+   */
+  const receive = (next: TeamTaskSummary, previous = confirmedTask.current): string => {
+    const typed = GUARDED_FIELDS.some(field => {
+      const here = draft.current[field] ?? '';
+      return here !== (previous[field] ?? '') && here !== (next[field] ?? '');
+    });
+    const moved =
+      versionRef.current !== previous.updatedAt ||
+      GUARDED_FIELDS.some(field => (next[field] ?? '') !== (previous[field] ?? ''));
+    if (!typed || !moved) versionRef.current = next.updatedAt;
+    hydrateTask(next, previous);
+    confirmedTask.current = next;
+    return versionRef.current;
+  };
+
   useEffect(() => {
     const previous = confirmedTask.current;
     if (
@@ -578,13 +611,8 @@ export function TaskEditor({
       taskFlowFor(initialTask)
     );
     receipt.accepted();
-    hydrateTask(initialTask, previous);
     setRefreshReceipt(receipt);
-    confirmedTask.current = initialTask;
-    setTask(current => ({
-      ...initialTask,
-      updatedAt: dirty ? current.updatedAt : initialTask.updatedAt
-    }));
+    setTask({ ...initialTask, updatedAt: receive(initialTask) });
   }, [initialTask]);
 
   const load = useCallback(
@@ -609,10 +637,10 @@ export function TaskEditor({
           return;
         const previous = confirmedTask.current;
         const dirty = hasLocalEdits(previous);
-        confirmedTask.current = value.task;
+        const updatedAt = receive(value.task);
         setTask(current => ({
           ...value.task,
-          updatedAt: dirty ? current.updatedAt : value.task.updatedAt,
+          updatedAt,
           agents:
             relations.agents === relationRevision.current.agents
               ? value.task.agents
@@ -628,7 +656,6 @@ export function TaskEditor({
             taskFlowFor(value.task)
           );
           receipt.accepted();
-          hydrateTask(value.task, previous);
           setRefreshReceipt(receipt);
         }
         if (resetAttachmentDraft) {
@@ -1149,16 +1176,6 @@ export function TaskEditor({
     });
   };
 
-  /**
-   * Every field writes itself (024).
-   *
-   * The version the write expects is the newest one this editor has seen, held
-   * in a ref rather than read from state: two changes a keystroke apart would
-   * otherwise both quote the version before the first, and the second would be
-   * refused as a conflict with the reader's own edit.
-   */
-  const versionRef = useRef(task.updatedAt);
-  versionRef.current = task.updatedAt;
   /* Restored text over a field somebody else has since changed quotes the version it was typed
      over, so the server refuses it and the two are put side by side. */
   const restoredOver = useRef(
@@ -1296,13 +1313,19 @@ export function TaskEditor({
         if (left.current) keepLost(value);
         throw error;
       });
-      confirmedTask.current = response;
-      setTask(current => ({
-        ...response,
-        attachmentCount: current.attachmentCount,
-        agents: current.agents,
-        labels: current.labels
-      }));
+      const known = confirmedTask.current;
+      if (compareTaskVersions(response.updatedAt, known.updatedAt) >= 0) {
+        // The scale is this write's own: it may have been moved again since, and stays where it is.
+        const { progressValue, progressMax } = response;
+        const updatedAt = receive(response, { ...known, progressValue, progressMax });
+        setTask(current => ({
+          ...response,
+          updatedAt,
+          attachmentCount: current.attachmentCount,
+          agents: current.agents,
+          labels: current.labels
+        }));
+      }
       onChanged({
         ...response,
         attachmentCount,
