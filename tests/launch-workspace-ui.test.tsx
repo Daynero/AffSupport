@@ -1249,7 +1249,8 @@ it('keeps the current result when a restored historical material is unavailable'
   fireEvent.click(await screen.findByRole('button', { name: 'Restore configuration' }));
   await screen.findByText(/^Will change: /u);
   expect(screen.queryByRole('button', { name: 'Discard and restore' })).toBeNull();
-  fireEvent.click(screen.getAllByRole('button', { name: 'Restore configuration' })[0]!);
+  // The row's own button comes first; the one that confirms stands under the row.
+  fireEvent.click(screen.getAllByRole('button', { name: 'Restore configuration' })[1]!);
   await waitFor(() =>
     expect(seams.selection).toHaveBeenCalledWith(
       TEAM,
@@ -1417,7 +1418,8 @@ it('writes nothing over the settings when they could not be kept in the history 
   // The edits are saved, so the same press again only keeps and restores.
   seams.detail.mockResolvedValue(saved);
   await act(async () => {
-    fireEvent.click(screen.getAllByRole('button', { name: 'Restore configuration' })[0]!);
+    // The row's own button comes first; the one that confirms stands under the row.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Restore configuration' })[1]!);
   });
   expect(seams.saveWorkingCopy).toHaveBeenCalledOnce();
   expect(seams.keepDraft).toHaveBeenCalledTimes(2);
@@ -3324,7 +3326,8 @@ it('a restore keeps the note a colleague saved meanwhile', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'History' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Restore configuration' }));
   await screen.findByText(/^Will change: /u);
-  fireEvent.click(screen.getAllByRole('button', { name: 'Restore configuration' })[0]!);
+  // The row's own button comes first; the one that confirms stands under the row.
+  fireEvent.click(screen.getAllByRole('button', { name: 'Restore configuration' })[1]!);
   await screen.findByText('Age: 20');
   expect(screen.getByText('Notes: COLLEAGUE_NOTE')).toBeTruthy();
 });
