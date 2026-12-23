@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { HolidayId } from '../lib/holiday-gate';
+import { holidayJustSwitchedOn } from '../lib/holiday-switch';
+import { repaint } from '../lib/repaint';
 import { HOLIDAY_THEMES } from './themes';
 
 /** Which blocks catch the settled snow, drawn once a visit so the page is not the same every day. */
@@ -24,7 +26,9 @@ export default function HolidayLayer({ holiday }: { holiday: HolidayId }) {
     theme
       ?.load()
       .then(() => {
-        if (live) setLoaded(holiday);
+        if (!live) return;
+        if (holidayJustSwitchedOn()) repaint(() => setLoaded(holiday));
+        else setLoaded(holiday);
       })
       .catch(() => {
         /* Decoration only: a sheet that does not arrive leaves the page as it is. */

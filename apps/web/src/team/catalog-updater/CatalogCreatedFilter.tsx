@@ -71,6 +71,7 @@ export function CatalogCreatedFilter({
         className="task-date-filter-trigger"
         aria-label={`${t('catalogCreatedFilter')}${selectedLabel ? `: ${selectedLabel}` : ''}`}
         title={t('catalogCreatedFilter')}
+        aria-haspopup="dialog"
         aria-expanded={open}
         leading={<CalendarDays size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
         trailing={<ChevronDown size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}

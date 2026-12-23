@@ -557,6 +557,7 @@ function DefaultsHelp({ label, hint }: { label: string; hint: string }) {
         title={hint}
         variant="ghost"
         onClick={() => setOpen(value => !value)}
+        aria-haspopup="dialog"
         aria-expanded={open}
       >
         <CircleHelp size={ICON_SIZE} strokeWidth={ICON_STROKE} />
