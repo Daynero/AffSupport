@@ -399,6 +399,8 @@ const FEATURE_FREE_TOOLS_SHARED_ALLOWANCE = 14_260;
 //     PublicFaq -1 866, the shell's css -544; the rest is code moving between shared files
 //   first screen, +675 B
 // The orchestrator's rule for this page: the worst measure plus 384 B, and never over 38 400.
+// After the review's fixes the same job measured +38 212 B (first screen +702 B). The number was not
+// raised with it: the 239 B over are held by the line's own room under the ceiling.
 const FEATURE_START_PAGE_SHARED_ALLOWANCE = 37_973;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
