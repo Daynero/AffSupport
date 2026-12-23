@@ -1953,6 +1953,8 @@ export const en = {
   pageDropLandingRefusal: 'A landing ZIP or folder is needed',
   pageDropPreview: 'Release to preview',
   pageDropPreviewRefusal: 'A folder with landings is needed',
+  pageDropCatalogImages: 'Release to add',
+  pageDropCatalogImagesRefusal: 'Images are needed: JPEG, PNG or WebP',
   pageDropSkipped: 'Skipped: {count}. {reason}',
   dropTitle: 'Drag videos here or choose files',
   dropAddMore: 'Add more',

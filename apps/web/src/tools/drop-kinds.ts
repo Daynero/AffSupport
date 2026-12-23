@@ -1,4 +1,4 @@
-import { AudioLines, Combine, Eye, PenLine, Shrink, SlidersHorizontal } from 'lucide-react';
+import { AudioLines, Combine, Eye, Image, PenLine, Shrink, SlidersHorizontal } from 'lucide-react';
 import {
   fileCountKey,
   landingCountKey,
@@ -22,7 +22,13 @@ export interface DropKind {
 }
 
 export type DropTool =
-  'compressor' | 'stitcher' | 'transcription' | 'landing' | 'landingPreview' | 'landingEditor';
+  | 'compressor'
+  | 'stitcher'
+  | 'transcription'
+  | 'landing'
+  | 'landingPreview'
+  | 'landingEditor'
+  | 'catalogImages';
 
 /** Matches no file: the tool takes folders only. */
 const NOTHING = /(?!)/u;
@@ -83,6 +89,15 @@ export const DROP_KINDS: Record<DropTool, DropKind> = {
     name: /\.zip$/iu,
     folders: true,
     count: null
+  },
+  // The space's pictures for catalogs (team/product-catalog/CatalogImageImport.tsx).
+  catalogImages: {
+    icon: Image,
+    title: 'pageDropCatalogImages',
+    refusal: 'pageDropCatalogImagesRefusal',
+    mime: /^image\/(jpeg|png|webp)$/iu,
+    name: /\.(png|jpe?g|webp)$/iu,
+    count: fileCountKey
   }
 };
 

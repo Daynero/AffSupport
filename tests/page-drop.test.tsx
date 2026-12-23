@@ -180,6 +180,29 @@ describe('files dropped anywhere on a tool', () => {
     expect(add).not.toHaveBeenCalled();
   });
 
+  it('takes files for the zone of the top dialog, and not for one under another dialog', () => {
+    const { rerender } = render(
+      <div role="dialog" aria-modal="true">
+        <Zone />
+      </div>
+    );
+    const dataTransfer = transfer([VIDEO]);
+    fireEvent.dragEnter(at('far'), { dataTransfer });
+    expect(on()).toBe(true);
+    fireEvent.drop(at('far'), { dataTransfer });
+    expect(add).toHaveBeenCalledTimes(1);
+    rerender(
+      <>
+        <div role="dialog" aria-modal="true">
+          <Zone />
+        </div>
+        <div role="dialog" aria-modal="true" data-testid="dialog" />
+      </>
+    );
+    fireEvent.drop(at('dialog'), { dataTransfer });
+    expect(add).toHaveBeenCalledTimes(1);
+  });
+
   it('is silent in a disabled tool and in a tab that is not on screen', () => {
     const view = render(<Zone disabled />);
     fireEvent.drop(at('far'), { dataTransfer: transfer([VIDEO]) });

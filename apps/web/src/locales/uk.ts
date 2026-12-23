@@ -1941,6 +1941,8 @@ export const uk: Record<keyof typeof en, string> = {
   pageDropLandingRefusal: 'Потрібен ZIP-архів або папка лендінгу',
   pageDropPreview: 'Відпустіть, щоб переглянути',
   pageDropPreviewRefusal: 'Потрібна папка з лендінгами',
+  pageDropCatalogImages: 'Відпустіть, щоб додати',
+  pageDropCatalogImagesRefusal: 'Потрібні зображення: JPEG, PNG або WebP',
   pageDropSkipped: 'Пропущено: {count}. {reason}',
   dropTitle: 'Перетягніть відео сюди або виберіть файли',
   dropAddMore: 'Додати ще',
