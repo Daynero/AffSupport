@@ -6721,7 +6721,21 @@ export const uk: Record<keyof typeof en, string> = {
   landingEditorResetAll: 'Скинути все',
   landingEditorResetAllTitle: 'Скинути всі зміни?',
   landingEditorResetAllBody:
-    'Тексти, файли, розміри й адреси стануть, як були. Переклади залишаться.',
+    'Тексти, файли, розміри й адреси стануть, як були, правки в перекладах теж. Переклади залишаться.',
+  landingEditorMore: 'Ще',
+  landingEditorStop: 'Зупинити',
+  landingEditorRenamed:
+    'Файли з незвичними назвами перейменовано, щоб вони записувалися на будь-який диск: {names}',
+  landingEditorHiddenFields:
+    'Приховані поля форми лишилися зі старим, їх редактор не чіпає: {fields}',
+  landingEditorDamaged:
+    'Збережений проєкт у теці «{name}» пошкоджений і не прочитався. Відкрито новий, стару теку не змінено.',
+  landingEditorPartial:
+    'Прочитано не все: частини текстів, картинок чи посилань у редакторі немає. У готовому лендінгу вони лишаться як були.',
+  landingEditorLost:
+    'Частина ваших правок не знайшла свого місця в лендінгу, тож тут і в готовому лендінгу їх немає. У проєкті вони збережені.',
+  landingEditorScriptsOff:
+    'Скрипти з інших сайтів у перегляді вимкнені. У скачаному лендінгу вони працюють.',
   landingEditorLink: 'Посилання',
   landingEditorAddress: 'Адреса посилання',
   landingEditorBadAddress: 'Таку адресу не можна поставити',
@@ -6738,5 +6752,5 @@ export const uk: Record<keyof typeof en, string> = {
   landingEditorAnotherFile: 'Уже інший файл',
   landingEditorSameFiles: 'Замінити ще й тут: {count}',
   landingEditorNextMatch: 'Наступний збіг',
-  landingEditorAllPages: 'На всіх сторінках: {count}'
+  landingEditorAllPages: 'Охоплює всі сторінки: {count}'
 };

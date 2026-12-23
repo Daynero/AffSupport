@@ -12,10 +12,12 @@ import {
   templateHtml,
   templateText,
   type LandingBlock,
+  type LandingHiddenField,
   type LandingLink,
   type LandingMark,
   type LandingMedia,
-  type LandingEditState
+  type LandingEditState,
+  LANDING_MAX_TITLE_CHARS
 } from '@video-compressor/shared';
 
 /**
@@ -124,13 +126,22 @@ export interface ParsedPage {
   lang: { value: string | null; span: Span } | null;
   /** What the page says of its encoding: the attribute, and the encoding named in it. */
   charset: (AttributePlace & { label: string }) | null;
+  quiet: QuietPlace[];
+  hidden: LandingHiddenField[];
+  /** `http-equiv` of every `<meta>` that sends the visitor on by itself. */
+  refreshes: Span[];
 }
 
 /** Numbers go on from page to page, so every id is one of a kind in the landing. */
+/** Words no block holds: an attribute, or the inside of what the browser does not show. */
+export type QuietPlace = ({ kind: 'attribute' } & AttributePlace) | { kind: 'markup'; span: Span };
+
 export interface ParseCounters {
   blocks: number;
   media: number;
   links?: number;
+  /** Something was left out: there is more of it than a project holds. */
+  cut?: boolean;
 }
 
 /** Turns an address on the page into a file of the landing, or null. */
@@ -159,8 +170,9 @@ const LINKS = new Map<string, readonly [attribute: string, via: LandingLink['via
   ['form', ['action', 'form']],
   ['iframe', ['src', 'frame']]
 ]);
-const MAX_TITLE_CHARS = 200;
 const LOOKS = ['class', 'id', 'style', 'width', 'height'];
+const MAX_HIDDEN = 200;
+const MAX_HIDDEN_CHARS = 300;
 /** What a landing's own engine fills in: `{{name}}`, `{% if %}`, `{offer_name}`, `${price}`. */
 const MACROS = /\{\{[\s\S]*?\}\}|\{%[\s\S]*?%\}|\$?\{[A-Za-z_][\w.:-]*\}/gu;
 const SPACES = /[\t\n\f\r ]+/gu;
@@ -433,6 +445,42 @@ export function parsePage(
   let headEnd = -1;
   let lang: ParsedPage['lang'] = null;
   let charset: ParsedPage['charset'] = null;
+  const quiet: QuietPlace[] = [];
+  const hidden: LandingHiddenField[] = [];
+  const refreshes: Span[] = [];
+  const readQuiet = (element: Element) => {
+    const keep = (name: string) => {
+      const found = attributePlace(element, name);
+      if (found) quiet.push({ kind: 'attribute', ...found });
+    };
+    keep('title');
+    keep('aria-label');
+    const { tagName } = element;
+    if (tagName === 'meta') {
+      const key = attribute(element, 'property') ?? attribute(element, 'name') ?? '';
+      const value = attribute(element, 'content') ?? '';
+      const described = (attribute(element, 'name') ?? '').toLowerCase() === 'description';
+      // An address is not words, though the product's name may stand in it: the web's, one from
+      // the root, or a path with no space in it. «Detoxin: …» is a title, not a scheme.
+      const address = /^\s*(?:(?:https?|data):|\/|\S*\/\S*\s*$)/iu.test(value);
+      if (/^(?:og|twitter):/iu.test(key) && !described && !address) keep('content');
+    }
+    if (tagName === 'noscript' || tagName === 'template') {
+      const open = startTag(element);
+      const close = endTag(element);
+      if (open && close && close.start > open.end)
+        quiet.push({ kind: 'markup', span: { start: open.end, end: close.start } });
+    }
+    if (tagName === 'input' && (attribute(element, 'type') ?? '').toLowerCase() === 'hidden') {
+      const value = attribute(element, 'value') ?? '';
+      if (value && value.length <= MAX_HIDDEN_CHARS && hidden.length < MAX_HIDDEN)
+        hidden.push({
+          page,
+          name: attribute(element, 'name') ?? attribute(element, 'id') ?? '',
+          value
+        });
+    }
+  };
   // Broken nesting makes copies of `<b>` and `<a>` that all name one place in the file.
   const seen = new Set<number>();
   const copied = new Set<number>();
@@ -455,7 +503,11 @@ export function parsePage(
   ) => {
     const tag = startTag(element);
     const whole = spanOf(element);
-    if (!tag || !whole || counters.media >= LANDING_MAX_MEDIA) return;
+    if (!tag || !whole) return;
+    if (counters.media >= LANDING_MAX_MEDIA) {
+      counters.cut = true;
+      return;
+    }
     counters.media += 1;
     media.push({
       id: `m${counters.media}`,
@@ -516,9 +568,13 @@ export function parsePage(
     const [name, via] = LINKS.get(element.tagName) ?? [];
     const found = name ? attributePlace(element, name) : null;
     const tag = startTag(element);
-    if (!found || !via || !tag || (counters.links ?? 0) >= LANDING_MAX_LINKS) return;
+    if (!found || !via || !tag) return;
     // A player of another site is a video, with its own way to be changed.
     if (via === 'frame' && EMBED.test(found.value)) return;
+    if ((counters.links ?? 0) >= LANDING_MAX_LINKS) {
+      counters.cut = true;
+      return;
+    }
     counters.links = (counters.links ?? 0) + 1;
     links.push({ id: `l${counters.links}`, page, via, href: found.value, place: found, tag });
   };
@@ -527,10 +583,16 @@ export function parsePage(
   const readAddresses = (element: Element) => {
     rooted.push(...rootedPlaces(element));
     external.push(...externalPlaces(element));
+    // As the browser reads it: any spelling of the tag, the name in any case or as entities.
+    if (element.tagName === 'meta' && /^refresh$/iu.test(attribute(element, 'http-equiv') ?? '')) {
+      const found = attributePlace(element, 'http-equiv');
+      if (found) refreshes.push(found.span);
+    }
     if (foreign && element !== baseElement) foreign.addresses.push(...relativePlaces(element));
   };
 
   const readElement = (element: Element, picture: Element | null) => {
+    readQuiet(element);
     for (const [name, applies] of Object.entries(TEXT_ATTRIBUTES)) {
       const found = applies(element) ? attributePlace(element, name) : null;
       if (found)
@@ -671,7 +733,10 @@ export function parsePage(
   let taken = 0;
   drafts.sort((a, b) => a.span.start - b.span.start || b.span.end - a.span.end);
   for (const draft of drafts) {
-    if (counters.blocks >= LANDING_MAX_BLOCKS) break;
+    if (counters.blocks >= LANDING_MAX_BLOCKS) {
+      counters.cut = true;
+      break;
+    }
     if (!draft.attribute) {
       if (draft.span.start < taken) continue;
       taken = draft.span.end;
@@ -684,7 +749,7 @@ export function parsePage(
     html,
     base,
     foreign,
-    title: (title ?? '').slice(0, MAX_TITLE_CHARS),
+    title: (title ?? '').slice(0, LANDING_MAX_TITLE_CHARS),
     blocks,
     media,
     links,
@@ -693,6 +758,9 @@ export function parsePage(
     stylesheets,
     external,
     charsets,
+    quiet,
+    hidden,
+    refreshes,
     headStart,
     headEnd,
     lang,

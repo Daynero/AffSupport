@@ -13,6 +13,7 @@ import { Button, EmptyState, RouteSkeleton } from '../components/ui/index';
 import { useI18n } from '../i18n';
 import { usePageEntrance } from '../lib/navigation';
 import { canInstallAgentHere } from '../lib/platform';
+import { repaint } from '../lib/repaint';
 import { openRecent } from './api';
 import { LandingEditor } from './LandingEditor';
 import { failureKey } from './messages';
@@ -20,14 +21,34 @@ import { StartScreen } from './StartScreen';
 
 /** How long the first check of the local app may take before the way to get it is shown. */
 const FIRST_CHECK_MS = 1_200;
+/** The landing open in this tab: a reload of the page comes back to it. */
+const OPEN_KEY = 'soty.landingEditor.open';
+
+/** The tab's storage may be shut: then a reload starts at the start, as before. */
+function openedHere(): string | null {
+  try {
+    return sessionStorage.getItem(OPEN_KEY);
+  } catch {
+    return null;
+  }
+}
+function keepOpened(id: string | null): void {
+  try {
+    if (id === null) sessionStorage.removeItem(OPEN_KEY);
+    else sessionStorage.setItem(OPEN_KEY, id);
+  } catch {
+    // Nothing to come back to, and nothing lost.
+  }
+}
 
 /**
- * The landing editor (097).
+ * The landing editor (097), a tab of a space: its AI is paid for by the space it is opened in.
  *
- * It is not bound to an agent contract in the registry, so it looks for Soty on this computer
- * and for its `landing-editor-v1` by itself.
+ * It is not bound to an agent contract, so it looks for Soty on this computer and for its
+ * `landing-editor-v1` by itself. The frame around it is the space's: its `<main>`, its title and
+ * its toasts, where every failure of the editor is said.
  */
-export default function LandingEditorPage() {
+export default function LandingEditorPage({ teamId }: { teamId: string }) {
   const { t } = useI18n();
   const { connection, connectedOnce, capabilities, releaseBlocked } = useAgent();
   const connected = connection === 'connected';
@@ -40,9 +61,6 @@ export default function LandingEditorPage() {
   // Once it worked here, a dropped connection does not take the work off the screen.
   const [worked, setWorked] = useState(false);
 
-  useEffect(() => {
-    document.title = `${t('landingEditor')} — Soty`;
-  }, [t]);
   useEffect(() => {
     analytics.track('tool_opened', { tool_identifier: 'landing-editor' });
   }, []);
@@ -69,21 +87,19 @@ export default function LandingEditorPage() {
   }, [connected, outdated]);
 
   const ready = connected && !outdated;
-  if (ready || worked) return <Workspace flow={flow} connected={ready} outdated={outdated} />;
-  if (checking && patient && !connectedOnce)
-    return (
-      <main className="page-container">
-        <RouteSkeleton variant="tool" />
-      </main>
-    );
+  if (ready || worked)
+    return <Workspace teamId={teamId} flow={flow} connected={ready} outdated={outdated} />;
+  if (checking && patient && !connectedOnce) return <RouteSkeleton variant="tool" />;
   return <NoAgent outdated={outdated} />;
 }
 
 function Workspace({
+  teamId,
   flow,
   connected,
   outdated
 }: {
+  teamId: string;
   flow: string;
   connected: boolean;
   /** Soty here cannot do this any more: an open landing stays, a new one is not opened. */
@@ -93,15 +109,42 @@ function Workspace({
   const toasts = useOptionalToasts();
   const [view, setView] = useState<LandingProjectView | null>(null);
   const [opened, setOpened] = useState(0);
+  const [returning, setReturning] = useState(openedHere);
   const show = (next: LandingProjectView | null) => {
-    setView(next);
-    setOpened(count => count + 1);
+    keepOpened(next?.id ?? null);
+    repaint(() => {
+      setView(next);
+      // With the view, not before it: the start must not flash between the two.
+      setReturning(null);
+      setOpened(count => count + 1);
+    });
   };
+  useEffect(() => {
+    if (returning === null) return;
+    let live = true;
+    openRecent(returning).then(
+      next => {
+        if (live) show(next);
+      },
+      () => {
+        if (!live) return;
+        // Gone or unreadable: the start has the list of the last ones.
+        keepOpened(null);
+        setReturning(null);
+      }
+    );
+    return () => {
+      live = false;
+    };
+    // Asked once for one landing; `show` is new with every render.
+  }, [returning]);
   if (!view && outdated) return <NoAgent outdated />;
+  if (!view && returning !== null) return <RouteSkeleton variant="tool" />;
   if (!view) return <StartScreen flow={flow} connected={connected} onOpen={show} />;
   return (
     <LandingEditor
       key={opened}
+      teamId={teamId}
       view={view}
       flow={flow}
       connected={connected}
@@ -146,7 +189,7 @@ function NoAgent({ outdated }: { outdated: boolean }) {
   const name = t('landingEditor');
   const caption = t('landingEditorCaption');
   return (
-    <main className={`page-container tool-setup-page${entering ? ' page-enter' : ''}`}>
+    <div className={`tool-setup-page${entering ? ' page-enter' : ''}`}>
       {outdated && installable ? (
         <EmptyState
           size="md"
@@ -174,6 +217,6 @@ function NoAgent({ outdated }: { outdated: boolean }) {
           secondary={installable && <ReconnectAction surface="landing_optimizer" size="md" />}
         />
       )}
-    </main>
+    </div>
   );
 }

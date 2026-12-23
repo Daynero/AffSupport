@@ -29,8 +29,7 @@ describe('Soty product launcher', () => {
       { id: 'transcription', path: '/transcription', status: 'available' },
       { id: 'landingOptimizer', path: '/landing-optimizer', status: 'available' },
       { id: 'twoFactor', path: '/2fa', status: 'available' },
-      { id: 'landingPreview', path: '/landing-preview', status: 'available' },
-      { id: 'landingEditor', path: '/landing-editor', status: 'available' }
+      { id: 'landingPreview', path: '/landing-preview', status: 'available' }
     ]);
   });
 
@@ -42,8 +41,7 @@ describe('Soty product launcher', () => {
       'transcription',
       'landing-optimizer',
       'two-factor',
-      'landing-preview',
-      'landing-editor'
+      'landing-preview'
     ]);
     expect(webTools.find(tool => tool.id === 'landingOptimizer')?.capability).toBe('landing');
     expect(webTools.find(tool => tool.id === 'landingPreview')?.capability).toBe('landing-preview');
@@ -57,7 +55,7 @@ describe('Soty product launcher', () => {
       catalogueByGroup().map(row => ({ group: row.group, ids: row.tools.map(tool => tool.id) }))
     ).toEqual([
       { group: 'video', ids: ['compressor', 'stitcher', 'transcription'] },
-      { group: 'landing', ids: ['landingOptimizer', 'landingPreview', 'landingEditor'] }
+      { group: 'landing', ids: ['landingOptimizer', 'landingPreview'] }
     ]);
   });
 

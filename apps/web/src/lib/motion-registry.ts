@@ -101,8 +101,7 @@ export const TOOL_PATHS = [
   '/transcription',
   '/landing-optimizer',
   '/2fa',
-  '/landing-preview',
-  '/landing-editor'
+  '/landing-preview'
 ] as const;
 
 /**
@@ -132,6 +131,9 @@ const TEAM_SECTION_SCREENS: Record<string, ScreenKind> = {
   tasks: 'team_tasks',
   launches: 'team_launches',
   uploads: 'team_uploads',
+  /* The landing editor's tab (097) has no screen name of its own: the database guard of
+     analytics would refuse it until a migration names it. */
+  'landing-editor': 'other',
   accounts: 'team_accounts',
   members: 'team_members',
   trash: 'team_trash',

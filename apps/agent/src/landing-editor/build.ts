@@ -2,10 +2,12 @@ import path from 'node:path';
 import {
   LANDING_UNKNOWN_LANGUAGE,
   landingHref,
+  renameFound,
   scaleCss,
   sourceLanguage,
   type LandingBox,
   type LandingEditState,
+  type LandingEntities,
   type LandingMediaFile
 } from '@video-compressor/shared';
 import { cssEdits, inlineCssEdits, PLAYER, PLAYER_STYLE, playerCss } from './css.js';
@@ -117,6 +119,38 @@ function wholeAddress({ page, base }: ParsedPage, files: LandingFiles, address: 
   } catch {
     return null;
   }
+}
+
+/**
+ * Today's name and price where no block is. In markup the browser does not show, only the words
+ * between the tags and the hints of pictures change: never an address, a class or a field.
+ */
+function quietEdits({ html, quiet }: ParsedPage, entities: LandingEntities): TextEdit[] {
+  const plain = renameFound(entities);
+  const written = renameFound(entities, true);
+  if (!plain || !written) return [];
+  const hint = /(\s(?:alt|title|aria-label)\s*=\s*)("[^"]*"|'[^']*')/giu;
+  const PART =
+    /<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1\s*>|<(?:[^>"'<]|"[^"]*"|'[^']*')*>|[^<]+/giu;
+  return quiet.flatMap(place => {
+    if (place.kind === 'attribute') {
+      const value = plain(place.value);
+      return value === place.value
+        ? []
+        : [{ ...place.span, text: attributeText(place.attribute, value) }];
+    }
+    const before = html.slice(place.span.start, place.span.end);
+    const text = before.replace(PART, (part: string) => {
+      if (part[0] !== '<') return written(part);
+      if (/^<(?:!|script\b|style\b)/iu.test(part)) return part;
+      return part.replace(
+        hint,
+        (_, head: string, quoted: string) =>
+          `${head}${quoted[0]}${written(quoted.slice(1, -1))}${quoted[0]}`
+      );
+    });
+    return text === before ? [] : [{ ...place.span, text }];
+  });
 }
 
 const afterName = (html: string, start: number) =>
@@ -250,6 +284,8 @@ export function buildLanding(
   for (const page of landing.pages.values()) {
     const here = page.base === null ? page.page : (baseFile(page.page, page.base) ?? page.page);
     const edits = page.media.flatMap(media => changeMedia(page, media, here));
+    // After the media: one of them may rewrite the whole element a hint is on.
+    edits.push(...quietEdits(page, state.entities));
     for (const { id, place, href } of page.links) {
       // Read once more on the way into the file: a script must not get there by any road.
       const next = landingHref(state.links[id]);
@@ -323,7 +359,7 @@ export function buildLanding(
   if (move)
     for (const name of landing.files.names) {
       if (!TEXT_FILE.test(name) || texts.has(name) || landing.pages.has(name)) continue;
-      const { text, utf8 } = decodeText(readBytes(name));
+      const { text, utf8 } = decodeText(readBytes(name), landing.encoding);
       if (!utf8) texts.set(name, /\.css$/iu.test(name) ? cssToUtf8(text) : text);
     }
   return { texts, added: places.added, replaced };

@@ -28,6 +28,29 @@ function renderSpace(client: ReturnType<typeof makeClient>) {
 }
 
 describe('team space lobby', () => {
+  it('opens the editor’s old address on its tab, in the space the entry picks (097)', async () => {
+    history.replaceState(null, '', '/team?to=landing-editor');
+    const client = makeClient({
+      listTeams: vi.fn().mockResolvedValue([makeTeam()]),
+      listMaterials: vi.fn().mockResolvedValue([])
+    });
+    renderSpace(client);
+    await waitFor(() => expect(location.pathname).toBe(`/team/${makeTeam().id}/landing-editor`));
+  });
+
+  it('asks which space first where nothing answers it, and then opens that tab (097)', async () => {
+    history.replaceState(null, '', '/team?to=landing-editor');
+    const other = makeTeam({ id: '20000000-0000-4000-8000-000000000002', name: 'DreamTeam' });
+    const client = makeClient({
+      listTeams: vi.fn().mockResolvedValue([makeTeam(), other]),
+      listMaterials: vi.fn().mockResolvedValue([])
+    });
+    const user = userEvent.setup();
+    renderSpace(client);
+    await user.click(await screen.findByRole('button', { name: /DreamTeam/ }));
+    await waitFor(() => expect(location.pathname).toBe(`/team/${other.id}/landing-editor`));
+  });
+
   it('keeps missing-root recovery limited to the owner', () => {
     for (const role of ['admin', 'editor', 'viewer'] as const) {
       expect(spaceReadiness(makeTeam({ role, connectionState: 'root_missing' }))).toBe('preparing');
