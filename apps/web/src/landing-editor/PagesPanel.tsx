@@ -18,11 +18,13 @@ const folderOf = (path: string) => path.split('/').slice(0, -1).join('/');
 /** Small pictures of the pages, asked for one by one: the local app draws one at a time too. */
 function useThumbnails(project: string, pages: readonly LandingPage[]) {
   const [urls, setUrls] = useState<Readonly<Record<string, string>>>({});
+  // A page renamed by an edit is the same picture to ask for.
+  const paths = pages.map(({ path }) => path).join('\n');
   useEffect(() => {
     let live = true;
     const made: string[] = [];
     void (async () => {
-      for (const { path } of pages) {
+      for (const path of paths.split('\n')) {
         const blob = await readThumbnail(project, path);
         if (!live) return;
         if (!blob) continue;
@@ -35,7 +37,7 @@ function useThumbnails(project: string, pages: readonly LandingPage[]) {
       live = false;
       for (const url of made) URL.revokeObjectURL(url);
     };
-  }, [project, pages]);
+  }, [project, paths]);
   return urls;
 }
 

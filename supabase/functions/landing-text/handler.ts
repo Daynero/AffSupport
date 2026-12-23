@@ -36,7 +36,8 @@ const CALLS = {
   // `maxInput` bounds the prompt for the month's hold: a character is at worst about a token.
   analyze: { feature: 'landing_analyze', effort: 'medium', maxTokens: 8_000, maxInput: 30_000 },
   translate: { feature: 'landing_translate', effort: 'high', maxTokens: 16_000, maxInput: 16_000 },
-  forms: { feature: 'landing_analyze', effort: 'medium', maxTokens: 16_000, maxInput: 4_000 },
+  // Twenty languages with six cases of three names are about 7 000 tokens, and thinking as many.
+  forms: { feature: 'landing_analyze', effort: 'medium', maxTokens: 20_000, maxInput: 4_000 },
   // 24 pictures of at most 640 px are about 13 000 tokens; the hold has room for a dearer count.
   pictures: { feature: 'landing_analyze', effort: 'medium', maxTokens: 8_000, maxInput: 40_000 }
 } as const;

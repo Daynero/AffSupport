@@ -41,7 +41,7 @@ const LETTER_OF: Record<LandingTokenName, string> = {
 };
 
 const PIECE =
-  /\\([\\<{])|<(\/?)(\d{1,4})(\/?)>|\{(P|p|D)(?:\.([ngdai]))?(\^)?\}|\{(price|old)(\^)?\}/gu;
+  /\\([\\<{])|<(\/?)(\d{1,4})(\/?)>|\{(P|p|D)(?:\.([ngdaiv]))?(\^)?\}|\{(price|old)(\^)?\}/gu;
 
 export function escapeLandingText(text: string): string {
   return text.replace(/[\\<{]/gu, '\\$&');
@@ -145,10 +145,10 @@ export function sameTemplateShape(
   const nodes = parseTemplate(translated, marks);
   const written = translated
     .replace(/\\[\\<{]/gu, '')
-    .match(/<\/?\d+\/?>|\{(?:[PpD](?:\.[ngdai])?|price|old)\^?\}/gu);
+    .match(/<\/?\d+\/?>|\{(?:[PpD](?:\.[ngdaiv])?|price|old)\^?\}/gu);
   const kept = printTemplate(nodes)
     .replace(/\\[\\<{]/gu, '')
-    .match(/<\/?\d+\/?>|\{(?:[PpD](?:\.[ngdai])?|price|old)\^?\}/gu);
+    .match(/<\/?\d+\/?>|\{(?:[PpD](?:\.[ngdaiv])?|price|old)\^?\}/gu);
   if ((written ?? []).length !== (kept ?? []).length) return false;
   const want = templateShape(original, marks);
   const have = templateShape(translated, marks);
@@ -266,6 +266,14 @@ function standsAlone(text: string, start: number, end: number): boolean {
   return !(/\d/u.test(last) && /^[.,]\d/u.test(text.slice(end)));
 }
 
+/** Set off by punctuation, as a person is called: «Андрію, дякую!», «Дякую, Андрію.» */
+function called(text: string, start: number, end: number): boolean {
+  const before = text.slice(0, start).trimEnd().slice(-1);
+  const after = text.slice(end).trimStart().slice(0, 1);
+  if (before === ',') return /^[,.!?…»"”]?$/u.test(after);
+  return /^[.!?…:;—–«"„“(]?$/u.test(before) && /^[,!]$/u.test(after);
+}
+
 function tokenizeText(
   text: string,
   surfaces: readonly LandingSurface[],
@@ -285,10 +293,15 @@ function tokenizeText(
       if (here !== surface.text && !upper) continue;
       if (!standsAlone(text, at, at + length)) continue;
       if (!best) best = { surface, upper };
-      // The same letters in two cases: keep the case the text had here before.
+      // The same letters in two cases: keep the case the text had here before; a name that is
+      // being called is in the vocative, though «Андрію» reads as the dative as well.
       else if (
         !preferred.has(printToken({ ...best.surface.token, upper: false })) &&
-        preferred.has(printToken({ ...surface.token, upper: false }))
+        (preferred.has(printToken({ ...surface.token, upper: false })) ||
+          (surface.token.form === 'v' &&
+            surface.token.name === best.surface.token.name &&
+            best.surface.token.form !== 'n' &&
+            called(text, at, at + length)))
       )
         best = { surface, upper };
     }
