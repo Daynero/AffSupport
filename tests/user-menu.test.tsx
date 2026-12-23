@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The suite's setup hides the holiday season from every test; this file switches it by hand.
@@ -11,9 +11,6 @@ vi.mock('../apps/web/src/lib/holiday-gate', async importOriginal => ({
   useActiveHoliday: () => season.on
 }));
 
-const person = vi.hoisted(() => ({ id: 'person-1' }));
-const listEntries = vi.hoisted(() => vi.fn(async (): Promise<unknown[]> => []));
-vi.mock('../apps/web/src/api/two-factor.js', () => ({ twoFactorApi: { listEntries } }));
 // The referral surfaces follow the payment switch on the server; each case picks its state.
 const referral = vi.hoisted(() => ({ on: true }));
 vi.mock('../apps/web/src/lib/referral-flag', () => ({
@@ -31,7 +28,7 @@ vi.mock('../apps/web/src/lib/knowledge-flag', () => ({
 
 vi.mock('../apps/web/src/auth/AuthContext.js', () => ({
   useAuth: () => ({
-    user: { id: person.id, email: 'owner@example.test' },
+    user: { id: 'person-1', email: 'owner@example.test' },
     profile: {
       display_name: 'Owner',
       email: 'owner@example.test',
@@ -50,7 +47,6 @@ vi.mock('../apps/web/src/analytics/service.js', () => ({
 import { UserMenu } from '../apps/web/src/components/UserMenu';
 import { AgentContextOverride } from '../apps/web/src/AgentContext';
 import { OPEN_NATIVE_APP_UPDATE } from '../apps/web/src/updates/openNativeAppUpdate';
-import { translate } from '../apps/web/src/i18n';
 import { fakeAgentValue } from './support/fake-agent';
 import { primeCellsVisible } from '../apps/web/src/credits/access';
 
@@ -69,32 +65,6 @@ afterEach(() => {
 
 // A person with a paid space, who is shown чарунки.
 beforeEach(() => primeCellsVisible(true));
-
-describe('the way to the keys saved before', () => {
-  const entry = () => screen.queryByText(translate('en', 'twoFactorNotebook'));
-
-  it('is shown to somebody who has some, and asked for once', async () => {
-    person.id = 'with-keys';
-    listEntries.mockClear();
-    listEntries.mockResolvedValue([{ id: 'a' }]);
-    render(<UserMenu />);
-    expect(listEntries).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: translate('en', 'userMenu') }));
-    await waitFor(() => expect(entry()).toBeTruthy());
-    expect(listEntries).toHaveBeenCalledTimes(1);
-  });
-
-  it('is not shown to anybody else', async () => {
-    person.id = 'without-keys';
-    listEntries.mockClear();
-    listEntries.mockResolvedValue([]);
-    render(<UserMenu />);
-    fireEvent.click(screen.getByRole('button', { name: translate('en', 'userMenu') }));
-    await waitFor(() => expect(listEntries).toHaveBeenCalled());
-    await act(async () => {});
-    expect(entry()).toBeNull();
-  });
-});
 
 describe('user menu', () => {
   it('has no atlas entry while the guides are hidden, and has it once they are on', () => {

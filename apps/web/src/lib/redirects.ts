@@ -20,6 +20,8 @@ export const protectedPaths = [
   '/billing',
   '/admin',
   '/auth/handoff',
+  // The landing editor's old address (097): it leads into a space, after a sign-in too.
+  '/landing-editor',
   ...webTools.map(tool => tool.path)
 ] as const;
 export type ProtectedPath = (typeof protectedPaths)[number];

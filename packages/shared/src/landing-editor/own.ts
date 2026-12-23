@@ -1,6 +1,12 @@
 import { blockLanguage, blockNodes, editBlock, fillTokens } from './edits.js';
-import { printTemplate, type LandingNode } from './template.js';
-import type { LandingBlock, LandingEditState } from './types.js';
+import { escapeLandingHtml, printTemplate, type LandingNode } from './template.js';
+import {
+  LANDING_ENTITY_KEYS,
+  type LandingBlock,
+  type LandingEditState,
+  type LandingEntities,
+  type LandingHiddenField
+} from './types.js';
 
 /** «Знайти своє»: any words of the landing, found whole and replaced everywhere. */
 
@@ -100,4 +106,80 @@ export function replaceOwn(
       next = editBlock(next, block, blockLanguage(next, block, language), printTemplate(nodes));
   }
   return next;
+}
+
+/** The words as they are, and no part of a longer word, a number, an address or an e-mail. */
+function exactly(words: string, markup: boolean): string {
+  const body = words
+    .trim()
+    .split(/\s+/u)
+    .map(word => word.replace(/[.*+?^${}()|[\]\\/]/gu, '\\$&'))
+    .map(word => (markup ? word.replace(/&/gu, '(?:&amp;|&)') : word))
+    .join(markup ? '(?:\\s|&nbsp;|&#160;|&#xa0;)+' : '\\s+');
+  // `149` is not the price in `1 149`, `149.99` or `1,149`.
+  const before = /^\s*\p{N}/u.test(words) ? '(?<!\\p{N}[.,\\s])' : '';
+  const after = /\p{N}\s*$/u.test(words) ? '(?![.,\\s]\\p{N})' : '';
+  return `${before}(?<![\\p{L}\\p{N}@/_.])${body}${after}(?![\\p{L}\\p{N}@_]|\\.\\p{L})`;
+}
+
+function changedNames(entities: LandingEntities): { found: string; value: string }[] {
+  return LANDING_ENTITY_KEYS.flatMap(key => {
+    const { found, value } = entities[key];
+    return found?.trim() && value && found !== value ? [{ found, value }] : [];
+  });
+}
+
+/**
+ * Puts today's name and price where nobody can type: a page's card for social networks, a
+ * picture's hint, what is shown without scripts. Only the very words the landing came with give
+ * way; null while nothing is renamed. `markup` is for HTML as written, else for plain text.
+ */
+export function renameFound(
+  entities: LandingEntities,
+  markup = false
+): ((text: string) => string) | null {
+  const names = changedNames(entities).sort((a, b) => b.found.length - a.found.length);
+  if (!names.length) return null;
+  const pattern = new RegExp(
+    names.map(({ found }) => `(${exactly(found, markup)})`).join('|'),
+    'gu'
+  );
+  return text =>
+    text.replace(pattern, (whole: string, ...groups: unknown[]) => {
+      const name = names[groups.findIndex(one => one !== undefined)];
+      if (!name) return whole;
+      return markup ? escapeLandingHtml(name.value) : name.value;
+    });
+}
+
+/** `1 149`, `12 900`, `1.299,00`, `39,99`: thousands apart or together, cents after either sign. */
+const AMOUNT = String.raw`(?:[1-9]\d{0,2}(?:[\s.,'’]\d{3})+(?!\d)(?:[.,]\d{1,2}(?!\d))?|\d+(?:[.,]\d+)?)`;
+
+/** The number as a payment writes it, so that two ways to write one sum are one. */
+function amount(written: string): string {
+  const cents = /[.,](\d{1,2})$/u.exec(written);
+  const whole = written.slice(0, cents?.index ?? written.length).replace(/[\s.,'’]/gu, '');
+  return String(Number(`${whole}.${cents?.[1] ?? '0'}`));
+}
+
+/** Hidden fields that still carry an old name or price: a person has to see to these themselves. */
+export function hiddenWithOldWords(
+  entities: LandingEntities,
+  hidden: readonly LandingHiddenField[]
+): LandingHiddenField[] {
+  const rename = renameFound(entities);
+  if (!rename) return [];
+  // A sum for a payment is written without its currency.
+  const sums = new Set(
+    (['price', 'oldPrice'] as const).flatMap(key => {
+      const { found, value } = entities[key];
+      const sum = found === value ? undefined : new RegExp(AMOUNT, 'u').exec(found ?? '')?.[0];
+      return sum ? [amount(sum)] : [];
+    })
+  );
+  const alone = new RegExp(`^${AMOUNT}$`, 'u');
+  return hidden.filter(({ value }) => {
+    const bare = value.trim();
+    return (alone.test(bare) && sums.has(amount(bare))) || rename(value) !== value;
+  });
 }

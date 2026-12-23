@@ -11,7 +11,7 @@ import { workspaceAnnouncementEnabled } from './lib/feature-flags';
  *   exists for" (docs/DESIGN.md); seven of them is none of them.
  * - «Готово до роботи», six times. It was never about the tool: it printed the
  *   local app's connection state under every tile, so one fact was said six
- *   times and the only tile it did not apply to — the browser-only 2FA notebook
+ *   times and the only tile it did not apply to — the browser-only 2FA tool
  *   — said it too.
  * - A paragraph of pitch per tile. Read once, on the first day, then scrolled
  *   past forever; it made every tile 290px tall and pushed half the tools under
