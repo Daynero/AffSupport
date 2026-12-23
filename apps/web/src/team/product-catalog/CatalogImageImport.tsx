@@ -19,7 +19,7 @@ import type {
   CatalogImageLibraryEntry
 } from '@video-compressor/shared';
 import type { CatalogImageClient } from '../../api/team-catalog-images';
-import { DropZone } from '../../components/DropZone';
+import { DropZone, droppedFiles } from '../../components/DropZone';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import {
   Accordion,
@@ -40,6 +40,8 @@ import {
 } from '../../components/ui/index';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { WindowEdge } from '../../lib/window-edge';
+import { DROP_KINDS, droppedFolders, skippedMessage, sortDropped } from '../../tools/drop-kinds';
+import { PageDrop } from '../../tools/PageDrop';
 import { FolderPicker, type FolderPickerClient } from '../catalog/FolderPicker';
 import { teamErrorMessageFor } from '../errors';
 import { SettingsSection } from '../workspace/SettingsSection';
@@ -153,7 +155,10 @@ export function CatalogImageImport({
   const closeSurface = () => {
     const back = surface === 'help' && helpFromUpload;
     // What was left out belongs to that drop, not to the next time the window opens.
-    if (!back) setSkipped(null);
+    if (!back) {
+      setSkipped(null);
+      state.forgetChoiceError();
+    }
     setSurface(back ? 'upload' : null);
   };
   const [bulkConfirm, setBulkConfirm] = useState<{
@@ -299,6 +304,10 @@ export function CatalogImageImport({
   const currentInput = state.job?.id === state.inputDelivery.jobId;
   const transferring =
     currentInput && state.busy && !jobDone && state.inputDelivery.phase === 'uploading';
+  const sentShare =
+    transferring && state.totalBytes > 0
+      ? (state.uploadedBytes / state.totalBytes) * 100
+      : undefined;
   const inputDelivered = currentInput && state.inputDelivery.phase === 'delivered';
   const statusJob =
     preparing || (state.inputDelivery.phase === 'attention' && !state.inputDelivery.jobId)
@@ -394,6 +403,19 @@ export function CatalogImageImport({
     state.queueFiles(files);
     setSurface('upload');
   };
+  /** Files let go over a screen that already has pictures: the same way in as the zone. */
+  const takeDropped = (data: DataTransfer) => {
+    const kind = DROP_KINDS.catalogImages;
+    const fit = sortDropped(kind, droppedFiles(data.files), droppedFolders(data));
+    if (!fit.any) return false;
+    queue(fit.files);
+    if (fit.skipped) setSkipped(skippedMessage(kind, fit.skipped, t));
+    return true;
+  };
+  /** Chosen and not sent yet: kept when its window closes, so the screen has to say so. */
+  const chosen = state.folder !== null || state.files.length > 0;
+  /** What the server has not been given yet lives in this page alone. */
+  const delivering = preparing || transferring;
   /** The one zone of the product: the empty screen's own, and the window's. */
   const intake = (spacious: boolean) => (
     <DropZone
@@ -408,7 +430,10 @@ export function CatalogImageImport({
       addDroppedFiles={queue}
       onSkipped={setSkipped}
       secondaryAction={
-        folderClient && { label: t(chooseFolder), run: () => setPickingFolder(true) }
+        // A folder goes instead of files: with files chosen it would take them away.
+        folderClient && state.files.length === 0
+          ? { label: t(chooseFolder), run: () => setPickingFolder(true) }
+          : undefined
       }
       t={t}
     />
@@ -418,7 +443,7 @@ export function CatalogImageImport({
       <>
         <Button
           variant="ghost"
-          className="catalog-image-help-link"
+          className="catalog-image-footer-aside"
           onClick={() => {
             setHelpFromUpload(true);
             setSurface('help');
@@ -470,7 +495,13 @@ export function CatalogImageImport({
         statusJob.counts.failed + statusJob.counts.expired > 0) ? (
       <>
         {!jobDone && (
-          <Button type="button" variant="secondary" onClick={() => void state.cancel()}>
+          // Aside and quiet: it stands in the window where «Upload» has just been pressed.
+          <Button
+            type="button"
+            variant="ghost"
+            className="catalog-image-footer-aside"
+            onClick={() => void state.cancel()}
+          >
             {t('catalogImagesCancel')}
           </Button>
         )}
@@ -495,8 +526,13 @@ export function CatalogImageImport({
             )}
           </Button>
         )}
+        {jobDone && enabled && !state.busy && (
+          <Button variant="secondary" onClick={() => setSurface('upload')}>
+            {t('catalogImagesAdd')}
+          </Button>
+        )}
       </>
-    ) : surface === 'status' && jobDone && enabled ? (
+    ) : surface === 'status' && statusJob && jobDone && enabled && !state.busy ? (
       <Button variant="secondary" onClick={() => setSurface('upload')}>
         {t('catalogImagesAdd')}
       </Button>
@@ -534,7 +570,7 @@ export function CatalogImageImport({
             <div className="catalog-image-actions">
               {manages && (
                 <Button
-                  variant="secondary"
+                  variant={storageFull ? 'primary' : 'secondary'}
                   aria-label={t('catalogImagesManage')}
                   onClick={openStorage}
                 >
@@ -544,7 +580,7 @@ export function CatalogImageImport({
               {/* An empty screen is itself the way in: one main action, not two. */}
               {enabled && !invites && (
                 <Button
-                  variant="primary"
+                  variant={storageFull ? 'secondary' : 'primary'}
                   disabled={state.busy}
                   onClick={() => setSurface('upload')}
                 >
@@ -634,7 +670,7 @@ export function CatalogImageImport({
               </Button>
             </div>
           )}
-          {state.storageError !== null && (
+          {state.storageError !== null && state.storageError !== state.readError && (
             <div className="catalog-image-status" role="alert">
               <span>
                 {t(state.storage ? 'catalogImagesStorageStale' : 'catalogImagesStorageUnavailable')}
@@ -644,7 +680,7 @@ export function CatalogImageImport({
               </Button>
             </div>
           )}
-          {state.libraryError !== null && (
+          {state.libraryError !== null && state.libraryError !== state.readError && (
             <div className="catalog-image-status" role="alert">
               <span>{t('catalogImagesLibraryUnavailable')}</span>
               <Button variant="ghost" onClick={openStorage}>
@@ -717,7 +753,36 @@ export function CatalogImageImport({
                 </Button>
               </div>
             ))}
-          {state.job && (
+          {chosen && !state.busy && surface === null && (
+            <div className="catalog-image-status" role="status">
+              <span>
+                {state.folder
+                  ? t('catalogImagesSelectedFolder', { name: state.folder.name })
+                  : t('catalogImagesChosen', { count: state.files.length })}
+              </span>
+              <Button variant="secondary" onClick={() => setSurface('upload')}>
+                {t('jobResume')}
+              </Button>
+            </div>
+          )}
+          {delivering && (
+            <div className="catalog-image-status">
+              <span role="status">
+                {t(preparing ? 'catalogImagesStageCollecting' : 'catalogImagesUploadingFiles')} ·{' '}
+                {t('catalogImagesKeepOpen')}
+              </span>
+              <Button variant="ghost" onClick={() => setSurface('status')}>
+                {t('catalogImagesDetails')}
+              </Button>
+              <Progress
+                size="sm"
+                className="catalog-image-status-progress"
+                label={t('catalogImagesUploadingFiles')}
+                value={sentShare}
+              />
+            </div>
+          )}
+          {state.job && !delivering && (
             <div className="catalog-image-status" role="status">
               <span>
                 {t(stageKeys[state.job.state])} · {state.job.counts.ready + state.job.counts.reused}
@@ -831,6 +896,10 @@ export function CatalogImageImport({
         acceptedFileTypes={['.png', '.jpg', '.jpeg', '.webp']}
         onSelect={queue}
       />
+      {/* The empty screen has the zone itself; with pictures on it the page still takes files. */}
+      {enabled && !invites && (
+        <PageDrop tool="catalogImages" disabled={state.busy} take={takeDropped} />
+      )}
       {/* One window for everything about the pictures: it keeps its size and its place, and only
           what is inside it changes. */}
       {surface !== null && (
@@ -840,7 +909,10 @@ export function CatalogImageImport({
           className="catalog-image-window"
           title={t(surfaceTitles[surface])}
           knowledgePlace={surface === 'upload' ? 'catalog-images' : undefined}
-          initialFocus={surface === 'upload' ? '.catalog-image-send, .drop-zone button' : undefined}
+          initialFocus={
+            surface !== 'upload' ? undefined : chosen ? '.catalog-image-send' : '.drop-zone button'
+          }
+          closeOnBackdrop={!delivering && !(surface === 'upload' && chosen)}
           onClose={closeSurface}
           headerAction={
             <div className="catalog-image-window-actions">
@@ -908,6 +980,19 @@ export function CatalogImageImport({
                   <p className="catalog-image-folder">
                     <Folder size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
                     {t('catalogImagesSelectedFolder', { name: state.folder.name })}
+                    <IconButton
+                      size="sm"
+                      variant="ghost"
+                      title=""
+                      label={t('productCatalogImagesRemove', { name: state.folder.name })}
+                      disabled={state.busy}
+                      onClick={() => {
+                        windowBody.current?.focus({ preventScroll: true });
+                        state.clearFolder();
+                      }}
+                    >
+                      <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                    </IconButton>
                   </p>
                 )}
               </>
@@ -941,9 +1026,7 @@ export function CatalogImageImport({
                         preparing
                           ? undefined
                           : transferring
-                            ? state.totalBytes > 0
-                              ? (state.uploadedBytes / state.totalBytes) * 100
-                              : undefined
+                            ? sentShare
                             : statusJob && statusJob.counts.total > 0
                               ? (ready / statusJob.counts.total) * 100
                               : undefined
@@ -953,7 +1036,8 @@ export function CatalogImageImport({
                   )}
                   {transferring && (
                     <>
-                      <p>
+                      {/* It changes with every piece sent: seen, not read out each time. */}
+                      <p aria-live="off">
                         {t('catalogImagesTransferSize', {
                           loaded: sizeLabel(state.uploadedBytes),
                           total: sizeLabel(state.totalBytes)
@@ -1076,20 +1160,18 @@ export function CatalogImageImport({
                                     </li>
                                   ))}
                                 </ul>
-                                {shownEntries < statusJob.entries.length && (
+                                {(shownEntries < statusJob.entries.length || statusJob.hasMore) && (
                                   <Button
                                     type="button"
                                     variant="link"
-                                    onClick={() => setShownEntries(count => count + 50)}
-                                  >
-                                    {t('catalogImagesShowMore')}
-                                  </Button>
-                                )}
-                                {statusJob.hasMore && (
-                                  <Button
-                                    type="button"
-                                    variant="link"
-                                    onClick={() => void state.moreEntries()}
+                                    onClick={() => {
+                                      setShownEntries(count => count + 50);
+                                      if (
+                                        statusJob.hasMore &&
+                                        shownEntries + 50 > statusJob.entries.length
+                                      )
+                                        void state.moreEntries();
+                                    }}
                                   >
                                     {t('catalogImagesShowMore')}
                                   </Button>
@@ -1247,7 +1329,7 @@ export function CatalogImageImport({
                       <p role="status">{t('catalogImagesLoading')}</p>
                     )}
                     {state.library?.items.length === 0 && <p>{t('catalogImagesLibraryEmpty')}</p>}
-                    {state.library && (
+                    {state.library && state.library.items.length > 0 && (
                       <>
                         {state.libraryLoading ? (
                           <p role="status">
@@ -1638,9 +1720,13 @@ export function CatalogImageImport({
                 loading={state.busy}
                 onClick={async () => {
                   const action = bulkConfirm;
-                  await state.batchChangePictures(action.entries, action.kind);
+                  const result = await state.batchChangePictures(action.entries, action.kind);
                   setBulkConfirm(null);
-                  setSelected(new Set());
+                  // Stopped half way: what was not done stays chosen, to be tried again.
+                  const accepted = result?.accepted ?? 0;
+                  if (accepted === action.entries.length) return setSelected(new Set());
+                  const done = new Set(action.entries.slice(0, accepted).map(entry => entry.id));
+                  setSelected(previous => new Set([...previous].filter(id => !done.has(id))));
                 }}
               >
                 {t(

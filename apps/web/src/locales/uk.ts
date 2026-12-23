@@ -379,6 +379,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesFileDetails: 'Деталі файлів',
   catalogImagesSelectedFolder: 'Обрана папка: {name}',
   catalogImagesQueued: 'У черзі: {count}',
+  catalogImagesChosen: 'Вибрано зображень: {count}',
   catalogImagesShowMore: 'Показати ще',
   catalogImagesHelpClothing:
     'Використовуйте одяг на білому тлі: назви, описи й категорії товарів у Soty підготовлені саме для одягу. Правильно названі картинки поєднуються з товарами за типом і кольором.',

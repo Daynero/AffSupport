@@ -78,6 +78,18 @@ export function PickedPictures({
       if (!stay.has(tile.dataset.picked ?? '')) leaveCopy(tile, 'is-leaving');
     });
   };
+  /** The pressed button leaves with its picture: the focus goes on to the one beside it. */
+  const remove = (key: string) => {
+    const at = drawn.findIndex(item => item.key === key);
+    const beside = (drawn[at + 1] ?? drawn[at - 1])?.key;
+    const next =
+      beside &&
+      Array.from(page.current?.querySelectorAll<HTMLElement>(TILE) ?? [])
+        .find(tile => tile.dataset.picked === beside)
+        ?.querySelector<HTMLElement>('button');
+    (next || page.current)?.focus({ preventScroll: true });
+    onRemove?.(key);
+  };
   return (
     <>
       <BeforeChange of={of} run={letGo} />
@@ -114,7 +126,7 @@ export function PickedPictures({
                   title=""
                   label={t('productCatalogImagesRemove', { name: file.name })}
                   disabled={busy}
-                  onClick={() => onRemove(key)}
+                  onClick={() => remove(key)}
                 >
                   <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
                 </IconButton>

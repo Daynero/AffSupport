@@ -73,6 +73,9 @@
   flex: 1;
   min-width: min(100%, 160px);
 }
+.catalog-image-status > .catalog-image-status-progress {
+  flex-basis: 100%;
+}
 .catalog-image-dialog {
   display: flex;
   flex-direction: column;
@@ -411,7 +414,7 @@
   align-items: center;
   min-height: var(--control-height-md);
 }
-.catalog-image-help-link {
+.catalog-image-footer-aside {
   margin-right: auto;
 }
 /* On a phone the two do not fit one line: the step takes its own, the hint stands under it. */

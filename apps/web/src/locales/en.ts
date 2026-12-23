@@ -384,6 +384,7 @@ export const en = {
   catalogImagesFileDetails: 'File details',
   catalogImagesSelectedFolder: 'Selected folder: {name}',
   catalogImagesQueued: 'Queued: {count}',
+  catalogImagesChosen: 'Images chosen: {count}',
   catalogImagesShowMore: 'Show more',
   catalogImagesHelpClothing:
     'Use clothing on a white background: Soty’s product names, descriptions and categories are prepared for clothing. Correctly named pictures are matched to products by garment and color.',

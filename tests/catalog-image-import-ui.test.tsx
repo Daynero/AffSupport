@@ -701,14 +701,14 @@ describe('catalog image import', () => {
       .mockRejectedValue(new TeamApiError('IMAGE_PROVIDER_UNAVAILABLE', true));
     mount(client);
     await openSurface('Picture storage');
-    expect(await screen.findByText('25 MB used · 75 MB free · 100 MB total')).toBeTruthy();
+    expect((await screen.findAllByText('25 MB of 100 MB used')).length).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
     expect(
       await within(screen.getByRole('dialog', { name: 'Picture storage' })).findByText(
         /displayed balance is from the last successful check/u
       )
     ).toBeTruthy();
-    expect(screen.getByText('25 MB used · 75 MB free · 100 MB total')).toBeTruthy();
+    expect(screen.getAllByText('25 MB of 100 MB used').length).toBeTruthy();
     expect(screen.queryByText(/^0 B used/u)).toBeNull();
   });
   it('shows uncertain cleanup without offering another delete request', async () => {
@@ -766,7 +766,7 @@ describe('catalog image import', () => {
     });
     mount(client);
     await openSurface('Picture storage');
-    expect(await screen.findByText('0 B used · 100 MB free · 100 MB total')).toBeTruthy();
+    expect((await screen.findAllByText('0 B of 100 MB used')).length).toBeTruthy();
     expect(client.readStorage).toHaveBeenCalledWith(TEAM);
     expect(client.readLibrary).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Manage stored pictures' })).toBeNull();
@@ -849,9 +849,9 @@ describe('catalog image import', () => {
       )
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Delete stored picture' })).toBeNull();
-    expect(screen.getByText('100 MB used · 0 B free · 100 MB total')).toBeTruthy();
+    expect(screen.getAllByText('100 MB of 100 MB used').length).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
-    expect(await screen.findByText('99 MB used · 1 MB free · 100 MB total')).toBeTruthy();
+    expect((await screen.findAllByText('99 MB of 100 MB used')).length).toBeTruthy();
     expect(screen.queryByText(/Storage is full\./u)).toBeNull();
     closeSurface();
     await openUpload();
@@ -1449,7 +1449,8 @@ describe('catalog image import', () => {
     expect(transfer.upload).toHaveBeenCalledTimes(1);
     closeSurface();
     await openStatus();
-    expect(screen.getAllByText(/Random selection/).length).toBeGreaterThan(0);
+    // The same picture, not a line with its name: it is here from the choice to the end.
+    expect(screen.getByTitle('IMG_2031.png')).toBeTruthy();
   });
 
   it('discovers a pending import after reload without a local job ID', async () => {
@@ -1561,7 +1562,7 @@ it('manages 400 images with full search, selection of all found and cancellable 
   expect(manager.getByText('400 selected · 400 KB')).toBeTruthy();
   expect(all().checked).toBe(true);
   // One taken out: the rest stay chosen, on every page.
-  fireEvent.click(manager.getAllByRole('checkbox', { name: /^Select Random/ })[0]!);
+  fireEvent.click(manager.getAllByRole('checkbox', { name: /^Select Hoodie/ })[1]!);
   expect(all().checked).toBe(false);
   fireEvent.click(manager.getByRole('button', { name: 'Next page' }));
   expect(manager.getByText('399 selected · 399 KB')).toBeTruthy();
@@ -1625,6 +1626,8 @@ it('stops a sequential batch after an unconfirmed deletion and retains charged s
   ).toBeTruthy();
   expect(manager.getByText(/Stopped at the first unconfirmed result/)).toBeTruthy();
   expect(client.revoke).not.toHaveBeenCalledWith(entries[2]!.publicationId, expect.anything());
+  // What was not done stays chosen, to be tried again.
+  expect(await manager.findByText('2 selected · 2 KB')).toBeTruthy();
   await waitFor(() => expect(client.readStorage).toHaveBeenCalledTimes(2));
   expect(manager.getByText('3 KB of 100 MB used')).toBeTruthy();
   expect(manager.getByText('3 of 500 images')).toBeTruthy();
@@ -1749,4 +1752,153 @@ it('delivers a visible diagnostic receipt for every accepted batch item after Re
     expect(new Set(events.map(event => event.properties.flow_id)).size).toBe(1);
   }
   expect(JSON.stringify(observed)).not.toMatch(/media\.example|hoodie|https:/);
+});
+
+describe('what a person has chosen or is sending is not lost', () => {
+  const picture = (name = 'IMG_2031.png', body = 'abc') =>
+    new File([body], name, { type: 'image/png' });
+  const drop = (target: Element | Window, ...files: File[]) =>
+    fireEvent.drop(target, { dataTransfer: { types: ['Files'], files } });
+  const kept = () => ({
+    items: [
+      {
+        id: 'ready-picture',
+        publicationId: 'ready-publication',
+        publicUrl: 'https://media.example/picture.png',
+        classification: classifyCatalogImageName('IMG_1.png'),
+        revision: 1
+      }
+    ],
+    total: 1,
+    revision: 1,
+    hasMore: false,
+    nextCursor: null
+  });
+  const withPictures = () => {
+    const client = fixture();
+    vi.mocked(client.dictionary).mockResolvedValue(kept());
+    vi.mocked(client.inventory).mockResolvedValue({
+      revision: 1,
+      pairs: [],
+      unclassified: 1,
+      total: 1
+    });
+    return client;
+  };
+
+  it('takes files let go over a screen that already has pictures', async () => {
+    const client = withPictures();
+    mount(client);
+    await screen.findByRole('button', { name: /^Image actions:/ });
+    await screen.findByRole('button', { name: 'Add images' });
+    drop(window, picture());
+    expect(await queued(1)).toBeTruthy();
+    expect(client.beginImport).not.toHaveBeenCalled();
+  });
+
+  it('says on the screen that the choice is waiting, and goes back to it', async () => {
+    mount(withPictures());
+    await openUpload();
+    drop(screen.getByRole('button', { name: ZONE }), picture(), picture('IMG_2.png'));
+    await queued(2);
+    closeSurface();
+    const waiting = (await screen.findByText('Images chosen: 2')).parentElement!;
+    fireEvent.click(within(waiting).getByRole('button'));
+    expect(await queued(2)).toBeTruthy();
+  });
+
+  it('does not offer a folder over chosen files, and lets a chosen folder go', async () => {
+    const folderClient: FolderPickerClient = {
+      listMaterials: vi.fn(async (_team, parent) =>
+        parent === null
+          ? [
+              {
+                id: '22000000-0000-4000-8000-0000000000bb',
+                teamId: TEAM,
+                providerId: 'drive-folder',
+                name: 'Clothing',
+                kind: 'folder' as const,
+                category: null
+              }
+            ]
+          : []
+      )
+    };
+    mount(withPictures(), { folderClient });
+    await openUpload();
+    const choose = { name: 'Choose a Google Drive folder' };
+    fireEvent.click(await screen.findByRole('button', choose));
+    fireEvent.click(await screen.findByRole('button', { name: 'Clothing' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Select “Clothing”' }));
+    await screen.findByText('Selected folder: Clothing');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Clothing from the pictures' }));
+    expect(screen.queryByText('Selected folder: Clothing')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Upload' })).toBeNull();
+    drop(screen.getByRole('button', { name: ZONE }), picture());
+    await queued(1);
+    expect(screen.queryByRole('button', choose)).toBeNull();
+  });
+
+  it('says to keep Soty open while files are still leaving, with the window closed', async () => {
+    const client = withPictures();
+    let finish!: () => void;
+    transfer.upload.mockImplementationOnce(() => new Promise<void>(resolve => (finish = resolve)));
+    mount(client);
+    await openUpload();
+    drop(screen.getByRole('button', { name: ZONE }), picture());
+    fireEvent.click(await screen.findByRole('button', { name: 'Upload' }));
+    await waitFor(() => expect(transfer.upload).toHaveBeenCalledTimes(1));
+    closeSurface();
+    expect(await screen.findByText(/^Uploading files · Keep Soty open/)).toBeTruthy();
+    expect(screen.queryByText(/^File list ready · /)).toBeNull();
+    await act(async () => finish());
+    await waitFor(() => expect(screen.queryByText(/Keep Soty open/)).toBeNull());
+  });
+
+  it('offers nothing in the place of «Upload» while a second import is being prepared', async () => {
+    const client = withPictures();
+    const previous = { ...job('completed'), id: 'previous-job' };
+    vi.mocked(client.listImports).mockResolvedValue({
+      items: [previous],
+      hasMore: false,
+      nextCursor: null
+    });
+    vi.mocked(client.getImport).mockResolvedValue(previous);
+    vi.mocked(client.beginImport).mockImplementationOnce(() => new Promise(() => {}));
+    mount(client);
+    await openUpload();
+    drop(screen.getByRole('button', { name: ZONE }), picture());
+    fireEvent.click(await screen.findByRole('button', { name: 'Upload' }));
+    const progress = await screen.findByRole('dialog', { name: 'Picture upload status' });
+    expect(within(progress).queryByRole('button', { name: 'Add images' })).toBeNull();
+  });
+
+  it('cancels a transfer with the current revision, not the one it was drawn from', async () => {
+    const client = withPictures();
+    let finish!: () => void;
+    transfer.upload.mockImplementationOnce(() => new Promise<void>(resolve => (finish = resolve)));
+    mount(client);
+    await openUpload();
+    drop(screen.getByRole('button', { name: ZONE }), picture());
+    fireEvent.click(await screen.findByRole('button', { name: 'Upload' }));
+    await waitFor(() => expect(transfer.upload).toHaveBeenCalledTimes(1));
+    vi.mocked(client.getImport).mockResolvedValue({ ...job('running'), revision: 7 });
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel upload' }));
+    await waitFor(() =>
+      expect(client.cancel).toHaveBeenCalledWith('job', {
+        revision: 7,
+        idempotencyKey: expect.any(String)
+      })
+    );
+    await act(async () => finish());
+  });
+
+  it('does not leave a refused choice on the screen once its window is closed', async () => {
+    mount(withPictures());
+    await openUpload();
+    drop(screen.getByRole('button', { name: ZONE }), picture('IMG_1.png', ''));
+    await waitFor(() => expect(alerts().length).toBeGreaterThan(0));
+    closeSurface();
+    await waitFor(() => expect(alerts()).toHaveLength(0));
+  });
 });

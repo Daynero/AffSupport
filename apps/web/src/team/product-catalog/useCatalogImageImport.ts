@@ -217,6 +217,7 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
   const actionKeys = useRef(new Map<string, string>());
   const observedFlows = useRef(new Map<string, string>());
   const inputFailureJob = useRef<string | null>(null);
+  const choiceError = useRef<TeamApiError | null>(null);
   const actionKey = (key: string) => {
     const existing = actionKeys.current.get(key);
     if (existing) return existing;
@@ -229,7 +230,12 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
       if (next.teamId !== teamId) throw new TeamApiError('INVALID_RESPONSE', false);
       selected.current = next.id;
       setJob(previous =>
-        previous?.id === next.id && previous.revision > next.revision ? previous : next
+        previous?.id === next.id &&
+        (previous.revision > next.revision ||
+          // The same reading, only its first page: the pages already read stay.
+          (previous.revision === next.revision && previous.entries.length > next.entries.length))
+          ? previous
+          : next
       );
       // An authoritative successful terminal supersedes a lost upload reply.
       // Partial progress alone cannot establish delivery of the remaining files.
@@ -287,7 +293,21 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
         setStorageError(null);
       } else setStorageError(usage.reason);
       if (archived.status === 'fulfilled') {
-        setLibrary(archived.value);
+        const first = archived.value;
+        // The first page renews what it holds: the rest of the same library stays read, and
+        // with it what a person has selected there.
+        setLibrary(previous => {
+          if (
+            !first ||
+            !previous ||
+            previous.revision !== first.revision ||
+            previous.total !== first.total ||
+            previous.items.length <= first.items.length
+          )
+            return first;
+          const fresh = new Map(first.items.map(item => [item.id, item]));
+          return { ...previous, items: previous.items.map(item => fresh.get(item.id) ?? item) };
+        });
         setLibraryError(null);
       } else setLibraryError(archived.reason);
       const id =
@@ -414,6 +434,13 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
     );
   }, [job]);
 
+  /** A refusal of the choice itself: it is said beside the choice and leaves with its window. */
+  const refuseChoice = (code: ConstructorParameters<typeof TeamApiError>[0]) => {
+    choiceError.current = new TeamApiError(code, false);
+    setError(choiceError.current);
+  };
+  const forgetChoiceError = () =>
+    setError((previous: unknown) => (previous === choiceError.current ? null : previous));
   const queueFiles = (incoming: readonly File[]) => {
     if (busy || incoming.length === 0) return;
     const all = [...files, ...incoming.map(file => ({ key: crypto.randomUUID(), file }))];
@@ -421,15 +448,15 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
       all.length > CATALOG_IMAGE_LIMITS.maxFiles ||
       all.reduce((sum, item) => sum + item.file.size, 0) > CATALOG_IMAGE_LIMITS.maxJobBytes
     ) {
-      setError(new TeamApiError('IMAGE_QUOTA_EXCEEDED', false));
+      refuseChoice('IMAGE_QUOTA_EXCEEDED');
       return;
     }
     if (incoming.some(file => file.size === 0 || file.size > CATALOG_IMAGE_LIMITS.maxBytes)) {
-      setError(new TeamApiError('IMAGE_TOO_LARGE', false));
+      refuseChoice('IMAGE_TOO_LARGE');
       return;
     }
     if (incoming.some(file => !/\.(?:png|jpe?g|webp)$/iu.test(file.name))) {
-      setError(new TeamApiError('IMAGE_UNSUPPORTED_FORMAT', false));
+      refuseChoice('IMAGE_UNSUPPORTED_FORMAT');
       return;
     }
     setFolder(null);
@@ -451,6 +478,12 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
     inputFailureJob.current = null;
     setInputDelivery({ phase: 'idle', jobId: null });
     setError(null);
+    intent.current = crypto.randomUUID();
+  };
+
+  const clearFolder = () => {
+    if (busy) return;
+    setFolder(null);
     intent.current = crypto.randomUUID();
   };
 
@@ -685,11 +718,15 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
     if (!job || (busy && kind !== 'cancel')) return;
     const generation = active.current;
     try {
+      // Every delivered file moves the revision on: a cancel in the middle of a transfer needs
+      // the current one, not the one the screen was drawn from.
+      const current = kind === 'cancel' && busy ? await client.getImport(job.id) : job;
+      if (generation !== active.current) return;
       const snapshot =
         kind === 'cancel'
           ? await client.cancel(job.id, {
-              revision: job.revision,
-              idempotencyKey: actionKey(`cancel:${job.id}:${job.revision}`)
+              revision: current.revision,
+              idempotencyKey: actionKey(`cancel:${job.id}:${current.revision}`)
             })
           : await client.retry(job.id, {
               idempotencyKey: actionKey(`retry:${job.id}:${job.revision}`)
@@ -1000,6 +1037,8 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
     queueFiles,
     removeFile,
     chooseFolder,
+    clearFolder,
+    forgetChoiceError,
     start,
     refresh,
     selectJob,
