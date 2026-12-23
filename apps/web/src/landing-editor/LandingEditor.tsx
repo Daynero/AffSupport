@@ -36,6 +36,7 @@ import { useOptionalToasts } from '../components/toast';
 import { ReconnectAction } from '../components/ReconnectAction';
 import { Alert, Button, ConfirmDialog } from '../components/ui/index';
 import type { TranslationKey } from '../i18n';
+import { repaint } from '../lib/repaint';
 import {
   closeProject,
   downloadMedia,
@@ -130,6 +131,8 @@ export function LandingEditor({
   const finishTyping = useCallback(async () => stage.current?.finish(), []);
   const pages = usePages(view.pages[0]?.path ?? '', finishTyping);
   const { page } = pages;
+  /** The last page that was painted: it stays in sight while the next one opens. */
+  const [painted, setPainted] = useState(page);
   const sitePages = useMemo(
     () => pagesNow(state, view.pages, view.blocks, language),
     [state, view.pages, view.blocks, language]
@@ -397,7 +400,7 @@ export function LandingEditor({
         language={language}
         onLanguage={setChosen}
         device={device}
-        onDevice={setDevice}
+        onDevice={next => repaint(() => setDevice(next))}
         outline={outline}
         onOutline={() => setOutline(before => !before)}
         canUndo={project.canUndo || ai.run !== null || busyMedia.size > 0}
@@ -484,6 +487,7 @@ export function LandingEditor({
               <Preview
                 key={`${path} ${previewUrl} ${reloads}`}
                 active={path === page}
+                behind={path === painted && path !== page}
                 control={path === page ? stage : null}
                 content={content}
                 site={{ ...view, pages: sitePages }}
@@ -495,6 +499,7 @@ export function LandingEditor({
                 target={path === page ? pages.target : null}
                 onTarget={pages.reached}
                 onReady={measure}
+                onShown={() => setPainted(path)}
                 onReopen={reopen}
                 onEditing={setEditing}
                 onEdit={(blockId, text, typedIn, group) => {

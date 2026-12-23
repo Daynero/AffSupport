@@ -66,7 +66,10 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     '.soty-hl-person soty-hit[data-h=person]{background:rgb(168 85 247 / .3)}',
     '.soty-hl-product soty-hit[data-h=product]{background:rgb(20 184 166 / .3)}',
     '.soty-hl-price soty-hit[data-h=price],.soty-hl-oldPrice soty-hit[data-h=oldPrice]{background:rgb(234 179 8 / .35)}',
-    '.soty-hl-own soty-hit[data-h=own]{background:rgb(236 72 153 / .3)}'
+    '.soty-hl-own soty-hit[data-h=own]{background:rgb(236 72 153 / .3)}',
+    '::view-transition{pointer-events:none}',
+    '::view-transition-old(root),::view-transition-new(root){animation-duration:.22s}',
+    '@media (prefers-reduced-motion:reduce){::view-transition-old(root),::view-transition-new(root){animation:none}}'
   ].join('\n');
 
   const blocks = new Map();
@@ -362,6 +365,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
   addEventListener('click', event => {
     const at = target(event);
     if (!event.isTrusted || !at) return;
+    flush();
     const link = event.metaKey || event.ctrlKey ? linkAt(at) : null;
     if (link) {
       event.preventDefault();
@@ -447,12 +451,34 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     try { work(); } finally { watch.takeRecords(); applying = false; }
   };
 
+  /** Another language or other marks dissolve into place. What comes next never waits for that. */
+  let pending = null;
+  const flush = () => {
+    const work = pending;
+    pending = null;
+    work?.();
+  };
+  const dissolve = work => {
+    try {
+      if (document.startViewTransition && !document.hidden &&
+          !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        pending = work;
+        document.startViewTransition(flush).ready.catch(() => {});
+        return;
+      }
+    } catch {}
+    pending = null;
+    work();
+  };
+  let language = null;
+
   const modes = ['person', 'product', 'price', 'oldPrice', 'own'];
   addEventListener('message', event => {
     const message = event.data;
     if (event.source !== host || !message || message.v !== V || message.channel !== channel) return;
     event.stopImmediatePropagation();
-    if (message.type === 'render') quietly(() => {
+    flush();
+    const render = () => quietly(() => {
       settle();
       document.documentElement.lang = message.language;
       sizes.textContent = message.css;
@@ -460,11 +486,20 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       for (const [id, change] of Object.entries(message.media)) swap(id, change);
       queue();
     });
-    else if (message.type === 'scale') quietly(() => scale(message.mediaId, message.scale));
+    if (message.type === 'render') {
+      const other = language !== null && language !== message.language;
+      language = message.language;
+      if (other) dissolve(render);
+      else render();
+    } else if (message.type === 'scale') quietly(() => scale(message.mediaId, message.scale));
     else if (message.type === 'mode') {
-      const list = document.documentElement.classList;
-      list.toggle('soty-outline', Boolean(message.outline));
-      for (const mode of modes) list.toggle('soty-hl-' + mode, message.highlight.includes(mode));
+      const mark = () => {
+        const list = document.documentElement.classList;
+        list.toggle('soty-outline', Boolean(message.outline));
+        for (const mode of modes) list.toggle('soty-hl-' + mode, message.highlight.includes(mode));
+      };
+      if (language === null) mark();
+      else dissolve(mark);
     } else if (message.type === 'scrollTo') {
       const node = find('data-soty-id', message.id) || find('data-soty-media', message.id) || find('data-soty-bg', message.id);
       node?.scrollIntoView({ block: 'center', behavior: 'smooth' });

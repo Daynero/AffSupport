@@ -30,7 +30,7 @@ import {
   type MenuEntry
 } from '../components/ui/index';
 import { isAnalyzed, landingLanguages, useWords } from './language';
-import type { Device } from './Preview';
+import { fadeAway, type Device } from './Preview';
 import { analyzePrice, translatePrice, type LandingAi } from './useLandingAi';
 import type { ProjectHandle } from './useProject';
 
@@ -149,18 +149,6 @@ export function TopBar({
         options={languages.map(code => ({ value: code, label: languageName(code) }))}
         onChange={onLanguage}
       />
-      {ai.offered && left !== null && !run && (
-        <Button
-          size="sm"
-          variant="soft"
-          leading={<Languages {...ICON} />}
-          disabled={ai.missing(left) > 0}
-          title={ai.missing(left) > 0 ? t('studioShort', { count: ai.missing(left) }) : undefined}
-          onClick={() => ai.translate(language)}
-        >
-          {`${t('landingEditorTranslateRest')} · ${price(left)}`}
-        </Button>
-      )}
       {ai.offered && (
         <>
           <span ref={anchor}>
@@ -189,6 +177,21 @@ export function TopBar({
             items={open ? items() : []}
           />
         </>
+      )}
+      {/* After the menu, so its coming and going moves nothing. */}
+      {ai.offered && left !== null && !run && (
+        <span className="landing-editor-rest" ref={fadeAway}>
+          <Button
+            size="sm"
+            variant="soft"
+            leading={<Languages {...ICON} />}
+            disabled={ai.missing(left) > 0}
+            title={ai.missing(left) > 0 ? t('studioShort', { count: ai.missing(left) }) : undefined}
+            onClick={() => ai.translate(language)}
+          >
+            {`${t('landingEditorTranslateRest')} · ${price(left)}`}
+          </Button>
+        </span>
       )}
       <span className="landing-editor-spacer" />
       <Button

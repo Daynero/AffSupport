@@ -13,6 +13,7 @@ import { Button, EmptyState, RouteSkeleton } from '../components/ui/index';
 import { useI18n } from '../i18n';
 import { usePageEntrance } from '../lib/navigation';
 import { canInstallAgentHere } from '../lib/platform';
+import { repaint } from '../lib/repaint';
 import { openRecent } from './api';
 import { LandingEditor } from './LandingEditor';
 import { failureKey } from './messages';
@@ -93,10 +94,11 @@ function Workspace({
   const toasts = useOptionalToasts();
   const [view, setView] = useState<LandingProjectView | null>(null);
   const [opened, setOpened] = useState(0);
-  const show = (next: LandingProjectView | null) => {
-    setView(next);
-    setOpened(count => count + 1);
-  };
+  const show = (next: LandingProjectView | null) =>
+    repaint(() => {
+      setView(next);
+      setOpened(count => count + 1);
+    });
   if (!view && outdated) return <NoAgent outdated />;
   if (!view) return <StartScreen flow={flow} connected={connected} onOpen={show} />;
   return (
