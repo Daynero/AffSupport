@@ -1,13 +1,15 @@
 import { constants } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { access, copyFile, link, lstat, mkdir, realpath, rename, unlink } from 'node:fs/promises';
+import { access, copyFile, link, lstat, mkdir, realpath, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
-import type { TeamTransferGrant } from '@video-compressor/shared';
+import { PROCESS_INTERRUPTED, type TeamTransferGrant } from '@video-compressor/shared';
 import { selectOutputFolder } from '../files/picker.js';
+import { REMOVE_WITH_RETRIES } from '../files/replace-file.js';
 import { MetadataStripError, stripMetadataInPlace } from '../files/strip-metadata.js';
 import { sanitizeFileName, showInFileManager } from '../platform/platform.js';
 import type { TeamOperationEvents } from './events.js';
 import type { TeamProcessDelegate } from './process.js';
+import { fileIdentity, type RunJournal, type SavingFile } from './run-journal.js';
 import { discoveryDescribesSource } from './source-integrity.js';
 import type { DownloadedTeamSource, TeamSourceDownloadRequest } from './transfer.js';
 
@@ -62,6 +64,8 @@ export interface TeamAgentDownloadRequest {
    * reveal brings the file manager to the front over whatever the person went back to.
    */
   reveal?: boolean;
+  /** See `TeamAgentProcessRequest.retryOf`. */
+  retryOf?: string | null;
 }
 
 export interface TeamDownloadTransfer {
@@ -93,6 +97,16 @@ export interface TeamDownloadBridgeOptions {
   onFailureStage?: (stage: TeamDownloadFailureStage) => void;
   /** 073: how a saved file is cleaned; a test substitutes it. */
   stripMetadata?: (file: string, signal: AbortSignal) => Promise<unknown>;
+  /** As in `TeamProcessBridgeOptions`. */
+  ending?: () => boolean;
+  journal?: RunJournal;
+}
+
+interface ActiveDownload {
+  controller: AbortController;
+  completion: Promise<void>;
+  /** Somebody asked for the end, as opposed to Soty ending. */
+  stopped: boolean;
 }
 
 /** Saves an agent-only download after an explicit native destination choice. */
@@ -101,8 +115,10 @@ export class TeamDownloadBridge {
   readonly #chooseDestination: (signal?: AbortSignal) => Promise<string | null>;
   readonly #reveal: (file: string) => void;
   readonly #delegates: Readonly<Record<string, TeamProcessDelegate>> | null;
-  readonly #active = new Map<string, { controller: AbortController; completion: Promise<void> }>();
+  readonly #active = new Map<string, ActiveDownload>();
   readonly #events: TeamOperationEvents | null;
+  readonly #isEnding: () => boolean;
+  readonly #journal: RunJournal | null;
   #closing = false;
   readonly #beforeSave: () => Promise<void>;
   readonly #onFailureStage: TeamDownloadBridgeOptions['onFailureStage'];
@@ -111,6 +127,8 @@ export class TeamDownloadBridge {
   constructor(options: TeamDownloadBridgeOptions) {
     this.#transfer = options.transfer;
     this.#onFailureStage = options.onFailureStage;
+    this.#isEnding = options.ending ?? (() => false);
+    this.#journal = options.journal ?? null;
     this.#delegates = options.delegates ?? null;
     this.#chooseDestination = options.chooseDestination ?? selectOutputFolder;
     // Through the same guarded door as every other reveal: a downloaded file
@@ -160,7 +178,14 @@ export class TeamDownloadBridge {
         if (typeof segment !== 'string') throw new Error('INVALID_INPUT');
         return safeDownloadName(segment);
       }) ?? [];
-    if (this.#closing || this.#active.has(request.operationId)) throw new Error('WRONG_STATE');
+    // Said before the work is taken: the page waits for the next Soty and hands it over there.
+    if (this.#ending()) throw new Error('UPDATE_PENDING');
+    if (this.#active.has(request.operationId)) throw new Error('WRONG_STATE');
+    if (this.#journal?.finished(request.operationId)) {
+      // The answer never reached the page. It is told of the end, and no second copy is saved.
+      this.#events?.restoreRuns({ done: [request.operationId], interrupted: [] });
+      throw new Error('WRONG_STATE');
+    }
     const step = normalizeProcess(request);
     // Register before any wait, including the native destination choice: Stop
     // and shutdown must own the operation while the person is still choosing.
@@ -169,12 +194,12 @@ export class TeamDownloadBridge {
     const completion = new Promise<void>(resolve => {
       complete = resolve;
     });
-    const active = { controller, completion };
+    const active: ActiveDownload = { controller, completion, stopped: false };
     // Own the completion before the chooser or transfer can run/reenter shutdown.
     // Keep the synchronous chooser start expected by the native route.
     this.#active.set(request.operationId, active);
     try {
-      return await this.#download(request, fileName, step, controller, folders);
+      return await this.#download(request, fileName, step, active, folders);
     } finally {
       this.#active.delete(request.operationId);
       complete();
@@ -185,22 +210,29 @@ export class TeamDownloadBridge {
     request: TeamAgentDownloadRequest,
     fileName: string,
     step: NormalizedProcess | null,
-    controller: AbortController,
+    active: ActiveDownload,
     folders: string[]
   ) {
+    const { controller } = active;
+    const journal = request.retryOf === undefined ? null : this.#journal;
     let source: DownloadedTeamSource | null = null;
     let failureStage: TeamDownloadFailureStage = 'unknown';
     const checkCanceled = () => {
       if (controller.signal.aborted) throw new Error('DOWNLOAD_CANCELED');
     };
     try {
-      const remembered = request.destination ? await existingDirectory(request.destination) : null;
+      if (journal) await journal.begin(request.operationId, request.retryOf ?? null);
+      // A repeat goes where the run it repeats was going, without the picker opening again.
+      const known =
+        request.destination ?? (request.retryOf ? journal?.destinationOf(request.retryOf) : null);
+      const remembered = known ? await existingDirectory(known) : null;
       checkCanceled();
       const destination = remembered ?? (await this.#chooseDestination(controller.signal));
       checkCanceled();
       if (!destination) throw new Error('DOWNLOAD_CANCELED');
       const destinationRoot = await realpath(destination);
       if (!(await lstat(destinationRoot)).isDirectory()) throw new Error('INVALID_INPUT');
+      await journal?.note(request.operationId, { destination: destinationRoot });
       checkCanceled();
       failureStage = 'downloading';
       this.#events?.update(request.operationId, {
@@ -213,7 +245,10 @@ export class TeamDownloadBridge {
           operationId: request.operationId,
           transferUrl: request.transferUrl,
           grant: request.transferGrant,
-          onProgress: this.#transferProgress(request.operationId)
+          onProgress: this.#transferProgress(request.operationId),
+          ...(journal
+            ? { onWorkspace: workspace => journal.note(request.operationId, { workspace }) }
+            : {})
         },
         controller.signal
       );
@@ -284,20 +319,25 @@ export class TeamDownloadBridge {
           fileRoot = real;
         }
         checkCanceled();
-        const target = await copyWithoutOverwrite(produced, fileRoot, finalName);
-        if (request.metadata !== 'keep') {
-          // Cleaned where it landed: the copy is Soty's own file, the source in the
+        const target = await copyWithoutOverwrite(produced, fileRoot, finalName, {
+          // Cleaned under its hidden name: the copy is Soty's own file, the source in the
           // workspace stays as fetched, and an MP4 is patched in place rather than rewritten.
-          try {
-            await this.#stripMetadata(target, controller.signal);
-          } catch (error) {
-            // Never leave a file that still says where it was shot under a clean name.
-            await unlink(target).catch(() => undefined);
-            throw error instanceof MetadataStripError || controller.signal.aborted
-              ? error
-              : new MetadataStripError('unknown');
-          }
-        }
+          // A file that still says where it was shot never gets the clean name, and one that
+          // has the name is finished — which is how the next Soty tells, if this one is killed.
+          prepare: async partial => {
+            if (request.metadata === 'keep') return;
+            try {
+              await this.#stripMetadata(partial, controller.signal);
+            } catch (error) {
+              throw error instanceof MetadataStripError || controller.signal.aborted
+                ? error
+                : new MetadataStripError('unknown');
+            }
+            checkCanceled();
+          },
+          note: saving => journal?.note(request.operationId, { saving })
+        });
+        await journal?.end(request.operationId, 'done');
         if (request.reveal !== false) this.#reveal(target);
         const written = await lstat(target);
         this.#events?.update(request.operationId, { state: 'succeeded', stage: 'completed' });
@@ -322,6 +362,20 @@ export class TeamDownloadBridge {
       } catch {
         /* Diagnostics cannot replace the original failure. */
       }
+      // The tools end before this bridge does, so the run may see its encoder die first;
+      // whatever it saw, the cause is Soty's own end.
+      const interrupted =
+        (!active.stopped && this.#ending()) ||
+        (error instanceof Error && error.message === PROCESS_INTERRUPTED);
+      await journal?.end(request.operationId, interrupted ? 'interrupted' : 'over');
+      if (interrupted) {
+        this.#events?.update(request.operationId, {
+          state: 'failed',
+          stage: 'failed',
+          errorCode: PROCESS_INTERRUPTED
+        });
+        throw new Error(PROCESS_INTERRUPTED, { cause: error });
+      }
       const canceled =
         controller.signal.aborted ||
         (error instanceof Error && error.message === 'DOWNLOAD_CANCELED');
@@ -340,12 +394,17 @@ export class TeamDownloadBridge {
   cancel(operationId: string): boolean {
     const active = this.#active.get(operationId);
     if (!active) return false;
+    active.stopped = true;
     active.controller.abort();
     return true;
   }
 
   busy(): boolean {
     return this.#active.size > 0;
+  }
+
+  #ending(): boolean {
+    return this.#closing || this.#isEnding();
   }
 
   async shutdown(): Promise<void> {
@@ -375,7 +434,19 @@ function safeDownloadName(value: string): string {
   return safe;
 }
 
-async function copyWithoutOverwrite(source: string, destinationRoot: string, fileName: string) {
+async function copyWithoutOverwrite(
+  source: string,
+  destinationRoot: string,
+  fileName: string,
+  {
+    prepare,
+    note
+  }: {
+    /** The last thing done to the copy before it takes its name. */
+    prepare: (partial: string) => Promise<void>;
+    note: (saving: SavingFile) => Promise<void> | undefined;
+  }
+) {
   const extension = path.extname(fileName);
   const stem = fileName.slice(0, fileName.length - extension.length);
   for (let attempt = 0; attempt < MAX_NAME_ATTEMPTS; attempt += 1) {
@@ -384,13 +455,17 @@ async function copyWithoutOverwrite(source: string, destinationRoot: string, fil
     if (path.dirname(candidate) !== destinationRoot) throw new Error('INVALID_INPUT');
     if (await exists(candidate)) continue;
     // Copied under a hidden name first: a copy cut short (full disk, unplugged drive) never
-    // leaves a truncated file under the clean name.
-    const partial = path.join(destinationRoot, `.${randomUUID()}.soty-partial`);
+    // leaves a truncated file under the clean name. The extension stays: FFmpeg goes by it.
+    const kept = /^\.[^./\\]{1,16}$/u.test(extension) ? extension : '';
+    const partial = path.join(destinationRoot, `.${randomUUID()}.soty-partial${kept}`);
     try {
+      await note({ partial, target: candidate, identity: null });
       await copyFile(source, partial, constants.COPYFILE_EXCL);
+      await prepare(partial);
+      await note({ partial, target: candidate, identity: await fileIdentity(partial) });
       if (await placeExclusively(partial, candidate)) return candidate;
     } finally {
-      await unlink(partial).catch(() => undefined);
+      await rm(partial, REMOVE_WITH_RETRIES).catch(() => undefined);
     }
   }
   throw new Error('NAME_CONFLICT');

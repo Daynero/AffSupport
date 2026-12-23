@@ -1,4 +1,5 @@
 import { Modal } from '../../components/Modal';
+import { isInBuild } from '../../lib/feature-flags';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { useMediaQuery } from '../../lib/useMediaQuery';
 import {
@@ -52,7 +53,10 @@ export function ShortcutSheet({
         <div className={wide ? 'workspace-shortcuts-groups is-wide' : 'workspace-shortcuts-groups'}>
           {SHORTCUT_SCOPES.map(scope => {
             const rows = WORKSPACE_SHORTCUTS.filter(
-              shortcut => shortcut.scope === scope && (uploads || shortcut.id !== 'go-uploads')
+              shortcut =>
+                shortcut.scope === scope &&
+                (uploads || shortcut.id !== 'go-uploads') &&
+                (isInBuild('landingEditor') || shortcut.id !== 'go-landing-editor')
             );
             if (rows.length === 0) return null;
             return (

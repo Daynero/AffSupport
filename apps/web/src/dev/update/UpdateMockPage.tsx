@@ -7,10 +7,14 @@ import {
   Input,
   InputNumber,
   SegmentedControl,
+  StatusPill,
   Switch
 } from '../../components/ui/index';
 import type { AppAbility } from '../../updates/app-abilities';
-import { UpdateButtonView } from '../../updates/UpdateButtonView';
+import { linkFace } from '../../components/SotyPill';
+import { translate } from '../../i18n';
+import { updateFace } from '../../updates/update-face';
+import { translateUpdate } from '../../updates/update-words';
 import { UpdateDialog } from '../../updates/UpdateDialog';
 import {
   DEFAULT_UPDATE_POLICY,
@@ -204,6 +208,14 @@ export default function UpdateMockPage() {
   };
 
   const connected = world.running && !world.never;
+  const face =
+    view === 'after' && state
+      ? updateFace(state, (key, values) => translateUpdate('uk', key, values))
+      : linkFace(
+          connected ? 'connected' : 'not_installed_or_not_running',
+          { version: null, reason: null, trying: false },
+          (key, values) => translate('uk', key, values)
+        );
   return (
     <div className="update-mock">
       <aside className="update-mock-desk" aria-label="Пульт">
@@ -313,27 +325,17 @@ export default function UpdateMockPage() {
             <div className="topbar-lead">
               {narrow ? <SotyMark size={32} /> : <SotyLogo name="Soty" />}
             </div>
-            <div className="topbar-actions">
-              {(connected || view === 'before' || world.never) && (
-                <span
-                  className={`connection-badge connection-${connected ? 'connected' : 'not_installed_or_not_running'}`}
-                >
-                  <i aria-hidden="true" />
-                  {!narrow && (
-                    <span className="connection-badge-text">
-                      {connected ? 'Soty підключено' : 'Без Soty на комп’ютері'}
-                    </span>
-                  )}
-                </span>
-              )}
-              {view === 'after' && state && (
-                <UpdateButtonView
-                  ref={button}
-                  state={state}
-                  narrow={narrow}
-                  onPress={pressButton}
-                />
-              )}
+            <div className="topbar-actions" data-pill-row="">
+              <StatusPill
+                ref={button}
+                tone={face.tone}
+                mark={face.mark}
+                label={face.label}
+                hint={face.hint}
+                onClick={pressButton}
+              >
+                {narrow ? undefined : face.text}
+              </StatusPill>
               <span className="update-mock-person" aria-hidden="true">
                 Р
               </span>

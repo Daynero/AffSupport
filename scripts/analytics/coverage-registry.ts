@@ -1628,16 +1628,16 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     id: 'two_factor.notebook',
     tool: 'two-factor',
     toolColumn: 'two-factor',
-    title: '2FA notebook (browser-only tool)',
-    stages: ['open', 'use'],
-    stageEvents: { open: ['tool_opened'], use: ['feature_enabled'] },
-    start: [{ event: 'tool_opened', correlate: 'none' }],
+    title: '2FA code on the home page (browser-only)',
+    stages: ['use'],
+    stageEvents: { use: ['feature_enabled'] },
+    start: [{ event: 'feature_enabled', correlate: 'none' }],
     terminal: [],
     platforms: BOTH,
     unobservable: ['codes and secrets (never collected)'],
     producerStatus: 'emitted',
     source: 'events',
-    note: 'feature_enabled `home-code` is the first copied code of a key on the home page, which has no open of its own; tool_opened is the page of keys saved before. No operation to terminate, so the capability is at best partial.'
+    note: 'feature_enabled `home-code` is the first copied code of a key on the home page, which has no open of its own. No operation to terminate, so the capability is at best partial.'
   },
 
   {

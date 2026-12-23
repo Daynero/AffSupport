@@ -158,7 +158,7 @@
       "required": [],
       "secret": false,
       "format": "enum:on|off",
-      "note": "on puts the landing editor (097) in that build; unset means no tile and no address."
+      "note": "on puts the landing editor (097), a tab of a space, in that build; unset means no tab."
     },
     {
       "name": "VITE_SIDE_PANEL",

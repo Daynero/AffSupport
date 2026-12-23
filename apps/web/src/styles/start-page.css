@@ -107,12 +107,9 @@
   display: none;
 }
 
-.home-note {
-  margin: 0;
-  margin-top: calc(var(--space-4) * -1);
-  color: var(--color-text-muted);
-  font-size: var(--text-label);
-  text-align: center;
+/* The last word belongs to the questions above it, not to a section of its own. */
+.home-last {
+  margin-top: -64px;
 }
 
 /* ---------- Tabs over a stage ---------- */
@@ -762,6 +759,10 @@
 
   .public-site .home-narrow {
     display: flex;
+  }
+
+  .home-last {
+    margin-top: -36px;
   }
 
   .home-cta,

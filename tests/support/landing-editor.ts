@@ -25,17 +25,14 @@ export async function writeLandingZip(
   return target;
 }
 
-/** The archive's files without the folder they are all in. */
+/** The archive's files under their whole names. */
 export async function readLandingZip(file: string): Promise<Map<string, Buffer>> {
   const found = new Map<string, Buffer>();
   const zip = await openPromise(file, { autoClose: false, lazyEntries: true });
   try {
     for await (const entry of zip.eachEntry())
       if (!entry.fileName.endsWith('/'))
-        found.set(
-          entry.fileName.replace(/^[^/]+\//u, ''),
-          await buffer(await zip.openReadStreamPromise(entry))
-        );
+        found.set(entry.fileName, await buffer(await zip.openReadStreamPromise(entry)));
   } finally {
     zip.close();
   }

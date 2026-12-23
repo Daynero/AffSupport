@@ -599,7 +599,6 @@
     "tests/translation-retirement-reader.test.ts": 6,
     "tests/translation-ui.test.tsx": 3.7,
     "tests/two-factor-sql.test.ts": 4.4,
-    "tests/two-factor-ui.test.tsx": 7.3,
     "tests/ui-components.test.tsx": 3.4,
     "tests/ui-menu-submenu.test.tsx": 2.3,
     "tests/ui-patterns.test.tsx": 2.2,

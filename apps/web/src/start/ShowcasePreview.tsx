@@ -145,9 +145,9 @@ export function ShowcasePreview({
     return (
       <>
         <DropZone
-          title={word('previewDrop')}
+          title={word('landingGalleryDropTitle')}
           formats={word('previewFormats')}
-          big={word('previewPick')}
+          big={word('landingGalleryOpenFolder')}
           onDrop={own => (own ? say('ownFile') : change(render))}
         />
         <section className="show-card show-spaces">
@@ -167,10 +167,10 @@ export function ShowcasePreview({
   const found = (row: Row) => row.name.includes(query.trim().toLowerCase());
   const state = (row: Row) =>
     row.phase === 'run'
-      ? 'previewRun'
+      ? 'landingGalleryStatusRendering'
       : row.phase === 'stop'
         ? 'stitcherCancelled'
-        : 'launchesBulkQueued';
+        : 'landingGalleryStatusQueued';
   const turn = (way: number) =>
     change(now => {
       now.current = (now.current + way + now.rows.length) % now.rows.length;
@@ -221,7 +221,7 @@ export function ShowcasePreview({
           <Choice label={word('teamExplorerViewLabel')}>
             {([false, true] as const).map(all => {
               const Icon = all ? LayoutGrid : Image;
-              const name = word(all ? 'grid' : 'one');
+              const name = word(all ? 'landingGalleryViewGrid' : 'landingGalleryViewSingle');
               return (
                 <button
                   key={name}
@@ -281,12 +281,12 @@ export function ShowcasePreview({
                 if (calm) say('teamTaskStatusDone');
               }}
             >
-              {word('uploadsRefresh')}
+              {word('landingGalleryRefreshFolder')}
             </Action>
           )}
           <Tool
             Icon={FolderOpen}
-            label={word('openOther')}
+            label={word('landingGalleryChooseAnother')}
             onClick={() =>
               change(now => {
                 now.empty = true;
@@ -309,7 +309,7 @@ export function ShowcasePreview({
           <input
             type="search"
             placeholder={word('catalogImagesSearch')}
-            aria-label={word('searchLabel')}
+            aria-label={word('landingGallerySearch')}
             value={query}
             onChange={event => {
               const { value } = event.target;
@@ -343,7 +343,7 @@ export function ShowcasePreview({
         <div ref={stage} className="show-card show-stage">
           {!rows.some(found) ? (
             <div className="show-nothing">
-              <b>{word('catalogUpdaterNoMatches')}</b>
+              <b>{word('landingGallerySearchEmpty')}</b>
               <Action
                 Icon={X}
                 tone="small"

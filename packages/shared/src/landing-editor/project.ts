@@ -14,6 +14,7 @@ import {
   type LandingEntities,
   type LandingEntity,
   type LandingForms,
+  type LandingHiddenField,
   type LandingLink,
   type LandingMedia,
   type LandingMediaChange,
@@ -37,6 +38,19 @@ export interface LandingProjectView {
   links: LandingLink[];
   blocks: LandingBlock[];
   media: LandingMedia[];
+  /**
+   * Not all of the landing is here: a page could not be read, or it has more texts, media or links
+   * than a project holds. What is missing stays in the export as it was.
+   */
+  partial?: true;
+  /** Some of the person's changes found no piece in this reading; the project keeps them. */
+  lost?: true;
+  /** Files of the archive that could not keep their names, under new ones now. */
+  renamed?: { from: string; to: string }[];
+  /** An earlier project of this name could not be read: its folder, left where it is. */
+  damaged?: string;
+  /** Hidden fields of the forms: shown to a person, never changed. */
+  hidden?: LandingHiddenField[];
   /** Original boxes of the media by id; empty until the page has measured them. */
   boxes: Record<string, LandingBox[]>;
   /** Files a person brought in, by their name in `media/`. A state names them; Undo may too. */

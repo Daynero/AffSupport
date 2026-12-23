@@ -8420,6 +8420,10 @@ export type GeneratedDatabase = {
         Args: { p_agent: string; p_note: string; p_team: string };
         Returns: Json;
       };
+      add_team_agent_run_once: {
+        Args: { p_agent: string; p_note: string; p_request: string; p_team: string };
+        Returns: Json;
+      };
       add_team_drive_selection: {
         Args: {
           p_drive_folder_id: string;
@@ -9025,6 +9029,39 @@ export type GeneratedDatabase = {
           p_assignee?: string;
           p_initial_material?: string;
           p_note?: string;
+          p_team: string;
+          p_title: string;
+        };
+        Returns: {
+          assignee_id: string | null;
+          assignee_label_snapshot: string | null;
+          completed_at: string | null;
+          created_at: string;
+          created_by: string;
+          id: string;
+          note: string | null;
+          progress_manually_set: boolean;
+          progress_max: number;
+          progress_value: number;
+          status: string;
+          task_date: string | null;
+          team_id: string;
+          title: string;
+          updated_at: string;
+        };
+        SetofOptions: {
+          from: '*';
+          to: 'team_tasks';
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
+      create_team_task_once: {
+        Args: {
+          p_assignee?: string;
+          p_initial_material?: string;
+          p_note?: string;
+          p_request: string;
           p_team: string;
           p_title: string;
         };

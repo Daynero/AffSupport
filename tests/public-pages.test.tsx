@@ -79,6 +79,17 @@ describe('the open pages', () => {
     for (const id of parts) expect(container.querySelector(`#${id}`)).toBeTruthy();
   });
 
+  it('offers the start after the steps and after the questions, on a phone as a link to copy', async () => {
+    const { default: Home } = await import('../apps/web/src/PublicHomePage');
+    const { container } = render(<Home />);
+    for (const place of ['.home-steps ~ .home-cta', '.home-last > .home-cta']) {
+      const [wide, narrow] = [...container.querySelectorAll(place)];
+      expect(wide?.querySelector('a')?.getAttribute('href'), place).toBe('/login');
+      expect(narrow?.className, place).toContain('home-narrow');
+      expect(narrow?.querySelector('button'), place).not.toBeNull();
+    }
+  });
+
   it('prints the plans of the home page from tariff-plans.ts', async () => {
     const { default: Home } = await import('../apps/web/src/PublicHomePage');
     const { container } = render(<Home />);
