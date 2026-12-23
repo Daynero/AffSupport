@@ -1,5 +1,5 @@
 begin;
-select plan(35);
+select plan(38);
 
 -- 20270221100000: the trash of an R2 space erases nothing a live catalog stands on, and one file
 -- that cannot leave does not stop the rest. Each row of the table «where it was deleted → what
@@ -166,6 +166,18 @@ select ok((select lifecycle='trashed' and trashed_at>now()-interval '1 day' from
 select lives_ok($$delete from public.team_materials where team_id=pg_temp.team() and id=pg_temp.id('text')$$,'an ordinary file is erased as before');
 select throws_ok($$delete from private.catalog_video_r2_copies where source_material_id=pg_temp.id('source')$$,'23503','IN_USE',
  'and the public copy of a live catalog is refused to whoever asks');
+
+-- 20270221103000: a video its catalog gave up ---------------------------------------------------
+insert into public.team_catalog_restitch_copies(material_id,catalog_material_id,team_id,role,drive_file_id,shared_link,retired_at,next_delete_at)
+ values (pg_temp.id('second'),pg_temp.id('cat'),pg_temp.team(),'retired','space:'||pg_temp.id('second')::text,
+  'https://videos.test/v/spare.mp4',now(),now()-interval '1 minute');
+savepoint given_up;
+update public.team_product_catalogs set current_video_link=(select 'https://videos.test/'||object_key
+  from private.catalog_video_r2_copies where source_material_id=pg_temp.id('second')) where material_id=pg_temp.id('cat');
+select is(public.service_retire_space_restitch_copies(10),0,'while it is the address of the catalog, the clean-up leaves it');
+rollback to given_up;
+select is(public.service_retire_space_restitch_copies(10),1,'one the catalog gave up is removed');
+select is(pg_temp.life('second')||' '||pg_temp.life('cat'),'gone active','and the catalog lives on');
 
 select * from finish();
 rollback;

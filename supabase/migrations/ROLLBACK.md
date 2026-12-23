@@ -1,5 +1,10 @@
 # Rollback notes
 
+## 20270221103000 — a retired spare leaves past the guard
+
+Replaces the bodies of `private.space_catalog_file_guard` and `private.space_catalog_copy_guard`.
+Undo: re-run both from 20270221100000.
+
 ## 20270221100000 — the R2 trash keeps what live catalogs stand on
 
 Adds two guards, `private.space_catalog_holds`, `private.space_trash_delete_until`,
