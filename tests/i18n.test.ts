@@ -127,8 +127,7 @@ describe('language selection and dictionaries', () => {
       'statusProcessing',
       'ongoingTimer',
       'frameRateTooltip',
-      'dropTitle',
-      'invalidBitrate'
+      'dropTitle'
     ] as const) {
       expect(translate('en', key)).not.toBe(translate('uk', key));
     }

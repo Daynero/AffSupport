@@ -526,6 +526,21 @@ export const STITCH_CODES: Readonly<Record<string, CodeSpec>> = {
     stage: 'stitch',
     agent: [AGENT_STITCH_BODY],
     check: 'The concat of the body head, middle and tail.'
+  },
+  STITCH_VIDEO_UNKNOWN: {
+    stage: 'stitch',
+    agent: [AGENT_STITCH_ROUTES],
+    check: 'Whether the chosen end video is still in the video library of this computer.'
+  },
+  STITCH_DURATION_INVALID: {
+    stage: 'stitch',
+    agent: [AGENT_STITCH_ROUTES, 'packages/shared/src/stitcher.ts'],
+    check: 'The range the page sent: two whole minutes from 1 to 60, in order.'
+  },
+  STITCH_VIDEO_UNAVAILABLE: {
+    stage: 'stitch',
+    agent: [AGENT_STITCH_PIPELINE],
+    check: 'Why neither an own video nor the shared pool could be used and no picture was left.'
   }
 };
 

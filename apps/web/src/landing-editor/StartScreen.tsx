@@ -68,8 +68,8 @@ export function StartScreen({
   const drop = (data: DataTransfer) => {
     // A browser gives no path of a dropped folder, and the project lives beside the landing.
     if (firstDroppedDirectory(data)) return chooseFolder();
-    const file = data.files[0];
-    if (!file || !/\.zip$/iu.test(file.name)) return setFailure('landingEditorOnlyZip');
+    const file = Array.from(data.files).find(({ name }) => /\.zip$/iu.test(name));
+    if (!file) return setFailure('landingEditorOnlyZip');
     void open(() => openArchive(file));
   };
 
@@ -77,6 +77,7 @@ export function StartScreen({
     <main className={`workspace landing-editor-start${entering ? ' page-enter' : ''}`}>
       <section className="add-files-section" aria-label={t('landingEditorDropTitle')}>
         <DropZone
+          tool="landingEditor"
           disabled={!connected || opening}
           importing={opening}
           chooseFiles={() => void open(() => pickLanding('zip'))}
@@ -84,7 +85,6 @@ export function StartScreen({
           onDropData={drop}
           title={t('landingEditorDropTitle')}
           formats={t('landingEditorDropFormats')}
-          activeLabel={t('landingEditorDropActive')}
           importingLabel={t('landingEditorOpening')}
           secondaryAction={{
             label: t('landingEditorChooseFolder'),

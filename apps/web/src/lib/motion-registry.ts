@@ -40,10 +40,12 @@ export type ScreenKind = (typeof SCREEN_KINDS)[number];
  *   still shell.
  * - `section`: another section of the same space; only the space body
  *   crossfades, the space header and tabs stay put.
+ * - `swipe`: another of the free tools' tabs; the tools' own deck slides the
+ *   panes past each other, the shell and the tab strip stay put.
  * - `none`: an adjustment within the screen (a folder, a filter, an open
  *   task, a dialog written to the address); nothing page-wide moves.
  */
-export type MotionKind = 'page' | 'section' | 'none';
+export type MotionKind = 'page' | 'section' | 'swipe' | 'none';
 
 export type RouteSkeletonVariant =
   'tool' | 'settings' | 'lobby' | 'workspace' | 'list' | 'tiles' | 'board';
@@ -102,6 +104,24 @@ export const TOOL_PATHS = [
   '/landing-preview',
   '/landing-editor'
 ] as const;
+
+/**
+ * The tools that share one strip of tabs, left to right. A test holds the list
+ * equal to the catalogue's order.
+ */
+export const TOOL_TAB_PATHS = [
+  '/compressor',
+  '/stitcher',
+  '/transcription',
+  '/landing-optimizer',
+  '/landing-preview'
+] as const;
+
+/** Where a tool's tab stands in the strip; -1 for anything without one. */
+export function toolTabIndex(route: string): number {
+  const pathname = route.split(/[?#]/u, 1)[0] ?? '';
+  return (TOOL_TAB_PATHS as readonly string[]).indexOf(pathname);
+}
 
 const TEAM_SECTION_SCREENS: Record<string, ScreenKind> = {
   explorer: 'team_explorer',
@@ -188,5 +208,6 @@ export function motionBetween(from: string, to: string): MotionKind {
     return aTeam === bTeam ? 'none' : 'section';
   }
   if (a.pathname === b.pathname) return 'none';
+  if (toolTabIndex(a.pathname) !== -1 && toolTabIndex(b.pathname) !== -1) return 'swipe';
   return 'page';
 }

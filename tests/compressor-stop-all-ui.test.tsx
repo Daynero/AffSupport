@@ -62,14 +62,14 @@ describe('compressor stop all button', () => {
   it('appears only while the queue has work and cancels the whole batch', async () => {
     agent.state = queueState([makeJob('done', 'completed'), makeJob('waiting', 'ready')]);
     const idle = render(<CompressorPage />);
-    expect(screen.queryByRole('button', { name: 'Stop all' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
     idle.unmount();
 
     agent.state = queueState([makeJob('running', 'processing'), makeJob('queued-1', 'queued')]);
     api.request.mockResolvedValue(agent.state);
     render(<CompressorPage />);
 
-    fireEvent.click(screen.getByRole('button', { name: /Stop all/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     await waitFor(() => expect(api.request).toHaveBeenCalledWith('/api/queue/cancel-all', 'POST'));
   });
 });

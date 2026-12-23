@@ -1,11 +1,4 @@
-import {
-  useCallback,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  type CSSProperties,
-  type RefObject
-} from 'react';
+import { useCallback, useLayoutEffect, useMemo, type CSSProperties, type RefObject } from 'react';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import {
   NO_PANEL,
@@ -14,13 +7,13 @@ import {
   useSidePanelWidth,
   type SidePanelSize
 } from '../../components/ui/useSidePanelWidth';
+import { useKeptEye } from '../../lib/kept-eye';
 import { moveFromPlaces, rememberPlaces } from '../../lib/layout-move';
 import { SIDE_PANEL } from '../../lib/side-panel-flag';
+import { panelWidthForColumns, tileFit, tilesIn } from '../../lib/tile-fit';
 import { useMediaQuery } from '../../lib/useMediaQuery';
 import type { ExplorerView } from '../routes';
-import { panelWidthForColumns, tileFit, tilesIn } from './tileFit';
 import { LIST_MOVERS } from './useExplorerRowFacts';
-import { scrollTarget, shiftScroll, viewportTop } from './useVisibleRowAnchor';
 
 /* The sheet's own numbers (`explorer.css`): the smallest tile, the smallest folder line, the gap
    between tiles and the gap between the columns. */
@@ -134,25 +127,13 @@ function useBesidePanel({
       : String(size.width);
   const flow = beside ? `${asDrawer}:${columns}` : String(shown && !SIDE_PANEL);
 
-  const anchor = useRef<{ node: HTMLElement; top: number } | null>(null);
-  const selected = useRef(selectedId);
-  selected.current = selectedId;
-  const beforeFlow = useCallback(() => {
-    const main = mainRef.current;
-    if (!main) return;
-    rememberPlaces(main, LIST_MOVERS);
-    anchor.current = SIDE_PANEL ? eyeOn(main, selected.current) : null;
-  }, [mainRef]);
-  useLayoutEffect(() => {
-    const main = mainRef.current;
-    const kept = anchor.current;
-    anchor.current = null;
-    if (main && kept?.node.isConnected) {
-      const moved = kept.node.getBoundingClientRect().top - kept.top;
-      if (Math.abs(moved) >= 1) shiftScroll(scrollTarget(main), moved);
-    }
-    moveFromPlaces(main);
-  }, [flow, mainRef]);
+  const beforeFlow = useKeptEye({
+    scope: mainRef,
+    flow,
+    movers: LIST_MOVERS,
+    items: SIDE_PANEL ? '[data-material-id]' : null,
+    chosen: node => node.dataset.materialId === selectedId
+  });
 
   const style = useMemo(
     () =>
@@ -188,16 +169,3 @@ export const useExplorerSidePanel: typeof useBesidePanel =
   import.meta.env.VITE_SIDE_PANEL === false ? useColumnPane : useBesidePanel;
 
 const floor = (value: number) => Math.floor(value * 100) / 100;
-
-/** The file the reader is looking at and where it stands: the chosen one, or the first in sight. */
-function eyeOn(main: HTMLElement, selectedId: string | null) {
-  const top = viewportTop(scrollTarget(main));
-  const inSight = (node: HTMLElement) => {
-    const rect = node.getBoundingClientRect();
-    return rect.bottom > top && rect.top < window.innerHeight;
-  };
-  const files = [...main.querySelectorAll<HTMLElement>('[data-material-id]')];
-  const chosen = files.find(node => node.dataset.materialId === selectedId);
-  const node = chosen && inSight(chosen) ? chosen : files.find(inSight);
-  return node ? { node, top: node.getBoundingClientRect().top } : null;
-}
