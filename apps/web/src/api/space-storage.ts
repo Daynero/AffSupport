@@ -1142,6 +1142,29 @@ export const spaceStorageApi = {
     return facts;
   },
 
+  /** What deleting these would take along, read before the person confirms. */
+  async deletionEffect(
+    teamId: string,
+    materialIds: readonly string[]
+  ): Promise<SpaceDeletionEffect> {
+    const unique = [...new Set(materialIds)];
+    const leaving = new Map<string, SpaceEffectCatalog>();
+    const standing = new Map<string, SpaceEffectCatalog>();
+    for (let at = 0; at < unique.length; at += SPACE_DELETION_MAX) {
+      const effect = await readRpc(
+        'space_deletion_effect',
+        { p_team: teamId, p_ids: unique.slice(at, at + SPACE_DELETION_MAX) },
+        parseDeletionEffect
+      );
+      for (const catalog of effect.leaving) leaving.set(catalog.id, catalog);
+      for (const catalog of effect.standing) standing.set(catalog.id, catalog);
+    }
+    return {
+      leaving: [...leaving.values()],
+      standing: [...standing.values()].filter(catalog => !leaving.has(catalog.id))
+    };
+  },
+
   emptyTrash(teamId: string, materialIds?: readonly string[]): Promise<SpaceTrashEmptied> {
     return callSpaceStorage(
       'trash/empty',
@@ -1178,6 +1201,49 @@ export const spaceStorageApi = {
   }
 };
 
+/** One catalog a deletion touches, named so the person can be told. */
+export interface SpaceEffectCatalog {
+  id: string;
+  name: string;
+}
+
+/**
+ * What deleting files and folders would do to catalogs (`space_deletion_effect`): `leaving` go to
+ * the trash with them (chosen catalogs are among these), `standing` stay and go on using one of
+ * them, so that file is not erased even when asked to delete for good.
+ */
+export interface SpaceDeletionEffect {
+  leaving: SpaceEffectCatalog[];
+  standing: SpaceEffectCatalog[];
+}
+
+/** What a delete for good answered: how much left, and what stayed in the trash. */
+export type SpaceDeletionCounts = Pick<
+  SpaceMutationResult,
+  'deleted' | 'held' | 'remaining' | 'untoldCatalogs'
+>;
+
+/** Ids one `space_deletion_effect` call takes, and catalogs one `withCatalogs` may name. */
+export const SPACE_DELETION_MAX = 1000;
+
+function parseEffectCatalogs(value: unknown): SpaceEffectCatalog[] | null {
+  if (!Array.isArray(value)) return null;
+  const catalogs: SpaceEffectCatalog[] = [];
+  for (const item of value) {
+    const record = item as { id?: unknown; name?: unknown } | null;
+    if (!record || !isSpaceUuid(record.id) || typeof record.name !== 'string') return null;
+    catalogs.push({ id: record.id, name: record.name });
+  }
+  return catalogs;
+}
+
+function parseDeletionEffect(value: unknown): SpaceParsed<SpaceDeletionEffect> {
+  const record = value as { leaving?: unknown; standing?: unknown } | null;
+  const leaving = parseEffectCatalogs(record?.leaving);
+  const standing = parseEffectCatalogs(record?.standing);
+  return leaving && standing ? { ok: true, value: { leaving, standing } } : { ok: false };
+}
+
 export type SpaceMutationInput =
   | {
       teamId: string;
@@ -1201,7 +1267,17 @@ export type SpaceMutationInput =
     }
   | { teamId: string; action: 'restore'; materialIds: string[] }
   /** `permanent`: deleted for good at once, past the trash (20270101300000). */
-  | { teamId: string; action: 'trash'; materialIds: string[]; permanent?: true };
+  | {
+      teamId: string;
+      action: 'trash';
+      materialIds: string[];
+      permanent?: true;
+      /**
+       * With `permanent`: the catalogs the person was shown. One that would go and is not named
+       * here makes the server erase nothing (20270221110000).
+       */
+      withCatalogs?: string[];
+    };
 
 const READ_GRANT_REFRESH_MARGIN_MS = 60_000;
 const grants = new Map<string, { promise: Promise<SpaceReadGrantResult>; freshUntil: number }>();
