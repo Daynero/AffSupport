@@ -354,7 +354,7 @@ export default defineConfig(({ mode }) => ({
              */
             {
               name: 'first-leaves',
-              test: /(?:[\\/]src[\\/](?:api[\\/]recovery-installation|lib[\\/](?:before-change|browser|fetch-activity|motion-registry))|shared[\\/]dist[\\/](?:release|stitcher|team[\\/](?:catalog-publication|contract|launches[\\/]naming)))\.(?:ts|js)$/u,
+              test: /(?:[\\/]src[\\/](?:api[\\/]recovery-installation|lib[\\/](?:before-change|browser|fetch-activity|motion-registry))|shared[\\/]dist[\\/](?:release|stitcher|team[\\/](?:catalog-publication|contract|launches[\\/]naming)))\.(?:tsx?|js)$/u,
               includeDependenciesRecursively: false,
               priority: 1
             },
