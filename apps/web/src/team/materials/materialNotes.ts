@@ -9,6 +9,7 @@ import {
   registerPrivateCache,
   usePrivateCacheEpoch
 } from '../private-cache-scope';
+import { tabDrafts } from '../tabDrafts';
 
 /** A private note shared by surfaces in the same authenticated access scope. */
 export interface MaterialNoteClient {
@@ -41,7 +42,7 @@ function put(key: string, entry: Entry) {
   listeners.get(key)?.forEach(listener => listener());
 }
 /** Words typed into a note and not saved yet: another file may be chosen before they are. */
-const drafts = new Map<string, string>();
+const drafts = tabDrafts<string>('material-notes');
 const draftKey = (teamId: string, materialId: string) =>
   JSON.stringify([privateCacheActor(), teamId, materialId]);
 export const noteDraft = (teamId: string, materialId: string): string | undefined =>
