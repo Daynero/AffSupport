@@ -24,6 +24,8 @@ export interface BillingInvoiceRow {
   created_at: string;
   paid_at: string | null;
   refunded_at: string | null;
+  /** The money went back and what it bought is still there. */
+  take_back_pending: boolean;
 }
 export interface BillingJournalRow {
   at: string;
@@ -50,7 +52,7 @@ export interface BillingData {
   } | null;
   /** Every invoice that waits for a person, whatever the period. */
   attention: BillingInvoiceRow[];
-  /** Provider events that found no invoice of ours, in the period. */
+  /** Provider events that fit no invoice or payment of ours, in the period. */
   unknown_events: number | null;
   invoice: BillingInvoiceRow | null;
   journal: BillingJournalRow[];
@@ -85,7 +87,8 @@ const invoiceRow = (row: Record<string, unknown>): BillingInvoiceRow => ({
   page_opened: row.page_opened === true,
   created_at: iso(row.created_at)!,
   paid_at: iso(row.paid_at),
-  refunded_at: iso(row.refunded_at)
+  refunded_at: iso(row.refunded_at),
+  take_back_pending: row.take_back_pending === true
 });
 
 const LIMIT = 20_000;
@@ -170,7 +173,8 @@ export async function getBilling(
   );
   const [unknown] = await query<{ n: unknown }>(
     `select count(*) as n from public.analytics_billing_journal
-      where outcome = 'unknown_invoice'
+      where outcome in ('unknown_invoice', 'unknown_payment', 'payment_of_another_invoice')
+        and from_provider
         and ($1::timestamptz is null or created_at >= $1::timestamptz)
         and created_at <= $2::timestamptz`,
     [period.start, period.end]
@@ -208,7 +212,7 @@ const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 export function formatBilling(data: BillingData): string {
   const lines: string[] = [];
   const line = (row: BillingInvoiceRow) =>
-    `${row.id}  ${row.kind}${row.plan_code ? ` ${row.plan_code}` : ''}  ${usd(row.amount_cents)}  ${row.status}${row.attention ? `  ${row.attention}` : ''}`;
+    `${row.id}  ${row.kind}${row.plan_code ? ` ${row.plan_code}` : ''}  ${usd(row.amount_cents)}  ${row.status}${row.attention ? `  ${row.attention}` : ''}${row.take_back_pending ? '  plan not taken back yet' : ''}`;
   if (data.summary) {
     const s = data.summary;
     lines.push(

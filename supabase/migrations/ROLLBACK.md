@@ -6858,15 +6858,17 @@ with the same `revoke`/`grant` lines. Operations already canceled stay canceled,
 
 Adds `private.billing_providers|settings|invoices|payments|journal`, `space_tariffs.extra_storage_gb`,
 `tariff_payments.billing_payment_id`, the source `paid`, the event kinds `paid` / `refunded`, the
-`billing_*`, `service_billing_*` and `admin_*_billing_*` functions, the `soty-billing-expire` job and
-the trigger `space_tariffs_drop_unpaid_storage`. Re-creates `admin_record_tariff_payment` (the body moved
+`billing_*`, `service_billing_*` and `admin_*_billing_*` functions, the `soty-billing-expire` and
+`soty-billing-finish` jobs and the trigger `space_tariffs_drop_unpaid_storage`. Re-creates `admin_record_tariff_payment` (the body moved
 to `private.record_tariff_payment`) and `private.space_capacity_bytes`.
 Also re-creates `admin_void_tariff_payment` (refuses a provider's payment) and `private.r2_space_limit`
 (a paid subscription without a space opens one more), and adds the trigger `teams_bind_paid_pilot_space`:
-to go back, their bodies are in 20270201600000 and 20261229410000.
+to go back, their bodies are in 20270201600000 and 20261229410000. `private.space_tariff_snapshot` and
+`admin_undo_space_tariff_event` now carry `extraStorageGb`: their bodies are in 20261207110000, and they
+go back before the column `extra_storage_gb` is dropped.
 To stop new payments: `update private.billing_settings set enabled = false`. Money for invoices that
 exist is still processed; do not drop anything while an invoice is `open`, `processing` or `review`.
-To go back while no invoice exists: unschedule the job, drop the trigger and the new functions, re-run
+To go back while no invoice exists: unschedule both jobs, drop the trigger and the new functions, re-run
 `admin_record_tariff_payment` from 20270201600000 and `space_capacity_bytes` from 20270201700000, drop
 `tariff_payments_billing_idx` and the two columns, re-create `tariff_payments_once_idx` without its
 `where`, restore the two checks, drop the tables. After a real payment leave everything in place: the

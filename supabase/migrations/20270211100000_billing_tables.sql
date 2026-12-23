@@ -84,8 +84,11 @@ create table private.billing_invoices (
   storage_gb integer not null default 0,
   months integer,
   cells integer,
-  -- 'adjust' only: the exact terms it was priced against (plan|seats|storage|last day).
+  -- 'plan', 'adjust': the terms the tariff had (plan|seats|storage|last day), or 'none'. While the
+  -- invoice waits, the terms it was priced against; once granted, the terms it replaced.
   basis text,
+  -- Days of those terms nobody had paid for, dropped by this purchase; its refund returns them.
+  lost_days integer not null default 0,
   amount_cents integer not null,
   -- The part held from the person's bonus account, and the row that holds it.
   bonus_cents integer not null default 0,
@@ -104,13 +107,17 @@ create table private.billing_invoices (
   expires_at timestamptz not null,
   paid_at timestamptz,
   refunded_at timestamptz,
+  -- Set while the person holds what this invoice bought: from the grant until it is taken back.
+  -- `refunded` with it set means the money went back and the plan has not yet.
+  given_at timestamptz,
   updated_at timestamptz not null default now(),
   constraint billing_invoices_kind_check check (kind in ('plan', 'adjust', 'cells')),
   constraint billing_invoices_shape_check check (
-    (kind = 'plan' and plan_code is not null and months in (1, 12) and cells is null)
+    (kind = 'plan' and plan_code is not null and basis is not null and months in (1, 12) and cells is null)
     or (kind = 'adjust' and plan_code is not null and basis is not null and cells is null
         and (extra_seats > 0 or storage_gb > 0))
     or (kind = 'cells' and cells > 0)),
+  constraint billing_invoices_lost_check check (lost_days >= 0),
   constraint billing_invoices_seats_check check (extra_seats between 0 and 1999),
   constraint billing_invoices_storage_check check (storage_gb between 0 and 2000),
   constraint billing_invoices_amount_check check (amount_cents between 1 and 100000000),
@@ -142,14 +149,24 @@ create table private.billing_payments (
   invoice_id uuid not null references private.billing_invoices(id) on delete restrict,
   provider text not null references private.billing_providers(code) on delete restrict,
   external_id text not null,
+  -- In hundredths of `currency`. Only dollars pay an invoice; anything else waits for a person.
   amount_cents integer not null,
+  currency text not null default 'USD',
   -- The total returned so far, never more than came in.
   refunded_cents integer not null default 0,
+  -- What a dispute holds now, apart from the refunds: a won dispute frees it and leaves them.
+  disputed_cents integer not null default 0,
+  -- When the provider says the last applied dispute event happened; an older one is ignored.
+  dispute_at timestamptz,
+  kept_cents integer not null
+    generated always as (greatest(0, amount_cents - refunded_cents - disputed_cents)) stored,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint billing_payments_external_check check (char_length(external_id) between 1 and 200),
   constraint billing_payments_amount_check check (amount_cents between 1 and 100000000),
-  constraint billing_payments_refunded_check check (refunded_cents between 0 and amount_cents)
+  constraint billing_payments_currency_check check (currency ~ '^[A-Z0-9_]{2,16}$'),
+  constraint billing_payments_refunded_check check (refunded_cents between 0 and amount_cents),
+  constraint billing_payments_disputed_check check (disputed_cents between 0 and amount_cents)
 );
 create unique index billing_payments_once_idx on private.billing_payments (provider, external_id);
 create index billing_payments_invoice_idx on private.billing_payments (invoice_id);

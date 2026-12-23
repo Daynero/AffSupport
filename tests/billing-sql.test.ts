@@ -91,6 +91,8 @@ async function event(
   invoice: string,
   options: {
     provider?: string;
+    /** Hours ago, by the provider's clock. */
+    ago?: number;
     id?: string;
     payment?: string | null;
     cents?: number | null;
@@ -100,7 +102,8 @@ async function event(
   seq += 1;
   return (
     await harness.root<{ r: { outcome: string } }>(
-      `select public.service_billing_apply_event($7, $1, $2, $3, $4, $5, $6, now(), null) as r`,
+      `select public.service_billing_apply_event($7, $1, $2, $3, $4, $5, $6,
+                                                 now() - make_interval(hours => $8), null) as r`,
       [
         options.id ?? `evt-${seq}`,
         kind,
@@ -108,7 +111,8 @@ async function event(
         options.payment === undefined ? `pay-${invoice}` : options.payment,
         options.cents ?? null,
         options.currency ?? 'USD',
-        options.provider ?? 'sandbox'
+        options.provider ?? 'sandbox',
+        options.ago ?? 0
       ]
     )
   )[0]!.r.outcome;
@@ -641,5 +645,365 @@ describe('card and crypto side by side', () => {
         )
       )
     ).toContain('billing_providers_kind_open_idx');
+  });
+});
+
+/** Findings of the security review of 2026-12-23, one test each. */
+describe('what the review found', () => {
+  const settle = (id: string) => harness.root('select private.billing_settle($1)', [id]);
+  const buy = async (user: string, choice: Choice) => {
+    const cents =
+      choice.cents || (await create(user, { ...choice, cents: 1 })).amountCents || choice.cents;
+    const id = (await create(user, { ...choice, cents })).invoice!.id;
+    return { id, cents };
+  };
+  const paidPack = async (user: string, team: string, people: number, storage: number) => {
+    const pack = await buy(user, { team, kind: 'adjust', people, storage, period: null, cents: 0 });
+    expect(await event('paid', pack.id, { cents: pack.cents })).toBe('paid');
+    return pack;
+  };
+  const members = async (team: string, n: number) => {
+    const added: string[] = [];
+    for (let i = 0; i < n; i += 1) {
+      const id = await person();
+      added.push(id);
+      await harness.root(
+        `insert into public.team_members (team_id, user_id, base_role) values ($1, $2, 'viewer')`,
+        [team, id]
+      );
+    }
+    return () =>
+      harness.root(`delete from public.team_members where team_id = $1 and user_id = any($2)`, [
+        team,
+        added
+      ]);
+  };
+  const giveBonus = async (user: string, dollars: number) => {
+    const friend = await paidPlan();
+    await harness.root(
+      `insert into public.referral_accruals (payment_id, referrer_id, referred_id, percent, amount_usd, confirm_after)
+       select id, $1, payer_id, 15, $3, private.kyiv_today() - 1 from public.tariff_payments where payer_id = $2`,
+      [user, friend.user, dollars]
+    );
+  };
+  const balance = async (user: string) =>
+    (await harness.root<{ n: number }>('select private.billing_bonus_balance($1) as n', [user]))[0]!
+      .n;
+  let admin = '';
+  const asAdmin = async <T>(sql: string, params: unknown[] = []) => {
+    if (!admin) {
+      admin = await person();
+      await harness.root('insert into public.admin_users (user_id) values ($1)', [admin]);
+    }
+    return (await harness.asUser<{ r: T }>(admin, `select ${sql} as r`, params))[0]!.r;
+  };
+  const markRefunded = (id: string, payment: string | null = null) =>
+    asAdmin<{ outcome: string }>('public.admin_mark_billing_refunded($1, $2)', [id, payment]);
+
+  it('1: a pack that could not be taken back is taken later, whatever came between', async () => {
+    const { user, team } = await paidPlan('lead', 3000);
+    const pack = await paidPack(user, team, 5, 100);
+    const leave = await members(team, 4);
+    expect(await event('refunded', pack.id)).toBe('refunded');
+    expect((await invoiceRow(pack.id)).attention).toBe('REFUND_SEATS_IN_USE');
+    // Another payment and another currency write over the reason.
+    await event('paid', pack.id, { payment: `more-${pack.id}`, cents: 700 });
+    await event('refunded', pack.id, { cents: 5, currency: 'EUR' });
+    expect((await invoiceRow(pack.id)).attention).toBe('CURRENCY');
+    await leave();
+    expect(await event('refunded', pack.id, { payment: `more-${pack.id}` })).toBe('refunded');
+    expect(await tariffOf(team)).toMatchObject({ extra_seats: 0, extra_storage_gb: 0, live: true });
+    expect(await invoiceRow(pack.id)).toEqual({ status: 'refunded', attention: null });
+  });
+
+  it('2: a refusal of the space does not lose the refund, and the plan goes on the next try', async () => {
+    const { team, invoice } = await paidPlan();
+    await harness.root(
+      `create function private.test_pending() returns trigger language plpgsql as
+       $f$ begin raise exception 'CATALOG_PUBLICATION_PENDING' using errcode = '55000'; end; $f$`
+    );
+    await harness.root(`create trigger test_pending before update on public.space_tariffs
+                        for each row execute function private.test_pending()`);
+    try {
+      expect(await event('refunded', invoice)).toBe('refunded');
+    } finally {
+      await harness.root('drop trigger test_pending on public.space_tariffs');
+      await harness.root('drop function private.test_pending()');
+    }
+    expect(await invoiceRow(invoice)).toEqual({
+      status: 'refunded',
+      attention: 'REFUND_CATALOG_PUBLICATION_PENDING'
+    });
+    expect(await tariffOf(team)).toMatchObject({ live: true });
+    await harness.root(
+      `update private.billing_invoices set updated_at = now() - interval '1 hour' where id = $1`,
+      [invoice]
+    );
+    await harness.root('select private.billing_finish()');
+    expect(await tariffOf(team)).toMatchObject({ live: false });
+    expect((await invoiceRow(invoice)).attention).toBeNull();
+  });
+
+  it('3: money for an invoice left behind does not change the plan chosen after it', async () => {
+    const user = await person();
+    const team = await space(user);
+    const left = await buy(user, { team, plan: 'solo', cents: 2000 });
+    const chosen = await buy(user, { team, plan: 'lead', storage: 200, period: 'year', cents: 0 });
+    await event('paid', chosen.id, { cents: chosen.cents });
+    const before = await tariffOf(team);
+    expect(before).toMatchObject({ plan_code: 'lead', extra_storage_gb: 200 });
+    expect(await event('paid', left.id, { cents: 2000 })).toBe('review');
+    expect(await tariffOf(team)).toEqual(before);
+    expect((await invoiceRow(left.id)).attention).toBe('TERMS_CHANGED');
+    expect(await markRefunded(left.id)).toEqual({ outcome: 'refunded' });
+    expect(await tariffOf(team)).toEqual(before);
+  });
+
+  it('4: a pilot’s second space is open only while it is paid for', async () => {
+    const { user } = await paidPlan('solo', 2000, 'r2');
+    await harness.root(
+      `insert into public.storage_r2_pilots (user_id, max_space_bytes, max_spaces) values ($1, 300000000, 1)`,
+      [user]
+    );
+    const next = await buy(user, { team: null, plan: 'solo', cents: 2000 });
+    await event('paid', next.id, { cents: 2000 });
+    await harness.root(`select public.service_create_r2_space_v2($1, 'Paid', $2)`, [
+      user,
+      `space-key-${user}`
+    ]);
+    const state = async () =>
+      (
+        await harness.root<{ pilot: boolean; open: boolean; bytes: string }>(
+          `select storage_pilot as pilot, private.team_workspace_allowed(id) as open,
+                  private.space_capacity_bytes(id)::text as bytes
+             from public.teams where owner_id = $1 and name = 'Paid'`,
+          [user]
+        )
+      )[0]!;
+    const paid = await state();
+    expect(paid).toMatchObject({ pilot: false, open: true });
+    // The person's own 300 MB do not take away the storage of the plan.
+    expect(Number(paid.bytes)).toBeGreaterThan(300000000);
+    await event('refunded', next.id);
+    expect(await state()).toEqual({ pilot: false, open: false, bytes: '300000000' });
+  });
+
+  it('5: a bonus that was annulled while held is not spent again', async () => {
+    const user = await person();
+    const team = await space(user);
+    await giveBonus(user, 25);
+    await buy(user, { team, plan: 'lead', cents: 3000, bonus: true });
+    await harness.root(
+      `update public.referral_accruals set voided_at = now() where referrer_id = $1`,
+      [user]
+    );
+    expect(await balance(user)).toBe(-2500);
+    expect(await create(user, { team, plan: 'solo', cents: 2000, bonus: true })).toEqual({
+      ok: false,
+      code: 'BONUS_TOO_SMALL'
+    });
+  });
+
+  it('6: a pack renewed with the plan is not taken away by the refund of the pack', async () => {
+    const { user, team, invoice } = await paidPlan('lead', 3000);
+    const pack = await paidPack(user, team, 5, 0);
+    const again = await buy(user, { team, plan: 'lead', people: 5, cents: 0 });
+    expect(await event('paid', again.id, { cents: again.cents })).toBe('paid');
+    await event('refunded', invoice);
+    // The day the pack ended on, once more.
+    await harness.root(
+      `update public.space_tariffs as t set ends_on = i.period_to
+         from private.billing_invoices as i where i.id = $1 and t.id = i.tariff_id`,
+      [pack.id]
+    );
+    await event('refunded', pack.id);
+    expect((await tariffOf(team))!.extra_seats).toBe(3);
+    expect((await invoiceRow(pack.id)).attention).toBe('REFUND_TERMS_CHANGED');
+    // A person settles it by hand, and it is not tried again.
+    await asAdmin('public.admin_close_billing_attention($1)', [pack.id]);
+    await settle(pack.id);
+    expect(await invoiceRow(pack.id)).toEqual({ status: 'refunded', attention: null });
+    expect((await tariffOf(team))!.extra_seats).toBe(3);
+  });
+
+  it('7: a silent payment and one in another currency can be closed, the bonus goes back', async () => {
+    const user = await person();
+    const team = await space(user);
+    await giveBonus(user, 15);
+    const silent = async () => {
+      const { id } = await buy(user, { team, plan: 'solo', cents: 2000, bonus: true });
+      await event('pending', id);
+      await harness.root(
+        `update private.billing_invoices set expires_at = now() - interval '1 minute' where id = $1`,
+        [id]
+      );
+      await harness.root('select private.billing_expire()');
+      expect((await invoiceRow(id)).attention).toBe('STUCK');
+      expect(await balance(user)).toBe(0);
+      return id;
+    };
+    const first = await silent();
+    expect(await event('failed', first)).toBe('failed');
+    expect(await balance(user)).toBe(1500);
+    expect(await markRefunded(await silent())).toEqual({ outcome: 'refunded' });
+    expect(await balance(user)).toBe(1500);
+
+    const { id } = await buy(user, { team, plan: 'solo', cents: 2000, bonus: true });
+    expect(await event('paid', id, { cents: 50000, currency: 'uah' })).toBe('currency');
+    expect(await count('private.billing_payments where invoice_id = $1', [id])).toBe(1);
+    expect(await tariffOf(team)).toBeUndefined();
+    expect(await event('refunded', id, { cents: 50000, currency: 'UAH' })).toBe('refunded');
+    expect(await invoiceRow(id)).toEqual({ status: 'refunded', attention: null });
+    expect(await balance(user)).toBe(1500);
+  });
+
+  it('8: a second try on the same page still counts the bonus', async () => {
+    const user = await person();
+    const team = await space(user);
+    await giveBonus(user, 10);
+    const { id } = await buy(user, { team, plan: 'solo', cents: 2000, bonus: true });
+    expect(await event('failed', id, { payment: null })).toBe('failed');
+    expect(await balance(user)).toBe(1000);
+    expect(await event('paid', id, { cents: 1000 })).toBe('paid');
+    expect(await balance(user)).toBe(0);
+    expect(await tariffOf(team)).toMatchObject({ plan_code: 'solo' });
+  });
+
+  it('9: a dispute told of after it was won is old news, and a refund survives it', async () => {
+    const { team, invoice } = await paidPlan();
+    expect(await event('restored', invoice, { ago: 1 })).toBe('paid');
+    expect(await event('disputed', invoice, { ago: 2 })).toBe('stale');
+    expect(await tariffOf(team)).toMatchObject({ live: true });
+    const other = await paidPlan();
+    await event('refunded', other.invoice, { cents: 1500 });
+    await event('disputed', other.invoice, { cents: 500, ago: 2 });
+    await event('restored', other.invoice, { ago: 1 });
+    expect(
+      await harness.root(
+        'select refunded_cents, kept_cents from private.billing_payments where invoice_id = $1',
+        [other.invoice]
+      )
+    ).toEqual([{ refunded_cents: 1500, kept_cents: 500 }]);
+  });
+
+  it('10: money without an invoice is shown until a person has looked', async () => {
+    const { invoice } = await paidPlan();
+    const lost = uuid(990001);
+    expect(await event('paid', lost, { cents: 900 })).toBe('unknown_invoice');
+    const other = await paidPlan();
+    expect(await event('paid', other.invoice, { payment: `pay-${invoice}`, cents: 2000 })).toBe(
+      'payment_of_another_invoice'
+    );
+    const list = () =>
+      asAdmin<Array<{ id: number; reason: string; externalId: string }>>(
+        'public.admin_list_billing_orphans()'
+      );
+    const mine = (await list()).filter(row =>
+      [`pay-${lost}`, `pay-${invoice}`].includes(row.externalId)
+    );
+    expect(mine.map(row => row.reason)).toEqual(['payment_of_another_invoice', 'unknown_invoice']);
+    await asAdmin('public.admin_close_billing_orphan($1)', [mine[0]!.id]);
+    expect((await list()).map(row => row.id)).not.toContain(mine[0]!.id);
+  });
+
+  it('11: «undo» gives the bought storage back', async () => {
+    const { team } = await paidPlan('lead', 3000);
+    await harness.root(
+      `update public.space_tariffs set extra_storage_gb = 200 where team_id = $1`,
+      [team]
+    );
+    const [row] = await harness.root<{ id: string }>(
+      'select id from public.space_tariffs where team_id = $1',
+      [team]
+    );
+    await asAdmin(`(select set_config('soty.tariff_mutation', 'on', false))`);
+    try {
+      await asAdmin('public.admin_end_space_tariff($1, true)', [row!.id]);
+    } finally {
+      await harness.root(`select set_config('soty.tariff_mutation', 'off', false)`);
+    }
+    const [ended] = await harness.root<{ id: string }>(
+      `select id from public.space_tariff_events where tariff_id = $1 and kind = 'ended_now'`,
+      [row!.id]
+    );
+    await asAdmin('public.admin_undo_space_tariff_event($1)', [ended!.id]);
+    expect(await tariffOf(team)).toMatchObject({ live: true, extra_storage_gb: 200 });
+  });
+
+  it('12: a refund after the term was cut takes only its own days', async () => {
+    const { user, team } = await paidPlan();
+    const month = await monthDays();
+    const again = await buy(user, { team, plan: 'solo', cents: 2000 });
+    await event('paid', again.id, { cents: 2000 });
+    await harness.root(
+      `update public.space_tariffs set ends_on = ends_on - 20 where team_id = $1`,
+      [team]
+    );
+    await event('refunded', again.id);
+    expect((await tariffOf(team))!.days).toBe(month);
+  });
+
+  it('12: days of a code come back with the refund, and an old payment does not pay for them', async () => {
+    const user = await person();
+    const team = await space(user);
+    await harness.root(
+      `with t as (insert into public.space_tariffs (owner_email, owner_id, team_id, plan_code, ends_on, source, claimed_at, bound_at)
+                  select email, id, $2, 'solo', private.kyiv_today() + 200, 'trial', now(), now() from auth.users where id = $1
+                  returning id)
+       insert into public.tariff_payments (tariff_id, payer_id, amount_usd, paid_on)
+       select id, $1, 1, private.kyiv_today() - 300 from t`,
+      [user, team]
+    );
+    const up = await buy(user, { team, plan: 'lead', cents: 3000 });
+    await event('paid', up.id, { cents: 3000 });
+    expect(await tariffOf(team)).toMatchObject({ plan_code: 'lead', days: await monthDays() });
+    await event('refunded', up.id);
+    expect(await tariffOf(team)).toMatchObject({ plan_code: 'solo', days: 200, live: true });
+  });
+
+  it('12: one of two payments is returned and the plan stays', async () => {
+    const { team, invoice } = await paidPlan();
+    await event('paid', invoice, { payment: `twice-${invoice}`, cents: 2000 });
+    const [extra] = await harness.root<{ id: string }>(
+      'select id from private.billing_payments where external_id = $1',
+      [`twice-${invoice}`]
+    );
+    expect(await markRefunded(invoice, extra!.id)).toEqual({ outcome: 'paid' });
+    expect(await invoiceRow(invoice)).toEqual({ status: 'paid', attention: null });
+    expect(await tariffOf(team)).toMatchObject({ live: true });
+  });
+
+  it('12: a third space is not sold by an invoice left behind', async () => {
+    const { user } = await paidPlan('solo', 2000, 'r2');
+    const left = await buy(user, { team: null, plan: 'solo', cents: 2000 });
+    const next = await buy(user, { team: null, plan: 'solo', cents: 2000 });
+    await event('paid', next.id, { cents: 2000 });
+    await harness.root(`select public.service_create_r2_space_v2($1, 'Two', $2)`, [
+      user,
+      `space-key-${user}`
+    ]);
+    expect(await event('paid', left.id, { cents: 2000 })).toBe('review');
+    expect((await invoiceRow(left.id)).attention).toBe('SPACE_LIMIT');
+  });
+
+  it('12: cells bought before the space exists are given after it does', async () => {
+    const user = await person();
+    const plan = await buy(user, { team: null, plan: 'solo', cents: 2000 });
+    await event('paid', plan.id, { cents: 2000 });
+    const cells = await buy(user, {
+      team: null,
+      kind: 'cells',
+      cells: 500,
+      period: null,
+      cents: 500
+    });
+    await harness.root(`select public.service_create_r2_space_v2($1, 'First', $2)`, [
+      user,
+      `space-key-${user}`
+    ]);
+    expect(await event('paid', cells.id, { cents: 500 })).toBe('paid');
+    expect(
+      await count('private.ai_credit_bonuses where user_id = $1 and amount = 500', [user])
+    ).toBe(1);
   });
 });

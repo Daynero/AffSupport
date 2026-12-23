@@ -9,6 +9,8 @@
 --   whatever number of events tells of it, in any order.
 -- * Money is never dropped: a payment that is late, short, or cannot be granted leaves the
 --   invoice in `review` with the reason.
+-- * What was given is known by `given_at`, never by the reason a person reads. A return that could
+--   not take the plan back keeps it set, and `billing_finish` tries again until it is empty.
 -- * The flag closes new invoices only. Money for an invoice that exists is always processed.
 --
 -- Lock order, everywhere: the event, the person (715, shared with promo codes), the payer (717,
@@ -248,6 +250,14 @@ as $$
     || '|' || to_char(p_tariff.ends_on, 'YYYY-MM-DD');
 $$;
 
+-- The same without the last day: a renewal moves the day and leaves the terms.
+create function private.billing_basis_terms(p_basis text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$ select regexp_replace(p_basis, '\|[^|]*$', ''); $$;
+
 -- The day the bought months are counted from.
 --
 -- Stopped or no tariff: today. The same terms: the last day (the extra three days are not a gift,
@@ -278,6 +288,7 @@ declare
   days_left integer;
   part integer;
   scaled integer;
+  covered date;
   inv record;
 begin
   base := today;
@@ -290,7 +301,7 @@ begin
     if p_apply then
       update private.billing_invoices as i
          set period_from = least(i.period_from, today), period_to = least(i.period_to, today)
-       where i.tariff_id = tariff.id and i.kind = 'plan' and i.status = 'paid' and i.period_to > today;
+       where i.tariff_id = tariff.id and i.kind = 'plan' and i.given_at is not null and i.period_to > today;
     end if;
     return;
   end if;
@@ -304,7 +315,7 @@ begin
   old_cents := coalesce(private.billing_month_cents(tariff.plan_code, tariff.extra_seats, tariff.extra_storage_gb), 0);
   for inv in
     select i.id, i.period_from, i.period_to from private.billing_invoices as i
-    where i.tariff_id = tariff.id and i.kind = 'plan' and i.status = 'paid' and i.period_to > today
+    where i.tariff_id = tariff.id and i.kind = 'plan' and i.given_at is not null and i.period_to > today
     order by i.period_from, i.created_at
   loop
     part := least(days_left, inv.period_to - greatest(inv.period_from, today));
@@ -317,13 +328,21 @@ begin
     base := base + scaled;
     days_left := days_left - part;
   end loop;
-  -- What is left was not bought here. It counts only if an administrator recorded a payment.
-  if days_left > 0 and exists (
-    select 1 from public.tariff_payments as p
-    where p.tariff_id = tariff.id and p.billing_payment_id is null and p.voided_at is null
-  ) then
-    base := base + floor(days_left::numeric * old_cents / new_cents)::integer;
-    days_left := 0;
+  -- What is left was not bought here. It counts as far as the payments an administrator recorded
+  -- reach: a year for five months' money or more, else a month each, one after another. An old
+  -- payment does not make the days of a later code paid ones.
+  if days_left > 0 then
+    for inv in
+      select p.paid_on, p.amount_usd from public.tariff_payments as p
+      where p.tariff_id = tariff.id and p.billing_payment_id is null and p.voided_at is null
+      order by p.paid_on, p.created_at
+    loop
+      covered := greatest(coalesce(covered, inv.paid_on), inv.paid_on)
+        + case when old_cents > 0 and inv.amount_usd * 100 >= old_cents * 5 then 366 else 31 end;
+    end loop;
+    part := least(days_left, greatest(0, coalesce(covered, today) - today));
+    base := base + floor(part::numeric * old_cents / new_cents)::integer;
+    days_left := days_left - part;
   end if;
   lost_days := days_left;
 end;
@@ -452,6 +471,7 @@ begin
     select * into counted from private.billing_plan_base(tariff.id, plan.code, extra_seats, storage_gb, false);
     ends_on := (counted.base + make_interval(months => months))::date;
     lost_days := counted.lost_days;
+    basis := case when tariff.id is null then 'none' else private.billing_basis(tariff) end;
     if ends_on > today + 1100 then
       reason := 'TERM_TOO_LONG';
     end if;
@@ -497,6 +517,11 @@ begin
     basis := private.billing_basis(tariff);
     delta := private.billing_month_cents(plan.code, tariff.extra_seats + extra_seats, tariff.extra_storage_gb + storage_gb)
       - private.billing_month_cents(plan.code, tariff.extra_seats, tariff.extra_storage_gb);
+    if delta is null or delta <= 0 then
+      -- A plan whose price was taken away: nothing to count from.
+      reason := 'PLAN_UNAVAILABLE';
+      return;
+    end if;
     -- Until the plan's last day, at the rate the plan itself was bought.
     yearly := coalesce((
       select i.months = 12 from private.billing_invoices as i
@@ -540,6 +565,43 @@ begin
     perform pg_advisory_xact_lock(hashtextextended('referral_payer:' || p_user::text, 717));
   end if;
 end;
+$$;
+
+-- The bonus account as it is, below zero too: `referral_available` (20270202200000) shows a debt as
+-- zero, and adding what an open invoice holds to that zero would spend the same money twice.
+create function private.billing_bonus_balance(p_user uuid)
+returns integer
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select floor(100 * (
+    coalesce((select sum(a.amount_usd) from public.referral_accruals as a
+              where a.referrer_id = p_user and a.voided_at is null
+                and private.kyiv_today() >= a.confirm_after), 0)
+    - coalesce((select sum(r.amount_usd) from public.referral_requests as r
+                where r.user_id = p_user and r.status in ('requested', 'done')), 0)))::integer;
+$$;
+
+-- Holds the invoice's part of the bonus account. The caller has checked that it is there.
+create function private.billing_hold_bonus(p_invoice uuid)
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+  with held as (
+    insert into public.referral_requests (user_id, kind, amount_usd, purpose, status, decided_at, admin_note)
+    select i.user_id, 'soty', i.bonus_cents / 100.0,
+           case when i.kind = 'cells' then 'cells'
+                when i.kind = 'adjust' and i.extra_seats = 0 then 'storage'
+                else 'plan' end,
+           'done', clock_timestamp(), 'billing'
+    from private.billing_invoices as i where i.id = p_invoice
+    returning id
+  )
+  update private.billing_invoices as i set bonus_request_id = held.id from held where i.id = p_invoice;
 $$;
 
 -- The held part of the bonus account goes back. Safe to repeat. The row goes away instead of being
@@ -613,12 +675,28 @@ begin
     end if;
   end if;
 
-  target := private.billing_target_tariff(inv.user_id, team);
+  if inv.kind = 'plan' then
+    target := private.billing_target_tariff(inv.user_id, team);
+  else
+    target := inv.tariff_id;
+    select t.team_id into team from public.space_tariffs as t where t.id = target;
+  end if;
   if target is not null then
     select * into previous from public.space_tariffs as t where t.id = target for update;
-    if previous.owner_id is distinct from inv.user_id or previous.revoked_at is not null then
-      return 'SPACE_NOT_YOURS';
+    -- Cells belong to the person: a plan that stopped while they were paying does not matter.
+    if previous.owner_id is distinct from inv.user_id
+       or (previous.revoked_at is not null and inv.kind <> 'cells') then
+      return case when inv.kind = 'adjust' then 'TERMS_CHANGED' else 'SPACE_NOT_YOURS' end;
     end if;
+  end if;
+  if inv.kind = 'cells' then
+    if previous.id is null then
+      return 'NO_ACTIVE_PLAN';
+    end if;
+    perform pg_advisory_xact_lock(hashtextextended('ai_credits:' || inv.user_id::text, 0));
+    insert into private.ai_credit_bonuses (user_id, amount, note)
+    values (inv.user_id, inv.cells, 'billing ' || inv.id::text);
+    return null;
   end if;
   if team is not null then
     perform 1 from public.teams as tm
@@ -627,17 +705,6 @@ begin
       return 'SPACE_NOT_YOURS';
     end if;
     was_allowed := private.team_workspace_allowed(team);
-  end if;
-
-  if inv.kind = 'cells' then
-    if previous.id is null then
-      return 'NO_ACTIVE_PLAN';
-    end if;
-    perform pg_advisory_xact_lock(hashtextextended('ai_credits:' || inv.user_id::text, 0));
-    insert into private.ai_credit_bonuses (user_id, amount, note)
-    values (inv.user_id, inv.cells, 'billing ' || inv.id::text);
-    update private.billing_invoices as i set tariff_id = previous.id where i.id = inv.id;
-    return null;
   end if;
 
   perform set_config('soty.billing', 'on', true);
@@ -658,6 +725,22 @@ begin
        set tariff_id = tariff.id, team_id = tariff.team_id, period_from = today, period_to = tariff.ends_on
      where i.id = inv.id;
   else
+    -- An invoice the person had left behind must not undo what they chose after it. A renewal of the
+    -- same terms harms nothing, and a plan that stopped has nothing to lose.
+    if previous.id is not null and previous.ends_on + 3 >= today
+       and private.billing_basis_terms(private.billing_basis(previous)) not in (
+         private.billing_basis_terms(inv.basis),
+         inv.plan_code || '|' || inv.extra_seats || '|' || inv.storage_gb) then
+      perform set_config('soty.billing', 'off', true);
+      return 'TERMS_CHANGED';
+    end if;
+    -- Paid for one more space, and by now every space this person may have is there.
+    if previous.id is null and team is null
+       and (select count(*) from public.teams as tm where tm.owner_id = inv.user_id and tm.status = 'active')
+         >= (select s.max_spaces from private.billing_settings as s where s.id) then
+      perform set_config('soty.billing', 'off', true);
+      return 'SPACE_LIMIT';
+    end if;
     select * into plan from public.tariff_plans as p where p.code = inv.plan_code;
     if team is not null and plan.base_seats + inv.extra_seats < private.team_seats_used(team) then
       perform set_config('soty.billing', 'off', true);
@@ -687,17 +770,17 @@ begin
     end if;
     update private.billing_invoices as i
        set tariff_id = tariff.id, team_id = tariff.team_id,
-           period_from = counted.base, period_to = tariff.ends_on
+           period_from = counted.base, period_to = tariff.ends_on,
+           basis = case when previous.id is null then 'none' else private.billing_basis(previous) end,
+           lost_days = counted.lost_days
      where i.id = inv.id;
   end if;
   perform set_config('soty.billing', 'off', true);
 
   insert into public.space_tariff_events (tariff_id, team_id, actor_id, kind, before, after)
   values (tariff.id, tariff.team_id, inv.user_id, 'paid',
-          case when previous.id is not null then private.space_tariff_snapshot(previous)
-            || jsonb_build_object('extraStorageGb', previous.extra_storage_gb) end,
-          private.space_tariff_snapshot(tariff)
-            || jsonb_build_object('extraStorageGb', tariff.extra_storage_gb, 'invoiceId', inv.id));
+          case when previous.id is not null then private.space_tariff_snapshot(previous) end,
+          private.space_tariff_snapshot(tariff) || jsonb_build_object('invoiceId', inv.id));
   if inv.kind = 'plan' then
     perform private.queue_space_tariff_letter(tariff.id, case when previous.id is null then 'granted' else 'renewed' end);
   end if;
@@ -720,6 +803,7 @@ declare
   tariff public.space_tariffs%rowtype;
   plan public.tariff_plans%rowtype;
   dropped integer;
+  returned integer;
   was_allowed boolean;
 begin
   select * into inv from private.billing_invoices as i where i.id = p_invoice;
@@ -749,6 +833,9 @@ begin
     end if;
     -- Renewed or changed since: the seats and the storage of today were paid by another invoice.
     if previous.ends_on <> inv.period_to
+       or exists (
+         select 1 from private.billing_invoices as later
+         where later.tariff_id = previous.id and later.kind = 'plan' and later.given_at > inv.given_at)
        or previous.extra_seats < inv.extra_seats or previous.extra_storage_gb < inv.storage_gb then
       return 'REFUND_TERMS_CHANGED';
     end if;
@@ -765,29 +852,41 @@ begin
      where t.id = previous.id
     returning * into tariff;
   else
-    dropped := greatest(0, inv.period_to - greatest(inv.period_from, today));
+    -- Never more than there is: an administrator may have made the term shorter since.
+    dropped := greatest(0, least(inv.period_to, previous.ends_on) - greatest(inv.period_from, today));
     -- The invoices after this one move earlier by its days.
     update private.billing_invoices as i
        set period_from = i.period_from - dropped, period_to = i.period_to - dropped
-     where i.tariff_id = previous.id and i.kind = 'plan' and i.status = 'paid'
+     where i.tariff_id = previous.id and i.kind = 'plan' and i.given_at is not null
        and i.id <> inv.id and i.period_from >= inv.period_to;
+    returned := inv.lost_days - (today - private.kyiv_today(inv.given_at));
     perform set_config('soty.billing', 'on', true);
-    update public.space_tariffs as t
-       set ends_on = t.ends_on - dropped,
-           -- Nothing else holds the plan: it closes now, without the extra three days.
-           revoked_at = case when dropped > 0 and t.ends_on - dropped <= today then now() end,
-           updated_at = clock_timestamp()
-     where t.id = previous.id
-    returning * into tariff;
+    if dropped > 0 and previous.ends_on - dropped <= today and returned > 0 then
+      -- Nothing else holds the plan, and this purchase had dropped days of a code or a gift: what
+      -- would be left of them by now comes back.
+      update public.space_tariffs as t
+         set plan_code = split_part(inv.basis, '|', 1),
+             extra_seats = split_part(inv.basis, '|', 2)::integer,
+             extra_storage_gb = split_part(inv.basis, '|', 3)::integer,
+             ends_on = today + returned, source = 'trial', updated_at = clock_timestamp()
+       where t.id = previous.id
+      returning * into tariff;
+    else
+      update public.space_tariffs as t
+         set ends_on = t.ends_on - dropped,
+             -- Nothing else holds the plan: it closes now, without the extra three days.
+             revoked_at = case when dropped > 0 and t.ends_on - dropped <= today then now() end,
+             updated_at = clock_timestamp()
+       where t.id = previous.id
+      returning * into tariff;
+    end if;
   end if;
   perform set_config('soty.billing', 'off', true);
 
   insert into public.space_tariff_events (tariff_id, team_id, actor_id, kind, before, after)
   values (tariff.id, tariff.team_id, null, 'refunded',
-          private.space_tariff_snapshot(previous)
-            || jsonb_build_object('extraStorageGb', previous.extra_storage_gb),
-          private.space_tariff_snapshot(tariff)
-            || jsonb_build_object('extraStorageGb', tariff.extra_storage_gb, 'invoiceId', inv.id));
+          private.space_tariff_snapshot(previous),
+          private.space_tariff_snapshot(tariff) || jsonb_build_object('invoiceId', inv.id));
   perform private.after_space_tariff_change(tariff.team_id, was_allowed);
   return null;
 end;
@@ -795,7 +894,9 @@ $$;
 
 -- Runs the grant or the return. Whatever stops it becomes the reason a person reads, with all it
 -- wrote undone, so the money itself is always recorded. Only what a repeat of the same event can
--- cure (a deadlock, a lost connection, no room, a stopped server) is passed on for the repeat.
+-- cure (a deadlock, a lock not given, a lost connection, no room, a stopped server) is passed on
+-- for the repeat. Not 40001 and not 55000: this database raises both as ordinary refusals (a video
+-- being replaced in the space is one), and `billing_finish` comes back to those.
 create function private.billing_attempt(p_invoice uuid, p_give boolean)
 returns text
 language plpgsql
@@ -808,7 +909,7 @@ begin
   end if;
   return private.billing_take_back(p_invoice);
 exception when others then
-  if left(sqlstate, 2) in ('08', '40', '53', '55', '57', '58') then
+  if sqlstate in ('40P01', '55P03') or left(sqlstate, 2) in ('08', '53', '57', '58') then
     raise;
   end if;
   return left(case when p_give then '' else 'REFUND_' end
@@ -827,7 +928,10 @@ as $$
 declare
   inv private.billing_invoices%rowtype;
   received integer;
-  refunded integer;
+  returned integer;
+  -- Money in another currency that is still here.
+  foreign_money boolean;
+  payments integer;
   due integer;
   problem text;
   rest integer;
@@ -835,33 +939,41 @@ declare
   pay record;
 begin
   select * into inv from private.billing_invoices as i where i.id = p_invoice for update;
-  select coalesce(sum(p.amount_cents - p.refunded_cents), 0), coalesce(sum(p.refunded_cents), 0)
-    into received, refunded
+  select coalesce(sum(p.kept_cents) filter (where p.currency = 'USD'), 0),
+         coalesce(sum(p.amount_cents - p.kept_cents) filter (where p.currency = 'USD'), 0),
+         coalesce(bool_or(p.currency <> 'USD' and p.kept_cents > 0), false), count(*)
+    into received, returned, foreign_money, payments
   from private.billing_payments as p where p.invoice_id = inv.id;
-  due := inv.amount_cents - private.billing_bonus_held(inv.id);
 
   if inv.status = 'refunded' then
-    if received > 0 then
+    if received > 0 or foreign_money then
       update private.billing_invoices as i
          set attention = 'PAID_AFTER_REFUND', updated_at = clock_timestamp() where i.id = inv.id;
       return 'paid_after_refund';
     end if;
-    if inv.attention like 'REFUND\_%' then
+    if inv.given_at is not null then
       -- What was given could not be taken then. A reason means nothing was, so it is safe to repeat.
       problem := private.billing_attempt(inv.id, false);
-      perform private.billing_log(inv.id, 'taken_back', coalesce(problem, 'done'));
+      if problem is distinct from inv.attention then
+        perform private.billing_log(inv.id, 'taken_back', coalesce(problem, 'done'));
+      end if;
     end if;
-    update private.billing_invoices as i set attention = problem, updated_at = clock_timestamp()
-     where i.id = inv.id and i.attention is distinct from problem;
+    update private.billing_invoices as i
+       set attention = problem, given_at = case when problem is not null then i.given_at end,
+           updated_at = clock_timestamp()
+     where i.id = inv.id;
     return 'refunded';
   end if;
 
   if inv.status = 'paid' then
+    due := inv.amount_cents - private.billing_bonus_held(inv.id);
     if received >= due then
       update private.billing_invoices as i
-         set attention = case when received > due then 'PAID_TWICE' end, updated_at = clock_timestamp()
+         set attention = case when received > due then 'PAID_TWICE'
+                              when foreign_money or i.attention = 'CURRENCY' then 'CURRENCY' end,
+             updated_at = clock_timestamp()
        where i.id = inv.id;
-      return case when received > due then 'paid_twice' else 'paid' end;
+      return case when received > due then 'paid_twice' when foreign_money then 'currency' else 'paid' end;
     end if;
     if received > 0 then
       -- Part of the money went back: a person decides, the plan stays.
@@ -869,18 +981,19 @@ begin
          set attention = 'PARTLY_REFUNDED', updated_at = clock_timestamp() where i.id = inv.id;
       -- The friend's share is of the money that stayed.
       update public.referral_accruals as a
-         set amount_usd = least(a.amount_usd,
-               round((b.amount_cents - b.refunded_cents) * a.percent / 10000, 2))
+         set amount_usd = least(a.amount_usd, round(b.kept_cents * a.percent / 10000, 2))
         from public.tariff_payments as p join private.billing_payments as b on b.id = p.billing_payment_id
        where b.invoice_id = inv.id and a.payment_id = p.id and a.voided_at is null;
       return 'partly_refunded';
     end if;
-    -- `refunded` first: the invoice no longer counts among the paid ones while its days are taken.
     update private.billing_invoices as i
        set status = 'refunded', refunded_at = clock_timestamp(), updated_at = clock_timestamp()
      where i.id = inv.id;
     problem := private.billing_attempt(inv.id, false);
-    update private.billing_invoices as i set attention = problem where i.id = inv.id;
+    update private.billing_invoices as i
+       set attention = coalesce(problem, case when foreign_money then 'PAID_AFTER_REFUND' end),
+           given_at = case when problem is not null then i.given_at end
+     where i.id = inv.id;
     update public.tariff_payments as p set voided_at = now()
       from private.billing_payments as b
      where b.invoice_id = inv.id and p.billing_payment_id = b.id and p.voided_at is null;
@@ -894,18 +1007,28 @@ begin
       delete from private.ai_credit_boosts as b where b.user_id = inv.user_id and b.reason = 'referral';
     end if;
     perform private.billing_release_bonus(inv.id);
-    perform private.billing_log(inv.id, 'taken_back', coalesce(problem, 'done'), null, refunded);
+    perform private.billing_log(inv.id, 'taken_back', coalesce(problem, 'done'), null, returned);
     return 'refunded';
   end if;
 
   -- Not granted yet: open, processing, failed, expired, canceled or review.
+  if inv.bonus_cents > 0 and inv.user_id is not null and received between 1 and inv.amount_cents - 1
+     and received + inv.bonus_cents >= inv.amount_cents
+     and private.billing_bonus_held(inv.id) = 0
+     and private.billing_bonus_balance(inv.user_id) >= inv.bonus_cents then
+    -- The first try failed or ran out of time and the bonus went back; the money came all the same.
+    perform private.billing_hold_bonus(inv.id);
+    perform private.billing_log(inv.id, 'bonus_held', 'again', null, inv.bonus_cents);
+  end if;
+  due := inv.amount_cents - private.billing_bonus_held(inv.id);
   if received < due then
-    if received > 0 then
+    if received > 0 or foreign_money then
+      problem := case when foreign_money then 'CURRENCY' else 'UNDERPAID' end;
       update private.billing_invoices as i
-         set status = 'review', attention = 'UNDERPAID', updated_at = clock_timestamp() where i.id = inv.id;
-      return 'underpaid';
+         set status = 'review', attention = problem, updated_at = clock_timestamp() where i.id = inv.id;
+      return lower(problem);
     end if;
-    if refunded > 0 then
+    if payments > 0 then
       update private.billing_invoices as i
          set status = 'refunded', attention = null, refunded_at = clock_timestamp(), updated_at = clock_timestamp()
        where i.id = inv.id;
@@ -919,19 +1042,22 @@ begin
   if problem is not null then
     update private.billing_invoices as i
        set status = 'review', attention = problem, updated_at = clock_timestamp() where i.id = inv.id;
-    perform private.billing_log(inv.id, 'granted', problem, null, received);
+    if problem is distinct from inv.attention then
+      perform private.billing_log(inv.id, 'granted', problem, null, received);
+    end if;
     return 'review';
   end if;
   update private.billing_invoices as i
-     set status = 'paid', paid_at = clock_timestamp(), updated_at = clock_timestamp(),
-         attention = case when received > due then 'PAID_TWICE' end
+     set status = 'paid', paid_at = clock_timestamp(), given_at = clock_timestamp(),
+         updated_at = clock_timestamp(),
+         attention = case when received > due then 'PAID_TWICE' when foreign_money then 'CURRENCY' end
    where i.id = inv.id
   returning * into inv;
   -- Real money only, and only what was due: the bonus account earns nobody a share.
   rest := due;
   for pay in
-    select p.id, p.amount_cents - p.refunded_cents as net from private.billing_payments as p
-    where p.invoice_id = inv.id and p.amount_cents > p.refunded_cents order by p.created_at, p.id
+    select p.id, p.kept_cents as net from private.billing_payments as p
+    where p.invoice_id = inv.id and p.currency = 'USD' and p.kept_cents > 0 order by p.created_at, p.id
   loop
     part := least(rest, pay.net);
     exit when part <= 0;
@@ -1015,7 +1141,7 @@ begin
     'methods', case when is_open then (
       select jsonb_agg(jsonb_build_object('kind', p.kind, 'minCents', p.min_cents) order by p.kind)
       from private.billing_providers as p where p.enabled) else '[]'::jsonb end,
-    'bonusCents', case when is_open then floor(private.referral_available(uid) * 100)::integer else 0 end,
+    'bonusCents', case when is_open then greatest(0, private.billing_bonus_balance(uid)) else 0 end,
     'invoices', coalesce((
       select jsonb_agg(private.billing_invoice_json(i) order by i.created_at desc)
       from (select * from private.billing_invoices as x where x.user_id = uid
@@ -1051,7 +1177,7 @@ begin
   end if;
   return jsonb_build_object(
     'ok', true, 'amountCents', terms.amount_cents, 'endsOn', terms.ends_on::text,
-    'lostDays', terms.lost_days, 'bonusCents', floor(private.referral_available(uid) * 100)::integer);
+    'lostDays', terms.lost_days, 'bonusCents', greatest(0, private.billing_bonus_balance(uid)));
 end;
 $$;
 
@@ -1132,7 +1258,6 @@ declare
   inv private.billing_invoices%rowtype;
   old record;
   bonus integer := 0;
-  hold uuid;
 begin
   if p_user is null or p_request is null or not private.team_profile_active(p_user)
      or private.team_confirmed_email(p_user) is null then
@@ -1171,9 +1296,9 @@ begin
 
   if coalesce(p_use_bonus, false) then
     -- What the invoices closed below hold is free again by the time it is taken.
-    bonus := least(terms.amount_cents, floor(private.referral_available(p_user) * 100)::integer
+    bonus := least(terms.amount_cents, greatest(0, private.billing_bonus_balance(p_user)
       + coalesce((select sum(private.billing_bonus_held(i.id)) from private.billing_invoices as i
-                  where i.user_id = p_user and i.status = 'open'), 0)::integer);
+                  where i.user_id = p_user and i.status = 'open'), 0)::integer));
     -- The rest has to be a sum the provider takes.
     if bonus < terms.amount_cents then
       bonus := least(bonus, terms.amount_cents - provider.min_cents);
@@ -1197,24 +1322,20 @@ begin
     perform private.billing_log(old.id, 'canceled', 'replaced', p_user);
   end loop;
 
-  if bonus > 0 then
-    insert into public.referral_requests (user_id, kind, amount_usd, purpose, status, decided_at, admin_note)
-    values (p_user, 'soty', bonus / 100.0,
-            case p_kind when 'cells' then 'cells'
-                        when 'adjust' then case when terms.extra_seats > 0 then 'plan' else 'storage' end
-                        else 'plan' end,
-            'done', clock_timestamp(), 'billing')
-    returning id into hold;
-  end if;
-
   insert into private.billing_invoices (
     user_id, request_id, team_id, kind, plan_code, extra_seats, storage_gb, months, cells, basis,
-    amount_cents, bonus_cents, bonus_request_id, provider, expires_at
+    tariff_id, amount_cents, bonus_cents, provider, expires_at
   ) values (
     p_user, p_request, p_team, p_kind, terms.plan_code, terms.extra_seats, terms.storage_gb, terms.months,
-    terms.cells, terms.basis, terms.amount_cents, bonus, hold, provider.code,
+    terms.cells, terms.basis,
+    -- A pack goes to this very plan, wherever it is by then: a plan that waited may have its space.
+    case when p_kind <> 'plan' then terms.tariff_id end,
+    terms.amount_cents, bonus, provider.code,
     now() + make_interval(mins => settings.invoice_minutes)
   ) returning * into inv;
+  if bonus > 0 then
+    perform private.billing_hold_bonus(inv.id);
+  end if;
   perform private.billing_log(inv.id, 'created', p_kind, p_user, inv.amount_cents);
 
   if bonus = terms.amount_cents then
@@ -1261,8 +1382,9 @@ $$;
 
 -- One webhook event, already verified and put into the core's words by the provider's adapter.
 -- `p_amount_cents`: for 'paid' the sum of the payment so far (a payment made in parts grows), for
--- 'refunded' and 'disputed' the total returned so far (null = all of it). 'restored' is a dispute
--- that was won: the money is here again, and a person gives the plan back.
+-- 'refunded' the total returned so far, for 'disputed' what the dispute holds (null = all of it).
+-- 'restored' is a dispute that was won: the money is here again, and a person gives the plan back.
+-- `p_occurred_at` orders the disputes; refunds only add up, so their order does not matter.
 create function public.service_billing_apply_event(
   p_provider text,
   p_event_id text,
@@ -1285,6 +1407,8 @@ declare
   payment private.billing_payments%rowtype;
   person uuid;
   outcome text;
+  money text := upper(btrim(coalesce(p_currency, '')));
+  happened timestamptz := least(coalesce(p_occurred_at, now()), now());
 begin
   if p_event_id is null or char_length(p_event_id) not between 1 and 200
      or p_kind is null or p_kind not in ('pending', 'paid', 'failed', 'refunded', 'disputed', 'restored')
@@ -1322,27 +1446,29 @@ begin
     end if;
     outcome := 'noted';
   elsif p_kind = 'failed' then
-    if inv.status in ('open', 'processing') then
+    if inv.status in ('open', 'processing') or (inv.status = 'review' and not exists (
+      select 1 from private.billing_payments as p where p.invoice_id = inv.id)) then
       update private.billing_invoices as i
-         set status = 'failed', updated_at = clock_timestamp() where i.id = inv.id;
+         set status = 'failed', attention = null, updated_at = clock_timestamp() where i.id = inv.id;
       perform private.billing_release_bonus(inv.id);
       outcome := 'failed';
     else
       outcome := 'noted';
     end if;
-  elsif p_kind in ('paid', 'refunded', 'disputed') and p_amount_cents is not null
-        and upper(coalesce(p_currency, '')) <> 'USD' then
-    -- An adapter must name the sum in dollars; anything else is for a person, not for a guess.
-    update private.billing_invoices as i
-       set status = case when i.status in ('paid', 'refunded') then i.status else 'review' end,
-           attention = 'CURRENCY', updated_at = clock_timestamp()
-     where i.id = inv.id;
-    outcome := 'currency';
   else
     select * into payment from private.billing_payments as p
     where p.provider = p_provider and p.external_id = p_external_id for update;
     if payment.id is not null and payment.invoice_id <> inv.id then
       outcome := 'payment_of_another_invoice';
+    elsif p_kind <> 'restored' and p_amount_cents is not null
+          and (money !~ '^[A-Z0-9_]{2,16}$'
+            or money <> coalesce(payment.currency, case when p_kind = 'paid' then money else 'USD' end)) then
+      -- A sum that cannot be compared with the payment: for a person, not for a guess.
+      update private.billing_invoices as i
+         set status = case when i.status in ('paid', 'refunded') then i.status else 'review' end,
+             attention = 'CURRENCY', updated_at = clock_timestamp()
+       where i.id = inv.id;
+      outcome := 'currency';
     elsif p_kind = 'paid' then
       if payment.id is not null and p_amount_cents <= payment.amount_cents then
         -- Told of before, or already returned: a payment does not arrive twice.
@@ -1353,32 +1479,46 @@ begin
            set amount_cents = p_amount_cents, updated_at = clock_timestamp() where p.id = payment.id;
         outcome := private.billing_settle(inv.id);
       else
-        insert into private.billing_payments (invoice_id, provider, external_id, amount_cents)
-        values (inv.id, p_provider, p_external_id, p_amount_cents);
+        -- Another currency is written down too: it pays for nothing, and a person sees it.
+        insert into private.billing_payments (invoice_id, provider, external_id, amount_cents, currency)
+        values (inv.id, p_provider, p_external_id, p_amount_cents, money);
         outcome := private.billing_settle(inv.id);
       end if;
     elsif p_kind = 'restored' then
       if payment.id is null then
         outcome := 'unknown_payment';
+      elsif payment.dispute_at > happened then
+        outcome := 'stale';
       else
         update private.billing_payments as p
-           set refunded_cents = 0, updated_at = clock_timestamp() where p.id = payment.id;
+           set disputed_cents = 0, dispute_at = happened, updated_at = clock_timestamp() where p.id = payment.id;
         outcome := private.billing_settle(inv.id);
       end if;
+    elsif payment.id is null then
+      -- The return came first. The row stops the payment that is still on its way.
+      p_amount_cents := greatest(1, coalesce(nullif(p_amount_cents, 0), inv.amount_cents - inv.bonus_cents));
+      insert into private.billing_payments (
+        invoice_id, provider, external_id, amount_cents, refunded_cents, disputed_cents, dispute_at
+      ) values (
+        inv.id, p_provider, p_external_id, p_amount_cents,
+        case when p_kind = 'refunded' then p_amount_cents else 0 end,
+        case when p_kind = 'disputed' then p_amount_cents else 0 end,
+        case when p_kind = 'disputed' then happened end);
+      outcome := private.billing_settle(inv.id);
+    elsif p_kind = 'refunded' then
+      update private.billing_payments as p
+         set refunded_cents = greatest(p.refunded_cents, least(p.amount_cents, coalesce(p_amount_cents, p.amount_cents))),
+             updated_at = clock_timestamp()
+       where p.id = payment.id;
+      outcome := private.billing_settle(inv.id);
+    elsif payment.dispute_at > happened or (payment.dispute_at = happened and payment.disputed_cents = 0) then
+      -- The dispute this tells of is already over.
+      outcome := 'stale';
     else
-      if payment.id is null then
-        -- The return came first. The row stops the payment that is still on its way.
-        if p_amount_cents is null or p_amount_cents = 0 then
-          p_amount_cents := inv.amount_cents - inv.bonus_cents;
-        end if;
-        insert into private.billing_payments (invoice_id, provider, external_id, amount_cents, refunded_cents)
-        values (inv.id, p_provider, p_external_id, greatest(1, p_amount_cents), greatest(1, p_amount_cents));
-      else
-        update private.billing_payments as p
-           set refunded_cents = greatest(p.refunded_cents, least(p.amount_cents, coalesce(p_amount_cents, p.amount_cents))),
-               updated_at = clock_timestamp()
-         where p.id = payment.id;
-      end if;
+      update private.billing_payments as p
+         set disputed_cents = greatest(p.disputed_cents, least(p.amount_cents, coalesce(p_amount_cents, p.amount_cents))),
+             dispute_at = happened, updated_at = clock_timestamp()
+       where p.id = payment.id;
       outcome := private.billing_settle(inv.id);
     end if;
   end if;
@@ -1412,8 +1552,14 @@ begin
         'providerRef', i.provider_ref,
         'email', (select u.email from auth.users as u where u.id = i.user_id),
         'spaceName', (select tm.name from public.teams as tm where tm.id = i.team_id),
-        'receivedCents', (select coalesce(sum(p.amount_cents - p.refunded_cents), 0)
-                          from private.billing_payments as p where p.invoice_id = i.id),
+        'receivedCents', (select coalesce(sum(p.kept_cents), 0) from private.billing_payments as p
+                          where p.invoice_id = i.id and p.currency = 'USD'),
+        'payments', (select coalesce(jsonb_agg(jsonb_build_object(
+                         'id', p.id, 'externalId', p.external_id, 'amountCents', p.amount_cents,
+                         'keptCents', p.kept_cents, 'currency', p.currency) order by p.created_at, p.id), '[]'::jsonb)
+                     from private.billing_payments as p where p.invoice_id = i.id),
+        -- The money went back and what it bought is still there.
+        'takeBackPending', i.status = 'refunded' and i.given_at is not null,
         -- Seven days from the person's first payment.
         'refundable', i.status = 'paid'
           and i.paid_at > now() - make_interval(days => (select s.refund_days from private.billing_settings as s where s.id))
@@ -1450,8 +1596,9 @@ end;
 $$;
 
 -- The administrator returned the money by hand (a wallet transfer, the provider's panel). This
--- moves no money: it records that all of it went back and takes back what was given.
-create function public.admin_mark_billing_refunded(p_invoice uuid)
+-- moves no money: it records that all of it, or one payment of it, went back, and takes back what
+-- was given when nothing is left. An invoice that waits with no payment recorded just closes.
+create function public.admin_mark_billing_refunded(p_invoice uuid, p_payment uuid default null)
 returns jsonb
 language plpgsql
 security definer
@@ -1462,6 +1609,7 @@ declare
   inv private.billing_invoices%rowtype;
   person uuid;
   outcome text;
+  marked integer;
 begin
   select i.user_id into person from private.billing_invoices as i where i.id = p_invoice;
   if not found then
@@ -1473,19 +1621,105 @@ begin
     raise exception 'WRONG_STATE' using errcode = 'P0001';
   end if;
   update private.billing_payments as p
-     set refunded_cents = p.amount_cents, updated_at = clock_timestamp() where p.invoice_id = inv.id;
-  if inv.bonus_cents = inv.amount_cents then
-    -- Nothing came from outside: what is returned is the bonus itself.
-    perform private.billing_release_bonus(inv.id);
+     set refunded_cents = p.amount_cents, updated_at = clock_timestamp()
+   where p.invoice_id = inv.id and (p_payment is null or p.id = p_payment);
+  get diagnostics marked = row_count;
+  if p_payment is not null and marked = 0 then
+    raise exception 'NOT_FOUND' using errcode = 'P0002';
   end if;
-  outcome := private.billing_settle(inv.id);
+  if marked = 0 and inv.status = 'review' then
+    update private.billing_invoices as i
+       set status = 'refunded', attention = null, refunded_at = clock_timestamp(), updated_at = clock_timestamp()
+     where i.id = inv.id;
+    perform private.billing_release_bonus(inv.id);
+    outcome := 'refunded';
+  else
+    if inv.bonus_cents = inv.amount_cents then
+      -- Nothing came from outside: what is returned is the bonus itself.
+      perform private.billing_release_bonus(inv.id);
+    end if;
+    outcome := private.billing_settle(inv.id);
+  end if;
   perform private.billing_log(inv.id, 'marked_refunded', outcome, actor);
   return jsonb_build_object('outcome', outcome);
 end;
 $$;
 
+-- The administrator looked and settled it by hand: the plan is as it should be. An invoice in
+-- `review` still owes an answer (retry it, or mark it returned), so it cannot be closed here.
+create function public.admin_close_billing_attention(p_invoice uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  actor uuid := private.require_tariff_admin();
+  inv private.billing_invoices%rowtype;
+begin
+  select * into inv from private.billing_invoices as i where i.id = p_invoice for update;
+  if inv.id is null then
+    raise exception 'NOT_FOUND' using errcode = 'P0002';
+  end if;
+  if inv.attention is null or inv.status not in ('paid', 'refunded') then
+    raise exception 'WRONG_STATE' using errcode = 'P0001';
+  end if;
+  update private.billing_invoices as i
+     set attention = null, given_at = case when i.status = 'paid' then i.given_at end,
+         updated_at = clock_timestamp()
+   where i.id = inv.id;
+  perform private.billing_log(inv.id, 'attention_closed', inv.attention, actor);
+  return jsonb_build_object('outcome', inv.status);
+end;
+$$;
+
+-- Money the provider told of that belongs to no invoice here, or to another one than it says. The
+-- journal is only added to, so «looked at» is one more row.
+create function public.admin_list_billing_orphans()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  perform private.require_tariff_admin();
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+        'id', j.id, 'provider', j.provider, 'eventId', j.event_id, 'kind', j.kind, 'reason', j.outcome,
+        'invoiceId', j.invoice_id, 'externalId', j.external_id, 'amountCents', j.amount_cents,
+        'currency', j.currency, 'createdAt', to_jsonb(j.created_at)) order by j.id desc)
+    from (select * from private.billing_journal as x
+          where x.outcome in ('unknown_invoice', 'unknown_payment', 'payment_of_another_invoice')
+            and x.kind in ('paid', 'refunded', 'disputed', 'restored')
+            and not exists (select 1 from private.billing_journal as seen
+                            where seen.kind = 'orphan_closed' and seen.external_id = x.id::text)
+          order by x.id desc limit 200) as j), '[]'::jsonb);
+end;
+$$;
+
+create function public.admin_close_billing_orphan(p_event bigint)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  actor uuid := private.require_tariff_admin();
+begin
+  if not exists (
+    select 1 from private.billing_journal as j
+    where j.id = p_event and j.outcome in ('unknown_invoice', 'unknown_payment', 'payment_of_another_invoice')
+  ) then
+    raise exception 'NOT_FOUND' using errcode = 'P0002';
+  end if;
+  insert into private.billing_journal (kind, external_id, outcome, actor_id)
+  values ('orphan_closed', p_event::text, 'by_person', actor);
+end;
+$$;
+
 -- ---------------------------------------------------------------------------------------------
--- G. Time. Unpaid invoices close and give the bonus back.
+-- G. Time. Unpaid invoices close and give the bonus back; what stopped half-way is tried again.
 
 create function private.billing_expire()
 returns integer
@@ -1519,9 +1753,44 @@ begin
 end;
 $$;
 
+-- Money that is here and gave nothing yet (a seat was freed, a video finished being replaced), and
+-- money that went back while the plan stayed. Oldest look first, so one that never can does not
+-- keep the others waiting. A job of its own: it takes the person's lock before the invoice's.
+create function private.billing_finish()
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  inv record;
+  tried integer := 0;
+begin
+  for inv in
+    select i.id, i.user_id from private.billing_invoices as i
+    where i.attention is not null and i.updated_at < now() - interval '10 minutes'
+      and ((i.status = 'refunded' and i.given_at is not null)
+        or (i.status = 'review' and exists (
+              select 1 from private.billing_payments as p
+              where p.invoice_id = i.id and p.currency = 'USD' and p.kept_cents > 0)))
+    order by i.updated_at limit 20
+  loop
+    perform private.billing_lock_person(inv.user_id);
+    perform private.billing_settle(inv.id);
+    tried := tried + 1;
+  end loop;
+  return tried;
+end;
+$$;
+
 do $cron$
 begin
   if exists (select 1 from pg_namespace where nspname = 'cron') then
+    if exists (select 1 from cron.job where jobname = 'soty-billing-finish') then
+      perform cron.unschedule('soty-billing-finish');
+    end if;
+    perform cron.schedule('soty-billing-finish', '7-59/15 * * * *',
+      $job$set statement_timeout = '60s'; select private.billing_finish()$job$);
     if exists (select 1 from cron.job where jobname = 'soty-billing-expire') then
       perform cron.unschedule('soty-billing-expire');
     end if;
@@ -1549,7 +1818,9 @@ $$;
 revoke all on function private.r2_space_limit(uuid) from public, anon, authenticated;
 
 -- A pilot's space is made without looking for a tariff; one they paid for still takes its space,
--- or it would wait for ever and open one space after another.
+-- or it would wait for ever and open one space after another. Everybody who signs up is such a
+-- pilot (the guest space of 20270118120000), so a space beyond the pilot's own number must live by
+-- its plan alone: as a pilot's space it would stay open after the plan ended or was refunded.
 create function private.billing_bind_pilot_space()
 returns trigger
 language plpgsql
@@ -1569,6 +1840,11 @@ begin
      where t.id = waiting;
     insert into public.space_tariff_events (tariff_id, team_id, actor_id, kind, after)
     values (waiting, new.id, new.owner_id, 'bound', jsonb_build_object('teamId', new.id));
+    if private.r2_spaces_owned(new.owner_id) > coalesce((
+      select p.max_spaces from public.storage_r2_pilots as p
+      where p.user_id = new.owner_id and p.removed_at is null), 0) then
+      update public.teams as tm set storage_pilot = false where tm.id = new.id;
+    end if;
   end if;
   return null;
 end;
@@ -1604,27 +1880,75 @@ create trigger space_tariffs_drop_unpaid_storage
   before update of plan_code, ends_on, revoked_at on public.space_tariffs
   for each row execute function private.billing_drop_unpaid_storage();
 
--- 20270201700000, plus the bought storage of the plan.
+-- 20270201700000, plus the bought storage of the plan. A person's own limit still comes first, but
+-- it cannot take away what was paid for: a guest's 300 MB (20270118120000) would.
 create or replace function private.space_capacity_bytes(p_team uuid) returns bigint
 language sql stable security definer set search_path = '' as $$
   select coalesce((
-    select coalesce(
-      pilot.max_space_bytes,
-      (select ((plan.storage_gb_per_seat::numeric * (plan.base_seats + tariff.extra_seats)
-                + tariff.extra_storage_gb) * 1000000000)::bigint
-         from public.space_tariffs tariff
-         join public.tariff_plans plan on plan.code = tariff.plan_code
-        where tariff.team_id = team.id
-          and (tariff.revoked_at is null or tariff.revoked_at > private.tariff_now())
-          and private.tariff_now() < private.kyiv_day_end(tariff.ends_on + 3)
-          and plan.storage_gb_per_seat is not null
-        order by tariff.ends_on desc, tariff.created_at desc
-        limit 1),
-      25000000000)
+    select case
+      when pilot.max_space_bytes is null then coalesce(live.bytes, 25000000000)
+      when live.source = 'paid' then greatest(pilot.max_space_bytes, live.bytes)
+      else pilot.max_space_bytes + coalesce(live.extra_bytes, 0) end
     from public.teams team
     left join public.storage_r2_pilots pilot on pilot.user_id = team.owner_id and pilot.removed_at is null
+    left join lateral (
+      select tariff.source, tariff.extra_storage_gb * 1000000000::bigint as extra_bytes,
+             ((plan.storage_gb_per_seat::numeric * (plan.base_seats + tariff.extra_seats)
+               + tariff.extra_storage_gb) * 1000000000)::bigint as bytes
+        from public.space_tariffs tariff
+        join public.tariff_plans plan on plan.code = tariff.plan_code
+       where tariff.team_id = team.id
+         and (tariff.revoked_at is null or tariff.revoked_at > private.tariff_now())
+         and private.tariff_now() < private.kyiv_day_end(tariff.ends_on + 3)
+         and plan.storage_gb_per_seat is not null
+       order by tariff.ends_on desc, tariff.created_at desc
+       limit 1) live on true
     where team.id = p_team and team.storage_backend = 'r2'), 0);
 $$;
+
+-- What the history keeps of a plan now includes the bought storage, and «undo» gives it back.
+create or replace function private.space_tariff_snapshot(p_tariff public.space_tariffs)
+returns jsonb
+language sql
+stable
+set search_path = ''
+as $$
+  select jsonb_build_object(
+    'ownerId', p_tariff.owner_id,
+    'ownerEmail', p_tariff.owner_email::text,
+    'planCode', p_tariff.plan_code,
+    'endsOn', p_tariff.ends_on::text,
+    'extraSeats', p_tariff.extra_seats,
+    'extraStorageGb', p_tariff.extra_storage_gb,
+    'note', p_tariff.note,
+    'externalRef', p_tariff.external_ref,
+    'revokedAt', p_tariff.revoked_at,
+    'teamId', p_tariff.team_id
+  );
+$$;
+
+-- `admin_undo_space_tariff_event` (20261207110000) in two places: the storage, and the switch that
+-- keeps the trigger above from dropping it as unpaid.
+do $undo$
+declare
+  d text := pg_get_functiondef('public.admin_undo_space_tariff_event(uuid)'::regprocedure);
+  storage_at text := $f$         extra_seats = (event.before ->> 'extraSeats')::integer,$f$;
+  update_at text := $f$  update public.space_tariffs as tariff
+     set plan_code = event.before ->> 'planCode',$f$;
+  after_at text := $f$  update public.space_tariff_events set undone_at = clock_timestamp() where id = event.id;$f$;
+begin
+  if array_length(string_to_array(d, storage_at), 1) <> 2 or array_length(string_to_array(d, update_at), 1) <> 2
+     or array_length(string_to_array(d, after_at), 1) <> 2 then
+    raise exception 'admin_undo_space_tariff_event is not the body this migration knows';
+  end if;
+  d := replace(d, storage_at, storage_at || $f$
+         extra_storage_gb = coalesce((event.before ->> 'extraStorageGb')::integer, tariff.extra_storage_gb),$f$);
+  d := replace(d, update_at, $f$  perform set_config('soty.billing', 'on', true);
+$f$ || update_at);
+  d := replace(d, after_at, $f$  perform set_config('soty.billing', 'off', true);
+$f$ || after_at);
+  execute d;
+end $undo$;
 
 -- ---------------------------------------------------------------------------------------------
 -- I. Who may call what.
@@ -1640,7 +1964,8 @@ begin
        or (n.nspname = 'public' and p.proname in (
              'billing_overview', 'billing_quote', 'billing_invoice', 'billing_cancel',
              'service_billing_create', 'service_billing_attach', 'service_billing_apply_event',
-             'admin_list_billing_invoices', 'admin_retry_billing_invoice', 'admin_mark_billing_refunded'))
+             'admin_list_billing_invoices', 'admin_retry_billing_invoice', 'admin_mark_billing_refunded',
+             'admin_close_billing_attention', 'admin_list_billing_orphans', 'admin_close_billing_orphan'))
   loop
     execute format('revoke all on function %s from public, anon, authenticated, service_role', fn);
   end loop;
@@ -1652,7 +1977,10 @@ grant execute on function public.billing_invoice(uuid) to authenticated;
 grant execute on function public.billing_cancel(uuid) to authenticated;
 grant execute on function public.admin_list_billing_invoices(boolean) to authenticated;
 grant execute on function public.admin_retry_billing_invoice(uuid) to authenticated;
-grant execute on function public.admin_mark_billing_refunded(uuid) to authenticated;
+grant execute on function public.admin_mark_billing_refunded(uuid, uuid) to authenticated;
+grant execute on function public.admin_close_billing_attention(uuid) to authenticated;
+grant execute on function public.admin_list_billing_orphans() to authenticated;
+grant execute on function public.admin_close_billing_orphan(bigint) to authenticated;
 grant execute on function public.service_billing_create(
   uuid, uuid, integer, uuid, text, text, integer, integer, text, integer, boolean, text) to service_role;
 grant execute on function public.service_billing_attach(uuid, uuid, text, text) to service_role;

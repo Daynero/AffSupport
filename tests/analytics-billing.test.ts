@@ -10,13 +10,13 @@ const VIEWS = `
   create table public.analytics_billing_invoices(id uuid, kind text, plan_code text, months int,
     provider text, status text, attention text, amount_cents int, bonus_cents int, received_cents bigint,
     refunded_cents bigint, page_opened boolean, created_at timestamptz, expires_at timestamptz,
-    paid_at timestamptz, refunded_at timestamptz, updated_at timestamptz);
+    paid_at timestamptz, refunded_at timestamptz, updated_at timestamptz, take_back_pending boolean);
   create table public.analytics_billing_journal(id bigint, invoice_id uuid, provider text, kind text,
     outcome text, amount_cents int, currency text, from_provider boolean, occurred_at timestamptz,
     created_at timestamptz);
   insert into public.analytics_billing_invoices values
-   ('${PAID}','plan','solo',1,'sandbox','paid',null,2000,500,1500,0,true,'2026-12-20T10:00:00Z','2026-12-20T11:00:00Z','2026-12-20T10:04:00Z',null,'2026-12-20T10:04:00Z'),
-   ('${REVIEW}','cells',null,null,'sandbox','review','UNDERPAID',500,0,300,0,true,'2026-12-20T12:00:00Z','2026-12-20T13:00:00Z',null,null,'2026-12-20T12:05:00Z');
+   ('${PAID}','plan','solo',1,'sandbox','paid',null,2000,500,1500,0,true,'2026-12-20T10:00:00Z','2026-12-20T11:00:00Z','2026-12-20T10:04:00Z',null,'2026-12-20T10:04:00Z',false),
+   ('${REVIEW}','cells',null,null,'sandbox','review','UNDERPAID',500,0,300,0,true,'2026-12-20T12:00:00Z','2026-12-20T13:00:00Z',null,null,'2026-12-20T12:05:00Z',false);
   insert into public.analytics_billing_journal values
    (1,'${PAID}',null,'created','plan',2000,null,false,null,'2026-12-20T10:00:00Z'),
    (3,'${PAID}','sandbox','paid','paid',1500,'USD',true,'2026-12-20T10:03:50Z','2026-12-20T10:04:00Z'),

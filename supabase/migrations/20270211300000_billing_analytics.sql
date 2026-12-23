@@ -8,12 +8,16 @@ begin;
 create or replace view public.analytics_billing_invoices with (security_invoker = false) as
   select i.id, i.kind, i.plan_code, i.months, i.provider, i.status, i.attention,
          i.amount_cents, i.bonus_cents,
-         coalesce((select sum(p.amount_cents) from private.billing_payments as p where p.invoice_id = i.id), 0)::bigint
+         coalesce((select sum(p.amount_cents) from private.billing_payments as p
+                    where p.invoice_id = i.id and p.currency = 'USD'), 0)::bigint
            as received_cents,
-         coalesce((select sum(p.refunded_cents) from private.billing_payments as p where p.invoice_id = i.id), 0)::bigint
+         coalesce((select sum(p.amount_cents - p.kept_cents) from private.billing_payments as p
+                    where p.invoice_id = i.id and p.currency = 'USD'), 0)::bigint
            as refunded_cents,
          (i.checkout_url is not null) as page_opened,
-         i.created_at, i.expires_at, i.paid_at, i.refunded_at, i.updated_at
+         i.created_at, i.expires_at, i.paid_at, i.refunded_at, i.updated_at,
+         -- The money went back and what it bought is still there.
+         (i.status = 'refunded' and i.given_at is not null) as take_back_pending
     from private.billing_invoices as i;
 
 create or replace view public.analytics_billing_journal with (security_invoker = false) as

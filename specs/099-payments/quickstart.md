@@ -21,6 +21,10 @@
 6. Дивитись: `npm run -s analytics:beta -- billing --period 24h --json`, далі
    `billing <invoice-id> --json`.
 
+Адміністраторові: `admin_list_billing_invoices` (чекають людину), `admin_list_billing_orphans` (гроші
+без рахунку), `admin_retry_billing_invoice`, `admin_mark_billing_refunded(рахунок[, платіж])`,
+`admin_close_billing_attention`, `admin_close_billing_orphan`.
+
 Перевірити руками: та сама подія двічі; дві різні події одночасно (на локальному стенді одне
 з'єднання, гонку він не показує); повернення; оплату другого простору; скасований рахунок, гроші
 за який усе ж прийшли.
