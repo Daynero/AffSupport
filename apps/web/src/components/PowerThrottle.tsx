@@ -7,12 +7,12 @@ import { useSotyLoad } from '../lib/soty-load';
 import { PowerLever } from './PowerLever';
 import { PowerLoadMeter, useLoadMeter } from './PowerLoadMeter';
 import { PowerReadout, PowerThrottleNotice } from './PowerReadout';
-import { IconButton, Popover, Switch } from './ui/index';
+import { Popover, StatusPill, Switch } from './ui/index';
 
 /**
- * The header control: a power icon that opens the throttle.
+ * The header control: a gauge and the limit it stands at; it opens the throttle.
  *
- * The icon carries the current setting even while closed. Without that, a limit
+ * The pill carries the current setting even while closed. Without that, a limit
  * set weeks ago reads as "Soty has become slow" rather than "I told Soty to use
  * less of this machine" — and there would be nothing on screen to connect the
  * two.
@@ -59,13 +59,16 @@ export function PowerThrottle() {
 
   return (
     <div className="power-throttle" style={powerStyle}>
-      <IconButton
+      <StatusPill
         ref={buttonRef}
         className="power-toggle"
         data-limited={limited ? 'true' : undefined}
         data-meter={meter.showing ? 'on' : undefined}
-        label={t('powerControl')}
-        title={
+        mark={{ id: 'gauge', node: <PowerGauge travel={powerTravel} /> }}
+        folds="md"
+        underlay={<PowerLoadMeter meter={meter} />}
+        label={`${t('powerControl')}: ${limitPercent}%`}
+        hint={
           load?.availability === 'ok' && meter.showing
             ? t('powerLoadTitle', {
                 usage: [
@@ -87,10 +90,8 @@ export function PowerThrottle() {
           if (next) analytics.track('power_panel_opened', {});
         }}
       >
-        <PowerLoadMeter meter={meter} />
-        <PowerIcon />
-        {limited ? <span className="power-toggle__badge">{limitPercent}</span> : null}
-      </IconButton>
+        {`${limitPercent}%`}
+      </StatusPill>
       <Popover
         open={open}
         onClose={() => setOpen(false)}
@@ -147,13 +148,13 @@ export function PowerThrottle() {
   );
 }
 
-function PowerIcon() {
+/** A gauge whose needle stands where the limit does. */
+function PowerGauge({ travel }: { travel: number }) {
   return (
     <svg
-      className="power-toggle__icon"
+      className="power-gauge"
+      style={{ '--needle': `${Math.round(travel * 200 - 100)}deg` } as CSSProperties}
       viewBox="0 0 24 24"
-      width="19"
-      height="19"
       aria-hidden="true"
       fill="none"
       stroke="currentColor"
@@ -161,7 +162,9 @@ function PowerIcon() {
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      <path d="m13.1 2.5-8 11h6.4l-.6 8 8-11h-6.4l.6-8Z" />
+      <path className="power-gauge__scale" d="M3.7 18a9.2 9.2 0 1 1 16.6 0" />
+      <path className="power-gauge__needle" d="M12 14V7" />
+      <circle cx="12" cy="14" r="1.8" fill="currentColor" stroke="none" />
     </svg>
   );
 }

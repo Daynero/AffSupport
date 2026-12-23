@@ -1,0 +1,278 @@
+/*
+ * The header's one control (`components/ui/StatusPill.tsx`).
+ *
+ * The cells, the power, Soty and the account were a square chip, a circle, a green capsule and a
+ * bare button. They are one shape: a full-radius plate of one height with one hover, one press and
+ * one ring. At rest it has no colour of its own — only a mark may — so the pill that needs a
+ * person is the one that is coloured.
+ *
+ * The plate is a layer of its own under the words: when the pill says something else, the plate
+ * flows from the old outline to the new one (`lib/pill-morph.ts`).
+ */
+.ui-button.ui-pill {
+  --pill-fill: var(--color-surface-muted);
+  --pill-edge: var(--color-border);
+  --pill-mark: var(--color-text-muted);
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  gap: var(--space-2);
+  height: var(--pill-height, var(--control-height-sm));
+  min-width: var(--pill-height, var(--control-height-sm));
+  min-height: 0;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: none;
+  color: var(--color-text);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-label);
+  font-variant-numeric: tabular-nums;
+}
+.topbar {
+  --pill-height: var(--control-height-md);
+}
+.ui-pill-plate {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--pill-fill);
+  box-shadow: inset 0 0 0 1px var(--pill-edge);
+  color: inherit;
+  pointer-events: none;
+  transition:
+    background-color var(--motion-base) var(--ease-fade),
+    box-shadow var(--motion-base) var(--ease-fade);
+}
+.ui-pill-mark,
+.ui-pill-plate > [data-piece^='mark:'] {
+  display: inline-grid;
+  flex: none;
+  min-width: var(--space-4);
+  place-items: center;
+  color: var(--pill-mark);
+  transition: color var(--motion-base) var(--ease-fade);
+}
+/* A line of text, not a flex row: that would drop the spaces between the words. */
+.ui-pill .ui-button-label {
+  display: block;
+}
+.ui-pill-piece {
+  display: inline-block;
+}
+
+.ui-pill:hover:not(:disabled) {
+  --pill-edge: var(--color-border-strong);
+  background: none;
+  color: var(--color-text);
+}
+.ui-pill[aria-expanded='true'] {
+  --pill-fill: var(--color-surface-raised);
+  --pill-edge: var(--color-border-strong);
+}
+.ui-pill:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+/* A fact with nothing behind it is as bright as the rest: it is not a button turned off. */
+.ui-button.ui-pill[data-still]:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+/* ---- Tone: colour is said only where it means something ---------------- */
+
+.ui-pill[data-tone='attention'],
+.ui-pill[data-tone='attention']:hover:not(:disabled) {
+  --pill-fill: var(--color-warning-soft);
+  --pill-edge: var(--color-warning-border);
+  --pill-mark: currentColor;
+  color: var(--color-warning-text);
+}
+.ui-pill[data-tone='error'],
+.ui-pill[data-tone='error']:hover:not(:disabled) {
+  --pill-fill: var(--color-error-soft);
+  --pill-edge: var(--color-error-border);
+  --pill-mark: currentColor;
+  color: var(--color-error-text);
+}
+.ui-pill[data-tone='action'],
+.ui-pill[data-tone='action']:hover:not(:disabled) {
+  --pill-fill: var(--color-primary-solid);
+  --pill-edge: transparent;
+  --pill-mark: currentColor;
+  color: var(--color-primary-on-solid);
+}
+.ui-pill[data-tone='action']:hover:not(:disabled) {
+  --pill-fill: var(--color-primary-hover);
+}
+
+/* ---- Marks ------------------------------------------------------------- */
+
+.ui-pill-dot {
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--color-text-muted);
+  transition: background-color var(--motion-base) var(--ease-fade);
+}
+.ui-pill-dot[data-light='on'] {
+  background: var(--color-success-solid);
+}
+.ui-pill-dot[data-light='wait'] {
+  animation: ui-pill-wait var(--motion-meter-breath) var(--ease-in-out-curve) infinite alternate;
+}
+@keyframes ui-pill-wait {
+  to {
+    opacity: 0.35;
+  }
+}
+.ui-pill-spin {
+  animation: ui-spin var(--motion-spin) linear infinite;
+}
+.ui-pill-ring {
+  width: var(--space-4);
+  height: var(--space-4);
+  border-radius: var(--radius-full);
+  background: conic-gradient(
+    var(--color-primary-solid) calc(var(--pill-fraction, 0) * 1turn),
+    var(--color-border-strong) 0
+  );
+  mask: radial-gradient(farthest-side, transparent 68%, var(--color-text) 72%);
+}
+.ui-pill.credits-chip {
+  --pill-mark: var(--color-primary-text);
+}
+.ui-button.user-menu-trigger {
+  padding-inline: var(--space-1) var(--space-3);
+}
+.user-menu-trigger .avatar-small {
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  font-size: var(--text-micro);
+}
+.user-menu-trigger .ui-button-label {
+  max-width: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.user-menu-trigger .ui-button-trailing {
+  color: var(--color-text-muted);
+}
+
+/* ---- Narrow bars ------------------------------------------------------- */
+
+@media (max-width: 1024px) {
+  .topbar .ui-pill[data-folds='lg'] :is(.ui-button-label, .ui-button-trailing) {
+    display: none;
+  }
+  .topbar .ui-button.ui-pill[data-folds='lg'] {
+    padding: 0;
+  }
+}
+@media (max-width: 768px) {
+  .topbar .ui-pill[data-folds='md'] .ui-button-label {
+    display: none;
+  }
+  .topbar .ui-button.ui-pill[data-folds='md'] {
+    padding: 0;
+  }
+}
+
+/* ---- Power: the gauge is the limit, the bars behind it are the work ----- */
+
+.power-throttle {
+  --load-color: color-mix(
+    in oklch,
+    var(--color-secondary-solid),
+    var(--color-warning-solid) calc(var(--load-heat, 0) * 100%)
+  );
+  display: inline-flex;
+  transition: --power-level-color var(--motion-base) var(--ease-standard);
+}
+.power-toggle[data-limited='true'] {
+  --pill-mark: var(--power-level-color, var(--color-text-muted));
+}
+.power-gauge__scale {
+  opacity: 0.75;
+}
+.power-gauge__needle {
+  transform: rotate(var(--needle, 0deg));
+  transform-origin: 12px 14px;
+  transition: transform var(--motion-slow) var(--ease-out-curve);
+}
+.power-meter {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-evenly;
+  opacity: 0;
+  transition: opacity var(--motion-base) var(--ease-fade);
+}
+.power-toggle[data-meter='on'] .power-meter {
+  opacity: 1;
+}
+.power-meter__band {
+  width: 16%;
+  height: 100%;
+  transform: scaleY(var(--band-level, 0));
+  transform-origin: 50% 100%;
+  transition: transform var(--motion-progress) var(--ease-out-curve);
+}
+.power-meter__fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  background: linear-gradient(
+    to top,
+    color-mix(in oklch, var(--load-color) 46%, transparent),
+    color-mix(in oklch, var(--load-color) 22%, transparent)
+  );
+  transform-origin: 50% 100%;
+}
+/* Breathing between readings: a small dip below the true height, never a rise above it, each
+   band on its own beat. */
+.power-toggle[data-meter='on'] .power-meter__fill {
+  animation: power-meter-breathe var(--motion-meter-breath) var(--ease-in-out-curve) infinite
+    alternate;
+}
+.power-meter__band:nth-child(2) .power-meter__fill {
+  animation-duration: calc(var(--motion-meter-breath) * 0.82);
+  animation-delay: calc(var(--motion-meter-breath) * -0.4);
+}
+.power-meter__band:nth-child(3) .power-meter__fill {
+  animation-duration: calc(var(--motion-meter-breath) * 1.18);
+  animation-delay: calc(var(--motion-meter-breath) * -0.7);
+}
+.power-meter__band:nth-child(4) .power-meter__fill {
+  animation-duration: calc(var(--motion-meter-breath) * 0.94);
+  animation-delay: calc(var(--motion-meter-breath) * -0.2);
+}
+@keyframes power-meter-breathe {
+  from {
+    transform: scaleY(1);
+  }
+  to {
+    transform: scaleY(0.86);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .power-meter__band,
+  .power-gauge__scale {
+  opacity: 0.75;
+}
+.power-gauge__needle {
+    transition: none;
+  }
+  .ui-pill-dot[data-light='wait'],
+  .power-toggle[data-meter='on'] .power-meter__fill {
+    animation: none;
+  }
+  .ui-pill-spin {
+    animation-duration: var(--motion-spin-reduced);
+  }
+}

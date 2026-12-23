@@ -21,7 +21,7 @@ import { fakeAgentValue } from './support/fake-agent';
 
 /**
  * The header power button shows how hard Soty itself is working the computer: bands, a
- * figure and a shrunk bolt while it is; the plain bolt while it is not, or while no agent
+ * figure and a shrunk bolt while it is; the plain gauge while it is not, or while no agent
  * says. The panel's sentence is built from the same reading, so the two never disagree.
  *
  * The real hook runs here; only the stream is faked, so what is tested is what an agent's
@@ -128,31 +128,32 @@ function renderButton(
     act(() => {
       streams.byChannel.get(SOTY_LOAD_CHANNEL)?.onMessage(load);
     });
-  const figure = () => button().querySelector('.power-toggle__load')?.textContent;
+  const figure = () => button().getAttribute('title')?.match(/\d+%/)?.[0];
   const openPanel = () => userEvent.setup().click(button());
   const line = () => document.querySelector('.power-readout')?.textContent;
   return { button, send, figure, openPanel, line };
 }
 
 describe('load meter on the power button', () => {
-  it('is the plain bolt when no agent is connected', () => {
+  it('is the plain gauge when no agent is connected', () => {
     const { button } = renderButton({ contracts: null });
     expect(button().getAttribute('data-meter')).toBeNull();
     expect(button().getAttribute('title')).toMatch(/up to 100%/i);
   });
 
-  it('is the plain bolt while Soty is doing nothing, tooltip included', () => {
+  it('is the plain gauge while Soty is doing nothing, tooltip included', () => {
     const { button, send } = renderButton();
     send(reading(0, 0));
     expect(button().getAttribute('data-meter')).toBeNull();
     expect(button().getAttribute('title')).toMatch(/up to 100%/i);
   });
 
-  it('shows the figure once Soty is working, with both halves in the tooltip', () => {
+  it('says what Soty takes in the tooltip, and keeps the chosen limit as its words', () => {
     const { button, send, figure } = renderButton();
     send(reading(47, 12));
     expect(button().getAttribute('data-meter')).toBe('on');
     expect(figure()).toBe('47%');
+    expect(button().textContent).toBe('100%');
     expect(button().getAttribute('title')).toBe('Soty load: CPU 47% · GPU 12% · Power limit: 100%');
   });
 
@@ -180,7 +181,7 @@ describe('load meter on the power button', () => {
     expect(button().getAttribute('data-meter')).toBeNull();
   });
 
-  it('goes back to the bolt when the agent has no figure', () => {
+  it('goes back to the gauge when the agent has no figure', () => {
     const { button, send } = renderButton();
     send(reading(55, null));
     send({ availability: 'warming-up', sampledAt: 'x' });
@@ -196,7 +197,7 @@ describe('load meter on the power button', () => {
     expect(button().getAttribute('title')).toMatch(/up to 100%/i);
   });
 
-  it('is the plain bolt for an agent without the multiplexed stream', () => {
+  it('is the plain gauge for an agent without the multiplexed stream', () => {
     const { button, send } = renderButton({ stream: false });
     send(reading(47, null));
     expect(button().getAttribute('data-meter')).toBeNull();
@@ -211,7 +212,7 @@ describe('load meter on the power button', () => {
 });
 
 describe('the panel line agrees with the button', () => {
-  it('says Soty is idle, with no figure, under the plain bolt', async () => {
+  it('says Soty is idle, with no figure, under the plain gauge', async () => {
     const { button, send, openPanel, line } = renderButton();
     send(reading(0, 0, '1', 'idle'));
     await openPanel();

@@ -63,11 +63,8 @@ vi.mock('../apps/web/src/api/stream-client.js', () => ({
   streamClient: { subscribe: vi.fn(() => () => {}), watchConnection: vi.fn(() => () => {}) }
 }));
 
-import { ConnectionBadge } from '../apps/web/src/App';
-import {
-  ReconnectAction,
-  useSpaceOffersReconnect
-} from '../apps/web/src/components/ReconnectAction';
+import { SotyPill } from '../apps/web/src/components/SotyPill';
+import { ReconnectAction } from '../apps/web/src/components/ReconnectAction';
 import LocalAppDialog from '../apps/web/src/components/LocalAppDialog';
 import { PowerReadout } from '../apps/web/src/components/PowerReadout';
 import { PowerContextOverride, type PowerContextValue } from '../apps/web/src/lib/power';
@@ -188,74 +185,45 @@ describe('the reconnect action', () => {
     view.rerender(<ReconnectAction surface="power" />);
     expect(screen.getByRole('status').textContent).toBe(t('linkReasonPairingRejected'));
   });
+});
 
-  // 070: the header on a phone keeps the word as the arrow's name, and the arrow does what the word did.
-  it('as a bare arrow keeps the word as its name, shows the attempt and answers it', () => {
-    const view = render(<ReconnectAction surface="header_badge" iconOnly />);
-    const arrow = screen.getByRole('button', { name: RECONNECT });
-    expect(arrow.textContent).toBe('');
-    fireEvent.click(arrow);
+describe('the header pill', () => {
+  const LOST = `${t('agentDisconnected')}. ${RECONNECT}`;
+
+  it('reconnects on its press, and says so while it tries', () => {
+    const view = render(<SotyPill connection="disconnected" />);
+    fireEvent.click(screen.getByRole('button', { name: LOST }));
     expect(current.value.reconnect).toHaveBeenCalledWith('header_badge');
 
     current.value = lost({
       attempt: { id: 'a4', startedAt: 1, trigger: 'manual', stage: 'probe', joined: false }
     });
-    view.rerender(<ReconnectAction surface="header_badge" iconOnly />);
-    expect(screen.getByRole('button', { name: RECONNECTING })).toBeTruthy();
-
-    // Nothing better known than "it did not come back": the not-running sentence.
-    current.value = lost({ reason: null });
-    view.rerender(<ReconnectAction surface="header_badge" iconOnly />);
-    expect(screen.getByRole('status').textContent).toBe(t('linkReasonNotRunning'));
-  });
-});
-
-describe('the header badge', () => {
-  it('carries the action when the link is lost, and not while it is there', () => {
-    const view = render(<ConnectionBadge state="disconnected" t={t} />);
-    expect(screen.getByRole('button', { name: RECONNECT })).toBeTruthy();
-    view.rerender(<ConnectionBadge state="connected" t={t} />);
-    expect(screen.queryByRole('button', { name: RECONNECT })).toBeNull();
+    view.rerender(<SotyPill connection="disconnected" />);
+    expect(screen.getByRole('button', { name: RECONNECTING }).textContent).toBe(RECONNECTING);
   });
 
-  // 070 T069: in a space the header's agent chip carries the reconnect; the bar keeps the fact.
-  it('leaves the reconnect to the page when the page already offers it', () => {
-    render(<ConnectionBadge state="disconnected" t={t} reconnect={false} />);
-    expect(screen.getByText(t('agentDisconnected'))).toBeTruthy();
-    expect(screen.queryByRole('button', { name: RECONNECT })).toBeNull();
+  it('is one and the same element, a plain fact once the link is there', () => {
+    const view = render(<SotyPill connection="disconnected" />);
+    const pill = screen.getByRole('button');
+    view.rerender(<SotyPill connection="connected" />);
+    expect(screen.getByRole('button')).toBe(pill);
+    expect(pill.textContent).toBe(t('sotyPillVersion', { version: '1.0.3' }));
+    expect(pill.getAttribute('aria-label')).toBe(t('sotyPillConnected', { version: '1.0.3' }));
+    expect((pill as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('knows a space reconnect is on screen only while one is mounted', () => {
-    function Probe() {
-      return <output>{useSpaceOffersReconnect() ? 'space' : 'bar'}</output>;
-    }
-    const view = render(
-      <>
-        <Probe />
-        <ReconnectAction surface="header_badge" />
-      </>
-    );
-    expect(screen.getByRole('status').textContent).toBe('bar');
-    view.rerender(
-      <>
-        <Probe />
-        <ReconnectAction surface="team_shell" />
-      </>
-    );
-    expect(screen.getByRole('status').textContent).toBe('space');
-    view.unmount();
-    render(<Probe />);
-    expect(screen.getByRole('status').textContent).toBe('bar');
+  it('offers no reconnect while Soty is updating itself', () => {
+    current.value = lost({ reason: 'update_in_progress' });
+    render(<SotyPill connection="disconnected" />);
+    expect(screen.getByRole('button').textContent).toBe(t('sotyPillUpdating'));
+    expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('offers the Agent copy of this page, not a retry, when the browser blocks loopback', () => {
-    history.replaceState(null, '', '/transcription');
-    render(<ConnectionBadge state="connection_blocked" t={t} />);
-    expect(screen.getByText('Браузер блокує з’єднання з Soty')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: RECONNECT })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Відкрити в Soty' }).getAttribute('href')).toBe(
-      'http://127.0.0.1:43120/local?to=%2Ftranscription'
-    );
+    render(<SotyPill connection="connection_blocked" />);
+    const name = `${t('linkBrowserBlocked')}. ${t('linkOpenInSoty')}`;
+    expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByRole('button', { name: new RegExp(RECONNECT) })).toBeNull();
   });
 });
 
