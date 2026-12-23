@@ -66,10 +66,12 @@ export function useExplorerReveal({
     }
     if (currentFolderId !== (query.folderId ?? null) || page.loading) return;
     if (held?.has(revealItemId) || !page.rows.some(row => row.id === revealItemId)) {
-      if (page.hasMore) void page.loadMore();
+      // Not after a page that would not load: every render would ask for it again, without end.
+      if (page.hasMore && !page.error) void page.loadMore();
       // Every page is in and the file is not among them. A folder that failed to load, or one
       // shown through a kind filter, proves nothing about the file.
-      else if (!page.error && query.kinds.length === 0) tellMissing('file', revealItemId);
+      else if (!page.hasMore && !page.error && query.kinds.length === 0)
+        tellMissing('file', revealItemId);
       return;
     }
     revealedItem.current = revealItemId;

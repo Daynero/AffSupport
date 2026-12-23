@@ -7,12 +7,17 @@ import type { FolderPageState } from './useFolderPage';
 /** The grid never unfolds companions in place; a stable empty set keeps the memo quiet. */
 const NO_COMPANIONS_OPEN: ReadonlySet<string> = new Set();
 
+/** How far back from the end of what is read a file without its video is still worth a read: two pages. */
+const CHASE_ROWS = 200;
+
 /**
  * The folder's rows with each video's companions folded under it (024, US25), and which
  * videos have them out (070, FR-001, out of `ExplorerShell`).
  *
  * A page boundary can fall between a video and its files. Then the next page is read here,
- * without waiting for the scroll, until no file is waiting for its video.
+ * without waiting for the scroll, while a file read lately is still waiting for its video. Not
+ * for a count alone, and not on and on for a file whose video is gone: that would read the
+ * whole folder. Those wait for the scroll like anything further down.
  */
 export function useCompanionFold(
   allRows: TeamMaterialRow[],
@@ -25,16 +30,19 @@ export function useCompanionFold(
     () => companionWait(page.rows, page.hasMore, kinds),
     [page.rows, page.hasMore, kinds]
   );
-  const waiting = wait.held.size > 0 || wait.unsettled !== null;
+  const chasing = useMemo(
+    () => page.rows.slice(-CHASE_ROWS).some(row => wait.held.has(row.id)),
+    [page.rows, wait]
+  );
   const loadMore = useRef(page.loadMore);
   loadMore.current = page.loadMore;
   useEffect(() => {
     // A page that would not load is not asked for again on its own: retry is the person's.
-    if (!waiting || page.loading || page.error) return;
+    if (!chasing || page.loading || page.error) return;
     // A tick later, so the read that has just painted these rows has also let go.
     const timer = window.setTimeout(() => void loadMore.current(), 0);
     return () => window.clearTimeout(timer);
-  }, [waiting, page.loading, page.error, page.rows]);
+  }, [chasing, page.loading, page.error, page.rows]);
   /*
    * A transcript and a catalog belong to their video (024, US25): the folder shows the video with
    * a count, and they come out under it on a press. Opened ones are remembered per folder only.
