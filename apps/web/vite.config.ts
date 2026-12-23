@@ -349,7 +349,7 @@ export default defineConfig(({ mode }) => ({
              */
             {
               name: 'app-entry',
-              test: /[\\/](?:src[\\/](?:api[\\/]entitlement-retirement|auth[\\/]session-liveness|components[\\/](?:EnvironmentBadge|Modal|SotyLoader|SotyLogo)|dictionaries|i18n|lib[\\/](?:acquisition|auto-crossfade|fetch-activity|plural-rules|repaint|root-mark|theme))|shared[\\/]dist[\\/](?:))\.(?:tsx?|js)$/u,
+              test: /[\\/](?:src[\\/](?:api[\\/]entitlement-retirement|auth[\\/]session-liveness|components[\\/](?:EnvironmentBadge|Modal|SotyLoader|SotyLogo)|dictionaries|i18n|lib[\\/](?:acquisition|auto-crossfade|plural-rules|repaint|root-mark|theme))|shared[\\/]dist[\\/](?:))\.(?:tsx?|js)$/u,
               includeDependenciesRecursively: false,
               priority: 1
             },
