@@ -24,6 +24,7 @@ import {
   releaseHandoffAttempts,
   sessionHandoffOrigin
 } from './session-handoff';
+import { takeAccountChoice, withAccountChoice } from './account-choice';
 import { beginGoogleSignIn, finishGoogleSignIn, isDirectGoogleCallback } from './google-sign-in';
 import { observeSessionLogout } from './session-mutation-analytics';
 import { confirmSessionAlive, SESSION_LIVENESS_ACTIVATION_MS } from './session-liveness';
@@ -506,6 +507,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     const config = publicConfig.value;
     rememberReturnPath(returnPath);
+    const chooseAccount = takeAccountChoice();
     setSnapshot(current => ({ ...current, status: 'authenticating', error: null }));
     try {
       // Returning through the site keeps supabase.co out of the Google client
@@ -516,7 +518,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         publishableKey: config.supabasePublishableKey
       });
       if (direct) {
-        location.assign(direct);
+        location.assign(chooseAccount ? withAccountChoice(direct) : direct);
         return;
       }
       const { error } = await mutateSession(() =>
@@ -524,7 +526,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           provider: 'google',
           options: {
             redirectTo: `${configuredSiteUrl()}/auth/callback`,
-            scopes: 'openid email profile'
+            scopes: 'openid email profile',
+            ...(chooseAccount ? { queryParams: { prompt: 'select_account' } } : {})
           }
         })
       );

@@ -159,6 +159,10 @@ export interface TasksClient {
 
 const defaultClient: TasksClient = teamApi;
 const PAGE_SIZE = 50;
+/** A teammate's change is shown at once after a quiet moment, and a burst of them is one read. */
+const LIVE_GATHER_MS = 300;
+const LIVE_READ_EVERY_MS = 1_500;
+
 /** How long the list waits before it asks again by itself after a failed read. */
 const LIST_RETRY_PAUSES_MS = [1_500, 5_000];
 /** Answers that asking again does not change. */
@@ -414,10 +418,9 @@ export function useTasks({
     read
   });
 
-  // Live sync: refetch whenever any team member creates, edits, or (de)attaches
-  // a task. The team_tasks / team_task_attachments tables are published over
-  // Supabase Realtime (RLS-scoped to team viewers), so peers see changes without
-  // reopening the workspace. A ref keeps the subscription stable across filter
+  // Live sync: refetch whenever any team member creates, edits, deletes or attaches
+  // to a task. Both tables heard below are published over Supabase Realtime
+  // (RLS-scoped to team viewers), so peers see changes without reopening the workspace. A ref keeps the subscription stable across filter
   // changes while always refetching with the current filters.
   const refetchRef = useRef(refetch);
   useEffect(() => {
@@ -465,23 +468,34 @@ export function useTasks({
     if (!supabase || !teamId) return;
 
     let active = true;
+    let away = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let readAt = 0;
     const scheduleRefetch = () => {
       invalidateSpaceReads(teamId, ['tasks']);
-      if (!active) return;
-      // Coalesce bursts (e.g. a peer attaching many materials at once).
-      if (timer) clearTimeout(timer);
+      // Later changes join the read already on its way instead of putting it off.
+      if (!active || timer) return;
+      const pause = Math.max(LIVE_GATHER_MS, readAt + LIVE_READ_EVERY_MS - Date.now());
       timer = setTimeout(() => {
         timer = null;
+        readAt = Date.now();
         void refetchRef.current();
-      }, 300);
+      }, pause);
     };
 
     const channel: RealtimeChannel = supabase
       .channel(realtimeTopic(`team-tasks:${teamId}`))
+      // One signal of the space moves with every write to tasks, their agents and tags, and the
+      // tag dictionary. It is what tells of a deletion: a delete of the row itself carries only
+      // the key, which a filter by space never lets through.
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'team_tasks', filter: `team_id=eq.${teamId}` },
+        {
+          event: '*',
+          schema: 'public',
+          table: 'team_account_workspace_signals',
+          filter: `team_id=eq.${teamId}`
+        },
         scheduleRefetch
       )
       .on(
@@ -494,42 +508,14 @@ export function useTasks({
         },
         scheduleRefetch
       )
-      // The tags a card shows (017) — and whether each tagged agent is free —
-      // live in two more tables. A teammate marking a run must turn the dot
-      // on the card without a reload.
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'team_task_agents', filter: `team_id=eq.${teamId}` },
-        scheduleRefetch
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'team_account_agents',
-          filter: `team_id=eq.${teamId}`
-        },
-        scheduleRefetch
-      )
-      // The tags a card shows (018) and the dictionary they read their name
-      // and colour from: a rename by one person must reach everyone's board.
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'team_task_label_links',
-          filter: `team_id=eq.${teamId}`
-        },
-        scheduleRefetch
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'team_task_labels', filter: `team_id=eq.${teamId}` },
-        scheduleRefetch
-      )
-      .subscribe();
+      .subscribe(status => {
+        // What changed while the channel was away is not replayed.
+        if (status !== 'SUBSCRIBED') away = true;
+        else if (away) {
+          away = false;
+          scheduleRefetch();
+        }
+      });
 
     return () => {
       active = false;
