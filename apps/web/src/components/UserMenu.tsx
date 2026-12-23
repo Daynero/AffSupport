@@ -25,6 +25,7 @@ import { analytics } from '../analytics/service';
 import { useCellsKnown } from '../credits/access';
 import { REFERRAL } from '../lib/tariff-plans';
 import { LazyReferralInfoDialog } from './LazyReferralInfoDialog';
+import { REFERRAL_UI_ENABLED } from '../lib/referral-flag';
 import { SupportDialog } from './SupportDialog';
 import { UserAvatar } from './UserAvatar';
 
@@ -131,14 +132,18 @@ export function UserMenu() {
       trailing: here('/account') ? hereMark : undefined,
       onSelect: () => navigateTo('/account')
     },
-    {
-      // «Приведи друга · 15 %» (093): the rules window, the same one the pricing page opens.
-      id: 'referral',
-      label: t('referralBannerTitle'),
-      icon: icon(Gift),
-      trailing: language === 'uk' ? `${REFERRAL.percent} %` : `${REFERRAL.percent}%`,
-      onSelect: () => setReferralOpen(true)
-    },
+    ...(REFERRAL_UI_ENABLED
+      ? [
+          {
+            // «Приведи друга · 15 %» (093): the rules window, the same one the pricing page opens.
+            id: 'referral',
+            label: t('referralBannerTitle'),
+            icon: icon(Gift),
+            trailing: language === 'uk' ? `${REFERRAL.percent} %` : `${REFERRAL.percent}%`,
+            onSelect: () => setReferralOpen(true)
+          }
+        ]
+      : []),
     'separator',
     ...(appUpdates
       ? [

@@ -223,7 +223,7 @@ export function SpaceShowcase({
                 {t('tariffShowcaseAllPlans')}
               </Link>
             </p>
-            {/* Always on screen, with what a friend's code gives: nobody has to guess there are codes. */}
+            {/* Always on screen: nobody has to guess there are codes. */}
             <PromoCodeRow onPlanGranted={onPlanGranted} defaultOpen />
           </div>
         </div>
