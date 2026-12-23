@@ -1,4 +1,4 @@
-import { ArrowLeft, CircleAlert, CircleCheck, CreditCard, PlugZap, WifiOff, X } from 'lucide-react';
+import { ArrowLeft, CircleAlert, CircleCheck, PlugZap, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import {
@@ -14,6 +14,7 @@ import { EnableArt, FolderArt } from './FolderArt';
 import {
   SpaceFolderEvents,
   SpaceFolderProblems,
+  StoppedIcon,
   UnsentFiles,
   type FolderEvent,
   type FolderFile,
@@ -25,7 +26,7 @@ import {
   type FolderStorageActs
 } from './SpaceFolderStorage';
 import { Swap } from './Swap';
-import { countFiles, gb, plural, whole } from './words';
+import { andWaiting, countFiles, gb, STOPPED, whole } from './words';
 
 export interface SpaceFolderStatus {
   /** `leave` asks what to do with files on their way; `waiting` lets them finish first. */
@@ -40,7 +41,7 @@ export interface SpaceFolderStatus {
   /** Downloads wait until the computer is plugged in. */
   power: boolean;
   /** Nothing goes up: there is no network, or the plan has run out. */
-  stopped: 'offline' | 'plan' | null;
+  stopped: keyof typeof STOPPED | null;
   events: readonly FolderEvent[];
 }
 
@@ -107,18 +108,12 @@ function headline(status: SpaceFolderStatus): { id: string; icon: ReactNode; tex
     text: `Надсилається ${countFiles(moving.length)}`
   };
   if (phase === 'leaving') return { id: 'leaving', icon: ring(0.3), text: 'Вимикаємо папку' };
-  if (stopped && (phase === 'on' || phase === 'waiting')) {
-    const count = moving.length;
-    const why = stopped === 'offline' ? 'Немає мережі' : 'Тариф скінчився';
-    const Icon = stopped === 'offline' ? WifiOff : CreditCard;
+  if (stopped && (phase === 'on' || phase === 'leave' || phase === 'waiting'))
     return {
       id: stopped,
-      icon: <Icon {...glyph} data-tone="warning" />,
-      text: count
-        ? `${why}, ${countFiles(count)} ${plural(count, 'чекає', 'чекають', 'чекають')}`
-        : why
+      icon: <StoppedIcon why={stopped} />,
+      text: andWaiting(STOPPED[stopped], moving.length)
     };
-  }
   if (phase === 'waiting') return sending;
   if (phase === 'leave')
     return {
@@ -182,7 +177,8 @@ export function SpaceFolderDialogView({
   const problems = unsent.filter(file => file.problem);
   const progress = steps(status);
   const line = headline(status);
-  const moving = unsent.length > problems.length;
+  // Waiting is offered only while something is on its way.
+  const moving = !status.stopped && unsent.length > problems.length;
   const mood = starting ? 'filling' : line?.id === 'sending' ? 'sending' : 'rest';
   return (
     <Modal

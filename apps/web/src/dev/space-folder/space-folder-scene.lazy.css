@@ -127,6 +127,20 @@
     font-size: var(--text-title);
   }
 
+  /* The door of Soty stands level with Finder, and beside it where there is room for both. */
+  .sf-sign-in {
+    display: grid;
+    /* What stands above it: the page's edge, the bar with the logo and the gap. */
+    padding-top: calc(var(--sf-top) - var(--space-4) - 46px - var(--space-5));
+    animation: sf-appear var(--motion-slow) var(--ease-fade);
+  }
+  .sf-sign-in > .login-card {
+    transition: transform var(--motion-slow) var(--ease-in-out-curve);
+  }
+  .sf-sign-in[data-aside='true'] > .login-card {
+    transform: translateX(calc((var(--sf-finder) + var(--space-6)) / -2));
+  }
+
   /* ── The video of a catalogue and the one to take its place ───────────────────────── */
 
   .sf-swap-catalog {
@@ -139,11 +153,14 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     gap: var(--space-3);
-    align-items: center;
+  }
+  .sf-versions > svg {
+    align-self: center;
   }
   .sf-version {
     display: grid;
     gap: var(--space-2);
+    align-content: start;
     justify-items: center;
     min-width: 0;
     padding: var(--space-4) var(--space-3);

@@ -2,7 +2,8 @@ import { ArrowLeft, ArrowRight, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { SotyMark } from '../../components/SotyLogo';
-import { Button, FileName, IconButton, Modal } from '../../components/ui/index';
+import { Button, Card, IconButton, Modal } from '../../components/ui/index';
+import { EntryName } from './EntryName';
 import { shownName, type Entry } from './finder-model';
 import { KindIcon } from './FinderWindow';
 import type { World } from './model';
@@ -13,34 +14,47 @@ import { fileSize } from './words';
 
 const glyph = { size: ICON_SIZE, strokeWidth: ICON_STROKE, 'aria-hidden': true } as const;
 
-function said({ view, opened }: World): { mark: ReactNode; title: string; back: string } {
-  const back = 'Назад до файлів';
-  if (view === 'signed-out')
-    return { mark: <SotyMark size={56} />, title: 'Ви вийшли із Soty', back: 'Увійти' };
-  if (view === 'storage') return { mark: <SotyMark size={56} />, title: 'Пам’ять простору', back };
+function said({ view, opened }: World): { mark: ReactNode; title: string } {
+  if (view === 'storage') return { mark: <SotyMark size={56} />, title: 'Пам’ять простору' };
   const name = opened ? shownName(opened) : '';
   return {
     mark: <KindIcon kind={opened?.kind ?? 'video'} size={56} />,
-    title: view === 'catalog' ? `Каталог „${name}“` : name,
-    back
+    title: view === 'catalog' ? `Каталог „${name}“` : name
   };
 }
 
 export function StubPage({ world, onBack }: { world: World; onBack: () => void }) {
-  const { mark, title, back } = said(world);
-  const out = world.view === 'signed-out';
+  const { mark, title } = said(world);
   return (
     <section className="sf-stub" key={title}>
       {mark}
       <h2>{title}</h2>
-      <Button
-        variant={out ? 'solid' : 'outline'}
-        color={out ? 'primary' : 'neutral'}
-        leading={out ? undefined : <ArrowLeft {...glyph} />}
-        onClick={onBack}
-      >
-        {back}
+      <Button variant="outline" color="neutral" leading={<ArrowLeft {...glyph} />} onClick={onBack}>
+        Назад до файлів
       </Button>
+    </section>
+  );
+}
+
+/** The door of Soty, as its own page draws it: no space and no account behind it. */
+export function SignInStub({ aside, onSignIn }: { aside: boolean; onSignIn: () => void }) {
+  return (
+    <section className="sf-sign-in" data-aside={aside}>
+      <Card className="login-card" aria-labelledby="sf-sign-in">
+        <div className="login-copy">
+          <h1 id="sf-sign-in">Увійдіть у Soty</h1>
+        </div>
+        <Button
+          size="lg"
+          block
+          variant="outline"
+          color="neutral"
+          leading={<img src="/google-g-logo.svg" alt="" width="20" height="20" />}
+          onClick={onSignIn}
+        >
+          Продовжити з Google
+        </Button>
+      </Card>
     </section>
   );
 }
@@ -50,7 +64,7 @@ function Version({ label, entry }: { label: string; entry: Entry }) {
     <div className="sf-version">
       <span>{label}</span>
       <KindIcon kind={entry.kind} size={32} />
-      <FileName name={entry.name} />
+      <EntryName name={entry.name} wrap />
       <span>{fileSize(entry.size)}</span>
     </div>
   );

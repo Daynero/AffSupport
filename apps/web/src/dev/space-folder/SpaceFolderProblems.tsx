@@ -1,8 +1,10 @@
 import { useState, type ReactNode } from 'react';
-import { CircleAlert, CloudUpload, X } from 'lucide-react';
-import { ICON_STROKE } from '../../components/icons';
-import { Button, Collapse, FileName, IconButton, Progress } from '../../components/ui/index';
+import { CircleAlert, CloudUpload, CreditCard, WifiOff, X } from 'lucide-react';
+import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { Button, Collapse, IconButton, Progress } from '../../components/ui/index';
+import { EntryName } from './EntryName';
 import { useLeaving } from './motion';
+import type { STOPPED } from './words';
 
 export interface FolderFile {
   id: string;
@@ -26,6 +28,12 @@ export interface FolderFixes {
   onAgain: (id: string) => void;
   onShowFile: (id: string) => void;
   onSpaceStorage: () => void;
+}
+
+/** The mark of what stands in the way of every file at once. */
+export function StoppedIcon({ why }: { why: keyof typeof STOPPED }) {
+  const Icon = why === 'offline' ? WifiOff : CreditCard;
+  return <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" data-tone="warning" />;
 }
 
 const FIX = { 'space-storage': 'Пам’ять простору', show: 'Показати у Finder', again: 'Повторити' };
@@ -68,7 +76,7 @@ function ProblemRow({
   return (
     <div className="sf-problem">
       <span className="sf-problem-said">
-        <FileName name={file.name} />
+        <EntryName name={file.name} />
         <span className="sf-problem-why">
           <CircleAlert strokeWidth={ICON_STROKE} aria-hidden="true" />
           {reason}
@@ -124,7 +132,7 @@ export function SpaceFolderEvents({
             <span>{event.text}</span>
             {event.detail && (
               <span className="sf-problem-who">
-                <FileName name={event.detail} />
+                <EntryName name={event.detail} />
               </span>
             )}
           </span>
@@ -146,7 +154,7 @@ export function UnsentFiles({ files }: { files: readonly FolderFile[] }) {
     <Rows items={files} label="Ще не надіслано">
       {file => (
         <div className="sf-unsent">
-          <FileName name={file.name} />
+          <EntryName name={file.name} />
           {file.problem ? (
             <CircleAlert
               className="is-stopped"

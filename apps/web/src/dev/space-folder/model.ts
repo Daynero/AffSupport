@@ -13,7 +13,7 @@ import {
   type Ask,
   type Entry
 } from './finder-model';
-import { countFiles } from './words';
+import { andWaiting, countFiles, plural, STOPPED } from './words';
 
 export const SPACE = 'Північ';
 export const FOLDER = `Soty – ${SPACE}`;
@@ -45,7 +45,9 @@ export interface Folder {
   /** Work in the background waits until the computer is plugged in. */
   power: boolean;
   /** Nothing goes up: there is no network, or the plan has run out. */
-  stopped: 'offline' | 'plan' | null;
+  stopped: keyof typeof STOPPED | null;
+  /** The files have waited for the network for over an hour: it is time to say so. */
+  waited: boolean;
   refused: boolean;
 }
 
@@ -85,7 +87,7 @@ export interface World {
   signing: 'ask' | 'waiting' | null;
   /** The new file offered to its catalogue. */
   swap: string | null;
-  /** Drawn beside the window, in the middle of the page, or not at all. */
+  /** Drawn beside the window or the sign-in page, in the middle of the page, or not at all. */
   finder: 'away' | 'beside' | 'alone';
   /** The program on this Mac is still signed in. */
   session: boolean;
@@ -120,6 +122,7 @@ export const FOLDER_AT_REST: Folder = {
   whole: null,
   power: false,
   stopped: null,
+  waited: false,
   refused: false
 };
 export const OFF: Folder = {
@@ -235,7 +238,11 @@ export const showAside = (
   selected: []
 });
 
-export const signOut = (world: World): World => ({ ...putAside(world), view: 'signed-out' });
+export function signOut(world: World): World {
+  const left = putAside(world);
+  // Soty's own door stays in sight beside the files that are left here.
+  return { ...left, view: 'signed-out', finder: left.finder === 'away' ? 'away' : 'beside' };
+}
 
 /** «Вийти»: at once, or a question while something has not gone up. */
 export const askToSignOut = (world: World): World =>
@@ -316,6 +323,19 @@ export const unsentNotice = (count: number): Notice => ({
   action: { label: 'Показати', does: 'show-folder' },
   bannerOnly: true
 });
+/** An hour without the network is an ordinary hour; a plan that ran out is said at once. */
+export const stoppedNotice = (why: keyof typeof STOPPED, count: number): Notice => ({
+  id: `stopped-${why}`,
+  text: andWaiting(STOPPED[why], count),
+  action: { label: 'Показати', does: 'show-folder' },
+  bannerOnly: true
+});
+/** The count beside «Простір»: files that wait for the reader, not just for their turn. */
+export function stuckFiles({ folder, entries }: World): number {
+  const unsent = unsentOf(entries);
+  const all = folder.stopped === 'plan' || (folder.stopped === 'offline' && folder.waited);
+  return all ? unsent.length : unsent.filter(entry => entry.problem).length;
+}
 export const asideText = (count: number) => `${countFiles(count)} не надіслано, вони на цьому Mac`;
 export const asideNotice = (count: number): Notice => ({
   id: 'aside',
@@ -332,12 +352,16 @@ export function trash(world: World, ids: readonly string[]): World {
   const id = `trash-${world.trash.length}`;
   const files = gone.filter(entry => entry.kind !== 'folder');
   const launch = files.length === 1 ? files[0]?.launch : undefined;
+  const taken = files.filter(entry => entry.launch).length;
+  const launches = taken
+    ? `, ${taken} ${plural(taken, 'був у запуску', 'були в запусках', 'були в запусках')}`
+    : '';
   const notice: Notice | null = world.leftover
     ? null
     : launch
       ? { id, text: `Файл був у запуску ${quoted(launch)}`, action: RESTORE }
       : withInside(world.entries, ids).length > 1
-        ? { id, text: `${countFiles(files.length)} у кошику`, action: RESTORE }
+        ? { id, text: `${countFiles(files.length)} у кошику${launches}`, action: RESTORE }
         : null;
   const names = new Set(gone.map(entry => entry.id));
   // A new version that is gone has nothing left to offer its catalogue.
@@ -379,6 +403,10 @@ export function swapOf(world: World): { next: Entry; was: Entry } | null {
   return next && was ? { next, was } : null;
 }
 
+/**
+ * The two change names as well: the catalogue goes on under the name it had, so the next export
+ * over that name meets a held video again, and the old one keeps the date.
+ */
 export function swapVideo(world: World): World {
   const pair = swapOf(world);
   if (!pair) return { ...world, swap: null };
@@ -388,9 +416,9 @@ export function swapVideo(world: World): World {
     swap: null,
     entries: world.entries.map((entry): Entry =>
       entry.id === was.id
-        ? { ...entry, heldBy: undefined }
+        ? { ...entry, name: next.name, heldBy: undefined }
         : entry.id === next.id
-          ? { ...entry, heldBy: was.heldBy, versionOf: undefined }
+          ? { ...entry, name: was.name, heldBy: was.heldBy, versionOf: undefined }
           : entry
     ),
     notices: world.notices.filter(notice => notice.action.what !== next.id)

@@ -2,8 +2,8 @@ import { ChevronDown, CircleUserRound, LogOut, X } from 'lucide-react';
 import { useRef } from 'react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Button, DropdownMenu, IconButton, Modal } from '../../components/ui/index';
-import { UnsentFiles, type FolderFile } from './SpaceFolderProblems';
-import { countFiles } from './words';
+import { StoppedIcon, UnsentFiles, type FolderFile } from './SpaceFolderProblems';
+import { countFiles, STOPPED } from './words';
 
 const glyph = { size: ICON_SIZE, strokeWidth: ICON_STROKE, 'aria-hidden': true } as const;
 
@@ -67,6 +67,7 @@ export function SignOutDialogView({
   open,
   waiting,
   files,
+  stopped,
   onClose,
   onWait,
   onLeave
@@ -74,11 +75,13 @@ export function SignOutDialogView({
   open: boolean;
   waiting: boolean;
   files: readonly FolderFile[];
+  /** Nothing goes up for now, so there is nothing to wait for. */
+  stopped: keyof typeof STOPPED | null;
   onClose: () => void;
   onWait: () => void;
   onLeave: () => void;
 }) {
-  const moving = files.some(file => !file.problem);
+  const moving = !stopped && files.some(file => !file.problem);
   return (
     <Modal
       open={open}
@@ -93,6 +96,12 @@ export function SignOutDialogView({
       }
     >
       <div className="sf-dialog-body" data-crossfade="off">
+        {stopped && (
+          <p className="sf-stopped">
+            <StoppedIcon why={stopped} />
+            {STOPPED[stopped]}
+          </p>
+        )}
         <UnsentFiles files={files} />
         <div className="sf-acts">
           <Button

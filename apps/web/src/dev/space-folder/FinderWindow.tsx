@@ -33,19 +33,14 @@ import {
 import { createPortal } from 'react-dom';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { SotyMark } from '../../components/SotyLogo';
-import {
-  Button,
-  Collapse,
-  ContextMenu,
-  FileName,
-  Progress,
-  type MenuEntry
-} from '../../components/ui/index';
+import { Button, Collapse, ContextMenu, Progress, type MenuEntry } from '../../components/ui/index';
+import { EntryName } from './EntryName';
 import {
   keepChoice,
   placeOf,
   rowsOf,
   shownName,
+  unsentOf,
   type Answer,
   type Entry,
   type Kind,
@@ -56,7 +51,7 @@ import { MacAsk } from './MacDialogs';
 import { ASIDE, FOLDER, TOTAL_FILES, usage, type World } from './model';
 import { useLeaving, useRowTravel } from './motion';
 import { Swap } from './Swap';
-import { fileSize, gb } from './words';
+import { andWaiting, fileSize, gb } from './words';
 
 export interface FinderActs {
   onSelect: (ids: readonly string[]) => void;
@@ -347,7 +342,7 @@ export function FinderWindow({ world, ...acts }: { world: World } & FinderActs) 
 
         <Collapse open={!world.session && !leftover}>
           <div className="sf-finder-enable">
-            <span>Увійдіть у Soty</span>
+            <span>{andWaiting('Увійдіть у Soty', unsentOf(world.entries).length)}</span>
             <Button
               size="sm"
               variant="soft"
@@ -564,7 +559,7 @@ function FinderRow({
         {folder && <ChevronRight {...glyph} size={12} />}
       </span>
       <KindIcon kind={entry.kind} />
-      <FileName name={shownName(entry)} />
+      <EntryName name={shownName(entry)} />
       <PlaceMark {...mark} />
       <span className="sf-row-date">{entry.changed}</span>
       <span className="sf-row-size">

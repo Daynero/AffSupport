@@ -2,7 +2,7 @@
  * The files of the drawn folder: what lies in it, where each file is (in the cloud, here,
  * kept, on its way), and what macOS asks before a file leaves (dev only).
  */
-import { countFiles, plural } from './words';
+import { plural } from './words';
 
 export type Place = 'cloud' | 'loading' | 'local' | 'kept' | 'unsent' | 'error';
 export type Kind = 'folder' | 'video' | 'image' | 'audio' | 'text' | 'catalog';
@@ -76,6 +76,12 @@ const WITH_CATALOG = new Set([
   'Термос 08',
   'Форма для льоду 02'
 ]);
+/** And three of them are taken by launches. */
+const IN_LAUNCH = new Map([
+  ['Ваги кухонні 01', 'Ваги, тиждень 51'],
+  ['Гірлянда 05', 'Гірлянда, свята'],
+  ['Зволожувач 03', 'Зволожувач, тиждень 52']
+]);
 
 const file = (
   id: string,
@@ -112,7 +118,8 @@ function launchFolder(): Entry[] {
         {
           parent: LAUNCHES,
           changed: `${1 + ((at + take) % 21)} груд., ${10 + (take % 9)}:${20 + at}`,
-          heldBy: WITH_CATALOG.has(title) ? title : undefined
+          heldBy: WITH_CATALOG.has(title) ? title : undefined,
+          launch: IN_LAUNCH.get(title)
         }
       );
       return video.heldBy ? [video, catalogOf(video)] : [video];
@@ -173,8 +180,11 @@ export function brokenEntries(): Entry[] {
   ];
 }
 
-/** Any copy that lands beside its file is named one way: who changed it, and when. */
-const COPY = '(Оля, 23 груд. 15:04)';
+/**
+ * Any copy that lands beside its file is named one way: who changed it, and when. The time takes
+ * a dot, as in the names of the Mac's own screenshots: Finder shows a colon in a name as a slash.
+ */
+const COPY = '(Оля, 23 груд. 15.04)';
 /** A video a catalogue stands on was replaced: the new one lies beside it. */
 export const newVersion = (): Entry =>
   file('sale-new', `Зимовий розпродаж ${COPY}.mp4`, 'video', 191, {
@@ -407,19 +417,18 @@ export function askBeforeTrash(
     : { text: 'Видаляти в цьому просторі може власник або адміністратор', answers: FINE, ids };
 }
 
-/** A file dragged out of the folder leaves the space with it. */
+/**
+ * A file dragged out of the folder leaves the space with it. One text for a file, for several and
+ * for a folder: the system counts what was chosen, not what lies inside.
+ */
 export function askBeforeTakeOut(
   entries: readonly Entry[],
   ids: readonly string[],
   mayDelete: boolean
 ): Ask {
-  const many = leavingWith(entries, ids).filter(entry => entry.kind !== 'folder').length;
   return (
     askBeforeTrash(entries, ids, mayDelete) ?? {
-      text:
-        many > 1
-          ? `${countFiles(many)} зникнуть із простору для всіх`
-          : 'Файл зникне з простору для всіх',
+      text: 'Файл зникне з простору для всіх',
       answers: [{ id: 'take-out', label: 'Витягти', quiet: true }, CANCEL],
       ids
     }

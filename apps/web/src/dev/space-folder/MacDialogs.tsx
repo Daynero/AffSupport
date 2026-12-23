@@ -2,13 +2,8 @@ import { ChevronDown, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ICON_STROKE } from '../../components/icons';
 import { SotyMark } from '../../components/SotyLogo';
-import {
-  Button,
-  DropdownMenu,
-  FileName,
-  IconButton,
-  useDialogBehaviour
-} from '../../components/ui/index';
+import { Button, DropdownMenu, IconButton, useDialogBehaviour } from '../../components/ui/index';
+import { EntryName } from './EntryName';
 import type { Answer, Ask } from './finder-model';
 import type { Notice, World } from './model';
 import { useLeaving, useLingering } from './motion';
@@ -97,7 +92,7 @@ function NoticeCard({
         <strong>{notice.text}</strong>
         {notice.detail && (
           <span>
-            <FileName name={notice.detail} />
+            <EntryName name={notice.detail} />
           </span>
         )}
       </span>

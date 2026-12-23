@@ -19,6 +19,8 @@ import {
   mayDelete,
   OFF,
   putAside,
+  stoppedNotice,
+  swapVideo,
   trash,
   unsentNotice,
   versionNotice,
@@ -75,6 +77,12 @@ const VERSION = newVersion();
 const withVersion = [...startEntries(), VERSION];
 const HELD = heldNotice('Зимовий розпродаж');
 const LEFT = putAside({ ...REST, entries: sending });
+const SWAPPED = swapVideo({ ...REST, entries: withVersion, swap: VERSION.id }).entries;
+/** Forty videos no catalogue stands on, three of them taken by launches. */
+const FORTY = startEntries()
+  .filter(entry => entry.parent === LAUNCHES && entry.kind === 'video' && !entry.heldBy)
+  .slice(0, 40)
+  .map(entry => entry.id);
 
 type Preset = Partial<World> & {
   /** The question macOS asks about these files. */
@@ -82,6 +90,8 @@ type Preset = Partial<World> & {
   /** Files already deleted when the state opens. */
   deletes?: string[];
 };
+/** The sign-in page beside Finder, which asks for the same. */
+const DOOR: Preset = { view: 'signed-out', session: false, finder: 'beside' };
 const inFinder = (next: Preset = {}): Preset => ({ finder: 'alone', ...next });
 const turningOn = (next: Partial<Folder>, rest: Preset = {}): Preset => ({
   dialog: true,
@@ -203,9 +213,28 @@ export const GROUPS = [
         label: 'Дочекатись',
         world: { dialog: true, entries: sending, folder: phase('waiting') }
       },
+      {
+        id: 'leave-offline',
+        label: 'Вимкнути без мережі',
+        world: {
+          dialog: true,
+          entries: standing,
+          folder: folder({ phase: 'leave', stopped: 'offline' })
+        }
+      },
       { id: 'leaving', label: 'Вимикається', world: { dialog: true, folder: phase('leaving') } },
       { id: 'off', label: 'Вимкнено', world: { dialog: true, folder: OFF } },
       { id: 'sign-out', label: 'Вийти із Soty', world: { signing: 'ask', entries: sending } },
+      {
+        id: 'sign-out-offline',
+        label: 'Вийти без мережі',
+        world: { signing: 'ask', entries: standing, folder: folder({ stopped: 'offline' }) }
+      },
+      {
+        id: 'sign-out-plan',
+        label: 'Вийти, тариф скінчився',
+        world: { signing: 'ask', entries: standing, folder: folder({ stopped: 'plan' }) }
+      },
       { id: 'revoked', label: 'Папку забрали', world: { allowed: false, folder: OFF } },
       {
         id: 'revoked-unsent',
@@ -247,7 +276,16 @@ export const GROUPS = [
         label: 'Двоє правили',
         world: inFinder({ entries: [...startEntries(), secondCopy()], selected: ['script-copy'] })
       },
-      { id: 'session', label: 'Сесія зникла', world: inFinder({ session: false }) },
+      {
+        id: 'session',
+        label: 'Сесія зникла',
+        world: DOOR
+      },
+      {
+        id: 'session-unsent',
+        label: 'Сесія зникла, є ненадіслане',
+        world: { ...DOOR, entries: standing }
+      },
       { id: 'leftover', label: 'Відкладені файли', world: LEFT }
     ]
   },
@@ -283,6 +321,11 @@ export const GROUPS = [
         world: inFinder({ selected: ['reviews'], asks: [['reviews'], 'take-out'] })
       },
       {
+        id: 'take-out-many',
+        label: 'Витягти кілька',
+        world: inFinder({ selected: MOONS, asks: [MOONS, 'take-out'] })
+      },
+      {
         id: 'editor-delete',
         label: 'Без права видаляти',
         world: inFinder({ role: 'editor', selected: ['reviews'], asks: [['reviews']] })
@@ -295,6 +338,11 @@ export const GROUPS = [
           swap: VERSION.id,
           notices: [{ ...versionNotice(VERSION), quiet: true }]
         }
+      },
+      {
+        id: 'swapped',
+        label: 'Відео підмінено',
+        world: inFinder({ entries: SWAPPED, selected: [VERSION.id] })
       },
       {
         id: 'catalog',
@@ -313,6 +361,29 @@ export const GROUPS = [
         id: 'unsent-notice',
         label: 'Не надіслано',
         world: { entries: broken, notices: [unsentNotice(brokenEntries().length)] }
+      },
+      {
+        id: 'plan-notice',
+        label: 'Тариф скінчився',
+        world: {
+          entries: standing,
+          folder: folder({ stopped: 'plan' }),
+          notices: [stoppedNotice('plan', MOONS.length)]
+        }
+      },
+      {
+        id: 'offline-notice',
+        label: 'Понад годину без мережі',
+        world: {
+          entries: standing,
+          folder: folder({ stopped: 'offline', waited: true }),
+          notices: [stoppedNotice('offline', MOONS.length)]
+        }
+      },
+      {
+        id: 'delete-mixed',
+        label: '40 файлів, 3 із запусків',
+        world: inFinder({ expanded: [LAUNCHES], deletes: FORTY })
       },
       { id: 'delete-launch', label: 'Файл із запуску', world: inFinder({ deletes: ['thermos'] }) },
       { id: 'held', label: 'Відео потрібне', world: inFinder({ notices: [HELD] }) },

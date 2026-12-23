@@ -9,6 +9,12 @@ export function plural(count: number, one: string, few: string, many: string): s
 
 export const countFiles = (count: number) => `${count} ${plural(count, 'файл', 'файли', 'файлів')}`;
 
+/** Why nothing goes up for now. */
+export const STOPPED = { offline: 'Немає мережі', plan: 'Тариф скінчився' } as const;
+/** What stands in the way, and how many files wait for it. */
+export const andWaiting = (why: string, count: number) =>
+  count ? `${why}, ${countFiles(count)} ${plural(count, 'чекає', 'чекають', 'чекають')}` : why;
+
 const tenths = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 1 });
 const round = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 0 });
 

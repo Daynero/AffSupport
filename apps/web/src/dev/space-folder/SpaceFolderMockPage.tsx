@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { SotyLogo } from '../../components/SotyLogo';
 import { ToastProvider, useToasts } from '../../components/toast';
-import { Alert, Button, Collapse, FileName } from '../../components/ui/index';
+import { Alert, Button, Collapse } from '../../components/ui/index';
 import { useMediaQuery } from '../../lib/useMediaQuery';
+import { EntryName } from './EntryName';
 import {
   askBeforeTakeOut,
   askBeforeTrash,
   freeUp,
+  rowsOf,
   setKept,
   shownName,
   unsentOf,
@@ -14,7 +16,7 @@ import {
 } from './finder-model';
 import { FinderWindow, KindIcon, type FinderActs } from './FinderWindow';
 import { MacNotices } from './MacDialogs';
-import { StubPage, VideoSwapStub } from './MockStubs';
+import { SignInStub, StubPage, VideoSwapStub } from './MockStubs';
 import {
   again,
   asideFiles,
@@ -30,6 +32,7 @@ import {
   showAside,
   signOut,
   SPACE,
+  stuckFiles,
   swapOf,
   swapVideo,
   tick,
@@ -197,6 +200,10 @@ function SpaceFolderMock() {
       opened
     }));
 
+  /** Signed in again from either window, and that window stays in front. */
+  const signIn = (finder: World['finder']) =>
+    change(now => ({ ...now, session: true, view: 'files', finder }));
+
   const finder: FinderActs = {
     onSelect: selected => change(now => ({ ...now, selected })),
     onToggle: (id, open) =>
@@ -224,7 +231,7 @@ function SpaceFolderMock() {
       ),
     onUndo: () => change(now => restore(now)),
     onSoty: openInSoty,
-    onSignIn: () => change(now => ({ ...now, session: true })),
+    onSignIn: () => signIn('alone'),
     onMenuClosed: () => change(now => (now.fileMenu ? { ...now, fileMenu: false } : now)),
     onAnswer: answer => {
       const { ask } = world;
@@ -304,7 +311,7 @@ function SpaceFolderMock() {
         onPointerDown={event => {
           // A press on the browser brings it in front of Finder, as it does on the Mac.
           if (event.currentTarget.contains(event.target as Node))
-            change(now => (now.finder === 'alone' ? { ...now, finder: 'away' } : now));
+            change(now => (beside || now.finder === 'away' ? now : { ...now, finder: 'away' }));
         }}
       >
         <div className="sf-topbar">
@@ -332,7 +339,7 @@ function SpaceFolderMock() {
                       ? () => change(now => inFront({ ...now, menu: false, dialog: false }))
                       : () => change(turnOn),
                     onStatus: on ? openDialog : undefined,
-                    stuck: on ? status.unsent.filter(file => file.problem).length : 0
+                    stuck: on ? stuckFiles(world) : 0
                   }
                 : undefined
             }
@@ -361,6 +368,8 @@ function SpaceFolderMock() {
             </Collapse>
             <SpaceTiles world={world} onOpen={openInSoty} />
           </div>
+        ) : out ? (
+          <SignInStub aside={beside} onSignIn={() => signIn('away')} />
         ) : (
           <StubPage
             world={world}
@@ -415,6 +424,7 @@ function SpaceFolderMock() {
         open={world.signing !== null}
         waiting={world.signing === 'waiting'}
         files={status.unsent}
+        stopped={status.stopped}
         onClose={() => change(now => ({ ...now, signing: null }))}
         onWait={() => change(now => ({ ...now, signing: 'waiting' }))}
         onLeave={() => change(signOut)}
@@ -478,7 +488,10 @@ function SpaceTiles({
   onOpen: (opened: Pick<Entry, 'name' | 'kind'>) => void;
 }) {
   const root = useMemo(
-    () => world.entries.filter(entry => entry.parent === null && entry.place !== 'error'),
+    () =>
+      rowsOf(world.entries, null, [])
+        .map(row => row.entry)
+        .filter(entry => entry.place !== 'error'),
     [world.entries]
   );
   const { items, leaving } = useLeaving(root);
@@ -494,7 +507,7 @@ function SpaceTiles({
           <span>
             <KindIcon kind={entry.kind} size={32} />
           </span>
-          <FileName name={shownName(entry)} />
+          <EntryName name={shownName(entry)} wrap />
         </li>
       ))}
     </ul>
