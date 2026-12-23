@@ -28,13 +28,15 @@ export interface FoldedRows {
   counts: Map<string, number>;
   /** The companions themselves, by video — the grid lists them on the tile instead of as tiles. */
   children: Map<string, TeamMaterialRow[]>;
+  /** The video whose count is only what has been read so far: more may be on the next page. */
+  partial: string | null;
 }
 
 /** What the listing does not know yet, because not every page of the folder has been read. */
 export interface CompanionWait {
   /** Companions whose video may still be on an unread page: not shown until it is read. */
   held: ReadonlySet<string>;
-  /** A video whose files may run on into the next page: its count is not known yet. */
+  /** A video whose files may run on into the next page: its count is not the whole one yet. */
   unsettled: string | null;
 }
 
@@ -100,10 +102,7 @@ export function foldCompanions(
     folded.push(row);
     if (opened.has(row.id)) folded.push(...(children.get(row.id) ?? []));
   }
-  // An opened video keeps its count: the same control has to close it again.
-  if (wait.unsettled && !opened.has(wait.unsettled)) {
-    counts.delete(wait.unsettled);
-    children.delete(wait.unsettled);
-  }
-  return { rows: folded, counts, children };
+  // The files already read stay reachable; only their number is said to be incomplete.
+  const partial = wait.unsettled && counts.has(wait.unsettled) ? wait.unsettled : null;
+  return { rows: folded, counts, children, partial };
 }

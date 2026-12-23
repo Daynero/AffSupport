@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { TeamMaterialRow, TeamMaterialRowKind } from '@video-compressor/shared';
-import type { ExplorerView } from '../routes';
-import { companionWait, foldCompanions } from './companions';
+import type { ExplorerView, TeamRouteQuery } from '../routes';
+import { companionOf, companionWait, foldCompanions } from './companions';
 import type { FolderPageState } from './useFolderPage';
 
 /** The grid never unfolds companions in place; a stable empty set keeps the memo quiet. */
@@ -24,11 +24,18 @@ export function useCompanionFold(
   view: ExplorerView,
   currentFolderId: string | null,
   page: Pick<FolderPageState, 'rows' | 'hasMore' | 'loading' | 'error' | 'loadMore'>,
-  kinds: readonly TeamMaterialRowKind[]
+  { kinds, itemId }: Pick<TeamRouteQuery, 'kinds' | 'itemId'>
 ) {
+  // The address is read anew on every render, and its array with it; the words in it are not.
+  const kindsKey = kinds.join(',');
   const wait = useMemo(
-    () => companionWait(page.rows, page.hasMore, kinds),
-    [page.rows, page.hasMore, kinds]
+    () =>
+      companionWait(
+        page.rows,
+        page.hasMore,
+        kindsKey ? (kindsKey.split(',') as TeamMaterialRowKind[]) : []
+      ),
+    [page.rows, page.hasMore, kindsKey]
   );
   const chasing = useMemo(
     () => page.rows.slice(-CHASE_ROWS).some(row => wait.held.has(row.id)),
@@ -49,19 +56,21 @@ export function useCompanionFold(
    */
   const [openedCompanions, setOpenedCompanions] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => setOpenedCompanions(new Set()), [currentFolderId]);
+  /* A file the address names may be folded away: in the list its video is opened for it, once,
+     so there is a row to stand on. The grid scrolls to the video instead. */
+  const named = view === 'list' ? page.rows.find(row => row.id === itemId) : undefined;
+  const namedOwner = named ? companionOf(named) : null;
+  useEffect(() => {
+    if (namedOwner) setOpenedCompanions(current => new Set(current).add(namedOwner));
+  }, [itemId, namedOwner]);
   /*
    * Only the list unfolds them in place. In the grid a catalog is a grey document tile the size of
    * a thumbnail: opened, two of them pushed every video after them down a row and looked like
    * strangers in the folder. There the video's tile lists them itself, so the grid never unfolds.
    */
   const folded = useMemo(
-    () =>
-      foldCompanions(
-        allRows,
-        view === 'grid' ? NO_COMPANIONS_OPEN : openedCompanions,
-        page.error ? { held: wait.held, unsettled: null } : wait
-      ),
-    [allRows, openedCompanions, view, wait, page.error]
+    () => foldCompanions(allRows, view === 'grid' ? NO_COMPANIONS_OPEN : openedCompanions, wait),
+    [allRows, openedCompanions, view, wait]
   );
   const toggleCompanions = useCallback((rowId: string) => {
     setOpenedCompanions(current => {

@@ -62,6 +62,7 @@ export function ContentList({
   emptyState,
   expectedCount,
   companionCounts,
+  partialId,
   openedCompanions,
   onToggleCompanions,
   onDropMaterials,
@@ -108,6 +109,8 @@ export function ContentList({
   /** An unconfirmed catalog is not an empty folder. */
   /** How many companions each video holds, folded away until opened (024, US25). */
   companionCounts?: ReadonlyMap<string, number>;
+  /** The video whose files are not all read yet: its count is shown as a lower bound. */
+  partialId?: string | null;
   openedCompanions?: ReadonlySet<string>;
   onToggleCompanions?: (rowId: string) => void;
   /** Files dropped on a folder here move into it; absent for a reader who may not move them. */
@@ -132,7 +135,10 @@ export function ContentList({
   /* Names start at one x down the list (070): when any video here holds its own files, every
      row keeps the expander's slot, the rows without one an empty slot of the same width. */
   const expanderSlot =
-    Boolean(onToggleCompanions) && rows.some(row => (companionCounts?.get(row.id) ?? 0) > 0);
+    Boolean(onToggleCompanions) &&
+    (rows.some(row => (companionCounts?.get(row.id) ?? 0) > 0) ||
+      // Kept from the first page on while a video's files wait for it: no sideways step later.
+      (page.hasMore && page.rows.some(row => companionOf(row) !== null)));
   /* The rank's column is named, and drawn only where there is a rank to show (070). */
   const rankColumn = Boolean(ranks?.known) && rows.some(carriesRank);
   const press = useRowPress(rows);
@@ -266,6 +272,7 @@ export function ContentList({
                 actions={actions}
                 canTag={canTag}
                 companions={companionCounts?.get(row.id) ?? 0}
+                moreCompanions={row.id === partialId}
                 companionsOpen={openedCompanions?.has(row.id) ?? false}
                 onToggleCompanions={onToggleCompanions}
                 nested={Boolean(companionOf(row))}
@@ -286,6 +293,7 @@ export function ContentList({
       </Reveal>
       <MorePages
         hasMore={page.hasMore}
+        loaded={page.rows.length}
         loading={page.loading}
         onLoadMore={() => void page.loadMore()}
       />
@@ -312,6 +320,7 @@ function Row({
   drag,
   dropTarget,
   companions = 0,
+  moreCompanions = false,
   companionsOpen = false,
   onToggleCompanions,
   nested = false,
@@ -340,6 +349,7 @@ function Row({
   canTag?: boolean;
   /** Its own companions, folded away (024, US25), and whether this row is one of them. */
   companions?: number;
+  moreCompanions?: boolean;
   companionsOpen?: boolean;
   onToggleCompanions?: (rowId: string) => void;
   nested?: boolean;
@@ -410,7 +420,7 @@ function Row({
             aria-label={t(
               companionsOpen ? 'teamExplorerCompanionsHide' : 'teamExplorerCompanions',
               {
-                count: companions
+                count: moreCompanions ? `${companions}+` : companions
               }
             )}
             onClick={event => {
@@ -423,7 +433,7 @@ function Row({
             ) : (
               <ChevronRight size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />
             )}
-            <span>{companions}</span>
+            <span>{moreCompanions ? `${companions}+` : companions}</span>
           </Button>
         ) : expanderSlot ? (
           <span className="team-explorer-row-companions is-empty" aria-hidden="true" />

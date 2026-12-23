@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FolderPage, TeamMaterialRow, TeamMaterialRowKind } from '@video-compressor/shared';
 import { useCompanionFold } from '../apps/web/src/team/explorer/useCompanionFold';
@@ -8,6 +16,7 @@ import { useFolderPage, type FolderPageClient } from '../apps/web/src/team/explo
 import { useExplorerReveal } from '../apps/web/src/team/explorer/useExplorerReveal';
 import { ContentGrid } from '../apps/web/src/team/explorer/ContentGrid';
 import { ExplorerProvider } from '../apps/web/src/team/explorer/ExplorerProvider';
+import { MorePages } from '../apps/web/src/team/explorer/MorePages';
 
 /**
  * A folder is read a hundred files at a time, sorted by name, and `X_v2_catalog` sorts before
@@ -79,7 +88,7 @@ function Folder({
     parentFolderId: 'folder-1',
     ...(kinds.length ? { kinds } : {})
   });
-  const { folded } = useCompanionFold(page.rows, 'grid', 'folder-1', page, kinds);
+  const { folded } = useCompanionFold(page.rows, 'grid', 'folder-1', page, { kinds, itemId: null });
   frames.push({
     names: folded.rows.map(item => item.name),
     counts: Object.fromEntries(folded.counts)
@@ -94,6 +103,7 @@ function Folder({
           <li key={item.id}>
             {item.name}
             {folded.counts.has(item.id) ? ` +${folded.counts.get(item.id)}` : ''}
+            {folded.partial === item.id ? ' or more' : ''}
           </li>
         ))}
       </ul>
@@ -151,7 +161,7 @@ describe('a video’s files and the page boundary', () => {
     expect(frames[first]!.names).toContain('a129.mp4');
   });
 
-  it('does not count a video’s files before the page that holds the rest of them', async () => {
+  it('keeps the files already read within reach, and does not call their number whole', async () => {
     const video = row('vx', 'X.mp4', { hasTranscriptCompanion: true } as never);
     const transcript = {
       ...row('t', 'X.txt', { kind: 'transcript', category: 'transcript' }),
@@ -162,15 +172,12 @@ describe('a video’s files and the page boundary', () => {
     const { client, requests } = paged(files);
     render(<Folder client={client} />);
 
-    await screen.findByText('X.mp4');
-    // A count alone is not worth a read: it arrives with the scroll.
+    await screen.findByText('X.mp4 +2 or more');
+    // The rest of the count alone is not worth a read: it arrives with the scroll.
     await new Promise(resolve => setTimeout(resolve, 30));
     expect(requests).toEqual([1]);
     fireEvent.click(screen.getByText('scroll on'));
     await screen.findByText('X.mp4 +3');
-    expect(frames.map(frame => frame.counts.vx).filter(count => count !== undefined)).not.toContain(
-      2
-    );
     expect(everShown().has('X.txt')).toBe(false);
   });
 
@@ -307,6 +314,83 @@ describe('around the fold', () => {
     );
     expect(loadMore).toHaveBeenCalled();
     expect(select).not.toHaveBeenCalled();
+  });
+
+  it('scrolls to the video a named file is folded under, where it has no element of its own', async () => {
+    const tile = document.createElement('div');
+    tile.dataset.materialId = 'vx';
+    const scrolled = vi.fn();
+    tile.scrollIntoView = scrolled;
+    document.body.append(tile);
+    const select = vi.fn();
+    renderHook(() =>
+      useExplorerReveal({
+        query: { folderId: null, itemId: 'c', q: '', kinds: [], trash: false } as never,
+        searching: false,
+        explorer: { select, nodeOf: () => null, pathTo: () => [], nodes: [] } as never,
+        currentFolderId: null,
+        page: {
+          rows: [catalog('c', 'X_v2_catalog', 'vx'), row('vx', 'X.mp4')],
+          loading: false,
+          error: false,
+          hasMore: false,
+          loadMore: vi.fn()
+        } as never,
+        held: new Set(),
+        onQueryChange: vi.fn()
+      })
+    );
+    await waitFor(() => expect(scrolled).toHaveBeenCalled());
+    expect(select).toHaveBeenCalledWith('c');
+    tile.remove();
+  });
+
+  it('opens the video in the list for a named file, and leaves it shut once the person shuts it', () => {
+    const page = {
+      rows: [catalog('c', 'X_v2_catalog', 'vx'), row('vx', 'X.mp4')],
+      loading: false,
+      error: false,
+      hasMore: false,
+      loadMore: vi.fn()
+    } as never;
+    const fold = renderHook(
+      ({ view }: { view: 'grid' | 'list' }) =>
+        useCompanionFold((page as { rows: TeamMaterialRow[] }).rows, view, null, page, {
+          kinds: [],
+          itemId: 'c'
+        }),
+      { initialProps: { view: 'list' } }
+    );
+    const names = () => fold.result.current.folded.rows.map(item => item.name);
+    expect(names()).toEqual(['X.mp4', 'X_v2_catalog']);
+    act(() => fold.result.current.toggleCompanions('vx'));
+    fold.rerender({ view: 'list' });
+    expect(names()).toEqual(['X.mp4']);
+  });
+
+  it('reads again from the end of a page that drew nothing, but not after one that failed', () => {
+    const observed: (() => void)[] = [];
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(private readonly seen: IntersectionObserverCallback) {}
+        observe = () =>
+          observed.push(() =>
+            this.seen([{ isIntersecting: true } as never], this as unknown as IntersectionObserver)
+          );
+        disconnect = () => undefined;
+      }
+    );
+    const load = vi.fn();
+    const more = render(<MorePages hasMore loading={false} loaded={100} onLoadMore={load} />);
+    // A failed page adds no rows.
+    more.rerender(<MorePages hasMore loading={false} loaded={100} onLoadMore={load} />);
+    expect(observed).toHaveLength(1);
+    more.rerender(<MorePages hasMore loading={false} loaded={200} onLoadMore={load} />);
+    expect(observed).toHaveLength(2);
+    observed[1]!();
+    expect(load).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
   });
 
   it('does not ask again, render after render, for a page that would not load', () => {

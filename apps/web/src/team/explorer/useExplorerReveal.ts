@@ -3,6 +3,7 @@ import type { CatalogMaterialItem } from '@video-compressor/shared';
 import type { TeamMaterialSummary } from '../../api/team';
 import { useI18n } from '../../i18n';
 import type { TeamRouteQuery } from '../routes';
+import { companionOf } from './companions';
 import type { useExplorer } from './ExplorerProvider';
 import type { useFolderPage } from './useFolderPage';
 import { summaryOf } from './summary';
@@ -65,10 +66,15 @@ export function useExplorerReveal({
       const row = page.rows.find(candidate => candidate.id === revealItemId);
       if (row && row.kind !== 'folder') onPreview?.(summaryOf(row));
     }
+    const named = page.rows.find(candidate => candidate.id === revealItemId);
+    // A file folded under its video has no element of its own: the video is where it is.
+    const owner = named ? companionOf(named) : null;
     window.requestAnimationFrame(() => {
-      Array.from(document.querySelectorAll<HTMLElement>('[data-material-id]'))
-        .find(element => element.dataset.materialId === revealItemId)
-        ?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+      const drawn = Array.from(document.querySelectorAll<HTMLElement>('[data-material-id]'));
+      (
+        drawn.find(element => element.dataset.materialId === revealItemId) ??
+        drawn.find(element => element.dataset.materialId === owner)
+      )?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
     });
   }, [
     currentFolderId,

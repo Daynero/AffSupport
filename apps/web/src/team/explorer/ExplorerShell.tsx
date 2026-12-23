@@ -293,7 +293,7 @@ function ExplorerBody({
     () => sortRows(page.rows, sort, ranks.ranks, kind => t(KIND_LABEL[kind])),
     [page.rows, sort, ranks.ranks, t]
   );
-  const companions = useCompanionFold(allRows, view, currentFolderId, page, query.kinds);
+  const companions = useCompanionFold(allRows, view, currentFolderId, page, query);
   const { folded, held, openedCompanions, toggleCompanions } = companions;
   const sortedRows = folded.rows;
   const rowIds = useMemo(() => sortedRows.map(row => row.id), [sortedRows]);
@@ -694,6 +694,7 @@ function ExplorerBody({
                 actions={actions}
                 rows={sortedRows}
                 companionRows={folded.children}
+                partialId={folded.partial}
                 ranks={ranks}
                 canTag={canTag}
                 emptyAction={emptyUploadAction}
@@ -709,6 +710,7 @@ function ExplorerBody({
                 actions={actions}
                 rows={sortedRows}
                 companionCounts={folded.counts}
+                partialId={folded.partial}
                 openedCompanions={openedCompanions}
                 onToggleCompanions={toggleCompanions}
                 ranks={ranks}
