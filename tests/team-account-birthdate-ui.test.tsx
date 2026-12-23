@@ -56,7 +56,7 @@ it('creates a SOC and RK on yesterday, refreshes editable finance, and hides the
     agentOrderVersions: {},
     accounts: accounts.map(account => ({
       ...account,
-      twoFactorSeed: account.twoFactorSeed ?? null,
+      hasTwoFactor: account.hasTwoFactor ?? false,
       agents: [...account.agents]
     }))
   }));
@@ -231,7 +231,7 @@ it('keeps a social visible as empty before the birth of its first RK', async () 
     coverage: 'complete',
     socialOrderVersion: '0',
     agentOrderVersions: {},
-    accounts: [{ ...row, twoFactorSeed: null }]
+    accounts: [{ ...row, hasTwoFactor: false }]
   });
   vi.mocked(teamFinanceApi.snapshot).mockImplementation(async (_team, from, to) => ({
     schemaVersion: 1,

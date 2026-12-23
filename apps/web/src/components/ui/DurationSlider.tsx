@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { GripVertical } from 'lucide-react';
 
 export function moveDurationSelection(
@@ -9,31 +9,36 @@ export function moveDurationSelection(
   return [initial[0] + bounded, initial[1] + bounded];
 }
 
+export function centeredRange(center: number): readonly [number, number] {
+  const middle = Math.min(60, Math.max(1, center));
+  return [Math.max(1, middle - 5), Math.min(60, middle + 5)];
+}
+
+/** The middle of a ten-minute window, also of one the ends of the scale have cut short. */
+export function windowCenter([from, to]: readonly [number, number]): number {
+  return from === 1 ? Math.max(1, to - 5) : from + 5;
+}
+
 /** Local drag state keeps expensive launch previews out of pointer movement. */
 export function DurationSlider({
   value,
   range,
+  fixedWindow = false,
   disabled,
   label,
   unit,
-  onCommit,
-  modeAction
+  onCommit
 }: {
   value: readonly [number, number];
   range: boolean;
+  /** Both ends move together: the range is a centre and five minutes to each side. */
+  fixedWindow?: boolean;
   disabled?: boolean;
   label: string;
   unit: string;
-  modeAction?: ReactNode;
   onCommit: (value: readonly [number, number]) => void;
 }) {
   const [live, setLive] = useState(value);
-  const root = useRef<HTMLDivElement>(null);
-  const badge = useRef<HTMLDivElement>(null);
-  const action = useRef<HTMLDivElement>(null);
-  const actionSide = useRef<'left' | 'right'>('right');
-  const centerRef = useRef(0);
-  const [actionOffset, setActionOffset] = useState(0);
   const liveRef = useRef(value);
   const track = useRef<HTMLDivElement>(null);
   const thumbs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -131,55 +136,13 @@ export function DurationSlider({
     liveRef.current = next;
     setLive(next);
   };
-  const percent = (n: number) => `${((n - 1) / 59) * 100}%`;
+  const locked = range && fixedWindow;
+  // An older build kept lengths past the scale: the number is said as it is, the thumb waits at the end.
+  const percent = (n: number) => `${((Math.min(60, n) - 1) / 59) * 100}%`;
   const center = range ? (live[0] + live[1]) / 2 : live[0];
-  centerRef.current = center;
-  useLayoutEffect(() => {
-    const positionAction = () => {
-      if (!root.current || !badge.current || !action.current) return;
-      const width = root.current.clientWidth;
-      const badgeWidth = badge.current.offsetWidth;
-      const actionWidth = action.current.offsetWidth;
-      if (width <= 0 || actionWidth <= 0) return;
-      const gap =
-        Number.parseFloat(getComputedStyle(root.current).getPropertyValue('--space-3')) || 12;
-      const clampInset =
-        Number.parseFloat(getComputedStyle(root.current).getPropertyValue('--space-5')) * 2 || 40;
-      const badgeCenter = Math.max(
-        clampInset,
-        Math.min(width - clampInset, ((centerRef.current - 1) / 59) * width)
-      );
-      const leftClearance = badgeCenter - badgeWidth / 2;
-      const rightClearance = width - badgeCenter - badgeWidth / 2;
-      const currentClearance = actionSide.current === 'right' ? rightClearance : leftClearance;
-      const otherClearance = actionSide.current === 'right' ? leftClearance : rightClearance;
-      // Only move on collision, and only to a safer corner. This hysteresis
-      // avoids bouncing when a narrow viewport cannot fit either corner.
-      if (currentClearance < actionWidth + gap && otherClearance > currentClearance + gap) {
-        actionSide.current = actionSide.current === 'right' ? 'left' : 'right';
-      }
-      setActionOffset(actionSide.current === 'right' ? Math.max(0, width - actionWidth) : 0);
-    };
-    positionAction();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(positionAction);
-    for (const element of [root.current, badge.current, action.current])
-      if (element) observer.observe(element);
-    return () => observer.disconnect();
-  }, [center, modeAction]);
   return (
-    <div ref={root} className={`duration-slider ${range ? 'is-range' : 'is-exact'}`}>
-      {modeAction && (
-        <div
-          ref={action}
-          className="duration-slider-mode"
-          style={{ transform: `translateX(${actionOffset}px)` }}
-        >
-          {modeAction}
-        </div>
-      )}
+    <div className={`duration-slider ${range ? 'is-range' : 'is-exact'}`}>
       <div
-        ref={badge}
         className="duration-slider-value"
         style={{
           left: `clamp(calc(var(--space-5) * 2), ${percent(center)}, calc(100% - calc(var(--space-5) * 2)))`
@@ -201,7 +164,7 @@ export function DurationSlider({
             Math.min(60, Math.round(1 + ((event.clientX - bounds.left) / bounds.width) * 59))
           );
           const selected =
-            part === 'range' && range
+            locked || (part === 'range' && range)
               ? 'range'
               : part === '1' && range
                 ? 1
@@ -211,8 +174,14 @@ export function DurationSlider({
                     ? 1
                     : 0;
           if (selected !== 'range') thumbs.current[selected]?.focus();
-          const initial = [...live] as [number, number];
-          if (part === undefined) {
+          else if (locked) thumbs.current[part === '1' ? 1 : 0]?.focus();
+          let initial: [number, number] = [Math.min(60, live[0]), live[1]];
+          if (locked) {
+            if (part === undefined) {
+              initial = [...centeredRange(minute)];
+              update(initial);
+            }
+          } else if (part === undefined) {
             initial[selected === 1 ? 1 : 0] =
               selected === 1
                 ? Math.max(initial[0], minute)
@@ -239,7 +208,8 @@ export function DurationSlider({
             return;
           }
           const delta = Math.round(((event.clientX - active.x) / active.width) * 59);
-          if (active.part === 'range') update(moveDurationSelection(active.value, delta));
+          if (locked) update(centeredRange(windowCenter(active.value) + delta));
+          else if (active.part === 'range') update(moveDurationSelection(active.value, delta));
           else {
             const next: [number, number] = [...active.value];
             next[active.part] = Math.max(
@@ -275,7 +245,7 @@ export function DurationSlider({
             aria-label={`${label}${range ? ` ${index + 1}` : ''}`}
             aria-valuemin={index === 1 ? live[0] : 1}
             aria-valuemax={index === 0 && range ? live[1] : 60}
-            aria-valuenow={range ? live[index] : live[0]}
+            aria-valuenow={range ? live[index] : Math.min(60, live[0])}
             aria-valuetext={`${range ? live[index] : live[0]} ${unit}`}
             aria-hidden={(!range && index === 1) || undefined}
             tabIndex={!range && index === 1 ? -1 : 0}
@@ -291,7 +261,18 @@ export function DurationSlider({
               };
               if (!(event.key in changes) && event.key !== 'Home' && event.key !== 'End') return;
               event.preventDefault();
-              const next: [number, number] = [...liveRef.current];
+              if (locked) {
+                const next =
+                  event.key === 'Home'
+                    ? centeredRange(1)
+                    : event.key === 'End'
+                      ? centeredRange(60)
+                      : centeredRange(windowCenter(liveRef.current) + changes[event.key]);
+                update(next);
+                commit(next);
+                return;
+              }
+              const next: [number, number] = [Math.min(60, liveRef.current[0]), liveRef.current[1]];
               const low = index === 1 ? next[0] : 1;
               const high = index === 0 && range ? next[1] : 60;
               next[index] =

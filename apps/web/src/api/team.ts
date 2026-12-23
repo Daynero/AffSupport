@@ -1189,6 +1189,23 @@ export interface TeamInvitationSummary {
   inviteUrl?: string;
 }
 
+/**
+ * What an opened invitation link means to the person who opened it. `unknown` is a server
+ * older than the question; a read that failed is an error, not an answer.
+ */
+export interface LinkedInvitation {
+  state: 'pending' | 'expired' | 'member' | 'closed' | 'other_account' | 'unknown';
+  teamId?: string;
+  teamName?: string;
+}
+const LINKED_INVITATION_STATES: readonly string[] = [
+  'pending',
+  'expired',
+  'member',
+  'closed',
+  'other_account'
+] satisfies LinkedInvitation['state'][];
+
 export type TeamPermissionOverrides = Partial<Record<TeamPermissionFlag, boolean>>;
 
 export interface TeamMemberSummary {
@@ -2948,10 +2965,29 @@ export const teamApi = {
         ...(token ? { p_plain_token: token } : {})
       })
     );
+    // It arrives as 23505, which throwRpc reads as a taken name.
+    if (error?.message.includes('ALREADY_MEMBER')) throw new TeamApiError('ALREADY_MEMBER', false);
     throwRpc(error);
     const team = mapTeamContext(data?.[0]);
     if (!team) throw new TeamApiError('INVALID_RESPONSE', false);
     return team;
+  },
+
+  async readLinkedInvitation(invitationId: string): Promise<LinkedInvitation> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('read_linked_invitation', { p_invitation: invitationId })
+    );
+    if (error?.code === 'PGRST202' || error?.code === '42883') return { state: 'unknown' };
+    throwRpc(error);
+    const row = data?.[0];
+    if (!row || !LINKED_INVITATION_STATES.includes(row.state)) {
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    }
+    return {
+      state: row.state as LinkedInvitation['state'],
+      ...(row.team_id ? { teamId: row.team_id } : {}),
+      ...(row.team_name ? { teamName: row.team_name } : {})
+    };
   },
 
   async declineInvitation(invitationId: string, token?: string): Promise<void> {
@@ -6976,7 +7012,48 @@ export const teamApi = {
     return label;
   },
 
-  /** Deletes a tag. It comes off every task it was on; no task is lost. */
+  /** Tags taken off the space, newest first: what "Restore" offers. */
+  async listRemovedTaskLabels(
+    teamId: string,
+    scope: TeamLabelScope = 'task'
+  ): Promise<{ id: string; name: string; color: TeamTaskLabelColor; taskCount: number }[]> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('list_removed_team_labels', { p_team: teamId, p_scope: scope })
+    );
+    throwRpc(error);
+    return (data ?? []).map(row => {
+      if (!isTeamTaskLabelColor(row.color)) throw new TeamApiError('INVALID_RESPONSE', false);
+      return { id: row.id, name: row.name, color: row.color, taskCount: Number(row.usage_count) };
+    });
+  },
+
+  /** Puts a removed tag back, on everything it was on that is still there. */
+  async restoreTaskLabel(input: { teamId: string; labelId: string }): Promise<true> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('restore_team_label', {
+        p_team: input.teamId,
+        p_label: input.labelId
+      })
+    );
+    throwRpc(error);
+    if (data?.[0]?.ok !== true) throw new TeamApiError('INVALID_RESPONSE', false);
+    return true;
+  },
+
+  /** Erases a removed tag. Needs the permission to delete; there is no way back from this one. */
+  async eraseTaskLabel(input: { teamId: string; labelId: string }): Promise<true> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('erase_removed_team_label', {
+        p_team: input.teamId,
+        p_label: input.labelId
+      })
+    );
+    throwRpc(error);
+    if (data?.[0]?.ok !== true) throw new TeamApiError('INVALID_RESPONSE', false);
+    return true;
+  },
+
+  /** Takes a tag off the space and everything it was on. It can be restored; no task is lost. */
   async deleteTaskLabel(input: { teamId: string; labelId: string }): Promise<true> {
     const { data, error } = await withFreshSession(() =>
       requireSupabaseClient().rpc('delete_team_label', {
@@ -7058,25 +7135,54 @@ export const teamApi = {
     const parsedAccounts = accounts.filter(
       (account): account is TeamAccountSummary => account !== null
     );
-    const { data: seedRows, error: seedError } = await withFreshSession(() =>
+    const { data: keyRows, error: keyError } = await withFreshSession(() =>
       abortable(
-        requireSupabaseClient().rpc('list_team_account_two_factor_seeds', { p_team: teamId }),
+        requireSupabaseClient().rpc('list_team_account_two_factor_accounts', { p_team: teamId }),
         options
       )
     );
-    throwRpc(seedError);
-    if (!Array.isArray(seedRows)) throw new TeamApiError('INVALID_RESPONSE', false);
-    const seeds = new Map<string, string>();
-    for (const row of seedRows) {
-      if (!row || typeof row.account_id !== 'string' || typeof row.secret !== 'string') {
-        throw new TeamApiError('INVALID_RESPONSE', false);
-      }
-      seeds.set(row.account_id, row.secret);
-    }
+    throwRpc(keyError);
+    if (!Array.isArray(keyRows)) throw new TeamApiError('INVALID_RESPONSE', false);
+    const withKey = new Set(keyRows.map(row => row.account_id));
     return parsedAccounts.map(account => ({
       ...account,
-      twoFactorSeed: seeds.get(account.id) ?? null
+      hasTwoFactor: withKey.has(account.id)
     }));
+  },
+
+  /** The current 2FA code of a social account. The key it comes from stays on the server. */
+  async getAccountTwoFactorCode(input: {
+    teamId: string;
+    accountId: string;
+  }): Promise<{ code: string; expiresInMs: number }> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('get_team_account_two_factor_code', {
+        p_team: input.teamId,
+        p_account: input.accountId
+      })
+    );
+    throwRpc(error);
+    const answer = data?.[0];
+    if (!answer || !/^\d{6}$/u.test(answer.code) || !Number.isInteger(answer.expires_in_ms))
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    return { code: answer.code, expiresInMs: answer.expires_in_ms };
+  },
+
+  /** The key itself, for whoever manages the accounts and is about to change it. */
+  async getAccountTwoFactorSeed(input: {
+    teamId: string;
+    accountId: string;
+  }): Promise<string | null> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('get_team_account_two_factor_seed', {
+        p_team: input.teamId,
+        p_account: input.accountId
+      })
+    );
+    throwRpc(error);
+    if (data !== null && typeof data !== 'string')
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    return data;
   },
 
   async setAccountTwoFactor(input: {

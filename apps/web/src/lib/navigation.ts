@@ -169,8 +169,8 @@ function forgetToolPlaces() {
     if (place.startsWith('tool:')) placeScrolls.delete(place);
 }
 
-/** How long a swipe between tools is counted as moving; mirrors `--motion-slow`. */
-const SWIPE_MS = 300;
+/** How long a swipe between tools is counted as moving; mirrors `--motion-tab`. */
+const SWIPE_MS = 380;
 /** The analytics vocabulary knows two moves; a swipe changes the body under a still shell. */
 const reportedMotion = (motion: Exclude<MotionKind, 'none'>) =>
   motion === 'swipe' ? ('section' as const) : motion;
