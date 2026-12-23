@@ -17,3 +17,4 @@ export * from './native-activity.js';
 export * from './knowledge.js';
 export * from './reinsert-ask.js';
 export * from './reinsert/index.js';
+export * from './landing-editor/index.js';

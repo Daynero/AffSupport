@@ -283,6 +283,8 @@ export function TaskAttachmentPicker({
   const [found, setFound] = useState<TeamMaterialSummary[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [searchFailed, setSearchFailed] = useState(false);
+  /** Pressing "Try again" asks the same question again: a busy server answers the second time. */
+  const [attempt, setAttempt] = useState(0);
   /** How many matched, when that is more than the search read. */
   const [cut, setCut] = useState<{ count: number; total: number } | null>(null);
   const term = search.normalize('NFC').trim();
@@ -406,7 +408,7 @@ export function TaskAttachmentPicker({
     return () => {
       active = false;
     };
-  }, [client, open, parentId, place, teamId]);
+  }, [attempt, client, open, parentId, place, teamId]);
 
   // Another list starts from its top: the one before it no longer leaves the screen in between,
   // so its scroll would stay.
@@ -458,7 +460,7 @@ export function TaskAttachmentPicker({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [client, open, teamId, term]);
+  }, [attempt, client, open, teamId, term]);
 
   const stage = (candidates: readonly TaskAttachmentCandidate[]) => {
     const unique = new Map<string, TaskAttachmentCandidate>();
@@ -659,7 +661,13 @@ export function TaskAttachmentPicker({
               {placeholder && (
                 <LoadingState shape="row" count={5} label={t('teamTaskLoadingPickable')} />
               )}
-              {error && <ErrorState message={t('teamTaskSearchFailed')} />}
+              {error && (
+                <ErrorState
+                  message={t('teamTaskSearchFailed')}
+                  retryLabel={t('tryAgain')}
+                  onRetry={() => setAttempt(value => value + 1)}
+                />
+              )}
               {!placeholder && !error && source !== null && shown.length === 0 && (
                 <EmptyState
                   size="sm"

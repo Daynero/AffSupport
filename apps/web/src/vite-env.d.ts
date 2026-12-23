@@ -23,6 +23,8 @@ interface ImportMetaEnv {
   readonly VITE_APP_ENVIRONMENT?: string;
   /** `on` shows the header's update button (098) in this build; unset leaves the notices. */
   readonly VITE_UPDATE_BUTTON?: string;
+  /** `on` puts the landing editor (097) in this build; unset leaves it out entirely. */
+  readonly VITE_LANDING_EDITOR?: string;
   readonly VITE_WEB_REVISION?: string;
   readonly VITE_WEB_BUILD_ID?: string;
 }
