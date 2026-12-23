@@ -87,6 +87,17 @@ function parseTaskAccountScope(value: unknown): TaskAccountScope | null {
 /** The board's smallest card and its gap, as `.team-task-grid` draws them (styles.css). */
 const TASK_TILE = { min: 280, gap: 12 };
 
+/** What a person can give a task besides files, tags and accounts, which are counted. */
+const DRAFT_FIELDS = [
+  'title',
+  'note',
+  'status',
+  'assigneeId',
+  'dateOn',
+  'progressMax',
+  'progressValue'
+] as const;
+
 export function TaskSpace({
   teamId,
   client = defaultClient,
@@ -253,7 +264,10 @@ export function TaskSpace({
    * same tick, so a `closeEditor` holding a render-time copy of this would see
    * the draft as untouched and delete the task the person had just saved.
    */
-  const draft = useRef<{ id: string; touched: boolean } | null>(null);
+  const draft = useRef<{ id: string; touched: boolean; made: TeamTaskSummary } | null>(null);
+  const touched = useCallback((id: string) => {
+    if (draft.current?.id === id) draft.current.touched = true;
+  }, []);
 
   /**
    * Which task the editor is showing.
@@ -384,6 +398,28 @@ export function TaskSpace({
     tasks.assignee.kind !== 'all' ||
     tasks.labelIds.length > 0;
 
+  /** Everything the board changes about a task, so that a draft changed from its card is not empty. */
+  const updateFromBoard = useCallback(
+    (task: TeamTaskSummary, patch: TeamTaskPatch) => {
+      touched(task.id);
+      return tasks.update(task, patch, { checkVersion: false });
+    },
+    [tasks, touched]
+  );
+
+  /** Nothing was given to it here, and its row on the board says the same: another member writes too. */
+  const isEmptyDraft = ({ id, touched: given, made }: NonNullable<typeof draft.current>) => {
+    if (given) return false;
+    const row = tasks.tasks.find(task => task.id === id);
+    if (!row) return true;
+    return (
+      row.attachmentCount === made.attachmentCount &&
+      row.agents.length === 0 &&
+      row.labels.length === 0 &&
+      DRAFT_FIELDS.every(field => row[field] === made[field])
+    );
+  };
+
   /** An empty draft that was left for another task goes; one that would not go stays visible. */
   const dropDraft = useCallback(
     (taskId: string) => {
@@ -421,9 +457,9 @@ export function TaskSpace({
           await tasks.refetch();
         }
         const left = draft.current;
-        draft.current = { id: created.id, touched: input.touched === true };
+        draft.current = { id: created.id, touched: input.touched === true, made: created };
         setOpenTask(created);
-        if (left && !left.touched) dropDraft(left.id);
+        if (left && isEmptyDraft(left)) dropDraft(left.id);
       } catch {
         setError(true);
       } finally {
@@ -461,7 +497,7 @@ export function TaskSpace({
       setOpenTask(null);
       const pending = draft.current;
       draft.current = null;
-      if (!pending || pending.id !== task.id || pending.touched) return;
+      if (!pending || pending.id !== task.id || !isEmptyDraft(pending)) return;
       try {
         await client.deleteTask({ teamId, taskId: task.id });
         await tasks.refetch();
@@ -486,7 +522,7 @@ export function TaskSpace({
     }
     draft.current = null;
     setOpenTask(task);
-    if (!left.touched) dropDraft(left.id);
+    if (isEmptyDraft(left)) dropDraft(left.id);
   };
 
   /**
@@ -543,8 +579,9 @@ export function TaskSpace({
   /** One task's menu, from the same list the bar uses. */
   const cardActions = useCallback(
     (task: TeamTaskSummary): TaskActionHandlers => ({
-      patch: patch => void tasks.update(task, patch, { checkVersion: false }),
+      patch: patch => void updateFromBoard(task, patch),
       tag: label => {
+        touched(task.id);
         const input = { teamId, taskId: task.id, labelId: label.id };
         void (
           task.labels.some(item => item.id === label.id)
@@ -572,7 +609,7 @@ export function TaskSpace({
       // does not come back, so the question names what goes with it.
       remove: () => setConfirmingDelete([task])
     }),
-    [client, push, t, tasks, teamId]
+    [client, push, t, tasks, teamId, touched, updateFromBoard]
   );
 
   const bulk: TaskActionHandlers = useMemo(
@@ -580,7 +617,7 @@ export function TaskSpace({
       patch: patch => {
         void (async () => {
           try {
-            for (const task of selected) await tasks.update(task, patch, { checkVersion: false });
+            for (const task of selected) await updateFromBoard(task, patch);
             push({ tone: 'success', text: t('teamTaskBulkDone', { count: selected.length }) });
           } catch (cause) {
             push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
@@ -592,6 +629,7 @@ export function TaskSpace({
           try {
             for (const task of selected) {
               if (task.labels.some(item => item.id === label.id)) continue;
+              touched(task.id);
               const next = await client.attachTaskLabel({
                 teamId,
                 taskId: task.id,
@@ -617,7 +655,7 @@ export function TaskSpace({
        */
       remove: () => setConfirmingDelete(selected)
     }),
-    [client, push, selected, t, tasks, teamId]
+    [client, push, selected, t, tasks, teamId, touched, updateFromBoard]
   );
 
   const openId = openTask?.id;
@@ -705,8 +743,7 @@ export function TaskSpace({
                   : undefined,
               duplicating: taskClipboard.copying,
               onOpen: () => openFromBoard(task),
-              onUpdate: (patch: TeamTaskPatch) =>
-                tasks.update(task, patch, { checkVersion: false }),
+              onUpdate: (patch: TeamTaskPatch) => updateFromBoard(task, patch),
               members,
               labels: labels.labels,
               actions: can('edit') ? cardActions(task) : undefined,
@@ -750,9 +787,6 @@ export function TaskSpace({
     </>
   );
   /** Something was given to this task: a draft that has it is kept. */
-  const touched = (id: string) => {
-    if (draft.current?.id === id) draft.current = { id, touched: true };
-  };
   const editor = openTask && (
     <TaskEditor
       key={openTask.id}

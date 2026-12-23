@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DEFAULT_ROLE_PERMISSIONS, type TeamTaskSummary } from '@video-compressor/shared';
 import { ToastProvider } from '../apps/web/src/components/toast';
@@ -244,6 +244,23 @@ it('keeps a new task that was named and left before the name was saved', async (
   fireEvent.click(card('b'));
   await waitFor(() => expect(title()).toBe('Task b'));
   expect(api.updateTask).toHaveBeenCalledOnce();
+  expect(api.deleteTask).not.toHaveBeenCalled();
+});
+
+it('keeps a new task that was changed from its card on the board, not in the panel', async () => {
+  const api = client({
+    createTask: vi.fn(async () => task('new', { title: 'New task' })),
+    updateTask: vi.fn(() => new Promise(() => undefined))
+  });
+  board(api);
+  await screen.findByText('Task a');
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+  await waitFor(() => expect(title()).toBe('New task'));
+  const made = screen.getByRole('article', { name: /New task/ });
+  fireEvent.click(within(made).getByRole('button', { name: 'In progress' }));
+  await waitFor(() => expect(api.updateTask).toHaveBeenCalledOnce());
+  fireEvent.click(card('b'));
+  await waitFor(() => expect(title()).toBe('Task b'));
   expect(api.deleteTask).not.toHaveBeenCalled();
 });
 
