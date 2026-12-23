@@ -1257,6 +1257,8 @@ describe('useMovieExport', () => {
     expect(result.current.exporting.waiting).toEqual([]);
     act(() => result.current.exporting.start([1]));
     expect(result.current.exporting.waiting).toEqual([1]);
+    // The permits are asked for last: stopped while the first one is on its way.
+    await waitFor(() => expect(mocks.download).toHaveBeenCalled(), { timeout: 3000 });
     act(() => result.current.exporting.running?.cancel?.());
     expect(result.current.exporting.running?.stopping).toBe(true);
     await act(async () => grant({ kind: 'agent', transferUrl: 'u', grant: 'g' }));

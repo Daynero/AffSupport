@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { InsertClip, InsertPlacement } from '@video-compressor/shared';
+import {
+  INSERTS_SLOT_LIMIT,
+  type InsertClip,
+  type InsertPlacement
+} from '@video-compressor/shared';
 import {
   dragInsert,
   duplicateInsert,
@@ -322,7 +326,7 @@ describe('split and duplicate', () => {
   it('numbers a new insert one past the highest, then the smallest free number', () => {
     expect(freeSlot([])).toBe(0);
     expect(freeSlot([placement(0, 0, 1_000), placement(4, 2_000, 3_000)])).toBe(5);
-    const top = placement(1_599, 0, 1_000);
+    const top = placement(INSERTS_SLOT_LIMIT - 1, 0, 1_000);
     expect(freeSlot([placement(0, 2_000, 3_000), top])).toBe(1);
   });
 });

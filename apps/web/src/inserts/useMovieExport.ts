@@ -67,7 +67,7 @@ export interface MovieExportOptions {
   teamId: string;
   /** The key the clip journal is kept under. */
   scope: string;
-  montage: Pick<MontageHandle, 'snapshot'>;
+  montage: Pick<MontageHandle, 'snapshot' | 'docs'>;
   voice: Picked | null;
   analysis: VoiceoverAnalysis | null;
   media: Pick<MediaLibrary, 'facts'>;

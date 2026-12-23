@@ -25,6 +25,7 @@ import {
 } from '@video-compressor/shared';
 import {
   insertClipOf,
+  laidAround,
   withHook,
   withHookLength,
   withZoom,
