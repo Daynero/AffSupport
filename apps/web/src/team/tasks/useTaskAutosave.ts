@@ -60,14 +60,19 @@ const TYPING_PAUSE_MS = 700;
 export function useTaskAutosave({
   write,
   read,
-  onSaved
+  onSaved,
+  onEdit
 }: {
   /** The one call that writes; it is given the version to expect. */
   write: (patch: TeamTaskPatch) => Promise<TeamTaskSummary>;
   /** Re-read the task, to show what the other person put there. */
   read: () => Promise<TeamTaskSummary | null>;
   onSaved: (task: TeamTaskSummary) => void;
+  /** Something was changed here, before any of it is on its way to the server. */
+  onEdit?: () => void;
 }): TaskAutosave {
+  const editRef = useRef(onEdit);
+  editRef.current = onEdit;
   const [state, setState] = useState<AutosaveState>('idle');
   const [conflict, setConflict] = useState<TeamTaskSummary | null>(null);
   const refused = useRef<TeamTaskPatch | null>(null);
@@ -149,6 +154,7 @@ export function useTaskAutosave({
 
   const save = useCallback(
     (patch: TeamTaskPatch) => {
+      editRef.current?.();
       // Anything half-typed goes with it, so the two cannot arrive out of order.
       const held = pending.current;
       pending.current = null;
@@ -163,6 +169,7 @@ export function useTaskAutosave({
 
   const saveSoon = useCallback(
     (patch: TeamTaskPatch) => {
+      editRef.current?.();
       if (blocked.current) {
         refused.current = { ...refused.current, ...pending.current, ...patch };
         pending.current = null;
