@@ -40,8 +40,31 @@ export class ToolDeck extends Component<Props, State, Before | null> {
     return this.deck.current?.querySelector<HTMLElement>(`[data-pane="${path}"]`) ?? null;
   }
 
+  /**
+   * A pane that comes on screen brings its rows as they were: to the browser each is an element
+   * drawn for the first time, and it would fade in as a file just added (tool-bench.css). The mark
+   * goes once the pane has been drawn; React holds `data-still` constant and never puts it back.
+   */
+  private frame = 0;
+  private stir(path: string) {
+    cancelAnimationFrame(this.frame);
+    // The first frame draws the pane, the second begins after that.
+    this.frame = requestAnimationFrame(() => {
+      this.frame = requestAnimationFrame(() => this.pane(path)?.removeAttribute('data-still'));
+    });
+  }
+
+  componentDidMount() {
+    this.stir(this.props.path);
+  }
+
+  componentWillUnmount() {
+    cancelAnimationFrame(this.frame);
+  }
+
   getSnapshotBeforeUpdate(previous: Props): Before | null {
     if (previous.path === this.props.path || !this.deck.current) return null;
+    this.pane(this.props.path)?.setAttribute('data-still', '');
     const { top, left, width } = this.deck.current.getBoundingClientRect();
     return {
       frame: { top, left, width },
@@ -52,6 +75,7 @@ export class ToolDeck extends Component<Props, State, Before | null> {
   componentDidUpdate(previous: Props, _state: State, before: Before | null) {
     const to = this.pane(this.props.path);
     if (!before || !to) return;
+    this.stir(this.props.path);
     swipePanes({
       from: this.pane(previous.path),
       to,
@@ -76,6 +100,7 @@ export class ToolDeck extends Component<Props, State, Before | null> {
                 key={opened}
                 className="tool-pane"
                 data-pane={opened}
+                data-still=""
                 hidden={!active}
                 inert={!active}
               >

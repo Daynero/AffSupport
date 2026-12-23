@@ -54,6 +54,25 @@ describe('the free tools deck', () => {
     expect(screen.getByTestId('active-compressor').textContent).toBe('true');
   });
 
+  it('brings a page back as it was: nothing on it plays its arrival again', async () => {
+    const frames = () =>
+      act(async () => {
+        for (let frame = 0; frame < 3; frame += 1)
+          await new Promise(resolve => requestAnimationFrame(resolve));
+      });
+    const still = (path: string) => pane(path)!.hasAttribute('data-still');
+    const view = render(deck('/compressor'));
+    expect(still('/compressor')).toBe(true);
+    await frames();
+    expect(still('/compressor')).toBe(false);
+    view.rerender(deck('/stitcher'));
+    await frames();
+    view.rerender(deck('/compressor'));
+    expect(still('/compressor')).toBe(true);
+    await frames();
+    expect(still('/compressor')).toBe(false);
+  });
+
   it('mounts a tool only once it is opened', () => {
     render(deck('/compressor'));
     expect(document.querySelectorAll('.tool-pane')).toHaveLength(1);

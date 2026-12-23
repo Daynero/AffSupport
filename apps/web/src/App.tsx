@@ -112,10 +112,12 @@ export default function CompressorPage() {
   // Freshly imported rows glow honey for three seconds — easing in, holding,
   // fading out — so the eye finds them in a long list without hunting.
   const [freshJobs, setFreshJobs] = useState<ReadonlySet<string>>(new Set());
+  const freshTimer = useRef<number | undefined>(undefined);
   const markFresh = (ids: string[]) => {
     if (!ids.length) return;
     setFreshJobs(new Set(ids));
-    window.setTimeout(() => setFreshJobs(new Set()), 3000);
+    window.clearTimeout(freshTimer.current);
+    freshTimer.current = window.setTimeout(() => setFreshJobs(new Set()), 3000);
   };
   // The toolbar collapses its action labels the moment the row would overflow,
   // measured rather than guessed at a breakpoint: the same window is wide

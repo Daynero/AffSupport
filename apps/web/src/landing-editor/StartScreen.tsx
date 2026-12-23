@@ -68,8 +68,8 @@ export function StartScreen({
   const drop = (data: DataTransfer) => {
     // A browser gives no path of a dropped folder, and the project lives beside the landing.
     if (firstDroppedDirectory(data)) return chooseFolder();
-    const file = data.files[0];
-    if (!file || !/\.zip$/iu.test(file.name)) return setFailure('landingEditorOnlyZip');
+    const file = Array.from(data.files).find(({ name }) => /\.zip$/iu.test(name));
+    if (!file) return setFailure('landingEditorOnlyZip');
     void open(() => openArchive(file));
   };
 
