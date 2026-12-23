@@ -133,7 +133,7 @@ export function LiveScene({
       });
       redraw();
     },
-    [calm, scene, still]
+    [calm, scene]
   );
   const say = useCallback((text: string) => {
     Object.assign(play.current, { said: text, touched: true, acted: performance.now() });
