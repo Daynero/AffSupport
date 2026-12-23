@@ -257,7 +257,7 @@
     stroke var(--motion-progress) var(--ease-standard),
     stroke-opacity var(--motion-progress) var(--ease-standard);
 }
-body:has(> #root > .app-shell.is-space) .soty-honeycomb {
+.is-space-ground .soty-honeycomb {
   & :is(.hc-base, .hc-pool, .soty-cells),
   & .soty-trace-layer {
     opacity: 0;
