@@ -1,5 +1,17 @@
 # Rollback notes
 
+## 20270221100000 — the R2 trash keeps what live catalogs stand on
+
+Adds two guards, `private.space_catalog_holds`, `private.space_trash_delete_until`,
+`private.space_trash_repaired_at` and an index; replaces the bodies of `private.space_trash_delete`,
+`public.service_empty_space_trash` (its answer gains `remaining` and `held`) and
+`public.service_expire_space_trash`. No row changes when it is applied. Undo, in this order: re-run
+the three bodies from 20261226380000 (with `7 days` for `30 days` in the last one), then
+`drop trigger space_catalog_file_guard on public.team_materials;`
+`drop trigger a_space_catalog_copy_guard on private.catalog_video_r2_copies;` and drop the new
+functions. Undoing brings back the error that stops the whole trash when a video leaves before its
+transcript. What the trash erased for good after the repair cannot be brought back.
+
 ## 20270101400000 — name matches come in name order
 
 Recreates `public.search_materials` with one more key in both `ORDER BY` lists. Undo: re-run the
