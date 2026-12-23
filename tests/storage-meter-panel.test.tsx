@@ -204,7 +204,9 @@ describe('StorageItemsList', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Delete forever' }));
       const confirm = await screen.findAllByRole('button', { name: 'Delete forever' });
       fireEvent.click(confirm[confirm.length - 1]!);
-      await waitFor(() => expect(client.emptyTrash).toHaveBeenCalledWith(TEAM, [item(2).id]));
+      await waitFor(() =>
+        expect(client.emptyTrash).toHaveBeenCalledWith(TEAM, [item(2).id], [item(2).id])
+      );
     }
   );
 
@@ -245,7 +247,7 @@ describe('StorageItemsList', () => {
     expect(numbers.textContent).toContain('Takes1.66 KB');
     expect(numbers.textContent).toContain('Shared with other catalogs — stays1.46 KB');
     expect(numbers.textContent).toContain('Deleting frees200 B');
-    expect(screen.queryByRole('button', { name: 'Move to trash' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Move to trash' })).toBeTruthy();
     cleanup();
     render(
       <ToastProvider>
@@ -317,7 +319,7 @@ describe('StorageItemsList', () => {
       const libraryRow = document.querySelector('.space-storage-row[data-kind="library"]')!;
       expect(libraryRow.querySelectorAll('button')).toHaveLength(0);
 
-      fireEvent.click(within(rowOf('Catalog one')).getByRole('button', { name: 'Delete' }));
+      fireEvent.click(within(rowOf('Catalog one')).getByRole('button', { name: 'Move to trash' }));
       const dialog = await screen.findByRole('dialog');
       expect(dialog.textContent).toContain('Delete “Catalog one”?');
       expect(dialog.textContent).toContain('It stays in the trash for 7 days.');
@@ -341,7 +343,13 @@ describe('StorageItemsList', () => {
       expect(client.emptyTrash).not.toHaveBeenCalled();
       const forever = within(second).getAllByRole('button', { name: 'Delete forever' });
       fireEvent.click(forever[forever.length - 1]!);
-      await waitFor(() => expect(client.emptyTrash).toHaveBeenCalledWith(TEAM, [trashed.id]));
+      await waitFor(() =>
+        expect(client.emptyTrash).toHaveBeenCalledWith(
+          TEAM,
+          [trashed.id],
+          ['7c000000-0000-4000-8000-000000000009', trashed.id]
+        )
+      );
       await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
       expect(client.mutate).toHaveBeenCalledTimes(1);
     }
@@ -508,8 +516,7 @@ describe('StorageMeterPanel', () => {
     );
     expect(await screen.findByText('Used 1.86 GB of 9.31 GB')).toBeTruthy();
     fireEvent.click(await screen.findByRole('button', { name: 'Move to trash' }));
-    const confirm = await screen.findAllByRole('button', { name: 'Move to trash' });
-    fireEvent.click(confirm[confirm.length - 1]!);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     // No signal was published: the list told the scale itself.
     expect(await screen.findByText('Used 954 MB of 9.31 GB')).toBeTruthy();
   });

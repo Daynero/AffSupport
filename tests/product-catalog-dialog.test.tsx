@@ -1341,6 +1341,59 @@ describe('a video’s catalogs (024, US15)', () => {
     await userEvent.keyboard('{Escape}');
     expect(screen.getByRole('button', { name: 'Copy name clip_v2_catalog' })).toBeTruthy();
   });
+
+  // 20270221110000: in an R2 space removing a catalog asks in the one delete window.
+  it.each([
+    ['a catalog nobody named', { deleted: 0, untoldCatalogs: 1 }, /Nothing was erased/u],
+    ['the sheet is held', { deleted: 0, held: 1 }, /Not erased for good/u]
+  ])(
+    'in an R2 space names the catalog before deleting it, and is honest when %s',
+    async (_case, deletion, said) => {
+      const { rememberSpaceBackend, spaceStorageApi } =
+        await import('../apps/web/src/api/space-storage');
+      const { resetDeleteForeverForTests } =
+        await import('../apps/web/src/team/deleteForeverPreference');
+      resetDeleteForeverForTests();
+      rememberSpaceBackend(TEAM_ID, 'r2');
+      vi.spyOn(spaceStorageApi, 'deletionEffect').mockResolvedValue({
+        leaving: [{ id: second.id, name: second.name }],
+        standing: []
+      });
+      try {
+        const trashMaterial = vi.fn().mockResolvedValue({
+          operationId: 'op',
+          state: 'succeeded',
+          materialId: second.id,
+          reused: false,
+          deletion
+        });
+        renderList(listClient({ trashMaterial }));
+        const user = userEvent.setup();
+        await user.click(
+          await screen.findByRole('button', { name: 'Actions for clip_v2_catalog' })
+        );
+        await user.click(await screen.findByRole('menuitem', { name: /Delete|Remove/ }));
+        expect(await screen.findByRole('dialog', { name: /clip_v2_catalog/ })).toBeTruthy();
+        expect(trashMaterial).not.toHaveBeenCalled();
+        await user.click(screen.getByRole('checkbox', { name: /Delete forever/ }));
+        const confirmButton = screen.getByRole('button', { name: 'Delete' });
+        await waitFor(() => expect(confirmButton.getAttribute('aria-busy')).not.toBe('true'));
+        await user.click(confirmButton);
+        expect(await screen.findByText(said)).toBeTruthy();
+        expect(screen.queryByText(/deleted forever/iu)).toBeNull();
+        expect(trashMaterial).toHaveBeenCalledWith(
+          expect.objectContaining({
+            materialId: second.id,
+            permanent: true,
+            withCatalogs: [second.id]
+          })
+        );
+      } finally {
+        resetDeleteForeverForTests();
+        rememberSpaceBackend(TEAM_ID, 'drive');
+      }
+    }
+  );
 });
 // @ts-nocheck — dialog fixture keeps the historical minimal settings shape.
 
@@ -2611,57 +2664,4 @@ describe('the person’s own catalog settings', () => {
       zone: 'UTC'
     });
   });
-
-  // 20270221110000: in an R2 space removing a catalog asks in the one delete window.
-  it.each([
-    ['a catalog nobody named', { deleted: 0, untoldCatalogs: 1 }, /Nothing was erased/u],
-    ['the sheet is held', { deleted: 0, held: 1 }, /Not erased for good/u]
-  ])(
-    'in an R2 space names the catalog before deleting it, and is honest when %s',
-    async (_case, deletion, said) => {
-      const { rememberSpaceBackend, spaceStorageApi } =
-        await import('../apps/web/src/api/space-storage');
-      const { resetDeleteForeverForTests } =
-        await import('../apps/web/src/team/deleteForeverPreference');
-      resetDeleteForeverForTests();
-      rememberSpaceBackend(TEAM_ID, 'r2');
-      vi.spyOn(spaceStorageApi, 'deletionEffect').mockResolvedValue({
-        leaving: [{ id: second.id, name: second.name }],
-        standing: []
-      });
-      try {
-        const trashMaterial = vi.fn().mockResolvedValue({
-          operationId: 'op',
-          state: 'succeeded',
-          materialId: second.id,
-          reused: false,
-          deletion
-        });
-        renderList(listClient({ trashMaterial }));
-        const user = userEvent.setup();
-        await user.click(
-          await screen.findByRole('button', { name: 'Actions for clip_v2_catalog' })
-        );
-        await user.click(await screen.findByRole('menuitem', { name: /Delete|Remove/ }));
-        expect(await screen.findByRole('dialog', { name: /clip_v2_catalog/ })).toBeTruthy();
-        expect(trashMaterial).not.toHaveBeenCalled();
-        await user.click(screen.getByRole('checkbox', { name: /Delete forever/ }));
-        const confirmButton = screen.getByRole('button', { name: 'Delete' });
-        await waitFor(() => expect(confirmButton.getAttribute('aria-busy')).not.toBe('true'));
-        await user.click(confirmButton);
-        expect(await screen.findByText(said)).toBeTruthy();
-        expect(screen.queryByText(/deleted forever/iu)).toBeNull();
-        expect(trashMaterial).toHaveBeenCalledWith(
-          expect.objectContaining({
-            materialId: second.id,
-            permanent: true,
-            withCatalogs: [second.id]
-          })
-        );
-      } finally {
-        resetDeleteForeverForTests();
-        rememberSpaceBackend(TEAM_ID, 'drive');
-      }
-    }
-  );
 });
