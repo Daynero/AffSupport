@@ -1066,16 +1066,165 @@ describe('what the review found', () => {
     expect(row).toEqual({ ok: true });
   });
 
-  it('a plan lost with its space while another waits is shown to a person', async () => {
+  it('a plan does not burn with its space while another waits, and each takes its own', async () => {
     const { user, team, invoice } = await paidPlan('solo', 2000, 'r2');
-    const next = await buy(user, { team: null, plan: 'solo', cents: 2000 });
-    await event('paid', next.id, { cents: 2000 });
-    await harness.root('update public.space_tariffs set team_id = null where team_id = $1', [team]);
-    expect(await invoiceRow(invoice)).toEqual({ status: 'paid', attention: 'SPACE_DELETED' });
-    await settle(invoice);
-    expect((await invoiceRow(invoice)).attention).toBe('SPACE_DELETED');
+    const next = await buy(user, { team: null, plan: 'start', cents: 0 });
+    await event('paid', next.id, { cents: next.cents });
+    await harness.root(
+      'update public.space_tariffs set ends_on = ends_on + 5 where owner_id = $1 and team_id is null',
+      [user]
+    );
+    await harness.asUser(user, 'select * from public.delete_space($1)', [team]);
+    const mine = () =>
+      harness.root<{ plan: string; waits: boolean; live: boolean }>(
+        `select plan_code as plan, team_id is null as waits, revoked_at is null as live
+           from public.space_tariffs where owner_id = $1 order by ends_on`,
+        [user]
+      );
+    expect(await mine()).toEqual([
+      { plan: 'solo', waits: true, live: true },
+      { plan: 'start', waits: true, live: true }
+    ]);
+    expect(await invoiceRow(invoice)).toEqual({ status: 'paid', attention: null });
+    const make = (name: string) =>
+      harness.root(`select public.service_create_r2_space_v2($1, $2, $3)`, [
+        user,
+        name,
+        `space-key-${user}-${name}`
+      ]);
+    await make('Next');
+    // The one that ends sooner goes first.
+    expect((await mine()).map(row => row.waits)).toEqual([false, true]);
+    await make('After');
+    expect((await mine()).map(row => row.waits)).toEqual([false, false]);
     expect(await event('refunded', invoice)).toBe('refunded');
-    expect(await invoiceRow(invoice)).toEqual({ status: 'refunded', attention: null });
+    expect((await mine()).map(row => row.live)).toEqual([false, true]);
+  });
+
+  it('two plans that never had a space do not wait together', async () => {
+    const user = await person();
+    const wait = () =>
+      failure(
+        harness.root(
+          `insert into public.space_tariffs (owner_email, owner_id, plan_code, ends_on, source, claimed_at)
+           select email, id, 'solo', private.kyiv_today() + 30, 'manual', now() from auth.users where id = $1`,
+          [user]
+        )
+      );
+    expect(await wait()).toBe('no error');
+    expect(await wait()).toContain('space_tariffs_unbound_email_idx');
+  });
+
+  describe('a guest with a plan from an administrator or a code', () => {
+    const guest = async () => {
+      const user = await person();
+      await harness.root('update private.guest_space_settings set enabled = true');
+      const [made] = await harness.root<{ team: string }>(
+        'select private.create_guest_space($1) as team',
+        [user]
+      );
+      await harness.root('update private.guest_space_settings set enabled = false');
+      return { user, team: made!.team };
+    };
+    const give = (user: string, team: string | null, source: string) =>
+      harness.root(
+        `insert into public.space_tariffs (owner_email, owner_id, team_id, plan_code, ends_on, source, claimed_at, bound_at)
+         select email, id, $2, 'solo', private.kyiv_today() + 30, $3, now(), case when $2::uuid is not null then now() end
+           from auth.users where id = $1`,
+        [user, team, source]
+      );
+    const bytes = async (team: string) =>
+      Number(
+        (
+          await harness.root<{ n: string }>('select private.space_capacity_bytes($1)::text as n', [
+            team
+          ])
+        )[0]!.n
+      );
+    const solo = async () =>
+      (
+        await harness.root<{ n: number }>(
+          `select storage_gb_per_seat * base_seats as n from public.tariff_plans where code = 'solo'`
+        )
+      )[0]!.n * 1e9;
+
+    it.each(['manual', 'trial'])(
+      'has the storage of the plan, then 300 MB again (%s)',
+      async source => {
+        const { user, team } = await guest();
+        expect(await bytes(team)).toBe(300e6);
+        await give(user, team, source);
+        expect(await bytes(team)).toBe(await solo());
+        await harness.root(
+          'update public.space_tariffs set ends_on = private.kyiv_today() - 10 where team_id = $1',
+          [team]
+        );
+        expect(await bytes(team)).toBe(300e6);
+      }
+    );
+
+    it('a new space takes the plan of the deleted one', async () => {
+      const { user, team } = await guest();
+      await give(user, team, 'manual');
+      await harness.asUser(user, 'select * from public.delete_space($1)', [team]);
+      await harness.root(`select public.service_create_r2_space_v2($1, 'Again', $2)`, [
+        user,
+        `space-key-${user}`
+      ]);
+      const [again] = await harness.root<{ id: string; plan: string | null }>(
+        `select tm.id, t.plan_code as plan from public.teams tm
+           left join public.space_tariffs t on t.team_id = tm.id
+          where tm.owner_id = $1 and tm.status = 'active'`,
+        [user]
+      );
+      expect(again!.plan).toBe('solo');
+      expect(await bytes(again!.id)).toBe(await solo());
+    });
+
+    it('a plan that waits opens its own space, and only while it is held', async () => {
+      const { user } = await guest();
+      await give(user, null, 'manual');
+      await harness.root(`select public.service_create_r2_space_v2($1, 'Own', $2)`, [
+        user,
+        `space-key-${user}`
+      ]);
+      const own = async () =>
+        (
+          await harness.root<{ id: string; open: boolean }>(
+            `select id, private.team_workspace_allowed(id) as open from public.teams
+              where owner_id = $1 and name = 'Own'`,
+            [user]
+          )
+        )[0]!;
+      const { id, open } = await own();
+      expect(open).toBe(true);
+      expect(await bytes(id)).toBe(await solo());
+      await harness.root('update public.space_tariffs set revoked_at = now() where team_id = $1', [
+        id
+      ]);
+      expect((await own()).open).toBe(false);
+    });
+
+    it('a limit an administrator set still comes first', async () => {
+      const { user, team } = await guest();
+      await give(user, team, 'manual');
+      await asAdmin('public.admin_set_storage_r2_pilot($1, 5000000000, 1)', [user]);
+      expect(await bytes(team)).toBe(5e9);
+    });
+  });
+
+  it('money after the plan ended starts the paused work of the space again', async () => {
+    const { user, team } = await paidPlan('solo', 2000, 'r2');
+    await harness.root(
+      'update public.space_tariffs set ends_on = private.kyiv_today() - 10 where team_id = $1',
+      [team]
+    );
+    await harness.root('select private.capture_workspace_pause($1)', [team]);
+    const recoveries = () => count('private.workspace_recoveries where team_id = $1', [team]);
+    expect(await recoveries()).toBe(0);
+    const again = await buy(user, { team, plan: 'solo', cents: 2000 });
+    expect(await event('paid', again.id, { cents: 2000 })).toBe('paid');
+    expect(await recoveries()).toBe(1);
   });
 
   it('the days of a code are a code’s again after the refund', async () => {

@@ -1705,8 +1705,8 @@ begin
       update private.billing_invoices as i
          set attention = case when received > due then 'PAID_TWICE'
                               when foreign_money then 'CURRENCY'
-                              -- Only a person closes these.
-                              when i.attention in ('CURRENCY', 'SPACE_DELETED') then i.attention end,
+                              -- Only a person closes this.
+                              when i.attention = 'CURRENCY' then i.attention end,
              updated_at = clock_timestamp()
        where i.id = inv.id;
       perform private.billing_fit_accruals(inv.id, true);
@@ -2679,6 +2679,17 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function private.r2_space_ordinary_limit(uuid) from public, anon, authenticated;
 
+-- The limit everybody gets on signing up (20270118120000), not one an administrator chose: setting
+-- a limit by hand writes who did it. It opens a free space and never stands in the way of a plan.
+create function private.has_guest_limit(p_user uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.storage_r2_pilots as p
+    join private.guest_spaces as g on g.user_id = p.user_id
+    where p.user_id = p_user and p.removed_at is null and p.added_by is null);
+$$;
+revoke all on function private.has_guest_limit(uuid) from public, anon, authenticated;
+
 create or replace function private.r2_space_limit(p_user uuid) returns integer
 language sql stable security definer set search_path = '' as $$
   select greatest(
@@ -2686,7 +2697,7 @@ language sql stable security definer set search_path = '' as $$
     case when exists (
       select 1 from public.space_tariffs t
       where t.owner_id = p_user and t.team_id is null and t.revoked_at is null
-        and t.source = 'paid' and t.ends_on >= private.kyiv_today())
+        and (t.source = 'paid' or private.has_guest_limit(p_user)) and t.ends_on >= private.kyiv_today())
     then least(private.r2_spaces_owned(p_user) + 1,
                (select s.max_spaces from private.billing_settings s where s.id)) end);
 $$;
@@ -2705,8 +2716,15 @@ begin
   execute replace(d, found_at, 'private.r2_space_ordinary_limit(p_to_user)');
 end $transfer$;
 
--- 20261206141000, plus a word to a person: only one plan waits at a time, so a space deleted while
--- another paid plan waits takes its own paid days with it.
+-- 20261206141000, except that a plan no longer burns with its space. Only one could wait for a
+-- space, so a space deleted while another plan waited stopped its own at once, paid days and all,
+-- though the window promised «it goes to your next space». Now a plan that had a space waits beside
+-- the other one, and each takes a space of its own. Two that never had one are still refused.
+drop index public.space_tariffs_unbound_email_idx;
+create unique index space_tariffs_unbound_email_idx
+  on public.space_tariffs (lower(owner_email::text))
+  where revoked_at is null and team_id is null and bound_at is null;
+
 create or replace function private.space_tariff_reference_lost()
 returns trigger
 language plpgsql
@@ -2721,30 +2739,16 @@ begin
     values (new.id, new.team_id, 'owner_deleted',
             jsonb_build_object('revokedAt', null), jsonb_build_object('revokedAt', new.revoked_at));
   end if;
-  if old.team_id is not null and new.team_id is null and new.revoked_at is null
-     and exists (
-       select 1 from public.space_tariffs as other
-       where other.id <> new.id and other.team_id is null and other.revoked_at is null
-         and lower(other.owner_email::text) = lower(new.owner_email::text)
-     ) then
-    new.revoked_at := private.tariff_now();
-    new.updated_at := clock_timestamp();
-    with waiting as (
-      update private.billing_invoices as i
-         set attention = 'SPACE_DELETED', updated_at = clock_timestamp()
-       where i.tariff_id = new.id and i.kind = 'plan' and i.status = 'paid' and i.given_at is not null
-         and i.period_to > private.kyiv_today()
-      returning i.id
-    )
-    insert into private.billing_journal (invoice_id, kind, outcome)
-    select waiting.id, 'space_deleted', 'plan_stopped' from waiting;
+  if old.team_id is not null and new.team_id is null and new.bound_at is null then
+    new.bound_at := coalesce(old.bound_at, clock_timestamp());
   end if;
   return new;
 end;
 $$;
 
 -- A pilot's space is made without looking for a tariff; one they paid for still takes its space,
--- or it would wait for ever and open one space after another. Everybody who signs up is such a
+-- or it would wait for ever and open one space after another. A guest's takes any plan: from an
+-- administrator or a code it is a plan all the same. Everybody who signs up is such a
 -- pilot (the guest space of 20270118120000), so a space beyond the pilot's own number must live by
 -- its plan alone: as a pilot's space it would stay open after the plan ended or was refunded.
 create function private.billing_bind_pilot_space()
@@ -2758,7 +2762,7 @@ declare
 begin
   select t.id into waiting from public.space_tariffs as t
   where t.owner_id = new.owner_id and t.team_id is null and t.revoked_at is null
-    and t.source = 'paid' and t.ends_on >= private.kyiv_today()
+    and (t.source = 'paid' or private.has_guest_limit(new.owner_id)) and t.ends_on >= private.kyiv_today()
   order by t.ends_on, t.created_at limit 1 for update;
   if waiting is not null then
     update public.space_tariffs as t
@@ -2831,14 +2835,16 @@ begin
   end if;$f$);
 end $update$;
 
--- 20270201700000, plus the bought storage of the plan and the smaller share of a helper. A person's own limit still comes first, but
--- it cannot take away what was paid for: a guest's 300 MB (20270118120000) would.
+-- 20270201700000, plus the bought storage of the plan and the smaller share of a helper. A limit an
+-- administrator set still comes first, but it cannot take away what was paid for; a guest's 300 MB
+-- (20270118120000) yields to any plan, whoever gave it, and is back when the plan ends.
 create or replace function private.space_capacity_bytes(p_team uuid) returns bigint
 language sql stable security definer set search_path = '' as $$
   select coalesce((
     select case
       when pilot.max_space_bytes is null then coalesce(live.bytes, 25000000000)
-      when live.source = 'paid' then greatest(pilot.max_space_bytes, live.bytes)
+      when live.source = 'paid' or private.has_guest_limit(team.owner_id)
+        then greatest(pilot.max_space_bytes, live.bytes)
       else pilot.max_space_bytes + coalesce(live.extra_bytes, 0) end
     from public.teams team
     left join public.storage_r2_pilots pilot on pilot.user_id = team.owner_id and pilot.removed_at is null
