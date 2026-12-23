@@ -30,6 +30,7 @@ import type { Availability } from '../../AgentContext';
 import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { teamErrorMessage } from '../errors';
+import { linkBeforeNext, runOverLink } from '../processing/agent-run';
 import {
   stableLibraryAgentInstanceId,
   type LibraryBatchScope,
@@ -210,9 +211,16 @@ export function LibraryProcessingProvider({
   const control = useRef({
     stopped: false,
     previewRunning: false,
+    /** Between two files, waiting for Soty: nothing is held, but the loop is still alive. */
+    awaitingLink: false,
     attempt: null as LibraryJobClaimEnvelope | null,
-    operationId: null as string | null
+    operationId: null as string | null,
+    /** Ends whatever wait for Soty the loop is in. */
+    wait: null as AbortController | null
   });
+  // Read by the running loop, which outlives the render that started it.
+  const availability = useRef(agentAvailability);
+  availability.current = agentAvailability;
 
   /**
    * The scope, as one list, so the scan and the claim loop share a single
@@ -359,6 +367,7 @@ export function LibraryProcessingProvider({
   /** Give the server back the lease this device is holding, if any. */
   const releaseActive = useCallback(async () => {
     control.current.stopped = true;
+    control.current.wait?.abort(new Error('PROCESS_CANCELED'));
     const attempt = control.current.attempt;
     const operationId = control.current.operationId;
     if (attempt) {
@@ -381,7 +390,8 @@ export function LibraryProcessingProvider({
   // Only leaving the space releases the lease — not closing the dialog.
   useEffect(
     () => () => {
-      if (control.current.attempt || control.current.previewRunning) void releaseActive();
+      const { attempt, previewRunning, awaitingLink } = control.current;
+      if (attempt || previewRunning || awaitingLink) void releaseActive();
     },
     [releaseActive]
   );
@@ -509,6 +519,8 @@ export function LibraryProcessingProvider({
      * Only after a claim, so a queue that is truly empty ends at once.
      */
     let claimedSinceQueue = 0;
+    // Only a link this batch has had is worth waiting for.
+    const linkedAtStart = availability.current === 'ready';
     const requeueDrifted = async (): Promise<number> => {
       try {
         const refreshed: Partial<LibraryRequirementScanResult> =
@@ -521,6 +533,21 @@ export function LibraryProcessingProvider({
     };
     for (;;) {
       if (control.current.stopped) return;
+      const wait = new AbortController();
+      control.current.wait = wait;
+      /* A claim is a lease on a file, so it is not taken while there is nobody to do the
+         work: a restart of Soty used to fail every file left in the batch. */
+      control.current.awaitingLink = true;
+      try {
+        await linkBeforeNext(
+          () => linkedAtStart && availability.current === 'disconnected',
+          wait.signal
+        );
+      } catch {
+        return;
+      } finally {
+        control.current.awaitingLink = false;
+      }
       let job: LibraryJobClaimEnvelope;
       try {
         /* The scope travels with every claim: the server hands out one job at
@@ -679,9 +706,10 @@ export function LibraryProcessingProvider({
             .catch(() => {
               leaseLost = true;
               void agent.cancel(job.attemptId).catch(() => undefined);
+              wait.abort(new Error('WRONG_STATE'));
             });
         }, HEARTBEAT_MS);
-        const processed = await agent.process({
+        const request: Parameters<ProcessLibraryAgent['process']>[0] = {
           operationId,
           teamId,
           requirementId: job.requirementId,
@@ -694,6 +722,14 @@ export function LibraryProcessingProvider({
           sourceGrant: started.sourceGrant,
           finalizeGrant: started.finalizeGrant,
           options: optionsForJob(job)
+        };
+        // The heartbeat above goes on while a lost answer is followed, so the lease lives as
+        // long as the wait does.
+        const processed = await runOverLink({
+          teamId,
+          operationId,
+          signal: wait.signal,
+          send: () => agent.process(request)
         });
         if (leaseLost) throw new Error('WRONG_STATE');
         if (processed.state !== 'succeeded' || !processed.materialId) {

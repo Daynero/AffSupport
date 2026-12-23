@@ -63,6 +63,7 @@ import { uploadTeamFile } from './material-actions-client';
 import type { ThumbnailSession } from '@video-compressor/shared';
 import { ProcessMaterialDialog } from '../processing/ProcessMaterialDialog';
 import { ActiveOperation } from '../processing/MaterialProcessFlow';
+import { runOverLink } from '../processing/agent-run';
 import { carryTranscriptAfterProcess, defaultTailClient } from '../materials/tail';
 import { ProvenancePanel } from './ProvenancePanel';
 
@@ -254,6 +255,8 @@ export function TeamCatalog({
    */
   const [overlay, setOverlay] = useState<CatalogOverlay>(null);
   const closeOverlay = () => setOverlay(null);
+  /** The person's stop for each local run, which also ends its wait for a Soty that is away. */
+  const runStops = useRef<Map<string, AbortController>>(new Map());
 
   useEffect(() => {
     let active = true;
@@ -301,12 +304,20 @@ export function TeamCatalog({
       stage: 'downloading'
     });
     setOverlay({ kind: 'operation', id: result.operationId, source, workflow });
-    void startTeamAgentProcess({
+    const stop = new AbortController();
+    runStops.current.set(result.operationId, stop);
+    void runOverLink({
+      teamId,
       operationId: result.operationId,
-      toolId: input.toolId,
-      options: {},
-      sourceGrant: result.sourceGrant,
-      finalizeGrant: result.finalizeGrant
+      signal: stop.signal,
+      send: () =>
+        startTeamAgentProcess({
+          operationId: result.operationId,
+          toolId: input.toolId,
+          options: {},
+          sourceGrant: result.sourceGrant,
+          finalizeGrant: result.finalizeGrant
+        })
     })
       // 012 (T010): a compressed or embedded copy takes the source's transcript along.
       .then(outcome =>
@@ -323,6 +334,8 @@ export function TeamCatalog({
           : null
       )
       .catch(async (cause: unknown) => {
+        // The person stopped it: the window already says so, and its cancel is on its way.
+        if (stop.signal.aborted) return;
         const code = cause instanceof Error ? cause.message : 'PROCESS_FAILED';
         // The server-side operation is released either way, but the person is
         // told it failed — not that it was canceled, which is what the release
@@ -334,7 +347,8 @@ export function TeamCatalog({
         );
         push({ tone: 'error', text: teamErrorMessage(code, t) });
         await teamApi.cancelOperation(teamId, result.operationId).catch(() => undefined);
-      });
+      })
+      .finally(() => runStops.current.delete(result.operationId));
   };
 
   /** A file opens over the results, so Escape comes back to them; a folder is gone to. */
@@ -508,6 +522,9 @@ export function TeamCatalog({
             agentEnabled={agent?.teamWorkspaceAvailable === true}
             onClose={closeOverlay}
             onRetry={() => setOverlay({ kind: 'process', material: overlay.source })}
+            onCancelIntent={() =>
+              runStops.current.get(overlay.id)?.abort(new Error('PROCESS_CANCELED'))
+            }
           />
         )}
         {overlay?.kind === 'provenance' && (
