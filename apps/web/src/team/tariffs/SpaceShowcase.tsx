@@ -4,6 +4,7 @@ import type { SpaceAccess, TariffContactChannel } from '@video-compressor/shared
 import { analytics } from '../../analytics/service';
 import { Alert, Button, Card, Link, RadioGroup } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { crossfadePart } from '../../lib/auto-crossfade';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { useInvitationAnswer, type InvitationAnswerClient } from '../lobby/invitation-answer';
 import { supportConfig } from '../../lib/support';
@@ -46,7 +47,7 @@ export function SpaceShowcase({
   const [plan, setPlan] = useState<string>(
     () => plans.find(item => item.code === 'solo')?.code ?? 'solo'
   );
-  const { busyId, answer } = useInvitationAnswer(client);
+  const { busy, answer } = useInvitationAnswer(client);
 
   const viewed = useRef(false);
   useEffect(() => {
@@ -74,12 +75,19 @@ export function SpaceShowcase({
     void client.joinWaitlist(plan, channel).catch(() => undefined);
   };
 
+  /** Gone from here at once; the access read that drops them for good is still on its way. */
+  const [answered, setAnswered] = useState<readonly string[]>([]);
+  const invitations = access.invitations.filter(item => !answered.includes(item.invitationId));
+  const page = useRef<HTMLElement>(null);
   const respond = async (
     { invitationId, teamId }: SpaceAccess['invitations'][number],
     action: 'accept' | 'decline'
   ) => {
     const { entered, settled } = await answer({ id: invitationId, teamId }, action);
-    if (settled && !entered) onAnswered?.();
+    if (!settled || entered) return;
+    crossfadePart(page.current, { brief: true });
+    setAnswered(ids => [...ids, invitationId]);
+    onAnswered?.();
   };
 
   const planOptions = useMemo(
@@ -125,10 +133,14 @@ export function SpaceShowcase({
   );
 
   return (
-    <section className="tariff-page tariff-showcase" aria-labelledby="tariff-showcase-title">
-      {access.invitations.length > 0 && (
+    <section
+      ref={page}
+      className="tariff-page tariff-showcase"
+      aria-labelledby="tariff-showcase-title"
+    >
+      {invitations.length > 0 && (
         <div className="flex flex-col gap-3" aria-label={t('teamInvitationInbox')}>
-          {access.invitations.map(invitation =>
+          {invitations.map(invitation =>
             invitation.blocked ? (
               <Alert key={invitation.invitationId} color="neutral" title={invitation.teamName}>
                 {t('tariffInvitationBlocked', { space: invitation.teamName })}
@@ -144,14 +156,16 @@ export function SpaceShowcase({
                   <div className="team-inline-actions">
                     <Button
                       color="primary"
-                      loading={busyId === invitation.invitationId}
+                      loading={busy?.id === invitation.invitationId && busy.action === 'accept'}
+                      disabled={busy?.id === invitation.invitationId}
                       onClick={() => void respond(invitation, 'accept')}
                     >
                       {t('teamInvitationAccept')}
                     </Button>
                     <Button
                       variant="ghost"
-                      disabled={busyId === invitation.invitationId}
+                      loading={busy?.id === invitation.invitationId && busy.action === 'decline'}
+                      disabled={busy?.id === invitation.invitationId}
                       onClick={() => void respond(invitation, 'decline')}
                     >
                       {t('teamInvitationDecline')}

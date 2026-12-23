@@ -7192,14 +7192,15 @@ drop index concurrently if exists private.process_upload_ownership_unpublished_i
 ## 20270228100000 — nobody gives in a space more than they hold
 
 Reverse steps, in this order, inside one transaction. They bring back the hole: anyone with
-"Manage members" can make themselves an admin.
+"Manage members" can make themselves an admin. Reverse 20270228110000 first: it calls the rule.
 
-1. Run again the previous bodies of the nine functions, from the files that own them:
+1. Run again the previous bodies of the ten functions, from the files that own them:
    `public.update_membership` and `public.remove_member` from 20260801100000,
    `public.resend_invitation` from 20261130100000, `public.create_invitation`,
    `public.service_direct_add_registered_member` and `private.revoke_departed_inviter_links` from
    20261207110000 (each as `create or replace`), `public.accept_invitation` from 20261228000000,
-   `private.team_invitation_identity_matches` and `public.revoke_invitation` from 20260801095000.
+   `private.team_invitation_identity_matches`, `public.revoke_invitation` and
+   `public.decline_invitation` from 20260801095000.
 2. Only then drop what is new, the rule they called last:
 
 ```sql

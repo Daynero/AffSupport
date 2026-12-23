@@ -499,7 +499,13 @@ export function InvitationPanel({
           {success}
         </p>
       )}
-      <div className="team-invitation-link-fold" onTransitionEnd={() => linkOpen && revealLink()}>
+      <div
+        className="team-invitation-link-fold"
+        onTransitionEnd={event => {
+          if (linkOpen && (event.target as Element).parentElement === event.currentTarget)
+            revealLink();
+        }}
+      >
         <Collapse open={linkOpen}>
           {inviteLink && (
             <div ref={linkPanel} className="team-invitation-link" role="status">

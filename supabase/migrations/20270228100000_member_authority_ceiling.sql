@@ -16,8 +16,8 @@
 -- already dead for that reason are revoked here, once: they would look alive in the list, hold a
 -- seat, and refuse a new invitation to the same address.
 --
--- Signatures, grants and error codes are unchanged; the bodies are the current ones with the checks
--- added. Reverse steps are in ROLLBACK.md.
+-- Signatures, grants and error codes are unchanged, but for ALREADY_MEMBER of accept_invitation;
+-- the bodies are the current ones with the checks added. Reverse steps are in ROLLBACK.md.
 begin;
 
 -- May this person act on somebody of that role at all.
@@ -79,8 +79,8 @@ revoke all on function private.member_authority_covers(uuid, uuid, text, jsonb)
 from public, anon, authenticated, service_role;
 
 -- Does the change only take away. Taking away needs no more than the role: an admin without
--- "Process" may still lower an editor who has it, but may not add anything to them, or two people
--- who each lack something would complete each other.
+-- "Process" may still lower an editor who has it. To add anything the whole result must be theirs
+-- to give, or two people who each lack something would complete each other.
 create or replace function private.membership_only_lowers(
   p_team uuid,
   p_member uuid,
@@ -536,7 +536,7 @@ begin
     raise exception 'PERMISSION_DENIED' using errcode = '42501';
   end if;
   -- Before the state: whoever is in already, by this very invitation when its answer was lost,
-  -- hears that and not that it has expired.
+  -- hears that and not that it has expired. Not 23505: a page reads that one as a taken name.
   if exists (
     select 1
     from public.team_members member
@@ -545,7 +545,7 @@ begin
       and member.user_id = actor
       and member.status = 'active'
   ) then
-    raise exception 'ALREADY_MEMBER' using errcode = '23505';
+    raise exception 'ALREADY_MEMBER' using errcode = '22023';
   end if;
   if invitation_row.state <> 'pending' or invitation_row.expires_at <= clock_timestamp() then
     if invitation_row.state = 'pending' then
@@ -767,6 +767,13 @@ declare
   invitation_team uuid;
   invitation_role text;
 begin
+  -- The space first here too, or withdrawing and accepting at one moment stop each other.
+  perform 1 from public.teams as team
+  where team.id = (
+    select invitation.team_id from public.team_invitations as invitation
+    where invitation.id = p_invitation
+  )
+  for update;
   select invitation.team_id, invitation.initial_role into invitation_team, invitation_role
   from public.team_invitations as invitation
   where invitation.id = p_invitation
@@ -786,6 +793,52 @@ begin
   perform private.record_team_audit(
     invitation_team, actor, 'invitation.revoked',
     jsonb_build_object('invitation_id', p_invitation), 'succeeded', null
+  );
+  return true;
+end;
+$$;
+
+create or replace function public.decline_invitation(
+  p_invitation uuid,
+  p_plain_token text default null
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  actor uuid := auth.uid();
+  invitation_row public.team_invitations%rowtype;
+begin
+  -- The space first here too, or declining and accepting in two tabs stop each other.
+  perform 1 from public.teams as team
+  where team.id = (
+    select invitation.team_id from public.team_invitations as invitation
+    where invitation.id = p_invitation
+  )
+  for update;
+  select invitation.* into invitation_row
+  from public.team_invitations as invitation
+  where invitation.id = p_invitation
+  for update;
+  if invitation_row.id is null then raise exception 'NOT_FOUND' using errcode = 'P0002'; end if;
+  if not private.team_invitation_identity_matches(invitation_row, actor, p_plain_token) then
+    raise exception 'PERMISSION_DENIED' using errcode = '42501';
+  end if;
+  if invitation_row.state <> 'pending' or invitation_row.expires_at <= clock_timestamp() then
+    raise exception 'EXPIRED' using errcode = '22023';
+  end if;
+  update public.team_invitations
+  set state = 'declined', responded_at = clock_timestamp()
+  where team_invitations.id = invitation_row.id;
+  perform private.record_team_audit(
+    invitation_row.team_id,
+    actor,
+    'invitation.declined',
+    jsonb_build_object('invitation_id', invitation_row.id),
+    'succeeded',
+    null
   );
   return true;
 end;

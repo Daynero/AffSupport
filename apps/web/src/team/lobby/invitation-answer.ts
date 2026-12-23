@@ -48,7 +48,7 @@ export function useInvitationAnswer(client: InvitationAnswerClient) {
   const { t } = useI18n();
   const { push } = useToasts();
   const enter = useEnterJoinedSpace(client.listTeams);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [busy, setBusy] = useState<{ id: string; action: 'accept' | 'decline' } | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -62,7 +62,7 @@ export function useInvitationAnswer(client: InvitationAnswerClient) {
       invitation: { id: string; teamId?: string },
       action: 'accept' | 'decline'
     ): Promise<InvitationAnswer> => {
-      setBusyId(invitation.id);
+      setBusy({ id: invitation.id, action });
       try {
         if (action === 'accept') {
           await client.acceptInvitation(invitation.id);
@@ -100,18 +100,18 @@ export function useInvitationAnswer(client: InvitationAnswerClient) {
             code === 'PERMISSION_DENIED'
               ? t('teamInvitationIdentityError')
               : code === 'EXPIRED'
-                ? t('teamInvitationLinkExpired')
+                ? t('teamInvitationLinkClosed')
                 : code === 'SEATS_FULL'
                   ? t('teamInvitationNoSeat')
                   : teamErrorMessage(code, t)
         });
         return { entered: false, settled: false };
       } finally {
-        if (mounted.current) setBusyId(null);
+        if (mounted.current) setBusy(null);
       }
     },
     [client, enter, push, t]
   );
 
-  return { busyId, answer, enter };
+  return { busy, answer, enter };
 }

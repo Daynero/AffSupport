@@ -57,7 +57,7 @@ export function InvitationList({
 }) {
   const { t } = useI18n();
   const auth = useOptionalAuth();
-  const { busyId, answer, enter } = useInvitationAnswer(client);
+  const { busy, answer, enter } = useInvitationAnswer(client);
   const [invitations, setInvitations] = useState<TeamInvitationSummary[]>([]);
   const [linked, setLinked] = useState<LinkState | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
@@ -230,14 +230,16 @@ export function InvitationList({
               <div className="team-inline-actions">
                 <Button
                   variant="primary"
-                  loading={busyId === invitation.id}
+                  loading={busy?.id === invitation.id && busy.action === 'accept'}
+                  disabled={busy?.id === invitation.id}
                   onClick={() => void respond(invitation, 'accept')}
                 >
                   {t('teamInvitationAccept')}
                 </Button>
                 <Button
                   variant="ghost"
-                  disabled={busyId === invitation.id}
+                  loading={busy?.id === invitation.id && busy.action === 'decline'}
+                  disabled={busy?.id === invitation.id}
                   onClick={() => void respond(invitation, 'decline')}
                 >
                   {t('teamInvitationDecline')}
