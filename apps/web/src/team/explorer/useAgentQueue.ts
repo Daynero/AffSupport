@@ -529,8 +529,7 @@ export function useAgentQueue({
             // The space names a kept copy as the dialog names one: `<stem>_1.mp4` for the
             // source's own name.
             name:
-              (keptBeside || place !== 'taken') &&
-              next.outputName.toLowerCase() === next.name.toLowerCase()
+              keptBeside && next.outputName.toLowerCase() === next.name.toLowerCase()
                 ? next.outputName.replace(/(\.[^.]+)?$/u, '_1$1')
                 : next.outputName
           },
