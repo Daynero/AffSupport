@@ -107,18 +107,6 @@ export function RowActions({
 
   const material = materialRefOf(row, currentFolderId);
 
-  const context: ActionContext = {
-    host: 'explorer-row',
-    permissions: permissions ?? space?.permissions ?? null,
-    isOwner: space?.role === 'owner',
-    currentFolderId,
-    agentAvailability: agent?.teamWorkspaceAvailability ?? 'disconnected',
-    // 057: an R2 space has no Drive connection; Soty storage is always there.
-    storageConnected: space?.connectionState === 'connected' || space?.storageBackend === 'r2',
-    restitchConfigured: true,
-    catalogSettingsReady: true
-  };
-
   // A catalog's «link» is its address — what is pasted into Meta (091). Only the catalog
   // manager's list knows which file is a catalog and where it is served, so the row asks it, and
   // only once its menu is open; the name is just the reason to ask.
@@ -129,6 +117,19 @@ export function RowActions({
     undefined,
     menuOpen && row.kind !== 'folder' && CATALOG_NAME.test(row.name.trim())
   );
+
+  const context: ActionContext = {
+    host: 'explorer-row',
+    permissions: permissions ?? space?.permissions ?? null,
+    isOwner: space?.role === 'owner',
+    currentFolderId,
+    agentAvailability: agent?.teamWorkspaceAvailability ?? 'disconnected',
+    // 057: an R2 space has no Drive connection; Soty storage is always there.
+    storageConnected: space?.connectionState === 'connected' || space?.storageBackend === 'r2',
+    restitchConfigured: true,
+    catalogSettingsReady: true,
+    copiesCatalogAddress: Boolean(catalogAddress)
+  };
 
   const host = useMaterialActionHost({
     teamId,

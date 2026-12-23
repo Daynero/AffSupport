@@ -1158,7 +1158,7 @@ describe('scoped background delegation', () => {
       teamId: team,
       installationId: INSTALL
     });
-    await call('redeem', H(12), {
+    const withdrawn = await call('redeem', H(12), {
       challengeId: next.challengeId,
       refresh: 'n'.repeat(43),
       refreshHash: H(13)
@@ -1172,6 +1172,21 @@ describe('scoped background delegation', () => {
       [team, member]
     );
     await expect(call('probe', H(13))).rejects.toThrow(/AUTH_REQUIRED/);
+    // The rights came back, the handle did not: any signed-in page gives a new one by itself,
+    // naming the withdrawn delegation (walkBackgroundSpaces.ts).
+    const again = await call('delegate', H(14), {
+      actorId: member,
+      teamId: team,
+      installationId: INSTALL,
+      automatic: true,
+      renewalDelegationId: withdrawn.delegationId
+    });
+    await call('redeem', H(14), {
+      challengeId: again.challengeId,
+      refresh: 'p'.repeat(43),
+      refreshHash: H(15)
+    });
+    expect((await call('probe', H(15))).allowed).toBe(true);
   });
   it('keeps service credential issuance unavailable to browser roles', async () => {
     expect(

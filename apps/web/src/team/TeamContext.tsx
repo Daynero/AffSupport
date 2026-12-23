@@ -214,6 +214,9 @@ export function TeamProvider({
   }, [setActiveTeamId]);
 
   const replaceTeams = useCallback((nextTeams: TeamContextSnapshot[]) => {
+    // A read still on its way was asked before this and would put the old list back.
+    teamsReadGeneration.current += 1;
+    setLoadingTeams(false);
     setTeams(nextTeams);
   }, []);
 

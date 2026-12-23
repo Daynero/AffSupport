@@ -1,5 +1,5 @@
-/* Files held over a free tool (tools/PageDrop.tsx): the page dims, a honey frame runs round the
-   window, the honeycomb lights from the pointer, and one cell in the middle says what happens on
+/* Files held over a free tool (tools/PageDrop.tsx): the page dims, the zone's frame turns to honey
+   and opens to the window's edges (`stretchFrame`), the honeycomb lights from the pointer, and one cell in the middle says what happens on
    release. Opacity and transform only. */
 .page-drop {
   --page-drop-tone: var(--honey-400);
@@ -34,6 +34,7 @@
   inset: var(--space-2);
   border: 3px solid var(--page-drop-tone);
   border-radius: var(--radius-xl);
+  transform-origin: 0 0;
   box-shadow:
     inset 0 0 70px color-mix(in srgb, var(--page-drop-tone) 38%, transparent),
     0 0 24px color-mix(in srgb, var(--page-drop-tone) 30%, transparent);
