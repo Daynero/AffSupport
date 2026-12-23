@@ -2364,7 +2364,7 @@ describe('background recovery worker', () => {
     await f.worker.idle();
     expect(claims(f.actions)).toBeGreaterThan(before);
   });
-  it('does not redeem a renewal over a request the old credential has in flight', async () => {
+  it('starts no renewal over a request the old credential has in flight', async () => {
     let answerClaim: (() => void) | null = null;
     let hang = false;
     const f = await soonRenewed(action =>
@@ -2376,21 +2376,15 @@ describe('background recovery worker', () => {
     );
     hang = true;
     await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.claimMs + 1_000);
-    expect(answerClaim).not.toBeNull();
-    const setup = await f.setup();
-    if (!('enrollmentId' in setup)) throw new Error('expected a renewal');
-    const refused = expect(f.worker.enroll(setup.enrollmentId, REQUEST)).rejects.toThrow(
-      'WRONG_STATE'
-    );
-    await vi.advanceTimersByTimeAsync(6_000);
-    await refused;
+    // The tick reads and writes its journal on a real disk before it asks.
+    await vi.waitFor(() => expect(answerClaim).not.toBeNull(), { timeout: 5_000 });
+    // The page is told the space works, and starts nothing over the request.
+    await expect(f.setup()).resolves.toMatchObject({ enabled: true });
     expect(f.actions).not.toContain('redeem');
     hang = false;
     answerClaim!();
     await f.worker.idle();
-    expect((await f.journal.load()).registrations).toEqual([
-      expect.objectContaining({ delegationId: DELEGATION })
-    ]);
+    await expect(f.setup()).resolves.toMatchObject({ renewalDelegationId: DELEGATION });
   });
   it('frees the places of setups an outage cut short once their tickets are too old', async () => {
     const f = await fixture();
@@ -2417,12 +2411,18 @@ describe('background recovery worker', () => {
     await f.worker.idle();
     const asked = f.fetcher.mock.calls.length;
     await vi.advanceTimersByTimeAsync(85_000);
+    await f.worker.idle();
     expect(f.fetcher).toHaveBeenCalledTimes(asked);
     await vi.advanceTimersByTimeAsync(10_000);
+    await f.worker.idle();
     expect(f.fetcher.mock.calls.length).toBeGreaterThan(asked);
   });
   it('asks for the same refused set of variations more and more rarely, never stopping', async () => {
     const f = await fixture('claiming', { catalogVariants: { nativeInstanceId: INSTALL } });
+    f.setSecrets({
+      ...f.getSecrets(),
+      claimExpiresAt: new Date(Date.now() + 3 * 3_600_000).toISOString()
+    });
     let taken = 0;
     f.fetcher.mockImplementation(async (_url, init) => {
       const action = JSON.parse(String(init?.body)).action;
@@ -2436,13 +2436,20 @@ describe('background recovery worker', () => {
         });
       return new Response(JSON.stringify({ ok: true, value: { job: null } }));
     });
+    const pass = async (ms: number) => {
+      for (let gone = 0; gone < ms; gone += 10_000) {
+        await vi.advanceTimersByTimeAsync(10_000);
+        await f.worker.idle();
+      }
+    };
     await f.worker.load();
-    await vi.advanceTimersByTimeAsync(3_600_000);
+    await pass(3_600_000);
     // Twice a minute would be 120; doubling to ten minutes is about ten.
     expect(taken).toBeGreaterThan(5);
     expect(taken).toBeLessThan(16);
-    await vi.advanceTimersByTimeAsync(1_300_000);
-    expect(taken).toBeGreaterThan(7);
+    const hour = taken;
+    await pass(1_300_000);
+    expect(taken).toBeGreaterThan(hour);
   });
   it('lets the app update while a space is blocked, but not while work is claimed', async () => {
     const f = await fixture();
