@@ -1,10 +1,11 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(22);
+select plan(30);
 
 -- 20261224340000: every space has a way out. A member leaves; an owner with people in the space
--- hands it over first; an owner alone deletes it, and the deletion releases what it held.
+-- hands it over first; an owner alone deletes it. 20270309100000: for seven days nothing it held is
+-- touched and its owner may take it back as it was.
 
 insert into auth.users(id,aud,role,email,raw_app_meta_data,raw_user_meta_data) values
  ('c0710000-0000-4000-8000-000000000001','authenticated','authenticated','removal-solo@test.invalid','{}','{}'),
@@ -88,20 +89,38 @@ select throws_ok($$select * from public.delete_space('c0710000-0000-4000-8000-00
 reset role;
 select is((select status from public.teams where id = 'c0710000-0000-4000-8000-000000000011'), 'archived',
   'the space is archived, not torn out from under its retained history');
-select is((select state from public.team_invitations where id = 'c0710000-0000-4000-8000-000000000031'), 'revoked',
-  'a pending invitation to it is revoked');
 select is((select team_id from public.space_tariffs where id = 'c0710000-0000-4000-8000-000000000021'), null::uuid,
   'the paid tariff is unbound, for the owner''s next space');
 select is((select revoked_at from public.space_tariffs where id = 'c0710000-0000-4000-8000-000000000021'), null::timestamptz,
   'and it is not spent');
-select is((select state from private.catalog_video_r2_copies where id = 'c0710000-0000-4000-8000-000000000061'), 'deleted',
-  'the R2 video copy stops being live');
-select is((select reason from private.catalog_video_r2_purges where object_key = 'v/removal-pgtap.mp4'), 'team_deleted',
-  'and its object is queued for purging');
+select is((select state from public.team_invitations where id = 'c0710000-0000-4000-8000-000000000031'), 'pending',
+  'an invitation waits with the space');
+select is((select state from private.catalog_video_r2_copies where id = 'c0710000-0000-4000-8000-000000000061'), 'ready',
+  'the video Facebook reads stays for the week');
+select is((select count(*)::int from private.catalog_video_r2_purges where object_key = 'v/removal-pgtap.mp4'), 0,
+  'and nothing is queued for purging');
+select is((select purge_after - removed_at from private.space_removals
+  where team_ref = 'c0710000-0000-4000-8000-000000000011'), interval '7 days', 'the space is due in seven days');
 select is((select action from public.team_audit_events where team_id = 'c0710000-0000-4000-8000-000000000011'
   and action = 'team.deleted'), 'team.deleted', 'the deletion is in the space''s history');
 select is((select count(*)::int from public.team_drive_connections where team_id = 'c0710000-0000-4000-8000-000000000011'), 1,
   'nothing about the Drive folder is touched');
+
+-- The owner takes it back.
+set local role authenticated;
+select is((select name from public.list_removed_spaces()), 'Alone', 'the owner sees the space among the deleted ones');
+select pg_temp.as_user('c0710000-0000-4000-8000-000000000004');
+select is((select count(*)::int from public.list_removed_spaces()), 0, 'a stranger sees none');
+select throws_ok($$select * from public.restore_space('c0710000-0000-4000-8000-000000000011')$$,
+  'P0002', 'NOT_FOUND', 'and cannot bring it back');
+select pg_temp.as_user('c0710000-0000-4000-8000-000000000001');
+select ok((select ok from public.restore_space('c0710000-0000-4000-8000-000000000011')), 'its owner can');
+select ok(exists(select 1 from public.list_my_teams() where id = 'c0710000-0000-4000-8000-000000000011'),
+  'and it is in their list again');
+select is((select count(*)::int from public.list_removed_spaces()), 0, 'no longer among the deleted');
+reset role;
+select is((select team_id from public.space_tariffs where id = 'c0710000-0000-4000-8000-000000000021'),
+  'c0710000-0000-4000-8000-000000000011'::uuid, 'with its tariff');
 
 select * from finish();
 rollback;
