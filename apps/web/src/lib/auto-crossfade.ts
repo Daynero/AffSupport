@@ -432,6 +432,13 @@ function hold(
   };
   const anchor = copy.offsetParent;
   const check = () => {
+    // The page went and took the copy with it: nothing is left to fade, and in a test the
+    // window itself may be closed by now.
+    if (!copy.isConnected) {
+      timer = null;
+      remove();
+      return;
+    }
     const at = now();
     // The box the copy is placed from is another one now (a look that positions its frame):
     // the copy stands elsewhere than what it covers. A cut is better than a picture out of place.
