@@ -44,17 +44,11 @@ import {
   type UploadVideoChoice
 } from './uploadVideoChoice';
 import { prepareTrimmedUpload } from './trimmedUpload';
-import { failedReason, SETTLE_MS, type UploadVideoQuestion } from './uploadBatch';
-import { useWaits } from './useWaits';
+import { failedReason, type UploadVideoQuestion } from './uploadBatch';
+import { usePendingUploads } from './usePendingUploads';
 import { openSpaceStorage, spaceStorageNotice } from '../storage/SpaceStorageWarning';
 import { useStorageWords } from '../storage/useSpaceStorage';
-import {
-  batchSummary,
-  pendingKind,
-  visiblePending,
-  type PendingUpload,
-  type UploadTally
-} from './pendingUploadState';
+import { batchSummary, pendingKind, visiblePending, type UploadTally } from './pendingUploadState';
 
 export type { UploadVideoQuestion };
 
@@ -109,41 +103,7 @@ export function useExplorerUploads({
   const { push, update, dismiss } = useToasts();
   /** How many files are still going up; the zone stays lit while any is. */
   const [uploading, setUploading] = useState(0);
-  /*
-   * What is on its way into a folder, as placeholders (090, FR-024). They stand from the moment
-   * the files are chosen or dropped, and a finished one waits a moment for its real row, so the
-   * list does not jump when the server catches up.
-   */
-  const [pending, setPending] = useState<PendingUpload[]>([]);
-  const pendingSeq = useRef(0);
-  const addPending = useCallback(
-    (entries: Array<Pick<PendingUpload, 'name' | 'kind' | 'folderId'> & { grouped?: boolean }>) => {
-      const made = entries.map(entry => ({
-        ...entry,
-        id: `pending-${++pendingSeq.current}`,
-        state: 'queued' as const
-      }));
-      setPending(current => [...current, ...made]);
-      return made.map(item => item.id);
-    },
-    []
-  );
-  const patchPending = useCallback((id: string, patch: Partial<PendingUpload>) => {
-    setPending(current => current.map(item => (item.id === id ? { ...item, ...patch } : item)));
-  }, []);
-  const removePending = useCallback((ids: readonly string[]) => {
-    setPending(current => current.filter(item => !ids.includes(item.id)));
-  }, []);
-  const after = useWaits();
-  const settlePending = useCallback(
-    (ids: readonly string[]) => {
-      setPending(current =>
-        current.map(item => (ids.includes(item.id) ? { ...item, state: 'done' as const } : item))
-      );
-      after(() => removePending(ids), SETTLE_MS);
-    },
-    [after, removePending]
-  );
+  const { pending, addPending, patchPending, removePending, settlePending } = usePendingUploads();
   const rowNames = useMemo(
     () => new Set(page.rows.map(row => row.name.toLocaleLowerCase())),
     [page.rows]
