@@ -418,17 +418,19 @@ export function askBeforeTrash(
 }
 
 /**
- * A file dragged out of the folder leaves the space with it. One text for a file, for several and
- * for a folder: the system counts what was chosen, not what lies inside.
+ * What is dragged out of the folder leaves the space with it. No number in the text: the system
+ * counts what was chosen, not what lies inside.
  */
 export function askBeforeTakeOut(
   entries: readonly Entry[],
   ids: readonly string[],
   mayDelete: boolean
 ): Ask {
+  const only = ids.length === 1 ? entries.find(entry => entry.id === ids[0]) : undefined;
+  const what = !only ? 'Вибране' : only.kind === 'folder' ? 'Тека' : 'Файл';
   return (
     askBeforeTrash(entries, ids, mayDelete) ?? {
-      text: 'Файл зникне з простору для всіх',
+      text: `${what} зникне з простору для всіх`,
       answers: [{ id: 'take-out', label: 'Витягти', quiet: true }, CANCEL],
       ids
     }
