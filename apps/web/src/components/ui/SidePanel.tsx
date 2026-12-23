@@ -132,20 +132,27 @@ export function SidePanel({
 
   /* Heard before the list hears it: Escape puts the panel away first and lets go of the
      selection only when there is no panel. A menu or a window that is open is nearer than the
-     panel, and a field's Escape is the field's. */
+     panel. In a field of the panel the field hears it first — a list lets go of its options, a
+     name goes back — and what it does not take closes the panel; a field elsewhere keeps it. */
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       if (!panel.current || !onScreen(panel.current)) return;
-      if (event.target instanceof Element && event.target.closest(FIELDS)) return;
+      const field = event.target instanceof Element ? event.target.closest(FIELDS) : null;
+      if (field && (event.eventPhase === Event.CAPTURING_PHASE || !panel.current.contains(field)))
+        return;
       if ([...document.querySelectorAll(OVERLAYS)].some(onScreen)) return;
       event.preventDefault();
       event.stopPropagation();
       close();
     };
     document.addEventListener('keydown', onKeyDown, true);
-    return () => document.removeEventListener('keydown', onKeyDown, true);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, [close]);
 
   return (
