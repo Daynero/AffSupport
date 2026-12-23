@@ -13,6 +13,13 @@ newest migration before this one that defines them, take the two `perform` lines
 `service_mutate_space_materials`, then drop the three new functions. After an undo a catalog that
 lies in the trash loses its public videos within a minute and comes back without an address, so
 bring back what must live before undoing.
+
+## 20270221106000 — a twin confirms the shared video
+
+Patches four places in `service_catalog_video_r2_confirm_use` and one condition in
+`service_catalog_video_r2_resolve`. Undo: run the five replacements of the migration the other way
+round. No row changes when it is applied.
+
 ## 20270221105000 — a trashed folder leaves empty
 
 Replaces the body of `private.space_trash_delete_until`. Undo: re-run it from 20270221100000.
