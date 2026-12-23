@@ -1,10 +1,10 @@
 import { TriangleAlert } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useI18n } from '../i18n';
 import { prefersReducedMotion } from '../lib/navigation';
 import { DROP_KINDS, heldFiles, type DropTool } from './drop-kinds';
-import { flyTo, runWave, type Point } from './page-drop-motion';
+import { flyTo, runWave, stretchFrame, type Point } from './page-drop-motion';
 import { useToolActive } from './tool-active';
 import '../styles/page-drop.lazy.css';
 
@@ -43,6 +43,7 @@ export function PageDrop({
   const [said, setSaid] = useState<NonNullable<Shown>>({ count: 0, refused: false });
   const canvas = useRef<HTMLCanvasElement>(null);
   const anchor = useRef<HTMLSpanElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
   const pointer = useRef<Point>({ x: 0, y: 0 });
   const live = useRef({ disabled, take, kind });
   live.current = { disabled, take, kind };
@@ -176,6 +177,12 @@ export function PageDrop({
   }, []);
 
   const on = shown !== null;
+  const wasOn = useRef(false);
+  useLayoutEffect(() => {
+    if (on !== wasOn.current)
+      stretchFrame(frame.current, anchor.current?.closest('.drop-zone') ?? null, on);
+    wasOn.current = on;
+  }, [on]);
   useEffect(() => {
     if (!on || !canvas.current || prefersReducedMotion()) return;
     return runWave(canvas.current, () => pointer.current);
@@ -195,7 +202,7 @@ export function PageDrop({
             aria-hidden="true"
           >
             <canvas ref={canvas} />
-            <div className="page-drop-frame" />
+            <div ref={frame} className="page-drop-frame" />
             <div className="page-drop-middle">
               <div className="page-drop-hex">
                 <svg viewBox="0 0 200 230">

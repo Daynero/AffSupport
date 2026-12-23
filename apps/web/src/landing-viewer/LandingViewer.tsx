@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  ArrowLeft,
   Ban,
   ChevronLeft,
   ChevronRight,
@@ -31,7 +30,6 @@ import { ReconnectAction } from '../components/ReconnectAction';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { useToolActive } from '../tools/tool-active';
 import { useI18n } from '../i18n';
-import { navigateTo } from '../lib/navigation';
 import {
   droppedFilePaths,
   firstDroppedDirectory,
@@ -312,9 +310,6 @@ export function LandingViewer({
     >
       <header className="lv-toolbar" ref={toolbar.ref}>
         <div className="lv-group is-leading">
-          <GalleryIconButton label={t('landingGalleryBack')} onClick={() => navigateTo('/')}>
-            <ArrowLeft {...icon} />
-          </GalleryIconButton>
           <GalleryIconButton
             label={t('landingGalleryToggleSidebar')}
             aria-pressed={sidebarOpen}
