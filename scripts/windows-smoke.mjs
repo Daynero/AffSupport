@@ -673,10 +673,11 @@ try {
       powershell(
         `(Get-NetTCPConnection -LocalPort ${AGENT_PORT} -State Listen -ErrorAction SilentlyContinue).OwningProcess`
       );
-    const crash = async () => {
+    const crash = async (meanwhile = async () => {}) => {
       const agentPid = listener();
       if (!/^\d+$/u.test(agentPid)) throw new Error(`one listener expected, got «${agentPid}»`);
       execFileSync('taskkill', ['/PID', agentPid, '/F'], { shell: false });
+      await meanwhile();
       // The third pause is 30 seconds, and the start itself comes after it.
       const health = await agentHealth({ retries: 120, delayMs: 1000 });
       if (!health.ready) throw new Error('agent came back but is not ready');
@@ -735,8 +736,22 @@ try {
     if (!done.outputPath || !existsSync(done.outputPath)) throw new Error('no resumed output');
 
     await crash();
-    await crash();
-    return 'three crashes in a row, the interrupted encode went on by itself';
+    // Somebody opens Soty during the 30-second pause: that copy goes away without a window,
+    // and the running one starts its agent at once.
+    let waitedMs = 0;
+    await crash(async () => {
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      const since = Date.now();
+      const opened = spawnSync(path.join(installDir, 'SotyAgentHost.exe'), [], {
+        shell: false,
+        timeout: 20_000
+      });
+      if (opened.status === null) throw new Error('Soty opened during the pause kept running');
+      await agentHealth({ retries: 40, delayMs: 500 });
+      waitedMs = Date.now() - since;
+      if (waitedMs > 22_000) throw new Error(`opening Soty did not end the pause: ${waitedMs} ms`);
+    });
+    return `three crashes in a row, the interrupted encode went on by itself, opening Soty brought it back in ${waitedMs} ms`;
   });
 
   await check('update-over-install', async () => {

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -11,6 +11,9 @@ import {
   QUIT_MARK_NAME,
   settleCrashResume
 } from '../apps/agent/src/queue/crash-resume.js';
+import { JobQueue } from '../apps/agent/src/queue/queue.js';
+import { loadStitcherState, stitcherStatePath } from '../apps/agent/src/stitcher/store.js';
+import { customEncoding, makeJob, optimalSettings } from './helpers.js';
 import { describeRequiring, requirePlatform } from './support/requires.js';
 import { removeTemporaryDirectory } from './support/temp-dir.js';
 
@@ -158,6 +161,52 @@ describe('work goes on after the agent stopped by itself', () => {
     await plan();
     await save('compression', [{ id: 'ran', status: 'interrupted' }]);
     expect((await plan()).compression).toEqual(['ran']);
+  });
+
+  it('compresses with the settings the file was started with, not the ones chosen since', async () => {
+    const inputPath = path.join(root, 'ran.mov');
+    const outputPath = path.join(root, 'ran_chosen-then.mp4');
+    await writeFile(inputPath, '');
+    const ran = makeJob('ran', 'interrupted', {
+      inputPath,
+      outputPath,
+      encoding: { ...customEncoding }
+    });
+    const queue = new JobQueue({ ffmpeg: true, ffprobe: true }, () => {}, [ran], {
+      ...optimalSettings,
+      // An ordinary start would refuse: no folder is chosen.
+      outputMode: 'chosen-folder',
+      outputFolder: null
+    });
+    // Only the start is examined; no encoder runs.
+    (queue as unknown as { pump: () => Promise<void> }).pump = async () => {};
+    expect(await queue.resume(['ran', 'left-the-list'])).toBe(1);
+    expect(queue.state().jobs[0]).toMatchObject({
+      status: 'queued',
+      outputPath,
+      encoding: customEncoding
+    });
+    await queue.shutdown();
+  });
+
+  it('forgets only finished stitches, never one that still waits', async () => {
+    const row = (id: string, status: string) => ({ id, sourcePath: `/tmp/${id}.mp4`, status });
+    const target = stitcherStatePath(root);
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(
+      target,
+      JSON.stringify({
+        settings: {},
+        jobs: [
+          ...Array.from({ length: 60 }, (_, index) => row(`waits-${index}`, 'queued')),
+          ...Array.from({ length: 60 }, (_, index) => row(`done-${index}`, 'done'))
+        ]
+      })
+    );
+    const { jobs } = await loadStitcherState(root);
+    expect(jobs.filter(job => job.id.startsWith('waits-'))).toHaveLength(60);
+    expect(jobs.filter(job => job.id.startsWith('done-'))).toHaveLength(50);
+    expect(jobs.at(-1)?.id).toBe('done-59');
   });
 
   it('leaves a queue the person paused where it stands', async () => {

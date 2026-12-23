@@ -206,10 +206,9 @@ describe('installer upgrade path', () => {
   });
 
   it('gives a start at sign-in time to become ready instead of calling it a failure', () => {
-    expect(trayApplication).toContain('MaxReadinessAttemptsAtSignIn');
-    expect(trayApplication).toContain(
-      'startReason == "login" ? MaxReadinessAttemptsAtSignIn : MaxReadinessAttempts'
-    );
+    // Five minutes at 250 ms, whatever started it: a restart on a busy computer is as slow.
+    expect(trayApplication).toContain('MaxReadinessAttempts = 1200;');
+    expect(trayApplication).toContain('readinessTimer.Interval = 250;');
     // The lock owner applies a choice made on the page on the same 3-second tick.
     expect(trayApplication).toContain('if (ownsInstanceLock) PollLoginItem();');
   });

@@ -15,12 +15,13 @@ internal sealed class TrayApplication : ApplicationContext
   private const int MaxExistingInstanceAttempts = 20;
   private const int MaxHandoffAttempts = 48;
   private const int MaxPortWaitAttempts = 24;
-  // 15 s was the whole budget, and a start at sign-in shares the disk with everything else
-  // Windows starts then, while Defender scans node.exe and every module it loads for the
-  // first time since boot. The host gave up, showed «could not start» and killed the agent
-  // that was a few seconds from ready — on exactly the start nobody was watching.
-  private const int MaxReadinessAttempts = 120;
-  private const int MaxReadinessAttemptsAtSignIn = 720;
+  // Five minutes for an agent that is alive, as on macOS. 15 s was the whole budget once, and
+  // a start at sign-in shares the disk with everything else Windows starts then, while
+  // Defender scans node.exe and every module it loads. The host killed an agent that was a few
+  // seconds from ready; after a crash that would repeat for as long as the computer is slow.
+  private const int MaxReadinessAttempts = 1200;
+  /// <summary>Half a minute of answers without ffmpeg, three probes of the agent, is no accident.</summary>
+  private const int MaxBlockedToolsAttempts = 120;
   // The agent exits with 76 when it has drained its work for a coordinated update handoff.
   // Every other exit while this host lives is one nobody asked for, including Windows
   // termination statuses that cannot be expressed as the agent's EX_TEMPFAIL (75): the agent
@@ -57,6 +58,12 @@ internal sealed class TrayApplication : ApplicationContext
   private int handoffAttempts;
   private int portWaitAttempts;
   private int readinessAttempts;
+  private int blockedToolsAttempts;
+  /// <summary>«Open Soty» was chosen while no agent answered.</summary>
+  private bool openInterfaceWhenAnswered;
+  /// <summary>Set by another copy of Soty that somebody opened while this one runs.</summary>
+  private EventWaitHandle? openedAgain;
+  private RegisteredWaitHandle? openedAgainWait;
   /// <summary>The agent being started now replaces one that stopped by itself.</summary>
   private bool restartingAgent;
   /// <summary>When Windows last said the session is ending (tick count), or null.</summary>
@@ -129,6 +136,7 @@ internal sealed class TrayApplication : ApplicationContext
     updateMonitorTimer.Start();
     if (AcquireInstanceLock())
     {
+      ListenForAnotherCopy();
       // Asked before the agent starts: its first start writes the very state that says
       // Soty has run here before.
       openSiteWhenReady = DecideFirstLaunch();
@@ -180,10 +188,70 @@ internal sealed class TrayApplication : ApplicationContext
 
   // MARK: Existing-instance negotiation
 
+  private static string OpenedAgainName => @"Local\" + HostConfig.InstanceLockName + "-opened-again";
+
+  /// <summary>
+  /// The page advises «open Soty» when the agent is silent. The copy opened then cannot start
+  /// an agent of its own, so it asks the one that holds the lock, and goes.
+  /// </summary>
+  private void ListenForAnotherCopy()
+  {
+    if (openedAgain is not null) return;
+    try
+    {
+      openedAgain = new EventWaitHandle(false, EventResetMode.AutoReset, OpenedAgainName);
+      openedAgainWait = ThreadPool.RegisterWaitForSingleObject(
+        openedAgain,
+        (_, _) => uiContext?.Post(_ => EndRestartPause(), null),
+        null,
+        Timeout.Infinite,
+        executeOnlyOnce: false
+      );
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or WaitHandleCannotBeOpenedException)
+    {
+      // The other copy then waits for the agent and explains itself, as it always did.
+    }
+  }
+
+  private void StopListeningForAnotherCopy()
+  {
+    openedAgainWait?.Unregister(null);
+    openedAgainWait = null;
+    openedAgain?.Dispose();
+    openedAgain = null;
+  }
+
+  /// <summary>False when the copy that holds the lock is an older one, or is already leaving.</summary>
+  private static bool TellRunningCopy()
+  {
+    try
+    {
+      if (!EventWaitHandle.TryOpenExisting(OpenedAgainName, out var running)) return false;
+      using (running) return running.Set();
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+    {
+      return false;
+    }
+  }
+
   private async Task HandleExistingInstanceAsync(int attempt)
   {
     var health = await healthClient.ProbeAsync(TimeSpan.FromMilliseconds(500));
     if (isTerminating) return;
+    // The copy that held the lock was on its way out: this one is the only one now.
+    if (health is null && AcquireInstanceLock())
+    {
+      await StartupAsync();
+      return;
+    }
+    // Nothing to explain to anybody: the running copy brings its agent up by itself.
+    if ((health is null || !health.Ready && AgentHealthClient.MatchesExpectedBuild(health)) && TellRunningCopy())
+    {
+      ExitHost();
+      return;
+    }
     if (health is null)
     {
       if (attempt < MaxExistingInstanceAttempts)
@@ -298,6 +366,7 @@ internal sealed class TrayApplication : ApplicationContext
     if (AcquireInstanceLock())
     {
       handoffTimer.Stop();
+      ListenForAnotherCopy();
       ReconcileLoginItem();
       portWaitAttempts = 0;
       await StartAgentWhenPortIsFreeAsync();
@@ -320,6 +389,7 @@ internal sealed class TrayApplication : ApplicationContext
     if (isTerminating) return;
     if (health is not null)
     {
+      OpenInterfaceIfAsked();
       portWaitAttempts += 1;
       if (portWaitAttempts < MaxPortWaitAttempts)
       {
@@ -386,6 +456,12 @@ internal sealed class TrayApplication : ApplicationContext
     restartingAgent = true;
     portWaitAttempts = 0;
     await StartAgentWhenPortIsFreeAsync();
+  }
+
+  /// <summary>Somebody is waiting now: do not sit out the rest of a restart pause.</summary>
+  private void EndRestartPause()
+  {
+    if (restartTimer.Enabled) _ = RestartAgentNowAsync();
   }
 
   private void OnSessionEnding(object sender, SessionEndingEventArgs arguments) =>
@@ -486,7 +562,9 @@ internal sealed class TrayApplication : ApplicationContext
   private void BeginReadinessChecks()
   {
     readinessAttempts = 0;
+    blockedToolsAttempts = 0;
     readinessTimer.Stop();
+    readinessTimer.Interval = 250;
     readinessTimer.Start();
   }
 
@@ -495,6 +573,7 @@ internal sealed class TrayApplication : ApplicationContext
     readinessAttempts += 1;
     var health = await healthClient.ProbeAsync(TimeSpan.FromSeconds(1));
     if (isTerminating || !readinessTimer.Enabled) return;
+    if (health is not null && AgentHealthClient.MatchesExpectedBuild(health)) OpenInterfaceIfAsked();
     if (health is not null && AgentHealthClient.MatchesExpectedBuild(health) && health.Ready)
     {
       readinessTimer.Stop();
@@ -511,6 +590,16 @@ internal sealed class TrayApplication : ApplicationContext
       && (!tools.Ffmpeg || !tools.Ffprobe)
     )
     {
+      // One slow probe looks the same as a blocked file, and the agent asks again every 10 s.
+      readinessAttempts = 0;
+      blockedToolsAttempts += 1;
+      if (blockedToolsAttempts < MaxBlockedToolsAttempts) return;
+      if (restartingAgent || startReason == "login")
+      {
+        // Nobody waits for a window, and the page says what is wrong. Look less often.
+        readinessTimer.Interval = 3_000;
+        return;
+      }
       readinessTimer.Stop();
       var blocked = new List<string>();
       if (!tools.Ffmpeg) blocked.Add("ffmpeg.exe");
@@ -532,10 +621,7 @@ internal sealed class TrayApplication : ApplicationContext
         $"Running: {AgentHealthClient.Describe(health)}; expected build {HostConfig.ExpectedBuildId}."
       );
     }
-    else if (
-      readinessAttempts
-      >= (startReason == "login" ? MaxReadinessAttemptsAtSignIn : MaxReadinessAttempts)
-    )
+    else if (readinessAttempts >= MaxReadinessAttempts)
     {
       readinessTimer.Stop();
       var output = agent?.OutputTail ?? string.Empty;
@@ -570,8 +656,8 @@ internal sealed class TrayApplication : ApplicationContext
 
     var health = await healthClient.ProbeAsync(TimeSpan.FromSeconds(1));
     if (isTerminating || restartingIntoInstalledBuild) return;
-    // Nothing runs while the agent is between a crash and its restart.
-    if (health?.Busy == false || restartTimer.Enabled)
+    // Nothing runs while the agent is between a crash and its first answer after it.
+    if (health?.Busy == false || restartTimer.Enabled || (health is null && restartingAgent))
     {
       RestartIntoInstalledBuild();
     }
@@ -704,8 +790,18 @@ internal sealed class TrayApplication : ApplicationContext
   // rules (same rationale as Launcher.swift).
   private void OpenInterface()
   {
-    // Somebody is waiting now: do not sit out the rest of a restart pause.
-    if (restartTimer.Enabled) _ = RestartAgentNowAsync();
+    openInterfaceWhenAnswered = true;
+    if (agentReady) OpenInterfaceIfAsked();
+    else EndRestartPause();
+  }
+
+  /// <summary>
+  /// Once something answers on the port; before that the browser would only show an error.
+  /// </summary>
+  private void OpenInterfaceIfAsked()
+  {
+    if (!openInterfaceWhenAnswered) return;
+    openInterfaceWhenAnswered = false;
     try
     {
       Process.Start(new ProcessStartInfo
@@ -807,6 +903,8 @@ internal sealed class TrayApplication : ApplicationContext
   {
     if (isTerminating) return;
     isTerminating = true;
+    // First of all: a copy opened from now on has to wait for the lock, not leave it to this one.
+    StopListeningForAnotherCopy();
     startupTimer.Stop();
     handoffTimer.Stop();
     readinessTimer.Stop();

@@ -486,6 +486,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var agentReady = false
   /// Set once, on the first start for this user (see `claimFirstLaunch`).
   private var openSiteWhenReady = false
+  /// «Open Soty» was chosen while no agent answered.
+  private var openInterfaceWhenAnswered = false
   /// login, manual or update — how this launcher was started (packages/shared/src/login-item.ts).
   private var startReason = "manual"
   /// «Open Soty at Login» (packaging/MenuBar/LoginItem.swift); only the lock owner applies it.
@@ -590,6 +592,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+  /// Soty opened again while it runs, which is what the page advises when the agent is silent.
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+    endRestartPause()
+    return true
+  }
+
   func applicationDidBecomeActive(_ notification: Notification) {
     updateFinderIntegrationItem()
   }
@@ -610,7 +618,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     NSApp.servicesProvider = nil
     if let process, process.isRunning {
       process.terminate()
+      // The agent gives itself 20 s to stop. One that hangs must not keep Soty from closing.
+      DispatchQueue.global().asyncAfter(deadline: .now() + 25) {
+        if process.isRunning { _ = Darwin.kill(process.processIdentifier, SIGKILL) }
+      }
       process.waitUntilExit()
+      if process.terminationReason == .uncaughtSignal { agentGroup?.stopLeftovers() }
     }
     return .terminateNow
   }
@@ -668,7 +681,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   @objc private func checkForNativeUpdate() {
-    if process?.isRunning != true, let help = URL(string: "__PUBLIC_SITE_ORIGIN__") {
+    if process?.isRunning != true, agentRestartTimer == nil, let help = URL(string: "__PUBLIC_SITE_ORIGIN__") {
       NSWorkspace.shared.open(help)
       return
     }
@@ -778,6 +791,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
+    endRestartPause()
     let event = NSApp.currentEvent
     let wantsMenu = event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true
     // Without an answering Agent there is no widget page to show; the menu (Open, Quit,
@@ -1076,6 +1090,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     probeHealth(timeout: 0.35) { [weak self] health in
       guard let self, !self.isTerminating else { return }
       if let health {
+        self.openInterfaceIfAsked()
         if self.matchesExpectedBuild(health), health.ready {
           // An exact-build orphan is still safe to use. Do not spawn a
           // duplicate just because its old menu-bar host vanished.
@@ -1118,11 +1133,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func beginPreviousAgentWait() {
-    guard !isTerminating else { return }
-    if updateWaitTimer == nil {
-      updateWaitTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-        self?.checkPreviousAgentForHandoff()
-      }
+    // Every look that finds the port taken comes back here. Only the first one looks at once;
+    // the timer brings the rest, or the looks would follow each other without a pause.
+    guard !isTerminating, updateWaitTimer == nil else { return }
+    updateWaitTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+      self?.checkPreviousAgentForHandoff()
     }
     checkPreviousAgentForHandoff()
   }
@@ -1272,6 +1287,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     startAgentWhenPortIsFree()
   }
 
+  /// Somebody is waiting now: do not sit out the rest of a restart pause.
+  private func endRestartPause() {
+    if agentRestartTimer != nil { restartAgentNow() }
+  }
+
   private func cancelAgentRestart() {
     agentRestartTimer?.invalidate()
     agentRestartTimer = nil
@@ -1314,6 +1334,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       )
       return
     }
+    if restartingAgent { nativeUpdates?.agentWillRestart() }
     let child = Process()
     let output = Pipe()
     child.executableURL = executable
@@ -1445,11 +1466,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private func beginReadinessChecks() {
     readinessAttempts = 0
-    readinessTimer?.invalidate()
-    readinessTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-      self?.checkReadiness()
-    }
+    scheduleReadinessChecks(every: 0.25)
     checkReadiness()
+  }
+
+  private func scheduleReadinessChecks(every interval: TimeInterval) {
+    readinessTimer?.invalidate()
+    readinessTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) {
+      [weak self] _ in self?.checkReadiness()
+    }
   }
 
   private func checkReadiness() {
@@ -1457,11 +1482,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let startupAttempt = nativeStartupAttempt
     probeHealth(timeout: 1) { [weak self] health in
       guard let self, !self.isTerminating, self.nativeStartupAttempt == startupAttempt else { return }
-      if let health, self.matchesExpectedBuild(health), health.ready,
-          self.process?.isRunning == true,
-          let observedAttempt = health.nativeStartupId,
-          UUID(uuidString: observedAttempt) == startupAttempt
-      {
+      let answered = health.map {
+        self.matchesExpectedBuild($0) && self.process?.isRunning == true
+          && $0.nativeStartupId.flatMap(UUID.init(uuidString:)) == startupAttempt
+      } == true
+      if answered { self.openInterfaceIfAsked() }
+      if answered, let health, health.ready {
         self.readinessTimer?.invalidate()
         recordNativeStartup(.readiness, .ready, startupAttempt)
         self.agentReady = true
@@ -1471,6 +1497,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.flushFinderActions()
         self.openSiteOnFirstLaunch()
         self.scheduleFinderIntegrationOffer()
+      } else if answered, self.restartingAgent {
+        // It works, only ffmpeg did not answer its probe yet. The agent asks again every 10 s
+        // and its page says what is wrong; killing it every 5 min would help nobody.
+        if self.readinessAttempts == 120 { self.scheduleReadinessChecks(every: 3) }
+        self.readinessAttempts = min(self.readinessAttempts, 120)
       } else if let health, !self.matchesExpectedBuild(health) {
         self.readinessTimer?.invalidate()
         if self.shouldReplaceWithExpectedBuild(health) {
@@ -1566,8 +1597,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   // The packaged web interface and Agent are built from the same contract. Opening the
   // loopback copy makes UI/Agent updates atomic and also avoids browser private-network rules.
   @objc private func openInterface() {
-    // Somebody is waiting now: do not sit out the rest of a restart pause.
-    if agentRestartTimer != nil { restartAgentNow() }
+    openInterfaceWhenAnswered = true
+    // A previous session that is still finishing its work serves the page too.
+    if agentReady || waitingForPreviousAgent { openInterfaceIfAsked() } else { endRestartPause() }
+  }
+
+  /// Once something answers on the port; before that the browser would only show an error.
+  private func openInterfaceIfAsked() {
+    guard openInterfaceWhenAnswered else { return }
+    openInterfaceWhenAnswered = false
     NSWorkspace.shared.open(agentBaseURL.appendingPathComponent("local"))
   }
 
@@ -1601,7 +1639,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     )
     clearFinderActionFailure()
     pendingFinderActions.append(payload)
-    if agentReady { flushFinderActions() }
+    if agentReady { flushFinderActions() } else { endRestartPause() }
   }
 
   private func flushFinderActions() {
