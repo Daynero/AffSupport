@@ -6,13 +6,7 @@ import {
   holidayOn,
   useHolidayWanted
 } from './holiday-gate';
-import { repaint } from './repaint';
-
-let switchedOnAt = 0;
-/** Whether the look is arriving because it was just asked for, rather than with the page. */
-export function holidayJustSwitchedOn(): boolean {
-  return Date.now() - switchedOnAt < 5_000;
-}
+import { askRepaint, repaint } from './repaint';
 
 /**
  * The decorations' switch, for the screens that show it (the account's
@@ -35,7 +29,7 @@ export function useHolidayEnabled() {
       flow_step: 'holiday_theme'
     });
     // Off, the look goes with the event; on, it arrives with its sheet and the layer repaints then.
-    if (next) switchedOnAt = Date.now();
+    if (next) askRepaint();
     const announce = () => window.dispatchEvent(new Event(HOLIDAY_CHANGE_EVENT));
     if (next) announce();
     else repaint(announce);

@@ -41,3 +41,13 @@ export function repaint(change: () => void): void {
     change();
   }
 }
+
+let askedAt = 0;
+/** The change was just asked for, but what draws it is still on its way (a look's own sheet). */
+export function askRepaint(): void {
+  askedAt = Date.now();
+}
+/** Whether what has arrived was just asked for, rather than coming with the page. */
+export function repaintAsked(): boolean {
+  return Date.now() - askedAt < 5_000;
+}
