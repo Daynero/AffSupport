@@ -1111,8 +1111,22 @@ function LaunchSpaceContent({
         }}
       />
     );
+  // By its address a launch is open before, or without, its card in the list.
   const openRow = items.find(value => value.id === open);
-  const openName = openRow ? chipName(openRow) : '';
+  const openSources =
+    visibleDetail?.activeRevision?.sources ?? visibleDetail?.expectedSourceSnapshot;
+  const openName = openRow
+    ? chipName(openRow)
+    : visibleDetail
+      ? chipName({
+          offer: openSources?.offer ?? '',
+          social: openSources?.social ?? '',
+          creativeAlias:
+            visibleDetail.activeRevision?.config.creativeAlias ??
+            visibleDetail.draft.creativeAlias ??
+            ''
+        })
+      : '';
   const board = (
     <Reveal
       busy={busy}

@@ -8,11 +8,7 @@ import {
 } from 'react';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import { SidePanel } from '../../components/ui/SidePanel';
-import {
-  SIDE_PANEL_WIDTH,
-  useInnerWidth,
-  useSidePanelWidth
-} from '../../components/ui/useSidePanelWidth';
+import { useInnerWidth, useSidePanelWidth } from '../../components/ui/useSidePanelWidth';
 import { useI18n } from '../../i18n';
 import { BeforeChange } from '../../lib/before-change';
 import { useKeptEye } from '../../lib/kept-eye';
@@ -23,6 +19,8 @@ import { useMediaQuery } from '../../lib/useMediaQuery';
 const GAP = 16;
 /** What a list of rows keeps before the panel may grow. */
 const ROWS_FLOOR = 380;
+/** Narrower than this a launch's or a task's fields stand one under another: only by hand. */
+const ROOMY = 420;
 const FULL_SCREEN = '(max-width: 768px)';
 const FIELDS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
 
@@ -74,13 +72,13 @@ export function ListBesidePanel({
   const card = tile ? tileFit(full, tile.min, tile.gap).size : 0;
   // Two cards in a row where the window has them, one where it does not.
   const two = tile ? 2 * card + tile.gap : ROWS_FLOOR;
-  const floor = tile && full - GAP - SIDE_PANEL_WIDTH.min < Math.floor(two) ? card : two;
+  const floor = tile && full - GAP - ROOMY < Math.floor(two) ? card : two;
   const size = useSidePanelWidth({
     section,
     owner,
     hostWidth: full,
     reserve: Math.ceil(floor) + GAP,
-    usual: ({ min, max }) =>
+    usual: ({ max }) =>
       tile && full > 0
         ? panelWidthForColumns({
             full,
@@ -88,7 +86,7 @@ export function ListBesidePanel({
             tileGap: tile.gap,
             panelGap: GAP,
             initial: usual,
-            min,
+            min: Math.min(ROOMY, max),
             max
           })
         : usual

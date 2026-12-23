@@ -1,4 +1,4 @@
-import { useMemo, type CSSProperties, type RefObject } from 'react';
+import { useCallback, useLayoutEffect, useMemo, type CSSProperties, type RefObject } from 'react';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import {
   NO_PANEL,
@@ -8,6 +8,7 @@ import {
   type SidePanelSize
 } from '../../components/ui/useSidePanelWidth';
 import { useKeptEye } from '../../lib/kept-eye';
+import { moveFromPlaces, rememberPlaces } from '../../lib/layout-move';
 import { SIDE_PANEL } from '../../lib/side-panel-flag';
 import { panelWidthForColumns, tileFit, tilesIn } from '../../lib/tile-fit';
 import { useMediaQuery } from '../../lib/useMediaQuery';

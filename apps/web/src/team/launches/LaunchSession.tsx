@@ -723,7 +723,9 @@ export function LaunchSession({
       ) {
         event.preventDefault();
         // Pressed again while the edits are being saved: it is the last press that is followed.
-        exitTo.current = event.detail;
+        // A new launch taking its own address as it is saved is not a press.
+        if (!(exitInFlight.current && !detail && event.detail.replace))
+          exitTo.current = event.detail;
         if (!exitInFlight.current)
           setPendingExit(() => () => {
             const { path, replace, animate } = exitTo.current!;
