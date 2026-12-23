@@ -550,6 +550,56 @@ describe('the task editor saves itself', () => {
     );
   });
 
+  it('sends a scale that failed again with the next edit, and not over a version', async () => {
+    const scaled = task({ progressMax: 10, progressValue: 4 });
+    const updateTask = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('NETWORK_FAILED'))
+      .mockImplementation(async (_team: string, _id: string, patch: object) => ({
+        ...scaled,
+        ...patch,
+        updatedAt: '2026-09-05T12:00:00.000Z'
+      }));
+    const api = client({
+      updateTask,
+      getTask: vi.fn(async () => ({ task: scaled, attachments: [] }))
+    });
+    open(api, vi.fn(), scaled);
+    await screen.findByRole('heading', { name: 'Task details' });
+    fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowRight', code: 'ArrowRight' });
+    // Said out loud, with a way to send it again.
+    await screen.findByRole('button', { name: 'Try again' });
+    expect(updateTask.mock.calls[0]?.[2]).toEqual({ progressValue: 5, progressMax: 10 });
+
+    const title = document.querySelector('#team-task-title')!;
+    fireEvent.change(title, { target: { value: 'Named' } });
+    fireEvent.blur(title);
+    await waitFor(() => expect(updateTask).toHaveBeenCalledTimes(2));
+    expect(updateTask.mock.calls[1]?.[2]).toMatchObject({
+      title: 'Named',
+      progressValue: 5,
+      progressMax: 10
+    });
+  });
+
+  it('keeps every number set before the task was left, when the first write fails behind it', async () => {
+    const scaled = task({ progressMax: 10, progressValue: 4 });
+    let fail: (error: Error) => void = () => undefined;
+    const api = client({
+      getTask: vi.fn(async () => ({ task: scaled, attachments: [] })),
+      updateTask: vi.fn(() => new Promise<TeamTaskSummary>((_yes, no) => (fail = no)))
+    });
+    open(api, vi.fn(), scaled);
+    await screen.findByRole('heading', { name: 'Task details' });
+    fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowRight', code: 'ArrowRight' });
+    fireEvent.change(document.querySelector('#team-task-progress-max')!, {
+      target: { value: '100' }
+    });
+    cleanup();
+    await act(async () => fail(new Error('NETWORK_FAILED')));
+    expect(unsentTaskEdit(TASK_ID)?.patch).toEqual({ progressValue: 50, progressMax: 100 });
+  });
+
   /** A server that holds a teammate's name at 11:00 and refuses a write made over an older copy. */
   const changedByAPeer = () => {
     let held = task({ title: 'Theirs', updatedAt: '2026-09-05T11:00:00.000Z' });

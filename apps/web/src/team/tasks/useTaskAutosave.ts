@@ -87,7 +87,8 @@ export function useTaskAutosave({
   write: (patch: TeamTaskPatch) => Promise<TeamTaskSummary>;
   /** Re-read the task, to show what the other person put there. */
   read: () => Promise<TeamTaskSummary | null>;
-  onSaved: (task: TeamTaskSummary) => void;
+  /** With what was written, or without it when the newer task was taken instead. */
+  onSaved: (task: TeamTaskSummary, patch?: TeamTaskPatch) => void;
   /** Something was changed here, before any of it is on its way to the server. */
   onEdit?: () => void;
   /** The task was left, and this did not get to the server. */
@@ -146,7 +147,7 @@ export function useTaskAutosave({
         }
         refused.current = Object.keys(remaining).length ? remaining : null;
       }
-      savedRef.current(updated);
+      savedRef.current(updated, patch);
       retries.current = 0;
       if (!live.current) return;
       setState('saved');
