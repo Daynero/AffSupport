@@ -47,11 +47,8 @@ export function LandingViewerWelcome({
           onDropData={onDropData}
           title={t('landingGalleryDropTitle')}
           formats={t('landingGalleryDropFormats')}
-          secondaryAction={
-            canChooseFolder
-              ? { label: t('landingGalleryOpenFolder'), run: chooseFolder }
-              : undefined
-          }
+          spacious
+          chooseLabel={t('landingGalleryOpenFolder')}
           t={t}
         />
       </section>

@@ -1,25 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, FolderOpen, ListChecks, RefreshCw, UserPlus, Wallet } from 'lucide-react';
-import type {
-  SpaceAccess,
-  SpaceAccessInvitation,
-  TariffContactChannel
-} from '@video-compressor/shared';
+import type { SpaceAccess, TariffContactChannel } from '@video-compressor/shared';
 import { analytics } from '../../analytics/service';
-import { useToasts } from '../../components/toast';
 import { Alert, Button, Card, Link, RadioGroup } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { crossfadePart } from '../../lib/auto-crossfade';
 import { useI18n, type TranslationKey } from '../../i18n';
-import { teamErrorMessageFor } from '../errors';
+import { useInvitationAnswer, type InvitationAnswerClient } from '../lobby/invitation-answer';
 import { supportConfig } from '../../lib/support';
 import { ContactAdminButton } from './ContactAdminButton';
 import { PromoCodeRow } from './PromoCodeRow';
 import { FIRST_PERIOD_BONUS_DAYS } from './offer';
 import { TARIFF_PLANS } from '../../lib/tariff-plans';
 
-export interface SpaceShowcaseClient {
+export interface SpaceShowcaseClient extends InvitationAnswerClient {
   joinWaitlist: (plan: string | null, channel: TariffContactChannel | null) => Promise<boolean>;
-  acceptInvitation: (invitationId: string) => Promise<unknown>;
 }
 
 const FEATURES: ReadonlyArray<{ key: TranslationKey; icon: typeof FolderOpen }> = [
@@ -33,26 +28,26 @@ export function SpaceShowcase({
   access,
   email: _email,
   client,
-  onAccepted,
+  onAnswered,
   onPlanGranted
 }: {
   access: SpaceAccess;
   /** The signed-in address, used when the reply did not carry one. */
   email: string | null;
   client: SpaceShowcaseClient;
-  onAccepted: (teamId: string) => void;
+  /** An invitation left the list without a space opening: the caller re-reads access. */
+  onAnswered?: () => void;
   /** A code turned a plan on: the caller re-reads access, and this screen gives way. */
   onPlanGranted?: () => void;
 }) {
   const { t } = useI18n();
-  const { push } = useToasts();
   const showcase = access.showcase;
   const plans = showcase?.plans ?? [];
 
   const [plan, setPlan] = useState<string>(
     () => plans.find(item => item.code === 'solo')?.code ?? 'solo'
   );
-  const [accepting, setAccepting] = useState<string | null>(null);
+  const { busy, answer } = useInvitationAnswer(client);
 
   const viewed = useRef(false);
   useEffect(() => {
@@ -80,17 +75,19 @@ export function SpaceShowcase({
     void client.joinWaitlist(plan, channel).catch(() => undefined);
   };
 
-  const accept = async (invitation: SpaceAccessInvitation) => {
-    setAccepting(invitation.invitationId);
-    try {
-      await client.acceptInvitation(invitation.invitationId);
-      push({ tone: 'success', text: t('teamToastInvitationAccepted') });
-      onAccepted(invitation.teamId);
-    } catch (cause) {
-      push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
-    } finally {
-      setAccepting(null);
-    }
+  /** Gone from here at once; the access read that drops them for good is still on its way. */
+  const [answered, setAnswered] = useState<readonly string[]>([]);
+  const invitations = access.invitations.filter(item => !answered.includes(item.invitationId));
+  const page = useRef<HTMLElement>(null);
+  const respond = async (
+    { invitationId, teamId }: SpaceAccess['invitations'][number],
+    action: 'accept' | 'decline'
+  ) => {
+    const { entered, settled } = await answer({ id: invitationId, teamId }, action);
+    if (!settled || entered) return;
+    crossfadePart(page.current, { brief: true });
+    setAnswered(ids => [...ids, invitationId]);
+    onAnswered?.();
   };
 
   const planOptions = useMemo(
@@ -136,10 +133,14 @@ export function SpaceShowcase({
   );
 
   return (
-    <section className="tariff-page tariff-showcase" aria-labelledby="tariff-showcase-title">
-      {access.invitations.length > 0 && (
+    <section
+      ref={page}
+      className="tariff-page tariff-showcase"
+      aria-labelledby="tariff-showcase-title"
+    >
+      {invitations.length > 0 && (
         <div className="flex flex-col gap-3" aria-label={t('teamInvitationInbox')}>
-          {access.invitations.map(invitation =>
+          {invitations.map(invitation =>
             invitation.blocked ? (
               <Alert key={invitation.invitationId} color="neutral" title={invitation.teamName}>
                 {t('tariffInvitationBlocked', { space: invitation.teamName })}
@@ -152,13 +153,24 @@ export function SpaceShowcase({
                 icon={<UserPlus size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
                 title={t('tariffInvitationTitle', { space: invitation.teamName })}
                 aside={
-                  <Button
-                    color="primary"
-                    loading={accepting === invitation.invitationId}
-                    onClick={() => void accept(invitation)}
-                  >
-                    {t('teamInvitationAccept')}
-                  </Button>
+                  <div className="team-inline-actions">
+                    <Button
+                      color="primary"
+                      loading={busy?.id === invitation.invitationId && busy.action === 'accept'}
+                      disabled={busy?.id === invitation.invitationId}
+                      onClick={() => void respond(invitation, 'accept')}
+                    >
+                      {t('teamInvitationAccept')}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      loading={busy?.id === invitation.invitationId && busy.action === 'decline'}
+                      disabled={busy?.id === invitation.invitationId}
+                      onClick={() => void respond(invitation, 'decline')}
+                    >
+                      {t('teamInvitationDecline')}
+                    </Button>
+                  </div>
                 }
                 description={invitation.inviterName ?? undefined}
               />

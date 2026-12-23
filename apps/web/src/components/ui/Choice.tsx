@@ -4,6 +4,7 @@ import { Switch as HeroSwitch } from '@heroui/react/switch';
 import { ToggleButton } from '@heroui/react/toggle-button';
 import { ToggleButtonGroup } from '@heroui/react/toggle-button-group';
 import { useId, useRef, type ReactNode } from 'react';
+import { FOCUS_HINT } from '../../lib/overlayTips';
 import { heroSize, uiClasses, useNativeAttributes, type UiSize } from './types';
 
 /**
@@ -124,6 +125,8 @@ export interface SwitchProps {
   className?: string;
   name?: string;
   id?: string;
+  /** What the setting does: shown to a keyboard on focus, read out after the name. */
+  hint?: string;
   'aria-label'?: string;
   'aria-labelledby'?: string;
   'aria-describedby'?: string;
@@ -137,11 +140,14 @@ export function Switch({
   disabled,
   onChange,
   className,
+  hint,
   ...props
 }: SwitchProps) {
+  const hintId = useId();
   return (
     <HeroSwitch
       {...props}
+      {...(hint && { 'aria-describedby': hintId, [FOCUS_HINT]: hint })}
       isSelected={checked}
       defaultSelected={defaultChecked}
       isDisabled={disabled}
@@ -153,6 +159,11 @@ export function Switch({
           <HeroSwitch.Thumb className="ui-switch-thumb" />
         </HeroSwitch.Control>
         {label}
+        {hint && (
+          <span id={hintId} hidden>
+            {hint}
+          </span>
+        )}
       </HeroSwitch.Content>
     </HeroSwitch>
   );
@@ -238,6 +249,13 @@ export function SegmentedControl<T extends string>({
   );
 }
 
+/** Voice control finds a button by the word on it, so that word has to be in its name. */
+function spokenName(label: string, word?: string): string {
+  return !word || label.toLocaleLowerCase().includes(word.toLocaleLowerCase())
+    ? label
+    : `${word}: ${label}`;
+}
+
 export interface RadioOption<T extends string> {
   value: T;
   label: ReactNode;
@@ -245,6 +263,8 @@ export interface RadioOption<T extends string> {
   icon?: ReactNode;
   /** A short value drawn as text on the plate — `24`, `1080p`, `30–40`. */
   short?: ReactNode;
+  /** The word `short` draws, when it is not the label: the name starts with what is seen. */
+  word?: string;
   description?: ReactNode;
   title?: string;
   disabled?: boolean;
@@ -269,6 +289,8 @@ export interface RadioGroupProps<T extends string> {
   className?: string;
   /** Drawn under a picto group: what the current choice means, in words. */
   summary?: ReactNode;
+  /** Picto group: what the setting does, shown to a keyboard on focus and read out after the name. */
+  hint?: string;
 }
 
 export function RadioGroup<T extends string>({
@@ -280,7 +302,8 @@ export function RadioGroup<T extends string>({
   single = false,
   disabled = false,
   className,
-  summary
+  summary,
+  hint
 }: RadioGroupProps<T>) {
   const name = useId();
 
@@ -297,6 +320,7 @@ export function RadioGroup<T extends string>({
           }}
           isDisabled={disabled}
           aria-label={label}
+          {...(hint && { 'aria-describedby': `${name}-hint`, [FOCUS_HINT]: hint })}
           className={uiClasses('pictos', { states: { single, disabled }, className })}
         >
           {options.map(option => (
@@ -308,7 +332,7 @@ export function RadioGroup<T extends string>({
               /* The name is the label; the tip may say more than the name does.
                  They were the same field once, which made the longer hint the
                  control's accessible name. */
-              aria-label={String(option.label)}
+              aria-label={spokenName(String(option.label), option.word)}
               title={option.title ?? String(option.label)}
               className={[
                 option.value === value ? 'is-selected' : '',
@@ -322,6 +346,11 @@ export function RadioGroup<T extends string>({
             </TitledToggleButton>
           ))}
         </ToggleButtonGroup>
+        {hint && (
+          <span id={`${name}-hint`} hidden>
+            {hint}
+          </span>
+        )}
         {summary && <span className="ui-pictos-summary">{summary}</span>}
       </>
     );

@@ -60,7 +60,7 @@ const account = {
   id: 'account',
   teamId: 'live-finance',
   name: 'Account',
-  twoFactorSeed: null,
+  hasTwoFactor: false,
   agents: [agent],
   createdAt: '2026-10-01',
   updatedAt: '2026-10-01'

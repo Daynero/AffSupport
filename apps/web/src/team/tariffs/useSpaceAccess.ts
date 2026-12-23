@@ -32,8 +32,8 @@ export interface SpaceAccessClient {
 export interface SpaceAccessState {
   access: SpaceAccess | null;
   status: 'idle' | 'loading' | 'ready';
-  /** Ask again now. */
-  recheck: () => void;
+  /** Ask again now, and never be content with an answer to an earlier question. */
+  recheck: () => Promise<void>;
 }
 
 export { fallbackSpaceAccess };
@@ -95,9 +95,13 @@ export function useSpaceAccess({
     return run;
   }, []);
 
-  const recheck = useCallback(() => {
+  const recheck = useCallback(async () => {
     if (!enabled) return;
-    void load();
+    if (!inFlight.current) return load();
+    // The question on its way was asked before the change this one is about.
+    invalidated.current = true;
+    await inFlight.current;
+    await inFlight.current;
   }, [enabled, load]);
 
   useEffect(() => {

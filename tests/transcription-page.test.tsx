@@ -463,7 +463,7 @@ describe('losing and recovering the link (032)', () => {
     await screen.findByRole('checkbox', { name: 'Вибрати все' });
     expect(api.request).toHaveBeenCalledTimes(1);
     const zone = () =>
-      screen.getByRole('button', { name: 'Перетягніть аудіо чи відео сюди або виберіть файли' });
+      screen.getByRole('button', { name: /^Додати ще\. Перетягніть аудіо чи відео сюди/ });
     expect(zone().getAttribute('aria-disabled')).toBe('false');
 
     agent.connection = 'disconnected';

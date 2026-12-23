@@ -53,7 +53,6 @@ import { navigateTo } from '../../lib/navigation';
 import { useRestitchDelivery } from '../restitch/useRestitchDelivery';
 import { RestitchDeliveryNotices } from '../restitch/RestitchDeliveryNotices';
 import { TaskProgressScale } from './TaskProgressScale';
-import { useCoalescedWrite } from './useCoalescedWrite';
 import { useTaskAutosave } from './useTaskAutosave';
 import {
   dropUnsentTaskEdit,
@@ -213,6 +212,10 @@ function canDrop(event: { dataTransfer: DataTransfer | null }): boolean {
   return Boolean(event.dataTransfer && Array.from(event.dataTransfer.types).includes('Files'));
 }
 
+/** What a write carries together with the version it was typed over; the scale goes without one. */
+const GUARDED_FIELDS = ['title', 'note', 'status', 'assigneeId', 'dateOn'] as const;
+const isGuarded = (patch: TeamTaskPatch) => GUARDED_FIELDS.some(field => field in patch);
+
 function draftAttachment(
   taskId: string,
   material: TaskAttachmentCandidate,
@@ -359,6 +362,16 @@ export function TaskEditor({
   const taskRef = useRef(task);
   taskRef.current = task;
   const confirmedTask = useRef(initialTask);
+  /**
+   * Every field writes itself (024).
+   *
+   * The version the write expects is the newest one this editor has seen, held
+   * in a ref rather than read from state: two changes a keystroke apart would
+   * otherwise both quote the version before the first, and the second would be
+   * refused as a conflict with the reader's own edit.
+   */
+  const versionRef = useRef(task.updatedAt);
+  versionRef.current = task.updatedAt;
   const pendingConflictChoice = useRef<ReturnType<typeof taskAttempt> | null>(null);
   useEffect(
     () => () => {
@@ -450,14 +463,10 @@ export function TaskEditor({
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   /**
-   * What went wrong last, if anything: reading the task, or writing it.
-   *
-   * One boolean said "could not save your last changes" for both, so a failed
-   * *read* — a re-read while a big upload was using the connection, say —
-   * accused the person of losing edits they had not made. The upload itself
-   * reports through its own tile and toast.
+   * Reading the task failed. A failed write is the autosave's to say, and an upload reports
+   * through its own tile and toast.
    */
-  const [error, setError] = useState<'read' | 'write' | null>(null);
+  const [error, setError] = useState<'read' | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [editorMenuOpen, setEditorMenuOpen] = useState(false);
   const editorMenuTrigger = useRef<HTMLButtonElement>(null);
@@ -565,6 +574,26 @@ export function TaskEditor({
     );
   };
 
+  /*
+   * A newer copy of the task, from wherever it came. The version and the fields move together: the
+   * version alone let a sentence typed over the old words go over a teammate's as if it had seen
+   * them. So what is untouched takes the new words, and where something is typed and somebody else
+   * wrote meanwhile the version stays, for the server to refuse and the person to choose.
+   */
+  const receive = (next: TeamTaskSummary, previous = confirmedTask.current): string => {
+    const typed = GUARDED_FIELDS.some(field => {
+      const here = draft.current[field] ?? '';
+      return here !== (previous[field] ?? '') && here !== (next[field] ?? '');
+    });
+    const moved =
+      versionRef.current !== previous.updatedAt ||
+      GUARDED_FIELDS.some(field => (next[field] ?? '') !== (previous[field] ?? ''));
+    if (!typed || !moved) versionRef.current = next.updatedAt;
+    hydrateTask(next, previous);
+    confirmedTask.current = next;
+    return versionRef.current;
+  };
+
   useEffect(() => {
     const previous = confirmedTask.current;
     if (
@@ -578,13 +607,8 @@ export function TaskEditor({
       taskFlowFor(initialTask)
     );
     receipt.accepted();
-    hydrateTask(initialTask, previous);
     setRefreshReceipt(receipt);
-    confirmedTask.current = initialTask;
-    setTask(current => ({
-      ...initialTask,
-      updatedAt: dirty ? current.updatedAt : initialTask.updatedAt
-    }));
+    setTask({ ...initialTask, updatedAt: receive(initialTask) });
   }, [initialTask]);
 
   const load = useCallback(
@@ -609,10 +633,10 @@ export function TaskEditor({
           return;
         const previous = confirmedTask.current;
         const dirty = hasLocalEdits(previous);
-        confirmedTask.current = value.task;
+        const updatedAt = receive(value.task);
         setTask(current => ({
           ...value.task,
-          updatedAt: dirty ? current.updatedAt : value.task.updatedAt,
+          updatedAt,
           agents:
             relations.agents === relationRevision.current.agents
               ? value.task.agents
@@ -628,7 +652,6 @@ export function TaskEditor({
             taskFlowFor(value.task)
           );
           receipt.accepted();
-          hydrateTask(value.task, previous);
           setRefreshReceipt(receipt);
         }
         if (resetAttachmentDraft) {
@@ -1149,35 +1172,6 @@ export function TaskEditor({
     });
   };
 
-  const updateProgressMax = (raw: string) => {
-    setProgressMaxInput(raw);
-    if (!/^\d+$/u.test(raw)) return;
-    const normalized = Math.min(TASK_PROGRESS_MAX, Math.max(1, Number(raw)));
-    /*
-     * The value moves with the scale rather than being cut down to fit it: 90
-     * of 100 becomes 9 of 10, which is the same progress said in a different
-     * unit. Clamping instead reported the task as finished — 10 of 10 — for
-     * the sake of a change that was about the unit, not the work.
-     */
-    setProgressValue(current => {
-      const previous = Math.max(1, progressMax);
-      const scaled = Math.round((current / previous) * normalized);
-      return Math.min(normalized, Math.max(0, scaled));
-    });
-    setProgressMax(normalized);
-    if (String(normalized) !== raw) setProgressMaxInput(String(normalized));
-  };
-
-  /**
-   * Every field writes itself (024).
-   *
-   * The version the write expects is the newest one this editor has seen, held
-   * in a ref rather than read from state: two changes a keystroke apart would
-   * otherwise both quote the version before the first, and the second would be
-   * refused as a conflict with the reader's own edit.
-   */
-  const versionRef = useRef(task.updatedAt);
-  versionRef.current = task.updatedAt;
   /* Restored text over a field somebody else has since changed quotes the version it was typed
      over, so the server refuses it and the two are put side by side. */
   const restoredOver = useRef(
@@ -1187,6 +1181,22 @@ export function TaskEditor({
   /* What the last write was made over. A read that lands behind a refused write must not pass
      for the version the text was typed over, or the text would go over somebody else's. */
   const sentOver = useRef<Pick<UnsentTaskEdit, 'base' | 'behind'>>(unsent ?? { base: initialTask });
+
+  const keepLost = (patch: TeamTaskPatch) => {
+    const { base, behind } = sentOver.current;
+    keepUnsentTaskEdit({ base, behind, patch });
+    push({
+      tone: 'error',
+      sticky: true,
+      text: t('teamTaskSaveLost', { name: patch.title ?? base.title }),
+      action: onReopen && { label: t('teamTaskOpenCreated'), run: onReopen }
+    });
+  };
+
+  /* A number still being typed when the task is left goes first, into the queue the autosave
+     empties behind it: its own effect, declared below, is undone after this one. */
+  const leave = useRef<() => void>(() => undefined);
+  useEffect(() => () => leave.current(), []);
 
   const autosave = useTaskAutosave({
     write: async patch => {
@@ -1198,10 +1208,15 @@ export function TaskEditor({
           behind: known.updatedAt !== updatedAt
         };
       }
-      const response = await client.updateTask(teamId, task.id, {
-        ...patch,
-        expectedUpdatedAt: restoredOver.current ?? versionRef.current
-      });
+      // The scale alone is not held to a version: one field, last writer wins — a slider is not
+      // something two people argue over. In the queue with the rest, it is retried and never lost.
+      const expectedUpdatedAt =
+        restoredOver.current ?? (isGuarded(patch) ? versionRef.current : undefined);
+      const response = await client.updateTask(
+        teamId,
+        task.id,
+        expectedUpdatedAt ? { ...patch, expectedUpdatedAt } : patch
+      );
       restoredOver.current = null;
       trackTaskWrite(patch, response);
       // The update RPC returns only the physical row. Keep derived relations
@@ -1219,17 +1234,19 @@ export function TaskEditor({
       return value?.task ?? null;
     },
     onEdit,
-    onLost: patch => {
-      const { base, behind } = sentOver.current;
-      keepUnsentTaskEdit({ base, behind, patch });
-      push({
-        tone: 'error',
-        sticky: true,
-        text: t('teamTaskSaveLost', { name: patch.title ?? base.title }),
-        action: onReopen && { label: t('teamTaskOpenCreated'), run: onReopen }
-      });
-    },
-    onSaved: updated => {
+    onLost: keepLost,
+    onSaved: (updated, patch) => {
+      const known = confirmedTask.current;
+      if (patch && !isGuarded(patch)) {
+        if (compareTaskVersions(updated.updatedAt, known.updatedAt) >= 0) {
+          // The scale may have been moved again since, and stays where it is.
+          const { progressValue, progressMax } = updated;
+          const updatedAt = receive(updated, { ...known, progressValue, progressMax });
+          setTask({ ...updated, updatedAt });
+        }
+        onChanged(updated);
+        return;
+      }
       versionRef.current = updated.updatedAt;
       if (pendingConflictChoice.current) {
         setRefreshReceipt(pendingConflictChoice.current);
@@ -1263,16 +1280,11 @@ export function TaskEditor({
   }, [autosave.state, autosave.conflict]);
 
   const takeServerVersion = () => {
+    const reviewed = autosave.conflict;
+    if (!reviewed) return;
     pendingConflictChoice.current?.finish('cancelled');
     pendingConflictChoice.current = null;
     restoredOver.current = null;
-    const reviewed = autosave.conflict;
-    if (!reviewed) {
-      // A failed read cannot supply a version to accept. Cancel preserves RAM edits.
-      autosave.takeNewer();
-      setError('read');
-      return;
-    }
     const observed = confirmedTask.current;
     const newer =
       observed.id === reviewed.id &&
@@ -1308,29 +1320,25 @@ export function TaskEditor({
   };
 
   /*
-   * Progress is saved the moment it is let go, like the status. It carries the
-   * scale it was set on, and is not held to the copy's `updatedAt`: one field,
-   * last writer wins — a slider is not something two people argue over.
+   * The scale is changed once, when its number is finished (Enter, leaving the field, leaving the
+   * task): read digit by digit, 4 of 10 on the way to 100 went through 1 and came out as 100 of 100.
+   *
+   * The value moves with the scale rather than being cut down to fit it: 90 of 100 becomes 9 of
+   * 10, which is the same progress said in a different unit. Clamping instead reported the task as
+   * finished — 10 of 10 — for the sake of a change that was about the unit, not the work.
    */
-  const progressWriter = useCoalescedWrite<{ progressValue: number; progressMax: number }>({
-    write: async value => {
-      const response = await client.updateTask(teamId, task.id, value);
-      confirmedTask.current = response;
-      setTask(current => ({
-        ...response,
-        attachmentCount: current.attachmentCount,
-        agents: current.agents,
-        labels: current.labels
-      }));
-      onChanged({
-        ...response,
-        attachmentCount,
-        agents: taskRef.current.agents,
-        labels: taskRef.current.labels
-      });
-    },
-    onError: () => setError('write')
-  });
+  const commitProgressMax = () => {
+    const next = /^\d+$/u.test(progressMaxInput)
+      ? Math.min(TASK_PROGRESS_MAX, Math.max(1, Number(progressMaxInput)))
+      : progressMax;
+    setProgressMaxInput(String(next));
+    if (!canEdit || next === progressMax) return;
+    const value = Math.min(next, Math.round((progressValue / Math.max(1, progressMax)) * next));
+    setProgressMax(next);
+    setProgressValue(value);
+    autosave.save({ progressValue: value, progressMax: next });
+  };
+  leave.current = commitProgressMax;
 
   const saveStatus = (next: TeamTaskSummary['status']) => {
     if (!canEdit || next === status) return;
@@ -1645,9 +1653,7 @@ export function TaskEditor({
               label={t('teamTaskProgressScale')}
               onChange={setProgressValue}
               onCommit={next => {
-                if (!canEdit) return;
-                onEdit?.();
-                progressWriter.send({ progressValue: next, progressMax });
+                if (canEdit) autosave.save({ progressValue: next, progressMax });
               }}
             />
             {/* Keep the name and its value at the end of the scale: the bar and
@@ -1670,9 +1676,13 @@ export function TaskEditor({
                   max={TASK_PROGRESS_MAX}
                   value={progressMaxInput}
                   disabled={!canEdit}
-                  onChange={event => updateProgressMax(event.target.value)}
-                  onBlur={() => {
-                    if (!/^\d+$/u.test(progressMaxInput)) setProgressMaxInput(String(progressMax));
+                  onChange={event => {
+                    onEdit?.();
+                    setProgressMaxInput(event.target.value);
+                  }}
+                  onBlur={commitProgressMax}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter') commitProgressMax();
                   }}
                 />
               </span>
@@ -1706,8 +1716,9 @@ export function TaskEditor({
           </div>
           {error && (
             <ErrorState
-              message={t(error === 'read' ? 'teamTaskReadFailed' : 'teamTaskSaveFailed')}
-              onRetry={error === 'read' ? () => void load({ hydrate: true }) : undefined}
+              message={t('teamTaskReadFailed')}
+              onRetry={() => void load({ hydrate: true })}
+              retryLabel={t('teamTaskRetrySave')}
             />
           )}
         </form>
@@ -2002,19 +2013,30 @@ export function TaskEditor({
       )}
       {/* The one thing still worth a dialog: somebody else changed this task
           while you were changing it. Not a snap-back — the words you typed are
-          still here, and you choose which version stands. */}
+          still here, and you choose which version stands. It opens under somebody's typing, so
+          no stray key answers it: the focus is on its name, and Escape leaves the task with the
+          words kept. */}
       {autosave.state === 'conflict' && (
         <Modal
           nested
           labelledBy="team-task-conflict-title"
-          onClose={takeServerVersion}
-          closeLabel={t('teamCancel')}
+          onClose={requestClose}
+          closeOnBackdrop={false}
+          initialFocus="#team-task-conflict-title"
           size="sm"
         >
           <div className="team-task-conflict">
-            <h2 id="team-task-conflict-title">{t('teamTaskConflictTitle')}</h2>
+            <h2 id="team-task-conflict-title" tabIndex={-1}>
+              {t('teamTaskConflictTitle')}
+            </h2>
             <p>{t('teamTaskConflictDescription')}</p>
-            {!autosave.conflict && <p role="alert">{t('teamTaskReadFailed')}</p>}
+            {autosave.unread && (
+              <ErrorState
+                message={t('teamTaskReadFailed')}
+                onRetry={() => void autosave.review()}
+                retryLabel={t('teamTaskRetrySave')}
+              />
+            )}
             {autosave.conflict && (
               <p className="team-task-conflict-newer">
                 <strong>{autosave.conflict.title}</strong>

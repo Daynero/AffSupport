@@ -39,7 +39,6 @@ import { useAgentEventStream } from '../api/useAgentEventStream';
 import { DropZone } from '../components/DropZone';
 import { ReconnectAction } from '../components/ReconnectAction';
 import { useToolStateRead } from '../lib/use-tool-state-read';
-import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { compactPath, formatSize } from '../format';
 import { landingCountKey, useI18n, type Translate } from '../i18n';
 import { usePageEntrance } from '../lib/navigation';
@@ -47,7 +46,8 @@ import { analytics } from '../analytics/service';
 import { analyticsRunId, toolJobActivityEvents } from '../analytics/tools';
 import { landingFailureError, trackToolError, type ToolErrorStage } from '../analytics/errors';
 import { LandingJobCard, landingErrorKey, landingJobProgress } from './LandingJobCard';
-import { Alert, HelpTip, RadioGroup, Spinner, Switch } from '../components/ui/index';
+import { PictoWord } from '../components/ImageEmbeddingSection';
+import { Alert, RadioGroup, Spinner, Switch } from '../components/ui/index';
 
 interface ToastMessage {
   id: number;
@@ -706,9 +706,6 @@ export function LandingSettingsPanel({
 }) {
   const [open, toggleOpen] = useSettingsOpen('landing', empty);
 
-  const mediaName = (on: boolean, quality: 'optimal' | 'high') =>
-    !on ? t('landingMediaOff') : quality === 'high' ? t('highQuality') : t('optimal');
-
   /* The number behind the word, as the compressor prints "Optimal · 30 FPS · CRF 26 · 720p".
      "Optimal" on its own says which of two buttons is pressed and nothing about what it does;
      the dial is the whole answer, and it is the first thing anyone asks. */
@@ -717,6 +714,10 @@ export function LandingSettingsPanel({
     high: `WebP ${IMAGE_QUALITY.high}`
   };
   const videoDial = { optimal: `CRF ${DEFAULT_CRF}`, high: `CRF ${LANDING_HIGH_QUALITY_CRF}` };
+  const mediaName = (on: boolean, quality: 'optimal' | 'high', dial: typeof imageDial) =>
+    on
+      ? `${quality === 'high' ? t('highQuality') : t('optimal')} · ${dial[quality]}`
+      : t('landingMediaOff');
 
   return (
     <section
@@ -736,11 +737,11 @@ export function LandingSettingsPanel({
           <>
             <span>
               <span className="settings-summary-key">{t('landingSettingsSummaryImages')}</span>
-              {mediaName(settings.optimizeImages, settings.imageQuality)}
+              {mediaName(settings.optimizeImages, settings.imageQuality, imageDial)}
             </span>
             <span>
               <span className="settings-summary-key">{t('landingSettingsSummaryVideos')}</span>
-              {mediaName(settings.optimizeVideos, settings.videoQuality)}
+              {mediaName(settings.optimizeVideos, settings.videoQuality, videoDial)}
             </span>
             <span>
               {settings.outputMode === 'next-to-originals'
@@ -760,7 +761,7 @@ export function LandingSettingsPanel({
             Off, optimal, high — one row of pictos per kind of media rather than a switch
             beside a choice. The two questions a person has about images are "are you touching
             them?" and "how hard?", and answering both in one row is the shape the compressor
-            gives its own mode, down to the grey line that spells the answer out underneath.
+            gives its own mode. The figure behind the word stands in the panel's header.
 
             The same three glyphs in both rows, deliberately: a sparkle means optimal here for
             the same reason it means optimal in the compressor, and an icon that changed its
@@ -773,7 +774,6 @@ export function LandingSettingsPanel({
             offHint={t('landingImagesOffHint')}
             optimalHint={t('landingImageOptimalHint')}
             highHint={t('landingImageHighHint')}
-            dial={imageDial}
             onChange={choice =>
               update(
                 choice === 'off'
@@ -790,7 +790,6 @@ export function LandingSettingsPanel({
             offHint={t('landingVideosOffHint')}
             optimalHint={t('landingVideoOptimalHint')}
             highHint={t('landingVideoHighHint')}
-            dial={videoDial}
             onChange={choice =>
               update(
                 choice === 'off'
@@ -805,7 +804,7 @@ export function LandingSettingsPanel({
               landing used to go beside its original or into Downloads depending on how it had
               arrived, and nothing said which. */}
           <div className="field-group landing-settings-field">
-            <LandingFieldLabel label={t('saveResults')} tooltip={t('saveTooltip')} />
+            <LandingFieldLabel label={t('saveResults')} />
             <RadioGroup
               className="fit-mode-pictos"
               variant="pictos"
@@ -823,20 +822,17 @@ export function LandingSettingsPanel({
                 {
                   value: 'next-to-originals',
                   label: t('nextToOriginals'),
-                  icon: <Files size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  word: t('nextToOriginalsWord'),
+                  short: <PictoWord icon={Files} word={t('nextToOriginalsWord')} />
                 },
                 {
                   value: 'chosen-folder',
                   label: t('chooseFolder'),
-                  icon: <FolderOpen size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  word: t('chooseFolderWord'),
+                  short: <PictoWord icon={FolderOpen} word={t('chooseFolderWord')} />
                 }
               ]}
             />
-            <span className="optimal-summary output-mode-summary">
-              {settings.outputMode === 'next-to-originals'
-                ? t('nextToOriginals')
-                : t('chooseFolder')}
-            </span>
             {settings.outputMode === 'chosen-folder' && (
               <span
                 className="selected-folder"
@@ -899,10 +895,10 @@ function LandingSwitch({
         className="feature-switch"
         checked={checked}
         disabled={disabled}
-        label={<strong>{label}</strong>}
+        hint={hint}
+        label={<strong title={hint}>{label}</strong>}
         onChange={onChange}
       />
-      <HelpTip label={hint}>{hint}</HelpTip>
     </div>
   );
 }
@@ -915,7 +911,6 @@ function LandingMediaField({
   offHint,
   optimalHint,
   highHint,
-  dial,
   onChange,
   t
 }: {
@@ -925,25 +920,18 @@ function LandingMediaField({
   offHint: string;
   optimalHint: string;
   highHint: string;
-  /** The figure each mode actually asks the encoder for, printed beside its name. */
-  dial: { optimal: string; high: string };
   onChange: (value: 'off' | 'optimal' | 'high') => void;
   t: Translate;
 }) {
   const hint = value === 'off' ? offHint : value === 'high' ? highHint : optimalHint;
-  const name =
-    value === 'off'
-      ? t('landingMediaOff')
-      : value === 'high'
-        ? `${t('highQuality')} · ${dial.high}`
-        : `${t('optimal')} · ${dial.optimal}`;
   return (
     <div className="field-group landing-settings-field">
-      <LandingFieldLabel label={label} tooltip={hint} />
+      <LandingFieldLabel label={label} hint={hint} />
       <RadioGroup
         className="fit-mode-pictos"
         variant="pictos"
         label={label}
+        hint={hint}
         value={value}
         disabled={disabled}
         onChange={onChange}
@@ -952,33 +940,33 @@ function LandingMediaField({
             value: 'off',
             label: `${label}: ${t('landingMediaOff')}`,
             title: offHint,
-            icon: <Ban size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            word: t('landingMediaOff'),
+            short: <PictoWord icon={Ban} word={t('landingMediaOff')} />
           },
           {
             value: 'optimal',
             label: `${label}: ${t('optimal')}`,
             title: optimalHint,
-            icon: <Sparkles size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            word: t('optimal'),
+            short: <PictoWord icon={Sparkles} word={t('optimal')} />
           },
           {
             value: 'high',
             label: `${label}: ${t('highQuality')}`,
             title: highHint,
-            icon: <Crown size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            word: t('highQuality'),
+            short: <PictoWord icon={Crown} word={t('highQuality')} />
           }
         ]}
       />
-      {/* Three pictos say nothing on their own, so the answer is spelled out under them. */}
-      <span className="optimal-summary">{name}</span>
     </div>
   );
 }
 
-function LandingFieldLabel({ label, tooltip }: { label: string; tooltip: string }) {
+function LandingFieldLabel({ label, hint }: { label: string; hint?: string }) {
   return (
     <div className="field-label">
-      <span>{label}</span>
-      <HelpTip label={tooltip}>{tooltip}</HelpTip>
+      <span title={hint}>{label}</span>
     </div>
   );
 }

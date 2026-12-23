@@ -712,10 +712,10 @@ a {
 .settings-summary + .settings-chevron {
   margin-left: var(--space-4);
 }
-/* On a phone the summary is its own line under the title (070, phase 6): beside
-   it, three values stacked into a column of six short lines and pushed the
-   title onto two. Every tool with a settings strip shares this header. */
-@media (max-width: 640px) {
+/* In a narrow panel — a phone (070, phase 6), the card of an empty page — the summary is its
+   own line under the title: beside it, three values stacked into a column of short lines and
+   ran over the title. Every tool with a settings strip shares this header. */
+@container tool-settings (max-width: 45rem) {
   .settings-collapse-row {
     flex-wrap: wrap;
   }
@@ -1381,29 +1381,19 @@ input.is-invalid {
   justify-content: center;
   gap: var(--space-3);
   padding: var(--space-4);
-  /* A drop target, not a button: a deep orange-tinted field behind an orange
-     dashed outline, white type and an orange glyph. */
-  border: 2px dashed var(--honey-500);
+  /* A calm field behind a thin neutral dash: gold is the button's, and the window's once a
+     file is held over it (page-drop.css). */
+  border: 1px dashed var(--color-border-strong);
   box-shadow: none;
   border-radius: var(--radius-lg);
   color: var(--color-text);
-  background: color-mix(in oklab, var(--honey-800) 40%, var(--color-surface));
+  background: var(--color-surface);
   cursor: pointer;
 }
 
 .drop-zone:hover:not(.is-disabled) {
-  /* Hover deepens the field and brightens the dashed outline. */
-  border-color: var(--honey-400);
-  color: var(--honey-400);
-  background: color-mix(in oklab, var(--honey-700) 55%, var(--color-surface));
-}
-.drop-zone:hover:not(.is-disabled) .drop-icon,
-.drop-zone:hover:not(.is-disabled) strong,
-.drop-zone:hover:not(.is-disabled)
-  span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner):not(.drop-zone-actions *) {
-  /* Fully opaque, fully saturated honey — no wash on the type itself. */
-  color: var(--honey-400);
-  opacity: 1;
+  border-color: var(--color-text-muted);
+  background: var(--color-surface-muted);
 }
 .drop-zone .drop-icon,
 .drop-zone strong,
@@ -5585,13 +5575,18 @@ input.is-invalid {
   display: grid;
   gap: var(--space-2);
   justify-items: start;
-  margin-top: var(--space-3);
+  margin-top: calc(var(--space-3) * 2);
   border-radius: var(--radius-lg);
   background: var(--color-accent-softer);
   padding: var(--space-4);
 }
-.team-invitation-link p {
-  margin: 0;
+/* Folded away it takes no room: the section's own gap before it is given back, and is part of
+   what opens. */
+.team-invitation-link-fold {
+  margin-top: calc(var(--space-3) * -1);
+}
+.team-invitation-link-email {
+  overflow-wrap: anywhere;
   color: var(--color-text-muted);
   /* The same step as the form's own hints right above it. */
   font-size: var(--text-caption);
@@ -10037,10 +10032,9 @@ input[type='number'] {
 .custom-settings .start-duration-row {
   flex-wrap: nowrap;
 }
-/* Big drag-and-drop glyph in the intake zone, Soty orange. */
 .drop-zone .drop-icon {
   display: inline-flex;
-  color: var(--honey-500);
+  color: var(--color-text-muted);
 }
 
 /* Resting state on the dark field: white heading, muted format list. */
