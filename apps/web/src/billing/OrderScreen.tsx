@@ -186,7 +186,11 @@ export function OrderScreen({
     order.kind === 'cells'
       ? counted(language, 'cell', order.cells)
       : order.kind === 'adjust'
-        ? addedText(language, order)
+        ? addedText(language, {
+            buyers: order.buyers - (current?.buyers ?? 0),
+            helpers: order.helpers - (current?.helpers ?? 0),
+            storageGb: order.storageGb - (current?.storageGb ?? 0)
+          })
         : termsText(language, order);
   const spaceName = space
     ? (overview.spaces.find(item => item.id === space)?.name ?? '')

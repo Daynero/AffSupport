@@ -7,7 +7,7 @@ import type { BillingPeriod, BillingTerms } from '@video-compressor/shared';
 
 export type BillingOrder =
   | ({ kind: 'plan'; period: BillingPeriod } & BillingTerms)
-  /** People and storage added to a plan that runs. */
+  /** What a plan that runs will have, not what is added: bought twice, it adds nothing twice. */
   | { kind: 'adjust'; buyers: number; helpers: number; storageGb: number }
   | { kind: 'cells'; cells: number };
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { billingRoute, parseBillingRoute, type BillingRoute } from '../apps/web/src/billing/route';
 import { bonusPart } from '../apps/web/src/billing/OrderScreen';
-import { graceDays } from '../apps/web/src/billing/SpaceScreen';
+import { additions, graceDays } from '../apps/web/src/billing/SpaceScreen';
 import { counted, money, storageText } from '../apps/web/src/billing/format';
 
 const SPACE = '11111111-1111-4111-8111-111111111111';
@@ -60,6 +60,11 @@ describe('billing numbers', () => {
     expect(bonusPart(5000, 9000, 1000)).toBe(5000);
     expect(bonusPart(5000, 4500, 1000)).toBe(4000);
     expect(bonusPart(1050, 1000, 1000)).toBe(0);
+  });
+  it('asks for what the plan will have, not for what is added', () => {
+    const offers = additions({ buyers: 3, helpers: 2, storageGb: 50 });
+    expect(offers[0]!.order).toEqual({ kind: 'adjust', buyers: 4, helpers: 2, storageGb: 50 });
+    expect(offers[2]!.order).toEqual({ kind: 'adjust', buyers: 3, helpers: 2, storageGb: 60 });
   });
   it('counts the open days after a plan', () => {
     const at = (day: string) => new Date(`${day}T10:00:00Z`);

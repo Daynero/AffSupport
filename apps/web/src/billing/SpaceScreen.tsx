@@ -13,7 +13,15 @@ import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { Alert, Badge, Button, Card, Skeleton, type UiColor } from '../components/ui/index';
 import { useI18n, type TranslationKey } from '../i18n';
 import { formatTariffDay } from '../team/tariffs/format';
-import { counted, invoiceText, money, planTitle, storageText, termsText } from './format';
+import {
+  addedText,
+  counted,
+  invoiceText,
+  money,
+  planTitle,
+  storageText,
+  termsText
+} from './format';
 import { Row } from './OrderScreen';
 import type { BillingOrder, BillingRoute } from './route';
 
@@ -196,7 +204,13 @@ export function SpaceScreen({
       </Card>
       {plan.active && known?.addons && (
         <div className="billing-add">
-          <AddToPlan key={plan.endsOn} client={client} space={id} plan={plan} onGo={onGo} />
+          <AddToPlan
+            key={JSON.stringify(plan)}
+            client={client}
+            space={id}
+            plan={plan}
+            onGo={onGo}
+          />
           <Card as="section">
             <h2 className="billing-subtitle">{t('billingAddCells')}</h2>
             <dl className="billing-rows">
@@ -222,6 +236,24 @@ export function SpaceScreen({
   );
 }
 
+/** What can be added, each as the whole the plan will have: that is what the server is asked for. */
+export function additions(plan: Pick<BillingSubscription, 'buyers' | 'helpers' | 'storageGb'>) {
+  const none = { buyers: 0, helpers: 0, storageGb: 0 };
+  return [
+    { ...none, buyers: 1 },
+    { ...none, helpers: 1 },
+    ...STORAGE_PACKS.map(storageGb => ({ ...none, storageGb }))
+  ].map(name => ({
+    name,
+    order: {
+      kind: 'adjust' as const,
+      buyers: plan.buyers + name.buyers,
+      helpers: plan.helpers + name.helpers,
+      storageGb: plan.storageGb + name.storageGb
+    }
+  }));
+}
+
 /** What can be added to a plan that runs, at the server's price for the days left. */
 function AddToPlan({
   client,
@@ -236,18 +268,11 @@ function AddToPlan({
 }) {
   const { t, language } = useI18n();
   const [prices, setPrices] = useState<(number | null)[] | null>(null);
-  const [offers] = useState(() => {
-    const none = { kind: 'adjust' as const, buyers: 0, helpers: 0, storageGb: 0 };
-    return [
-      { ...none, buyers: 1 },
-      { ...none, helpers: 1 },
-      ...STORAGE_PACKS.map(storageGb => ({ ...none, storageGb }))
-    ];
-  });
+  const [offers] = useState(() => additions(plan));
   useEffect(() => {
     let active = true;
     void Promise.all(
-      offers.map(order =>
+      offers.map(({ order }) =>
         client.quote(space, order).then(
           reply => (reply.ok ? reply.amountCents : null),
           () => null
@@ -259,9 +284,9 @@ function AddToPlan({
     };
   }, [client, offers, space]);
   // What this plan does not sell more of is not a row.
-  const sold = offers.flatMap((order, index) => {
+  const sold = offers.flatMap((offer, index) => {
     const cents = prices?.[index] ?? null;
-    return cents === null ? [] : [{ order, cents }];
+    return cents === null ? [] : [{ ...offer, cents }];
   });
   if (prices && sold.length === 0) return null;
   return (
@@ -269,16 +294,8 @@ function AddToPlan({
       <h2 className="billing-subtitle">{t('billingAddMore')}</h2>
       {prices ? (
         <dl className="billing-rows content-appear">
-          {sold.map(({ order, cents }) => (
-            <Row
-              key={JSON.stringify(order)}
-              strong
-              name={
-                order.storageGb > 0
-                  ? `+${storageText(language, order.storageGb)}`
-                  : `+${counted(language, order.buyers ? 'buyer' : 'helper', 1)}`
-              }
-            >
+          {sold.map(({ order, name, cents }) => (
+            <Row key={JSON.stringify(order)} strong name={addedText(language, name)}>
               <Button
                 variant="outline"
                 color="neutral"

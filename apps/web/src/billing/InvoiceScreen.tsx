@@ -41,7 +41,10 @@ export const pollDelay = (waitedMs: number) =>
 const settled = (invoice: BillingInvoice) =>
   ['paid', 'refunded', 'canceled'].includes(invoice.status);
 
-/** What to order to buy the same again. */
+/**
+ * What to order to buy the same again. An addition's invoice says what was added, and an order what
+ * the plan will have, so that one is chosen again at the space's plan.
+ */
 export const sameOrder = (invoice: BillingInvoice): BillingOrder | null => {
   if (invoice.kind === 'cells')
     return invoice.cells ? { kind: 'cells', cells: invoice.cells } : null;
@@ -50,7 +53,7 @@ export const sameOrder = (invoice: BillingInvoice): BillingOrder | null => {
     helpers: invoice.helpers,
     storageGb: invoice.storageGb
   };
-  if (invoice.kind === 'adjust') return { kind: 'adjust', ...people };
+  if (invoice.kind === 'adjust') return null;
   return invoice.planCode
     ? {
         kind: 'plan',
