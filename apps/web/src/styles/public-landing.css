@@ -62,7 +62,6 @@
 .public-nav-links {
   grid-area: links;
   display: flex;
-  flex-wrap: wrap;
   gap: var(--space-1);
   justify-content: center;
 }
@@ -71,11 +70,12 @@
   display: inline-flex;
   align-items: center;
   min-height: var(--control-height-lg);
-  padding-inline: var(--space-3);
+  padding-inline: 14px;
   border-radius: var(--radius-md);
   color: var(--color-text-muted);
-  font-size: var(--text-body);
+  font-size: var(--text-label);
   font-weight: var(--weight-label);
+  white-space: nowrap;
 }
 
 .public-nav-link:hover,
@@ -498,9 +498,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3) var(--space-5);
-  width: min(100% - 2 * var(--app-header-padding-inline), var(--shell-width-narrow));
-  margin-inline: auto;
-  padding-block: var(--space-5) var(--space-6);
+  padding: var(--space-3) var(--space-6);
   border-top: 1px solid var(--color-border);
   color: var(--color-text-muted);
   font-size: var(--text-label);
@@ -509,23 +507,27 @@
 .public-foot nav {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
+  gap: 0 var(--space-5);
 }
 
 .public-foot a {
   display: inline-flex;
   align-items: center;
-  min-height: var(--control-height-lg);
-  color: var(--color-text);
+  min-height: var(--control-height-md);
+  color: inherit;
 }
 
 .public-foot a:hover {
-  color: var(--color-accent-text);
+  color: var(--color-text);
 }
 
 /* ---------- Narrow windows ---------- */
 
 @media (max-width: 1024px) {
+  .public-nav-link {
+    padding-inline: 10px;
+  }
+
   .public-plans,
   .public-addons {
     grid-template-columns: minmax(0, 1fr);
@@ -561,7 +563,9 @@
 
   .public-nav-links {
     justify-content: flex-start;
-    margin-inline: calc(var(--space-3) * -1);
+    margin-inline: -10px;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 
   .public-intro h1 {

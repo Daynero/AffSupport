@@ -1,5 +1,5 @@
 import { Film, Folder, Pen, Rocket, Table } from 'lucide-react';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentType } from 'react';
 import { useI18n } from '../i18n';
 import { internalLink } from '../lib/navigation';
 import { loginUrl } from '../lib/redirects';
@@ -8,7 +8,9 @@ import { homeWords } from './home-words';
 import type { SpaceSceneId } from './SpaceScenes';
 import { SwapTabs } from './SwapTabs';
 
-const SpaceScenes = lazy(() => import('./SpaceScenes').catch(orNothing));
+const SpaceScenes = lazy<ComponentType<{ id: SpaceSceneId }>>(() =>
+  import('./SpaceScenes').catch(orNothing)
+);
 
 /** How far below the window the block may be when its scenes start loading. */
 const NEAR = '700px 0px';

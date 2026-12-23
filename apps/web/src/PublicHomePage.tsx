@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState, type ComponentType } from 'react';
 import { uiClasses } from './components/ui/index';
 import { useI18n } from './i18n';
 import { internalLink } from './lib/navigation';
@@ -15,7 +15,14 @@ import { SwapTabs } from './start/SwapTabs';
 import { TOOL_LOOK, ToolCards } from './start/ToolCards';
 import './styles/start-page.lazy.css';
 
-const Showcase = lazy(() => import('./start/Showcase').catch(orNothing));
+const Showcase = lazy<ComponentType<{ tool: ShowTool }>>(() =>
+  import('./start/Showcase').catch(orNothing)
+);
+
+/** The tools' own backdrop, honeycomb over violet, so that the demo reads as the app. */
+const BACKDROP =
+  `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='83.14'%3E%3Cpath d='M24 0v13.86L48 27.7v27.72L24 69.28v13.86M24 13.86 0 27.7v27.72l24 13.86' fill='none' stroke='%23553f9c' stroke-opacity='.3'/%3E%3C/svg%3E"), ` +
+  'radial-gradient(1000px 600px at 70% 30%, #2b1d5c, #1d1440)';
 
 const SHOWN: readonly ShowTool[] = [
   'compressor',
@@ -88,10 +95,7 @@ export default function PublicHomePage() {
             </div>
           </div>
         </div>
-        <div
-          className="home-demo"
-          style={{ background: 'radial-gradient(1000px 600px at 70% 30%, #2b1d5c, #1d1440)' }}
-        >
+        <div className="home-demo" style={{ background: BACKDROP }}>
           <SwapTabs<ShowTool>
             label={words.demoTabs}
             value={tool}
