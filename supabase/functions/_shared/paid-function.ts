@@ -59,9 +59,17 @@ export function servePaidStep(options: {
       // maxRetries 0: every billed call is one recorded attempt, as for the assistant.
       const apiKey = Deno.env.get('ANTHROPIC_API_KEY') ?? '';
       const beta = Deno.env.get('SOTY_ENVIRONMENT') === 'beta';
+      const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
+      const caller = anonKey
+        ? createClient(url, anonKey, {
+            global: { headers: { authorization: `Bearer ${identity.jwt}` } },
+            auth: { persistSession: false, autoRefreshToken: false }
+          })
+        : null;
       const result = await options.run(body.value, {
         userId: identity.userId,
         serviceRpc: (service as unknown as RpcCapable).rpc.bind(service),
+        ...(caller ? { callerRpc: (caller as unknown as RpcCapable).rpc.bind(caller) } : {}),
         client: apiKey
           ? createClaudeClient(apiKey, { maxRetries: 0 })
           : beta

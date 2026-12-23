@@ -226,7 +226,7 @@ export function SidePanel({
   };
 
   const nameCard = (key: NameKey, title: string, label: string) => {
-    const cost = names[key] ? namePrice(state, key, names[key]) : null;
+    const cost = ai.offered && names[key] ? namePrice(state, key, names[key]) : null;
     const short = ai.missing(cost);
     const put = (value: string, plain: boolean, clear: () => void) =>
       onReplaceAll({ kind: 'entity', language, key, value }, leaveOut =>
@@ -272,7 +272,7 @@ export function SidePanel({
     );
   };
 
-  const analysis = isAnalyzed(state) ? null : analyzePrice(blocks);
+  const analysis = !ai.offered || isAnalyzed(state) ? null : analyzePrice(blocks);
   const analysisShort = ai.missing(analysis);
   const drawn = useMemo(
     () => view.media.filter(item => hasDrawnWords(state, item.id)),
@@ -283,7 +283,7 @@ export function SidePanel({
     <small className="landing-editor-note">{t('landingEditorAllPages', { count: pages })}</small>
   );
   const looking = run?.action === 'pictures';
-  const look = ai.picturesPrice;
+  const look = ai.offered ? ai.picturesPrice : null;
   const lookShort = ai.missing(look);
 
   return (

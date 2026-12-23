@@ -63,6 +63,7 @@ import { LandingSaver, type SaverCalls } from '../apps/web/src/landing-editor/sa
 import { loadLanguage } from '../apps/web/src/dictionaries';
 import { creditsCountKey, translate } from '../apps/web/src/i18n';
 import { navigateTo } from '../apps/web/src/lib/navigation';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
 
 const bold = { n: 1, tag: 'b', atom: false };
 const block = (id: string, source: string, marks: LandingBlock['marks'] = []): LandingBlock => ({
@@ -171,6 +172,9 @@ function open(state = analysed(), onReload = vi.fn(), view = projectView(state))
 
 const saves = () => mocks.save.mock.calls.map(call => call[1] as LandingSaveRequest);
 const undoButton = () => screen.getByRole('button', { name: word('landingEditorUndo') });
+
+// A person with a bought space, who is shown the AI steps and their price.
+beforeEach(() => primeCellsVisible(true));
 
 beforeEach(async () => {
   await loadLanguage('en');
@@ -1208,5 +1212,28 @@ describe('a landing of several pages', () => {
       now: 'Казкин',
       tail: ' удома'
     });
+  });
+});
+
+describe('without a bought space', () => {
+  beforeEach(() => primeCellsVisible(false));
+
+  it('offers no AI step and names no price, and keeps editing and export', () => {
+    open(emptyLandingState());
+    const named = (key: 'landingEditorAnalyze' | 'landingEditorTranslate') =>
+      screen.queryByRole('button', { name: new RegExp(word(key), 'u') });
+    expect(named('landingEditorAnalyze')).toBeNull();
+    expect(named('landingEditorTranslate')).toBeNull();
+    expect(screen.queryByText(new RegExp(word('landingEditorFindDrawnWords'), 'u'))).toBeNull();
+    expect(undoButton()).toBeTruthy();
+    expect(screen.getByRole('button', { name: word('landingEditorExport') })).toBeTruthy();
+  });
+
+  it('keeps a translation already made, with nothing new to buy', () => {
+    open();
+    expect(
+      screen.queryByRole('button', { name: new RegExp(word('landingEditorTranslate'), 'u') })
+    ).toBeNull();
+    expect(screen.getByLabelText(word('landingEditorNewPrice'))).toBeTruthy();
   });
 });

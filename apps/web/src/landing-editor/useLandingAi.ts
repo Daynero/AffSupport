@@ -21,6 +21,7 @@ import {
   type LandingTextAnswers
 } from '@video-compressor/shared';
 import { refreshCredits, useCredits } from '../credits/store';
+import { useCellsVisible } from '../credits/useCellsVisible';
 import { useI18n } from '../i18n';
 import { askPaid, paidFailure, paidJobKey, type PaidAnswer } from '../studio/ai/paidStep';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../team/errors';
@@ -123,6 +124,9 @@ export function useLandingAi(
 ) {
   const { t } = useI18n();
   const { status } = useCredits();
+  // Without a bought space there is no AI in the editor, no price and no word of чарунки; the
+  // server refuses such an ask on its own. Editing by hand and export stay.
+  const offered = useCellsVisible();
   const [run, setRun] = useState<AiRun | null>(null);
   const work = useRef<Work | null>(null);
   const live = useRef(true);
@@ -305,7 +309,7 @@ export function useLandingAi(
           },
           leaveOut
         );
-      const question = plain ? null : landingFormsAsk(current(), { [key]: value });
+      const question = plain || !offered ? null : landingFormsAsk(current(), { [key]: value });
       if (!question) {
         change(state => put(state));
         done();
@@ -333,7 +337,7 @@ export function useLandingAi(
         }
       });
     },
-    [ask, change, current, flow, start, view]
+    [ask, change, current, flow, start, view, offered]
   );
 
   const left = useMemo(
@@ -398,6 +402,7 @@ export function useLandingAi(
     price !== null && status ? Math.max(0, price - status.available) : 0;
 
   return {
+    offered,
     run,
     working,
     stop,

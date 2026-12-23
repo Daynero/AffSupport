@@ -51,3 +51,6 @@ import '../../../packages/shared/dist/landing-editor/size.d.ts';
 import '../../../packages/shared/dist/landing-editor/view.d.ts';
 import '../../../packages/shared/dist/landing-editor/project.d.ts';
 import '../../../packages/shared/dist/landing-editor/ask.d.ts';
+// 097: the landing editor asks whether the caller has a bought space.
+import '../../../packages/shared/dist/team/tariffs.d.ts';
+import '../../../packages/shared/dist/team/recovery.d.ts';

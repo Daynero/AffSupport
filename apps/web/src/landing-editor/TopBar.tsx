@@ -149,7 +149,7 @@ export function TopBar({
         options={languages.map(code => ({ value: code, label: languageName(code) }))}
         onChange={onLanguage}
       />
-      {left !== null && !run && (
+      {ai.offered && left !== null && !run && (
         <Button
           size="sm"
           variant="soft"
@@ -161,31 +161,35 @@ export function TopBar({
           {`${t('landingEditorTranslateRest')} · ${price(left)}`}
         </Button>
       )}
-      <span ref={anchor}>
-        <Button
-          size="sm"
-          variant="outline"
-          color="neutral"
-          aria-haspopup="menu"
-          aria-expanded={open}
-          disabled={run !== null}
-          leading={run?.action === 'translate' ? <Spinner size="sm" /> : <Plus {...ICON} />}
-          onClick={() => setOpen(before => !before)}
-        >
-          {run?.action === 'translate' && run.subject
-            ? `${languageName(run.subject)} · ${run.done}/${run.total}`
-            : t('landingEditorTranslate')}
-        </Button>
-      </span>
-      <DropdownMenu
-        open={open}
-        onClose={() => setOpen(false)}
-        anchor={anchor}
-        label={t('landingEditorTranslate')}
-        minWidth={260}
-        maxHeight={420}
-        items={open ? items() : []}
-      />
+      {ai.offered && (
+        <>
+          <span ref={anchor}>
+            <Button
+              size="sm"
+              variant="outline"
+              color="neutral"
+              aria-haspopup="menu"
+              aria-expanded={open}
+              disabled={run !== null}
+              leading={run?.action === 'translate' ? <Spinner size="sm" /> : <Plus {...ICON} />}
+              onClick={() => setOpen(before => !before)}
+            >
+              {run?.action === 'translate' && run.subject
+                ? `${languageName(run.subject)} · ${run.done}/${run.total}`
+                : t('landingEditorTranslate')}
+            </Button>
+          </span>
+          <DropdownMenu
+            open={open}
+            onClose={() => setOpen(false)}
+            anchor={anchor}
+            label={t('landingEditorTranslate')}
+            minWidth={260}
+            maxHeight={420}
+            items={open ? items() : []}
+          />
+        </>
+      )}
       <span className="landing-editor-spacer" />
       <Button
         size="sm"

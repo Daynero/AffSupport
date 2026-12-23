@@ -559,7 +559,14 @@ describe('landing-text answered by the stand-in', () => {
     expectedPrice: landingAskPrice(ask),
     priceVersion: AI_PRICE_VERSION
   });
-  function stand(mode: 'fake' | 'fake-refuse' | 'fake-down' = 'fake') {
+  /** What `get_my_space_access` answers a person who holds a space with a current tariff. */
+  const bought = { mode: 'workspace', canCreate: false, teams: [], pendingTariff: null };
+  const spaceAccess = (reply: object | null) => async () => ({ data: reply, error: null });
+  const paying = spaceAccess({ ...bought, canCreate: true });
+  function stand(
+    mode: 'fake' | 'fake-refuse' | 'fake-down' = 'fake',
+    callerRpc: ReturnType<typeof spaceAccess> | undefined = paying
+  ) {
     const money = ledger();
     const calls: ClaudeRequest[] = [];
     const fake = createFakeClient(mode, 0);
@@ -570,7 +577,12 @@ describe('landing-text answered by the stand-in', () => {
       }
     };
     const run = (body: unknown) =>
-      landingTextJob(parseLandingTextJob(body), { userId: USER, serviceRpc: money.rpc, client });
+      landingTextJob(parseLandingTextJob(body), {
+        userId: USER,
+        serviceRpc: money.rpc,
+        callerRpc,
+        client
+      });
     return { money, calls, run };
   }
   const failure = (work: Promise<unknown>) =>
@@ -578,6 +590,22 @@ describe('landing-text answered by the stand-in', () => {
       () => null,
       (error: unknown) => error
     );
+
+  it('refuses every ask of a person without a bought space, before the model and the money', async () => {
+    const without = stand('fake', spaceAccess({ ...bought, mode: 'showcase' }));
+    const paid = vi.spyOn(without.money, 'rpc');
+    expect(await failure(without.run(wire(landingAnalyzeAsk(blocks)!)))).toMatchObject({
+      code: 'PERMISSION_DENIED'
+    });
+    expect(without.calls).toHaveLength(0);
+    expect(paid).not.toHaveBeenCalled();
+    // No answer about the space is no leave to ask either.
+    const unknown = stand('fake', async () => ({ data: null, error: null }));
+    expect(await failure(unknown.run(wire(landingAnalyzeAsk(blocks)!)))).toMatchObject({
+      code: 'MODEL_UNAVAILABLE'
+    });
+    expect(unknown.calls).toHaveLength(0);
+  });
 
   it('takes a landing from its names to another language and another person', async () => {
     const { money, calls, run } = stand();
