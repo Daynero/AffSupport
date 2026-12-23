@@ -791,6 +791,7 @@ export function TaskEditor({
     const known = new Set(persistedAttachments.map(attachment => attachment.materialId));
     const additions = materials.filter(material => !known.has(material.id));
     if (additions.length === 0) return;
+    onEdit?.();
     const position = Math.max(-1, ...persistedAttachments.map(item => item.position));
     // On screen first: the wait is the server's, and a tile that appears when
     // the request returns makes a good connection feel like a slow one.
@@ -853,6 +854,8 @@ export function TaskEditor({
     folders: FileSystemDirectoryEntry[] = []
   ): Promise<void> => {
     if ((files.length === 0 && folders.length === 0) || !canEdit || !can('upload')) return;
+    // Before the first byte: a new task left while its file is on the way is not an empty draft.
+    onEdit?.();
     /*
      * The seam is for tests; the real screens hand this editor the shared
      * `teamApi`, which is a different object from `defaultClient` — so a drop
@@ -1515,6 +1518,7 @@ export function TaskEditor({
               tags={task.agents}
               canEdit={canEdit}
               client={client}
+              onEdit={onEdit}
               onTagsChange={agents => {
                 relationRevision.current.agents += 1;
                 setTask(current => ({ ...current, agents }));
@@ -1534,6 +1538,7 @@ export function TaskEditor({
               available={labels}
               canEdit={canEdit}
               client={client}
+              onEdit={onEdit}
               onLabelsChange={next => {
                 relationRevision.current.labels += 1;
                 setTask(current => ({ ...current, labels: next }));
@@ -1584,7 +1589,9 @@ export function TaskEditor({
               label={t('teamTaskProgressScale')}
               onChange={setProgressValue}
               onCommit={next => {
-                if (canEdit) progressWriter.send({ progressValue: next, progressMax });
+                if (!canEdit) return;
+                onEdit?.();
+                progressWriter.send({ progressValue: next, progressMax });
               }}
             />
             {/* Keep the name and its value at the end of the scale: the bar and

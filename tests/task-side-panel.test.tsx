@@ -247,6 +247,27 @@ it('keeps a new task that was named and left before the name was saved', async (
   expect(api.deleteTask).not.toHaveBeenCalled();
 });
 
+it('keeps a new task that was left while its first file was on the way', async () => {
+  const uploadFile = vi.fn(() => new Promise(() => undefined));
+  const api = client({
+    createTask: vi.fn(async () => task('new', { title: 'New task' })),
+    ensureTaskDropFolder: vi.fn(async () => ({ materialId: 'drop', name: 'Task attachments' })),
+    uploadFile
+  });
+  board(api);
+  await screen.findByText('Task a');
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+  await waitFor(() => expect(title()).toBe('New task'));
+  const file = new File(['x'], 'clip.mp4', { type: 'video/mp4' });
+  fireEvent.drop(document.querySelector('.team-task-attachments-heading')!, {
+    dataTransfer: { types: ['Files'], files: [file], items: [] }
+  });
+  await waitFor(() => expect(uploadFile).toHaveBeenCalledOnce());
+  fireEvent.click(card('b'));
+  await waitFor(() => expect(title()).toBe('Task b'));
+  expect(api.deleteTask).not.toHaveBeenCalled();
+});
+
 it('takes the first empty draft away when another new task is made', async () => {
   let made = 0;
   const api = client({
