@@ -24,6 +24,9 @@ const field = () => screen.getByRole<HTMLInputElement>('textbox', { name: en('qu
 const plate = (code: string) =>
   screen.getByRole('button', { name: en('quickCodeCopy', { code: grouped(code) }) });
 const give = (value: string) => fireEvent.change(field(), { target: { value } });
+/** What a screen reader has been told: the line has one region, and the plate its own. */
+const told = () => screen.getAllByRole('status').map(region => region.textContent);
+const note = () => document.querySelector('.home-code-note')!;
 const settle = () => act(async () => void (await vi.advanceTimersByTimeAsync(0)));
 
 let writeText: ReturnType<typeof vi.fn>;
@@ -49,6 +52,34 @@ describe('the 2FA line on the home page', () => {
     give('jbsw y3dp-ehpk 3pxp');
     expect(plate(generateTotp(KEY, AT))).toBeTruthy();
     expect(field().value).toBe('jbsw y3dp-ehpk 3pxp');
+  });
+
+  it('takes a key pasted over a whole one in its place, and joins the halves of one', () => {
+    render(<QuickCodeStrip />);
+    const paste = (text: string) =>
+      fireEvent.paste(field(), { clipboardData: { files: [], getData: () => text } });
+    give(KEY);
+    // Not prevented means the browser inserts the text itself, beside what is there.
+    expect(paste('GEZDGNBVGY3TQOJQ')).toBe(false);
+    expect(field().value).toBe('GEZDGNBVGY3TQOJQ');
+    give('JBSWY3');
+    expect(paste('DPEHPK3PXP')).toBe(true);
+  });
+
+  it('warns that this computer’s clock is off, once there is a code to distrust', async () => {
+    const fetchDate = vi.fn(async () => ({
+      headers: new Headers({ date: new Date(Date.now() + 90_000).toUTCString() })
+    }));
+    vi.stubGlobal('fetch', fetchDate);
+    try {
+      render(<QuickCodeStrip />);
+      expect(fetchDate).not.toHaveBeenCalled();
+      give(KEY);
+      await settle();
+      expect(screen.getByText(/seconds off/u).textContent).toContain('90');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('shows the code that is good now, and changes it by itself', () => {
@@ -81,7 +112,7 @@ describe('the 2FA line on the home page', () => {
     expect(plate(code).className).not.toContain('is-copied');
     await settle();
     expect(plate(code).className).toContain('is-copied');
-    expect(screen.getByRole('status').textContent).toBe(en('quickCodeCopied'));
+    expect(told()).toContain(en('quickCodeCopied'));
     act(() => void vi.advanceTimersByTime(1_500));
     expect(plate(code).className).not.toContain('is-copied');
   });
@@ -109,7 +140,7 @@ describe('the 2FA line on the home page', () => {
     fireEvent.click(plate(code));
     await settle();
     expect(plate(code).className).toContain('is-refused');
-    expect(screen.getByRole('status').textContent).toBe(en('quickCodeNotCopied'));
+    expect(told()).toContain(en('quickCodeNotCopied'));
     expect(track).not.toHaveBeenCalled();
   });
 
@@ -154,15 +185,16 @@ describe('the 2FA line on the home page', () => {
       ['otpauth-migration://offline?data=x', 'quickCodeManyAccounts']
     ] as const) {
       give(value);
-      expect(screen.getByRole('status').textContent).toBe(en(key));
-      expect(screen.getByRole('status').className).toContain('is-error');
+      expect(told()).toEqual([en(key)]);
+      expect(note().textContent).toBe(en(key));
+      expect(note().className).toContain('is-error');
     }
   });
 
   it('does not scold a key that is still being typed', () => {
     render(<QuickCodeStrip />);
     fireEvent.input(field(), { target: { value: 'JBSW' }, inputType: 'insertText' });
-    expect(screen.getByRole('status').className).not.toContain('is-error');
+    expect(note().className).not.toContain('is-error');
   });
 
   it('takes the key out of a pasted or dropped picture', async () => {
@@ -174,6 +206,6 @@ describe('the 2FA line on the home page', () => {
     expect(await screen.findByRole('button', { name: /^Copy code/u })).toBeTruthy();
     readQrFrom.mockResolvedValue({ ok: false, reason: 'NO_QR' });
     fireEvent.drop(field(), { dataTransfer: { types: ['Files'], files: [picture] } });
-    expect(await screen.findByText(en('quickCodeNoQr'))).toBeTruthy();
+    await vi.waitFor(() => expect(told()).toEqual([en('quickCodeNoQr')]));
   });
 });

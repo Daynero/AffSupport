@@ -26,6 +26,7 @@ import {
 import { analytics } from '../analytics/service';
 import { ICON_STROKE } from '../components/icons';
 import {
+  Alert,
   Button,
   FileTrigger,
   IconButton,
@@ -34,6 +35,7 @@ import {
 } from '../components/ui/index';
 import { useI18n, type TranslationKey } from '../i18n';
 import { copyText } from './clipboard';
+import { measureClockSkew } from './clock-skew';
 import { useTotpStep } from './totp-clock';
 
 /** A key left on a screen is a key left on a desk. */
@@ -72,12 +74,14 @@ export function QuickCodeStrip() {
   /** Typed by hand and still going: too short is not a mistake yet. */
   const [typing, setTyping] = useState(false);
   const [usedAt, setUsedAt] = useState(0);
+  const [clockOffBy, setClockOffBy] = useState<number | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const picker = useRef<FileTriggerHandle>(null);
   /** Only the latest picture may answer: a slow one must not write over what came after it. */
   const reading = useRef(0);
 
   const parsed = useMemo(() => parseTwoFactorKey(value), [value]);
+  const error = parsed.ok || parsed.error === 'EMPTY' ? null : parsed.error;
 
   const take = (next: string, byHand = false) => {
     reading.current += 1;
@@ -121,12 +125,29 @@ export function QuickCodeStrip() {
     if (image) {
       event.preventDefault();
       void readPicture(image);
+      return;
     }
+    // A key pasted after a whole one replaces it; after the first half of one it joins it.
+    const text = event.clipboardData.getData('text');
+    if (!text || value === '' || error === 'TOO_SHORT') return;
+    event.preventDefault();
+    take(text);
   };
 
+  const working = parsed.ok;
+  useEffect(() => {
+    if (!working) return;
+    const controller = new AbortController();
+    void measureClockSkew(controller.signal).then(skew => {
+      if (controller.signal.aborted) return;
+      setClockOffBy(skew?.warn ? Math.round(Math.abs(skew.offsetMs) / 1000) : null);
+    });
+    return () => controller.abort();
+  }, [working]);
+
   const carriesFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files');
-  const error = parsed.ok || parsed.error === 'EMPTY' ? null : parsed.error;
   const quiet = error === 'TOO_SHORT' && typing;
+  const note = picture !== 'none' ? t(PICTURE_TEXT[picture]) : error && t(KEY_ERRORS[error]);
 
   return (
     <section
@@ -202,18 +223,21 @@ export function QuickCodeStrip() {
                 ? 'home-code-note is-error'
                 : 'home-code-note'
             }
-            role="status"
+            aria-hidden="true"
           >
-            {picture !== 'none' ? (
-              t(PICTURE_TEXT[picture])
-            ) : error ? (
-              t(KEY_ERRORS[error])
-            ) : (
-              <span aria-hidden="true">••• •••</span>
-            )}
+            {note ?? '••• •••'}
           </div>
         )}
+        {/* One region that outlives both faces of the plate, or the change is never read out. */}
+        <span className="visually-hidden" role="status">
+          {parsed.ok ? t('quickCodeReady') : note}
+        </span>
       </div>
+      {working && clockOffBy !== null && (
+        <Alert className="home-code-clock" color="warning" variant="soft">
+          {t('twoFactorClockOff', { seconds: clockOffBy })}
+        </Alert>
+      )}
     </section>
   );
 }

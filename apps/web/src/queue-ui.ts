@@ -18,7 +18,8 @@ export interface BatchMetrics {
 export function batchMetrics(jobs: CompressionJob[], batch: QueueBatch | null): BatchMetrics {
   if (!batch) return { total: 0, queued: 0, processing: 0, completed: 0, failed: 0, progress: 0 };
   const ids = new Set(batch.jobIds);
-  const batchJobs = jobs.filter(job => ids.has(job.id));
+  // A cancelled file is neither done nor to be done: the run is about the others.
+  const batchJobs = jobs.filter(job => ids.has(job.id) && job.status !== 'cancelled');
   const progress = batchJobs.length
     ? batchJobs.reduce((total, job) => {
         // Asked of the same declaration the agent enforces. The list this replaces was the

@@ -61,10 +61,15 @@ export function FileRow({
       className={`file-row is-${tone} ${selected ? 'is-selected' : ''} ${
         fresh ? 'is-fresh' : ''
       }`.trim()}
+      onMouseDown={event => {
+        // Shift+click picks a range of rows; the browser would select the text between them.
+        if (event.shiftKey && onSelected && !(event.target as HTMLElement).closest(OWN_CLICK))
+          event.preventDefault();
+      }}
       onClick={event => {
         if (!onSelected || (event.target as HTMLElement).closest(OWN_CLICK)) return;
         // Text being selected with the pointer is not a press on the row.
-        if (window.getSelection()?.toString()) return;
+        if (!event.shiftKey && window.getSelection()?.toString()) return;
         onSelected(!selected, event.shiftKey);
       }}
     >
