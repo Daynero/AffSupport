@@ -110,8 +110,11 @@ export function useLandingViewport({
   useEffect(() => {
     const element = canvasRef.current;
     if (!element) return;
-    const measure = () =>
+    const measure = () => {
+      // Behind another tab it has no size; keeping the last one keeps the place in the landing.
+      if (!element.clientWidth || !element.clientHeight) return;
       setCanvasSize({ width: element.clientWidth, height: element.clientHeight });
+    };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);

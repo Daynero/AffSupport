@@ -23,9 +23,10 @@ export interface TotpStep {
   startedAt: number;
 }
 
-function stepAt(atMs: number): TotpStep {
-  const counter = Math.floor(atMs / STEP_MS);
-  return { counter, startedAt: counter * STEP_MS };
+function stepAt(atMs: number, periodSeconds: number): TotpStep {
+  const stepMs = periodSeconds * 1000;
+  const counter = Math.floor(atMs / stepMs);
+  return { counter, startedAt: counter * stepMs };
 }
 
 /**
@@ -45,20 +46,20 @@ function stepAt(atMs: number): TotpStep {
  * a timer that fired a moment early harmless: the counter is unchanged, the
  * state is left alone, and the timeout is simply re-armed on the remainder.
  */
-export function useTotpStep(): TotpStep {
-  const [step, setStep] = useState<TotpStep>(() => stepAt(Date.now()));
+export function useTotpStep(periodSeconds: number = TOTP_STEP_SECONDS): TotpStep {
+  const [step, setStep] = useState<TotpStep>(() => stepAt(Date.now(), periodSeconds));
 
   useEffect(() => {
     let timer = 0;
     const sync = () => {
       const now = Date.now();
-      const current = stepAt(now);
+      const current = stepAt(now, periodSeconds);
       // Same counter, same object: a re-sync inside a step must not re-render
       // every code on the page, nor restart the countdown's animation.
       setStep(previous => (previous.counter === current.counter ? previous : current));
       window.clearTimeout(timer);
       // A few milliseconds past the boundary, so the new counter is unambiguous.
-      timer = window.setTimeout(sync, totpStepEndsAt(now) - now + 20);
+      timer = window.setTimeout(sync, totpStepEndsAt(now, periodSeconds) - now + 20);
     };
     sync();
 
@@ -74,7 +75,7 @@ export function useTotpStep(): TotpStep {
       window.removeEventListener('focus', wake);
       window.removeEventListener('pageshow', wake);
     };
-  }, []);
+  }, [periodSeconds]);
 
   return step;
 }
