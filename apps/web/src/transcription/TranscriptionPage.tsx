@@ -40,6 +40,7 @@ import { Onboarding } from '../App';
 import { useAgent } from '../AgentContext';
 import { useAgentEventStream } from '../api/useAgentEventStream';
 import { BatchBar, type BatchAction } from '../components/BatchBar';
+import { FileList } from '../tools/FileList';
 import { batchNext } from '../components/batch-next';
 import { DropZone } from '../components/DropZone';
 import { useIntakeHeight } from '../components/useIntakeHeight';
@@ -850,7 +851,7 @@ export default function TranscriptionPage() {
 
         {/* Not a live region — see the compressor queue. A list that announces itself on
             every progress tick is a screen reader that cannot be interrupted. */}
-        <section className="video-list transcription-list" data-file-list>
+        <FileList className="transcription-list">
           {visibleJobs.map((job, index) => (
             <TranscriptionRow
               key={job.id}
@@ -863,7 +864,7 @@ export default function TranscriptionPage() {
               t={t}
             />
           ))}
-        </section>
+        </FileList>
         <p className="transcription-processed-locally">{t('transcriptionProcessedLocally')}</p>
         <p className="visually-hidden" role="status" aria-live="polite">
           {runningJob ? (runningJob.paused ? t('jobPaused') : t('transcriptionProcessing')) : ''}

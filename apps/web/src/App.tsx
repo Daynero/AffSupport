@@ -48,6 +48,7 @@ import {
 } from './queue-ui';
 import { DropZone } from './components/DropZone';
 import { BatchBar } from './components/BatchBar';
+import { FileList } from './tools/FileList';
 import { batchNext } from './components/batch-next';
 import { JobRow } from './components/JobRow';
 import { MediaActionsPanel } from './components/MediaActionsPanel';
@@ -856,7 +857,7 @@ export default function CompressorPage() {
             user could not interrupt it to do anything else. Progress belongs to
             each row's own progressbar, which announces a value when asked
             rather than shouting it. */}
-        <section className="video-list" data-file-list>
+        <FileList>
           {visibleJobs.map((job, index) => (
             <JobRow
               key={job.id}
@@ -883,7 +884,7 @@ export default function CompressorPage() {
               t={t}
             />
           ))}
-        </section>
+        </FileList>
 
         <MediaActionsPanel
           mediaActions={state.mediaActions}

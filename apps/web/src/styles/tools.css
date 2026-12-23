@@ -173,8 +173,15 @@
 }
 
 /* A row that folds takes the whole panel, whichever tool it stands in. */
-.settings-panel > .settings-body > .ui-collapse {
+.settings-panel .settings-body > .ui-collapse,
+.settings-panel > .settings-fold {
   grid-column: 1 / -1;
+}
+.settings-panel > .settings-fold {
+  transition-duration: var(--motion-slow);
+}
+.settings-panel > .settings-fold.is-open > .ui-collapse-body {
+  margin-top: 0;
 }
 /* The kind of the end sits in its heading; the others stand as tall, so the fields line up. */
 .settings-panel .embedding-tail-row .image-column-heading {

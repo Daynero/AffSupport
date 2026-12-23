@@ -12,7 +12,7 @@
 
 import { useToolActive, useToolOpened } from '../tools/tool-active';
 import { useIntakeHeight } from '../components/useIntakeHeight';
-import { SettingsPanelHeader } from '../components/SettingsPanelHeader';
+import { SettingsBody, SettingsPanelHeader } from '../components/SettingsPanelHeader';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ban, Eraser, Files, FolderOpen, Play, RefreshCw, Plus, Replace } from 'lucide-react';
 import type {
@@ -46,6 +46,7 @@ import {
 } from '../components/ImageEmbeddingSection';
 import { useEndVideoPoolSession } from '../lib/end-video-pool-session';
 import { BatchBar } from '../components/BatchBar';
+import { FileList } from '../tools/FileList';
 import { batchNext } from '../components/batch-next';
 import { useSettingsOpen } from '../components/useSettingsOpen';
 import { ReconnectAction } from '../components/ReconnectAction';
@@ -546,7 +547,7 @@ export function Stitcher() {
         />
       )}
 
-      <section className="video-list" data-file-list aria-label={t('stitcherQueueTitle')}>
+      <FileList label={t('stitcherQueueTitle')}>
         {[...jobs].reverse().map((job, index) => (
           <StitchRow
             key={job.id}
@@ -576,7 +577,7 @@ export function Stitcher() {
             t={t}
           />
         ))}
-      </section>
+      </FileList>
     </main>
   );
 }
@@ -696,7 +697,7 @@ function StitchSettingsPanel({
         }
       />
 
-      <div id="stitcher-settings-body" className="settings-body" hidden={!open}>
+      <SettingsBody id="stitcher-settings-body" open={open}>
         <div className="embedding-settings-row">
           <div className="field-group">
             <div className="field-label">
@@ -818,7 +819,7 @@ function StitchSettingsPanel({
             />
           </Collapse>
         )}
-      </div>
+      </SettingsBody>
     </section>
   );
 }

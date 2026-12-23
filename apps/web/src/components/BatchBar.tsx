@@ -9,8 +9,9 @@ import {
   Trash2,
   type LucideIcon
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { useI18n } from '../i18n';
+import { MoveAside } from '../tools/FileList';
 import { Button, Checkbox, IconButton, Progress, useCompactToolbar } from './ui/index';
 import '../styles/tool-bench.lazy.css';
 
@@ -123,8 +124,13 @@ export function BatchBar({
   const { ref, compactActions, compactChips } = useCompactToolbar();
   const all = ids.length > 0 && ids.every(id => selected.has(id));
   const settled = counts.completed + counts.failed;
+  const bar = useRef<HTMLElement>(null);
   return (
-    <section className="batch-toolbar" aria-label={label}>
+    <section ref={bar} className="batch-toolbar" aria-label={label}>
+      <MoveAside
+        of={`${Object.values(counts).map(Math.sign).join('')}${progress ? 'run' : ''}${primary?.label ?? ''}`}
+        inside={bar}
+      />
       <div
         ref={ref}
         className={`batch-toolbar-row ${compactActions ? 'is-compact' : ''} ${

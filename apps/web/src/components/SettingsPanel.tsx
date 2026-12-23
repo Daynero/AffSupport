@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSettingsOpen } from './useSettingsOpen';
-import { SettingsPanelHeader } from './SettingsPanelHeader';
+import { SettingsBody, SettingsPanelHeader } from './SettingsPanelHeader';
 import {
   Files,
   Film,
@@ -130,7 +130,7 @@ export function SettingsPanel({
           </>
         }
       />
-      <div id="settings-body" className="settings-body" hidden={!open}>
+      <SettingsBody id="settings-body" open={open}>
         <div className="settings-primary-row">
           <div className="field-group">
             <FieldLabel label={t('compressionMode')} />
@@ -228,7 +228,7 @@ export function SettingsPanel({
           onValidityChange={onEmbeddingValidityChange}
           t={t}
         />
-      </div>
+      </SettingsBody>
     </section>
   );
 }

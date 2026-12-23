@@ -715,11 +715,8 @@ a {
   background: color-mix(in oklab, var(--purple-900) 55%, var(--color-surface));
 }
 .settings-panel .settings-body {
-  display: contents;
-}
-/* display:contents outranks the hidden attribute, so say it explicitly. */
-.settings-panel .settings-body[hidden] {
-  display: none;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
 }
 .settings-panel .section-heading {
   grid-column: 1 / -1;

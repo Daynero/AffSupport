@@ -2,8 +2,9 @@ import { useToolOpened } from '../tools/tool-active';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useIntakeHeight } from '../components/useIntakeHeight';
 import { useSettingsOpen } from '../components/useSettingsOpen';
-import { SettingsPanelHeader } from '../components/SettingsPanelHeader';
+import { SettingsBody, SettingsPanelHeader } from '../components/SettingsPanelHeader';
 import { BatchBar, type BatchAction } from '../components/BatchBar';
+import { FileList } from '../tools/FileList';
 import { batchNext } from '../components/batch-next';
 import { toggleSelection } from '../queue-ui';
 import { Ban, Crown, Files, FolderOpen, Pause, Play, RefreshCw, Sparkles } from 'lucide-react';
@@ -625,7 +626,7 @@ export default function LandingOptimizerPage() {
 
         {/* Not a live region: a list that changes on a timer is a wall of speech a screen
             reader user cannot interrupt. */}
-        <section className="video-list" data-file-list aria-label={t('landingQueueTitle')}>
+        <FileList label={t('landingQueueTitle')}>
           {visibleJobs.map((job, index) => (
             <LandingJobCard
               key={job.id}
@@ -659,7 +660,7 @@ export default function LandingOptimizerPage() {
               t={t}
             />
           ))}
-        </section>
+        </FileList>
       </main>
       <ToastRegion toasts={toasts} />
     </>
@@ -753,7 +754,7 @@ export function LandingSettingsPanel({
         }
       />
 
-      <div id="landing-settings-body" className="settings-body" hidden={!open}>
+      <SettingsBody id="landing-settings-body" open={open}>
         <div className="settings-primary-row landing-settings-primary-row">
           {/*
             Off, optimal, high — one row of pictos per kind of media rather than a switch
@@ -873,7 +874,7 @@ export function LandingSettingsPanel({
             />
           </div>
         </div>
-      </div>
+      </SettingsBody>
     </section>
   );
 }
