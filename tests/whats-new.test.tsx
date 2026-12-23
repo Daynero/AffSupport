@@ -213,22 +213,10 @@ describe('the screen by itself', () => {
     expect(behaviourFlag('whatsNew')).toBe(true);
   }, 20_000);
 
-  it('after the update shows only what the person has not looked at before it', async () => {
-    // Looked through with the old app, which could not do the last one.
-    keepSeen(idsFor({ can: () => false }));
-    boot();
-    const opened = await dialog();
-    expect(
-      within(opened)
-        .getAllByRole('heading', { level: 3 })
-        .map(h3 => h3.textContent)
-    ).toEqual([NEWS.find(item => item.id === 'final-video')!.title.uk]);
-    await userEvent.keyboard('{Escape}');
-  }, 20_000);
-
   it('waits for the page to be free, opens once, and stays closed after that', async () => {
     h.holds = true;
-    const page = boot();
+    const before = app({ capabilities: [] });
+    const page = boot(before);
     await quiet();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(localStorage.getItem(SEEN)).toBeNull();
@@ -241,10 +229,22 @@ describe('the screen by itself', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
     page.unmount();
-    boot();
+    boot(before);
     await quiet();
     expect(screen.queryByRole('dialog')).toBeNull();
   }, 40_000);
+
+  it('after the update shows only what the person has not looked at before it', async () => {
+    // The rest was shown a test ago, with an app that could not do this one.
+    boot();
+    const opened = await dialog();
+    expect(
+      within(opened)
+        .getAllByRole('heading', { level: 3 })
+        .map(h3 => h3.textContent)
+    ).toEqual([NEWS.find(item => item.id === 'final-video')!.title.uk]);
+    await userEvent.keyboard('{Escape}');
+  }, 20_000);
 
   it('opens again from the menu, over any app, and leads to the feature', async () => {
     boot(app({ agentVersion: '1.0.0' }));
