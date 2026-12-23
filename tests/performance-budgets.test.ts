@@ -417,6 +417,14 @@ const FEATURE_FREE_TOOLS_SHARED_ALLOWANCE = 14_260;
 // (bac877f7b against line 4a8a0fff0, first screen +736 B). The number was not raised with it: the
 // 16 B over are held by the line's own room under the ceiling.
 const FEATURE_START_PAGE_SHARED_ALLOWANCE = 37_973;
+// "What's new" (whats-new/): six live scenes after an update, off until a build turns them on.
+// Measured in Linux CI (run 51458418780), two builds on each side, on the line with the start page:
+// shared 1,810,407 -> 1,838,387 = +27,980. The first screen pays 462 B of it:
+// the lazy seam, the menu's row, the press that waits and the watcher's "does the page hold work".
+// The other 27,518 B come only when the news open, a scene at a time, none over 5 KB.
+// 384 B over the measure is the room for a compiler's or a neighbour's shift.
+const FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE = 462 + 384;
+const FEATURE_WHATS_NEW_LAZY_ALLOWANCE = 27_518;
 // The header's right side as one pill that flows between its states (StatusPill, pill-morph).
 // MEASURED in CI, two builds side by side, gzip: d047a089b against line 4a45eb2c1, total
 // 1 886 311 -> 1 887 627 = +1 316 B, shared/existing 1 768 615 -> 1 769 976 = +1 361 B. Cut before
@@ -643,6 +651,8 @@ describeRequiring(
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
         FEATURE_START_PAGE_SHARED_ALLOWANCE +
+        FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
         FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
@@ -790,6 +800,8 @@ describeRequiring(
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
             FEATURE_START_PAGE_SHARED_ALLOWANCE +
+            FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
             FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
@@ -856,6 +868,8 @@ describeRequiring(
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
             FEATURE_START_PAGE_SHARED_ALLOWANCE +
+            FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
             FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
@@ -888,6 +902,8 @@ describeRequiring(
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
         FEATURE_START_PAGE_SHARED_ALLOWANCE +
+        FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
         FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
