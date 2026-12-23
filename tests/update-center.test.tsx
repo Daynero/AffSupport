@@ -8,7 +8,8 @@ import { AgentContextOverride, type AgentContextValue } from '../apps/web/src/Ag
 import { AgentLockProvider, useAgentLock } from '../apps/web/src/agent-lock/AgentLockProvider';
 import { translateUpdate } from '../apps/web/src/updates/update-words';
 import { behaviourFlag } from '../apps/web/src/lib/feature-flags';
-import { UpdateButton, useUpdateSpeaksForLink } from '../apps/web/src/updates/UpdateButton';
+import { SotyPill } from '../apps/web/src/components/SotyPill';
+import { useAgentStatus } from '../apps/web/src/AgentContext';
 import { UpdateCenter } from '../apps/web/src/updates/UpdateCenter';
 import UpdateEngine, { REMINDER_LOOK_MS } from '../apps/web/src/updates/UpdateEngine';
 import { openNativeAppUpdate } from '../apps/web/src/updates/openNativeAppUpdate';
@@ -109,12 +110,11 @@ const nativeApp = (snapshot: Partial<NativeUpdateSnapshot> | null) => {
 
 function Page() {
   const lock = useAgentLock();
-  const speaks = useUpdateSpeaksForLink();
+  const { connection, settledConnection } = useAgentStatus();
   return (
     <>
       <header>
-        {!speaks && <i data-testid="badge" />}
-        <UpdateButton />
+        <SotyPill connection={settledConnection ?? connection} />
       </header>
       <button
         type="button"
@@ -171,7 +171,9 @@ describe('one voice about updates', () => {
     drawn(app());
     expect(await screen.findByText(t('releaseNoticeTitle', { version: '9.0.0' }))).toBeTruthy();
     expect(oldNotice()).not.toBeNull();
-    expect(within(screen.getByRole('banner')).queryByRole('button')).toBeNull();
+    expect(within(screen.getByRole('banner')).getByRole('button').textContent).toBe(
+      t('sotyPillVersion', { version: '8.0.0' })
+    );
   });
 
   it('is off by itself, and on in a build that says so', () => {
@@ -188,7 +190,7 @@ describe('one voice about updates', () => {
     expect(oldNotice()).toBeNull();
   });
 
-  it('says «not running» instead of the badge, and names the app this computer had', async () => {
+  it('says «not running» and names the app this computer had', async () => {
     localStorage.setItem(
       'soty.update.seen.v1',
       JSON.stringify({ version: '8.0.0', os: 'windows' })
@@ -204,14 +206,13 @@ describe('one voice about updates', () => {
       })
     );
     await userEvent.click(await button(t('updateButtonOffline')));
-    expect(screen.queryByTestId('badge')).toBeNull();
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(t('updateWindowOpenWindows'))).toBeTruthy();
     await userEvent.click(within(dialog).getByRole('button', { name: t('updateActCheck') }));
     expect(reconnect).toHaveBeenCalledWith('header_badge');
   });
 
-  it('leaves the badge alone on a computer that never had Soty', async () => {
+  it('says «no Soty here» on a computer that never had Soty', async () => {
     drawn(
       app({
         connection: 'not_installed_or_not_running',
@@ -221,8 +222,7 @@ describe('one voice about updates', () => {
       })
     );
     await act(async () => void (await import('../apps/web/src/updates/UpdateEngine')));
-    expect(screen.getByTestId('badge')).toBeTruthy();
-    expect(within(screen.getByRole('banner')).queryByRole('button')).toBeNull();
+    expect(await button(t('agentChipNoneLabel'))).toBeTruthy();
   });
 });
 
