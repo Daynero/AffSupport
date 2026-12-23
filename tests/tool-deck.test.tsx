@@ -12,8 +12,15 @@ vi.mock('../apps/web/src/AgentContext', async original => ({
   useAgentStatus: () => agent
 }));
 
+const ready = vi.hoisted(() => vi.fn());
+vi.mock('../apps/web/src/analytics/readiness', () => ({ trackToolReady: ready }));
+
 import { ToolDeck } from '../apps/web/src/tools/ToolDeck';
-import { useToolActive } from '../apps/web/src/tools/tool-active';
+import { ToolActiveContext, useToolActive } from '../apps/web/src/tools/tool-active';
+import { Modal } from '../apps/web/src/components/Modal';
+import { Modal as UiModal } from '../apps/web/src/components/ui/Overlay';
+import { useToolReadiness } from '../apps/web/src/lib/use-tool-readiness';
+import { navigateTo, registerRoutePreparer } from '../apps/web/src/lib/navigation';
 
 function Probe({ id }: { id: string }) {
   const [count, setCount] = useState(0);
@@ -73,5 +80,87 @@ describe('the free tools deck', () => {
     await act(async () => void fireEvent.keyDown(first!, { key: 'ArrowRight' }));
     expect(document.activeElement).toBe(second);
     expect(window.location.pathname).toBe('/stitcher');
+  });
+
+  it('takes the dialog of a tool off the window with it, and gives the page its scroll back', () => {
+    const withDialogs = (path: string) => (
+      <ToolDeck
+        path={path}
+        render={tool =>
+          tool.path === '/compressor' ? (
+            <main>
+              <Modal labelledBy="one" onClose={() => {}}>
+                first
+              </Modal>
+              <UiModal onClose={() => {}} title="second">
+                body
+              </UiModal>
+            </main>
+          ) : (
+            <main />
+          )
+        }
+      />
+    );
+    const view = render(withDialogs('/compressor'));
+    expect(document.querySelectorAll('[aria-modal="true"]')).toHaveLength(2);
+    expect(document.body.style.overflow).toBe('hidden');
+    view.rerender(withDialogs('/stitcher'));
+    expect(document.querySelectorAll('[aria-modal="true"]')).toHaveLength(0);
+    expect(document.body.style.overflow).not.toBe('hidden');
+    view.rerender(withDialogs('/compressor'));
+    expect(document.querySelectorAll('[aria-modal="true"]')).toHaveLength(2);
+  });
+
+  it('draws the tool that leaves until its move ends', async () => {
+    const done: Array<() => void> = [];
+    HTMLElement.prototype.animate = vi.fn(() => ({
+      cancel: () => {},
+      finished: new Promise<void>(resolve => done.push(resolve))
+    })) as never;
+    try {
+      const view = render(deck('/compressor'));
+      view.rerender(deck('/stitcher'));
+      expect(pane('/compressor')!.hidden).toBe(false);
+      expect(pane('/compressor')!.hasAttribute('inert')).toBe(true);
+      await act(async () => done.forEach(resolve => resolve()));
+      expect(pane('/compressor')!.hidden).toBe(true);
+      expect(pane('/stitcher')!.hidden).toBe(false);
+    } finally {
+      delete (HTMLElement.prototype as { animate?: unknown }).animate;
+    }
+  });
+
+  it('reports a tool ready once for each time it is on screen, and never from behind a tab', () => {
+    ready.mockReset();
+    let report: ReturnType<typeof useToolReadiness>;
+    function Tool() {
+      report = useToolReadiness('stitcher', true);
+      return null;
+    }
+    const at = (active: boolean) => (
+      <ToolActiveContext.Provider value={active}>
+        <Tool />
+      </ToolActiveContext.Provider>
+    );
+    const view = render(at(true));
+    act(() => report('success'));
+    act(() => report('success'));
+    expect(ready).toHaveBeenCalledTimes(1);
+    view.rerender(at(false));
+    act(() => report('success'));
+    expect(ready).toHaveBeenCalledTimes(1);
+    view.rerender(at(true));
+    expect(ready).toHaveBeenCalledTimes(2);
+  });
+
+  it('stays when the current tab is pressed while another one loads', async () => {
+    let arrive = () => {};
+    const off = registerRoutePreparer(() => new Promise<void>(resolve => (arrive = resolve)));
+    navigateTo('/stitcher');
+    navigateTo('/compressor');
+    await act(async () => arrive());
+    expect(window.location.pathname).toBe('/compressor');
+    if (typeof off === 'function') off();
   });
 });

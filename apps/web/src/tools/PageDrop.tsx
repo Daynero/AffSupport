@@ -163,6 +163,18 @@ export function PageDrop({
     };
   }, [active]);
 
+  // A viewer on the full screen is the only thing the browser draws; the effect goes inside it.
+  const [host, setHost] = useState<Element | null>(null);
+  useEffect(() => {
+    const settle = () => {
+      const full = document.fullscreenElement;
+      setHost(full?.contains(anchor.current) ? full : null);
+    };
+    settle();
+    document.addEventListener('fullscreenchange', settle);
+    return () => document.removeEventListener('fullscreenchange', settle);
+  }, []);
+
   const on = shown !== null;
   useEffect(() => {
     if (!on || !canvas.current || prefersReducedMotion()) return;
@@ -197,7 +209,7 @@ export function PageDrop({
             {shown?.refused ? t(kind.refusal) : ''}
           </span>
         </>,
-        document.body
+        host ?? document.body
       )}
     </>
   );

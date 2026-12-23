@@ -95,9 +95,12 @@ export function swipePanes(input: {
     from.style.left = `${frame.left}px`;
     from.style.width = `${frame.width}px`;
     from.classList.add('is-leaving');
-    play(from, poses.from ?? REST, { x: -direction * SHIFT_PX, opacity: 0 }, timing, () =>
-      rest(from)
-    );
+    // React has just hidden it; it stays drawn until its move ends (`inert` already).
+    from.hidden = false;
+    play(from, poses.from ?? REST, { x: -direction * SHIFT_PX, opacity: 0 }, timing, () => {
+      rest(from);
+      from.hidden = true;
+    });
   }
   play(to, poses.to ?? { x: direction * SHIFT_PX, opacity: 0 }, REST, timing);
 }

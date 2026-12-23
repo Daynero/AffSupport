@@ -1,18 +1,9 @@
-import { createContext, useContext, useEffect } from 'react';
+import { useEffect } from 'react';
 import { analytics } from '../analytics/service';
 import type { AnalyticsTool } from '../analytics/events';
+import { useToolActive } from './tool-active-context';
 
-/**
- * Whether the tool a component belongs to is the one on screen.
- *
- * The tabs keep every opened tool mounted, so a tool can no longer read "I am
- * mounted" as "I am being looked at". Anything that speaks for the whole window
- * — its title, a document-wide key, a file dropped anywhere — asks here first.
- * Outside the tabs there is one tool and it is always the one on screen.
- */
-export const ToolActiveContext = createContext(true);
-
-export const useToolActive = () => useContext(ToolActiveContext);
+export { ToolActiveContext, useToolActive } from './tool-active-context';
 
 /** Names the window after the tool and counts the opening, each time it comes on screen. */
 export function useToolOpened(tool: AnalyticsTool, title: string) {

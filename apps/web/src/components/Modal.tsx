@@ -9,6 +9,7 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import type { KnowledgePlaceId } from '@video-compressor/shared';
 import { useKnowledgePlace } from '../knowledge/useKnowledgePlace';
+import { useToolActive } from '../tools/tool-active-context';
 import { IconButton } from './ui/Button';
 import { FOCUSABLE_SELECTOR, useDialogBehaviour, useExitMotionRef } from './ui/Overlay';
 
@@ -128,8 +129,11 @@ export function Modal({
 }: ModalProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   useKnowledgePlace(surfaceRef, knowledgePlace);
+  // Behind another tab a dialog steps off the window with its tool, and returns with it.
+  const onScreen = useToolActive();
   useDialogBehaviour({
     surface: surfaceRef,
+    active: onScreen,
     onClose,
     closeOnEscape,
     initialFocus,
@@ -152,6 +156,7 @@ export function Modal({
     .replace(/\s+/g, ' ')
     .trim();
 
+  if (!onScreen) return null;
   return createPortal(
     <div
       ref={leaving}

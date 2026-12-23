@@ -67,7 +67,7 @@ export function DropZone({
     const report = (skipped: number) => skipped && onSkipped?.(skippedMessage(kind, skipped, t));
     const paths = onDropData || addDroppedFilePaths ? droppedFilePaths(data) : [];
     if (paths.length) {
-      const fit = sortDroppedPaths(kind, paths);
+      const fit = sortDroppedPaths(kind, paths, droppedFolders(data));
       if (!fit.paths.length) return false;
       if (onDropData) onDropData(data);
       else addDroppedFilePaths?.(fit.paths);

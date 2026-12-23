@@ -23,6 +23,8 @@ export function ToolTabs({ path }: { path: string }) {
       connection !== 'connected' ||
       capabilities.includes(tool.capability)
   );
+  // A tab that goes away moves the ones after it without resizing any of them.
+  const names = tabs.map(tool => tool.path).join();
   const strip = useRef<HTMLElement>(null);
   const marker = useRef<HTMLSpanElement>(null);
   const placed = useRef<string | null>(null);
@@ -72,7 +74,7 @@ export function ToolTabs({ path }: { path: string }) {
     observer.observe(nav);
     if (current) observer.observe(current);
     return () => observer.disconnect();
-  }, [path]);
+  }, [path, names]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;

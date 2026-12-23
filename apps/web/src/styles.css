@@ -250,6 +250,7 @@ a {
 /* A screen the router moved focus to (058, FR-024) is not a control; the
    ring would only say that the page changed, which the page already says. */
 .page-viewport > main[tabindex='-1']:focus,
+.tool-pane > main[tabindex='-1']:focus,
 .page-viewport[tabindex='-1']:focus,
 .team-space-shell-body[tabindex='-1']:focus {
   outline: none;

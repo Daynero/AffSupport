@@ -116,6 +116,8 @@ let routeTransitionActive = false;
 let activeTransition: ViewTransition | null = null;
 let transitionSeq = 0;
 let navigationSeq = 0;
+/** The move that still waits for its screen's code, while it can be called off. */
+let waiting: { attempt: NavigationAttempt | null } | null = null;
 let lastCommitAt = Number.NEGATIVE_INFINITY;
 let fallbackEnterTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -750,7 +752,7 @@ function onScreen(node: HTMLElement): boolean {
 
 function pageSurface(): HTMLElement | null {
   return document.querySelector<HTMLElement>(
-    '.page-viewport > main, .tool-pane:not([hidden]) > main'
+    '.page-viewport > main, .tool-pane:not([inert]) > main'
   );
 }
 
@@ -947,8 +949,16 @@ export function navigateTo(
       ? replaceOrOptions
       : { replace: replaceOrOptions, ...(animate ? {} : { motion: 'none' as const }) };
   const from = currentRoute();
-  if (path === from) return;
   const replace = options.replace ?? false;
+  if (path === from) {
+    // The tab one stands on, pressed while the next one loads: stay here.
+    if (waiting && !replace) {
+      navigationSeq += 1;
+      waiting.attempt?.finish('cancelled');
+      waiting = null;
+    }
+    return;
+  }
   // A replace right after a navigation is a redirect finishing it, not a move of its own —
   // unless the caller said how it moves (a folder opened soon after arriving).
   const redirect =
@@ -973,11 +983,13 @@ export function navigateTo(
   }
 
   const seq = ++navigationSeq;
+  waiting = null;
   const attempt = start ? beginNavigationAttempt(start) : null;
   const go = () => {
     // A newer navigation was asked for while this one waited; it owns the
     // screen now, and this one never happens.
     if (seq !== navigationSeq) return;
+    waiting = null;
     attempt?.prepared();
     rememberScroll();
     const state = entryStateFor(path, replace);
@@ -1008,6 +1020,7 @@ export function navigateTo(
     go();
     return;
   }
+  waiting = { attempt };
   const settled = pending.then(
     () => true,
     () => true

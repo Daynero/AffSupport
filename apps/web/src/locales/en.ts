@@ -1970,7 +1970,7 @@ export const en = {
   pageDropLanding: 'Release to optimize',
   pageDropLandingRefusal: 'A landing ZIP or folder is needed',
   pageDropPreview: 'Release to preview',
-  pageDropPreviewRefusal: 'A folder or ZIP with landings is needed',
+  pageDropPreviewRefusal: 'A folder with landings is needed',
   pageDropSkipped: 'Skipped: {count}. {reason}',
   dropTitle: 'Drag videos here or choose files',
   dropOutcomeOk: 'Added successfully',

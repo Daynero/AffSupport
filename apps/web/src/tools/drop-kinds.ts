@@ -23,7 +23,8 @@ export interface DropKind {
 
 export type DropTool = 'compressor' | 'stitcher' | 'transcription' | 'landing' | 'landingPreview';
 
-const ZIP = { mime: /zip/iu, name: /\.zip$/iu, folders: true };
+/** Matches no file: the tool takes folders only. */
+const NOTHING = /(?!)/u;
 
 export const DROP_KINDS: Record<DropTool, DropKind> = {
   compressor: {
@@ -56,15 +57,20 @@ export const DROP_KINDS: Record<DropTool, DropKind> = {
     icon: SlidersHorizontal,
     title: 'pageDropLanding',
     refusal: 'pageDropLandingRefusal',
-    ...ZIP,
+    mime: /zip/iu,
+    name: /\.zip$/iu,
+    folders: true,
     count: landingCountKey
   },
+  // The agent opens a folder, not an archive (landing-preview/catalog.ts, openRoot).
   // One folder holds many landings: how many files are held says nothing about them.
   landingPreview: {
     icon: Eye,
     title: 'pageDropPreview',
     refusal: 'pageDropPreviewRefusal',
-    ...ZIP,
+    mime: NOTHING,
+    name: NOTHING,
+    folders: true,
     count: null
   }
 };
@@ -103,9 +109,16 @@ export function sortDropped(kind: DropKind, files: readonly File[], folders: Rea
   };
 }
 
-export function sortDroppedPaths(kind: DropKind, paths: readonly string[]) {
-  const fits = (path: string) =>
-    kind.name.test(baseName(path)) || !HAS_EXTENSION.test(baseName(path));
+export function sortDroppedPaths(
+  kind: DropKind,
+  paths: readonly string[],
+  folders: ReadonlySet<string>
+) {
+  const fits = (path: string) => {
+    const name = baseName(path);
+    if (folders.has(name)) return kind.folders === true;
+    return kind.name.test(name) || !HAS_EXTENSION.test(name);
+  };
   return { paths: paths.filter(fits), skipped: paths.filter(path => !fits(path)).length };
 }
 

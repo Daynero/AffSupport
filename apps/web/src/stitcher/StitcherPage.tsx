@@ -11,7 +11,7 @@
  * which the compressor cannot) and the line that says what was found and what will come out.
  */
 
-import { useToolOpened } from '../tools/tool-active';
+import { useToolActive, useToolOpened } from '../tools/tool-active';
 import { useIntakeHeight } from '../components/useIntakeHeight';
 import { SettingsPanelHeader } from '../components/SettingsPanelHeader';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -152,8 +152,10 @@ export function Stitcher() {
 
   useToolOpened('stitcher', 'Soty — Video Stitcher');
 
+  // The pictures and durations are shared with the compressor: read again on each return from it.
+  const onScreen = useToolActive();
   useEffect(() => {
-    if (!connected) return;
+    if (!connected || !onScreen) return;
     let active = true;
     void observeStitchInput('settings_read', crypto.randomUUID(), fetchCompressorState)
       .then(queue => {
@@ -163,7 +165,7 @@ export function Stitcher() {
     return () => {
       active = false;
     };
-  }, [connected]);
+  }, [connected, onScreen]);
 
   const handleError = (error: unknown) => {
     setMessage(messageFor(error, t));

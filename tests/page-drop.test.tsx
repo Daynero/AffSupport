@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DropZone } from '../apps/web/src/components/DropZone';
-import type { DropTool } from '../apps/web/src/tools/drop-kinds';
+import { DROP_KINDS, sortDroppedPaths, type DropTool } from '../apps/web/src/tools/drop-kinds';
 import { ToolActiveContext } from '../apps/web/src/tools/tool-active';
 import { useI18n } from '../apps/web/src/i18n';
 
@@ -202,5 +202,19 @@ describe('files dropped anywhere on a tool', () => {
     render(<Zone />);
     fireEvent.drop(at('far'), { dataTransfer: transfer(folder) });
     expect(add).not.toHaveBeenCalled();
+  });
+
+  it('knows a folder by the drop, not by the dot in its name; the previewer takes no archive', () => {
+    const none = new Set<string>();
+    const paths = ['/Users/a/mysite.com', '/Users/a/pack.zip'];
+    const kinds = DROP_KINDS;
+    expect(sortDroppedPaths(kinds.landing, paths, none).paths).toEqual(['/Users/a/pack.zip']);
+    expect(sortDroppedPaths(kinds.landing, paths, new Set(['mysite.com'])).skipped).toBe(0);
+    expect(sortDroppedPaths(kinds.landingPreview, paths, new Set(['mysite.com'])).paths).toEqual([
+      '/Users/a/mysite.com'
+    ]);
+    expect(
+      sortDroppedPaths(kinds.landing, ['C:\\sites\\offer.v2'], new Set(['offer.v2'])).paths
+    ).toHaveLength(1);
   });
 });

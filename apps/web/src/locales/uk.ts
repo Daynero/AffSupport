@@ -1961,7 +1961,7 @@ export const uk: Record<keyof typeof en, string> = {
   pageDropLanding: 'Відпустіть, щоб оптимізувати',
   pageDropLandingRefusal: 'Потрібен ZIP-архів або папка лендінгу',
   pageDropPreview: 'Відпустіть, щоб переглянути',
-  pageDropPreviewRefusal: 'Потрібна папка або ZIP з лендінгами',
+  pageDropPreviewRefusal: 'Потрібна папка з лендінгами',
   pageDropSkipped: 'Пропущено: {count}. {reason}',
   dropTitle: 'Перетягніть відео сюди або виберіть файли',
   dropOutcomeOk: 'Успішно додано',

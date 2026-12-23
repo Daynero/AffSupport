@@ -22,6 +22,7 @@ import type { KnowledgePlaceId } from '@video-compressor/shared';
 import { useKnowledgePlace } from '../../knowledge/useKnowledgePlace';
 import { ICON_STROKE } from '../icons';
 import { useAnchoredLayer } from './useAnchoredLayer';
+import { useToolActive } from '../../tools/tool-active-context';
 import { uiClasses, type UiSize } from './types';
 
 /**
@@ -419,7 +420,7 @@ export interface ModalProps {
 
 export function Modal({
   returnFocus,
-  open = true,
+  open: asked = true,
   onClose,
   title,
   labelledBy,
@@ -437,6 +438,8 @@ export function Modal({
   describedBy,
   knowledgePlace
 }: ModalProps) {
+  // Behind another tab a dialog steps off the window with its tool, and returns with it.
+  const open = useToolActive() && asked;
   const surface = useRef<HTMLDivElement>(null);
   const generatedId = useId();
   useKnowledgePlace(surface, open ? knowledgePlace : undefined);
@@ -545,7 +548,7 @@ export interface PopoverProps {
 }
 
 export function Popover({
-  open,
+  open: asked,
   onClose,
   anchor,
   placement = 'bottom-start',
@@ -560,6 +563,7 @@ export function Popover({
   className,
   children
 }: PopoverProps) {
+  const open = useToolActive() && asked;
   const surface = useRef<HTMLDivElement>(null);
   const close = useCallback(() => onClose(), [onClose]);
   useDialogBehaviour({ surface, active: open, onClose: close, modal: false });

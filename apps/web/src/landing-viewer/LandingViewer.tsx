@@ -203,7 +203,11 @@ export function LandingViewer({
 
   const openDropData = (data: DataTransfer) => {
     // Fast path: some contexts expose the OS path directly via the URI list.
-    const paths = droppedFilePaths(data);
+    const { paths } = sortDroppedPaths(
+      DROP_KINDS.landingPreview,
+      droppedFilePaths(data),
+      droppedFolders(data)
+    );
     if (paths.length) {
       openPaths([paths[0]]);
       return;
@@ -214,21 +218,28 @@ export function LandingViewer({
   };
   const takeDropped = (data: DataTransfer) => {
     const kind = DROP_KINDS.landingPreview;
+    const folders = droppedFolders(data);
     const fits =
-      sortDroppedPaths(kind, droppedFilePaths(data)).paths.length > 0 ||
-      sortDropped(kind, Array.from(data.files), droppedFolders(data)).any;
+      sortDroppedPaths(kind, droppedFilePaths(data), folders).paths.length > 0 ||
+      sortDropped(kind, Array.from(data.files), folders).any;
     if (fits) openDropData(data);
     return fits;
   };
 
+  // «Back» out of a full-screen viewer: a hidden pane must not go on owning the screen.
   useEffect(() => {
-    if (!sidebarOpen || !narrow) return;
+    if (onScreen || !viewerRef.current) return;
+    if (document.fullscreenElement === viewerRef.current) void document.exitFullscreen();
+  }, [onScreen]);
+
+  useEffect(() => {
+    if (!onScreen || !sidebarOpen || !narrow) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setSidebarOpen(false);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [narrow, sidebarOpen, setSidebarOpen]);
+  }, [narrow, onScreen, sidebarOpen, setSidebarOpen]);
 
   const selectAndScroll = (id: string) => {
     setSelectedId(id);

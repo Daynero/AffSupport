@@ -1,4 +1,4 @@
-import { useToolOpened } from './tools/tool-active';
+import { useToolActive, useToolOpened } from './tools/tool-active';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useIntakeHeight } from './components/useIntakeHeight';
 import { openNativeAppUpdate } from './updates/openNativeAppUpdate';
@@ -173,14 +173,16 @@ export default function CompressorPage() {
    * 031 FR-051 — `tool_ready` for the compressor. Its first read is not this page's: the
    * provider reads `/api/queue` as part of connecting and applies that snapshot before it
    * reports `connected`, so the first render that sees `connected` already holds the queue.
-   * One verdict per connected period, timed from the page opening or the link coming back.
+   * One verdict each time the tool is on screen and connected, timed from the page opening
+   * or the link coming back; a tab returned to is ready at once.
    */
-  const readySince = useRef(Date.now());
+  const onScreen = useToolActive();
+  const readySince = useRef<number | null>(Date.now());
   const readyReported = useRef(false);
   useEffect(() => {
-    if (connection !== 'connected') {
+    if (!onScreen || connection !== 'connected') {
       readyReported.current = false;
-      readySince.current = Date.now();
+      readySince.current = onScreen ? Date.now() : null;
       return;
     }
     if (readyReported.current) return;
@@ -188,9 +190,9 @@ export default function CompressorPage() {
     trackToolReady({
       tool: 'compressor',
       outcome: 'success',
-      durationMs: Date.now() - readySince.current
+      durationMs: readySince.current === null ? 0 : Date.now() - readySince.current
     });
-  }, [connection]);
+  }, [connection, onScreen]);
 
   useEffect(() => {
     if (!previousJobs.current) {

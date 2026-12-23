@@ -60,8 +60,6 @@
 .tool-pane.is-leaving {
   position: fixed;
   z-index: 1;
-  /* `hidden` is already set on it: it stays drawn until its move ends. */
-  display: block;
   pointer-events: none;
 }
 /* The viewer fills what the header and the strip leave, instead of covering them. */
