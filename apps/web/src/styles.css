@@ -8604,11 +8604,6 @@ body {
   font-size: var(--text-caption);
   line-height: 1.4;
 }
-.team-task-attachments-heading > span {
-  flex: 0 0 auto;
-  color: var(--color-text-muted);
-  font-size: var(--text-caption);
-}
 .team-task-attachment-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
