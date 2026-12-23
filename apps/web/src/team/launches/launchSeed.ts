@@ -10,6 +10,7 @@ import {
   type LaunchDraft
 } from '@video-compressor/shared';
 import { withInitialCreative } from './launchDraftDefaults';
+import { quickLaunchOver } from './quickLaunchHost';
 
 /**
  * «Створити запуск» on Explorer's selection (owner, 2026-12-04): the checked videos open the
@@ -156,22 +157,6 @@ export function withSeedCreatives(
 }
 
 /**
- * Who opens a quick launch over the screen it was asked from. The space puts itself here while it
- * is up (QuickLaunchLayer); without it the quick form opens on the Launches page.
- *
- * It used to always go there: the task closed, the Launches page came up behind, and only then
- * the form over it — three screens for one window (owner, 2026-12-22).
- */
-let layer: { teamId: string; open: (seed: LaunchSeed) => void } | null = null;
-export function hostQuickLaunch(teamId: string, open: (seed: LaunchSeed) => void): () => void {
-  const mine = { teamId, open };
-  layer = mine;
-  return () => {
-    if (layer === mine) layer = null;
-  };
-}
-
-/**
  * Open a new launch on the Launches page with these files as its creatives, quick or full —
  * the selection bar's «Створити запуск» and a single file's «Швидкий/Детальний запуск».
  */
@@ -194,10 +179,7 @@ export function startLaunchWith(
     ...(taskId ? { taskId } : {})
   };
   // Asked from a file in Explorer or in a task: the form opens right over it.
-  if (returnTo && layer?.teamId === teamId) {
-    layer.open(seed);
-    return;
-  }
+  if (returnTo && quickLaunchOver(teamId, seed)) return;
   const key = stashLaunchSeed(teamId, seed);
   navigateTo(
     buildTeamRoute({

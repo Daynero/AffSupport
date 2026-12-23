@@ -4,8 +4,8 @@
  * Launches page as a new launch's creatives, quick or full, through this tab's storage.
  */
 import { afterEach, expect, it } from 'vitest';
+import { hostQuickLaunch } from '../apps/web/src/team/launches/quickLaunchHost';
 import {
-  hostQuickLaunch,
   readLaunchSeed,
   stashLaunchSeed,
   startLaunchWith,
