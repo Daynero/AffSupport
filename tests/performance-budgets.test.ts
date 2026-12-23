@@ -859,6 +859,21 @@ describeRequiring(
       ).toBeLessThanOrEqual(ceiling);
     });
 
+    it('keeps the demos of the start page out of reach of a person who is signed in', () => {
+      // Nothing but the guests' page leads to them: their files are exclusive to that lazy route.
+      const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8')) as Record<
+        string,
+        { file: string; css?: string[]; imports?: string[]; dynamicImports?: string[] }
+      >;
+      const guests = exclusiveLazyRouteAssets(manifest, 'src/PublicHomePage.tsx').files;
+      for (const demo of ['src/start/Showcase.tsx', 'src/start/SpaceScenes.tsx']) {
+        const chunk = manifest[demo];
+        expect(chunk, `${demo} is a chunk of its own`).toBeDefined();
+        expect(guests).toEqual(expect.arrayContaining([chunk!.file, ...(chunk!.css ?? [])]));
+        expect(manifest['src/PublicHomePage.tsx']?.imports ?? []).not.toContain(demo);
+      }
+    });
+
     it("names the entry's static chunks in index.html, so the browser fetches them in parallel", () => {
       // The preload plugin may shorten the lists inside chunks, never the page's own tags: without
       // them the browser finds each level only after parsing the one above (a waterfall).

@@ -2,14 +2,23 @@ import { Check, Copy, File, Film, Play, Plus } from 'lucide-react';
 import type { Scene, SceneProps } from './LiveScene';
 import { SceneButton, between, cx, useSceneWords } from './scene-kit';
 
-/** How often → when the next update comes. */
+/** «23.12»: today, or so many days from it. */
+function day(from: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() + from);
+  return [date.getDate(), date.getMonth() + 1].map(n => String(n).padStart(2, '0')).join('.');
+}
+
+/** How often → when the next update comes, if it is six in the evening now. */
 const EVERY = [
-  ['catalogsHour', '23.12, 19:00'],
-  ['catalogsHours3', '23.12, 21:00'],
-  ['catalogsHours6', '24.12, 00:00'],
-  ['catalogsDay', '24.12, 09:00'],
-  ['catalogsWeek', '28.12, 09:00']
+  ['catalogUpdaterEveryHour', `${day(0)}, 19:00`],
+  ['catalogUpdaterEvery3Hours', `${day(0)}, 21:00`],
+  ['catalogUpdaterEvery6Hours', `${day(1)}, 00:00`],
+  ['catalogUpdaterEveryDay', `${day(1)}, 09:00`],
+  ['catalogUpdaterEveryWeek', `${day((8 - new Date().getDay()) % 7 || 7)}, 09:00`]
 ] as const;
+const JUST_NOW = `${day(0)}, 18:00`;
+const BEFORE = `${day(-1)}, 09:00`;
 const NAMES = ['TR_01', 'TR_02', 'PH_01', 'PH_02'];
 
 function View({ t, phone, pick, said, act, say }: SceneProps) {
@@ -28,17 +37,16 @@ function View({ t, phone, pick, said, act, say }: SceneProps) {
       ? [8.3 + index * 0.1, 8.5 + index * 0.3, 9.3 + index * 0.3]
       : [1.6 + index * 0.1, 1.9 + index * 0.55, 2.9 + index * 0.55];
     const state = t >= starts && t < ends ? 'work' : t >= queued && t < starts ? 'queue' : 'ok';
-    const when =
-      t >= ends ? (auto ? next : '23.12, 18:00') : auto ? '23.12, 18:00' : '22.12, 09:00';
+    const when = t >= ends ? (auto ? next : JUST_NOW) : auto ? JUST_NOW : BEFORE;
     return { name, state, when, done: state === 'work' ? between(t, starts, ends) : 0 };
   });
   const busy = rows.filter(row => row.state !== 'ok').length;
-  const toast = said || (t >= 7.05 && t < 8.3 ? w('catalogsSaved') : '');
+  const toast = said || (t >= 7.05 && t < 8.3 ? w('catalogTextScheduleSaved') : '');
 
   return (
     <>
       <div className="sc-row ct-top">
-        <b>{w('catalogsTitle')}</b>
+        <b>{w('teamSettingsTabProductCatalog')}</b>
         <span className="sc-grow" />
         {busy > 0 && !(phone && auto) && (
           <span className="sc-badge is-work">{w('catalogsNow', { n: busy })}</span>
@@ -55,14 +63,16 @@ function View({ t, phone, pick, said, act, say }: SceneProps) {
             <button
               type="button"
               className={cx('sc-box', selected && 'is-on')}
-              aria-label={w('catalogsSelect', { name })}
+              aria-label={w('catalogImagesSelectImage', { name })}
               onClick={() => act('select')}
             >
               <Check />
             </button>
             <div className="sc-col ct-name">
               <b className="sc-cut">{name}</b>
-              {!phone && <span className="sc-dim sc-sm">{w('catalogsCreated')}</span>}
+              {!phone && (
+                <span className="sc-dim sc-sm">{w('catalogsCreated', { day: day(-11) })}</span>
+              )}
             </div>
             <div className="sc-col ct-state">
               <span
@@ -73,10 +83,10 @@ function View({ t, phone, pick, said, act, say }: SceneProps) {
               >
                 {w(
                   state === 'work'
-                    ? 'catalogsUpdating'
+                    ? 'catalogReinsertBlockedUpdating'
                     : state === 'queue'
-                      ? 'catalogsQueued'
-                      : 'catalogsUpdated'
+                      ? 'launchesBulkQueued'
+                      : 'catalogWordUpdated'
                 )}
               </span>
               <span className="sc-dim sc-sm">{state === 'ok' ? when : '\u00a0'}</span>
@@ -109,21 +119,21 @@ function View({ t, phone, pick, said, act, say }: SceneProps) {
                   <small>{next}</small>
                 </>
               ) : (
-                w('catalogsOff')
+                w('landingMediaOff')
               )}
             </SceneButton>
             {!phone && (
               <div className="sc-row ct-acts">
                 <SceneButton
                   className="is-icon"
-                  label={w('catalogsCopy')}
-                  onClick={() => say(w('catalogsCopied'))}
+                  label={w('productCatalogCopyLink')}
+                  onClick={() => say(w('productCatalogLinkCopied'))}
                 >
                   <Copy />
                 </SceneButton>
                 <SceneButton
                   className="is-icon"
-                  label={w('catalogsUpdateOne', { name })}
+                  label={w('catalogUpdaterNowFor', { name })}
                   onClick={() => act('update')}
                 >
                   <Play />
@@ -139,16 +149,16 @@ function View({ t, phone, pick, said, act, say }: SceneProps) {
             ? w(phone ? 'catalogsPickedShort' : 'catalogsPicked')
             : saved
               ? w('catalogsNext', { when: next })
-              : w('catalogsShown')}
+              : w('catalogUpdaterSelectAll')}
         </span>
         {selected ? (
           <>
             <SceneButton className="is-main" down={press(1.6)} onClick={() => act('update')}>
               <Play />
-              {w('catalogsUpdate')}
+              {w('catalogUpdaterNow')}
             </SceneButton>
             <SceneButton down={press(5.4)} onClick={() => act('schedule')}>
-              {w('catalogsSchedule')}
+              {w('quickCatalogUpdateSchedule')}
             </SceneButton>
           </>
         ) : (
@@ -156,7 +166,7 @@ function View({ t, phone, pick, said, act, say }: SceneProps) {
         )}
       </div>
       <div className={cx('sc-card sc-col ct-panel sc-in', !open && 'is-off')} inert={!open}>
-        <b>{w('catalogsWhen')}</b>
+        <b>{w('catalogUpdaterWhen')}</b>
         <div className="ct-options">
           {EVERY.map(([key]) => (
             <SceneButton
@@ -169,8 +179,8 @@ function View({ t, phone, pick, said, act, say }: SceneProps) {
           ))}
         </div>
         <span className="sc-sm sc-dim">
-          {chosen && (every === 'catalogsDay' || every === 'catalogsWeek')
-            ? `${every === 'catalogsWeek' ? w('catalogsMonday') : ''}${w('catalogsAt')}`
+          {chosen && (every === 'catalogUpdaterEveryDay' || every === 'catalogUpdaterEveryWeek')
+            ? `${every === 'catalogUpdaterEveryWeek' ? w('catalogsMonday') : ''}${w('catalogsAt')}`
             : '\u00a0'}
         </span>
         <div className="sc-row">
@@ -182,7 +192,7 @@ function View({ t, phone, pick, said, act, say }: SceneProps) {
       </div>
       <div className={cx('sc-toast', !toast && 'is-off')}>
         <Check />
-        {toast || w('catalogsSaved')}
+        {toast || w('catalogTextScheduleSaved')}
       </div>
     </>
   );

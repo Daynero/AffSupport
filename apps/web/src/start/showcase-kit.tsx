@@ -1,10 +1,14 @@
 import { Upload, type LucideIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import type { TranslationKey } from '../i18n';
 import { cx } from './scene-kit';
 import type { Story } from './showcase-story';
 import type { ShowWord } from './showcase-words';
 
-export type Words = (key: ShowWord, values?: Record<string, string | number>) => string;
+export type Words = (
+  key: ShowWord | TranslationKey,
+  values?: Record<string, string | number>
+) => string;
 export type Change = (move: (story: Story) => void) => void;
 
 export function Track({ value, label }: { value: number; label: string }) {
@@ -78,17 +82,20 @@ export function DropZone({
   formats: string;
   /** The caption of the drawn button; with it the zone takes the whole stage. */
   big?: string;
-  onDrop: () => void;
+  /** `own` when the person dropped a real file of theirs. */
+  onDrop: (own: boolean) => void;
 }) {
+  const [over, setOver] = useState(false);
   return (
     <button
       type="button"
-      className={cx('show-drop', big && 'is-big')}
-      onClick={onDrop}
-      onDragOver={event => event.preventDefault()}
-      onDrop={event => {
-        event.preventDefault();
-        onDrop();
+      className={cx('show-drop', big && 'is-big', over && 'is-over')}
+      onClick={() => onDrop(false)}
+      onDragOver={() => setOver(true)}
+      onDragLeave={() => setOver(false)}
+      onDrop={() => {
+        setOver(false);
+        onDrop(true);
       }}
     >
       <Upload aria-hidden="true" />

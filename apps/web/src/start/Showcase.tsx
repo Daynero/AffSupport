@@ -12,9 +12,9 @@ import {
   X
 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, type ReactNode } from 'react';
-import { useI18n } from '../i18n';
+import { fileCountKey, landingCountKey, useI18n, type TranslationKey } from '../i18n';
 import { ShowcasePreview } from './ShowcasePreview';
-import { cx } from './scene-kit';
+import { cx, useWords } from './scene-kit';
 import { Action, DropZone, Tool, Track, type Change, type Words } from './showcase-kit';
 import { showWords, type ShowWord } from './showcase-words';
 import {
@@ -31,24 +31,18 @@ import {
   type ShowTool,
   type Story
 } from './showcase-story';
-import { leaveGhost, useCalm, useFrames, useOnStage } from './stage-clock';
+import { leaveGhost, stillCopy, useCalm, useFrames, useOnStage } from './stage-clock';
 
 /** How long a person's own picture stays after they leave, in milliseconds. */
 const AWAY = 15_000;
 const SAID_FOR = 1_800;
 const FLASH_FOR = 1_500;
-
-function useShowWords(): { word: Words; count: (kind: 'files' | 'landings', n: number) => string } {
-  const { language } = useI18n();
-  const words = showWords[language];
-  const word: Words = (key, values = {}) =>
-    words[key].replace(/\{(\w+)\}/gu, (_, name: string) => String(values[name] ?? ''));
-  const count = (kind: 'files' | 'landings', n: number) => {
-    const form = new Intl.PluralRules(language).select(n);
-    return word(`${kind}_${form === 'one' || form === 'few' ? form : 'many'}`, { n });
-  };
-  return { word, count };
-}
+const STATES = {
+  ready: 'ready',
+  wait: 'launchesBulkQueued',
+  done: 'appUpdateDone',
+  stop: 'stitcherCancelled'
+} as const;
 
 /** «42,9 МБ» in Ukrainian, «42.9 MB» in English; whole megabytes from ten up. */
 function useSize(word: Words) {
@@ -77,11 +71,9 @@ function travel(pane: HTMLElement, before: Places) {
       });
   }
   for (const { top, ghost } of before.values()) {
-    ghost.inert = true;
-    ghost.setAttribute('aria-hidden', 'true');
     ghost.classList.add('is-leaving');
     ghost.style.top = `${top}px`;
-    pane.append(ghost);
+    stillCopy(ghost, pane);
     ghost.animate(
       [
         { opacity: 1, transform: 'none' },
@@ -104,7 +96,9 @@ export default function Showcase({ tool }: { tool: ShowTool }) {
   const ghosts = useRef<HTMLDivElement>(null);
   const calm = useCalm();
   const seen = useOnStage(stage);
-  const { word, count } = useShowWords();
+  const { language } = useI18n();
+  const word = useWords<ShowWord>(showWords);
+  const count = (kind: typeof fileCountKey, n: number) => word(kind(language, n), { count: n });
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const near = useRef({ inside: false, acted: 0 });
   const said = useRef({ text: '', flash: '' });
@@ -122,7 +116,13 @@ export default function Showcase({ tool }: { tool: ShowTool }) {
 
   useEffect(() => {
     const running = timers.current;
+    // A file let go beside the drop zone must not open instead of the page.
+    const stay = (event: Event) => event.preventDefault();
+    window.addEventListener('dragover', stay);
+    window.addEventListener('drop', stay);
     return () => {
+      window.removeEventListener('dragover', stay);
+      window.removeEventListener('drop', stay);
       window.clearTimeout(running.said);
       window.clearTimeout(running.flash);
     };
@@ -151,7 +151,8 @@ export default function Showcase({ tool }: { tool: ShowTool }) {
     const gap = real - story.shown;
     const next =
       Math.abs(gap) < 3 ? real : story.shown + gap * (1 - Math.exp(-Math.min(1, seconds * 9)));
-    if (next === story.shown && !story.rows.some(row => row.phase === 'run')) return;
+    if (next === story.shown && (story.paused || !story.rows.some(row => row.phase === 'run')))
+      return;
     story.shown = next;
     redraw();
   });
@@ -194,20 +195,16 @@ export default function Showcase({ tool }: { tool: ShowTool }) {
     }, SAID_FOR);
     redraw();
   };
-  const copy = (id: string, text: string, answer: ShowWord) => {
+  /** The texts are made up: the answer is shown, the person's own clipboard is left alone. */
+  const copy = (id: string, answer: ShowWord) => {
     change(() => undefined);
-    void navigator.clipboard?.writeText(text).then(
-      () => {
-        said.current.flash = id;
-        window.clearTimeout(timers.current.flash);
-        timers.current.flash = window.setTimeout(() => {
-          said.current.flash = '';
-          redraw();
-        }, FLASH_FOR);
-        say(word(answer));
-      },
-      () => undefined
-    );
+    said.current.flash = id;
+    window.clearTimeout(timers.current.flash);
+    timers.current.flash = window.setTimeout(() => {
+      said.current.flash = '';
+      redraw();
+    }, FLASH_FOR);
+    say(word(answer));
   };
 
   return (
@@ -233,7 +230,7 @@ export default function Showcase({ tool }: { tool: ShowTool }) {
           <ShowcasePreview
             story={story}
             word={word}
-            total={count('landings', story.rows.length)}
+            total={count(landingCountKey, story.rows.length)}
             change={change}
           />
         ) : (
@@ -241,11 +238,11 @@ export default function Showcase({ tool }: { tool: ShowTool }) {
             tool={tool}
             story={story}
             word={word}
-            total={count(tool === 'landing' ? 'landings' : 'files', story.rows.length)}
+            total={count(tool === 'landing' ? landingCountKey : fileCountKey, story.rows.length)}
             flash={said.current.flash}
             change={change}
             copy={copy}
-            onFull={() => say(word('enough'))}
+            say={answer => say(word(answer))}
           />
         )}
       </div>
@@ -265,7 +262,7 @@ function Rows({
   flash,
   change,
   copy,
-  onFull
+  say
 }: {
   tool: RowTool;
   story: Story;
@@ -273,8 +270,8 @@ function Rows({
   total: string;
   flash: string;
   change: Change;
-  copy: (id: string, text: string, answer: ShowWord) => void;
-  onFull: () => void;
+  copy: (id: string, answer: ShowWord) => void;
+  say: (answer: ShowWord) => void;
 }) {
   const size = useSize(word);
   const { rows, picked, paused } = story;
@@ -296,16 +293,17 @@ function Rows({
     <>
       <DropZone
         title={word(drop)}
-        formats={formats in showWords.uk ? word(formats as ShowWord) : formats}
-        onDrop={() => {
+        formats={/^[a-z]/u.test(formats) ? word(formats as TranslationKey) : formats}
+        onDrop={own => {
+          if (own) return say('ownFile');
           change(now => {
-            if (!addExample(tool, now)) onFull();
+            if (!addExample(tool, now)) say('enough');
           });
         }}
       />
       {rows.length > 0 && (
         <section className="show-card show-bar">
-          <div className="show-bar-row">
+          <div className={cx('show-bar-row', picked.size > 0 && 'has-picked')}>
             <label className="show-all">
               <input
                 type="checkbox"
@@ -341,7 +339,7 @@ function Rows({
                       })
                     }
                   >
-                    {word(paused ? 'resume' : 'pause')}
+                    {word(paused ? 'jobResume' : 'transcriptionPlayerPause')}
                   </Action>
                 )}
                 <Action
@@ -356,7 +354,7 @@ function Rows({
                     })
                   }
                 >
-                  {word('stop')}
+                  {word('teamSyncStop')}
                 </Action>
               </>
             ) : startable.length > 0 ? (
@@ -379,7 +377,7 @@ function Rows({
                 <Action
                   Icon={flash === '*' ? Check : Copy}
                   tone="main"
-                  onClick={() => copy('*', done.map(row => row.note).join('\n\n'), 'allCopied')}
+                  onClick={() => copy('*', 'allCopied')}
                 >
                   {word('copyAll', { n: done.length })}
                 </Action>
@@ -402,9 +400,11 @@ function Rows({
           {busy > 0 ? (
             <div className="show-sum">
               <span>{word('of', { n: done.length, all: rows.length })}</span>
-              <Track value={story.shown} label={word('progress')} />
+              <Track value={story.shown} label={word('landingOverallProgress')} />
               <span className="show-percent">
-                {paused ? word('pause') : word('percent', { n: Math.floor(story.shown) })}
+                {paused
+                  ? word('transcriptionPlayerPause')
+                  : word('percent', { n: Math.floor(story.shown) })}
               </span>
             </div>
           ) : (
@@ -454,7 +454,7 @@ function Rows({
                 now.lead = 0;
               })
             }
-            onCopy={() => copy(row.name, row.note, 'copied')}
+            onCopy={() => copy(row.name, 'copied')}
             onRemove={() => keep(other => other !== row)}
           />
         ))}
@@ -492,8 +492,7 @@ function RowCard({
 }) {
   const { name, from, to, phase, p } = row;
   const { run, pauses } = TOOL_WORDS[tool];
-  const state: ShowWord =
-    phase === 'run' ? (paused ? 'pause' : run) : phase === 'stop' ? 'stopped' : phase;
+  const state = phase === 'run' ? (paused ? 'transcriptionPlayerPause' : run) : STATES[phase];
   const meta =
     tool === 'landing'
       ? word(row.meta as ShowWord)
@@ -565,22 +564,36 @@ function RowCard({
         {phase === 'run' && pauses && (
           <Tool
             Icon={paused ? Play : Pause}
-            label={`${word(paused ? 'resume' : 'pause')}: ${name}`}
+            label={`${word(paused ? 'jobResume' : 'transcriptionPlayerPause')}: ${name}`}
             onClick={onPause}
           />
         )}
         {phase === 'done' && tool === 'transcription' && (
           <Action Icon={copied ? Check : Copy} tone="small" onClick={onCopy}>
-            {word('copy')}
+            {word('diagnosticsCopy')}
           </Action>
         )}
         {phase === 'done' && (
-          <Tool Icon={RefreshCw} label={`${word('repeat')}: ${name}`} onClick={onAgain} />
+          <Tool
+            Icon={RefreshCw}
+            label={`${word('launchesCopyMarksRetry')}: ${name}`}
+            onClick={onAgain}
+          />
         )}
         {isBusy(row) ? (
-          <Tool Icon={X} danger label={`${word('cancel')}: ${name}`} onClick={onRemove} />
+          <Tool
+            Icon={X}
+            danger
+            label={`${word('catalogImagesCancelAction')}: ${name}`}
+            onClick={onRemove}
+          />
         ) : (
-          <Tool Icon={Trash2} danger label={`${word('remove')}: ${name}`} onClick={onRemove} />
+          <Tool
+            Icon={Trash2}
+            danger
+            label={`${word('quickCatalogRemove')}: ${name}`}
+            onClick={onRemove}
+          />
         )}
       </div>
     </li>

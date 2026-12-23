@@ -62,12 +62,18 @@ export function useFrames(running: boolean, step: (seconds: number) => void) {
   }, [running]);
 }
 
-/** The old picture melts over the new one, so a repeat never shows an empty frame. */
-export function leaveGhost(pane: HTMLElement, ghosts: HTMLElement) {
-  const ghost = pane.cloneNode(true) as HTMLElement;
+/** A still copy of a picture. A copy would play its style rules' entrances again: they are cut. */
+export function stillCopy(ghost: HTMLElement, into: HTMLElement) {
   ghost.inert = true;
   ghost.setAttribute('aria-hidden', 'true');
-  ghosts.append(ghost);
+  into.append(ghost);
+  for (const entrance of ghost.getAnimations?.({ subtree: true }) ?? []) entrance.cancel();
+  return ghost;
+}
+
+/** The old picture melts over the new one, so a repeat never shows an empty frame. */
+export function leaveGhost(pane: HTMLElement, ghosts: HTMLElement) {
+  const ghost = stillCopy(pane.cloneNode(true) as HTMLElement, ghosts);
   if (!ghost.animate) return ghost.remove();
   ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, fill: 'forwards' }).onfinish =
     () => ghost.remove();

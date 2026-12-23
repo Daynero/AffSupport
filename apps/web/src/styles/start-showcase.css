@@ -44,10 +44,14 @@
 
 .show-pane {
   position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
+  height: 100%;
+}
+
+.show-pane > * {
+  flex: none;
 }
 
 .show-ghosts > .show-pane {
@@ -91,7 +95,7 @@
   font-size: var(--text-body);
 }
 
-.show-drop:hover {
+.show-drop:is(:hover, .is-over) {
   background: color-mix(in srgb, var(--honey-500) 28%, var(--color-surface));
 }
 
@@ -356,9 +360,14 @@
 
 /* ---------- Rows ---------- */
 
-.show-list {
+.show-pane > .show-list {
   display: grid;
+  flex: 0 1 auto;
+  align-content: start;
   gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -747,6 +756,14 @@
   animation: show-in var(--motion-base) var(--ease-standard);
 }
 
+.show-nothing {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  min-height: 280px;
+}
+
 /* ---------- Narrow showcase ---------- */
 
 @container start-show (max-width: 820px) {
@@ -762,7 +779,8 @@
 
   .show-drop:not(.is-big) > span,
   .show-counts,
-  .show-bar-row:not(.is-whole) > :is(.show-b, .show-i:last-child, .show-i.is-danger),
+  .show-bar-row:not(.is-whole) > :is(.show-b.is-danger, .show-i:last-child),
+  .show-bar-row:not(.is-whole, .has-picked) > :is(.show-b, .show-i),
   .show-side,
   .show-row .show-note {
     display: none;

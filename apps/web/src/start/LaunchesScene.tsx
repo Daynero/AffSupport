@@ -9,7 +9,12 @@ const CREATIVES: ReadonlyArray<readonly [length: string, from: string, to: strin
   ['0:28', '#5a3320', '#b56a2c'],
   ['0:50', '#4a2440', '#a2467e']
 ];
-const STEPS = ['launchesStep1', 'launchesStep2', 'launchesStep3', 'launchesStep4'] as const;
+const STEPS = [
+  'launchesStagePreparing',
+  'launchesStageRestitchProcessing',
+  'launchesStageCatalogCreating',
+  'launchesStageResultCommitting'
+] as const;
 
 function View({ t, phone, act }: SceneProps) {
   const w = useSceneWords();
@@ -23,7 +28,7 @@ function View({ t, phone, act }: SceneProps) {
       <div className="sc-row ln-top">
         <b className="sc-grow sc-cut">
           {!phone && w('launchesPath')}
-          {w('launchesFolder')}
+          {w('launchesCreatives')}
         </b>
         <span className="sc-dim sc-sm">{picked > 0 && w('launchesPicked', { n: picked })}</span>
         <SceneButton
@@ -32,7 +37,7 @@ function View({ t, phone, act }: SceneProps) {
           onClick={() => act('launch')}
         >
           <Rocket />
-          {w('launchesLaunch')} ▾
+          {w('taskLaunchChip')} ▾
         </SceneButton>
       </div>
       <div className="ln-files">
@@ -58,9 +63,11 @@ function View({ t, phone, act }: SceneProps) {
       </div>
       <div className={cx('sc-card ln-sheet sc-in', !going && 'is-off')} inert={!going}>
         <div className="sc-row">
-          <b className="sc-grow sc-cut">{w(ready ? 'launchesDone' : 'launchesRun')}</b>
+          <b className="sc-grow sc-cut">
+            {w(ready ? 'launchesStageResultCommitted' : 'launchesProgressTitle')}
+          </b>
           <span className={cx('sc-badge', ready ? 'is-ok' : 'is-info')}>
-            {w(ready ? 'launchesReady' : 'launchesPreparing')}
+            {w(ready ? 'launchesReady' : 'launchesBusy')}
           </span>
         </div>
         <div className={cx('sc-col ln-run sc-in', ready && 'is-off')}>
@@ -69,22 +76,22 @@ function View({ t, phone, act }: SceneProps) {
         </div>
         <div className={cx('sc-col ln-result sc-in', !ready && 'is-off')} inert={!ready}>
           <div className="sc-row ln-line">
-            <span className="sc-dim sc-sm">{w('launchesName')}</span>
+            <span className="sc-dim sc-sm">{w('launchNameCatalog')}</span>
             <span className="sc-grow sc-cut">{w('launchesNameValue')}</span>
           </div>
           <div className="sc-row ln-line">
-            <span className="sc-dim sc-sm">{w('launchesLink')}</span>
+            <span className="sc-dim sc-sm">{w('launchesCatalogUrl')}</span>
             <span className="sc-grow sc-cut ln-link">
               {phone ? '…' : 'https://catalog-videos.soty.pp.ua'}/feeds/3f9c2a7b….csv
             </span>
             <SceneButton
               className={phone ? 'is-icon' : ''}
               down={t > 6.35 && t < 6.6}
-              label={w('launchesCopy')}
+              label={w(copied ? 'uploadsCopied' : 'uploadsCopy')}
               onClick={() => act('copy')}
             >
               {copied ? <Check /> : <Copy />}
-              {!phone && w(copied ? 'launchesCopied' : 'launchesCopy')}
+              {!phone && w(copied ? 'uploadsCopied' : 'uploadsCopy')}
             </SceneButton>
           </div>
         </div>

@@ -65,7 +65,11 @@ function View({ t, phone, act }: SceneProps) {
   });
   const [saidKey, shown] = playing ? SPEECH[at] : (['studioW1', ''] as Word);
   const stage =
-    t >= 0.95 && t < 2.6 ? w('studioListen') : t >= 2.6 && t < MADE ? w('studioPick') : '';
+    t >= 0.95 && t < 2.6
+      ? w('montageListening')
+      : t >= 2.6 && t < MADE
+        ? w('montageComposing')
+        : '';
   const talk = (playing && t < 8.35) || t < 0.9;
   return (
     <>
@@ -74,7 +78,7 @@ function View({ t, phone, act }: SceneProps) {
         {!(phone && ready) && <b>{w('studioName')}</b>}
         <span className={cx('sc-badge is-ok st-done sc-in', !ready && 'is-off')}>
           <Check />
-          {w('studioReady')}
+          {w('montageExported')}
         </span>
         <span className="sc-grow" />
         <SceneButton
@@ -83,7 +87,7 @@ function View({ t, phone, act }: SceneProps) {
           onClick={() => act('export')}
         >
           <Upload />
-          {w('studioExport')}
+          {w('insertsExport')}
           {t >= 8.45 && !ready && ` · ${Math.round(between(t, 8.45, 9.4) * 100)}%`}
         </SceneButton>
       </div>
@@ -91,8 +95,8 @@ function View({ t, phone, act }: SceneProps) {
         <div className="sc-card sc-col st-panel">
           {!phone && (
             <div className="sc-row sc-sm">
-              <span className="sc-dim">{w('studioInserts')}</span>
-              <b>{w('studioClips')}</b>
+              <span className="sc-dim">{w('creditsFeatureVideoInserts')}</span>
+              <b>{w('montageClips')}</b>
             </div>
           )}
           <div className="st-lib">

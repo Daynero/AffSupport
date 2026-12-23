@@ -3,9 +3,9 @@ import type { Scene, SceneProps } from './LiveScene';
 import { SceneButton, cx, useSceneWords } from './scene-kit';
 
 const STATES = [
-  ['filesTodo', 'todo'],
-  ['filesWork', 'work'],
-  ['filesDone', 'done']
+  ['teamTaskStatusTodo', 'todo'],
+  ['teamTaskStatusInProgress', 'work'],
+  ['appUpdateDone', 'done']
 ] as const;
 
 function FileLine({ name, about, on }: { name: string; about: string; on?: boolean }) {
@@ -33,10 +33,10 @@ function View({ t, phone, act }: SceneProps) {
       <div className="sc-row fl-body">
         {!phone && (
           <div className="sc-card sc-col fl-side">
-            <b>{w('filesExplorer')}</b>
+            <b>{w('shortcutScopeExplorer')}</b>
             <span className="sc-row sc-dim sc-sm">
               <Folder />
-              {w('launchesFolder')}
+              {w('launchesCreatives')}
             </span>
             <FileLine name="brief.mp4" about={w('filesMb')} on={t > 0.5 && !attached} />
             <FileLine name="logo.png" about={w('filesKb180')} />
@@ -48,7 +48,7 @@ function View({ t, phone, act }: SceneProps) {
             <b className="sc-grow sc-cut">{w('filesTask')}</b>
             <span className="sc-row sc-sm sc-dim fl-who">
               <i>{w('filesWhoMark')}</i>
-              {!phone && w('filesWho')}
+              {!phone && w('teamTaskAssignee')}
             </span>
           </div>
           <div className="fl-states">
@@ -69,7 +69,7 @@ function View({ t, phone, act }: SceneProps) {
               </button>
             ))}
           </div>
-          <span className="sc-dim sc-sm">{w('filesTitle')}</span>
+          <span className="sc-dim sc-sm">{w('summaryFiles')}</span>
           <div className="sc-col fl-drop">
             <div className={cx('sc-in', !attached && 'is-off')}>
               <FileLine name="brief.mp4" about={w('filesMaterial')} />
@@ -81,18 +81,18 @@ function View({ t, phone, act }: SceneProps) {
           <div className="sc-row fl-acts">
             <SceneButton down={press(1.2)} onClick={() => act('attach')}>
               <Paperclip />
-              {w('filesAdd')}
+              {w('teamTaskAttachMedia')}
             </SceneButton>
             <SceneButton down={press(4.6)} onClick={() => act('result')}>
               <Upload />
-              {w(phone ? 'filesResultShort' : 'filesResult')}
+              {w(phone ? 'launchesProgressResult' : 'filesResult')}
             </SceneButton>
           </div>
         </div>
       </div>
       <div className={cx('sc-toast', !fresh && 'is-off')}>
         <Check />
-        {w('filesAttached', { name: fresh || 'brief.mp4' })}
+        {w('teamTaskAttachmentUploaded', { name: fresh || 'brief.mp4' })}
       </div>
     </>
   );

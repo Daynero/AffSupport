@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useI18n } from '../i18n';
+import { useI18n, type TranslationKey } from '../i18n';
 import { sceneWords, type SceneWord } from './scene-words';
 
 export const clamp = (x: number) => Math.max(0, Math.min(1, x));
@@ -14,15 +14,19 @@ export const between = (t: number, from: number, to: number) => clamp((t - from)
 export const cx = (...names: Array<string | false | null | undefined>) =>
   names.filter(Boolean).join(' ');
 
-/** The words of the scenes in the reader's language; `{n}` places are filled from `values`. */
-export function useSceneWords() {
-  const { language } = useI18n();
-  const words = sceneWords[language];
-  return (key: SceneWord, values?: Record<string, string | number>) =>
-    values
-      ? words[key].replace(/\{(\w+)\}/gu, (_, name: string) => String(values[name] ?? ''))
-      : words[key];
+/**
+ * The words a stage shows: its own ones, and beside them any word of the product itself, so that a
+ * button of a demo is called what it is called in Soty. `{n}` places are filled from `values`.
+ */
+export function useWords<Own extends string>(own: Record<'uk' | 'en', Record<Own, string>>) {
+  const { language, t } = useI18n();
+  const words: Record<string, string> = own[language];
+  return (key: Own | TranslationKey, values: Record<string, string | number> = {}) =>
+    words[key]?.replace(/\{(\w+)\}/gu, (_, name: string) => String(values[name] ?? '')) ??
+    t(key as TranslationKey, values);
 }
+
+export const useSceneWords = () => useWords<SceneWord>(sceneWords);
 
 export function Bar({ value }: { value: number }) {
   return (

@@ -8,13 +8,13 @@ import {
   LayoutGrid,
   Monitor,
   RefreshCw,
-  Smartphone
+  Smartphone,
+  X
 } from 'lucide-react';
 import { Fragment, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { cx } from './scene-kit';
 import { Action, DropZone, Tool, Track, type Change, type Words } from './showcase-kit';
 import { isBusy, pages, type Row, type Story } from './showcase-story';
-import type { ShowWord } from './showcase-words';
 
 /** Every example page has its own pair of colours: the accent and the light ground. */
 const COLOURS = [
@@ -145,8 +145,8 @@ export function ShowcasePreview({
           onDrop={() => change(render)}
         />
         <section className="show-card show-spaces">
-          <b>{word('spaces')}</b>
-          {(['space1', 'space2', 'space3'] as const).map(space => (
+          <b>{word('accountSpacesTitle')}</b>
+          {(['launchesCreatives', 'space2', 'space3'] as const).map(space => (
             <Action key={space} Icon={LayoutDashboard} tone="small" onClick={() => change(render)}>
               {word(space)}
             </Action>
@@ -159,8 +159,12 @@ export function ShowcasePreview({
   const busy = rows.filter(isBusy).length;
   const stopped = rows.some(row => row.phase === 'stop');
   const found = (row: Row) => row.name.includes(query.trim().toLowerCase());
-  const state = (row: Row): ShowWord =>
-    row.phase === 'run' ? 'previewRun' : row.phase === 'stop' ? 'stopped' : 'wait';
+  const state = (row: Row) =>
+    row.phase === 'run'
+      ? 'previewRun'
+      : row.phase === 'stop'
+        ? 'stitcherCancelled'
+        : 'launchesBulkQueued';
   const turn = (way: number) =>
     change(now => {
       now.current = (now.current + way + now.rows.length) % now.rows.length;
@@ -191,13 +195,13 @@ export function ShowcasePreview({
             <span className="is-done">{word('finished', { n: ready })}</span>
           </div>
           <span className="show-gap" />
-          <Choice label={word('zoom')} hidden={grid}>
+          <Choice label={word('landingGalleryZoom')} hidden={grid}>
             {([-25, 0, 25] as const).map(by => (
               <button
                 key={by}
                 type="button"
                 aria-label={by ? word(by < 0 ? 'zoomOut' : 'zoomIn') : undefined}
-                title={by ? undefined : word('zoomFit')}
+                title={by ? undefined : word('landingGalleryFitWidth')}
                 onClick={() =>
                   change(now => {
                     now.zoom = by ? Math.min(150, Math.max(25, now.zoom + by)) : 75;
@@ -208,7 +212,7 @@ export function ShowcasePreview({
               </button>
             ))}
           </Choice>
-          <Choice label={word('view')}>
+          <Choice label={word('teamExplorerViewLabel')}>
             {([false, true] as const).map(all => {
               const Icon = all ? LayoutGrid : Image;
               const name = word(all ? 'grid' : 'one');
@@ -230,7 +234,7 @@ export function ShowcasePreview({
               );
             })}
           </Choice>
-          <Choice label={word('device')}>
+          <Choice label={word('teamLandingViewerDevice')}>
             {([false, true] as const).map(small => {
               const Icon = small ? Smartphone : Monitor;
               return (
@@ -245,7 +249,7 @@ export function ShowcasePreview({
                   }
                 >
                   <Icon aria-hidden="true" />
-                  {word(small ? 'phone' : 'computer')}
+                  {word(small ? 'landingEditorPhone' : 'landingEditorDesktop')}
                 </button>
               );
             })}
@@ -260,11 +264,11 @@ export function ShowcasePreview({
                 })
               }
             >
-              {word('stop')}
+              {word('teamSyncStop')}
             </Action>
           ) : (
             <Action Icon={RefreshCw} tone="main" onClick={() => change(render)}>
-              {word('refresh')}
+              {word('uploadsRefresh')}
             </Action>
           )}
           <Tool
@@ -279,9 +283,11 @@ export function ShowcasePreview({
         </div>
         <div className="show-sum">
           <span>{word('of', { n: ready, all: rows.length })}</span>
-          <Track value={shown} label={word('progress')} />
+          <Track value={shown} label={word('landingOverallProgress')} />
           <span className="show-percent">
-            {stopped && !busy ? word('stopped') : word('percent', { n: Math.floor(shown) })}
+            {stopped && !busy
+              ? word('stitcherCancelled')
+              : word('percent', { n: Math.floor(shown) })}
           </span>
         </div>
       </section>
@@ -289,7 +295,7 @@ export function ShowcasePreview({
         <nav className="show-card show-side" aria-label={word('landings')}>
           <input
             type="search"
-            placeholder={word('search')}
+            placeholder={word('catalogImagesSearch')}
             aria-label={word('searchLabel')}
             value={query}
             onChange={event => {
@@ -313,7 +319,7 @@ export function ShowcasePreview({
                 <FolderOpen aria-hidden="true" />
                 <span>{row.name}</span>
                 {row.phase === 'done' ? (
-                  <i role="img" aria-label={word('done')} />
+                  <i role="img" aria-label={word('appUpdateDone')} />
                 ) : (
                   <small>{word(state(row))}</small>
                 )}
@@ -322,7 +328,22 @@ export function ShowcasePreview({
           ))}
         </nav>
         <div ref={stage} className="show-card show-stage">
-          {grid ? (
+          {grid && !rows.some(found) ? (
+            <div className="show-nothing">
+              <b>{word('catalogUpdaterNoMatches')}</b>
+              <Action
+                Icon={X}
+                tone="small"
+                onClick={() =>
+                  change(now => {
+                    now.query = '';
+                  })
+                }
+              >
+                {word('catalogUpdaterClearSearch')}
+              </Action>
+            </div>
+          ) : grid ? (
             <div className="show-grid">
               {rows.map((row, index) => (
                 <button

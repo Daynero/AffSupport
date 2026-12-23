@@ -175,6 +175,35 @@
   height: 100%;
 }
 
+/* The shape of a demo while its code loads; a quick load never shows it. */
+.home-wait {
+  display: grid;
+  grid-template-rows: 48px 98px;
+  grid-auto-rows: 1fr;
+  gap: var(--space-2);
+  height: 100%;
+  animation: home-wait var(--motion-base) var(--motion-base) backwards;
+}
+
+.home-wait > * {
+  height: 100%;
+}
+
+.home-wait.is-lost {
+  grid-template: 1fr / 1fr;
+  place-items: center;
+}
+
+.home-wait.is-lost > * {
+  height: auto;
+}
+
+@keyframes home-wait {
+  from {
+    opacity: 0;
+  }
+}
+
 .swap-ghosts {
   pointer-events: none;
 }

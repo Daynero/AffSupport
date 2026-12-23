@@ -205,6 +205,7 @@ const TOOLS_ARE_FREE: ReadonlySet<string> = new Set([
   'home.faqPayA',
   'home.toolsFree',
   'home.toolsTitle',
+  'pageTitleHome',
   'publicHomeSignIn',
   'publicHomeTitle'
 ]);
