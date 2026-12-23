@@ -1,5 +1,9 @@
 begin;
 select plan(62);
+-- 20270221100000: what was overdue on the day of the repair gets seven more days. Here the repair is
+-- long past, so the clock works as on any other day.
+create or replace function private.space_trash_repaired_at() returns timestamptz
+  language sql stable set search_path = '' as $$ select now() - interval '400 days' $$;
 
 -- 057 T058 (20261226380000): what the sweeper of R2 spaces is handed and how it closes it (US10,
 -- FR-048, FR-049, SC-014, SC-016). Purges get the due time of their reason; the claim keeps what

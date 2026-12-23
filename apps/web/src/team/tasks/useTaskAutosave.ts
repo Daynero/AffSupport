@@ -75,14 +75,24 @@ const isRetryable = (error: unknown): boolean =>
 export function useTaskAutosave({
   write,
   read,
-  onSaved
+  onSaved,
+  onEdit,
+  onLost
 }: {
   /** The one call that writes; it is given the version to expect. */
   write: (patch: TeamTaskPatch) => Promise<TeamTaskSummary>;
   /** Re-read the task, to show what the other person put there. */
   read: () => Promise<TeamTaskSummary | null>;
   onSaved: (task: TeamTaskSummary) => void;
+  /** Something was changed here, before any of it is on its way to the server. */
+  onEdit?: () => void;
+  /** The task was left, and this did not get to the server. */
+  onLost?: (patch: TeamTaskPatch) => void;
 }): TaskAutosave {
+  const lostRef = useRef(onLost);
+  lostRef.current = onLost;
+  const editRef = useRef(onEdit);
+  editRef.current = onEdit;
   const [state, setState] = useState<AutosaveState>('idle');
   const [conflict, setConflict] = useState<TeamTaskSummary | null>(null);
   const refused = useRef<TeamTaskPatch | null>(null);
@@ -108,7 +118,12 @@ export function useTaskAutosave({
   const writer = useCoalescedWrite<TeamTaskPatch>({
     merge: (held, next) => ({ ...held, ...next }),
     write: async patch => {
-      const updated = await writeRef.current(patch);
+      const updated = await writeRef.current(patch).catch((error: unknown) => {
+        // Still on its way when the task was left: nobody is there to see the receipt fail.
+        // `refused` holds everything sent and not taken, with what was typed behind this write.
+        if (!live.current) lostRef.current?.({ ...patch, ...refused.current });
+        throw error;
+      });
       // A successful earlier edit must not be replayed with a later refused field.
       if (refused.current) {
         const remaining = { ...refused.current };
@@ -211,6 +226,7 @@ export function useTaskAutosave({
 
   const save = useCallback(
     (patch: TeamTaskPatch) => {
+      editRef.current?.();
       // Anything half-typed goes with it, so the two cannot arrive out of order.
       const held = pending.current;
       pending.current = null;
@@ -225,6 +241,7 @@ export function useTaskAutosave({
 
   const saveSoon = useCallback(
     (patch: TeamTaskPatch) => {
+      editRef.current?.();
       if (blocked.current) {
         refused.current = { ...refused.current, ...pending.current, ...patch };
         pending.current = null;
@@ -245,6 +262,7 @@ export function useTaskAutosave({
   );
 
   // Close still flushes an ordinary draft, but never bypasses a known conflict.
+  const { send: queue, savingRef: writing } = writer;
   useEffect(() => {
     live.current = true;
     return () => {
@@ -255,12 +273,21 @@ export function useTaskAutosave({
       if (retryTimer.current !== null) window.clearTimeout(retryTimer.current);
       const held = pending.current;
       pending.current = null;
-      if (blocked.current) return;
+      // Left with the two versions still side by side: nothing is sent over the other person's.
+      if (blocked.current) {
+        const typed = { ...refused.current, ...held };
+        if (Object.keys(typed).length) lostRef.current?.(typed);
+        return;
+      }
       // A write that failed gets its last chance here, with whatever was typed after it.
       const last = failed.current ? { ...refused.current, ...held } : held;
-      if (last && Object.keys(last).length) void writeRef.current(last).catch(() => undefined);
+      if (!last || !Object.keys(last).length) return;
+      refused.current = { ...refused.current, ...last };
+      // Behind a write on its way: sent beside it, it would carry the version that write replaces.
+      if (writing.current) queue(last);
+      else void writeRef.current(last).catch(() => lostRef.current?.(last));
     };
-  }, []);
+  }, [queue, writing]);
 
   const overwrite = useCallback(() => {
     const patch = { ...refused.current, ...pending.current };

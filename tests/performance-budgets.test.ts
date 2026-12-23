@@ -376,7 +376,13 @@ const FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE = 3_000;
 // sheet, the width and the room hooks and three strings leave a build without the panel. The
 // orchestrator allowed up to 2 500 on 2026-12-23; this takes the measured number and 302 B for a
 // build's own spread. Turning the panel on in production will need its own number.
-const FEATURE_SIDE_PANEL_SHARED_ALLOWANCE = 1_200;
+// The same day launches, tasks and the quiet space ground joined it. MEASURED in CI the same way:
+// c5ac1d2fb on line 8e46b19de read 686 398 B over the 053 base against 686 305 B allowed = +93 B
+// past the 1 200, after cuts from +1 056 B: styles and branches of the panel left this build. What
+// stays keeps words typed in a task, a note or a launch, which a build without the panel lost too.
+// So 1 293 B and the 384 B the orchestrator set for a build's spread, within the same 2 500; the
+// total ratchet is not raised.
+const FEATURE_SIDE_PANEL_SHARED_ALLOWANCE = 1_677;
 // The free tools as one bench (tabs, one batch bar, files dropped anywhere on the window, the 2FA
 // line on the home page), 2026-12-23. MEASURED in CI, two builds side by side, gzip: line 9d3b81583
 // against 2397ec419, which holds that line and stage A of the side panel. The tightest of the four

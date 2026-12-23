@@ -410,7 +410,10 @@ select is((pg_temp.sw(pg_temp.v('c10'))).state, 'applied', 'applied');
 -- 7. The file of X is held while the catalog uses its copy ----------------------------------------
 select is(pg_temp.swap(pg_temp.v('c9'), pg_temp.v('y'), pg_temp.v('x9'))->>'state', 'accepted', 'c9 is accepted');
 select is((pg_temp.sw(pg_temp.v('c9'))).hold_material_id, pg_temp.v('x9'), 'X nine is held');
-select is(coalesce(pg_temp.del_error(pg_temp.v('x9')), '') ~ 'catalog_video_swaps_hold_material_id_fkey', true, '«delete for good» of it is refused by the hold');
+-- The guard of 20270221100000 speaks first; the key behind it is still there.
+select is(coalesce(pg_temp.del_error(pg_temp.v('x9')), '') ~ 'catalog_video_swaps_hold_material_id_fkey|IN_USE'
+  and exists (select 1 from pg_constraint where conname = 'catalog_video_swaps_hold_material_id_fkey' and confdeltype in ('a', 'r')),
+  true, '«delete for good» of it is refused by the hold');
 select throws_ok($$delete from public.team_materials where id=pg_temp.v('x9')$$, '23503', null, 'with a foreign key violation');
 select pg_temp.earlier_swap(pg_temp.v('c9'));
 select public.service_settle_catalog_video_swaps(50);

@@ -38,12 +38,15 @@ import { retryTileOnce } from '../explorer/tileRetry';
 import { useThumbnailSession, type ThumbnailSessionClient } from '../explorer/useThumbnailSession';
 import { r2ResultPicture, useR2ResultFacts } from '../explorer/r2ResultPictures';
 import { oneOf, persistedViewKey, usePersistedState } from '../persistedView';
+import { crossfadePart, leaveCopy } from '../../lib/auto-crossfade';
+import { BeforeChange } from '../../lib/before-change';
 import { searchWithLayoutFallback } from '../../lib/layoutFallback';
 import { useSustained } from '../../lib/useSustained';
 import { formatSize } from '../../format';
 import { useI18n } from '../../i18n';
 import { useOptionalTeam } from '../TeamContext';
 import { MaterialTagChips } from '../labels/MaterialTagChips';
+import { AttachmentGridMotion } from './AttachmentGridMotion';
 
 export interface TaskAttachmentCandidate {
   id: string;
@@ -203,6 +206,7 @@ export function TaskAttachmentPicker({
   teamId,
   client = defaultClient,
   attachedMaterialIds,
+  uploads,
   onAdd,
   startTrail,
   pathOf,
@@ -220,6 +224,8 @@ export function TaskAttachmentPicker({
   teamId: string;
   client?: TaskAttachmentPickerClient;
   attachedMaterialIds: ReadonlySet<string>;
+  /** What is on its way up beside the cell, for the grid's motion. */
+  uploads?: string;
   onAdd: (materials: TaskAttachmentCandidate[]) => void;
   /** The folder to open in — the one the task's files are already in (024). */
   startTrail?: { id: string; name: string }[];
@@ -254,6 +260,7 @@ export function TaskAttachmentPicker({
   hideRestitchOutputs?: boolean;
 }) {
   const { t, language } = useI18n();
+  const addTile = useRef<HTMLButtonElement>(null);
   const details = (m: TeamMaterialSummary) => showVideoDetails && m.category === 'video';
   const displayName = (m: TeamMaterialSummary) => {
     const chars = Array.from(m.name);
@@ -417,6 +424,16 @@ export function TaskAttachmentPicker({
   useLayoutEffect(() => {
     if (arrived !== null && results.current) results.current.scrollTop = 0;
   }, [arrived]);
+  // One list gives way to another by dissolving into it: a search's answer used to take the place
+  // of the open folder in one frame, and of its path above it. So did the placeholder of a late one.
+  const trail = useRef<HTMLDivElement>(null);
+  const answer = placeholder ? 'late' : error ? 'error' : arrived;
+  const dissolve = () => {
+    if (answer === null || !results.current?.firstElementChild) return;
+    crossfadePart(results.current, { brief: true });
+    if (found !== null && trail.current?.dataset.searchActive === 'false')
+      leaveCopy(trail.current, 'is-leaving');
+  };
 
   // Typing settles before the space is asked: one request per pause, not per
   // keystroke. Under two characters there is nothing worth searching for.
@@ -431,9 +448,11 @@ export function TaskAttachmentPicker({
       return;
     }
     let active = true;
-    setSearching(true);
     setSearchFailed(false);
     const timer = window.setTimeout(() => {
+      // From here, not from the key: the pause alone outlasted the list's patience, and every
+      // search showed the placeholder between the folder and the answer.
+      setSearching(true);
       void searchEveryPage(searchCatalog, teamId, term, () => active)
         .then(response => {
           if (!active) return;
@@ -530,6 +549,9 @@ export function TaskAttachmentPicker({
 
   return (
     <>
+      {!trigger && (
+        <AttachmentGridMotion ids={attachedMaterialIds} uploads={uploads} add={addTile} />
+      )}
       {trigger ? (
         trigger(() => {
           if (startTrail && startTrail.length > 0) setPath(startTrail);
@@ -537,6 +559,7 @@ export function TaskAttachmentPicker({
         })
       ) : (
         <Button
+          ref={addTile}
           // No drop handling: the only thing that ever produced this payload was
           // the browser's dead drag plumbing, so advertising a drop target here
           // promised something nothing could deliver.
@@ -602,8 +625,10 @@ export function TaskAttachmentPicker({
                 onChange={setSearch}
               />
             )}
+            <BeforeChange of={answer} run={dissolve} />
             {/* The trail is about the open folder, and a search is not in one. */}
             <div
+              ref={trail}
               className="team-task-picker-path"
               data-search-active={found !== null}
               aria-hidden={found !== null || undefined}
