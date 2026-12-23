@@ -11,6 +11,7 @@ import {
   ExplorerShell,
   type ExplorerShellClient
 } from '../apps/web/src/team/explorer/ExplorerShell';
+import { WorkspaceOperationsProvider } from '../apps/web/src/team/explorer/WorkspaceOperationsProvider';
 import { emptyTeamRouteQuery } from '../apps/web/src/team/routes';
 import { SETTLE_MS } from '../apps/web/src/team/explorer/uploadBatch';
 import { batchSummary, withUnread } from '../apps/web/src/team/explorer/pendingUploadState';
@@ -92,7 +93,18 @@ function client(): ExplorerShellClient {
   } as unknown as ExplorerShellClient;
 }
 
-function shell(agentReady = true) {
+function shell(agentReady = true, operations = false) {
+  const explorer = (
+    <ExplorerShell
+      teamId={team.id}
+      client={client()}
+      query={{ ...emptyTeamRouteQuery(), folderId: 'drive-a', view: 'list' }}
+      onQueryChange={vi.fn()}
+      onFolderChange={vi.fn()}
+      onSearched={vi.fn()}
+      onPreview={vi.fn()}
+    />
+  );
   return (
     <AgentContextOverride
       value={fakeAgentValue(
@@ -108,15 +120,11 @@ function shell(agentReady = true) {
     >
       <ToastProvider>
         <TeamProvider realtime={false} initialTeams={[team]}>
-          <ExplorerShell
-            teamId={team.id}
-            client={client()}
-            query={{ ...emptyTeamRouteQuery(), folderId: 'drive-a', view: 'list' }}
-            onQueryChange={vi.fn()}
-            onFolderChange={vi.fn()}
-            onSearched={vi.fn()}
-            onPreview={vi.fn()}
-          />
+          {operations ? (
+            <WorkspaceOperationsProvider teamId={team.id}>{explorer}</WorkspaceOperationsProvider>
+          ) : (
+            explorer
+          )}
         </TeamProvider>
       </ToastProvider>
     </AgentContextOverride>
@@ -172,7 +180,8 @@ describe('files this computer would not give', () => {
 
   it('are told of when a folder with one of them is dropped', async () => {
     vi.mocked(uploadTeamFile).mockResolvedValue({ state: 'succeeded', materialId: 'm1' } as never);
-    render(shell());
+    // As in a space, where a drop is read entry by entry.
+    render(shell(true, true));
     await waitFor(() => expect(document.querySelector('.team-explorer-dropzone')).toBeTruthy());
     const good = { name: 'cover.png', isFile: true, isDirectory: false };
     const entry = (name: string, file: (ok: (f: File) => void, no: () => void) => void) => ({
