@@ -1007,6 +1007,25 @@ describe('what the review found', () => {
     ).toBe(1);
   });
 
+  it('12: a pack on a plan without a price is refused', async () => {
+    const { user, team } = await paidPlan('lead', 3000);
+    await harness.root(`update public.tariff_plans set price_month_usd = null where code = 'lead'`);
+    try {
+      expect(
+        await create(user, {
+          team,
+          kind: 'adjust',
+          people: 500,
+          storage: 2000,
+          period: null,
+          cents: 100
+        })
+      ).toEqual({ ok: false, code: 'PLAN_UNAVAILABLE' });
+    } finally {
+      await harness.root(`update public.tariff_plans set price_month_usd = 30 where code = 'lead'`);
+    }
+  });
+
   // The second reading, 2026-12-23.
   const codePlan = async (user: string, team: string | null, days: number) =>
     harness.root(
