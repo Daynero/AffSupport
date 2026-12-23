@@ -14,6 +14,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { spaceMaterialOf, spaceMaterialUrl } from '../api/space-storage';
+import { overLink } from '../api/over-link';
 import { teamApi } from '../api/team';
 import { useI18n } from '../i18n';
 import { useFacts } from '../studio/media/hooks';
@@ -329,21 +330,28 @@ export function useReading(options: ReadingOptions): ReadingHandle {
         const transcript = await voiceTranscript(teamId, file.id).catch(() => undefined);
         let listened = false;
         const listen = async (): Promise<VoiceoverAnalysis> => {
-          // Without Soty on this computer the video cannot be listened to; it waits for it.
-          if (!latest.current.agent.ready) throw new Waiting();
-          listened = true;
           const contentKey = address.facts.contentId;
           if (!contentKey) throw new Error('NOT_FOUND');
-          const grant = await teamApi.requestDownload(teamId, file.id, 'agent');
-          if (grant.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
-          return analyzeVoiceover(
-            { contentKey, transfer: { transferUrl: grant.transferUrl, grant: grant.grant } },
-            progress =>
-              // The agent counts one scale: the download is its first 30, listening the rest.
-              progress.stage === 'listening'
-                ? report('listening', (progress.progress - 30) / 70)
-                : report('downloading', progress.progress / 30),
-            signal
+          // Soty listens on through a break in the link: asked again about the same content it
+          // hands back the listening that runs, or the one that finished meanwhile.
+          return overLink(
+            async () => {
+              // Without Soty on this computer the video cannot be listened to; it waits for it.
+              if (!latest.current.agent.ready) throw new Waiting();
+              listened = true;
+              const grant = await teamApi.requestDownload(teamId, file.id, 'agent');
+              if (grant.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
+              return analyzeVoiceover(
+                { contentKey, transfer: { transferUrl: grant.transferUrl, grant: grant.grant } },
+                progress =>
+                  // The agent counts one scale: the download is its first 30, listening the rest.
+                  progress.stage === 'listening'
+                    ? report('listening', (progress.progress - 30) / 70)
+                    : report('downloading', progress.progress / 30),
+                signal
+              );
+            },
+            { signal }
           );
         };
         const heard = await voiceAnalysis({
