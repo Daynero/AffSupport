@@ -462,13 +462,12 @@ export function QuickCatalogs({
         rowsSentAs: null
       };
     }
-    // A table nobody finished is the form itself, even when the last window had it set aside.
-    const table = draft.rows.length ? draft.rows : draft.parked;
     return {
-      rows: table.length
-        ? table.slice(0, ROWS_MAX).map(row => keptRow(row, productCount))
+      rows: draft.rows.length
+        ? draft.rows.slice(0, ROWS_MAX).map(row => keptRow(row, productCount))
         : [blank(productCount)],
-      parked: [...table.slice(ROWS_MAX), ...(draft.rows.length ? draft.parked : [])],
+      // What was cleared stays beside the form: opened again, it is not filled with it anew.
+      parked: [...draft.rows.slice(ROWS_MAX), ...draft.parked],
       sent: draft.sent,
       rowsSentAs: null
     };
@@ -1714,9 +1713,18 @@ export function QuickCatalogs({
                 color="info"
                 live="status"
                 action={
-                  <Button size="sm" disabled={busy || filledCount >= ROWS_MAX} onClick={takeParked}>
-                    {t('quickCatalogParkedAdd')}
-                  </Button>
+                  <>
+                    <Button variant="ghost" size="sm" onClick={() => setParked([])}>
+                      {t('quickCatalogRemove')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={busy || filledCount >= ROWS_MAX}
+                      onClick={takeParked}
+                    >
+                      {t('quickCatalogParkedAdd')}
+                    </Button>
+                  </>
                 }
               >
                 {t('quickCatalogParked', { count: parked.length || parkedShown.current })}

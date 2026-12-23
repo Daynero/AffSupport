@@ -30,6 +30,11 @@
   border-radius: var(--radius-md);
   background: var(--color-surface);
 }
+.quick-catalog-parked .ui-alert-action {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
 /* A row added to the table arrives in its place; those there from the start stand still. */
 .quick-catalog-row[data-arrived] {
   animation: ui-cascade-in var(--motion-base) var(--ease-out-curve) both;

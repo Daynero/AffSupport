@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rememberSpaceBackend } from '../apps/web/src/api/space-storage';
 import { TeamApiError } from '../apps/web/src/api/team';
@@ -148,14 +148,23 @@ describe('the table of the quick launch', () => {
     expect(links()).toEqual(['', 'https://one.example', 'https://two.example']);
   });
 
-  it('cleared, can be put back; closed right after, is still there', () => {
-    const { unmount } = open();
+  it('cleared, can be put back, also from the next opening, or let go for good', () => {
+    const first = open();
     paste('https://one.example https://two.example');
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     expect(links()).toEqual(['']);
     fireEvent.click(screen.getByRole('button', { name: 'Add to the table' }));
     expect(links()).toEqual(['https://one.example', 'https://two.example']);
-    unmount();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    first.unmount();
+    // Cleared is cleared: the form is not filled with it anew, the rows only wait.
+    const second = open();
+    expect(links()).toEqual(['']);
+    expect(screen.getByText('Unfinished rows: 2')).toBeTruthy();
+    const strip = document.querySelector<HTMLElement>('.quick-catalog-parked')!;
+    fireEvent.click(within(strip).getByRole('button', { name: 'Remove' }));
+    second.unmount();
+    expect(readQuickCatalogDraft(TEAM, ACTOR)).toEqual({ rows: [], parked: [], sent: null });
   });
 
   it('keeps the links past a hundred rows for the next batch', () => {
