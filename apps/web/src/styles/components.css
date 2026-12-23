@@ -2186,7 +2186,9 @@
 .ui-select-popover {
   display: flex;
   flex-direction: column;
-  max-width: calc(100vw - var(--space-4));
+  /* The list is the control opened: its left edge, and never narrower than it. */
+  min-width: var(--trigger-width);
+  max-width: min(max(340px, var(--trigger-width)), calc(100vw - var(--space-4)));
   overflow: hidden;
   z-index: var(--layer-anchored);
   padding: var(--space-1);
@@ -2206,9 +2208,11 @@
 .ui-select-option {
   display: flex;
   align-items: center;
-  min-height: var(--control-height-md);
+  gap: var(--space-2);
+  /* A menu's row: the same height, sides and hover (owner, 2026-12-22). */
+  min-height: calc(var(--control-height-sm) + var(--space-1));
   line-height: var(--leading-body);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-sm);
   color: var(--color-neutral-text);
   font-size: var(--text-label);
@@ -2217,11 +2221,20 @@
 }
 .ui-select-option[data-focused='true'],
 .ui-select-option[data-hovered='true'] {
-  background: var(--color-neutral-surface-subtle);
+  background: var(--color-neutral-surface-muted);
 }
-.ui-select-option[data-selected='true'] {
-  background: var(--color-secondary-softer);
-  color: var(--color-secondary-text);
+.ui-select-option-label {
+  flex: 1;
+  min-width: 0;
+}
+/* Its place is kept in every row, so choosing another moves no words. */
+.ui-select-option-check {
+  flex: none;
+  color: var(--color-primary-text);
+  visibility: hidden;
+}
+.ui-select-option[data-selected='true'] .ui-select-option-check {
+  visibility: visible;
 }
 
 /* Search field. One box, one magnifier, one clear — the product had five. */
