@@ -158,6 +158,15 @@ describe('the stylesheet entry', () => {
     expect(entry).not.toContain('public-landing.css');
   });
 
+  it.each(['start-page', 'start-scenes', 'start-showcase'])(
+    "keeps the start page's %s sheet in the soty layer through its wrapper",
+    sheet => {
+      const lazy = readFileSync(path.join(root, `apps/web/src/styles/${sheet}.lazy.css`), 'utf8');
+      expect(lazy).toContain(`@import './${sheet}.css' layer(soty);`);
+      expect(entry).not.toContain(`${sheet}.css`);
+    }
+  );
+
   it('leaves the token layer unlayered, which is what gives it the last word', () => {
     expect(entry).toContain("@import './tokens.css';");
     expect(entry).not.toContain("@import './tokens.css' layer");
