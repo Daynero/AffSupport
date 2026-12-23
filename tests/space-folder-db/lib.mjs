@@ -155,13 +155,13 @@ export async function space({ members = {}, enabled = true, name = 'Proof' } = {
   const owner = await person();
   const team = uuid();
   const root = uuid();
+  // One statement: a space without its owner among the members is refused at commit.
   await db.query(
-    `insert into public.teams (id, name, owner_id, storage_backend, storage_pilot) values ($1, $2, $3, 'r2', false)`,
+    `with made as (
+       insert into public.teams (id, name, owner_id, storage_backend, storage_pilot)
+       values ($1, $2, $3, 'r2', false) returning id, owner_id)
+     insert into public.team_members (team_id, user_id, base_role) select id, owner_id, 'admin' from made`,
     [team, name, owner]
-  );
-  await db.query(
-    `insert into public.team_members (team_id, user_id, base_role) values ($1, $2, 'admin') on conflict do nothing`,
-    [team, owner]
   );
   await db.query(
     `insert into public.space_tariffs (owner_email, owner_id, team_id, plan_code, extra_seats, ends_on)
@@ -398,3 +398,51 @@ export async function waitsForLock(client) {
   }
   throw new Error('The connection never waited for a lock');
 }
+
+/** A computer that opens the folder: what the edge function would do for this person. */
+export async function mount(s, user, client = db) {
+  const { token, hash } = newToken();
+  const answer = await client.one('select public.service_space_folder_mount($1, $2, $3, $4)', [
+    user,
+    s.team,
+    `computer-${uuid()}`,
+    hash
+  ]);
+  return { ...answer, token, hash, user };
+}
+export const mountState = async mounted =>
+  (
+    await db.rows('select state, reason from private.space_folder_mounts where id = $1', [
+      mounted.mountId
+    ])
+  ).map(row => (row.state === 'active' ? 'active' : `closed ${row.reason}`))[0];
+
+/** Inside one transaction, as this person sees the database through PostgREST. */
+export async function begin(client, user) {
+  await client.query('begin');
+  if (user) {
+    await client.query(`select set_config('request.jwt.claims', $1, true)`, [
+      JSON.stringify({ sub: user, role: 'authenticated' })
+    ]);
+  }
+}
+export async function as(user, text, values, client = db) {
+  await begin(client, user);
+  try {
+    const answer = await client.query(text, values);
+    await client.query('commit');
+    return answer.rows;
+  } catch (error) {
+    await client.query('rollback');
+    throw error;
+  }
+}
+export const removeMember = (s, member, client = db) =>
+  as(s.owner, 'select * from public.remove_member($1, $2)', [s.team, member], client);
+
+/** Messages the database put into a channel, oldest first. */
+export const messagesIn = channel =>
+  db.rows(
+    'select event, payload from realtime.messages where topic = $1 order by inserted_at, id',
+    [channel]
+  );

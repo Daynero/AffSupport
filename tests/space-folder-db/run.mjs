@@ -5,9 +5,19 @@
 // result with it would mean that the checks see nothing.
 import { appendFileSync } from 'node:fs';
 import { closeAll, facts, results } from './lib.mjs';
+import { channelProofs } from './channel.mjs';
 import { journalProofs } from './journal.mjs';
+import { priceProofs } from './price.mjs';
+import { raceProofs } from './races.mjs';
+import { rightsProofs } from './rights.mjs';
 
-const groups = { journal: journalProofs };
+const groups = {
+  journal: journalProofs,
+  channel: channelProofs,
+  rights: rightsProofs,
+  races: raceProofs,
+  price: priceProofs
+};
 for (const [name, group] of Object.entries(groups)) {
   console.log(`\n== ${name}`);
   await group();

@@ -1,0 +1,183 @@
+// One computer with the folder open, by the rules of DESIGN section 4, over the real HTTP and the real
+// socket. Only the waits are shorter, and every one of them is a parameter.
+import { createClient } from '@supabase/supabase-js';
+import {
+  anonKey,
+  apiUrl,
+  newToken,
+  serviceKey,
+  sha256,
+  shownInFolder,
+  sleep,
+  uuid
+} from './lib.mjs';
+
+const quiet = { auth: { persistSession: false, autoRefreshToken: false } };
+export const service = createClient(apiUrl, serviceKey, quiet);
+export const stranger = () => createClient(apiUrl, anonKey, quiet);
+
+/** What the edge function will do: the service role calls a function of the database. */
+export async function call(name, parameters) {
+  const { data, error } = await service.rpc(name, parameters);
+  if (error) throw new Error(`${name}: ${error.code} ${error.message}`);
+  return data;
+}
+
+/**
+ * Joins a channel and answers with the first thing the client is told, and how long it took. `silence`
+ * is an answer too: nothing in `waitMs`.
+ */
+export async function join(client, topic, { isPrivate = true, replay, waitMs = 12_000 } = {}) {
+  const heard = [];
+  const statuses = [];
+  const started = performance.now();
+  const channel = client.channel(topic, {
+    config: { private: isPrivate, broadcast: { self: false, replay } }
+  });
+  channel.on('broadcast', { event: '*' }, message => heard.push(message));
+  const first = await new Promise(resolve => {
+    const timer = setTimeout(() => resolve({ status: 'silence', ms: waitMs }), waitMs);
+    channel.subscribe((status, error) => {
+      const answer = {
+        status,
+        ms: Math.round(performance.now() - started),
+        message: error?.message
+      };
+      statuses.push(answer);
+      clearTimeout(timer);
+      resolve(answer);
+    });
+  });
+  return { ...first, channel, heard, statuses };
+}
+
+export class Computer {
+  constructor(s, user, options = {}) {
+    this.s = s;
+    this.user = user;
+    this.options = {
+      checkMs: 1500,
+      missedGraceMs: 300,
+      otherRightsMs: 200,
+      trustSeq: false,
+      ...options
+    };
+    this.items = new Map();
+    this.state = 'closed';
+    this.log = [];
+    this.client = stranger();
+    this.busy = Promise.resolve();
+  }
+
+  async start() {
+    const { token, hash } = newToken();
+    this.tokenHash = hash;
+    this.token = token;
+    const answer = await call('service_space_folder_mount', {
+      p_actor: this.user,
+      p_team: this.s.team,
+      p_installation: `computer-${uuid()}`,
+      p_token_hash: hash
+    });
+    if (answer.kind !== 'ok') throw new Error(`mount: ${JSON.stringify(answer)}`);
+    this.mountId = answer.mountId;
+    this.root = answer.rootId;
+    this.items = await this.s.snapshot();
+    this.cursor = Number(answer.seq);
+    this.state = 'open';
+    // The channel first, then one reading from the own cursor: nothing falls between the two.
+    await this.listen(answer.channel);
+    await this.read('start');
+    if (this.options.checkMs) this.timer = setInterval(() => this.check(), this.options.checkMs);
+    return this;
+  }
+
+  async listen(channel) {
+    const previous = this.joined;
+    this.channel = channel;
+    this.joined = await join(this.client, channel);
+    this.joined.channel.on('broadcast', { event: 'change' }, ({ payload }) =>
+      this.changed(payload)
+    );
+    this.joined.channel.on('broadcast', { event: 'rights' }, ({ payload }) => this.rights(payload));
+    this.log.push(`join ${this.joined.status}`);
+    if (previous) await this.client.removeChannel(previous.channel);
+  }
+
+  changed(signal) {
+    this.log.push(`signal ${signal.prev}->${signal.seq}`);
+    this.lastSignal = Math.max(this.lastSignal ?? 0, Number(signal.seq));
+    if (this.options.trustSeq && signal.items) return this.apply(signal);
+    if (Number(signal.seq) <= this.cursor) return undefined;
+    if (signal.items && Number(signal.prev) === this.cursor) return this.apply(signal);
+    return this.read('gap');
+  }
+
+  async rights({ lost }) {
+    this.log.push('rights');
+    if (!lost.includes(this.mountId)) await sleep(Math.random() * this.options.otherRightsMs);
+    await this.read('rights');
+  }
+
+  apply({ items, seq }) {
+    for (const item of items) {
+      if (item.state === 'gone') this.items.delete(item.id);
+      else this.items.set(item.id, item);
+    }
+    this.cursor = Number(seq);
+  }
+
+  /** `/changes`, one at a time. */
+  read(why, missed = false) {
+    this.busy = this.busy.then(async () => {
+      if (this.state !== 'open') return;
+      this.log.push(`changes (${why})`);
+      let answer;
+      do {
+        answer = await call('service_space_folder_changes', {
+          p_token_hash: this.tokenHash,
+          p_since: this.cursor,
+          p_missed: missed
+        });
+        if (answer.kind === 'ok') this.apply(answer);
+      } while (answer.more);
+      if (answer.kind === 'refused' && answer.reason !== 'SPACE_BLOCKED') {
+        this.state = `removed ${answer.reason}`;
+        this.items = new Map();
+        clearInterval(this.timer);
+        return;
+      }
+      if (answer.channelHash && answer.channelHash !== sha256(this.channel))
+        await this.listen(answer.channel);
+    });
+    return this.busy;
+  }
+
+  /** `/check`: one cheap question; a longer one only when the space is behind. */
+  async check() {
+    if (this.checking || this.state !== 'open') return;
+    this.checking = true;
+    try {
+      const cursor = this.cursor;
+      const behind = await call('service_space_folder_check', {
+        p_spaces: [{ token: this.tokenHash, seq: cursor, channelHash: sha256(this.channel) }]
+      });
+      if (!behind.length) return;
+      this.log.push(`check: ${behind[0].state}`);
+      await sleep(this.options.missedGraceMs);
+      if (this.cursor === cursor) await this.read('check', true);
+    } finally {
+      this.checking = false;
+    }
+  }
+
+  shown() {
+    return shownInFolder(this.root, this.items);
+  }
+
+  async stop() {
+    clearInterval(this.timer);
+    this.state = this.state === 'open' ? 'stopped' : this.state;
+    await this.client.removeAllChannels();
+  }
+}
