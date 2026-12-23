@@ -1,11 +1,12 @@
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   draftImageEmbedding,
   estimatedFinalImageDurationSeconds,
   jobConfigurationKey,
+  type AgentSettings,
   type AgentSettingsPatch,
   type ImageAsset,
   type ImageEmbeddingSettings
@@ -14,6 +15,11 @@ import { parseSettingsPatch } from '../apps/agent/src/compressor/settings-valida
 import { freezeImageEmbedding } from '../apps/agent/src/images/embedding.js';
 import { loadState } from '../apps/agent/src/queue/store.js';
 import { screensFromEmbedding } from '../apps/agent/src/stitcher/plan.js';
+import {
+  createTeamProcessDelegates,
+  type TeamProcessDelegateInput,
+  type TeamProcessPipelines
+} from '../apps/agent/src/team-bridge/process.js';
 import { makeEmbeddingSettings, makeJob, optimalSettings } from './helpers.js';
 import { removeTemporaryDirectory } from './support/temp-dir.js';
 
@@ -98,6 +104,38 @@ describe('a job with a range', () => {
     expect(screensFromEmbedding(settings(), {}, () => 0).endDurationSeconds).toBe(120);
     const own = { final: { finalDurationRangeSeconds: [600, 600] as const } };
     expect(screensFromEmbedding(settings(), own, () => 0).endDurationSeconds).toBe(600);
+  });
+});
+
+describe('a team task on a computer whose member chose a range', () => {
+  const taskSettings = async (imageEmbedding: AgentSettingsPatch['imageEmbedding']) => {
+    const own = settings();
+    const addTeamUploaded = vi.fn(
+      async (_file: string, _name: string, _key: string, _settings: AgentSettings) => ['stop here']
+    );
+    const compressor = {
+      state: () => ({ settings: { ...optimalSettings, imageEmbedding: own } }),
+      addTeamUploaded,
+      teamJob: () => undefined
+    };
+    const delegates = createTeamProcessDelegates({ compressor } as unknown as TeamProcessPipelines);
+    const input = { operationId: 'op', sourceFile: 'a.mp4', options: { imageEmbedding } };
+    await expect(
+      delegates.imageEmbedding!(input as unknown as TeamProcessDelegateInput)
+    ).rejects.toThrow('UNSUPPORTED_MEDIA');
+    expect(own.finalDurationRangeSeconds).toEqual(RANGE);
+    return addTeamUploaded.mock.calls[0]![3].imageEmbedding;
+  };
+
+  it('does not take the range into the task', async () => {
+    expect(await taskSettings({ fitMode: 'contain' })).not.toHaveProperty(
+      'finalDurationRangeSeconds'
+    );
+  });
+
+  it('keeps the range the task brings', async () => {
+    const brought = await taskSettings({ finalDurationRangeSeconds: [600, 660] });
+    expect(brought.finalDurationRangeSeconds).toEqual([600, 660]);
   });
 });
 
