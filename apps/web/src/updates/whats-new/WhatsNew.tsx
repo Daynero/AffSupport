@@ -37,7 +37,9 @@ const STEPS: Readonly<Record<string, number>> = {
   ArrowDown: 1,
   PageDown: 1,
   ArrowUp: -1,
-  PageUp: -1
+  PageUp: -1,
+  Home: -Infinity,
+  End: Infinity
 };
 /** A glide that never reports its end (interrupted, or nowhere to go) is over by now. */
 const GLIDE_MS = 900;

@@ -58,7 +58,8 @@ vi.mock('../apps/web/src/team/TeamContext', () => ({
   useTeam: () => ({
     teams: h.teams,
     activeTeamId: (h.teams[0] as { id: string } | undefined)?.id ?? null,
-    loading: false
+    loading: false,
+    error: null
   }),
   readRememberedSpaceId: () => null
 }));
@@ -246,6 +247,15 @@ describe('the screen by itself', () => {
     await userEvent.keyboard('{Escape}');
   }, 20_000);
 
+  it('has nothing to say to an account that has just begun', async () => {
+    h.createdAt = new Date().toISOString();
+    boot();
+    await waitFor(() => expect(localStorage.getItem(SEEN)).toContain(NEWS[0]!.id), {
+      timeout: 10_000
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  }, 20_000);
+
   it('opens again from the menu, over any app, and leads to the feature', async () => {
     boot(app({ agentVersion: '1.0.0' }));
     const from = document.body.appendChild(document.createElement('button'));
@@ -301,6 +311,10 @@ describe('the screen', () => {
     expect(current()).toBe(NEWS[2]!.title.uk);
     fireEvent.keyDown(list, { key: 'ArrowUp' });
     expect(current()).toBe(NEWS[1]!.title.uk);
+    fireEvent.keyDown(list, { key: 'End' });
+    expect(current()).toBe(NEWS.at(-1)!.title.uk);
+    fireEvent.keyDown(list, { key: 'Home' });
+    expect(current()).toBe(NEWS[0]!.title.uk);
   });
 
   it('opens with Enter the news the arrows led to', async () => {

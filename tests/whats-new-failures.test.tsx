@@ -10,7 +10,7 @@ import WhatsNewRoot, { NEWS_LOOK_MS } from '../apps/web/src/updates/whats-new/Wh
 import { WhatsNewBoot } from '../apps/web/src/updates/whats-new/WhatsNewBoot';
 import { fakeAgentValue } from './support/fake-agent';
 
-const h = vi.hoisted(() => ({ looks: 0, quiet: 0 }));
+const h = vi.hoisted(() => ({ looks: 0, quiet: 0, empty: false }));
 vi.mock('../apps/web/src/updates/webAutoReload', async original => ({
   ...(await original<object>()),
   pageHoldsWork: () => {
@@ -23,7 +23,7 @@ vi.mock('../apps/web/src/auth/AuthContext', () => ({
   useOptionalAuth: () => null
 }));
 vi.mock('../apps/web/src/team/TeamContext', () => ({
-  useTeam: () => ({ teams: [], activeTeamId: null, loading: false }),
+  useTeam: () => ({ teams: [], activeTeamId: null, loading: false, error: null }),
   readRememberedSpaceId: () => null
 }));
 vi.mock('../apps/web/src/analytics/service', () => ({ analytics: { track: vi.fn() } }));
@@ -32,6 +32,7 @@ vi.mock('../apps/web/src/lib/quiet-import', async original => {
   return {
     quietImport: (load: () => Promise<unknown>) => {
       h.quiet += 1;
+      if (h.empty) return Promise.resolve(undefined);
       return real.quietImport(load);
     }
   };
@@ -49,6 +50,7 @@ beforeEach(() => {
   localStorage.setItem('soty.flag.whatsNew', 'on');
   h.looks = 0;
   h.quiet = 0;
+  h.empty = false;
 });
 afterEach(() => {
   cleanup();
@@ -72,6 +74,19 @@ describe('a chunk nobody has asked for', () => {
       other
     ]);
     window.dispatchEvent(failed(mine));
+    expect(recovery).toHaveBeenCalledTimes(2);
+
+    // Two at once, and the one that failed is over first.
+    let arrive = () => {};
+    const slow = quietImport(() => new Promise<void>(resolve => (arrive = resolve)));
+    await expect(
+      quietImport(async () => {
+        window.dispatchEvent(failed(mine));
+        throw mine;
+      })
+    ).rejects.toBe(mine);
+    arrive();
+    await slow;
     expect(recovery).toHaveBeenCalledTimes(2);
     window.removeEventListener('vite:preloadError', recovery);
   });
@@ -116,7 +131,22 @@ describe('the screen whose code does not arrive', () => {
     expect(view.container.textContent).toBe('work');
   });
 
-  it('answers a press with nothing rather than a white page', async () => {
+  it('leaves the page standing when the recovery swallowed the failure', async () => {
+    h.empty = true;
+    const view = render(
+      <>
+        <p>work</p>
+        <AgentContextOverride value={fakeAgentValue({} as never)}>
+          <WhatsNewBoot />
+        </AgentContextOverride>
+      </>
+    );
+    await vi.waitFor(() => expect(h.quiet).toBe(1), { timeout: 3_000 });
+    await act(async () => undefined);
+    expect(view.container.textContent).toBe('work');
+  });
+
+  it('answers a press with nothing', async () => {
     const view = render(
       <>
         <p>work</p>

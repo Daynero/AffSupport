@@ -61,7 +61,7 @@ export default newsScene('link', {
             <span>{w.now}</span>
             <div className="old">
               <Link2 />
-              shop.example/old
+              <span data-n="now">shop.example/old</span>
             </div>
           </div>
           <div className="fd">
@@ -115,6 +115,7 @@ export default newsScene('link', {
     const typing = t > 800 && t < 2700;
     s.txt('v', t >= 1500 ? LINK : '');
     s.o('v', s.seg(t, 1500, 1620));
+    s.txt('now', t >= 5250 ? 'shop.example/sale' : 'shop.example/old');
     s.on('f', typing);
     s.o('u', typing && t % 900 < 520 ? 1 : 0);
     s.press('go', t, 2900);

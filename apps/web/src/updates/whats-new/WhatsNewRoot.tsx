@@ -35,7 +35,7 @@ const loadScreen = () => import('./WhatsNew').then(module => module.WhatsNew);
 export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
   const { connection, agentVersion, capabilities } = useAgentStatus();
   const { user, status } = useAuth();
-  const { teams, activeTeamId, loading } = useTeam();
+  const { teams, activeTeamId, loading, error } = useTeam();
   const update = useUpdateCenter();
   const [showing, setShowing] = useState<Showing | null>(null);
   const busy = useRef(false);
@@ -94,7 +94,11 @@ export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
 
   // The spaces first: they decide what the list says and where its buttons lead.
   const due =
-    status === 'authenticated' && connected && !loading && appHasNews(agentVersion, newsVersion());
+    status === 'authenticated' &&
+    connected &&
+    !loading &&
+    !error &&
+    appHasNews(agentVersion, newsVersion());
   const born = user?.created_at;
   useEffect(() => {
     if (!due) return;
