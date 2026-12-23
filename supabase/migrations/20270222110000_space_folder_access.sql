@@ -59,7 +59,8 @@ language sql stable security definer set search_path = '' as $$
   select coalesce((
     select private.team_profile_active(p_user) and (
       select bool_and(coalesce(
-        case when t.owner_id = p_user then null else (member.permission_overrides ->> need.permission)::boolean end,
+        case when t.owner_id <> p_user and member.permission_overrides ? need.permission
+          then coalesce((member.permission_overrides ->> need.permission)::boolean, false) end,
         granted.allowed, false))
       from unnest(array['view', 'download', 'upload', 'edit']) as need(permission)
       left join public.role_permissions granted on granted.permission = need.permission
