@@ -1345,16 +1345,43 @@ describe('a landing of several pages', () => {
     expect(undoHere()).toBeNull();
   });
 
-  it('takes a flood of edits no hand made for one step, and only a few of them', async () => {
+  it('takes no edit from a script while nobody presses anything', async () => {
     Object.defineProperty(navigator, 'userActivation', {
       configurable: true,
       value: { isActive: false }
     });
     try {
       const first = await start();
+      first.type('b1', 'Підміна');
+      expect(JSON.stringify(first.renders())).not.toContain('Підміна');
+      expect(undoButton()).toHaveProperty('disabled', true);
+    } finally {
+      Reflect.deleteProperty(navigator, 'userActivation');
+    }
+  });
+
+  it('takes a flood of edits no hand made for one step, and only a few of them', async () => {
+    let isActive = true;
+    Object.defineProperty(navigator, 'userActivation', {
+      configurable: true,
+      value: {
+        get isActive() {
+          return isActive;
+        }
+      }
+    });
+    try {
+      const first = await start();
       // The limit is by the second: the clock stands still, so a slow machine floods it too.
       const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now());
-      for (let count = 0; count < 30; count += 1) first.type('b1', `Підміна ${count}`);
+      // Each block is opened by a press, and its words come with no hand on anything.
+      for (let count = 0; count < 30; count += 1) {
+        isActive = true;
+        act(() => first.frame.focus());
+        first.say({ type: 'focus', blockId: 'b1', mediaId: null });
+        isActive = false;
+        first.say({ type: 'edit', blockId: 'b1', text: `Підміна ${count}` });
+      }
       clock.mockRestore();
       expect(JSON.stringify(first.renders())).not.toContain('Підміна 29');
       fireEvent.click(undoButton());

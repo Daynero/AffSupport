@@ -153,10 +153,9 @@ export function annotatePage(
       edits.push({ start: start + css.span.start, end: end + css.span.start, text });
   }
   // Such a page would leave the frame by itself, and there would be nothing to edit.
-  return applyEdits(html, edits).replace(
-    /(<meta\s(?:[^<>]{0,400}\s)?http-equiv\s*=\s*["']?)refresh\b/giu,
-    '$1x-refresh'
-  );
+  for (const span of parsed.refreshes)
+    edits.push({ ...span, text: attributeText('http-equiv', 'x-refresh') });
+  return applyEdits(html, edits);
 }
 
 function sameSecret(given: string, secret: string): boolean {

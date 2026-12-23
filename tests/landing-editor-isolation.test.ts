@@ -5,7 +5,8 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LandingProjectView } from '../packages/shared/src/index.js';
 import { landingHosts } from '../apps/agent/src/landing-editor/hosts.js';
-import { previewPolicy } from '../apps/agent/src/landing-editor/serve.js';
+import { parsePage } from '../apps/agent/src/landing-editor/parse.js';
+import { annotatePage, previewPolicy } from '../apps/agent/src/landing-editor/serve.js';
 import { unpackLanding } from '../apps/agent/src/landing-editor/unpack.js';
 import {
   multipart,
@@ -308,6 +309,27 @@ describe('the preview server', () => {
     const { preview, call, view } = await openLanding();
     await call('DELETE', `projects/${view.id}`);
     await expect(ask(preview, `${preview.pathname}p/index.html`)).rejects.toThrow();
+  });
+});
+
+describe('a page that would leave the frame by itself', () => {
+  it('has its refresh switched off however the tag is written, and nothing else', () => {
+    const script = `<script>const tag = '<meta http-equiv="refresh">';</script>`;
+    const html =
+      '<head><meta http-equiv=refresh content="0;url=https://a.example/">' +
+      '<meta/http-equiv="Refresh" content="0;url=b">' +
+      `<meta content="0;url=https://a.example/?x=1>2" http-equiv='REFRESH'>` +
+      `<meta content='0;url=b'http-equiv=refresh>` +
+      `<meta data-a="${'a'.repeat(500)}" http-equiv="&#114;efresh" content="0">` +
+      `</head><body><canvas><meta http-equiv=refresh content="0"></canvas>${script}<p>One</p>`;
+    const shown = annotatePage(
+      parsePage('index.html', html, () => null),
+      '/key/',
+      {}
+    );
+    expect(shown.match(/http-equiv="x-refresh"/gu)).toHaveLength(6);
+    expect(parsePage('index.html', shown, () => null).refreshes).toEqual([]);
+    expect(shown).toContain(script);
   });
 });
 

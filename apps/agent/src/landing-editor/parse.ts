@@ -128,6 +128,8 @@ export interface ParsedPage {
   charset: (AttributePlace & { label: string }) | null;
   quiet: QuietPlace[];
   hidden: LandingHiddenField[];
+  /** `http-equiv` of every `<meta>` that sends the visitor on by itself. */
+  refreshes: Span[];
 }
 
 /** Numbers go on from page to page, so every id is one of a kind in the landing. */
@@ -445,6 +447,7 @@ export function parsePage(
   let charset: ParsedPage['charset'] = null;
   const quiet: QuietPlace[] = [];
   const hidden: LandingHiddenField[] = [];
+  const refreshes: Span[] = [];
   const readQuiet = (element: Element) => {
     const keep = (name: string) => {
       const found = attributePlace(element, name);
@@ -580,6 +583,11 @@ export function parsePage(
   const readAddresses = (element: Element) => {
     rooted.push(...rootedPlaces(element));
     external.push(...externalPlaces(element));
+    // As the browser reads it: any spelling of the tag, the name in any case or as entities.
+    if (element.tagName === 'meta' && /^refresh$/iu.test(attribute(element, 'http-equiv') ?? '')) {
+      const found = attributePlace(element, 'http-equiv');
+      if (found) refreshes.push(found.span);
+    }
     if (foreign && element !== baseElement) foreign.addresses.push(...relativePlaces(element));
   };
 
@@ -752,6 +760,7 @@ export function parsePage(
     charsets,
     quiet,
     hidden,
+    refreshes,
     headStart,
     headEnd,
     lang,

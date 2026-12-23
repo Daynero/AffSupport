@@ -110,7 +110,7 @@ export function usePreview({
   const { language } = content;
   const handlers = useRef({ onEdit, onEditing, onSelect, onGo, returnFocus, language });
   handlers.current = { onEdit, onEditing, onSelect, onGo, returnFocus, language };
-  // Set only while the person's own focus is in the frame, so a script cannot edit by itself.
+  // Set only by a press with the focus in the frame, so a script cannot edit by itself.
   const typing = useRef<{ blockId: string; language: string } | null>(null);
   const finished = useRef<() => void>(() => {});
   /** The page in the frame has spoken since the frame loaded last. */
@@ -184,6 +184,9 @@ export function usePreview({
       } else if (message.type === 'focus') {
         if (!message.blockId) setTyping(null);
         if (!inFrame) return;
+        // Typing starts with a press; with no hand on anything it is a script talking. The words
+        // themselves may come much later, when the person leaves the window after a pause.
+        if (message.blockId && !byHand()) return;
         window.clearTimeout(focusTimer);
         setTyping(message.blockId);
         handlers.current.onSelect(message.mediaId);
