@@ -1,5 +1,6 @@
 import { studioAvailable } from '../../studio/availability';
 import { spaceOnR2 } from '../storage/spaceSignals';
+import { closableLinksOf } from './openLinks';
 import { browserDownloadVerdict, type DownloadMetadata } from './download-material';
 import type { LucideIcon } from 'lucide-react';
 import {
@@ -18,6 +19,7 @@ import {
   Info,
   Layers,
   Link2,
+  Link2Off,
   ListChecks,
   PencilLine,
   RefreshCw,
@@ -79,6 +81,7 @@ export const MATERIAL_ACTION_IDS = [
   // get
   'copyLink',
   'share',
+  'closeLink',
   'download',
   'downloadWithMetadata',
   'downloadRestitched',
@@ -173,6 +176,11 @@ export interface MaterialRef {
   hasLineage?: boolean;
   /** A draft attachment exists only in the open task until it is saved. */
   draft?: boolean;
+  /**
+   * Links of this file, or of what the folder holds, that this member may close. Left out by
+   * every surface: the registry reads what the server said. Present so a test can say it.
+   */
+  closableLinks?: number;
   companions?: MaterialCompanions;
 }
 
@@ -263,6 +271,8 @@ export interface MaterialAction {
   /** Position within the group. Stable, so the list reads the same everywhere. */
   order: number;
   labelKey: TranslationKey;
+  /** What a folder's row says, where the act is about what lies in it. */
+  folderLabelKey?: TranslationKey;
   icon: LucideIcon;
   destructive?: boolean;
   /**
@@ -651,9 +661,24 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     available: (material, context) => all(ready(material), may(context, 'download'))
   },
   {
-    id: 'copyText',
+    // Only where there is something to close; the server says whose links this member may close.
+    id: 'closeLink',
     group: 'get',
     order: 6,
+    labelKey: 'materialActionCloseLink',
+    folderLabelKey: 'materialActionCloseFolderLinks',
+    icon: Link2Off,
+    inlinePriority: null,
+    applies: (material, context) =>
+      !material.draft &&
+      onR2(material, context) &&
+      (material.closableLinks ?? closableLinksOf(material.teamId, material.id)) > 0,
+    available: () => OK
+  },
+  {
+    id: 'copyText',
+    group: 'get',
+    order: 7,
     labelKey: 'materialActionCopyText',
     icon: ClipboardType,
     inlinePriority: null,

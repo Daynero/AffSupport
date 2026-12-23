@@ -85,6 +85,24 @@ export function deleteItemsManyTitleKey(language: Language, count: number): Tran
   return category === 'few' ? 'deleteItemsManyTitleFew' : 'deleteItemsManyTitleMany';
 }
 
+/** «Закрити 24 посилання?», «…25 посилань?», and the same words once it is done. */
+export function closeLinksKey(
+  language: Language,
+  count: number,
+  say: 'title' | 'done' | 'ads' | 'others' | 'left'
+): TranslationKey {
+  const category = pluralCategory(language, count);
+  const form = category === 'one' ? 'One' : category === 'few' ? 'Few' : 'Many';
+  const stem = {
+    title: 'closeLinksTitle',
+    done: 'closeLinksDone',
+    ads: 'closeLinksInAds',
+    others: 'closeLinksOthers',
+    left: 'closeLinksLeft'
+  } as const;
+  return `${stem[say]}${form}`;
+}
+
 /** 090 — «Видалено 21 елемент», «…3 елементи», «…5 елементів»: the one summary of a delete. */
 export function deletedManyKey(language: Language, count: number): TranslationKey {
   const category = pluralCategory(language, count);

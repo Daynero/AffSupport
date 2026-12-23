@@ -94,7 +94,7 @@ export interface CapabilitySignal {
     | 'member_remove'
     | 'member_access_refresh'
     | `catalog_manager_${'list' | 'filter' | 'profile' | 'bulk' | 'template' | 'run' | 'retry' | 'stop' | 'restitch_claim' | 'publication' | 'video_create' | 'replace_video' | 'content' | 'search' | 'copy_link' | 'menu' | 'card' | 'history' | 'create'}`
-    | `material_link_${'get_link' | 'share' | 'confirm' | 'readback' | 'clipboard'}`;
+    | `material_link_${'get_link' | 'share' | 'confirm' | 'readback' | 'clipboard' | 'close'}`;
 }
 
 export interface Capability {
@@ -571,7 +571,7 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
       note: 'Actor-bound operations distinguish analysis, plan reuse, restoration and both export targets. Inspect attempt_id for the observed stages. A saved receipt is separate from an explicit result open. Beta disables delivery.'
     })
   ),
-  ...(['get_link', 'share', 'confirm', 'readback', 'clipboard'] as const).map(action => ({
+  ...(['get_link', 'share', 'confirm', 'readback', 'clipboard', 'close'] as const).map(action => ({
     id: `team.material_link_${action}`,
     tool: 'team' as const,
     title: `File link · ${action}`,
@@ -607,7 +607,7 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
       'A consumed write permit without a valid acknowledgement does not prove that a provider POST ran.',
       'Beta disables event delivery; a manual walkthrough is fallback evidence, not a production telemetry proof.'
     ],
-    note: 'Typed material-link flows distinguish URL availability, visibility, explicit/remembered consent, permission observation, preference persistence and clipboard outcome. Get-link never creates permission or saves consent. Permission uncertainty retains its immutable request and a per-file hold; Check is read-only. A URL-visible stage does not prove public access or clipboard success. The restricted analytics_material_share_intents projection adds server evidence without provider IDs, URLs or content. Its current state is not reconstructed history. UI producer-to-ingestion-to-SELECT-only diagnosis is verified separately from manual provider acceptance.'
+    note: 'Typed material-link flows distinguish URL availability, visibility, explicit/remembered consent, permission observation, preference persistence and clipboard outcome. Close is one press on a file, a folder or a selection: links_closed when the server closed all it was asked to, links_partly_closed on a failure after some were. Get-link never creates permission or saves consent. Permission uncertainty retains its immutable request and a per-file hold; Check is read-only. A URL-visible stage does not prove public access or clipboard success. The restricted analytics_material_share_intents projection adds server evidence without provider IDs, URLs or content. Its current state is not reconstructed history. UI producer-to-ingestion-to-SELECT-only diagnosis is verified separately from manual provider acceptance.'
   })),
   {
     id: 'team.material_sharing',

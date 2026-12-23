@@ -11,8 +11,11 @@ import {
   parseCatalogStorageBreakdown,
   parseSpaceAdmitResult,
   parseSpaceDerivativeUrls,
+  parseSpaceLinksClose,
+  parseSpaceLinksCount,
   parseSpaceMaterialSnapshot,
   parseSpaceMutationResult,
+  parseSpaceOpenLinks,
   parseSpacePartUrls,
   parseSpaceReadGrantResult,
   parseSpaceShareLinkResult,
@@ -34,8 +37,11 @@ import type {
   SpaceDerivativeUrl,
   SpaceDerivativeVariant,
   SpaceIngress,
+  SpaceLinksCloseResult,
+  SpaceLinksCount,
   SpaceMaterialSnapshot,
   SpaceMutationResult,
+  SpaceOpenLinks,
   SpaceParsed,
   SpacePartUrl,
   SpaceReadGrantResult,
@@ -1037,6 +1043,39 @@ export const spaceStorageApi = {
     const allowLocalRoute = builtForEnvironment() !== 'production';
     return callSpaceStorage('share-link', { teamId, materialId }, value =>
       parseSpaceShareLinkResult(value, { allowLocalRoute })
+    );
+  },
+
+  /** Which of these files and folders have a link that opens; at most 500 of them. */
+  async openShareLinks(teamId: string, materialIds: readonly string[]): Promise<SpaceOpenLinks[]> {
+    // The rows are parsed whole: `readRpc` would unwrap an answer of one row.
+    const parsed = parseSpaceOpenLinks(
+      await untypedTeamRpc('space_share_links_open', { p_team: teamId, p_materials: materialIds })
+    );
+    if (!parsed.ok) throw new TeamApiError('INVALID_RESPONSE', false);
+    return parsed.value;
+  },
+
+  /** What closing the links of these files and folders would do. */
+  countShareLinks(teamId: string, materialIds: readonly string[]): Promise<SpaceLinksCount> {
+    return readRpc(
+      'space_share_links_count',
+      { p_team: teamId, p_materials: materialIds },
+      parseSpaceLinksCount
+    );
+  },
+
+  /** Closes one portion; `request` names the person's one press, so a repeat keeps the total. */
+  closeShareLinks(
+    teamId: string,
+    materialIds: readonly string[],
+    request: string,
+    includeAds: boolean
+  ): Promise<SpaceLinksCloseResult> {
+    return readRpc(
+      'space_share_links_close',
+      { p_team: teamId, p_materials: materialIds, p_request: request, p_include_ads: includeAds },
+      parseSpaceLinksClose
     );
   },
 

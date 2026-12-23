@@ -562,6 +562,58 @@ export function parseSpaceShareLinkResult(
   return match && isSpaceFilesBase(match[1], options) ? okValue({ url: value.url }) : fail;
 }
 
+/** One asked file or folder with links that open: how many, and how many the caller may close. */
+export interface SpaceOpenLinks {
+  materialId: string;
+  open: number;
+  closable: number;
+}
+
+export function parseSpaceOpenLinks(value: unknown): SpaceParsed<SpaceOpenLinks[]> {
+  if (!Array.isArray(value) || value.length > SPACE_LINK_ITEMS_MAX) return fail;
+  const rows: SpaceOpenLinks[] = [];
+  for (const row of value) {
+    if (!isRecord(row) || !isSpaceUuid(row.material_id)) return fail;
+    if (!count(row.open_count) || !count(row.closable_count, row.open_count)) return fail;
+    rows.push({ materialId: row.material_id, open: row.open_count, closable: row.closable_count });
+  }
+  return okValue(rows);
+}
+
+/** How many files and folders one call about their links takes. */
+export const SPACE_LINK_ITEMS_MAX = 500;
+
+/** What a close would do, before it is asked for: `closable` leaves out those `inAds`. */
+export interface SpaceLinksCount {
+  closable: number;
+  inAds: number;
+  notYours: number;
+}
+
+export function parseSpaceLinksCount(value: unknown): SpaceParsed<SpaceLinksCount> {
+  if (!isRecord(value)) return fail;
+  const { closable, inAds, notYours } = value;
+  return count(closable) && count(inAds) && count(notYours)
+    ? okValue({ closable, inAds, notYours })
+    : fail;
+}
+
+/** One portion: `closed` is the whole press so far, `remaining` is what the next portion takes. */
+export interface SpaceLinksCloseResult {
+  closed: number;
+  remaining: number;
+  inAds: number;
+  notYours: number;
+}
+
+export function parseSpaceLinksClose(value: unknown): SpaceParsed<SpaceLinksCloseResult> {
+  if (!isRecord(value)) return fail;
+  const { closed, remaining, inAds, notYours } = value;
+  return count(closed) && count(remaining) && count(inAds) && count(notYours)
+    ? okValue({ closed, remaining, inAds, notYours })
+    : fail;
+}
+
 /**
  * The read route of `space-storage` for beta and dev, where the Supabase API listens only on
  * loopback and the `space-read` Worker cannot reach it. The server hands it out in place of
