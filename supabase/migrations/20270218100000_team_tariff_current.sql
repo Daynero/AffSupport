@@ -1,25 +1,27 @@
 -- Чарунки are shown only to people a current tariff covers (owner, 2026-12-23). The web needs one
 -- fact it cannot derive for a member of a space under the legacy rule: `current`.
+--
+-- The body is the one of 20261206141000_tariff_time_seam.sql with that key added.
 
-create or replace function private.team_tariff_json(p_team uuid, p_user uuid)
-returns jsonb
-language plpgsql
-stable
-security definer
-set search_path = ''
-as $$
+CREATE OR REPLACE FUNCTION private.team_tariff_json(p_team uuid, p_user uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
 declare
   st record;
   plan public.tariff_plans%rowtype;
   is_owner boolean;
   seat_limit integer;
 begin
-  select * into st from private.space_tariff_state(p_team, now());
+  select * into st from private.space_tariff_state(p_team, private.tariff_now());
   select tariff_plan.* into plan from public.tariff_plans as tariff_plan where tariff_plan.code = st.plan_code;
   select team.owner_id = p_user into is_owner from public.teams as team where team.id = p_team;
   is_owner := coalesce(is_owner, false);
   seat_limit := private.team_seat_limit(p_team);
   return jsonb_build_object(
+    'tariffToday', private.kyiv_today()::text,
     'state', st.state,
     'planCode', st.plan_code,
     'planNameUk', plan.name_uk,
@@ -48,4 +50,4 @@ begin
     )
   );
 end;
-$$;
+$function$;

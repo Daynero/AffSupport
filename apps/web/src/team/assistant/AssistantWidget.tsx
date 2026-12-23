@@ -1200,7 +1200,7 @@ export function AssistantWidget({ teamId, canEdit, openOnMount = false }: Assist
             className="assistant-dialog-switch"
             aria-haspopup="menu"
             aria-expanded={menu}
-            leading={<CreditIcon size={18} />}
+            leading={cells ? <CreditIcon size={18} /> : undefined}
             trailing={<ChevronDown size={16} strokeWidth={ICON_STROKE} />}
             onClick={() => setMenu(value => !value)}
           >

@@ -125,6 +125,18 @@ describe('what the page shows', () => {
     expect(screen.getByText('hidden')).toBeTruthy();
   });
 
+  it('asks again when the header comes back after a first question that failed', async () => {
+    auth.user = { id: 'retry' };
+    read.mockRejectedValue(new Error('offline'));
+    const first = render(<Probe />);
+    await act(async () => {});
+    first.unmount();
+
+    answers(() => access({ state: 'active' }));
+    render(<Probe />);
+    await waitFor(() => expect(screen.getByText('seen')).toBeTruthy());
+  });
+
   it('drops a reply asked for another account', () => {
     setPaidOwner('a');
     const ticket = beginPaidAccess();

@@ -6872,4 +6872,4 @@ readable, and they can no longer be undone.
 
 Re-creates `private.team_tariff_json(uuid, uuid)` with one more key, `current`. A web without it
 reads the state instead. To go back: re-run the function body from
-`20261205110000_tariff_recovery.sql`.
+`20261206141000_tariff_time_seam.sql`.
