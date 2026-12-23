@@ -1507,6 +1507,7 @@ export const en = {
     'The parts of this video carry incompatible sound, so joining them would produce a file that plays without audio. Nothing was changed.',
   stitcherFailedUnwritable: 'The destination could not be written to.',
   stitcherFailedTool: 'The media engine stopped with an error.',
+  stitcherFailedEndVideo: 'The final video is unavailable. Choose another one or use an image.',
   stitcherFailedPath: 'That file is not available any more.',
   transcriptionDropTitle: 'Drag audio or video here or choose files',
   transcriptionDropFormats: 'MP4, MOV, MKV, WebM, MP3, M4A, WAV, FLAC, OGG…',

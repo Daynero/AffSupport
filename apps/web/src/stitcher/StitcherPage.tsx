@@ -15,42 +15,34 @@ import { useToolActive, useToolOpened } from '../tools/tool-active';
 import { useIntakeHeight } from '../components/useIntakeHeight';
 import { SettingsPanelHeader } from '../components/SettingsPanelHeader';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Ban,
-  Eraser,
-  Files,
-  FolderOpen,
-  Play,
-  RefreshCw,
-  Plus,
-  Replace,
-  Trash2
-} from 'lucide-react';
+import { Ban, Eraser, Files, FolderOpen, Play, RefreshCw, Plus, Replace } from 'lucide-react';
 import type {
   AgentSettings,
   ImageEmbeddingSettingsPatch,
   ImageSlot,
-  JobStatus,
   StitchDestination,
   StitchJob,
-  StitchMeasurements,
   StitchOperation,
-  StitchSettings
+  StitchSettings,
+  StitcherState
 } from '@video-compressor/shared';
 import { imageSelectionSupported } from '@video-compressor/shared';
 import { useAgent } from '../AgentContext';
-import { useI18n, type Language, type Translate } from '../i18n';
+import { fileCountKey, useI18n, type Translate } from '../i18n';
 import { analytics } from '../analytics/service';
 import { observeStitchInput, recordStitchInputFailure } from './input-diagnostics';
 import { analyticsRunId, toolJobActivityEvents } from '../analytics/tools';
 import { stitchFailureError } from '../analytics/errors';
-import { compactPath, formatCodec, formatDuration, formatFps, formatSize } from '../format';
+import { compactPath } from '../format';
 import { DropZone } from '../components/DropZone';
 import { ImageEmbeddingSection } from '../components/ImageEmbeddingSection';
-import { StatusBadge } from '../components/StatusBadge';
+import { BatchBar } from '../components/BatchBar';
+import { batchNext } from '../components/batch-next';
+import { useSettingsOpen } from '../components/useSettingsOpen';
 import { ReconnectAction } from '../components/ReconnectAction';
 import { toggleSelection } from '../queue-ui';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
+import { OPERATION_KEYS, StitchRow } from './StitchRow';
 import { StitcherProvider, useStitcher } from './StitcherContext';
 import {
   addStitchFiles,
@@ -69,18 +61,7 @@ import {
   updateCompressorSettings,
   uploadScreenImage
 } from './api';
-import {
-  Alert,
-  Button,
-  Checkbox,
-  EmptyState,
-  HelpTip,
-  Input,
-  RadioGroup,
-  useCompactToolbar
-} from '../components/ui/index';
-
-const SETTINGS_OPEN_KEY = 'wishly.stitcher.settings-open.v1';
+import { Alert, HelpTip, Input, RadioGroup } from '../components/ui/index';
 
 export default function StitcherPage() {
   return (
@@ -112,8 +93,6 @@ export function Stitcher() {
   const [compressor, setCompressor] = useState<AgentSettings | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // The compressor's toolbar collapse, from the compressor's own hook.
-  const toolbar = useCompactToolbar();
 
   const settings: StitchSettings | null = state?.settings ?? null;
   const jobs = useMemo(() => state?.jobs ?? [], [state]);
@@ -260,12 +239,7 @@ export function Stitcher() {
     }
   };
 
-  const run = async (only?: string[]) => {
-    const ids = only ?? startableIds.filter(id => selected.has(id));
-    if (!ids.length) {
-      setMessage(t('stitcherNothingSelected'));
-      return;
-    }
+  const run = async (ids: string[]) => {
     setBusy(true);
     setMessage(null);
     try {
@@ -295,20 +269,66 @@ export function Stitcher() {
   };
 
   const { updateSettings: updateStitchSettings } = useStitcher();
-  const startableIds = useMemo(
-    () =>
-      jobs.filter(job => job.status !== 'queued' && job.status !== 'running').map(job => job.id),
+  const startable = useMemo(
+    () => jobs.filter(job => job.status !== 'queued' && job.status !== 'running'),
     [jobs]
   );
-  const selectedStartable = startableIds.filter(id => selected.has(id));
-  const canStart = selectedStartable.length > 0 && !busy && connected;
-  const inFlight = jobs.filter(job => job.status === 'running' || job.status === 'queued').length;
+  const startableIds = useMemo(() => startable.map(job => job.id), [startable]);
+  // A row that has gone, or has started, is no longer part of the selection.
+  const picked = useMemo(
+    () => new Set(startableIds.filter(id => selected.has(id))),
+    [startableIds, selected]
+  );
+  const active = jobs.length - startable.length;
+  const done = jobs.filter(job => job.status === 'done');
+  const failed = jobs.filter(job => job.status === 'failed');
+  const ready = startable.filter(job => job.status === 'ready').map(job => job.id);
+  const empty = jobs.length === 0;
+  const next = batchNext({
+    // Rows can join a queue that is already going, so only an explicit choice counts as «next».
+    running: active > 0 && !ready.some(id => picked.has(id)),
+    selected: picked,
+    ready,
+    repeatable: startable.filter(job => job.status !== 'ready').map(job => job.id),
+    failed: failed.map(job => job.id),
+    done: done.length
+  });
+  // Results lie beside their originals, so «the folder» is the one of the latest result.
+  const latest = done.at(-1);
+  const folder = latest
+    ? {
+        label: t('openResultsFolder'),
+        icon: <FolderOpen size={18} strokeWidth={1.75} aria-hidden="true" />,
+        disabled: !connected,
+        run: () => void revealStitchOutput(latest.id).catch(handleError)
+      }
+    : null;
+  const start = (ids: string[]) => {
+    // «Retry» promises the same thing again; with another operation chosen it says which.
+    const again =
+      next.kind === 'repeat' &&
+      ids.every(id => jobs.find(job => job.id === id)?.operation === operation);
+    return {
+      label: `${t(again ? 'retry' : OPERATION_KEYS[operation])} (${ids.length})`,
+      icon: again ? (
+        <RefreshCw size={18} strokeWidth={1.75} aria-hidden="true" />
+      ) : (
+        <Play size={18} strokeWidth={1.75} aria-hidden="true" />
+      ),
+      disabled: !connected || busy,
+      loading: busy,
+      run: () => void run(ids)
+    };
+  };
 
+  const settle = (call: Promise<{ state: StitcherState }>) =>
+    call.then(({ state: next }) => applyState(next)).catch(handleError);
   const stopAll = async () => {
-    for (const job of jobs.filter(one => one.status === 'running' || one.status === 'queued')) {
-      const { state: next } = await cancelStitch(job.id);
-      applyState(next);
-    }
+    for (const job of jobs.filter(one => one.status === 'running' || one.status === 'queued'))
+      await settle(cancelStitch(job.id));
+  };
+  const removePicked = async () => {
+    for (const id of picked) await settle(removeStitch(id));
   };
 
   return (
@@ -344,6 +364,7 @@ export function Stitcher() {
           onSkipped={setMessage}
           disabled={!connected || busy}
           importing={busy}
+          spacious={empty}
           chooseFiles={() => void choose()}
           addDroppedFiles={files => void takeDropped(files)}
           addDroppedFilePaths={canDropPaths ? take : undefined}
@@ -362,6 +383,7 @@ export function Stitcher() {
 
       {settings && (
         <StitchSettingsPanel
+          empty={empty}
           settings={settings}
           compressor={compressor}
           operation={operation}
@@ -376,145 +398,82 @@ export function Stitcher() {
         />
       )}
 
-      <section className="batch-toolbar" aria-label={t('stitcherStart')}>
-        <div
-          className={`batch-toolbar-row ${toolbar.compactActions ? 'is-compact' : ''} ${
-            toolbar.compactChips ? 'is-compact-chips' : ''
-          }`.trim()}
-          ref={toolbar.ref}
-        >
-          <div className="selection-actions">
-            <Checkbox
-              className="select-all-box"
-              checked={startableIds.length > 0 && selectedStartable.length === startableIds.length}
-              disabled={!connected || startableIds.length === 0}
-              onChange={all => setSelected(all ? new Set(startableIds) : new Set())}
-              label={<strong>{t('selectAll')}</strong>}
-            />
-            <Button
-              variant="ghost"
-              disabled={!connected || selected.size === 0}
-              onClick={() => {
-                setSelected(new Set());
-                setLastSelectedIndex(null);
-              }}
-            >
-              {selected.size > 0
-                ? t('clearSelectionCount', { count: selected.size })
-                : t('clearSelection')}
-            </Button>
-          </div>
-          {/* All four counters stay on screen — a zero is information too. */}
-          <div className="batch-chips" aria-hidden="true">
-            <span className="batch-chip">
-              <b>{jobs.length}</b>
-              <span className="chip-word"> {t('stitcherChipFiles')}</span>
-            </span>
-            <span className="batch-chip is-processing">
-              <b>{inFlight}</b>
-              <span className="chip-word"> {t('stitcherChipRunning')}</span>
-            </span>
-            <span className="batch-chip is-done">
-              <b>{jobs.filter(job => job.status === 'done').length}</b>
-              <span className="chip-word"> {t('stitcherChipDone')}</span>
-            </span>
-            <span className="batch-chip is-failed">
-              <b>{jobs.filter(job => job.status === 'failed').length}</b>
-              <span className="chip-word"> {t('stitcherChipFailed')}</span>
-            </span>
-          </div>
-          <div className="primary-actions">
-            <Button
-              variant="primary"
-              disabled={!canStart}
-              loading={busy}
-              title={t(OPERATION_KEYS[operation])}
-              onClick={() => void run()}
-            >
-              <Play size={18} strokeWidth={1.75} aria-hidden="true" />
-              <span className="action-label">
-                {t(OPERATION_KEYS[operation])}
-                {selectedStartable.length ? ` (${selectedStartable.length})` : ''}
-              </span>
-            </Button>
-            {inFlight > 0 && (
-              <Button
-                variant="danger"
-                disabled={!connected}
-                title={t('stopAll')}
-                onClick={() => void stopAll()}
-              >
-                <Ban size={18} strokeWidth={1.75} aria-hidden="true" />
-                <span className="action-label">{t('stopAll')}</span>
-              </Button>
-            )}
-            {jobs.some(job => job.status !== 'queued' && job.status !== 'running') && (
-              <Button
-                variant="ghost"
-                disabled={!connected}
-                title={t('clearFinished')}
-                onClick={() =>
-                  void clearFinishedStitches().then(({ state: next }) => applyState(next))
+      {!empty && (
+        <BatchBar
+          label={t('stitcherQueueTitle')}
+          connected={connected}
+          ids={startableIds}
+          selected={picked}
+          onSelected={ids => {
+            setSelected(ids);
+            setLastSelectedIndex(null);
+          }}
+          total={{
+            count: jobs.length,
+            phrase: t(fileCountKey(language, jobs.length), { count: jobs.length })
+          }}
+          counts={{ active, completed: done.length, failed: failed.length }}
+          primary={
+            next.kind === 'start' || next.kind === 'repeat'
+              ? start(next.ids)
+              : next.kind === 'folder'
+                ? folder
+                : null
+          }
+          secondary={next.kind === 'repeat' ? folder : null}
+          stop={
+            active > 0
+              ? {
+                  label: t('batchStop'),
+                  icon: <Ban size={18} strokeWidth={1.75} aria-hidden="true" />,
+                  disabled: !connected,
+                  run: () => void stopAll()
                 }
-              >
-                <Trash2 size={18} strokeWidth={1.75} aria-hidden="true" />
-                <span className="action-label">{t('clearFinished')}</span>
-              </Button>
-            )}
-          </div>
-        </div>
-      </section>
+              : null
+          }
+          remove={{ disabled: picked.size === 0, run: () => void removePicked() }}
+          clear={{
+            disabled: startable.length === ready.length,
+            run: () => void settle(clearFinishedStitches())
+          }}
+          progress={
+            active > 0
+              ? { value: ((done.length + failed.length) / jobs.length) * 100, paused: false }
+              : null
+          }
+        />
+      )}
 
-      <section className="video-list" aria-label={t('stitcherQueueTitle')}>
-        {jobs.length === 0 ? (
-          <EmptyState
-            className="stitch-note"
-            title={t('stitcherQueueEmpty')}
-            action={
-              <Button type="button" variant="secondary" onClick={() => void choose()}>
-                {t('chooseFiles')}
-              </Button>
-            }
+      <section className="video-list" data-file-list aria-label={t('stitcherQueueTitle')}>
+        {[...jobs].reverse().map((job, index) => (
+          <StitchRow
+            key={job.id}
+            job={job}
+            operation={operation}
+            language={language}
+            disabled={!connected}
+            selected={picked.has(job.id)}
+            onSelected={(checked, shiftKey) => {
+              const update = toggleSelection(
+                selected,
+                job.id,
+                checked,
+                startableIds,
+                lastSelectedIndex,
+                shiftKey
+              );
+              setSelected(update.selected);
+              setLastSelectedIndex(update.lastIndex ?? index);
+            }}
+            onCancel={() => void settle(cancelStitch(job.id))}
+            onStart={() => void run([job.id])}
+            onReveal={() => void revealStitchOutput(job.id).catch(handleError)}
+            onOpen={() => void openStitchOutput(job.id).catch(handleError)}
+            onRepeat={() => void settle(repeatStitch(job.id))}
+            onRemove={() => void settle(removeStitch(job.id))}
+            t={t}
           />
-        ) : (
-          [...jobs].reverse().map((job, index) => (
-            <StitchRow
-              key={job.id}
-              job={job}
-              operation={operation}
-              language={language}
-              disabled={!connected}
-              selected={selected.has(job.id)}
-              onSelected={(checked, shiftKey) => {
-                const update = toggleSelection(
-                  selected,
-                  job.id,
-                  checked,
-                  startableIds,
-                  lastSelectedIndex,
-                  shiftKey
-                );
-                setSelected(update.selected);
-                setLastSelectedIndex(update.lastIndex ?? index);
-              }}
-              onCancel={() => void cancelStitch(job.id).then(({ state: next }) => applyState(next))}
-              onStart={() => void run([job.id])}
-              onReveal={() => void revealStitchOutput(job.id)}
-              onOpen={() => void openStitchOutput(job.id)}
-              onRepeat={() =>
-                void repeatStitch(job.id)
-                  .then(({ state: next }) => applyState(next))
-                  .catch(handleError)
-              }
-              onRemove={() =>
-                void removeStitch(job.id)
-                  .then(({ state: next }) => applyState(next))
-                  .catch(handleError)
-              }
-              t={t}
-            />
-          ))
-        )}
+        ))}
       </section>
     </main>
   );
@@ -526,6 +485,7 @@ export function Stitcher() {
    durations are the compressor's component, unchanged. */
 
 function StitchSettingsPanel({
+  empty,
   settings,
   compressor,
   operation,
@@ -538,6 +498,7 @@ function StitchSettingsPanel({
   disabled,
   t
 }: {
+  empty: boolean;
   settings: StitchSettings;
   compressor: AgentSettings | null;
   operation: StitchOperation;
@@ -551,20 +512,7 @@ function StitchSettingsPanel({
   t: Translate;
 }) {
   const { toolContracts } = useAgent();
-  const [open, setOpen] = useState(() => {
-    try {
-      return localStorage.getItem(SETTINGS_OPEN_KEY) !== 'closed';
-    } catch {
-      return true;
-    }
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem(SETTINGS_OPEN_KEY, open ? 'open' : 'closed');
-    } catch {
-      // A remembered panel state is a convenience, never a requirement.
-    }
-  }, [open]);
+  const [open, toggleOpen] = useSettingsOpen('stitcher', empty);
 
   return (
     <section
@@ -577,7 +525,7 @@ function StitchSettingsPanel({
         titleId="stitcher-settings-title"
         bodyId="stitcher-settings-body"
         open={open}
-        onToggle={() => setOpen(current => !current)}
+        onToggle={toggleOpen}
         summary={
           <>
             <span>
@@ -704,161 +652,6 @@ function StitchSettingsPanel({
   );
 }
 
-/* ── Rows ──────────────────────────────────────────────────────────────────
-   The compressor's card, part for part: what it was on the left, what it
-   became on the right, the actions in their own column, and the status rail
-   down the edge. Both panels carry the same six facts in the same order, so a
-   person moving between the two tools reads one layout. */
-
-function StitchRow({
-  job,
-  operation,
-  language,
-  disabled,
-  selected,
-  onSelected,
-  onCancel,
-  onStart,
-  onReveal,
-  onOpen,
-  onRepeat,
-  onRemove,
-  t
-}: {
-  job: StitchJob;
-  operation: StitchOperation;
-  language: Language;
-  disabled: boolean;
-  selected: boolean;
-  onSelected: (checked: boolean, shiftKey: boolean) => void;
-  onCancel: () => void;
-  onStart: () => void;
-  onReveal: () => void;
-  onOpen: () => void;
-  onRepeat: () => void;
-  onRemove: () => void;
-  t: Translate;
-}) {
-  const running = job.status === 'running' || job.status === 'queued';
-  // A job from an older build may carry neither figure; the card still renders.
-  const source = job.source ?? EMPTY_MEASURE;
-  const result = job.status === 'done' ? (job.result ?? null) : null;
-  const saving =
-    result && source.sizeBytes ? Math.round((1 - result.sizeBytes / source.sizeBytes) * 100) : null;
-
-  return (
-    <article
-      className={`job-row ${selected ? 'is-selected' : ''} ${running ? 'is-processing' : ''}`.trim()}
-      data-state={badgeStatus(job.status)}
-      /* The whole card toggles its checkbox — except where a real control lives, so buttons
-         and the box itself keep their own click. The compressor's rule, verbatim. */
-      onClick={event => {
-        if (running) return;
-        const target = event.target as HTMLElement;
-        if (
-          target.closest(
-            'button, a, input, label, [role="button"], [role="checkbox"], .ui-checkbox'
-          )
-        )
-          return;
-        onSelected(!selected, (event.nativeEvent as MouseEvent).shiftKey === true);
-      }}
-    >
-      <div className="job-main">
-        <div className="job-header">
-          <Checkbox
-            checked={selected}
-            disabled={disabled || running}
-            aria-label={job.sourceName}
-            onChange={(checked, { shiftKey }) => onSelected(checked, shiftKey)}
-          />
-          <div className="job-title-block">
-            <div className="job-title-line">
-              <h3 title={job.sourcePath}>{job.sourceName}</h3>
-              <StatusBadge status={badgeStatus(job.status)} t={t} context="stitch" />
-            </div>
-            <span className="job-timer">{detailText(job, t)}</span>
-          </div>
-        </div>
-        <section className="media-panel original-panel" aria-label={t('originalVideoInfo')}>
-          <MediaGrid items={measureItems(source, language, t)} />
-        </section>
-      </div>
-
-      <div className="job-side">
-        <div className="outcome-slot">
-          <div className="outcome-phase outcome-phase-result">
-            <section
-              className={`media-panel ${result ? 'result-panel' : 'estimate-panel'}`}
-              aria-label={t(result ? 'finalVideoInfo' : 'expectedVideoInfo')}
-            >
-              <h4>{t(result ? 'readyFile' : 'stitcherAfter')}</h4>
-              <div className="result-size">
-                <strong>{result ? formatSize(result.sizeBytes, language) : '—'}</strong>
-                {/* Growth is the expected outcome here — the file gained a photo screen — so
-                    it is stated, not warned about. The compressor's amber belongs to an
-                    encode that failed to save anything, which is a different fact. */}
-                {saving !== null && saving > 0 && (
-                  <span>{t('actualSaving', { value: saving })}</span>
-                )}
-                {saving !== null && saving <= 0 && (
-                  <span>{t('largerActual', { value: Math.abs(saving) })}</span>
-                )}
-              </div>
-              <MediaGrid items={measureItems(result ?? EMPTY_MEASURE, language, t)} />
-              {job.outputPath && (
-                <div className="output-path" title={job.outputPath}>
-                  <span>{t('outputPath')}</span>
-                  <strong>{compactPath(job.outputPath)}</strong>
-                </div>
-              )}
-            </section>
-          </div>
-        </div>
-
-        <div className="job-actions" aria-label={t('fileActions', { name: job.sourceName })}>
-          {running ? (
-            <Button variant="danger" disabled={disabled} onClick={onCancel}>
-              <Ban size={16} strokeWidth={1.75} aria-hidden="true" />
-              {t('cancel')}
-            </Button>
-          ) : (
-            <>
-              {/* Run first, then folder, open, delete — the compressor's order, so the same
-                  action sits in the same place whatever state the file is in. */}
-              {/* Secondary: within the row this is the leading action, but the
-                  page's one primary is the toolbar's (FR-022). */}
-              {job.status === 'ready' ? (
-                <Button variant="secondary" disabled={disabled} onClick={onStart}>
-                  <Play size={16} strokeWidth={1.75} aria-hidden="true" />
-                  {t(operation === 'unstitch' ? 'stitcherOpUnstitch' : 'stitcherStartOne')}
-                </Button>
-              ) : (
-                <Button variant="secondary" disabled={disabled} onClick={onRepeat}>
-                  <RefreshCw size={16} strokeWidth={1.75} aria-hidden="true" />
-                  {t(job.status === 'done' ? 'repeatCompression' : 'retry')}
-                </Button>
-              )}
-              <Button variant="success" disabled={disabled} onClick={onReveal}>
-                <FolderOpen size={16} strokeWidth={1.75} aria-hidden="true" />
-                {t('showInFolder')}
-              </Button>
-              <Button variant="secondary" disabled={disabled} onClick={onOpen}>
-                <Play size={16} strokeWidth={1.75} aria-hidden="true" />
-                {t('openFile')}
-              </Button>
-              <Button variant="danger" disabled={disabled} onClick={onRemove}>
-                <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />
-                {t('remove')}
-              </Button>
-            </>
-          )}
-        </div>
-      </div>
-    </article>
-  );
-}
-
 /** A refusal from the add route, in the user's language. */
 function refusalMessage(reason: string, t: Translate): string {
   if (reason === 'video-codec') return t('stitcherUnsupportedVideoCodec');
@@ -873,101 +666,6 @@ function planFailureMessage(error: string, t: Translate): string {
   if (error === 'nothing-to-remove') return t('stitcherNothingToRemove');
   if (error === 'no-screens') return t('stitcherNoScreensChosen');
   return refusalMessage(error, t);
-}
-
-const OPERATION_KEYS = {
-  stitch: 'stitcherOpStitch',
-  restitch: 'stitcherOpRestitch',
-  unstitch: 'stitcherOpUnstitch'
-} as const;
-
-const EMPTY_MEASURE: StitchMeasurements = {
-  sizeBytes: 0,
-  durationSeconds: 0,
-  width: 0,
-  height: 0,
-  frameRate: 0,
-  codec: ''
-};
-
-/** The compressor's own six facts, in the compressor's own order. */
-function measureItems(
-  measure: StitchMeasurements,
-  language: Language,
-  t: Translate
-): (readonly [string, string])[] {
-  return [
-    [t('fileSize'), measure.sizeBytes ? formatSize(measure.sizeBytes, language) : '—'],
-    [t('videoResolution'), measure.width ? `${measure.width}×${measure.height}` : '—'],
-    [t('videoFps'), measure.frameRate ? `${formatFps(measure.frameRate, language)} FPS` : '—'],
-    [t('duration'), formatDuration(measure.durationSeconds)],
-    [t('codec'), formatCodec(measure.codec)]
-  ];
-}
-
-function MediaGrid({ items }: { items: (readonly [string, string])[] }) {
-  return (
-    <dl className="media-grid">
-      {items.map(([label, value]) => (
-        <div key={label}>
-          <dt>{label}</dt>
-          <dd>{value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-/** Reuses the compressor's own badge, so the two queues cannot drift apart. */
-function badgeStatus(status: StitchJob['status']): JobStatus {
-  if (status === 'running') return 'processing';
-  if (status === 'done') return 'completed';
-  return status;
-}
-
-const STAGE_KEYS = {
-  inspecting: 'stitcherInspecting',
-  preparing: 'stitcherStagePreparing',
-  screens: 'stitcherStageScreens',
-  joining: 'stitcherStageJoining',
-  verifying: 'stitcherStageVerifying'
-} as const;
-
-const ERROR_KEYS: Record<string, string> = {
-  STITCH_VERIFICATION_FAILED: 'stitcherFailedVerification',
-  STITCH_AUDIO_MISMATCH: 'stitcherFailedAudioMismatch',
-  STITCH_OUTPUT_UNWRITABLE: 'stitcherFailedUnwritable',
-  STITCH_IMAGE_UNAVAILABLE: 'stitcherFailedPath',
-  STITCH_PATH_INVALID: 'stitcherFailedPath',
-  STITCH_INTERRUPTED: 'stitcherFailedInterrupted',
-  MEDIA_TOOL_UNAVAILABLE: 'stitcherFailedTool'
-};
-
-function detailText(job: StitchJob, t: Translate): string {
-  /* A ready row says what was found in the file. It is the one fact the user cannot see
-     from the card's own figures, and it is what tells them whether "re-stitch" or
-     "stitch" is the operation they want.
-
-     The edges are lengths, not timestamps, and the detector routinely returns a single
-     duplicated frame at the end of ordinary footage. A screen this tool made is minutes
-     long, so a second is the line between a screen and that noise. */
-  if (job.status === 'ready') {
-    // Before a run there is nothing to report: the search happens when the row is started,
-    // so that dropping a file is instant. After one, the row keeps what was found.
-    if (!job.detected) return '';
-    const found = job.detected.startSeconds + job.detected.endSeconds;
-    return found >= 1 ? t('stitcherFoundScreens') : t('stitcherFoundNone');
-  }
-  if (job.status === 'running' && job.stage)
-    return t(STAGE_KEYS[job.stage] as Parameters<Translate>[0]);
-  if (job.status === 'done')
-    return t('stitcherDone', { seconds: ((job.elapsedMs ?? 0) / 1000).toFixed(1) });
-  if (job.status === 'failed') {
-    const key = job.error ? ERROR_KEYS[job.error] : undefined;
-    return key ? t(key as Parameters<Translate>[0]) : t('stitcherFailedTool');
-  }
-  if (job.status === 'cancelled') return t('stitcherCancelled');
-  return '';
 }
 
 function destinationLabel(destination: StitchDestination, t: Translate): string {

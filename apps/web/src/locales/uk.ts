@@ -1501,6 +1501,7 @@ export const uk: Record<keyof typeof en, string> = {
     'Частини цього відео мають несумісний звук, тож після склеювання файл програвався б без звуку. Нічого не змінилося.',
   stitcherFailedUnwritable: 'Не вдалося записати у вибране місце.',
   stitcherFailedTool: 'Медіарушій зупинився з помилкою.',
+  stitcherFailedEndVideo: 'Відео для фіналу недоступне. Виберіть інше або поставте картинку.',
   stitcherFailedPath: 'Цього файлу вже немає.',
   transcriptionDropTitle: 'Перетягніть аудіо чи відео сюди або виберіть файли',
   transcriptionDropFormats: 'MP4, MOV, MKV, WebM, MP3, M4A, WAV, FLAC, OGG…',

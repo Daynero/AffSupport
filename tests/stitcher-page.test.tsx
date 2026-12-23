@@ -15,6 +15,8 @@ const inspectStitchSource = vi.hoisted(() => vi.fn());
 const addStitchFiles = vi.hoisted(() => vi.fn());
 const startStitchJobs = vi.hoisted(() => vi.fn());
 const selectStitchSources = vi.hoisted(() => vi.fn());
+const revealStitchOutput = vi.hoisted(() => vi.fn());
+const removeStitch = vi.hoisted(() => vi.fn());
 const request = vi.hoisted(() => vi.fn());
 
 vi.mock('../apps/web/src/stitcher/api', () => ({
@@ -27,10 +29,10 @@ vi.mock('../apps/web/src/stitcher/api', () => ({
   cancelStitch: vi.fn(),
   fetchStitcherState: vi.fn(),
   updateStitcherSettings: vi.fn(),
-  revealStitchOutput: vi.fn(),
+  revealStitchOutput,
   openStitchOutput: vi.fn(),
   repeatStitch: vi.fn(),
-  removeStitch: vi.fn(),
+  removeStitch,
   clearFinishedStitches: vi.fn(),
   // The screens are the compressor's library, read through its own endpoints.
   fetchCompressorState: vi.fn(async () => ({
@@ -169,6 +171,8 @@ beforeEach(() => {
   startStitchJobs.mockReset();
   selectStitchSources.mockReset();
   request.mockReset();
+  revealStitchOutput.mockReset().mockResolvedValue({ state: stitcherStore().state });
+  removeStitch.mockReset().mockResolvedValue({ state: stitcherStore().state });
   EMBEDDING.endImages = IMAGES;
   selectStitchSources.mockResolvedValue({ paths: ['/Users/x/Movies/creative.mp4'] });
   inspectStitchSource.mockResolvedValue({
@@ -214,6 +218,8 @@ describe('the first thing the page asks for', () => {
   it('hides image settings and names the row action when removing screens', async () => {
     const ready = job({ status: 'ready', outputPath: null, result: null, elapsedMs: null });
     renderPage(stitcherStore([ready]));
+    // With files on the page the settings are folded to their summary.
+    fireEvent.click(await screen.findByRole('button', { name: 'Stitching settings' }));
     expect(await screen.findByText('Frame fit')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('radio', { name: 'Remove the stitching' }));
@@ -221,21 +227,56 @@ describe('the first thing the page asks for', () => {
     expect(screen.queryByText('Frame fit')).toBeNull();
     const rowAction = screen
       .getAllByRole('button', { name: 'Remove the stitching' })
-      .find(button => button.closest('.job-actions'));
+      .find(button => button.closest('.file-row-actions'));
     expect(rowAction).toBeTruthy();
     fireEvent.click(rowAction!);
     await waitFor(() => expect(startStitchJobs).toHaveBeenCalledWith(['job-1'], 'unstitch'));
   });
 
-  it('starts nothing while nothing is selected', async () => {
+  it('starts everything that is ready while nothing is selected', async () => {
+    const ready = { status: 'ready' as const, outputPath: null, result: null, elapsedMs: null };
+    renderPage(stitcherStore([job(ready), job({ ...ready, id: 'job-2' }), job({ id: 'job-3' })]));
+    fireEvent.click(await screen.findByRole('button', { name: 'Re-stitch (2)' }));
+    await waitFor(() =>
+      expect(startStitchJobs).toHaveBeenCalledWith(['job-1', 'job-2'], 'restitch')
+    );
+  });
+
+  it('offers what failed again, and says the operation when it is another one', async () => {
+    const failed = job({ status: 'failed', error: 'STITCH_JOIN_FAILED', outputPath: null });
+    renderPage(stitcherStore([{ ...failed, operation: 'restitch' }]));
+    expect(await screen.findByRole('button', { name: 'Repeat (1)' })).toBeTruthy();
+    cleanup();
+    renderPage(stitcherStore([{ ...failed, operation: 'unstitch' }]));
+    expect(await screen.findByRole('button', { name: 'Re-stitch (1)' })).toBeTruthy();
+  });
+
+  it('ends on the folder of the latest result', async () => {
+    renderPage(stitcherStore([job({}), job({ id: 'job-2' })]));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open folder' }));
+    expect(revealStitchOutput).toHaveBeenCalledWith('job-2');
+  });
+
+  it('lets a chosen file join a queue that is already going', async () => {
     const ready = job({ status: 'ready', outputPath: null, result: null, elapsedMs: null });
-    renderPage(stitcherStore([ready]));
-    // Two controls carry the operation's name — the picto that chooses it and the button
-    // that runs it — so the one in the action bar is named by where it sits.
-    const start = screen
-      .getAllByRole('button', { name: 'Re-stitch' })
-      .find(button => button.closest('.primary-actions'));
-    expect((start as HTMLButtonElement).disabled).toBe(true);
+    const going = job({
+      id: 'job-2',
+      sourceName: 'other.mp4',
+      status: 'running',
+      stage: 'joining'
+    });
+    renderPage(stitcherStore([ready, going]));
+    expect(await screen.findByRole('button', { name: 'Stop' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Re-stitch (1)' })).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'creative.mp4' }));
+    expect(screen.getByRole('button', { name: 'Re-stitch (1)' })).toBeTruthy();
+  });
+
+  it('removes the selection', async () => {
+    renderPage(stitcherStore([job({}), job({ id: 'job-2', sourceName: 'other.mp4' })]));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'other.mp4' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove selected' }));
+    await waitFor(() => expect(removeStitch.mock.calls).toEqual([['job-2']]));
   });
 });
 
@@ -267,6 +308,20 @@ describe('the runs list', () => {
       ])
     );
     expect(await screen.findByText(/did not match what was promised/i)).toBeTruthy();
+  });
+
+  it('says why the planner refused, whichever spelling the agent sends', async () => {
+    renderPage(
+      stitcherStore([job({ status: 'failed', error: 'STITCH_PLAN_VIDEO-CODEC', outputPath: null })])
+    );
+    expect(await screen.findByText(/is not H\.264/i)).toBeTruthy();
+  });
+
+  it('says that a video end became an image', async () => {
+    renderPage(stitcherStore([job({ tail: { kind: 'image', failures: ['VIDEO_UNAVAILABLE'] } })]));
+    expect(
+      await screen.findByText('The video ending was not available, so the image was used.')
+    ).toBeTruthy();
   });
 
   it('offers to stop a run that is still going, and nothing else', async () => {
