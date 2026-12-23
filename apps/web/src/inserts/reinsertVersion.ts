@@ -8,6 +8,7 @@
  * itself is the Studio's code and is loaded when a video is made.
  */
 import { reinsertFindPrice } from '@video-compressor/shared';
+import { cellsCopy } from '../credits/access';
 import type { TranslationKey } from '../i18n';
 import { teamErrorMessageFor } from '../team/errors';
 import type { InsertsRoot } from './job';
@@ -123,7 +124,7 @@ export function reinsertVersionFailure(
   // A failure whose words come from its cause was told when it happened; the rest are said in
   // the language the window speaks now.
   if (TOLD_BY_CAUSE.has(caught.failure) && caught.sentence) return caught.sentence;
-  return t(FAILURE_KEYS[caught.failure]);
+  return t(cellsCopy(FAILURE_KEYS[caught.failure]));
 }
 
 /**

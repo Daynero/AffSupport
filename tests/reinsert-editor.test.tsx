@@ -12,6 +12,7 @@ import type { ClipFacts, SpaceMedia } from '../apps/web/src/studio/montage/types
 import { projectStore } from '../apps/web/src/studio/project/store';
 import { MemoryStudioDatabase, replaceStudioDatabase } from '../apps/web/src/studio/store/db';
 import { privateCacheActor } from '../apps/web/src/team/private-cache-scope';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
 
 /*
  * The replace-inserts mode as a person meets it (088): the same editor, with the places of the
@@ -189,6 +190,9 @@ async function open(data: InsertsProjectData) {
 
 const blocks = () =>
   document.body.querySelectorAll<HTMLElement>('.montage-clip[data-clip]:not([data-clip="main"])');
+
+// A person with a paid space, who is shown чарунки.
+beforeEach(() => primeCellsVisible(true));
 
 describe('the replace-inserts tool', () => {
   it('is a second tool of the Studio, with its own title', () => {

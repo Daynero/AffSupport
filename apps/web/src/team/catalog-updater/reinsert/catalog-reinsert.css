@@ -62,6 +62,11 @@
   min-width: 0;
 }
 
+/* Nothing to say about the catalogs: no gap is left for them either. */
+.catalog-reinsert-catalogs:empty {
+  display: none;
+}
+
 .catalog-reinsert-folders > .ui-button {
   justify-self: start;
 }
@@ -185,6 +190,7 @@
 }
 
 .catalog-reinsert-frame {
+  position: relative;
   display: grid;
   place-items: center;
   justify-self: center;
@@ -224,11 +230,20 @@
   white-space: nowrap;
 }
 
+/* On the picture the sound comes from; pressed on the other one, it moves there. */
 .catalog-reinsert-sound {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--color-neutral-text-muted);
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--space-2);
+}
+
+/* Over the picture, not beside the time: there it pushed the timeline each time it came. */
+.catalog-reinsert-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
 }
 
 .catalog-reinsert-foot {

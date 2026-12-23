@@ -31,6 +31,7 @@ import {
 import type { ClipFacts, MontageDoc } from '../apps/web/src/studio/montage/types';
 import { paidJobKey } from '../apps/web/src/studio/ai/paidStep';
 import { privateCacheActor, setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
 
 /*
  * The new version of a finished video made without the editor (088), with the Soty app, the
@@ -249,6 +250,9 @@ afterEach(() => {
   vi.restoreAllMocks();
   for (const mock of Object.values(mocks)) mock.mockReset();
 });
+
+// A person with a paid space, who is shown чарунки.
+beforeEach(() => primeCellsVisible(true));
 
 describe('a new version of a finished video, made without the editor', () => {
   it('finds the inserts, fills the places, renders the file and answers it', async () => {

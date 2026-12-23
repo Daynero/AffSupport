@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 import { DEFAULT_ROLE_PERMISSIONS } from '@video-compressor/shared';
 import type { CatalogReinsertVideo, CatalogVideoSwap } from '../apps/web/src/api/space-storage';
 import type { TeamContextSnapshot } from '../apps/web/src/api/team';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
 
 /**
  * «Swap video» (specs/088-reinsert/video-swap.md): the window opened with targets that name a
@@ -170,6 +171,9 @@ const page = (targets: Target[] | null, props: Opening = {}) => (
 const open = (targets: Target[] = [target()], props: Opening = {}) => render(page(targets, props));
 
 const foot = () => document.querySelector<HTMLElement>('.catalog-reinsert-foot')!;
+
+// A person with a paid space, who is shown чарунки.
+beforeEach(() => primeCellsVisible(true, AUTH.user.id));
 
 describe('the window in «Swap video»', () => {
   it('opens on the two videos with two actions, and has nothing to prepare or pay for', async () => {
@@ -367,7 +371,9 @@ describe('the window in «Swap video»', () => {
 
     open([inserts, target(OTHER)]);
     const replacing = await screen.findByRole('dialog', { name: 'Replace inserts' });
-    expect(replacing.querySelectorAll('.catalog-reinsert-queue-item')).toHaveLength(1);
+    // Only «TR 7» came in: its name is the heading, and one video is no queue beside it.
+    expect(replacing.querySelector('.catalog-reinsert-head h3')?.textContent).toBe('TR 7.mp4');
+    expect(replacing.querySelector('.catalog-reinsert-queue-item')).toBeNull();
     expect(within(replacing).getByRole('button', { name: 'Add a folder' })).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: 'Swap video' })).toBeNull();
   });

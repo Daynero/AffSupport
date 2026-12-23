@@ -41,6 +41,7 @@ import { UserMenu } from '../apps/web/src/components/UserMenu';
 import { AgentContextOverride } from '../apps/web/src/AgentContext';
 import { OPEN_NATIVE_APP_UPDATE } from '../apps/web/src/updates/openNativeAppUpdate';
 import { fakeAgentValue } from './support/fake-agent';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
 
 beforeEach(() => {
   localStorage.clear();
@@ -53,6 +54,9 @@ afterEach(() => {
   referral.on = true;
   vi.restoreAllMocks();
 });
+
+// A person with a paid space, who is shown чарунки.
+beforeEach(() => primeCellsVisible(true));
 
 describe('user menu', () => {
   it('keeps Team Workspace reachable from every authenticated page', () => {

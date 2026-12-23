@@ -40,7 +40,9 @@ export function LazyCatalogReinsertWindow(props: CatalogReinsertWindowProps) {
           knowledgePlace={props.targets[0]?.replacement ? 'catalog-swap' : 'studio-reinsert'}
           onClose={props.onClose}
         >
-          <LoadingState count={1} label={t('catalogSettingsLoading')} />
+          <div className="catalog-reinsert-loading">
+            <LoadingState count={1} label={t('catalogSettingsLoading')} />
+          </div>
         </Modal>
       }
     >
