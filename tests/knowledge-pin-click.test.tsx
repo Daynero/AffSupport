@@ -34,6 +34,14 @@ vi.mock('../apps/web/src/knowledge/GuideMark', async importOriginal => {
   };
 });
 
+// The atlas and the guides are off in the product (no videos yet).
+const guides = vi.hoisted(() => ({ on: true }));
+vi.mock('../apps/web/src/lib/knowledge-flag', () => ({
+  get KNOWLEDGE_UI_ENABLED() {
+    return guides.on;
+  }
+}));
+
 const raw = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock('../apps/web/src/auth/AuthContext', async importOriginal => ({
   ...(await importOriginal<typeof import('../apps/web/src/auth/AuthContext')>()),
@@ -106,6 +114,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   document.body.innerHTML = '';
+  guides.on = true;
   window.history.replaceState(null, '', '/');
 });
 
@@ -123,6 +132,24 @@ describe('the section pin, pressed in the real root', () => {
     expect(loops).toEqual([]);
     expect(track).not.toHaveBeenCalledWith('error_occurred', expect.anything());
     errors.mockRestore();
+  });
+});
+
+describe('the guides hidden', () => {
+  it('a direct atlas link reads nothing and draws nothing', async () => {
+    guides.on = false;
+    raw.read.mockClear();
+    api.state.mockClear();
+    window.history.replaceState(null, '', '/team/s1/launches?knowledge=launches');
+    render(<KnowledgeBoot />);
+    await act(async () => {
+      // Two frames: a boot that was on would have asked for its read after the first.
+      await new Promise(resolve => requestAnimationFrame(() => resolve(null)));
+      await new Promise(resolve => requestAnimationFrame(() => resolve(null)));
+    });
+    expect(raw.read).not.toHaveBeenCalled();
+    expect(api.state).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /^Відеопідказка/ })).toBeNull();
   });
 });
 

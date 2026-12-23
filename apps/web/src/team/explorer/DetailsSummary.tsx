@@ -2,6 +2,7 @@ import type { TeamMaterialRow } from '@video-compressor/shared';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { formatSize } from '../../format';
 import { kindLabelKey } from './rowKinds';
+import { PaneCard } from './PaneCard';
 import { PaneClose } from './PreviewPane';
 
 /**
@@ -41,7 +42,7 @@ export function DetailsSummary({
     lines.push([t('teamExplorerDetailsItems'), String(folderCount)]);
   }
   return (
-    <aside className="team-explorer-pane" aria-label={t('teamExplorerPaneLabel')}>
+    <PaneCard>
       {onClose && <PaneClose onClose={onClose} />}
       <p className="team-explorer-pane-name">
         {rows.length > 0 ? t('teamExplorerSelectedCount', { count: rows.length }) : folderName}
@@ -54,6 +55,6 @@ export function DetailsSummary({
           </div>
         ))}
       </dl>
-    </aside>
+    </PaneCard>
   );
 }

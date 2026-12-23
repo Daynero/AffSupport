@@ -1,0 +1,3 @@
+/* The side panel's sheet, kept in the soty layer like every other sheet. Loaded by the entry only
+   in a build that has the panel. */
+@import './side-panel.css' layer(soty);

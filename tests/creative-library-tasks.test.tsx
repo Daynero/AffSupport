@@ -1060,7 +1060,12 @@ it('does not promise Undo for a delayed detach receipt and shows cleanup separat
   const detach = await screen.findByRole('button', { name: 'Take off the task' });
   fireEvent.click(detach);
   await waitFor(() => expect(api.detachTaskMaterialSafely).toHaveBeenCalledOnce());
-  await screen.findByText('Attachment removed. File cleanup is awaiting confirmation.');
+  const waiting = await screen.findByText(
+    'Attachment removed. File cleanup is awaiting confirmation.'
+  );
+  // Read out, not drawn: the dialog keeps its height, and nothing is left "to load".
+  expect(waiting.className).toBe('visually-hidden');
+  expect(screen.queryByRole('button', { name: 'Load more attachments' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   expect(api.detachTaskMaterial).not.toHaveBeenCalled();
 });

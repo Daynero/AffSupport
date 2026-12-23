@@ -42,6 +42,7 @@ import { WorkspacePalette, type PaletteResult } from './WorkspacePalette';
 import { runExplorerCommand } from '../explorer/explorerCommands';
 import { usePaletteResults, type PaletteCommand } from './usePaletteResults';
 import { SECTION_LETTERS, SHEET_KEYS, SURFACE_LETTERS, formatShortcut } from './keys';
+import { KNOWLEDGE_UI_ENABLED } from '../../lib/knowledge-flag';
 
 export { ShortcutSheet } from './ShortcutSheet';
 
@@ -276,14 +277,15 @@ export function PaletteHost({
         run: () => go(hereHref({ storage: true }))
       });
     // 094 — the atlas of the product's places, over the section where the person is.
-    list.push({
-      id: 'knowledge',
-      kind: 'surface',
-      name: t('knowledgeAtlas'),
-      keywords: [t('knowledgeAtlasKeywords')],
-      icon: BookOpen,
-      run: () => go(hereHref({ knowledge: '1' }))
-    });
+    if (KNOWLEDGE_UI_ENABLED)
+      list.push({
+        id: 'knowledge',
+        kind: 'surface',
+        name: t('knowledgeAtlas'),
+        keywords: [t('knowledgeAtlasKeywords')],
+        icon: BookOpen,
+        run: () => go(hereHref({ knowledge: '1' }))
+      });
     list.push({
       id: 'shortcuts',
       kind: 'surface',
