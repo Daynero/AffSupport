@@ -133,7 +133,8 @@ describeRequiring(ffmpegBinaries, 'stitching a video end locally', () => {
     expect(tail).toEqual({ kind: 'video', source: 'own', failures: [] });
     expect(produced.verification.mismatches).toEqual([]);
     expect(produced.verification.frameCount).toBe(5 * 25);
-    expect(await averageRate(produced.stagedPath)).toBeCloseTo(25, 2);
+    // The container rounds a 5 s length by a millisecond (0.005 fps); one lost frame is 0.2.
+    expect(await averageRate(produced.stagedPath)).toBeCloseTo(25, 1);
     // Cut in at a key picture of the tail, the rest has to decode without a complaint.
     const seek = await run('ffmpeg', [
       ...['-hide_banner', '-loglevel', 'warning', '-ss', '3.1', '-i', produced.stagedPath],
@@ -146,7 +147,7 @@ describeRequiring(ffmpegBinaries, 'stitching a video end locally', () => {
     const { produced, tail } = await stitch({ gone: true, picture: true });
     if (!produced.ok) throw new Error(produced.error);
     expect(tail).toEqual({ kind: 'image', failures: ['VIDEO_UNAVAILABLE'] });
-    expect(await averageRate(produced.stagedPath)).toBeCloseTo(25, 2);
+    expect(await averageRate(produced.stagedPath)).toBeCloseTo(25, 1);
   }, 120_000);
 
   it('says so when there is no picture either', async () => {

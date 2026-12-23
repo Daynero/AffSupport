@@ -381,7 +381,8 @@ describe('finding an account', () => {
     await openWallet(many);
     search('nothing like this');
     expect(screen.getByText(/Nothing matches/u)).toBeTruthy();
-    expect(screen.queryByText(en('twoFactorEmpty'))).toBeNull();
+    // An empty wallet leaves the page; this one keeps the search in place.
+    expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('nothing like this');
   });
 
   it('sorts by name, and the other way round', async () => {
