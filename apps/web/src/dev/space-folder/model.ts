@@ -1,16 +1,11 @@
 /**
  * The world of the «Відкрити як папку» mock (dev only): the folder on this computer, the files
- * in it, and every state the address can open. Pure: the page only draws it and asks for the
- * next step.
+ * in it, and what every press does to them. Pure: the page only draws it and asks for the next
+ * step. The states the address can open are in `states.ts`.
  */
 import {
-  askBeforeTakeOut,
-  askBeforeTrash,
-  brokenEntries,
-  LAUNCHES,
   leavingWith,
   moveFiles,
-  setKept,
   startEntries,
   unsentOf,
   withInside,
@@ -22,6 +17,9 @@ import { countFiles } from './words';
 
 export const SPACE = 'Північ';
 export const FOLDER = `Soty – ${SPACE}`;
+/** Where files that did not make it wait for the reader, a folder of its own for every space. */
+export const ASIDE = 'Soty – не надіслано';
+const ASIDE_HERE = 'aside-here';
 /** What this space holds when it is opened for the first time. */
 export const TOTAL_FILES = 3_480;
 
@@ -46,30 +44,59 @@ export interface Folder {
   whole: number | null;
   /** Work in the background waits until the computer is plugged in. */
   power: boolean;
+  /** Nothing goes up: there is no network, or the plan has run out. */
+  stopped: 'offline' | 'plan' | null;
   refused: boolean;
 }
 
+/** One thing that happened: a banner of the Mac, and a row in the folder's window. */
 export interface Notice {
   id: string;
   text: string;
   detail?: string;
-  action?: { label: string; does: 'restore' | 'open-catalog' | 'show-version'; what?: string };
+  action: {
+    label: string;
+    does: 'restore' | 'open-catalog' | 'swap' | 'show-folder' | 'show-aside';
+    what?: string;
+  };
+  /** Its banner has gone; the row stays until something is done about it. */
+  quiet?: boolean;
+  /** The window says it in its own way, so there is no row. */
+  bannerOnly?: boolean;
+}
+
+interface Deletion {
+  id: string;
+  from: 'entries' | 'aside';
+  gone: readonly Entry[];
 }
 
 export interface World {
   role: Role;
   /** The space is open as a folder and the reader still has the right to it. */
   allowed: boolean;
-  view: 'files' | 'catalog' | 'storage';
-  catalog: string | null;
+  view: 'files' | 'catalog' | 'file' | 'storage' | 'signed-out';
+  /** The catalogue or the file Soty was opened on. */
+  opened: Pick<Entry, 'name' | 'kind'> | null;
   menu: boolean;
+  account: boolean;
   dialog: boolean;
+  /** Signing out with files on their way: asked about, or waiting for them. */
+  signing: 'ask' | 'waiting' | null;
+  /** The new file offered to its catalogue. */
+  swap: string | null;
   /** Drawn beside the window, in the middle of the page, or not at all. */
   finder: 'away' | 'beside' | 'alone';
-  /** The folder of files that did not make it, once the space is gone from this computer. */
-  leftover: boolean;
+  /** The program on this Mac is still signed in. */
+  session: boolean;
+  /** Whether macOS lets Soty send notifications; asked once, after the folder is enabled. */
+  permission: 'unasked' | 'asking' | 'allowed' | 'denied';
   folder: Folder;
   entries: readonly Entry[];
+  /** What did not reach a space that has left this computer. */
+  aside: readonly Entry[];
+  /** Finder stands in that folder, not in the space's. */
+  leftover: boolean;
   inside: string | null;
   expanded: readonly string[];
   selected: readonly string[];
@@ -77,11 +104,11 @@ export interface World {
   fileMenu: boolean;
   ask: Ask | null;
   /** What was deleted, last first out: one step brings one deletion back. */
-  trash: ReadonlyArray<readonly Entry[]>;
+  trash: readonly Deletion[];
   notices: readonly Notice[];
 }
 
-const FOLDER_AT_REST: Folder = {
+export const FOLDER_AT_REST: Folder = {
   phase: 'on',
   step: 0,
   listed: TOTAL_FILES,
@@ -92,307 +119,53 @@ const FOLDER_AT_REST: Folder = {
   limit: 'auto',
   whole: null,
   power: false,
+  stopped: null,
   refused: false
 };
-
-const REST: World = {
-  role: 'owner',
-  allowed: true,
-  view: 'files',
-  catalog: null,
-  menu: false,
-  dialog: false,
-  finder: 'away',
-  leftover: false,
-  folder: FOLDER_AT_REST,
-  entries: startEntries(),
-  inside: null,
-  expanded: [],
-  selected: [],
-  fileMenu: false,
-  ask: null,
-  trash: [],
-  notices: []
+export const OFF: Folder = {
+  ...FOLDER_AT_REST,
+  phase: 'off',
+  listed: 0,
+  otherGb: 0,
+  otherKeptGb: 0
 };
-
-const folder = (next: Partial<Folder>): Folder => ({ ...FOLDER_AT_REST, ...next });
-const phase = (name: Phase, next?: Partial<Folder>) => folder({ phase: name, ...next });
-const OFF = phase('off', { listed: 0, otherGb: 0, otherKeptGb: 0 });
 /** A folder opened for the first time: everything is seen, nothing has come down yet. */
-const fresh = startEntries().map((entry): Entry =>
+export const fresh = startEntries().map((entry): Entry =>
   entry.kind === 'catalog' ? entry : { ...entry, place: 'cloud' }
 );
 
-const MOONS = ['moon-1', 'moon-2', 'moon-3'];
-/** Three videos on their way up, each a little further than the next. */
-const sending = startEntries().map((entry): Entry => {
-  const at = MOONS.indexOf(entry.id);
-  return at < 0 ? entry : { ...entry, place: 'unsent', fraction: [0.55, 0.2, 0][at] };
-});
-const loading = startEntries().map((entry): Entry => {
-  const at = MOONS.indexOf(entry.id);
-  return at < 0 ? entry : { ...entry, place: 'loading', keep: true, fraction: [0.65, 0.25, 0][at] };
-});
-const broken = [...startEntries(), ...brokenEntries()];
-const kept = setKept(startEntries(), ['moon-1', 'reviews', 'sale'], true).map((entry): Entry =>
-  entry.place === 'loading' ? { ...entry, place: 'kept', keep: undefined } : entry
-);
-const newVersion = (entries: readonly Entry[]): Entry[] => [
-  ...entries,
-  {
-    id: 'sale-new',
-    name: 'Зимовий розпродаж (нова версія).mp4',
-    kind: 'video',
-    parent: null,
-    size: 191,
-    changed: 'Сьогодні, 19:32',
-    place: 'local'
-  }
-];
-
-const trashNotice = (count: number): Notice => ({
-  id: `trash-${count}`,
-  text: `${countFiles(count)} у кошику`,
-  action: { label: 'Повернути', does: 'restore' }
-});
-const HELD: Notice = {
-  id: 'held',
-  text: 'Відео тримає каталог „Зимовий розпродаж“',
-  action: { label: 'Відкрити', does: 'open-catalog', what: 'Зимовий розпродаж' }
-};
-const VERSION: Notice = {
-  id: 'version',
-  text: 'Нова версія лежить поруч',
-  detail: 'У старої каталог „Зимовий розпродаж“',
-  action: { label: 'Показати', does: 'show-version', what: 'sale-new' }
-};
-
-type Preset = Partial<World> & { asks?: [ids: string[], how?: 'take-out'] };
-const inFinder = (next: Preset = {}): Preset => ({ finder: 'alone', ...next });
-
-export const GROUPS = [
-  {
-    title: 'Меню',
-    states: [
-      { id: 'menu', label: 'Пункт меню', world: { menu: true, folder: OFF } },
-      { id: 'viewer', label: 'Глядач', world: { menu: true, folder: OFF, role: 'viewer' } }
-    ]
-  },
-  {
-    title: 'Вікно',
-    states: [
-      { id: 'off', label: 'Не ввімкнено', world: { dialog: true, folder: OFF } },
-      {
-        id: 'connecting',
-        label: 'Під’єднання',
-        world: { dialog: true, entries: fresh, folder: { ...OFF, phase: 'connecting', step: 0.4 } }
-      },
-      {
-        id: 'enable',
-        label: 'Один клік у Finder',
-        world: {
-          dialog: true,
-          finder: 'beside',
-          entries: fresh,
-          folder: { ...OFF, phase: 'enable' }
-        }
-      },
-      {
-        id: 'listing',
-        label: 'Список файлів',
-        world: {
-          dialog: true,
-          finder: 'beside',
-          entries: fresh,
-          folder: { ...OFF, phase: 'listing', listed: 1_240 }
-        }
-      },
-      { id: 'saved', label: 'Усе збережено', world: { dialog: true } },
-      { id: 'sending', label: 'Надсилається', world: { dialog: true, entries: sending } },
-      { id: 'problems', label: 'Проблеми', world: { dialog: true, entries: broken } }
-    ]
-  },
-  {
-    title: 'Місце на комп’ютері',
-    states: [
-      {
-        id: 'limit',
-        label: 'Межа 50 ГБ',
-        world: { dialog: true, folder: folder({ limit: '50', otherGb: 31.4 }) }
-      },
-      {
-        id: 'whole',
-        label: 'Весь простір',
-        world: { dialog: true, folder: folder({ whole: 36 }) }
-      },
-      {
-        id: 'refused',
-        label: 'Бракує місця',
-        world: {
-          dialog: true,
-          folder: folder({ otherGb: 0, otherKeptGb: 0, spaceGb: 120, roomGb: 40.3, refused: true })
-        }
-      },
-      {
-        id: 'power',
-        label: 'Чекає живлення',
-        world: { dialog: true, folder: folder({ whole: 36, power: true }) }
-      }
-    ]
-  },
-  {
-    title: 'Вимкнення',
-    states: [
-      {
-        id: 'leave',
-        label: 'Є ненадіслане',
-        world: { dialog: true, entries: sending, folder: phase('leave') }
-      },
-      {
-        id: 'waiting',
-        label: 'Дочекатись',
-        world: { dialog: true, entries: sending, folder: phase('waiting') }
-      },
-      { id: 'leaving', label: 'Вимикається', world: { dialog: true, folder: phase('leaving') } },
-      { id: 'revoked', label: 'Папку забрали', world: { allowed: false, folder: OFF } },
-      {
-        id: 'revoked-unsent',
-        label: 'Забрали, є ненадіслане',
-        world: { allowed: false, folder: OFF, leftover: true, entries: sending }
-      }
-    ]
-  },
-  {
-    title: 'Finder',
-    states: [
-      { id: 'finder', label: 'Файли', world: inFinder() },
-      { id: 'finder-selected', label: 'Вибрано три', world: inFinder({ selected: MOONS }) },
-      {
-        id: 'finder-menu',
-        label: 'Меню правої кнопки',
-        world: inFinder({ selected: MOONS, fileMenu: true })
-      },
-      {
-        id: 'finder-menu-kept',
-        label: 'Меню збережених',
-        world: inFinder({ entries: kept, selected: ['moon-1', 'cover'], fileMenu: true })
-      },
-      {
-        id: 'finder-loading',
-        label: 'Завантажується',
-        world: inFinder({ entries: loading, selected: MOONS })
-      },
-      { id: 'finder-kept', label: 'Зберігається', world: inFinder({ entries: kept }) },
-      {
-        id: 'finder-problems',
-        label: 'Не надіслано',
-        world: inFinder({ entries: [...sending, ...brokenEntries()] })
-      },
-      {
-        id: 'leftover',
-        label: 'Відкладені файли',
-        world: inFinder({ leftover: true, folder: OFF, entries: sending })
-      }
-    ]
-  },
-  {
-    title: 'Каталоги',
-    states: [
-      {
-        id: 'delete-video',
-        label: 'Видалити відео каталогу',
-        world: inFinder({ selected: ['sale'], asks: [['sale']] })
-      },
-      {
-        id: 'delete-catalog',
-        label: 'Видалити каталог',
-        world: inFinder({ selected: ['sale-catalog'], asks: [['sale-catalog']] })
-      },
-      {
-        id: 'delete-folder',
-        label: 'Видалити теку',
-        world: inFinder({
-          selected: [LAUNCHES],
-          expanded: [LAUNCHES],
-          asks: [[LAUNCHES]]
-        })
-      },
-      {
-        id: 'delete-launch',
-        label: 'Файл із запуску',
-        world: inFinder({ selected: ['thermos'], asks: [['thermos']] })
-      },
-      {
-        id: 'take-out',
-        label: 'Витягти з папки',
-        world: inFinder({ selected: ['reviews'], asks: [['reviews'], 'take-out'] })
-      },
-      {
-        id: 'editor-delete',
-        label: 'Без права видаляти',
-        world: inFinder({ role: 'editor', selected: ['reviews'], asks: [['reviews']] })
-      },
-      { id: 'held', label: 'Відео тримає каталог', world: inFinder({ notices: [HELD] }) },
-      {
-        id: 'version',
-        label: 'Нова версія',
-        world: inFinder({ entries: newVersion(startEntries()), notices: [VERSION] })
-      },
-      {
-        id: 'catalog',
-        label: 'Каталог у Soty',
-        world: { view: 'catalog', catalog: 'Зимовий розпродаж' }
-      }
-    ]
-  }
-] as const satisfies ReadonlyArray<{
-  title: string;
-  states: ReadonlyArray<{ id: string; label: string; world: Preset }>;
-}>;
-
-export type StateId = (typeof GROUPS)[number]['states'][number]['id'];
-const ALL = GROUPS.flatMap(
-  group => group.states as ReadonlyArray<{ id: StateId; label: string; world: Preset }>
-);
-
-export const isState = (id: string | null): id is StateId => ALL.some(state => state.id === id);
-
 export const mayDelete = (role: Role) => role === 'owner';
-
-/** Builds the state the address names; the role in the address wins over the state's own. */
-export function open(id: StateId, role: Role | null): World {
-  const preset: Preset = ALL.find(state => state.id === id)?.world ?? {};
-  const { asks, ...rest } = preset;
-  const world: World = { ...REST, ...rest };
-  if (role) world.role = role;
-  // A viewer has no folder at all, whichever state was asked for.
-  if (world.role === 'viewer')
-    return { ...world, dialog: false, finder: 'away', ask: null, notices: [] };
-  if (asks) {
-    const [ids, how] = asks;
-    const question = how === 'take-out' ? askBeforeTakeOut : askBeforeTrash;
-    world.ask = question(world.entries, ids, mayDelete(world.role));
-  }
-  return world;
-}
-
-/* ── Acts ────────────────────────────────────────────────────────────────────────────── */
 
 export const withFolder = (world: World, next: Partial<Folder>): World => ({
   ...world,
   folder: { ...world.folder, ...next }
 });
 
+/* ── On and off ──────────────────────────────────────────────────────────────────────── */
+
+/** The menu's own row: the window opens on the first step, there is nothing to press before it. */
 export const turnOn = (world: World): World => ({
   ...world,
+  menu: false,
+  dialog: true,
+  finder: 'away',
+  leftover: false,
+  inside: null,
+  selected: [],
   entries: fresh,
   trash: [],
+  notices: [],
   folder: { ...OFF, phase: 'connecting' }
 });
 
-/** The one click macOS itself asks for. */
+/** The one click macOS itself asks for; its second question, about notifications, follows. */
 export const enable = (world: World): World =>
-  world.folder.phase === 'enable' ? withFolder(world, { phase: 'listing', listed: 0 }) : world;
+  world.folder.phase === 'enable'
+    ? {
+        ...withFolder(world, { phase: 'listing', listed: 0 }),
+        permission: world.permission === 'unasked' ? 'asking' : world.permission
+      }
+    : world;
 
 export const turnOff = (world: World): World =>
   withFolder(world, {
@@ -400,6 +173,77 @@ export const turnOff = (world: World): World =>
     step: 0,
     refused: false
   });
+
+const WHY: Entry = {
+  id: 'why',
+  name: 'Чому ці файли тут.txt',
+  kind: 'text',
+  parent: ASIDE_HERE,
+  size: 0.002,
+  changed: 'Сьогодні, 19:30',
+  place: 'local'
+};
+
+/** The files themselves, without the folder around them and its note. */
+export const asideFiles = (world: World) =>
+  world.aside.filter(entry => entry.kind !== 'folder' && entry.id !== WHY.id);
+
+/** The space leaves this computer; what did not go up stays, in a folder of its own. */
+export function putAside(world: World): World {
+  const files = unsentOf(world.entries).map((entry): Entry => ({
+    ...entry,
+    parent: ASIDE_HERE,
+    place: 'local',
+    fraction: undefined,
+    keep: undefined,
+    problem: undefined
+  }));
+  return {
+    ...world,
+    folder: OFF,
+    entries: without(world.entries, files),
+    aside: files.length
+      ? [
+          {
+            ...WHY,
+            id: ASIDE_HERE,
+            name: `${SPACE}, 23 груд.`,
+            kind: 'folder',
+            parent: null
+          },
+          ...files,
+          WHY
+        ]
+      : world.aside,
+    signing: null,
+    dialog: false,
+    ask: null,
+    trash: [],
+    notices: [],
+    ...showAside(files.length > 0)
+  };
+}
+
+/** Finder comes forward on the files put aside, already inside this space's folder. */
+export const showAside = (
+  there = true
+): Pick<World, 'finder' | 'leftover' | 'inside' | 'expanded' | 'selected'> => ({
+  finder: there ? 'alone' : 'away',
+  leftover: there,
+  inside: there ? ASIDE_HERE : null,
+  expanded: [],
+  selected: []
+});
+
+export const signOut = (world: World): World => ({ ...putAside(world), view: 'signed-out' });
+
+/** «Вийти»: at once, or a question while something has not gone up. */
+export const askToSignOut = (world: World): World =>
+  unsentOf(world.entries).length && world.folder.phase !== 'off'
+    ? { ...world, account: false, signing: 'ask' }
+    : { ...signOut(world), account: false };
+
+/* ── Room on this computer ───────────────────────────────────────────────────────────── */
 
 export function setLimit(world: World, limit: Limit): World {
   const { otherGb, otherKeptGb } = world.folder;
@@ -436,43 +280,6 @@ function arrive(entries: readonly Entry[], share: number): readonly Entry[] {
   );
 }
 
-/** Deletes what may go and offers one step back. */
-export function trash(world: World, ids: readonly string[]): World {
-  const gone = leavingWith(world.entries, ids);
-  if (!gone.length) return { ...world, ask: null };
-  const count = gone.filter(entry => entry.kind !== 'folder').length;
-  // The step back is offered where the deletion was large; a single file has ⌘Z.
-  const told = withInside(world.entries, ids).length > 1;
-  return {
-    ...world,
-    ask: null,
-    entries: without(world.entries, gone),
-    selected: [],
-    trash: [...world.trash, gone],
-    notices: told ? [...world.notices, trashNotice(count)] : world.notices
-  };
-}
-
-export function restore(world: World): World {
-  const last = world.trash.at(-1);
-  if (!last) return world;
-  return {
-    ...world,
-    entries: [...world.entries, ...last],
-    trash: world.trash.slice(0, -1),
-    notices: world.notices.filter(notice => notice.action?.does !== 'restore')
-  };
-}
-
-export function rename(world: World, id: string, name: string): World {
-  return {
-    ...world,
-    entries: world.entries.map((entry): Entry =>
-      entry.id === id ? { ...entry, name, problem: undefined, place: 'unsent', fraction: 0 } : entry
-    )
-  };
-}
-
 /** Room taken here, how much of it is kept for good, and what the disk has left. */
 export function usage({ folder: state, entries }: World) {
   if (state.whole !== null)
@@ -486,6 +293,111 @@ export function usage({ folder: state, entries }: World) {
   }
   return { used, kept: keptGb, free: state.roomGb - used };
 }
+
+/* ── Files that go, and what is said about it ────────────────────────────────────────── */
+
+const quoted = (name: string) => `„${name}“`;
+const RESTORE = { label: 'Повернути', does: 'restore' } as const;
+
+export const heldNotice = (catalog: string): Notice => ({
+  id: `held-${catalog}`,
+  text: `Відео потрібне каталогу ${quoted(catalog)}`,
+  action: { label: 'Відкрити', does: 'open-catalog', what: catalog }
+});
+export const versionNotice = (entry: Entry): Notice => ({
+  id: `version-${entry.id}`,
+  text: 'Нова версія лежить поруч',
+  detail: entry.name,
+  action: { label: 'Підмінити в каталозі', does: 'swap', what: entry.id }
+});
+export const unsentNotice = (count: number): Notice => ({
+  id: 'unsent',
+  text: `${countFiles(count)} не надіслано`,
+  action: { label: 'Показати', does: 'show-folder' },
+  bannerOnly: true
+});
+export const asideText = (count: number) => `${countFiles(count)} не надіслано, вони на цьому Mac`;
+export const asideNotice = (count: number): Notice => ({
+  id: 'aside',
+  text: asideText(count),
+  action: { label: 'Показати', does: 'show-aside' },
+  bannerOnly: true
+});
+
+/** Deletes what may go and says it afterwards where the step back is not only ⌘Z. */
+export function trash(world: World, ids: readonly string[]): World {
+  const from = world.leftover ? 'aside' : 'entries';
+  const gone = world.leftover ? withInside(world.aside, ids) : leavingWith(world.entries, ids);
+  if (!gone.length) return { ...world, ask: null };
+  const id = `trash-${world.trash.length}`;
+  const files = gone.filter(entry => entry.kind !== 'folder');
+  const launch = files.length === 1 ? files[0]?.launch : undefined;
+  const notice: Notice | null = world.leftover
+    ? null
+    : launch
+      ? { id, text: `Файл був у запуску ${quoted(launch)}`, action: RESTORE }
+      : withInside(world.entries, ids).length > 1
+        ? { id, text: `${countFiles(files.length)} у кошику`, action: RESTORE }
+        : null;
+  const names = new Set(gone.map(entry => entry.id));
+  // A new version that is gone has nothing left to offer its catalogue.
+  const live = world.notices.filter(item => !names.has(item.action.what ?? ''));
+  return {
+    ...world,
+    ask: null,
+    [from]: without(world[from], gone),
+    selected: [],
+    trash: [...world.trash, { id, from, gone }],
+    notices: notice ? [...live, notice] : live
+  };
+}
+
+/** The last deletion comes back whole, or the one a notification speaks of. */
+export function restore(world: World, id?: string): World {
+  const last = id ? world.trash.find(item => item.id === id) : world.trash.at(-1);
+  if (!last) return world;
+  return {
+    ...world,
+    [last.from]: [...world[last.from], ...last.gone],
+    trash: world.trash.filter(item => item !== last),
+    notices: world.notices.filter(notice => notice.id !== last.id)
+  };
+}
+
+/** Another try for a file that did not go up. */
+export const again = (world: World, id: string): World => ({
+  ...world,
+  entries: world.entries.map((entry): Entry =>
+    entry.id === id ? { ...entry, problem: undefined, place: 'unsent', fraction: 0 } : entry
+  )
+});
+
+/** The new video and the one its catalogue stands on now. */
+export function swapOf(world: World): { next: Entry; was: Entry } | null {
+  const next = world.entries.find(entry => entry.id === world.swap);
+  const was = world.entries.find(entry => entry.id === next?.versionOf);
+  return next && was ? { next, was } : null;
+}
+
+export function swapVideo(world: World): World {
+  const pair = swapOf(world);
+  if (!pair) return { ...world, swap: null };
+  const { next, was } = pair;
+  return {
+    ...world,
+    swap: null,
+    entries: world.entries.map((entry): Entry =>
+      entry.id === was.id
+        ? { ...entry, heldBy: undefined }
+        : entry.id === next.id
+          ? { ...entry, heldBy: was.heldBy, versionOf: undefined }
+          : entry
+    ),
+    notices: world.notices.filter(notice => notice.action.what !== next.id)
+  };
+}
+
+/* ── What goes on by itself ──────────────────────────────────────────────────────────── */
 
 /** One moment of the work that goes on by itself. */
 export function tick(world: World, wide: boolean): World {
@@ -508,27 +420,36 @@ export function tick(world: World, wide: boolean): World {
     case 'leaving': {
       const step = state.step + 0.2;
       if (step < 1) return withFolder(world, { step });
-      return { ...world, finder: 'away', folder: { ...OFF } };
+      return { ...world, finder: 'away', notices: [], folder: OFF };
     }
     case 'on':
     case 'leave':
-    case 'waiting': {
-      const whole =
-        state.whole === null || state.power
-          ? state.whole
-          : Math.min(state.spaceGb, state.whole + 0.8);
-      const moved = moveFiles(world.entries);
-      const entries =
-        whole !== null && whole !== state.whole ? arrive(moved, whole / state.spaceGb) : moved;
-      if (state.phase === 'waiting' && !entries.some(entry => entry.place === 'unsent')) {
-        // A file that cannot go up at all is not waited for: it is asked about again.
-        const next: Phase = unsentOf(entries).length ? 'leave' : 'leaving';
-        return { ...withFolder(world, { phase: next, step: 0 }), entries };
-      }
-      if (entries === world.entries && whole === state.whole) return world;
-      return { ...withFolder(world, { whole }), entries };
-    }
+    case 'waiting':
+      return work(world);
     default:
       return world;
   }
+}
+
+function work(world: World): World {
+  const state = world.folder;
+  const down = world.session && state.stopped !== 'offline';
+  const whole =
+    state.whole === null || state.power || !down
+      ? state.whole
+      : Math.min(state.spaceGb, state.whole + 0.8);
+  const moved = moveFiles(world.entries, { up: world.session && !state.stopped, down });
+  const entries =
+    whole !== null && whole !== state.whole ? arrive(moved, whole / state.spaceGb) : moved;
+  if (!entries.some(entry => entry.place === 'unsent')) {
+    // A file that cannot go up at all is not waited for: it is asked about again.
+    const stuck = unsentOf(entries).length > 0;
+    if (world.signing && !stuck) return signOut({ ...world, entries });
+    if (world.signing === 'waiting') return { ...world, entries, signing: 'ask' };
+    const asked = state.phase === 'leave' || state.phase === 'waiting';
+    if (asked && !stuck) return { ...withFolder(world, { phase: 'leaving', step: 0 }), entries };
+    if (state.phase === 'waiting') return { ...withFolder(world, { phase: 'leave' }), entries };
+  }
+  if (entries === world.entries && whole === state.whole) return world;
+  return { ...withFolder(world, { whole }), entries };
 }

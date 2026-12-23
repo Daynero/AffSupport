@@ -9,9 +9,8 @@ export type Kind = 'folder' | 'video' | 'image' | 'audio' | 'text' | 'catalog';
 
 export interface FolderProblem {
   reason: string;
-  /** The one thing that helps: a new name, or room in the space. */
-  fix: 'rename' | 'space-storage';
-  suggestion?: string;
+  /** The one thing that helps: room in the space, a look at the file itself, or another try. */
+  fix: 'space-storage' | 'show' | 'again';
 }
 
 export interface Entry {
@@ -25,7 +24,7 @@ export interface Entry {
   place: Place;
   /** 0–1 while the file comes down or goes up. */
   fraction?: number;
-  /** Kept for good once it has arrived. */
+  /** Kept for good once it has arrived; `false` gives its room back once it has gone up. */
   keep?: boolean;
   /** Kept only because the whole space is. */
   whole?: boolean;
@@ -33,6 +32,8 @@ export interface Entry {
   heldBy?: string;
   /** The launch that takes this file. */
   launch?: string;
+  /** The older file this one was meant to replace. */
+  versionOf?: string;
   problem?: FolderProblem;
 }
 
@@ -135,7 +136,7 @@ export function startEntries(): Entry[] {
     file('moon-3', 'Лампа-місяць, дубль 3.mp4', 'video', 240),
     file('cover', 'Обкладинка.png', 'image', 3, { place: 'kept', changed: '18 груд., 13:52' }),
     file(VOICES, 'Озвучення', 'folder', 0, { changed: '20 груд., 9:31' }),
-    file('script', 'Текст для озвучення.txt', 'text', 0.01, {
+    file('script', 'Текст.txt', 'text', 0.01, {
       place: 'local',
       changed: '20 груд., 9:28'
     }),
@@ -150,36 +151,43 @@ export function startEntries(): Entry[] {
   ];
 }
 
-/** Three files that cannot go up, each for its own reason. */
+/** Three files that cannot go up, each for its own reason; one of them lies in a folder. */
 export function brokenEntries(): Entry[] {
   return [
-    file('slash', 'Тест A/B.mp4', 'video', 74, {
-      place: 'error',
-      changed: 'Сьогодні, 19:20',
-      problem: { reason: 'Знак „/“ у назві', fix: 'rename', suggestion: 'Тест A-B.mp4' }
-    }),
     file('raw', 'Без стиснення.mov', 'video', 6_800, {
       place: 'error',
-      changed: 'Сьогодні, 19:21',
+      changed: 'Сьогодні, 19:20',
       problem: { reason: 'У просторі бракує 3,2\u00a0ГБ', fix: 'space-storage' }
     }),
-    file(
-      'long',
-      'Лампа-місяць, усі дублі разом, чорновий монтаж із титрами, музикою та правками після перегляду, друга половина.mp4',
-      'video',
-      320,
-      {
-        place: 'error',
-        changed: 'Сьогодні, 19:22',
-        problem: {
-          reason: 'Задовга назва',
-          fix: 'rename',
-          suggestion: 'Лампа-місяць, чорновий монтаж.mp4'
-        }
-      }
-    )
+    file('huge', 'Усі дублі за грудень.mov', 'video', 118 * 1024, {
+      place: 'error',
+      changed: 'Сьогодні, 19:21',
+      problem: { reason: 'Понад 100\u00a0ГБ', fix: 'show' }
+    }),
+    file('voice-4', 'Термос, голос 2.wav', 'audio', 19, {
+      parent: VOICES,
+      place: 'error',
+      changed: 'Сьогодні, 19:22',
+      problem: { reason: 'Не вдалося надіслати', fix: 'again' }
+    })
   ];
 }
+
+/** Any copy that lands beside its file is named one way: who changed it, and when. */
+const COPY = '(Оля, 23 груд. 15:04)';
+/** A video a catalogue stands on was replaced: the new one lies beside it. */
+export const newVersion = (): Entry =>
+  file('sale-new', `Зимовий розпродаж ${COPY}.mp4`, 'video', 191, {
+    place: 'local',
+    changed: 'Сьогодні, 15:04',
+    versionOf: 'sale'
+  });
+/** Two people changed one text at the same time: both texts stay. */
+export const secondCopy = (): Entry =>
+  file('script-copy', `Текст ${COPY}.txt`, 'text', 0.01, {
+    place: 'local',
+    changed: 'Сьогодні, 15:04'
+  });
 
 /* ── Reading ─────────────────────────────────────────────────────────────────────────── */
 
@@ -193,6 +201,10 @@ export function stem(entry: Pick<Entry, 'name' | 'kind'>): string {
   const dot = entry.name.lastIndexOf('.');
   return entry.kind === 'folder' || dot <= 0 ? entry.name : entry.name.slice(0, dot);
 }
+
+/** The name as Finder and Soty show it: a catalogue goes without its extension. */
+export const shownName = (entry: Pick<Entry, 'name' | 'kind'>) =>
+  entry.kind === 'catalog' ? stem(entry) : entry.name;
 
 export interface Row {
   entry: Entry;
@@ -230,12 +242,17 @@ const filesIn = (entries: readonly Entry[], ids: readonly string[]) =>
 
 const isKept = (entry: Entry) => entry.place === 'kept' || entry.keep === true;
 
-/** Which of the two menu items the chosen files can use. */
+/** Room this file holds and could give back; one kept with the whole space gives none. */
+const holdsRoom = (entry: Entry) =>
+  !entry.whole &&
+  (isKept(entry) || entry.place === 'local' || (entry.place === 'unsent' && entry.keep !== false));
+
+/** Which of the two menu items the chosen files can use: a file that is merely here can use both. */
 export function keepChoice(entries: readonly Entry[], ids: readonly string[]) {
   const chosen = filesIn(entries, ids).filter(entry => entry.place !== 'error');
   return {
     keep: chosen.some(entry => !isKept(entry)),
-    release: chosen.some(isKept)
+    release: chosen.some(holdsRoom)
   };
 }
 
@@ -246,6 +263,8 @@ export function placeOf(
 ): { place: Place; fraction?: number } {
   if (entry.kind !== 'folder') return { place: entry.place, fraction: entry.fraction };
   const inner = entries.filter(item => item.parent === entry.id && item.kind !== 'catalog');
+  // What stopped inside is seen without opening the folder.
+  if (inner.some(item => item.place === 'error')) return { place: 'error' };
   const moving = inner.filter(item => item.place === 'loading');
   if (moving.length) {
     const wanted = inner.filter(isKept);
@@ -274,9 +293,9 @@ export function setKept(entries: readonly Entry[], ids: readonly string[], on: b
       if (entry.place === 'local') return { ...entry, place: 'kept' };
       return entry.place === 'kept' ? entry : { ...entry, keep: true };
     }
-    if (entry.place === 'kept' || entry.place === 'loading')
-      return { ...entry, place: 'cloud', fraction: undefined, keep: undefined };
-    return { ...entry, keep: undefined };
+    // A file on its way up reaches the space first, and only then gives its room back.
+    if (entry.place === 'unsent') return { ...entry, keep: false };
+    return { ...entry, place: 'cloud', fraction: undefined, keep: undefined };
   });
 }
 
@@ -289,9 +308,12 @@ export const freeUp = (entries: readonly Entry[]): Entry[] =>
   );
 
 /** One step of the work: two files at a time, more when a whole folder is on its way. */
-export function moveFiles(entries: readonly Entry[]): readonly Entry[] {
+export function moveFiles(
+  entries: readonly Entry[],
+  { up, down }: { up: boolean; down: boolean }
+): readonly Entry[] {
   const waiting = entries.filter(entry => entry.place === 'loading').length;
-  const lanes = { loading: Math.max(2, Math.ceil(waiting / 12)), unsent: 2 };
+  const lanes = { loading: down ? Math.max(2, Math.ceil(waiting / 12)) : 0, unsent: up ? 2 : 0 };
   let moved = false;
   const next = entries.map((entry): Entry => {
     if (entry.place !== 'loading' && entry.place !== 'unsent') return entry;
@@ -301,7 +323,7 @@ export function moveFiles(entries: readonly Entry[]): readonly Entry[] {
     const pace = entry.place === 'loading' ? 0.17 : 0.09;
     const fraction = Math.min(1, (entry.fraction ?? 0) + pace);
     if (fraction < 1) return { ...entry, fraction };
-    const place: Place = entry.keep ? 'kept' : 'local';
+    const place: Place = entry.keep ? 'kept' : entry.keep === false ? 'cloud' : 'local';
     return { ...entry, place, fraction: undefined, keep: undefined };
   });
   return moved ? next : entries;
@@ -325,14 +347,13 @@ export function without(entries: readonly Entry[], gone: readonly Entry[]): Entr
 
 /* ── What macOS asks first ───────────────────────────────────────────────────────────── */
 
-export type Answer = 'cancel' | 'open' | 'trash' | 'take-out';
+export type Answer = 'cancel' | 'trash' | 'take-out';
+/** The system draws one button, or a way on and a way out; there is never a third. */
 export interface Ask {
   text: string;
   /** The safe way out comes last and is the one in blue. */
   answers: ReadonlyArray<{ id: Answer; label: string; quiet?: boolean }>;
   ids: readonly string[];
-  /** The catalogue `open` leads to. */
-  catalog?: string;
 }
 
 const quoted = (name: string) => `„${name}“`;
@@ -345,11 +366,8 @@ function named(names: readonly string[]): string {
 }
 
 const CANCEL = { id: 'cancel', label: 'Скасувати' } as const;
-const NO_RIGHT: Omit<Ask, 'ids'> = {
-  text: 'Видаляти в цьому просторі може власник або адміністратор',
-  answers: [{ id: 'cancel', label: 'Гаразд' }]
-};
-const OPEN = { id: 'open', label: 'Відкрити в Soty' } as const;
+const FINE = [{ id: 'cancel', label: 'Гаразд' }] as const;
+const REST = [{ id: 'trash', label: 'Видалити решту', quiet: true }, CANCEL] as const;
 
 function askForCatalogs(entries: readonly Entry[], ids: readonly string[]): Ask | null {
   const inside = withInside(entries, ids);
@@ -359,57 +377,34 @@ function askForCatalogs(entries: readonly Entry[], ids: readonly string[]): Ask 
     )
   ].sort(order.compare);
   if (!names.length) return null;
-  const only = ids.length === 1 ? inside.find(entry => entry.id === ids[0]) : undefined;
-  if (only?.kind === 'catalog')
-    return {
-      text: 'Каталог видаляють у Soty',
-      answers: [{ ...CANCEL, quiet: true }, OPEN],
-      ids,
-      catalog: stem(only)
-    };
+  const answers = leavingWith(entries, ids).length ? REST : FINE;
+  // Of several chosen things the system says only that there are several: no number, no names.
+  if (ids.length > 1) return { text: 'Каталоги та їхні відео лишаться', answers, ids };
+  const only = inside.find(entry => entry.id === ids[0]);
+  if (only?.kind === 'catalog') return { text: 'Каталог видаляють у Soty', answers: FINE, ids };
   if (only?.heldBy)
     return {
-      text: `Відео тримає каталог ${quoted(only.heldBy)}`,
-      answers: [{ ...CANCEL, quiet: true }, OPEN],
-      ids,
-      catalog: only.heldBy
+      text: `Відео потрібне каталогу ${quoted(only.heldBy)}. Каталог видаляють у Soty`,
+      answers: FINE,
+      ids
     };
   const count = names.length;
-  const where = only ? 'У теці' : 'Серед вибраного';
   const text =
     count === 1
-      ? `${where} каталог ${named(names)}. Він і його відео лишаться`
-      : `${where} ${count} ${plural(count, 'каталог', 'каталоги', 'каталогів')}: ${named(names)}. Вони та їхні відео лишаться`;
-  const rest = leavingWith(entries, ids).length;
-  return {
-    text,
-    answers: rest
-      ? [{ id: 'trash', label: 'Видалити решту', quiet: true }, CANCEL]
-      : [{ id: 'cancel', label: 'Гаразд' }],
-    ids
-  };
+      ? `У теці каталог ${named(names)}. Він і його відео лишаться`
+      : `У теці ${count} ${plural(count, 'каталог', 'каталоги', 'каталогів')}: ${named(names)}. Вони та їхні відео лишаться`;
+  return { text, answers, ids };
 }
 
-/** Null when the files simply go: an ordinary file asks nothing. */
+/** Null when the files simply go: an ordinary file asks nothing, nor does one from a launch. */
 export function askBeforeTrash(
   entries: readonly Entry[],
   ids: readonly string[],
   mayDelete: boolean
 ): Ask | null {
-  if (!mayDelete) return { ...NO_RIGHT, ids };
-  const catalogs = askForCatalogs(entries, ids);
-  if (catalogs) return catalogs;
-  const used = withInside(entries, ids).filter(entry => entry.launch);
-  if (!used.length) return null;
-  const launches = [...new Set(used.map(entry => entry.launch!))];
-  return {
-    text:
-      used.length === 1
-        ? `Файл у запуску ${named(launches)}`
-        : `${countFiles(used.length)} у запусках: ${named(launches)}`,
-    answers: [{ id: 'trash', label: 'Видалити', quiet: true }, CANCEL],
-    ids
-  };
+  return mayDelete
+    ? askForCatalogs(entries, ids)
+    : { text: 'Видаляти в цьому просторі може власник або адміністратор', answers: FINE, ids };
 }
 
 /** A file dragged out of the folder leaves the space with it. */
@@ -418,10 +413,9 @@ export function askBeforeTakeOut(
   ids: readonly string[],
   mayDelete: boolean
 ): Ask {
-  if (!mayDelete) return { ...NO_RIGHT, ids };
   const many = leavingWith(entries, ids).filter(entry => entry.kind !== 'folder').length;
   return (
-    askForCatalogs(entries, ids) ?? {
+    askBeforeTrash(entries, ids, mayDelete) ?? {
       text:
         many > 1
           ? `${countFiles(many)} зникнуть із простору для всіх`
