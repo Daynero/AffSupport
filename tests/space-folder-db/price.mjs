@@ -72,6 +72,18 @@ async function measure({ s, f }) {
 }
 
 /**
+ * What a real base looks like to the planner: hundreds of small spaces beside the few large ones. With
+ * only large spaces in the table it finds the right index by itself, and the old search looks harmless.
+ */
+const crowd = () =>
+  db.query(
+    `insert into private.space_folder_entries
+       (team_id, material_id, parent_id, kind, name, alias, alias_key, state, born_at, seq)
+     select team, gen_random_uuid(), team, 'file', n || '.txt', n || '.txt', n || '.txt', 'active', now(), n
+     from (select gen_random_uuid() as team from generate_series(1, 400)) teams, generate_series(1, 8) n`
+  );
+
+/**
  * The commit of 5 000 renames in a connection that has lived long, as those of the web do: Postgres has
  * stopped to plan for this very space and takes it for an average one. With the index that finds the
  * neighbour for a name let go.
@@ -141,6 +153,7 @@ export async function priceProofs() {
     }
   });
 
+  await crowd();
   await proof('PRICE-PLAN', 'the same commit in a connection that has lived long costs no more', {
     old: {
       functions: {
