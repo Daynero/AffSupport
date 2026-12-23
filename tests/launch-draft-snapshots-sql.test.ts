@@ -70,7 +70,10 @@ it('keeps no copy of settings a version already holds', async () => {
   await draft({ age: 30 });
   expect(await keep()).toBe(false);
   // A restore does not touch notes, so they do not make other settings of these.
-  await draft({ age: 30, notes: [{ id: 'n' }] });
+  await draft({
+    age: 30,
+    notes: [{ id: '75000000-0000-4000-8000-00000000000a', title: '', text: 'n' }]
+  });
   expect(await keep()).toBe(false);
   expect((await list()).map(row => row.config.age)).toEqual([21, 22]);
 });
