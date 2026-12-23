@@ -15196,6 +15196,25 @@ a.history-subject {
   flex: 1 1 260px;
 }
 
+/* In one row the fields share their lines — label, control, error — so an error
+   under one of them moves neither the other nor the button. */
+@media (min-width: 768px) {
+  .update-policy-form {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    row-gap: 6px;
+  }
+
+  .update-policy-form .ui-field {
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+  }
+
+  .update-policy-form > button {
+    grid-area: 2 / 3;
+  }
+}
+
 /* Soty storage limits: everyone's usage, changed in the row. The columns carry
    a floor, so a narrow screen scrolls the table in its frame. */
 .storage-r2-pilots-totals {
