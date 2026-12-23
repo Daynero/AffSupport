@@ -30,11 +30,13 @@ import {
   type RecoverySecrets
 } from '../platform/recovery-credentials.js';
 import {
+  RECOVERY_MAX_SPACES,
   RecoveryJournal,
   type RecoveryCheckpoint,
   type RecoveryEnrollmentMetadata,
   type RecoveryRegistration
 } from './recovery-journal.js';
+import { RequestTurns } from './recovery-turns.js';
 import type { TeamProcessBridge, TeamProcessRequest } from './process.js';
 import { spaceDerivativeRequest, type SpaceDerivativeRequest } from './r2-derivatives.js';
 import {
@@ -458,6 +460,11 @@ export class TeamRecoveryWorker {
   /** Probe spacing survives a restart and includes request latency and Retry-After. */
   #probeNotBefore = new Map<string, number>();
   #rateLimitActions = new Map<string, NonNullable<RecoveryCheckpoint['rateLimitAction']>>();
+  /** Each delegation's last claim: when, and under which request id (none: it was refused). */
+  #claims = new Map<string, { at: number; requestId: string }>();
+  /** The computer's own share of the server's rolling minute, one queue for all its spaces. */
+  readonly #claimTurns: RequestTurns;
+  readonly #probeTurns: RequestTurns;
   /** 072: the blocked code the server holds for each delegation, as this computer reported it. */
   #reportedBlocks = new Map<string, string>();
   readonly #secrets: RecoverySecretStore;
@@ -471,6 +478,16 @@ export class TeamRecoveryWorker {
     this.#secrets = options.secrets ?? platformRecoverySecrets;
     this.#fetch = options.fetch ?? fetch;
     this.#now = options.now ?? Date.now;
+    this.#claimTurns = new RequestTurns(
+      RECOVERY_BUDGET.installationClaimsPerMinute,
+      PROBE_GAP_MS,
+      this.#now
+    );
+    this.#probeTurns = new RequestTurns(
+      RECOVERY_BUDGET.installationProbesPerMinute,
+      PROBE_GAP_MS,
+      this.#now
+    );
   }
   async load() {
     let saved: Awaited<ReturnType<RecoveryJournal['load']>>;
@@ -529,8 +546,17 @@ export class TeamRecoveryWorker {
         this.#retryNotBefore.set(checkpoint.delegationId, checkpoint.retryNotBefore);
       if (checkpoint.serverRetryNotBefore !== undefined)
         this.#serverRetryNotBefore.set(checkpoint.delegationId, checkpoint.serverRetryNotBefore);
-      if (checkpoint.probeNotBefore !== undefined)
+      if (checkpoint.probeNotBefore !== undefined) {
         this.#probeNotBefore.set(checkpoint.delegationId, checkpoint.probeNotBefore);
+        this.#probeTurns.seed(checkpoint.probeNotBefore - PROBE_GAP_MS);
+      }
+      if (checkpoint.claimedAt !== undefined) {
+        this.#claims.set(checkpoint.delegationId, {
+          at: checkpoint.claimedAt,
+          requestId: checkpoint.requestId
+        });
+        this.#claimTurns.seed(checkpoint.claimedAt);
+      }
       if (checkpoint.rateLimitAction)
         this.#rateLimitActions.set(checkpoint.delegationId, checkpoint.rateLimitAction);
       if (checkpoint.reportedBlock)
@@ -616,8 +642,7 @@ export class TeamRecoveryWorker {
     for (const [key, item] of this.#enrollments)
       if (item.until <= now && (!item.account || item.confirmedDelegationId))
         this.#enrollments.delete(key);
-      // A ticket past the server's guard is of no use to any space, and it took a place of six:
-      // six setups an outage cut short refused the seventh space until one of them was opened.
+      // A ticket past the server's guard is of no use to any space, and it takes a place.
       else if (!this.#redeeming.has(item) && item.createdAt + TICKET_MAX_AGE_MS <= now)
         this.#dropTicket(key, item);
     const normalizedEndpoint = recoveryEndpoint(endpoint, this.options.environment);
@@ -638,11 +663,8 @@ export class TeamRecoveryWorker {
       }
       return this.#enrollmentReceipt(pending[0], pending[1]);
     }
-    // Six spaces a computer — spaces, not records. The count used to add up registrations,
-    // setups and confirmations in flight, so the space being set up again took a place of its
-    // own (its registration is the one this setup replaces), and a setup just confirmed took
-    // two for its two minutes. A computer with six spaces could renew none of them: the page's
-    // own repair of a space was refused for good (beta 2026-12-10, «enroll» answered 409).
+    // Spaces, not records: the space being set up again takes no second place of its own (its
+    // registration is the one this setup replaces), nor does a setup just confirmed.
     const otherSpaces = new Set<string>();
     for (const row of this.#registrations) otherSpaces.add(row.teamId);
     for (const item of this.#enrollments.values()) otherSpaces.add(item.teamId);
@@ -654,12 +676,12 @@ export class TeamRecoveryWorker {
       !actorId ||
       !UUID.test(actorId) ||
       this.#isLeaving(actorId) ||
-      otherSpaces.size >= 6
+      otherSpaces.size >= RECOVERY_MAX_SPACES
     )
       throw new Error('WRONG_STATE');
     const id = randomUUID();
     const ticket = randomBytes(32).toString('base64url');
-    if (this.#enrollments.size >= 6) throw new Error('RATE_LIMITED');
+    if (this.#enrollments.size >= RECOVERY_MAX_SPACES) throw new Error('RATE_LIMITED');
     this.#enrollments.set(id, {
       ticket,
       actorId,
@@ -1247,6 +1269,9 @@ export class TeamRecoveryWorker {
       this.#serverRetryNotBefore.delete(r.delegationId);
       this.#failures.delete(r.delegationId);
       this.#probeNotBefore.delete(r.delegationId);
+      this.#claims.delete(r.delegationId);
+      this.#claimTurns.forget(r.delegationId);
+      this.#probeTurns.forget(r.delegationId);
       this.#rateLimitActions.delete(r.delegationId);
       this.#reportedBlocks.delete(r.delegationId);
       this.#paused.delete(r.delegationId);
@@ -1376,6 +1401,8 @@ export class TeamRecoveryWorker {
       delete value.reportedBlock;
       delete value.probeNotBefore;
       delete value.rateLimitAction;
+      delete value.claimedAt;
+      const claimed = this.#claims.get(checkpoint.delegationId);
       const failure = this.#failures.get(checkpoint.delegationId);
       const reported = this.#reportedBlocks.get(checkpoint.delegationId);
       return {
@@ -1391,6 +1418,7 @@ export class TeamRecoveryWorker {
           : {}),
         ...(failure ? { retryAttempt: failure.count, retrySince: failure.since } : {}),
         ...(reported ? { reportedBlock: reported } : {}),
+        ...(claimed ? { claimedAt: claimed.at } : {}),
         ...(this.#probeNotBefore.has(checkpoint.delegationId)
           ? { probeNotBefore: this.#probeNotBefore.get(checkpoint.delegationId) }
           : {}),
@@ -1504,6 +1532,24 @@ export class TeamRecoveryWorker {
   #probeDelay(r: RecoveryRegistration) {
     return Math.max(0, (this.#probeNotBefore.get(r.delegationId) ?? 0) - this.#now());
   }
+  /** How long the probe that resumes this space waits: its own minute, then the computer's. */
+  #probeWait(r: RecoveryRegistration) {
+    return this.#probeDelay(r) || this.#probeTurns.wait(r.delegationId);
+  }
+  /**
+   * How long this space waits before it asks for work: the server's 30 seconds since its last
+   * claim (kept through a restart, which used to cost a refusal and a whole minute), then its
+   * turn among the computer's spaces. The same question asked again after a lost reply waits for
+   * neither: the server answers it from its receipt.
+   */
+  #claimWait(r: RecoveryRegistration, saved: RecoveryCheckpoint | undefined) {
+    const last = this.#claims.get(r.delegationId);
+    if (last && saved?.stage === 'claiming' && saved.requestId === last.requestId) return 0;
+    const since = last ? Math.max(0, this.#now() - last.at) : CLAIM_MIN_GAP_MS;
+    return CLAIM_MIN_GAP_MS - since > 0
+      ? CLAIM_MIN_GAP_MS - since
+      : this.#claimTurns.wait(r.delegationId);
+  }
   #rateLimitResumed(
     r: RecoveryRegistration,
     action: NonNullable<RecoveryCheckpoint['rateLimitAction']>
@@ -1528,6 +1574,7 @@ export class TeamRecoveryWorker {
     );
     await this.#save();
     let retryAfter = 0;
+    const answered = this.#probeTurns.sent(r.delegationId);
     try {
       const value = await this.#call(r.endpoint, 'probe', refresh, body);
       this.#rateLimitResumed(r, 'probe');
@@ -1539,6 +1586,7 @@ export class TeamRecoveryWorker {
       retryAfter = error instanceof RecoveryRequestError ? error.retryAfterMs : 0;
       throw error;
     } finally {
+      answered();
       this.#probeNotBefore.set(r.delegationId, this.#now() + Math.max(PROBE_GAP_MS, retryAfter));
       // The previous conservative reservation is durable even if this write fails.
       await this.#save().catch(() => undefined);
@@ -1575,6 +1623,7 @@ export class TeamRecoveryWorker {
     if (this.#closed || !this.#isCurrent(r)) return;
     if (
       this.#probeDelay(r) > 0 ||
+      !this.#probeTurns.free() ||
       (this.#serverRetryNotBefore.get(r.delegationId) ?? 0) > this.#now()
     )
       return;
@@ -1967,7 +2016,7 @@ export class TeamRecoveryWorker {
       let saved = this.#checkpoints.find(c => c.delegationId === r.delegationId);
       // A blocked checkpoint and a paused space share the same resume probe.
       if (this.#paused.has(r.delegationId) && saved?.stage !== 'blocked') {
-        const gap = this.#probeDelay(r);
+        const gap = this.#probeWait(r);
         if (gap > 0) {
           this.#schedule(r, gap);
           return;
@@ -2021,7 +2070,7 @@ export class TeamRecoveryWorker {
           return;
         }
         // A report of this block may have spent the server's probe of this minute.
-        const gap = this.#probeDelay(r);
+        const gap = this.#probeWait(r);
         if (gap > 0) {
           this.#schedule(r, gap);
           return;
@@ -2086,6 +2135,11 @@ export class TeamRecoveryWorker {
       }
       if (this.#renewalHoldMs(r) > 0) {
         this.#schedule(r, this.#renewalHoldMs(r));
+        return;
+      }
+      const turn = secrets.active ? 0 : this.#claimWait(r, saved);
+      if (turn > 0) {
+        this.#schedule(r, turn);
         return;
       }
       await this.#rotate(r, secrets);
@@ -2239,8 +2293,10 @@ export class TeamRecoveryWorker {
         return;
       }
       if (saved?.stage !== 'claiming' && saved?.stage !== 'accepted') requestId = randomUUID();
+      if (!secrets.active) this.#claims.set(r.delegationId, { at: this.#now(), requestId });
       await this.#checkpoint(r, requestId, null, 'claiming');
       if (!(await this.#checkIdentity(r))) return;
+      const answered = secrets.active ? null : this.#claimTurns.sent(r.delegationId);
       const value =
         secrets.active ??
         (await this.#call(r.endpoint, 'claim', secrets.claim, {
@@ -2258,6 +2314,10 @@ export class TeamRecoveryWorker {
         }));
       // The server may have recorded the claim any time before its answer.
       const claimedAt = Date.now();
+      if (answered) {
+        answered();
+        this.#claims.set(r.delegationId, { at: this.#now(), requestId });
+      }
       if (!(await this.#checkIdentity(r))) return;
       if (!secrets.active) this.#rateLimitResumed(r, 'claim');
       if (value.pending === true) {
@@ -2412,6 +2472,14 @@ export class TeamRecoveryWorker {
         return;
       }
       const code = error instanceof Error ? error.message : '';
+      // A claim the server refused in so many words left no receipt: asked again, it takes a
+      // turn like a new one. Only a lost reply is asked for again at once.
+      if (
+        error instanceof RecoveryRequestError &&
+        error.action === 'claim' &&
+        code !== 'BACKEND_UNREACHABLE'
+      )
+        this.#claims.delete(r.delegationId);
       if (isLostHandle(error)) {
         await this.#handleLost(r, requestId);
         return;

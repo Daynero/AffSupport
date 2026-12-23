@@ -1,0 +1,299 @@
+import { mkdtemp } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RECOVERY_BUDGET } from '@video-compressor/shared';
+import type { RecoverySecrets } from '../apps/agent/src/platform/recovery-credentials';
+import {
+  RECOVERY_MAX_SPACES,
+  RecoveryJournal
+} from '../apps/agent/src/team-bridge/recovery-journal';
+import { RequestTurns } from '../apps/agent/src/team-bridge/recovery-turns';
+import { TeamRecoveryWorker } from '../apps/agent/src/team-bridge/recovery-worker';
+import { removeTemporaryDirectory } from './support/temp-dir.js';
+
+// Nothing here is about surviving a power cut; the flush only makes every tick slow.
+vi.mock('node:fs/promises', async importOriginal => {
+  const real = await importOriginal<typeof import('node:fs/promises')>();
+  const open: typeof real.open = async (...args) => {
+    const handle = await real.open(...args);
+    handle.sync = async () => {};
+    return handle;
+  };
+  return { ...real, default: { ...real, open }, open };
+});
+
+const ACTOR = '34000000-0000-4000-8000-000000000009';
+const INSTALL = '34000000-0000-4000-8000-000000000003';
+const ENDPOINT = 'http://127.0.0.1:54321/functions/v1/team-recovery';
+const id = (kind: number, n: number) =>
+  `${kind}4000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const dirs: string[] = [];
+const workers: TeamRecoveryWorker[] = [];
+afterEach(async () => {
+  for (const worker of workers.splice(0)) await worker.shutdown();
+  vi.useRealTimers();
+  for (const dir of dirs.splice(0)) await removeTemporaryDirectory(dir);
+});
+
+describe('the queue of one computer’s requests', () => {
+  function queue(limit = 3) {
+    const clock = { now: 1_800_000_000_000 };
+    return { clock, turns: new RequestTurns(limit, 60_000, () => clock.now) };
+  }
+  it('lets everybody through at once up to the limit, then in the order they came', () => {
+    const { clock, turns } = queue();
+    for (const name of ['a', 'b', 'c']) {
+      expect(turns.wait(name)).toBe(0);
+      turns.sent(name);
+      clock.now += 1_000;
+    }
+    expect(turns.free()).toBe(false);
+    expect(turns.wait('d')).toBe(57_000);
+    expect(turns.wait('e')).toBe(58_000);
+    clock.now += 10_000;
+    // Asking again neither loses the place nor takes a second one.
+    expect(turns.wait('d')).toBe(47_000);
+    expect(turns.wait('f')).toBe(49_000);
+  });
+  it('gives a turn missed in a sleep to the queue again, so a wake is not a burst', () => {
+    const { clock, turns } = queue();
+    const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+    for (const name of names) if (turns.wait(name) === 0) turns.sent(name);
+    clock.now += 3_600_000;
+    const go = names.filter(name => turns.wait(name) === 0);
+    expect(go).toHaveLength(3);
+  });
+  it('gives back the turn of a space that is gone', () => {
+    const { turns } = queue(1);
+    turns.wait('a');
+    turns.sent('a');
+    expect(turns.wait('b')).toBe(60_000);
+    turns.forget('b');
+    expect(turns.wait('c')).toBe(60_000);
+  });
+  it('starts over when the clock is set back instead of waiting for the old time', () => {
+    const { clock, turns } = queue();
+    for (const name of ['a', 'b', 'c']) {
+      turns.wait(name);
+      turns.sent(name);
+    }
+    expect(turns.wait('d')).toBeGreaterThan(0);
+    clock.now -= 86_400_000;
+    expect(turns.wait('d')).toBe(0);
+  });
+});
+
+/** The server's own limits (service_team_recovery_core), counted as it counts them. */
+function limitedServer(spaces: number) {
+  const claims = new Map<number, number[]>();
+  const probes = new Map<number, number[]>();
+  const refused: string[] = [];
+  let paused = false;
+  let latency = 0;
+  const over = (log: Map<number, number[]>, n: number, gap: number, limit: number) => {
+    const now = Date.now();
+    const recent = [...log.values()].flat().filter(at => at > now - 60_000);
+    const own = log.get(n) ?? [];
+    if ((own.at(-1) ?? 0) > now - gap || recent.length >= limit) return true;
+    log.set(n, [...own, now]);
+    return false;
+  };
+  const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+    const body = JSON.parse(String(init?.body));
+    const n = Number(new Headers(init?.headers).get('x-team-recovery-credential')!.slice(1, 4));
+    const answer = (value: unknown) => new Response(JSON.stringify({ ok: true, value }));
+    const refuse = (code: string, status: number) => {
+      if (code === 'RATE_LIMITED') refused.push(`${body.action}:${n}`);
+      return new Response(JSON.stringify({ ok: false, error: { code } }), { status });
+    };
+    if (latency) await new Promise(resolve => setTimeout(resolve, latency));
+    if (body.action === 'probe')
+      return over(probes, n, 60_000, RECOVERY_BUDGET.installationProbesPerMinute)
+        ? refuse('RATE_LIMITED', 429)
+        : answer({ allowed: !paused });
+    if (paused) return refuse('SPACE_BLOCKED', 403);
+    if (body.action === 'claim')
+      return over(claims, n, 30_000, RECOVERY_BUDGET.installationClaimsPerMinute)
+        ? refuse('RATE_LIMITED', 429)
+        : answer({ job: null, operationCredential: null });
+    return answer({});
+  });
+  return {
+    fetcher,
+    refused,
+    claims,
+    probes,
+    all: Array.from({ length: spaces }, (_, n) => n),
+    setPaused: (value: boolean) => (paused = value),
+    setLatency: (ms: number) => (latency = ms)
+  };
+}
+async function computer(spaces: number) {
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date']
+  });
+  const root = await mkdtemp(path.join(os.tmpdir(), 'soty-many-spaces-'));
+  dirs.push(root);
+  const journal = new RecoveryJournal(root);
+  const server = limitedServer(spaces);
+  await journal.save({
+    registrations: server.all.map(n => ({
+      actorId: ACTOR,
+      teamId: id(1, n),
+      installationId: INSTALL,
+      delegationId: id(2, n),
+      endpoint: ENDPOINT,
+      account: `soty-recovery-${n}`
+    })),
+    checkpoints: []
+  });
+  const vault = new Map<string, RecoverySecrets>();
+  for (const n of server.all) {
+    const key = String(n).padStart(3, '0');
+    vault.set(`soty-recovery-${n}`, {
+      refresh: `r${key}`.padEnd(43, 'r'),
+      expiresAt: new Date(Date.now() + 20 * 86_400_000).toISOString(),
+      rotationId: id(3, n),
+      claim: `c${key}`.padEnd(43, 'c'),
+      claimExpiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+      active: null
+    });
+  }
+  const start = async () => {
+    const worker = new TeamRecoveryWorker({
+      environment: 'beta',
+      currentActorId: () => ACTOR,
+      journal: new RecoveryJournal(root),
+      process: { process: vi.fn(), cancel: vi.fn(() => true), busy: () => false },
+      secrets: {
+        read: async account => structuredClone(vault.get(account) ?? null),
+        write: async (account, value) => void vault.set(account, structuredClone(value)),
+        delete: async account => void vault.delete(account)
+      },
+      fetch: server.fetcher
+    });
+    workers.push(worker);
+    await worker.load();
+    return worker;
+  };
+  return { server, start };
+}
+/** Lets the clock run in steps; every tick finishes its journal writes before the next step. */
+async function run(worker: TeamRecoveryWorker, ms: number, step = 1_000) {
+  for (let done = 0; done < ms; done += step) {
+    await vi.advanceTimersByTimeAsync(step);
+    await worker.idle();
+  }
+}
+function widestGap(times: number[], from: number, to: number) {
+  const points = [from, ...times.filter(at => at >= from && at <= to), to];
+  return Math.max(...points.slice(1).map((at, index) => at - points[index]!));
+}
+
+describe('a computer of many spaces', () => {
+  it.each([
+    [6, 35_000],
+    [8, 65_000],
+    [20, 125_000]
+  ])(
+    'asks for work in every one of %i spaces, never past the server’s limits',
+    async (spaces, atMost) => {
+      const { server, start } = await computer(spaces);
+      const from = Date.now();
+      const worker = await start();
+      await run(worker, 6 * 60_000);
+      expect(server.refused).toEqual([]);
+      for (const n of server.all)
+        expect(widestGap(server.claims.get(n) ?? [], from, Date.now())).toBeLessThanOrEqual(atMost);
+    },
+    30_000
+  );
+  it('brings every paused space back, though they all ask by the scarcer probe', async () => {
+    const { server, start } = await computer(9);
+    server.setPaused(true);
+    const worker = await start();
+    await run(worker, 5 * 60_000);
+    server.setPaused(false);
+    const back = Date.now();
+    await run(worker, 4 * 60_000);
+    expect(server.refused).toEqual([]);
+    for (const n of server.all)
+      expect((server.claims.get(n) ?? []).some(at => at > back)).toBe(true);
+  }, 30_000);
+  it('goes on after a quick restart as soon as the server allows, without a refusal', async () => {
+    const { server, start } = await computer(8);
+    const first = await start();
+    await run(first, 90_000);
+    await first.shutdown();
+    await vi.advanceTimersByTimeAsync(3_000);
+    const restarted = Date.now();
+    const second = await start();
+    await run(second, 65_000);
+    // The first question used to be refused, and the next one came a minute later.
+    expect(server.refused).toEqual([]);
+    for (const n of server.all)
+      expect((server.claims.get(n) ?? []).some(at => at > restarted)).toBe(true);
+  }, 30_000);
+  it('one space alone waits only the rest of its thirty seconds after a restart', async () => {
+    const { server, start } = await computer(1);
+    const first = await start();
+    await run(first, 2_000);
+    await first.shutdown();
+    const second = await start();
+    await run(second, 30_000);
+    expect(server.refused).toEqual([]);
+    expect(server.claims.get(0)).toHaveLength(2);
+  });
+  it('keeps the journal of the most spaces within its size', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'soty-many-spaces-'));
+    dirs.push(root);
+    const journal = new RecoveryJournal(root);
+    const at = 1_800_000_000_000;
+    // Each space with the credential being replaced and a setup, every optional field filled.
+    const records = Array.from({ length: 2 * RECOVERY_MAX_SPACES }, (_, n) => n);
+    const endpoint = `https://${'p'.repeat(40)}.example.test/functions/v1/team-recovery`;
+    const saved = {
+      registrations: records.map(n => ({
+        actorId: ACTOR,
+        revoking: true,
+        revocationConfirmed: true,
+        teamId: id(1, n),
+        installationId: INSTALL,
+        delegationId: id(2, n),
+        endpoint,
+        account: `soty-recovery-${'a'.repeat(64)}`
+      })),
+      checkpoints: records.map(n => ({
+        delegationId: id(2, n),
+        requestId: id(3, n),
+        operationId: id(4, n),
+        stage: 'blocked' as const,
+        reason: 'checkpoint_unavailable',
+        updatedAt: new Date(at).toISOString(),
+        retryEpisodes: Array.from({ length: RECOVERY_BUDGET.episodesPerHour }, () => at),
+        retryNotBefore: at,
+        serverRetryNotBefore: at,
+        probeNotBefore: at,
+        rateLimitAction: 'rotate' as const,
+        retryAttempt: 6,
+        retrySince: at,
+        claimedAt: at,
+        blockCode: 'A'.repeat(64),
+        reportedBlock: 'A'.repeat(64)
+      })),
+      enrollments: records.slice(0, RECOVERY_MAX_SPACES).map(n => ({
+        id: id(5, n),
+        actorId: ACTOR,
+        teamId: id(1, n),
+        installationId: INSTALL,
+        endpoint,
+        account: `soty-recovery-enrollment-${'a'.repeat(64)}`,
+        createdAt: at,
+        renewalDelegationId: id(2, n)
+      }))
+    };
+    await journal.save(saved);
+    expect(await journal.load()).toEqual(saved);
+  });
+});
