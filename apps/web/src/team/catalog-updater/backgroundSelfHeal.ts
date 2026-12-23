@@ -68,7 +68,7 @@ function track(
 }
 
 /** Never throws: a failed repair is simply tried again after its pause. */
-export async function healRefusedBackground(teamId: string): Promise<void> {
+export async function healRefusedBackground(teamId: string, quiet = false): Promise<void> {
   try {
     await withRecoveryLock(teamId, undefined, async () => {
       // Another tab may have repaired it while this one waited.
@@ -84,7 +84,7 @@ export async function healRefusedBackground(teamId: string): Promise<void> {
       const flowId = crypto.randomUUID();
       track('operation_started', flowId, next.count);
       try {
-        await resetRefusedBackgroundCredential(teamId);
+        await resetRefusedBackgroundCredential(teamId, quiet);
         track('operation_completed', flowId, next.count);
       } catch (error) {
         const code =

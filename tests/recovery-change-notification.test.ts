@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ensureAgentEntitlement } from '../apps/web/src/api/entitlement';
 import {
   ensureBackgroundRecovery,
   RECOVERY_CHANGED,
@@ -104,4 +105,38 @@ it('drops a refused credential from the app only after the server withdrew it', 
   calls.invoke.mockResolvedValueOnce({ revoked: true });
   await resetRefusedBackgroundCredential('synthetic-team');
   expect(deleted()).toBe(1);
+});
+
+it('says nothing to the open pages about a space set up or repaired behind them', async () => {
+  vi.mocked(ensureAgentEntitlement).mockClear();
+  calls.request.mockReset();
+  calls.request
+    .mockResolvedValueOnce({ ...status, enabled: false, automaticSetup: 'eligible' })
+    .mockResolvedValue(status);
+  calls.body
+    .mockResolvedValueOnce({
+      enrollmentId: ACTOR,
+      installationId: 'synthetic',
+      ticketDigest: 'a'.repeat(64)
+    })
+    .mockResolvedValue({ enabled: true });
+  calls.invoke.mockResolvedValueOnce({ challengeId: ACTOR }).mockResolvedValue({ revoked: true });
+  const changed = vi.fn();
+  window.addEventListener(RECOVERY_CHANGED, changed);
+  try {
+    await expect(
+      ensureBackgroundRecovery('synthetic-team', {
+        actorId: ACTOR,
+        isCurrent: () => true,
+        quiet: true
+      })
+    ).resolves.toEqual(status);
+    // Another person may be at work in that Soty from another browser.
+    expect(ensureAgentEntitlement).not.toHaveBeenCalled();
+    await resetRefusedBackgroundCredential('synthetic-team', true);
+    expect(changed).not.toHaveBeenCalled();
+    expect(localStorage.getItem(RECOVERY_CHANGED)).toBeNull();
+  } finally {
+    window.removeEventListener(RECOVERY_CHANGED, changed);
+  }
 });

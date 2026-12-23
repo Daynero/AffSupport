@@ -201,6 +201,11 @@ export interface ActionContext {
   catalogSettingsReady: boolean;
   /** 1 unless the host is the selection bar. */
   selectionSize?: number;
+  /**
+   * The surface copies a catalog's own address instead of a link to the file (091). That address
+   * is the public feed, or the sheet its owner shares, so it asks for no «Скачувати».
+   */
+  copiesCatalogAddress?: boolean;
 }
 
 /**
@@ -358,6 +363,13 @@ const spaceHasFileLinks = (material: MaterialRef, context: ActionContext): boole
 /** Whether the material's space keeps its files on Soty's storage (the rules that differ from Drive). */
 const onR2 = (material: MaterialRef, context: ActionContext): boolean =>
   (context.storageBackend ?? (spaceOnR2(material.teamId) ? 'r2' : 'drive')) === 'r2';
+
+/**
+ * Whether the link hands over the contents to anyone holding it, and so asks for «Скачувати». The
+ * address of a folder on Soty's storage opens for members only.
+ */
+const linkIsTheFile = (material: MaterialRef, context: ActionContext): boolean =>
+  isFile(material) || !onR2(material, context);
 
 /**
  * The registry.
@@ -623,7 +635,10 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     // In an R2 space it copies Soty's own address of the file (owner, 2026-12-05: «мені потрібне
     // посилання»): it opens for the space's members, on the file in its preview.
     applies: material => !material.draft,
-    available: material => ready(material)
+    available: (material, context) =>
+      linkIsTheFile(material, context) && !context.copiesCatalogAddress
+        ? all(ready(material), may(context, 'download'))
+        : ready(material)
   },
   {
     id: 'share',
@@ -633,7 +648,7 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     icon: Share2,
     inlinePriority: null,
     applies: (material, context) => !material.draft && spaceHasFileLinks(material, context),
-    available: material => ready(material)
+    available: (material, context) => all(ready(material), may(context, 'download'))
   },
   {
     id: 'copyText',
