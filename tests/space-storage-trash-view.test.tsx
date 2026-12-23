@@ -283,7 +283,7 @@ describe('erasing a video whose catalog already lies in the trash', () => {
   const ITEM = '57000000-0000-4000-8000-0000000000b1';
   const CATALOG = '57000000-0000-4000-8000-0000000000b2';
 
-  it('names that catalog before the button is pressed, and not when emptying it all', async () => {
+  it('names that catalog before the button is pressed, when emptying it all too', async () => {
     rememberSpaceBackend(R2, 'r2');
     const effect = vi.spyOn(spaceStorageApi, 'deletionEffect').mockResolvedValue({
       leaving: [],
@@ -300,7 +300,8 @@ describe('erasing a video whose catalog already lies in the trash', () => {
     await userEvent.click(
       screen.getByRole('button', { name: translate('en', 'spaceStorageEmptyTrash') })
     );
-    expect(screen.queryByText(/goes too/u)).toBeNull();
+    expect(await screen.findByText('The catalog “TR 1” goes too.')).toBeTruthy();
+    expect(effect).toHaveBeenCalledWith(R2, null);
     await userEvent.click(screen.getByRole('button', { name: translate('en', 'cancel') }));
     await userEvent.click(
       await screen.findByRole('button', { name: translate('en', 'spaceStorageDeleteForever') })
@@ -308,5 +309,21 @@ describe('erasing a video whose catalog already lies in the trash', () => {
     expect(await screen.findByText('The catalog “TR 1” goes too.')).toBeTruthy();
     expect(effect).toHaveBeenCalledWith(R2, [ITEM]);
     expect(api.emptyTrash).not.toHaveBeenCalled();
+  });
+});
+
+describe('a video in the trash that holds a catalog', () => {
+  it('says which catalog comes and goes with it', async () => {
+    rememberSpaceBackend(R2, 'r2');
+    const api = client();
+    api.trashCatalogs = vi.fn(async (_team: string, ids: readonly string[]) => [
+      { root: ids[0]!, id: '57000000-0000-4000-8000-0000000000c1', name: 'TR 1' }
+    ]);
+    render(
+      <ToastProvider>
+        <TrashView teamId={R2} client={api} />
+      </ToastProvider>
+    );
+    expect(await screen.findByText('With the catalog “TR 1”')).toBeTruthy();
   });
 });

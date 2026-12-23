@@ -49,13 +49,14 @@ export function toldBy(
 
 /**
  * The effect of deleting these, read once per set of ids. `pending` ends with the answer, a
- * failure or the wait running out; an answer that comes later is still shown.
+ * failure or the wait running out; an answer that comes later is still shown. `null` asks about
+ * the whole trash.
  */
 export function useDeletionEffect(
   teamId: string,
-  ids: readonly string[]
+  ids: readonly string[] | null
 ): { effect: SpaceDeletionEffect | null; pending: boolean } {
-  const key = `${teamId}\n${ids.join('\n')}`;
+  const key = `${teamId}\n${ids === null ? '*' : ids.join('\n')}`;
   const [state, setState] = useState<{
     key: string;
     effect: SpaceDeletionEffect | null;
@@ -63,8 +64,8 @@ export function useDeletionEffect(
   }>({ key: '', effect: null, pending: true });
   useEffect(() => {
     const [team = '', ...chosen] = key.split('\n');
-    const wanted = chosen.filter(Boolean);
-    if (wanted.length === 0) {
+    const wanted = chosen[0] === '*' ? null : chosen.filter(Boolean);
+    if (wanted?.length === 0) {
       setState({ key, effect: { leaving: [], standing: [] }, pending: false });
       return;
     }

@@ -74,6 +74,18 @@
   color: var(--color-text);
   font-weight: 500;
 }
+/* What the row holds besides itself: on the name's line, so the row keeps its height when the
+   words arrive. */
+.team-trash-list .team-trash-row-along {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: ui-fade-in var(--motion-base) var(--ease-fade);
+}
 .team-trash-list .team-trash-row-name-text {
   min-width: 0;
   overflow: hidden;

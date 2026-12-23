@@ -10,13 +10,14 @@ import { leavingSentence, toldBy, useDeletionEffect } from './deletionEffect';
  */
 export function useErasedAlong(
   teamId: string,
-  ids: readonly string[]
+  /** `null`: the whole trash is being emptied. */
+  ids: readonly string[] | null
 ): { waiting: boolean; note: ReactNode; withCatalogs: string[] } {
   const { t } = useI18n();
   const { effect, pending } = useDeletionEffect(teamId, ids);
-  const along = leavingSentence(t, effect, ids, true);
+  const along = leavingSentence(t, effect, ids ?? [], true);
   return {
-    withCatalogs: toldBy(effect, ids).withCatalogs ?? [],
+    withCatalogs: toldBy(effect, ids ?? []).withCatalogs ?? [],
     waiting: pending,
     note: (
       <Collapse open={Boolean(along)}>

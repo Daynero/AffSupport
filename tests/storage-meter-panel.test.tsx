@@ -264,6 +264,21 @@ describe('StorageItemsList', () => {
     expect(screen.queryByRole('button', { name: 'Move to trash' })).toBeNull();
   });
 
+  it('marks a catalog that already lies in the trash, under «Catalogs»', async () => {
+    const client = itemsClient(() => ({
+      category: 'catalogs',
+      items: [item(1, { kind: 'catalog', name: 'Catalog one', trashed: true })],
+      total: 1,
+      nextCursor: null
+    }));
+    render(
+      <ToastProvider>
+        <StorageItemsList teamId={TEAM} category="catalogs" revision={1} client={client} />
+      </ToastProvider>
+    );
+    expect(await screen.findByText('In the trash')).toBeTruthy();
+  });
+
   // 057 T124: the owner frees space from the list itself (US9.2, US10).
   it(
     'asks about a catalog in the one window, and names what erasing a trashed video takes along',

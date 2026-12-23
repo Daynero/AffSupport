@@ -1145,8 +1145,11 @@ export const spaceStorageApi = {
   /** What deleting these would take along, read before the person confirms. */
   async deletionEffect(
     teamId: string,
-    materialIds: readonly string[]
+    /** `null`: the whole trash. */
+    materialIds: readonly string[] | null
   ): Promise<SpaceDeletionEffect> {
+    if (materialIds === null)
+      return readRpc('space_deletion_effect', { p_team: teamId, p_ids: null }, parseDeletionEffect);
     const unique = [...new Set(materialIds)];
     const leaving = new Map<string, SpaceEffectCatalog>();
     const standing = new Map<string, SpaceEffectCatalog>();
@@ -1166,6 +1169,26 @@ export const spaceStorageApi = {
       standing: [...standing.values()].filter(catalog => !leaving.has(catalog.id)),
       waiting: [...waiting.values()].filter(catalog => !leaving.has(catalog.id))
     };
+  },
+
+  /** The catalogs rows of the trash hold without showing them (`space_trash_catalogs`). */
+  async trashCatalogs(
+    teamId: string,
+    materialIds: readonly string[]
+  ): Promise<SpaceTrashCatalog[]> {
+    const unique = [...new Set(materialIds)];
+    const held: SpaceTrashCatalog[] = [];
+    for (let at = 0; at < unique.length; at += SPACE_DELETION_MAX) {
+      // A list, so it is read as it comes: `readRpc` would unwrap a list of one.
+      const value = await untypedTeamRpc('space_trash_catalogs', {
+        p_team: teamId,
+        p_ids: unique.slice(at, at + SPACE_DELETION_MAX)
+      });
+      const parsed = parseTrashCatalogs(value);
+      if (!parsed) throw new TeamApiError('INVALID_RESPONSE', false);
+      held.push(...parsed);
+    }
+    return held;
   },
 
   emptyTrash(
@@ -1230,6 +1253,20 @@ export interface SpaceDeletionEffect {
   standing: SpaceEffectCatalog[];
   /** Absent in an older answer, which means none. */
   waiting?: SpaceEffectCatalog[];
+}
+
+/** A catalog that comes back, and leaves, with the row of the trash it lies under. */
+export interface SpaceTrashCatalog extends SpaceEffectCatalog {
+  root: string;
+}
+
+function parseTrashCatalogs(value: unknown): SpaceTrashCatalog[] | null {
+  const catalogs = parseEffectCatalogs(value);
+  if (!catalogs) return null;
+  const rows = value as { root?: unknown }[];
+  return rows.every(row => isSpaceUuid(row.root))
+    ? catalogs.map((catalog, at) => ({ ...catalog, root: rows[at]!.root as string }))
+    : null;
 }
 
 /** What a delete for good answered: how much left, and what stayed in the trash. */

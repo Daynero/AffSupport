@@ -11,6 +11,7 @@ import { spaceStorageApi, type SpaceDeletionCounts } from '../../api/space-stora
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useOptionalToasts } from '../../components/toast';
 import {
+  Badge,
   Button,
   ConfirmDialog,
   EmptyState,
@@ -107,7 +108,10 @@ export function StorageItemsList({
     confirming && confirming !== 'trash' && confirming.trashed && confirming.id
       ? [confirming.id]
       : [];
-  const { withCatalogs: erasedIds, ...erasedAlong } = useErasedAlong(teamId, erasing);
+  const { withCatalogs: erasedIds, ...erasedAlong } = useErasedAlong(
+    teamId,
+    confirming === 'trash' ? null : erasing
+  );
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const latest = useRef(0);
@@ -337,6 +341,12 @@ export function StorageItemsList({
                     <strong title={name}>{name}</strong>
                   )}
                   {meta.length > 0 && <span>{meta.join(' · ')}</span>}
+                  {/* Under «Кошик» every row is there; elsewhere the row has to say it. */}
+                  {item.trashed && category !== 'trash' && (
+                    <Badge size="xs" className="space-storage-row-trashed">
+                      {t('spaceStorageInTrash')}
+                    </Badge>
+                  )}
                   {item.kind === 'catalog' && expanded && (
                     <dl className="space-storage-breakdown" data-testid="catalog-storage-breakdown">
                       <div>
@@ -419,6 +429,7 @@ export function StorageItemsList({
           onConfirm={() => void emptyTrash()}
           title={t('spaceStorageEmptyTrashTitle')}
           body={t('spaceStorageEmptyTrashBody', { size: words.bytes(categoryBytes ?? 0n) })}
+          {...erasedAlong}
           confirmLabel={t('spaceStorageEmptyTrash')}
           cancelLabel={t('cancel')}
         />
