@@ -102,22 +102,22 @@ export const TOOL_WORDS: Record<
     pauses: true
   },
   stitcher: {
-    verb: 'quickCatalogRestitch',
+    verb: 'stitcherOpRestitch',
     run: 'stitcherProcessing',
-    drop: 'dropTitle',
+    drop: 'stitcherDropTitle',
     formats: 'stitcherDropFormats',
     pauses: false
   },
   transcription: {
-    verb: 'transcriptionVerb',
-    run: 'transcriptionRun',
+    verb: 'transcriptionStart',
+    run: 'transcriptionProcessing',
     drop: 'transcriptionDropTitle',
     formats: 'MP4, MOV, MKV, WebM, MP3, M4A, WAV, FLAC, OGG',
     pauses: true
   },
   landing: {
     verb: 'landingVerb',
-    run: 'landingRun',
+    run: 'landingStatusProcessing',
     drop: 'landingDrop',
     formats: 'landingFormats',
     pauses: true

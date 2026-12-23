@@ -38,7 +38,7 @@ describe('the tools at work on the start page', () => {
   it('answers a repeat with reduced motion, where the picture stays the same', () => {
     show('compressor');
     fireEvent.click(screen.getAllByRole('button', { name: new RegExp(`^${uk.retry}: `, 'u') })[0]!);
-    expect(said()).toBe(uk.teamTaskStatusDone);
+    expect(said()).toBe(uk.statusCompleted);
   });
 
   it('says that a person’s own file is not taken, on the zone and beside it', () => {
@@ -65,7 +65,7 @@ describe('the tools at work on the start page', () => {
 
   it('does not pretend to draw a person’s own folder of landings', () => {
     const { container } = show('preview');
-    fireEvent.click(screen.getByRole('button', { name: words.openOther }));
+    fireEvent.click(screen.getByRole('button', { name: uk.landingGalleryChooseAnother }));
     fireEvent.drop(container.querySelector('.show-drop')!, { dataTransfer: file });
     expect(said()).toBe(words.ownFile);
     expect(container.querySelector('.show-drop')).not.toBeNull();
@@ -73,19 +73,19 @@ describe('the tools at work on the start page', () => {
 
   it('says that nothing is found in either view, and clears the search', () => {
     show('preview');
-    for (const view of [words.one, words.grid]) {
+    for (const view of [uk.landingGalleryViewSingle, uk.landingGalleryViewGrid]) {
       fireEvent.click(screen.getByRole('button', { name: view }));
       fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'zzz' } });
-      expect(screen.getByText(uk.catalogUpdaterNoMatches)).toBeTruthy();
+      expect(screen.getByText(uk.landingGallerySearchEmpty)).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: uk.catalogUpdaterClearSearch }));
-      expect(screen.queryByText(uk.catalogUpdaterNoMatches)).toBeNull();
+      expect(screen.queryByText(uk.landingGallerySearchEmpty)).toBeNull();
     }
   });
 
   it('spells the word one way on the whole tab', () => {
     const { container } = show('landing');
-    expect(container.textContent).toContain('лендинг');
-    expect(container.textContent).not.toMatch(/лендінг/iu);
+    expect(container.textContent).toContain('лендінг');
+    expect(container.textContent).not.toMatch(/лендинг/iu);
   });
 });
 

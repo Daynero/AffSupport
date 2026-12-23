@@ -39,11 +39,18 @@ const SAID_FOR = 1_800;
 const FLASH_FOR = 1_500;
 const TRAVEL = 280;
 const STATES = {
-  ready: 'ready',
+  ready: 'statusReady',
   wait: 'launchesBulkQueued',
-  done: 'teamTaskStatusDone',
+  done: 'statusCompleted',
   stop: 'stitcherCancelled'
 } as const;
+/** The stitcher's own stages, in the order it goes through them. */
+const STAGES = [
+  'stitcherStagePreparing',
+  'stitcherStageScreens',
+  'stitcherStageJoining',
+  'stitcherStageVerifying'
+] as const;
 
 /** «42,9 МБ» in Ukrainian, «42.9 MB» in English; whole megabytes from ten up. */
 function useSize(word: Words) {
@@ -421,7 +428,7 @@ function Rows({
             />
             <Tool
               Icon={Broom}
-              label={word('removeDone')}
+              label={word('clearFinished')}
               disabled={!done.length}
               onClick={() => keep(row => row.phase !== 'done')}
             />
@@ -481,7 +488,7 @@ function Rows({
                 now.lead = 0;
               });
               // With reduced motion it is done at once, and the picture alone would not say so.
-              if (calm) say('teamTaskStatusDone');
+              if (calm) say(tool === 'landing' ? 'landingStatusDone' : 'statusCompleted');
             }}
             onCopy={() => copy(row.name, 'copied')}
             onRemove={() => keep(other => other !== row)}
@@ -521,14 +528,21 @@ function RowCard({
 }) {
   const { name, from, to, phase, p } = row;
   const { run, pauses } = TOOL_WORDS[tool];
-  const state = phase === 'run' ? (paused ? 'jobPaused' : run) : STATES[phase];
+  const state =
+    phase === 'run'
+      ? paused
+        ? 'jobPaused'
+        : run
+      : phase === 'done' && tool === 'landing'
+        ? 'landingStatusDone'
+        : STATES[phase];
   const meta =
     tool === 'landing'
       ? word(row.meta as ShowWord)
       : tool === 'transcription' && phase !== 'ready'
         ? word('transcriptionMeta', { n: row.meta })
         : row.meta;
-  const step = Math.min(2, Math.floor(p / 33.4));
+  const stage = STAGES[Math.min(3, Math.floor(p / 25))]!;
 
   let result: ReactNode = tool !== 'transcription' && (
     <small className="show-note">{size(from)}</small>
@@ -540,11 +554,7 @@ function RowCard({
           <Track value={p} label={name} />
           <span className="show-percent">{word('percent', { n: Math.floor(p) })}</span>
         </div>
-        {tool === 'stitcher' && (
-          <small className="show-note">
-            {word('step', { n: step + 1, what: word(`step${(step + 1) as 1 | 2 | 3}`) })}
-          </small>
-        )}
+        {tool === 'stitcher' && <small className="show-note">{word(stage)}</small>}
       </>
     );
   else if (phase === 'done')
@@ -603,7 +613,11 @@ function RowCard({
           </Action>
         )}
         {phase === 'done' && (
-          <Tool Icon={RefreshCw} label={`${word('retry')}: ${name}`} onClick={onAgain} />
+          <Tool
+            Icon={RefreshCw}
+            label={`${word(tool === 'landing' ? 'landingRepeat' : 'retry')}: ${name}`}
+            onClick={onAgain}
+          />
         )}
         {isBusy(row) ? (
           <Tool Icon={X} danger label={`${word('cancel')}: ${name}`} onClick={onRemove} />

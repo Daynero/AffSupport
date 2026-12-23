@@ -1310,7 +1310,7 @@ export const en = {
   loginSupportPitch: 'Made by a media buyer for media buyers.',
   publicHomeTitle: 'Free tools for media buyers.',
   publicHomeDescription:
-    'Compress video, swap intros, turn speech into text, get landing pages ready. No need to upload your files anywhere.',
+    'Compress video, swap intros, turn speech into text, compress landing pages. No need to upload your files anywhere.',
   publicHomeSignIn: 'Start for free',
   publicHomeFooter: 'Soty · Made by a media buyer for media buyers',
   publicNavLabel: 'Main navigation',

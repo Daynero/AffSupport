@@ -107,14 +107,6 @@
   display: none;
 }
 
-.home-note {
-  margin: 0;
-  margin-top: calc(var(--space-4) * -1);
-  color: var(--color-text-muted);
-  font-size: var(--text-label);
-  text-align: center;
-}
-
 /* ---------- Tabs over a stage ---------- */
 
 .swap-tabs {

@@ -9,7 +9,6 @@ const uk = {
   paidAfter: ' — сховище, завдання, учасники.',
   onComputer: 'Soty працює на комп’ютері: Mac або Windows. Відкрийте посилання там.',
   demoTabs: 'Інструменти на показі',
-  demoNote: 'Це показ. Перемикайте інструменти вгорі.',
 
   toolsTitle: 'Шість інструментів. Усі безкоштовні.',
   compressor: 'Відеокомпресор',
@@ -20,13 +19,13 @@ const uk = {
   stitcherText: 'Міняє заставку на початку чи в кінці. Саме відео не перестискається.',
   transcription: 'Транскрибація',
   transcriptionText: 'Перетворює мову з відео чи аудіо на текст.',
-  landing: 'Оптимізатор лендингів',
-  landingText: 'Стискає картинки й відео лендингу та сам оновлює посилання на них.',
+  landing: 'Оптимізатор лендінгів',
+  landingText: 'Стискає картинки й відео лендінгу та сам оновлює посилання на них.',
   images: 'Зображення',
   video: 'Відео',
   links: 'Посилання',
-  preview: 'Перегляд лендингів',
-  previewText: 'Показує всі лендинги з папки поруч. Не треба відкривати кожен.',
+  preview: 'Перегляд лендінгів',
+  previewText: 'Показує всі лендінги з папки поруч. Не треба відкривати кожен.',
   codes: 'Код 2FA',
   codesText: 'Вставили ключ — скопіювали код для входу.',
 
@@ -76,7 +75,6 @@ const en: Record<HomeWord, string> = {
   paidAfter: ': storage, tasks and members.',
   onComputer: 'Soty runs on a computer, Mac or Windows. Open the link there.',
   demoTabs: 'Tools in the demo',
-  demoNote: 'This is a demo. Switch tools at the top.',
 
   toolsTitle: 'Six tools. All of them free.',
   compressor: 'Video compressor',

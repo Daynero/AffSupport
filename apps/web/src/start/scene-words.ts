@@ -19,7 +19,7 @@ const uk = {
   studioW5: 'і',
   studioSunset: 'СОНЦЕ',
 
-  landingLabel: 'Ленди: тексти, імена й переклад готового лендингу',
+  landingLabel: 'Ленди: тексти, імена й переклад готового лендінгу',
   landingFrom: 'Українська',
   landingTo: 'Англійська',
   landingOrderForm: 'Форма замовлення',

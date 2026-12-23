@@ -103,7 +103,6 @@ export default function PublicHomePage() {
             <Showcase tool={tool} />
           </SwapTabs>
         </div>
-        <p className="home-note">{words.demoNote}</p>
       </section>
 
       <section className="home-block" id="tools" tabIndex={-1} aria-labelledby="public-tools-title">
