@@ -9,7 +9,7 @@ import {
   useSidePanelWidth
 } from '../apps/web/src/components/ui/index';
 import { sidePanelBounds, sidePanelKey } from '../apps/web/src/components/ui/useSidePanelWidth';
-import { panelWidthForColumns, tileFit, tilesIn } from '../apps/web/src/team/explorer/tileFit';
+import { panelWidthForColumns, tileFit, tilesIn } from '../apps/web/src/lib/tile-fit';
 
 /**
  * The panel beside a list: its edge, its width that stays with the person, the way out with

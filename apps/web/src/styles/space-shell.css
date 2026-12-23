@@ -932,3 +932,30 @@
   align-items: center;
   gap: inherit;
 }
+
+/* A board with the side panel beside it (`ListBesidePanel`): Launches, Tasks. */
+.team-beside {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+.team-beside-list {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  min-width: 0;
+}
+@media (width > 768px) {
+  .team-beside.has-side-panel {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  /* The cards keep their size and the row holds fewer of them. */
+  .team-beside.has-side-panel .team-task-grid {
+    grid-template-columns: repeat(auto-fill, min(100%, var(--beside-tile)));
+  }
+}
+.team-beside-list [aria-current='true'] {
+  outline: var(--ring-offset-width) solid var(--color-accent);
+  outline-offset: 0;
+}

@@ -7,7 +7,7 @@ import {
 import { launchAction, launchMutation, launchObservedGeneration, launchVisible } from './analytics';
 import { launchPublicationTimePassed } from './launchPublicationTiming';
 import { launchDeleteLocked } from './launchPresentation.js';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Copy, History as HistoryIcon, Trash2, X } from 'lucide-react';
 import {
   launchInputsLocked,
@@ -33,7 +33,8 @@ import {
   ConfirmDialog,
   IconButton,
   Switch,
-  Tabs
+  Tabs,
+  useInsideSidePanel
 } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useOptionalToasts } from '../../components/toast';
@@ -346,6 +347,8 @@ export function LaunchSession({
   const autosaveError = useRef<string | null>(null);
   const ownSavedId = useRef<string | null>(detail?.id ?? null);
   const [pendingExit, setPendingExit] = useState<(() => void) | null>(null);
+  /** Where the last navigation held back for a save leads. */
+  const exitTo = useRef<{ path: string; replace?: boolean; animate?: boolean } | null>(null);
   const exitAction = useRef<(leave: () => void) => void>(() => {});
   const exitInFlight = useRef(false);
   /** The last save on the way out failed: the next close leaves anyway. */
@@ -719,10 +722,13 @@ export function LaunchSession({
         (draft.isDirty() || manual.isDirty() || autosaving || exitInFlight.current)
       ) {
         event.preventDefault();
-        if (!exitInFlight.current) {
-          const { path, replace, animate } = event.detail;
-          setPendingExit(() => () => navigateTo(path, replace, animate));
-        }
+        // Pressed again while the edits are being saved: it is the last press that is followed.
+        exitTo.current = event.detail;
+        if (!exitInFlight.current)
+          setPendingExit(() => () => {
+            const { path, replace, animate } = exitTo.current!;
+            navigateTo(path, replace, animate);
+          });
         return;
       }
       if ((draft.isDirty() || manual.isDirty()) && !window.confirm(t('launchesUnsaved')))
@@ -1711,6 +1717,15 @@ export function LaunchSession({
   const resultSeen = resultSeenFor.current === (detail?.id ?? 'new');
   const shownTab = tab === 'result' && !resultAvailable && !resultSeen ? 'settings' : tab;
   const tabCorrected = shownTab !== tab;
+  // In the side panel one scroll holds both: what came out, then what it was made from.
+  const inPanel = useInsideSidePanel();
+  const resultShown = shownTab === 'result' || (inPanel && (resultAvailable || resultSeen));
+  const settingsPart = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!inPanel) return;
+    if (shownTab === 'settings' && resultShown) settingsPart.current?.scrollIntoView?.();
+    else header.current?.closest('.ui-side-panel-body')?.scrollTo?.({ top: 0 });
+  }, [inPanel, shownTab, resultShown]);
   useEffect(() => {
     if (tabCorrected) onTab('settings', true);
   }, [tabCorrected, onTab]);
@@ -1891,14 +1906,16 @@ export function LaunchSession({
     >
       <header ref={header} className="launch-detail-header">
         <div className="launch-detail-toolbar flex flex-wrap items-center gap-2">
-          <Button
-            variant="ghost"
-            className="launch-detail-close"
-            onClick={close}
-            aria-label={t('teamClose')}
-          >
-            <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-          </Button>
+          {!inPanel && (
+            <Button
+              variant="ghost"
+              className="launch-detail-close"
+              onClick={close}
+              aria-label={t('teamClose')}
+            >
+              <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            </Button>
+          )}
           <Tabs
             label={t('launchesTitle')}
             value={shownTab}
@@ -2147,7 +2164,7 @@ export function LaunchSession({
           }}
         />
       )}
-      {shownTab === 'result' && resultPending && displayedRevision && (
+      {resultShown && resultPending && displayedRevision && (
         <>
           <LaunchPendingResult
             config={draft.config}
@@ -2162,12 +2179,12 @@ export function LaunchSession({
           <p className="text-label text-ink-muted">{t('launchesBulkPreviousResult')}</p>
         </>
       )}
-      {shownTab === 'result' && resultStopped ? (
+      {resultShown && resultStopped ? (
         <LaunchStoppedResult
           onSettings={() => onTab('settings')}
           silentComputer={stoppedForSilence(detail?.generation)}
         />
-      ) : shownTab === 'result' && !displayedRevision ? (
+      ) : resultShown && !displayedRevision ? (
         resultPending ? (
           <LaunchPendingResult
             config={draft.config}
@@ -2179,7 +2196,7 @@ export function LaunchSession({
             onCopyOutcome={reportPreviewCopy}
           />
         ) : null
-      ) : shownTab === 'result' && displayedRevision ? (
+      ) : resultShown && displayedRevision ? (
         <LaunchResult
           teamId={teamId}
           launchId={detail?.id}
@@ -2275,8 +2292,10 @@ export function LaunchSession({
             });
           }}
         />
-      ) : (
+      ) : null}
+      {(!resultShown || inPanel) && (
         <>
+          {inPanel && <div ref={settingsPart} className="launch-settings-part" />}
           {refusedCode && !detail?.generation && !displayedRevision && (
             <Alert color="error" title={t('launchesRefusedTitle')}>
               {teamErrorMessageFor({ code: refusedCode }, t)}
@@ -2447,8 +2466,8 @@ export function LaunchSession({
                         : void generate()
                     }
                   >
-                    <span className="sm:hidden">{t('launchesGenerateShort')}</span>
-                    <span className="hidden sm:inline">{t('launchesGenerate')}</span>
+                    <span className="launch-generate-short">{t('launchesGenerateShort')}</span>
+                    <span className="launch-generate-full">{t('launchesGenerate')}</span>
                   </Button>
                 </span>
               }
