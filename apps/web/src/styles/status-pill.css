@@ -63,7 +63,7 @@
   display: inline-block;
 }
 
-.ui-pill:hover:not(:disabled) {
+.ui-pill:hover:not([data-still]) {
   --pill-edge: var(--color-border-strong);
   background: none;
   color: var(--color-text);
@@ -77,35 +77,35 @@
   outline-offset: 2px;
 }
 /* A fact with nothing behind it is as bright as the rest: it is not a button turned off. */
-.ui-button.ui-pill[data-still]:disabled {
-  opacity: 1;
+.ui-button.ui-pill[data-still] {
+  --press-scale: 1;
   cursor: default;
 }
 
 /* ---- Tone: colour is said only where it means something ---------------- */
 
 .ui-pill[data-tone='attention'],
-.ui-pill[data-tone='attention']:hover:not(:disabled) {
+.ui-pill[data-tone='attention']:hover:not([data-still]) {
   --pill-fill: var(--color-warning-soft);
   --pill-edge: var(--color-warning-border);
   --pill-mark: currentColor;
   color: var(--color-warning-text);
 }
 .ui-pill[data-tone='error'],
-.ui-pill[data-tone='error']:hover:not(:disabled) {
+.ui-pill[data-tone='error']:hover:not([data-still]) {
   --pill-fill: var(--color-error-soft);
   --pill-edge: var(--color-error-border);
   --pill-mark: currentColor;
   color: var(--color-error-text);
 }
 .ui-pill[data-tone='action'],
-.ui-pill[data-tone='action']:hover:not(:disabled) {
+.ui-pill[data-tone='action']:hover:not([data-still]) {
   --pill-fill: var(--color-primary-solid);
   --pill-edge: transparent;
   --pill-mark: currentColor;
   color: var(--color-primary-on-solid);
 }
-.ui-pill[data-tone='action']:hover:not(:disabled) {
+.ui-pill[data-tone='action']:hover:not([data-still]) {
   --pill-fill: var(--color-primary-hover);
 }
 

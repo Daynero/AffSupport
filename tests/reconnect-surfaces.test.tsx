@@ -64,6 +64,7 @@ vi.mock('../apps/web/src/api/stream-client.js', () => ({
 }));
 
 import { SotyPill } from '../apps/web/src/components/SotyPill';
+import { AgentLockProvider } from '../apps/web/src/agent-lock/AgentLockProvider';
 import { ReconnectAction } from '../apps/web/src/components/ReconnectAction';
 import LocalAppDialog from '../apps/web/src/components/LocalAppDialog';
 import { PowerReadout } from '../apps/web/src/components/PowerReadout';
@@ -209,20 +210,82 @@ describe('the header pill', () => {
     expect(screen.getByRole('button')).toBe(pill);
     expect(pill.textContent).toBe(t('sotyPillVersion', { version: '1.0.3' }));
     expect(pill.getAttribute('aria-label')).toBe(t('sotyPillConnected', { version: '1.0.3' }));
-    expect((pill as HTMLButtonElement).disabled).toBe(true);
+    expect(pill.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  describe('and the window that says what to do next', () => {
+    const attempt = (trigger: 'manual' | 'retry', joined = false) => ({
+      id: 'w1',
+      startedAt: 1,
+      trigger,
+      stage: 'probe' as const,
+      joined
+    });
+    const draw = () => (
+      <AgentLockProvider>
+        <SotyPill connection="disconnected" />
+      </AgentLockProvider>
+    );
+    const show = () => {
+      const view = render(draw());
+      return (next: AgentContextValue) => {
+        current.value = next;
+        view.rerender(draw());
+      };
+    };
+    const pill = () => document.querySelector<HTMLElement>('.soty-pill')!;
+
+    it('opens after a press that did not help, also one that joined a silent attempt', () => {
+      const say = show();
+      say(lost({ attempt: attempt('retry') }));
+      fireEvent.click(pill());
+      say(lost({ attempt: attempt('retry', true) }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      say(lost());
+      expect(screen.getByRole('dialog')).toBeTruthy();
+    });
+
+    it('never opens for an attempt nobody asked for, and the words stay', () => {
+      const say = show();
+      say(lost({ attempt: attempt('retry') }));
+      expect(pill().textContent).toBe(t('agentDisconnected'));
+      say(lost());
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('waits while the key is exchanged, and forgets the press once the link is back', () => {
+      const say = show();
+      fireEvent.click(pill());
+      say(lost({ attempt: attempt('manual') }));
+      say(lost({ connection: 'connecting' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(pill().textContent).toBe(RECONNECTING);
+      say(lost({ connection: 'connected' }));
+      say(lost({ attempt: attempt('retry') }));
+      say(lost());
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('does not send anyone to open an app whose account was not confirmed', () => {
+      const say = show();
+      fireEvent.click(pill());
+      say(lost({ attempt: attempt('manual') }));
+      say(lost({ connection: 'entitlement_blocked' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
   });
 
   it('offers no reconnect while Soty is updating itself', () => {
     current.value = lost({ reason: 'update_in_progress' });
     render(<SotyPill connection="disconnected" />);
     expect(screen.getByRole('button').textContent).toBe(t('sotyPillUpdating'));
-    expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('button').getAttribute('aria-disabled')).toBe('true');
   });
 
   it('offers the Agent copy of this page, not a retry, when the browser blocks loopback', () => {
     render(<SotyPill connection="connection_blocked" />);
     const name = `${t('linkBrowserBlocked')}. ${t('linkOpenInSoty')}`;
-    expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole('button', { name }).textContent).toBe(t('linkOpenInSoty'));
     expect(screen.queryByRole('button', { name: new RegExp(RECONNECT) })).toBeNull();
   });
 });

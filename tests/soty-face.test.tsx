@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { linkFace } from '../apps/web/src/components/SotyPill';
+import { linkFace, updateSpeaks } from '../apps/web/src/components/SotyPill';
 import type { ConnectionState } from '../apps/web/src/connection';
 import { translate } from '../apps/web/src/i18n';
 import { updateFace } from '../apps/web/src/updates/update-face';
@@ -106,5 +106,29 @@ describe('what the Soty pill says of the update', () => {
     const face = update(state);
     expect([face.text, face.mark.id, face.tone]).toEqual([text, mark, tone]);
     expect(face.label).not.toBe('');
+  });
+});
+
+describe('whose words the Soty pill says', () => {
+  it('is the link where nothing works until it is settled', () => {
+    for (const state of ['web_update_required', 'connection_blocked', 'pairing_required'] as const)
+      expect(updateSpeaks('available', state, null)).toBe(false);
+  });
+
+  it('does not call a Soty that is too old a healthy one', () => {
+    expect(updateSpeaks('unverified', 'agent_update_required', null)).toBe(false);
+    expect(updateSpeaks('latest', 'agent_update_required', null)).toBe(false);
+    expect(updateSpeaks('available', 'agent_update_required', null)).toBe(true);
+    expect(updateSpeaks('ready', 'agent_update_required', null)).toBe(true);
+  });
+
+  it('tells an app that replaces itself from one that is not running', () => {
+    expect(updateSpeaks('offline', 'disconnected', 'update_in_progress')).toBe(false);
+    expect(updateSpeaks('offline', 'disconnected', null)).toBe(true);
+  });
+
+  it('names the act where the press leaves the page', () => {
+    expect(link('connection_blocked').text).toBe(translate('uk', 'linkOpenInSoty'));
+    expect(link('web_update_required').text).toBe(translate('uk', 'reloadPage'));
   });
 });

@@ -159,7 +159,7 @@ describe('the one word for "no Soty here"', () => {
 
   it('stays a plain fact for every other state', () => {
     render(<SotyPill connection="connected" />, { wrapper: shell(fakeAgentValue()) });
-    expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('button').getAttribute('aria-disabled')).toBe('true');
   });
 });
 

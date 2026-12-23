@@ -1,10 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { RefreshCw, RotateCw, TriangleAlert, Unplug } from 'lucide-react';
 import { useOptionalAgentStatus } from '../AgentContext';
 import { useAgentLock } from '../agent-lock/AgentLockProvider';
 import { agentLocalUrl } from '../api/client';
 import type { ConnectionState, LinkReason } from '../connection';
 import { useI18n, type Translate } from '../i18n';
+import type { UpdateButtonState } from '../updates/update-button';
 import { useUpdateCenter } from '../updates/UpdateCenter';
 import { ICON_SIZE, ICON_STROKE } from './icons';
 import { linkReasonText } from './ReconnectAction';
@@ -69,14 +70,15 @@ export function linkFace(
       return {
         tone: 'attention',
         mark: { id: 'reload', node: <RefreshCw {...ICON} /> },
-        text: t('webUpdateRequired'),
+        // The press leaves the page as it is now, so the pill names the act, not the trouble.
+        text: t('reloadPage'),
         label: `${t('webUpdateRequired')}. ${t('reloadPage')}`
       };
     case 'connection_blocked':
       return {
         tone: 'error',
         mark: { id: 'blocked', node: <Unplug {...ICON} /> },
-        text: t('linkBrowserBlocked'),
+        text: t('linkOpenInSoty'),
         label: `${t('linkBrowserBlocked')}. ${t('linkOpenInSoty')}`
       };
   }
@@ -89,6 +91,29 @@ const LINK_FIRST: ReadonlySet<ConnectionState> = new Set<ConnectionState>([
   'connection_blocked',
   'pairing_required'
 ]);
+
+/** What the update has to say even to an app the page can no longer work with. */
+const UPDATE_ACTS: ReadonlySet<UpdateButtonState['kind']> = new Set<UpdateButtonState['kind']>([
+  'available',
+  'downloading',
+  'installing',
+  'ready',
+  'failed'
+]);
+
+/** Whose words the pill says now: the update's, or the link's own. */
+export function updateSpeaks(
+  update: UpdateButtonState['kind'],
+  connection: ConnectionState,
+  reason: LinkReason | null
+): boolean {
+  if (LINK_FIRST.has(connection)) return false;
+  if (UPDATE_ACTS.has(update)) return true;
+  // «Soty 1.8.5» with a lit dot would hide that this Soty is too old for the page.
+  if (connection === 'agent_update_required') return false;
+  // Away because it is replacing itself is not the same as not running.
+  return !(update === 'offline' && reason === 'update_in_progress');
+}
 
 /**
  * Soty itself, in one pill of the bar: whether it is here, which version it is, what its update
@@ -103,27 +128,40 @@ export function SotyPill({ connection }: { connection: ConnectionState }) {
   const agent = useOptionalAgentStatus();
   const center = useUpdateCenter();
   const { explain } = useAgentLock();
-  const trying = Boolean(agent?.attempt) || agent?.connection === 'checking';
+  const attempt = agent?.attempt ?? null;
+  const live = agent?.connection ?? connection;
+  // The key is exchanged after the attempt itself is over: it is still the same way back.
+  const linking = attempt !== null || live === 'checking' || live === 'connecting';
 
-  // A press that did not bring the link back is answered with what to do next.
-  const asked = useRef(false);
-  const tried = useRef(false);
+  // A press that did not bring the link back is answered with what to do next. Only a press:
+  // the page also retries by itself, and that must neither open a window nor change the words.
+  const [asked, setAsked] = useState(false);
+  const begun = useRef(false);
   useEffect(() => {
-    if (!asked.current) return;
-    if (trying) {
-      tried.current = true;
+    if (!asked) return;
+    if (live !== 'connected' && linking) {
+      begun.current = true;
       return;
     }
-    if (!tried.current) return;
-    asked.current = tried.current = false;
-    if (connection !== 'connected') explain();
-  }, [connection, explain, trying]);
+    if (live !== 'connected' && !begun.current) return;
+    begun.current = false;
+    setAsked(false);
+    // An account that was not confirmed is no reason to open an app that is already open.
+    if (live !== 'connected' && live !== 'entitlement_blocked') explain();
+  }, [asked, explain, linking, live]);
   const reconnect = () => {
-    asked.current = true;
+    // The press may join an attempt that is already running.
+    begun.current = linking;
+    setAsked(true);
     agent?.reconnect('header_badge');
   };
+  const trying =
+    (asked && linking) || Boolean(attempt && (attempt.joined || attempt.trigger === 'manual'));
 
-  const update = LINK_FIRST.has(connection) ? null : (center?.face ?? null);
+  const update =
+    center?.state && updateSpeaks(center.state.kind, connection, agent?.reason ?? null)
+      ? center.face
+      : null;
   const face =
     update ??
     linkFace(
@@ -156,9 +194,13 @@ export function SotyPill({ connection }: { connection: ConnectionState }) {
         return undefined;
     }
   };
+  const opensWindow = update
+    ? !(center?.state?.kind === 'ready' && center.state.how === 'native')
+    : connection === 'not_installed_or_not_running' || connection === 'agent_update_required';
   return (
     <StatusPill
       className="soty-pill"
+      aria-haspopup={opensWindow ? 'dialog' : undefined}
       data-state={update ? center?.state?.kind : connection}
       tone={face.tone}
       mark={face.mark}

@@ -102,6 +102,14 @@ export function StatusPill({
   const face = `${mark.id}|${children ?? ''}`;
   const row = () => anchor.current?.closest('[data-pill-row]');
   useLayoutEffect(() => morphPills(row()), [face]);
+  // A fact with nothing behind it keeps its hint and the keyboard's place, which `disabled`
+  // takes away; React Aria carries no `aria-disabled` of ours to the element.
+  const still = !onClick;
+  useLayoutEffect(() => {
+    const pill = anchor.current?.closest('[data-pill]');
+    if (still) pill?.setAttribute('aria-disabled', 'true');
+    else pill?.removeAttribute('aria-disabled');
+  }, [still]);
   return (
     <>
       <BeforeChange of={face} run={() => rememberPills(row())} />
@@ -114,10 +122,9 @@ export function StatusPill({
         data-pill=""
         data-tone={tone}
         data-folds={folds}
-        data-still={onClick ? undefined : ''}
+        data-still={still ? '' : undefined}
         aria-label={label}
         title={hint}
-        disabled={!onClick}
         onClick={onClick}
         leading={
           <>

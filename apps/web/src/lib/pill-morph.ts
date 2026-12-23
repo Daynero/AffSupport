@@ -39,8 +39,12 @@ const piecesOf = (pill: Element) =>
   [...pill.querySelectorAll<HTMLElement>('[data-piece]')].filter(
     piece => !piece.closest('[data-pill-plate]') && piece.getClientRects().length > 0
   );
-const figureOf = (pill: Element) =>
-  Number.parseInt((pill.textContent ?? '').replace(/\D+/g, ''), 10) || 0;
+const figureOf = (pill: Element) => {
+  // The plate comes first and may still carry digits that are fading out.
+  const leaving = pill.querySelector('[data-pill-plate]')?.textContent ?? '';
+  const said = (pill.textContent ?? '').slice(leaving.length);
+  return Number.parseInt(said.replace(/\D+/g, ''), 10) || 0;
+};
 
 function token(name: string, fallback: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
@@ -119,7 +123,7 @@ export function morphPills(row: Element | null | undefined) {
     duration: milliseconds('--motion-tab', 380),
     easing: token('--ease-tab', 'ease-out')
   };
-  const fade = milliseconds('--motion-fast', 150);
+  const fade = milliseconds('--motion-fade', 150);
   const soft = token('--ease-fade', 'ease-in-out');
 
   // Read everything, then write: one layout for the whole row.
