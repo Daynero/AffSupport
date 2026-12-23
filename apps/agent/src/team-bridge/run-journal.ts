@@ -105,8 +105,8 @@ export class RunJournal {
     const since = this.#now() - TELL_MS;
     return [...this.#runs.values()]
       .filter(run => run.state === state)
-      .sort((left, right) => right.at - left.at)
-      .filter((run, index) => index < TELL_NEWEST || run.at >= since)
+      .sort((left, right) => left.at - right.at)
+      .filter((run, index, all) => index >= all.length - TELL_NEWEST || run.at >= since)
       .map(run => run.operationId);
   }
 

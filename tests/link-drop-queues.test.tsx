@@ -101,6 +101,10 @@ let localRuns: LocalRun[] | null = [];
 let agentStartedAt = 0;
 
 const advance = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+/** Time in short steps: React draws between them, as it does for a person, and not once at the end. */
+const live = async (ms: number, step = 1_000) => {
+  for (let passed = 0; passed < ms; passed += step) await advance(step);
+};
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -461,16 +465,17 @@ describe('the explorer’s queue', () => {
     mocks.cancel.mockResolvedValue(operation('canceled'));
     const hook = setup();
     act(() => hook.result.current.enqueue([job('a'), job('b')]));
-    await advance(4_000);
+    await live(5_000);
     expect(hook.result.current.wait).toBe('updating');
-    await advance(30 * 60_000);
+    await live(30 * 60_000);
     expect(errors()).toHaveLength(0);
     expect(hook.result.current.queued.map(item => item.id)).toEqual(['a', 'b']);
     // Nothing is left open in the space, and Soty is asked no more than once a minute.
     expect(mocks.cancel).toHaveBeenCalledTimes(runs);
+    expect(runs).toBeGreaterThan(20);
     expect(runs).toBeLessThan(36);
     mocks.run.mockReset().mockImplementation(async ({ operationId }) => made(operationId));
-    await advance(61_000);
+    await live(65_000);
     expect(hook.result.current.finished).toMatchObject({ id: 'b', ok: true });
     expect(hook.result.current.wait).toBeNull();
     expect(errors()).toHaveLength(0);
@@ -635,7 +640,7 @@ describe('the explorer’s queue', () => {
     act(() => errors()[0]![0].action.run());
     await advance(100);
     expect(mocks.run.mock.calls.at(-1)![0]).toMatchObject({ operationId: 'op-4', retryOf: null });
-    expect(hook.result.current.finished).toMatchObject({ id: 'b', ok: true });
+    expect(hook.result.current.finished).toMatchObject({ id: 'a', ok: true });
   });
 
   it('takes the result the space already has instead of making a second one', async () => {

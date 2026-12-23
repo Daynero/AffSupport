@@ -257,6 +257,7 @@ it('does not label a compression of the selected video as transcription', async 
     total: 1,
     paused: false,
     held: false,
+    wait: null,
     activeProgress: 30,
     finished: null,
     enqueue: vi.fn(),
