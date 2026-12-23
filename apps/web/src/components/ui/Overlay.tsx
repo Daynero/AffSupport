@@ -1,6 +1,8 @@
 import { OVERLAY_OPEN_EVENT } from '../../lib/overlayTips';
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useRef,
@@ -54,6 +56,19 @@ interface OverlayEntry {
 }
 
 const openStack: OverlayEntry[] = [];
+
+/**
+ * Whether the dialog around this one is already raised. A window opened from inside a raised
+ * window has to be raised too: on the ordinary layer it opened underneath, and the button that
+ * opened it looked dead («Додати папку» in «Замінити вставки», owner, 2026-12-22). The layer is
+ * read from where the window is written, so no caller has to remember to pass `nested`.
+ */
+export const RaisedLayer = createContext(false);
+
+/** The layer of a dialog: raised when it asks for it, or when the one around it is. */
+export function useRaisedLayer(nested: boolean): boolean {
+  return useContext(RaisedLayer) || nested;
+}
 
 /**
  * What Tab can reach inside a dialog.
@@ -473,13 +488,14 @@ export function Modal({
     returnFocus
   });
   const leaving = useExitMotionRef<HTMLDivElement>();
+  const raised = useRaisedLayer(nested);
 
   if (!open || typeof document === 'undefined') return null;
 
   return createPortal(
     <div
       ref={leaving}
-      className={uiClasses('overlay', { states: { nested } })}
+      className={uiClasses('overlay', { states: { nested: raised } })}
       onMouseDown={event => {
         if (closeOnBackdrop && event.target === event.currentTarget) close();
       }}
@@ -500,11 +516,13 @@ export function Modal({
         {title && (
           <div className="ui-modal-header">
             <h2 id={generatedId}>{title}</h2>
-            {headerAction}
+            <RaisedLayer.Provider value={raised}>{headerAction}</RaisedLayer.Provider>
           </div>
         )}
-        <div className="ui-modal-body">{children}</div>
-        {footer && <div className="ui-modal-footer">{footer}</div>}
+        <RaisedLayer.Provider value={raised}>
+          <div className="ui-modal-body">{children}</div>
+          {footer && <div className="ui-modal-footer">{footer}</div>}
+        </RaisedLayer.Provider>
       </div>
     </div>,
     document.body
