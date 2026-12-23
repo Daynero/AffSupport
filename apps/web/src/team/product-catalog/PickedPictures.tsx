@@ -1,46 +1,64 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { Image, X } from 'lucide-react';
+import { Check, Image, TriangleAlert, X } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { IconButton } from '../../components/ui/index';
+import { IconButton, Progress } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { leaveCopy } from '../../lib/auto-crossfade';
 import { BeforeChange } from '../../lib/before-change';
 import { moveFromPlaces, rememberPlaces } from '../../lib/layout-move';
 import { morphPage } from '../../tools/page-drop-motion';
-import type { QueuedCatalogImage } from './useCatalogImageImport';
 
 const LIST = '.catalog-image-picked:not(.is-leaving)';
 const TILE = `${LIST} > li:not(.is-leaving)`;
 
+export interface PictureTile {
+  key: string;
+  file: File;
+  /** How it is doing once sent; left out while it is only chosen. */
+  mark?: 'waiting' | 'sending' | 'checking' | 'ready' | 'failed';
+  /** How much of it is there, 0…100. */
+  sent?: number;
+  /** The same in words, for a reader. */
+  says?: string;
+}
+
 /**
- * The pictures chosen and not sent yet, as pictures.
+ * The pictures of one upload, as pictures: chosen, then on their way, then there.
  *
  * They arrive where they belong, one taken out fades where it stood and the rest close the gap;
  * with the first one the wide zone above closes into its line «Add more», and opens again with
- * the last one gone (`morphPage`, as on a free tool's page).
+ * the last one gone (`morphPage`, as on a free tool's page). Sent, the same tiles stay: only
+ * what is above them changes, and each shows its own progress.
  */
 export function PickedPictures({
-  files,
+  tiles,
   shown,
+  label,
+  scene,
   busy,
   page,
   onRemove
 }: {
-  files: readonly QueuedCatalogImage[];
+  tiles: readonly PictureTile[];
   /** How many are drawn; the rest wait for «Show more». */
   shown: number;
+  label: string;
+  /** What stands above the tiles: a change of it moves them. */
+  scene: string;
   busy: boolean;
   /** What holds the zone and this list. */
   page: RefObject<HTMLElement | null>;
-  onRemove: (key: string) => void;
+  /** Left out once they are sent. */
+  onRemove?: (key: string) => void;
 }) {
   const { t } = useI18n();
-  const drawn = files.slice(0, shown);
-  const of = drawn.map(item => item.key).join('|');
-  const before = useRef(files.length);
-  const turns = !files.length !== !before.current;
+  const drawn = tiles.slice(0, shown);
+  const of = `${scene}:${drawn.map(item => item.key).join('|')}`;
+  const before = useRef({ count: tiles.length, scene });
+  const moved = before.current.scene !== scene;
+  const turns = !moved && !tiles.length !== !before.current.count;
   useLayoutEffect(() => {
-    before.current = files.length;
+    before.current = { count: tiles.length, scene };
     if (!page.current) return;
     if (turns) morphPage(page.current);
     moveFromPlaces(page.current);
@@ -49,7 +67,7 @@ export function PickedPictures({
     const root = page.current;
     if (!root) return;
     rememberPlaces(root, TILE);
-    if (turns) {
+    if (turns || moved) {
       root.querySelectorAll('.add-files-section.is-leaving').forEach(copy => copy.remove());
       leaveCopy(root.querySelector<HTMLElement>('.add-files-section'), 'is-leaving');
     }
@@ -64,28 +82,43 @@ export function PickedPictures({
     <>
       <BeforeChange of={of} run={letGo} />
       {drawn.length > 0 && (
-        <ul
-          className="catalog-image-picked"
-          data-file-list
-          data-crossfade="off"
-          aria-label={t('catalogImagesQueued', { count: files.length })}
-        >
-          {drawn.map(item => (
-            <li key={item.key} data-picked={item.key}>
-              <Thumbnail file={item.file} />
-              <span className="catalog-image-picked-name" title={item.file.name}>
-                {item.file.name}
+        <ul className="catalog-image-picked" data-file-list data-crossfade="off" aria-label={label}>
+          {drawn.map(({ key, file, mark, sent, says }) => (
+            <li key={key} data-picked={key} data-mark={mark}>
+              <Thumbnail file={file} />
+              {(mark === 'sending' || mark === 'checking') && (
+                <Progress
+                  decorative
+                  size="sm"
+                  className="catalog-image-picked-progress"
+                  value={mark === 'sending' ? sent : undefined}
+                />
+              )}
+              {(mark === 'ready' || mark === 'failed') && (
+                <span className="catalog-image-picked-mark" aria-hidden="true">
+                  {mark === 'ready' ? (
+                    <Check size={ICON_SIZE} strokeWidth={ICON_STROKE} />
+                  ) : (
+                    <TriangleAlert size={ICON_SIZE} strokeWidth={ICON_STROKE} />
+                  )}
+                </span>
+              )}
+              <span className="catalog-image-picked-name" title={file.name}>
+                {file.name}
               </span>
-              <IconButton
-                size="sm"
-                variant="ghost"
-                title=""
-                label={t('productCatalogImagesRemove', { name: item.file.name })}
-                disabled={busy}
-                onClick={() => onRemove(item.key)}
-              >
-                <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-              </IconButton>
+              {says && <span className="sr-only">{says}</span>}
+              {onRemove && (
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  title=""
+                  label={t('productCatalogImagesRemove', { name: file.name })}
+                  disabled={busy}
+                  onClick={() => onRemove(key)}
+                >
+                  <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                </IconButton>
+              )}
             </li>
           ))}
         </ul>

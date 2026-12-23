@@ -1,7 +1,6 @@
 .catalog-image-toolbar,
 .catalog-image-actions,
-.catalog-image-status,
-.catalog-image-caption {
+.catalog-image-status {
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -22,6 +21,7 @@
   list-style: none;
 }
 .catalog-image-tile {
+  position: relative;
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--color-neutral-border);
@@ -38,20 +38,29 @@
   height: 100%;
   object-fit: contain;
 }
+/* A picture with a name of its own says it on itself; one without says nothing. */
 .catalog-image-caption {
-  padding: var(--space-2);
-  justify-content: space-between;
-}
-.catalog-image-caption > span:first-child {
-  display: -webkit-box;
+  position: absolute;
+  bottom: var(--space-2);
+  left: var(--space-2);
+  max-width: calc(100% - var(--space-2) * 2);
+  padding: var(--space-1) var(--space-2);
   overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow-wrap: anywhere;
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  background: color-mix(in srgb, var(--grey-950) 78%, transparent);
   font-size: var(--text-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
 }
-.catalog-image-caption > span:last-child {
-  flex-shrink: 0;
+.catalog-image-tile-menu {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+}
+.catalog-image-tile-menu > .ui-icon-button {
+  background: color-mix(in srgb, var(--grey-950) 78%, transparent);
 }
 .catalog-image-status {
   flex-wrap: wrap;
@@ -220,10 +229,6 @@
   flex-direction: column;
   gap: var(--space-2);
 }
-.catalog-image-manager-capacity {
-  font-size: var(--text-body);
-}
-
 .catalog-image-confirm-summary {
   font-size: var(--text-body);
   color: var(--color-text-muted);
@@ -294,12 +299,16 @@
   font-size: var(--text-label);
 }
 .catalog-image-storage-line {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+  justify-self: start;
+  align-self: start;
+  border-radius: var(--radius-sm);
   color: var(--color-text-muted);
   font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
+}
+.catalog-image-storage-line:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: var(--space-1);
 }
 .drop-host > .add-files-section {
   position: static;
@@ -342,11 +351,31 @@
 
 /* --- The window --------------------------------------------------------------------------- */
 
-/* One size for all it shows: choosing, sending, the storage. The parts move, the window stays. */
+/* As tall as what it shows, up to one size. The upper edge stands still and the lower one travels
+   (`lib/window-edge.tsx`), so the window's ground is drawn apart from its box. */
 .catalog-image-window {
+  --window-tallest: 600px;
+  position: relative;
+  isolation: isolate;
+  align-self: start;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  height: min(600px, 100dvh - var(--space-6) * 2);
-  overflow: hidden;
+  max-height: min(var(--window-tallest), 100dvh - var(--space-6) * 2);
+  margin-top: max(0px, (100dvh - var(--window-tallest)) / 2 - var(--space-4));
+  overflow: visible;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+.catalog-image-window::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -1px;
+  border: 1px solid var(--color-neutral-border);
+  border-radius: inherit;
+  background: var(--color-neutral-surface-raised);
+  box-shadow: var(--shadow-lg);
+  transform-origin: top;
 }
 .catalog-image-window > .ui-modal-body {
   display: flex;
@@ -366,9 +395,17 @@
 .catalog-image-window .catalog-image-dialog:focus {
   outline: none;
 }
-.catalog-image-window .add-files-section:has(> .drop-zone.is-spacious),
 .catalog-image-window .add-files-section > .drop-zone.is-spacious {
-  flex: 1 0 auto;
+  min-height: 260px;
+}
+/* What the window turns to arrives softly; the pictures, common to both, stay and move. */
+.catalog-image-window .catalog-image-dialog > :not(.is-leaving, .catalog-image-picked) {
+  transition: opacity var(--motion-slow) var(--ease-fade);
+}
+@starting-style {
+  .catalog-image-window .catalog-image-dialog > :not(.is-leaving, .catalog-image-picked) {
+    opacity: 0;
+  }
 }
 .catalog-image-window .ui-modal-footer {
   align-items: center;
@@ -469,6 +506,57 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.catalog-image-picked-preview img {
+  transition: opacity var(--motion-slow) var(--ease-fade);
+}
+/* On its way: the picture waits half-lit, and lights up when it is there. */
+.catalog-image-picked
+  > :is([data-mark='waiting'], [data-mark='sending'], [data-mark='checking'])
+  .catalog-image-picked-preview
+  img {
+  opacity: 0.45;
+}
+.catalog-image-picked > li {
+  grid-template-columns: minmax(0, 1fr);
+}
+.catalog-image-picked-preview,
+.catalog-image-picked-progress {
+  grid-area: 1 / 1;
+}
+.catalog-image-picked-progress {
+  align-self: end;
+  justify-self: center;
+  width: calc(100% - var(--space-2) * 2);
+  margin-bottom: var(--space-2);
+}
+.catalog-image-picked-mark {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  display: grid;
+  place-items: center;
+  width: calc(var(--space-3) * 2);
+  height: calc(var(--space-3) * 2);
+  border-radius: var(--radius-full);
+  color: var(--color-success-on-solid);
+  background: var(--color-success-solid);
+  transition:
+    opacity var(--motion-slow) var(--ease-fade),
+    scale var(--motion-slow) var(--ease-out-curve);
+}
+@starting-style {
+  .catalog-image-picked-mark {
+    opacity: 0;
+    scale: 0.8;
+  }
+}
+.catalog-image-picked > [data-mark='failed'] .catalog-image-picked-preview {
+  border-color: var(--color-error-solid);
+}
+.catalog-image-picked > [data-mark='failed'] .catalog-image-picked-mark {
+  color: var(--color-error-on-solid);
+  background: var(--color-error-solid);
+}
 .catalog-image-picked .ui-icon-button {
   position: absolute;
   top: var(--space-1);
@@ -477,6 +565,9 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .catalog-image-picked > li,
+  .catalog-image-picked-preview img,
+  .catalog-image-picked-mark,
+  .catalog-image-window .catalog-image-dialog > :not(.is-leaving, .catalog-image-picked),
   .catalog-image-tile,
   .catalog-image-send {
     transition: none;

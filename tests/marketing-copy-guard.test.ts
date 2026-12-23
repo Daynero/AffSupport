@@ -159,7 +159,6 @@ const FREE_ALLOWED: ReadonlySet<string> = new Set([
   'catalogImagesLibraryDeleting',
   'catalogImagesOwnerAside',
   'catalogImagesRemoveHint',
-  'catalogImagesStorageMeter',
   'catalogImagesWaitingCapacity',
   'catalogVideoR2ErrorQuota',
   'errorDiskFull',

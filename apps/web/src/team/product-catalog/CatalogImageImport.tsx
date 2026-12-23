@@ -35,14 +35,16 @@ import {
   Pagination,
   Progress,
   Textarea,
+  Tooltip,
   type FileTriggerHandle
 } from '../../components/ui/index';
 import { useI18n, type TranslationKey } from '../../i18n';
+import { WindowEdge } from '../../lib/window-edge';
 import { FolderPicker, type FolderPickerClient } from '../catalog/FolderPicker';
 import { teamErrorMessageFor } from '../errors';
 import { SettingsSection } from '../workspace/SettingsSection';
 import { useCatalogFeedSpace } from './CatalogFeedAddress';
-import { PickedPictures } from './PickedPictures';
+import { PickedPictures, type PictureTile } from './PickedPictures';
 import { CATALOG_IMAGE_PROMPT, recordCatalogImagePrompt } from './catalogImagePrompt';
 import { useCatalogImageImport } from './useCatalogImageImport';
 import './catalog-image-import.css';
@@ -180,6 +182,26 @@ export function CatalogImageImport({
     (state.storage.usedBytes >= state.storage.limitBytes ||
       state.storage.totalImages >= state.storage.limitImages)
   );
+  const storageLine = state.storage && (
+    <>
+      <Tooltip label={t('catalogImagesOwnerLimit')} asChild>
+        <span className="catalog-image-storage-line" tabIndex={0}>
+          {storageUse}
+        </span>
+      </Tooltip>
+      <Progress
+        size="sm"
+        value={
+          state.storage.limitBytes > 0
+            ? (state.storage.usedBytes / state.storage.limitBytes) * 100
+            : 100
+        }
+        color={storageFull ? 'error' : 'secondary'}
+        label={t('catalogImagesStorageHeading')}
+        valueText={storageUse ?? undefined}
+      />
+    </>
+  );
   const [galleryQuery, setGalleryQuery] = useState('');
   const [galleryPage, setGalleryPage] = useState(1);
   const [libraryQuery, setLibraryQuery] = useState('');
@@ -211,6 +233,7 @@ export function CatalogImageImport({
   );
   const selectable = (entry: CatalogImageLibraryEntry) =>
     entry.publicationState === 'ready' && !state.pendingRevocations.has(entry.publicationId);
+  const foundIds = libraryFound.filter(selectable).map(entry => entry.id);
   const toggleSelected = (id: string, checked: boolean) =>
     setSelected(previous => {
       const next = new Set(previous);
@@ -307,6 +330,46 @@ export function CatalogImageImport({
       : statusJob.entries;
   const statusDetailsOpen =
     fileDetailsOpen ?? Boolean(statusJob && statusJob.counts.failed + statusJob.counts.expired > 0);
+  /** The files of this very import, still at hand: its window then shows them, not their names. */
+  const sentFiles =
+    state.sent && (statusJob ? state.sent.jobId === statusJob.id : !state.inputDelivery.jobId)
+      ? state.sent.files
+      : [];
+  const sentTile = ({ key, file }: { key: string; file: File }): PictureTile => {
+    const entries = statusJob?.entries ?? [];
+    const entry =
+      entries.find(item => item.clientFileKey === key) ??
+      entries.find(item => item.displayName === file.name && item.declaredSize === file.size);
+    const bytes = state.sentBytes.get(key) ?? 0;
+    const mark: PictureTile['mark'] =
+      entry?.errorCode || entry?.state === 'failed' || entry?.state === 'expired'
+        ? 'failed'
+        : statusJob?.state === 'completed' || entry?.state === 'ready' || entry?.state === 'reused'
+          ? 'ready'
+          : jobDone || !statusJob
+            ? 'waiting'
+            : bytes >= file.size || (entry && entry.state !== 'waiting_source')
+              ? 'checking'
+              : bytes > 0
+                ? 'sending'
+                : 'waiting';
+    return {
+      key,
+      file,
+      mark,
+      sent: (bytes / file.size) * 100,
+      says: entry && t(stageKeys[entry.state])
+    };
+  };
+  /** What did not fit, each reason said once with the files it is about. */
+  const refusals = new Map<string, string[]>();
+  for (const entry of statusJob?.entries ?? []) {
+    if (!entry.errorCode && entry.state !== 'expired' && entry.state !== 'failed') continue;
+    const reason = entry.errorCode
+      ? teamErrorMessageFor({ code: entry.errorCode }, t)
+      : t(stageKeys[entry.state]);
+    refusals.set(reason, [...(refusals.get(reason) ?? []), entry.displayName]);
+  }
   const startUpload = (sources?: () => Promise<readonly string[]>) => {
     setFileDetailsOpen(null);
     setSkipped(null);
@@ -390,7 +453,7 @@ export function CatalogImageImport({
             {t('catalogImagesBackToUpload')}
           </Button>
         )}
-        <Button type="button" variant="secondary" onClick={() => void copyPrompt()}>
+        <Button type="button" variant="primary" onClick={() => void copyPrompt()}>
           <Copy size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
           {t('catalogImagesCopyPrompt')}
         </Button>
@@ -462,25 +525,7 @@ export function CatalogImageImport({
             {(state.storage || state.storageError === null) && (
               <div className="catalog-image-storage">
                 {state.storage ? (
-                  <>
-                    <div className="catalog-image-storage-line">
-                      <span>{storageUse}</span>
-                      <HelpTip label={t('catalogImagesStorageHeading')}>
-                        {t('catalogImagesOwnerLimit')}
-                      </HelpTip>
-                    </div>
-                    <Progress
-                      size="sm"
-                      value={
-                        state.storage.limitBytes > 0
-                          ? (state.storage.usedBytes / state.storage.limitBytes) * 100
-                          : 100
-                      }
-                      color={storageFull ? 'error' : 'secondary'}
-                      label={t('catalogImagesStorageHeading')}
-                      valueText={storageUse ?? undefined}
-                    />
-                  </>
+                  <>{storageLine}</>
                 ) : (
                   <p role="status">{t('catalogImagesStorageLoading')}</p>
                 )}
@@ -865,22 +910,227 @@ export function CatalogImageImport({
                     {t('catalogImagesSelectedFolder', { name: state.folder.name })}
                   </p>
                 )}
-                <PickedPictures
-                  files={state.files}
-                  shown={shownFiles}
-                  busy={state.busy}
-                  page={windowBody}
-                  onRemove={state.removeFile}
-                />
-                {shownFiles < state.files.length && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => setShownFiles(count => count + PICKED_PAGE)}
-                  >
-                    {t('catalogImagesShowMore')}
-                  </Button>
+              </>
+            )}
+            {surface === 'status' && (
+              <>
+                <div className="catalog-image-progress-summary" role="status" aria-live="polite">
+                  <strong>
+                    {t(
+                      preparing
+                        ? 'catalogImagesStageCollecting'
+                        : transferring
+                          ? 'catalogImagesUploadingFiles'
+                          : statusJob
+                            ? stageKeys[statusJob.state]
+                            : 'catalogImagesNeedsAttention'
+                    )}
+                  </strong>
+                  {statusJob && <p className="catalog-image-progress-count">{readyLabel}</p>}
+                  {(preparing || statusJob) && (
+                    <Progress
+                      label={t(
+                        preparing
+                          ? 'catalogImagesStageCollecting'
+                          : transferring
+                            ? 'catalogImagesUploadingFiles'
+                            : 'catalogImagesStageReady'
+                      )}
+                      valueText={preparing || !statusJob || transferring ? undefined : readyLabel}
+                      value={
+                        preparing
+                          ? undefined
+                          : transferring
+                            ? state.totalBytes > 0
+                              ? (state.uploadedBytes / state.totalBytes) * 100
+                              : undefined
+                            : statusJob && statusJob.counts.total > 0
+                              ? (ready / statusJob.counts.total) * 100
+                              : undefined
+                      }
+                      color={jobDone && statusJob?.state === 'completed' ? 'success' : 'primary'}
+                    />
+                  )}
+                  {transferring && (
+                    <>
+                      <p>
+                        {t('catalogImagesTransferSize', {
+                          loaded: sizeLabel(state.uploadedBytes),
+                          total: sizeLabel(state.totalBytes)
+                        })}
+                      </p>
+                      <p className="field-hint">{t('catalogImagesKeepOpen')}</p>
+                    </>
+                  )}
+                  {state.waitingUploads > 0 && <p>{t('catalogImagesWaitingCapacity')}</p>}
+                  {inputDelivered && !jobDone && (
+                    <p className="field-hint">{t('catalogImagesBackgroundProcessing')}</p>
+                  )}
+                  {statusJob && statusJob.counts.failed + statusJob.counts.expired > 0 && (
+                    <p>
+                      {t('catalogImagesUnfinishedCount', {
+                        count: statusJob.counts.failed + statusJob.counts.expired
+                      })}
+                    </p>
+                  )}
+                </div>
+                {state.error !== null && (
+                  <div className="catalog-image-confirm-warning" role="alert">
+                    <p>{teamErrorMessageFor(state.error, t)}</p>
+                    <Button
+                      variant="secondary"
+                      loading={state.refreshing}
+                      disabled={state.loading || state.refreshing || state.busy}
+                      onClick={() => void checkStatus()}
+                    >
+                      {t('catalogImagesReconcile')}
+                    </Button>
+                  </div>
                 )}
+                {statusJob && (
+                  <section aria-label={t('catalogImagesImportStatus')}>
+                    {statusJob.errorCode && (
+                      <p role="alert" className="team-inline-error">
+                        {teamErrorMessageFor({ code: statusJob.errorCode }, t)}
+                      </p>
+                    )}
+                    {statusJob.hasMoreSources && enabled && jobDone && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={state.busy}
+                        onClick={() => void state.continueImport()}
+                      >
+                        {t('catalogImagesContinueImport')}
+                      </Button>
+                    )}
+                    {statusJob.sourceKind === 'local' &&
+                      !state.busy &&
+                      !inputDelivered &&
+                      !jobDone &&
+                      statusJob.entries.some(entry => entry.state === 'waiting_source') && (
+                        <>
+                          <p className="team-inline-note">{t('catalogImagesReselect')}</p>
+                          <Button color="neutral" onClick={() => setSurface('upload')}>
+                            {t('catalogImagesContinueUpload')}
+                          </Button>
+                        </>
+                      )}
+                    {sentFiles.length > 0 ? (
+                      <>
+                        {refusals.size > 0 && (
+                          <ul
+                            className="catalog-image-job-list"
+                            aria-label={t('catalogImagesFileDetails')}
+                          >
+                            {[...refusals].map(([reason, names]) => (
+                              <li key={reason}>
+                                <span className="catalog-image-job-name">{names.join(', ')}</span>
+                                <p role="alert" className="team-inline-error">
+                                  {reason}
+                                </p>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {statusJob.hasMore && statusJob.counts.failed > 0 && (
+                          <Button
+                            type="button"
+                            variant="link"
+                            onClick={() => void state.moreEntries()}
+                          >
+                            {t('catalogImagesShowMore')}
+                          </Button>
+                        )}
+                      </>
+                    ) : (
+                      <Accordion
+                        openIds={new Set(statusDetailsOpen ? ['files'] : [])}
+                        onToggle={() => setFileDetailsOpen(!statusDetailsOpen)}
+                        items={[
+                          {
+                            id: 'files',
+                            title: t('catalogImagesFileDetails'),
+                            content: (
+                              <>
+                                {countsLine && <p>{countsLine}</p>}
+                                <ul className="catalog-image-job-list">
+                                  {detailEntries.slice(0, shownEntries).map(entry => (
+                                    <li key={entry.id}>
+                                      <span className="catalog-image-job-name">
+                                        {entry.displayName}
+                                      </span>
+                                      {!entry.errorCode && (
+                                        <small>
+                                          {t(stageKeys[entry.state])} ·{' '}
+                                          {entry.classification.mode === 'matched'
+                                            ? `${entry.classification.garment} / ${entry.classification.color}`
+                                            : t('catalogImagesRandomMode')}
+                                        </small>
+                                      )}
+                                      {entry.errorCode && (
+                                        <p role="alert" className="team-inline-error">
+                                          {teamErrorMessageFor({ code: entry.errorCode }, t)}
+                                        </p>
+                                      )}
+                                    </li>
+                                  ))}
+                                </ul>
+                                {shownEntries < statusJob.entries.length && (
+                                  <Button
+                                    type="button"
+                                    variant="link"
+                                    onClick={() => setShownEntries(count => count + 50)}
+                                  >
+                                    {t('catalogImagesShowMore')}
+                                  </Button>
+                                )}
+                                {statusJob.hasMore && (
+                                  <Button
+                                    type="button"
+                                    variant="link"
+                                    onClick={() => void state.moreEntries()}
+                                  >
+                                    {t('catalogImagesShowMore')}
+                                  </Button>
+                                )}
+                              </>
+                            )
+                          }
+                        ]}
+                      />
+                    )}
+                  </section>
+                )}
+              </>
+            )}
+            {(surface === 'upload' || (surface === 'status' && sentFiles.length > 0)) && (
+              <PickedPictures
+                tiles={surface === 'upload' ? state.files : sentFiles.map(sentTile)}
+                shown={shownFiles}
+                scene={surface}
+                label={
+                  surface === 'upload'
+                    ? t('catalogImagesQueued', { count: state.files.length })
+                    : t('catalogImagesImportStatus')
+                }
+                busy={state.busy}
+                page={windowBody}
+                onRemove={surface === 'upload' ? state.removeFile : undefined}
+              />
+            )}
+            {(surface === 'upload' || surface === 'status') &&
+              shownFiles < (surface === 'upload' ? state.files : sentFiles).length && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setShownFiles(count => count + PICKED_PAGE)}
+                >
+                  {t('catalogImagesShowMore')}
+                </Button>
+              )}
+            {surface === 'upload' && (
+              <>
                 {state.waitingUploads > 0 && (
                   <p role="status">{t('catalogImagesWaitingCapacity')}</p>
                 )}
@@ -901,7 +1151,7 @@ export function CatalogImageImport({
             )}
             {surface === 'help' && (
               <div className="catalog-image-help prose">
-                {state.inventory && (
+                {Boolean(state.inventory?.total) && state.inventory && (
                   <p>
                     {t('catalogImagesInventory', {
                       matched: state.inventory.total - state.inventory.unclassified,
@@ -941,16 +1191,12 @@ export function CatalogImageImport({
                   >
                     {state.storage ? (
                       <>
-                        <p className="catalog-image-manager-capacity" role="status">
-                          {t('catalogImagesStorageMeter', {
-                            used: sizeLabel(state.storage.usedBytes),
-                            free: sizeLabel(state.storage.availableBytes),
-                            limit: sizeLabel(state.storage.limitBytes)
-                          })}
-                        </p>
+                        {storageLine}
                         <p className="field-hint">
-                          {state.storage.totalImages}/{state.storage.limitImages} ·{' '}
-                          {t('catalogImagesOwnerLimit')}
+                          {t('catalogImagesStorageCount', {
+                            count: state.storage.totalImages,
+                            limit: state.storage.limitImages
+                          })}
                         </p>
                         {(state.storage.reservedBytes > 0 ||
                           state.storage.pendingDeletionBytes > 0 ||
@@ -1048,62 +1294,28 @@ export function CatalogImageImport({
                         </div>
                         <div className="catalog-image-select-toolbar">
                           <Checkbox
-                            label={t('catalogImagesSelectShown', {
-                              count: libraryShown.filter(selectable).length
-                            })}
-                            checked={
-                              libraryShown.filter(selectable).length > 0 &&
-                              libraryShown.filter(selectable).every(entry => selected.has(entry.id))
+                            label={t('catalogImagesSelectFound', { count: foundIds.length })}
+                            checked={foundIds.length > 0 && foundIds.every(id => selected.has(id))}
+                            indeterminate={
+                              foundIds.some(id => selected.has(id)) &&
+                              !foundIds.every(id => selected.has(id))
                             }
                             disabled={
                               state.busy ||
+                              state.libraryLoading ||
                               state.libraryError !== null ||
-                              libraryShown.filter(selectable).length === 0
+                              foundIds.length === 0
                             }
                             onChange={checked =>
                               setSelected(previous => {
                                 const next = new Set(previous);
-                                for (const entry of libraryShown.filter(selectable)) {
-                                  if (checked) next.add(entry.id);
-                                  else next.delete(entry.id);
-                                }
+                                for (const id of foundIds)
+                                  if (checked) next.add(id);
+                                  else next.delete(id);
                                 return next;
                               })
                             }
                           />
-                          {!state.library.hasMore &&
-                            state.library.items.length === state.library.total &&
-                            !state.libraryLoading &&
-                            state.libraryError === null &&
-                            libraryFound.filter(selectable).length >
-                              libraryShown.filter(selectable).length && (
-                              <Button
-                                variant="link"
-                                disabled={state.busy}
-                                onClick={() =>
-                                  setSelected(
-                                    previous =>
-                                      new Set([
-                                        ...previous,
-                                        ...libraryFound.filter(selectable).map(entry => entry.id)
-                                      ])
-                                  )
-                                }
-                              >
-                                {t('catalogImagesSelectAllMatches', {
-                                  count: libraryFound.filter(selectable).length
-                                })}
-                              </Button>
-                            )}
-                          {selected.size > 0 && (
-                            <Button
-                              variant="link"
-                              disabled={state.busy}
-                              onClick={() => setSelected(new Set())}
-                            >
-                              {t('catalogImagesClearSelection')}
-                            </Button>
-                          )}
                         </div>
                         {selectedEntries.length > 0 && (
                           <div
@@ -1206,11 +1418,11 @@ export function CatalogImageImport({
                                   </span>
                                 )}
                                 <div className="catalog-image-library-info">
-                                  <span className="catalog-image-library-name">
-                                    {entry.classification.mode === 'matched'
-                                      ? `${entry.classification.garment} / ${entry.classification.color}`
-                                      : t('catalogImagesRandomMode')}
-                                  </span>
+                                  {entry.classification.mode === 'matched' && (
+                                    <span className="catalog-image-library-name">
+                                      {imageLabel(entry)}
+                                    </span>
+                                  )}
                                   <div className="catalog-image-library-meta">
                                     <small>{sizeLabel(entry.sizeBytes)}</small>
                                     <small>
@@ -1326,169 +1538,7 @@ export function CatalogImageImport({
                 )}
               </>
             )}
-            {surface === 'status' && (
-              <>
-                <div className="catalog-image-progress-summary" role="status" aria-live="polite">
-                  <strong>
-                    {t(
-                      preparing
-                        ? 'catalogImagesStageCollecting'
-                        : transferring
-                          ? 'catalogImagesUploadingFiles'
-                          : statusJob
-                            ? stageKeys[statusJob.state]
-                            : 'catalogImagesNeedsAttention'
-                    )}
-                  </strong>
-                  {statusJob && <p className="catalog-image-progress-count">{readyLabel}</p>}
-                  {(preparing || statusJob) && (
-                    <Progress
-                      label={t(
-                        preparing
-                          ? 'catalogImagesStageCollecting'
-                          : transferring
-                            ? 'catalogImagesUploadingFiles'
-                            : 'catalogImagesStageReady'
-                      )}
-                      valueText={preparing || !statusJob || transferring ? undefined : readyLabel}
-                      value={
-                        preparing
-                          ? undefined
-                          : transferring
-                            ? state.totalBytes > 0
-                              ? (state.uploadedBytes / state.totalBytes) * 100
-                              : undefined
-                            : statusJob && statusJob.counts.total > 0
-                              ? (ready / statusJob.counts.total) * 100
-                              : undefined
-                      }
-                      color={jobDone && statusJob?.state === 'completed' ? 'success' : 'primary'}
-                    />
-                  )}
-                  {transferring && (
-                    <>
-                      <p>
-                        {t('catalogImagesTransferSize', {
-                          loaded: sizeLabel(state.uploadedBytes),
-                          total: sizeLabel(state.totalBytes)
-                        })}
-                      </p>
-                      <p className="field-hint">{t('catalogImagesKeepOpen')}</p>
-                    </>
-                  )}
-                  {state.waitingUploads > 0 && <p>{t('catalogImagesWaitingCapacity')}</p>}
-                  {inputDelivered && !jobDone && (
-                    <p className="field-hint">{t('catalogImagesBackgroundProcessing')}</p>
-                  )}
-                  {statusJob && statusJob.counts.failed + statusJob.counts.expired > 0 && (
-                    <p>
-                      {t('catalogImagesUnfinishedCount', {
-                        count: statusJob.counts.failed + statusJob.counts.expired
-                      })}
-                    </p>
-                  )}
-                </div>
-                {state.error !== null && (
-                  <div className="catalog-image-confirm-warning" role="alert">
-                    <p>{teamErrorMessageFor(state.error, t)}</p>
-                    <Button
-                      variant="secondary"
-                      loading={state.refreshing}
-                      disabled={state.loading || state.refreshing || state.busy}
-                      onClick={() => void checkStatus()}
-                    >
-                      {t('catalogImagesReconcile')}
-                    </Button>
-                  </div>
-                )}
-                {statusJob && (
-                  <section aria-label={t('catalogImagesImportStatus')}>
-                    {statusJob.errorCode && (
-                      <p role="alert" className="team-inline-error">
-                        {teamErrorMessageFor({ code: statusJob.errorCode }, t)}
-                      </p>
-                    )}
-                    {statusJob.hasMoreSources && enabled && jobDone && (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={state.busy}
-                        onClick={() => void state.continueImport()}
-                      >
-                        {t('catalogImagesContinueImport')}
-                      </Button>
-                    )}
-                    {statusJob.sourceKind === 'local' &&
-                      !state.busy &&
-                      !inputDelivered &&
-                      !jobDone &&
-                      statusJob.entries.some(entry => entry.state === 'waiting_source') && (
-                        <>
-                          <p className="team-inline-note">{t('catalogImagesReselect')}</p>
-                          <Button color="neutral" onClick={() => setSurface('upload')}>
-                            {t('catalogImagesContinueUpload')}
-                          </Button>
-                        </>
-                      )}
-                    <Accordion
-                      openIds={new Set(statusDetailsOpen ? ['files'] : [])}
-                      onToggle={() => setFileDetailsOpen(!statusDetailsOpen)}
-                      items={[
-                        {
-                          id: 'files',
-                          title: t('catalogImagesFileDetails'),
-                          content: (
-                            <>
-                              {countsLine && <p>{countsLine}</p>}
-                              <ul className="catalog-image-job-list">
-                                {detailEntries.slice(0, shownEntries).map(entry => (
-                                  <li key={entry.id}>
-                                    <span className="catalog-image-job-name">
-                                      {entry.displayName}
-                                    </span>
-                                    {!entry.errorCode && (
-                                      <small>
-                                        {t(stageKeys[entry.state])} ·{' '}
-                                        {entry.classification.mode === 'matched'
-                                          ? `${entry.classification.garment} / ${entry.classification.color}`
-                                          : t('catalogImagesRandomMode')}
-                                      </small>
-                                    )}
-                                    {entry.errorCode && (
-                                      <p role="alert" className="team-inline-error">
-                                        {teamErrorMessageFor({ code: entry.errorCode }, t)}
-                                      </p>
-                                    )}
-                                  </li>
-                                ))}
-                              </ul>
-                              {shownEntries < statusJob.entries.length && (
-                                <Button
-                                  type="button"
-                                  variant="link"
-                                  onClick={() => setShownEntries(count => count + 50)}
-                                >
-                                  {t('catalogImagesShowMore')}
-                                </Button>
-                              )}
-                              {statusJob.hasMore && (
-                                <Button
-                                  type="button"
-                                  variant="link"
-                                  onClick={() => void state.moreEntries()}
-                                >
-                                  {t('catalogImagesShowMore')}
-                                </Button>
-                              )}
-                            </>
-                          )
-                        }
-                      ]}
-                    />
-                  </section>
-                )}
-              </>
-            )}
+            <WindowEdge within={windowBody} />
           </div>
         </Modal>
       )}
@@ -1668,42 +1718,42 @@ function GalleryPicture({
           referrerPolicy="no-referrer"
         />
       </a>
-      <div className="catalog-image-caption">
-        <span>{label}</span>
-        {canManage && (
-          <span ref={anchor}>
-            <IconButton
-              title=""
-              label={`${t('catalogImagesActions')}: ${label}`}
-              variant="ghost"
-              disabled={busy}
-              onClick={() => setOpen(true)}
-            >
-              <MoreHorizontal />
-            </IconButton>
-            <DropdownMenu
-              open={open}
-              onClose={() => setOpen(false)}
-              anchor={anchor}
-              label={label}
-              items={[
-                {
-                  id: 'remove',
-                  label: t('catalogImagesRemovePicture'),
-                  disabled: busy,
-                  onSelect: onRemove
-                },
-                {
-                  id: 'revoke',
-                  label: t('catalogImagesRevokePicture'),
-                  disabled: busy,
-                  onSelect: onRevoke
-                }
-              ]}
-            />
-          </span>
-        )}
-      </div>
+      {entry.classification.mode === 'matched' && (
+        <span className="catalog-image-caption">{label}</span>
+      )}
+      {canManage && (
+        <span ref={anchor} className="catalog-image-tile-menu">
+          <IconButton
+            title=""
+            label={`${t('catalogImagesActions')}: ${label}`}
+            variant="ghost"
+            disabled={busy}
+            onClick={() => setOpen(true)}
+          >
+            <MoreHorizontal />
+          </IconButton>
+          <DropdownMenu
+            open={open}
+            onClose={() => setOpen(false)}
+            anchor={anchor}
+            label={label}
+            items={[
+              {
+                id: 'remove',
+                label: t('catalogImagesRemovePicture'),
+                disabled: busy,
+                onSelect: onRemove
+              },
+              {
+                id: 'revoke',
+                label: t('catalogImagesRevokePicture'),
+                disabled: busy,
+                onSelect: onRevoke
+              }
+            ]}
+          />
+        </span>
+      )}
     </li>
   );
 }

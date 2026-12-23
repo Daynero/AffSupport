@@ -260,7 +260,7 @@ export const uk: Record<keyof typeof en, string> = {
 
   catalogImagesLibraryIncomplete:
     'Список зображень неповний. Оновіть стан перед вибором усіх зображень.',
-  catalogImagesStorageMeter: '{used} зайнято · {free} вільно · {limit} усього',
+  catalogImagesStorageCount: '{count} із {limit} зображень',
   catalogImagesOwnerLimit: 'Спільне сховище просторів власника.',
   catalogImagesManage: 'Керувати зображеннями',
   catalogImagesManageShort: 'Керувати',
@@ -272,9 +272,8 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesPrevious: 'Попередня сторінка',
   catalogImagesNext: 'Наступна сторінка',
   catalogImagesLoadMore: 'Завантажити ще зображення',
-  catalogImagesSelectShown: 'Вибрати показані ({count})',
+  catalogImagesSelectFound: 'Вибрати всі ({count})',
   catalogImagesSelectImage: 'Вибрати {name}',
-  catalogImagesClearSelection: 'Зняти вибір',
   catalogImagesSelected: 'Вибрано {count} · {size}',
   catalogImagesRemoveSelected: 'Прибрати вибрані з добірки',
   catalogImagesDeleteSelected: 'Видалити вибрані зображення ({count})',
@@ -290,7 +289,6 @@ export const uk: Record<keyof typeof en, string> = {
     'Зупинено на першому непідтвердженому результаті. Звірте поточний стан перед новим вибором.',
   catalogImagesLoadingLibrary: 'Завантажуємо зображення для пошуку… {loaded} із {total}',
   catalogImagesSearchComplete: 'Усі {count} зображень доступні для пошуку.',
-  catalogImagesSelectAllMatches: 'Вибрати всі знайдені ({count})',
   catalogImagesRemoveConfirm: 'Прибрати з добірки',
   catalogImagesDeleteConfirm: 'Видалити збережені зображення',
   catalogImagesCancelAction: 'Скасувати',
@@ -299,7 +297,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesQuickFormats: 'JPEG, PNG або WebP · від 500 × 500',
   catalogImagesAdd: 'Додати зображення',
   catalogImagesActions: 'Дії із зображеннями',
-  catalogImagesHelpTitle: 'Підготувати зображення',
+  catalogImagesHelpTitle: 'Отримати промпт для ШІ',
   catalogImagesGalleryEmpty: 'Зображень поки немає',
   catalogImagesGalleryEmptyWithDrive:
     'Тут з’являться зображення, завантажені в Soty. Каталоги й далі беруть картинки з джерел Google Drive вище.',
@@ -320,7 +318,7 @@ export const uk: Record<keyof typeof en, string> = {
     'Від 500 × 500; результат до 8 МБ. JPEG і WebP — до 4 мегапікселів, PNG — до 16. WebP до 8 МБ, інші джерела — до 50 МБ.',
   catalogImagesErrorDimensions:
     'Перевірте розмір: від 500 × 500, JPEG/WebP до 4 мегапікселів, PNG до 16. Якщо розмір підходить, кодування може бути надто складним — збережіть копію у PNG.',
-  catalogImagesStorageHeading: 'Сховище зображень',
+  catalogImagesStorageHeading: 'Сховище',
   catalogImagesStorageBreakdown:
     'В обробці: {processing}. Очікують очищення: {deleting}. Не в добірці: {retained}.',
   catalogImagesStorageSpaces: 'Цей простір: {team}. Інші простори власника: {other}.',
@@ -396,7 +394,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesOpenPrompt: 'Відкрити промпт',
   catalogImagesRefresh: 'Оновити стан',
   catalogImagesRecentImports: 'Останні завантаження',
-  catalogImagesImportStatus: 'Завантаження зображень',
+  catalogImagesImportStatus: 'Завантаження',
   catalogImagesCountReused: 'Використано готових копій: {count}',
   catalogImagesCountRandom: 'Випадковий вибір: {count}',
   catalogImagesCountExpired: 'Строк очікування минув: {count}',

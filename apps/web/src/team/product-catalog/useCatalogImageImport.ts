@@ -198,6 +198,12 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
   const [error, setError] = useState<unknown>(null);
   const [readError, setReadError] = useState<unknown>(null);
   const [uploadedBytes, setUploadedBytes] = useState(0);
+  /** The files last sent and the import they went to: the queue is emptied once they are there. */
+  const [sent, setSent] = useState<{
+    jobId: string | null;
+    files: readonly QueuedCatalogImage[];
+  } | null>(null);
+  const [sentBytes, setSentBytes] = useState<ReadonlyMap<string, number>>(new Map());
   const [waitingUploads, setWaitingUploads] = useState(0);
   const [inputDelivery, setInputDelivery] = useState<{
     phase: 'idle' | 'preparing' | 'uploading' | 'delivered' | 'attention';
@@ -342,6 +348,7 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
     setJob(null);
     setRevocationRequested(false);
     setFiles([]);
+    setSent(null);
     setFolder(null);
     setBusy(false);
     setWaitingUploads(0);
@@ -489,6 +496,8 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
     // 057: a folder of an R2 space is the space's own files, never Drive.
     const sourceKind =
       folder || loadDriveSources ? (isR2Space(teamId) ? 'space' : 'drive') : 'local';
+    setSent(sourceKind === 'local' ? { jobId: null, files } : null);
+    setSentBytes(new Map());
     imageInputSignal('operation_started', flowId, 'requested', sourceKind);
     let current: CatalogImageImportJob | null = null;
     try {
@@ -537,6 +546,7 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
         phase: sourceKind === 'local' ? 'uploading' : 'delivered',
         jobId: current.id
       });
+      if (sourceKind === 'local') setSent({ jobId: current.id, files });
       observedFlows.current.set(current.id, flowId);
       imageInputSignal(
         'operation_stage_completed',
@@ -577,13 +587,13 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
       }
       const entries = await allEntries(current);
       const work = entries.filter(entry => entry.state === 'waiting_source');
-      const fileFor = new Map<string, File>();
+      const fileFor = new Map<string, QueuedCatalogImage>();
       for (const entry of work) {
         const byKey = selectedFiles.find(item => item.key === entry.clientFileKey);
         const candidates = selectedFiles.filter(
           item => item.file.name === entry.displayName && item.file.size === entry.declaredSize
         );
-        const found = byKey?.file ?? (candidates.length === 1 ? candidates[0]?.file : undefined);
+        const found = byKey ?? (candidates.length === 1 ? candidates[0] : undefined);
         if (!found) throw new TeamApiError('IMAGE_LOCAL_SOURCE_REQUIRED', false);
         fileFor.set(entry.id, found);
       }
@@ -596,8 +606,8 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
           const entry = work[next++];
           if (!entry) return;
           try {
-            const file = fileFor.get(entry.id);
-            if (!file) throw new TeamApiError('IMAGE_LOCAL_SOURCE_REQUIRED', false);
+            const item = fileFor.get(entry.id);
+            if (!item) throw new TeamApiError('IMAGE_LOCAL_SOURCE_REQUIRED', false);
             const grantGeneration = entry.grantGeneration ?? 0;
             const grant = await requestCatalogImageGrant(
               client,
@@ -611,12 +621,13 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
               }
             );
             if (generation !== active.current || abort.signal.aborted) return;
-            await uploadCatalogImage(grant, file, {
+            await uploadCatalogImage(grant, item.file, {
               signal: abort.signal,
               onProgress: bytes => {
                 progress.set(entry.id, bytes);
-                if (generation === active.current)
-                  setUploadedBytes([...progress.values()].reduce((a, b) => a + b, 0));
+                if (generation !== active.current) return;
+                setUploadedBytes([...progress.values()].reduce((a, b) => a + b, 0));
+                setSentBytes(current => new Map(current).set(item.key, bytes));
               }
             });
             if (generation !== active.current || abort.signal.aborted) return;
@@ -981,6 +992,8 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
     error: error ?? readError,
     readError,
     uploadedBytes,
+    sent,
+    sentBytes,
     waitingUploads,
     inputDelivery,
     totalBytes: files.reduce((sum, item) => sum + item.file.size, 0),

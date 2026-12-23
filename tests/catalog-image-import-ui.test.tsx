@@ -325,8 +325,10 @@ it('opens live progress immediately and distinguishes transfer from server proce
   expect(within(progress).getByText('Uploading files')).toBeTruthy();
   expect(within(progress).getByText('Ready: 0 of 1')).toBeTruthy();
   expect(within(progress).getByText(/Keep Soty open/)).toBeTruthy();
-  expect(within(progress).queryByRole('list', { name: 'Queued: 1' })).toBeNull();
-  expect(within(progress).queryByRole('list')).toBeNull();
+  // The pictures stay on screen, each with its own progress; there is nothing to take out now.
+  const pictures = within(progress).getByRole('list', { name: 'Picture upload status' });
+  expect(within(pictures).getByText('IMG_2031.png')).toBeTruthy();
+  expect(within(pictures).queryByRole('button')).toBeNull();
   expect(within(progress).queryByRole('button', { name: 'Upload' })).toBeNull();
   expect(within(progress).queryByText(/Select them again/)).toBeNull();
   await act(async () => finishTransfer());
@@ -337,9 +339,8 @@ it('opens live progress immediately and distinguishes transfer from server proce
   ).toBe('0');
   expect(within(progress).queryByText(/Keep Soty open/)).toBeNull();
   expect(within(progress).queryByText(/Select them again/)).toBeNull();
-  fireEvent.click(within(progress).getByRole('button', { name: 'File details' }));
-  expect(within(progress).getByRole('list')).toBeTruthy();
-  expect(within(progress).getByText('IMG_2031.png')).toBeTruthy();
+  expect(pictures.querySelector('li')!.dataset.mark).toBe('checking');
+  expect(within(progress).queryByRole('button', { name: 'File details' })).toBeNull();
 });
 
 it('places reconciliation next to a lost transfer reply and retires it only after confirmed completion', async () => {
@@ -662,12 +663,13 @@ describe('catalog image import', () => {
     });
     mount(client);
     await openSurface('Picture storage');
-    expect(await screen.findByText('90 MB used · 10 MB free · 100 MB total')).toBeTruthy();
+    const storage = within(screen.getByRole('dialog', { name: 'Picture storage' }));
+    expect(await storage.findByText('90 MB of 100 MB used')).toBeTruthy();
     expect(
       screen.getByText(/Processing: 5 MB. Pending cleanup: 10 MB. Outside selection: 20 MB./u)
     ).toBeTruthy();
     expect(screen.getByText('This workspace: 60 MB. Other owned workspaces: 30 MB.')).toBeTruthy();
-    expect(screen.getByText(/120\/500 · Shared storage across the owner’s spaces\./u)).toBeTruthy();
+    expect(screen.getByText('120 of 500 images')).toBeTruthy();
   });
   it('does not present zero usage when the storage read failed, and keeps the usable pool', async () => {
     const client = fixture();
@@ -1414,7 +1416,7 @@ describe('catalog image import', () => {
     const client = fixture(false);
     mount(client);
     expect(await screen.findByText(/Image uploads are not enabled/)).toBeTruthy();
-    await openSurface('Prepare images');
+    await openSurface('Get an AI prompt');
     expect(screen.getByText(/ordinary pictures without special names/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Upload' })).toBeNull();
     expect(client.beginImport).not.toHaveBeenCalled();
@@ -1523,7 +1525,7 @@ function libraryPage(
   return { items, total, revision: 1, hasMore: nextCursor !== null, nextCursor };
 }
 
-it('manages 400 images with full search, explicit shown selection and cancellable deletion', async () => {
+it('manages 400 images with full search, selection of all found and cancellable deletion', async () => {
   const client = fixture();
   const entries = managementEntries(400);
   vi.mocked(client.readLibrary).mockImplementation(async (_team, cursor) => {
@@ -1541,7 +1543,7 @@ it('manages 400 images with full search, explicit shown selection and cancellabl
     totalImages: 400
   });
   mount(client);
-  // Said once: whose storage it is stands behind the «?» beside it.
+  // Said once: whose storage it is, the line itself says when pointed at.
   expect(await screen.findAllByText('400 KB of 100 MB used')).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: 'Manage images' }));
   await screen.findByText('All 400 images are available for search.');
@@ -1554,15 +1556,16 @@ it('manages 400 images with full search, explicit shown selection and cancellabl
     entries[399]!.publicUrl
   );
   fireEvent.change(search, { target: { value: '' } });
-  fireEvent.click(manager.getByRole('checkbox', { name: 'Select shown (24)' }));
-  expect(manager.getByText('24 selected · 24 KB')).toBeTruthy();
-  expect(manager.queryByText('400 selected · 400 KB')).toBeNull();
+  const all = () => manager.getByRole('checkbox', { name: 'Select all (400)' }) as HTMLInputElement;
+  fireEvent.click(all());
+  expect(manager.getByText('400 selected · 400 KB')).toBeTruthy();
+  expect(all().checked).toBe(true);
+  // One taken out: the rest stay chosen, on every page.
+  fireEvent.click(manager.getAllByRole('checkbox', { name: /^Select Random/ })[0]!);
+  expect(all().checked).toBe(false);
   fireEvent.click(manager.getByRole('button', { name: 'Next page' }));
-  expect(manager.getByText('24 selected · 24 KB')).toBeTruthy();
-  expect(
-    (manager.getByRole('checkbox', { name: 'Select shown (24)' }) as HTMLInputElement).checked
-  ).toBe(false);
-  fireEvent.click(manager.getByRole('button', { name: 'Delete selected images (24)' }));
+  expect(manager.getByText('399 selected · 399 KB')).toBeTruthy();
+  fireEvent.click(manager.getByRole('button', { name: 'Delete selected images (399)' }));
   const confirmation = within(screen.getByRole('dialog', { name: 'Delete selected images?' }));
   expect(confirmation.getByText('Images used by existing catalogs: 1')).toBeTruthy();
   expect(confirmation.getByText(/Space will be freed once deletion finishes/)).toBeTruthy();
@@ -1570,7 +1573,7 @@ it('manages 400 images with full search, explicit shown selection and cancellabl
   fireEvent.click(confirmation.getByRole('button', { name: 'Cancel' }));
   expect(client.revoke).not.toHaveBeenCalled();
   expect(client.remove).not.toHaveBeenCalled();
-  expect(manager.getByText('24 selected · 24 KB')).toBeTruthy();
+  expect(manager.getByText('399 selected · 399 KB')).toBeTruthy();
 });
 
 it('stops a sequential batch after an unconfirmed deletion and retains charged storage', async () => {
@@ -1598,7 +1601,7 @@ it('stops a sequential batch after an unconfirmed deletion and retains charged s
   fireEvent.click(screen.getByRole('button', { name: 'Manage images' }));
   await screen.findByText('All 3 images are available for search.');
   const manager = within(screen.getByRole('dialog', { name: 'Picture storage' }));
-  fireEvent.click(manager.getByRole('checkbox', { name: 'Select shown (3)' }));
+  fireEvent.click(manager.getByRole('checkbox', { name: 'Select all (3)' }));
   fireEvent.click(manager.getByRole('button', { name: 'Delete selected images (3)' }));
   const confirmation = within(screen.getByRole('dialog', { name: 'Delete selected images?' }));
   fireEvent.click(confirmation.getByRole('button', { name: 'Delete stored images' }));
@@ -1623,9 +1626,8 @@ it('stops a sequential batch after an unconfirmed deletion and retains charged s
   expect(manager.getByText(/Stopped at the first unconfirmed result/)).toBeTruthy();
   expect(client.revoke).not.toHaveBeenCalledWith(entries[2]!.publicationId, expect.anything());
   await waitFor(() => expect(client.readStorage).toHaveBeenCalledTimes(2));
-  expect(screen.getByText('3 KB of 100 MB used')).toBeTruthy();
-  expect(manager.getByText('3 KB used · 100 MB free · 100 MB total')).toBeTruthy();
-  expect(manager.getByText(/3\/500 · Shared storage across the owner’s spaces\./)).toBeTruthy();
+  expect(manager.getByText('3 KB of 100 MB used')).toBeTruthy();
+  expect(manager.getByText('3 of 500 images')).toBeTruthy();
   expect(client.remove).not.toHaveBeenCalled();
   const aggregate = track.mock.calls.filter(([, input]) =>
     String((input as Record<string, unknown>).action_identifier).startsWith('batch_')
@@ -1707,7 +1709,7 @@ it('delivers a visible diagnostic receipt for every accepted batch item after Re
   fireEvent.click(await screen.findByRole('button', { name: 'Manage images' }));
   await screen.findByText('All 3 images are available for search.');
   const manager = within(screen.getByRole('dialog', { name: 'Picture storage' }));
-  fireEvent.click(manager.getByRole('checkbox', { name: 'Select shown (3)' }));
+  fireEvent.click(manager.getByRole('checkbox', { name: 'Select all (3)' }));
   fireEvent.click(manager.getByRole('button', { name: 'Delete selected images (3)' }));
   fireEvent.click(
     within(screen.getByRole('dialog', { name: 'Delete selected images?' })).getByRole('button', {

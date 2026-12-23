@@ -266,7 +266,7 @@ export const en = {
 
   catalogImagesLibraryIncomplete:
     'The image list is incomplete. Refresh before selecting all images.',
-  catalogImagesStorageMeter: '{used} used · {free} free · {limit} total',
+  catalogImagesStorageCount: '{count} of {limit} images',
   catalogImagesOwnerLimit: 'Shared storage across the owner’s spaces.',
   catalogImagesManage: 'Manage images',
   catalogImagesManageShort: 'Manage',
@@ -278,9 +278,8 @@ export const en = {
   catalogImagesPrevious: 'Previous page',
   catalogImagesNext: 'Next page',
   catalogImagesLoadMore: 'Load more images',
-  catalogImagesSelectShown: 'Select shown ({count})',
+  catalogImagesSelectFound: 'Select all ({count})',
   catalogImagesSelectImage: 'Select {name}',
-  catalogImagesClearSelection: 'Clear selection',
   catalogImagesSelected: '{count} selected · {size}',
   catalogImagesRemoveSelected: 'Remove selected from selection',
   catalogImagesDeleteSelected: 'Delete selected images ({count})',
@@ -296,7 +295,6 @@ export const en = {
     'Stopped at the first unconfirmed result. Check the current state before selecting images again.',
   catalogImagesLoadingLibrary: 'Loading images for search… {loaded} of {total}',
   catalogImagesSearchComplete: 'All {count} images are available for search.',
-  catalogImagesSelectAllMatches: 'Select all matches ({count})',
   catalogImagesRemoveConfirm: 'Remove from selection',
   catalogImagesDeleteConfirm: 'Delete stored images',
   catalogImagesCancelAction: 'Cancel',
@@ -305,7 +303,7 @@ export const en = {
   catalogImagesQuickFormats: 'JPEG, PNG or WebP · at least 500 × 500',
   catalogImagesAdd: 'Add images',
   catalogImagesActions: 'Image actions',
-  catalogImagesHelpTitle: 'Prepare images',
+  catalogImagesHelpTitle: 'Get an AI prompt',
   catalogImagesGalleryEmpty: 'No images yet',
   catalogImagesGalleryEmptyWithDrive:
     'Images uploaded to Soty appear here. Catalogs keep using the pictures from the Google Drive sources above.',
