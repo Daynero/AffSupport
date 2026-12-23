@@ -1,6 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import { authorizeCaller } from '../_shared/auth.ts';
-import { billingProviders } from '../_shared/billing-provider.ts';
+import { billingProviders } from '../_shared/billing-providers.ts';
 import { corsHeadersForRequest } from '../_shared/cors.ts';
 import { TeamFunctionError } from '../_shared/errors.ts';
 import { readBoundedBody } from '../_shared/http-body.ts';

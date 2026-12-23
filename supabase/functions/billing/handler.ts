@@ -1,4 +1,9 @@
-import { UUID, type BillingProvider } from '../_shared/billing-provider.ts';
+import {
+  BillingCheckoutError,
+  fields as record,
+  UUID,
+  type BillingProvider
+} from '../_shared/billing-provider.ts';
 
 /**
  * A person starts a payment (099). The caller is already authenticated; the database names the
@@ -19,17 +24,14 @@ const KINDS = ['plan', 'adjust', 'cells'];
 const PERIODS = ['month', 'year'];
 const METHODS = ['card', 'crypto'];
 
-type Fields = Record<string, unknown>;
-const record = (value: unknown): Fields | null =>
-  value && typeof value === 'object' && !Array.isArray(value) ? (value as Fields) : null;
-
 function uuid(value: unknown): string {
   if (typeof value !== 'string' || !UUID.test(value)) throw new BillingInputError();
   return value.toLowerCase();
 }
-function optionalInteger(value: unknown): number | null {
+/** A count or a sum: whole, and never below zero. */
+function optionalCount(value: unknown): number | null {
   if (value == null) return null;
-  if (!Number.isInteger(value) || Math.abs(Number(value)) > 1_000_000)
+  if (!Number.isInteger(value) || Number(value) < 0 || Number(value) > 100_000_000)
     throw new BillingInputError();
   return Number(value);
 }
@@ -50,7 +52,7 @@ export async function startPayment(
   const plan = body.plan ?? null;
   if (plan !== null && (typeof plan !== 'string' || !/^[a-z0-9_-]{1,40}$/.test(plan)))
     throw new BillingInputError();
-  const expected = optionalInteger(body.expectedCents);
+  const expected = optionalCount(body.expectedCents);
   if (expected === null) throw new BillingInputError();
 
   const created = record(
@@ -61,10 +63,11 @@ export async function startPayment(
       p_team: body.teamId == null ? null : uuid(body.teamId),
       p_kind: choice(body.kind, KINDS),
       p_plan: plan,
-      p_people: optionalInteger(body.people),
-      p_storage_gb: optionalInteger(body.storageGb),
+      p_buyers: optionalCount(body.buyers),
+      p_helpers: optionalCount(body.helpers),
+      p_storage_gb: optionalCount(body.storageGb),
       p_period: body.period == null ? null : choice(body.period, PERIODS),
-      p_cells: optionalInteger(body.cells),
+      p_cells: optionalCount(body.cells),
       p_use_bonus: body.useBonus === true,
       p_method: choice(body.method, METHODS)
     })
@@ -91,15 +94,16 @@ export async function startPayment(
   try {
     checkout = await provider.openCheckout({
       invoiceId: invoice.id,
-      dueCents: Number(invoice.dueCents),
-      expiresAt: String(invoice.expiresAt)
+      kind: String(invoice.kind),
+      dueCents: Number(invoice.dueCents)
     });
   } catch (error) {
     // The invoice stays open: the same press again goes on from here.
     deps.log('BILLING_CHECKOUT_FAILED', {
       provider: provider.code,
       invoice: invoice.id,
-      error: error instanceof Error ? error.name : 'unknown'
+      // The adapter's own word, never the provider's text.
+      error: error instanceof BillingCheckoutError ? error.reason : 'UNKNOWN'
     });
     return { ok: false, code: 'PROVIDER_UNAVAILABLE' };
   }

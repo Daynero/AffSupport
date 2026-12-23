@@ -29,7 +29,11 @@ create table private.billing_providers (
 -- The stand-in used to test the core. The edge function refuses it outside beta as well.
 insert into private.billing_providers (code, kind, sandbox, enabled, min_cents) values
   ('sandbox', 'card', true, false, 100),
-  ('sandbox_crypto', 'crypto', true, false, 100);
+  ('sandbox_crypto', 'crypto', true, false, 100),
+  -- Real ones, closed. Paddle takes 70 cents at least; a coin's own least is about two dollars, and
+  -- a payment below it is lost, so crypto starts well above.
+  ('paddle', 'card', false, false, 100),
+  ('nowpayments', 'crypto', false, false, 1000);
 -- One provider at a time for each way to pay; both ways may be open together.
 create unique index billing_providers_kind_open_idx on private.billing_providers (kind) where enabled;
 

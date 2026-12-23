@@ -1,5 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
-import { billingProviders } from '../_shared/billing-provider.ts';
+import { billingProviders } from '../_shared/billing-providers.ts';
 import { handleBillingWebhook } from './handler.ts';
 
 /** 099 — called by the payment provider, never by a browser: no CORS headers here on purpose. */

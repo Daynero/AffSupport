@@ -28,6 +28,8 @@ export interface WebhookDeps {
 }
 
 const MAX_BODY = 128 * 1024;
+/** 503: the event may be genuine and cannot be read now, so the provider has to repeat it. */
+const REFUSED = { SIGNATURE: 401, BODY: 400, UNAVAILABLE: 503, NOT_CONFIGURED: 503 } as const;
 const answer = (status: number, body: Record<string, unknown>) =>
   Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 
@@ -50,7 +52,7 @@ export async function handleBillingWebhook(request: Request, deps: WebhookDeps):
     const reason = error instanceof BillingWebhookError ? error.reason : 'BODY';
     // No address, header or body: only that it happened.
     deps.log('BILLING_WEBHOOK_REFUSED', { provider: provider.code, reason });
-    return answer(reason === 'SIGNATURE' ? 401 : 400, { ok: false });
+    return answer(REFUSED[reason], { ok: false });
   }
   if (!event) return answer(200, { ok: true, outcome: 'ignored' });
 

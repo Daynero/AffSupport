@@ -412,6 +412,62 @@
       "note": "Beta only (099): signs the events of the stand-in payment provider, 32 characters or more. Ignored unless SOTY_ENVIRONMENT=beta; the stand-in also stays off until its row in private.billing_providers is enabled. Never set it in production."
     },
     {
+      "name": "BILLING_SANDBOX_URL",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "Beta only (099): the stand-in provider's page, scripts/billing-sandbox.mjs. Defaults to http://127.0.0.1:5199/."
+    },
+    {
+      "name": "PADDLE_ENVIRONMENT",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "099: `sandbox` is honoured in beta only, `live` everywhere but beta; anything else keeps the provider switched off."
+    },
+    {
+      "name": "PADDLE_API_KEY",
+      "surface": "functions",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "099: opens a card payment and reads a transaction when money goes back. Permissions: transaction read and write, adjustment read."
+    },
+    {
+      "name": "PADDLE_WEBHOOK_SECRET",
+      "surface": "functions",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "099: the secret of the notification destination <SUPABASE_URL>/functions/v1/billing-webhook/paddle."
+    },
+    {
+      "name": "NOWPAYMENTS_ENVIRONMENT",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "099: `sandbox` is honoured in beta only, `live` everywhere but beta; anything else keeps the provider switched off."
+    },
+    {
+      "name": "NOWPAYMENTS_API_KEY",
+      "surface": "functions",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "099: opens a crypto payment and reads the payment a second transfer follows."
+    },
+    {
+      "name": "NOWPAYMENTS_IPN_SECRET",
+      "surface": "functions",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "099: signs what NOWPayments tells of money, 16 characters or more."
+    },
+    {
       "name": "META_APP_ID",
       "surface": "functions",
       "required": [],

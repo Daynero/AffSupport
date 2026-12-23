@@ -234,9 +234,13 @@ npx supabase secrets set ANTHROPIC_API_KEY=sk-ant-... --project-ref YOUR_PROJECT
 
 Дві функції: `billing` (людина починає оплату) і `billing-webhook/<провайдер>` (провайдер каже про
 гроші; перевірка — підпис над сирим тілом). Обидві нічого не продають, доки в базі
-`private.billing_settings.enabled = false`. Справжнього провайдера ще немає; підставні `sandbox`
-(картка) і `sandbox_crypto` (крипта) працюють лише при `SOTY_ENVIRONMENT=beta` і `BILLING_SANDBOX_SECRET` від 32 знаків. Порядок увімкнення
-й перевірки — `specs/099-payments/quickstart.md`.
+`private.billing_settings.enabled = false`. Ту саму відповідь дає вебу `billing_open()` — і без входу,
+тому право на неї має `anon`; поки оплату закрито, вона каже лише `enabled: false`.
+
+Адаптери: `paddle` (картка) і `nowpayments` (крипта) — без ключів вимкнені; підставні `sandbox` і
+`sandbox_crypto` працюють лише при `SOTY_ENVIRONMENT=beta` і `BILLING_SANDBOX_SECRET` від 32 знаків.
+Хто з них продає — рядок у `private.billing_providers`. Міграції — `20270225100000`–`20270225300000`.
+Порядок увімкнення й перевірки — `specs/099-payments/quickstart.md`.
 
 ### Каталог-синк (рекурсивний аналіз Drive)
 
