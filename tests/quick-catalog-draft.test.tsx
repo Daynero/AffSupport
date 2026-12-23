@@ -2,6 +2,7 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { rememberSpaceBackend } from '../apps/web/src/api/space-storage';
 import { TeamApiError } from '../apps/web/src/api/team';
 
 /*
@@ -53,6 +54,7 @@ const { readQuickCatalogDraft, settleSentDraft, writeQuickCatalogDraft } =
   await import('../apps/web/src/team/launches/quickCatalogDraft');
 
 const TEAM = 'c0790000-0000-4000-8000-000000000001';
+const R2_TEAM = 'c0790000-0000-4000-8000-000000000057';
 const ACTOR = 'c0790000-0000-4000-8000-000000000002';
 const OTHER = 'c0790000-0000-4000-8000-000000000003';
 const storageKey = `soty.quick-catalogs.${TEAM}.${ACTOR}`;
@@ -102,6 +104,8 @@ beforeEach(() => {
   localStorage.setItem('language', 'en');
   for (const mock of Object.values(api)) mock.mockReset();
   api.read.mockResolvedValue(null);
+  api.cancel.mockResolvedValue(null);
+  rememberSpaceBackend(R2_TEAM, 'r2');
 });
 afterEach(() => {
   cleanup();
@@ -198,6 +202,46 @@ describe('the table of the quick launch', () => {
     expect(api.submit.mock.calls[1]!.slice(2, 4)).toEqual(api.submit.mock.calls[0]!.slice(2, 4));
     await waitFor(() => expect(readQuickCatalogDraft(TEAM, ACTOR).sent).toBeNull());
     expect(screen.queryByText('Sending again…')).toBeNull();
+  });
+
+  it('canceled, keeps the rows not made yet, though the window closes at once', async () => {
+    const two = (key: string) => {
+      const [first] = receipt(key).rows;
+      return {
+        ...receipt(key),
+        rows: [
+          { ...first!, state: 'ready' as const, catalogId: OTHER, name: 'One' },
+          { ...first!, ordinal: 2 }
+        ]
+      };
+    };
+    api.submit.mockImplementation(async (_team, _actor, key: string) => two(key));
+    api.read.mockImplementation(async (_team, key: string) => two(key));
+    const Window = () => {
+      const [shown, setShown] = React.useState(true);
+      return shown ? (
+        <QuickCatalogs
+          teamId={R2_TEAM}
+          actorId={ACTOR}
+          defaults={undefined}
+          canRename={false}
+          onClose={() => setShown(false)}
+        />
+      ) : null;
+    };
+    render(<Window />);
+    paste('https://one.example https://two.example');
+    for (const button of screen.getAllByRole('button', { name: 'pick creative' }))
+      fireEvent.click(button);
+    fireEvent.click(screen.getByRole('button', { name: 'Create 2 catalogs' }));
+    await waitFor(() => expect(readQuickCatalogDraft(R2_TEAM, ACTOR).sent).toBeNull());
+    // Under way it is no draft: the form opened again would make the same catalogs twice.
+    expect(readQuickCatalogDraft(R2_TEAM, ACTOR).rows).toEqual([]);
+    fireEvent.click(await screen.findByRole('button', { name: /^Cancel(?: all.*)?$/u }));
+    expect(links()).toEqual([]);
+    expect(readQuickCatalogDraft(R2_TEAM, ACTOR).rows.map(row => row.sourceLink)).toEqual([
+      'https://two.example'
+    ]);
   });
 
   it('a batch the server never got gives its table back after a reload', async () => {

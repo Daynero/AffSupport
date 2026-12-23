@@ -136,6 +136,12 @@ export function splitRowsByCreative(rows: readonly Row[]): Row[] {
 }
 
 const ROWS_MAX = 100;
+/**
+ * How often an open batch is read. Behind another tab it is read less, not never: its answer
+ * also tells this page which variations to make.
+ */
+const POLL_MS = 1_500;
+const HIDDEN_POLL_MS = 10_000;
 /** Typing settles this long before the draft is written. */
 const DRAFT_SETTLE_MS = 250;
 /** The pauses before a batch that did not get through is sent again. */
@@ -444,14 +450,16 @@ export function QuickCatalogs({
       return {
         rows: underWay.rows.map(row => keptRow(row, productCount)),
         parked: [...draft.rows, ...draft.parked],
-        sent: draft.sent
+        sent: draft.sent,
+        rowsSentAs: attempt
       };
     if (seed) {
       const first = blank(productCount);
       return {
         rows: [{ ...first, config: withSeedCreatives(first.config, seed.materials, seed.kind) }],
         parked: [...draft.rows, ...draft.parked],
-        sent: draft.sent
+        sent: draft.sent,
+        rowsSentAs: null
       };
     }
     // A table nobody finished is the form itself, even when the last window had it set aside.
@@ -461,7 +469,8 @@ export function QuickCatalogs({
         ? table.slice(0, ROWS_MAX).map(row => keptRow(row, productCount))
         : [blank(productCount)],
       parked: [...table.slice(ROWS_MAX), ...(draft.rows.length ? draft.parked : [])],
-      sent: draft.sent
+      sent: draft.sent,
+      rowsSentAs: null
     };
   });
   const [rows, setRows] = useState<Row[]>(opened.rows);
@@ -469,6 +478,11 @@ export function QuickCatalogs({
   const [parked, setParked] = useState<readonly QuickCatalogDraftRow[]>(opened.parked);
   /** The table of a batch the server has not confirmed yet. */
   const [sentDraft, setSentDraft] = useState<QuickCatalogDraft['sent']>(opened.sent);
+  /**
+   * The batch the form's rows went out with. While it is on screen they are its rows and no
+   * draft; canceling it makes them the table again, «New batch» leaves them behind.
+   */
+  const [rowsSentAs, setRowsSentAs] = useState<string | null>(opened.rowsSentAs);
   /**
    * 062 US3.3: at least one variation per video. A row of several videos gets that many
    * anyway, and the field showed 1 over it (beta 2026-12-02); it now shows what will be made.
@@ -550,7 +564,7 @@ export function QuickCatalogs({
     !rows[0]!.sourceLink.trim();
   const draft: QuickCatalogDraft = {
     rows:
-      untouched || (sentDraft && sentDraft.key === attempt) ? [] : rows.filter(filled).map(keepRow),
+      untouched || (rowsSentAs && rowsSentAs === attempt) ? [] : rows.filter(filled).map(keepRow),
     parked: [...parked],
     sent: sentDraft
   };
@@ -572,7 +586,7 @@ export function QuickCatalogs({
     }
     if (draftDue.current !== null) window.clearTimeout(draftDue.current);
     draftDue.current = window.setTimeout(keepDraft, DRAFT_SETTLE_MS);
-  }, [rows, parked, sentDraft, attempt]);
+  }, [rows, parked, sentDraft, rowsSentAs, attempt]);
   useEffect(() => {
     // The last keystroke before Esc, «Back» or a reload is inside the pause above.
     window.addEventListener('pagehide', keepDraft);
@@ -717,10 +731,7 @@ export function QuickCatalogs({
   /** The server holds the batch, by the send's own answer or by a read that came first. */
   const countConfirmed = (key: string, count: number) => {
     settleSentDraft(teamId, actorId, key);
-    if (!windowClosed.current && latestDraft.current.sent?.key === key) {
-      setSentDraft(null);
-      setRows([blank(productCount)]);
-    }
+    if (!windowClosed.current && latestDraft.current.sent?.key === key) setSentDraft(null);
     setUndelivered(0);
     if (sentFlow.current?.key !== key) return;
     const { flow } = sentFlow.current;
@@ -832,13 +843,21 @@ export function QuickCatalogs({
         }
       } finally {
         if (!disposed && currentAttempt.current === attempt)
-          timer = window.setTimeout(() => void observe(), 1500);
+          timer = window.setTimeout(
+            () => void observe(),
+            document.hidden ? HIDDEN_POLL_MS : POLL_MS
+          );
       }
     };
     void observe();
+    const seen = () => {
+      if (!document.hidden) setReadNudge(value => value + 1);
+    };
+    document.addEventListener('visibilitychange', seen);
     return () => {
       disposed = true;
       window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', seen);
     };
   }, [attempt, teamId, terminal, readNudge]);
 
@@ -924,6 +943,7 @@ export function QuickCatalogs({
       const sending = { key: frozen.current.key, rows: nonempty.map(keepRow) };
       // On disk before the request leaves: a tab closed in between still has the table.
       setSentDraft(sending);
+      setRowsSentAs(sending.key);
       writeQuickCatalogDraft(teamId, actorId, {
         rows: [],
         parked: [...parked],
@@ -1026,6 +1046,22 @@ export function QuickCatalogs({
     active.current = null;
     setBusy(false);
     setError(undefined);
+    // What was not made is the table again; a ready catalog or a row taken out is not made twice.
+    if (rowsSentAs && rowsSentAs === attempt) {
+      const left = rows.filter(filled).filter((_, index) => {
+        const row = receipt?.rows.find(item => item.ordinal === index + 1);
+        return !row || !['ready', 'canceled'].includes(rowState(row));
+      });
+      setRows(left.length ? left : [blank(productCount)]);
+      // Written now: «Cancel» closes the window before the form could follow.
+      if (draftDue.current !== null) window.clearTimeout(draftDue.current);
+      draftDue.current = null;
+      writeQuickCatalogDraft(teamId, actorId, {
+        rows: left.map(keepRow),
+        parked: [...parked],
+        sent: null
+      });
+    }
     discardAttempt();
   }
 
@@ -1092,8 +1128,9 @@ export function QuickCatalogs({
       localStorage.removeItem(storageKey);
     setCanceledRows(new Set());
     setUndelivered(0);
-    // Not confirmed: the table is the form's again.
+    // Refused, lost or canceled: the table is the form's again.
     setSentDraft(null);
+    setRowsSentAs(null);
     frozen.current = null;
     setMissing(false);
     setReceipt(null);
@@ -1103,9 +1140,10 @@ export function QuickCatalogs({
   /**
    * «Новий пакет»: a clean form. The finished batch's links and videos stayed in it, to be
    * removed by hand before the next one (1.8.2 QA); the settings stay, they are remembered.
-   * They left it when the server confirmed the batch; what is there now is a table not sent yet.
+   * Rows that did not go out with this batch are a table not sent yet, and stay.
    */
   function startNew() {
+    if (rowsSentAs && rowsSentAs === attempt) setRows([blank(productCount)]);
     discardAttempt();
     countNewForm();
     setChecked(false);
