@@ -8624,6 +8624,13 @@ body {
   background: var(--color-surface);
   box-shadow: var(--shadow-sm);
 }
+/* Joined or taken off while the task is open (AttachmentGridMotion). */
+.team-task-attachment[data-arrived] {
+  animation: ui-fade-in var(--motion-base) var(--ease-fade);
+}
+.team-task-attachment.is-leaving {
+  animation: ui-fade-out var(--motion-fast) var(--ease-fade) both;
+}
 .team-task-attachment.is-draft {
   border-style: dashed;
   border-color: color-mix(in oklab, var(--color-accent) 48%, var(--color-border));

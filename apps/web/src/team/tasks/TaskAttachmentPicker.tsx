@@ -46,6 +46,7 @@ import { formatSize } from '../../format';
 import { useI18n } from '../../i18n';
 import { useOptionalTeam } from '../TeamContext';
 import { MaterialTagChips } from '../labels/MaterialTagChips';
+import { AttachmentGridMotion } from './AttachmentGridMotion';
 
 export interface TaskAttachmentCandidate {
   id: string;
@@ -256,6 +257,7 @@ export function TaskAttachmentPicker({
   hideRestitchOutputs?: boolean;
 }) {
   const { t, language } = useI18n();
+  const addTile = useRef<HTMLButtonElement>(null);
   const details = (m: TeamMaterialSummary) => showVideoDetails && m.category === 'video';
   const displayName = (m: TeamMaterialSummary) => {
     const chars = Array.from(m.name);
@@ -542,6 +544,7 @@ export function TaskAttachmentPicker({
 
   return (
     <>
+      {!trigger && <AttachmentGridMotion ids={attachedMaterialIds} add={addTile} />}
       {trigger ? (
         trigger(() => {
           if (startTrail && startTrail.length > 0) setPath(startTrail);
@@ -549,6 +552,7 @@ export function TaskAttachmentPicker({
         })
       ) : (
         <Button
+          ref={addTile}
           // No drop handling: the only thing that ever produced this payload was
           // the browser's dead drag plumbing, so advertising a drop target here
           // promised something nothing could deliver.
