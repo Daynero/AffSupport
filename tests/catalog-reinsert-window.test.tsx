@@ -736,6 +736,30 @@ describe('one control for two players', () => {
     await waitFor(() => expect(before.playbackRate).toBe(1));
   });
 
+  it('waits for a player that says it plays and stands, instead of throwing the other one back', async () => {
+    compare();
+    const { before, after } = players();
+    await userEvent.click(screen.getByRole('button', { name: 'Play' }));
+    after.currentTime = 10;
+    before.currentTime = 10;
+    // «Before» runs, «After» has not begun: a real player did this for three seconds.
+    const running = setInterval(() => {
+      if (!before.paused) before.currentTime += 0.02;
+    }, 10);
+    try {
+      await waitFor(() => expect(before.paused).toBe(true));
+      const stoodAt = before.currentTime;
+      expect(stoodAt).toBeGreaterThan(10);
+      expect(stoodAt - 10).toBeLessThan(COMPARE_JUMP_SECONDS);
+      expect(after.paused).toBe(false);
+      // «After» begins: the two go on together.
+      after.currentTime = stoodAt;
+      await waitFor(() => expect(before.paused).toBe(false));
+    } finally {
+      clearInterval(running);
+    }
+  });
+
   it('the one left alone goes on at its own speed', async () => {
     const view = compare();
     const { before, after } = players();

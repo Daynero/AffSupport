@@ -34,6 +34,8 @@ export const COMPARE_RATE_MOST = 0.1;
 export const COMPARE_AHEAD_SECONDS = 1.5;
 /** …or after this long, if the players can go on at all: a browser may stop loading ahead. */
 export const COMPARE_HELD_MOST_MS = 4000;
+/** Started and on the same second for this long, a player has not begun yet, whatever it says. */
+export const COMPARE_STUCK_MS = 120;
 /** A shorter wait shows no spinner: it would only blink. */
 export const COMPARE_SPINNER_MS = 300;
 /** The timeline moves this often while playing; every frame of it re-drew the whole control. */
@@ -177,6 +179,17 @@ export function ReinsertCompare({
     let frame = 0;
     let shownAt = 0;
     let heldSince: number | null = null;
+    // Where each player was last seen moving. One can say it has data and still stand for seconds
+    // after `play`; the other ran ahead meanwhile and was thrown back, over and over.
+    const moved = new Map<HTMLVideoElement, { at: number; since: number }>();
+    const stuckFor = (video: HTMLVideoElement, now: number) => {
+      const last = moved.get(video);
+      if (video.paused || video.seeking || !last || last.at !== video.currentTime) {
+        moved.set(video, { at: video.currentTime, since: now });
+        return 0;
+      }
+      return now - last.since;
+    };
     const tick = () => {
       const now = performance.now();
       const { clock, follower } = pair();
@@ -196,11 +209,20 @@ export function ReinsertCompare({
           if (!clock.paused) clock.pause();
           if (!follower.paused) follower.pause();
         } else {
-          if (clock.paused && !clock.ended) void clock.play()?.catch(() => undefined);
+          const clockStuck = stuckFor(clock, now) >= COMPARE_STUCK_MS;
+          const followerFor = out ? 0 : stuckFor(follower, now);
+          const followerStuck =
+            followerFor >= COMPARE_STUCK_MS && followerFor < COMPARE_HELD_MOST_MS;
           if (out) {
+            if (clock.paused && !clock.ended) void clock.play()?.catch(() => undefined);
             setRate(clock, 1);
             if (!follower.paused) follower.pause();
+          } else if (clockStuck && !followerStuck) {
+            if (!follower.paused) follower.pause();
+          } else if (followerStuck && !clockStuck) {
+            if (!clock.paused) clock.pause();
           } else {
+            if (clock.paused && !clock.ended) void clock.play()?.catch(() => undefined);
             meet(clock, follower);
             if (follower.paused && !clock.paused) void follower.play()?.catch(() => undefined);
           }
