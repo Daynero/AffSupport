@@ -707,6 +707,7 @@ function StitchSettingsPanel({
               className="fit-mode-pictos"
               variant="pictos"
               label={t('stitcherOperation')}
+              hint={t('stitcherOperationHint')}
               value={operation}
               disabled={disabled}
               onChange={onOperation}
@@ -742,6 +743,7 @@ function StitchSettingsPanel({
                 className="fit-mode-pictos"
                 variant="pictos"
                 label={t('saveResults')}
+                hint={t('stitcherDestinationHint')}
                 value={settings.destination.kind}
                 disabled={disabled}
                 /* Choosing a folder opens the picker; the destination follows

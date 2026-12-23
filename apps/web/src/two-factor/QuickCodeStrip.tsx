@@ -158,8 +158,9 @@ export function QuickCodeStrip() {
       event.preventDefault();
       // The type is not always told before the drop; one that is told decides.
       setOver(
+        // A picture dragged from another page brings its address along, as text.
         Array.from(event.dataTransfer?.items ?? []).every(
-          item => item.type === '' || item.type.startsWith('image/')
+          item => item.kind === 'string' || item.type === '' || item.type.startsWith('image/')
         )
       );
     };

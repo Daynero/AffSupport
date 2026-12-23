@@ -175,6 +175,7 @@ export function SettingsPanel({
                 checked={settings.stripMetadata}
                 disabled={disabled}
                 onChange={next => updateSettings({ stripMetadata: next })}
+                hint={t('stripMetadataTooltip')}
                 label={<strong title={t('stripMetadataTooltip')}>{t('stripMetadata')}</strong>}
               />
             </div>
@@ -184,6 +185,7 @@ export function SettingsPanel({
                 checked={settings.imageEmbedding.enabled}
                 disabled={disabled}
                 onChange={next => updateSettings({ imageEmbedding: { enabled: next } })}
+                hint={t('embedImagesTooltip')}
                 label={<strong title={t('embedImagesTooltip')}>{t('embedImages')}</strong>}
               />
             </div>

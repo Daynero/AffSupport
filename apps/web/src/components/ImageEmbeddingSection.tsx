@@ -169,6 +169,7 @@ export function ImageEmbeddingSection({
             checked={settings.enabled}
             disabled={disabled}
             onChange={next => update({ enabled: next })}
+            hint={t('embedImagesTooltip')}
             label={<strong title={t('embedImagesTooltip')}>{t('embedImages')}</strong>}
           />
         </div>
@@ -185,6 +186,7 @@ export function ImageEmbeddingSection({
                     checked={settings.replaceExisting}
                     disabled={disabled}
                     onChange={next => update({ replaceExisting: next })}
+                    hint={t('replaceExistingImagesHint')}
                     label={
                       <strong title={t('replaceExistingImagesHint')}>
                         {t('replaceExistingImages')}
@@ -387,6 +389,7 @@ function ImageColumn({
           className="feature-switch slot-feature-switch"
           checked={slotEnabled}
           aria-label={title}
+          hint={description}
           onChange={onToggleSlot}
         />
         <h3 title={description}>{title}</h3>
@@ -930,6 +933,7 @@ export function EmbeddingFitField({
         className="fit-mode-pictos"
         variant="pictos"
         label={t('frameFit')}
+        hint={t('frameFitTooltip')}
         value={settings.fitMode}
         disabled={disabled}
         onChange={fitMode => update({ fitMode })}

@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { HintLayer } from '../apps/web/src/components/ui/HintLayer';
+import { RadioGroup, Switch } from '../apps/web/src/components/ui/Choice';
 import { HINT_DELAY_MS, HINT_WARM_MS } from '../apps/web/src/components/ui/Feedback';
 afterEach(cleanup);
 it('clears stationary background hints when a modal opens and blocks subsequent background hover', async () => {
@@ -231,4 +233,54 @@ it('stands under its element, moved in from a side only as far as its own width 
   fireEvent.mouseOver(edge!);
   expect((await screen.findByText('Edge')).style.left).toBe(`${window.innerWidth - 60 - 12}px`);
   wide.mockRestore();
+});
+
+it("shows a setting's hint to a keyboard, and hands it to a screen reader", async () => {
+  const user = userEvent.setup();
+  render(
+    <>
+      <HintLayer />
+      <Switch hint="Removes the camera data" label={<strong>Strip metadata</strong>} />
+      <RadioGroup
+        variant="pictos"
+        label="Fit"
+        hint="How a picture meets the frame"
+        value="cover"
+        onChange={() => {}}
+        options={[
+          { value: 'cover', label: 'Cover', short: 'Cover' },
+          { value: 'contain', label: 'Contain', short: 'Contain' }
+        ]}
+      />
+      <button>After</button>
+    </>
+  );
+  const bubble = () => document.querySelector('.ui-hint')?.textContent;
+  const control = screen.getByRole('switch', { name: 'Strip metadata' });
+  expect(control.getAttribute('aria-describedby')).toBeTruthy();
+  expect(document.getElementById(control.getAttribute('aria-describedby')!)?.textContent).toBe(
+    'Removes the camera data'
+  );
+  const group = screen.getByRole('radiogroup', { name: 'Fit' });
+  expect(document.getElementById(group.getAttribute('aria-describedby')!)?.textContent).toBe(
+    'How a picture meets the frame'
+  );
+
+  await user.tab();
+  expect(document.activeElement).toBe(control);
+  expect(bubble()).toBe('Removes the camera data');
+  await user.tab();
+  expect(bubble()).toBe('How a picture meets the frame');
+  await user.keyboard('{ArrowRight}');
+  expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Contain' }));
+  expect(bubble()).toBe('How a picture meets the frame');
+  // A focus that scrolls its control into view keeps the hint; Escape puts it away.
+  fireEvent.scroll(window);
+  expect(bubble()).toBe('How a picture meets the frame');
+  await user.keyboard('{Escape}');
+  expect(bubble()).toBeUndefined();
+  await user.tab({ shift: true });
+  expect(bubble()).toBe('Removes the camera data');
+  await user.tab({ shift: true });
+  expect(bubble()).toBeUndefined();
 });
