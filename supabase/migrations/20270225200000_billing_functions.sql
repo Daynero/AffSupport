@@ -352,8 +352,9 @@ $$;
 
 -- What of the plan is paid for and not used yet, by the money behind it: the invoices of the plan
 -- in their order, the seats and storage bought until its last day, then the payments an
--- administrator recorded, as far as they reach (a year for five months' money or more, else a month
--- each, one after another). Money that went back is not counted. Days of a code are in no row.
+-- administrator recorded, one after another. Such a payment names no term, so it reaches as many
+-- months as its money is worth and the plan still runs; five months' money or more on a longer term
+-- is a year. Money that went back is not counted. Days of a code are in no row.
 create function private.billing_unused(p_tariff uuid)
 returns table (
   invoice_id uuid, payment_id uuid, cents integer, days integer, of_term boolean,
@@ -371,6 +372,8 @@ declare
   days_left integer;
   covered date;
   span integer;
+  paid_months integer;
+  held_months integer;
   worth integer;
   src record;
 begin
@@ -415,8 +418,12 @@ begin
     where p.tariff_id = p_tariff and p.billing_payment_id is null and p.voided_at is null
     order by p.paid_on, p.created_at
   loop
-    span := case when month > 0 and src.amount >= month * 5 then 366 else 31 end;
-    covered := greatest(coalesce(covered, src.paid_on), src.paid_on) + span;
+    covered := greatest(coalesce(covered, src.paid_on), src.paid_on);
+    paid_months := case when month > 0 then greatest(1, round(src.amount::numeric / month)::integer) else 1 end;
+    held_months := greatest(1, ceil((tariff.ends_on - covered) / 31.0)::integer);
+    span := case when month > 0 and src.amount >= month * 5 and held_months > paid_months then 366
+                 else 31 * least(paid_months, held_months) end;
+    covered := covered + span;
     days := least(days_left, covered - greatest(covered - span, today));
     continue when days <= 0 or src.spent;
     days_left := days_left - days;
@@ -1467,6 +1474,45 @@ begin
 end;
 $$;
 
+-- Seats and storage paid for apart, after another purchase of the same plan was returned: whatever
+-- of their paid days is gone, or stands on a plan that cannot hold them, waits for a person
+-- (`PACK_CUT`), with the money of those days in the journal. `p_before` is their last days before
+-- the return.
+create function private.billing_packs_cut(p_tariff uuid, p_before jsonb)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  today date := private.kyiv_today();
+  plan public.tariff_plans%rowtype;
+  stopped boolean;
+  pack record;
+  days integer;
+begin
+  select t.revoked_at is not null into stopped from public.space_tariffs as t where t.id = p_tariff;
+  select p.* into plan from public.tariff_plans as p
+  join public.space_tariffs as t on t.plan_code = p.code where t.id = p_tariff;
+  for pack in
+    select i.*, (p_before ->> i.id::text)::date as before_to from private.billing_invoices as i
+    where i.tariff_id = p_tariff and p_before ? i.id::text
+    order by i.created_at
+  loop
+    days := pack.before_to - greatest(today, pack.period_from, case
+      when stopped or not private.billing_addons_allowed(plan.code)
+        or (pack.extra_seats > pack.helper_seats and not plan.extra_seats_allowed) then today
+      else pack.period_to end);
+    continue when days <= 0;
+    update private.billing_invoices as i
+       set attention = coalesce(i.attention, 'PACK_CUT'), updated_at = clock_timestamp()
+     where i.id = pack.id;
+    perform private.billing_log(pack.id, 'pack_cut', days || ' days', null, floor(
+      pack.amount_cents::numeric * days / greatest(1, pack.before_to - pack.period_from))::integer);
+  end loop;
+end;
+$$;
+
 -- Takes back what a paid invoice gave. Null when done, else why a person has to finish it.
 --
 -- A dearer plan that is returned gives its place to the terms it replaced, with the days they would
@@ -1491,6 +1537,7 @@ declare
   back_storage integer;
   back_ends_on date;
   added record;
+  packs jsonb;
   was_allowed boolean;
 begin
   select * into inv from private.billing_invoices as i where i.id = p_invoice;
@@ -1547,6 +1594,9 @@ begin
      where t.id = previous.id;
     update private.billing_invoices as i set period_to = least(i.period_to, greatest(i.period_from, today)) where i.id = inv.id;
   else
+    select jsonb_object_agg(i.id, i.period_to) into packs from private.billing_invoices as i
+    where i.tariff_id = previous.id and i.kind = 'adjust' and i.status = 'paid' and i.id <> inv.id
+      and i.period_to > today;
     perform set_config('soty.billing', 'on', true);
     back_ends_on := case when inv.starts = 'now' and inv.basis <> 'none' then split_part(inv.basis, '|', 5)::date end;
     if back_ends_on > today and inv.period_to > today
@@ -1611,6 +1661,7 @@ begin
                  and private.billing_nominal(o.id) > case when o.id = inv.id then inv.amount_cents else 0 end)
              then t.source else coalesce(inv.source_before, t.source) end
      where t.id = previous.id;
+    perform private.billing_packs_cut(previous.id, packs);
   end if;
   perform set_config('soty.billing', 'off', true);
   perform private.billing_switch_tariff(previous.id);
@@ -1705,8 +1756,8 @@ begin
       update private.billing_invoices as i
          set attention = case when received > due then 'PAID_TWICE'
                               when foreign_money then 'CURRENCY'
-                              -- Only a person closes this.
-                              when i.attention = 'CURRENCY' then i.attention end,
+                              -- Only a person closes these.
+                              when i.attention in ('CURRENCY', 'PACK_CUT') then i.attention end,
              updated_at = clock_timestamp()
        where i.id = inv.id;
       perform private.billing_fit_accruals(inv.id, true);

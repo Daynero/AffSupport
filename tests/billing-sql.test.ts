@@ -371,6 +371,53 @@ describe('packs', () => {
     expect(await tariffOf(team)).toMatchObject({ extra_seats: 0, extra_storage_gb: 0, live: true });
   });
 
+  it('asks a person when the return of the plan takes the paid days of a pack', async () => {
+    const { user, team, invoice } = await paidPlan('lead', 6900);
+    const choice = { team, kind: 'adjust', buyers: 4, storage: 50, period: null };
+    const { amountCents } = await create(user, { ...choice, cents: 1 });
+    const pack = (await create(user, { ...choice, cents: amountCents! })).invoice!.id;
+    expect(await event('paid', pack, { cents: amountCents! })).toBe('paid');
+    expect(await event('refunded', invoice)).toBe('refunded');
+    expect(await tariffOf(team)).toMatchObject({ live: false });
+    expect(await invoiceRow(pack)).toEqual({ status: 'paid', attention: 'PACK_CUT' });
+    expect(
+      await harness.root(
+        `select outcome, amount_cents from private.billing_journal where invoice_id = $1 and kind = 'pack_cut'`,
+        [pack]
+      )
+    ).toEqual([{ outcome: `${await monthDays()} days`, amount_cents: amountCents }]);
+    // Looking again does not answer for the person; the return of its money does.
+    await harness.root('select private.billing_settle($1)', [pack]);
+    expect((await invoiceRow(pack)).attention).toBe('PACK_CUT');
+    expect(await event('refunded', pack)).toBe('refunded');
+    expect(await invoiceRow(pack)).toEqual({ status: 'refunded', attention: null });
+  });
+
+  it('a pack under a renewed plan loses the returned month only', async () => {
+    const { user, team, invoice } = await paidPlan('lead', 6900);
+    const again = await create(user, { team, plan: 'lead', cents: 6900 });
+    expect(await event('paid', again.invoice!.id, { cents: 6900 })).toBe('paid');
+    const days = (await tariffOf(team))!.days;
+    const choice = { team, kind: 'adjust', storage: 50, period: null };
+    const { amountCents } = await create(user, { ...choice, cents: 1 });
+    const pack = (await create(user, { ...choice, cents: amountCents! })).invoice!.id;
+    expect(await event('paid', pack, { cents: amountCents! })).toBe('paid');
+    expect(await event('refunded', invoice)).toBe('refunded');
+    const left = (await tariffOf(team))!;
+    expect(left).toMatchObject({
+      live: true,
+      extra_storage_gb: 50,
+      days: days - (await monthDays())
+    });
+    expect((await invoiceRow(pack)).attention).toBe('PACK_CUT');
+    expect(
+      await harness.root(
+        `select amount_cents from private.billing_journal where invoice_id = $1 and kind = 'pack_cut'`,
+        [pack]
+      )
+    ).toEqual([{ amount_cents: Math.floor((amountCents! * (days - left.days)) / days) }]);
+  });
+
   it('gives cells once and takes them back', async () => {
     const { user, team } = await paidPlan();
     const pack = { team, kind: 'cells', cells: 500, period: null, cents: 500 };
@@ -1523,6 +1570,39 @@ describe('the terms change', () => {
       creditCents: 0,
       amountCents: 6900,
       lostDays: 40
+    });
+  });
+
+  it('money an administrator recorded reaches as many months as it is worth and the plan runs', async () => {
+    const recorded = async (dollars: number, days: number) => {
+      const user = await person();
+      const team = await space(user);
+      await harness.root(
+        `with t as (
+           insert into public.space_tariffs (owner_email, owner_id, team_id, plan_code, ends_on, source, claimed_at, bound_at)
+           select email, id, $2, 'solo', private.kyiv_today() + $4::integer, 'manual', now(), now()
+             from auth.users where id = $1 returning id)
+         insert into public.tariff_payments (tariff_id, payer_id, amount_usd, paid_on)
+         select id, $1, $3, private.kyiv_today() from t`,
+        [user, team, dollars, days]
+      );
+      return quote(user, team, 'lead');
+    };
+    // $20 a month. Three months at once, a year for ten months' money, half a year without a discount.
+    expect(await recorded(60, 92)).toMatchObject({ creditDays: 92, lostDays: 0 });
+    expect(await recorded(200, 365)).toMatchObject({ creditDays: 365, lostDays: 0 });
+    expect(await recorded(120, 184)).toMatchObject({
+      creditCents: 6900,
+      creditDays: 184,
+      lostDays: 0
+    });
+    // More money than days, as after a price went down: all of it is for this month.
+    expect(await recorded(60, 31)).toMatchObject({ creditCents: 6000, creditDays: 31 });
+    // One month's money on a longer term: the rest was a gift.
+    expect(await recorded(20, 62)).toMatchObject({
+      creditCents: 2000,
+      creditDays: 31,
+      lostDays: 31
     });
   });
 

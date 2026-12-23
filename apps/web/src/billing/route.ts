@@ -13,7 +13,7 @@ export type BillingOrder =
 
 export type BillingRoute =
   | { screen: 'home'; space: string | null }
-  /** `space: null` is a plan for a space that is not there yet. */
+  /** `space: null` is the space that is not there yet: a plan for it, or an addition to that plan. */
   | { screen: 'plans'; space: string | null; plan?: string }
   | { screen: 'order'; space: string | null; order: BillingOrder }
   | { screen: 'invoice'; invoice: string; transaction: string | null };
@@ -61,7 +61,7 @@ export function parseBillingRoute(route: string): BillingRoute {
   const isNew = query.get('new') === '1';
   if (!space && !isNew) return { screen: 'home', space: null };
   const order = readOrder(query);
-  if (order && (space || order.kind === 'plan')) return { screen: 'order', space, order };
+  if (order) return { screen: 'order', space, order };
   if (!isNew && query.get('view') !== 'plans') return { screen: 'home', space };
   const plan = query.get('plan') ?? '';
   return PLAN.test(plan) ? { screen: 'plans', space, plan } : { screen: 'plans', space };

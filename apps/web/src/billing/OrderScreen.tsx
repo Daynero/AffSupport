@@ -216,6 +216,13 @@ export function OrderScreen({
                 <span className="billing-gain">−{usd(sold.creditCents)}</span>
               </Row>
             )}
+            {sold.lostDays > 0 && (
+              <Row
+                name={t('billingLostRow', { plan: planTitle(language, current?.planCode ?? null) })}
+              >
+                <span className="billing-warning">{counted(language, 'day', sold.lostDays)}</span>
+              </Row>
+            )}
             <Row name={t('billingSpace')}>{spaceName}</Row>
             {order.kind === 'cells' ? (
               <Row name={t('billingTerm')}>{t('billingCellsStay')}</Row>

@@ -169,13 +169,23 @@ export function PlanChooser({
         <p className="billing-foot-note" aria-live="polite">
           {refused ? (
             <span className="billing-warning">{t(refusalKey(refused))}</span>
-          ) : quote?.ok && quote.creditCents > 0 ? (
+          ) : quote?.ok && quote.creditCents + quote.lostDays > 0 ? (
             <>
-              <s>{money(language, quote.priceCents)}</s>{' '}
-              {t('billingCreditFor', {
-                sum: money(language, quote.creditCents),
-                days: counted(language, 'day', quote.creditDays)
-              })}
+              {quote.creditCents > 0 && (
+                <>
+                  <s>{money(language, quote.priceCents)}</s>{' '}
+                  {t('billingCreditFor', {
+                    sum: money(language, quote.creditCents),
+                    days: counted(language, 'day', quote.creditDays)
+                  })}
+                </>
+              )}
+              {quote.creditCents > 0 && quote.lostDays > 0 && ' · '}
+              {quote.lostDays > 0 && (
+                <span className="billing-warning">
+                  {t('billingLostFor', { days: counted(language, 'day', quote.lostDays) })}
+                </span>
+              )}
             </>
           ) : quote?.ok && quote.starts === 'later' ? (
             t('billingStartsFrom', { date: formatTariffDay(quote.startsOn, language) })

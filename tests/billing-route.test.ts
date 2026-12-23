@@ -20,6 +20,13 @@ describe('billing addresses', () => {
       space: SPACE,
       order: { kind: 'adjust', buyers: 1, helpers: 0, storageGb: 50 }
     },
+    // A plan that is paid for and waits for its space takes additions already.
+    { screen: 'order', space: null, order: { kind: 'cells', cells: 100 } },
+    {
+      screen: 'order',
+      space: null,
+      order: { kind: 'adjust', buyers: 2, helpers: 0, storageGb: 50 }
+    },
     {
       screen: 'order',
       space: null,
@@ -42,7 +49,8 @@ describe('billing addresses', () => {
       screen: 'home',
       space: null
     });
-    expect(parseBillingRoute('/billing?new=1&order=cells&cells=100').screen).toBe('plans');
+    expect(parseBillingRoute('/billing?new=1&order=cells').screen).toBe('plans');
+    expect(parseBillingRoute('/billing?order=cells&cells=100').screen).toBe('home');
   });
 });
 
