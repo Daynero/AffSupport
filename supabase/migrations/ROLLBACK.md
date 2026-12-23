@@ -7291,7 +7291,7 @@ drop function if exists public.erase_removed_team_label(uuid, uuid);
 Leave `private.removed_labels`: it is the only copy of the tags removed since. Stored keys and
 issued links are not touched either way.
 
-## 20270222100000, 20270222110000 — a space as a folder: the journal, the right, the channel
+## 20270320100000, 20270320110000 — a space as a folder: the journal, the right, the channel
 
 Additive: three triggers on `team_materials`, one on `team_members`, `teams` and `profiles`, five
 private tables, five `service_space_folder_*` functions, one policy on `realtime.messages`. Off for

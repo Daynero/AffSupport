@@ -1,26 +1,29 @@
 #!/usr/bin/env bash
-# The database tests that were here before the folder, in one of three modes: `before` with its triggers
-# off, `after` with them on, `opened` with every R2 space opened as a folder from its first moment. Each
-# mode has a database of its own, and verdict.mjs compares them: the same files must fail in all three
-# (some may fail for reasons of their own; `before` says which). Only the files that know about R2 spaces:
-# all 235 of them do not fit into the time of the job.
+# The database tests that were here before the folder, in one of three modes: `before` in a database
+# without its migrations (the workflow takes the files away), `after` in one with them, `opened` with every
+# R2 space opened as a folder from its first moment. Each mode has a database of its own, and verdict.mjs
+# compares them: the same files must fail in all three (some may fail for reasons of their own; `before`
+# says which). Only the files that know about R2 spaces: all 235 of them do not fit into the time of the job.
 #   existing-tests.sh <file from `supabase status -o env`> <mode> <file for the result>
 set -uo pipefail
 url="$(sed -n 's/^DB_URL="\(.*\)"$/\1/p' "$1")"
 mode="$2"
 log="${RUNNER_TEMP:?}/pgtap-$mode.log"
-triggers="space_folder_track_insert:team_materials space_folder_track_update:team_materials
-  space_folder_track_delete:team_materials space_folder_member_rights:team_members
-  space_folder_team_rights:teams space_folder_profile_rights:profiles"
 files="$(grep -lE "'r2'|space_object" supabase/tests/database/*.sql)"
 
+# `before` with the folder in it, or another mode without it, would compare a thing with itself.
+folder="$(psql "$url" -v ON_ERROR_STOP=1 -Atc "select
+  (select count(*) from pg_catalog.pg_class c where c.relname like 'space\_folder%' and c.relkind = 'r'),
+  (select count(*) from pg_catalog.pg_trigger t where t.tgname like 'space\_folder%'),
+  (select count(*) from pg_catalog.pg_proc p where p.proname ~ '^(service_)?space_folder')")" || exit 1
+echo "$mode: tables | triggers | functions of the folder in this database: $folder"
+if [ "$mode" = before ]; then
+  [ "$folder" = '0|0|0' ] || exit 1
+else
+  [[ "|$folder|" != *'|0|'* ]] || exit 1
+fi
 case "$mode" in
-  before)
-    for pair in $triggers; do
-      psql "$url" -v ON_ERROR_STOP=1 -qc "alter table public.${pair#*:} disable trigger ${pair%%:*}" || exit 1
-    done
-    ;;
-  after) ;;
+  before | after) ;;
   opened)
     psql "$url" -v ON_ERROR_STOP=1 -q <<'SQL' || exit 1
 create function private.space_folder_test_open() returns trigger
@@ -49,8 +52,10 @@ grep -q '^Files=' "$log" || { tail -20 "$log"; exit 1; }
 } > "$3"
 echo "$mode: $(grep -E '^Files=' "$log")"
 cat "$3"
-# Why each of them failed, to compare by eye when the lists differ.
+# Why each of them failed: its first error, and where the runner stopped counting.
 for name in $(tail -n +2 "$3"); do
-  grep -m1 -A6 "$name" "$log"
+  echo "$mode: $name"
+  grep -m1 -E "$name:[0-9]+: ERROR" "$log" | sed 's#.*/##'
+  grep -A6 -E "$name \.+" "$log" | head -7
 done
 exit 0

@@ -103,7 +103,7 @@ async function history() {
     if (problem) return problem;
   }
 
-  const pick = dice(20270222);
+  const pick = dice(20270320);
   const actions = {
     rename: (id, client) => rename(s, id, pick(['a.txt', 'b.txt', 'A.txt']), client),
     move: (id, client) => move(s, id, pick([s.root, campaign, drafts]), client),

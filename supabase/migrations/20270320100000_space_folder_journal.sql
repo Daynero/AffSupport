@@ -175,7 +175,7 @@ $$;
 create function private.space_folder_watched(p_team uuid) returns boolean
 language plpgsql volatile security definer set search_path = '' as $$
 begin
-  perform pg_catalog.pg_advisory_xact_lock_shared(20270222, private.space_folder_slot(p_team));
+  perform pg_catalog.pg_advisory_xact_lock_shared(20270320, private.space_folder_slot(p_team));
   return exists (
     select 1 from private.space_folder_streams s where s.team_id = p_team and s.opened_at is not null);
 end;
@@ -637,7 +637,7 @@ begin
   if exists (select 1 from private.space_folder_streams s where s.team_id = p_team and s.opened_at is not null) then
     return 'open';
   end if;
-  if not pg_catalog.pg_try_advisory_xact_lock(20270222, private.space_folder_slot(p_team)) then
+  if not pg_catalog.pg_try_advisory_xact_lock(20270320, private.space_folder_slot(p_team)) then
     return 'busy';
   end if;
   insert into private.space_folder_streams (team_id) values (p_team) on conflict (team_id) do nothing;
@@ -670,7 +670,7 @@ $$;
 create function private.space_folder_retire(p_team uuid) returns text
 language plpgsql volatile security definer set search_path = '' as $$
 begin
-  if not pg_catalog.pg_try_advisory_xact_lock(20270222, private.space_folder_slot(p_team)) then
+  if not pg_catalog.pg_try_advisory_xact_lock(20270320, private.space_folder_slot(p_team)) then
     return 'busy';
   end if;
   update private.space_folder_streams s set opened_at = null, min_seq = s.seq

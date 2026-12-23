@@ -33,7 +33,7 @@ const STAMP = 'private.space_folder_stamp(uuid)';
 const OPEN = 'private.space_folder_open(uuid)';
 const RENAME = 'update public.team_materials set name = $2 where id = $1';
 const TRY =
-  'if not pg_catalog.pg_try_advisory_xact_lock(20270222, private.space_folder_slot(p_team)) then';
+  'if not pg_catalog.pg_try_advisory_xact_lock(20270320, private.space_folder_slot(p_team)) then';
 
 /** The first design: a deferred trigger on every material, which stamps at the first dirty row it meets. */
 export const perRowStamp = {
@@ -155,7 +155,7 @@ export async function raceProofs() {
         functions: {
           [OPEN]: swap(
             TRY,
-            `perform pg_catalog.pg_advisory_xact_lock(20270222, private.space_folder_slot(p_team));
+            `perform pg_catalog.pg_advisory_xact_lock(20270320, private.space_folder_slot(p_team));
            if false then`
           )
         }
