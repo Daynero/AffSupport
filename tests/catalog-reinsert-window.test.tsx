@@ -736,6 +736,22 @@ describe('one control for two players', () => {
     await waitFor(() => expect(before.playbackRate).toBe(1));
   });
 
+  it('the one left alone goes on at its own speed', async () => {
+    const view = compare();
+    const { before, after } = players();
+    await userEvent.click(screen.getByRole('button', { name: 'Play' }));
+    after.currentTime = 10;
+    before.currentTime = 10.3;
+    await waitFor(() => expect(before.playbackRate).toBeLessThan(1));
+    view.rerender(
+      <ReinsertCompare
+        before={{ src: 'https://files.test/before.mp4', onFailed: vi.fn() }}
+        after={null}
+      />
+    );
+    await waitFor(() => expect(before.playbackRate).toBe(1));
+  });
+
   it('a wait stands over the pictures, never beside the time', async () => {
     compare();
     const { after } = players();

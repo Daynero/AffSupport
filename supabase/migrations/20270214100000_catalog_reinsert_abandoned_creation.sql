@@ -4,7 +4,8 @@
 -- creation that had not ended counted, and one that was given up never ends: on the beta fifteen
 -- creations had stood `interrupted`, `reserved` or `planning` for up to six weeks, and each kept
 -- its video at «Being created» for good. A creation nobody has touched for a day — no lease, no
--- step, no try — no longer counts: every try moves `updated_at`. The day is the one after which a
+-- step, no try, no set of its videos still waiting for a computer (that may take a week,
+-- 20261230670000) — no longer counts: every try moves `updated_at`. The day is the one after which a
 -- swap itself lapses.
 --
 -- L. The table was written, and the row went on saying «Video: being replaced» until the settle's
@@ -23,7 +24,9 @@ begin
              where intent.team_id = p_team and intent.video_material_id = p_video
                and intent.state not in ('registered', 'canceled', 'cleanup_pending')
                and (intent.lease_expires_at > clock_timestamp()
-                    or intent.updated_at > clock_timestamp() - interval '24 hours')) then
+                    or intent.updated_at > clock_timestamp() - interval '24 hours'
+                    or exists (select 1 from private.space_catalog_variant_sets own
+                               where own.catalog_intent_id = intent.id and own.state = 'preparing'))) then
     catalog_material_id := null; lane := null; blocker := 'creating'; return next;
   end if;
   if exists (select 1 from private.space_catalog_variant_sets variant_set

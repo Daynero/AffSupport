@@ -6871,7 +6871,7 @@ readable, and they can no longer be undone.
 ## 20270214100000 — a given-up creation holds a video no more; swaps settle within ten seconds (088)
 
 Re-creates `private.catalog_reinsert_targets(uuid, uuid)` (same signature and grants; `creating` now needs a live
-lease or a step within 24 hours) and reschedules `soty-catalog-video-swap-settle` and `soty-catalog-reinsert-settle`
+lease, a step within 24 hours or an unfinished video set) and reschedules `soty-catalog-video-swap-settle` and `soty-catalog-reinsert-settle`
 to every ten seconds, idle but for one run a minute while nothing is accepted. No data changes. To go back: re-run
 that function from 20270125100000 as `create or replace`, and `cron.schedule` both jobs with `* * * * *` and their
 old commands (20270120200000, 20270125100000).

@@ -206,6 +206,8 @@ export function ReinsertCompare({
           }
         }
       }
+      // The other one went away (a version declined): this one is heard now, at its own speed.
+      if (clock && !follower) setRate(clock, 1);
       if (clock && now - shownAt >= TIMELINE_MS) {
         shownAt = now;
         setAt(clock.currentTime);
