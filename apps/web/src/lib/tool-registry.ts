@@ -2,8 +2,16 @@ import type { ComponentType } from 'react';
 import type { SotyToolId } from '@video-compressor/shared';
 import type { AnalyticsTool } from '../analytics/events';
 import type { TranslationKey } from '../i18n';
-import { isProtected, type FeatureId } from './feature-flags';
-import { AudioLines, Combine, Eye, KeyRound, Shrink, SlidersHorizontal } from 'lucide-react';
+import { isInBuild, isProtected, type FeatureId } from './feature-flags';
+import {
+  AudioLines,
+  Combine,
+  Eye,
+  KeyRound,
+  PenLine,
+  Shrink,
+  SlidersHorizontal
+} from 'lucide-react';
 import { TOOL_TAB_PATHS } from './motion-registry';
 import { recoverableLazy } from './recoverable-lazy';
 
@@ -45,6 +53,15 @@ const twoFactor = recoverableLazy(
   () => import('../two-factor/TwoFactorPage'),
   module => module.default
 );
+// A build without VITE_LANDING_EDITOR=on does not carry this page's code at all: the literal
+// comparison is what lets the bundler drop it. Its address leads home there anyway.
+const landingEditor = recoverableLazy<{ default: ComponentType }, object>(
+  () =>
+    import.meta.env.VITE_LANDING_EDITOR === 'on'
+      ? import('../landing-editor/LandingEditorPage')
+      : Promise.resolve({ default: () => null }),
+  module => module.default
+);
 
 // The single source of truth for the Soty web tools. Adding a tool here
 // registers its route (ProtectedSoty), its home-page tile (HomePage) and its
@@ -80,8 +97,13 @@ export const HOME_GROUPS: readonly WebToolGroup[] = ['video', 'landing'];
  * `deploy:web` until an agent release publishes it. That gate is right for a
  * tool that needs the agent and exactly wrong for one that does not: it would
  * hold a browser-only page hostage to a release it has no stake in.
+ *
+ * The landing editor (097) is here for the same gate, though the local app does its work: it is
+ * finished behind its flag before any published agent knows it. Its page looks for the app and
+ * for `landing-editor-v1` itself; once a published manifest carries it, it can become an
+ * `'agent'` tool.
  */
-export type BrowserToolId = 'twoFactor';
+export type BrowserToolId = 'twoFactor' | 'landingEditor';
 
 /**
  * Where a tool actually runs.
@@ -256,6 +278,20 @@ export const webTools: readonly WebTool[] = [
     capability: 'landing-preview',
     page: landingPreview.Component,
     preload: landingPreview.preload
+  },
+  {
+    id: 'landingEditor',
+    runtime: 'browser',
+    analyticsId: 'landing-editor',
+    path: '/landing-editor',
+    labelKey: 'landingEditor',
+    captionKey: 'landingEditorCaption',
+    group: 'landing',
+    icon: PenLine,
+    featureFlag: 'landingEditor',
+    status: statusFor('landingEditor'),
+    page: landingEditor.Component,
+    preload: landingEditor.preload
   }
 ];
 
@@ -301,6 +337,11 @@ export function catalogueByGroup(): ReadonlyArray<{
 export const toolTabs: readonly WebTool[] = TOOL_TAB_PATHS.flatMap(
   path => webTools.find(tool => tool.path === path) ?? []
 );
+
+/** Whether this build carries the tool at all: no tile and no address otherwise. */
+export function isOffered(tool: WebTool): boolean {
+  return !tool.featureFlag || isInBuild(tool.featureFlag);
+}
 
 export function toolByPath(path: string): WebTool | undefined {
   return webTools.find(tool => tool.path === path);

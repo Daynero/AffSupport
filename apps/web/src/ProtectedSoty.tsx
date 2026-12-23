@@ -6,7 +6,7 @@ import { ProfileOnboarding } from './auth/AuthScreens';
 import HomePage from './HomePage';
 import FeatureLockDialog, { FeatureLockQuestion } from './components/FeatureLockDialog';
 import { useFeatureLock, type FeatureId } from './lib/feature-flags';
-import { toolByPath, type WebTool } from './lib/tool-registry';
+import { isOffered, toolByPath, type WebTool } from './lib/tool-registry';
 import { toolTabIndex } from './lib/motion-registry';
 import { ToolDeck } from './tools/ToolDeck';
 import { useToolActive } from './tools/tool-active';
@@ -185,6 +185,8 @@ function ToolRoute({ tool }: { tool: WebTool }) {
   // direct URL visit until this browser has acknowledged the warning.
   const locked = useToolLock(tool.featureFlag);
   const active = useToolActive();
+  // A tool this build does not carry is an address that leads home, like any unknown one.
+  if (!isOffered(tool)) return <RedirectHome />;
   if (locked && tool.featureFlag)
     return active ? <FeatureLockScreen feature={tool.featureFlag} /> : null;
   // Nothing below this line applies to a tool that runs in the browser: there is

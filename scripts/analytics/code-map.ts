@@ -584,6 +584,91 @@ export const LANDING_CODES: Readonly<Record<string, CodeSpec>> = {
   }
 };
 
+/** The landing editor (097): its page, and the local app that opens, saves and exports. */
+const LANDING_EDITOR_WEB = [
+  'apps/web/src/landing-editor/LandingEditor.tsx',
+  'apps/web/src/landing-editor/diagnostics.ts'
+];
+const AGENT_LANDING_EDITOR = 'apps/agent/src/landing-editor/landing.ts';
+const AGENT_LANDING_UNPACK = 'apps/agent/src/landing-editor/unpack.ts';
+const AGENT_LANDING_PROJECT = 'apps/agent/src/landing-editor/project.ts';
+const AGENT_LANDING_EXPORT = 'apps/agent/src/landing-editor/export.ts';
+const AGENT_LANDING_MEDIA = 'apps/agent/src/landing-editor/media.ts';
+const SHARED_LANDING_EDITOR = 'packages/shared/src/landing-editor/project.ts';
+
+export const LANDING_EDITOR_CODES: Readonly<Record<string, CodeSpec>> = {
+  LANDING_NOT_FOUND: {
+    stage: 'open',
+    agent: [AGENT_LANDING_PROJECT],
+    check: 'Whether the project or its source moved, or the local app restarted and lost it.'
+  },
+  LANDING_NO_HTML: {
+    stage: 'open',
+    agent: [AGENT_LANDING_EDITOR, 'apps/agent/src/landing-editor/parse.ts'],
+    check: 'Which page the search for an entry document expected and did not find.'
+  },
+  LANDING_UNSAFE_ARCHIVE: {
+    stage: 'open',
+    agent: [AGENT_LANDING_UNPACK],
+    check: 'Which entry of the archive the unpacking refused: outside the folder, or a link.'
+  },
+  LANDING_TOO_LARGE: {
+    stage: 'open',
+    agent: [AGENT_LANDING_UNPACK],
+    check: 'Which limit of size or number of files the landing passed.'
+  },
+  LANDING_UNREADABLE: {
+    stage: 'open',
+    agent: [AGENT_LANDING_UNPACK],
+    check: 'Whether the archive is damaged or the folder cannot be read.'
+  },
+  LANDING_PROJECT_VERSION: {
+    stage: 'open',
+    agent: [AGENT_LANDING_PROJECT, SHARED_LANDING_EDITOR],
+    check: 'Whether a newer version of the local app wrote the project.'
+  },
+  REVISION_CONFLICT: {
+    stage: 'save',
+    agent: [AGENT_LANDING_PROJECT, SHARED_LANDING_EDITOR, 'apps/web/src/landing-editor/saver.ts'],
+    check: 'Whether the same landing is open in two tabs; writes of one page go one by one.'
+  },
+  LANDING_STATE_INVALID: {
+    stage: 'save',
+    agent: [AGENT_LANDING_PROJECT, SHARED_LANDING_EDITOR, 'apps/web/src/landing-editor/saver.ts'],
+    check: 'Which field of the edits the shared validation refused.'
+  },
+  LANDING_MEDIA_TYPE: {
+    stage: 'upload',
+    agent: [AGENT_LANDING_MEDIA],
+    check: 'Whether a picture was put in the place of a video or the file is of an unknown kind.'
+  },
+  LANDING_MEDIA_FAILED: {
+    stage: 'upload',
+    agent: [AGENT_LANDING_MEDIA],
+    check: 'Whether FFmpeg could read the new file and write its preview.'
+  },
+  LANDING_EXPORT_FAILED: {
+    stage: 'package',
+    agent: [AGENT_LANDING_EXPORT],
+    check: 'Which language failed and on which step: writing pages, media or the archive.'
+  },
+  LANDING_EXPORT_RUNNING: {
+    stage: 'package',
+    agent: [AGENT_LANDING_EXPORT],
+    check: 'Whether an export of this project was still under way when another was asked for.'
+  },
+  LANDING_NO_SPACE: {
+    stage: 'package',
+    agent: [AGENT_LANDING_EXPORT],
+    check: 'How much room the disk had for the copy or the exported landing.'
+  },
+  LANDING_SAVE_FAILED: {
+    stage: 'save',
+    agent: [AGENT_LANDING_PROJECT],
+    check: 'Whether the project folder could be written to: its rights, its disk, another program.'
+  }
+};
+
 /* ---------------------------------------------------------------------------
  * journal:<category>:<code> — every record the agent writes
  * ------------------------------------------------------------------------- */
@@ -1360,6 +1445,7 @@ function build(): Record<string, CodeLocation> {
   fromCodes('transcription', TRANSCRIPTION_CODES, TRANSCRIPTION_WEB, map);
   fromCodes('stitcher', STITCH_CODES, STITCH_WEB, map);
   fromCodes('landing-optimizer', LANDING_CODES, LANDING_WEB, map);
+  fromCodes('landing-editor', LANDING_EDITOR_CODES, LANDING_EDITOR_WEB, map);
 
   // Tool and stage fallbacks: an `unknown` code, or a web-side code outside the lists.
   const toolFallback: Array<[string, string[], string]> = [
@@ -1402,6 +1488,11 @@ function build(): Record<string, CodeLocation> {
       'landing-optimizer',
       [AGENT_LANDING, ...LANDING_WEB],
       'The landing optimizer failure branch: which error left it without a code.'
+    ],
+    [
+      'landing-editor',
+      [AGENT_LANDING_EDITOR, ...LANDING_EDITOR_WEB],
+      'The step of the landing editor named by the stage: which error left it without a code.'
     ],
     [
       'landing-preview',

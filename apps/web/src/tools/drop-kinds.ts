@@ -1,4 +1,4 @@
-import { AudioLines, Combine, Eye, Shrink, SlidersHorizontal } from 'lucide-react';
+import { AudioLines, Combine, Eye, PenLine, Shrink, SlidersHorizontal } from 'lucide-react';
 import {
   fileCountKey,
   landingCountKey,
@@ -21,7 +21,13 @@ export interface DropKind {
   count: ((language: Language, count: number) => TranslationKey) | null;
 }
 
-export type DropTool = 'compressor' | 'stitcher' | 'transcription' | 'landing' | 'landingPreview';
+export type DropTool =
+  | 'compressor'
+  | 'stitcher'
+  | 'transcription'
+  | 'landing'
+  | 'landingPreview'
+  | 'landingEditor';
 
 /** Matches no file: the tool takes folders only. */
 const NOTHING = /(?!)/u;
@@ -70,6 +76,16 @@ export const DROP_KINDS: Record<DropTool, DropKind> = {
     refusal: 'pageDropPreviewRefusal',
     mime: NOTHING,
     name: NOTHING,
+    folders: true,
+    count: null
+  },
+  // One landing at a time, so there is nothing to count.
+  landingEditor: {
+    icon: PenLine,
+    title: 'landingEditorDropActive',
+    refusal: 'landingEditorOnlyZip',
+    mime: /zip/iu,
+    name: /\.zip$/iu,
     folders: true,
     count: null
   }

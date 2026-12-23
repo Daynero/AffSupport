@@ -9,7 +9,7 @@ import {
   screenOf
 } from '../apps/web/src/lib/motion-registry';
 import { NAV_SCREENS } from '../apps/web/src/analytics/events';
-import { catalogueTools, webTools } from '../apps/web/src/lib/tool-registry';
+import { catalogueTools, isOffered, webTools } from '../apps/web/src/lib/tool-registry';
 import { TEAM_SECTIONS, buildTeamRoute, emptyTeamRouteQuery } from '../apps/web/src/team/routes';
 
 describe('transition registry (058, FR-001/FR-026)', () => {
@@ -23,7 +23,13 @@ describe('transition registry (058, FR-001/FR-026)', () => {
   });
 
   it('gives every catalogue tool a tab, and swipes only between tabs', () => {
-    expect([...TOOL_TAB_PATHS].sort()).toEqual(catalogueTools.map(tool => tool.path).sort());
+    expect([...TOOL_TAB_PATHS].sort()).toEqual(
+      // The landing editor is a screen of its own, and only some builds carry it.
+      catalogueTools
+        .filter(isOffered)
+        .map(tool => tool.path)
+        .sort()
+    );
     expect(motionBetween('/compressor', '/landing-preview?team=a')).toBe('swipe');
     expect(motionBetween('/compressor', '/2fa')).toBe('page');
     expect(motionBetween('/', '/stitcher')).toBe('page');

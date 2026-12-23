@@ -101,7 +101,8 @@ export const TOOL_PATHS = [
   '/transcription',
   '/landing-optimizer',
   '/2fa',
-  '/landing-preview'
+  '/landing-preview',
+  '/landing-editor'
 ] as const;
 
 /**

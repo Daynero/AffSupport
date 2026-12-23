@@ -45,6 +45,7 @@ import { TailPoolSession, createTailPoolDraw } from './compressor/tail-pool.js';
 import { TailCopyPreparer } from './compressor/tail-copies-prepare.js';
 import { sweepWorkspaces } from './landing/workspace.js';
 import { LandingOptimizer } from './landing/optimizer.js';
+import { LandingEditor } from './landing-editor/routes.js';
 import { LandingPreviewCatalog } from './landing-preview/catalog.js';
 import { MediaActionQueue } from './media-actions/queue.js';
 import { JobQueue } from './queue/queue.js';
@@ -1164,6 +1165,7 @@ const modules = createToolModules({
   mediaActions,
   landing: { optimizer: landingOptimizer, events: landingEvents },
   landingPreview: { catalog: landingPreviewCatalog, events: landingPreviewEvents },
+  landingEditor: new LandingEditor({ tools: () => tools }),
   transcription: { queue: transcriptionQueue, events: transcriptionEvents },
   stitcher: {
     queue: stitchQueue,
