@@ -1227,6 +1227,7 @@ it('does not drop unsaved settings on a second press elsewhere, and names both w
   const { navigateTo } = await import('../apps/web/src/lib/navigation');
   const { buildTeamRoute } = await import('../apps/web/src/team/routes');
   seams.edit = true;
+  seams.detail.mockResolvedValue(detail('SYNTHETIC_UNSAVED_URL'));
   const address = (launchId: string | null) =>
     buildTeamRoute({
       spaceId: TEAM,

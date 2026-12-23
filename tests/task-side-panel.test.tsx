@@ -7,6 +7,7 @@ import { ToastProvider } from '../apps/web/src/components/toast';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { TaskSpace } from '../apps/web/src/team/tasks/TaskSpace';
 import { unsentEditIsStale } from '../apps/web/src/team/tasks/unsentTaskEdits';
+import { dropUnsentTaskEdit } from '../apps/web/src/team/tasks/unsentTaskEdits';
 
 /** A task opened beside the board instead of over it (`VITE_SIDE_PANEL`). */
 
@@ -120,6 +121,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  // Words the server never took are held outside the board, and would open in the next test.
+  dropUnsentTaskEdit('a');
   localStorage.clear();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -164,7 +167,7 @@ it('says so when the last words did not get there', async () => {
   await waitFor(() => expect(title()).toBe('Task a'));
   fireEvent.change(document.querySelector('#team-task-title')!, { target: { value: 'Renamed' } });
   fireEvent.click(card('b'));
-  expect(await screen.findByText(/could not|failed|couldn/i)).toBeTruthy();
+  expect(await screen.findByText('Changes to “Renamed” were not saved.')).toBeTruthy();
 });
 
 it('shows the next task from its start, however far the last one was scrolled', async () => {
@@ -268,7 +271,7 @@ it('says so when a write already on its way fails after the task was left', asyn
   fireEvent.click(card('b'));
   await waitFor(() => expect(title()).toBe('Task b'));
   fail(new Error('offline'));
-  expect(await screen.findByText(/could not|failed|couldn/i)).toBeTruthy();
+  expect(await screen.findByText('Changes to “Renamed” were not saved.')).toBeTruthy();
 });
 
 it('closes on Escape and gives the focus back to the card', async () => {
