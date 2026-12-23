@@ -5,8 +5,13 @@
  * Two players with their own controls would drift apart at the first press, and the difference
  * a person looks for — the inserts — is seen only when the same second stands side by side. So
  * the browser's controls are off and this is the only one. «After» is the clock: «Before»
- * follows it, and is put back on it whenever they part by more than a frame. When either is
- * waiting for data, the other waits too.
+ * follows it. A small distance between them is made up by speed — a jump empties a player's
+ * buffer, and jumping back every frame was itself what made the pair stutter — and only a large
+ * one by a jump. When either is waiting for data, the other waits too, until both have some.
+ *
+ * With no new version there is one picture, across the whole width: an empty «After» frame said
+ * nothing. The sound is a mark on the picture it comes from; as a «Before | After» switch it
+ * read as the choice of a result (the owner's notes H and K, 2026-12-22).
  *
  * The two can be different videos (a catalog shown another one), of different lengths. Then the
  * longer one is the clock, so the timeline covers both, and the shorter one stands on its last
@@ -14,19 +19,25 @@
  */
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Pause, Play, Volume2 } from 'lucide-react';
-import {
-  FileName,
-  IconButton,
-  SegmentedControl,
-  Slider,
-  Spinner
-} from '../../../components/ui/index';
+import { Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { FileName, IconButton, Slider, Spinner } from '../../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../../components/icons';
 import { useI18n } from '../../../i18n';
 
-/** Apart by more than this, «Before» is put back on «After»'s second: one frame at 30 fps. */
+/** Apart by no more than this, the two are together: one frame at 30 fps. */
 export const COMPARE_DRIFT_SECONDS = 1 / 30;
+/** Apart by more than this, «Before» jumps to «After»'s second; under it, speed closes the gap. */
+export const COMPARE_JUMP_SECONDS = 0.5;
+/** The most the muted player is sped up or slowed down to meet the other one. */
+export const COMPARE_RATE_MOST = 0.1;
+/** Held for data, the pair goes on once each player has this much ahead, not one frame. */
+export const COMPARE_AHEAD_SECONDS = 1.5;
+/** …or after this long, if the players can go on at all: a browser may stop loading ahead. */
+export const COMPARE_HELD_MOST_MS = 4000;
+/** A shorter wait shows no spinner: it would only blink. */
+export const COMPARE_SPINNER_MS = 300;
+/** The timeline moves this often while playing; every frame of it re-drew the whole control. */
+const TIMELINE_MS = 100;
 /**
  * «Before» is the clock only when it is longer than «After» by more than this. Two versions of
  * one video differ by a frame or two, and there «After» stays the clock.
@@ -34,6 +45,8 @@ export const COMPARE_DRIFT_SECONDS = 1 / 30;
 export const COMPARE_LONGER_SECONDS = 1;
 /** `HTMLMediaElement.HAVE_FUTURE_DATA`: the player can go on from where it stands. */
 const CAN_GO_ON = 3;
+/** `HTMLMediaElement.HAVE_ENOUGH_DATA`: the browser expects to reach the end without a stop. */
+const ENOUGH = 4;
 /** Until a player says its size, the frame has the common shape of a clip. */
 const DEFAULT_ASPECT = 16 / 9;
 
@@ -49,6 +62,51 @@ export interface CompareSource {
 const ranOut = (clock: HTMLVideoElement, follower: HTMLVideoElement) =>
   Number.isFinite(follower.duration) && clock.currentTime >= follower.duration;
 
+/** The player has enough ahead to go on without stopping again at once. */
+function hasAhead(video: HTMLVideoElement): boolean {
+  if (video.readyState >= ENOUGH) return true;
+  if (video.readyState < CAN_GO_ON) return false;
+  const { buffered, currentTime, duration } = video;
+  for (let index = 0; index < buffered.length; index += 1)
+    if (buffered.start(index) <= currentTime && buffered.end(index) >= currentTime)
+      return (
+        buffered.end(index) - currentTime >= COMPARE_AHEAD_SECONDS ||
+        buffered.end(index) >= duration - COMPARE_DRIFT_SECONDS
+      );
+  return false;
+}
+
+const setRate = (video: HTMLVideoElement, rate: number) => {
+  if (video.playbackRate !== rate) video.playbackRate = rate;
+};
+
+/**
+ * Brings the follower to the clock's second. The heard player keeps its speed — a voice sped up
+ * is heard — so the muted one makes up the distance, whichever of the two it is.
+ */
+function meet(clock: HTMLVideoElement, follower: HTMLVideoElement) {
+  const ahead = follower.currentTime - clock.currentTime;
+  const apart = Math.abs(ahead);
+  if (apart > COMPARE_JUMP_SECONDS) {
+    setRate(clock, 1);
+    setRate(follower, 1);
+    // One jump at a time: a second one before the first has landed starts the loading over.
+    if (!follower.seeking) follower.currentTime = clock.currentTime;
+    return;
+  }
+  // Two steps, not a slope: a new speed on every frame is work for the player too.
+  const change =
+    apart <= COMPARE_DRIFT_SECONDS
+      ? 0
+      : apart > COMPARE_RATE_MOST
+        ? COMPARE_RATE_MOST
+        : COMPARE_RATE_MOST / 2;
+  const quiet = follower.muted ? follower : clock;
+  const slower = quiet === follower ? ahead > 0 : ahead < 0;
+  setRate(quiet, slower ? 1 - change : 1 + change);
+  setRate(quiet === follower ? clock : follower, 1);
+}
+
 export function ReinsertCompare({
   before,
   after,
@@ -56,11 +114,11 @@ export function ReinsertCompare({
   names
 }: {
   before: CompareSource;
-  /** Null while there is no new version: «Before» plays alone and «After» stands empty. */
+  /** Null while there is no new version: «Before» plays alone, across the whole width. */
   after: CompareSource | null;
   /**
-   * One video and nothing to compare it with (the old version is gone): `before` plays across
-   * the whole width, without the «Before» and «After» names and without the sound switch.
+   * The one video is the new version (the old one is gone): `before` holds it, and it is called
+   * «After».
    */
   alone?: boolean;
   /** The files' names beside «Before» and «After», when the two are different videos. */
@@ -78,6 +136,12 @@ export function ReinsertCompare({
   const [sound, setSound] = useState<CompareSide>('after');
   const [aspect, setAspect] = useState(DEFAULT_ASPECT);
   const [waiting, setWaiting] = useState(false);
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!waiting) return setSlow(false);
+    const timer = setTimeout(() => setSlow(true), COMPARE_SPINNER_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
 
   /** Alone, «Before» is heard whatever the switch says. */
   const heard: CompareSide = after ? sound : 'before';
@@ -88,6 +152,8 @@ export function ReinsertCompare({
   }, [heard, before.src, after?.src]);
 
   const hasAfter = Boolean(after);
+  /** One picture: no names over it and no choice of the sound. */
+  const single = alone || !after;
   /** The frame has the shape of «After» when it is there: that is what the catalogs will show. */
   const shapeSide: CompareSide = after ? 'after' : 'before';
   /** «After» is the clock when it is there, unless «Before» is the longer one; alone, «Before». */
@@ -109,12 +175,22 @@ export function ReinsertCompare({
   useEffect(() => {
     if (!playing) return;
     let frame = 0;
+    let shownAt = 0;
+    let heldSince: number | null = null;
     const tick = () => {
+      const now = performance.now();
       const { clock, follower } = pair();
       if (clock && follower) {
         // A video that has run out is not waited for, and is not started again from its end.
         const out = ranOut(clock, follower);
-        const held = clock.readyState < CAN_GO_ON || (!out && follower.readyState < CAN_GO_ON);
+        const running = out ? [clock] : [clock, follower];
+        const canGoOn = running.every(video => video.readyState >= CAN_GO_ON);
+        // Once held, one frame of data is not enough to go on: it would stop again at once.
+        const held =
+          heldSince === null
+            ? !canGoOn
+            : !canGoOn || (!running.every(hasAhead) && now - heldSince < COMPARE_HELD_MOST_MS);
+        heldSince = held ? (heldSince ?? now) : null;
         setWaiting(held);
         if (held) {
           if (!clock.paused) clock.pause();
@@ -122,15 +198,18 @@ export function ReinsertCompare({
         } else {
           if (clock.paused && !clock.ended) void clock.play()?.catch(() => undefined);
           if (out) {
+            setRate(clock, 1);
             if (!follower.paused) follower.pause();
           } else {
-            if (Math.abs(follower.currentTime - clock.currentTime) > COMPARE_DRIFT_SECONDS)
-              follower.currentTime = clock.currentTime;
+            meet(clock, follower);
             if (follower.paused && !clock.paused) void follower.play()?.catch(() => undefined);
           }
         }
       }
-      if (clock) setAt(clock.currentTime);
+      if (clock && now - shownAt >= TIMELINE_MS) {
+        shownAt = now;
+        setAt(clock.currentTime);
+      }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
@@ -147,6 +226,7 @@ export function ReinsertCompare({
         follower.pause();
         follower.currentTime = clock.currentTime;
       }
+      setAt(clock.currentTime);
       setPlaying(false);
       setWaiting(false);
       return;
@@ -187,17 +267,17 @@ export function ReinsertCompare({
       className="catalog-reinsert-compare"
       style={{ '--reinsert-aspect': String(aspect) } as CSSProperties}
     >
-      <div className="catalog-reinsert-players" data-alone={alone || undefined}>
+      <div className="catalog-reinsert-players" data-alone={single || undefined}>
         {(
           [
             ['before', before, left],
             ['after', after, right]
           ] as const
         )
-          .filter(([side]) => !alone || side === 'before')
+          .filter(([side]) => !single || side === 'before')
           .map(([side, source, ref]) => (
             <figure key={side} className="catalog-reinsert-player" data-side={side}>
-              {!alone && (
+              {!single && (
                 <figcaption>
                   {t(side === 'before' ? 'catalogReinsertBefore' : 'catalogReinsertAfter')}
                   {names?.[side] && <FileName name={names[side]} />}
@@ -247,6 +327,31 @@ export function ReinsertCompare({
                 ) : (
                   <Spinner />
                 )}
+                {source?.src && slow && (
+                  <span className="catalog-reinsert-loading">
+                    <Spinner />
+                  </span>
+                )}
+                {!single && (
+                  <span className="catalog-reinsert-sound">
+                    <IconButton
+                      size="sm"
+                      title=""
+                      variant="soft"
+                      label={`${t('catalogReinsertSound')} · ${t(
+                        side === 'before' ? 'catalogReinsertBefore' : 'catalogReinsertAfter'
+                      )}`}
+                      aria-pressed={heard === side}
+                      onClick={() => setSound(side)}
+                    >
+                      {heard === side ? (
+                        <Volume2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                      ) : (
+                        <VolumeX size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                      )}
+                    </IconButton>
+                  </span>
+                )}
               </div>
             </figure>
           ))}
@@ -276,25 +381,8 @@ export function ReinsertCompare({
           onChange={seek}
         />
         <span className="catalog-reinsert-time" aria-live="off">
-          {waiting ? <Spinner /> : null}
           {clock(at)} / {clock(duration)}
         </span>
-        {!alone && (
-          <span className="catalog-reinsert-sound">
-            <Volume2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            <SegmentedControl<CompareSide>
-              size="sm"
-              label={t('catalogReinsertSound')}
-              value={heard}
-              disabled={!after}
-              onChange={setSound}
-              options={[
-                { value: 'before', label: t('catalogReinsertBefore') },
-                { value: 'after', label: t('catalogReinsertAfter') }
-              ]}
-            />
-          </span>
-        )}
       </div>
     </div>
   );

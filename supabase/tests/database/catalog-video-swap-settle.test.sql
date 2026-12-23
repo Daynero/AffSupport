@@ -371,7 +371,7 @@ select is((select last_code from private.settle_row_failures where scope='catalo
  'its failure is noted under the scope catalog_video_swap');
 select is(public.service_settle_catalog_video_swaps(50), 0, 'and it is left alone until its retry time');
 select throws_ok($$select public.service_settle_catalog_video_swaps(0)$$, 'INVALID_INPUT', 'the settle takes a bounded batch');
-select ok(exists(select 1 from cron.job where jobname='soty-catalog-video-swap-settle' and schedule='* * * * *'), 'it runs every minute');
+select ok(exists(select 1 from cron.job where jobname='soty-catalog-video-swap-settle' and schedule='10 seconds'), 'it runs every ten seconds');
 
 -- 6. A round that changed nothing is asked for again -----------------------------------------------
 select is(pg_temp.swap(pg_temp.v('c10'), pg_temp.v('y'), pg_temp.v('x'))->>'state', 'accepted', 'c10 is accepted');

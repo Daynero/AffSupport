@@ -70,7 +70,7 @@ const { TeamProvider } = await import('../apps/web/src/team/TeamContext');
 const { ToastProvider } = await import('../apps/web/src/components/toast');
 const { CatalogReinsertWindow } =
   await import('../apps/web/src/team/catalog-updater/reinsert/CatalogReinsertWindow');
-const { ReinsertCompare, COMPARE_DRIFT_SECONDS } =
+const { ReinsertCompare, COMPARE_DRIFT_SECONDS, COMPARE_JUMP_SECONDS } =
   await import('../apps/web/src/team/catalog-updater/reinsert/ReinsertCompare');
 const { clearReinsertQueues, reinsertQueueOf } =
   await import('../apps/web/src/team/catalog-updater/reinsert/reinsertQueue');
@@ -341,6 +341,24 @@ describe('the window after «Replace»', () => {
     await userEvent.click(screen.getByRole('button', { name: 'pick Clips' }));
   };
 
+  it('one video without a version: one picture, its name once, the folder is the thing to do', async () => {
+    // Notes H and K, 2026-12-22: an empty «After», the name three times, no order of steps.
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([
+      video(null, [{ catalogId: CATALOG_1, lane: 'round', blocker: null }])
+    ]);
+    open();
+    const dialog = await screen.findByRole('dialog', { name: 'Replace inserts' });
+    await waitFor(() => expect(sources(dialog)).toEqual([`https://files.test/${VIDEO}.mp4`]));
+    expect(dialog.querySelectorAll('.catalog-reinsert-frame')).toHaveLength(1);
+    expect(dialog.querySelector('figcaption')).toBeNull();
+    expect(dialog.querySelector('.catalog-reinsert-queue')).toBeNull();
+    expect(dialog.querySelector('.catalog-reinsert-catalogs')!.childElementCount).toBe(0);
+    const add = within(dialog).getByRole('button', { name: 'Add a folder' });
+    expect(add.className).toContain('ui-button--solid');
+    await chooseFolder();
+    await waitFor(() => expect(add.className).toContain('ui-button--ghost'));
+  });
+
   it('has its own close, in its own title row', async () => {
     vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([video(null)]);
     const onClose = vi.fn();
@@ -366,7 +384,7 @@ describe('the window after «Replace»', () => {
     const foot = dialog.querySelector('.catalog-reinsert-foot')!;
     expect(foot.textContent).toBe('Replaced');
     expect(within(dialog).queryByRole('button', { name: 'Replace' })).toBeNull();
-    expect(within(dialog).getByRole('radio', { name: 'Before' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Sound · Before' })).toBeTruthy();
   });
 
   it('while replacing, «Before» stays the old version', async () => {
@@ -396,7 +414,7 @@ describe('the window after «Replace»', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Replace inserts' });
     await waitFor(() => expect(sources(dialog)).toEqual([`https://files.test/${VIDEO}.mp4`]));
     expect(dialog.querySelector('figcaption')).toBeNull();
-    expect(within(dialog).queryByRole('radio', { name: 'Before' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: /^Sound/u })).toBeNull();
     expect(dialog.querySelector('.catalog-reinsert-foot')!.textContent).toBe('Replaced');
   });
 
@@ -695,7 +713,7 @@ describe('one control for two players', () => {
     expect(after.currentTime).toBe(30);
   });
 
-  it('puts «Before» back on «After» when they part by more than a frame', async () => {
+  it('makes up a small distance by the muted player’s speed and jumps only over a large one', async () => {
     compare();
     const { before, after } = players();
     await userEvent.click(screen.getByRole('button', { name: 'Play' }));
@@ -705,8 +723,30 @@ describe('one control for two players', () => {
     // each other, the two are left alone.
     await screen.findByText(/^0:10 \//u);
     expect(before.currentTime).toBeCloseTo(10 + COMPARE_DRIFT_SECONDS / 2);
-    before.currentTime = 12;
+    expect(before.playbackRate).toBe(1);
+    // Ahead by a little: slower, with no jump — a jump empties the player's buffer (note K).
+    before.currentTime = 10.3;
+    await waitFor(() => expect(before.playbackRate).toBeLessThan(1));
+    expect(before.currentTime).toBe(10.3);
+    before.currentTime = 9.7;
+    await waitFor(() => expect(before.playbackRate).toBeGreaterThan(1));
+    expect(after.playbackRate).toBe(1);
+    before.currentTime = 10 + COMPARE_JUMP_SECONDS * 2;
     await waitFor(() => expect(before.currentTime).toBe(10));
+    await waitFor(() => expect(before.playbackRate).toBe(1));
+  });
+
+  it('a wait stands over the pictures, never beside the time', async () => {
+    compare();
+    const { after } = players();
+    await userEvent.click(screen.getByRole('button', { name: 'Play' }));
+    Object.defineProperty(after, 'readyState', { configurable: true, value: 2 });
+    await waitFor(() =>
+      expect(document.querySelectorAll('.catalog-reinsert-loading')).toHaveLength(2)
+    );
+    expect(document.querySelector('.catalog-reinsert-time')!.childElementCount).toBe(0);
+    Object.defineProperty(after, 'readyState', { configurable: true, value: 4 });
+    await waitFor(() => expect(document.querySelector('.catalog-reinsert-loading')).toBeNull());
   });
 
   it('the sound comes from one of them, switched by hand', async () => {
@@ -714,7 +754,7 @@ describe('one control for two players', () => {
     const { before, after } = players();
     expect(before.muted).toBe(true);
     expect(after.muted).toBe(false);
-    await userEvent.click(screen.getByRole('radio', { name: 'Before' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sound · Before' }));
     await waitFor(() => expect(before.muted).toBe(false));
     expect(after.muted).toBe(true);
   });

@@ -118,6 +118,10 @@ export function SpaceHealth(props: SpaceHealthProps) {
   const anchor = useRef<HTMLSpanElement>(null);
   const { activeTeam } = useTeam();
   const onR2 = spaceOnR2(props.teamId, activeTeam);
+  // The panel's scale is read as the hand comes to the button, not once the panel is open: it
+  // grew by half its height a moment after it appeared (2026-12-23). One read, shared with it.
+  const [near, setNear] = useState(false);
+  useSpaceStorage(props.teamId, { enabled: onR2 && near });
 
   // The catalog updater has its own chip beside «Перейти до…» (070, phase 9д): here it is a
   // row of the panel only, so the header never says it twice.
@@ -187,7 +191,12 @@ export function SpaceHealth(props: SpaceHealthProps) {
           </span>
         ) : null
       )}
-      <span ref={anchor} className="team-space-health-anchor">
+      <span
+        ref={anchor}
+        className="team-space-health-anchor"
+        onPointerEnter={() => setNear(true)}
+        onFocus={() => setNear(true)}
+      >
         {group ? (
           <WorkspaceChip
             tone="busy"
