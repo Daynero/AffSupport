@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ROLE_PERMISSIONS } from '@video-compressor/shared';
 import type { CatalogReinsertVideo } from '../apps/web/src/api/space-storage';
 import type { CatalogRegistryRow, TeamContextSnapshot } from '../apps/web/src/api/team';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
 
 /**
  * 088 «Replace inserts» in the catalogs: the window. A ready candidate opens on «Before» and
@@ -196,6 +197,9 @@ const open = (
       </ToastProvider>
     </TeamProvider>
   );
+
+// A person with a paid space, who is shown чарунки.
+beforeEach(() => primeCellsVisible(true, AUTH.user.id));
 
 describe('the window', () => {
   it('a ready candidate from the server opens on Before and After with the three decisions', async () => {

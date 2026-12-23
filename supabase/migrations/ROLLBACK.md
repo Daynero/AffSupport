@@ -6853,3 +6853,9 @@ agent's `disconnect` already takes: the delegation's pending/running `process` o
 canceled at once instead of waiting for the agent. No data or contract changes. To go back: re-run
 the function body from `20261206100000_team_recovery_delegation.sql` as `create or replace function`
 with the same `revoke`/`grant` lines. Operations already canceled stay canceled, as after a disconnect.
+
+## 20270218100000 — the tariff reply says whether a paid tariff is current
+
+Re-creates `private.team_tariff_json(uuid, uuid)` with one more key, `current`. A web without it
+reads the state instead. To go back: re-run the function body from
+`20261205110000_tariff_recovery.sql`.

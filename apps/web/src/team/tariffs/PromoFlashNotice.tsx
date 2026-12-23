@@ -10,7 +10,7 @@ export function PromoFlashNotice() {
   useEffect(() => {
     const done = takePromoFlash('done');
     if (done) {
-      push({ tone: 'success', text: t(done === 'ok' ? 'promoCodeSuccess' : 'referralBound') });
+      push({ tone: 'success', text: t(done === 'ok' ? 'promoCodeSuccess' : 'referralBoundApp') });
     }
   }, [push, t]);
   return null;

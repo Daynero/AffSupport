@@ -9,6 +9,7 @@ import {
   type ReferralPurpose
 } from '../../api/referrals';
 import { ReferralRules } from '../../components/ReferralRules';
+import { useCellsVisible } from '../../credits/useCellsVisible';
 import { useToasts } from '../../components/toast';
 import {
   Accordion,
@@ -298,6 +299,7 @@ function SpendDialog({
   const { t } = useI18n();
   const [amount, setAmount] = useState(available.toFixed(2));
   const [purpose, setPurpose] = useState<ReferralPurpose>('plan');
+  const cells = useCellsVisible();
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<'referralErrAmount' | FailureKey | null>(null);
@@ -361,7 +363,10 @@ function SpendDialog({
         <Select
           id="referral-spend-purpose"
           value={purpose}
-          options={PURPOSES.map(item => ({ value: item.value, label: t(item.label) }))}
+          options={PURPOSES.filter(item => cells || item.value !== 'cells').map(item => ({
+            value: item.value,
+            label: t(item.label)
+          }))}
           onChange={next => setPurpose(next as ReferralPurpose)}
         />
       </FormField>

@@ -59,7 +59,7 @@ export function PromoCodeRow({
       if (result.ok) {
         if (result.outcome === REFERRAL_BOUND) {
           analytics.track('referral_code_bound', {});
-          push({ tone: 'success', text: t('referralBound') });
+          push({ tone: 'success', text: t('referralBoundApp') });
         } else {
           analytics.track('promo_code_redeemed', { feature_identifier: result.planCode });
           push({ tone: 'success', text: t('promoCodeSuccess') });

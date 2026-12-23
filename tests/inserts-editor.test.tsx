@@ -13,6 +13,7 @@ import type { ClipFacts, MontageDoc, SpaceMedia } from '../apps/web/src/studio/m
 import { projectStore } from '../apps/web/src/studio/project/store';
 import { privateCacheActor } from '../apps/web/src/team/private-cache-scope';
 import { MemoryStudioDatabase, replaceStudioDatabase } from '../apps/web/src/studio/store/db';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
 
 /*
  * The editor of auto inserts as a person meets it (087): a montage that was made stands on the
@@ -189,6 +190,9 @@ async function open(data: InsertsProjectData, close = vi.fn()) {
 
 const blocks = () =>
   document.body.querySelectorAll<HTMLElement>('.montage-clip[data-clip]:not([data-clip="main"])');
+
+// A person with a paid space, who is shown чарунки.
+beforeEach(() => primeCellsVisible(true));
 
 describe('the editor of auto inserts', () => {
   it('draws the montage that was made, one block for each of its inserts', async () => {

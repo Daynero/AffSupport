@@ -1,3 +1,4 @@
+import { useCellsVisible } from '../credits/useCellsVisible';
 import { useI18n } from '../i18n';
 import { REFERRAL } from '../lib/tariff-plans';
 
@@ -20,14 +21,15 @@ export function ReferralRules({
   className?: string;
 }) {
   const { t } = useI18n();
+  const cells = useCellsVisible();
   const min = `$${minPayoutUsd}`;
   return (
     <ul className={`referral-rules${className ? ` ${className}` : ''}`}>
       <li>{t('referralRule1', { percent, months })}</li>
       <li>{t('referralRule2', { holdDays })}</li>
-      <li>{t('referralRule3')}</li>
+      <li>{t(cells ? 'referralRule3' : 'referralRule3Plain')}</li>
       <li>{t('referralRule4', { min })}</li>
-      <li>{t('referralRule5', { days: REFERRAL.bonusDays })}</li>
+      {cells && <li>{t('referralRule5', { days: REFERRAL.bonusDays })}</li>}
       <li>{t('referralRule6')}</li>
     </ul>
   );

@@ -91,7 +91,7 @@ describe('PromoCodeRow with a friend’s code (093 W6)', () => {
     type('K7M2PQ9X');
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(
-      await screen.findByText('Code accepted. Double credits start when your plan is paid.')
+      await screen.findByText('Code accepted. The bonus starts when your plan is paid.')
     ).toBeTruthy();
     expect(track).toHaveBeenCalledWith('referral_code_bound', {});
     expect(JSON.stringify(track.mock.calls)).not.toContain('K7M2PQ9X');

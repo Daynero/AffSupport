@@ -55,6 +55,8 @@ import { CreditsButton } from '../../credits/CreditsButton';
 import { Button, DropdownMenu, IconButton, Spinner, Textarea } from '../../components/ui/index.js';
 import { CreditIcon, ICON_SIZE, ICON_STROKE } from '../../components/icons.js';
 import { kyivTime, refreshCredits, setCredits, useCredits } from '../../credits/store';
+import { cellsCopy } from '../../credits/access';
+import { useCellsVisible } from '../../credits/useCellsVisible';
 import { assistantDraftsKey, useI18n, type TranslationKey } from '../../i18n';
 import { siteChannel } from '../../lib/config';
 import { teamErrorMessageFor } from '../errors';
@@ -203,6 +205,7 @@ export interface AssistantWidgetProps {
 export function AssistantWidget({ teamId, canEdit, openOnMount = false }: AssistantWidgetProps) {
   const { t, language } = useI18n();
   const credits = useCredits(canEdit);
+  const cells = useCellsVisible();
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [dialogId, setDialogId] = useState<string | null>(null);
@@ -340,7 +343,7 @@ export function AssistantWidget({ teamId, canEdit, openOnMount = false }: Assist
   const reasonText = (code: string, written?: string) => {
     const copy = REASON_COPY[code];
     return copy
-      ? t(copy, { written: written ?? '', text: written ?? '' })
+      ? t(cellsCopy(copy), { written: written ?? '', text: written ?? '' })
       : t('assistantUnavailable');
   };
 
@@ -1118,9 +1121,10 @@ export function AssistantWidget({ teamId, canEdit, openOnMount = false }: Assist
     }
   };
 
-  const sendLabel = price
-    ? t(price === 1 ? 'assistantSendPrice' : 'assistantSendPriceFew', { price })
-    : t('assistantSendFree');
+  const sendLabel =
+    cells && price
+      ? t(price === 1 ? 'assistantSendPrice' : 'assistantSendPriceFew', { price })
+      : t('assistantSendFree');
   // A dialog is named by its first message; shown as a title, it starts with a capital letter.
   const titled = (title: string | null) =>
     title ? title.charAt(0).toLocaleUpperCase(language) + title.slice(1) : null;
@@ -1304,12 +1308,15 @@ export function AssistantWidget({ teamId, canEdit, openOnMount = false }: Assist
           )}
           {short > 0 && credits.status ? (
             <span className="assistant-note is-warning">
-              {t('assistantShort', {
-                missing: short,
-                time: kyivTime(credits.status.resetsAt, language)
-              })}
+              {cells
+                ? t('assistantShort', {
+                    missing: short,
+                    time: kyivTime(credits.status.resetsAt, language)
+                  })
+                : t('aiLimitToday')}
             </span>
           ) : (
+            cells &&
             price !== null &&
             price > 0 && (
               <span className="assistant-price" aria-hidden="true">

@@ -30,6 +30,7 @@ import {
   pendingTariffGrant,
   TariffGrantIntentError
 } from '../pages/admin/tariffGrantIntent';
+import { beginPaidAccess, settlePaidAccess } from '../credits/access';
 import { catalogImageClient, getGlobalCatalogImageReadiness } from './team-catalog-images';
 import { catalogVideoR2Client } from './team-catalog-video-r2';
 import { taskRpc } from '../team/tasks/diagnostics';
@@ -7919,7 +7920,10 @@ export function fallbackSpaceAccess(allowed: boolean): SpaceAccess {
 
 export const spaceTariffApi = {
   async getMySpaceAccess(): Promise<SpaceAccess> {
-    return parsedOrThrow(parseSpaceAccess(single(await tariffRpc('get_my_space_access'))));
+    const ticket = beginPaidAccess();
+    const access = parsedOrThrow(parseSpaceAccess(single(await tariffRpc('get_my_space_access'))));
+    settlePaidAccess(ticket, access);
+    return access;
   },
 
   async getTeamTariff(teamId: string): Promise<TeamTariff> {
