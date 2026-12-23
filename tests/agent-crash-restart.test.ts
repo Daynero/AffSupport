@@ -12,6 +12,8 @@ import {
   settleCrashResume
 } from '../apps/agent/src/queue/crash-resume.js';
 import { JobQueue } from '../apps/agent/src/queue/queue.js';
+import { loadState } from '../apps/agent/src/queue/store.js';
+import { loadTranscriptionState } from '../apps/agent/src/queue/transcription-store.js';
 import { loadStitcherState, stitcherStatePath } from '../apps/agent/src/stitcher/store.js';
 import { customEncoding, makeJob, optimalSettings } from './helpers.js';
 import { describeRequiring, requirePlatform } from './support/requires.js';
@@ -97,6 +99,42 @@ describe('work goes on after the agent stopped by itself', () => {
       transcription: ['speech'],
       stitcher: []
     });
+  });
+
+  it('goes on after every sign-out, not only the first one', async () => {
+    const jobs = [{ id: 'speech', status: 'processing' }];
+    for (let signOut = 0; signOut < 3; signOut += 1) {
+      await noteUnfinishedWork({
+        memoryFile: file('memory'),
+        jobs: { compression: [], transcription: jobs, stitcher: [] }
+      });
+      await save('transcription', [{ id: 'speech', status: 'cancelled' }]);
+      expect((await plan(false)).transcription).toEqual(['speech']);
+      await settleCrashResume(file('memory'), 'transcription');
+    }
+    // A crash still gives it one more try only.
+    await save('transcription', jobs);
+    expect((await plan()).transcription).toEqual(['speech']);
+    await settleCrashResume(file('memory'), 'transcription');
+    expect((await plan()).transcription).toEqual([]);
+  });
+
+  it('keeps a file whose drive is not back yet, and only such a file', async () => {
+    const away = (id: string) => ({ inputPath: path.join(root, 'drive', `${id}.mov`) });
+    const jobs = [
+      makeJob('ran', 'interrupted', away('ran')),
+      makeJob('not-started', 'ready', away('not-started'))
+    ];
+    await writeFile(file('list'), JSON.stringify({ jobs, settings: optimalSettings, batch: null }));
+    expect((await loadState(file('list'))).jobs).toEqual([]);
+    expect((await loadState(file('list'), ['ran'])).jobs.map(job => job.id)).toEqual(['ran']);
+
+    const speech = { id: 'speech', fileName: 'speech.mov', status: 'queued', ...away('speech') };
+    await writeFile(file('speech'), JSON.stringify({ jobs: [speech], settings: {} }));
+    const kept = async (awaited: string[]) =>
+      (await loadTranscriptionState(file('speech'), { awaited })).jobs.map(job => job.id);
+    expect(await kept([])).toEqual([]);
+    expect(await kept(['speech'])).toEqual(['speech']);
   });
 
   it('waits until work is accepted, and one refused file does not hold back the rest', async () => {

@@ -87,8 +87,10 @@ export async function planCrashResume(options: {
 
 /**
  * Before an agent leaves: what is unfinished now. Stopping the queues rewrites their rows as
- * cancelled, failed or ready, and nothing in those says they were cut off. `released` are the
- * compressions a lost media engine has already taken out of the queue.
+ * cancelled, failed or ready, and nothing in those says they were cut off. A stop like this is
+ * no fault of the file being worked on, so it does not use up the one retry after a crash.
+ * `released` are the compressions a lost media engine has already taken out of the queue; the
+ * file it was lost on does use it up.
  */
 export async function noteUnfinishedWork(options: {
   memoryFile: string;
@@ -96,7 +98,10 @@ export async function noteUnfinishedWork(options: {
   released?: readonly { id: string; running: boolean }[];
 }): Promise<void> {
   const left = emptyUnfinished();
-  for (const tool of TOOLS) left[tool] = unfinishedOf(options.jobs[tool]);
+  for (const tool of TOOLS) {
+    const { running, waiting, paused } = unfinishedOf(options.jobs[tool]);
+    left[tool] = { running: [], waiting: [...running, ...waiting], paused };
+  }
   for (const { id, running } of options.released ?? []) {
     (running ? left.compression.running : left.compression.waiting).push(id);
   }

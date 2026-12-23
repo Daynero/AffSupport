@@ -290,7 +290,8 @@ const crashResumePlan = await planCrashResume({
   memoryFile: crashResumeFile
 });
 const restoredTranscription = await loadTranscriptionState(undefined, {
-  fallbackQuality: defaultQualityForInstalledModels()
+  fallbackQuality: defaultQualityForInstalledModels(),
+  awaited: crashResumePlan.transcription
 });
 // Scratch audio a killed process left behind; see the transcriber for why it matters.
 void sweepAbandonedTempDirectories().catch(() => {});
@@ -505,7 +506,7 @@ async function refreshMediaTools() {
   }
 }
 
-const restored = await loadState();
+const restored = await loadState(undefined, crashResumePlan.compression);
 
 /**
  * Rebuilds the path ledger from the state it authorises.
@@ -1597,7 +1598,7 @@ async function resumeAfterCrash(): Promise<void> {
       return queue
         .state()
         .jobs.filter(job => wanted.has(job.id))
-        .map(job => job.inputPath);
+        .flatMap(job => [job.inputPath, path.dirname(job.outputPath)]);
     },
     start: {
       compression: ids => queue.resume(ids),

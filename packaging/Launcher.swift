@@ -486,6 +486,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var agentReady = false
   /// Set once, on the first start for this user (see `claimFirstLaunch`).
   private var openSiteWhenReady = false
+  /// Another copy of Soty was asked to leave so that this one can work.
+  private var replacedRunningCopy = false
   /// «Open Soty» was chosen while no agent answered.
   private var openInterfaceWhenAnswered = false
   /// login, manual or update — how this launcher was started (packages/shared/src/login-item.ts).
@@ -639,11 +641,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   /// Read by the next agent (crash-resume.ts): only after this does unfinished work stay waiting.
-  private func markQuitByPerson() {
-    let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-    try? Data().write(
-      to: support.appendingPathComponent(effectiveSupportDirectoryName, isDirectory: true)
-        .appendingPathComponent("quit-by-person"))
+  private func markQuitByPerson() { try? Data().write(to: quitMark) }
+
+  private var quitMark: URL {
+    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent(effectiveSupportDirectoryName, isDirectory: true)
+      .appendingPathComponent("quit-by-person")
   }
 
   private func initializeNativeUpdates() {
@@ -988,6 +991,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       )
       .filter { $0.processIdentifier != ownPID }
     for application in others { _ = application.terminate() }
+    if !others.isEmpty { replacedRunningCopy = true }
   }
 
   private func terminateVerifiedAgentListeningOnPort() -> Bool {
@@ -1335,6 +1339,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       return
     }
     if restartingAgent { nativeUpdates?.agentWillRestart() }
+    // The copy this one asked to leave took that for a person's «Quit»: its work goes on here.
+    if replacedRunningCopy { try? FileManager.default.removeItem(at: quitMark) }
+    replacedRunningCopy = false
     let child = Process()
     let output = Pipe()
     child.executableURL = executable
