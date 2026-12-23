@@ -1,11 +1,11 @@
-import { lazy, Suspense, type ComponentType, useEffect, useState } from 'react';
+import { lazy, Suspense, type ComponentType, useEffect, useLayoutEffect, useState } from 'react';
 import { AgentProvider, useAgent, useAgentStatus } from './AgentContext';
 import { AgentLockProvider } from './agent-lock/AgentLockProvider';
 import { Header } from './App';
 import { ProfileOnboarding } from './auth/AuthScreens';
 import HomePage from './HomePage';
 import FeatureLockDialog, { FeatureLockQuestion } from './components/FeatureLockDialog';
-import { useFeatureLock, type FeatureId } from './lib/feature-flags';
+import { isInBuild, useFeatureLock, type FeatureId } from './lib/feature-flags';
 import { isOffered, toolByPath, type WebTool } from './lib/tool-registry';
 import { toolTabIndex } from './lib/motion-registry';
 import { ToolDeck } from './tools/ToolDeck';
@@ -121,6 +121,12 @@ function ApplicationShell({ path, route }: { path: string; route: string }) {
   const spaceReconnects = useSpaceOffersReconnect();
   // A space takes a wide screen, and the bar above it stands on the same axis.
   const inSpace = parseTeamRoute(route) !== null;
+  // The honeycomb is drawn outside this shell, so the body carries the word for it.
+  useLayoutEffect(() => {
+    if (!import.meta.env.VITE_SIDE_PANEL || !inSpace) return;
+    document.body.classList.add('is-space-ground');
+    return () => document.body.classList.remove('is-space-ground');
+  }, [inSpace]);
   return (
     <div className={inSpace ? 'app-shell is-space' : 'app-shell'}>
       <HintLayer />
@@ -141,6 +147,10 @@ function ProtectedApplication({ path, route }: { path: string; route: string }) 
   if (tool && toolTabIndex(path) !== -1)
     return <ToolDeck path={path} render={opened => <ToolRoute tool={opened} />} />;
   if (tool) return <ToolRoute tool={tool} />;
+  // The landing editor lives in a space (097). Its old address leads there — the resolver picks
+  // the space as it does for `/team` — and home in a build that does not carry it.
+  if (path === '/landing-editor')
+    return isInBuild('landingEditor') ? <LeadsTo to="/team?to=landing-editor" /> : <RedirectHome />;
   if (path === '/account') return <AccountPage />;
   if (path === '/admin')
     return (
@@ -176,6 +186,12 @@ function ProtectedApplication({ path, route }: { path: string; route: string }) 
       </Suspense>
     );
   return <HomePage navigate={navigateTo} />;
+}
+
+/** An address that only points at another one. */
+function LeadsTo({ to }: { to: string }) {
+  useEffect(() => navigateTo(to, true), [to]);
+  return null;
 }
 
 function ToolRoute({ tool }: { tool: WebTool }) {

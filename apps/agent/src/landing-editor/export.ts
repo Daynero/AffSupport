@@ -99,13 +99,17 @@ function spellings(text: string): string[] {
 const PIECES = /["'`}]([._-][^\s"'`{}/<>()?#]*\.[a-z0-9]{2,5}|\.[a-z0-9]{2,5})(?=["'`?#])/gu;
 
 /** Which of these files some text of the landing still names, a script's own strings included. */
-async function mentioned(root: string, names: readonly string[]): Promise<Set<string>> {
+async function mentioned(
+  root: string,
+  names: readonly string[],
+  encoding: string | null
+): Promise<Set<string>> {
   const found = new Set<string>();
   if (!names.length) return found;
   const wanted = names.map(name => ({ name, plain: LandingFiles.key(path.posix.basename(name)) }));
   for (const file of await walkFiles(root)) {
     if (!MENTIONS.test(file.relPath) || file.size > MAX_MENTIONS_BYTES) continue;
-    const texts = spellings(decodeText(await readFile(file.absPath)).text);
+    const texts = spellings(decodeText(await readFile(file.absPath), encoding).text);
     const pieces = new Set(texts.flatMap(text => [...text.matchAll(PIECES)].map(one => one[1]!)));
     for (const { name, plain } of wanted) {
       if (found.has(name)) continue;
@@ -297,7 +301,9 @@ export class LandingExporter {
       }
       stopIfAborted(signal);
       report(1, 0, compress ? 92 : 70);
-      if (request.archive) await writeZipDirectory(made, draft);
+      // Laid out as the landing came: in its one folder, or with no folder around it.
+      const inside = path.relative(path.join(folder, 'source'), landing.root);
+      if (request.archive) await writeZipDirectory(made, draft, inside.split(path.sep).join('/'));
       else await cp(made, draft, { recursive: true });
       stopIfAborted(signal);
       item.outputBytes = request.archive
@@ -345,7 +351,7 @@ export class LandingExporter {
     }
     // The old picture goes too, unless something we could not change still asks for it.
     const replaced = [...build.replaced];
-    const needed = await mentioned(target, replaced);
+    const needed = await mentioned(target, replaced, landing.encoding);
     for (const name of replaced)
       if (!needed.has(name)) await rm(inFolder(target, name), { force: true });
   }
@@ -442,7 +448,7 @@ export class LandingExporter {
     // In one letter case: on most disks a copy would land on the file with the other one.
     const after = new Set((await walkFiles(output)).map(file => LandingFiles.key(file.relPath)));
     const gone = before.filter(name => !after.has(LandingFiles.key(name)));
-    for (const name of await mentioned(output, gone)) {
+    for (const name of await mentioned(output, gone, landing.encoding)) {
       const added = build.added.get(name);
       const from = added ? await insideOr(mediaDir, added) : await insideOr(landing.root, name);
       const to = inFolder(output, name);

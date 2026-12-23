@@ -1,5 +1,32 @@
 # Rollback notes
 
+## 20270221105000 — a trashed folder leaves empty
+
+Replaces the body of `private.space_trash_delete_until`. Undo: re-run it from 20270221100000.
+
+## 20270221104000 — one public video serves two files
+
+Replaces the body of `private.space_catalog_use_copy` and writes the missing rows of
+`private.catalog_video_r2_uses`. Undo: re-run the body from 20261226250000. The rows stay: each names
+the copy its catalog links, and leaves with the catalog.
+
+## 20270221103000 — a retired spare leaves past the guard
+
+Replaces the bodies of `private.space_catalog_file_guard` and `private.space_catalog_copy_guard`.
+Undo: re-run both from 20270221100000.
+
+## 20270221100000 — the R2 trash keeps what live catalogs stand on
+
+Adds two guards, `private.space_catalog_holds`, `private.space_trash_delete_until`,
+`private.space_trash_repaired_at` and an index; replaces the bodies of `private.space_trash_delete`,
+`public.service_empty_space_trash` (its answer gains `remaining` and `held`) and
+`public.service_expire_space_trash`. No row changes when it is applied. Undo, in this order: re-run
+the three bodies from 20261226380000 (with `7 days` for `30 days` in the last one), then
+`drop trigger space_catalog_file_guard on public.team_materials;`
+`drop trigger a_space_catalog_copy_guard on private.catalog_video_r2_copies;` and drop the new
+functions. Undoing brings back the error that stops the whole trash when a video leaves before its
+transcript. What the trash erased for good after the repair cannot be brought back.
+
 ## 20270101400000 — name matches come in name order
 
 Recreates `public.search_materials` with one more key in both `ORDER BY` lists. Undo: re-run the
@@ -6894,6 +6921,20 @@ lease, a step within 24 hours or an unfinished video set) and reschedules `soty-
 to every ten seconds, idle but for one run a minute while nothing is accepted. No data changes. To go back: re-run
 that function from 20270125100000 as `create or replace`, and `cron.schedule` both jobs with `* * * * *` and their
 old commands (20270120200000, 20270125100000).
+
+## 20270215100000 — a task and a launch on an agent are made once per request
+
+Adds `create_team_task_once` and `add_team_agent_run_once` beside the functions they call, and their receipts. A web
+that does not find them calls `create_team_task` and `add_team_agent_run` as before, so leaving them is harmless and
+no web has to go back first. To go back:
+
+```sql
+drop function if exists public.create_team_task_once(uuid, uuid, text, text, uuid, uuid);
+drop function if exists public.add_team_agent_run_once(uuid, uuid, uuid, text);
+drop function if exists private.write_once_begin(uuid, uuid, uuid, text);
+drop function if exists private.write_once_end(uuid, uuid, uuid, text, uuid);
+drop table if exists private.write_once_receipts;
+```
 
 ## 20270218100000 — the tariff reply says whether a paid tariff is current
 

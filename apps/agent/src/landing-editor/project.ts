@@ -5,11 +5,15 @@ import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import {
   emptyLandingState,
+  isLandingLanguage,
   LANDING_PROJECT_VERSION,
+  LANDING_UNKNOWN_LANGUAGE,
   readLandingBoxes,
   readLandingState,
+  sourceLanguage,
   type LandingBox,
   type LandingEditState,
+  type LandingMediaChange,
   type LandingMediaFile,
   type LandingProjectView,
   type LandingRecentProject,
@@ -63,6 +67,29 @@ interface StoredLink {
   href: string;
 }
 
+/** What a person, or a paid step, made for one text. */
+interface KeptBlock {
+  template?: string;
+  translations?: Record<string, string>;
+  edits?: Record<string, string>;
+}
+
+interface KeptMedia {
+  change?: LandingMediaChange;
+  picture?: boolean;
+  boxes?: LandingBox[];
+}
+
+/**
+ * What the newest reading of the landing has no piece for. It waits under the piece's own name (what
+ * it was, and which of the equal ones) and goes back when a later reading has that piece again.
+ */
+interface LostWork {
+  blocks: Record<string, KeptBlock>;
+  media: Record<string, KeptMedia>;
+  links: Record<string, string>;
+}
+
 interface ProjectFile {
   version: number;
   id: string;
@@ -79,6 +106,11 @@ interface ProjectFile {
   state: LandingEditState;
   boxes: Record<string, LandingBox[]>;
   files: Record<string, LandingMediaFile>;
+  lost?: LostWork;
+  /** Files of the archive that could not keep their names; the person is told. */
+  renamed?: { from: string; to: string }[];
+  /** The folder of an earlier project of this name whose file could not be read. */
+  damaged?: string;
 }
 
 async function hashFile(file: string, hash = createHash('sha256')) {
@@ -116,6 +148,46 @@ function readMediaFiles(value: unknown): Record<string, LandingMediaFile> {
   }
   return files;
 }
+
+const isObject = (value: unknown): value is object =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** A language is a key of an object: `__proto__` from a stranger's file would reach them all. */
+function readKeptBlock(one: object): KeptBlock {
+  const { template, translations, edits } = one as Partial<Record<keyof KeptBlock, unknown>>;
+  const texts = (all: unknown) =>
+    Object.fromEntries(
+      Object.entries(isObject(all) ? all : {}).filter(
+        ([language, text]) => isLandingLanguage(language) && typeof text === 'string'
+      )
+    ) as Record<string, string>;
+  return {
+    ...(typeof template === 'string' ? { template } : {}),
+    ...(translations === undefined ? {} : { translations: texts(translations) }),
+    ...(edits === undefined ? {} : { edits: texts(edits) })
+  };
+}
+
+/** Only the shape: what of it goes back into the state is checked there, like the rest. */
+function readLost(value: unknown): LostWork {
+  const part = <T>(all: unknown, fits: (one: unknown) => boolean) =>
+    Object.fromEntries(
+      Object.entries(isObject(all) ? all : {}).filter(([, one]) => fits(one))
+    ) as Record<string, T>;
+  const { blocks, media, links } = (isObject(value) ? value : {}) as Partial<LostWork>;
+  return {
+    blocks: Object.fromEntries(
+      Object.entries(part<object>(blocks, isObject)).map(([name, one]) => [
+        name,
+        readKeptBlock(one)
+      ])
+    ),
+    media: part<KeptMedia>(media, isObject),
+    links: part<string>(links, one => typeof one === 'string')
+  };
+}
+
+const MAX_RENAMED_SHOWN = 100;
 
 /** The name goes into the results' own: whatever the file says, it is one plain name. */
 const plainName = (name: string) =>
@@ -185,7 +257,16 @@ async function readProjectFile(folder: string): Promise<ProjectFile> {
     links: Array.isArray(links) ? links : null,
     state,
     boxes: readLandingBoxes(source.boxes) ?? {},
-    files: readMediaFiles(source.files)
+    files: readMediaFiles(source.files),
+    lost: readLost(source.lost),
+    ...(typeof source.damaged === 'string' ? { damaged: source.damaged } : {}),
+    ...(Array.isArray(source.renamed)
+      ? {
+          renamed: source.renamed.filter(
+            one => typeof one?.from === 'string' && typeof one.to === 'string'
+          )
+        }
+      : {})
   };
 }
 
@@ -203,34 +284,100 @@ const storedMedia = (landing: Landing): StoredMedia[] =>
 const storedLinks = (landing: Landing): StoredLink[] =>
   landing.links.map(({ id, page, href }) => ({ id, page, href }));
 
-/** Old id → new id of the same thing; the second of two equal texts stays the second. */
-function matchIds<T extends { id: string }>(
-  before: readonly T[],
-  after: readonly T[],
+/** Each piece by a name a new reading keeps: the second of two equal texts stays the second. */
+function named<T extends { id: string }>(
+  items: readonly T[],
   what: (item: T) => unknown[]
 ): Map<string, string> {
-  const keyed = (items: readonly T[]) => {
-    const seen = new Map<string, number>();
-    return items.map(item => {
+  const seen = new Map<string, number>();
+  return new Map(
+    items.map(item => {
       const key = JSON.stringify(what(item));
       const count = seen.get(key) ?? 0;
       seen.set(key, count + 1);
       return [`${count} ${key}`, item.id] as const;
-    });
-  };
-  const next = new Map(keyed(after));
-  return new Map(
-    keyed(before).flatMap(([key, id]) => {
-      const found = next.get(key);
-      return found ? [[id, found] as const] : [];
     })
   );
 }
 
-function renameKeys<T>(all: Record<string, T>, ids: ReadonlyMap<string, string>) {
+/**
+ * Takes what hangs on the old ids, and what waited since an earlier reading, to the new ids. What
+ * finds no piece is not thrown away: it goes on waiting.
+ */
+function carry<Kept>(
+  before: ReadonlyMap<string, string>,
+  after: ReadonlyMap<string, string>,
+  of: (id: string) => Kept | undefined,
+  lost: Record<string, Kept> = {}
+): { found: [string, Kept][]; left: Record<string, Kept> } {
+  const all = new Map(Object.entries(lost));
+  for (const [name, id] of before) {
+    const kept = of(id);
+    if (kept !== undefined) all.set(name, kept);
+  }
+  const found: [string, Kept][] = [];
+  const left: [string, Kept][] = [];
+  for (const [name, kept] of all) {
+    const id = after.get(name);
+    if (id === undefined) left.push([name, kept]);
+    else found.push([id, kept]);
+  }
+  return { found, left: Object.fromEntries(left) };
+}
+
+function only<Kept, Value>(
+  found: readonly [string, Kept][],
+  read: (kept: Kept) => Value | undefined
+): Record<string, Value> {
   return Object.fromEntries(
-    Object.entries(all).flatMap(([id, value]) => (ids.has(id) ? [[ids.get(id)!, value]] : []))
-  ) as Record<string, T>;
+    found.flatMap(([id, kept]) => {
+      const value = read(kept);
+      return value === undefined ? [] : [[id, value]];
+    })
+  ) as Record<string, Value>;
+}
+
+function keptBlock(state: LandingEditState, id: string): KeptBlock | undefined {
+  const inLanguages = (all: LandingEditState['edits']) => {
+    const own = Object.entries(all).flatMap(([language, texts]) =>
+      texts[id] === undefined ? [] : [[language, texts[id]] as const]
+    );
+    return own.length ? Object.fromEntries(own) : undefined;
+  };
+  const template = state.templates[id];
+  const translations = inLanguages(state.translations);
+  const edits = inLanguages(state.edits);
+  if (template === undefined && !translations && !edits) return undefined;
+  return {
+    ...(template === undefined ? {} : { template }),
+    ...(translations ? { translations } : {}),
+    ...(edits ? { edits } : {})
+  };
+}
+
+function keptMedia({ state, boxes }: ProjectFile, id: string): KeptMedia | undefined {
+  const kept: KeptMedia = {
+    ...(state.media[id] ? { change: state.media[id] } : {}),
+    ...(state.pictures[id] === undefined ? {} : { picture: state.pictures[id] }),
+    ...(boxes[id] ? { boxes: boxes[id] } : {})
+  };
+  return Object.keys(kept).length ? kept : undefined;
+}
+
+/** Texts by language and then by block, out of what each block kept. */
+function textsOf(
+  found: readonly [string, KeptBlock][],
+  field: 'translations' | 'edits',
+  state: LandingEditState
+): LandingEditState['edits'] {
+  const all: LandingEditState['edits'] = {};
+  for (const [id, kept] of found)
+    for (const [language, text] of Object.entries(kept[field] ?? {})) {
+      // Typed before the landing's language was known, and found out while it waited.
+      const into = language === LANDING_UNKNOWN_LANGUAGE ? sourceLanguage(state) : language;
+      (all[into] ??= {})[id] = text;
+    }
+  return all;
 }
 
 /** A newer app may read the same page into other pieces: edits move to the same words. */
@@ -246,31 +393,52 @@ function followLanding(file: ProjectFile, landing: Landing): ProjectFile | null 
     (file.links === null || same(links, file.links))
   )
     return null;
-  const blockIds = matchIds(file.blocks, blocks, one => [one.page, one.source, one.attribute]);
-  const mediaIds = matchIds(file.media, media, one => [one.page, one.kind, one.file]);
-  const linkIds = matchIds(file.links ?? [], links, one => [one.page, one.href]);
-  const { state } = file;
-  const byLanguage = (all: LandingEditState['edits']) =>
-    Object.fromEntries(
-      Object.entries(all).map(([language, texts]) => [language, renameKeys(texts, blockIds)])
-    );
+  const { state, lost } = file;
+  const blockName = (one: StoredBlock) => [one.page, one.source, one.attribute];
+  const mediaName = (one: StoredMedia) => [one.page, one.kind, one.file];
+  const linkName = (one: StoredLink) => [one.page, one.href];
+  const texts = carry(
+    named(file.blocks, blockName),
+    named(blocks, blockName),
+    id => keptBlock(state, id),
+    lost?.blocks
+  );
+  const shown = carry(
+    named(file.media, mediaName),
+    named(media, mediaName),
+    id => keptMedia(file, id),
+    lost?.media
+  );
+  const led = carry(
+    named(file.links ?? [], linkName),
+    named(links, linkName),
+    id => state.links[id],
+    lost?.links
+  );
   return {
     ...file,
     blocks,
     media,
     links,
-    boxes: renameKeys(file.boxes, mediaIds),
+    boxes: readLandingBoxes(only(shown.found, kept => kept.boxes)) ?? {},
     state: {
       ...state,
-      templates: renameKeys(state.templates, blockIds),
-      translations: byLanguage(state.translations),
-      edits: byLanguage(state.edits),
-      media: renameKeys(state.media, mediaIds),
-      pictures: renameKeys(state.pictures, mediaIds),
-      links: renameKeys(state.links, linkIds)
-    }
+      templates: only(texts.found, kept => kept.template),
+      translations: textsOf(texts.found, 'translations', state),
+      edits: textsOf(texts.found, 'edits', state),
+      media: only(shown.found, kept => kept.change),
+      pictures: only(shown.found, kept => kept.picture),
+      links: Object.fromEntries(led.found)
+    },
+    lost: { blocks: texts.left, media: shown.left, links: led.left }
   };
 }
+
+/** Whether something a person made waits for a piece; a model's look at a picture is not that. */
+const lostWork = ({ blocks, media, links }: LostWork) =>
+  Object.keys(blocks).length > 0 ||
+  Object.keys(links).length > 0 ||
+  Object.values(media).some(one => one.change);
 
 /** A state may name only what this landing has: an export must not meet a stranger. */
 function fitsLanding(
@@ -325,13 +493,19 @@ export class LandingProject {
     if (!landing.pages.size)
       throw new LandingFailure(landing.unread.length ? 'LANDING_UNREADABLE' : 'LANDING_NO_HTML');
     const moved = followLanding(file, landing);
+    if (moved && !readLandingState(moved.state)) throw new LandingFailure('LANDING_UNREADABLE');
     const next = {
       ...(moved ?? { ...file, links: storedLinks(landing) }),
       ...(freshId ? { id: randomBytes(16).toString('hex') } : {})
     };
     // What a model said of a picture is no loss; older apps kept it for pictures that are gone.
-    const pictures = new Map(landing.media.map(({ id }) => [id, id]));
-    next.state = { ...next.state, pictures: renameKeys(next.state.pictures, pictures) };
+    const shown = new Set(landing.media.map(({ id }) => id));
+    next.state = {
+      ...next.state,
+      pictures: Object.fromEntries(
+        Object.entries(next.state.pictures).filter(([id]) => shown.has(id))
+      )
+    };
     if (!fitsLanding(landing, next.state, next.files))
       throw new LandingFailure('LANDING_UNREADABLE');
     if (moved || freshId) {
@@ -378,7 +552,7 @@ export class LandingProject {
   }
 
   view(): LandingProjectView {
-    const { id, revision, name, boxes, files, state } = this.file;
+    const { id, revision, name, boxes, files, state, renamed, damaged, lost } = this.file;
     const { pages, links, blocks, media } = this.landing;
     return {
       id,
@@ -398,6 +572,12 @@ export class LandingProject {
       links,
       blocks,
       media,
+      ...(this.landing.partial ? { partial: true as const } : {}),
+      ...(lost && lostWork(lost) ? { lost: true as const } : {}),
+      ...(renamed?.length ? { renamed } : {}),
+      ...(this.landing.hidden.length ? { hidden: this.landing.hidden } : {}),
+      // Said until the person starts on the new one.
+      ...(damaged && !revision ? { damaged } : {}),
       boxes,
       files,
       state
@@ -460,23 +640,35 @@ export interface LandingSourceFile {
   beside: string | null;
 }
 
+/** What a project says it was made from; null when its file is there and cannot be read. */
+async function fingerprintIn(folder: string): Promise<string | null | undefined> {
+  try {
+    const text = await readFile(path.join(folder, PROJECT_FILE), 'utf8');
+    const { fingerprint } = JSON.parse(text) as Partial<ProjectFile>;
+    return typeof fingerprint === 'string' ? fingerprint : null;
+  } catch (error) {
+    // No file at all: a folder that only has such a name.
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? undefined : null;
+  }
+}
+
 /** The landing's projects in this folder: `<name>.soty-landing`, `<name> 2.soty-landing`… */
 async function findProject(
   parent: string,
   name: string,
   fingerprint: string
-): Promise<{ existing: string } | { free: string }> {
+): Promise<{ existing: string } | { free: string; damaged: string | undefined }> {
+  let damaged: string | undefined;
   for (let n = 1; ; n += 1) {
     const folder = path.join(parent, `${name}${n > 1 ? ` ${n}` : ''}${PROJECT_SUFFIX}`);
     try {
       await stat(folder);
     } catch {
-      return { free: folder };
+      return { free: folder, damaged };
     }
-    const file = await readFile(path.join(folder, PROJECT_FILE), 'utf8')
-      .then(text => JSON.parse(text) as Partial<ProjectFile>)
-      .catch(() => null);
-    if (file?.fingerprint === fingerprint) return { existing: folder };
+    const found = await fingerprintIn(folder);
+    if (found === fingerprint) return { existing: folder };
+    if (found === null) damaged ??= path.basename(folder);
   }
 }
 
@@ -501,14 +693,16 @@ async function createProject(
   name: string,
   fingerprint: string,
   parent: string,
-  folder: string
+  folder: string,
+  damaged: string | undefined
 ): Promise<void> {
   await sweep(parent, LEFT_BESIDE);
   const temporary = path.join(parent, `.${randomBytes(6).toString('hex')}.soty-landing-new`);
   await mkdir(temporary);
   try {
     const inside = path.join(temporary, 'source');
-    if (source.kind === 'zip') await unpackLanding(source.path, inside);
+    let renamed: ProjectFile['renamed'] = [];
+    if (source.kind === 'zip') renamed = await unpackLanding(source.path, inside);
     else await copyLanding(source.path, await listFolder(source.path), inside);
     const root = await detectLandingRoot(inside);
     const landing = await readLanding(root);
@@ -527,7 +721,9 @@ async function createProject(
       links: storedLinks(landing),
       state: emptyLandingState(),
       boxes: {},
-      files: {}
+      files: {},
+      ...(renamed.length ? { renamed: renamed.slice(0, MAX_RENAMED_SHOWN) } : {}),
+      ...(damaged ? { damaged } : {})
     };
     await writeFileSafely(path.join(temporary, PROJECT_FILE), JSON.stringify(file));
     await replaceFile(temporary, folder);
@@ -547,8 +743,14 @@ async function fingerprintOf({ kind, path: from }: LandingSourceFile): Promise<s
   return `folder:${hash.digest('hex')}`;
 }
 
-/** Finds the landing's project, or makes one; the folder it is in. */
-async function projectFolder(source: LandingSourceFile): Promise<string> {
+/**
+ * Finds the landing's project, or makes one; the folder it is in. `known` are the projects opened
+ * before: the same landing under another name, or from another folder, has its work there.
+ */
+async function projectFolder(
+  source: LandingSourceFile,
+  known: () => Promise<readonly { folder: string }[]>
+): Promise<string> {
   // A person may choose the project itself instead of the landing.
   if (source.kind === 'folder' && source.path.endsWith(PROJECT_SUFFIX)) {
     const own = await lstat(path.join(source.path, PROJECT_FILE)).catch(() => null);
@@ -560,7 +762,9 @@ async function projectFolder(source: LandingSourceFile): Promise<string> {
   const openIn = async (parent: string) => {
     const found = await findProject(parent, name, fingerprint);
     if ('existing' in found) return found.existing;
-    await createProject(source, name, fingerprint, parent, found.free);
+    for (const { folder } of await known())
+      if ((await fingerprintIn(folder)) === fingerprint) return folder;
+    await createProject(source, name, fingerprint, parent, found.free, found.damaged);
     return found.free;
   };
   if (source.beside === null) return openIn(await downloads());
@@ -655,7 +859,9 @@ export class LandingProjects {
   }
 
   open(source: LandingSourceFile): Promise<LandingProject> {
-    return this.inOrder(async () => this.openFolder(await projectFolder(source)));
+    return this.inOrder(async () =>
+      this.openFolder(await projectFolder(source, () => this.recent.list()))
+    );
   }
 
   openRecent(id: string): Promise<LandingProject> {

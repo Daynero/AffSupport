@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentType,
   type ReactNode
 } from 'react';
 import { flushSync } from 'react-dom';
@@ -146,6 +147,18 @@ const uploadSection = recoverableLazy(
   () => import('../uploads/UploadSpace'),
   module => module.UploadSpace
 );
+/* The landing editor (097), a tab of a space. A build without VITE_LANDING_EDITOR=on does not
+   carry its code at all: the literal comparisons here are what lets the bundler drop it. */
+const landingEditorSection = recoverableLazy<
+  { default: ComponentType<{ teamId: string }> },
+  { teamId: string }
+>(
+  () =>
+    import.meta.env.VITE_LANDING_EDITOR === 'on'
+      ? import('../../landing-editor/LandingEditorPage')
+      : Promise.resolve({ default: () => null }),
+  module => module.default
+);
 /* The studio's list of tools. The list of what it has is here (studio/tools.ts); each
    tool is a chunk of its own, loaded when it is opened. */
 const studioSection = recoverableLazy(
@@ -178,6 +191,7 @@ const LaunchSpace = launchSection.Component;
 const ExplorerShell = explorerSection.Component;
 const StudioSection = studioSection.Component;
 const UploadSpace = uploadSection.Component;
+const LandingEditorSection = landingEditorSection.Component;
 
 const SECTION_PRELOAD: Partial<Record<TeamSection, () => Promise<unknown> | void>> = {
   explorer: explorerSection.preload,
@@ -185,6 +199,7 @@ const SECTION_PRELOAD: Partial<Record<TeamSection, () => Promise<unknown> | void
   launches: launchSection.preload,
   studio: studioSection.preload,
   uploads: uploadSection.preload,
+  'landing-editor': landingEditorSection.preload,
   accounts: accountSection.preload
 };
 
@@ -279,6 +294,7 @@ const CONTENT_TABS: { section: TeamSection; label: TranslationKey }[] = [
   { section: 'launches', label: 'launchesTitle' },
   { section: 'studio', label: 'studioTitle' },
   { section: 'uploads', label: 'uploadsTitle' },
+  { section: 'landing-editor', label: 'landingEditor' },
   { section: 'accounts', label: 'teamSectionAccounts' },
   { section: 'members', label: 'teamSectionMembers' }
 ];
@@ -328,7 +344,7 @@ export function WorkspaceShell({
   teamId,
   client,
   directAddMode = 'disabled',
-  section = 'explorer',
+  section: addressed = 'explorer',
   query
 }: {
   teamId: string;
@@ -339,6 +355,11 @@ export function WorkspaceShell({
   /** View state carried by the address (search, filters, open task, folder). */
   query?: TeamRouteQuery;
 }) {
+  // A build without the landing editor has no such section: its address shows the files.
+  const section: TeamSection =
+    addressed === 'landing-editor' && import.meta.env.VITE_LANDING_EDITOR !== 'on'
+      ? 'explorer'
+      : addressed;
   const { t } = useI18n();
   const auth = useOptionalAuth();
   const user = auth?.user;
@@ -472,6 +493,14 @@ export function WorkspaceShell({
     () => query ?? emptyTeamRouteQuery()
   );
   if (section === 'tasks' && query && tasksQuery !== query) setTasksQuery(query);
+
+  // And for the launch open beside its board: a tab away and back leaves it open, as a task is.
+  const [openLaunch, setOpenLaunch] = useState<string | null>(null);
+  if (import.meta.env.VITE_SIDE_PANEL && section === 'launches') {
+    // A new one is saved as it is left and has its own card then: the empty form is not returned to.
+    const shown = query?.launchId === 'new' ? null : (query?.launchId ?? null);
+    if (openLaunch !== shown) setOpenLaunch(shown);
+  }
 
   /*
    * The studio is still being finished (feature-flags.ts): until this browser has said it
@@ -670,8 +699,9 @@ export function WorkspaceShell({
   useEffect(() => {
     const idle = window.setTimeout(() => {
       for (const [target, preload] of Object.entries(SECTION_PRELOAD)) {
-        // Not the uploads: an owner's pilot section, fetched when its tab is pressed.
-        if (target === 'uploads') continue;
+        // Not the uploads (an owner's pilot) or the landing editor (heavy, seldom opened): each
+        // is fetched when its tab is pressed.
+        if (target === 'uploads' || target === 'landing-editor') continue;
         if (target !== 'studio' || !isLocked('studio')) void preload?.();
       }
       void paletteChunk.preload();
@@ -701,9 +731,10 @@ export function WorkspaceShell({
     let timer: number | null = null;
     // Not the studio: it is opened on purpose, and its tools load when they are opened. And not
     // while it is on screen: a montage plays there, and building a board behind it is a stutter.
-    // Nor the uploads (087): an owner's pilot, built when it is opened.
+    // Nor the uploads (087, an owner's pilot) or the landing editor (097, which looks for the
+    // local app as it opens): built when they are opened.
     const queue = CONTENT_TABS.map(tab => tab.section).filter(
-      target => target !== 'studio' && target !== 'uploads'
+      target => target !== 'studio' && target !== 'uploads' && target !== 'landing-editor'
     );
     const next = () => {
       if (cancelled) return;
@@ -772,10 +803,13 @@ export function WorkspaceShell({
                       studioProject: shownProject,
                       studioShelf: shownShelf
                     }
-                : undefined
+                : import.meta.env.VITE_SIDE_PANEL && target === 'launches'
+                  ? { launchId: openLaunch }
+                  : undefined
       }),
     [
       explorerQuery,
+      openLaunch,
       shownProject,
       shownShelf,
       shownTool,
@@ -1531,7 +1565,10 @@ export function WorkspaceShell({
                         goToSection(tab.id);
                       }}
                       items={CONTENT_TABS.filter(
-                        tab => tab.section !== 'uploads' || uploadsShown
+                        tab =>
+                          (tab.section !== 'uploads' || uploadsShown) &&
+                          (import.meta.env.VITE_LANDING_EDITOR === 'on' ||
+                            tab.section !== 'landing-editor')
                       ).map(tab => ({
                         id: tab.section,
                         label: t(tab.label),
@@ -1718,6 +1755,24 @@ export function WorkspaceShell({
                         )}
                       </div>
                     )}
+                    {import.meta.env.VITE_LANDING_EDITOR === 'on' &&
+                      visited.has('landing-editor') && (
+                        <div
+                          hidden={section !== 'landing-editor' || trashOver}
+                          data-section-panel="landing-editor"
+                        >
+                          <Suspense
+                            fallback={<RouteSkeleton variant="tool" label={t('loading')} />}
+                          >
+                            <Keep deps={[teamId]}>
+                              <LandingEditorSection
+                                key={`landing-editor:${teamId}`}
+                                teamId={teamId}
+                              />
+                            </Keep>
+                          </Suspense>
+                        </div>
+                      )}
                     {visited.has('accounts') && (
                       <div
                         hidden={section !== 'accounts' || trashOver}

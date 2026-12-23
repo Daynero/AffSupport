@@ -131,9 +131,7 @@ describe('web tool registry', () => {
       { id: 'stitcher', path: '/stitcher' },
       { id: 'transcription', path: '/transcription' },
       { id: 'landingOptimizer', path: '/landing-optimizer' },
-      { id: 'twoFactor', path: '/2fa' },
-      { id: 'landingPreview', path: '/landing-preview' },
-      { id: 'landingEditor', path: '/landing-editor' }
+      { id: 'landingPreview', path: '/landing-preview' }
     ]);
     // Every tool that needs the local app maps onto the shared agent contract.
     // A browser tool deliberately does not — see the last describe in this file.
@@ -147,13 +145,11 @@ describe('web tool registry', () => {
     const rank = { available: 0, beta: 1, 'coming-soon': 2, 'in-development': 3 } as const;
     const shown = catalogueTools.map(tool => rank[tool.status]);
     expect(shown).toEqual([...shown].sort((a, b) => a - b));
-    // Every tool with a place on the home screen is in it, and equal standing
-    // keeps declaration order.
-    expect(catalogueTools).toEqual(expect.arrayContaining(webTools.filter(tool => tool.group)));
-    expect(catalogueTools.map(tool => tool.id)).not.toContain('twoFactor');
+    // Every tool is in it, and equal standing keeps declaration order.
+    expect(catalogueTools).toHaveLength(webTools.length);
     const available = catalogueTools.filter(tool => tool.status === 'available');
     expect(available.map(tool => tool.id)).toEqual(
-      webTools.filter(tool => tool.group && tool.status === 'available').map(tool => tool.id)
+      webTools.filter(tool => tool.status === 'available').map(tool => tool.id)
     );
   });
 
@@ -186,18 +182,12 @@ describe('web tool registry', () => {
     }
   });
 
-  it('has the landing editor only in a build that says so, whatever the browser holds', () => {
-    const editor = webTools.find(tool => tool.id === 'landingEditor')!;
-    // The old way in: an acknowledgement this browser could write for itself.
-    localStorage.setItem('wishly.feature-unlock.landingEditor', 'true');
-    renderHome();
-    expect(isOffered(editor)).toBe(false);
-    expect(document.querySelector(`a[href="${editor.path}"]`)).toBeNull();
-    cleanup();
+  it('has no tile and no tool address for the landing editor: it is a tab of a space', () => {
     vi.stubEnv('VITE_LANDING_EDITOR', 'on');
     renderHome();
-    expect(isOffered(editor)).toBe(true);
-    expect(document.querySelector(`a[href="${editor.path}"]`)).toBeTruthy();
+    expect(document.querySelector('a[href="/landing-editor"]')).toBeNull();
+    expect(toolByPath('/landing-editor')).toBeUndefined();
+    expect(routeKind('/landing-editor')).toBe('home');
   });
 
   it('renders a home-page tile for every offered tool, and the tile is a link', () => {
@@ -311,50 +301,11 @@ describe('web tool registry', () => {
   });
 });
 
-describe('a tool that runs in the browser', () => {
-  /**
-   * Feature 016. The 2FA notebook is the first tool that needs nothing from the
-   * local app, and the registry had no way to say so: every tool was gated on a
-   * connected, contract-compatible agent, and `toolAvailable` takes a
-   * `SotyToolId` — an id from the signed release contract.
-   *
-   * These cases pin the two halves of that. The behaviour: with the app closed,
-   * a browser tool opens and an agent tool does not. And the release posture:
-   * a browser tool stays out of `WEB_TOOL_REQUIREMENTS`, because that map is
-   * byte-compared against the published `stable.json`, so a key there would
-   * block `deploy:web` on an agent release this tool has no stake in.
-   */
-  const browserTools = webTools.filter(tool => tool.runtime === 'browser');
-
+describe('a tool tile with the app closed', () => {
   /** A tile is followed through its title, which is a link named after the tool. */
   function tileFor(labelKey: Parameters<typeof translate>[1]): HTMLElement {
     return screen.getByRole('link', { name: translate('en', labelKey) });
   }
-
-  // The landing editor is a browser tool only some builds carry; these cases ask about one
-  // that does.
-  beforeEach(() => {
-    vi.stubEnv('VITE_LANDING_EDITOR', 'on');
-  });
-
-  it('has at least one, or these cases prove nothing', () => {
-    expect(browserTools.length).toBeGreaterThan(0);
-  });
-
-  it('stays out of the signed agent contract', () => {
-    for (const tool of browserTools) {
-      expect(tool.id in WEB_TOOL_REQUIREMENTS).toBe(false);
-      expect(tool.capability).toBeUndefined();
-    }
-  });
-
-  it('gives the 2FA notebook no tile: its code is on the home page itself, whatever the agent does', () => {
-    agent.connection = 'disconnected';
-    renderHome();
-    const codes = webTools.find(tool => tool.id === 'twoFactor')!;
-    expect(screen.queryByRole('link', { name: translate('en', codes.labelKey) })).toBeNull();
-    expect(screen.getByRole('textbox', { name: translate('en', 'quickCodeField') })).toBeTruthy();
-  });
 
   it('says an agent tool needs Soty on a computer, and still opens its page', () => {
     agent.connection = 'disconnected';
