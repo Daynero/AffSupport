@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('../apps/web/src/analytics/service', () => ({ analytics: { track: vi.fn() } }));
-import { beginCatalogUiFlow } from '../apps/web/src/team/catalog-updater/analytics';
+import {
+  beginCatalogUiFlow,
+  catalogSearchLength
+} from '../apps/web/src/team/catalog-updater/analytics';
 import { COVERAGE_REGISTRY } from '../scripts/analytics/coverage-registry';
 
 describe('catalog manager UI evidence', () => {
@@ -127,4 +130,26 @@ it('gives Stop its own lifecycle and relates the observed attempt without replac
     action_identifier: 'result_visible'
   });
   expect(COVERAGE_REGISTRY.find(entry => entry.id === 'team.catalog_manager_stop')).toBeDefined();
+});
+
+it('counts a press with its place and closed word, and a search only by its length', () => {
+  const track = vi.fn();
+  beginCatalogUiFlow('history', { source: 'word', detail: 'error' }, { track }).complete();
+  expect(track.mock.calls.at(-1)?.[1]).toMatchObject({
+    flow_step: 'catalog_manager_history',
+    source_kind: 'word',
+    setting_name: 'error'
+  });
+  beginCatalogUiFlow('list', { source: 'header' }, { track }).complete(12);
+  expect(track.mock.calls.at(-1)?.[1]).toMatchObject({ source_kind: 'header', item_count: 12 });
+  expect(['a', 'абвг', 'x'.repeat(9), 'x'.repeat(40)].map(catalogSearchLength)).toEqual([
+    'len_1_2',
+    'len_3_5',
+    'len_6_12',
+    'len_13_plus'
+  ]);
+  for (const action of ['search', 'copy_link', 'menu', 'card', 'history'])
+    expect(
+      COVERAGE_REGISTRY.find(entry => entry.id === `team.catalog_manager_${action}`)
+    ).toBeDefined();
 });

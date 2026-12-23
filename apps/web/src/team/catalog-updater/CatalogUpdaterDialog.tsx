@@ -33,7 +33,7 @@ import { catalogErrorMessageFor } from '../catalogFixActions';
 import { useTeam } from '../TeamContext';
 import { navigateTo, BEFORE_NAVIGATION_EVENT, useBrowserRoute } from '../../lib/navigation';
 import { spaceRouteFor } from '../SpaceSettingsLink';
-import { beginCatalogUiFlow } from './analytics';
+import { beginCatalogUiFlow, catalogSearchLength, noteCatalogUi } from './analytics';
 import { useCatalogVideoR2Team } from '../product-catalog/useCatalogVideoR2Team';
 import { useCatalogInlineChanges, type CatalogField } from './useCatalogInlineChanges';
 import {
@@ -61,6 +61,7 @@ import {
   useCatalogDates
 } from './catalogRowState';
 import { consumeCatalogAddress } from './catalogAddress';
+import { takeManagerEntry } from './managerEntry';
 import { useCatalogManagerTrash } from './useCatalogManagerTrash';
 import { useCatalogStop } from './useCatalogStop';
 import { useCatalogQueuedRows } from './useCatalogQueuedRows';
@@ -120,6 +121,8 @@ export interface CatalogUpdaterDialogClient extends CatalogUpdaterClient, Catalo
 }
 
 const defaultClient: CatalogUpdaterDialogClient = teamApi;
+/** How long the typing rests before a search counts. */
+const SEARCH_PAUSE_MS = 800;
 
 export function CatalogUpdaterDialog(props: Parameters<typeof CatalogUpdaterDialogScope>[0]) {
   const epoch = usePrivateCacheEpoch();
@@ -305,7 +308,7 @@ function CatalogUpdaterDialogScope({
   }, [editorDirty, editorPending, closeUncertain, inlinePending, t, owner]);
   const listFlow = useRef<ReturnType<typeof beginCatalogUiFlow> | null>(null);
   useEffect(() => {
-    const flow = beginCatalogUiFlow('list');
+    const flow = beginCatalogUiFlow('list', { source: takeManagerEntry() });
     listFlow.current = flow;
     return () => flow.cancel();
   }, []);
@@ -313,7 +316,7 @@ function CatalogUpdaterDialogScope({
     if (registry.rows !== null) {
       listFlow.current?.stage('result_visible');
       if (registry.invalidRowCount > 0) listFlow.current?.fail('INVALID_RESPONSE');
-      else listFlow.current?.complete();
+      else listFlow.current?.complete(registry.rows.length);
     } else if (registry.error) listFlow.current?.fail('READ_FAILED');
   }, [registry.rows, registry.error, registry.invalidRowCount]);
   const [renameRow, setRenameRow] = useState<CatalogRegistryRow | null>(null);
@@ -493,23 +496,42 @@ function CatalogUpdaterDialogScope({
       ).map(row => rowsById.get(row.catalogId) ?? row),
     [rows, rowsById, query, statusFilter, sortBy, heldRevision, createdRange, now]
   );
-  const filterMounted = useRef(false);
-  const previousCreatedRange = useRef(createdRange);
+  const previousView = useRef({ statusFilter, sortBy, createdRange });
   useEffect(() => {
-    if (!filterMounted.current) {
-      filterMounted.current = true;
-      return;
-    }
+    const before = previousView.current;
+    previousView.current = { statusFilter, sortBy, createdRange };
     if (registry.rows === null) return;
-    const dateChanged = previousCreatedRange.current !== createdRange;
-    previousCreatedRange.current = createdRange;
-    const flow = beginCatalogUiFlow('filter', {
-      count: shown.length,
-      ...(dateChanged ? { field: 'createdAt' as const } : {})
-    });
+    const changed =
+      before.createdRange !== createdRange
+        ? { field: 'createdAt' as const }
+        : before.statusFilter !== statusFilter
+          ? { detail: `status_${statusFilter}` }
+          : before.sortBy !== sortBy
+            ? { detail: `sort_${sortBy}` }
+            : null;
+    if (!changed) return;
+    const flow = beginCatalogUiFlow('filter', { count: shown.length, ...changed });
     flow.stage('result_visible');
     flow.complete();
-  }, [query, statusFilter, sortBy, createdRange, shown.length]);
+  }, [statusFilter, sortBy, createdRange]);
+  // A search counts once, when the typing pauses; its text stays here.
+  const shownCount = useRef(shown.length);
+  shownCount.current = shown.length;
+  const searched = useRef('');
+  const listRead = registry.rows !== null;
+  useEffect(() => {
+    const typed = query.trim();
+    if (!typed) {
+      searched.current = '';
+      return;
+    }
+    if (typed === searched.current || !listRead) return;
+    const timer = setTimeout(() => {
+      searched.current = typed;
+      noteCatalogUi('search', { count: shownCount.current, detail: catalogSearchLength(typed) });
+    }, SEARCH_PAUSE_MS);
+    return () => clearTimeout(timer);
+  }, [query, listRead]);
   const liveSelected = rows.filter(row => selected.has(row.catalogId));
   const shownChosen = shown.filter(row => selected.has(row.catalogId)).length;
   useEffect(() => setVisibleCount(60), [query, statusFilter, sortBy, createdRange]);
@@ -722,10 +744,14 @@ function CatalogUpdaterDialogScope({
     },
     videoR2For,
     onReveal,
-    open: (what, row) => {
-      if (what === 'configure') setExpandedCatalogId(row.catalogId);
-      else if (what === 'history') setHistoryCatalogId(row.catalogId);
-      else if (what === 'rename') openRename(row);
+    open: (what, row, from = 'row', word) => {
+      if (what === 'configure') {
+        noteCatalogUi('card', { source: from });
+        setExpandedCatalogId(row.catalogId);
+      } else if (what === 'history') {
+        noteCatalogUi('history', { source: from, ...(word ? { detail: word } : {}) });
+        setHistoryCatalogId(row.catalogId);
+      } else if (what === 'rename') openRename(row);
       else if (what === 'publication') setPublicationCatalogId(row.catalogId);
       else setVideoCatalogsRow(row);
     },
@@ -781,6 +807,7 @@ function CatalogUpdaterDialogScope({
     setAddressId(null);
     resetView();
     // The address names a catalog: its card opens over the manager (091).
+    noteCatalogUi('card', { source: 'address' });
     setExpandedCatalogId(addressId);
     // Where the row stands with every chip off, in the order the list is in now: a row past the
     // first page is drawn only once the page reaches it.

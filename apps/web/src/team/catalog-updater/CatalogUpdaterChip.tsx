@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react';
 import { CalendarClock, RefreshCw, TriangleAlert } from 'lucide-react';
 import { catalogCountKey, useI18n } from '../../i18n';
 import type { CatalogUpdaterState } from '../../api/team';
+import { noteManagerHeaderPress } from './managerEntry';
 import { useRemaining } from './useRemaining';
 import { WorkspaceChip } from '../workspace/WorkspaceChip';
 import { teamErrorMessageFor } from '../errors';
@@ -96,7 +97,10 @@ export function CatalogUpdaterChip({
         className="team-space-shell-utility-link team-updater-entry inline-flex items-center gap-1"
         href={href}
         aria-label={t('catalogUpdaterEntry')}
-        onClick={onNavigate}
+        onClick={event => {
+          noteManagerHeaderPress();
+          onNavigate(event);
+        }}
         onPointerEnter={preloadCatalogUpdater}
         onFocus={preloadCatalogUpdater}
       >
@@ -116,7 +120,10 @@ export function CatalogUpdaterChip({
         busy={active || (oneOff && !attention)}
         className="team-updater-chip"
         href={href}
-        onPress={onNavigate}
+        onPress={event => {
+          noteManagerHeaderPress();
+          onNavigate(event as MouseEvent<HTMLAnchorElement>);
+        }}
         onPrefetch={preloadCatalogUpdater}
         label={`${t('catalogUpdaterChipOpen')}: ${scheduled ? `${scheduled}. ` : ''}${status}`}
       >

@@ -2,6 +2,7 @@ import {
   isCatalogForegroundAdmissionRefused,
   isCatalogForegroundPreparationFailure
 } from '../../api/catalog-video-foreground';
+import { noteCatalogUi } from '../catalog-updater/analytics';
 import { CatalogDocumentLinks, useCatalogFeedSpace } from './CatalogFeedAddress';
 import { CatalogCreatedPublicationStatus } from './CatalogCreatedPublicationStatus';
 import { useOptionalAgent } from '../../AgentContext';
@@ -1311,8 +1312,12 @@ export function CreateProductCatalogDialog({
   const copy = async (text: string, done: TranslationKey = 'productCatalogLinkCopied') => {
     try {
       await navigator.clipboard.writeText(text);
+      // A name copied is not an address copied.
+      if (done !== 'productCatalogNameCopied') noteCatalogUi('copy_link', { source: 'create' });
       push({ tone: 'success', text: t(done) });
     } catch {
+      if (done !== 'productCatalogNameCopied')
+        noteCatalogUi('copy_link', { source: 'create' }, 'UNKNOWN');
       push({ tone: 'error', text: t('teamToastLinkCopyFailed') });
     }
   };
