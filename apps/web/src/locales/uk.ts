@@ -3820,16 +3820,9 @@ export const uk: Record<keyof typeof en, string> = {
   launchesTailImage: 'Зображення',
   launchesTailVideo: 'Відео',
   teamRestitchAddFolder: 'Додати папку',
-  teamRestitchSourcesExplain:
-    'Картинки беруться з підключеного Google Drive. Оберіть файли або цілі папки; на сервер нічого не копіюється.',
-  teamRestitchLead:
-    'Soty ставить вашу картинку на перший кадр кожного відео каталогу й довгу картинку після нього. Старі картинки на краях зрізаються, саме відео не змінюється.',
-  teamRestitchLeadVideo:
-    'Soty ставить вашу картинку на перший кадр кожного відео каталогу й довге відео після нього. Старі картинки на краях зрізаються, саме відео не змінюється.',
   teamRestitchOldOperation:
     'Раніше тут було обрано «{mode}». Тепер Soty завжди перезашиває: зрізає старі картинки, якщо вони є, і ставить нові. Збережіть, щоб застосувати.',
-  teamRestitchOffAlert:
-    'Перезашивку вимкнено: немає ні початкової, ні фінальної картинки. Каталог не зможе оновлювати відео з перезашивкою — увімкніть хоча б одну.',
+  teamRestitchOffAlert: 'Перезашивку вимкнено: оновлення відео з перезашивкою не працюватиме.',
   teamRestitchPartStart: 'Початок',
   teamRestitchPartVideo: 'Ваше відео',
   teamRestitchPartEnd: 'Фінал',
@@ -3842,8 +3835,6 @@ export const uk: Record<keyof typeof en, string> = {
   teamRestitchSliderLow: 'Найкоротша тривалість фіналу',
   teamRestitchSliderHigh: 'Найдовша тривалість фіналу',
   teamRestitchMinutesRandom: '{span} хв · щоразу різна',
-  teamRestitchSliderHint:
-    'Розведіть повзунки — кожне відео отримає випадкову тривалість між ними. Зведіть — усі отримають однакову.',
   teamRestitchValueRandom: '{span} хвилин, щоразу випадково',
   teamRestitchValueExactOne: '{span} хвилина',
   teamRestitchValueExactFew: '{span} хвилини',
@@ -3855,19 +3846,15 @@ export const uk: Record<keyof typeof en, string> = {
   teamRestitchSumVideo: 'ваше відео',
   teamRestitchSummary: 'Готове відео: {parts}',
   teamRestitchVideoExplain:
-    'Тут ваше відео з каталогу. Soty його не перекодовує й не обрізає: якщо на початку чи в кінці вже є старі картинки — зрізає їх і ставить нові, якщо немає — просто додає.',
+    'Не перекодовується й не обрізається. Старі картинки на краях зрізаються.',
   teamRestitchStartSwitch: 'Картинка на початку',
-  teamRestitchStartHint: 'Перший кадр ролика — його видно, поки відео не почало грати.',
-  teamRestitchEndHint: 'Показується після відео, без звуку.',
+  teamRestitchEndHint: 'Без звуку',
   teamRestitchStartTurnOn: 'Увімкнути картинку на початку',
   teamRestitchStartTurnOff: 'Вимкнути картинку на початку',
   teamRestitchEndTurnOn: 'Увімкнути картинку після відео',
   teamRestitchEndTurnOff: 'Вимкнути картинку після відео',
-  teamRestitchStartOffHint: 'Вимкнено: відео почнеться одразу, без картинки.',
-  teamRestitchEndOffHint: 'Вимкнено: після відео нічого не додається.',
   teamRestitchDurationLabel: 'Тривалість',
   teamRestitchFitTitle: 'Як картинка ляже в кадр',
-  teamRestitchOwnerPoolsNote: 'Це пули власника. Зніміть позначку вище, щоб обрати свої.',
   teamRestitchLegacyBanner:
     'Цей простір досі посилається на {count} картинок з бібліотеки одного компʼютера. Оберіть джерела з простору, щоб далі перезашивати.',
   teamRestitchLegacyRepick: 'Обрати з простору',
@@ -3880,8 +3867,6 @@ export const uk: Record<keyof typeof en, string> = {
   teamRestitchPrepareUnsupported: '{count} із них цей інструмент не читає',
   teamRestitchPrepareNeedsDefaults: 'Спершу увімкніть початкову або фінальну картинку вище.',
   teamRestitchBoostTitle: 'Перезашиті відео — за секунди',
-  teamRestitchBoostLead:
-    'Soty один раз заздалегідь читає відео простору — і далі кожна перезашивка без очікування, для всіх.',
   teamRestitchBoostCompare: 'Було — хвилини, стане — секунди',
   teamRestitchBoostBefore: 'хвилини',
   teamRestitchBoostAfter: 'секунди',
@@ -3901,7 +3886,6 @@ export const uk: Record<keyof typeof en, string> = {
   teamRestitchBoostPaused: 'На паузі. Готове збережено — продовжимо з наступного відео.',
   teamRestitchBoostEmpty: 'У просторі ще немає відео.',
   teamRestitchBoostFailed: 'Не вдалося: {count}',
-  teamRestitchBoostIncludesManual: 'Відео, які ви вже перезашивали, рахуються самі.',
   teamRestitchBoostDownloading: 'Завантажуємо «{name}»',
   teamRestitchBoostBytes: '{done} з {total}',
   teamSpaceSettingsBack: 'Назад до простору',

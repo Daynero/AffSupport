@@ -3834,16 +3834,9 @@ export const en = {
   launchesTailImage: 'Picture',
   launchesTailVideo: 'Video',
   teamRestitchAddFolder: 'Add a folder',
-  teamRestitchSourcesExplain:
-    'Pictures come from the connected Google Drive. Pick files or whole folders; nothing is copied to a server.',
-  teamRestitchLead:
-    'Soty puts your picture on the first frame of every catalog video and a long picture after it. Old pictures at the edges are cut off; the video itself is untouched.',
-  teamRestitchLeadVideo:
-    'Soty puts your picture on the first frame of every catalog video and a long video after it. Old pictures at the edges are cut off; the video itself is untouched.',
   teamRestitchOldOperation:
     'This space was set to “{mode}”. Soty now always re-stitches: it cuts old pictures off where there are some and adds new ones. Save to apply.',
-  teamRestitchOffAlert:
-    'Re-stitching is off: there is neither a start nor a final picture. The catalog cannot update videos with re-stitching — turn at least one on.',
+  teamRestitchOffAlert: 'Re-stitching is off: video updates with re-stitching will not run.',
   teamRestitchPartStart: 'Start',
   teamRestitchPartVideo: 'Your video',
   teamRestitchPartEnd: 'Final',
@@ -3857,8 +3850,6 @@ export const en = {
   teamRestitchSliderLow: 'Shortest final picture',
   teamRestitchSliderHigh: 'Longest final picture',
   teamRestitchMinutesRandom: '{span} min · different each time',
-  teamRestitchSliderHint:
-    'Pull the handles apart and every video gets a random length between them. Bring them together and all get the same.',
   teamRestitchValueRandom: '{span} minutes, random each time',
   teamRestitchValueExactOne: '{span} minute',
   teamRestitchValueExactFew: '{span} minutes',
@@ -3869,21 +3860,15 @@ export const en = {
   teamRestitchSumPicture: '{length} of picture',
   teamRestitchSumVideo: 'your video',
   teamRestitchSummary: 'Finished video: {parts}',
-  teamRestitchVideoExplain:
-    'This is your catalog video. Soty neither re-encodes nor trims it: old pictures at the start or end are cut off and replaced; without them, new ones are simply added.',
+  teamRestitchVideoExplain: 'Not re-encoded or trimmed. Old pictures at the edges are cut off.',
   teamRestitchStartSwitch: 'Picture at the start',
-  teamRestitchStartHint: 'The video’s first frame — what shows before it starts playing.',
-  teamRestitchEndHint: 'Shown after the video, without sound.',
+  teamRestitchEndHint: 'No sound',
   teamRestitchStartTurnOn: 'Turn the start picture on',
   teamRestitchStartTurnOff: 'Turn the start picture off',
   teamRestitchEndTurnOn: 'Turn the picture after the video on',
   teamRestitchEndTurnOff: 'Turn the picture after the video off',
-  teamRestitchStartOffHint: 'Off: the video starts straight away, with no picture.',
-  teamRestitchEndOffHint: 'Off: nothing is added after the video.',
   teamRestitchDurationLabel: 'Length',
   teamRestitchFitTitle: 'How the picture fits the frame',
-  teamRestitchOwnerPoolsNote:
-    'These are the owner’s pools. Untick the box above to choose your own.',
   teamRestitchLegacyBanner:
     'This space still points at {count} pictures from a computer’s library. Pick sources from the space to keep re-stitching.',
   teamRestitchLegacyRepick: 'Pick from the space',
@@ -3896,8 +3881,6 @@ export const en = {
   teamRestitchPrepareUnsupported: 'this tool cannot read {count} of them',
   teamRestitchPrepareNeedsDefaults: 'Turn on the start or the final picture above first.',
   teamRestitchBoostTitle: 'Re-stitched videos in seconds',
-  teamRestitchBoostLead:
-    'Soty reads the space’s videos once, ahead of time — then every re-stitch is instant, for everyone.',
   teamRestitchBoostCompare: 'From minutes to seconds',
   teamRestitchBoostBefore: 'minutes',
   teamRestitchBoostAfter: 'seconds',
@@ -3917,7 +3900,6 @@ export const en = {
   teamRestitchBoostPaused: 'Paused. What is done is kept — it continues from the next video.',
   teamRestitchBoostEmpty: 'The space has no videos yet.',
   teamRestitchBoostFailed: 'Failed: {count}',
-  teamRestitchBoostIncludesManual: 'Videos you have already re-stitched count on their own.',
   teamRestitchBoostDownloading: 'Downloading “{name}”',
   teamRestitchBoostBytes: '{done} of {total}',
   teamSpaceSettingsBack: 'Back to space',

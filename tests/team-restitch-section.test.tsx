@@ -520,7 +520,6 @@ describe('a space’s re-stitching settings', () => {
     expect(
       screen.getByRole('slider', { name: 'Longest final picture' }).getAttribute('aria-disabled')
     ).toBe('true');
-    expect(screen.getByText(/These are the owner’s pools/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add pictures' })).toBeNull();
