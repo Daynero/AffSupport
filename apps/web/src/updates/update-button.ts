@@ -82,6 +82,8 @@ const UNREACHED: ReadonlySet<ConnectionState> = new Set<ConnectionState>([
   'pairing_required',
   'connection_blocked'
 ]);
+/** An app answers there, whatever it says. */
+export const appAnswers = (connection: ConnectionState) => ANSWERS.has(connection);
 /** A replaced app is back within a minute or two; past this it is not coming by itself. */
 export const REPLACING_MS = 5 * 60_000;
 const FAILED: ReadonlySet<NativeUpdateStage> = new Set<NativeUpdateStage>([

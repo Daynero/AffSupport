@@ -15,12 +15,12 @@ import { HintLayer, RouteSkeleton } from './components/ui/index';
 import { KnowledgeBoot } from './knowledge/KnowledgeBoot';
 import AccountPage from './pages/AccountPage';
 import { ToolSetupState } from './components/ToolSetupState';
-import ReleaseUpdateNotice from './components/ReleaseUpdateNotice';
 import { NextChannelBadge } from './components/NextChannelBadge';
 import { ReleaseTesterGate } from './components/ReleaseTesterGate';
 import { teamApi } from './api/team';
 import { PowerProvider } from './lib/power';
 import { AutoReload } from './updates/AutoReload';
+import { UpdateCenter } from './updates/UpdateCenter';
 import { TeamProvider } from './team/TeamContext';
 import { parseTeamRoute } from './team/routes';
 import { useSpaceOffersReconnect } from './components/ReconnectAction';
@@ -82,12 +82,13 @@ export default function ProtectedSoty({ path, route = path }: { path: string; ro
       <HolidayDecorations />
       <PowerProvider>
         <ReleaseTesterGate>
-          <AgentLockProvider>
-            <TeamProvider client={teamApi}>
-              <ApplicationShell path={path} route={route} />
-            </TeamProvider>
-          </AgentLockProvider>
-          <ReleaseUpdateNotice />
+          <UpdateCenter>
+            <AgentLockProvider>
+              <TeamProvider client={teamApi}>
+                <ApplicationShell path={path} route={route} />
+              </TeamProvider>
+            </AgentLockProvider>
+          </UpdateCenter>
           <ProfileOnboarding />
         </ReleaseTesterGate>
         <NextChannelBadge />

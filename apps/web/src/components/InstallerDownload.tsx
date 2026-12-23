@@ -18,11 +18,15 @@ export function InstallerDownload({
   children,
   onDownload,
   intent = 'install',
+  quiet = false,
   toolIdentifier
 }: {
   children?: ReactNode;
-  onDownload?: () => void;
+  /** Called with the link that was pressed. */
+  onDownload?: (url: string) => void;
   intent?: 'install' | 'update';
+  /** Beside a main button: the download is not what the window asks for. */
+  quiet?: boolean;
   /** The tool that asked for the installer, kept on the event as before 049. */
   toolIdentifier?: AnalyticsProperties['tool_identifier'];
 }) {
@@ -64,8 +68,8 @@ export function InstallerDownload({
           <a
             key={platform}
             className={uiClasses('button', {
-              color: choices.length > 1 ? 'neutral' : 'primary',
-              variant: choices.length > 1 ? 'outline' : 'solid',
+              color: quiet || choices.length > 1 ? 'neutral' : 'primary',
+              variant: quiet || choices.length > 1 ? 'outline' : 'solid',
               size: 'md'
             })}
             href={selection.url}
@@ -77,7 +81,7 @@ export function InstallerDownload({
                 installer_target: platform,
                 ...(toolIdentifier ? { tool_identifier: toolIdentifier } : {})
               });
-              onDownload?.();
+              onDownload?.(selection.url);
             }}
           >
             {label}

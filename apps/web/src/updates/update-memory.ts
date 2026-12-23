@@ -16,6 +16,8 @@ export interface SeenApp {
 export interface DownloadedInstaller {
   version: string;
   day: string;
+  /** Its name in Downloads; null when kept by a page that did not know it. */
+  file: string | null;
 }
 
 function read(key: string): Record<string, unknown> | null {
@@ -56,7 +58,11 @@ export const keepOutdated = (mark: OutdatedMark) => write(BEHIND, mark);
 export function readInstaller(): DownloadedInstaller | null {
   const kept = read(INSTALLER);
   return typeof kept?.version === 'string' && typeof kept.day === 'string'
-    ? { version: kept.version, day: kept.day }
+    ? {
+        version: kept.version,
+        day: kept.day,
+        file: typeof kept.file === 'string' ? kept.file : null
+      }
     : null;
 }
 export const keepInstaller = (installer: DownloadedInstaller) => write(INSTALLER, installer);
