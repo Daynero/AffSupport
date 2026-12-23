@@ -1451,9 +1451,10 @@
 .team-explorer-selection-bar[data-fit='tight'] .team-explorer-selection-elsewhere {
   display: none;
 }
-/* On a phone the bare icons still need more than the bar has: they scroll inside it, so the page
-   keeps its width and the × stays in reach. The padding is room for the focus ring. */
-@container (max-width: 420px) {
+/* On a phone, and beside the panel on a small screen, the bare icons still need more than the bar
+   has: they scroll inside it, so none crosses the × or widens the page. The padding is room for
+   the focus ring. */
+@container (max-width: 560px) {
   .team-explorer-selection-bar .ui-selection-actions {
     overflow-x: auto;
     padding-block: var(--space-1);
