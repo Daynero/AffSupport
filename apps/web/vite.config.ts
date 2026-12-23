@@ -354,19 +354,19 @@ export default defineConfig(({ mode }) => ({
              */
             {
               name: 'first-leaves',
-              test: /(?:[\\/]src[\\/](?:api[\\/]recovery-installation|lib[\\/](?:browser|fetch-activity|motion-registry))|shared[\\/]dist[\\/](?:release|stitcher|team[\\/]contract))\.(?:ts|js)$/u,
+              test: /(?:[\\/]src[\\/](?:api[\\/]recovery-installation|lib[\\/](?:browser|fetch-activity|motion-registry))|shared[\\/]dist[\\/](?:release|stitcher|team[\\/](?:catalog-publication|contract|launches[\\/]naming)))\.(?:ts|js)$/u,
               includeDependenciesRecursively: false,
               priority: 1
             },
             /*
              * What nearly every part of a space reads first, and a visitor never does: whose cache
-             * this is, what the person may do, and a launch's defaults. They import only libraries,
-             * the leaves above and each other: `tariffs` stands between `access` and `recovery`, and
+             * this is, what the person may do, a launch's defaults and what a search is. They import
+             * only libraries, the shared contract, the leaves above and each other: `tariffs` stands between `access` and `recovery`, and
              * from a file of its own it made the two load in a circle.
              */
             {
               name: 'space-leaves',
-              test: /(?:[\\/]src[\\/](?:credits[\\/]access|team[\\/]private-cache-scope)|shared[\\/]dist[\\/]team[\\/](?:launches[\\/]defaults|recovery|tariffs))\.(?:ts|js)$/u,
+              test: /(?:[\\/]src[\\/](?:credits[\\/]access|team[\\/]private-cache-scope)|shared[\\/]dist[\\/]team[\\/](?:catalog-search|launches[\\/]defaults|recovery|tariffs))\.(?:ts|js)$/u,
               includeDependenciesRecursively: false,
               priority: 1
             },
