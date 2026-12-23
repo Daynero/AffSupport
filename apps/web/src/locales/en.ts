@@ -2637,8 +2637,6 @@ export const en = {
   teamRoleAdmin: 'Admin',
   teamRoleEditor: 'Editor',
   teamRoleViewer: 'Viewer',
-  teamRoleOwnerDescription:
-    'All permissions, ownership transfer, and control of the connected storage root.',
   teamRoleAdminDescription:
     'Manage members, space content and shared settings. Ownership transfer and storage-root changes are owner-only.',
   teamRoleEditorDescription:
@@ -3954,8 +3952,6 @@ export const en = {
     'Copying a link to a restricted file leaves its access as it is, without asking.',
   creativeLibraryShareAskAgain: 'Ask again',
   creativeLibraryShareSettingsTitle: 'Drive link sharing',
-  creativeLibraryShareSettingsDescription:
-    'Reset the per-space choice that may allow Anyone-with-the-link access when you copy a restricted file’s link.',
   creativeLibraryShareResetFailed: 'Could not reset the sharing choice.',
   creativeLibraryCopyLinkFor: 'Copy Drive link for {name}',
   teamTasksTitle: 'Tasks',
@@ -5404,6 +5400,9 @@ export const en = {
   tariffHomeCaption: 'Creatives, tasks, catalogs and your team in one place',
   tariffHomeHow: 'How to get one',
   tariffHomeUntil: 'until {date}',
+  homePausedOwner: 'The plan ended on {date}. Everything is kept: write to us to renew it.',
+  homePausedOwnerNoDate: 'The plan ended. Everything is kept: write to us to renew it.',
+  homePausedHow: 'How to restore',
   tariffStateActive: 'Active',
   tariffStateExpiring: 'Ending',
   tariffStateGrace: 'After the term',

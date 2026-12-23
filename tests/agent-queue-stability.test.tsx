@@ -81,6 +81,8 @@ it('hands out the same queue object while nothing in it has changed', () => {
 
 it('keeps the enqueue functions the same across state changes, and the latest one runs', async () => {
   mocks.start.mockResolvedValue({ operationId: 'op-1' });
+  // Still running when the queue is looked at below.
+  mocks.run.mockReturnValue(new Promise(() => {}));
   const hook = setup();
   const { enqueue, enqueueTranscriptions } = hook.result.current;
   act(() => hook.result.current.enqueue([job('first')]));

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { TeamApiError, teamApi } from '../../api/team';
+import { teamApi } from '../../api/team';
 import { cancelUntilHeard } from './cancel-until-heard';
+import { queueFailureText } from './queueFailure';
 import {
   cancelTeamAgentProcess,
   cancelTeamDownload,
-  downloadTeamFileWithAgent,
   pauseTeamAgentProcess,
   startTeamAgentProcess,
   toolEventUrl
@@ -13,7 +13,7 @@ import { useAgentEventStream } from '../../api/useAgentEventStream';
 import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { useOptionalAgent } from '../../AgentContext';
-import { teamErrorMessageFor } from '../errors';
+import { downloadOverLink, linkBeforeNext, runOverLink } from '../processing/agent-run';
 import { useTeamOperation } from '../processing/useTeamOperation';
 import type { MaterialActionsClient } from '../catalog/useMaterialActions';
 import { rememberLocalFolder } from './compressPlan';
@@ -94,9 +94,6 @@ export interface AgentQueue {
   finished: { id: string; tool: AgentQueueItem['tool']; ok: boolean; seq: number } | null;
 }
 
-/** The app's stages after the work itself is done: the result is on its way to Drive. */
-const SAVING_STAGES = new Set(['uploading', 'finalizing']);
-
 interface TeamOperationsEvent {
   type: 'team:operations';
   operations: Array<{ operationId: string; stage: string; progress: number }>;
@@ -145,7 +142,20 @@ export function useAgentQueue({
     stopped: boolean;
     operationId: string | null;
     localOperationId: string | null;
+    /** Ends the run's wait for a Soty that is away. */
+    wait: AbortController;
   } | null>(null);
+  // Read by the running job, which outlives the render that started it.
+  const agentRef = useRef(agentCtx);
+  agentRef.current = agentCtx;
+  /** Whether this batch has had Soty: a link it lost is waited for, one it never had is not. */
+  const hadLink = useRef(false);
+  /** Left with the space: nobody would tell this queue that Soty is back. */
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => void (mounted.current = false);
+  }, []);
   /** Which tools this run carried, so its closing toast names what was done. */
   const runTools = useRef(new Set<AgentQueueItem['tool']>());
   /** The app's last stage of each space run, so a failure can say where it happened. */
@@ -198,7 +208,9 @@ export function useAgentQueue({
   useEffect(() => {
     if (tActive || tQueue.length === 0 || tPaused) return;
     const next = tQueue[0];
+    if (agentCtx?.teamWorkspaceAvailability === 'ready') hadLink.current = true;
     const run = {
+      wait: new AbortController(),
       stopped: false,
       operationId: null as string | null,
       localOperationId: null as string | null
@@ -206,6 +218,15 @@ export function useAgentQueue({
     activeRun.current = run;
     const checkStopped = () => {
       if (run.stopped) throw new Error('PROCESS_CANCELED');
+    };
+    /* Taken as the active file even while Soty is away, so there is something to stop; nothing
+       is opened for it until the link is back, and the files behind it keep their turn. */
+    const linkBack = async () => {
+      const away = () =>
+        hadLink.current && agentRef.current?.teamWorkspaceAvailability === 'disconnected';
+      if (!away()) return;
+      await linkBeforeNext(() => mounted.current && away(), run.wait.signal);
+      if (!mounted.current) throw new Error('PROCESS_CANCELED');
     };
     setTActive({ ...next, operationId: null });
     // What a transcript copy needs (012): the copy itself, and the rename this queue already uses.
@@ -227,6 +248,7 @@ export function useAgentQueue({
       let outcome: TeamAnalyticsOutcome = 'success';
       let stage: TeamAnalyticsStage = 'downloading';
       try {
+        await linkBack();
         if (next.deliver) {
           // 073: the selection's download — the original fetched by the app, cleaned unless the
           // person chose metadata, saved beside the rest of the batch.
@@ -244,24 +266,30 @@ export function useAgentQueue({
           // from the app for too long ends the run as a failure and closes its picker.
           downloadSignal.current = Date.now();
           const watch = watchStall(downloadSignal);
-          let saved: Awaited<ReturnType<typeof downloadTeamFileWithAgent>>;
+          let saved: Awaited<ReturnType<typeof downloadOverLink>>;
           try {
             saved = await Promise.race([
-              downloadTeamFileWithAgent({
-                operationId: localOperationId,
-                transferUrl: grant.transferUrl,
-                transferGrant: grant.grant,
-                fileName: grant.fileName ?? next.name,
-                destination: batch.destination,
-                ...(next.deliver.folders ? { folders: next.deliver.folders } : {}),
-                metadata: next.deliver.metadata,
-                reveal: !batch.destination
-              }),
+              downloadOverLink(
+                {
+                  operationId: localOperationId,
+                  transferUrl: grant.transferUrl,
+                  transferGrant: grant.grant,
+                  fileName: grant.fileName ?? next.name,
+                  destination: batch.destination,
+                  ...(next.deliver.folders ? { folders: next.deliver.folders } : {}),
+                  metadata: next.deliver.metadata,
+                  reveal: !batch.destination
+                },
+                { signal: run.wait.signal }
+              ),
               watch.stalled
             ]);
           } catch (cause) {
-            if (cause instanceof Error && cause.message === 'DOWNLOAD_STALLED')
+            if (cause instanceof Error && cause.message === 'DOWNLOAD_STALLED') {
+              // The race is over but the request's follow-up is not: it must not ask again.
+              run.wait.abort(cause);
               await cancelTeamDownload(localOperationId).catch(() => false);
+            }
             throw cause;
           } finally {
             watch.stop();
@@ -281,15 +309,18 @@ export function useAgentQueue({
             current && current.id === next.id ? { ...current, localOperationId } : current
           );
           const batch = localBatch.current;
-          const saved = await downloadTeamFileWithAgent({
-            operationId: localOperationId,
-            transferUrl: grant.transferUrl,
-            transferGrant: grant.grant,
-            fileName: next.name,
-            destination: batch.folder ?? next.local.folder ?? null,
-            compress: { embed: next.local.embed, suffix: next.local.suffix },
-            reveal: !batch.revealed
-          });
+          const saved = await downloadOverLink(
+            {
+              operationId: localOperationId,
+              transferUrl: grant.transferUrl,
+              transferGrant: grant.grant,
+              fileName: next.name,
+              destination: batch.folder ?? next.local.folder ?? null,
+              compress: { embed: next.local.embed, suffix: next.local.suffix },
+              reveal: !batch.revealed
+            },
+            { signal: run.wait.signal }
+          );
           batch.revealed = true;
           if (saved.destination) {
             batch.folder = saved.destination;
@@ -329,9 +360,11 @@ export function useAgentQueue({
         // an operation opened on the server for nobody stays there as a failure: the check
         // comes before the server is told anything. Every door into this queue is locked
         // while Soty is away; this is for the press that got through anyway.
-        if (agentCtx && agentCtx.teamWorkspaceAvailability !== 'ready') {
+        await linkBack();
+        const agent = agentRef.current;
+        if (agent && agent.teamWorkspaceAvailability !== 'ready') {
           throw new Error(
-            agentCtx.teamWorkspaceAvailability === 'too_old'
+            agent.teamWorkspaceAvailability === 'too_old'
               ? 'AGENT_UPDATE_REQUIRED'
               : 'AGENT_REQUIRED'
           );
@@ -353,7 +386,7 @@ export function useAgentQueue({
           toolContractVersion:
             next.tool === 'restitch'
               ? RESTITCH_CONTRACT_VERSION
-              : (agentCtx?.toolContracts?.[next.tool] ?? 0)
+              : (agent?.toolContracts?.[next.tool] ?? 0)
         });
         started = result.operationId;
         run.operationId = result.operationId;
@@ -369,12 +402,18 @@ export function useAgentQueue({
             : current
         );
         stage = 'processing';
-        const finished = await startTeamAgentProcess({
+        const request: Parameters<typeof startTeamAgentProcess>[0] = {
           operationId: result.operationId,
           toolId: next.tool,
           options: next.options ?? {},
           sourceGrant: result.sourceGrant,
           finalizeGrant: result.finalizeGrant
+        };
+        const finished = await runOverLink({
+          teamId,
+          operationId: result.operationId,
+          signal: run.wait.signal,
+          send: () => startTeamAgentProcess(request)
         });
         stage = 'finalizing';
         /*
@@ -493,35 +532,9 @@ export function useAgentQueue({
             code: cause instanceof Error ? cause.message : null,
             retryable: false
           });
-          /* Named for what it was trying to do: "this file could not be processed" says
-             nothing a person can act on, and this queue is always transcribing. */
-          const ranAndFailed = cause instanceof Error && cause.message === 'PROCESS_FAILED';
-          /* Production 2026-11-26: the text was made and the network dropped on the way to
-             Drive; "the video may have no speech" sent the person looking at the wrong thing. */
-          const lostOnSave =
-            ranAndFailed &&
-            started !== null &&
-            SAVING_STAGES.has(agentStage.current.get(started) ?? '');
-          const nameHeld =
-            next.tool === 'transcription' &&
-            (cause instanceof TeamApiError ? cause.code : null) === 'NAME_CONFLICT';
           push({
             tone: 'error',
-            /* A trim that did not happen leaves the upload as it was, whatever the reason —
-               most often a video with no stitching to cut — and that is what the person
-               needs to know. */
-            text:
-              next.tool === 'restitch'
-                ? t('teamTrimFailedFile', { name: next.name })
-                : lostOnSave
-                  ? t('teamProcessSaveFailedFile', { name: next.name })
-                  : nameHeld
-                    ? t('teamTranscribeStillRunning', { name: next.name })
-                    : ranAndFailed
-                      ? next.tool === 'compressor'
-                        ? t('teamErrorProcessFailed')
-                        : t('teamTranscribeFailedFile', { name: next.name })
-                      : teamErrorMessageFor(cause, t)
+            text: queueFailureText(next, cause, agentStage.current.get(started ?? ''), t)
           });
           setTFailed(current => current + 1);
         }
@@ -570,7 +583,6 @@ export function useAgentQueue({
   }, [
     actionsClient,
     agentCtx?.teamWorkspaceAvailability,
-    agentCtx?.toolContracts,
     changed,
     push,
     t,
@@ -602,6 +614,7 @@ export function useAgentQueue({
       });
     }
     runTools.current = new Set();
+    hadLink.current = false;
     localBatch.current = { folder: null, revealed: false };
     setTDone(0);
     setTFailed(0);
@@ -676,6 +689,7 @@ export function useAgentQueue({
   const stopNow = useCallback(async () => {
     const run = activeRun.current;
     if (run) run.stopped = true;
+    run?.wait.abort(new Error('PROCESS_CANCELED'));
     const operationId = run?.operationId ?? tActive?.operationId ?? null;
     const localOperationId = run?.localOperationId ?? tActive?.localOperationId ?? null;
     setTQueue([]);

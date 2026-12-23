@@ -30,6 +30,8 @@ import type { Availability } from '../../AgentContext';
 import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { teamErrorMessage } from '../errors';
+import { agentLinkOr } from '../../api/over-link';
+import { linkBeforeNext, runOverLink } from '../processing/agent-run';
 import {
   stableLibraryAgentInstanceId,
   type LibraryBatchScope,
@@ -38,6 +40,14 @@ import {
 } from './process-library-contract';
 
 const HEARTBEAT_MS = 25_000;
+/** How long the space keeps a job for this computer after a claim or an answered heartbeat. */
+const LEASE_MS = 90_000;
+/** How long the next job is asked for while the space does not answer, and how often. */
+const SERVER_WAIT_MS = 60_000;
+const SERVER_ASK_MS = 5_000;
+
+/** The space was not reached, or was too busy to answer: it has refused nothing. */
+const unanswered = (error: unknown) => error instanceof TeamApiError && error.retryable;
 
 /**
  * Where the batch is, from the space's point of view.
@@ -210,9 +220,16 @@ export function LibraryProcessingProvider({
   const control = useRef({
     stopped: false,
     previewRunning: false,
+    /** Between two files, waiting for Soty: nothing is held, but the loop is still alive. */
+    awaitingLink: false,
     attempt: null as LibraryJobClaimEnvelope | null,
-    operationId: null as string | null
+    operationId: null as string | null,
+    /** Ends whatever wait for Soty the loop is in. */
+    wait: null as AbortController | null
   });
+  // Read by the running loop, which outlives the render that started it.
+  const availability = useRef(agentAvailability);
+  availability.current = agentAvailability;
 
   /**
    * The scope, as one list, so the scan and the claim loop share a single
@@ -359,6 +376,7 @@ export function LibraryProcessingProvider({
   /** Give the server back the lease this device is holding, if any. */
   const releaseActive = useCallback(async () => {
     control.current.stopped = true;
+    control.current.wait?.abort(new Error('PROCESS_CANCELED'));
     const attempt = control.current.attempt;
     const operationId = control.current.operationId;
     if (attempt) {
@@ -381,7 +399,8 @@ export function LibraryProcessingProvider({
   // Only leaving the space releases the lease — not closing the dialog.
   useEffect(
     () => () => {
-      if (control.current.attempt || control.current.previewRunning) void releaseActive();
+      const { attempt, previewRunning, awaitingLink } = control.current;
+      if (attempt || previewRunning || awaitingLink) void releaseActive();
     },
     [releaseActive]
   );
@@ -509,6 +528,11 @@ export function LibraryProcessingProvider({
      * Only after a claim, so a queue that is truly empty ends at once.
      */
     let claimedSinceQueue = 0;
+    /* A claim whose answer was lost may have taken a file: nobody works on it, and the space
+       says NO_WORK about it until its lease runs out. The batch is not over before that. */
+    let unheardUntil: number | null = null;
+    // Only a link this batch has had is worth waiting for.
+    const linkedAtStart = availability.current === 'ready';
     const requeueDrifted = async (): Promise<number> => {
       try {
         const refreshed: Partial<LibraryRequirementScanResult> =
@@ -519,21 +543,68 @@ export function LibraryProcessingProvider({
         return 0;
       }
     };
+    /** False when the batch was stopped or its space left meanwhile. */
+    const pause = async (ms: number, signal: AbortSignal): Promise<boolean> => {
+      const until = Date.now() + ms;
+      control.current.awaitingLink = true;
+      try {
+        while (Date.now() < until) await agentLinkOr(until - Date.now(), signal);
+        return !control.current.stopped;
+      } catch {
+        return false;
+      } finally {
+        control.current.awaitingLink = false;
+      }
+    };
     for (;;) {
       if (control.current.stopped) return;
+      const wait = new AbortController();
+      control.current.wait = wait;
+      /* A claim is a lease on a file, so it is not taken while there is nobody to do the
+         work: a restart of Soty used to fail every file left in the batch. */
+      control.current.awaitingLink = true;
+      try {
+        await linkBeforeNext(
+          () => linkedAtStart && availability.current === 'disconnected',
+          wait.signal
+        );
+      } catch {
+        return;
+      } finally {
+        control.current.awaitingLink = false;
+      }
       let job: LibraryJobClaimEnvelope;
       try {
         /* The scope travels with every claim: the server hands out one job at
            a time from the whole set, so a folder of fifty finishes on the same
            loop that finishes a single file. */
-        job = await client.claimLibraryJob({
-          teamId,
-          agentInstanceId: instanceId,
-          supportedKinds: pendingKinds,
-          interfaceLanguage: language,
-          ...(sources.length > 0 ? { sourceMaterialIds: sources } : {})
-        });
+        const claim = () =>
+          client.claimLibraryJob({
+            teamId,
+            agentInstanceId: instanceId,
+            supportedKinds: pendingKinds,
+            interfaceLanguage: language,
+            ...(sources.length > 0 ? { sourceMaterialIds: sources } : {})
+          });
+        const askUntil = Date.now() + SERVER_WAIT_MS;
+        for (;;) {
+          try {
+            job = await claim();
+            break;
+          } catch (error) {
+            if (!unanswered(error)) throw error;
+            unheardUntil = Date.now() + LEASE_MS;
+            if (Date.now() >= askUntil) throw error;
+          }
+          if (!(await pause(SERVER_ASK_MS, wait.signal))) return;
+        }
       } catch (error) {
+        if (safeErrorCode(error) === 'NO_WORK' && unheardUntil !== null) {
+          const left = unheardUntil - Date.now();
+          unheardUntil = null;
+          if (!(await pause(left, wait.signal))) return;
+          continue;
+        }
         if (safeErrorCode(error) === 'NO_WORK' && claimedSinceQueue > 0) {
           claimedSinceQueue = 0;
           const requeued = await requeueDrifted();
@@ -594,14 +665,22 @@ export function LibraryProcessingProvider({
           job.kind === 'landing_optimization'
             ? (toolContracts.landingOptimizer ?? 0)
             : (toolContracts.transcription ?? 0);
-        await client.heartbeatLibraryJob({
-          teamId,
-          attemptId: job.attemptId,
-          agentInstanceId: instanceId,
-          leaseToken: job.leaseToken,
-          progress: 5,
-          stage: 'preparing'
-        });
+        /* Counted from when the last answered heartbeat was sent: the space may have counted
+           from any moment after that, and never from an earlier one. */
+        let leaseUntil = 0;
+        const beat = async (progress: number, stage: 'preparing' | 'processing') => {
+          const asked = Date.now();
+          await client.heartbeatLibraryJob({
+            teamId,
+            attemptId: job.attemptId,
+            agentInstanceId: instanceId,
+            leaseToken: job.leaseToken,
+            progress,
+            stage
+          });
+          leaseUntil = Math.max(leaseUntil, asked + LEASE_MS);
+        };
+        await beat(5, 'preparing');
         const resultName = outputName(job, context);
         let started: Awaited<ReturnType<ProcessLibraryClient['startProcess']>>;
         try {
@@ -666,22 +745,17 @@ export function LibraryProcessingProvider({
          * Stopping the work here is what keeps that from happening again.
          */
         let leaseLost = false;
+        /* A space that did not answer has not taken the lease away: the work goes on for as
+           long as the last answered heartbeat holds it. */
         heartbeat = window.setInterval(() => {
-          void client
-            .heartbeatLibraryJob({
-              teamId,
-              attemptId: job.attemptId,
-              agentInstanceId: instanceId,
-              leaseToken: job.leaseToken,
-              progress: 35,
-              stage: 'processing'
-            })
-            .catch(() => {
-              leaseLost = true;
-              void agent.cancel(job.attemptId).catch(() => undefined);
-            });
+          void beat(35, 'processing').catch((error: unknown) => {
+            if (unanswered(error) && Date.now() + HEARTBEAT_MS < leaseUntil) return;
+            leaseLost = true;
+            void agent.cancel(job.attemptId).catch(() => undefined);
+            wait.abort(new Error('WRONG_STATE'));
+          });
         }, HEARTBEAT_MS);
-        const processed = await agent.process({
+        const request: Parameters<ProcessLibraryAgent['process']>[0] = {
           operationId,
           teamId,
           requirementId: job.requirementId,
@@ -694,6 +768,14 @@ export function LibraryProcessingProvider({
           sourceGrant: started.sourceGrant,
           finalizeGrant: started.finalizeGrant,
           options: optionsForJob(job)
+        };
+        // The heartbeat above goes on while a lost answer is followed, so the lease lives as
+        // long as the wait does.
+        const processed = await runOverLink({
+          teamId,
+          operationId,
+          signal: wait.signal,
+          send: () => agent.process(request)
         });
         if (leaseLost) throw new Error('WRONG_STATE');
         if (processed.state !== 'succeeded' || !processed.materialId) {

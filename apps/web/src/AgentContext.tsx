@@ -47,7 +47,7 @@ import {
   storePairingToken,
   verifyPairingToken
 } from './api/pairing-token';
-import { DEFAULT_HEARTBEAT_MS, streamClient, type StreamEndReason } from './api/stream-client';
+import { DEFAULT_HEARTBEAT_MS, streamClient } from './api/stream-client';
 import { useAgentEventStream } from './api/useAgentEventStream';
 import { failureState, type ConnectionState, type LinkReason, versionState } from './connection';
 import { analytics } from './analytics/service';
@@ -73,6 +73,7 @@ import {
   type ReleaseManifestState
 } from './release-manifest';
 import { reconcileQueue } from './api/reconcile-queue';
+import { createLinkLoss, LINK_DOUBT_RETRY_MS } from './lib/link-loss';
 
 const emptyState: QueueState = {
   jobs: [],
@@ -288,8 +289,18 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   // The report of the attempt in flight, so a request that arrives meanwhile can claim it.
   const runningLinkCheck = useRef<LinkCheckReport | null>(null);
   const mounted = useRef(true);
-  /** When the link was lost, for the recovery duration; null while connected. */
-  const lostAt = useRef<number | null>(null);
+  /** The doubt about the link, from its first sign to the check that settles it. */
+  const [linkLoss] = useState(() => createLinkLoss());
+  /**
+   * Whether the page holds a link that a check has proved and none has disproved.
+   *
+   * Not the same as `connection === 'connected'`: a press of Reconnect shows "connecting" over a
+   * link that is still good, and a doubt that has not outlived its grace changes neither.
+   */
+  const linked = useRef(false);
+  const repairTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The stream was put away with the tab: Soty may have been another one since. */
+  const wasParked = useRef(false);
   /** How the loss will have been recovered: by hand or on its own. */
   const recoveryMode = useRef<'auto' | 'manual'>('auto');
   const lastInconsistencyAt = useRef(0);
@@ -338,6 +349,18 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     []
   );
 
+  /** The link was held and a check has now disproved it: said once, whatever noticed it. */
+  const declareLost = useCallback(
+    (verdict: LinkReasonProp) => {
+      linked.current = false;
+      const loss = linkLoss.announce(verdict);
+      if (!loss) return;
+      recoveryMode.current = 'auto';
+      trackLinkLost({ flowId: loss.flowId, transport: loss.transport, reason: loss.reason });
+    },
+    [linkLoss]
+  );
+
   const scheduleRetry = useCallback((run: (trigger: LinkTrigger) => void) => {
     if (retryTimer.current) clearTimeout(retryTimer.current);
     const delay = consecutiveFailures.current < RETRY_FAST_COUNT ? RETRY_FAST_MS : RETRY_SLOW_MS;
@@ -347,6 +370,44 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       run('retry');
     }, delay);
   }, []);
+
+  /**
+   * Asks again while the link is still only in doubt: a restart looks exactly like a loss at
+   * first. Sooner than the ordinary retry and without using one up. False once the grace is over.
+   */
+  const askAgainWithinGrace = useCallback((): boolean => {
+    const left = linked.current ? linkLoss.graceLeft() : 0;
+    if (left <= 0) return false;
+    if (retryTimer.current) clearTimeout(retryTimer.current);
+    retryTimer.current = setTimeout(
+      () => {
+        retryTimer.current = null;
+        void establishRef.current('retry');
+      },
+      Math.min(LINK_DOUBT_RETRY_MS, left)
+    );
+    return true;
+  }, [linkLoss]);
+
+  /** Soty was found: the doubt is over, and a loss that was announced is reported as ended. */
+  const settleLink = useCallback(
+    (instanceChanged: boolean, tokenChanged: boolean) => {
+      const loss = linkLoss.settle();
+      if (loss) {
+        trackLinkRecovered({
+          flowId: loss.flowId,
+          durationMs: Date.now() - loss.since,
+          mode: recoveryMode.current,
+          instanceChanged,
+          tokenChanged,
+          reason: loss.reason,
+          transport: loss.transport
+        });
+      }
+      recoveryMode.current = 'auto';
+    },
+    [linkLoss]
+  );
 
   const establishRef = useRef<(trigger: LinkTrigger) => Promise<void>>(async () => {});
 
@@ -392,7 +453,9 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       // indicator. Flipping to the full "connecting" state on every attempt made
       // the home page blink between the spinner and the onboarding panel.
       if (trigger === 'boot') setConnectionAndReason('checking');
-      else if (trigger === 'manual' || trigger === 'token_changed')
+      // A token that changed under a link the page holds is Soty restarting: the repair takes
+      // a moment and is given the same grace as any other doubt.
+      else if (trigger === 'manual' || (trigger === 'token_changed' && !linked.current))
         setConnectionAndReason('connecting');
 
       const controller = new AbortController();
@@ -526,12 +589,19 @@ export function AgentProvider({ children }: { children: ReactNode }) {
           instanceId: result.instanceId || null,
           platform: agentPlatform === 'macos' || agentPlatform === 'windows' ? agentPlatform : null
         });
-        consecutiveFailures.current = 0;
+        if (repairTimer.current) clearTimeout(repairTimer.current);
+        repairTimer.current = null;
         if (next !== 'connected') {
+          // Soty is there and of another version: the break is over, and nothing is held.
+          settleLink(true, trigger === 'token_changed');
+          linked.current = false;
           setConnectionAndReason(next);
           finish('failure', reasonForState(next));
+          // Updating it is what this screen asks for; the page notices when that is done.
+          scheduleRetry(t => void establishRef.current(t));
           return;
         }
+        consecutiveFailures.current = 0;
         if (!result.state) throw new Error('AGENT_STATE_MISSING');
         setStage('snapshot');
         // The documented bypass. A restarted local app resets its counter to
@@ -550,24 +620,31 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         connectedOnceRef.current = true;
         releaseAutomaticPairing();
         setStage('stream');
-        if (lostAt.current !== null) {
-          trackLinkRecovered({
-            flowId: current.id,
-            durationMs: Date.now() - lostAt.current,
-            mode: recoveryMode.current,
-            instanceChanged: previousInstance !== null && previousInstance !== instance,
-            tokenChanged: trigger === 'token_changed'
-          });
-          lostAt.current = null;
-          recoveryMode.current = 'auto';
-        }
+        linked.current = true;
+        wasParked.current = false;
+        const restarted = previousInstance !== null && previousInstance !== instance;
+        settleLink(restarted, trigger === 'token_changed');
         finish('success', null);
+        streamClient.resume();
         // Work that waited for Soty with a wait of its own starts now, not at its next look.
-        if (!linkedBefore) reportAgentLinked();
+        // A restart too short to be shown as a loss interrupted that work all the same.
+        if (!linkedBefore || restarted) reportAgentLinked();
       } catch (error) {
         window.clearTimeout(deadline);
         if (!mounted.current || !stillCurrent()) return;
-        if (error instanceof Error && error.message === 'PAIRING_REQUIRED') {
+        // A check that failed under a link the page holds: in doubt since this check began,
+        // unless something raised the doubt earlier.
+        if (linked.current)
+          linkLoss.suspect({
+            transport: 'request',
+            flowId: current.id,
+            since: current.startedAt
+          });
+        const code = error instanceof Error ? error.message : '';
+        // The same wrong token presented too often is refused with 429 instead of 401. Soty
+        // says it to no request that carries the right one, so the repair is the same.
+        const tokenRefused = code === 'TOO_MANY_ATTEMPTS';
+        if (code === 'PAIRING_REQUIRED' || tokenRefused) {
           setStage('token');
           // Re-pair without asking whenever the Agent has proved it is running:
           // it answered 401 with a token this browser no longer shares, or it
@@ -578,10 +655,21 @@ export function AgentProvider({ children }: { children: ReactNode }) {
           const canPairSilently =
             trigger === 'manual' ||
             trigger === 'boot' ||
+            tokenRefused ||
             agentProvenAlive(error) ||
             agentInstallAwaitingPairing();
           if (canPairSilently && claimAutomaticPairing()) {
-            setConnectionAndReason('connecting');
+            if (linked.current) {
+              // Soty restarted and minted a new token. The exchange takes a moment; it is
+              // shown, and counted as a loss, only if it outlives the grace.
+              if (repairTimer.current) clearTimeout(repairTimer.current);
+              repairTimer.current = setTimeout(() => {
+                repairTimer.current = null;
+                if (!linked.current || !linkLoss.inDoubt()) return;
+                declareLost('pairing_rejected');
+                setConnectionAndReason('connecting');
+              }, linkLoss.graceLeft());
+            } else setConnectionAndReason('connecting');
             finish('failure', 'pairing_rejected');
             trackPairing('started', { flowId: current.id, method: 'handshake' });
             // In-page first (FR-038). The navigation below works and takes the
@@ -597,17 +685,28 @@ export function AgentProvider({ children }: { children: ReactNode }) {
                 // re-establishes with `token_changed`. The same token coming back means
                 // the agent did not reject it for being stale — a retry later, not now —
                 // unless a run that started meanwhile has already connected on it.
-                if (!storePairingToken(handshakeToken) && connectionRef.current !== 'connected') {
+                if (
+                  !storePairingToken(handshakeToken) &&
+                  (linkLoss.inDoubt() || connectionRef.current !== 'connected')
+                ) {
                   scheduleRetry(t => void establishRef.current(t));
                 }
                 return;
               }
               trackPairing('failed', { flowId: current.id, method: 'handshake' });
+              // Another exchange got through while this one waited for its answer: leaving
+              // the page now would take what is on it for nothing.
+              if (linked.current && !linkLoss.inDoubt()) return;
               trackPairing('started', { flowId: current.id, method: 'navigation' });
               pairWithAgent();
             });
+          } else if (askAgainWithinGrace()) {
+            // The browser's budget for silent pairing is shared, and another tab has just used
+            // it for this very restart: its token is about to arrive here too.
+            finish('failure', 'pairing_rejected');
           } else {
             // Not a dead end: the Agent may still be starting, so keep looking.
+            if (linked.current) declareLost('pairing_rejected');
             setConnectionAndReason('pairing_required');
             finish('failure', 'pairing_rejected');
             scheduleRetry(t => void establishRef.current(t));
@@ -618,6 +717,12 @@ export function AgentProvider({ children }: { children: ReactNode }) {
           // is retried on its own, slowly, because the fix may simply be the network
           // coming back (032 FR-015).
           const unavailable = error.message === 'ENTITLEMENT_UNAVAILABLE';
+          if (unavailable && askAgainWithinGrace()) {
+            finish('failure', 'account_check_unavailable');
+            return;
+          }
+          if (linked.current)
+            declareLost(unavailable ? 'account_check_unavailable' : 'account_check_required');
           setConnection('entitlement_blocked');
           setReason(unavailable ? 'account_check_unavailable' : 'account_check_required');
           finish('failure', unavailable ? 'account_check_unavailable' : 'account_check_required');
@@ -630,9 +735,26 @@ export function AgentProvider({ children }: { children: ReactNode }) {
               void establishRef.current('retry');
             }, delay);
           }
+        } else if (linked.current) {
+          const timedOut = error instanceof Error && error.message === 'TIMEOUT';
+          const verdict = timedOut ? 'timeout' : 'not_running';
+          finish('failure', verdict);
+          const throttled = (error as { status?: unknown } | null)?.status === 429;
+          if (throttled || (timedOut && streamClient.isAlive())) {
+            // Soty is there: it said "not so often", or it is being heard on the stream while
+            // this check waits its turn. Nothing to tell anyone; look again later.
+            linkLoss.settle();
+            if (trigger === 'manual') setConnectionAndReason('connected');
+            scheduleRetry(t => void establishRef.current(t));
+          } else if (!askAgainWithinGrace()) {
+            declareLost(verdict);
+            setConnection('disconnected');
+            setReason(linkLoss.reasonFor(verdict));
+            scheduleRetry(t => void establishRef.current(t));
+          }
         } else if (error instanceof Error && error.message === 'TIMEOUT') {
-          setConnectionAndReason(connectedOnceRef.current ? 'disconnected' : 'checking');
-          setReason('timeout');
+          setConnection(connectedOnceRef.current ? 'disconnected' : 'checking');
+          setReason(linkLoss.reasonFor('timeout'));
           finish('failure', 'timeout');
           scheduleRetry(t => void establishRef.current(t));
         } else {
@@ -641,6 +763,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
             : await failureState({ hosted: !servedByAgent(), agentKnown: agentKnown() });
           if (!mounted.current) return;
           setConnectionAndReason(next);
+          if (next === 'disconnected') setReason(linkLoss.reasonFor('not_running'));
           if (next === 'connection_blocked') trackBlockedByBrowser();
           finish(next === 'connection_blocked' ? 'blocked' : 'failure', reasonForState(next));
           // A browser that blocks loopback blocks it every time; polling it changes nothing.
@@ -657,30 +780,18 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [applyState, linkChecks, scheduleRetry, setConnectionAndReason]
+    [
+      applyState,
+      askAgainWithinGrace,
+      declareLost,
+      linkChecks,
+      linkLoss,
+      scheduleRetry,
+      setConnectionAndReason,
+      settleLink
+    ]
   );
   establishRef.current = establish;
-
-  /** The link was lost: remember when, tell analytics once, show it. */
-  const noteLost = useCallback(
-    (transport: 'stream' | 'request' | 'watchdog', streamReason?: StreamEndReason) => {
-      if (lostAt.current === null) {
-        lostAt.current = Date.now();
-        recoveryMode.current = 'auto';
-        trackLinkLost({
-          flowId: attemptRef.current?.id ?? crypto.randomUUID(),
-          transport,
-          reason:
-            streamReason === 'unauthorized'
-              ? 'pairing_rejected'
-              : streamReason === 'forbidden'
-                ? 'account_check_required'
-                : 'not_running'
-        });
-      }
-    },
-    []
-  );
 
   // One connection for every tool, when the agent offers one. The seven per-tool endpoints
   // remain the fallback, so an agent and an interface can be upgraded independently.
@@ -707,19 +818,36 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       // A live frame proves the stream, not the API: `connected` is only restored by an
       // attempt that read health, so a revoked token cannot look like a working link.
     },
-    onDisconnect: streamReason => {
-      noteLost(streamReason === 'watchdog' ? 'watchdog' : 'stream', streamReason);
-      if (connectionRef.current === 'connected') setConnectionAndReason('disconnected');
-      if (streamReason === 'unauthorized') setReason('pairing_rejected');
+    onParked: () => {
+      wasParked.current = true;
     },
-    onReconnect: streamReason => {
+    onOpen: () => {
+      // Soty answers the stream before the retry that is due, which may be fifteen seconds away.
+      if (!linked.current) void establish('retry');
+    },
+    onDisconnect: streamReason => {
+      // The stream has been gone for the whole grace. That is still only the stream — another
+      // tab may have taken its place, or a proxy cut it — so Soty itself is asked, now.
+      // A refused token or entitlement has had its own repair running since the first moment.
+      if (streamReason === 'unauthorized' || streamReason === 'forbidden') return;
+      if (streamRecheck.current) clearTimeout(streamRecheck.current);
+      streamRecheck.current = null;
+      void establish('stream_lost');
+    },
+    onReconnect: (streamReason, shutdownFor) => {
       // The shared client retries the socket by itself; what it cannot do is decide what
       // the failure meant. A rejected token needs re-pairing, a refused entitlement needs
       // the account check, and anything else needs health re-read before "connected" is
       // believed again. The re-read waits out the grace: a local app restarting answers
       // nothing for a second, and a probe that fails inside the grace would turn a blip
       // into a banner the grace exists to prevent (032 FR-002).
-      if (streamReason === 'parked') return;
+      // "Another tab took this place" and "not so often" are answers: Soty is running.
+      if (linked.current && streamReason !== 'replaced' && streamReason !== 'throttled')
+        linkLoss.suspect({
+          transport: streamReason === 'watchdog' ? 'watchdog' : 'stream',
+          flowId: attemptRef.current?.id ?? crypto.randomUUID(),
+          updating: shutdownFor === 'update'
+        });
       if (streamReason === 'unauthorized' || streamReason === 'forbidden') {
         void establish('token_changed');
         return;
@@ -800,6 +928,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       if (retryTimer.current) clearTimeout(retryTimer.current);
       if (accountRetryTimer.current) clearTimeout(accountRetryTimer.current);
       if (streamRecheck.current) clearTimeout(streamRecheck.current);
+      if (repairTimer.current) clearTimeout(repairTimer.current);
     };
   }, [establish]);
 
@@ -813,7 +942,10 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         timer = null;
-        if (connectionRef.current === 'connected' && streamClient.isOpen()) return;
+        // A stream that opened again after the tab was away proves that Soty runs, not that it
+        // is the one this page knows: its version, its tools and its queue are read again.
+        if (connectionRef.current === 'connected' && streamClient.isAlive() && !wasParked.current)
+          return;
         if (connectionRef.current === 'connection_blocked' && trigger !== 'online') return;
         void establish(trigger);
       }, WAKE_DEBOUNCE_MS);
@@ -857,18 +989,19 @@ export function AgentProvider({ children }: { children: ReactNode }) {
           void establish('retry');
           return;
         }
+        // A check is running: this is its own request failing, or one that failed beside it.
+        // Its answer settles both.
+        if (attemptRef.current) return;
         const now = Date.now();
         if (now - lastInconsistencyAt.current < INCONSISTENCY_INTERVAL_MS) return;
         lastInconsistencyAt.current = now;
-        trackLinkInconsistency({
-          flowId: attemptRef.current?.id ?? crypto.randomUUID(),
-          errorCode: kind,
-          streamOpen: streamClient.isOpen()
-        });
-        noteLost('request', kind === 'unauthorized' ? 'unauthorized' : undefined);
+        const flowId = crypto.randomUUID();
+        trackLinkInconsistency({ flowId, errorCode: kind, streamOpen: streamClient.isOpen() });
+        // One refused request is a reason to look, not a loss.
+        if (linked.current) linkLoss.suspect({ transport: 'request', flowId });
         void establish(kind === 'unauthorized' ? 'token_changed' : 'request_failed');
       }),
-    [establish, noteLost]
+    [establish, linkLoss]
   );
 
   const readRelease = useRef<() => Promise<void>>(async () => {});
@@ -985,17 +1118,22 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         toolContractCompatible('teamWorkspace', toolContracts)
       ),
       reconnect: (surface?: ReconnectSurface) => {
+        // A tool page that lost a request asks for a check by itself. Nobody pressed anything:
+        // shown as a press it made a working page say "connecting", and its recovery was
+        // counted as one somebody had to make by hand.
+        if (!surface) {
+          void establish('request_failed');
+          return;
+        }
         // An explicit ask is never held back by the automatic budget: that
         // budget exists to stop the page navigating in a loop on its own, not
         // to stop the user from trying again.
         releaseAutomaticPairing();
         recoveryMode.current = 'manual';
-        if (surface) {
-          trackReconnectClicked({
-            flowId: attemptRef.current?.id ?? crypto.randomUUID(),
-            surface
-          });
-        }
+        trackReconnectClicked({
+          flowId: attemptRef.current?.id ?? crypto.randomUUID(),
+          surface
+        });
         void establish('manual');
       }
     };
