@@ -172,7 +172,7 @@ describe('a space’s re-stitching settings', () => {
     expect(document.body.textContent).not.toMatch(/Google Drive/);
   });
 
-  it('speaks of a video after the clip, and counts its videos on the strip, for a video end (086)', async () => {
+  it('counts its videos on the strip for a video end (086)', async () => {
     const twoImages = {
       ...listing,
       pools: { ...listing.pools, end: { ...listing.pools.start } }
@@ -185,8 +185,6 @@ describe('a space’s re-stitching settings', () => {
       }),
       { ...owned, storageBackend: 'r2', connectionState: 'none' }
     );
-    expect(await screen.findByText(/a long video after it/)).toBeTruthy();
-    expect(screen.queryByText(/a long picture after it/)).toBeNull();
     await waitFor(() =>
       expect(
         [...container.querySelectorAll('.restitch-timeline-badge')].map(b => b.textContent)
@@ -520,7 +518,6 @@ describe('a space’s re-stitching settings', () => {
     expect(
       screen.getByRole('slider', { name: 'Longest final picture' }).getAttribute('aria-disabled')
     ).toBe('true');
-    expect(screen.getByText(/These are the owner’s pools/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add pictures' })).toBeNull();

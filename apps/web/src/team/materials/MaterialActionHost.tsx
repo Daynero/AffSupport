@@ -294,7 +294,7 @@ export function useMaterialActionHost({
 
   /** A catalog's address, as the person means «the link»: what they paste into Meta. */
   const copyAddress = (address: NonNullable<typeof catalogAddress>) =>
-    void copyCatalogAddress(address, { push, t });
+    void copyCatalogAddress(address, { push, t }, 'menu');
 
   const handlers: ActionHandlers = {
     copyLink: () =>
