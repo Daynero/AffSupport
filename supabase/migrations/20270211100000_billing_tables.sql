@@ -1,8 +1,8 @@
 -- 099 payments (1/3): invoices, provider payments, the journal. Everything is off.
 --
 -- The core knows no provider. A provider is a row here and an adapter in the edge function; an
--- adapter turns its own webhook into one of five words (pending, paid, failed, refunded,
--- disputed) and the functions of 20270211200000 decide what happens to the invoice and the plan.
+-- adapter turns its own webhook into one of six words (pending, paid, failed, refunded,
+-- disputed, restored) and the functions of 20270211200000 decide what happens to the invoice and the plan.
 --
 -- Money is integer cents. No jsonb, no reference to team materials and no team_/launch_/catalog_
 -- name: nothing here joins the cleanup fence. Every table is reachable only through

@@ -156,6 +156,42 @@ begin
 end;
 $$;
 
+-- 20270201600000, minus the provider's payments: voiding one would leave the plan it paid for.
+-- Those go back through `admin_mark_billing_refunded`, which takes the plan too.
+create or replace function public.admin_void_tariff_payment(p_payment uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  payment public.tariff_payments%rowtype;
+  voided_rows integer;
+begin
+  perform private.require_tariff_admin();
+  if p_payment is null then
+    raise exception 'INVALID_INPUT' using errcode = '22023';
+  end if;
+  if exists (select 1 from public.tariff_payments as p
+             where p.id = p_payment and p.billing_payment_id is not null) then
+    raise exception 'WRONG_STATE' using errcode = 'P0001';
+  end if;
+  update public.tariff_payments as p
+     set voided_at = coalesce(p.voided_at, now())
+   where p.id = p_payment
+  returning * into payment;
+  if payment.id is null then
+    raise exception 'NOT_FOUND' using errcode = 'P0002';
+  end if;
+  update public.referral_accruals as a
+     set voided_at = coalesce(a.voided_at, payment.voided_at)
+   where a.payment_id = payment.id and a.voided_at is null;
+  get diagnostics voided_rows = row_count;
+  return jsonb_build_object('id', payment.id, 'voidedAt', to_jsonb(payment.voided_at),
+                            'accrualVoided', voided_rows > 0);
+end;
+$$;
+
 -- ---------------------------------------------------------------------------------------------
 -- B. Prices, in cents. The plan rows are the grid; the packs are the grid's packs.
 
@@ -521,7 +557,7 @@ as $$
 $$;
 
 -- Gives what the invoice bought. Null when given, else the reason it was not.
--- Called by `billing_settle` only, with the person and the invoice locked.
+-- Called through `billing_attempt` only, with the person and the invoice locked.
 create function private.billing_fulfil(p_invoice uuid)
 returns text
 language plpgsql
@@ -744,6 +780,29 @@ begin
 end;
 $$;
 
+-- Runs the grant or the return. Whatever stops it becomes the reason a person reads, with all it
+-- wrote undone, so the money itself is always recorded. Only what a repeat of the same event can
+-- cure (a deadlock, a lost connection, no room, a stopped server) is passed on for the repeat.
+create function private.billing_attempt(p_invoice uuid, p_give boolean)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if p_give then
+    return private.billing_fulfil(p_invoice);
+  end if;
+  return private.billing_take_back(p_invoice);
+exception when others then
+  if left(sqlstate, 2) in ('08', '40', '53', '55', '57', '58') then
+    raise;
+  end if;
+  return left(case when p_give then '' else 'REFUND_' end
+    || coalesce(nullif(btrim(sqlerrm), ''), sqlstate), 60);
+end;
+$$;
+
 -- Compares the money with the invoice and brings the invoice to where the money puts it. The
 -- only door to granting and taking back; safe to call any number of times.
 create function private.billing_settle(p_invoice uuid)
@@ -774,8 +833,13 @@ begin
          set attention = 'PAID_AFTER_REFUND', updated_at = clock_timestamp() where i.id = inv.id;
       return 'paid_after_refund';
     end if;
-    update private.billing_invoices as i set attention = null, updated_at = clock_timestamp()
-     where i.id = inv.id and i.attention = 'PAID_AFTER_REFUND';
+    if inv.attention like 'REFUND\_%' then
+      -- What was given could not be taken then. A reason means nothing was, so it is safe to repeat.
+      problem := private.billing_attempt(inv.id, false);
+      perform private.billing_log(inv.id, 'taken_back', coalesce(problem, 'done'));
+    end if;
+    update private.billing_invoices as i set attention = problem, updated_at = clock_timestamp()
+     where i.id = inv.id and i.attention is distinct from problem;
     return 'refunded';
   end if;
 
@@ -796,7 +860,7 @@ begin
     update private.billing_invoices as i
        set status = 'refunded', refunded_at = clock_timestamp(), updated_at = clock_timestamp()
      where i.id = inv.id;
-    problem := private.billing_take_back(inv.id);
+    problem := private.billing_attempt(inv.id, false);
     update private.billing_invoices as i set attention = problem where i.id = inv.id;
     update public.tariff_payments as p set voided_at = now()
       from private.billing_payments as b
@@ -832,14 +896,7 @@ begin
     return inv.status;
   end if;
 
-  begin
-    problem := private.billing_fulfil(inv.id);
-  exception
-    -- The rules of the tariff tables (seats in use, a space that changed hands). Everything the
-    -- grant wrote is undone; the money stays recorded.
-    when raise_exception or invalid_parameter_value or unique_violation then
-      problem := left(sqlerrm, 60);
-  end;
+  problem := private.billing_attempt(inv.id, true);
   if problem is not null then
     update private.billing_invoices as i
        set status = 'review', attention = problem, updated_at = clock_timestamp() where i.id = inv.id;
@@ -1088,6 +1145,23 @@ begin
     return jsonb_build_object('ok', false, 'code', 'PRICE_CHANGED', 'amountCents', terms.amount_cents);
   end if;
 
+  if coalesce(p_use_bonus, false) then
+    -- What the invoices closed below hold is free again by the time it is taken.
+    bonus := least(terms.amount_cents, floor(private.referral_available(p_user) * 100)::integer
+      + coalesce((select sum(private.billing_bonus_held(i.id)) from private.billing_invoices as i
+                  where i.user_id = p_user and i.status = 'open'), 0)::integer);
+    -- The rest has to be a sum the provider takes.
+    if bonus < terms.amount_cents then
+      bonus := least(bonus, terms.amount_cents - provider.min_cents);
+    end if;
+    if bonus < 100 then
+      return jsonb_build_object('ok', false, 'code', 'BONUS_TOO_SMALL');
+    end if;
+  end if;
+  if terms.amount_cents - bonus > 0 and terms.amount_cents < provider.min_cents then
+    return jsonb_build_object('ok', false, 'code', 'AMOUNT_TOO_SMALL');
+  end if;
+
   -- One invoice to pay at a time: the earlier one closes and gives its bonus back first.
   for old in
     select i.id from private.billing_invoices as i
@@ -1099,15 +1173,7 @@ begin
     perform private.billing_log(old.id, 'canceled', 'replaced', p_user);
   end loop;
 
-  if coalesce(p_use_bonus, false) then
-    bonus := least(terms.amount_cents, floor(private.referral_available(p_user) * 100)::integer);
-    -- The rest has to be a sum the provider takes.
-    if bonus < terms.amount_cents then
-      bonus := least(bonus, terms.amount_cents - provider.min_cents);
-    end if;
-    if bonus < 100 then
-      return jsonb_build_object('ok', false, 'code', 'BONUS_TOO_SMALL');
-    end if;
+  if bonus > 0 then
     insert into public.referral_requests (user_id, kind, amount_usd, purpose, status, decided_at, admin_note)
     values (p_user, 'soty', bonus / 100.0,
             case p_kind when 'cells' then 'cells'
@@ -1115,9 +1181,6 @@ begin
                         else 'plan' end,
             'done', clock_timestamp(), 'billing')
     returning id into hold;
-  end if;
-  if terms.amount_cents - bonus > 0 and terms.amount_cents < provider.min_cents then
-    return jsonb_build_object('ok', false, 'code', 'AMOUNT_TOO_SMALL');
   end if;
 
   insert into private.billing_invoices (
@@ -1173,8 +1236,9 @@ end;
 $$;
 
 -- One webhook event, already verified and put into the core's words by the provider's adapter.
--- `p_amount_cents`: for 'paid' the sum of the payment, for 'refunded' and 'disputed' the total
--- returned so far (null = all of it).
+-- `p_amount_cents`: for 'paid' the sum of the payment so far (a payment made in parts grows), for
+-- 'refunded' and 'disputed' the total returned so far (null = all of it). 'restored' is a dispute
+-- that was won: the money is here again, and a person gives the plan back.
 create function public.service_billing_apply_event(
   p_provider text,
   p_event_id text,
@@ -1199,9 +1263,9 @@ declare
   outcome text;
 begin
   if p_event_id is null or char_length(p_event_id) not between 1 and 200
-     or p_kind is null or p_kind not in ('pending', 'paid', 'failed', 'refunded', 'disputed')
+     or p_kind is null or p_kind not in ('pending', 'paid', 'failed', 'refunded', 'disputed', 'restored')
      or (p_external_id is not null and char_length(p_external_id) not between 1 and 200)
-     or (p_kind in ('paid', 'refunded', 'disputed') and p_external_id is null)
+     or (p_kind in ('paid', 'refunded', 'disputed', 'restored') and p_external_id is null)
      or (p_kind = 'paid' and (p_amount_cents is null or p_amount_cents not between 1 and 100000000))
      or (p_amount_cents is not null and p_amount_cents < 0) then
     raise exception 'INVALID_INPUT' using errcode = '22023';
@@ -1242,7 +1306,8 @@ begin
     else
       outcome := 'noted';
     end if;
-  elsif p_kind = 'paid' and upper(coalesce(p_currency, '')) <> 'USD' then
+  elsif p_kind in ('paid', 'refunded', 'disputed') and p_amount_cents is not null
+        and upper(coalesce(p_currency, '')) <> 'USD' then
     -- An adapter must name the sum in dollars; anything else is for a person, not for a guess.
     update private.billing_invoices as i
        set status = case when i.status in ('paid', 'refunded') then i.status else 'review' end,
@@ -1255,12 +1320,25 @@ begin
     if payment.id is not null and payment.invoice_id <> inv.id then
       outcome := 'payment_of_another_invoice';
     elsif p_kind = 'paid' then
-      if payment.id is not null then
+      if payment.id is not null and p_amount_cents <= payment.amount_cents then
         -- Told of before, or already returned: a payment does not arrive twice.
         outcome := 'payment_known';
+      elsif payment.id is not null then
+        -- The rest of a payment made in parts, or a payment whose partial return came first.
+        update private.billing_payments as p
+           set amount_cents = p_amount_cents, updated_at = clock_timestamp() where p.id = payment.id;
+        outcome := private.billing_settle(inv.id);
       else
         insert into private.billing_payments (invoice_id, provider, external_id, amount_cents)
         values (inv.id, p_provider, p_external_id, p_amount_cents);
+        outcome := private.billing_settle(inv.id);
+      end if;
+    elsif p_kind = 'restored' then
+      if payment.id is null then
+        outcome := 'unknown_payment';
+      else
+        update private.billing_payments as p
+           set refunded_cents = 0, updated_at = clock_timestamp() where p.id = payment.id;
         outcome := private.billing_settle(inv.id);
       end if;
     else

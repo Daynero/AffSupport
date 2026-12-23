@@ -380,6 +380,14 @@
       "note": "Vady's own Claude key, with its own spend limit. Absent, the detector still works and its reports are templates."
     },
     {
+      "name": "BILLING_SANDBOX_SECRET",
+      "surface": "functions",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "Beta only (099): signs the events of the stand-in payment provider, 32 characters or more. Ignored unless SOTY_ENVIRONMENT=beta; the stand-in also stays off until its row in private.billing_providers is enabled. Never set it in production."
+    },
+    {
       "name": "META_APP_ID",
       "surface": "functions",
       "required": [],

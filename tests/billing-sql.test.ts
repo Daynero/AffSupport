@@ -285,6 +285,65 @@ describe('refunds', () => {
   });
 });
 
+describe('what goes wrong with money', () => {
+  it('does not read a return in another currency as dollars', async () => {
+    const { team, invoice } = await paidPlan();
+    expect(await event('refunded', invoice, { cents: 2000, currency: 'UAH' })).toBe('currency');
+    expect(await tariffOf(team)).toMatchObject({ live: true });
+    expect(await invoiceRow(invoice)).toEqual({ status: 'paid', attention: 'CURRENCY' });
+  });
+
+  it('takes a payment that grows for one payment', async () => {
+    const user = await person();
+    const team = await space(user);
+    const id = (await create(user, { team, plan: 'solo', cents: 2000 })).invoice!.id;
+    expect(await event('paid', id, { cents: 1200 })).toBe('underpaid');
+    expect(await event('paid', id, { cents: 2000 })).toBe('paid');
+    expect(await tariffOf(team)).toMatchObject({ plan_code: 'solo', days: await monthDays() });
+    expect(await count('private.billing_payments where invoice_id = $1', [id])).toBe(1);
+  });
+
+  it('a partial return that came first does not hide the rest of the payment', async () => {
+    const user = await person();
+    const team = await space(user);
+    const id = (await create(user, { team, plan: 'solo', cents: 2000 })).invoice!.id;
+    expect(await event('refunded', id, { cents: 500 })).toBe('refunded');
+    expect(await event('paid', id, { cents: 2000 })).toBe('paid_after_refund');
+    expect(await invoiceRow(id)).toEqual({ status: 'refunded', attention: 'PAID_AFTER_REFUND' });
+  });
+
+  it('a won dispute asks a person', async () => {
+    const { team, invoice } = await paidPlan();
+    expect(await event('disputed', invoice)).toBe('refunded');
+    expect(await tariffOf(team)).toMatchObject({ live: false });
+    expect(await event('restored', invoice)).toBe('paid_after_refund');
+    expect((await invoiceRow(invoice)).attention).toBe('PAID_AFTER_REFUND');
+  });
+
+  it('records the money whatever stops the grant, and grants after a retry', async () => {
+    const user = await person();
+    const team = await space(user);
+    const id = (await create(user, { team, plan: 'solo', cents: 2000 })).invoice!.id;
+    await harness.root(
+      `create function private.test_refuse() returns trigger language plpgsql as
+       $f$ begin raise exception 'REFUSED' using errcode = '42501'; end; $f$`
+    );
+    await harness.root(`create trigger test_refuse before insert on public.space_tariffs
+                        for each row execute function private.test_refuse()`);
+    try {
+      expect(await event('paid', id, { cents: 2000 })).toBe('review');
+    } finally {
+      await harness.root('drop trigger test_refuse on public.space_tariffs');
+      await harness.root('drop function private.test_refuse()');
+    }
+    expect(await invoiceRow(id)).toEqual({ status: 'review', attention: 'REFUSED' });
+    expect(await count('private.billing_payments where invoice_id = $1', [id])).toBe(1);
+    await harness.root('select private.billing_settle($1)', [id]);
+    expect(await invoiceRow(id)).toEqual({ status: 'paid', attention: null });
+    expect(await tariffOf(team)).toMatchObject({ plan_code: 'solo', live: true });
+  });
+});
+
 describe('packs', () => {
   it('adds seats and storage until the last day, and takes them back', async () => {
     const { user, team } = await paidPlan('lead', 3000);
@@ -374,8 +433,24 @@ describe('the bonus account', () => {
     expect(await left()).toBe(0);
     await harness.asUser(user, 'select public.billing_cancel($1)', [part.invoice!.id]);
     expect(await left()).toBe(25);
+    // A refused press leaves the invoice that is open alone.
+    const open = await create(user, { team, plan: 'solo', cents: 2000 });
+    await harness.root(
+      `update private.billing_providers set min_cents = 1950 where code = 'sandbox'`
+    );
+    const poor = await person();
+    const poorSpace = await space(poor);
+    const kept = await create(poor, { team: poorSpace, plan: 'solo', cents: 2000 });
+    expect(await create(poor, { team: poorSpace, plan: 'solo', cents: 2000, bonus: true })).toEqual(
+      { ok: false, code: 'BONUS_TOO_SMALL' }
+    );
+    expect((await invoiceRow(kept.invoice!.id)).status).toBe('open');
+    await harness.root(
+      `update private.billing_providers set min_cents = 100 where code = 'sandbox'`
+    );
     const whole = await create(user, { team, plan: 'solo', cents: 2000, bonus: true });
     expect(whole.invoice).toMatchObject({ status: 'paid', dueCents: 0 });
+    expect((await invoiceRow(open.invoice!.id)).status).toBe('canceled');
     expect(await left()).toBe(5);
     expect(await count('public.tariff_payments where payer_id = $1', [user])).toBe(0);
   });
