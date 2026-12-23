@@ -97,7 +97,7 @@ import { configuredEnvironment } from '../lib/config';
 import type { Profile } from '../lib/database.types';
 import { internalLink, navigateTo, usePageEntrance } from '../lib/navigation';
 import { useHolidayEnabled } from '../lib/holiday-switch';
-import { REFERRAL_UI_ENABLED } from '../lib/referral-flag';
+import { useReferralUi } from '../lib/referral-flag';
 import { installedReleaseStatus } from '../release-manifest';
 import { InvitationList, type InvitationListClient } from '../team/lobby/InvitationList';
 import { buildTeamRoute } from '../team/routes';
@@ -211,6 +211,7 @@ function AccountSections({ profile, provider }: { profile: Profile; provider: st
     };
   }, [invitationClient]);
 
+  const referralUi = useReferralUi();
   const linked = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search);
   const linkedInvitationId = linked?.get('invitation') ?? null;
   // An invitation link lands on this page, so the card is drawn for it even
@@ -241,7 +242,7 @@ function AccountSections({ profile, provider }: { profile: Profile; provider: st
       <AppearanceSection />
       <SpacesSection invitationsEmpty={pending === 0 && !linkedInvitationId} />
       <LocalAppSection />
-      {REFERRAL_UI_ENABLED && (
+      {referralUi && (
         <ToastProvider>
           <Suspense fallback={null}>
             <ReferralSection />

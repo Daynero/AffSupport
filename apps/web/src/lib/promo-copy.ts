@@ -1,6 +1,6 @@
 import type { PromoErrorCode } from '../api/promo-redeem';
 import type { TranslationKey } from '../i18n';
-import { REFERRAL_UI_ENABLED } from './referral-flag';
+import { referralUiEnabled } from './referral-flag';
 
 /**
  * What a refused code is called, for the person and for analytics. One table for both places a
@@ -17,13 +17,13 @@ export const PROMO_FAILURE_COPY: Record<PromoErrorCode | 'FAILED', TranslationKe
   PROMO_RATE_LIMITED: 'promoCodeRateLimited',
   PROMO_SEATS_IN_USE: 'promoCodeSeatsInUse',
   get REFERRAL_SELF(): TranslationKey {
-    return REFERRAL_UI_ENABLED ? 'referralSelf' : 'codeNotApplicable';
+    return referralUiEnabled() ? 'referralSelf' : 'codeNotApplicable';
   },
   get REFERRAL_ALREADY_BOUND(): TranslationKey {
-    return REFERRAL_UI_ENABLED ? 'referralAlreadyBound' : 'codeNotApplicable';
+    return referralUiEnabled() ? 'referralAlreadyBound' : 'codeNotApplicable';
   },
   get REFERRAL_MUTUAL(): TranslationKey {
-    return REFERRAL_UI_ENABLED ? 'referralMutual' : 'codeNotApplicable';
+    return referralUiEnabled() ? 'referralMutual' : 'codeNotApplicable';
   },
   FAILED: 'promoCodeFailed'
 };

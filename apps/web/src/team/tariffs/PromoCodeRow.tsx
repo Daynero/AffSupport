@@ -6,7 +6,7 @@ import { Alert, Button, Input } from '../../components/ui/index';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { pendingFieldCode, takePromoFlash } from '../../lib/acquisition';
 import { PROMO_FAILURE_COPY, PROMO_FAILURE_REASON } from '../../lib/promo-copy';
-import { REFERRAL_UI_ENABLED } from '../../lib/referral-flag';
+import { useReferralUi } from '../../lib/referral-flag';
 
 /**
  * «Маю код» — a person types a promo code and the plan it carries is switched on (093, W5).
@@ -29,7 +29,8 @@ export function PromoCodeRow({
 }) {
   const { t } = useI18n();
   const { push } = useToasts();
-  const codeLabel = REFERRAL_UI_ENABLED ? 'publicCodeLabel' : 'publicCodeLabelPromo';
+  const referralUi = useReferralUi();
+  const codeLabel = referralUi ? 'publicCodeLabel' : 'publicCodeLabelPromo';
   const [code, setCode] = useState(() => pendingFieldCode() ?? '');
   const [busy, setBusy] = useState(false);
   // A refusal the sign-in's automatic activation left: shown here, with the code in the field.
@@ -63,7 +64,7 @@ export function PromoCodeRow({
           analytics.track('referral_code_bound', {});
           push({
             tone: 'success',
-            text: t(REFERRAL_UI_ENABLED ? 'referralBoundApp' : 'codeAccepted')
+            text: t(referralUi ? 'referralBoundApp' : 'codeAccepted')
           });
         } else {
           analytics.track('promo_code_redeemed', { feature_identifier: result.planCode });

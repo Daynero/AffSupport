@@ -11,12 +11,11 @@ vi.mock('../apps/web/src/lib/holiday-gate', async importOriginal => ({
   useActiveHoliday: () => season.on
 }));
 
-// The referral surfaces are off in the product (no payments yet); each case picks its state.
+// The referral surfaces follow the payment switch on the server; each case picks its state.
 const referral = vi.hoisted(() => ({ on: true }));
 vi.mock('../apps/web/src/lib/referral-flag', () => ({
-  get REFERRAL_UI_ENABLED() {
-    return referral.on;
-  }
+  referralUiEnabled: () => referral.on,
+  useReferralUi: () => referral.on
 }));
 
 // The atlas and the guides are off in the product (no videos yet).

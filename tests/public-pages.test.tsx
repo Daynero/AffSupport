@@ -18,12 +18,11 @@ import { TRANSLATION_UNITS_PER_MINUTE } from '../packages/shared/src/team/transc
 vi.mock('../apps/web/src/auth/AuthContext', () => ({ useAuth: () => ({ session: null }) }));
 vi.mock('../apps/web/src/components/LanguageSwitch', () => ({ LanguageSwitch: () => null }));
 
-// The referral surfaces are off in the product (no payments yet); each case picks its state.
+// The referral surfaces follow the payment switch on the server; each case picks its state.
 const referral = vi.hoisted(() => ({ on: true }));
 vi.mock('../apps/web/src/lib/referral-flag', () => ({
-  get REFERRAL_UI_ENABLED() {
-    return referral.on;
-  }
+  referralUiEnabled: () => referral.on,
+  useReferralUi: () => referral.on
 }));
 
 // Prices are written to two decimals, so the allowed set is too.

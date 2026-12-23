@@ -392,6 +392,9 @@ create trigger billing_journal_no_truncate
 -- ---------------------------------------------------------------------------------------------
 -- Nobody reads or writes these directly.
 
+-- The price list above is checked now: a table with a check still waiting cannot be altered.
+set constraints all immediate;
+
 do $closed$
 declare
   t text;

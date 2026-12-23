@@ -1911,6 +1911,20 @@ $$;
 
 -- Everything the paying screens start from: whether paying is open, the price list, the ways to
 -- pay, the bonus account, the person's spaces with their plans, and their invoices.
+-- The price page has no session: whether paying is open, and the price list with it. Nothing about
+-- a person, and nothing at all while the switch is off.
+create function public.billing_open()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case when private.billing_is_open()
+    then jsonb_build_object('enabled', true, 'catalog', private.billing_catalog())
+    else jsonb_build_object('enabled', false) end;
+$$;
+
 create function public.billing_overview()
 returns jsonb
 language plpgsql
@@ -2958,7 +2972,7 @@ begin
              or p.proname in ('record_tariff_payment', 'require_billing_person', 'team_buyer_limit', 'team_buyers',
                               'team_seat_kind_assign')))
        or (n.nspname = 'public' and p.proname in (
-             'team_seats', 'set_team_seat', 'billing_overview', 'billing_quote', 'billing_invoice', 'billing_cancel',
+             'team_seats', 'set_team_seat', 'billing_open', 'billing_overview', 'billing_quote', 'billing_invoice', 'billing_cancel',
              'service_billing_create', 'service_billing_attach', 'service_billing_apply_event',
              'admin_list_billing_invoices', 'admin_retry_billing_invoice', 'admin_mark_billing_refunded',
              'admin_close_billing_attention', 'admin_list_billing_orphans', 'admin_close_billing_orphan'))
@@ -2967,6 +2981,7 @@ begin
   end loop;
 end $acl$;
 
+grant execute on function public.billing_open() to anon, authenticated;
 grant execute on function public.billing_overview() to authenticated;
 grant execute on function public.billing_quote(uuid, text, text, integer, integer, integer, text, integer) to authenticated;
 grant execute on function public.team_seats(uuid) to authenticated;

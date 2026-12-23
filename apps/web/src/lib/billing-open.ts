@@ -1,0 +1,85 @@
+import { useEffect, useSyncExternalStore } from 'react';
+import { parseBillingOpen, type BillingCatalog } from '@video-compressor/shared';
+
+/**
+ * Whether paying is open (099), from the one switch on the server — `billing_open()`. The payment
+ * screens, their entries, the bonus account and «Приведи друга» all read this and nothing else.
+ *
+ * Asked once for a page load, and only by a page that has something to show. The last answer is
+ * kept, so an entry is on its place in the first frame; a failed request changes nothing.
+ */
+const KEY = 'soty.billing-open.v1';
+
+let catalog: BillingCatalog | null = null;
+let read = false;
+let asked = false;
+const listeners = new Set<() => void>();
+
+function current(): BillingCatalog | null {
+  if (!read) {
+    read = true;
+    try {
+      catalog = parseBillingOpen(JSON.parse(window.localStorage.getItem(KEY) ?? 'null'));
+    } catch {
+      catalog = null;
+    }
+  }
+  return catalog;
+}
+
+function take(reply: unknown): void {
+  const next = parseBillingOpen(reply);
+  try {
+    if (next) window.localStorage.setItem(KEY, JSON.stringify(reply));
+    else window.localStorage.removeItem(KEY);
+  } catch {
+    // A private window: the answer lives as long as the page.
+  }
+  if (JSON.stringify(next) === JSON.stringify(current())) return;
+  catalog = next;
+  listeners.forEach(tell => tell());
+}
+
+function ask(): void {
+  if (asked) return;
+  asked = true;
+  void import('./supabase')
+    .then(({ getSupabaseClient }) =>
+      (
+        getSupabaseClient() as unknown as {
+          rpc: (name: string) => PromiseLike<{ data: unknown; error: unknown }>;
+        } | null
+      )?.rpc('billing_open')
+    )
+    .then(reply => {
+      if (reply && !reply.error) take(reply.data);
+      else asked = false;
+    })
+    .catch(() => {
+      asked = false;
+    });
+}
+
+/** The switch as it is known now, for code outside React. */
+export const billingOpen = (): boolean => current() !== null;
+
+/** The price list while paying is open, else null. */
+export function useBillingCatalog(): BillingCatalog | null {
+  useEffect(ask, []);
+  return useSyncExternalStore(
+    tell => {
+      listeners.add(tell);
+      return () => listeners.delete(tell);
+    },
+    current,
+    () => null
+  );
+}
+
+export const useBillingOpen = (): boolean => useBillingCatalog() !== null;
+
+export function setBillingOpenForTests(reply: unknown): void {
+  read = true;
+  asked = true;
+  take(reply);
+}

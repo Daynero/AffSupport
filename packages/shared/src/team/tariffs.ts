@@ -63,6 +63,8 @@ export const ADMIN_TARIFF_EVENT_KINDS = [
   // 099: the provider's money came in, or went back.
   'paid',
   'refunded',
+  // A cheaper plan bought ahead took its place.
+  'switched',
   'settings'
 ] as const;
 export type AdminTariffEventKind = (typeof ADMIN_TARIFF_EVENT_KINDS)[number];

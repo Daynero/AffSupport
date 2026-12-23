@@ -1,4 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  billingMonthCents,
+  billingPlan,
+  billingStorageCents,
+  parseBillingCatalog,
+  parseBillingOverview,
+  parseBillingQuote,
+  parseTeamSeats
+} from '@video-compressor/shared';
 import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db';
 
 /**
@@ -55,7 +64,8 @@ interface Choice {
   cents: number;
   kind?: string;
   plan?: string | null;
-  people?: number | null;
+  buyers?: number | null;
+  helpers?: number | null;
   storage?: number | null;
   period?: string | null;
   cells?: number | null;
@@ -67,7 +77,7 @@ async function create(user: string, c: Choice): Promise<Created> {
   seq += 1;
   return (
     await harness.root<{ r: Created }>(
-      `select public.service_billing_create($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) as r`,
+      `select public.service_billing_create($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) as r`,
       [
         user,
         c.request ?? uuid(500000 + seq),
@@ -75,7 +85,8 @@ async function create(user: string, c: Choice): Promise<Created> {
         c.team,
         c.kind ?? 'plan',
         c.plan ?? null,
-        c.people ?? null,
+        c.buyers ?? null,
+        c.helpers ?? null,
         c.storage ?? null,
         c.period === undefined ? 'month' : c.period,
         c.cells ?? null,
@@ -221,16 +232,6 @@ describe('buying a plan', () => {
     expect((await tariffOf(team))!.days).toBeGreaterThanOrEqual((await monthDays(2)) - 1);
   });
 
-  it('counts the days left over when the plan changes', async () => {
-    const { user, team } = await paidPlan('solo', 2000);
-    const up = await create(user, { team, plan: 'lead', cents: 3000 });
-    await event('paid', up.invoice!.id, { cents: 3000 });
-    const month = await monthDays();
-    const { days, plan_code } = (await tariffOf(team))!;
-    expect(plan_code).toBe('lead');
-    expect(Math.abs(days - month - Math.floor((month * 2000) / 3000))).toBeLessThanOrEqual(3);
-  });
-
   it('keeps short money and grants when the rest comes', async () => {
     const user = await person();
     const team = await space(user);
@@ -360,8 +361,8 @@ describe('what goes wrong with money', () => {
 
 describe('packs', () => {
   it('adds seats and storage until the last day, and takes them back', async () => {
-    const { user, team } = await paidPlan('lead', 3000);
-    const choice = { team, kind: 'adjust', people: 4, storage: 50, period: null };
+    const { user, team } = await paidPlan('lead', 6900);
+    const choice = { team, kind: 'adjust', buyers: 4, storage: 50, period: null };
     const { amountCents } = await create(user, { ...choice, cents: 1 });
     const id = (await create(user, { ...choice, cents: amountCents! })).invoice!.id;
     expect(await event('paid', id, { cents: amountCents! })).toBe('paid');
@@ -442,8 +443,8 @@ describe('the bonus account', () => {
           await harness.root<{ n: string }>('select private.referral_available($1) as n', [user])
         )[0]!.n
       );
-    const part = await create(user, { team, plan: 'lead', cents: 3000, bonus: true });
-    expect(part.invoice).toMatchObject({ bonusCents: 2500, dueCents: 500 });
+    const part = await create(user, { team, plan: 'lead', cents: 6900, bonus: true });
+    expect(part.invoice).toMatchObject({ bonusCents: 2500, dueCents: 4400 });
     expect(await left()).toBe(0);
     await harness.asUser(user, 'select public.billing_cancel($1)', [part.invoice!.id]);
     expect(await left()).toBe(25);
@@ -657,8 +658,8 @@ describe('what the review found', () => {
     const id = (await create(user, { ...choice, cents })).invoice!.id;
     return { id, cents };
   };
-  const paidPack = async (user: string, team: string, people: number, storage: number) => {
-    const pack = await buy(user, { team, kind: 'adjust', people, storage, period: null, cents: 0 });
+  const paidPack = async (user: string, team: string, buyers: number, storage: number) => {
+    const pack = await buy(user, { team, kind: 'adjust', buyers, storage, period: null, cents: 0 });
     expect(await event('paid', pack.id, { cents: pack.cents })).toBe('paid');
     return pack;
   };
@@ -701,7 +702,7 @@ describe('what the review found', () => {
     asAdmin<{ outcome: string }>('public.admin_mark_billing_refunded($1, $2)', [id, payment]);
 
   it('1: a pack that could not be taken back is taken later, whatever came between', async () => {
-    const { user, team } = await paidPlan('lead', 3000);
+    const { user, team } = await paidPlan('lead', 6900);
     const pack = await paidPack(user, team, 5, 100);
     const leave = await members(team, 4);
     expect(await event('refunded', pack.id)).toBe('refunded');
@@ -792,7 +793,7 @@ describe('what the review found', () => {
     const user = await person();
     const team = await space(user);
     await giveBonus(user, 25);
-    await buy(user, { team, plan: 'lead', cents: 3000, bonus: true });
+    await buy(user, { team, plan: 'lead', cents: 6900, bonus: true });
     await harness.root(
       `update public.referral_accruals set voided_at = now() where referrer_id = $1`,
       [user]
@@ -805,9 +806,9 @@ describe('what the review found', () => {
   });
 
   it('6: a pack renewed with the plan is not taken away by the refund of the pack', async () => {
-    const { user, team, invoice } = await paidPlan('lead', 3000);
+    const { user, team, invoice } = await paidPlan('lead', 6900);
     const pack = await paidPack(user, team, 5, 0);
-    const again = await buy(user, { team, plan: 'lead', people: 5, cents: 0 });
+    const again = await buy(user, { team, plan: 'lead', buyers: 5, cents: 0 });
     expect(await event('paid', again.id, { cents: again.cents })).toBe('paid');
     await event('refunded', invoice);
     // The day the pack ended on, once more.
@@ -907,7 +908,7 @@ describe('what the review found', () => {
   });
 
   it('11: «undo» gives the bought storage back', async () => {
-    const { team } = await paidPlan('lead', 3000);
+    const { team } = await paidPlan('lead', 6900);
     await harness.root(
       `update public.space_tariffs set extra_storage_gb = 200 where team_id = $1`,
       [team]
@@ -954,8 +955,8 @@ describe('what the review found', () => {
        select id, $1, 1, private.kyiv_today() - 300 from t`,
       [user, team]
     );
-    const up = await buy(user, { team, plan: 'lead', cents: 3000 });
-    await event('paid', up.id, { cents: 3000 });
+    const up = await buy(user, { team, plan: 'lead', cents: 6900 });
+    await event('paid', up.id, { cents: up.cents });
     expect(await tariffOf(team)).toMatchObject({ plan_code: 'lead', days: await monthDays() });
     await event('refunded', up.id);
     expect(await tariffOf(team)).toMatchObject({ plan_code: 'solo', days: 200, live: true });
@@ -1008,14 +1009,14 @@ describe('what the review found', () => {
   });
 
   it('12: a pack on a plan without a price is refused', async () => {
-    const { user, team } = await paidPlan('lead', 3000);
+    const { user, team } = await paidPlan('lead', 6900);
     await harness.root(`update public.tariff_plans set price_month_usd = null where code = 'lead'`);
     try {
       expect(
         await create(user, {
           team,
           kind: 'adjust',
-          people: 500,
+          buyers: 500,
           storage: 2000,
           period: null,
           cents: 100
@@ -1038,8 +1039,8 @@ describe('what the review found', () => {
     const user = await person();
     const team = await space(user);
     await codePlan(user, team, 200);
-    const up = await buy(user, { team, plan: 'lead', cents: 3000 });
-    await event('paid', up.id, { cents: 3000 });
+    const up = await buy(user, { team, plan: 'lead', cents: 6900 });
+    await event('paid', up.id, { cents: up.cents });
     await members(team, 2);
     await event('refunded', up.id);
     expect(await tariffOf(team)).toMatchObject({ live: false });
@@ -1100,7 +1101,7 @@ describe('what the review found', () => {
   });
 
   it('a pack kept through a won dispute still goes with a later refund', async () => {
-    const { user, team } = await paidPlan('lead', 3000);
+    const { user, team } = await paidPlan('lead', 6900);
     const pack = await paidPack(user, team, 5, 0);
     const leave = await members(team, 4);
     await event('disputed', pack.id, { ago: 3 });
@@ -1157,5 +1158,404 @@ describe('what the review found', () => {
     expect(await share()).toBeCloseTo(whole / 2, 2);
     await event('restored', id, { ago: 1 });
     expect(await share()).toBe(whole);
+  });
+});
+
+describe('the terms change', () => {
+  const quote = async (user: string, team: string | null, plan: string, more: object = {}) => {
+    const c = { buyers: null, helpers: null, storage: null, period: 'month', ...more };
+    return parseBillingQuote(
+      (
+        await harness.asUser<{ r: unknown }>(
+          user,
+          `select public.billing_quote($1, 'plan', $2, $3, $4, $5, $6) as r`,
+          [team, plan, c.buyers, c.helpers, c.storage, c.period]
+        )
+      )[0]!.r
+    );
+  };
+  const pay = async (user: string, choice: Omit<Choice, 'cents'>) => {
+    const { amountCents } = await create(user, { ...choice, cents: -1 });
+    const made = await create(user, { ...choice, cents: amountCents! });
+    expect(made.ok, JSON.stringify(made)).toBe(true);
+    if (amountCents! > 0)
+      expect(await event('paid', made.invoice!.id, { cents: amountCents! })).toBe('paid');
+    return { id: made.invoice!.id, cents: amountCents! };
+  };
+  /** The same plan `days` later: every day written down moves back. */
+  const pass = (team: string, days: number) =>
+    harness.root(
+      `with t as (update public.space_tariffs set ends_on = ends_on - $2::integer where team_id = $1 returning id),
+            c as (update private.billing_credits as c
+                     set period_from = c.period_from - $2::integer, period_to = c.period_to - $2::integer
+                    from private.billing_invoices as i, t where c.to_invoice = i.id and i.tariff_id = t.id),
+            s as (update private.billing_scheduled as s set current_ends_on = s.current_ends_on - $2::integer
+                    from t where s.tariff_id = t.id)
+       update private.billing_invoices as i
+          set period_from = i.period_from - $2::integer, period_to = i.period_to - $2::integer,
+              created_at = i.created_at - make_interval(days => $2::integer),
+              basis = case when i.basis like '%|%' then regexp_replace(i.basis, '[^|]*$', '')
+                || (split_part(i.basis, '|', 5)::date - $2::integer)::text else i.basis end,
+              next_before = regexp_replace(i.next_before, '[^|]*$', '')
+                || (split_part(i.next_before, '|', 5)::date - $2::integer)::text
+         from t where i.tariff_id = t.id`,
+      [team, days]
+    );
+  const plan = async (team: string) =>
+    (
+      await harness.root(
+        `select t.plan_code as plan, t.extra_seats as extra, t.helper_seats as helpers,
+                t.extra_storage_gb as gb, t.ends_on - private.kyiv_today() as days, t.revoked_at is null as live,
+                (select s.plan_code || ' in ' || (s.current_ends_on - private.kyiv_today())
+                   from private.billing_scheduled as s where s.tariff_id = t.id) as next
+           from public.space_tariffs as t where t.team_id = $1`,
+        [team]
+      )
+    )[0];
+  const base = { extra: 0, helpers: 0, gb: 0, live: true, next: null };
+  const switchNow = async () =>
+    (await harness.root<{ n: number }>('select private.billing_switch() as n'))[0]!.n;
+
+  it('a dearer plan starts today and costs less by the days that are left', async () => {
+    const { user, team } = await paidPlan();
+    const month = await monthDays();
+    await pass(team, 10);
+    const credit = Math.floor((2000 * (month - 10)) / month);
+    expect(await quote(user, team, 'lead')).toMatchObject({
+      ok: true,
+      starts: 'now',
+      priceCents: 6900,
+      creditCents: credit,
+      creditDays: month - 10,
+      amountCents: 6900 - credit,
+      lostDays: 0
+    });
+    expect((await pay(user, { team, plan: 'lead' })).cents).toBe(6900 - credit);
+    expect(await plan(team)).toEqual({ ...base, plan: 'lead', days: month });
+  });
+
+  it('more left than the price: nothing to pay, and the rest is more days', async () => {
+    const user = await person();
+    const team = await space(user);
+    await pay(user, { team, plan: 'solo', period: 'year' });
+    const month = await monthDays();
+    const { cents, id } = await pay(user, { team, plan: 'lead' });
+    expect(cents).toBe(0);
+    expect(await invoiceRow(id)).toEqual({ status: 'paid', attention: null });
+    expect(await plan(team)).toEqual({
+      ...base,
+      plan: 'lead',
+      days: Math.floor((month * 20000) / 6900)
+    });
+    // No money came for it, so nobody earns a share of it twice.
+    expect(await count('public.tariff_payments where payer_id = $1', [user])).toBe(1);
+  });
+
+  it('a cheaper plan waits for the last day, then takes its place once', async () => {
+    const { user, team } = await paidPlan('lead', 6900);
+    const month = await monthDays();
+    expect(await quote(user, team, 'solo')).toMatchObject({
+      starts: 'later',
+      creditCents: 0,
+      amountCents: 2000
+    });
+    await pay(user, { team, plan: 'solo' });
+    const total = ((await plan(team)) as { days: number }).days;
+    expect(await plan(team)).toEqual({
+      ...base,
+      plan: 'lead',
+      days: total,
+      next: `solo in ${month}`
+    });
+    const seats = () =>
+      harness.root<{ n: number }>('select private.team_seat_limit($1) as n', [team]);
+    expect(await seats()).toEqual([{ n: 1 }]);
+    const [{ r: seen }] = (await harness.asUser<{ r: unknown }>(
+      user,
+      'select public.billing_overview() as r'
+    )) as [{ r: unknown }];
+    const overview = parseBillingOverview(seen);
+    expect(overview.enabled && overview.spaces[0]!.subscription).toMatchObject({
+      planCode: 'lead',
+      daysLeft: month,
+      next: { planCode: 'solo', buyers: 1 }
+    });
+    // Nothing is added to terms that end soon, and there is one change at a time.
+    expect(await create(user, { team, kind: 'adjust', storage: 10, cents: 1 })).toMatchObject({
+      code: 'CHANGE_SCHEDULED'
+    });
+    expect(await create(user, { team, plan: 'start', cents: 1 })).toMatchObject({
+      code: 'CHANGE_SCHEDULED'
+    });
+    expect(await switchNow()).toBe(0);
+    await pass(team, month);
+    expect(await switchNow()).toBe(0);
+    await pass(team, 1);
+    expect(await switchNow()).toBe(1);
+    expect(await switchNow()).toBe(0);
+    expect(await plan(team)).toEqual({ ...base, plan: 'solo', days: total - month - 1 });
+  });
+
+  it('a cheaper plan is not sold while its seats are taken', async () => {
+    const { user, team } = await paidPlan('lead', 6900);
+    await harness.root(
+      `insert into public.team_members (team_id, user_id, base_role) values ($1, $2, 'viewer')`,
+      [team, await person()]
+    );
+    expect(await create(user, { team, plan: 'solo', cents: 2000 })).toMatchObject({
+      code: 'SEATS_IN_USE'
+    });
+  });
+
+  it('a dearer plan takes over both, and its refund brings both back', async () => {
+    const { user, team } = await paidPlan('lead', 6900);
+    await pay(user, { team, plan: 'solo' });
+    const before = await plan(team);
+    const up = await pay(user, { team, plan: 'lead', buyers: 10 });
+    expect(up.cents).toBe(21800 - 6900 - 2000);
+    expect(await plan(team)).toEqual({ ...base, plan: 'lead', extra: 8, days: await monthDays() });
+    expect(await event('refunded', up.id)).toBe('refunded');
+    expect(await plan(team)).toEqual(before);
+  });
+
+  it('the refund of the dearer plan returns the earlier one with its days', async () => {
+    const { user, team, invoice } = await paidPlan();
+    const month = await monthDays();
+    await pass(team, 10);
+    const up = await pay(user, { team, plan: 'lead' });
+    expect(await event('refunded', up.id)).toBe('refunded');
+    expect(await plan(team)).toEqual({ ...base, plan: 'solo', days: month - 10 });
+    // And the money behind those days can still go back too.
+    expect(await event('refunded', invoice)).toBe('refunded');
+    expect(await plan(team)).toMatchObject({ live: false });
+  });
+
+  it('the refund of the earlier plan takes its days out of the dearer one', async () => {
+    const { user, team, invoice } = await paidPlan();
+    const month = await monthDays();
+    await pass(team, 10);
+    const credit = Math.floor((2000 * (month - 10)) / month);
+    const up = await pay(user, { team, plan: 'lead' });
+    expect(await event('refunded', invoice)).toBe('refunded');
+    const left = Math.floor((month * (6900 - credit)) / 6900);
+    expect(await plan(team)).toEqual({ ...base, plan: 'lead', days: left });
+    expect(await event('refunded', up.id)).toBe('refunded');
+    expect(await plan(team)).toMatchObject({ live: false });
+  });
+
+  it('the refund of a plan bought ahead leaves the one that runs', async () => {
+    const { user, team } = await paidPlan('lead', 6900);
+    const next = await pay(user, { team, plan: 'solo' });
+    expect(await event('refunded', next.id)).toBe('refunded');
+    expect(await plan(team)).toEqual({ ...base, plan: 'lead', days: await monthDays() });
+  });
+
+  it('the refund of the plan that runs moves the one bought ahead to today', async () => {
+    const { user, team, invoice } = await paidPlan('lead', 6900);
+    await pay(user, { team, plan: 'solo' });
+    const total = ((await plan(team)) as { days: number }).days;
+    expect(await event('refunded', invoice)).toBe('refunded');
+    const after = (await plan(team)) as { plan: string; days: number };
+    expect(after.days).toBe(total - (await monthDays()));
+    await pass(team, 1);
+    await switchNow();
+    expect(await plan(team)).toMatchObject({ plan: 'solo', live: true, next: null });
+  });
+
+  it('days of a code are not money, and the quote says how many go', async () => {
+    const user = await person();
+    const team = await space(user);
+    await harness.root(
+      `insert into public.space_tariffs (owner_email, owner_id, team_id, plan_code, ends_on, source, claimed_at, bound_at)
+       select email, id, $2, 'solo', private.kyiv_today() + 40, 'trial', now(), now() from auth.users where id = $1`,
+      [user, team]
+    );
+    expect(await quote(user, team, 'lead')).toMatchObject({
+      creditCents: 0,
+      amountCents: 6900,
+      lostDays: 40
+    });
+  });
+
+  it('two tabs: one plan is given, the other invoice is not paid twice for', async () => {
+    const user = await person();
+    const team = await space(user);
+    const first = (await create(user, { team, plan: 'solo', cents: 2000 })).invoice!.id;
+    const second = (await create(user, { team, plan: 'solo', cents: 2000 })).invoice!.id;
+    expect((await invoiceRow(first)).status).toBe('canceled');
+    expect(await event('paid', second, { cents: 2000 })).toBe('paid');
+    // The page of the first tab was still open and took money: a renewal, never lost.
+    expect(await event('paid', first, { cents: 2000 })).toBe('paid');
+    const { days } = (await plan(team)) as { days: number };
+    expect(days).toBeGreaterThanOrEqual((await monthDays(2)) - 1);
+  });
+});
+
+describe('helpers', () => {
+  const seats = async (user: string, team: string) =>
+    parseTeamSeats(
+      (await harness.asUser<{ r: unknown }>(user, 'select public.team_seats($1) as r', [team]))[0]!
+        .r
+    );
+  const helped = async () => {
+    const user = await person();
+    const team = await space(user, 'r2');
+    const { amountCents } = await create(user, { team, plan: 'solo', helpers: 3, cents: 1 });
+    expect(amountCents).toBe(3400);
+    const made = await create(user, { team, plan: 'solo', helpers: 3, cents: 3400 });
+    expect(await event('paid', made.invoice!.id, { cents: 3400 })).toBe('paid');
+    return { user, team, invoice: made.invoice!.id };
+  };
+  const join = async (team: string, role = 'viewer') => {
+    const id = await person();
+    await harness.root(
+      `insert into public.team_members (team_id, user_id, base_role) values ($1, $2, $3)`,
+      [team, id, role]
+    );
+    return id;
+  };
+  const grant = async (user: string) =>
+    (await harness.root<{ n: number }>('select private.ai_daily_grant($1) as n', [user]))[0]!.n;
+
+  it('sit beside one buyer, with their own share of cells and storage', async () => {
+    const { user, team } = await helped();
+    const helper = await join(team);
+    expect(await seats(user, team)).toEqual({
+      buyers: { total: 1, used: 1 },
+      helpers: { total: 3, used: 1 },
+      members: { [user]: 'buyer', [helper]: 'helper' },
+      invitations: {}
+    });
+    expect(await grant(helper)).toBe(15);
+    expect(await grant(user)).toBe(60);
+    const [bytes] = await harness.root<{ n: string }>(
+      'select private.space_capacity_bytes($1)::text as n',
+      [team]
+    );
+    expect(bytes!.n).toBe(String(36 * 1_000_000_000));
+  });
+
+  it('do not run the space, and a buyer’s seat is not taken for free', async () => {
+    const { user, team } = await helped();
+    await expect(join(team, 'admin')).rejects.toThrow('HELPER_NOT_ADMIN');
+    const helper = await join(team);
+    await expect(
+      harness.asUser(user, `select public.set_team_seat($1, 'buyer', $2)`, [team, helper])
+    ).rejects.toThrow('SEATS_FULL');
+    await expect(
+      harness.asUser(helper, `select public.set_team_seat($1, 'buyer', $2)`, [team, helper])
+    ).rejects.toThrow('PERMISSION_DENIED');
+  });
+
+  it('are added until the last day and taken back with the refund', async () => {
+    const { user, team } = await helped();
+    const pack = { team, kind: 'adjust', helpers: 5, period: null };
+    const { amountCents } = await create(user, { ...pack, cents: 1 });
+    const id = (await create(user, { ...pack, cents: amountCents! })).invoice!.id;
+    expect(await event('paid', id, { cents: amountCents! })).toBe('paid');
+    expect(await tariffOf(team)).toMatchObject({ extra_seats: 5 });
+    expect(await event('refunded', id)).toBe('refunded');
+    expect(await tariffOf(team)).toMatchObject({ extra_seats: 3 });
+  });
+
+  it('an administrator can move the last day of such a plan', async () => {
+    const { team } = await helped();
+    const admin = await person();
+    await harness.root('insert into public.admin_users (user_id) values ($1)', [admin]);
+    // The journaled mutation opens this for its own transaction; nothing else may call the edit.
+    await harness.root(`select set_config('soty.tariff_mutation', 'on', false)`);
+    try {
+      await harness.asUser(
+        admin,
+        `select public.admin_update_space_tariff(id, null, private.kyiv_today() + 60, null, null, null)
+           from public.space_tariffs where team_id = $1`,
+        [team]
+      );
+    } finally {
+      await harness.root(`select set_config('soty.tariff_mutation', 'off', false)`);
+    }
+    expect(await tariffOf(team)).toMatchObject({ extra_seats: 3, days: 60 });
+    await harness.root('delete from public.admin_users where user_id = $1', [admin]);
+  });
+
+  it('a second subscription adds its cells', async () => {
+    const { user } = await paidPlan('solo', 2000, 'r2');
+    expect(await grant(user)).toBe(60);
+    const next = await create(user, { team: null, plan: 'solo', cents: 2000 });
+    await event('paid', next.invoice!.id, { cents: 2000 });
+    expect(await grant(user)).toBe(120);
+  });
+});
+
+describe('one price list', () => {
+  const catalog = async () =>
+    parseBillingCatalog(
+      (await harness.root<{ c: unknown }>('select private.billing_catalog() as c'))[0]!.c
+    )!;
+
+  it('the screen and the server name the same sum at every point', async () => {
+    const list = await catalog();
+    const max = list.storage.at(-1)![0];
+    const storage = await harness.root<{ gb: number; cents: number }>(
+      `select gb, private.billing_storage_cents(gb) as cents from generate_series(0, $1::integer, 10) as gb`,
+      [max]
+    );
+    expect(storage.filter(row => billingStorageCents(list, row.gb) !== row.cents)).toEqual([]);
+    const people = await harness.root<{
+      plan: string;
+      buyers: number;
+      helpers: number;
+      gb: number;
+      cents: number;
+    }>(
+      `select p.code as plan, b as buyers, h as helpers, gb,
+              private.billing_month_cents(p.code, b - p.base_seats + h, h, gb) as cents
+         from public.tariff_plans as p
+         cross join lateral generate_series(p.base_seats, case when p.extra_seats_allowed then 60 else p.base_seats end) as b
+         cross join lateral generate_series(0, case p.code when 'start' then 0 when 'solo' then 20 else 25 end) as h
+         cross join unnest(array[0, 40, 1010]) as gb
+        where p.code in ('start', 'solo', 'lead') and (p.code <> 'start' or gb = 0)`
+    );
+    expect(people.length).toBeGreaterThan(4000);
+    expect(
+      people.filter(
+        row =>
+          billingMonthCents(list, {
+            planCode: row.plan,
+            buyers: row.buyers,
+            helpers: row.helpers,
+            storageGb: row.gb
+          }) !== row.cents
+      )
+    ).toEqual([]);
+  });
+
+  it('is the grid the owner approved', async () => {
+    const list = await catalog();
+    const team = (buyers: number) =>
+      billingMonthCents(list, { planCode: 'lead', buyers, helpers: 0, storageGb: 0 });
+    expect([2, 10, 25, 50].map(team)).toEqual([6900, 21800, 45500, 76200]);
+    expect(billingPlan(list, 'start')!.cents).toBe(500);
+    expect(billingPlan(list, 'solo')!.cents).toBe(2000);
+    expect([10, 100, 1000, 6000].map(gb => billingStorageCents(list, gb))).toEqual([
+      150, 1100, 8000, 34000
+    ]);
+    expect(list.cellPacks).toEqual([
+      [100, 150],
+      [500, 500],
+      [2000, 1500]
+    ]);
+  });
+
+  it('more storage is never dearer per gigabyte, and a list that breaks it is refused', async () => {
+    const list = await catalog();
+    let rate = Infinity;
+    for (const [gb, cents] of list.storage) {
+      expect(cents / gb).toBeLessThanOrEqual(rate);
+      rate = cents / gb;
+    }
+    await expect(
+      harness.root('update private.billing_storage_points set cents = 9000 where gb = 1000')
+    ).rejects.toThrow('STORAGE_PRICE_GROWS');
   });
 });
