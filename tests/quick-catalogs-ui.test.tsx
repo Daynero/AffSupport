@@ -31,7 +31,7 @@ vi.mock('../apps/web/src/api/quick-catalogs', () => ({ quickCatalogApi: api }));
 const rights = vi.hoisted(() => ({ can: null as null | ((permission: string) => boolean) }));
 vi.mock('../apps/web/src/team/TeamContext', async importOriginal => {
   const actual = await importOriginal<typeof import('../apps/web/src/team/TeamContext')>();
-  return { ...actual, useOptionalTeam: () => (rights.can ? { can: rights.can } : null) };
+  return { ...actual, useOptionalTeam: () => (rights.can ? { can: rights.can, teams: [] } : null) };
 });
 const names = vi.hoisted(() => ({ nameTemplates: vi.fn() }));
 vi.mock('../apps/web/src/api/team', async importOriginal => {

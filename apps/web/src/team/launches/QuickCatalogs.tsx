@@ -1483,13 +1483,15 @@ export function QuickCatalogs({
                           !receipt.canceled &&
                           state !== 'canceled' &&
                           // A made catalog is deleted like any other, by who may delete.
-                          (state !== 'ready' || (canDelete && !deleted && row.catalogId)) && (
+                          // A deleted one has nothing left to trash: its bin takes the row away.
+                          (state !== 'ready' || deleted || (canDelete && row.catalogId)) && (
                             <IconButton
                               size="sm"
                               label={t('quickCatalogRemoveRow', { number: row.ordinal })}
                               disabled={trashing}
                               onClick={() => {
-                                if (state !== 'ready') return void cancelRow(row.ordinal);
+                                if (state !== 'ready' || deleted)
+                                  return void cancelRow(row.ordinal);
                                 setRename(null);
                                 setTrashAsk({
                                   ordinal: row.ordinal,
