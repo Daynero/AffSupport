@@ -98,7 +98,7 @@ export function CatalogUpdaterChip({
         href={href}
         aria-label={t('catalogUpdaterEntry')}
         onClick={event => {
-          noteManagerHeaderPress();
+          noteManagerHeaderPress(event);
           onNavigate(event);
         }}
         onPointerEnter={preloadCatalogUpdater}
@@ -121,7 +121,7 @@ export function CatalogUpdaterChip({
         className="team-updater-chip"
         href={href}
         onPress={event => {
-          noteManagerHeaderPress();
+          noteManagerHeaderPress(event);
           onNavigate(event as MouseEvent<HTMLAnchorElement>);
         }}
         onPrefetch={preloadCatalogUpdater}

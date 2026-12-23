@@ -2,7 +2,6 @@ import {
   isCatalogForegroundAdmissionRefused,
   isCatalogForegroundPreparationFailure
 } from '../../api/catalog-video-foreground';
-import { noteCatalogUi } from '../catalog-updater/analytics';
 import { CatalogDocumentLinks, useCatalogFeedSpace } from './CatalogFeedAddress';
 import { CatalogCreatedPublicationStatus } from './CatalogCreatedPublicationStatus';
 import { useOptionalAgent } from '../../AgentContext';
@@ -13,7 +12,7 @@ import {
   CREATION_NOT_RECEIVED_AFTER_MS,
   withCatalogCommandDeadline
 } from '../catalog-updater/catalogCommandCoordinator';
-import { beginCatalogUiFlow } from '../catalog-updater/analytics';
+import { beginCatalogUiFlow, noteCatalogUi } from '../catalog-updater/analytics';
 import { recoveryInstallation } from '../../api/recovery-installation';
 import {
   CatalogCreationVideoFields,

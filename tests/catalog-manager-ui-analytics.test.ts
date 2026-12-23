@@ -148,8 +148,23 @@ it('counts a press with its place and closed word, and a search only by its leng
     'len_6_12',
     'len_13_plus'
   ]);
-  for (const action of ['search', 'copy_link', 'menu', 'card', 'history'])
+  for (const action of ['search', 'copy_link', 'menu', 'card', 'history', 'create'])
     expect(
       COVERAGE_REGISTRY.find(entry => entry.id === `team.catalog_manager_${action}`)
     ).toBeDefined();
+});
+
+it('says of a send how many catalogs and which updates, in closed words', () => {
+  const track = vi.fn();
+  const flow = beginCatalogUiFlow('create', {}, { track });
+  flow.sent(3, { toggles: ['refreshTexts', 'growProducts'], interval: '6h', changed: true });
+  expect(track.mock.calls.at(-1)?.[1]).toMatchObject({
+    action_identifier: 'save_requested',
+    item_count: 3,
+    setting_name: 'refreshTexts:growProducts',
+    setting_value: '6h',
+    source_kind: 'changed'
+  });
+  flow.complete(3);
+  expect(track.mock.calls.at(-1)?.[1]).not.toHaveProperty('setting_name');
 });

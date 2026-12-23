@@ -3,6 +3,7 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TeamApiError } from '../apps/web/src/api/team';
+import { analytics } from '../apps/web/src/analytics/service';
 import { catalogManagerRoute } from '../apps/web/src/team/routes';
 
 /*
@@ -155,6 +156,39 @@ it('returns a refused submit to the form instead of a pending that never ends', 
   expect((screen.getByRole('textbox', { name: 'Tracking link 1' }) as HTMLInputElement).value).toBe(
     'https://example.invalid/offer'
   );
+});
+
+it('counts the window: opened, sent, refused, and closed with nothing sent (091)', async () => {
+  const track = vi.spyOn(analytics, 'track');
+  const steps = () =>
+    track.mock.calls.flatMap(([event, properties]) =>
+      (properties as { flow_step?: string } | undefined)?.flow_step === 'catalog_manager_create'
+        ? [
+            `${event}:${(properties as { action_identifier?: string }).action_identifier}:${
+              (properties as { item_count?: number }).item_count ?? ''
+            }`
+          ]
+        : []
+    );
+  api.submit.mockRejectedValue(new TeamApiError('PERMISSION_DENIED', false));
+  api.read.mockResolvedValue(null);
+  const view = renderCatalogs();
+  expect(steps()).toEqual(['operation_started:opened:']);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tracking link 1' }), {
+    target: { value: 'https://example.invalid/offer' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  view.unmount();
+  expect(steps()).toEqual([
+    'operation_started:opened:',
+    'operation_stage_completed:save_requested:1',
+    'operation_stage_completed:conflict:',
+    'operation_cancelled:opened:'
+  ]);
+  expect(JSON.stringify(track.mock.calls)).not.toContain('example.invalid');
+  track.mockRestore();
 });
 
 it('names each row the way the server will, and counts what it will make', async () => {

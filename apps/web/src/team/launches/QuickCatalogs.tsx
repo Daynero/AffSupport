@@ -44,10 +44,11 @@ import {
 } from '../product-catalog/spaceCatalogVariants';
 import { launchPublicationTimePassed } from './launchPublicationTiming';
 import { launchAction } from './analytics';
+import { beginCatalogUiFlow, type CatalogUiFlow } from '../catalog-updater/analytics';
 import './quick-catalogs.css';
 import { LaunchRestitchDurationField } from './LaunchRestitchDurationField';
 import { quickCatalogCountKey, useI18n, type TranslationKey } from '../../i18n';
-import { teamErrorMessage, teamErrorMessageFor } from '../errors';
+import { teamErrorCodeOf, teamErrorMessage, teamErrorMessageFor } from '../errors';
 import { LaunchCreativePicker } from './LaunchCreativePicker';
 import { spaceRouteFor } from '../SpaceSettingsLink';
 import { catalogManagerRoute } from '../routes';
@@ -562,6 +563,14 @@ export function QuickCatalogs({
     }))
   });
   const active = useRef<string | null>(null);
+  // Opened → sent, or closed with nothing sent (091). A batch opened to be looked at is neither.
+  const createFlow = useRef<CatalogUiFlow | null>(null);
+  const openedForNew = useRef(attempt === null);
+  useEffect(() => {
+    if (openedForNew.current) createFlow.current = beginCatalogUiFlow('create');
+    // Once sent the flow is the send's own: sent and unanswered is unknown, not cancelled.
+    return () => createFlow.current?.cancel();
+  }, []);
   const inputs = useRef(new Map<string, HTMLInputElement>());
   const frozen = useRef<{ key: string; rows: Record<string, unknown>[] } | null>(null);
   const stuck = Boolean(attempt) && !receipt && missing && !frozen.current && !busy;
@@ -737,6 +746,9 @@ export function QuickCatalogs({
     active.current = key;
     setBusy(true);
     setError(undefined);
+    const flow = createFlow.current ?? beginCatalogUiFlow('create');
+    createFlow.current = null;
+    flow.sent(submitted.length, updateChoice.summary());
     try {
       localStorage.setItem(storageKey, key);
       setAttempt(key);
@@ -759,6 +771,8 @@ export function QuickCatalogs({
       if (currentAttempt.current === key) {
         setReceipt(current => (current?.attemptKey === key ? current : confirmed));
       }
+      flow.stage('save_confirmed');
+      flow.complete(submitted.length);
       // Started from a task's file: the batch is that task's result, and the task is now in
       // progress (089). A link that fails costs the task a line, never the batch.
       if (seed?.taskId) {
@@ -773,7 +787,11 @@ export function QuickCatalogs({
         setError(cause);
         // Refused outright: nothing was admitted, so the rows go back to the form to be fixed
         // rather than leaving a "pending" that no server will ever answer.
-        if (isFinalRefusal(cause)) discardAttempt();
+        if (isFinalRefusal(cause)) {
+          flow.stage('conflict', teamErrorCodeOf(cause) ?? 'UNKNOWN');
+          createFlow.current = flow;
+          discardAttempt();
+        }
       }
     } finally {
       if (active.current === key) {

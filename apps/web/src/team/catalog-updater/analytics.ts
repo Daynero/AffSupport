@@ -23,7 +23,9 @@ export type CatalogUiAction =
   | 'copy_link'
   | 'menu'
   | 'card'
-  | 'history';
+  | 'history'
+  /** The window that makes catalogs: opened, sent, or closed with nothing sent. */
+  | 'create';
 /** Where in the product a catalog action was started from. */
 export type CatalogUiSource =
   | 'menu'
@@ -75,6 +77,13 @@ export type CatalogUiStage =
   | 'stop_readback_unknown';
 export type CatalogUiFailure =
   'READ_FAILED' | 'SAVE_FAILED' | 'CONFLICT' | 'VALIDATION' | 'UNKNOWN' | TeamErrorCode;
+/** The «Updates» row of the window that makes catalogs, in closed words. */
+export interface CatalogUiChoice {
+  toggles: readonly string[];
+  interval: string | null;
+  /** Against what the window opened with. */
+  changed: boolean;
+}
 type Tracker = Pick<typeof analytics, 'track'> & AnalyticsActorSource;
 
 /** No names, search terms, paths, settings values or provider errors enter this seam. */
@@ -135,13 +144,21 @@ export function beginCatalogUiFlow(
     stage: CatalogUiStage,
     code?: CatalogUiFailure,
     operationId?: string,
-    itemCount?: number
+    itemCount?: number,
+    choice?: CatalogUiChoice
   ) {
     try {
       if (!ownsActor()) return;
       tracker.track(event, {
         ...base,
         ...(itemCount === undefined ? {} : { item_count: itemCount }),
+        ...(choice
+          ? {
+              setting_name: choice.toggles.join(':') || 'none',
+              setting_value: choice.interval ?? 'off',
+              source_kind: choice.changed ? 'changed' : 'remembered'
+            }
+          : {}),
         action_identifier: stage,
         ...(operationId &&
         /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(
@@ -169,6 +186,11 @@ export function beginCatalogUiFlow(
     id,
     stage(stage: CatalogUiStage, code?: CatalogUiFailure, operationId?: string) {
       if (!settled) emit('operation_stage_completed', stage, code, operationId);
+    },
+    /** The window's catalogs were sent: how many, and what they were told to update. */
+    sent(count: number, choice?: CatalogUiChoice) {
+      if (!settled)
+        emit('operation_stage_completed', 'save_requested', undefined, undefined, count, choice);
     },
     /** A claim acknowledgement is never a produced or visibly delivered video. */
     claimResult(operationId: string | null) {
@@ -219,7 +241,7 @@ export function noteCatalogUi(
   failure?: CatalogUiFailure
 ) {
   const flow = beginCatalogUiFlow(action, counts);
-  if (failure) flow.fail(failure);
+  if (failure) flow.fail(failure, 'command_requested');
   else flow.complete();
 }
 

@@ -90,7 +90,7 @@ export interface CapabilitySignal {
     | 'member_permissions_save'
     | 'member_remove'
     | 'member_access_refresh'
-    | `catalog_manager_${'list' | 'filter' | 'profile' | 'bulk' | 'template' | 'run' | 'retry' | 'stop' | 'restitch_claim' | 'publication' | 'video_create' | 'replace_video' | 'content' | 'search' | 'copy_link' | 'menu' | 'card' | 'history'}`
+    | `catalog_manager_${'list' | 'filter' | 'profile' | 'bulk' | 'template' | 'run' | 'retry' | 'stop' | 'restitch_claim' | 'publication' | 'video_create' | 'replace_video' | 'content' | 'search' | 'copy_link' | 'menu' | 'card' | 'history' | 'create'}`
     | `material_link_${'get_link' | 'share' | 'confirm' | 'readback' | 'clipboard'}`;
 }
 
@@ -618,7 +618,8 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
       'copy_link',
       'menu',
       'card',
-      'history'
+      'history',
+      'create'
     ] as const
   ).map(action => ({
     id: `team.catalog_manager_${action}`,
@@ -675,6 +676,11 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
       ...(['filter', 'search', 'copy_link', 'menu', 'card', 'history'].includes(action)
         ? [
             'One press or settled choice, started and completed together; it counts use, not what followed. filter names the chip or sort (setting_name status_*, sort_*, createdAt); search records once per paused query its length band and visible count, never the text; copy_link records the surface (row, card, menu, video_catalogs, create) and whether the clipboard took it, never the address; menu records the item id; card and history record what opened them, history also the state word pressed. Links copied from the content window are not addresses and are not counted.'
+          ]
+        : []),
+      ...(action === 'create'
+        ? [
+            'The window that makes catalogs (quick catalogs, the main way since 1.8.5): started as it opens for a new batch, save_requested with item_count catalogs, setting_name the update toggles that are on joined by a colon (none when all are off), setting_value the schedule (off without one) and source_kind changed or remembered; then save_confirmed, or conflict with the closed cause and the form open again; cancelled when closed with nothing sent. The three settings are absent where the choice was not offered or not read. A send with no answer stays open: unknown, never cancelled. Whether the catalogs came out is launches.quick_catalogs; video_create is only the older single-catalog dialog. Links, names and creatives never enter telemetry.'
           ]
         : []),
       ...(action === 'replace_video'
