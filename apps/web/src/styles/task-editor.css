@@ -68,21 +68,10 @@
   }
 }
 
-/* The actions are one line, "…" last; the catalog's words give way to an ellipsis before
-   anything wraps. */
+/* The actions are one line, "…" last. */
 .team-task-attachment-actions.ui-material-actions {
   flex-wrap: nowrap;
   min-width: 0;
-}
-.team-task-attachment-actions .ui-material-actions-worded {
-  flex: 0 1 auto;
-  overflow: hidden;
-}
-.team-task-attachment-actions .ui-material-actions-worded .ui-button-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* «Додати з простору» fills its cell like the tiles beside it; as a button it stopped at its
