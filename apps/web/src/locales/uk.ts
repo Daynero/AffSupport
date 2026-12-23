@@ -160,6 +160,8 @@ export const uk: Record<keyof typeof en, string> = {
     'Запис посилань у таблицю зупинився й не завершився. Опублікуйте ще раз.',
   catalogPublicationBlockedGeneric: 'Запис посилань у таблицю зупинено. Опублікуйте ще раз.',
   catalogPublicationBlockedInvalidDue: 'Час публікації недійсний. Оберіть новий час і збережіть.',
+  catalogPublicationNoRoom:
+    'У просторі немає місця для відео. Звільніть місце — посилання запишуться самі.',
   catalogPublicationRetryWait:
     'Запис у таблицю не вдався з першого разу — повторимо автоматично за хвилину.',
   catalogPublicationVerifyingWrite: 'Перевіряємо, чи посилання записались у таблицю…',

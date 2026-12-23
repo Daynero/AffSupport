@@ -7290,3 +7290,38 @@ drop function if exists public.erase_removed_team_label(uuid, uuid);
 
 Leave `private.removed_labels`: it is the only copy of the tags removed since. Stored keys and
 issued links are not touched either way.
+
+## 20270305120000 — picture catalogs are live
+
+Undo first of the three. Re-run the bodies of `private.live_product_catalogs`,
+`private.catalog_schedule_hold_reason`, `private.settle_catalog_schedule_holds` (20261231933000 or the
+last migration that names each), `private.vady_catalog_live` and `private.catalog_settings_observation`,
+then `drop view private.live_catalog_sources;`. No row changed when it was applied. After the undo the
+next minute's pass holds the schedules of picture catalogs again (`source_unavailable`); the hold keeps
+the interval, so nothing is lost.
+
+## 20270305110000 — a paused round outlives the sweepers
+
+In `service_sweep_catalog_updater_rounds`, `private.settle_catalog_round_limits`,
+`private.settle_catalog_stuck_shapes` and `private.vady_check_catalog_attempt_stuck` remove the
+conditions that name `private.catalog_round_paused_by_tariff`; in `private.dispatch_workspace_recovery`
+drop `entry.kind='catalog_round' and` before the attempts check and set `round_due_at=entry.round_due_at`
+again; then drop the function. No row changed. Undone, a space closed in the middle of a round loses
+that catalog's schedule when it is paid for.
+
+## 20270305100000 — an R2 publication waits and returns
+
+Undo in one transaction: reverse the fourteen pieces its `$patch$` block lists (each `new` text back to
+its `old`), then
+
+```sql
+drop function if exists private.requeue_space_catalog_publications(uuid);
+drop function if exists private.space_catalog_publication_parked(uuid);
+update private.catalog_video_publication_jobs set preparation_error_code = null, preparation_error_at = null
+ where preparation_error_code = 'STORAGE_QUOTA_EXCEEDED';
+```
+
+and put the check `catalog_video_publication_jobs_preparation_error_code_check` back without
+`STORAGE_QUOTA_EXCEEDED`. Keep the change of 20270221110000 in
+`private.space_catalog_publication_claimable`: patch the body, do not re-run an old one. The page that
+reads `waitReason` works without it. Undone, the due jobs of closed R2 spaces are blocked again.
