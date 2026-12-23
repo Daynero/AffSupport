@@ -83,3 +83,15 @@ it('says so when there are more matches than it reads', async () => {
   expect(screen.getByRole('status').textContent).toContain('5000');
   expect(client.searchCatalog).toHaveBeenCalledTimes(10);
 });
+
+it('offers to ask again when the server did not answer, and the second answer is shown', async () => {
+  const client = renderPicker([video(1)]);
+  client.searchCatalog.mockRejectedValueOnce(new Error('57014'));
+  fireEvent.click(screen.getByRole('button', { name: 'Open picker' }));
+  fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'tr' } });
+  fireEvent.click(
+    await screen.findByRole('button', { name: /^(Спробувати знову|Try again)$/u }, { timeout: 3000 })
+  );
+  expect(await screen.findByRole('button', { name: /TR_1\.mp4/u }, { timeout: 3000 })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /^(Спробувати знову|Try again)$/u })).toBeNull();
+});
