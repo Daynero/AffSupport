@@ -23,6 +23,21 @@ const dialogOpen = (zone: Element | null) => {
   return top !== undefined && !top.contains(zone);
 };
 
+/**
+ * Events a covered zone has only kept from opening the file in the browser. The page under a
+ * dialog may hold a zone of its own, which hears the drop first: without this the dialog's zone
+ * would read the prevented event as already taken, and the files would be gone without a word.
+ */
+const guarded = new WeakSet<Event>();
+/** Prevents the browser's own answer. True when a place of its own has taken the event before. */
+const claim = (event: DragEvent, zone: Element | null) => {
+  const taken = event.defaultPrevented && !guarded.has(event);
+  event.preventDefault();
+  if (!taken && dialogOpen(zone)) guarded.add(event);
+  else guarded.delete(event);
+  return taken;
+};
+
 type Shown = { count: number; refused: boolean } | null;
 
 /**
@@ -93,8 +108,7 @@ export function PageDrop({
     const onEnter = (event: DragEvent) => {
       if (!carriesFiles(event)) return;
       depth += 1;
-      if (event.defaultPrevented) return;
-      event.preventDefault();
+      if (claim(event, anchor.current)) return;
       if (!live.current.disabled && !dialogOpen(anchor.current)) look(event);
     };
     const onLeave = (event: DragEvent) => {
@@ -104,8 +118,7 @@ export function PageDrop({
     };
     const onOver = (event: DragEvent) => {
       if (!carriesFiles(event)) return;
-      const taken = event.defaultPrevented;
-      event.preventDefault();
+      const taken = claim(event, anchor.current);
       if (taken) hide();
       else if (live.current.disabled || dialogOpen(anchor.current)) {
         if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
@@ -119,8 +132,7 @@ export function PageDrop({
     };
     const onDrop = (event: DragEvent) => {
       if (!carriesFiles(event)) return;
-      const taken = event.defaultPrevented;
-      event.preventDefault();
+      const taken = claim(event, anchor.current);
       end();
       if (taken || live.current.disabled || dialogOpen(anchor.current) || !event.dataTransfer)
         return;

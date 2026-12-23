@@ -281,6 +281,25 @@ export function CatalogImageImport({
     ready,
     total: statusJob?.counts.total ?? 0
   });
+  /** What the summary above has not said yet; nothing is said about a zero. */
+  const countsLine =
+    statusJob &&
+    (
+      [
+        ['catalogImagesCountReused', statusJob.counts.reused],
+        ['catalogImagesCountRandom', statusJob.counts.unclassified],
+        ['catalogImagesCountExpired', statusJob.counts.expired]
+      ] as const
+    )
+      .filter(([, count]) => count > 0)
+      .map(([key, count]) => t(key, { count }))
+      .join(' · ');
+  // Once it is over, what did not fit comes first; while it runs the rows keep their places.
+  const detailEntries = !statusJob
+    ? []
+    : jobDone
+      ? [...statusJob.entries].sort((a, b) => Number(!a.errorCode) - Number(!b.errorCode))
+      : statusJob.entries;
   const statusDetailsOpen =
     fileDetailsOpen ?? Boolean(statusJob && statusJob.counts.failed + statusJob.counts.expired > 0);
   const startUpload = (sources?: () => Promise<readonly string[]>) => {
@@ -1046,9 +1065,33 @@ export function CatalogImageImport({
                               })
                             }
                           />
+                          {!state.library.hasMore &&
+                            state.library.items.length === state.library.total &&
+                            !state.libraryLoading &&
+                            state.libraryError === null &&
+                            libraryFound.filter(selectable).length >
+                              libraryShown.filter(selectable).length && (
+                              <Button
+                                variant="link"
+                                disabled={state.busy}
+                                onClick={() =>
+                                  setSelected(
+                                    previous =>
+                                      new Set([
+                                        ...previous,
+                                        ...libraryFound.filter(selectable).map(entry => entry.id)
+                                      ])
+                                  )
+                                }
+                              >
+                                {t('catalogImagesSelectAllMatches', {
+                                  count: libraryFound.filter(selectable).length
+                                })}
+                              </Button>
+                            )}
                           {selected.size > 0 && (
                             <Button
-                              variant="ghost"
+                              variant="link"
                               disabled={state.busy}
                               onClick={() => setSelected(new Set())}
                             >
@@ -1056,30 +1099,6 @@ export function CatalogImageImport({
                             </Button>
                           )}
                         </div>
-                        {!state.library.hasMore &&
-                          state.library.items.length === state.library.total &&
-                          !state.libraryLoading &&
-                          state.libraryError === null &&
-                          libraryFound.filter(selectable).length >
-                            libraryShown.filter(selectable).length && (
-                            <Button
-                              variant="ghost"
-                              disabled={state.busy}
-                              onClick={() =>
-                                setSelected(
-                                  previous =>
-                                    new Set([
-                                      ...previous,
-                                      ...libraryFound.filter(selectable).map(entry => entry.id)
-                                    ])
-                                )
-                              }
-                            >
-                              {t('catalogImagesSelectAllMatches', {
-                                count: libraryFound.filter(selectable).length
-                              })}
-                            </Button>
-                          )}
                         {selectedEntries.length > 0 && (
                           <div
                             className="catalog-image-selection"
@@ -1414,27 +1433,21 @@ export function CatalogImageImport({
                           title: t('catalogImagesFileDetails'),
                           content: (
                             <>
-                              <p>
-                                {t('catalogImagesJobCounts', {
-                                  ready: statusJob.counts.ready,
-                                  reused: statusJob.counts.reused,
-                                  random: statusJob.counts.unclassified,
-                                  failed: statusJob.counts.failed,
-                                  expired: statusJob.counts.expired
-                                })}
-                              </p>
+                              {countsLine && <p>{countsLine}</p>}
                               <ul className="catalog-image-job-list">
-                                {statusJob.entries.slice(0, shownEntries).map(entry => (
+                                {detailEntries.slice(0, shownEntries).map(entry => (
                                   <li key={entry.id}>
                                     <span className="catalog-image-job-name">
                                       {entry.displayName}
                                     </span>
-                                    <small>
-                                      {t(stageKeys[entry.state])} ·{' '}
-                                      {entry.classification.mode === 'matched'
-                                        ? `${entry.classification.garment} / ${entry.classification.color}`
-                                        : t('catalogImagesRandomMode')}
-                                    </small>
+                                    {!entry.errorCode && (
+                                      <small>
+                                        {t(stageKeys[entry.state])} ·{' '}
+                                        {entry.classification.mode === 'matched'
+                                          ? `${entry.classification.garment} / ${entry.classification.color}`
+                                          : t('catalogImagesRandomMode')}
+                                      </small>
+                                    )}
                                     {entry.errorCode && (
                                       <p role="alert" className="team-inline-error">
                                         {teamErrorMessageFor({ code: entry.errorCode }, t)}

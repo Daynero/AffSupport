@@ -203,6 +203,25 @@ describe('files dropped anywhere on a tool', () => {
     expect(add).toHaveBeenCalledTimes(1);
   });
 
+  it('gives the drop to the dialog when the page under it holds a zone as well', () => {
+    render(
+      <>
+        <Zone />
+        <div role="dialog" aria-modal="true">
+          <Zone />
+        </div>
+      </>
+    );
+    const [under, over] = [...document.querySelectorAll('.page-drop')];
+    const dataTransfer = transfer([VIDEO]);
+    fireEvent.dragEnter(at('far'), { dataTransfer });
+    fireEvent.dragOver(at('far'), { dataTransfer });
+    expect(under!.classList.contains('is-on')).toBe(false);
+    expect(over!.classList.contains('is-on')).toBe(true);
+    fireEvent.drop(at('far'), { dataTransfer });
+    expect(add).toHaveBeenCalledTimes(1);
+  });
+
   it('is silent in a disabled tool and in a tab that is not on screen', () => {
     const view = render(<Zone disabled />);
     fireEvent.drop(at('far'), { dataTransfer: transfer([VIDEO]) });

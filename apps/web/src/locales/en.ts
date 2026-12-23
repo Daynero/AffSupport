@@ -402,8 +402,9 @@ export const en = {
   catalogImagesRefresh: 'Refresh status',
   catalogImagesRecentImports: 'Recent uploads',
   catalogImagesImportStatus: 'Picture upload status',
-  catalogImagesJobCounts:
-    'Ready: {ready}. Reused: {reused}. Random: {random}. Failed: {failed}. Expired: {expired}.',
+  catalogImagesCountReused: 'Existing copies used: {count}',
+  catalogImagesCountRandom: 'Random choice: {count}',
+  catalogImagesCountExpired: 'Waited too long: {count}',
   catalogImagesReselect:
     'Some local files have not been transferred. Select them again to continue. Ready pictures will not be uploaded twice.',
   catalogImagesRandomMode: 'Random selection',

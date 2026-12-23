@@ -320,7 +320,7 @@ export const uk: Record<keyof typeof en, string> = {
     'Від 500 × 500; результат до 8 МБ. JPEG і WebP — до 4 мегапікселів, PNG — до 16. WebP до 8 МБ, інші джерела — до 50 МБ.',
   catalogImagesErrorDimensions:
     'Перевірте розмір: від 500 × 500, JPEG/WebP до 4 мегапікселів, PNG до 16. Якщо розмір підходить, кодування може бути надто складним — збережіть копію у PNG.',
-  catalogImagesStorageHeading: 'Сховище картинок',
+  catalogImagesStorageHeading: 'Сховище зображень',
   catalogImagesStorageBreakdown:
     'В обробці: {processing}. Очікують очищення: {deleting}. Не в добірці: {retained}.',
   catalogImagesStorageSpaces: 'Цей простір: {team}. Інші простори власника: {other}.',
@@ -331,8 +331,8 @@ export const uk: Record<keyof typeof en, string> = {
     'Не вдалося оновити використання сховища. Показано залишок із попередньої успішної перевірки.',
   catalogImagesRemoveHint:
     'Прибирання картинки з добірки зберігає посилання в наявних каталогах і не звільняє сховище.',
-  catalogImagesLibraryHeading: 'Бібліотека збережених картинок',
-  catalogImagesLibraryEmpty: 'У цьому просторі немає збережених картинок.',
+  catalogImagesLibraryHeading: 'Бібліотека збережених зображень',
+  catalogImagesLibraryEmpty: 'У цьому просторі немає збережених зображень.',
   catalogImagesLibraryUnavailable:
     'Не вдалося оновити бібліотеку. Оновіть стан перед керуванням копіями.',
   catalogImagesLibraryActive: 'У добірці',
@@ -341,10 +341,10 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesLibraryDeleting: 'Очищення триває; місце ще зайняте',
   catalogImagesLibraryUnknown:
     'Результат очищення невідомий; місце ще зайняте. Оновіть стан для звірки.',
-  catalogImagesDeletePicture: 'Видалити збережену картинку',
+  catalogImagesDeletePicture: 'Видалити збережене зображення',
   catalogImagesCleanupCapacity:
     'Місце звільниться лише після підтвердженого очищення. Видалення в очікуванні або з невідомим результатом усе ще враховується в ліміті.',
-  catalogImagesOpenPicture: 'Відкрити картинку',
+  catalogImagesOpenPicture: 'Відкрити зображення',
   catalogImagesRemovePicture: 'Прибрати з добірки',
   catalogImagesRevokePicture: 'Відкликати публікацію',
   catalogImagesRevocationQueued:
@@ -363,7 +363,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesImportsPaused:
     'Нові завантаження призупинено. Готові картинки залишаються доступними.',
   catalogImagesInventory: 'З підбором за назвою: {matched}. Випадкові: {random}.',
-  catalogImagesDrop: 'Перетягніть сюди картинки',
+  catalogImagesDrop: 'Перетягніть сюди зображення',
   catalogImagesChooseFiles: 'Обрати файли',
   catalogImagesChooseDrive: 'Обрати папку Google Drive',
   catalogImagesChooseSpaceFolder: 'Обрати папку простору',
@@ -396,9 +396,10 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesOpenPrompt: 'Відкрити промпт',
   catalogImagesRefresh: 'Оновити стан',
   catalogImagesRecentImports: 'Останні завантаження',
-  catalogImagesImportStatus: 'Завантаження картинок',
-  catalogImagesJobCounts:
-    'Готові: {ready}. Повторно використані: {reused}. Випадкові: {random}. Помилки: {failed}. Строк очікування минув: {expired}.',
+  catalogImagesImportStatus: 'Завантаження зображень',
+  catalogImagesCountReused: 'Використано готових копій: {count}',
+  catalogImagesCountRandom: 'Випадковий вибір: {count}',
+  catalogImagesCountExpired: 'Строк очікування минув: {count}',
   catalogImagesReselect:
     'Частину локальних файлів ще не передано. Оберіть їх повторно, щоб продовжити. Уже готові картинки не завантажуються вдруге.',
   catalogImagesRandomMode: 'Випадковий вибір',
@@ -417,7 +418,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesStageCollecting: 'Готуємо список файлів',
   catalogImagesStageEnumerating: 'Переглядаємо папку',
   catalogImagesStageSealed: 'Список готовий',
-  catalogImagesStageRunning: 'Обробляємо картинки',
+  catalogImagesStageRunning: 'Обробляємо зображення',
   catalogImagesStageCompleted: 'Завершено',
   catalogImagesStagePartial: 'Завершено частково',
   catalogImagesStageFailed: 'Не вдалося завершити',

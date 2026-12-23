@@ -43,9 +43,11 @@
   justify-content: space-between;
 }
 .catalog-image-caption > span:first-child {
+  display: -webkit-box;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
   font-size: var(--text-caption);
 }
 .catalog-image-caption > span:last-child {
@@ -95,7 +97,7 @@
 }
 .catalog-image-library-row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-3);
   padding-block: var(--space-3);
   border-bottom: 1px solid var(--color-neutral-border);
@@ -116,9 +118,17 @@
 .catalog-image-library-info {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+.catalog-image-library-info > * {
+  grid-column: 1;
+}
+.catalog-image-library-info > .catalog-image-library-actions {
+  grid-column: 2;
+  grid-row: 1 / span 2;
 }
 .catalog-image-library-name,
 .catalog-image-job-name {
@@ -159,20 +169,11 @@
 .catalog-image-job-list small {
   color: var(--color-text-muted);
 }
-
-@media (width > 640px) {
-  .catalog-image-library-info {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-  }
-  .catalog-image-library-info > * {
-    grid-column: 1;
-  }
-  .catalog-image-library-info > .catalog-image-library-actions {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-  }
+/* The file's own line of a list: the reason in words, not a slab for each. */
+.catalog-image-job-list .team-inline-error {
+  padding: 0;
+  border: 0;
+  background: none;
 }
 
 .catalog-image-search {
@@ -375,6 +376,18 @@
 }
 .catalog-image-help-link {
   margin-right: auto;
+}
+/* On a phone the two do not fit one line: the step takes its own, the hint stands under it. */
+@media (width <= 640px) {
+  .catalog-image-window .ui-modal-footer:has(> .catalog-image-send) {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .ui-modal-footer:has(> .catalog-image-send) > .ui-button {
+    align-self: stretch;
+    width: 100%;
+    margin-right: 0;
+  }
 }
 .catalog-image-send {
   transition: opacity var(--motion-slow) var(--ease-fade);
