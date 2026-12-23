@@ -2861,7 +2861,6 @@ export const uk: Record<keyof typeof en, string> = {
   teamQueueWaitAgain: 'Soty закрилася посеред файлу — робимо його ще раз.',
   teamQueueCutOffFile: 'Не зроблено: {name}. Soty закрилася посеред роботи.',
   teamQueueLinkLostFile: 'Не зроблено: {name}. Зв’язок із Soty не повернувся.',
-  teamQueueAgain: 'Запустити ще раз',
   teamTranscriptIngesting: 'Транскрипт готовий, підставляємо текст…',
   teamTranscriptRedo: 'Перетранскрибувати',
   teamTranscriptReused: '{name}: це аудіо вже транскрибували — скопіювали готовий текст',

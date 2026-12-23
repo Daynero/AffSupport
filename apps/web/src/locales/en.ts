@@ -2875,7 +2875,6 @@ export const en = {
   teamQueueWaitAgain: 'Soty closed in the middle of this file — making it once more.',
   teamQueueCutOffFile: 'Not made: {name}. Soty closed in the middle of the work.',
   teamQueueLinkLostFile: 'Not made: {name}. The link to Soty did not come back.',
-  teamQueueAgain: 'Run again',
   teamTranscriptIngesting: 'The transcript is made; its text is on its way…',
   teamTranscriptRedo: 'Re-transcribe',
   teamTranscriptReused: '{name}: the same audio already had a transcript — copied it',

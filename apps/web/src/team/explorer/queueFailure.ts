@@ -67,7 +67,7 @@ export function queueFailureToast(
     text: queueFailureText(item, cause, lastStage, t),
     ...(lostWithSoty(cause) && {
       sticky: true,
-      action: { label: t('teamQueueAgain'), run: again }
+      action: { label: t('catalogVideosRunAgain'), run: again }
     })
   };
 }
