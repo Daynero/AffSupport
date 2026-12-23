@@ -262,6 +262,7 @@ export function ContentGrid({
                     : null
                 }
                 rankNow={ranks?.now ?? 0}
+                rankLine={Boolean(ranks) && carriesRank(row)}
                 companionSelected={Boolean(
                   companionRows?.get(row.id)?.some(companion => companion.id === selectedId)
                 )}
@@ -323,7 +324,8 @@ function Tile({
   companions = NO_COMPANIONS,
   companionSelected = false,
   rank = null,
-  rankNow = 0
+  rankNow = 0,
+  rankLine = false
 }: {
   row: TeamMaterialRow;
   /** The space keeps its files on R2 (057): its pictures are its own, and kept by address. */
@@ -348,6 +350,8 @@ function Tile({
   /** 059 — a video's league, or null where none is drawn. */
   rank?: CreativeRank | null;
   rankNow?: number;
+  /** The tile keeps a line for the rank's facts, whether they are known yet or not. */
+  rankLine?: boolean;
   /** The file open in the pane is one of them: the tile says whose it is. */
   companionSelected?: boolean;
 }) {
@@ -572,7 +576,13 @@ function Tile({
             {t(RENDER_LABEL[row.landingRender.state])}
           </span>
         )}
-        {rank && <RankFacts rank={rank} now={rankNow} quietWhenNever />}
+        {/* The ranks answer after the rows: their line is held from the start, or every row of
+            tiles below moved down by it when they came. */}
+        {rankLine && (
+          <span className="team-explorer-tile-rank">
+            {rank && <RankFacts rank={rank} now={rankNow} quietWhenNever />}
+          </span>
+        )}
         {reason && <KindNote text={t(reason)} />}
       </div>
     </li>

@@ -1230,6 +1230,7 @@
   min-height: 2.6em;
 }
 .team-explorer-tile-meta,
+.team-explorer-tile-rank,
 .team-explorer-tile-reason,
 .team-explorer-tile-render {
   color: var(--color-text-muted);
@@ -1250,6 +1251,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* The rank's line, reserved like the meta's: the ranks are read after the rows. */
+.team-explorer-tile-rank {
+  display: flex;
+  min-height: 1.4em;
+  line-height: 1.4;
 }
 /* A file the space's queue holds (2026-12-05): one quiet word before the facts, the accent
    only while it runs. */
