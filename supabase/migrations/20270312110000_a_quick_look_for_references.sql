@@ -5,8 +5,10 @@
 -- three times, the 10 MB rows of a catalog among them: over 40 s a file on the beta database, with
 -- the material locked, and on production all of public.analytics_events as well.
 --
--- What it looks for and what it answers stay the same. The search is not narrowed to the file's
--- space: another space can name the file (private.space_copy_map.old_id does). Only the way changes:
+-- The search is not narrowed to the file's space: another space can name the file
+-- (private.space_copy_map.old_id does). One answer changes, towards keeping: the intents of
+-- operations were overlooked for an R2 file (`operation_id = null`) and now count, as for a Drive
+-- file. Otherwise only the way changes:
 --
 -- * a row is turned into text once, without its team_id and actor_id, as before;
 -- * the four jsonb columns that hold whole catalogs are found by an index of the ids inside them
@@ -16,10 +18,12 @@
 -- * two large tables of the picture pool are looked up by key or left out while their columns are
 --   exactly the ones known here, none of which can hold a material's id.
 --
--- The indexes are built under a lock that stops writes to their tables. On a large database build
--- them first with `create index concurrently`, under the same names: `if not exists` then skips them.
+-- The indexes are built under a lock that stops writes to their tables. On a large database make the
+-- function and then the indexes beforehand, `concurrently` and under the same names: they are skipped here.
 
-create function private.uuids_in(p_value jsonb) returns uuid[]
+set local lock_timeout = '3s';
+
+create or replace function private.uuids_in(p_value jsonb) returns uuid[]
 language sql immutable strict parallel safe cost 10000 set search_path = '' as $$
   select coalesce(array_agg(distinct m[1]::uuid), '{}'::uuid[])
   from pg_catalog.regexp_matches(p_value::text, '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', 'g') as m
@@ -56,8 +60,8 @@ begin
     cross join lateral (
       select string_agg(format('x.%I', a.attname), ',' order by a.attnum) filter (
           where a.attname not in ('team_id', 'actor_id')
-          and (r.table_name, a.attname) not in (('catalog_generation_intent_parts', 'value'), ('catalog_generation_intents', 'checkpoint'),
-            ('catalog_image_selections', 'images'), ('team_product_catalogs', 'settings_snapshot'))) as cells,
+          and (r.schema_name, r.table_name, a.attname) not in (('private', 'catalog_generation_intent_parts', 'value'), ('private', 'catalog_generation_intents', 'checkpoint'),
+            ('private', 'catalog_image_selections', 'images'), ('public', 'team_product_catalogs', 'settings_snapshot'))) as cells,
         string_agg(a.attname || ':' || format_type(a.atttypid, null), ',' order by a.attname::text collate "C") as known
       from pg_catalog.pg_attribute a
       where a.attrelid = format('%I.%I', r.schema_name, r.table_name)::regclass and a.attnum > 0 and not a.attisdropped
@@ -65,18 +69,18 @@ begin
     where r.table_name not in ('team_operations', 'team_transfer_grants')
   loop
     -- Ids of jobs, pictures and publications, and codes of the server.
-    if t.table_name = 'catalog_image_journal' and t.known = 'actor_id:uuid,code:text,entry_id:uuid,job_id:uuid,occurred_at:timestamp with time zone,'
+    if t.schema_name = 'private' and t.table_name = 'catalog_image_journal' and t.known = 'actor_id:uuid,code:text,entry_id:uuid,job_id:uuid,occurred_at:timestamp with time zone,'
       || 'publication_id:uuid,received_at:timestamp with time zone,seq:bigint,stage:text,team_id:uuid' then continue; end if;
     -- publication_id has a foreign key; row_identity is «create|growth|refresh:<number>».
-    if t.table_name = 'catalog_image_uses' and t.known = 'catalog_attempt_id:uuid,created_at:timestamp with time zone,publication_id:uuid,'
+    if t.schema_name = 'private' and t.table_name = 'catalog_image_uses' and t.known = 'catalog_attempt_id:uuid,created_at:timestamp with time zone,publication_id:uuid,'
       || 'row_identity:text,state:text,team_id:uuid' then
       if exists (select 1 from private.catalog_image_uses x where x.catalog_attempt_id = p_material) then return true; end if;
       continue;
     end if;
     skipped := case t.table_name
       when 'team_materials' then 'x.id <> $1'
-      -- The upload that brought the file.
-      when 'team_operation_intents' then 'not (x.operation_id::text = $3)'
+      -- The upload that brought the file. An R2 file has no such operation: every intent counts.
+      when 'team_operation_intents' then 'x.operation_id::text is distinct from $3'
       when 'space_uploads' then 'not (x.result_material_id = $1 and x.parent_material_id is distinct from $1)'
       when 'analytics_events' then '($4 is null or x.created_at >= $4)'
       when 'agent_journal_records' then '($4 is null or x.received_at >= $4)'

@@ -99,7 +99,7 @@ beforeAll(async () => {
   await db.root('set session_replication_role = replica');
   material = (
     await db.root<{ id: string }>(
-      "insert into public.team_materials(team_id,name,kind,placement_state)values($1,'clip.mp4','file','ready')returning id",
+      "insert into public.team_materials(team_id,name,kind,mime_type,size_bytes,space_object_id,placement_state)values($1,'clip.mp4','file','video/mp4',7,gen_random_uuid(),'ready')returning id",
       [team]
     )
   )[0]!.id;
@@ -176,6 +176,64 @@ it('an operation still running on the file is a reference, a finished one is not
     expect(await has(material)).toEqual({ former: expected, current: expected });
     await db.root('delete from public.team_operations where source_material_id=$1', [material]);
   }
+});
+
+it("the file's own upload is no reference", async () => {
+  await db.root('set session_replication_role = replica');
+  const own = 'update private.task_owned_uploads set upload_operation_id=$2 where material_id=$1';
+  await db.root(own, [material, material]);
+  try {
+    expect(
+      await probe("t.table_name = 'team_operation_intents'", 'operation_id', null)
+    ).toMatchObject([{ former: false, current: false, failure: null }]);
+  } finally {
+    await db.root(own, [material, 'c9600000-0000-4000-8000-0000000000aa']);
+    await db.root('set session_replication_role = origin');
+  }
+});
+
+// An R2 file has no upload operation, and the former body then overlooked every intent.
+it.each(['replace_material_id', 'version_of_material_id'])(
+  'an R2 file named by an operation in %s is kept',
+  async column => {
+    await db.root('set session_replication_role = replica');
+    const own =
+      'update private.task_owned_uploads set upload_operation_id=$2,space_upload_id=gen_random_uuid() where material_id=$1';
+    await db.root(own, [material, null]);
+    try {
+      expect(await has(material)).toEqual({ former: false, current: false });
+      expect(await probe("t.table_name = 'team_operation_intents'", column, null)).toMatchObject([
+        { former: false, current: true, failure: null }
+      ]);
+    } finally {
+      await db.root(own, [material, 'c9600000-0000-4000-8000-0000000000aa']);
+      await db.root('set session_replication_role = origin');
+    }
+  }
+);
+
+// The one place it says less: what a journal wrote before the file existed cannot be about it.
+it.each([
+  ['analytics_events', 'created_at', 'properties'],
+  ['agent_journal_records', 'received_at', 'props']
+])('does not read %s from before the file', async (table, time, column) => {
+  await db.root(
+    `alter table public.${table} alter column ${time} set default now() - interval '8 days'`
+  );
+  try {
+    expect(await probe(`t.table_name = '${table}'`, column, null)).toMatchObject([
+      { former: true, current: false, failure: null }
+    ]);
+  } finally {
+    await db.root(`alter table public.${table} alter column ${time} set default now()`);
+  }
+});
+
+it('the server role may write a table whose index asks for the ids', async () => {
+  const [row] = await db.root<{ server: boolean; person: boolean }>(
+    "select has_function_privilege('service_role','private.uuids_in(jsonb)','execute') server, has_function_privilege('authenticated','private.uuids_in(jsonb)','execute') person"
+  );
+  expect(row).toEqual({ server: true, person: false });
 });
 
 it('looks the picture pool up by its key, and reads its journal once a column is added', async () => {
