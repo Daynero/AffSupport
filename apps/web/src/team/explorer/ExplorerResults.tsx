@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { CatalogMaterialItem } from '@video-compressor/shared';
 import { SegmentedControl } from '../../components/ui/index';
@@ -21,6 +21,8 @@ import type { ExplorerSearch } from './useExplorerSearch';
 export interface ExplorerResultHosts {
   strip: HTMLElement | null;
   pane: HTMLElement | null;
+  /** Set here: lets go of the chosen result, for the pane's own close button. */
+  letGo?: RefObject<(() => void) | null>;
 }
 
 /**
@@ -190,6 +192,15 @@ function InlineResults({
       : null;
   const focused = selection.focused;
   const paneShown = focused !== null;
+  const { letGo } = hosts;
+  const { focus } = selection;
+  useEffect(() => {
+    if (!letGo) return;
+    letGo.current = () => focus(null);
+    return () => {
+      letGo.current = null;
+    };
+  }, [focus, letGo]);
   useEffect(() => {
     onPaneShown(paneShown);
   }, [onPaneShown, paneShown]);

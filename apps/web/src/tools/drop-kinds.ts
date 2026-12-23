@@ -22,12 +22,7 @@ export interface DropKind {
 }
 
 export type DropTool =
-  | 'compressor'
-  | 'stitcher'
-  | 'transcription'
-  | 'landing'
-  | 'landingPreview'
-  | 'landingEditor';
+  'compressor' | 'stitcher' | 'transcription' | 'landing' | 'landingPreview' | 'landingEditor';
 
 /** Matches no file: the tool takes folders only. */
 const NOTHING = /(?!)/u;

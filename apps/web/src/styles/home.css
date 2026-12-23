@@ -746,6 +746,13 @@
     padding: var(--space-3);
   }
 
+  /* Why a space is paused, and that its files are kept, is said whole: two lines of a
+     phone's column ended at "Everything…". */
+  .home-section--spaces .home-tile-caption {
+    -webkit-line-clamp: none;
+    line-clamp: none;
+  }
+
   /* On a phone the laptop's 85 px plate took a quarter of the row and pushed
      every caption onto two lines; the glyph still carries recognition at 32. */
   .home .home-tile {

@@ -12,6 +12,9 @@ import { initialLanguage, loadLanguage } from './i18n';
 // imports every sheet into its place; see the comment at the top of it.
 import './styles/index.css';
 
+// The literal and not `SIDE_PANEL`: a build without the panel does not even have the file.
+if (import.meta.env.VITE_SIDE_PANEL) void import('./styles/side-panel.lazy.css');
+
 document.documentElement.dataset.appBoot = '2026-08-09.1';
 
 // Before the first render, and therefore before the sign-in redirect can rewrite
