@@ -46,7 +46,7 @@ export function CatalogCopyAddressButton({
       // The tooltip is the action; the name it is for is in the accessible name.
       title={copied ? t('productCatalogLinkCopied') : t('productCatalogCopyLink')}
       onClick={() => {
-        void copyCatalogAddress({ url: row.sheetUrl, feed }, { push, t }).then(done => {
+        void copyCatalogAddress({ url: row.sheetUrl, feed }, { push, t }, 'row').then(done => {
           if (!done) return;
           setCopied(true);
           if (timer.current) clearTimeout(timer.current);

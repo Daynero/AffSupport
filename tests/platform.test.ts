@@ -114,6 +114,7 @@ describe('capabilities', () => {
     expect(capabilities()).toEqual({
       videoToolbox: true,
       nativeAppUpdates: false,
+      loginItem: false,
       recoveryCredentials: true,
       nativeFilePicker: true,
       directoryIntake: true,
@@ -127,7 +128,9 @@ describe('capabilities', () => {
 
   it('keeps pickers, reveal and the file index on Windows', () => {
     setPlatform('win32');
+    vi.stubEnv('PACKAGED_APP', '0');
     expect(capabilities()).toEqual({
+      loginItem: false,
       recoveryCredentials: true,
       nativeFilePicker: true,
       directoryIntake: true,

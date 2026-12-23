@@ -417,7 +417,7 @@ describe('codes that used to say «something went wrong»', () => {
   });
   it('every code a catalog can stop on has one door', () => {
     expect(catalogFixActionFor('AGENT_REQUIRED')).toBe('connect_agent');
-    expect(catalogFixActionFor('AGENT_STALLED')).toBe('repair_background');
+    expect(catalogFixActionFor('AGENT_STALLED')).toBe('connect_agent');
     expect(catalogFixActionFor('NEEDS_REAUTH')).toBe('drive');
     expect(catalogFixActionFor('SPACE_BLOCKED')).toBe('tariffs');
     expect(catalogFixActionFor('AGENT_UPDATE_REQUIRED')).toBe('update_agent');

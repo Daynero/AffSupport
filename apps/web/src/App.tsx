@@ -2,6 +2,7 @@ import { useToolActive, useToolOpened } from './tools/tool-active';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useIntakeHeight } from './components/useIntakeHeight';
 import { openNativeAppUpdate } from './updates/openNativeAppUpdate';
+import { UpdateButton, useUpdateSpeaksForLink } from './updates/UpdateButton';
 import { AlertTriangle, Ban, Broom, Check, Files, Loader, Pause, Play, Trash2 } from 'lucide-react';
 import {
   COMPRESSION_LIFECYCLE,
@@ -974,6 +975,7 @@ export function Header({
   reconnect?: boolean;
 }) {
   const narrow = useMediaQuery(NARROW_SM_QUERY);
+  const updateSpeaks = useUpdateSpeaksForLink();
   return (
     <header className="topbar">
       <div className="topbar-lead">
@@ -993,7 +995,10 @@ export function Header({
       <div className="topbar-actions">
         <CreditsButton compact={narrow} />
         <PowerThrottle />
-        <ConnectionBadge state={connection} t={t} narrow={narrow} reconnect={reconnect} />
+        {!updateSpeaks && (
+          <ConnectionBadge state={connection} t={t} narrow={narrow} reconnect={reconnect} />
+        )}
+        <UpdateButton />
         <UserMenu />
       </div>
     </header>

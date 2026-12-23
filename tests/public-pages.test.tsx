@@ -18,6 +18,14 @@ import { TRANSLATION_UNITS_PER_MINUTE } from '../packages/shared/src/team/transc
 vi.mock('../apps/web/src/auth/AuthContext', () => ({ useAuth: () => ({ session: null }) }));
 vi.mock('../apps/web/src/components/LanguageSwitch', () => ({ LanguageSwitch: () => null }));
 
+// The referral surfaces are off in the product (no payments yet); each case picks its state.
+const referral = vi.hoisted(() => ({ on: true }));
+vi.mock('../apps/web/src/lib/referral-flag', () => ({
+  get REFERRAL_UI_ENABLED() {
+    return referral.on;
+  }
+}));
+
 // Prices are written to two decimals, so the allowed set is too.
 const cents = (n: number) => Math.round(n * 100) / 100;
 const allowedPrices = new Set(
@@ -183,6 +191,31 @@ describe('the open pages', () => {
     expect(localStorage.getItem('soty.acquisition.code')).toBe('K7M2PQ9X');
     expect(badges()).toBe(3);
     localStorage.clear();
+  });
+
+  it('keeps the referral program out of the pricing page while it is switched off', async () => {
+    referral.on = false;
+    localStorage.clear();
+    localStorage.setItem('soty.acquisition.ref', 'K7M2PQ9X');
+    try {
+      const { default: Pricing } = await import('../apps/web/src/public/PricingPage');
+      const { container } = render(<Pricing />);
+      expect(container.querySelector('.public-referral-banner')).toBeNull();
+      const field = container.querySelector('#public-code-input') as HTMLInputElement;
+      // A friend's link is still remembered for source tracking, but fills nothing.
+      expect(field.value).toBe('');
+      expect(container.querySelector('.public-code-note')).toBeNull();
+      expect(container.querySelector('label.public-code-label')?.textContent).not.toMatch(
+        /друг|friend/iu
+      );
+      fireEvent.change(field, { target: { value: 'k7m2pq9x' } });
+      fireEvent.submit(container.querySelector('form.public-code') as HTMLFormElement);
+      expect(container.querySelectorAll('.public-plan-list .ui-badge')).toHaveLength(0);
+      expect(container.textContent).not.toMatch(/приведи|друга|bring a friend|friend/iu);
+    } finally {
+      referral.on = true;
+      localStorage.clear();
+    }
   });
 
   it('offers «Bring a friend» under the code field and opens the rules in a window', async () => {

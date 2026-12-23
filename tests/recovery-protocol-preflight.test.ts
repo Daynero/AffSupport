@@ -6,6 +6,7 @@ const fake = vi.hoisted(() => ({
   entitlement: vi.fn(),
   invoke: vi.fn()
 }));
+const ACTOR = '11111111-1111-4111-8111-111111111111';
 vi.mock('../apps/web/src/api/client', () => ({
   request: (...args: unknown[]) => fake.request(...args),
   requestBody: (...args: unknown[]) => fake.body(...args)
@@ -13,13 +14,23 @@ vi.mock('../apps/web/src/api/client', () => ({
 vi.mock('../apps/web/src/api/entitlement', () => ({
   ensureAgentEntitlement: () => fake.entitlement()
 }));
+vi.mock('../apps/web/src/api/entitlement-retirement', () => ({ agentIdentityRevision: () => 1 }));
 vi.mock('../apps/web/src/api/team', () => ({
   invokeTeamFunction: (...args: unknown[]) => fake.invoke(...args)
 }));
 vi.mock('../apps/web/src/lib/config', () => ({
   publicConfig: { ok: true, value: { supabaseUrl: 'http://127.0.0.1:54321' } }
 }));
-import { enableBackgroundRecovery } from '../apps/web/src/api/recovery';
+vi.mock('../apps/web/src/lib/supabase', () => ({
+  requireSupabaseClient: () => ({
+    auth: {
+      getSession: async () => ({ data: { session: { user: { id: ACTOR } } }, error: null })
+    }
+  })
+}));
+import { ensureBackgroundRecovery } from '../apps/web/src/api/recovery';
+const id = '34000000-0000-4000-8000-000000000001';
+const setUp = () => ensureBackgroundRecovery(id, { actorId: ACTOR, isCurrent: () => true });
 afterEach(() => {
   fake.request.mockReset();
   fake.body.mockReset();
@@ -28,37 +39,31 @@ afterEach(() => {
   localStorage.clear();
 });
 it.each([
-  {},
-  { capabilities: ['team-background-recovery'] },
-  { capabilities: ['team-background-recovery-actor-bound'] },
-  { capabilities: ['team-background-recovery', 'team-background-recovery-actor-bound'] }
+  { enabled: false, installationId: id, state: 'idle', reason: null },
+  { enabled: true, installationId: id, state: 'idle', reason: null }
 ])(
-  'requires the complete native setup capability before issuing any account token or enrollment',
-  async health => {
-    fake.request.mockResolvedValue(health);
-    await expect(enableBackgroundRecovery('synthetic-team')).rejects.toThrow(
-      'AGENT_UPDATE_REQUIRED'
-    );
-    expect(fake.request).toHaveBeenCalledExactlyOnceWith('/api/health');
-    expect(fake.entitlement).not.toHaveBeenCalled();
+  'an app that cannot share one setup between tabs is asked for an update, not enrolled',
+  async status => {
+    fake.request.mockResolvedValue(status);
+    await expect(setUp()).rejects.toThrow('AGENT_UPDATE_REQUIRED');
+    expect(fake.request).toHaveBeenCalledOnce();
     expect(fake.body).not.toHaveBeenCalled();
+    expect(fake.invoke).not.toHaveBeenCalled();
   }
 );
 
-it('allows complete updated setup in health, identity, enrollment and confirmation order', async () => {
-  const id = '34000000-0000-4000-8000-000000000001';
+it('sets up in identity, ownership, enrollment, delegation and confirmation order', async () => {
   const order: string[] = [];
-  const status = { enabled: true, installationId: id, state: 'ready', reason: null };
-  fake.request.mockImplementation(async (path: string) => {
-    if (path === '/api/health') {
-      order.push('health');
-      return {
-        entitlementRevision: id,
-        capabilities: ['team-background-recovery', 'team-background-recovery-actor-bound']
-      };
-    }
+  const ready = {
+    enabled: true,
+    installationId: id,
+    automaticSetup: 'ready',
+    state: 'idle',
+    reason: null
+  };
+  fake.request.mockImplementation(async () => {
     order.push('status');
-    return status;
+    return order.length > 2 ? ready : { ...ready, enabled: false, automaticSetup: 'eligible' };
   });
   fake.entitlement.mockImplementation(async () => {
     order.push('identity');
@@ -75,6 +80,6 @@ it('allows complete updated setup in health, identity, enrollment and confirmati
     order.push('delegate');
     return { challengeId: id };
   });
-  expect(await enableBackgroundRecovery(id)).toEqual(status);
-  expect(order).toEqual(['health', 'identity', 'enroll', 'delegate', 'confirm', 'status']);
+  expect(await setUp()).toEqual(ready);
+  expect(order).toEqual(['identity', 'status', 'enroll', 'delegate', 'confirm', 'status']);
 });

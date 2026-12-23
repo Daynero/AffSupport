@@ -1,12 +1,6 @@
 export const en = {
-  backgroundRecoveryAttention: 'Background work is waiting.',
-  backgroundRecoveryNotStarted:
-    'Soty’s background work did not start on this computer. Try again — it takes a few seconds.',
-  backgroundRecoveryRetry: 'Try again',
-  backgroundRecoveryUpdateTo: 'Update Soty to {version} so restitching and catalog updates work.',
-  backgroundRecoveryUpdate: 'Update Soty so restitching and catalog updates work.',
-  backgroundRecoveryRepair: 'Set up again',
-  backgroundRecoveryRepairing: 'Setting up…',
+  sotyUpdateForSpaceTo: 'Update Soty to {version} so restitching and catalog updates work.',
+  sotyUpdateForSpace: 'Update Soty so restitching and catalog updates work.',
   launchesBulkWork: 'Bulk launches',
   launchesBulkSubmitting: 'Accepting {count} launches…',
   launchesBulkReconnecting: 'Reconnecting. Showing the last confirmed progress.',
@@ -76,7 +70,7 @@ export const en = {
   appUpdateDone: 'Done',
   appUpdateMenu: 'Soty updates',
   appUpdateBusy:
-    'Soty was still finishing background work, so installation did not start. Nothing was lost — try again a little later.',
+    'Soty was still finishing its work, so installation did not start. Nothing was lost — try again a little later.',
   appUpdateCancelled: 'The update was cancelled. You can keep working.',
   appUpdateStatusTitle: 'Soty update',
   appUpdateStatusUnavailable: 'The update status could not be read. Try refreshing it.',
@@ -139,8 +133,7 @@ export const en = {
     'The next attempt ({attempt} of {of}) starts on its own as soon as Soty answers.',
   catalogVideoVariantsFailed:
     'A video could not be made in three attempts. Cancel the creation and create the catalog again.',
-  catalogVideoCreationWaitingAgent:
-    'Waiting for the computer agent. Turn on background work on this computer to continue.',
+  catalogVideoCreationWaitingAgent: 'Waiting for Soty to be opened on a computer.',
   catalogVideoCreationCanceling: 'Cancellation requested; waiting for confirmation.',
 
   catalogPublicationStatusUnknown: 'Creative-link publication status is not confirmed.',
@@ -176,13 +169,12 @@ export const en = {
   catalogPublicationRetried:
     'The write is back in the queue — the links appear in the sheet within a minute.',
   catalogWaitAgentRequired:
-    'Nothing can prepare the videos: no computer runs Soty with background work for this space. Open Soty and connect it.',
+    'Waiting for Soty to be opened on a computer. The videos are prepared by themselves.',
   catalogWaitSpaceAgentRequired:
-    'Nothing is making the variations: Soty is not open on this computer and background work is not set up for this space. Open Soty here — or turn on background work, and they are made while this page is closed.',
-  catalogWaitAgentIdConflict:
-    'Background work for this space is set up on several computers and none took the videos. Set it up again on the computer where Soty runs.',
+    'Waiting for Soty to be opened on a computer. The variations are made by themselves.',
+  catalogWaitAgentIdConflict: 'Waiting for Soty to be opened on the computer you work on.',
   catalogWaitAgentStalled:
-    'Soty with background work has not answered for a long time — the computer is off or Soty stopped. Open Soty or set background work up again.',
+    'Waiting for Soty to be opened on a computer. The videos are prepared by themselves.',
   catalogWaitNeedsReauth:
     'The space lost its Google Drive connection — the videos are not prepared until the owner reconnects Drive.',
   catalogWaitSpaceBlocked:
@@ -190,7 +182,7 @@ export const en = {
   catalogWaitImagePoolUnconfirmed:
     'The catalog pictures cannot be confirmed right now, so the catalog was not assembled. The videos are kept — continue the creation in a few minutes.',
   catalogWaitAgentUpdateRequired:
-    'Soty on the computer with background work is out of date — update it and the videos start.',
+    'Soty on the computer is out of date — update it and the videos start.',
   catalogFixReconnectDrive: 'Reconnect Drive',
   catalogFixOpenTariff: 'Open the tariff',
   teamErrorDiskFull:
@@ -379,7 +371,6 @@ export const en = {
   catalogImagesLegacySources: 'Existing Google Drive sources',
   catalogImagesPublicNotice:
     'Uploaded images will be publicly accessible through catalog links. Only add images you have the right to publish.',
-  catalogImagesDescription: 'Upload pictures once and reuse their ready links in catalogs.',
   catalogImagesLoading: 'Loading picture status…',
   catalogImagesSetupRequired:
     'Image uploads are not enabled for this space yet. Existing pictures and catalogs remain available.',
@@ -624,7 +615,7 @@ export const en = {
   launchesProgressErrorUnconfirmed: 'Error — check the status',
   launchesProgressNotStarted: 'The launch did not start',
   launchesSpaceVariationsAgentRequired:
-    'Re-stitched variations are made by Soty on your computer. Open Soty on this computer, or turn on background work for this space, and generate again. The new generation has not started.',
+    'Re-stitched variations are made by Soty on your computer. Open Soty on this computer and generate again. The new generation has not started.',
   launchesCatalogExecutorRequired:
     'To restitch catalog videos, open the latest Soty app and connect it to this browser. The new generation has not started.',
   launchesProgressActionRequired: 'Action required',
@@ -1426,6 +1417,7 @@ export const en = {
   publicMoreStorageItem: '+{n} GB — {price}',
   publicMoreCellsItem: '+{n} credits — {price}',
   publicMoreSeatItem: '+1 person — {price}',
+  publicCodeLabelPromo: 'Promo code',
   publicCodeLabel: 'Friend’s code or promo code',
   publicCodeGives: 'A friend’s code doubles your credits for the first {days} days.',
   publicCodeSaved: 'Code {code} saved. It applies after you sign in and get a plan.',
@@ -3056,8 +3048,6 @@ export const en = {
     'Could not upload the images to the space. Check your internet connection and try saving again. Your settings have not been saved.',
   teamRestitchForbidden: 'You cannot change this space.',
   teamSettingsTabProductCatalog: 'Catalogs',
-  productCatalogSettingsDescription:
-    'Every catalog made in this space repeats these values on each product.',
   productCatalogTitleLabel: 'Title',
   productCatalogDescriptionLabel: 'Description',
   productCatalogImageLinkLabel: 'Image link',
@@ -3133,8 +3123,6 @@ export const en = {
   catalogDefaultsUnavailable: 'Editing unavailable',
   catalogDefaultsLoadFailed: 'Could not load',
   productCatalogSummaryTitle: 'Catalog settings',
-  productCatalogSummaryDescription:
-    'Every row draws its own from what is below; this says whether there is anything to draw.',
   productCatalogSummaryPriceUnsaved: 'Price — not saved yet',
   productCatalogSummaryReady: 'Ready to create a catalog',
   productCatalogSummaryBlocked: 'Add missing content and save the price.',
@@ -3392,10 +3380,7 @@ export const en = {
   catalogCardAddress: 'Address',
   catalogCardState: 'State',
   catalogCardUpdates: 'Updates',
-  catalogCardVideo: 'Video',
   catalogCardFile: 'File',
-  catalogCardUpdatedAt: 'Updated: {date}',
-  catalogCardNextAt: 'Next: {date}',
   catalogUpdaterSaveShort: 'Save',
   catalogBulkKeep: 'Keep',
   catalogBulkOn: 'Turn on',
@@ -3490,8 +3475,6 @@ export const en = {
     'Delete {count} selected catalogs forever? Their ad videos go at once. The original videos stay in the space.',
   catalogUpdaterTitle: 'Catalogs',
   catalogUpdaterFilters: 'Filters',
-  catalogUpdaterProfileActiveAttempt:
-    'An update is already running. Saved settings apply to the next attempt.',
   catalogUpdaterProfileUnknown: 'Update settings unavailable',
   catalogUpdaterBrowseFiles: 'Choose a source video in Files',
   catalogUpdaterSpaceSettings: 'Catalog settings',
@@ -3519,10 +3502,7 @@ export const en = {
   catalogIconsReadinessWarning: 'Video preparation failed.',
   catalogCreatedShort: 'Created',
   catalogCreatedFilter: 'Creation date',
-  catalogCreatedFrom: 'From',
-  catalogCreatedTo: 'Through',
   catalogCreatedClear: 'Clear creation dates',
-  catalogCreatedOlder30: 'Older than 30 days',
   catalogCreatedChooseRange: 'Select creation period',
   catalogCreatedBefore: 'Through {date}',
   catalogCreatedAfter: 'From {date}',
@@ -3541,10 +3521,6 @@ export const en = {
     'The video is re-stitched during an update, about 10 min. The computer with Soty must stay awake',
   catalogRunVideoNotPrepared: 'No video prepared yet',
   catalogRunVideoWaiting: 'Waiting for video preparation…',
-  catalogBackgroundStalled:
-    ' · Background work on this computer has stopped, so the video is not being prepared.',
-  catalogBackgroundStalledRetried:
-    ' · Soty is not taking this job. Restart Soty: quit it from the menu (Quit) and open it again.',
   catalogVideoComputerSilentSince:
     'The video was not updated — the computer has not answered since {date}.',
   catalogVideoComputerSilent: 'The video was not updated — the computer does not answer.',
@@ -3596,7 +3572,6 @@ export const en = {
   catalogUpdaterClose: 'Close',
   catalogUpdaterSearch: 'Video or catalog',
   catalogUpdaterClearSearch: 'Clear search',
-  catalogUpdaterCurrentProblem: 'Current problem:',
   // 072 П5 — a running catalog, its moving work, its Drive folder, its history.
   catalogLockedWhileRunning: 'An update is running — change the settings after it ends, or stop it',
   catalogLockedWhileChecking:
@@ -3634,20 +3609,8 @@ export const en = {
   catalogUpdaterUnknownTime: 'unknown time',
   catalogUpdaterRetry: 'Retry',
   catalogUpdaterMixed: 'Mixed values',
-  catalogUpdaterProfile: 'Update settings',
   catalogUpdaterSaveProfile: 'Save settings',
-  catalogUpdaterProfilePreview: 'Next update changes: {changes}',
-  catalogUpdaterProfileSchedulePreview: 'Schedule after saving: {interval}',
   catalogUpdaterProfileConflict: 'Settings changed elsewhere since you opened them.',
-  catalogUpdaterProfileConflictAction:
-    'Review the changes above, then save your choices against the latest settings.',
-  catalogUpdaterSaveWithLatest: 'Save against latest settings',
-  catalogUpdaterProfileOverlap:
-    'Both you and someone else changed: {changes}. Saving your choice will replace their value.',
-  catalogUpdaterKeepOtherChanges: 'Keep their values for these fields',
-  catalogUpdaterConfirmOverwrite: 'Review and confirm replacement',
-  catalogUpdaterConfirmOverwriteAgain:
-    'Your choice will replace the other change. Select “Save against latest settings” to finish.',
   catalogUpdaterEndedAt: 'Finished {date}',
   catalogUpdaterActualChanges: 'Updated: {changes}',
   catalogUpdaterNoActualEvidence: 'change details unavailable',
@@ -3679,12 +3642,6 @@ export const en = {
   catalogUpdaterPartialVideoKept: 'The video stayed the previous one.',
   catalogUpdaterPartialUnknown:
     'A partial result was recorded, but the delivered part cannot be verified. Check the sheet before retrying.',
-  catalogUpdaterRestitchReadiness:
-    'Soty prepares a replacement using the space settings. Keep the desktop app connected. A manual update waits until the video is ready.',
-  catalogUpdaterRestitchReady: 'Spare video is ready.',
-  catalogUpdaterRestitchPreparing: 'A desktop agent is preparing a spare video.',
-  catalogUpdaterRestitchWaiting:
-    'No spare video is ready yet. Agent availability is not confirmed.',
   catalogUpdaterLinkVariationEffect: 'Adds a random variation to product links.',
   catalogUpdaterImagesEffect:
     'Selects available images. If text updates are off, images must match the retained names and descriptions.',
@@ -3871,16 +3828,9 @@ export const en = {
   launchesTailImage: 'Picture',
   launchesTailVideo: 'Video',
   teamRestitchAddFolder: 'Add a folder',
-  teamRestitchSourcesExplain:
-    'Pictures come from the connected Google Drive. Pick files or whole folders; nothing is copied to a server.',
-  teamRestitchLead:
-    'Soty puts your picture on the first frame of every catalog video and a long picture after it. Old pictures at the edges are cut off; the video itself is untouched.',
-  teamRestitchLeadVideo:
-    'Soty puts your picture on the first frame of every catalog video and a long video after it. Old pictures at the edges are cut off; the video itself is untouched.',
   teamRestitchOldOperation:
     'This space was set to “{mode}”. Soty now always re-stitches: it cuts old pictures off where there are some and adds new ones. Save to apply.',
-  teamRestitchOffAlert:
-    'Re-stitching is off: there is neither a start nor a final picture. The catalog cannot update videos with re-stitching — turn at least one on.',
+  teamRestitchOffAlert: 'Re-stitching is off: video updates with re-stitching will not run.',
   teamRestitchPartStart: 'Start',
   teamRestitchPartVideo: 'Your video',
   teamRestitchPartEnd: 'Final',
@@ -3894,8 +3844,6 @@ export const en = {
   teamRestitchSliderLow: 'Shortest final picture',
   teamRestitchSliderHigh: 'Longest final picture',
   teamRestitchMinutesRandom: '{span} min · different each time',
-  teamRestitchSliderHint:
-    'Pull the handles apart and every video gets a random length between them. Bring them together and all get the same.',
   teamRestitchValueRandom: '{span} minutes, random each time',
   teamRestitchValueExactOne: '{span} minute',
   teamRestitchValueExactFew: '{span} minutes',
@@ -3906,21 +3854,15 @@ export const en = {
   teamRestitchSumPicture: '{length} of picture',
   teamRestitchSumVideo: 'your video',
   teamRestitchSummary: 'Finished video: {parts}',
-  teamRestitchVideoExplain:
-    'This is your catalog video. Soty neither re-encodes nor trims it: old pictures at the start or end are cut off and replaced; without them, new ones are simply added.',
+  teamRestitchVideoExplain: 'Not re-encoded or trimmed. Old pictures at the edges are cut off.',
   teamRestitchStartSwitch: 'Picture at the start',
-  teamRestitchStartHint: 'The video’s first frame — what shows before it starts playing.',
-  teamRestitchEndHint: 'Shown after the video, without sound.',
+  teamRestitchEndHint: 'No sound',
   teamRestitchStartTurnOn: 'Turn the start picture on',
   teamRestitchStartTurnOff: 'Turn the start picture off',
   teamRestitchEndTurnOn: 'Turn the picture after the video on',
   teamRestitchEndTurnOff: 'Turn the picture after the video off',
-  teamRestitchStartOffHint: 'Off: the video starts straight away, with no picture.',
-  teamRestitchEndOffHint: 'Off: nothing is added after the video.',
   teamRestitchDurationLabel: 'Length',
   teamRestitchFitTitle: 'How the picture fits the frame',
-  teamRestitchOwnerPoolsNote:
-    'These are the owner’s pools. Untick the box above to choose your own.',
   teamRestitchLegacyBanner:
     'This space still points at {count} pictures from a computer’s library. Pick sources from the space to keep re-stitching.',
   teamRestitchLegacyRepick: 'Pick from the space',
@@ -3933,8 +3875,6 @@ export const en = {
   teamRestitchPrepareUnsupported: 'this tool cannot read {count} of them',
   teamRestitchPrepareNeedsDefaults: 'Turn on the start or the final picture above first.',
   teamRestitchBoostTitle: 'Re-stitched videos in seconds',
-  teamRestitchBoostLead:
-    'Soty reads the space’s videos once, ahead of time — then every re-stitch is instant, for everyone.',
   teamRestitchBoostCompare: 'From minutes to seconds',
   teamRestitchBoostBefore: 'minutes',
   teamRestitchBoostAfter: 'seconds',
@@ -3954,7 +3894,6 @@ export const en = {
   teamRestitchBoostPaused: 'Paused. What is done is kept — it continues from the next video.',
   teamRestitchBoostEmpty: 'The space has no videos yet.',
   teamRestitchBoostFailed: 'Failed: {count}',
-  teamRestitchBoostIncludesManual: 'Videos you have already re-stitched count on their own.',
   teamRestitchBoostDownloading: 'Downloading “{name}”',
   teamRestitchBoostBytes: '{done} of {total}',
   teamSpaceSettingsBack: 'Back to space',
@@ -4421,7 +4360,7 @@ export const en = {
   teamBatchSummaryPartial: 'Processing finished with {failed} failure: {names}',
   teamBatchSummaryNothing: 'Nothing left to process',
   teamBatchChip: 'Processing {done}/{total}',
-  teamBatchChipOpen: 'Background processing — {done} of {total} done',
+  teamBatchChipOpen: 'In progress — {done} of {total} done',
   teamToastUploaded: 'File uploaded',
   teamToastRenamed: 'File renamed',
   teamToastMoved: 'File moved',
@@ -5315,6 +5254,8 @@ export const en = {
   promoCodeSeatsInUse: 'The space has more people than this plan allows',
   promoCodeFailed: 'Could not activate. Try again.',
   referralBound: 'Code accepted. Double credits start when your plan is paid.',
+  codeAccepted: 'Code accepted',
+  codeNotApplicable: 'This code does not apply here',
   referralSelf: 'This is your own code',
   referralAlreadyBound: 'You have already entered a friend’s code',
   referralMutual: 'This friend has already entered your code',
@@ -5434,22 +5375,13 @@ export const en = {
   tariffBannerHide: 'Hide until tomorrow',
   tariffToastRenewed: 'The plan is renewed until {date}',
   tariffToastGranted: 'The space is open until {date}',
-  tariffBackgroundTitle: 'Background work on this computer',
-  tariffBackgroundDescription:
-    'Allow Soty to prepare catalog videos while this space is closed in the browser. You can turn this off at any time.',
-  tariffBackgroundUpgrade: 'Connect an updated Soty app to allow background work.',
-  tariffBackgroundEnable: 'Allow background work',
-  tariffBackgroundDisable: 'Turn off on this computer',
-  tariffBackgroundPaused:
-    'Background work paused after a connection failure. It resumes on its own within minutes, or try now.',
-  tariffBackgroundFailed: 'Setup was not confirmed. Check Soty and try again.',
-  tariffRecoveryRunning: 'Restoring background work…',
-  tariffRecoveryComplete: 'Background work has resumed.',
+  tariffRecoveryRunning: 'Restoring the space’s work…',
+  tariffRecoveryComplete: 'The space’s work has resumed.',
   tariffRecoverySettled: 'Recovery finished. Manually stopped work stayed off.',
   tariffRecoveryPartial: 'Some work still needs attention.',
-  tariffRecoveryAgent: 'Open Soty on the computer assigned to background work.',
+  tariffRecoveryAgent: 'Waiting for Soty to be opened on a computer.',
   tariffRecoveryDrive: 'Reconnect Google Drive in space settings.',
-  tariffRecoverySetup: 'Background work will start automatically when Soty connects.',
+  tariffRecoverySetup: 'Continues by itself as soon as Soty is opened.',
   tariffRecoveryPermissions:
     'The original author no longer has permission. A space owner can start a new operation.',
   tariffRecoveryManual: 'Work stopped manually remains off.',
@@ -6175,8 +6107,9 @@ export const en = {
   spaceHealthTitle: 'Space status',
   spaceHealthOk: 'All working',
   spaceHealthOkOpen: 'Space status: all working',
-  spaceHealthBusy: 'Background work · {count}',
-  spaceHealthBusyOpen: 'Background work: {count} jobs — open the space status',
+  spaceHealthUpdateSoty: 'Update Soty',
+  spaceHealthBusy: 'In progress · {count}',
+  spaceHealthBusyOpen: 'In progress: {count} — open the space status',
   spaceHealthMore: '{count} more',
   spaceHealthMoreOpen: '{count} more need attention — open the space status',
   spaceHealthStorage: 'Storage',
@@ -6190,7 +6123,6 @@ export const en = {
   spaceHealthRealtimeOk: 'Arriving',
   spaceHealthRealtimeWaiting: 'Connecting…',
   spaceHealthWorkIdle: 'Nothing is running',
-  spaceHealthBackgroundSetup: 'Background work needs setup',
   spaceHealthAttention: 'Needs attention',
   spaceHealthAttentionOpen: 'Open the space status',
   spaceHealthUpdaterIdle: 'Nothing on a schedule',
@@ -6300,7 +6232,7 @@ export const en = {
   homeAgentInviteBody: 'It compresses, restitches and transcribes video on your own computer.',
   homeAgentInviteLater: 'Not now',
   toolTileNeedsSoty: 'Needs Soty on a computer',
-  restitchExecutorBackground: 'A computer with background work will do the restitching.',
+  restitchExecutorBackground: 'A computer with Soty will do the restitching.',
   restitchExecutorNone:
     'Restitching is done by Soty on a computer. Without it, create without restitching.',
   teamExplorerPreviewBySoty: 'Soty on a computer will make the preview',
