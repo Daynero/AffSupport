@@ -9,7 +9,7 @@
 -- `private.catalog_executor_last_seen` now also counts what the same computer of the same person
 -- did in their other spaces: a claim, a probe or a rotation; a beat of a Drive variant it makes;
 -- a beat of an R2 variation, which does not name its computer and so counts only for a person
--- with one.
+-- with one computer in use within the last day.
 --
 -- A space borrows this only for a permission that works in it: not withdrawn, not expired, no
 -- reported obstacle, and itself used within the last day. A permission the computer no longer
@@ -67,7 +67,9 @@ language sql stable security definer set search_path = '' as $$
       where not exists (
         select 1 from private.team_recovery_delegations as other
          where other.actor_id = p_actor and other.installation_id <> elsewhere.installation_id
-           and other.revoked_at is null and other.expires_at > clock_timestamp())))
+           and other.revoked_at is null and other.expires_at > clock_timestamp()
+           and greatest(other.last_claim_at, other.last_probe_at, other.last_rotation_at,
+                        other.created_at) > clock_timestamp() - interval '1 day')))
 $$;
 revoke all on function private.catalog_executor_last_seen(uuid, uuid, uuid)
   from public, anon, authenticated, service_role;

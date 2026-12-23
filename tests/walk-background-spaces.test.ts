@@ -155,8 +155,11 @@ it('leaves an older Soty two places for the spaces the person opens next', async
   await walk(spaces, { manySpaces: false });
   // What already has a place is renewed whatever happens.
   expect(setUp()).toEqual(['space-0', 'space-1', 'space-2', 'space-5']);
-  await walk([...spaces, 'seventh'], { manySpaces: false });
-  expect(setUp()).toHaveLength(REACH_FEW_SPACES - REACH_SPARE_PLACES);
+  answers.seventh = never;
+  answers['space-3'] = { ...never, automaticSetup: 'pending' };
+  await walk(['seventh', ...spaces], { manySpaces: false });
+  // The seventh waits; a setup that was begun is finished in the place it already has.
+  expect(setUp().slice(REACH_FEW_SPACES - REACH_SPARE_PLACES)).toEqual(['space-3']);
 });
 
 it('sets up what it can after a new sign-in, however many spaces there are', async () => {

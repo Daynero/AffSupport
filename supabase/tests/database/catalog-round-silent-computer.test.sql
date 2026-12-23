@@ -1,5 +1,5 @@
 begin;
-select plan(34);
+select plan(35);
 
 -- A round is not handed to a computer that has been silent for two hours, and its result says
 -- that the video stayed because the computer does not answer (20261231934500).
@@ -159,6 +159,8 @@ insert into private.team_recovery_delegations(id,team_id,actor_id,installation_i
  ('c0934500-0000-4000-8000-000000000043','c0934500-0000-4000-8000-000000000012','c0934500-0000-4000-8000-000000000001',
   'c0934500-0000-4000-8000-000000000053',decode(repeat('12',32),'hex'),clock_timestamp()-interval '3 hours');
 select ok(pg_temp.seen()>interval '2 hours','but not when it may be the beat of a second computer');
+update private.team_recovery_delegations set created_at=clock_timestamp()-interval '25 hours' where id='c0934500-0000-4000-8000-000000000043';
+select ok(pg_temp.seen()<interval '1 minute','a second computer unused for a day beats on nothing');
 select ok(private.catalog_executor_last_seen('c0934500-0000-4000-8000-000000000011',gen_random_uuid(),null) is null,'and never for another person');
 
 select * from finish();

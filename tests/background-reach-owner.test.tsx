@@ -153,3 +153,15 @@ it('keeps its pace when the page names the same spaces again', async () => {
   await pass(REACH_START_MS);
   expect(state.walk).toHaveBeenCalledTimes(1);
 });
+
+it('goes on with the spaces it knows while a hidden tab is not told the new list', async () => {
+  render(<BackgroundReach listSpaces={state.list} />);
+  await pass(REACH_START_MS);
+  state.list.mockReturnValue(new Promise(() => {}));
+  await pass(REACH_LIST_MS);
+  const walks = state.walk.mock.calls.length;
+  await pass(REACH_EVERY_MS);
+  expect(state.list).toHaveBeenCalled();
+  expect(state.walk.mock.calls.length).toBeGreaterThan(walks);
+  expect(state.walk.mock.lastCall![0]).toMatchObject({ spaceIds: ['a', 'b'] });
+});

@@ -5,7 +5,6 @@ import { useOptionalAgent } from '../../AgentContext.js';
 import { useOptionalAuth } from '../../auth/AuthContext.js';
 import { useBrowserRoute } from '../../lib/navigation.js';
 import { privateCacheActorEpoch, usePrivateCacheEpoch } from '../private-cache-scope.js';
-import { withReadDeadline } from '../readCoordinator.js';
 import { spaceOnR2 } from '../storage/spaceSignals.js';
 import { useOptionalTeam } from '../TeamContext.js';
 import { reachBackgroundSpaces, type ReachPauses } from './walkBackgroundSpaces.js';
@@ -20,8 +19,35 @@ export const REACH_EVERY_MS = 5 * 60_000;
  * given to the person since, or a first read that failed, would be missed until a reload.
  */
 export const REACH_LIST_MS = 15 * 60_000;
+const REACH_LIST_WAIT_MS = 10_000;
 
 /** Draws nothing: keeps background work alive in every space of the person (walkBackgroundSpaces.ts). */
+/**
+ * A hidden tab does not get its answer until it is shown, and a deadline of the page's reads
+ * stands still there too. So a clock of its own: the walk then goes on with the list it has.
+ */
+async function readSpaces(
+  listSpaces: (signal: AbortSignal) => Promise<TeamContextSnapshot[]>,
+  parent: AbortSignal
+): Promise<TeamContextSnapshot[] | null> {
+  const reading = new AbortController();
+  const stop = () => reading.abort();
+  parent.addEventListener('abort', stop, { once: true });
+  let clock = 0;
+  try {
+    return await Promise.race([
+      listSpaces(reading.signal).catch(() => null),
+      new Promise<null>(resolve => {
+        clock = window.setTimeout(() => resolve(null), REACH_LIST_WAIT_MS);
+      })
+    ]);
+  } finally {
+    window.clearTimeout(clock);
+    parent.removeEventListener('abort', stop);
+    stop();
+  }
+}
+
 export default function BackgroundReach({
   listSpaces
 }: {
@@ -64,7 +90,7 @@ export default function BackgroundReach({
     const once = async () => {
       if (spaces.current.who !== session || Date.now() - spaces.current.at >= REACH_LIST_MS) {
         // Not through the page's own list: nothing on the screen reads or reloads for this.
-        const list = await withReadDeadline(listSpaces, signal, 10_000).catch(() => null);
+        const list = await readSpaces(listSpaces, signal);
         if (signal.aborted) return;
         if (list) spaces.current = { who: session, at: Date.now(), list };
       }

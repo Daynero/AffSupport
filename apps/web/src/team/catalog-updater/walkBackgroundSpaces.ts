@@ -58,6 +58,10 @@ const refused = (value: BackgroundRecoveryStatus) =>
   value.reason === 'needs_agent_setup' &&
   value.errorCode !== 'AGENT_UPDATE_REQUIRED';
 
+/** A setup that was begun and not finished keeps a place in Soty as well. */
+const holdsPlace = (value: BackgroundRecoveryStatus) =>
+  value.enabled || value.automaticSetup === 'pending';
+
 export type ReachPauses = Map<string, { count: number; until: number }>;
 
 /** One walk over the spaces. Never throws. */
@@ -72,11 +76,14 @@ export async function reachBackgroundSpaces(scope: ReachScope, pauses: ReachPaus
   const placeLeft = async () => {
     if (places.free === null) {
       let taken = 0;
+      let silent = 0;
       for (const teamId of scope.spaceIds) {
         if (!live()) return false;
         // One that does not answer may hold a place, and never keeps the others from theirs.
         const known = await status(teamId).catch(() => null);
-        if (!known || known.enabled) taken += 1;
+        if (!known || holdsPlace(known)) taken += 1;
+        silent = known ? 0 : silent + 1;
+        if (silent >= 2) return false;
       }
       places.free =
         (scope.manySpaces ? REACH_MANY_SPACES : REACH_FEW_SPACES) - REACH_SPARE_PLACES - taken;
@@ -91,7 +98,7 @@ export async function reachBackgroundSpaces(scope: ReachScope, pauses: ReachPaus
       let value = await status(teamId);
       if (!live()) return;
       // A repair gives the place up on the way to a new permission: it is still this space's.
-      const held = value.enabled;
+      const held = holdsPlace(value);
       if (refused(value) && selfHealWait(teamId) === 0) {
         // A Soty nobody is signed in to says the same of a permission that works. Only then is
         // this person signed in: see `quiet` in api/recovery.ts.
