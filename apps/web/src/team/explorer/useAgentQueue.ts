@@ -51,7 +51,7 @@ export {
 import {
   attachResultToTask,
   deliberateStop,
-  takeOriginalsPlace,
+  settleOriginal,
   waitsForSoty,
   watchStall,
   queueDoneMessages,
@@ -515,25 +515,9 @@ export function useAgentQueue({
             })
             .catch(() => undefined);
         }
-        const place =
-          next.replaces && finished.materialId
-            ? await takeOriginalsPlace(teamId, next.replaces, finished.materialId, next.name)
-            : 'taken';
-        if (place !== 'taken')
-          push({
-            tone: 'info',
-            text: t(
-              place === 'catalog' ? 'teamUnstitchKeptBesideCatalog' : 'teamUnstitchKeptUnchecked',
-              { name: next.name }
-            )
-          });
-        // A video a live catalog needs is not overwritten: the space kept the compression beside
-        // it as a copy (20261231400000), and says so here.
-        const keptBeside = Boolean(
-          next.versionOf && finished.materialId && finished.materialId !== next.versionOf
-        );
-        if (keptBeside)
-          push({ tone: 'info', text: t('teamCompressKeptBesideCatalog', { name: next.name }) });
+        const said = await settleOriginal(teamId, next, finished.materialId);
+        if (said) push({ tone: 'info', text: t(said, { name: next.name }) });
+        const keptBeside = Boolean(said);
         // 012 (T010): a compressed copy takes the source's transcript along, named after it.
         // An overwrite keeps the same material, whose companion never left.
         await carryTranscriptAfterProcess({

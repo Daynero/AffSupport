@@ -285,3 +285,28 @@ export async function takeOriginalsPlace(
     .catch(() => undefined);
   return 'taken';
 }
+
+/**
+ * What became of the original once the run made its result: the words to say when it stayed as it
+ * was and the result lies beside it, or null. `replaces` puts the result in its place (a space
+ * with no versions); a video a live catalog needs is not overwritten either way — the space kept a
+ * compression beside it as a copy (20261231400000).
+ */
+export async function settleOriginal(
+  teamId: string,
+  item: AgentQueueItem,
+  materialId: string | null | undefined
+): Promise<
+  | 'teamUnstitchKeptBesideCatalog'
+  | 'teamUnstitchKeptUnchecked'
+  | 'teamCompressKeptBesideCatalog'
+  | null
+> {
+  if (!materialId) return null;
+  if (item.replaces) {
+    const place = await takeOriginalsPlace(teamId, item.replaces, materialId, item.name);
+    if (place === 'taken') return null;
+    return place === 'catalog' ? 'teamUnstitchKeptBesideCatalog' : 'teamUnstitchKeptUnchecked';
+  }
+  return item.versionOf && materialId !== item.versionOf ? 'teamCompressKeptBesideCatalog' : null;
+}
