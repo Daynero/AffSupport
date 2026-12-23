@@ -106,6 +106,7 @@ import {
   Spinner,
   Tabs
 } from '../../components/ui/index';
+import { ASSISTANT_UI_ENABLED } from '../../lib/assistant-flag';
 
 /**
  * The sections loaded on demand (024, 058).
@@ -1969,13 +1970,15 @@ export function WorkspaceShell({
                   </Suspense>
                 )}
                 {/* 064: the assistant belongs to the whole space, in the corner of every section. */}
-                <Suspense fallback={null}>
-                  <AssistantWidget
-                    teamId={teamId}
-                    canEdit={can('edit') && Boolean(user)}
-                    openOnMount={assistantAsked}
-                  />
-                </Suspense>
+                {ASSISTANT_UI_ENABLED && (
+                  <Suspense fallback={null}>
+                    <AssistantWidget
+                      teamId={teamId}
+                      canEdit={can('edit') && Boolean(user)}
+                      openOnMount={assistantAsked}
+                    />
+                  </Suspense>
+                )}
               </section>
             </AgentQueueProvider>
           </AddToTaskProvider>

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useOptionalAuth } from '../auth/AuthContext';
+import { KNOWLEDGE_UI_ENABLED } from '../lib/knowledge-flag';
 import { useBrowserRoute } from '../lib/navigation';
 import {
   KNOWLEDGE_ATLAS_EVENT,
@@ -22,6 +23,10 @@ const KnowledgeRoot = lazy(() =>
  * account menu). No places, texts or rules here — those are in the lazy root.
  */
 export function KnowledgeBoot() {
+  return KNOWLEDGE_UI_ENABLED ? <ActiveKnowledgeBoot /> : null;
+}
+
+function ActiveKnowledgeBoot() {
   const auth = useOptionalAuth();
   const userId = auth?.status === 'authenticated' ? (auth.user?.id ?? null) : null;
   const atlasInAddress = useBrowserRoute().includes('knowledge=');
