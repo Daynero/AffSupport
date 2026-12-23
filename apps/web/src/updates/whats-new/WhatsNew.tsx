@@ -44,6 +44,8 @@ export function WhatsNew({ version, items, hasSpace, onClose, onTry, onUpdate }:
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
+  /** The focus the screen gave the list itself is not shown: nobody has pressed a key yet. */
+  const [fresh, setFresh] = useState(true);
   /** Where a press is taking the list; the items it passes on the way do not light up. */
   const goal = useRef<number | null>(null);
   const glide = useRef(0);
@@ -80,6 +82,7 @@ export function WhatsNew({ version, items, hasSpace, onClose, onTry, onUpdate }:
     const step = STEPS[event.key];
     if (!step || event.altKey || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
+    setFresh(false);
     go((goal.current ?? active) + step);
   };
 
@@ -114,11 +117,12 @@ export function WhatsNew({ version, items, hasSpace, onClose, onTry, onUpdate }:
       </header>
       <div
         ref={list}
-        className="wn-list"
+        className={`wn-list${fresh ? ' is-fresh' : ''}`}
         role="region"
         aria-label={w.list}
         tabIndex={0}
         onKeyDown={onKeyDown}
+        onBlur={() => setFresh(false)}
         onScroll={() => {
           if (goal.current === null) settle();
         }}

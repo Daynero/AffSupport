@@ -91,7 +91,7 @@
     width: 27px;
     height: 27px;
   }
-  .is-tall .wn-wide {
+  .wn-canvas.is-tall .wn-wide {
     display: none;
   }
   .wn-mut {

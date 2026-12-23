@@ -105,8 +105,10 @@
     border-radius: calc(var(--wn-u) * 12);
     font-size: calc(var(--wn-u) * 16);
     font-weight: var(--weight-label);
+    white-space: nowrap;
   }
   .wn-ending .nmf svg {
+    flex: none;
     color: var(--color-accent-text);
   }
   .wn-ending .wn-yb {

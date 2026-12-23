@@ -298,7 +298,7 @@
     padding: 3px;
   }
   .is-tall .wn-task .seg3 span {
-    flex: 1;
+    flex: auto;
     justify-content: center;
     height: 34px;
     padding: 0 4px;
