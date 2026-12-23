@@ -5106,7 +5106,7 @@ export const uk: Record<keyof typeof en, string> = {
   // 2FA notebook (016) — the code, and the clock it depends on.
   twoFactorCodeLife: 'Код дійсний ще {seconds} с',
   twoFactorClockOff:
-    'Годинник цього компʼютера збився приблизно на {seconds} с, тому сервіси відхилятимуть ці коди. Виправ годинник і перезавантаж сторінку.',
+    'Годинник цього компʼютера збився приблизно на {seconds} с, тому сервіси відхилятимуть ці коди. Виправте годинник і перезавантажте сторінку.',
   // 2FA notebook (016) — finding, correcting and removing a key.
   twoFactorSearchLabel: 'Пошук за назвою або ключем',
   twoFactorNoMatches: 'Нічого не збігається з «{query}»',

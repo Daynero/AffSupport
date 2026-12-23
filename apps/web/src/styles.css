@@ -1111,10 +1111,11 @@ a {
   position: absolute;
   inset: 0;
   display: grid;
-  align-content: center;
+  align-content: start;
   justify-items: center;
   gap: var(--space-1);
-  padding: 0 var(--space-2);
+  /* The length keeps the lower corner to itself. */
+  padding: var(--space-4) var(--space-2) 0;
   color: var(--color-text);
 }
 
@@ -1135,9 +1136,9 @@ a {
   overflow: hidden;
   padding: 2px 5px;
   border-radius: var(--radius-sm);
-  color: var(--color-on-accent);
+  color: var(--color-text);
   background: color-mix(in srgb, var(--purple-950) 66%, transparent);
-  font-size: var(--text-md);
+  font-size: var(--text-caption);
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;

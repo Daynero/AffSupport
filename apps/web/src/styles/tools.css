@@ -172,6 +172,15 @@
   font-size: var(--text-caption);
 }
 
+/* A row that folds takes the whole panel, whichever tool it stands in. */
+.settings-panel > .settings-body > .ui-collapse {
+  grid-column: 1 / -1;
+}
+/* The kind of the end sits in its heading; the others stand as tall, so the fields line up. */
+.settings-panel .embedding-tail-row .image-column-heading {
+  min-height: calc(var(--control-height-md) + var(--space-1));
+}
+
 /* A gallery's name is a line's label, not a section title. */
 .settings-panel .image-column-heading h3 {
   margin: 0;
