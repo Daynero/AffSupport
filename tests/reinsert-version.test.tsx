@@ -725,29 +725,42 @@ describe('a stop', () => {
 });
 
 describe('the run in the space', () => {
-  it('tells the end when the app’s answer was lost on the way', async () => {
+  it('hands the run over again under the same id while the link is broken, and tells its end from the space', async () => {
     // The maker is loaded on demand; loading it is not something the clock below should hold.
     await import('../apps/web/src/inserts/reinsert/version');
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     mocks.handOver.mockRejectedValue(new Error('CONNECTION_FAILED'));
-    mocks.operation
-      .mockResolvedValueOnce({ state: 'running', stage: 'processing', progress: 70 })
-      .mockResolvedValueOnce({
-        state: 'succeeded',
-        stage: 'completed',
-        progress: 100,
-        resultMaterialId: 'from-space'
-      });
+    // The run goes on in the app, and the space sees its end after the first two looks at it.
+    let ended = false;
+    mocks.operation.mockImplementation(async () =>
+      ended
+        ? {
+            state: 'succeeded',
+            stage: 'completed',
+            progress: 100,
+            resultMaterialId: 'from-space'
+          }
+        : { state: 'running', stage: 'processing', progress: 70 }
+    );
     const stages: ReinsertVersionStage[] = [];
     let settled = false;
     const making = makeReinsertVersion(input({ onStage: stage => stages.push(stage) })).finally(
       () => (settled = true)
     );
     // The space is asked every six seconds until it says the run ended.
-    for (let polls = 0; polls < 5 && !settled; polls += 1) await vi.advanceTimersByTimeAsync(6_000);
+    for (let polls = 0; polls < 5 && !settled; polls += 1) {
+      await vi.advanceTimersByTimeAsync(6_000);
+      ended = polls >= 1;
+    }
     const made = await making;
-    expect(mocks.operation.mock.calls.length).toBe(2);
     expect(made.materialId).toBe('from-space');
+    const handed = mocks.handOver.mock.calls.map(([run]) => run.operationId);
+    expect(handed.length).toBeGreaterThan(1);
+    expect(new Set(handed)).toEqual(new Set(['op-1']));
+    // Once the space says it ended, nobody hands it over again.
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(mocks.handOver).toHaveBeenCalledTimes(handed.length);
+    expect(mocks.start).toHaveBeenCalledTimes(1);
     expect(stages).toContainEqual({ step: 'rendering', progress: expect.any(Number) });
   });
 });

@@ -15,6 +15,7 @@ import { useI18n } from '../../i18n';
 import type { FolderPickerClient } from '../catalog/FolderPicker';
 import { teamErrorMessage } from '../errors';
 import { carryTranscriptAfterProcess, defaultTailClient } from '../materials/tail';
+import { runOverLink } from './agent-run';
 import { OperationStatus } from './OperationStatus';
 import { ProcessMaterialDialog, type ProcessableMaterial } from './ProcessMaterialDialog';
 import { useTeamOperation } from './useTeamOperation';
@@ -59,9 +60,9 @@ export function MaterialProcessFlow({
   } | null>(null);
   // Cancelling aborts the agent's still-running request, which then rejects.
   // That rejection is expected — the overlay already shows "canceled" — so it
-  // must not surface as an error toast. Remember which operations the person
-  // cancelled and swallow only their rejection.
-  const canceledOps = useRef<Set<string>>(new Set());
+  // must not surface as an error toast. Each run keeps the person's stop: it swallows
+  // that run's rejection only, and ends the wait for a Soty that is away.
+  const runStops = useRef<Map<string, AbortController>>(new Map());
 
   const start = (result: TeamProcessStartResult, input: TeamProcessStartInput) => {
     const workflow = startTeamWorkflow({
@@ -71,12 +72,20 @@ export function MaterialProcessFlow({
       stage: 'downloading'
     });
     setOperation({ id: result.operationId, workflow, failureCode: null });
-    void startTeamAgentProcess({
+    const stop = new AbortController();
+    runStops.current.set(result.operationId, stop);
+    void runOverLink({
+      teamId,
       operationId: result.operationId,
-      toolId: input.toolId,
-      options: {},
-      sourceGrant: result.sourceGrant,
-      finalizeGrant: result.finalizeGrant
+      signal: stop.signal,
+      send: () =>
+        startTeamAgentProcess({
+          operationId: result.operationId,
+          toolId: input.toolId,
+          options: {},
+          sourceGrant: result.sourceGrant,
+          finalizeGrant: result.finalizeGrant
+        })
     })
       .then(async outcome => {
         if (outcome.state === 'succeeded' && outcome.materialId) onFinished?.(outcome.materialId);
@@ -111,17 +120,15 @@ export function MaterialProcessFlow({
       })
       .catch(async (cause: unknown) => {
         // A rejection from an operation the person cancelled is not a failure.
-        if (canceledOps.current.has(result.operationId)) {
-          canceledOps.current.delete(result.operationId);
-          return;
-        }
+        if (stop.signal.aborted) return;
         const code = cause instanceof Error ? cause.message : 'PROCESS_FAILED';
         setOperation(current =>
           current && current.id === result.operationId ? { ...current, failureCode: code } : current
         );
         push({ tone: 'error', text: teamErrorMessage(code, t) });
         await teamApi.cancelOperation(teamId, result.operationId).catch(() => undefined);
-      });
+      })
+      .finally(() => runStops.current.delete(result.operationId));
   };
 
   if (operation) {
@@ -134,7 +141,9 @@ export function MaterialProcessFlow({
         agentEnabled={agent?.teamWorkspaceAvailable === true}
         onClose={onClose}
         onRetry={() => setOperation(null)}
-        onCancelIntent={() => canceledOps.current.add(operation.id)}
+        onCancelIntent={() =>
+          runStops.current.get(operation.id)?.abort(new Error('PROCESS_CANCELED'))
+        }
         onProgress={onProgress}
       />
     );

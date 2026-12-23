@@ -4799,41 +4799,6 @@
   font-weight: var(--weight-label);
   border-top: var(--space-px) solid var(--color-neutral-border);
 }
-.team-accounts-table.finance-daily-table {
-  --team-agent-columns: var(--team-agent-rail) var(--team-agent-id-width)
-    repeat(3, minmax(var(--finance-date-column-width), 1fr)) var(--finance-row-actions-width);
-}
-.finance-daily-header {
-  position: sticky;
-  top: calc(var(--topbar-h, 62px) + var(--team-accounts-sticky-height, 0px));
-  z-index: var(--layer-sticky);
-  background: var(--color-surface);
-}
-.finance-daily-header .finance-daily-columns {
-  position: static;
-}
-.finance-daily-table .team-agent-row.finance-daily-row {
-  display: grid;
-  grid-template-columns: var(--team-agent-columns);
-  grid-template-areas: none;
-  background: none;
-}
-.finance-daily-table .finance-daily-actions,
-.finance-daily-table .team-agent-copy {
-  opacity: 0;
-}
-.finance-daily-table .team-agent-row:hover .finance-daily-actions,
-.finance-daily-table .team-agent-row:focus-within .finance-daily-actions,
-.finance-daily-table .team-agent-row:hover .team-agent-copy,
-.finance-daily-table .team-agent-row:focus-within .team-agent-copy {
-  opacity: 1;
-}
-@media (hover: none) {
-  .finance-daily-table .finance-daily-actions,
-  .finance-daily-table .team-agent-copy {
-    opacity: 1;
-  }
-}
 .finance-daily-fields {
   display: contents;
 }
@@ -4857,27 +4822,7 @@
   background: var(--color-success-soft);
   border-color: var(--color-success-border);
 }
-.finance-daily-table .ui-field-label {
-  display: none;
-}
-.finance-daily-table .team-agent-id,
-.finance-daily-table .finance-daily-actions {
-  grid-area: auto;
-}
 @media (max-width: 1024px) {
-  .finance-daily-table .finance-daily-columns {
-    display: none;
-  }
-  .finance-daily-table .team-agent-row.finance-daily-row {
-    grid-template-columns: var(--team-agent-rail) minmax(0, 1fr) auto;
-    grid-template-areas: 'rail id actions' 'rail fields fields';
-  }
-  .finance-daily-table .team-agent-id {
-    grid-area: id;
-  }
-  .finance-daily-table .finance-daily-actions {
-    grid-area: actions;
-  }
   .finance-daily-fields {
     grid-area: fields;
     display: flex;
@@ -4887,9 +4832,6 @@
   }
   .finance-cell {
     flex: 1 1 var(--finance-date-column-width);
-  }
-  .finance-daily-table .ui-field-label {
-    display: flex;
   }
 }
 

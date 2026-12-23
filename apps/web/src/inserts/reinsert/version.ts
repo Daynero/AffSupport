@@ -27,6 +27,7 @@ import {
   type ToolContracts
 } from '@video-compressor/shared';
 import { cancelTeamAgentProcess, request } from '../../api/client';
+import { overLink } from '../../api/over-link';
 import { teamApi } from '../../api/team';
 import { refreshCredits } from '../../credits/store';
 import { initialLanguage, translate, type TranslationKey } from '../../i18n';
@@ -184,8 +185,10 @@ export async function makeVersion(input: ReinsertVersionInput): Promise<Reinsert
         throw caught;
       });
       void refreshCredits();
-      paid.price = answer.price;
-      paid.reused = answer.reused;
+      // Asked again after a break in the link, the same shots cost nothing more: what the first
+      // answer cost still counts.
+      paid.price += answer.price;
+      paid.reused &&= answer.reused;
       return reinsertLabelsOf(
         answer,
         asking.frames.map(frame => frame.n)
@@ -194,18 +197,23 @@ export async function makeVersion(input: ReinsertVersionInput): Promise<Reinsert
     const finding = studioAttempt('find', flow);
     let found: FoundInserts;
     try {
-      ({ found } = await findInserts({
-        teamId,
-        videoId: video.id,
-        onProgress: (stage, progress) =>
-          onStage({
-            step: 'finding',
-            stage,
-            progress: progress === null ? null : progress / 100
+      // The app looks on through a break in the link; a second request joins that search.
+      ({ found } = await overLink(
+        () =>
+          findInserts({
+            teamId,
+            videoId: video.id,
+            onProgress: (stage, progress) =>
+              onStage({
+                step: 'finding',
+                stage,
+                progress: progress === null ? null : progress / 100
+              }),
+            ask,
+            signal
           }),
-        ask,
-        signal
-      }));
+        { signal }
+      ));
       finding('analysis_ready', 'success');
     } catch (caught) {
       if (signal.aborted) finding('cancelled', 'cancelled');
@@ -275,10 +283,21 @@ export async function makeVersion(input: ReinsertVersionInput): Promise<Reinsert
     trace('accepted', undefined, opened);
     input.onStarted?.(opened);
     signal.throwIfAborted();
+    let handed = false;
+    const answer = overLink(
+      async () => {
+        // Handed over again after a break, under the same id: a run the app still has is refused
+        // (`WRONG_STATE`), and one that ended in the space is not made a second time.
+        if (handed && (await runEnded(teamId, started.operationId))) throw new Error('WRONG_STATE');
+        handed = true;
+        return handOverRender(started, run);
+      },
+      { signal }
+    );
     const materialId = await watchRun({
       teamId,
       operationId: opened,
-      answer: handOverRender(started, run),
+      answer,
       signal,
       onStage
     }).catch(caught => {
@@ -312,6 +331,12 @@ export async function makeVersion(input: ReinsertVersionInput): Promise<Reinsert
 function stopRun(teamId: string, operationId: string) {
   void cancelTeamAgentProcess(operationId).catch(() => undefined);
   void teamApi.cancelOperation(teamId, operationId).catch(() => undefined);
+}
+
+/** Whether the space has seen the run's end; a space that does not answer has not said so. */
+async function runEnded(teamId: string, operationId: string): Promise<boolean> {
+  const operation = await teamApi.getOperation(teamId, operationId).catch(() => null);
+  return operation !== null && ['succeeded', 'failed', 'canceled'].includes(operation.state);
 }
 
 /**

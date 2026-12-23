@@ -74,6 +74,15 @@ const SLEEP_IS_THE_POINT: Record<string, string> = {
   'montage-player.test.ts': 'a zero-delay macrotask yield for the players’ own promises',
   'reinsert-render.test.ts':
     'an encoder that has not taken the last picture: the settle proves the reader is left unread meanwhile',
+  'compressor-over-link.test.tsx':
+    'a zero-delay macrotask yield: the refused request settles before Soty is said to be back',
+  'over-link.test.ts': 'fake-clock work that outlasts the wait before it fails, every time',
+  'reinsert-finding.test.tsx':
+    'a zero-delay macrotask yield before asserting that a break did not end the search',
+  'stitcher-page.test.tsx':
+    'a zero-delay macrotask yield: the refused drop settles before Soty is said to be back',
+  'transcription-page.test.tsx':
+    'a zero-delay macrotask yield: the refused upload settles before Soty is said to be back',
   'team-explorer-search.test.tsx':
     'a delay before asserting one letter started no search, and typing at a person’s pace',
   'transcription-media.manual.test.ts': 'a manual test that drives a real recording',

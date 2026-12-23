@@ -610,15 +610,6 @@
   font-size: 0.9em;
   white-space: nowrap;
 }
-/* The row a menu is open in comes forward. Without it the menu is painted
-   under the rows after it — same stacking level, later in the DOM — and a
-   press meant for a colour landed on the file below. */
-.team-explorer-row:has(.team-tag-menu),
-.team-explorer-tile:has(.team-tag-menu) {
-  position: relative;
-  z-index: 3;
-}
-
 /* A narrow list keeps the name and drops the columns a person can read from
    the icon and the pane: the kind first, then the size. */
 .team-explorer-rows {
