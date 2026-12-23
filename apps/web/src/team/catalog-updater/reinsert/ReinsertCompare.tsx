@@ -136,8 +136,11 @@ export function ReinsertCompare({
     after: null
   });
   const [sound, setSound] = useState<CompareSide>('after');
+  /** The size each player said, and the address it could not play. */
+  const [shapes, setShapes] = useState<Partial<Record<CompareSide, number>>>({});
+  const [failed, setFailed] = useState<Partial<Record<CompareSide, string | null>>>({});
   /**
-   * Null until a player says its size: the frame is not painted before that, or a wide one was
+   * Null until the shape is known: the frame is not painted before that, or a wide one was
    * drawn first and turned narrow under the reader's eyes.
    */
   const [shape, setShape] = useState<number | null>(null);
@@ -165,6 +168,20 @@ export function ReinsertCompare({
   const single = alone || !after;
   /** The frame has the shape of «After» when it is there: that is what the catalogs will show. */
   const shapeSide: CompareSide = after ? 'after' : 'before';
+  const lead = after ?? before;
+  const otherSide: CompareSide = after ? 'before' : 'after';
+  // The other one's size stands in only when the main one has none to wait for: whichever
+  // answered first gave the frame its shape, and the main one then changed it in one frame.
+  const settled =
+    shapes[shapeSide] ??
+    (lead.src && !failed[shapeSide]
+      ? null
+      : (shapes[otherSide] ??
+        (failed[otherSide] || (failed[shapeSide] && !(after && before.src))
+          ? DEFAULT_ASPECT
+          : null)));
+  // Kept while a new version's size is on its way: a painted frame is not taken away.
+  if (settled !== null && settled !== shape) setShape(settled);
   /** «After» is the clock when it is there, unless «Before» is the longer one; alone, «Before». */
   const clockSide: CompareSide =
     !after ||
@@ -289,6 +306,12 @@ export function ReinsertCompare({
     setWaiting(false);
   };
 
+  const paint = (side: CompareSide, src: string | null) =>
+    setShown(known => (known[side] === src ? known : { ...known, [side]: src }));
+  /** It could not be played and has no picture to leave there: the dark place says so. */
+  const lost = (side: CompareSide, src: string) =>
+    shape !== null && failed[side] === src && shown[side] !== src;
+
   const ready = Boolean(before.src && (!after || after.src));
   const clock = (seconds: number) => {
     const whole = Math.max(0, Math.floor(seconds));
@@ -326,7 +349,10 @@ export function ReinsertCompare({
                       }}
                       src={source.src}
                       data-shown={shown[side] === source.src || undefined}
-                      onLoadedData={() => setShown(known => ({ ...known, [side]: source.src }))}
+                      onLoadedData={() => paint(side, source.src)}
+                      // Safari on iOS may have no first picture to report before «Play».
+                      onCanPlay={() => paint(side, source.src)}
+                      onPlaying={() => paint(side, source.src)}
                       playsInline
                       preload="auto"
                       disablePictureInPicture
@@ -338,11 +364,10 @@ export function ReinsertCompare({
                       onLoadedMetadata={event => {
                         const { videoWidth, videoHeight, duration: length } = event.currentTarget;
                         const sized = videoWidth > 0 && videoHeight > 0;
-                        setShape(known =>
-                          sized && (side === shapeSide || known === null)
-                            ? videoWidth / videoHeight
-                            : (known ?? DEFAULT_ASPECT)
-                        );
+                        setShapes(known => ({
+                          ...known,
+                          [side]: sized ? videoWidth / videoHeight : (known[side] ?? DEFAULT_ASPECT)
+                        }));
                         if (Number.isFinite(length))
                           setLengths(known =>
                             known[side] === length ? known : { ...known, [side]: length }
@@ -362,14 +387,17 @@ export function ReinsertCompare({
                           : undefined
                       }
                       onEnded={side === clockSide ? ended : undefined}
-                      onError={source.onFailed}
+                      onError={() => {
+                        setFailed(known => ({ ...known, [side]: source.src }));
+                        source.onFailed();
+                      }}
                     />
                   ) : (
                     <Spinner />
                   )}
-                  {source?.src && slow && (
+                  {source?.src && (lost(side, source.src) || slow) && (
                     <span className="catalog-reinsert-loading">
-                      <Spinner />
+                      {lost(side, source.src) ? t('teamTaskPreviewUnavailable') : <Spinner />}
                     </span>
                   )}
                   {!single && (

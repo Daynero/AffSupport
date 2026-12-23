@@ -236,6 +236,11 @@
   opacity: 1;
 }
 
+/* Not seen, not pressed. */
+.catalog-reinsert-frame:not([data-shaped]) > .catalog-reinsert-sound {
+  visibility: hidden;
+}
+
 .catalog-reinsert-controls {
   display: flex;
   align-items: center;
@@ -274,6 +279,11 @@
   display: grid;
   place-items: center;
   pointer-events: none;
+}
+
+/* On the dark ground, once there is one. */
+.catalog-reinsert-frame[data-shaped] > .catalog-reinsert-loading {
+  color: var(--color-white);
 }
 
 .catalog-reinsert-foot {
