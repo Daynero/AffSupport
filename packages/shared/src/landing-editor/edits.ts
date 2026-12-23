@@ -1,0 +1,343 @@
+import {
+  entitySurfaces,
+  parseTemplate,
+  printTemplate,
+  sameTemplateShape,
+  templateText,
+  tokenize,
+  tokenValue,
+  type LandingNode
+} from './template.js';
+import {
+  LANDING_ENTITY_KEYS,
+  LANDING_UNKNOWN_LANGUAGE,
+  type LandingBlock,
+  type LandingEntities,
+  type LandingEntityKey,
+  type LandingForms,
+  type LandingMediaChange,
+  type LandingState
+} from './types.js';
+
+/** Every function here returns a new state and shares what did not change: Undo keeps them all. */
+
+export function sourceLanguage(state: LandingState): string {
+  return state.language ?? LANDING_UNKNOWN_LANGUAGE;
+}
+
+/** The block without a person's own edit: its translation, or the original text. */
+export function baseTemplate(state: LandingState, block: LandingBlock, language: string): string {
+  const original = state.templates[block.id] ?? block.source;
+  if (language === sourceLanguage(state)) return original;
+  return state.translations[language]?.[block.id] ?? original;
+}
+
+/** What the block says in this language: a person's edit, else the translation, else the original. */
+export function blockTemplate(state: LandingState, block: LandingBlock, language: string): string {
+  return state.edits[language]?.[block.id] ?? baseTemplate(state, block, language);
+}
+
+/** The language the block's words are in: an untranslated block still reads in the original. */
+export function blockLanguage(state: LandingState, block: LandingBlock, language: string): string {
+  const own =
+    state.edits[language]?.[block.id] !== undefined ||
+    state.translations[language]?.[block.id] !== undefined;
+  return own ? language : sourceLanguage(state);
+}
+
+export function blockNodes(
+  state: LandingState,
+  block: LandingBlock,
+  language: string
+): LandingNode[] {
+  return parseTemplate(blockTemplate(state, block, language), block.marks);
+}
+
+export function blockText(state: LandingState, block: LandingBlock, language: string): string {
+  return templateText(
+    blockNodes(state, block, language),
+    state.entities,
+    blockLanguage(state, block, language)
+  );
+}
+
+/** Whether the block reads differently from the landing as it came. */
+export function blockChanged(state: LandingState, block: LandingBlock, language: string): boolean {
+  const filled = printTemplate(
+    fillTokens(
+      blockNodes(state, block, language),
+      state.entities,
+      blockLanguage(state, block, language)
+    )
+  );
+  return filled !== printTemplate(parseTemplate(block.source, block.marks));
+}
+
+function joinText(nodes: LandingNode[]): LandingNode[] {
+  const joined: LandingNode[] = [];
+  for (const node of nodes) {
+    const last = joined[joined.length - 1];
+    if (node.type === 'text' && last?.type === 'text')
+      joined[joined.length - 1] = { type: 'text', text: last.text + node.text };
+    else joined.push(node);
+  }
+  return joined;
+}
+
+/** Tokens replaced by the words they stand for; marks stay. */
+export function fillTokens(
+  nodes: readonly LandingNode[],
+  entities: LandingEntities,
+  language: string
+): LandingNode[] {
+  return joinText(
+    nodes.map((node): LandingNode => {
+      if (node.type === 'token')
+        return { type: 'text', text: tokenValue(node, entities, language) };
+      if (node.type === 'mark')
+        return { ...node, children: fillTokens(node.children, entities, language) };
+      return node;
+    })
+  );
+}
+
+function put(
+  all: Record<string, Record<string, string>>,
+  language: string,
+  id: string,
+  template: string | null
+): Record<string, Record<string, string>> {
+  const { [id]: _dropped, ...rest } = all[language] ?? {};
+  const next = template === null ? rest : { ...rest, [id]: template };
+  const { [language]: _old, ...others } = all;
+  return Object.keys(next).length ? { ...others, [language]: next } : others;
+}
+
+const DISPOSABLE_ATOMS = new Set(['br', 'wbr']);
+
+/** Deleting words must not delete a picture or a field standing among them: those come back. */
+function keepAtoms(template: string, block: LandingBlock): string {
+  const nodes = parseTemplate(template, block.marks);
+  const there = new Set<number>();
+  const look = (list: readonly LandingNode[]) => {
+    for (const node of list) {
+      if (node.type === 'atom') there.add(node.n);
+      if (node.type === 'mark') look(node.children);
+    }
+  };
+  look(nodes);
+  for (const mark of block.marks)
+    if (mark.atom && !DISPOSABLE_ATOMS.has(mark.tag) && !there.has(mark.n))
+      nodes.push({ type: 'atom', n: mark.n });
+  return printTemplate(nodes);
+}
+
+/** A person typed into the block. `typed` has marks and escaped words, as the preview reports it. */
+export function editBlock(
+  state: LandingState,
+  block: LandingBlock,
+  language: string,
+  typed: string
+): LandingState {
+  const before = blockTemplate(state, block, language);
+  // An edit is read in the language it is made in, whatever the block was showing until then.
+  const surfaces = [
+    ...entitySurfaces(state.entities, language),
+    ...(language === blockLanguage(state, block, language)
+      ? []
+      : entitySurfaces(state.entities, sourceLanguage(state)))
+  ];
+  const next = keepAtoms(tokenize(typed, block.marks, surfaces, before), block);
+  if (next === before) return state;
+  const same = next === baseTemplate(state, block, language);
+  return { ...state, edits: put(state.edits, language, block.id, same ? null : next) };
+}
+
+export function resetBlock(state: LandingState, blockId: string, language: string): LandingState {
+  if (state.edits[language]?.[blockId] === undefined) return state;
+  return { ...state, edits: put(state.edits, language, blockId, null) };
+}
+
+export interface LandingFoundEntity {
+  value: string;
+  forms: LandingForms;
+}
+
+/** What the AI (or the stand-in) found in the landing's own text. */
+export interface LandingAnalysis {
+  language: string;
+  person: (LandingFoundEntity & { short: LandingForms }) | null;
+  product: LandingFoundEntity | null;
+  price: LandingFoundEntity | null;
+  oldPrice: LandingFoundEntity | null;
+}
+
+/**
+ * Puts tokens into the original text. A block takes them only if it still reads exactly as it did:
+ * finding a name must not change one letter of the landing.
+ */
+export function applyAnalysis(
+  state: LandingState,
+  blocks: readonly LandingBlock[],
+  analysis: LandingAnalysis
+): LandingState {
+  const { language } = analysis;
+  const from = sourceLanguage(state);
+  const entity = (found: LandingFoundEntity | null) =>
+    found
+      ? { found: found.value, value: found.value, forms: { [language]: found.forms } }
+      : { found: null, value: '', forms: {} };
+  const entities: LandingEntities = {
+    person: {
+      ...entity(analysis.person),
+      short: analysis.person ? { [language]: analysis.person.short } : {}
+    },
+    product: entity(analysis.product),
+    price: entity(analysis.price),
+    oldPrice: entity(analysis.oldPrice)
+  };
+  const surfaces = entitySurfaces(entities, language);
+  const templates: Record<string, string> = {};
+  const edits: Record<string, string> = {};
+  for (const block of blocks) {
+    const marked = tokenize(block.source, block.marks, surfaces);
+    const read = printTemplate(fillTokens(parseTemplate(marked, block.marks), entities, language));
+    const original = printTemplate(parseTemplate(block.source, block.marks));
+    if (marked !== original && read === original) templates[block.id] = marked;
+    const typed = state.edits[from]?.[block.id];
+    if (typed !== undefined) edits[block.id] = tokenize(typed, block.marks, surfaces, marked);
+  }
+  const { [from]: _moved, ...otherEdits } = state.edits;
+  return {
+    ...state,
+    language,
+    languages: [language, ...state.languages.filter(code => code !== from && code !== language)],
+    templates,
+    edits: Object.keys(edits).length ? { ...otherEdits, [language]: edits } : otherEdits,
+    entities
+  };
+}
+
+export interface LandingEntityForms {
+  person?: { forms: LandingForms; short: LandingForms };
+  product?: { forms: LandingForms };
+}
+
+export interface LandingTranslation {
+  language: string;
+  blocks: Record<string, string>;
+  forms: LandingEntityForms;
+}
+
+/**
+ * Takes a translation in. It writes only translations, so a person's edits stay on top; a block
+ * whose marks or tokens came back broken is left as it was and counted.
+ */
+export function applyTranslation(
+  state: LandingState,
+  blocks: readonly LandingBlock[],
+  translation: LandingTranslation
+): { state: LandingState; rejected: string[] } {
+  const { language, forms } = translation;
+  const rejected: string[] = [];
+  const accepted: Record<string, string> = { ...state.translations[language] };
+  for (const block of blocks) {
+    const text = translation.blocks[block.id];
+    if (text === undefined) continue;
+    const original = state.templates[block.id] ?? block.source;
+    if (sameTemplateShape(original, text, block.marks)) accepted[block.id] = text;
+    else rejected.push(block.id);
+  }
+  const { person, product } = state.entities;
+  const entities: LandingEntities = {
+    ...state.entities,
+    person: forms.person
+      ? {
+          ...person,
+          forms: { ...person.forms, [language]: forms.person.forms },
+          short: { ...person.short, [language]: forms.person.short }
+        }
+      : person,
+    product: forms.product
+      ? { ...product, forms: { ...product.forms, [language]: forms.product.forms } }
+      : product
+  };
+  return {
+    state: {
+      ...state,
+      languages: state.languages.includes(language)
+        ? state.languages
+        : [...state.languages, language],
+      translations: { ...state.translations, [language]: accepted },
+      entities
+    },
+    rejected
+  };
+}
+
+/**
+ * Another name or price for the whole landing, in every language. The old forms belong to the old
+ * name, so they go; `forms` brings the new ones where they are known.
+ */
+export function replaceEntity(
+  state: LandingState,
+  key: LandingEntityKey,
+  value: string,
+  forms: Record<string, LandingForms> = {},
+  short: Record<string, LandingForms> = {}
+): LandingState {
+  const entity = state.entities[key];
+  const next = value.trim();
+  if (!next || (next === entity.value && !Object.keys(forms).length)) return state;
+  const changed = { ...entity, value: next, forms };
+  return {
+    ...state,
+    entities: {
+      ...state.entities,
+      [key]: key === 'person' ? { ...changed, short } : changed
+    }
+  };
+}
+
+/** How many times each card's name or price stands on the landing in this language. */
+export function countEntities(
+  state: LandingState,
+  blocks: readonly LandingBlock[],
+  language: string
+): Record<LandingEntityKey, number> {
+  const counts = Object.fromEntries(LANDING_ENTITY_KEYS.map(key => [key, 0])) as Record<
+    LandingEntityKey,
+    number
+  >;
+  const look = (nodes: readonly LandingNode[]) => {
+    for (const node of nodes) {
+      if (node.type === 'token') counts[node.name === 'short' ? 'person' : node.name] += 1;
+      if (node.type === 'mark') look(node.children);
+    }
+  };
+  for (const block of blocks) look(blockNodes(state, block, language));
+  return counts;
+}
+
+/** Changes one picture or video; `undefined` takes a field back to the original. */
+export function changeMedia(
+  state: LandingState,
+  mediaId: string,
+  change: { file?: string | undefined; scale?: number | undefined }
+): LandingState {
+  const before = state.media[mediaId] ?? {};
+  const file = 'file' in change ? change.file : before.file;
+  const scale = 'scale' in change ? change.scale : before.scale;
+  const next: LandingMediaChange = {
+    ...(file ? { file } : {}),
+    ...(scale !== undefined && scale !== 100 ? { scale } : {})
+  };
+  if (next.file === before.file && next.scale === before.scale) return state;
+  const { [mediaId]: _old, ...others } = state.media;
+  return { ...state, media: Object.keys(next).length ? { ...others, [mediaId]: next } : others };
+}
+
+/** Back to the very first file and size. */
+export function resetMedia(state: LandingState, mediaId: string): LandingState {
+  return changeMedia(state, mediaId, { file: undefined, scale: undefined });
+}

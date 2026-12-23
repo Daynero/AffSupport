@@ -128,6 +128,7 @@ export * from './inserts-run.js';
 export * from './inserts-zoom.js';
 export * from './reinsert-ask.js';
 export * from './reinsert/index.js';
+export * from './landing-editor/index.js';
 export * from './stitcher.js';
 export * from './totp.js';
 export * from './knowledge.js';

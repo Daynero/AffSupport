@@ -1,0 +1,220 @@
+import { LANDING_SCALE_MAX, LANDING_SCALE_MIN, type LandingBox } from './size.js';
+import {
+  LANDING_CASES,
+  LANDING_ENTITY_KEYS,
+  LANDING_MAX_BLOCK_CHARS,
+  LANDING_MAX_BLOCKS,
+  LANDING_MAX_LANGUAGES,
+  LANDING_MAX_MEDIA,
+  LANDING_MAX_VALUE_CHARS,
+  LANDING_UNKNOWN_LANGUAGE,
+  type LandingBlock,
+  type LandingEntities,
+  type LandingEntity,
+  type LandingForms,
+  type LandingMedia,
+  type LandingMediaChange,
+  type LandingState
+} from './types.js';
+import { isLandingId } from './view.js';
+
+/** The local app's answers and requests under `/api/landing-editor/`. */
+
+export interface LandingProjectView {
+  id: string;
+  /** Goes up by one with each saved state; a save with an older one is refused. */
+  revision: number;
+  /** The landing's name, without the folder it lies in. */
+  name: string;
+  /** The preview server's address, secret included. Pages and media are under it. */
+  previewUrl: string;
+  pages: string[];
+  blocks: LandingBlock[];
+  media: LandingMedia[];
+  /** Original boxes of the media by id; empty until the page has measured them. */
+  boxes: Record<string, LandingBox[]>;
+  state: LandingState;
+}
+
+export interface LandingSaveRequest {
+  revision: number;
+  state: LandingState;
+  boxes?: Record<string, LandingBox[]>;
+}
+
+export interface LandingExportRequest {
+  languages: string[];
+  images: 'optimal' | 'high' | 'original';
+  videos: 'optimal' | 'high' | 'original';
+  archive: boolean;
+  stripMetadata: boolean;
+  renameMedia: boolean;
+}
+
+export const LANDING_EDITOR_ERRORS = [
+  'LANDING_NOT_FOUND',
+  'LANDING_NO_HTML',
+  'LANDING_UNSAFE_ARCHIVE',
+  'LANDING_TOO_LARGE',
+  'LANDING_UNREADABLE',
+  'LANDING_PROJECT_VERSION',
+  'REVISION_CONFLICT',
+  'LANDING_MEDIA_TYPE',
+  'LANDING_MEDIA_FAILED',
+  'LANDING_EXPORT_FAILED',
+  'LANDING_NO_SPACE'
+] as const;
+export type LandingEditorError = (typeof LANDING_EDITOR_ERRORS)[number];
+
+type Dict = Record<string, unknown>;
+
+function dict(value: unknown, max: number): Dict | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  return Object.keys(value).length <= max ? (value as Dict) : null;
+}
+
+const LANGUAGE = /^[a-z]{2,3}(?:-(?:[A-Z]{2}|[A-Z][a-z]{3}))?$/u;
+
+export function isLandingLanguage(value: unknown): value is string {
+  return typeof value === 'string' && LANGUAGE.test(value);
+}
+
+function mapValues<Value>(
+  value: unknown,
+  max: number,
+  key: (name: string) => boolean,
+  read: (item: unknown) => Value | null
+): Record<string, Value> | null {
+  const source = dict(value, max);
+  if (!source) return null;
+  const result: Record<string, Value> = {};
+  for (const [name, item] of Object.entries(source)) {
+    const next = key(name) ? read(item) : null;
+    if (next === null) return null;
+    result[name] = next;
+  }
+  return result;
+}
+
+const text = (max: number) => (value: unknown) =>
+  typeof value === 'string' && value.length <= max ? value : null;
+
+/** Tokens and marks make a stored template a little longer than the text it came from. */
+const readTemplates = (value: unknown) =>
+  mapValues(value, LANDING_MAX_BLOCKS, isLandingId, text(LANDING_MAX_BLOCK_CHARS * 2));
+
+const readForms = (value: unknown): LandingForms | null =>
+  mapValues(
+    value,
+    LANDING_CASES.length,
+    name => (LANDING_CASES as readonly string[]).includes(name),
+    text(LANDING_MAX_VALUE_CHARS)
+  );
+
+const languageKey = (name: string) => name === LANDING_UNKNOWN_LANGUAGE || isLandingLanguage(name);
+
+function readEntity(value: unknown): LandingEntity | null {
+  const source = dict(value, 8);
+  const shortText = text(LANDING_MAX_VALUE_CHARS);
+  const found = source?.found === null ? null : shortText(source?.found);
+  const current = shortText(source?.value);
+  const forms = mapValues(source?.forms, LANDING_MAX_LANGUAGES, languageKey, readForms);
+  if (!source || current === null || !forms || (found === null && source.found !== null))
+    return null;
+  return { found, value: current, forms };
+}
+
+const MEDIA_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/u;
+
+function readMediaChange(value: unknown): LandingMediaChange | null {
+  const source = dict(value, 2);
+  if (!source) return null;
+  const { file, scale } = source;
+  // A plain name inside the project's `media/` folder: never a path.
+  if (file !== undefined && (typeof file !== 'string' || !MEDIA_FILE.test(file))) return null;
+  if (
+    scale !== undefined &&
+    (!Number.isInteger(scale) ||
+      (scale as number) < LANDING_SCALE_MIN ||
+      (scale as number) > LANDING_SCALE_MAX)
+  )
+    return null;
+  return {
+    ...(file === undefined ? {} : { file: file as string }),
+    ...(scale === undefined || scale === 100 ? {} : { scale: scale as number })
+  };
+}
+
+/** Reads a state from a request or a project file; null when any part of it does not fit. */
+export function readLandingState(value: unknown): LandingState | null {
+  const source = dict(value, 20);
+  if (!source) return null;
+  const { language, languages } = source;
+  if (language !== null && !isLandingLanguage(language)) return null;
+  if (
+    !Array.isArray(languages) ||
+    languages.length > LANDING_MAX_LANGUAGES ||
+    !languages.every(isLandingLanguage) ||
+    new Set(languages).size !== languages.length
+  )
+    return null;
+  const templates = readTemplates(source.templates);
+  const translations = mapValues(
+    source.translations,
+    LANDING_MAX_LANGUAGES,
+    isLandingLanguage,
+    readTemplates
+  );
+  const edits = mapValues(source.edits, LANDING_MAX_LANGUAGES + 1, languageKey, readTemplates);
+  const media = mapValues(source.media, LANDING_MAX_MEDIA, isLandingId, readMediaChange);
+  const given = dict(source.entities, LANDING_ENTITY_KEYS.length);
+  const person = readEntity(given?.person);
+  const product = readEntity(given?.product);
+  const price = readEntity(given?.price);
+  const oldPrice = readEntity(given?.oldPrice);
+  const short = mapValues(
+    dict(given?.person, 8)?.short,
+    LANDING_MAX_LANGUAGES,
+    languageKey,
+    readForms
+  );
+  if (!templates || !translations || !edits || !media) return null;
+  if (!person || !product || !price || !oldPrice || !short) return null;
+  const entities: LandingEntities = { person: { ...person, short }, product, price, oldPrice };
+  return { language, languages, templates, translations, edits, entities, media };
+}
+
+export function readLandingBoxes(value: unknown): Record<string, LandingBox[]> | null {
+  return mapValues(value, LANDING_MAX_MEDIA, isLandingId, item => {
+    if (!Array.isArray(item) || item.length > 10) return null;
+    const boxes: LandingBox[] = [];
+    for (const one of item) {
+      const box = dict(one, 4);
+      const numbers = [box?.v, box?.w, box?.h, box?.x];
+      if (!numbers.every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e6))
+        return null;
+      const [v, w, h, x] = numbers as [number, number, number, number];
+      if (v <= 0 || w < 0 || h < 0) return null;
+      boxes.push({ v, w, h, x });
+    }
+    return boxes;
+  });
+}
+
+export function readLandingExport(value: unknown): LandingExportRequest | null {
+  const source = dict(value, 10);
+  if (!source) return null;
+  const { languages, images, videos, archive, stripMetadata, renameMedia } = source;
+  const quality = (one: unknown): one is LandingExportRequest['images'] =>
+    one === 'optimal' || one === 'high' || one === 'original';
+  const ok =
+    Array.isArray(languages) &&
+    languages.length > 0 &&
+    languages.length <= LANDING_MAX_LANGUAGES &&
+    languages.every(code => typeof code === 'string' && languageKey(code)) &&
+    new Set(languages).size === languages.length;
+  if (!ok || !quality(images) || !quality(videos)) return null;
+  if (typeof archive !== 'boolean' || typeof stripMetadata !== 'boolean') return null;
+  if (typeof renameMedia !== 'boolean') return null;
+  return { languages, images, videos, archive, stripMetadata, renameMedia };
+}
