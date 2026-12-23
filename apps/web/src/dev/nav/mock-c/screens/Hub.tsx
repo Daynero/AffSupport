@@ -352,7 +352,7 @@ export function Hub({ nav }: { nav: ProtoNav }) {
                 <span className="np-c-card-pin">
                   <IconButton
                     label={pinned ? `Відкріпити: ${tool.label}` : `Закріпити: ${tool.label}`}
-                    title={pinned ? 'Відкріпити з рейки' : 'Закріпити на рейці'}
+                    title={pinned ? 'Відкріпити' : 'Закріпити в меню'}
                     size="sm"
                     color={pinned ? 'secondary' : 'neutral'}
                     pressed={pinned}

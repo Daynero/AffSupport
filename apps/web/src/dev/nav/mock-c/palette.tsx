@@ -42,6 +42,8 @@ interface Entry {
   leading?: ReactNode;
   /** Shown only once something is typed. */
   deep?: boolean;
+  /** Other words a person may look for it by. */
+  words?: string;
   run: () => void;
 }
 
@@ -161,6 +163,7 @@ function buildEntries(nav: ProtoNav, mock: MockData, onKeys: () => void): Entry[
         label: page.label,
         icon: Settings,
         deep: true,
+        words: page.id === 'me-habits' ? 'старт стартовий екран простір відкривати' : undefined,
         run: () => nav.go('settings', page.id)
       });
     }
@@ -191,7 +194,7 @@ function search(entries: ReadonlyArray<Entry>, query: string): Entry[] {
   if (words.length === 0) return entries.filter(entry => !entry.deep);
   const perGroup = new Map<string, number>();
   return entries.filter(entry => {
-    const text = `${entry.label} ${entry.group}`.toLowerCase();
+    const text = `${entry.label} ${entry.group} ${entry.words ?? ''}`.toLowerCase();
     if (!words.every(word => text.includes(word))) return false;
     const seen = perGroup.get(entry.group) ?? 0;
     perGroup.set(entry.group, seen + 1);
@@ -336,7 +339,7 @@ export function KeysModal({ open, onClose }: { open: boolean; onClose: () => voi
     ['Огляд', 'G O'],
     ...visibleTools(false).map(tool => [tool.label, `G ${tool.key ?? ''}`] as const),
     [SPACE_SETTINGS_LABEL, 'G ,'],
-    ['Пункт рейки вище або нижче', '⌥↑ ⌥↓'],
+    ['Пункт меню вище або нижче', '⌥↑ ⌥↓'],
     ['Гарячі клавіші', '⌘/']
   ];
   return (

@@ -258,7 +258,7 @@ function MorePanel({ nav, onClose }: { nav: ProtoNav; onClose: () => void }) {
                 />
                 <IconButton
                   label={pinned ? `Відкріпити: ${tool.label}` : `Закріпити: ${tool.label}`}
-                  title={pinned ? 'Відкріпити з рейки' : 'Закріпити на рейці'}
+                  title={pinned ? 'Відкріпити' : 'Закріпити в меню'}
                   size="sm"
                   color={pinned ? 'secondary' : 'neutral'}
                   pressed={pinned}
@@ -270,7 +270,7 @@ function MorePanel({ nav, onClose }: { nav: ProtoNav; onClose: () => void }) {
             );
           })}
         </ul>
-        <MenuRow icon={RotateCcw} label="Типова рейка" onPress={reset} />
+        <MenuRow icon={RotateCcw} label="Типове меню" onPress={reset} />
       </MenuGroup>
       <MenuGroup label={nav.space.name}>
         {SPACE_PLACES.map(item => (
@@ -548,7 +548,7 @@ export function Rail({
                     onSelect: () => nudge(menu.tool, 1)
                   },
                   'separator',
-                  { id: 'unpin', label: 'Відкріпити з рейки', onSelect: () => toggle(menu.tool) }
+                  { id: 'unpin', label: 'Відкріпити', onSelect: () => toggle(menu.tool) }
                 ]
               : [{ id: 'pin', label: 'Закріпити на рейці', onSelect: () => toggle(menu.tool) }]
             : []

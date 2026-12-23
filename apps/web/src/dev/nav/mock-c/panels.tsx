@@ -194,7 +194,7 @@ export function StartControl({ size = 'xs' }: { size?: 'xs' | 'md' }) {
       options={[
         { value: 'hub', label: 'Огляд' },
         { value: 'last', label: 'Де був' },
-        { value: 'explorer', label: 'Файли' }
+        { value: 'explorer', label: 'Провідник' }
       ]}
     />
   );

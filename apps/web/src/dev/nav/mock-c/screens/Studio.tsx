@@ -72,7 +72,7 @@ function MontagePage({ nav, item }: { nav: ProtoNav; item: MontageItem }) {
             }))
           }
         >
-          Зібрати {videosWord(item.videos)}
+          {running ? 'Збираємо…' : `Зібрати ${videosWord(item.videos)}`}
         </Button>
       </PageBar>
       <div className="np-page-body">

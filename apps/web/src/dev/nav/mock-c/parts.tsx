@@ -183,7 +183,7 @@ export function FormModal({
           <Button variant="ghost" onClick={onClose}>
             Скасувати
           </Button>
-          <Button color="primary" type="submit" form={id} disabled={disabled}>
+          <Button color="primary" type="submit" form={id}>
             {submit}
           </Button>
         </>
@@ -194,13 +194,26 @@ export function FormModal({
         className="np-fields"
         onSubmit={event => {
           event.preventDefault();
-          if (!disabled && !leaving) onSubmit();
+          if (leaving) return;
+          if (disabled) askFor(event.currentTarget);
+          else onSubmit();
         }}
       >
         {children}
       </form>
     </Modal>
   );
+}
+
+/** A press on an unfinished form answers: the field it waits for takes the focus and the error colour. */
+function askFor(form: HTMLFormElement) {
+  const fields = [...form.querySelectorAll('input')];
+  const field = fields.find(item => !item.value.trim()) ?? fields.at(-1);
+  const box = field?.closest<HTMLElement>('.ui-input');
+  if (!field || !box) return;
+  box.dataset.missed = 'true';
+  field.addEventListener('input', () => delete box.dataset.missed, { once: true });
+  field.focus();
 }
 
 /** The commonest form there is: one name. */

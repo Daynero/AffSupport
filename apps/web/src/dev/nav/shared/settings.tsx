@@ -34,7 +34,7 @@ export function OwnerHeading({
       {owner === 'me' && (
         <>
           <PersonAvatar person={ME} size={size} />
-          <span className="np-owner-name">Мої</span>
+          <span className="np-owner-name">{MY_SETTINGS_LABEL}</span>
         </>
       )}
       {owner === 'computer' && (

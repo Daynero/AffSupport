@@ -281,9 +281,9 @@ function Mine({ page }: { page: SettingsPageId }) {
           <FormField label="Простір відкривати">
             <StartControl size="md" />
           </FormField>
-          <FormField label="Посилання відкриває">
+          <FormField label="Хто відкриває мої посилання">
             <SegmentedControl
-              label="Посилання відкриває"
+              label="Хто відкриває мої посилання"
               size="md"
               value={me.links}
               onChange={links => changeMe({ links })}

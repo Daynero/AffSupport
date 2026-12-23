@@ -126,6 +126,20 @@
   position: relative;
 }
 
+/* The form was sent without it. */
+.np-fields .ui-input[data-missed] {
+  border-color: var(--color-error-solid);
+}
+
+/* Pinned is a filled pin, not only a frame. */
+.np-c-card[data-pinned='true'] .np-c-card-pin svg {
+  fill: currentColor;
+}
+
+.np-c-settings-cross .np-row-label {
+  white-space: normal;
+}
+
 /* Inside its own cell: the word above keeps its room. */
 .np-c-mark {
   top: 0;
@@ -655,6 +669,14 @@ button.np-c-step {
   /* The name keeps its line; the people and the buttons go under it. */
   .np-c-hub-title {
     flex: 1 0 60%;
+  }
+
+  .np-c-hub-people {
+    flex-wrap: wrap;
+  }
+
+  .np-c-settings-pane .ui-segmented button {
+    padding-inline: var(--space-2);
   }
 
   .np-c-crumbs li:not(.is-current, .np-c-crumb-space) {

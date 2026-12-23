@@ -239,20 +239,22 @@ export function StorageBody({ nav }: { nav: ProtoNav }) {
               <span className="np-row-hint">
                 {item.gb} ГБ · {count(item.seats, 'місце', 'місця', 'місць')}
               </span>
-              <Button
-                size="sm"
-                variant={current ? 'soft' : 'outline'}
-                disabled={current || tooSmall || !canManage(nav.space)}
-                onClick={() => {
-                  const before: PlanId = plan.id;
-                  const set = (id: PlanId) =>
-                    changeSpace(nav.spaceId, now => ({ ...now, plan: id }));
-                  set(item.id);
-                  say(`Тариф ${item.id}`, () => set(before));
-                }}
-              >
-                {current ? 'Зараз' : 'Обрати'}
-              </Button>
+              {(current || canManage(nav.space)) && (
+                <Button
+                  size="sm"
+                  variant={current ? 'soft' : 'outline'}
+                  disabled={current || tooSmall}
+                  onClick={() => {
+                    const before: PlanId = plan.id;
+                    const set = (id: PlanId) =>
+                      changeSpace(nav.spaceId, now => ({ ...now, plan: id }));
+                    set(item.id);
+                    say(`Тариф ${item.id}`, () => set(before));
+                  }}
+                >
+                  {current ? 'Зараз' : 'Обрати'}
+                </Button>
+              )}
             </li>
           );
         })}
