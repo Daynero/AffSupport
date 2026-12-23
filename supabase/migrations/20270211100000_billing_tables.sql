@@ -89,6 +89,8 @@ create table private.billing_invoices (
   basis text,
   -- Days of those terms nobody had paid for, dropped by this purchase; its refund returns them.
   lost_days integer not null default 0,
+  -- What the tariff was before anything was bought for it ('trial', 'manual'); null for a new one.
+  source_before text,
   amount_cents integer not null,
   -- The part held from the person's bonus account, and the row that holds it.
   bonus_cents integer not null default 0,

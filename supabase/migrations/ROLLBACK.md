@@ -6865,7 +6865,8 @@ Also re-creates `admin_void_tariff_payment` (refuses a provider's payment) and `
 (a paid subscription without a space opens one more), and adds the trigger `teams_bind_paid_pilot_space`:
 to go back, their bodies are in 20270201600000 and 20261229410000. `private.space_tariff_snapshot` and
 `admin_undo_space_tariff_event` now carry `extraStorageGb`: their bodies are in 20261207110000, and they
-go back before the column `extra_storage_gb` is dropped.
+go back before the column `extra_storage_gb` is dropped. `private.space_tariff_reference_lost` (body in 20261206141000) goes back before `private.billing_invoices` is dropped, and `transfer_ownership` calls
+`private.r2_space_ordinary_limit`: put `private.r2_space_limit` back in it before dropping that one.
 To stop new payments: `update private.billing_settings set enabled = false`. Money for invoices that
 exist is still processed; do not drop anything while an invoice is `open`, `processing` or `review`.
 To go back while no invoice exists: unschedule both jobs, drop the trigger and the new functions, re-run

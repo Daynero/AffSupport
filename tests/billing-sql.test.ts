@@ -1006,4 +1006,137 @@ describe('what the review found', () => {
       await count('private.ai_credit_bonuses where user_id = $1 and amount = 500', [user])
     ).toBe(1);
   });
+
+  // The second reading, 2026-12-23.
+  const codePlan = async (user: string, team: string | null, days: number) =>
+    harness.root(
+      `insert into public.space_tariffs (owner_email, owner_id, team_id, plan_code, ends_on, source, claimed_at, bound_at)
+       select email, id, $2, 'solo', private.kyiv_today() + $3::integer, 'trial', now(), now() from auth.users where id = $1`,
+      [user, team, days]
+    );
+
+  it('a refund stops the plan when the earlier code cannot hold its people', async () => {
+    const user = await person();
+    const team = await space(user);
+    await codePlan(user, team, 200);
+    const up = await buy(user, { team, plan: 'lead', cents: 3000 });
+    await event('paid', up.id, { cents: 3000 });
+    await members(team, 2);
+    await event('refunded', up.id);
+    expect(await tariffOf(team)).toMatchObject({ live: false });
+    expect(await invoiceRow(up.id)).toEqual({ status: 'refunded', attention: null });
+  });
+
+  it('a waiting plan is extended even when its space came before the money', async () => {
+    const user = await person();
+    const first = await buy(user, { team: null, plan: 'solo', cents: 2000 });
+    await event('paid', first.id, { cents: 2000 });
+    const again = await buy(user, { team: null, plan: 'solo', cents: 2000 });
+    await harness.root(`select public.service_create_r2_space_v2($1, 'Late', $2)`, [
+      user,
+      `space-key-${user}`
+    ]);
+    expect(await event('paid', again.id, { cents: 2000 })).toBe('paid');
+    expect(await count('public.space_tariffs where owner_id = $1', [user])).toBe(1);
+    const [row] = await harness.root<{ ok: boolean }>(
+      `select team_id is not null and ends_on > private.kyiv_today() + 55 as ok
+         from public.space_tariffs where owner_id = $1`,
+      [user]
+    );
+    expect(row).toEqual({ ok: true });
+  });
+
+  it('a plan lost with its space while another waits is shown to a person', async () => {
+    const { user, team, invoice } = await paidPlan('solo', 2000, 'r2');
+    const next = await buy(user, { team: null, plan: 'solo', cents: 2000 });
+    await event('paid', next.id, { cents: 2000 });
+    await harness.root('update public.space_tariffs set team_id = null where team_id = $1', [team]);
+    expect(await invoiceRow(invoice)).toEqual({ status: 'paid', attention: 'SPACE_DELETED' });
+    await settle(invoice);
+    expect((await invoiceRow(invoice)).attention).toBe('SPACE_DELETED');
+    expect(await event('refunded', invoice)).toBe('refunded');
+    expect(await invoiceRow(invoice)).toEqual({ status: 'refunded', attention: null });
+  });
+
+  it('the days of a code are a code’s again after the refund', async () => {
+    const user = await person();
+    const team = await space(user);
+    await codePlan(user, team, 100);
+    const more = await buy(user, { team, plan: 'solo', cents: 2000 });
+    const third = await buy(user, { team, plan: 'solo', cents: 2000 });
+    await event('paid', more.id, { cents: 2000 });
+    await event('paid', third.id, { cents: 2000 });
+    const source = async () =>
+      (
+        await harness.root<{ source: string }>(
+          'select source from public.space_tariffs where team_id = $1',
+          [team]
+        )
+      )[0]!.source;
+    await event('refunded', more.id);
+    expect(await source()).toBe('paid');
+    await event('refunded', third.id);
+    expect(await source()).toBe('trial');
+    expect(await tariffOf(team)).toMatchObject({ days: 100, live: true });
+  });
+
+  it('a pack kept through a won dispute still goes with a later refund', async () => {
+    const { user, team } = await paidPlan('lead', 3000);
+    const pack = await paidPack(user, team, 5, 0);
+    const leave = await members(team, 4);
+    await event('disputed', pack.id, { ago: 3 });
+    expect((await invoiceRow(pack.id)).attention).toBe('REFUND_SEATS_IN_USE');
+    expect(await event('restored', pack.id, { ago: 2 })).toBe('paid_after_refund');
+    await asAdmin('public.admin_close_billing_attention($1)', [pack.id]);
+    await leave();
+    expect(await event('refunded', pack.id)).toBe('refunded');
+    expect(await tariffOf(team)).toMatchObject({ extra_seats: 0, live: true });
+  });
+
+  it('a space handed over does not take the place of a paid one', async () => {
+    const user = await person();
+    await space(user, 'r2');
+    const limits = async () =>
+      (
+        await harness.root<{ made: number; handed: number }>(
+          `select private.r2_space_limit($1) as made, private.r2_space_ordinary_limit($1) as handed`,
+          [user]
+        )
+      )[0];
+    await harness.root(
+      `insert into public.space_tariffs (owner_email, owner_id, plan_code, ends_on, source, claimed_at)
+       select email, id, 'solo', private.kyiv_today() + 30, 'paid', now() from auth.users where id = $1`,
+      [user]
+    );
+    expect(await limits()).toEqual({ made: 2, handed: 1 });
+    const [body] = await harness.root<{ d: string }>(
+      `select pg_get_functiondef('public.transfer_ownership(uuid,uuid,text)'::regprocedure) as d`
+    );
+    expect(body!.d).toContain('r2_space_ordinary_limit(p_to_user)');
+  });
+
+  it('the friend’s share comes back with a won dispute', async () => {
+    const user = await person();
+    const friend = await person();
+    await harness.root(
+      `insert into public.referral_attributions (referred_id, referrer_id, code) values ($1, $2, 'friend')`,
+      [friend, user]
+    );
+    await harness.root('update public.referral_settings set accruals_enabled = true');
+    const team = await space(friend);
+    const { id } = await buy(friend, { team, plan: 'solo', cents: 2000 });
+    await event('paid', id, { cents: 2000 });
+    const share = async () =>
+      (
+        await harness.root<{ n: number }>(
+          'select amount_usd::float8 as n from public.referral_accruals where referrer_id = $1',
+          [user]
+        )
+      )[0]!.n;
+    const whole = await share();
+    await event('disputed', id, { cents: 1000, ago: 2 });
+    expect(await share()).toBeCloseTo(whole / 2, 2);
+    await event('restored', id, { ago: 1 });
+    expect(await share()).toBe(whole);
+  });
 });

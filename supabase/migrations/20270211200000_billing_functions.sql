@@ -631,6 +631,21 @@ as $$
     where i.id = p_invoice and r.status = 'done'), 0);
 $$;
 
+-- The friend's share follows the money that stayed: down with a partial return, up again when a
+-- dispute is won. A second payment that went back changes nothing, the invoice is still covered.
+create function private.billing_fit_accruals(p_invoice uuid, p_covered boolean)
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+  update public.referral_accruals as a
+     set amount_usd = round(case when p_covered then p.amount_usd
+                                 else least(p.amount_usd, b.kept_cents / 100.0) end * a.percent / 100, 2)
+    from public.tariff_payments as p join private.billing_payments as b on b.id = p.billing_payment_id
+   where b.invoice_id = p_invoice and a.payment_id = p.id and a.voided_at is null;
+$$;
+
 -- Gives what the invoice bought. Null when given, else the reason it was not.
 -- Called through `billing_attempt` only, with the person and the invoice locked.
 create function private.billing_fulfil(p_invoice uuid)
@@ -664,6 +679,11 @@ begin
 
   team := inv.team_id;
   if team is null and inv.kind = 'plan' then
+    -- Bought for the plan that waited; it may have its space by now.
+    select t.id, t.team_id into target, team from public.space_tariffs as t
+    where t.id = inv.tariff_id and t.owner_id = inv.user_id and t.revoked_at is null;
+  end if;
+  if team is null and target is null and inv.kind = 'plan' then
     -- Bought before there was a space (or the space is gone): the person's only space without a
     -- plan takes it, else it waits for the next space, as a code's plan does.
     select count(*), min(tm.id::text)::uuid into candidates, team
@@ -676,7 +696,7 @@ begin
   end if;
 
   if inv.kind = 'plan' then
-    target := private.billing_target_tariff(inv.user_id, team);
+    target := coalesce(target, private.billing_target_tariff(inv.user_id, team));
   else
     target := inv.tariff_id;
     select t.team_id into team from public.space_tariffs as t where t.id = target;
@@ -772,7 +792,11 @@ begin
        set tariff_id = tariff.id, team_id = tariff.team_id,
            period_from = counted.base, period_to = tariff.ends_on,
            basis = case when previous.id is null then 'none' else private.billing_basis(previous) end,
-           lost_days = counted.lost_days
+           lost_days = counted.lost_days,
+           source_before = case when previous.source <> 'paid' then previous.source else (
+             select o.source_before from private.billing_invoices as o
+             where o.tariff_id = previous.id and o.kind = 'plan' and o.given_at is not null
+             order by o.given_at desc limit 1) end
      where i.id = inv.id;
   end if;
   perform set_config('soty.billing', 'off', true);
@@ -860,6 +884,13 @@ begin
      where i.tariff_id = previous.id and i.kind = 'plan' and i.given_at is not null
        and i.id <> inv.id and i.period_from >= inv.period_to;
     returned := inv.lost_days - (today - private.kyiv_today(inv.given_at));
+    if returned > 0 and previous.team_id is not null and coalesce((
+         select p.base_seats + split_part(inv.basis, '|', 2)::integer from public.tariff_plans as p
+         where p.code = split_part(inv.basis, '|', 1)), 0) < private.team_seats_used(previous.team_id) then
+      -- More people than the earlier plan holds: it cannot come back, and the returned money must
+      -- not leave the dearer one running.
+      returned := 0;
+    end if;
     perform set_config('soty.billing', 'on', true);
     if dropped > 0 and previous.ends_on - dropped <= today and returned > 0 then
       -- Nothing else holds the plan, and this purchase had dropped days of a code or a gift: what
@@ -868,7 +899,7 @@ begin
          set plan_code = split_part(inv.basis, '|', 1),
              extra_seats = split_part(inv.basis, '|', 2)::integer,
              extra_storage_gb = split_part(inv.basis, '|', 3)::integer,
-             ends_on = today + returned, source = 'trial', updated_at = clock_timestamp()
+             ends_on = today + returned, source = coalesce(inv.source_before, 'trial'), updated_at = clock_timestamp()
        where t.id = previous.id
       returning * into tariff;
     else
@@ -876,6 +907,12 @@ begin
          set ends_on = t.ends_on - dropped,
              -- Nothing else holds the plan: it closes now, without the extra three days.
              revoked_at = case when dropped > 0 and t.ends_on - dropped <= today then now() end,
+             -- The days that stay were not bought: the plan is again what it was before.
+             source = case when exists (
+                 select 1 from private.billing_invoices as o
+                 where o.tariff_id = t.id and o.kind = 'plan' and o.id <> inv.id
+                   and o.given_at is not null and o.period_to > today)
+               then t.source else coalesce(inv.source_before, t.source) end,
              updated_at = clock_timestamp()
        where t.id = previous.id
       returning * into tariff;
@@ -970,20 +1007,19 @@ begin
     if received >= due then
       update private.billing_invoices as i
          set attention = case when received > due then 'PAID_TWICE'
-                              when foreign_money or i.attention = 'CURRENCY' then 'CURRENCY' end,
+                              when foreign_money then 'CURRENCY'
+                              -- Only a person closes these.
+                              when i.attention in ('CURRENCY', 'SPACE_DELETED') then i.attention end,
              updated_at = clock_timestamp()
        where i.id = inv.id;
+      perform private.billing_fit_accruals(inv.id, true);
       return case when received > due then 'paid_twice' when foreign_money then 'currency' else 'paid' end;
     end if;
     if received > 0 then
       -- Part of the money went back: a person decides, the plan stays.
       update private.billing_invoices as i
          set attention = 'PARTLY_REFUNDED', updated_at = clock_timestamp() where i.id = inv.id;
-      -- The friend's share is of the money that stayed.
-      update public.referral_accruals as a
-         set amount_usd = least(a.amount_usd, round(b.kept_cents * a.percent / 10000, 2))
-        from public.tariff_payments as p join private.billing_payments as b on b.id = p.billing_payment_id
-       where b.invoice_id = inv.id and a.payment_id = p.id and a.voided_at is null;
+      perform private.billing_fit_accruals(inv.id, false);
       return 'partly_refunded';
     end if;
     update private.billing_invoices as i
@@ -1328,8 +1364,8 @@ begin
   ) values (
     p_user, p_request, p_team, p_kind, terms.plan_code, terms.extra_seats, terms.storage_gb, terms.months,
     terms.cells, terms.basis,
-    -- A pack goes to this very plan, wherever it is by then: a plan that waited may have its space.
-    case when p_kind <> 'plan' then terms.tariff_id end,
+    -- It goes to this very plan, wherever it is by then: a plan that waited may have its space.
+    terms.tariff_id,
     terms.amount_cents, bonus, provider.code,
     now() + make_interval(mins => settings.invoice_minutes)
   ) returning * into inv;
@@ -1665,7 +1701,11 @@ begin
     raise exception 'WRONG_STATE' using errcode = 'P0001';
   end if;
   update private.billing_invoices as i
-     set attention = null, given_at = case when i.status = 'paid' then i.given_at end,
+     set attention = null,
+         -- Money that is here again (a dispute won) may still go back: then the plan goes with it.
+         given_at = case when i.status = 'paid' or exists (
+             select 1 from private.billing_payments as p where p.invoice_id = i.id and p.kept_cents > 0)
+           then i.given_at end,
          updated_at = clock_timestamp()
    where i.id = inv.id;
   perform private.billing_log(inv.id, 'attention_closed', inv.attention, actor);
@@ -1803,11 +1843,18 @@ end $cron$;
 -- The second space. A paid subscription that waits for its space lets its owner create exactly that
 -- one, whatever the ordinary limit; once it is bound the limit is the ordinary one again.
 
+-- The ordinary limit alone (the body of 20261229410000).
+create function private.r2_space_ordinary_limit(p_user uuid) returns integer
+language sql stable security definer set search_path = '' as $$
+  select coalesce((select p.max_spaces::integer from public.storage_r2_pilots p
+                   where p.user_id = p_user and p.removed_at is null), 1);
+$$;
+revoke all on function private.r2_space_ordinary_limit(uuid) from public, anon, authenticated;
+
 create or replace function private.r2_space_limit(p_user uuid) returns integer
 language sql stable security definer set search_path = '' as $$
   select greatest(
-    coalesce((select p.max_spaces::integer from public.storage_r2_pilots p
-              where p.user_id = p_user and p.removed_at is null), 1),
+    private.r2_space_ordinary_limit(p_user),
     case when exists (
       select 1 from public.space_tariffs t
       where t.owner_id = p_user and t.team_id is null and t.revoked_at is null
@@ -1816,6 +1863,57 @@ language sql stable security definer set search_path = '' as $$
                (select s.max_spaces from private.billing_settings s where s.id)) end);
 $$;
 revoke all on function private.r2_space_limit(uuid) from public, anon, authenticated;
+
+-- That one space is created, not received: a space handed over takes no waiting plan, so it would
+-- fill the paid place and run without a plan of its own.
+do $transfer$
+declare
+  d text := pg_get_functiondef('public.transfer_ownership(uuid,uuid,text)'::regprocedure);
+  found_at text := 'private.r2_space_limit(p_to_user)';
+begin
+  if array_length(string_to_array(d, found_at), 1) <> 2 then
+    raise exception 'transfer_ownership is not the body this migration knows';
+  end if;
+  execute replace(d, found_at, 'private.r2_space_ordinary_limit(p_to_user)');
+end $transfer$;
+
+-- 20261206141000, plus a word to a person: only one plan waits at a time, so a space deleted while
+-- another paid plan waits takes its own paid days with it.
+create or replace function private.space_tariff_reference_lost()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if old.owner_id is not null and new.owner_id is null and new.revoked_at is null then
+    new.revoked_at := private.tariff_now();
+    new.updated_at := clock_timestamp();
+    insert into public.space_tariff_events (tariff_id, team_id, kind, before, after)
+    values (new.id, new.team_id, 'owner_deleted',
+            jsonb_build_object('revokedAt', null), jsonb_build_object('revokedAt', new.revoked_at));
+  end if;
+  if old.team_id is not null and new.team_id is null and new.revoked_at is null
+     and exists (
+       select 1 from public.space_tariffs as other
+       where other.id <> new.id and other.team_id is null and other.revoked_at is null
+         and lower(other.owner_email::text) = lower(new.owner_email::text)
+     ) then
+    new.revoked_at := private.tariff_now();
+    new.updated_at := clock_timestamp();
+    with waiting as (
+      update private.billing_invoices as i
+         set attention = 'SPACE_DELETED', updated_at = clock_timestamp()
+       where i.tariff_id = new.id and i.kind = 'plan' and i.status = 'paid' and i.given_at is not null
+         and i.period_to > private.kyiv_today()
+      returning i.id
+    )
+    insert into private.billing_journal (invoice_id, kind, outcome)
+    select waiting.id, 'space_deleted', 'plan_stopped' from waiting;
+  end if;
+  return new;
+end;
+$$;
 
 -- A pilot's space is made without looking for a tariff; one they paid for still takes its space,
 -- or it would wait for ever and open one space after another. Everybody who signs up is such a
@@ -1840,9 +1938,7 @@ begin
      where t.id = waiting;
     insert into public.space_tariff_events (tariff_id, team_id, actor_id, kind, after)
     values (waiting, new.id, new.owner_id, 'bound', jsonb_build_object('teamId', new.id));
-    if private.r2_spaces_owned(new.owner_id) > coalesce((
-      select p.max_spaces from public.storage_r2_pilots as p
-      where p.user_id = new.owner_id and p.removed_at is null), 0) then
+    if private.r2_spaces_owned(new.owner_id) > private.r2_space_ordinary_limit(new.owner_id) then
       update public.teams as tm set storage_pilot = false where tm.id = new.id;
     end if;
   end if;
