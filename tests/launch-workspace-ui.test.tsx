@@ -1222,7 +1222,6 @@ it('keeps the current result when a restored historical material is unavailable'
 });
 
 it('does not drop unsaved settings on a second press elsewhere, and names both ways on', async () => {
-  vi.stubEnv('VITE_SIDE_PANEL', 'true');
   const { TeamApiError } = await import('../apps/web/src/api/team');
   const { navigateTo } = await import('../apps/web/src/lib/navigation');
   const { buildTeamRoute } = await import('../apps/web/src/team/routes');
@@ -1257,6 +1256,72 @@ it('does not drop unsaved settings on a second press elsewhere, and names both w
     await waitFor(() => expect(at()).toBe(there));
   } finally {
     vi.unstubAllEnvs();
+    window.history.replaceState({}, '', '/');
+  }
+});
+
+/** The launch at its own address, and where the page is now. */
+const atLaunch = async (launchId: string) => {
+  const { buildTeamRoute } = await import('../apps/web/src/team/routes');
+  window.history.replaceState(
+    {},
+    '',
+    buildTeamRoute({
+      spaceId: TEAM,
+      section: 'launches',
+      query: { ...query, launchId, launchTab: null }
+    })
+  );
+  return () => new URLSearchParams(window.location.search).has('launch');
+};
+
+it.each(['window', 'panel'])(
+  'closes a launch that could not be set up, and reads the setup again (%s)',
+  async place => {
+    if (place === 'panel') vi.stubEnv('VITE_SIDE_PANEL', 'true');
+    const { TeamApiError } = await import('../apps/web/src/api/team');
+    seams.edit = true;
+    seams.defaults.mockRejectedValue(new TeamApiError('BACKEND_UNREACHABLE', false));
+    const open = await atLaunch('new');
+    try {
+      render(<LaunchSpace teamId={TEAM} query={{ ...query, launchId: 'new' }} />);
+      const holder = await screen.findByRole(place === 'panel' ? 'complementary' : 'dialog');
+      const again = await within(holder).findByRole('button', { name: /try again|retry|repeat/i });
+      const reads = seams.defaults.mock.calls.length;
+      fireEvent.click(again);
+      await waitFor(() => expect(seams.defaults.mock.calls.length).toBe(reads + 1));
+      expect(
+        await within(holder).findByRole('button', { name: /try again|retry|repeat/i })
+      ).toBeTruthy();
+      expect(open()).toBe(true);
+      fireEvent.keyDown(holder, { key: 'Escape' });
+      await waitFor(() => expect(open()).toBe(false));
+    } finally {
+      vi.unstubAllEnvs();
+      window.history.replaceState({}, '', '/');
+    }
+  }
+);
+
+it('lets go of a launch whose copy got no answer', async () => {
+  const { TeamApiError } = await import('../apps/web/src/api/team');
+  seams.edit = true;
+  seams.detail.mockResolvedValue(detail('SYNTHETIC_COPY_URL'));
+  seams.copy.mockRejectedValue(new TeamApiError('BACKEND_UNREACHABLE', true));
+  const open = await atLaunch(LAUNCH);
+  try {
+    render(<LaunchSpace teamId={TEAM} query={query} />);
+    await screen.findByText('Age: 45');
+    await waitFor(() =>
+      expect(document.querySelector('.launch-detail-copy')).toHaveProperty('disabled', false)
+    );
+    fireEvent.click(document.querySelector('.launch-detail-copy')!);
+    await waitFor(() => expect(seams.copy).toHaveBeenCalledOnce());
+    await act(async () => {});
+    expect(open()).toBe(true);
+    clickLaunchClose();
+    await waitFor(() => expect(open()).toBe(false));
+  } finally {
     window.history.replaceState({}, '', '/');
   }
 });

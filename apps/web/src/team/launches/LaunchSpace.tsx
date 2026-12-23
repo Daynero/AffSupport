@@ -383,7 +383,8 @@ function LaunchSpaceContent({
     canDelete: can('delete'),
     canEdit: can('edit')
   });
-  const closeRequestRef = useRef<() => void>(() => {});
+  /** The open session's own way out, which saves first; none until there is a session to ask. */
+  const closeRequestRef = useRef<(() => void) | null>(null);
   scope.current.teamId = teamId;
   scope.current.actorId = actorId;
   scope.current.open = open;
@@ -425,6 +426,15 @@ function LaunchSpaceContent({
         return from.pathname === list.pathname && !from.searchParams.has(opened);
       }
     });
+  };
+  const closeLaunch = () => {
+    if (closeRequestRef.current) closeRequestRef.current();
+    else backToList('launch');
+  };
+  /** The accounts, dictionaries and defaults again: without them no launch can be drawn. */
+  const retrySetup = () => {
+    setError(null);
+    setSetupRetry(n => n + 1);
   };
   const notFound = useRef(onNotFound);
   notFound.current = onNotFound;
@@ -1051,12 +1061,13 @@ function LaunchSpaceContent({
        * the shape the session's own code-loading state has.
        */
       <div className="flex flex-col gap-3">
-        {error && !visibleDetail ? (
+        {error && (!ready || !visibleDetail) ? (
           <ErrorState
             title={t('launchesTitle')}
             message={error}
             retryLabel={t('retry')}
             onRetry={() => {
+              if (!ready) retrySetup();
               setError(null);
               setDetailRetry(n => n + 1);
             }}
@@ -1551,7 +1562,7 @@ function LaunchSpaceContent({
         <ErrorState
           className="team-inline-error"
           message={(error ?? listError)!}
-          onRetry={!ready ? () => setSetupRetry(n => n + 1) : undefined}
+          onRetry={!ready ? retrySetup : undefined}
           retryLabel={t('retry')}
         />
       )}
@@ -1567,11 +1578,7 @@ function LaunchSpaceContent({
                   id: open,
                   label: t('launchesTitle'),
                   title: openName || t(open === 'new' ? 'launchesNew' : 'launchesTitle'),
-                  // A launch still being read has nothing to save and is simply left.
-                  onClose: () =>
-                    open === 'new' || visibleDetail
-                      ? closeRequestRef.current()
-                      : backToList('launch'),
+                  onClose: closeLaunch,
                   content: launchBody(open)
                 }
               : null
@@ -1618,7 +1625,7 @@ function LaunchSpaceContent({
           key={fold.epoch}
           labelledBy="team-launch-dialog-title"
           size="xl"
-          onClose={() => open && closeRequestRef.current()}
+          onClose={() => open && closeLaunch()}
           // Folding away it shows what it last showed: the same element draws nothing anew.
           className={
             open
