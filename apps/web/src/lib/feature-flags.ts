@@ -148,8 +148,9 @@ const BEHAVIOUR_DEFAULTS: Record<BehaviourFlag, () => boolean> = {
   // 070 US3: the explorer's search is the toolbar field, its results take the list's place.
   explorerInlineSearch: () =>
     import.meta.env.DEV === true || import.meta.env.VITE_APP_ENVIRONMENT === 'beta',
-  // 098: the header's update button and its reminders. Off everywhere until the owner's word.
-  updateButton: () => false
+  // 098: the header's update button and its reminders. Off everywhere until the owner's word;
+  // a build that is to show it says so in its own environment, as the beta does.
+  updateButton: () => import.meta.env.VITE_UPDATE_BUTTON === 'on'
 };
 
 export function behaviourFlag(flag: BehaviourFlag): boolean {

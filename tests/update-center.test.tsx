@@ -7,6 +7,7 @@ import type { NativeUpdateSnapshot } from '../packages/shared/src/native-app-upd
 import { AgentContextOverride, type AgentContextValue } from '../apps/web/src/AgentContext';
 import { AgentLockProvider, useAgentLock } from '../apps/web/src/agent-lock/AgentLockProvider';
 import { translate } from '../apps/web/src/i18n';
+import { behaviourFlag } from '../apps/web/src/lib/feature-flags';
 import { UpdateButton, useUpdateSpeaksForLink } from '../apps/web/src/updates/UpdateButton';
 import { UpdateCenter } from '../apps/web/src/updates/UpdateCenter';
 import UpdateEngine, { REMINDER_LOOK_MS } from '../apps/web/src/updates/UpdateEngine';
@@ -171,6 +172,14 @@ describe('one voice about updates', () => {
     expect(await screen.findByText(t('releaseNoticeTitle', { version: '9.0.0' }))).toBeTruthy();
     expect(oldNotice()).not.toBeNull();
     expect(within(screen.getByRole('banner')).queryByRole('button')).toBeNull();
+  });
+
+  it('is off by itself, and on in a build that says so', () => {
+    localStorage.removeItem('soty.flag.updateButton');
+    expect(behaviourFlag('updateButton')).toBe(false);
+    vi.stubEnv('VITE_UPDATE_BUTTON', 'on');
+    expect(behaviourFlag('updateButton')).toBe(true);
+    vi.unstubAllEnvs();
   });
 
   it('draws the button and no notice while it is on', async () => {
