@@ -354,6 +354,17 @@ describe('the daily window', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
+  it('does not come back the same day after the person opened it and said «later»', async () => {
+    localStorage.removeItem('soty.update.shown.v1');
+    h.busy = true;
+    drawn(old());
+    await userEvent.click(await button(t('updateHintAvailable', { version: '9.0.0' })));
+    await userEvent.click(await screen.findByRole('button', { name: t('releaseNoticeLater') }));
+    await waitFor(() =>
+      expect(localStorage.getItem('soty.update.shown.v1')).toBe(localDay(Date.now()))
+    );
+  });
+
   it('leaves an app one release behind to the button alone', async () => {
     await mounted(app());
     await look();

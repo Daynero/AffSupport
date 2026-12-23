@@ -113,6 +113,12 @@ describe('the update button on any app (098)', () => {
     expect(mac('failed', { availableActions: ['prepare'] })).toMatchObject({ canRetry: true });
     expect(mac('unknown')).toMatchObject({ kind: 'failed', canRetry: false });
     expect(mac('recovering')).toMatchObject({ kind: 'failed', canRetry: false });
+    // Just begun, the Mac may still finish the replacement: no installer over it.
+    expect(
+      state({
+        native: { snapshot: snapshot('recovering'), recovery: false, offered: true, settling: true }
+      })
+    ).toMatchObject({ kind: 'installing', waiting: false });
   });
 
   it('offers the stable build after a rollback, except to a tester', () => {

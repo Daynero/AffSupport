@@ -122,7 +122,7 @@ export function useNativeAppUpdate(enabled: boolean, connected: boolean, buildId
         if (epoch === generation.current) {
           if (
             cause instanceof Error &&
-            /APP_UPDATE_(?:STALE_REVISION|CANDIDATE_CHANGED)/.test(cause.message)
+            /APP_UPDATE_(?:STALE_REVISION|CANDIDATE_CHANGED|BUSY)/.test(cause.message)
           )
             command.current = null;
           setError(true);

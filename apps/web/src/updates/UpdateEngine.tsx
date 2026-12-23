@@ -126,6 +126,15 @@ export default function UpdateEngine({ publish }: UpdateEngineProps) {
     return () => window.clearTimeout(timer);
   }, [answers]);
 
+  const recovering = snapshot?.stage === 'recovering' && !recovery;
+  const [unsettled, setUnsettled] = useState(false);
+  useEffect(() => {
+    setUnsettled(false);
+    if (!recovering) return;
+    const timer = window.setTimeout(() => setUnsettled(true), REPLACING_MS);
+    return () => window.clearTimeout(timer);
+  }, [recovering]);
+
   const [installer, setInstaller] = useState(readInstaller);
   useEffect(() => {
     // Downloaded in another tab: this one stops offering the same file.
@@ -149,7 +158,7 @@ export default function UpdateEngine({ publish }: UpdateEngineProps) {
     offeredVersion: offered,
     native:
       capabilities.includes('native-app-updates-v1') || recovery
-        ? { snapshot, recovery, offered: nativeOffered }
+        ? { snapshot, recovery, offered: nativeOffered, settling: recovering && !unsettled }
         : null,
     installerDownloaded,
     legacyInstalling:
@@ -207,6 +216,11 @@ export default function UpdateEngine({ publish }: UpdateEngineProps) {
     // Nothing to say any more: the window does not come back by itself when there is.
     if (!kind) setOpen(null);
   }, [kind]);
+  // Whoever opened the window has heard of the update today, whatever they answered.
+  const heard = open !== null && kind !== null && ANSWERED_BY_UPDATE.has(kind);
+  useEffect(() => {
+    if (heard) void claimReminder(localDay(Date.now()));
+  }, [heard]);
 
   const counted = useRef(new Set<string>());
   useEffect(() => {

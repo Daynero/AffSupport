@@ -63,6 +63,8 @@ export interface UpdateButtonInput {
     recovery: boolean;
     /** The signed channel carries a native build for this computer. */
     offered: boolean;
+    /** `recovering` has only begun: the Mac may still finish or undo the replacement itself. */
+    settling?: boolean;
   } | null;
   /** The installer of the offered build was already downloaded from this browser. */
   installerDownloaded: boolean;
@@ -109,6 +111,7 @@ const INSTALLING: ReadonlySet<NativeUpdateStage> = new Set<NativeUpdateStage>([
 function nativeState(
   snapshot: NativeUpdateSnapshot | null,
   recovery: boolean,
+  settling: boolean,
   offeredVersion: string | null
 ): UpdateButtonState | null {
   const version = snapshot?.candidate?.version ?? offeredVersion;
@@ -123,6 +126,9 @@ function nativeState(
   if (!snapshot) return null;
   // The new app answers and is only waiting to be seen: its version speaks from here on.
   if (snapshot.nativeSuccess) return null;
+  // An installer opened over a replacement still in flight would meet it halfway.
+  if (snapshot.stage === 'recovering' && settling)
+    return { kind: 'installing', version, waiting: false, canDefer: false };
   if (FAILED.has(snapshot.stage)) return failed;
   if (snapshot.stage === 'preparing') {
     const total = snapshot.totalBytes;
@@ -147,7 +153,9 @@ export function updateButtonState(input: UpdateButtonInput): UpdateButtonState |
 
   // An app that replaces itself is away for a moment. That is the update, not a fault: the
   // last snapshot keeps speaking until the app answers again.
-  const own = native && nativeState(native.snapshot, native.recovery, offeredVersion);
+  const own =
+    native &&
+    nativeState(native.snapshot, native.recovery, native.settling ?? false, offeredVersion);
   if (!ANSWERS.has(connection) || !installedVersion) {
     if (own?.kind === 'installing' && !own.waiting && input.awayMs < REPLACING_MS) return own;
     return input.lastSeen ? { kind: 'offline', version: input.lastSeen.version } : null;
