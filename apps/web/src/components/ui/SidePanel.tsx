@@ -46,7 +46,8 @@ export interface SidePanelProps {
   children: ReactNode;
 }
 
-const InsideSidePanel = createContext(false);
+// Marked pure: the inventory names this module, and a page without the panel does not load it.
+const InsideSidePanel = /* @__PURE__ */ createContext(false);
 
 /** Whether this is drawn in the side panel, whose frame and head it then does without. */
 export function useInsideSidePanel(): boolean {

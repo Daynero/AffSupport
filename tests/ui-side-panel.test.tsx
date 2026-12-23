@@ -4,10 +4,9 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   SIDE_PANEL_WIDTH,
-  SidePanel,
-  useInsideSidePanel,
   useSidePanelWidth
-} from '../apps/web/src/components/ui/index';
+} from '../apps/web/src/components/ui/useSidePanelWidth';
+import { SidePanel, useInsideSidePanel } from '../apps/web/src/components/ui/SidePanel';
 import { sidePanelBounds, sidePanelKey } from '../apps/web/src/components/ui/useSidePanelWidth';
 import { panelWidthForColumns, tileFit, tilesIn } from '../apps/web/src/lib/tile-fit';
 

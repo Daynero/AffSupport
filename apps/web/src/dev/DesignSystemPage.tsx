@@ -38,7 +38,6 @@ import {
   Select,
   SelectionBar,
   Separator,
-  SidePanel,
   Skeleton,
   Slider,
   Spinner,
@@ -57,8 +56,6 @@ import {
   Tooltip,
   Tree,
   User,
-  useInnerWidth,
-  useSidePanelWidth,
   UI_COLORS,
   UI_SIZES,
   UI_VARIANTS,
@@ -66,6 +63,8 @@ import {
   type UiSize,
   type UiVariant
 } from '../components/ui/index';
+import { SidePanel } from '../components/ui/SidePanel';
+import { useInnerWidth, useSidePanelWidth } from '../components/ui/useSidePanelWidth';
 import { useI18n } from '../i18n';
 import { ActivityWidget } from '../widget/ActivityWidget';
 import { widgetTranslator } from '../widget/widget-i18n';

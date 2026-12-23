@@ -5,7 +5,7 @@ import {
   useInnerWidth,
   useSidePanelWidth,
   type SidePanelSize
-} from '../../components/ui/index';
+} from '../../components/ui/useSidePanelWidth';
 import { useKeptEye } from '../../lib/kept-eye';
 import { SIDE_PANEL } from '../../lib/side-panel-flag';
 import { panelWidthForColumns, tileFit, tilesIn } from '../../lib/tile-fit';

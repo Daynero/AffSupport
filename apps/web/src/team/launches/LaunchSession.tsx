@@ -33,9 +33,9 @@ import {
   ConfirmDialog,
   IconButton,
   Switch,
-  Tabs,
-  useInsideSidePanel
+  Tabs
 } from '../../components/ui/index';
+import { useInsideSidePanel } from '../../components/ui/SidePanel';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useOptionalToasts } from '../../components/toast';
 import { previewCatalogName as previewCatalogNameFor } from './catalogNamePreview';

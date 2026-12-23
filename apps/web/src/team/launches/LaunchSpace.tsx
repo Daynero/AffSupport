@@ -91,6 +91,8 @@ import { useLaunchMarqueeSelection } from './useLaunchMarqueeSelection';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import { LaunchListFilter } from './LaunchListFilter';
 import { useLaunchFold } from './launchMorph';
+import { ListBesidePanel } from '../workspace/ListBesidePanel';
+import { SIDE_PANEL } from '../../lib/side-panel-flag';
 
 import { DeferredLaunchSession, preloadLaunchSession } from './DeferredLaunchSession';
 import { prefetchCatalogVideoR2Availability } from '../product-catalog/useCatalogVideoR2Availability';
@@ -135,6 +137,8 @@ const LIST_PAGE = 50;
 const DETAIL_WARM_MS = 8_000;
 /** How long the pointer rests on a card before its launch is read ahead. */
 const DETAIL_DWELL_MS = 110;
+/** The smallest card and the gap between cards (`--launch-card-min-width`, `.team-task-grid`). */
+const LAUNCH_TILE = { min: 280, gap: 12 };
 /** The batch block's code: read on entry to restore server-owned batches, and again to start one. */
 const loadBatch = () => import('./LaunchBatch.js');
 export function LaunchSpace({
@@ -1037,78 +1041,248 @@ function LaunchSpaceContent({
     !listError &&
     (!ready || !listLoaded || (Boolean(actorId) && (!batchesRead || !quickRead)));
   // The open launch itself; the window or the side panel is what it stands in.
-  const launchBody = () =>
+  const launchBody = (open: string) =>
     !ready || (open !== 'new' && !visibleDetail) ? (
-                    /*
-                     * The window answers the press at once (096): it stood unopened until the launch was
-                     * read, so a press looked dead for as long as the server took. Until then it holds
-                     * the shape the session's own code-loading state has.
-                     */
-                    <div className="flex flex-col gap-3">
-                      {error && !visibleDetail ? (
-                        <ErrorState
-                          title={t('launchesTitle')}
-                          message={error}
-                          retryLabel={t('retry')}
-                          onRetry={() => {
-                            setError(null);
-                            setDetailRetry(n => n + 1);
-                          }}
-                        />
-                      ) : (
-                        <LoadingState shape="row" count={6} label={t('launchesBusy')} />
-                      )}
-                    </div>
-                  ) : (
-                    <DeferredLaunchSession
-                      key={`${teamId}:${actorId ?? 'preview'}:${sessionIdentity.current.key}`}
-                      teamId={teamId}
-                      detail={open === 'new' ? null : visibleDetail}
-                      initialSeed={initialSeed}
-                      defaults={defaults}
-                      accounts={accounts}
-                      offers={offers}
-                      buyers={buyers}
-                      editable={can('edit')}
-                      manage={can('manage_metadata')}
-                      deletable={can('delete')}
-                      tab={
-                        query.launchTab ??
-                        (visibleDetail?.activeRevision || visibleDetail?.generation
-                          ? 'result'
-                          : 'settings')
-                      }
-                      revisionId={query.revisionId ?? null}
-                      onTab={(tab, replace) => route(open, tab, undefined, replace)}
-                      refusedCode={
-                        open === 'new'
-                          ? null
-                          : batchItemFor(open)?.admission === 'refused'
-                            ? (batchItemFor(open)?.errorCode ?? 'UNKNOWN')
-                            : null
-                      }
-                      onRevision={id => route(open, 'result', id)}
-                      historical={Boolean(query.revisionId)}
-                      onChange={changed}
-                      onClose={() => backToList('launch')}
-                      templateReadError={templateReadError}
-                      campaignTemplate={campaignTemplate}
-                      catalogTemplate={personalCatalogTemplate ?? catalogTemplate}
-                      onNameTemplate={() => setShowNameSettings('campaign')}
-                      closeRequestRef={closeRequestRef}
-                      onDictionaries={async () => {
-                        const d = await launchApi.dictionaries(teamId);
-                        if (
-                          !scope.current.mounted ||
-                          scope.current.teamId !== teamId ||
-                          scope.current.actorId !== actorId
-                        )
-                          return;
-                        setOffers(d.offers);
-                        setBuyers(d.buyers);
-                      }}
-                    />
-                  );
+      /*
+       * The window answers the press at once (096): it stood unopened until the launch was
+       * read, so a press looked dead for as long as the server took. Until then it holds
+       * the shape the session's own code-loading state has.
+       */
+      <div className="flex flex-col gap-3">
+        {error && !visibleDetail ? (
+          <ErrorState
+            title={t('launchesTitle')}
+            message={error}
+            retryLabel={t('retry')}
+            onRetry={() => {
+              setError(null);
+              setDetailRetry(n => n + 1);
+            }}
+          />
+        ) : (
+          <LoadingState shape="row" count={6} label={t('launchesBusy')} />
+        )}
+      </div>
+    ) : (
+      <DeferredLaunchSession
+        key={`${teamId}:${actorId ?? 'preview'}:${sessionIdentity.current.key}`}
+        teamId={teamId}
+        detail={open === 'new' ? null : visibleDetail}
+        initialSeed={initialSeed}
+        defaults={defaults}
+        accounts={accounts}
+        offers={offers}
+        buyers={buyers}
+        editable={can('edit')}
+        manage={can('manage_metadata')}
+        deletable={can('delete')}
+        tab={
+          query.launchTab ??
+          (visibleDetail?.activeRevision || visibleDetail?.generation ? 'result' : 'settings')
+        }
+        revisionId={query.revisionId ?? null}
+        onTab={(tab, replace) => route(open, tab, undefined, replace)}
+        refusedCode={
+          open === 'new'
+            ? null
+            : batchItemFor(open)?.admission === 'refused'
+              ? (batchItemFor(open)?.errorCode ?? 'UNKNOWN')
+              : null
+        }
+        onRevision={id => route(open, 'result', id)}
+        historical={Boolean(query.revisionId)}
+        onChange={changed}
+        onClose={() => backToList('launch')}
+        templateReadError={templateReadError}
+        campaignTemplate={campaignTemplate}
+        catalogTemplate={personalCatalogTemplate ?? catalogTemplate}
+        onNameTemplate={() => setShowNameSettings('campaign')}
+        closeRequestRef={closeRequestRef}
+        onDictionaries={async () => {
+          const d = await launchApi.dictionaries(teamId);
+          if (
+            !scope.current.mounted ||
+            scope.current.teamId !== teamId ||
+            scope.current.actorId !== actorId
+          )
+            return;
+          setOffers(d.offers);
+          setBuyers(d.buyers);
+        }}
+      />
+    );
+  const openRow = items.find(value => value.id === open);
+  const openName = openRow ? chipName(openRow) : '';
+  const board = (
+    <Reveal
+      busy={busy}
+      className="flex min-w-0 flex-col gap-4"
+      placeholder={
+        // The line over the cards is there from the start, so the cards land where these stand.
+        <div className="flex min-w-0 flex-col gap-4">
+          <div className="text-label text-ink-muted">{t('launchesBulkNewest')}</div>
+          <Skeleton
+            shape="tile"
+            count={8}
+            label={t('launchesBusy')}
+            className="team-task-grid launch-grid"
+          />
+        </div>
+      }
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 text-label text-ink-muted">
+        <span>{t('launchesBulkNewest')}</span>
+        {selection.canPaste && can('edit') && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={selection.busy}
+            onClick={() => void selection.paste()}
+          >
+            {t('launchesBulkPaste', { count: selection.pasteCount })}
+          </Button>
+        )}
+      </div>
+      {batchLoading && <LoadingState shape="block" count={1} label={t('launchesBusy')} />}
+      {actorId && BatchComponent && (
+        <BatchComponent
+          key={`${teamId}:${actorId}:${privateCacheActorEpoch()}`}
+          teamId={teamId}
+          actorId={actorId}
+          command={batch}
+          reconcileEpoch={batchPulse + revision}
+          enabled={can('edit')}
+          onBatches={setBatches}
+          onInitialRead={() => setBatchesRead(true)}
+          showSettled={!filtersActive}
+          onPendingChange={setBatchPending}
+          onSubmissionPendingChange={pending => {
+            setBatchSubmissionPending(pending);
+            batchRunning.current = pending;
+          }}
+          onSubmitted={key => {
+            setBatch(current => (current?.requestKey === key ? null : current));
+            batchRunning.current = false;
+          }}
+          onChange={refreshOrFail}
+          onOpen={id => route(id, 'result')}
+        />
+      )}
+      {actorId && !accountFilter && !offerFilter && (
+        <QuickCatalogList
+          teamId={teamId}
+          actorId={actorId}
+          dates={dates}
+          search={search}
+          epoch={quickListEpoch}
+          onOpen={key => openQuick(key)}
+          onCount={setQuickCount}
+          onRead={markQuickRead}
+        />
+      )}
+      <div
+        className="team-task-grid launch-grid"
+        ref={grid}
+        onPointerDown={event => {
+          const id = cardUnder(event.target);
+          if (id) warmDetail(id);
+        }}
+        onPointerOver={event => {
+          const id = cardUnder(event.target);
+          if (dwell.current !== null) window.clearTimeout(dwell.current);
+          dwell.current = id ? window.setTimeout(() => warmDetail(id), DETAIL_DWELL_MS) : null;
+        }}
+        onPointerLeave={() => {
+          if (dwell.current !== null) window.clearTimeout(dwell.current);
+          dwell.current = null;
+        }}
+      >
+        {items.map(value => (
+          <LaunchGridCard
+            key={value.id}
+            teamId={teamId}
+            value={value}
+            batchItem={batchItemFor(value.id)}
+            selected={selectedIds.has(value.id)}
+            recent={!modalShown && recentId === value.id}
+            actions={cardActions}
+            canEdit={can('edit')}
+            canDelete={can('delete')}
+            archiveBusy={archiveBusy}
+            deleteLocked={launchDeleteLocked(value.generationState)}
+            deleteNote={t('launchesArchiveLockedNote')}
+            taskTitle={tasks.get(value.id)?.title}
+          />
+        ))}
+      </div>
+      {archiveTarget && (
+        <Modal title={t('launchesArchive')} onClose={() => setArchiveTarget(null)}>
+          <div className="flex flex-col gap-3 p-4">
+            {archiveTarget.items.some(item => item.hasCatalog || item.hasRestitch) && (
+              <p>
+                {t(
+                  archiveTarget.items.some(item => item.hasRestitch)
+                    ? 'launchesRetentionVideo'
+                    : 'launchesRetention'
+                )}
+              </p>
+            )}
+            <Checkbox
+              label={t('launchesSuppress')}
+              checked={archiveSuppress}
+              onChange={setArchiveSuppress}
+              disabled={archiveBusy || archiveTarget.suppress !== undefined}
+            />
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" disabled={archiveBusy} onClick={() => setArchiveTarget(null)}>
+                {t('teamCancel')}
+              </Button>
+              <Button
+                variant="danger"
+                disabled={archiveBusy}
+                onClick={() => {
+                  executeArchive(archiveTarget, archiveSuppress);
+                }}
+              >
+                {t('launchesArchive')}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {/* Not under an error: "no launches yet" below "the server answered unexpectedly"
+            said the list was read and empty when it had not been read at all. */}
+      {ready && quickRead && !items.length && !listFailed && !quickCount && (
+        /* The empty pattern (070, T080): one sentence, and the way out of it as the action. */
+        <EmptyState
+          size="sm"
+          title={t(filtersActive ? 'launchesFilterEmpty' : 'launchesEmpty')}
+          action={
+            filtersActive && (
+              <Button
+                variant="ghost"
+                onClick={() =>
+                  changeFilters(() => {
+                    setSearch('');
+                    setAccountFilter('');
+                    setOfferFilter('');
+                    setDates({ kind: 'all' });
+                  })
+                }
+              >
+                {t('launchesFiltersClearAll')}
+              </Button>
+            )
+          }
+        />
+      )}
+      {cursor && (
+        <Button color="neutral" onClick={() => void readList(cursor).catch(fail)}>
+          {t('teamExplorerLoadMore')}
+        </Button>
+      )}
+    </Reveal>
+  );
   return (
     <section
       className="team-panel team-launch-space flex min-w-0 flex-col gap-4"
@@ -1365,178 +1539,34 @@ function LaunchSpaceContent({
           retryLabel={t('retry')}
         />
       )}
-      <Reveal
-        busy={busy}
-        className="flex min-w-0 flex-col gap-4"
-        placeholder={
-          // The line over the cards is there from the start, so the cards land where these stand.
-          <div className="flex min-w-0 flex-col gap-4">
-            <div className="text-label text-ink-muted">{t('launchesBulkNewest')}</div>
-            <Skeleton
-              shape="tile"
-              count={8}
-              label={t('launchesBusy')}
-              className="team-task-grid launch-grid"
-            />
-          </div>
-        }
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2 text-label text-ink-muted">
-          <span>{t('launchesBulkNewest')}</span>
-          {selection.canPaste && can('edit') && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={selection.busy}
-              onClick={() => void selection.paste()}
-            >
-              {t('launchesBulkPaste', { count: selection.pasteCount })}
-            </Button>
-          )}
-        </div>
-        {batchLoading && <LoadingState shape="block" count={1} label={t('launchesBusy')} />}
-        {actorId && BatchComponent && (
-          <BatchComponent
-            key={`${teamId}:${actorId}:${privateCacheActorEpoch()}`}
-            teamId={teamId}
-            actorId={actorId}
-            command={batch}
-            reconcileEpoch={batchPulse + revision}
-            enabled={can('edit')}
-            onBatches={setBatches}
-            onInitialRead={() => setBatchesRead(true)}
-            showSettled={!filtersActive}
-            onPendingChange={setBatchPending}
-            onSubmissionPendingChange={pending => {
-              setBatchSubmissionPending(pending);
-              batchRunning.current = pending;
-            }}
-            onSubmitted={key => {
-              setBatch(current => (current?.requestKey === key ? null : current));
-              batchRunning.current = false;
-            }}
-            onChange={refreshOrFail}
-            onOpen={id => route(id, 'result')}
-          />
-        )}
-        {actorId && !accountFilter && !offerFilter && (
-          <QuickCatalogList
-            teamId={teamId}
-            actorId={actorId}
-            dates={dates}
-            search={search}
-            epoch={quickListEpoch}
-            onOpen={key => openQuick(key)}
-            onCount={setQuickCount}
-            onRead={markQuickRead}
-          />
-        )}
-        <div
-          className="team-task-grid launch-grid"
-          ref={grid}
-          onPointerDown={event => {
-            const id = cardUnder(event.target);
-            if (id) warmDetail(id);
-          }}
-          onPointerOver={event => {
-            const id = cardUnder(event.target);
-            if (dwell.current !== null) window.clearTimeout(dwell.current);
-            dwell.current = id ? window.setTimeout(() => warmDetail(id), DETAIL_DWELL_MS) : null;
-          }}
-          onPointerLeave={() => {
-            if (dwell.current !== null) window.clearTimeout(dwell.current);
-            dwell.current = null;
-          }}
+      {import.meta.env.VITE_SIDE_PANEL ? (
+        <ListBesidePanel
+          section="launches"
+          item="data-launch-id"
+          tile={LAUNCH_TILE}
+          usual={480}
+          panel={
+            open
+              ? {
+                  id: open,
+                  label: t('launchesTitle'),
+                  title: openName || t(open === 'new' ? 'launchesNew' : 'launchesTitle'),
+                  // A launch still being read has nothing to save and is simply left.
+                  onClose: () =>
+                    open === 'new' || visibleDetail
+                      ? closeRequestRef.current()
+                      : backToList('launch'),
+                  content: launchBody(open)
+                }
+              : null
+          }
+          onStep={id => route(id)}
         >
-          {items.map(value => (
-            <LaunchGridCard
-              key={value.id}
-              teamId={teamId}
-              value={value}
-              batchItem={batchItemFor(value.id)}
-              selected={selectedIds.has(value.id)}
-              recent={!modalShown && recentId === value.id}
-              actions={cardActions}
-              canEdit={can('edit')}
-              canDelete={can('delete')}
-              archiveBusy={archiveBusy}
-              deleteLocked={launchDeleteLocked(value.generationState)}
-              deleteNote={t('launchesArchiveLockedNote')}
-              taskTitle={tasks.get(value.id)?.title}
-            />
-          ))}
-        </div>
-        {archiveTarget && (
-          <Modal title={t('launchesArchive')} onClose={() => setArchiveTarget(null)}>
-            <div className="flex flex-col gap-3 p-4">
-              {archiveTarget.items.some(item => item.hasCatalog || item.hasRestitch) && (
-                <p>
-                  {t(
-                    archiveTarget.items.some(item => item.hasRestitch)
-                      ? 'launchesRetentionVideo'
-                      : 'launchesRetention'
-                  )}
-                </p>
-              )}
-              <Checkbox
-                label={t('launchesSuppress')}
-                checked={archiveSuppress}
-                onChange={setArchiveSuppress}
-                disabled={archiveBusy || archiveTarget.suppress !== undefined}
-              />
-              <div className="flex justify-end gap-2">
-                <Button
-                  variant="ghost"
-                  disabled={archiveBusy}
-                  onClick={() => setArchiveTarget(null)}
-                >
-                  {t('teamCancel')}
-                </Button>
-                <Button
-                  variant="danger"
-                  disabled={archiveBusy}
-                  onClick={() => {
-                    executeArchive(archiveTarget, archiveSuppress);
-                  }}
-                >
-                  {t('launchesArchive')}
-                </Button>
-              </div>
-            </div>
-          </Modal>
-        )}
-        {/* Not under an error: "no launches yet" below "the server answered unexpectedly"
-            said the list was read and empty when it had not been read at all. */}
-        {ready && quickRead && !items.length && !listFailed && !quickCount && (
-          /* The empty pattern (070, T080): one sentence, and the way out of it as the action. */
-          <EmptyState
-            size="sm"
-            title={t(filtersActive ? 'launchesFilterEmpty' : 'launchesEmpty')}
-            action={
-              filtersActive && (
-                <Button
-                  variant="ghost"
-                  onClick={() =>
-                    changeFilters(() => {
-                      setSearch('');
-                      setAccountFilter('');
-                      setOfferFilter('');
-                      setDates({ kind: 'all' });
-                    })
-                  }
-                >
-                  {t('launchesFiltersClearAll')}
-                </Button>
-              )
-            }
-          />
-        )}
-        {cursor && (
-          <Button color="neutral" onClick={() => void readList(cursor).catch(fail)}>
-            {t('teamExplorerLoadMore')}
-          </Button>
-        )}
-      </Reveal>
+          {board}
+        </ListBesidePanel>
+      ) : (
+        board
+      )}
       {quickShown && actorId && (
         <DeferredQuickCatalogs
           key={
@@ -1593,7 +1623,7 @@ function LaunchSpaceContent({
                   <h2 id="team-launch-dialog-title" className="visually-hidden">
                     {t('launchesTitle')}
                   </h2>
-                  {launchBody()}
+                  {launchBody(open)}
                 </>
               ))
             : modalBody.current}

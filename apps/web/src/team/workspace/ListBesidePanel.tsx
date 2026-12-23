@@ -1,4 +1,5 @@
 import {
+  useLayoutEffect,
   useMemo,
   useRef,
   type CSSProperties,
@@ -6,7 +7,12 @@ import {
   type ReactNode
 } from 'react';
 import { useOptionalAuth } from '../../auth/AuthContext';
-import { SidePanel, SIDE_PANEL_WIDTH, useInnerWidth, useSidePanelWidth } from '../../components/ui/index';
+import { SidePanel } from '../../components/ui/SidePanel';
+import {
+  SIDE_PANEL_WIDTH,
+  useInnerWidth,
+  useSidePanelWidth
+} from '../../components/ui/useSidePanelWidth';
 import { useI18n } from '../../i18n';
 import { BeforeChange } from '../../lib/before-change';
 import { useKeptEye } from '../../lib/kept-eye';
@@ -117,6 +123,14 @@ export function ListBesidePanel({
     opener(next)?.focus({ preventScroll: true });
     onStep(next.getAttribute(item)!);
   };
+
+  // The open one is marked in the board. A card does not know about the panel, so the mark is put
+  // on its element; drawn again, the board is marked again.
+  useLayoutEffect(() => {
+    const node = beside && open ? find(open) : null;
+    node?.setAttribute('aria-current', 'true');
+    return () => node?.removeAttribute('aria-current');
+  });
 
   const style = useMemo(
     () => (tile ? ({ '--beside-tile': `${Math.floor(card * 100) / 100}px` } as CSSProperties) : {}),
