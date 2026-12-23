@@ -181,6 +181,7 @@ const FREE_ALLOWED: ReadonlySet<string> = new Set([
   'teamErrorDiskFull',
   'teamErrorDriveStorageFull',
   'teamRestitchScreenFetchFailed',
+  'teamSeatHelperNotAdmin',
   'teamStorageBodyQuota',
   'teamTaskAgentIsFree',
   'updateWindowNoSpace'
