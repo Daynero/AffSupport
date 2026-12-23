@@ -13,16 +13,26 @@ export interface Pose {
 const REST: Pose = { x: 0, opacity: 1 };
 const running = new WeakMap<HTMLElement, Animation>();
 
-/** The motion tokens, read where they are declared (styles/tokens.css). */
-export function slideTiming(): { duration: number; easing: string } {
-  const style = getComputedStyle(document.documentElement);
-  const raw = style.getPropertyValue('--motion-slow').trim();
+/** A number from the token layer (styles/tokens.css); a time comes in milliseconds. */
+export function motionToken(name: string): number {
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const amount = Number.parseFloat(raw);
-  const duration = raw.endsWith('ms') ? amount : amount * 1000;
-  return {
-    duration: Number.isFinite(duration) ? duration : 0,
-    easing: style.getPropertyValue('--ease-out-curve').trim() || 'ease-out'
-  };
+  if (!Number.isFinite(amount)) return 0;
+  // A build may shorten 300ms to .3s.
+  return /[\d.]s$/u.test(raw) ? amount * 1000 : amount;
+}
+
+function curve(name: string): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || 'ease-out';
+}
+
+export function slideTiming(): { duration: number; easing: string } {
+  return { duration: motionToken('--motion-slow'), easing: curve('--ease-out-curve') };
+}
+
+/** The panes and the marker above them are one move, so they take the same time. */
+export function tabTiming(): { duration: number; easing: string } {
+  return { duration: motionToken('--motion-tab'), easing: curve('--ease-tab') };
 }
 
 /** Where a pane stands this frame, or null when nothing is moving it. */
@@ -89,7 +99,7 @@ export function swipePanes(input: {
     play(to, { x: 0, opacity: 0 }, REST, { duration: REDUCED_FADE_MS, easing: 'linear' });
     return;
   }
-  const timing = slideTiming();
+  const timing = tabTiming();
   if (from) {
     from.style.top = `${frame.top}px`;
     from.style.left = `${frame.left}px`;

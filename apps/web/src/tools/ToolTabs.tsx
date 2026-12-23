@@ -3,7 +3,8 @@ import { useAgentStatus } from '../AgentContext';
 import { useI18n } from '../i18n';
 import { internalLink, navigateTo, prefersReducedMotion } from '../lib/navigation';
 import { toolTabs } from '../lib/tool-registry';
-import { slideTiming } from './pane-motion';
+import { tabTiming } from './pane-motion';
+import { moveMarker, type MarkerMove, type MarkerPose } from './tab-marker-motion';
 
 /**
  * The free tools side by side: one strip, one marker.
@@ -27,6 +28,8 @@ export function ToolTabs({ path }: { path: string }) {
   const names = tabs.map(tool => tool.path).join();
   const strip = useRef<HTMLElement>(null);
   const marker = useRef<HTMLSpanElement>(null);
+  const trail = useRef<HTMLSpanElement>(null);
+  const move = useRef<MarkerMove | null>(null);
   const placed = useRef<string | null>(null);
 
   useLayoutEffect(() => {
@@ -40,7 +43,15 @@ export function ToolTabs({ path }: { path: string }) {
       pill.style.width = `${current.offsetWidth}px`;
       return current;
     };
-    const before = pill.getBoundingClientRect();
+    const pose = (): MarkerPose => ({
+      mid: pill.offsetLeft + pill.offsetWidth / 2,
+      width: pill.offsetWidth,
+      height: pill.offsetHeight
+    });
+    // A press in the middle of a move carries on from where the marker is drawn.
+    const before = move.current?.pose() ?? pose();
+    move.current?.stop();
+    move.current = null;
     const moved = placed.current !== null && placed.current !== path;
     placed.current = path;
     const current = place();
@@ -49,24 +60,15 @@ export function ToolTabs({ path }: { path: string }) {
       const middle = current.offsetLeft - (nav.clientWidth - current.offsetWidth) / 2;
       nav.scrollTo({ left: middle, behavior: prefersReducedMotion() ? 'instant' : 'smooth' });
     }
-    if (moved && before.width > 0 && typeof pill.animate === 'function') {
-      for (const animation of pill.getAnimations()) animation.cancel();
-      const after = pill.getBoundingClientRect();
-      if (!prefersReducedMotion() && after.width > 0) {
-        const shift = before.left - after.left;
-        pill.animate(
-          [
-            { transform: `translateX(${shift}px) scaleX(${before.width / after.width})` },
-            { transform: 'none' }
-          ],
-          {
-            duration: slideTiming().duration,
-            easing:
-              getComputedStyle(document.documentElement).getPropertyValue('--ease-slide').trim() ||
-              'ease-out'
-          }
-        );
-      }
+    if (moved && current && trail.current && before.width > 0 && !prefersReducedMotion()) {
+      move.current = moveMarker({
+        marker: pill,
+        trail: trail.current,
+        from: before,
+        to: pose(),
+        limit: nav.scrollWidth,
+        duration: tabTiming().duration
+      });
     }
     if (typeof ResizeObserver === 'undefined') return;
     // Fonts arriving, the language or the window changing move the names; the marker follows.
@@ -91,6 +93,10 @@ export function ToolTabs({ path }: { path: string }) {
   return (
     <nav ref={strip} className="tool-tabs" aria-label={t('toolTabs')} onKeyDown={onKeyDown}>
       <span ref={marker} className="tool-tabs-marker" aria-hidden="true" />
+      <span ref={trail} className="tool-tabs-trail" aria-hidden="true" hidden>
+        <i />
+        <i />
+      </span>
       {tabs.map(tool => (
         <a
           key={tool.id}
