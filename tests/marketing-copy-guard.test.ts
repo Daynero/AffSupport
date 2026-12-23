@@ -113,7 +113,6 @@ const GOOGLE_ALLOWED: ReadonlySet<string> = new Set([
   'teamProcessSaveFailedFile',
   'teamRestitchPrepareNoDrive',
   'teamRestitchSourceDisconnected',
-  'teamRestitchSourcesExplain',
   'teamRestitchSourcesInvalid',
   'teamSpaceDetachedBody',
   'teamSpaceReauthTitle',

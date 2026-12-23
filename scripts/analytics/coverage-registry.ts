@@ -82,6 +82,7 @@ export interface CapabilitySignal {
     | 'transcript_translation'
     | `launch_assistant_${'send' | 'launch' | 'open'}`
     | 'launch_batch_loading'
+    | 'background_retry'
     | `background_setup_${'ownership' | 'enroll' | 'delegate' | 'confirm' | 'ready'}`
     | `meta_${'options' | 'link' | 'businesses' | 'connect' | 'disconnect' | 'create' | 'status'}`
     | 'members_list'
@@ -90,7 +91,7 @@ export interface CapabilitySignal {
     | 'member_permissions_save'
     | 'member_remove'
     | 'member_access_refresh'
-    | `catalog_manager_${'list' | 'filter' | 'profile' | 'bulk' | 'template' | 'run' | 'retry' | 'stop' | 'restitch_claim' | 'publication' | 'video_create' | 'replace_video' | 'content'}`
+    | `catalog_manager_${'list' | 'filter' | 'profile' | 'bulk' | 'template' | 'run' | 'retry' | 'stop' | 'restitch_claim' | 'publication' | 'video_create' | 'replace_video' | 'content' | 'search' | 'copy_link' | 'menu' | 'card' | 'history' | 'create'}`
     | `material_link_${'get_link' | 'share' | 'confirm' | 'readback' | 'clipboard'}`;
 }
 
@@ -218,6 +219,29 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
       'Missing or delayed browser signals leave enrollment or readiness unknown. Protected native status and recovery journal are fallback evidence; setup success does not prove media generation or visible result delivery.'
     ],
     note: 'Automatic authenticated setup reuses secure native enrollment, exact ticket replay and actor/session fences. inspect reconstructs each closed stage independently; a completed enrollment stage is not a completed setup. Only opaque flow IDs, closed stages/outcomes/error codes are collected, never tickets, paths, provider payloads or names.'
+  },
+
+  {
+    id: 'team.background_retry',
+    tool: 'team',
+    title: 'Retry background work on this computer',
+    stages: ['retry_requested', 'retry_status_read'],
+    stageEvents: {
+      retry_requested: ['operation_started'],
+      retry_status_read: ['operation_completed']
+    },
+    start: [{ event: 'operation_started', correlate: 'flow_id', flowStep: 'background_retry' }],
+    terminal: [
+      { event: 'operation_completed', correlate: 'flow_id', flowStep: 'background_retry' },
+      { event: 'operation_failed', correlate: 'flow_id', flowStep: 'background_retry' }
+    ],
+    platforms: BOTH,
+    producerStatus: 'emitted',
+    source: 'events',
+    unobservable: [
+      'A retry acceptance and status read do not prove work ran or video became visible. Missing browser or native journal records leave the outcome or server-limited action unknown. A legacy blocked status may omit its error code.'
+    ],
+    note: 'The native recovery_state journal correlates explicit retry_requested and retry_accepted by flow_id, request_id and delegation_id. Server rate waits/resumes name probe, claim or rotate in reason, retain RATE_LIMITED, and do not consume retry budget. A successful probe confirms admission only; reconcile request and catalog delivery separately. No credentials, paths or user content.'
   },
 
   {
@@ -613,7 +637,13 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
       'publication',
       'video_create',
       'replace_video',
-      'content'
+      'content',
+      'search',
+      'copy_link',
+      'menu',
+      'card',
+      'history',
+      'create'
     ] as const
   ).map(action => ({
     id: `team.catalog_manager_${action}`,
@@ -659,7 +689,22 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
         : []),
       ...(action === 'content'
         ? [
-            '«Change content» (091, wave 5) records the window opening (source_kind menu, selection or card; item_count is the catalogs), preview_ready once, and a cancel when it closes without a change. Each queue that ends, a change or its revert, is a flow of its own: item_count is the catalogs changed, file_count the skipped ones, save_requested and save_confirmed, or undo_requested and undo_confirmed (a revert from the history line is a flow of its own, with the same stages), and one conflict stage for each closed cause. A preview that failed records preview_failed. Links, names, find or replace text never enter telemetry. The server journal catalog_content_changes holds the authoritative outcome; a queue that ends after the page is closed has no UI completion.'
+            '«Change content» (091, wave 5) records the window opening (source_kind menu, selection or card; item_count is the catalogs), preview_ready once, and a cancel when it closes without a change. Each queue that ends, a change or its revert, is a flow of its own: item_count is the catalogs changed, file_count the skipped ones, save_requested and save_confirmed, or undo_requested and undo_confirmed (a revert from the history line is a flow of its own, with the same stages), and one conflict stage for each closed cause. A preview that failed records preview_failed. A price, a text or a find → replace change (wave 5b) is the same flow with setting_name contentPrice, contentText or contentFind on the queue flows and on a revert from the history line; the values (prices, percentages, find, replace, added text) never enter telemetry. Links, names, find or replace text never enter telemetry. The server journal catalog_content_changes holds the authoritative outcome; a queue that ends after the page is closed has no UI completion.'
+          ]
+        : []),
+      ...(action === 'list'
+        ? [
+            'source_kind says how the manager was asked for: header (the persistent button), address (a catalog= link) or other; duration_ms is the time to the first rendered list and item_count its catalogs.'
+          ]
+        : []),
+      ...(['filter', 'search', 'copy_link', 'menu', 'card', 'history'].includes(action)
+        ? [
+            'One press or settled choice, started and completed together; it counts use, not what followed. filter names the chip or sort (setting_name status_*, sort_*, createdAt); search records once per paused query its length band and visible count, never the text; copy_link records the surface (row, card, menu, video_catalogs, create) and whether the clipboard took it, never the address; menu records the item id; card and history record what opened them, history also the state word pressed. Links copied from the content window are not addresses and are not counted.'
+          ]
+        : []),
+      ...(action === 'create'
+        ? [
+            'The window that makes catalogs (quick catalogs, the main way since 1.8.5): started as it opens for a new batch, save_requested with item_count catalogs, setting_name the update toggles that are on joined by a colon (none when all are off), setting_value the schedule (off without one) and source_kind changed or remembered; then save_confirmed, or conflict with the closed cause and the form open again; cancelled when closed with nothing sent. The three settings are absent where the choice was not offered or not read. A send with no answer stays open: unknown, never cancelled. Whether the catalogs came out is launches.quick_catalogs; video_create is only the older single-catalog dialog. Links, names and creatives never enter telemetry.'
           ]
         : []),
       ...(action === 'replace_video'

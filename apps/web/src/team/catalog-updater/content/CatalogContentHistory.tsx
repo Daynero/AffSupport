@@ -7,8 +7,14 @@ import { useI18n } from '../../../i18n';
 import { privateCacheActor } from '../../private-cache-scope';
 import type { CatalogRowContext } from '../CatalogUpdaterRow';
 import { beginCatalogUiFlow } from '../analytics';
-import { CATALOG_CONTENT_SKIP_WORDS } from './catalogContentWords';
-import { undoOpen, useCatalogContentStore, type CatalogContentStore } from './catalogContentStore';
+import { CATALOG_CONTENT_DONE_WORDS, CATALOG_CONTENT_SKIP_WORDS } from './catalogContentWords';
+import {
+  catalogContentNote,
+  contentSetting,
+  undoOpen,
+  useCatalogContentStore,
+  type CatalogContentStore
+} from './catalogContentStore';
 import './catalog-content.css';
 
 /** A long value cut in the middle, where a link keeps its host at one end and its tail at the other. */
@@ -86,7 +92,11 @@ export function CatalogContentHistory({
     const expectedActorId = privateCacheActor();
     if (!expectedActorId || store.busy()) return;
     mark(receipt.changeId, 'working');
-    const flow = beginCatalogUiFlow('content', { count: 1, source: 'card' });
+    const flow = beginCatalogUiFlow('content', {
+      count: 1,
+      source: 'card',
+      ...contentSetting(receipt.kind)
+    });
     flow.stage('undo_requested');
     try {
       const answer = await client.undo({
@@ -118,7 +128,7 @@ export function CatalogContentHistory({
 
   const changes = (receipts ?? []).filter(
     receipt =>
-      receipt.kind === 'link' &&
+      receipt.kind !== 'undo' &&
       ['applied', 'output_pending', 'output_by_round', 'undone'].includes(receipt.state)
   );
   const previous = reinsert?.previousVideoOf?.(row) ?? null;
@@ -155,11 +165,13 @@ export function CatalogContentHistory({
                   : null;
         const canRevert =
           undoOpen(receipt) && receipt.state !== 'undone' && local !== 'changed_later';
-        const note = store.noteOf(receipt.changeId);
+        const note = receipt.action
+          ? catalogContentNote(receipt.action)
+          : store.noteOf(receipt.changeId);
         return (
           <li key={receipt.changeId}>
             <span className="catalog-content-name">
-              {t('catalogContentDoneLink')}
+              {receipt.kind !== 'undo' && t(CATALOG_CONTENT_DONE_WORDS[receipt.kind])}
               {receipt.createdAt ? ` · ${when(receipt.createdAt)}` : ''}
               {note && (
                 <span className="catalog-content-note" title={note}>

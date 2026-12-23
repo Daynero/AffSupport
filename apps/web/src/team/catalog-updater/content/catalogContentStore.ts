@@ -99,14 +99,39 @@ export interface CatalogContentStoreDeps {
 
 export interface CatalogContentSettled {
   kind: 'apply' | 'undo';
+  /** What was changed: the link, the price or the text (a revert says what it gave back). */
+  content: CatalogContentAction['kind'];
   changed: number;
   skipped: number;
   codes: string[];
 }
 
+/** The value of an action as one quiet line for the history (never sent to telemetry). */
+function noteOfValues(action: CatalogContentAction): string {
+  if (action.kind === 'price') {
+    const range = (r: { from: number; to: number }, unit: string) =>
+      r.from === r.to ? `${r.from}${unit}` : `${r.from}–${r.to}${unit}`;
+    const sale =
+      action.discount === 'keep'
+        ? ''
+        : action.discount === 'none'
+          ? ' · 0%'
+          : ` · −${range(action.discount, '%')}`;
+    return `$${range(action.price, '')}${sale}`;
+  }
+  if (action.kind === 'find') return `${action.find} → ${action.replace}`;
+  if (action.kind === 'text')
+    return action.op === 'find'
+      ? `${action.find} → ${action.replace}`
+      : action.op === 'prefix'
+        ? `${action.text}…`
+        : `…${action.text}`;
+  return '';
+}
+
 /** The value of an action as one line: the new link, or «was → became» for find and replace. */
-function noteOf(action: CatalogContentAction): string {
-  if (action.kind !== 'link') return '';
+export function catalogContentNote(action: CatalogContentAction): string {
+  if (action.kind !== 'link') return noteOfValues(action);
   return action.mode === 'replace' ? action.value : `${action.find} → ${action.replace}`;
 }
 
@@ -132,6 +157,7 @@ export const undoOpen = (item: { undoable: boolean; undoUntil: string | null }, 
 
 function skipOfReceipt(receipt: CatalogContentReceipt): CatalogContentSkip {
   if (receipt.reason && SKIPS.has(receipt.reason)) return receipt.reason;
+  if (receipt.code === 'NO_CHANGE') return 'nothing';
   return 'failed';
 }
 
@@ -216,7 +242,7 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
 
   async function applyOne(batch: CatalogContentBatch, item: CatalogContentItem, owner: number) {
     item.phase = 'applying';
-    notes.set(item.changeId, noteOf(batch.action));
+    notes.set(item.changeId, catalogContentNote(batch.action));
     touch();
     for (;;) {
       try {
@@ -358,6 +384,7 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
     );
     deps.onSettled?.({
       kind,
+      content: work?.action.kind ?? 'link',
       changed: items.filter(item => item.phase === (kind === 'apply' ? 'changed' : 'reverted'))
         .length,
       skipped: skipped.length,
@@ -461,8 +488,10 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
         // Each catalog is read again first: its old revision is the one that was refused.
         // A change whose answer was lost is not read again: the journal answers for its own key.
         const toRead = retried.filter(item => !item.uncertain);
-        for (let from = 0; from < toRead.length; from += CATALOG_CONTENT_PREVIEW_LIMITS.link) {
-          const chunk = toRead.slice(from, from + CATALOG_CONTENT_PREVIEW_LIMITS.link);
+        // One read takes as many catalogs as its kind may: a text has five where a link has fifty.
+        const size = CATALOG_CONTENT_PREVIEW_LIMITS[batch.action.kind];
+        for (let from = 0; from < toRead.length; from += size) {
+          const chunk = toRead.slice(from, from + size);
           let preview: CatalogContentPreview | null = null;
           try {
             preview = await repeating(
@@ -536,9 +565,22 @@ const known = new Set<string>(TEAM_ERROR_CODES);
 const closedCode = (code: string): CatalogUiFailure =>
   known.has(code) ? (code as TeamErrorCode) : 'CONFLICT';
 
+const CONTENT_SETTINGS = {
+  price: 'contentPrice',
+  text: 'contentText',
+  find: 'contentFind'
+} as const;
+/** The kind of a content change, as its flow names it: a link has none. */
+export const contentSetting = (kind: CatalogContentReceipt['kind']) =>
+  kind === 'link' || kind === 'undo' ? {} : { field: CONTENT_SETTINGS[kind] };
+
 /** The count of what a queue did, by the same flow as the rest of the manager; never a link or a name. */
 export function trackCatalogContentSettled(event: CatalogContentSettled) {
-  const flow = beginCatalogUiFlow('content', { count: event.changed, hiddenCount: event.skipped });
+  const flow = beginCatalogUiFlow('content', {
+    count: event.changed,
+    hiddenCount: event.skipped,
+    ...contentSetting(event.content)
+  });
   flow.stage(event.kind === 'apply' ? 'save_requested' : 'undo_requested');
   if (event.changed > 0) flow.stage(event.kind === 'apply' ? 'save_confirmed' : 'undo_confirmed');
   event.codes.forEach(code => flow.stage('conflict', closedCode(code)));

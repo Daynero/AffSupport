@@ -11,6 +11,14 @@ vi.mock('../apps/web/src/lib/holiday-gate', async importOriginal => ({
   useActiveHoliday: () => season.on
 }));
 
+// The referral surfaces are off in the product (no payments yet); each case picks its state.
+const referral = vi.hoisted(() => ({ on: true }));
+vi.mock('../apps/web/src/lib/referral-flag', () => ({
+  get REFERRAL_UI_ENABLED() {
+    return referral.on;
+  }
+}));
+
 vi.mock('../apps/web/src/auth/AuthContext.js', () => ({
   useAuth: () => ({
     user: { email: 'owner@example.test' },
@@ -42,6 +50,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  referral.on = true;
   vi.restoreAllMocks();
 });
 
@@ -78,6 +87,16 @@ describe('user menu', () => {
     const dialog = await screen.findByRole('dialog');
     expect(dialog.querySelectorAll('.referral-rules li')).toHaveLength(6);
     expect(dialog.textContent).toContain('15%');
+  });
+
+  it('has no «Bring a friend» row while the referral program is switched off', () => {
+    referral.on = false;
+    render(<UserMenu />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
+
+    expect(screen.queryByRole('menuitem', { name: /Bring a friend/ })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Spaces' })).toBeTruthy();
   });
 
   it('reopens Soty updates from the menu, even after an update was cancelled', () => {

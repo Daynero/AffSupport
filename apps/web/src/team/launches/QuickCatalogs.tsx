@@ -18,7 +18,8 @@ import {
   type CatalogVideoPublicationRequest,
   type LaunchCatalogConfig,
   type LaunchDraft,
-  type LaunchNameBlock
+  type LaunchNameBlock,
+  type TeamErrorCode
 } from '@video-compressor/shared';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { isR2Space } from '../../api/space-storage';
@@ -44,10 +45,11 @@ import {
 } from '../product-catalog/spaceCatalogVariants';
 import { launchPublicationTimePassed } from './launchPublicationTiming';
 import { launchAction } from './analytics';
+import { beginCatalogUiFlow, type CatalogUiFlow } from '../catalog-updater/analytics';
 import './quick-catalogs.css';
 import { LaunchRestitchDurationField } from './LaunchRestitchDurationField';
 import { quickCatalogCountKey, useI18n, type TranslationKey } from '../../i18n';
-import { teamErrorMessage, teamErrorMessageFor } from '../errors';
+import { teamErrorCodeOf, teamErrorMessage, teamErrorMessageFor } from '../errors';
 import { LaunchCreativePicker } from './LaunchCreativePicker';
 import { spaceRouteFor } from '../SpaceSettingsLink';
 import { catalogManagerRoute } from '../routes';
@@ -562,6 +564,43 @@ export function QuickCatalogs({
     }))
   });
   const active = useRef<string | null>(null);
+  // Opened → sent, or closed with nothing sent (091). A batch opened to be looked at is neither.
+  const createFlow = useRef<CatalogUiFlow | null>(null);
+  /** The batch sent and not answered: «Retry» sends the same key, so it is the same flow. */
+  const sentFlow = useRef<{ key: string; flow: CatalogUiFlow } | null>(null);
+  const windowClosed = useRef(false);
+  const openedForNew = useRef(attempt === null);
+  /** An empty form is on screen for the next batch. */
+  const countNewForm = () => {
+    createFlow.current?.cancel();
+    createFlow.current = beginCatalogUiFlow('create');
+  };
+  /** The server holds the batch, by the send's own answer or by a read that came first. */
+  const countConfirmed = (key: string, count: number) => {
+    if (sentFlow.current?.key !== key) return;
+    const { flow } = sentFlow.current;
+    sentFlow.current = null;
+    flow.stage('save_confirmed');
+    flow.complete(count);
+  };
+  /** Nothing was admitted: the flow goes on in the form, or ends with a window already left. */
+  const countRefused = (key: string, code: TeamErrorCode | 'UNKNOWN') => {
+    if (sentFlow.current?.key !== key) return;
+    const { flow } = sentFlow.current;
+    sentFlow.current = null;
+    flow.stage('conflict', code);
+    if (windowClosed.current || active.current !== key) flow.cancel();
+    else createFlow.current = flow;
+  };
+  useEffect(() => {
+    windowClosed.current = false;
+    if (openedForNew.current) countNewForm();
+    // Once sent the flow is the send's own: sent and unanswered is unknown, not cancelled.
+    return () => {
+      windowClosed.current = true;
+      createFlow.current?.cancel();
+    };
+  }, []);
   const inputs = useRef(new Map<string, HTMLInputElement>());
   const frozen = useRef<{ key: string; rows: Record<string, unknown>[] } | null>(null);
   const stuck = Boolean(attempt) && !receipt && missing && !frozen.current && !busy;
@@ -631,6 +670,7 @@ export function QuickCatalogs({
           if (result) {
             setReceipt(result);
             setError(undefined);
+            countConfirmed(attempt, result.rows.length);
           }
         }
       } catch (cause) {
@@ -737,6 +777,12 @@ export function QuickCatalogs({
     active.current = key;
     setBusy(true);
     setError(undefined);
+    if (sentFlow.current?.key !== key) {
+      const flow = createFlow.current ?? beginCatalogUiFlow('create');
+      createFlow.current = null;
+      sentFlow.current = { key, flow };
+      flow.sent(submitted.length, updateChoice.summary());
+    }
     try {
       localStorage.setItem(storageKey, key);
       setAttempt(key);
@@ -759,6 +805,7 @@ export function QuickCatalogs({
       if (currentAttempt.current === key) {
         setReceipt(current => (current?.attemptKey === key ? current : confirmed));
       }
+      countConfirmed(key, submitted.length);
       // Started from a task's file: the batch is that task's result, and the task is now in
       // progress (089). A link that fails costs the task a line, never the batch.
       if (seed?.taskId) {
@@ -769,6 +816,7 @@ export function QuickCatalogs({
           .catch(() => undefined);
       }
     } catch (cause) {
+      if (isFinalRefusal(cause)) countRefused(key, teamErrorCodeOf(cause) ?? 'UNKNOWN');
       if (active.current === key) {
         setError(cause);
         // Refused outright: nothing was admitted, so the rows go back to the form to be fixed
@@ -869,6 +917,7 @@ export function QuickCatalogs({
    */
   function startNew() {
     discardAttempt();
+    countNewForm();
     setRows([blank(productCount)]);
     setChecked(false);
     setVariationText(null);
@@ -1360,7 +1409,14 @@ export function QuickCatalogs({
                 color="warning"
                 live="status"
                 action={
-                  <Button size="sm" onClick={isR2Space(teamId) ? cancelAttempt : discardAttempt}>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      if (isR2Space(teamId)) cancelAttempt();
+                      else discardAttempt();
+                      countNewForm();
+                    }}
+                  >
                     {t('quickCatalogStartOver')}
                   </Button>
                 }

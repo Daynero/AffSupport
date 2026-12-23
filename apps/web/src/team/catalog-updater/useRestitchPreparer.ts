@@ -23,6 +23,7 @@ import {
   type BackgroundRecoveryStatus,
   type RecoverySetupObservation
 } from '../../api/recovery';
+import { healRefusedBackground, selfHealWait } from './backgroundSelfHeal';
 
 /**
  * This tab as a preparer of the catalog updater's spare copies (023).
@@ -43,6 +44,9 @@ const HEARTBEAT_MS = 25_000;
 const PROGRESS_POLL_MS = 5_000;
 const MAX_BACKOFF_MS = 5 * 60_000;
 const RETIRING_LOOK_MS = 60_000;
+const SELF_HEAL_LOOK_MS = 60_000;
+/** Refusals that an early repeat cannot change: looked at again at the longest pause. */
+const SLOW_LOOK_CODES = new Set(['AGENT_UPDATE_REQUIRED', 'PERMISSION_DENIED', 'AUTH_REQUIRED']);
 
 export interface RestitchPreparerClient {
   claimRestitchJob: (teamId: string) => Promise<RestitchClaim | null>;
@@ -195,7 +199,7 @@ export function useRestitchPreparer(input: {
    */
   onR2?: boolean;
   client?: RestitchPreparerClient;
-  /** Told once when the server says this page is too old to claim (030); claiming then stops. */
+  /** Told once when the server says this page is too old to claim (030). */
   onOutdated?: () => void;
   onAgentOutdated?: () => void;
   /** Current authorized workspace session; absence keeps the legacy read-only owner. */
@@ -303,6 +307,19 @@ export function useRestitchPreparer(input: {
           setBackgroundStatus(value);
           // Setting it up again cannot help: say «update Soty», enroll nothing.
           if (r2TooOld) throw new Error('AGENT_UPDATE_REQUIRED');
+          // An older Soty that reports «blocked» for a refused credential never asks by itself.
+          const refused =
+            !!automaticActor &&
+            actorBound &&
+            value.automaticSetup === 'blocked' &&
+            value.reason === 'needs_agent_setup' &&
+            // Too old for the server: a new credential would be refused the same way.
+            value.errorCode !== 'AGENT_UPDATE_REQUIRED';
+          if (refused && selfHealWait(teamId) === 0) {
+            // A repair that took announces the change, and this look is replaced by a new one.
+            await healRefusedBackground(teamId);
+            if (!isCurrent()) return;
+          }
           if (automaticActor && actorBound) {
             // Native ownership is the only executor in the automatic mode.
             // A disabled/unknown response must not open a browser claim race.
@@ -331,7 +348,9 @@ export function useRestitchPreparer(input: {
               refresh,
               value.automaticSetup === 'retiring' && document.visibilityState === 'visible'
                 ? RETIRING_LOOK_MS
-                : MAX_BACKOFF_MS
+                : refused
+                  ? Math.min(MAX_BACKOFF_MS, selfHealWait(teamId) || SELF_HEAL_LOOK_MS)
+                  : MAX_BACKOFF_MS
             );
         })
         .catch(error => {
@@ -339,16 +358,11 @@ export function useRestitchPreparer(input: {
             setNativeOwner(null);
             const code = errorCode(error);
             setSetupErrorCode(code);
-            if (
-              [
-                'AGENT_UPDATE_REQUIRED',
-                'PERMISSION_DENIED',
-                'ENTITLEMENT_BLOCKED',
-                'ENTITLEMENT_SIGNIN_REQUIRED',
-                'AUTH_REQUIRED'
-              ].includes(code)
-            )
+            // No refusal is final: an update, a sign-in or returned rights may come any time.
+            if (SLOW_LOOK_CODES.has(code) || code.startsWith('ENTITLEMENT_')) {
+              retry = window.setTimeout(refresh, MAX_BACKOFF_MS);
               return;
+            }
             // A transient loopback failure must not disable preparation until
             // the next focus/reconnect. Keep ownership unknown until a fresh read.
             failures += 1;
@@ -394,6 +408,8 @@ export function useRestitchPreparer(input: {
     /** Waiting for the next look with nothing in hand (not working, not backing off). */
     let idle = false;
     let lastClaimAt = 0;
+    let toldAgentOutdated = false;
+    let toldOutdated = false;
 
     const schedule = (delay: number, idleWait = false) => {
       if (stopped) return;
@@ -418,16 +434,19 @@ export function useRestitchPreparer(input: {
         claim = await clientRef.current.claimRestitchJob(teamId);
         failures = 0;
       } catch (error) {
-        // This page predates the space's settings (030): nothing it claims could be run, so it
-        // stops asking until it is reloaded, and says so once.
-        if (errorCode(error) === 'AGENT_UPDATE_REQUIRED') {
-          stopped = true;
-          agentOutdatedRef.current?.();
-          return;
-        }
-        if (errorCode(error) === 'RESTITCH_CLIENT_OUTDATED') {
-          stopped = true;
-          outdatedRef.current?.();
+        // An old app or a page that predates the space's settings (030) can run nothing it
+        // claims: said once, then asked again only at the longest pause.
+        const code = errorCode(error);
+        if (code === 'AGENT_UPDATE_REQUIRED' || code === 'RESTITCH_CLIENT_OUTDATED') {
+          if (code === 'AGENT_UPDATE_REQUIRED' && !toldAgentOutdated) {
+            toldAgentOutdated = true;
+            agentOutdatedRef.current?.();
+          }
+          if (code === 'RESTITCH_CLIENT_OUTDATED' && !toldOutdated) {
+            toldOutdated = true;
+            outdatedRef.current?.();
+          }
+          schedule(MAX_BACKOFF_MS);
           return;
         }
         failures += 1;

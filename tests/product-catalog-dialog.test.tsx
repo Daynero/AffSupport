@@ -1432,7 +1432,7 @@ describe('a creation still running behind the catalogs list (1.4.3)', () => {
         expect(await screen.findByText('Videos ready: 2 of 5')).toBeTruthy();
         expect(await screen.findByText(text)).toBeTruthy();
         if ('retry' in extra)
-          expect(screen.getByText(/Soty with background work has not answered/u)).toBeTruthy();
+          expect(screen.getByText(/Waiting for Soty to be opened on a computer/u)).toBeTruthy();
         else expect(screen.queryByText(/The next attempt/u)).toBeNull();
         expect(document.body.textContent ?? '').not.toMatch(/Google/u);
       } finally {
