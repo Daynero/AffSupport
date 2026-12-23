@@ -8,6 +8,7 @@ import { ToastProvider } from '../apps/web/src/components/toast';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { analytics } from '../apps/web/src/analytics/service';
 import { TaskEditor } from '../apps/web/src/team/tasks/TaskEditor';
+import { dropUnsentTaskEdit } from '../apps/web/src/team/tasks/unsentTaskEdits';
 
 /**
  * T079 — the editor saves itself (024, US3).
@@ -145,6 +146,8 @@ it('serializes a status choice behind an in-flight text save using the returned 
 
 afterEach(() => {
   cleanup();
+  // Words the server never took are held outside the editor, and would open in the next test.
+  dropUnsentTaskEdit(TASK_ID);
   vi.useRealTimers();
   vi.restoreAllMocks();
 });

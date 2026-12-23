@@ -1278,9 +1278,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       _, packaged in packaged
     }
     output.fileHandleForReading.readabilityHandler = { [weak self] handle in
-      guard let text = String(data: handle.availableData, encoding: .utf8), !text.isEmpty else {
+      let data = handle.availableData
+      if data.isEmpty {
+        // The agent is gone. Left in place, this is called without pause for as long as the
+        // process object lives, which the start-failure alert makes minutes or days.
+        handle.readabilityHandler = nil
         return
       }
+      guard let text = String(data: data, encoding: .utf8) else { return }
       DispatchQueue.main.async {
         self?.stderrText = String(((self?.stderrText ?? "") + text).suffix(12_000))
       }

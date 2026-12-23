@@ -519,6 +519,7 @@ export function TaskAttachmentTile({
     <article
       className={`team-task-attachment ${isDraft ? 'is-draft' : ''}`.trim()}
       data-availability={attachment.availability}
+      data-attached={attachment.materialId}
     >
       <div className="team-task-attachment-preview">
         {thumbnailUrl && (
