@@ -42,7 +42,7 @@ begin
   if not found then return; end if;
   column_name := c.name;
   begin
-    for k in select conname from pg_constraint where conrelid = v_rel and contype <> 'n'
+    for k in select conname from pg_constraint where conrelid = v_rel and contype not in ('n', 't')
       and not (contype = 'f' and confrelid = 'public.team_materials'::regclass) loop
       execute format('alter table %s drop constraint if exists %I cascade', v_rel, k.conname);
     end loop;
@@ -56,7 +56,7 @@ begin
       when 'uuid' then quote_literal(p_material) || '::uuid'
       when 'uuid[]' then format('array[%L]::uuid[]', p_material)
       when 'text[]' then format('array[%L]', 'a/' || coalesce(p_drive, p_material::text))
-      when 'text' then quote_literal('https://x.test/' || coalesce(p_drive, p_material::text) || '?v=1')
+      when 'text' then quote_literal('some:link:' || coalesce(p_drive, p_material::text)) -- an index reads the third part of a key
       else format('%L::%s', jsonb_build_object('a', jsonb_build_array(jsonb_build_object('link', 'https://x.test/"' || coalesce(p_drive, p_material::text) || '"/y')))::text, c.kind) end;
     -- Both bodies skip a row of these two whose own operation or result is empty.
     if p_table = 'team_operation_intents' and c.name <> 'operation_id' then v_extra := ', operation_id'; v_extra_value := ', gen_random_uuid()'; end if;
@@ -169,7 +169,7 @@ it('an operation still running on the file is a reference, a finished one is not
   ] as const) {
     await db.root('set session_replication_role = replica');
     await db.root(
-      "insert into public.team_operations(team_id,actor_id,kind,state,source_material_id,idempotency_key,request_nonce)select team_id,$2,'process',$3,id,$3,$3 from public.team_materials where id=$1",
+      "insert into public.team_operations(team_id,actor_id,kind,state,source_material_id,idempotency_key,request_nonce,finished_at)select team_id,$2,'process',$3::text,id,'reference-'||$3::text,'reference-'||$3::text,case when $3::text='succeeded' then now() end from public.team_materials where id=$1",
       [material, OWNER, state]
     );
     await db.root('set session_replication_role = origin');
