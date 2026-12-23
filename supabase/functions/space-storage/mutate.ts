@@ -140,13 +140,22 @@ export function parseMutateCommand(body: unknown): MutateCommand {
   return command;
 }
 
-export function parseTrashEmptyCommand(body: unknown): {
+export interface TrashEmptyCommand {
   teamId: string;
+  /** Null: the whole trash. */
   materialIds: string[] | null;
-} {
+  /** The catalogs the person was told would leave with the chosen rows. */
+  withCatalogs: string[];
+}
+
+export function parseTrashEmptyCommand(body: unknown): TrashEmptyCommand {
   if (!isRecord(body) || !isSpaceUuid(body.teamId)) return refuse('INVALID_INPUT');
+  const told = body.withCatalogs ?? [];
+  if (!Array.isArray(told) || told.length > SPACE_DELETION_CATALOGS || !told.every(isSpaceUuid))
+    return refuse('INVALID_INPUT');
+  const withCatalogs = [...new Set(told as string[])];
   if (body.materialIds === undefined || body.materialIds === null)
-    return { teamId: body.teamId, materialIds: null };
+    return { teamId: body.teamId, materialIds: null, withCatalogs };
   if (
     !Array.isArray(body.materialIds) ||
     body.materialIds.length < 1 ||
@@ -154,7 +163,11 @@ export function parseTrashEmptyCommand(body: unknown): {
     !body.materialIds.every(isSpaceUuid)
   )
     return refuse('INVALID_INPUT');
-  return { teamId: body.teamId, materialIds: [...new Set(body.materialIds as string[])] };
+  return {
+    teamId: body.teamId,
+    materialIds: [...new Set(body.materialIds as string[])],
+    withCatalogs
+  };
 }
 
 async function call(rpc: Rpc, name: string, args: Record<string, unknown>): Promise<unknown> {
@@ -250,7 +263,7 @@ export async function mutateMaterials(
 }
 
 export async function emptyTrash(
-  command: { teamId: string; materialIds: string[] | null },
+  command: TrashEmptyCommand,
   deps: MutateDeps
 ): Promise<SpaceTrashEmptied> {
   return journaled(deps, 'trash_empty', command.teamId, async () => {
@@ -263,7 +276,8 @@ export async function emptyTrash(
       await call(deps.rpc, 'service_empty_space_trash', {
         p_actor: deps.actorId,
         p_team: command.teamId,
-        p_ids: command.materialIds
+        p_ids: command.materialIds,
+        p_with_catalogs: command.withCatalogs
       })
     );
     if (!parsed.ok) return refuse('INVALID_RESPONSE');

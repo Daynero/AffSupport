@@ -3,34 +3,52 @@
 ## 20270221120000 — a canceled quick catalog waits in the trash
 
 Replaces `service_clean_canceled_quick_r2_catalogs` (it erases nothing now) and
-`private.quick_catalog_cleanup_due`, adds `public.cancel_quick_catalog_unfinished`,
-`private.require_quick_catalog_delete` with one `perform` line in `cancel_quick_catalog_row` and in
-`cancel_quick_catalog_attempt`, and the column `private.quick_catalog_rows.put_away_at`. Undo: re-run
-the first body from 20261226650000 and the second from 20270220110000, take the two `perform` lines
-out, then drop the two new functions and the column. After an undo the clean-up erases again, and at
-once, every catalog of a canceled row that somebody brought back from the trash: look for them first
-(`put_away_at is not null` and an active catalog).
+`private.quick_catalog_cleanup_due`; adds `public.cancel_quick_catalog_unfinished`,
+`private.quick_catalog_delete_refused`, `private.quick_catalogs_in_trash_are_away` with their lines in
+`cancel_quick_catalog_row` and `cancel_quick_catalog_attempt`, the column
+`private.quick_catalog_rows.put_away_at`, and `and r.put_away_at is null` in the view
+`private.meta_ready_catalogs`. Undo, in this order: re-run the first body from 20261226650000 and the
+second from 20270220110000; take the added lines out of the two cancels; take the condition out of
+the view (`create or replace view … with (security_invoker = true)`); drop the three new functions;
+drop the column. After an undo the clean-up erases again, and at once, every catalog of a canceled
+row that somebody brought back from the trash: look for them first (`put_away_at is not null` and an
+active catalog).
 
 ## 20270221110000 — a catalog waits seven days in the R2 trash with its video
 
-Replaces `service_purge_trashed_space_catalogs` (it erases nothing now) and
-`service_delete_space_materials_for_good` (it needs `withCatalogs` to erase a catalog nobody chose),
-patches one condition in `private.catalog_video_r2_release_removed` and
-`service_catalog_video_r2_retire_orphans`, adds one line to the `trash` and one to the `restore`
-branch of `service_mutate_space_materials`, and adds `private.space_trash_companions`,
-`private.space_restore_companions`, `private.space_trash_catalogs_along`,
-`public.space_deletion_effect`. No row changes when it is
-applied. Undo: re-run the bodies of the first four from 20261227220000, 20270101300000 and the
-newest migration before this one that defines them, take the two `perform` lines out of
-`service_mutate_space_materials`, then drop the four new functions. After an undo a catalog that
-lies in the trash loses its public videos within a minute and comes back without an address, so
-bring back what must live before undoing.
+Replaces whole `service_purge_trashed_space_catalogs` (it erases nothing now),
+`service_delete_space_materials_for_good` and `service_empty_space_trash(uuid, uuid, uuid[])` (both
+need `withCatalogs` to erase a catalog). Patches, one place each:
+`private.catalog_video_r2_release_removed` and `service_catalog_video_r2_retire_orphans` (the
+condition of a trashed catalog), `private.queue_orphan_cleanups`,
+`service_sweep_launch_creative_images`, `private.space_catalog_publication_claimable`; two places of
+`private.space_trash_delete_until`; three lines of `service_mutate_space_materials`. Adds
+`private.space_trash_companions`, `private.space_restore_companions`,
+`private.space_restore_transcripts_apart`, `private.space_trash_catalogs_along`,
+`private.retire_catalog_creative_images`, `service_empty_space_trash(uuid, uuid, uuid[], uuid[])`,
+`public.space_deletion_effect`, `public.space_trash_catalogs`. No row changes when it is applied.
+
+Undo:
+
+1. Bring back what must live: after an undo a catalog that lies in the trash loses its public videos
+   within a minute and comes back without an address.
+2. What lies in the trash under a video would be seen by nobody and erased by nothing. Give it rows
+   of its own:
+   `update public.team_materials c set folder_trash_root = null from public.team_materials r
+where c.folder_trash_root = r.id and r.kind = 'file' and c.connection_id is null and
+c.lifecycle = 'trashed';`
+3. Turn every patch round in the live body (`pg_get_functiondef` and `replace`), do not re-run an old
+   migration: in the first two functions `(m.lifecycle='trashed' and m.connection_id is not null)`
+   goes back to `m.lifecycle='trashed'`. Their files of 20261227220000 and 20270101300000 are older
+   than 20261231500000 and later patches, which a re-run would lose.
+4. Re-run the three whole bodies from the newest migration before this one that defines them.
+5. Drop the eight new functions.
 
 ## 20270221106000 — a twin confirms the shared video
 
 Patches four places in `service_catalog_video_r2_confirm_use` and one condition in
-`service_catalog_video_r2_resolve`. Undo: run the five replacements of the migration the other way
-round. No row changes when it is applied.
+`service_catalog_video_r2_resolve`, for R2 spaces only. Undo: run the five replacements of the
+migration the other way round. No row changes when it is applied.
 
 ## 20270221105000 — a trashed folder leaves empty
 

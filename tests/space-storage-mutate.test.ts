@@ -101,7 +101,18 @@ describe('commands', () => {
       { teamId: TEAM, action: 'create_folder', name: 'x', materialIds: [FILE] }
     ];
     for (const body of bad) expect(() => parseMutateCommand(body)).toThrow('INVALID_INPUT');
-    expect(parseTrashEmptyCommand({ teamId: TEAM })).toEqual({ teamId: TEAM, materialIds: null });
+    expect(parseTrashEmptyCommand({ teamId: TEAM })).toEqual({
+      teamId: TEAM,
+      materialIds: null,
+      withCatalogs: []
+    });
+    expect(
+      parseTrashEmptyCommand({ teamId: TEAM, materialIds: [FILE], withCatalogs: [ROOT, ROOT] })
+    ).toEqual({ teamId: TEAM, materialIds: [FILE], withCatalogs: [ROOT] });
+    for (const withCatalogs of ['x', ['x'], Array.from({ length: 1001 }, () => ROOT)])
+      expect(() =>
+        parseTrashEmptyCommand({ teamId: TEAM, materialIds: [FILE], withCatalogs })
+      ).toThrow('INVALID_INPUT');
     expect(() => parseTrashEmptyCommand({ teamId: TEAM, materialIds: [] })).toThrow(
       'INVALID_INPUT'
     );
@@ -180,9 +191,9 @@ describe('mutations', () => {
         deps(db.rpc)
       )
     ).rejects.toThrow('PERMISSION_DENIED');
-    await expect(emptyTrash({ teamId: TEAM, materialIds: null }, deps(db.rpc))).rejects.toThrow(
-      'PERMISSION_DENIED'
-    );
+    await expect(
+      emptyTrash({ teamId: TEAM, materialIds: null, withCatalogs: [] }, deps(db.rpc))
+    ).rejects.toThrow('PERMISSION_DENIED');
     expect(db.rpc.mock.calls.map(([name]) => name)).toEqual([
       'service_space_storage_context',
       'service_space_storage_context'
@@ -339,15 +350,24 @@ describe('emptying the trash', () => {
           contentRevision: '4',
           rootMaterialId: ROOT
         };
-      expect(args).toEqual({ p_actor: ACTOR, p_team: TEAM, p_ids: [FILE] });
-      return { deleted: 3, purgesQueued: 1, contentRevision: '6' };
+      expect(args).toEqual({
+        p_actor: ACTOR,
+        p_team: TEAM,
+        p_ids: [FILE],
+        p_with_catalogs: [ROOT]
+      });
+      return { deleted: 0, purgesQueued: 0, contentRevision: '6', untoldCatalogs: 1 };
     });
     expect(
       await emptyTrash(
-        parseTrashEmptyCommand({ teamId: TEAM, materialIds: [FILE, FILE] }),
+        parseTrashEmptyCommand({
+          teamId: TEAM,
+          materialIds: [FILE, FILE],
+          withCatalogs: [ROOT]
+        }),
         deps(rpc)
       )
-    ).toEqual({ deleted: 3, purgesQueued: 1, contentRevision: '6' });
+    ).toEqual({ deleted: 0, purgesQueued: 0, contentRevision: '6', untoldCatalogs: 1 });
     allowDelete = false;
   });
 });

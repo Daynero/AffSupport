@@ -966,6 +966,8 @@ export interface SpaceTrashEmptied {
   remaining?: number;
   /** Files that stay in the trash because something stands on them. */
   held?: number;
+  /** Catalogs the person was not told about would leave too: nothing was erased (20270221110000). */
+  untoldCatalogs: number;
 }
 
 export function parseSpaceTrashEmptied(value: unknown): SpaceParsed<SpaceTrashEmptied> {
@@ -975,7 +977,8 @@ export function parseSpaceTrashEmptied(value: unknown): SpaceParsed<SpaceTrashEm
     !count(value.purgesQueued) ||
     !decimal(value.contentRevision) ||
     (value.remaining !== undefined && !count(value.remaining)) ||
-    (value.held !== undefined && !count(value.held))
+    (value.held !== undefined && !count(value.held)) ||
+    (value.untoldCatalogs !== undefined && !count(value.untoldCatalogs))
   )
     return fail;
   return okValue({
@@ -983,7 +986,8 @@ export function parseSpaceTrashEmptied(value: unknown): SpaceParsed<SpaceTrashEm
     purgesQueued: value.purgesQueued,
     contentRevision: value.contentRevision as string,
     ...(value.remaining === undefined ? {} : { remaining: value.remaining }),
-    ...(value.held === undefined ? {} : { held: value.held })
+    ...(value.held === undefined ? {} : { held: value.held }),
+    untoldCatalogs: value.untoldCatalogs ?? 0
   });
 }
 

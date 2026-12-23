@@ -140,7 +140,7 @@ rollback to built;
 
 -- 5. The catalog and its video together ----------------------------------------------------------
 select is(pg_temp.act('trash',array[pg_temp.id('source'),pg_temp.id('cat')]),'ok','both in the trash');
-select is(pg_temp.empty(array[pg_temp.id('source')])->>'deleted','2','the catalog leaves first, then its video');
+select is(public.service_empty_space_trash(pg_temp.owner(),pg_temp.team(),array[pg_temp.id('source')],array[pg_temp.id('cat')])->>'deleted','2','the catalog leaves first, then its video');
 select is(pg_temp.life('source')||' '||pg_temp.life('cat'),'gone gone','both are gone');
 rollback to built;
 

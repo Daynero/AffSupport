@@ -40,10 +40,10 @@ select private.patch_body_0221106000('public.service_catalog_video_r2_confirm_us
   $a$values(v_catalog,(item->>'sourceMaterialId')::uuid,c.id,m.team_id)$a$);
 select private.patch_body_0221106000('public.service_catalog_video_r2_confirm_use(uuid,text,jsonb,uuid)'::regprocedure,
   $a$if not found or c.state not in ('ready','retiring') then$a$,
-  $a$if not found or c.state not in ('ready','retiring') or (c.state='retiring' and c.last_error is not null) then$a$);
+  $a$if not found or c.state not in ('ready','retiring') or (c.state='retiring' and c.last_error is not null and private.space_is_r2(m.team_id)) then$a$);
 select private.patch_body_0221106000('public.service_catalog_video_r2_resolve(uuid,uuid,text,bigint,text,text,uuid,uuid,boolean)'::regprocedure,
   $a$if c.state='retiring' and (c.lease_until is null or c.lease_until<=clock_timestamp()) then$a$,
-  $a$if c.state='retiring' and c.last_error is null and (c.lease_until is null or c.lease_until<=clock_timestamp()) then$a$);
+  $a$if c.state='retiring' and (c.last_error is null or not private.space_is_r2(c.team_id)) and (c.lease_until is null or c.lease_until<=clock_timestamp()) then$a$);
 
 drop function private.patch_body_0221106000(regprocedure, text, text);
 

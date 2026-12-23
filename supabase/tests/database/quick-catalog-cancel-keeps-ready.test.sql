@@ -1,5 +1,5 @@
 begin;
-select plan(36);
+select plan(49);
 
 -- 20270221120000: a canceled quick catalog waits in the trash for seven days, «Скасувати» leaves what
 -- is ready, and a catalog the person brought back is not taken again.
@@ -134,9 +134,26 @@ select is(pg_temp.clean(),2,'takes every catalog, the returned one too');
 select is(pg_temp.life('C1')||' '||pg_temp.life('C2')||' '||pg_temp.life('C3'),'trashed trashed active','to the trash');
 select is(pg_temp.act('restore',array[pg_temp.id('C2')]),'ok','one of them comes back');
 select is(pg_temp.clean()||' '||pg_temp.life('C2'),'0 active','and stays');
+create function pg_temp.ready() returns text language sql as $$
+  select coalesce(string_agg(right(name,1),' ' order by name),'-') from private.meta_ready_catalogs where team_id=pg_temp.team() $$;
+update public.team_product_catalogs set feed_written_at=now(), feed_bytes=1024 where team_id=pg_temp.team();
+select is(pg_temp.ready(),'2 3','and can be uploaded to Meta again');
 select pg_temp.age('C1',8);
 select public.service_expire_space_trash(200) is not null as ran \gset
 select is(pg_temp.life('C1')||' '||pg_temp.life('C2')||' '||pg_temp.public_video('V'),'gone active ready','after seven days the other is erased');
+rollback to built;
+
+-- 3a. A catalog that lay in the trash before its batch was deleted -------------------------------
+select is(pg_temp.act('trash',array[pg_temp.id('C1')]),'ok','one catalog is deleted by itself');
+select is((public.cancel_quick_catalog_attempt(pg_temp.team(),pg_temp.key(1),pg_temp.owner()))->>'canceled','true','then the batch');
+select is(pg_temp.act('restore',array[pg_temp.id('C1')]),'ok','the person brings that one back at once');
+select is(pg_temp.clean(),1,'the clean-up takes only the other');
+select is(pg_temp.life('C1')||' '||pg_temp.life('C2'),'active trashed','and leaves the one brought back');
+rollback to built;
+select is(pg_temp.act('trash',array[pg_temp.id('C1')]),'ok','the same with one row');
+select is(public.cancel_quick_catalog_row(pg_temp.team(),pg_temp.key(1),1,pg_temp.owner()) is not null,true,'canceled after its catalog was deleted');
+select is(pg_temp.act('restore',array[pg_temp.id('C1')]),'ok','brought back');
+select is(pg_temp.clean()||' '||pg_temp.life('C1'),'0 active','it stays');
 rollback to built;
 
 -- 4. Nothing ready -------------------------------------------------------------------------------
@@ -156,8 +173,12 @@ select set_config('request.jwt.claims', '{"sub":"0c5cd5b0-0000-4000-8000-0000000
 select is(private.can(pg_temp.team(),'upload')::text||' '||private.can(pg_temp.team(),'delete')::text,'true false','an editor makes catalogs and does not delete them');
 savepoint editor;
 select throws_ok($$select public.cancel_quick_catalog_row(pg_temp.team(),pg_temp.key(1),1,'0c5cd5b0-0000-4000-8000-000000000003')$$,'42501','PERMISSION_DENIED','a ready row is refused');
-select throws_ok($$select public.cancel_quick_catalog_attempt(pg_temp.team(),pg_temp.key(1),'0c5cd5b0-0000-4000-8000-000000000003')$$,'42501','PERMISSION_DENIED','a batch with ready catalogs is refused');
 select is(pg_temp.rows(1),'ready ready running pending failed','and nothing changed');
+select is((public.cancel_quick_catalog_attempt(pg_temp.team(),pg_temp.key(1),'0c5cd5b0-0000-4000-8000-000000000003'))->>'canceled','false','an older web cancels the batch: it stays');
+select is(pg_temp.rows(1)||' '||pg_temp.clean()::text,'ready ready running* canceled* failed 0','what is not made yet stops, what is ready lives');
+update private.quick_catalog_rows r set state='canceled' from private.quick_catalog_attempts a where a.id=r.attempt_id and a.attempt_key=pg_temp.key(1) and r.ordinal=3;
+select throws_ok($$select public.cancel_quick_catalog_attempt(pg_temp.team(),pg_temp.key(1),'0c5cd5b0-0000-4000-8000-000000000003')$$,'42501','PERMISSION_DENIED','with only ready catalogs left it is refused');
+rollback to editor;
 select is(public.cancel_quick_catalog_row(pg_temp.team(),pg_temp.key(1),4,'0c5cd5b0-0000-4000-8000-000000000003') is not null,true,'a row still waiting is canceled');
 select is((public.cancel_quick_catalog_unfinished(pg_temp.team(),pg_temp.key(1),'0c5cd5b0-0000-4000-8000-000000000003'))->>'canceled','false','«Скасувати» works for an editor');
 select is(pg_temp.rows(1)||' '||pg_temp.clean()::text,'ready ready running* canceled* failed 0','and leaves what is ready');
@@ -165,7 +186,11 @@ select is((public.cancel_quick_catalog_attempt(pg_temp.team(),pg_temp.key(2),'0c
 rollback to editor;
 update public.team_materials set lifecycle='trashed', trashed_at=now() where id in (pg_temp.id('C1'),pg_temp.id('C2'));
 select is((public.cancel_quick_catalog_attempt(pg_temp.team(),pg_temp.key(1),'0c5cd5b0-0000-4000-8000-000000000003'))->>'canceled','true','so does one whose catalogs are in the trash already');
-select is(has_function_privilege('authenticated','private.require_quick_catalog_delete(uuid,integer)','execute'),false,'the check is not callable from outside');
+select is(has_function_privilege('authenticated','private.quick_catalog_delete_refused(uuid,integer)','execute'),false,'the check is not callable from outside');
+rollback to editor;
+-- A Drive space keeps its old rule: a cancel there touches no ready catalog.
+create or replace function private.space_is_r2(p_team uuid) returns boolean language sql stable set search_path = '' as $$ select false $$;
+select is((public.cancel_quick_catalog_attempt(pg_temp.team(),pg_temp.key(1),'0c5cd5b0-0000-4000-8000-000000000003'))->>'canceled','true','in a Drive space an editor cancels the batch as before');
 
 select * from finish();
 rollback;
