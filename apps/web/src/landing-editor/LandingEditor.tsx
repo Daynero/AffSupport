@@ -1,4 +1,12 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode
+} from 'react';
 import type {
   LandingEditState,
   LandingHighlight,
@@ -14,7 +22,7 @@ import {
   editBlock,
   findMatches,
   landingChanged,
-  linkHref,
+  linkTarget,
   onPage,
   replaceEverywhere,
   resetLanding,
@@ -39,7 +47,7 @@ import { editorAttempt, reportSaveFailure } from './diagnostics';
 import { ExportDialog } from './ExportDialog';
 import type { FrameContent } from './frame';
 import { landingLanguages, useWords } from './language';
-import { linkTarget } from './links';
+import { historyKey } from './keys';
 import type { Review } from './matches';
 import { MeasureFrame } from './MeasureFrame';
 import { failureKey } from './messages';
@@ -75,6 +83,7 @@ export function LandingEditor({
   view,
   flow,
   connected,
+  update,
   onLeave,
   onReload
 }: {
@@ -82,6 +91,8 @@ export function LandingEditor({
   /** Ties every step of this visit together in diagnostics. */
   flow: string;
   connected: boolean;
+  /** Soty here has become too old for the editor: the way to a newer one. */
+  update?: ReactNode;
   onLeave: () => void;
   /** Reads the project again, as it is on the disk. */
   onReload: () => void;
@@ -97,15 +108,7 @@ export function LandingEditor({
 
   /** Where the local app serves the landing now; the stage follows once nothing is typed in it. */
   const [served, setServed] = useState(view.previewUrl);
-  const project = useProject(
-    view,
-    code => {
-      reportSaveFailure(code, flow);
-      // A conflict and a lost connection have a place of their own on the stage.
-      if (connected && code !== 'REVISION_CONFLICT') fail(code, 'landingEditorNotSaved');
-    },
-    setServed
-  );
+  const project = useProject(view, code => reportSaveFailure(code, flow), setServed);
   const { state, boxes, files, change, current, addBoxes, addFile, settle, undo, redo, flush } =
     project;
 
@@ -126,8 +129,16 @@ export function LandingEditor({
   const finishTyping = useCallback(async () => stage.current?.finish(), []);
   const pages = usePages(view.pages[0]?.path ?? '', finishTyping);
   const { page } = pages;
-  const [review, setReview] = useState<Review | null>(null);
+  /** Looked over one after another: a file may arrive while another list is open. */
+  const [reviews, setReviews] = useState<readonly (Review & { id: string })[]>([]);
+  const lookOver = useCallback(
+    (review: Review) => setReviews(all => [...all, { ...review, id: crypto.randomUUID() }]),
+    []
+  );
+  const [review] = reviews;
   const [resetting, setResetting] = useState(false);
+  const [reloading, setReloading] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -223,13 +234,11 @@ export function LandingEditor({
   steps.current = { takeBack, putBack };
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || isTyping(event.target)) return;
+      const key = historyKey(event);
+      if (!key || isTyping(event.target)) return;
       if (document.querySelector('[role="dialog"]')) return;
-      const key = event.key.toLowerCase();
-      const again = (key === 'z' && event.shiftKey) || (key === 'y' && event.ctrlKey);
-      if (!again && key !== 'z') return;
       event.preventDefault();
-      if (again) steps.current.putBack();
+      if (key === 'redo') steps.current.putBack();
       else steps.current.takeBack();
     };
     window.addEventListener('keydown', onKey);
@@ -290,9 +299,13 @@ export function LandingEditor({
         one => current().media[one.id]?.file !== saved.file
       );
       if (live.current && others.length)
-        setReview({
+        lookOver({
           title: t('landingEditorSameFiles', { count: others.length }),
-          rows: others.map(one => ({ id: one.id, page: one.page, count: 1 })),
+          rows: others.map(one => ({
+            id: one.id,
+            page: one.page,
+            replaced: Boolean(current().media[one.id]?.file)
+          })),
           apply: leaveOut => {
             const ids = others.map(one => one.id).filter(id => !leaveOut.has(id));
             // One step with the first of them.
@@ -338,15 +351,18 @@ export function LandingEditor({
     const { to } = linkTarget(current(), view.pages, link);
     if (to !== null) pages.open(to);
   };
-  /** Looks the places over with the person first, unless there is only one. */
+  /** Looks the places over with the person first, unless the only one is in front of them. */
   const replaceAll = (
     wanted: LandingReplace,
     apply: (leaveOut: ReadonlySet<string>) => void,
     only?: () => void
   ) => {
     const rows = findMatches(current(), view, wanted);
-    if (rows.length <= 1) return apply(new Set());
-    setReview({
+    const inSight = [null, language, sourceLanguage(current())];
+    if (!rows.length || (rows.length === 1 && rows[0]!.page === page)) {
+      if (rows.every(row => inSight.includes(row.language))) return apply(new Set());
+    }
+    lookOver({
       title: t('landingEditorReplaceAll'),
       rows,
       apply,
@@ -356,7 +372,7 @@ export function LandingEditor({
   const setAddress = (link: LandingLink, href: string | null) => {
     const here = () => change(before => changeLink(before, link, href));
     if (href === null) return here();
-    const wanted: LandingReplace = { kind: 'link', from: linkHref(current(), link), to: href };
+    const wanted: LandingReplace = { kind: 'link', link: link.id, to: href };
     replaceAll(
       wanted,
       leaveOut => change(before => replaceEverywhere(before, view, wanted, leaveOut)),
@@ -364,6 +380,7 @@ export function LandingEditor({
     );
   };
 
+  const notSaved = failureKey(project.failure ?? '', 'landingEditorNotSaved');
   // One text is the title at most: whatever else the page has, a script writes it.
   const empty = !media.length && blocks.filter(block => !block.attribute).length <= 1;
 
@@ -393,19 +410,40 @@ export function LandingEditor({
           className="landing-editor-alert"
           title={t('landingEditorConflict')}
           action={
-            <Button size="sm" onClick={onReload}>
+            <Button size="sm" onClick={() => setReloading(true)}>
               {t('landingEditorReload')}
             </Button>
           }
         />
+      ) : !connected ? (
+        <Alert
+          color="warning"
+          className="landing-editor-alert"
+          title={t(update ? 'toolRunsInSotyUpdate' : 'linkConnectSoty')}
+          action={update ?? <ReconnectAction surface="landing_optimizer" size="sm" />}
+        />
       ) : (
-        !connected && (
+        project.failure !== null && (
           <Alert
-            color="warning"
+            color="error"
+            live="alert"
             className="landing-editor-alert"
-            title={t('linkConnectSoty')}
-            action={<ReconnectAction surface="landing_optimizer" size="sm" />}
-          />
+            title={t('landingEditorNotSaved')}
+            action={
+              <Button
+                size="sm"
+                loading={retrying}
+                onClick={() => {
+                  setRetrying(true);
+                  void flush().finally(() => live.current && setRetrying(false));
+                }}
+              >
+                {t('retry')}
+              </Button>
+            }
+          >
+            {notSaved !== 'landingEditorNotSaved' && t(notSaved)}
+          </Alert>
         )
       )}
       {empty && (
@@ -430,6 +468,7 @@ export function LandingEditor({
           {view.pages.length > 1 && (
             <PagePath
               site={view}
+              state={state}
               page={page}
               onOpen={path => pages.open(path)}
               onBack={pages.back}
@@ -520,6 +559,7 @@ export function LandingEditor({
         onClose={() => setExportOpen(false)}
         name={view.name}
         languages={languages}
+        blocks={view.blocks}
         media={view.media}
         exporting={exporting}
         state={state}
@@ -528,8 +568,26 @@ export function LandingEditor({
         }
       />
       {review && (
-        <ReviewDialog review={review} pages={view.pages} onClose={() => setReview(null)} />
+        <ReviewDialog
+          key={review.id}
+          review={review}
+          pages={view.pages}
+          onClose={() => setReviews(all => all.filter(one => one !== review))}
+        />
       )}
+      <ConfirmDialog
+        open={reloading}
+        title={t('landingEditorReloadTitle')}
+        body={t('landingEditorLeaveBody')}
+        confirmLabel={t('landingEditorReload')}
+        cancelLabel={t('cancel')}
+        initialFocus="cancel"
+        onCancel={() => setReloading(false)}
+        onConfirm={() => {
+          setReloading(false);
+          onReload();
+        }}
+      />
       <ConfirmDialog
         open={resetting}
         title={t('landingEditorResetAllTitle')}

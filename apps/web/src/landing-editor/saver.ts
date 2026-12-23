@@ -62,9 +62,9 @@ export class LandingSaver {
     private readonly calls: SaverCalls
   ) {}
 
-  /** Something would be lost by leaving now. After a conflict nothing here can be saved anyway. */
+  /** Something would be lost by leaving now; after a conflict, what was made here since. */
   get dirty(): boolean {
-    return this.status === 'saving' || this.status === 'failed';
+    return this.status !== 'saved';
   }
 
   change(next: Change): void {

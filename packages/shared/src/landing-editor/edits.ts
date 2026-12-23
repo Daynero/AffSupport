@@ -163,9 +163,11 @@ const asRead = (template: string) =>
 export function editBlock(
   state: LandingEditState,
   block: LandingBlock,
-  language: string,
+  into: string,
   typed: string
 ): LandingEditState {
+  // The landing's language was found while the person was typing.
+  const language = into === LANDING_UNKNOWN_LANGUAGE ? sourceLanguage(state) : into;
   const before = blockTemplate(state, block, language);
   // Clicked and left as it was: the tokens keep the case each stands in.
   const shown = fillTokens(

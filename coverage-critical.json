@@ -1,6 +1,17 @@
 {
   "note": "Derived, not typed. tests/run-state-coverage.test.ts walks the import graph from the run-state entry points and fails if a module it reaches is missing here. Floors are absolute: checked before, and independently of, the global ratchet, so a rising average can never excuse an uncovered state module.",
   "modules": {
+    "packages/shared/src/landing-editor/ask.ts": 50,
+    "packages/shared/src/landing-editor/edits.ts": 50,
+    "packages/shared/src/landing-editor/history.ts": 50,
+    "packages/shared/src/landing-editor/index.ts": 50,
+    "packages/shared/src/landing-editor/own.ts": 50,
+    "packages/shared/src/landing-editor/project.ts": 50,
+    "packages/shared/src/landing-editor/site.ts": 50,
+    "packages/shared/src/landing-editor/size.ts": 50,
+    "packages/shared/src/landing-editor/template.ts": 50,
+    "packages/shared/src/landing-editor/types.ts": 50,
+    "packages/shared/src/landing-editor/view.ts": 50,
     "packages/shared/src/team/catalog-content-change.ts": 79,
     "apps/agent/src/team-bridge/tail-copy.ts": 82,
     "packages/shared/src/reinsert-ask.ts": 99,

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { LandingPage } from '@video-compressor/shared';
 import { Button, Checkbox, Modal } from '../components/ui/index';
 import { useI18n } from '../i18n';
+import { useWords } from './language';
 import { excerpt, type Review, type ReviewRow } from './matches';
 
 /** So many are drawn at first; the rest, ticked too, at a press. */
@@ -17,9 +18,11 @@ export function ReviewDialog({
   pages: readonly LandingPage[];
   onClose: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, languageName } = useWords();
   const { rows } = review;
-  const [without, setWithout] = useState<ReadonlySet<string>>(() => new Set());
+  const [without, setWithout] = useState<ReadonlySet<string>>(
+    () => new Set(rows.filter(row => row.replaced).map(row => row.id))
+  );
   const [most, setMost] = useState(FIRST);
   const groups = useMemo(() => {
     const titles = new Map(pages.map(({ path, title }) => [path, title]));
@@ -32,9 +35,9 @@ export function ReviewDialog({
     return [...byPage].map(([page, own]) => ({ page, title: titles.get(page) ?? page, rows: own }));
   }, [rows, pages]);
   const drawn = useMemo(() => new Set(rows.slice(0, most).map(row => row.id)), [rows, most]);
-  const count = (some: readonly ReviewRow[]) =>
-    some.reduce((sum, row) => sum + (without.has(row.id) ? 0 : row.count), 0);
+  const count = (some: readonly ReviewRow[]) => some.filter(row => !without.has(row.id)).length;
   const chosen = count(rows);
+  const several = new Set(rows.map(row => row.language)).size > 1;
   const tick = (some: readonly ReviewRow[], checked: boolean) =>
     setWithout(before => {
       const next = new Set(before);
@@ -103,7 +106,17 @@ export function ReviewDialog({
                       size="sm"
                       checked={!without.has(row.id)}
                       onChange={checked => tick([row], checked)}
-                      label={<Match row={row} />}
+                      label={
+                        <>
+                          <Match row={row} />
+                          {several && row.language && (
+                            <small className="landing-editor-note">
+                              {' '}
+                              {languageName(row.language)}
+                            </small>
+                          )}
+                        </>
+                      }
                     />
                   </li>
                 ))}
@@ -123,7 +136,8 @@ export function ReviewDialog({
 
 function Match({ row }: { row: ReviewRow }) {
   const { t } = useI18n();
-  if (row.before === undefined || row.after === undefined) return t('landingEditorSameFile');
+  if (row.before === undefined || row.after === undefined)
+    return t(row.replaced ? 'landingEditorAnotherFile' : 'landingEditorSameFile');
   const { lead, was, now, tail } = excerpt(row.before, row.after);
   return (
     <span className="landing-editor-match">

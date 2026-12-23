@@ -205,7 +205,7 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
-  background: color-mix(in oklab, var(--color-bg) 92%, black);
+  background: color-mix(in oklab, var(--color-bg) 92%, var(--color-black));
   outline: none;
 }
 
@@ -349,6 +349,12 @@
   padding-inline: var(--space-2);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* What the typed address turns into, under its field. */
+.landing-editor-link .landing-editor-becomes {
+  width: auto;
+  overflow-wrap: anywhere;
 }
 
 /* Matches ------------------------------------------------------------------ */

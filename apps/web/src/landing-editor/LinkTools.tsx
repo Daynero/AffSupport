@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowRight, Check, Pencil, Undo2 } from 'lucide-react';
-import { landingHref, type LandingLink } from '@video-compressor/shared';
+import { landingAddress, type LandingLink, type LandingSite } from '@video-compressor/shared';
 import { ICON_STROKE } from '../components/icons';
 import { Badge, Button, IconButton, Input } from '../components/ui/index';
 import { useI18n } from '../i18n';
@@ -39,6 +39,7 @@ export interface ShownLink {
 
 /** Where a link leads, and its address (097). A click on the link itself edits its words. */
 export function LinkTools({
+  site,
   shown,
   rect,
   stage,
@@ -46,6 +47,7 @@ export function LinkTools({
   onOpen,
   onAddress
 }: {
+  site: LandingSite;
   shown: ShownLink;
   rect: ScreenRect;
   stage: { width: number; height: number };
@@ -65,7 +67,18 @@ export function LinkTools({
   }, [held, onHeld]);
   useEffect(() => () => onHeld(false), [onHeld]);
 
-  const good = typed === null ? null : landingHref(typed);
+  const address = typed === null ? null : landingAddress(site, link.page, typed);
+  const good = address?.href ?? null;
+  const bad =
+    address?.refused === 'outside' ? 'landingEditorOutsideAddress' : 'landingEditorBadAddress';
+  // Said before it is written: the scheme was put in for the person.
+  const note = !address
+    ? null
+    : address.href === undefined
+      ? t(bad)
+      : address.href !== typed?.trim()
+        ? t('landingEditorAddressBecomes', { address: address.href })
+        : null;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (good === null) return;
@@ -73,6 +86,8 @@ export function LinkTools({
     if (good !== href) onAddress(good);
   };
   const below = rect.top + rect.height;
+  // The line under the field has its place from the start.
+  const tall = typed === null ? HEIGHT : 2 * HEIGHT;
   return (
     <div
       className="landing-editor-link"
@@ -81,7 +96,7 @@ export function LinkTools({
       // Beside the link, never over its words.
       style={{
         left: Math.max(0, Math.min(rect.left, stage.width - WIDTH)),
-        top: below + HEIGHT <= stage.height ? below : Math.max(0, rect.top - HEIGHT),
+        top: below + tall <= stage.height ? below : Math.max(0, rect.top - tall),
         maxWidth: WIDTH
       }}
       onPointerEnter={() => setOver(true)}
@@ -91,30 +106,36 @@ export function LinkTools({
     >
       {typed !== null ? (
         <form
-          className="landing-editor-plate"
           onSubmit={submit}
           onKeyDown={event => {
             if (event.key === 'Escape') setTyped(null);
           }}
         >
-          <Input
-            size="sm"
-            autoFocus
-            value={typed}
-            invalid={good === null}
-            aria-label={t('landingEditorAddress')}
-            placeholder={t('landingEditorAddress')}
-            maxLength={2000}
-            onChange={event => setTyped(event.target.value)}
-          />
-          <IconButton
-            size="sm"
-            type="submit"
-            label={t(good === null ? 'landingEditorBadAddress' : 'landingEditorSaveAddress')}
-            disabled={good === null}
-          >
-            <Check {...ICON} />
-          </IconButton>
+          <div className="landing-editor-plate">
+            <Input
+              size="sm"
+              autoFocus
+              value={typed}
+              invalid={good === null}
+              aria-label={t('landingEditorAddress')}
+              placeholder={t('landingEditorAddress')}
+              maxLength={2000}
+              onChange={event => setTyped(event.target.value)}
+            />
+            <IconButton
+              size="sm"
+              type="submit"
+              label={t(good === null ? bad : 'landingEditorSaveAddress')}
+              disabled={good === null}
+            >
+              <Check {...ICON} />
+            </IconButton>
+          </div>
+          <div role="status">
+            {note !== null && (
+              <small className="landing-editor-plate landing-editor-becomes">{note}</small>
+            )}
+          </div>
         </form>
       ) : (
         <div className="landing-editor-plate">

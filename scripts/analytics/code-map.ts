@@ -646,6 +646,11 @@ export const LANDING_EDITOR_CODES: Readonly<Record<string, CodeSpec>> = {
     stage: 'package',
     agent: [AGENT_LANDING_EXPORT],
     check: 'How much room the disk had for the copy or the exported landing.'
+  },
+  LANDING_SAVE_FAILED: {
+    stage: 'save',
+    agent: [AGENT_LANDING_PROJECT],
+    check: 'Whether the project folder could be written to: its rights, its disk, another program.'
   }
 };
 

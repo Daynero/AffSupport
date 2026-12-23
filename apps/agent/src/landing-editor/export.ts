@@ -1,16 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import {
-  cp,
-  copyFile,
-  mkdir,
-  readFile,
-  rename,
-  rm,
-  stat,
-  statfs,
-  writeFile
-} from 'node:fs/promises';
+import { constants, readFileSync } from 'node:fs';
+import { cp, copyFile, mkdir, readFile, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   LANDING_UNKNOWN_LANGUAGE,
@@ -20,13 +10,17 @@ import {
   type LandingExportView,
   type LandingSettings
 } from '@video-compressor/shared';
+import { replaceFile } from '../files/replace-file.js';
+import { stripFileMetadata } from '../landing/metadata.js';
 import { LandingOptimizer } from '../landing/optimizer.js';
-import { walkFiles, type ScannedFile } from '../landing/scan.js';
+import { classifyAsset, walkFiles, type ScannedFile } from '../landing/scan.js';
 import { createWorkspace, removeWorkspace, uniquePath } from '../landing/workspace.js';
 import { writeZipDirectory } from '../platform/zip.js';
 import { buildLanding, type LandingBuild, type LandingChanges } from './build.js';
 import { landingErrorCodeOf, LandingFailure } from './errors.js';
-import type { Landing } from './landing.js';
+import { LandingFiles, type Landing } from './landing.js';
+import { isMedia } from './media.js';
+import { fileInside } from './serve.js';
 
 /**
  * Makes the finished landing: for each language a copy of `source/` with the changes in it, then the
@@ -60,27 +54,50 @@ function stopIfAborted(signal: AbortSignal): void {
   if (signal.aborted) throw new Error('canceled');
 }
 
+/** The file to copy from: a link put into the project later must not bring in one from outside. */
+async function insideOr(root: string, name: string): Promise<string> {
+  const file = await fileInside(root, name);
+  if (!file) throw new LandingFailure('LANDING_EXPORT_FAILED');
+  return file;
+}
+
+/** The text as it was, and without the ways HTML and addresses write a space, a `&` or a letter. */
+function spellings(text: string): string[] {
+  const plain = text.replace(/&(?:amp|#38|#x26);/giu, '&').replace(/(?:%[0-9a-f]{2})+/giu, one => {
+    try {
+      return decodeURIComponent(one);
+    } catch {
+      return one;
+    }
+  });
+  return [...new Set([text, plain])].map(one => one.normalize('NFC').toLowerCase());
+}
+
+/**
+ * Ends of names standing by themselves: `'.jpg'`, `-big.jpg` after `${n}`. A script puts the rest
+ * of the name before them, and nobody can tell which names come out.
+ */
+const PIECES =
+  /["'`}]([._-][^\s"'`{}/<>()]*\.[a-z0-9]{2,5}|\.[a-z0-9]{2,5})(?:[?#][^"'`]*)?["'`]/gu;
+
 /** Which of these files some text of the landing still names, a script's own strings included. */
 async function mentioned(root: string, names: readonly string[]): Promise<Set<string>> {
   const found = new Set<string>();
   if (!names.length) return found;
-  const wanted = names.map(name => {
-    const plain = path.posix.basename(name).toLowerCase();
-    return { name, spellings: [...new Set([plain, encodeURI(plain), encodeURIComponent(plain)])] };
-  });
+  const wanted = names.map(name => ({ name, plain: LandingFiles.key(path.posix.basename(name)) }));
   for (const file of await walkFiles(root)) {
     if (!MENTIONS.test(file.relPath) || file.size > MAX_MENTIONS_BYTES) continue;
-    const text = (await readFile(file.absPath, 'utf8')).normalize('NFC').toLowerCase();
-    for (const { name, spellings } of wanted) {
+    const texts = spellings(await readFile(file.absPath, 'utf8'));
+    const pieces = new Set(texts.flatMap(text => [...text.matchAll(PIECES)].map(one => one[1]!)));
+    for (const { name, plain } of wanted) {
       if (found.has(name)) continue;
-      const named = spellings.some(spelling => {
-        const looked = spelling.normalize('NFC').toLowerCase();
-        for (let at = text.indexOf(looked); at >= 0; at = text.indexOf(looked, at + 1))
+      const named = texts.some(text => {
+        for (let at = text.indexOf(plain); at >= 0; at = text.indexOf(plain, at + 1))
           // `1.jpg` is not named by `11.jpg`.
           if (!/[\p{L}\p{N}_-]/u.test(text[at - 1] ?? '')) return true;
         return false;
       });
-      if (named) found.add(name);
+      if (named || [...pieces].some(piece => plain.endsWith(piece))) found.add(name);
     }
   }
   return found;
@@ -221,6 +238,9 @@ export class LandingExporter {
     const { language } = item;
     const title = language === LANDING_UNKNOWN_LANGUAGE ? name : `${name}-${language}`;
     const destination = path.dirname(folder);
+    // The name is one plain name since the project was read; a result still goes nowhere else.
+    if (path.basename(title) !== title || /^\.*$/u.test(title))
+      throw new LandingFailure('LANDING_EXPORT_FAILED');
     const compress = compresses(request);
     const files = await walkFiles(landing.root);
     const bytes = files.reduce((sum, file) => sum + file.size, 0);
@@ -230,13 +250,24 @@ export class LandingExporter {
     // Hidden and beside the result: the last step is only a new name for it.
     const draft = path.join(destination, `.${randomBytes(6).toString('hex')}.soty-landing-export`);
     try {
-      const space = await statfs(staging).catch(() => null);
-      if (space && space.bavail * space.bsize < bytes * (compress ? 2 : 1))
-        throw new LandingFailure('LANDING_NO_SPACE');
       const sources = new Map(files.map(file => [file.relPath, file]));
-      const build = buildLanding(landing, source, language, compress, file =>
-        readFileSync(inFolder(landing.root, file))
+      const build = buildLanding(landing, source, language, compress, file => {
+        // Listed a moment ago as a plain file, links left out.
+        const listed = sources.get(file);
+        if (!listed) throw new LandingFailure('LANDING_EXPORT_FAILED');
+        return readFileSync(listed.absPath);
+      });
+      const added = [...build.added.values()].reduce(
+        (sum, file) => sum + (source.files[file]?.size ?? 0),
+        0
       );
+      const enough = async (disk: string, wanted: number) => {
+        const space = await statfs(disk).catch(() => null);
+        if (space && space.bavail * space.bsize < wanted)
+          throw new LandingFailure('LANDING_NO_SPACE');
+      };
+      await enough(staging, (bytes + added) * (compress ? 2 : 1));
+      await enough(destination, bytes + added);
       let made = path.join(staging, 'ready', title);
       const report = (share: number, from: number, to: number) => {
         item.progress = Math.max(item.progress, Math.round(from + (to - from) * share));
@@ -257,7 +288,8 @@ export class LandingExporter {
       const target = await uniquePath(
         path.join(destination, request.archive ? `${title}.zip` : title)
       );
-      await rename(draft, target);
+      if (path.dirname(target) !== destination) throw new LandingFailure('LANDING_EXPORT_FAILED');
+      await replaceFile(draft, target);
       return target;
     } finally {
       await rm(draft, { recursive: true, force: true }).catch(() => {});
@@ -267,7 +299,7 @@ export class LandingExporter {
 
   /** The landing with the changes in it; every file nobody touched is copied byte for byte. */
   private async write(
-    { mediaDir }: ExportSource,
+    { mediaDir, landing }: ExportSource,
     build: LandingBuild,
     sources: ReadonlyMap<string, ScannedFile>,
     target: string,
@@ -281,16 +313,16 @@ export class LandingExporter {
       return file;
     };
     let at = 0;
-    for (const [name, { absPath }] of sources) {
+    for (const name of sources.keys()) {
       stopIfAborted(signal);
       const text = build.texts.get(name);
-      if (text === undefined) await copyFile(absPath, await place(name));
+      if (text === undefined) await copyFile(await insideOr(landing.root, name), await place(name));
       else await writeFile(await place(name), text, 'utf8');
       progress((at += 1) / sources.size);
     }
     for (const [name, file] of build.added) {
       stopIfAborted(signal);
-      await copyFile(path.join(mediaDir, file), await place(name));
+      await copyFile(await insideOr(mediaDir, file), await place(name));
     }
     // The old picture goes too, unless something we could not change still asks for it.
     const replaced = [...build.replaced];
@@ -321,6 +353,8 @@ export class LandingExporter {
     try {
       const input = path.join(await optimizer.beginUpload('folder', 'landing'), 'site');
       await this.write(source, build, sources, input, signal, share => report(share, 0, 10));
+      const held = path.join(staging, 'held');
+      await this.hold(input, held);
       const before = (await walkFiles(input)).map(file => file.relPath);
       await optimizer.finishFolderUpload();
       signal.addEventListener('abort', stop, { once: true });
@@ -333,10 +367,22 @@ export class LandingExporter {
         throw new LandingFailure(
           job?.errorCode === 'DISK_FULL' ? 'LANDING_NO_SPACE' : 'LANDING_EXPORT_FAILED'
         );
-      await this.restore(source, build, sources, before, job.outputPath);
+      await this.restore(source, build, before, job.outputPath, request.stripMetadata);
+      // The originals the landing tool itself left beside their smaller copies.
+      if (request.stripMetadata)
+        for (const { relPath, newRelPath } of job.assets) {
+          const kept = newRelPath ? await fileInside(job.outputPath, relPath) : null;
+          if (kept) await stripFileMetadata(kept);
+        }
+      // A renamed picture may have taken one of these names: better no result than a wrong picture.
+      for (const { relPath, absPath } of await walkFiles(held)) {
+        const place = inFolder(job.outputPath, relPath);
+        await mkdir(path.dirname(place), { recursive: true });
+        await copyFile(absPath, place, constants.COPYFILE_EXCL);
+      }
       const made = path.join(staging, 'ready', title);
       await mkdir(path.dirname(made), { recursive: true });
-      await rename(job.outputPath, made);
+      await replaceFile(job.outputPath, made);
       return made;
     } finally {
       signal.removeEventListener('abort', stop);
@@ -345,22 +391,42 @@ export class LandingExporter {
   }
 
   /**
+   * Files that are not the pictures or videos their names say. FFmpeg reads the content, and a
+   * playlist called `a.mp4` would send it to any file or address; they wait the compression out.
+   */
+  private async hold(input: string, held: string): Promise<void> {
+    await mkdir(held, { recursive: true });
+    for (const { relPath, absPath } of await walkFiles(input)) {
+      const kind = classifyAsset(relPath);
+      if (!kind || (await isMedia(absPath, kind === 'video' ? 'video' : 'image'))) continue;
+      const place = inFolder(held, relPath);
+      await mkdir(path.dirname(place), { recursive: true });
+      await replaceFile(absPath, place);
+    }
+  }
+
+  /**
    * Compression gives a picture another name and corrects the addresses it can read. One it cannot
    * read (a name put together by a script, or with a space in it) keeps the file it names.
    */
   private async restore(
-    { mediaDir }: ExportSource,
+    { mediaDir, landing }: ExportSource,
     build: LandingBuild,
-    sources: ReadonlyMap<string, ScannedFile>,
     before: readonly string[],
-    output: string
+    output: string,
+    stripMetadata: boolean
   ): Promise<void> {
-    const after = new Set((await walkFiles(output)).map(file => file.relPath));
-    const gone = before.filter(name => !after.has(name));
+    // In one letter case: on most disks a copy would land on the file with the other one.
+    const after = new Set((await walkFiles(output)).map(file => LandingFiles.key(file.relPath)));
+    const gone = before.filter(name => !after.has(LandingFiles.key(name)));
     for (const name of await mentioned(output, gone)) {
       const added = build.added.get(name);
-      const from = added ? path.join(mediaDir, added) : sources.get(name)?.absPath;
-      if (from) await copyFile(from, inFolder(output, name));
+      const from = added ? await insideOr(mediaDir, added) : await insideOr(landing.root, name);
+      const to = inFolder(output, name);
+      await mkdir(path.dirname(to), { recursive: true });
+      await copyFile(from, to);
+      // Only what compression took in is ever gone, so it is a picture or a video for sure.
+      if (stripMetadata) await stripFileMetadata(to);
     }
   }
 }

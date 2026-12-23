@@ -20,6 +20,8 @@ export interface ProjectHandle {
   boxes: Record<string, LandingBox[]>;
   files: Record<string, LandingMediaFile>;
   status: SaveStatus;
+  /** Why the last save did not work out; null once one did. */
+  failure: string | null;
   canUndo: boolean;
   canRedo: boolean;
   /** The state as it is this moment, for work that ends after a render. */
@@ -51,6 +53,7 @@ export function useProject(
   const [boxes, setBoxes] = useState(view.boxes);
   const [files, setFiles] = useState(view.files);
   const [status, setStatus] = useState<SaveStatus>('saved');
+  const [failure, setFailure] = useState<string | null>(null);
   const latest = useRef(history);
   const latestBoxes = useRef(view.boxes);
   const saver = useRef<LandingSaver | null>(null);
@@ -68,6 +71,8 @@ export function useProject(
       alone: () => editors.get(view.id) === made,
       status: (next, code) => {
         setStatus(next);
+        if (code) setFailure(code);
+        else if (next === 'saved') setFailure(null);
         if (code) tell.current.onSaveFailed(code);
       }
     });
@@ -110,6 +115,7 @@ export function useProject(
     boxes,
     files,
     status,
+    failure,
     canUndo: history.past.length > 0,
     canRedo: history.future.length > 0,
     ...actions

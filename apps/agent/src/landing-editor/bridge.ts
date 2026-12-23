@@ -16,11 +16,10 @@ import { LAZY_SOURCES } from './parse.js';
 export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
   'use strict';
   const V = ${LANDING_BRIDGE_VERSION};
-  const channel = new URLSearchParams(location.search).get('soty-channel') || '';
-  const host = window.parent;
-  if (!channel || host === window) return;
-  const post = host.postMessage.bind(host);
-  const send = message => post({ ...message, v: V, channel }, '*');
+
+  // The policy closes this way out too, but not every browser knows that word of it.
+  for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection'])
+    try { Object.defineProperty(window, name, { value: undefined }); } catch {}
 
   // Storage and cookies throw in an isolated frame; many landings die on that. A stand-in in memory.
   const storage = () => {
@@ -49,6 +48,12 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       });
     } catch {}
   }
+
+  const channel = new URLSearchParams(location.search).get('soty-channel') || '';
+  const host = window.parent;
+  if (!channel || host === window) return;
+  const post = host.postMessage.bind(host);
+  const send = message => post({ ...message, v: V, channel }, '*');
 
   const style = document.createElement('style');
   const sizes = document.createElement('style');
@@ -237,10 +242,41 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
         box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth
     };
   };
+
+  /** The link here, and what to show it by: a form by its button, a map's area by its picture. */
+  const linkAt = at => {
+    const link = at?.closest('[data-soty-link]');
+    if (!link) return null;
+    let box = link;
+    if (link.localName === 'form') box = at.closest('button,[type=submit],[type=image]');
+    if (link.localName === 'area') {
+      const map = link.closest('map');
+      box = [...document.images].find(one => map && one.useMap === '#' + map.name) || link;
+    }
+    return box && { id: link.getAttribute('data-soty-link'), box };
+  };
+  let linked = null;
+  let linkTimer = 0;
+  let lastLink = 'null';
+  const tellLink = () => {
+    if (linked && !linked.box.isConnected) linked = null;
+    const rect = linked && drawn(linked.box, linked.id);
+    const text = JSON.stringify(rect);
+    if (text === lastLink) return;
+    lastLink = text;
+    send({ type: 'link', rect });
+  };
+  /** A pointer on its way across the page is over many links and means none of them. */
+  const point = next => {
+    clearTimeout(linkTimer);
+    linkTimer = setTimeout(() => { linked = next; tellLink(); }, 120);
+  };
+
   let last = '';
   let queued = false;
   const rects = () => {
     queued = false;
+    tellLink();
     const list = [];
     for (const node of document.querySelectorAll('[data-soty-media],[data-soty-bg]')) {
       const one = drawn(node, node.getAttribute('data-soty-media') || node.getAttribute('data-soty-bg'));
@@ -326,9 +362,17 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
   addEventListener('click', event => {
     const at = target(event);
     if (!event.isTrusted || !at) return;
+    const link = event.metaKey || event.ctrlKey ? linkAt(at) : null;
+    if (link) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      stop(true);
+      send({ type: 'go', linkId: link.id });
+      return;
+    }
     const root = at.closest('[data-soty-id]');
     if (editing && root === editing) { event.preventDefault(); event.stopImmediatePropagation(); return; }
-    if (at.closest('a,button,[type=submit],label')) event.preventDefault();
+    if (at.closest('a,area,button,[type=submit],label')) event.preventDefault();
     const picture = at.closest('[data-soty-media],[data-soty-bg]');
     if (picture && (!root || root.contains(picture))) {
       event.preventDefault();
@@ -354,6 +398,10 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     }
     send({ type: 'focus', blockId: id, mediaId: null });
   }, true);
+  addEventListener('pointerover', event => point(linkAt(target(event))), true);
+  addEventListener('pointerout', event => { if (!event.relatedTarget) point(null); }, true);
+  addEventListener('focusin', event => point(linkAt(target(event))), true);
+  addEventListener('focusout', () => point(null), true);
   addEventListener('submit', event => event.preventDefault(), true);
   addEventListener('focusout', event => { if (editing && event.target === editing) stop(true); }, true);
   addEventListener('keydown', event => {

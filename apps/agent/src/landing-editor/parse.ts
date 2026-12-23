@@ -7,10 +7,12 @@ import {
   escapeLandingText,
   LANDING_MAX_BLOCK_CHARS,
   LANDING_MAX_BLOCKS,
+  LANDING_MAX_LINKS,
   LANDING_MAX_MEDIA,
   templateHtml,
   templateText,
   type LandingBlock,
+  type LandingLink,
   type LandingMark,
   type LandingMedia,
   type LandingEditState
@@ -64,6 +66,10 @@ export interface AttributePlace {
   value: string;
 }
 
+export interface AddressPlace extends AttributePlace {
+  srcset: boolean;
+}
+
 export interface MediaPlace extends AttributePlace {
   kind: MediaPlaceKind;
 }
@@ -78,6 +84,11 @@ export interface ParsedMedia extends LandingMedia {
   looks: AttributePlace[];
 }
 
+export interface ParsedLink extends Pick<LandingLink, 'id' | 'page' | 'via' | 'href'> {
+  place: AttributePlace;
+  tag: Span;
+}
+
 /** CSS written into the page: a `<style>`'s text or a `style="…"` attribute's whole `a="b"`. */
 export interface InlineCss {
   span: Span;
@@ -90,13 +101,22 @@ export interface ParsedPage {
   html: string;
   /** `<base href>`, which every address on the page counts from. */
   base: string | null;
+  /** The base's own `href` when it names another site, and what then counts from there. */
+  foreign: { place: AttributePlace; addresses: AddressPlace[] } | null;
+  /** The words of `<title>`; empty when it has none. */
+  title: string;
   blocks: ParsedBlock[];
   media: ParsedMedia[];
+  links: ParsedLink[];
   css: InlineCss[];
   /** Addresses from the site's root, `/img/a.png`: they need another beginning in the frame. */
-  rooted: (AttributePlace & { srcset: boolean })[];
+  rooted: AddressPlace[];
   /** Addresses of the page's own stylesheets, as written. */
   stylesheets: string[];
+  /** Pictures, videos, fonts and styles the page takes from other sites, counters left out. */
+  external: string[];
+  /** `<script charset>` and the like, with the address of the file it speaks of. */
+  charsets: (AttributePlace & { address: string })[];
   /** Where a first script or a last style of ours goes. */
   headStart: number;
   headEnd: number;
@@ -110,6 +130,7 @@ export interface ParsedPage {
 export interface ParseCounters {
   blocks: number;
   media: number;
+  links?: number;
 }
 
 /** Turns an address on the page into a file of the landing, or null. */
@@ -130,6 +151,15 @@ const EMBED =
   /^\s*(?:https?:)?\/\/(?:www\.)?(?:youtube(?:-nocookie)?\.com|youtu\.be|player\.vimeo\.com)\//iu;
 /** Where lazy pictures keep the address their script moves into `src` later. */
 export const LAZY_SOURCES = ['data-src', 'data-original', 'data-lazy-src', 'data-lazy'] as const;
+/** An address that names a site, or a scheme of its own. */
+export const SCHEME = /^\s*(?:[a-z][a-z0-9+.-]*:|\/\/)/iu;
+const LINKS = new Map<string, readonly [attribute: string, via: LandingLink['via']]>([
+  ['a', ['href', 'link']],
+  ['area', ['href', 'link']],
+  ['form', ['action', 'form']],
+  ['iframe', ['src', 'frame']]
+]);
+const MAX_TITLE_CHARS = 200;
 const LOOKS = ['class', 'id', 'style', 'width', 'height'];
 /** What a landing's own engine fills in: `{{name}}`, `{% if %}`, `{offer_name}`, `${price}`. */
 const MACROS = /\{\{[\s\S]*?\}\}|\{%[\s\S]*?%\}|\$?\{[A-Za-z_][\w.:-]*\}/gu;
@@ -286,11 +316,70 @@ const ADDRESSES = new Set(['src', 'href', 'poster', 'data', 'background', 'xlink
 const FILE_ADDRESS =
   /^\/[^\s]*\.(?:png|jpe?g|gif|webp|avif|svg|mp4|webm|mov|m4v|mp3|css|js|json|html?)(?:[?#]\S*)?$/iu;
 
-function rootedPlaces(element: Element): ParsedPage['rooted'] {
-  const found: ParsedPage['rooted'] = [];
+const isSrcset = (name: string) =>
+  name === 'srcset' || name === 'data-srcset' || name === 'imagesrcset';
+
+/** Everything on the element that counts from `<base href>`. */
+function relativePlaces(element: Element): AddressPlace[] {
+  return element.attrs.flatMap(({ name, prefix }) => {
+    const written = prefix ? `${prefix}:${name}` : name;
+    const srcset = isSrcset(name);
+    const known =
+      srcset ||
+      ADDRESSES.has(written) ||
+      name === 'action' ||
+      name === 'formaction' ||
+      (LAZY_SOURCES as readonly string[]).includes(name);
+    const at = known ? element.sourceCodeLocation?.attrs?.[written] : undefined;
+    const value = element.attrs.find(one => one.name === name && one.prefix === prefix)!.value;
+    if (!at || (!srcset && SCHEME.test(value))) return [];
+    return [
+      { attribute: written, value, srcset, span: { start: at.startOffset, end: at.endOffset } }
+    ];
+  });
+}
+
+const EXTERNAL = /^\s*(?:https?:)?\/\//iu;
+const EXTERNAL_FILE =
+  /^\s*(?:https?:)?\/\/[^\s]+\.(?:png|jpe?g|gif|webp|avif|svg|ico|mp4|webm|mov|m4v|mp3|css|woff2?|ttf|otf)(?:[?#]\S*)?$/iu;
+
+/** One dot nobody sees: it is there to tell somebody that the page was opened. */
+function isCounter(element: Element): boolean {
+  const dot = (name: string) => /^\s*[01](?:px)?\s*$/iu.test(attribute(element, name) ?? '');
+  return (
+    dot('width') ||
+    dot('height') ||
+    /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden|(?:width|height)\s*:\s*[01](?:px)?\s*(?:;|!|$))/iu.test(
+      attribute(element, 'style') ?? ''
+    )
+  );
+}
+
+/** What the element shows from another site. */
+function externalPlaces(element: Element): string[] {
+  const { tagName } = element;
+  if (tagName === 'script' || tagName === 'a' || tagName === 'iframe') return [];
+  if (tagName === 'img' && isCounter(element)) return [];
+  const rel = tagName === 'link' ? (attribute(element, 'rel') ?? '') : null;
+  if (rel !== null && !/\b(?:stylesheet|icon|preload|apple-touch-icon)\b/iu.test(rel)) return [];
+  if (rel !== null && /^(?:script|fetch|document|worker)$/iu.test(attribute(element, 'as') ?? ''))
+    return [];
+  return element.attrs.flatMap(({ name, value }) => {
+    if (isSrcset(name)) return value.split(/\s+/u).filter(one => EXTERNAL.test(one));
+    const shown =
+      ['src', 'href', 'poster', 'background'].includes(name) ||
+      (LAZY_SOURCES as readonly string[]).includes(name);
+    return (shown ? EXTERNAL : EXTERNAL_FILE).test(value) && (shown || name.startsWith('data-'))
+      ? [value]
+      : [];
+  });
+}
+
+function rootedPlaces(element: Element): AddressPlace[] {
+  const found: AddressPlace[] = [];
   for (const { name, prefix, value } of element.attrs) {
     const written = prefix ? `${prefix}:${name}` : name;
-    const srcset = name === 'srcset' || name === 'data-srcset' || name === 'imagesrcset';
+    const srcset = isSrcset(name);
     const rooted = srcset
       ? /(?:^|,)\s*\/(?!\/)/u.test(value)
       : ADDRESSES.has(written)
@@ -308,12 +397,12 @@ function rootedPlaces(element: Element): ParsedPage['rooted'] {
   return found;
 }
 
-function findBase(node: DefaultTreeAdapterTypes.ParentNode): string | null {
+function findBase(node: DefaultTreeAdapterTypes.ParentNode): Element | null {
   for (const child of node.childNodes)
     if (isElement(child)) {
-      const href = child.tagName === 'base' ? attribute(child, 'href') : null;
-      const found = href ?? findBase(child);
-      if (found !== null) return found;
+      if (child.tagName === 'base' && attribute(child, 'href') !== null) return child;
+      const found = findBase(child);
+      if (found) return found;
     }
   return null;
 }
@@ -326,12 +415,20 @@ export function parsePage(
 ): ParsedPage {
   // A byte order mark is not a part of the page; a space keeps every place where it was.
   const document = parse(html.replace(/^\uFEFF/u, ' '), { sourceCodeLocationInfo: true });
-  const base = findBase(document);
+  const baseElement = findBase(document);
+  const base = baseElement && attribute(baseElement, 'href');
+  const basePlace = baseElement && attributePlace(baseElement, 'href');
+  const foreign: ParsedPage['foreign'] =
+    basePlace && SCHEME.test(basePlace.value) ? { place: basePlace, addresses: [] } : null;
   const drafts: Omit<ParsedBlock, 'id' | 'page'>[] = [];
   const media: ParsedMedia[] = [];
   const css: InlineCss[] = [];
   const rooted: ParsedPage['rooted'] = [];
   const stylesheets: string[] = [];
+  const links: ParsedLink[] = [];
+  const external: string[] = [];
+  const charsets: ParsedPage['charsets'] = [];
+  let title: string | null = null;
   let headStart = -1;
   let headEnd = -1;
   let lang: ParsedPage['lang'] = null;
@@ -415,6 +512,24 @@ export function parsePage(
     }
   };
 
+  const readLink = (element: Element) => {
+    const [name, via] = LINKS.get(element.tagName) ?? [];
+    const found = name ? attributePlace(element, name) : null;
+    const tag = startTag(element);
+    if (!found || !via || !tag || (counters.links ?? 0) >= LANDING_MAX_LINKS) return;
+    // A player of another site is a video, with its own way to be changed.
+    if (via === 'frame' && EMBED.test(found.value)) return;
+    counters.links = (counters.links ?? 0) + 1;
+    links.push({ id: `l${counters.links}`, page, via, href: found.value, place: found, tag });
+  };
+
+  /** What every element may have, also one inside a drawing or a video. */
+  const readAddresses = (element: Element) => {
+    rooted.push(...rootedPlaces(element));
+    external.push(...externalPlaces(element));
+    if (foreign && element !== baseElement) foreign.addresses.push(...relativePlaces(element));
+  };
+
   const readElement = (element: Element, picture: Element | null) => {
     for (const [name, applies] of Object.entries(TEXT_ATTRIBUTES)) {
       const found = applies(element) ? attributePlace(element, name) : null;
@@ -431,8 +546,14 @@ export function parsePage(
     }
     const style = attributePlace(element, 'style');
     if (style?.value) css.push({ span: style.span, css: style.value, attribute: true });
-    rooted.push(...rootedPlaces(element));
+    readAddresses(element);
     readMedia(element, picture);
+    readLink(element);
+    const written = ['script', 'link'].includes(element.tagName)
+      ? attributePlace(element, 'charset')
+      : null;
+    const address = attribute(element, element.tagName === 'link' ? 'href' : 'src');
+    if (written && address) charsets.push({ ...written, address });
     if (element.tagName === 'link' && /\bstylesheet\b/iu.test(attribute(element, 'rel') ?? ''))
       stylesheets.push(attribute(element, 'href') ?? '');
     if (element.tagName === 'meta' && !charset) {
@@ -505,6 +626,12 @@ export function parsePage(
       if (tagName === 'head') headStart = tag.end;
     }
     if (tagName === 'head') headEnd = endTag(element)?.start ?? -1;
+    if (tagName === 'title' && title === null)
+      title = element.childNodes
+        .map(node => (isText(node) ? node.value : ''))
+        .join('')
+        .replace(SPACES, ' ')
+        .trim();
     if (tagName === 'style') {
       const [text] = element.childNodes;
       const span = text && isText(text) ? spanOf(text) : null;
@@ -521,7 +648,7 @@ export function parsePage(
         visit(child, tagName === 'picture' ? element : null, texts && !isInline(child));
   };
   const readRooted = (element: Element) => {
-    rooted.push(...rootedPlaces(element));
+    readAddresses(element);
     for (const child of element.childNodes) if (isElement(child)) readRooted(child);
   };
   const findCopies = (element: Element) => {
@@ -551,11 +678,16 @@ export function parsePage(
     page,
     html,
     base,
+    foreign,
+    title: (title ?? '').slice(0, MAX_TITLE_CHARS),
     blocks,
     media,
+    links,
     css,
     rooted,
     stylesheets,
+    external,
+    charsets,
     headStart,
     headEnd,
     lang,

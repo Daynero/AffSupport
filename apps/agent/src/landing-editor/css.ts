@@ -53,6 +53,8 @@ function shiftOf(rule: string): string | null {
 export interface CssSource {
   /** The page the CSS belongs to. */
   page: string;
+  /** Every page a shared stylesheet is on. */
+  pages?: readonly string[];
   css: string;
   resolve: (address: string) => string | null;
 }
@@ -62,25 +64,29 @@ export function readBackgrounds(
   counters: ParseCounters,
   limit: number
 ): Map<string, CssBackground> {
-  const byFile = new Map<string, { page: string; uses: number; shifts: Set<string> }>();
-  for (const { page, css, resolve } of sources)
+  const byFile = new Map<string, { pages: Set<string>; uses: number; shifts: Set<string> }>();
+  for (const { page, pages = [page], css, resolve } of sources)
     for (const { value, rule, sheet } of cssAddresses(css)) {
       const file = sheet ? null : resolve(value);
       if (!file || !PICTURE.test(file)) continue;
-      const seen = byFile.get(file) ?? { page, uses: 0, shifts: new Set<string>() };
+      const seen = byFile.get(file) ?? { pages: new Set(), uses: 0, shifts: new Set<string>() };
+      for (const one of pages) seen.pages.add(one);
       seen.uses += 1;
       const shift = shiftOf(rule);
       if (shift) seen.shifts.add(shift);
       byFile.set(file, seen);
     }
   const backgrounds = new Map<string, CssBackground>();
-  for (const [file, { page, uses, shifts }] of byFile) {
+  for (const [file, { pages, uses, shifts }] of byFile) {
     if (counters.media >= limit) break;
     counters.media += 1;
     const id = `m${counters.media}`;
     // Cut out at different places of one file: a sheet of small pictures, not a background.
     const sprite = shifts.size > 1 || (shifts.size > 0 && uses > 1) || /sprite/iu.test(file);
-    backgrounds.set(id, { file, media: { id, kind: 'background', page, file, sprite } });
+    const [page = ''] = pages;
+    const media: LandingMedia = { id, kind: 'background', page, file, sprite };
+    if (pages.size > 1) media.pages = [...pages];
+    backgrounds.set(id, { file, media });
   }
   return backgrounds;
 }

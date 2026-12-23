@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import {
   isLandingLanguage,
+  landingLanguagesFull,
+  LANDING_MAX_LANGUAGES,
   sameTranslationLanguage,
   sourceLanguage,
   TRANSLATION_TARGET_LANGUAGES
@@ -110,12 +112,18 @@ export function TopBar({
       .map(to => ({ to, name: languageName(to) }))
       .sort((a, b) => a.name.localeCompare(b.name));
     const pages = view.pages.length;
+    const notes = [
+      ...(pages > 1 ? [t('landingEditorAllPages', { count: pages })] : []),
+      ...(landingLanguagesFull(state)
+        ? [t('landingEditorMostLanguages', { count: LANDING_MAX_LANGUAGES })]
+        : [])
+    ];
     return [
-      ...(pages > 1 ? [{ heading: t('landingEditorAllPages', { count: pages }) }] : []),
+      ...(notes.length ? [{ heading: notes.join(' · ') }] : []),
       ...first,
       ...targets.flatMap(({ to, name }): MenuEntry[] => {
         if (!analyzed) return [{ id: to, label: name, disabled: true, onSelect: () => {} }];
-        const cost = state.translations[to]
+        const cost = languages.includes(to)
           ? translatePrice(state, blocks, to)
           : (whole ??= translatePrice(state, blocks, to));
         return cost === null && languages.includes(to)

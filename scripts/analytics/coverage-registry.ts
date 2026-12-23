@@ -64,7 +64,7 @@ export interface CapabilitySignal {
   /** Closed discriminator for a capability sharing generic 031 operation events. */
   flowStep?:
     | `workspace_${'task_copy' | 'task_detach' | 'task_cleanup' | 'bulk_trash' | 'restore'}`
-    | `landing_editor_${'open' | 'analyze' | 'forms' | 'translate' | 'media' | 'export'}`
+    | `landing_editor_${'open' | 'analyze' | 'forms' | 'translate' | 'pictures' | 'media' | 'export'}`
     | `studio_${'analysis' | 'plan' | 'find' | 'restore' | 'space' | 'local' | 'draft' | 'edit'}`
     | 'theme'
     | 'catalog_image_prompt'

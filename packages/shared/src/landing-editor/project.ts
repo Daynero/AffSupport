@@ -109,7 +109,8 @@ export const LANDING_EDITOR_ERRORS = [
   'LANDING_MEDIA_FAILED',
   'LANDING_EXPORT_FAILED',
   'LANDING_EXPORT_RUNNING',
-  'LANDING_NO_SPACE'
+  'LANDING_NO_SPACE',
+  'LANDING_SAVE_FAILED'
 ] as const;
 export type LandingEditorError = (typeof LANDING_EDITOR_ERRORS)[number];
 

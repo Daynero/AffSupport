@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { crc32 } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   changeMedia,
@@ -14,6 +15,7 @@ import {
   type LandingMediaFile,
   type LandingProjectView
 } from '../packages/shared/src/index.js';
+import { LandingExporter } from '../apps/agent/src/landing-editor/export.js';
 import { LandingProjects } from '../apps/agent/src/landing-editor/project.js';
 import { attachmentHeader, sniffMedia } from '../apps/agent/src/landing-editor/media.js';
 import {
@@ -25,7 +27,8 @@ import {
   type LandingFixture
 } from './support/landing-editor.js';
 import { describeRequiring, requireBinaries } from './support/requires.js';
-import { temporaryDirectory } from './support/temp-dir.js';
+import { removeTemporaryDirectory, temporaryDirectory } from './support/temp-dir.js';
+import { waitFor, waitForValue } from './support/wait.js';
 
 const binaries = await requireBinaries('ffmpeg', 'ffprobe');
 const run = promisify(execFile);
@@ -97,11 +100,13 @@ async function save(call: Call, view: LandingProjectView, state: LandingEditStat
 async function finishExport(call: Call, id: string, request: LandingExportRequest) {
   const begun = await call('POST', `projects/${id}/export`, request);
   expect(begun.statusCode).toBe(200);
-  for (;;) {
-    const view = (await call('GET', `projects/${id}/export`)).json<LandingExportView>();
-    if (!view.running) return view;
-    await new Promise(resolve => setTimeout(resolve, 20));
-  }
+  return waitForValue(
+    async () => {
+      const view = (await call('GET', `projects/${id}/export`)).json<LandingExportView>();
+      return view.running ? null : view;
+    },
+    { timeoutMs: 60_000, intervalMs: 20, describe: 'the export to end' }
+  );
 }
 const downloads = () => path.join(root, 'downloads', 'Soty Landings');
 
@@ -295,7 +300,8 @@ describeRequiring(binaries, 'replacing media', () => {
   };
 
   it('puts a picture in every place of the old one, on both pages and in the CSS', async () => {
-    const { view, call } = await openUpload(LANDING);
+    const old = await picture('green', 'green.png');
+    const { view, call } = await openUpload({ ...LANDING, 'img/a.png': old });
     const [first, second, background] = view.media;
     expect(view.media.map(one => one.kind)).toEqual(['image', 'image', 'background']);
     const png = await picture('red', 'red.png');
@@ -319,7 +325,7 @@ describeRequiring(binaries, 'replacing media', () => {
     expect(made.get('css/a.css')!.toString()).toBe('.hero{background:url("../img/bg-2.jpg")}\n');
     // The second page still shows the old picture; nothing asks for the old background.
     expect(second!.page).toBe('more/two.html');
-    expect(made.get('img/a.png')!.toString()).toBe('first picture');
+    expect(made.get('img/a.png')).toEqual(old);
     expect(made.has('img/bg.jpg')).toBe(false);
 
     const source = path.join(downloads(), 'Landing.soty-landing', 'source');
@@ -327,8 +333,11 @@ describeRequiring(binaries, 'replacing media', () => {
     const got = await call('GET', `projects/${view.id}/media/${first!.id}/file?file=${file.file}`);
     expect(got.rawPayload).toEqual(png);
     expect(got.headers['content-disposition']).toContain('attachment; filename="a.png"');
-    const old = await call('GET', `projects/${view.id}/media/${first!.id}/file`);
-    expect(old.body).toBe('first picture');
+    const original = await call('GET', `projects/${view.id}/media/${first!.id}/file`);
+    expect(original.rawPayload).toEqual(old);
+    // A file that is no picture is not handed out as one, whatever its name says.
+    const fake = await call('GET', `projects/${view.id}/media/${background!.id}/file`);
+    expect([fake.statusCode, fake.json()]).toEqual([404, { error: 'LANDING_NOT_FOUND' }]);
     const strange = await call(
       'GET',
       `projects/${view.id}/media/${first!.id}/file?file=..%2Fproject.json`
@@ -404,6 +413,263 @@ describeRequiring(binaries, 'replacing media', () => {
   });
 });
 
+describeRequiring(binaries, 'compression', () => {
+  const noise = async (name: string, ...more: string[]) => {
+    const file = path.join(root, name);
+    const input = ['-f', 'lavfi', '-i', 'mandelbrot=s=320x240', '-frames:v', '1'];
+    await run('ffmpeg', ['-v', 'error', ...input, ...more, '-y', file]);
+    return readFile(file);
+  };
+  const made = async (files: LandingFixture, request: Partial<LandingExportRequest> = {}) => {
+    const { view, call } = await openUpload(files);
+    const wanted = { ...AS_IS, images: 'optimal' as const, ...request };
+    const { items } = await finishExport(call, view.id, wanted);
+    expect(items).toMatchObject([{ status: 'done', error: null }]);
+    return readLandingZip(path.join(downloads(), 'Landing.zip'));
+  };
+
+  it('keeps the files whose names a script puts together, and only their kind', async () => {
+    const png = await noise('a.png');
+    const jpg = await noise('a.jpg');
+    const files = await made({
+      'index.html': '<p>One</p><img src="img/1.png"><img src="img/x.jpg">',
+      'img/1.png': png,
+      'img/x.jpg': jpg,
+      'js/a.js': "for (let i = 1; i < 3; i += 1) add('img/' + i + '.png');"
+    });
+    expect(files.get('img/1.png')).toEqual(png);
+    expect(files.has('img/1.webp')).toBe(true);
+    expect(files.has('img/x.jpg')).toBe(false);
+  });
+
+  it('keeps names with a space, an ampersand and a tail after them', async () => {
+    const png = await noise('a.png');
+    const names = ['my photo.png', 'salt&pepper.png', 'v.png', 'icons.png'];
+    const files = await made({
+      'index.html': '<p>One</p><img src="img/unused.png">',
+      'data.json': JSON.stringify(['img/my%20photo.png', 'img/v.png?v=3', 'img/icons.png#a']),
+      'data.xml': '<a>img/salt&amp;pepper.png</a>',
+      'img/unused.png': png,
+      ...Object.fromEntries(names.map(name => [`img/${name}`, png]))
+    });
+    for (const name of names) expect(files.has(`img/${name}`), name).toBe(true);
+    expect(files.has('img/unused.png')).toBe(false);
+  });
+
+  it('gives a playlist under the name of a film back as it was, unopened', async () => {
+    const secret = path.join(root, 'secret.txt');
+    await writeFile(secret, 'private words');
+    const playlist = `#EXTM3U\n#EXTINF:1,\nfile://${secret}\n#EXT-X-ENDLIST\n`;
+    const list = `ffconcat version 1.0\nfile '${secret}'\n`;
+    const files = await made(
+      {
+        'index.html': '<video src="v/a.mp4"></video><img src="v/b.png"><p>One</p>',
+        'v/a.mp4': playlist,
+        'v/b.png': list
+      },
+      { videos: 'optimal', stripMetadata: true, renameMedia: true }
+    );
+    expect(files.get('v/a.mp4')!.toString()).toBe(playlist);
+    expect(files.get('v/b.png')!.toString()).toBe(list);
+    expect([...files.values()].some(one => one.includes('private words'))).toBe(false);
+  });
+
+  it('leaves no metadata in an original it gives back', async () => {
+    const plain = await noise('a.png');
+    const words = Buffer.from('tEXtComment\0made by somebody');
+    const chunk = Buffer.alloc(words.length + 8);
+    chunk.writeUInt32BE(words.length - 4);
+    words.copy(chunk, 4);
+    chunk.writeUInt32BE(crc32(words), words.length + 4);
+    // After the signature and the header, where cameras and editors sign their work.
+    const png = Buffer.concat([plain.subarray(0, 33), chunk, plain.subarray(33)]);
+    expect(png.includes('made by somebody')).toBe(true);
+    const files = await made(
+      {
+        'index.html': '<p>One</p><img src="img/a.png">',
+        'img/a.png': png,
+        'a.js': 'x("a.png")'
+      },
+      { stripMetadata: true }
+    );
+    expect(files.has('img/a.png')).toBe(true);
+    expect(files.get('img/a.png')!.includes('made by somebody')).toBe(false);
+  });
+});
+
+describe('a project somebody handed over', () => {
+  /** A project on the disk, closed; what is changed in it before it is opened again. */
+  const planted = async (change: (project: Record<string, unknown>) => unknown) => {
+    const from = await writeLandingFolder(path.join(root, 'site'), LANDING);
+    const project = await opener().open({ name: 'site', kind: 'folder', path: from, beside: root });
+    const { id, folder } = project;
+    await opener().close(id);
+    const file = path.join(folder, 'project.json');
+    const written = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
+    await change(written);
+    await writeFile(file, JSON.stringify(written));
+    return { folder, reopen: () => opener().openRecent(id) };
+  };
+
+  it('cannot send a result to another folder by its name', async () => {
+    for (const [name, plain] of [
+      ['../../x', 'x'],
+      ['..\\..\\y', 'y'],
+      ['/etc/z', 'z'],
+      ['..', 'landing']
+    ] as const) {
+      const { reopen } = await planted(project => (project.name = name));
+      const project = await reopen();
+      expect([name, project.name]).toEqual([name, plain]);
+      await opener().close(project.id);
+    }
+  });
+
+  it('is written nowhere but beside itself even with such a name', async () => {
+    const { reopen, folder } = await planted(() => {});
+    const { id, mediaDir, landing, state, boxes, files } = await reopen();
+    const exporter = new LandingExporter(() => ({ ffmpeg: true, ffprobe: true }));
+    const source = { id, folder, mediaDir, landing, state, boxes, files, name: '../../x' };
+    const before = await readdir(path.dirname(root));
+    for (const archive of [true, false]) {
+      exporter.start(source, { ...AS_IS, archive });
+      await waitFor(() => !exporter.busy(), { describe: 'the export to end' });
+      expect(exporter.view(id).items).toMatchObject([
+        { status: 'failed', error: 'LANDING_EXPORT_FAILED' }
+      ]);
+    }
+    expect((await readdir(path.dirname(root))).filter(one => !before.includes(one))).not.toContain(
+      'x.zip'
+    );
+  });
+
+  it('is not opened with a link in place of a folder or a file of its own', async () => {
+    const secret = path.join(root, 'secret');
+    await writeLandingFolder(secret, { 'index.html': '<p>Private</p>', 'a.png': 'private' });
+    const name = `${'a'.repeat(16)}.png`;
+    const swaps: ((folder: string) => Promise<void>)[] = [
+      async folder => {
+        await removeTemporaryDirectory(path.join(folder, 'source'));
+        await symlink(secret, path.join(folder, 'source'));
+      },
+      async folder => {
+        await removeTemporaryDirectory(path.join(folder, 'media'));
+        await symlink(secret, path.join(folder, 'media'));
+      },
+      folder => symlink(path.join(secret, 'a.png'), path.join(folder, 'media', name)),
+      folder => symlink(secret, path.join(folder, 'thumbnails')),
+      async folder => {
+        await rename(path.join(folder, 'project.json'), path.join(secret, 'project.json'));
+        await symlink(path.join(secret, 'project.json'), path.join(folder, 'project.json'));
+      }
+    ];
+    for (const swap of swaps) {
+      const { folder, reopen } = await planted(project => {
+        project.files = { [name]: { kind: 'image', poster: null, size: 1 } };
+      });
+      await swap(folder);
+      await expect(reopen()).rejects.toMatchObject({ code: 'LANDING_UNREADABLE' });
+      await removeTemporaryDirectory(folder);
+    }
+  });
+
+  it('exports nothing through a link put in after it was opened', async () => {
+    const { view, call } = await openUpload(LANDING);
+    const secret = path.join(root, 'secret.txt');
+    await writeFile(secret, 'private words');
+    const file = path.join(downloads(), 'Landing.soty-landing', 'source', 'js', 'a.js');
+    await rm(file);
+    await symlink(secret, file);
+    await finishExport(call, view.id, AS_IS);
+    const files = await readLandingZip(path.join(downloads(), 'Landing.zip'));
+    expect([...files.values()].some(one => one.includes('private words'))).toBe(false);
+  });
+
+  it('is refused with edits of what the landing does not have', async () => {
+    const { reopen } = await planted(project => {
+      const state = project.state as LandingEditState;
+      state.media = { m1: { file: 'nobody.png' } };
+    });
+    await expect(reopen()).rejects.toMatchObject({ code: 'LANDING_UNREADABLE' });
+  });
+});
+
+describe('a project that is closed', () => {
+  it('writes nothing any more, and opens again over a link to its folder as itself', async () => {
+    const from = await writeLandingFolder(path.join(root, 'site'), LANDING);
+    const source = { name: 'site', kind: 'folder', path: from, beside: root } as const;
+    const project = await opener().open(source);
+    await symlink(project.folder, path.join(root, 'other.soty-landing'));
+    const again = await opener().open({
+      ...source,
+      path: path.join(root, 'other.soty-landing')
+    });
+    expect(again).toBe(project);
+    await opener().close(project.id);
+    const state = { ...emptyLandingState(), language: 'es' };
+    await expect(project.save({ revision: 0, state })).rejects.toMatchObject({
+      code: 'LANDING_NOT_FOUND'
+    });
+    expect((await opener().open(source)).view().revision).toBe(0);
+  });
+
+  it('is not closed to make room while a file is being taken in', async () => {
+    const used = new Set<string>();
+    projects = new LandingProjects([], id => used.has(id));
+    const ids: string[] = [];
+    for (let n = 0; n < 12; n += 1) {
+      const name = `site${n}`;
+      const from = await writeLandingFolder(path.join(root, name), {
+        'index.html': `<p>One ${n}</p>`
+      });
+      const { id } = await projects.open({ name, kind: 'folder', path: from, beside: root });
+      if (!n) used.add(id);
+      ids.push(id);
+    }
+    expect(projects.get(ids[0]!).id).toBe(ids[0]);
+    expect(() => projects!.get(ids[1]!)).toThrow('LANDING_NOT_FOUND');
+  });
+
+  it('is swept of what an app that was killed left half done, a day later', async () => {
+    const from = await writeLandingFolder(path.join(root, 'site'), LANDING);
+    const source = { name: 'site', kind: 'folder', path: from, beside: root } as const;
+    const { id, folder } = await opener().open(source);
+    await opener().close(id);
+    const old = new Date(Date.now() - 48 * 60 * 60 * 1000);
+    const hex = (length: number) => 'a1'.repeat(length / 2);
+    const left = [
+      path.join(root, `.${hex(12)}.soty-landing-export`),
+      path.join(folder, `project.json.${hex(12)}.tmp`),
+      path.join(folder, 'media', `.${hex(16)}.upload`)
+    ];
+    const fresh = path.join(folder, 'media', `.${'b2'.repeat(8)}.upload`);
+    for (const file of [...left, fresh]) await writeFile(file, 'half');
+    for (const file of left) await utimes(file, old, old);
+    await opener().openRecent(id);
+    for (const file of left) await expect(stat(file), file).rejects.toThrow();
+    expect((await stat(fresh)).isFile()).toBe(true);
+  });
+
+  it('says when a change could not be written, and keeps the last good state', async () => {
+    const { view, call } = await openUpload(LANDING);
+    const folder = path.join(downloads(), 'Landing.soty-landing');
+    const file = path.join(folder, 'project.json');
+    const before = await readFile(file, 'utf8');
+    // A folder in the file's place refuses the new one on every system, whoever runs the test.
+    await rm(file);
+    await writeLandingFolder(file, { 'x.txt': 'x' });
+    const refused = await call('PUT', `projects/${view.id}/state`, {
+      revision: 0,
+      state: { ...emptyLandingState(), language: 'es' }
+    });
+    expect([refused.statusCode, refused.json()]).toEqual([500, { error: 'LANDING_SAVE_FAILED' }]);
+    expect((await readdir(folder)).sort()).toEqual(['media', 'project.json', 'source']);
+    await removeTemporaryDirectory(file);
+    await writeFile(file, before);
+    await save(call, view, { ...emptyLandingState(), language: 'es' });
+  });
+});
+
 describe('an update that waits', () => {
   it('refuses to open and to export, and goes on saving', async () => {
     const { view, call } = await openUpload(LANDING);
@@ -415,6 +681,9 @@ describe('an update that waits', () => {
     expect([recent.statusCode, recent.json()]).toEqual([409, pending]);
     const exported = await call('POST', `projects/${view.id}/export`, AS_IS);
     expect([exported.statusCode, exported.json()]).toEqual([409, pending]);
+    const target = `projects/${view.id}/media/${view.media[0]!.id}`;
+    const media = await call('POST', target, multipart('a.png', 'any'));
+    expect([media.statusCode, media.json()]).toEqual([409, pending]);
     await save(call, view, { ...emptyLandingState(), language: 'es' });
     expect(started!.editor.busy()).toBe(false);
   });

@@ -1,6 +1,7 @@
 import path from 'node:path';
 import {
   LANDING_UNKNOWN_LANGUAGE,
+  landingHref,
   scaleCss,
   sourceLanguage,
   type LandingBox,
@@ -12,6 +13,7 @@ import { baseFile, LandingFiles, type Landing } from './landing.js';
 import {
   applyEdits,
   attributeText,
+  SCHEME,
   writePage,
   type ParsedMedia,
   type ParsedPage,
@@ -51,6 +53,8 @@ const encodePath = (file: string) => file.split('/').map(encodeName).join('/');
  */
 class Places {
   readonly added = new Map<string, string>();
+  /** Taken names in one letter case: most disks do not tell `Hero-2.webp` from `hero-2.webp`. */
+  private readonly taken = new Set<string>();
   private readonly known = new Map<string, string>();
 
   constructor(private readonly files: LandingFiles) {}
@@ -64,7 +68,8 @@ class Places {
     const plain = /^[\w-]{1,60}$/u.test(stem) ? stem : 'media';
     for (let n = 2; ; n += 1) {
       const name = path.posix.join(folder, `${plain}-${n}${extension}`);
-      if (this.files.find(name) || this.added.has(name)) continue;
+      if (this.files.find(name) || this.taken.has(LandingFiles.key(name))) continue;
+      this.taken.add(LandingFiles.key(name));
       this.added.set(name, file);
       this.known.set(key, name);
       return name;
@@ -77,6 +82,41 @@ function addressOf(target: string, from: string, before: string): string {
   if (/^\s*\/(?!\/)/u.test(before)) return `/${encodePath(target)}`;
   const folder = path.posix.dirname(from);
   return encodePath(path.posix.relative(folder === '.' ? '' : folder, target));
+}
+
+/**
+ * `<base>` of another site, on a page that gets a file of ours: the browser would look for the file
+ * over there. The base goes, what the landing has stays as written, and the rest gets the whole
+ * address it had. The preview shows the same, since its policy lets no such base in.
+ */
+function withoutBase(page: ParsedPage, files: LandingFiles): TextEdit[] {
+  const { foreign, base } = page;
+  if (!foreign || base === null) return [];
+  const edits: TextEdit[] = [{ ...foreign.place.span, text: '' }];
+  for (const { attribute, span, value, srcset } of foreign.addresses) {
+    const whole = (address: string) => wholeAddress(page, files, address) ?? address;
+    const next = srcset
+      ? // An address runs to a space; a comma inside belongs to it, one at its end does not.
+        value.replace(
+          /([\s,]*)(\S*[^\s,])([^,]*)/gu,
+          (_, gap, one, size) => gap + whole(one) + size
+        )
+      : whole(value);
+    if (next !== value) edits.push({ ...span, text: attributeText(attribute, next) });
+  }
+  return edits;
+}
+
+/** null for an address that needs no base: whole already, a place on the page, a file at hand. */
+function wholeAddress({ page, base }: ParsedPage, files: LandingFiles, address: string) {
+  const plain = address.trim();
+  if (!plain || plain.startsWith('#') || SCHEME.test(plain) || /[{}]/u.test(plain)) return null;
+  if (files.resolve(page, plain)) return null;
+  try {
+    return new URL(plain, new URL(base!.trim(), 'https://landing.invalid')).href;
+  } catch {
+    return null;
+  }
 }
 
 const afterName = (html: string, start: number) =>
@@ -117,6 +157,21 @@ export function buildLanding(
       if (next) return addressOf(next, here, address);
       return compress && UNSAFE.test(address) ? addressOf(file, here, address) : null;
     };
+
+  /** Pages whose addresses must not count from another site any more. */
+  const freed = new Set(
+    [...landing.pages.values()].filter(
+      page =>
+        page.foreign &&
+        (compress ||
+          backgrounds.size > 0 ||
+          page.media.some(({ id }) => fileFor(id)) ||
+          page.links.some(({ id }) => {
+            const href = state.links[id];
+            return href !== undefined && !SCHEME.test(href) && !/^[#{]/u.test(href);
+          }))
+    )
+  );
 
   const changeMedia = (page: ParsedPage, media: ParsedMedia, here: string): TextEdit[] => {
     const edits: TextEdit[] = [];
@@ -195,15 +250,34 @@ export function buildLanding(
   for (const page of landing.pages.values()) {
     const here = page.base === null ? page.page : (baseFile(page.page, page.base) ?? page.page);
     const edits = page.media.flatMap(media => changeMedia(page, media, here));
+    for (const { id, place, href } of page.links) {
+      // Read once more on the way into the file: a script must not get there by any road.
+      const next = landingHref(state.links[id]);
+      if (next !== null && next !== href)
+        edits.push({ ...place.span, text: attributeText(place.attribute, next) });
+    }
+    const free = freed.has(page);
+    // After the changes above: of two for one place the first is taken.
+    if (free) edits.push(...withoutBase(page, landing.files));
+    const local = inCss(page.page, free ? null : page.base);
+    const replace = free
+      ? (address: string) => local(address) ?? wholeAddress(page, landing.files, address)
+      : local;
     for (const css of page.css) {
-      edits.push(...inlineCssEdits(css, inCss(page.page, page.base), attributeText));
+      edits.push(...inlineCssEdits(css, replace, attributeText, free));
       if (players && !css.attribute)
         for (const { start, end, text } of playerCss(css.css))
           edits.push({ start: start + css.span.start, end: end + css.span.start, text });
     }
     const sizes = page.media
       .map(({ id }) =>
-        scaleCss(`.${sizeClass(id)}`, state.media[id]?.scale ?? 100, boxes[id] ?? [])
+        scaleCss(
+          `.${sizeClass(id)}`,
+          state.media[id]?.scale ?? 100,
+          boxes[id] ?? [],
+          // As in the preview: another file is as high as its own proportions make it.
+          Boolean(fileFor(id))
+        )
       )
       .join('');
     if (sizes)
@@ -234,8 +308,17 @@ export function buildLanding(
   const move = compress || legacyChanged;
   for (const page of landing.pages.values()) {
     const legacy = landing.legacyPages.has(page.page);
-    if (!changed.has(page.page) && !(move && legacy)) continue;
-    texts.set(page.page, pageText(page, charsetEdits(page, pageText(page))));
+    // A script that was read as windows-1251 by the page's word is UTF-8 from now on.
+    const files = move
+      ? page.charsets
+          .filter(({ value }) => !/^\s*utf-?8\s*$/iu.test(value))
+          .filter(({ address }) =>
+            landing.files.resolve(page.page, address, freed.has(page) ? null : page.base)
+          )
+          .map(({ attribute, span }) => ({ ...span, text: attributeText(attribute, 'utf-8') }))
+      : [];
+    if (!changed.has(page.page) && !(move && (legacy || files.length))) continue;
+    texts.set(page.page, pageText(page, [...files, ...charsetEdits(page, pageText(page))]));
   }
   if (move)
     for (const name of landing.files.names) {

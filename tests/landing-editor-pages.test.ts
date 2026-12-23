@@ -1,0 +1,442 @@
+import { readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import path from 'node:path';
+import { chromium } from 'playwright-core';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  changeLink,
+  changeMedia,
+  emptyLandingState,
+  LANDING_BRIDGE_VERSION,
+  scaleCss,
+  type LandingEditState,
+  type LandingLink,
+  type LandingMediaFile
+} from '../packages/shared/src/index.js';
+import { LANDING_BRIDGE_SOURCE } from '../apps/agent/src/landing-editor/bridge.js';
+import { buildLanding, type LandingChanges } from '../apps/agent/src/landing-editor/build.js';
+import { readLanding, type Landing } from '../apps/agent/src/landing-editor/landing.js';
+import { LandingProjects } from '../apps/agent/src/landing-editor/project.js';
+import {
+  startEditorAgent,
+  writeLandingFolder,
+  type LandingFixture
+} from './support/landing-editor.js';
+import { itRequiring, requirePath } from './support/requires.js';
+import { temporaryDirectory } from './support/temp-dir.js';
+import { waitFor, waitForValue } from './support/wait.js';
+
+const browser = { ...requirePath(chromium.executablePath()), names: ['chromium'] };
+
+let root = '';
+let cleanup = async () => {};
+beforeEach(async () => {
+  ({ path: root, cleanup } = await temporaryDirectory('soty-landing-pages-'));
+});
+afterEach(() => cleanup());
+
+let count = 0;
+const read = async (files: LandingFixture): Promise<Landing> =>
+  readLanding(await writeLandingFolder(path.join(root, `site${(count += 1)}`), files));
+
+const picture = (letter: string): LandingMediaFile => ({
+  file: `${letter.repeat(16)}.webp`,
+  kind: 'image',
+  poster: null,
+  size: 1
+});
+const NEW_NAME = picture('a').file;
+const NEW = { [NEW_NAME]: picture('a') };
+
+const build = (
+  landing: Landing,
+  state: LandingEditState,
+  compress = false,
+  more: Partial<LandingChanges> = {}
+) =>
+  buildLanding(landing, { state, boxes: {}, files: NEW, ...more }, '', compress, () =>
+    Buffer.alloc(0)
+  );
+
+/** Three levels of folders, a picture and a stylesheet shared by all of them. */
+const SITE: LandingFixture = {
+  'index.html':
+    '<title>Start</title><link rel="stylesheet" href="css/all.css"><p>One</p>' +
+    '<a href="shop/">Shop</a><a href="shop/item/one.html?x=1#buy">Item</a><a href="gone.html">Gone</a>' +
+    '<a href="#">Top</a><a href="">Nothing</a><a href="javascript:void(0)">Script</a>' +
+    '<a href="../beyond.html">Beyond</a><a href="https://other.example/">Other</a>' +
+    '<a href="files/a.pdf">File</a><a>No address</a>' +
+    '<form action="shop/thanks.html"><button>Send</button></form>' +
+    '<iframe src="shop/item/one.html"></iframe>' +
+    '<map name="m"><area href="shop/index.html"></map><img src="img/a.png" usemap="#m">',
+  'shop/index.html':
+    '<link rel="stylesheet" href="../css/all.css"><p>Two</p><img src="../img/a.png">' +
+    '<a href="../index.html">Home</a><a href="item/one.html">Item</a>',
+  'shop/thanks.html': '<title> Thank\n you </title><p>Three</p><a href="/index.html">Home</a>',
+  'shop/item/one.html':
+    '<title>Item</title><link rel="stylesheet" href="../../css/all.css"><p>Four</p>' +
+    '<img src="../../img/a.png"><a href="../../index.html">Home</a><a href="../../../out.html">Out</a>',
+  'css/all.css': '@import "more.css";.hero{background:url(../img/bg.png)}',
+  'css/more.css': '.b{background:url("../img/more.png")}',
+  'img/a.png': 'a',
+  'img/bg.png': 'bg',
+  'img/more.png': 'more',
+  'files/a.pdf': 'pdf'
+};
+
+const linkOf = (landing: Landing, page: string, href: string): LandingLink => {
+  const link = landing.links.find(one => one.page === page && one.href === href);
+  if (!link) throw new Error(`No link ${href} on ${page}`);
+  return link;
+};
+
+describe('the pages of a landing and what leads between them', () => {
+  it('knows where every link goes, and which go nowhere', async () => {
+    const landing = await read(SITE);
+    const start = landing.links
+      .filter(one => one.page === 'index.html')
+      .map(({ via, href, to, broken }) => [via, href, to, broken]);
+    expect(start).toEqual([
+      ['link', 'shop/', 'shop/index.html', false],
+      ['link', 'shop/item/one.html?x=1#buy', 'shop/item/one.html', false],
+      ['link', 'gone.html', null, true],
+      ['link', '#', null, false],
+      ['link', '', null, false],
+      ['link', 'javascript:void(0)', null, false],
+      ['link', '../beyond.html', null, true],
+      ['link', 'https://other.example/', null, false],
+      ['link', 'files/a.pdf', null, false],
+      ['form', 'shop/thanks.html', 'shop/thanks.html', false],
+      ['frame', 'shop/item/one.html', 'shop/item/one.html', false],
+      ['link', 'shop/index.html', 'shop/index.html', false]
+    ]);
+    expect(linkOf(landing, 'shop/thanks.html', '/index.html').to).toBe('index.html');
+    expect(linkOf(landing, 'shop/item/one.html', '../../index.html').to).toBe('index.html');
+    expect(linkOf(landing, 'shop/item/one.html', '../../../out.html').to).toBeNull();
+    expect(new Set(landing.links.map(({ id }) => id)).size).toBe(landing.links.length);
+  });
+
+  it('names every page a background from shared CSS is on', async () => {
+    const landing = await read(SITE);
+    const on = (file: string) => landing.media.find(one => one.file === file)?.pages;
+    const styled = ['index.html', 'shop/index.html', 'shop/item/one.html'];
+    expect([...(on('img/bg.png') ?? [])].sort()).toEqual(styled);
+    expect([...(on('img/more.png') ?? [])].sort()).toEqual(styled);
+  });
+
+  it('writes a changed address and leaves every other byte', async () => {
+    const landing = await read(SITE);
+    const link = linkOf(landing, 'index.html', 'gone.html');
+    const form = linkOf(landing, 'index.html', 'shop/thanks.html');
+    let state = changeLink(emptyLandingState(), link, 'https://x.example/?a=1&b="2"><script>');
+    state = changeLink(state, form, 'shop/index.html');
+    const { texts } = build(landing, state);
+    expect([...texts.keys()]).toEqual(['index.html']);
+    const html = texts.get('index.html')!;
+    expect(html).not.toContain('"><script>');
+    expect(html.replace(/href="https:\/\/x\.example[^"]*"/u, 'href="gone.html"')).toBe(
+      String(SITE['index.html']).replace('action="shop/thanks.html"', 'action="shop/index.html"')
+    );
+    const again = await read({ ...SITE, 'index.html': html });
+    expect(linkOf(again, 'index.html', 'https://x.example/?a=1&b="2"><script>').via).toBe('link');
+  });
+
+  it('writes no script as an address, even when the state has one', async () => {
+    const landing = await read(SITE);
+    const { id } = linkOf(landing, 'index.html', 'gone.html');
+    const state = emptyLandingState();
+    for (const href of ['javascript:alert(1)', ' JaVa\nScript:alert(1)', 'data:text/html,x', ''])
+      expect(build(landing, { ...state, links: { [id]: href } }).texts.size).toBe(0);
+  });
+
+  it('puts one new picture on pages of different depth by their own addresses', async () => {
+    const landing = await read(SITE);
+    let state = emptyLandingState();
+    for (const { id, file } of landing.media)
+      if (file !== 'img/more.png') state = changeMedia(state, id, { file: NEW_NAME });
+    const { texts, added } = build(landing, state);
+    expect([...added.keys()]).toEqual(['img/bg-2.webp']);
+    expect(texts.get('index.html')).toContain('src="img/bg-2.webp"');
+    expect(texts.get('shop/index.html')).toContain('src="../img/bg-2.webp"');
+    expect(texts.get('shop/item/one.html')).toContain('src="../../img/bg-2.webp"');
+    expect(texts.get('css/all.css')).toContain('../img/bg-2.webp');
+    expect(texts.get('index.html')).toContain('<iframe src="shop/item/one.html">');
+    expect(texts.has('shop/thanks.html')).toBe(false);
+  });
+});
+
+describe('a page that counts its addresses from another site', () => {
+  const HTML =
+    '<head><base href="https://far.example/dir/"><title>One</title></head><img src="img/a.png">' +
+    '<img src="img/far.png" srcset="img/far.png 1x, img/a.png 2x, data:image/gif;base64,AA== 3x">' +
+    '<a href="next.html">Two</a><a href="#x">Here</a>';
+  const files = { 'index.html': HTML, 'img/a.png': 'a' };
+
+  it('is left as it is until something of ours is put there', async () => {
+    const landing = await read(files);
+    expect(build(landing, emptyLandingState()).texts.size).toBe(0);
+  });
+
+  it('asks for the new file at home, and for the rest where it asked before', async () => {
+    const landing = await read(files);
+    const { id } = landing.media[0]!;
+    const { texts, added } = build(
+      landing,
+      changeMedia(emptyLandingState(), id, { file: NEW_NAME })
+    );
+    const html = texts.get('index.html')!;
+    const [[name, file]] = [...added] as [[string, string]];
+    expect(file).toBe(NEW_NAME);
+    expect(html).not.toContain('href="https://far.example/dir/"');
+    expect(html).toContain(`<img src="${name}">`);
+    expect(html).toContain('src="https://far.example/dir/img/far.png"');
+    expect(html).toContain(
+      'srcset="https://far.example/dir/img/far.png 1x, img/a.png 2x, data:image/gif;base64,AA== 3x"'
+    );
+    expect(html).toContain('href="https://far.example/dir/next.html"');
+    expect(html).toContain('href="#x"');
+  });
+});
+
+describe('what the archive and the preview must agree on', () => {
+  it('draws a new file of another shape by the same rule', async () => {
+    const landing = await read({ 'index.html': '<p>One</p><img src="a.png">', 'a.png': 'a' });
+    const { id } = landing.media[0]!;
+    const boxes = { [id]: [360, 1280].map(v => ({ v, w: 200, h: 100, x: 180 })) };
+    const rule = (replaced: boolean) =>
+      scaleCss(`.soty-size-${id.replace(/\D/gu, '')}`, 50, boxes[id]!, replaced);
+    expect(rule(true)).not.toBe(rule(false));
+    const written = (file?: string) =>
+      build(
+        landing,
+        changeMedia(emptyLandingState(), id, { scale: 50, ...(file ? { file } : {}) }),
+        false,
+        { boxes }
+      ).texts.get('index.html');
+    expect(written()).toContain(rule(false));
+    expect(written(NEW_NAME)).toContain(rule(true));
+  });
+
+  it('says of a script now in UTF-8 that it is', async () => {
+    const landing = await read({
+      'index.html':
+        '<meta charset="utf-8"><p>One</p><script charset="windows-1251" src="a.js"></script>' +
+        '<script charset="windows-1251" src="https://far.example/b.js"></script>',
+      'a.js': 'x'
+    });
+    expect(build(landing, emptyLandingState()).texts.size).toBe(0);
+    const html = build(landing, emptyLandingState(), true).texts.get('index.html')!;
+    expect(html).toContain('<script charset="utf-8" src="a.js">');
+    expect(html).toContain('<script charset="windows-1251" src="https://far.example/b.js">');
+  });
+
+  it('gives two new files names that differ in more than letter case', async () => {
+    const landing = await read({
+      'index.html': '<p>One</p><img src="Hero.png"><img src="hero.jpg">',
+      'Hero.png': 'a',
+      'hero.jpg': 'b'
+    });
+    const second = picture('b').file;
+    let state = changeMedia(emptyLandingState(), landing.media[0]!.id, { file: NEW_NAME });
+    state = changeMedia(state, landing.media[1]!.id, { file: second });
+    const { added } = build(landing, state, false, {
+      files: { ...NEW, [second]: picture('b') }
+    });
+    expect([...added.keys()]).toHaveLength(2);
+    expect(new Set([...added.keys()].map(name => name.toLowerCase())).size).toBe(2);
+  });
+});
+
+describe('the script inside the preview', () => {
+  itRequiring(
+    browser,
+    'shows a link to the app and opens nothing itself',
+    async () => {
+      const landing = await read(SITE);
+      const link = linkOf(landing, 'index.html', 'shop/');
+      const chrome = await chromium.launch();
+      try {
+        const page = await chrome.newPage();
+        const channel = 'c'.repeat(16);
+        const html = `<script>${LANDING_BRIDGE_SOURCE}</script><p>One</p><a href="/gone" data-soty-link="${link.id}">Shop</a>`;
+        await page.route('**/*', route =>
+          route.request().url().includes('/frame')
+            ? route.fulfill({ contentType: 'text/html', body: html })
+            : route.fulfill({
+                contentType: 'text/html',
+                body: `<script>window.said=[];addEventListener('message',e=>said.push(e.data))</script>
+                  <iframe sandbox="allow-scripts" width="600" height="300" src="/frame?soty-channel=${channel}"></iframe>`
+              })
+        );
+        await page.goto('http://preview.test/');
+        const said = (type: string) =>
+          page.evaluate(
+            wanted =>
+              (window as unknown as { said: { type: string }[] }).said.filter(
+                one => one.type === wanted
+              ),
+            type
+          );
+        const frame = page.frames()[1]!;
+        await frame.locator('a').hover();
+        await waitFor(async () => (await said('link')).length === 1, { describe: 'the link' });
+        expect(await said('link')).toMatchObject([{ channel, rect: { id: link.id } }]);
+        await frame.locator('p').hover();
+        await waitFor(async () => (await said('link')).length === 2, { describe: 'its end' });
+        expect((await said('link'))[1]).toMatchObject({ rect: null });
+        await frame.locator('a').click();
+        // A click made by the landing's own script is not the person's.
+        await frame.evaluate(() =>
+          document
+            .querySelector('a')!
+            .dispatchEvent(
+              new MouseEvent('click', { metaKey: true, bubbles: true, cancelable: true })
+            )
+        );
+        await frame.locator('a').click({ modifiers: ['ControlOrMeta'] });
+        await waitFor(async () => (await said('go')).length > 0, { describe: 'the way there' });
+        expect(await said('go')).toMatchObject([{ linkId: link.id }]);
+        expect(frame.url()).toContain('/frame');
+      } finally {
+        await chrome.close();
+      }
+    },
+    60_000
+  );
+
+  it('is one that a browser can read, and tells of links', () => {
+    expect(() => new Function(LANDING_BRIDGE_SOURCE)).not.toThrow();
+    expect(LANDING_BRIDGE_SOURCE).toContain(`const V = ${LANDING_BRIDGE_VERSION};`);
+    for (const part of ["type: 'link'", "type: 'go'", 'event.isTrusted'])
+      expect(LANDING_BRIDGE_SOURCE).toContain(part);
+  });
+});
+
+describe('a project whose landing changed under it', () => {
+  let projects: LandingProjects | null = null;
+  afterEach(async () => {
+    await projects?.shutdown();
+    projects = null;
+  });
+
+  it('takes the links and pictures along to their new places', async () => {
+    const from = await writeLandingFolder(path.join(root, 'site'), {
+      'index.html': '<p>One</p><img src="a.png"><a href="gone.html">Two</a>',
+      'a.png': 'a',
+      'b.png': 'b'
+    });
+    projects = new LandingProjects([], () => false);
+    const source = { name: 'site', kind: 'folder', path: from, beside: root } as const;
+    const { id, folder, landing } = await projects.open(source);
+    const state = changeLink(
+      { ...emptyLandingState(), pictures: { [landing.media[0]!.id]: true } },
+      landing.links[0]!,
+      'https://x.example/'
+    );
+    await projects.get(id).save({ revision: 0, state });
+    await projects.close(id);
+    await writeFile(
+      path.join(folder, 'source', 'index.html'),
+      '<p>One</p><img src="b.png"><a href="new.html">Zero</a><img src="a.png"><a href="gone.html">Two</a>'
+    );
+    const again = await projects.openRecent(id);
+    const view = again.view();
+    const link = view.links.find(one => one.href === 'gone.html')!;
+    const picture = view.media.find(one => one.file === 'a.png')!;
+    expect(view.state.links).toEqual({ [link.id]: 'https://x.example/' });
+    expect(view.state.pictures).toEqual({ [picture.id]: true });
+  });
+});
+
+describe('the small pictures of pages', () => {
+  let started: Awaited<ReturnType<typeof startEditorAgent>> | null = null;
+  afterEach(async () => {
+    await started?.agent.app.close();
+    started = null;
+  });
+
+  const open = async (files: LandingFixture) => {
+    started = await startEditorAgent(true);
+    const from = await writeLandingFolder(path.join(root, 'site'), files);
+    const project = await started.editor['projects']!.open({
+      name: 'site',
+      kind: 'folder',
+      path: from,
+      beside: root
+    });
+    const ask = (page: string) =>
+      started!.call(
+        'GET',
+        `projects/${project.id}/pages/thumbnail?page=${encodeURIComponent(page)}`
+      );
+    return { project, ask };
+  };
+
+  it('are of the pages of the landing and of nothing else', async () => {
+    const { project, ask } = await open(SITE);
+    await writeFile(path.join(project.folder, 'x.html'), '<p>x</p>');
+    for (const page of [
+      '',
+      '../x.html',
+      '../../project.json',
+      '/etc/hosts',
+      'shop/../index.html',
+      'css/all.css',
+      'none.html',
+      'https://other.example/'
+    ]) {
+      const { statusCode, json } = await ask(page);
+      expect([page, statusCode, json()]).toEqual([page, 404, { error: 'LANDING_NOT_FOUND' }]);
+    }
+    await expect(stat(path.join(project.folder, 'thumbnails'))).rejects.toThrow();
+  });
+
+  it('are kept in the project, and never read through a link', async () => {
+    const { project, ask } = await open({ 'index.html': '<p>One</p>' });
+    const secret = path.join(root, 'secret');
+    await writeLandingFolder(secret, { 'a.txt': 'private' });
+    await symlink(secret, path.join(project.folder, 'thumbnails'));
+    const answer = await ask('index.html');
+    expect(answer.statusCode).toBe(404);
+    expect(await readdir(secret)).toEqual(['a.txt']);
+    await rm(path.join(project.folder, 'thumbnails'));
+  });
+
+  itRequiring(
+    browser,
+    'are drawn once, without a request to another site',
+    async () => {
+      const asked: string[] = [];
+      const other = createServer((request, response) => {
+        asked.push(request.url!);
+        response.end('ok');
+      });
+      await new Promise<void>(resolve => other.listen(0, '127.0.0.1', resolve));
+      const far = `http://127.0.0.1:${(other.address() as AddressInfo).port}`;
+      const { project, ask } = await open({
+        ...SITE,
+        'shop/item/one.html': `${String(SITE['shop/item/one.html'])}<img src="${far}/a.png">
+          <script>fetch('${far}/b');new Image().src='${far}/c';location='${far}/d'</script>`
+      });
+      // On a busy computer the browser's first start may outlast one answer; it goes on meanwhile.
+      const first = await waitForValue(
+        async () => {
+          const answer = await ask('shop/item/one.html');
+          return answer.statusCode === 200 ? answer : null;
+        },
+        { timeoutMs: 120_000, intervalMs: 100, describe: 'the small picture' }
+      );
+      other.close();
+      expect(asked).toEqual([]);
+      expect(first.headers['content-type']).toBe('image/jpeg');
+      expect([...first.rawPayload.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
+      const folder = path.join(project.folder, 'thumbnails');
+      const names = await readdir(folder);
+      expect(names).toEqual([expect.stringMatching(/^[a-f0-9]{32}\.jpg$/u)]);
+      await writeFile(path.join(folder, names[0]!), 'kept');
+      expect((await ask('shop/item/one.html')).body).toBe('kept');
+    },
+    180_000
+  );
+});

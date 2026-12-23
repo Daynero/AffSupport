@@ -2,7 +2,10 @@
 export interface ReviewRow {
   id: string;
   page: string;
-  count: number;
+  /** The language of the words, when they have one. */
+  language?: string | null;
+  /** The person has put another file here already: not ticked until they say so. */
+  replaced?: boolean;
   before?: string;
   after?: string;
 }

@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowDown, Eye, EyeOff } from 'lucide-react';
 import {
+  blockLanguage,
   countEntities,
   countOwn,
   findMatches,
@@ -160,6 +161,12 @@ export function SidePanel({
     () => (query.trim() ? countOwn(state, blocks, language, query) : null),
     [state, blocks, language, query]
   );
+  /** A name whose cases could not be made: it still goes in as it is typed. */
+  const [refused, setRefused] = useState<{
+    key: NameKey;
+    value: string;
+    clear: () => void;
+  } | null>(null);
   const last = useRef(new Map<string, string>());
   /** The place after the one shown last, round and round. */
   const step = (of: string, places: readonly { id: string; page: string }[]) => {
@@ -170,13 +177,32 @@ export function SidePanel({
     onPlace(place.id, place.page);
   };
   const nextMatch = (of: LandingHighlight, changes: readonly LandingReplace[]) => {
-    const ids = new Set(changes.flatMap(one => findMatches(state, view, one).map(({ id }) => id)));
-    // Words of an attribute stand nowhere on the page.
+    const here = new Set(
+      changes.flatMap(one =>
+        findMatches(state, view, one).map(match => `${match.place} ${match.language}`)
+      )
+    );
+    // Words of an attribute stand nowhere on the page, nor does its title.
     step(
       of,
-      blocks.filter(block => !block.attribute && ids.has(block.id))
+      blocks.filter(
+        block =>
+          !block.attribute &&
+          !titles.has(block.id) &&
+          here.has(`${block.id} ${blockLanguage(state, block, language)}`)
+      )
     );
   };
+  const titles = useMemo(
+    () =>
+      new Set(
+        view.pages.flatMap(({ path, title }) => {
+          const first = blocks.find(block => block.page === path && !block.attribute);
+          return first && title && first.source.trim().startsWith(title.trim()) ? [first.id] : [];
+        })
+      ),
+    [view.pages, blocks]
+  );
   const asItIs = (key: LandingEntityKey): LandingReplace[] => {
     const { value } = state.entities[key];
     return value ? [{ kind: 'entity', language, key, value }] : [];
@@ -202,6 +228,10 @@ export function SidePanel({
   const nameCard = (key: NameKey, title: string, label: string) => {
     const cost = names[key] ? namePrice(state, key, names[key]) : null;
     const short = ai.missing(cost);
+    const put = (value: string, plain: boolean, clear: () => void) =>
+      onReplaceAll({ kind: 'entity', language, key, value }, leaveOut =>
+        ai.rename(key, value, plain, clear, leaveOut, () => setRefused({ key, value, clear }))
+      );
     return (
       <PanelCard
         tone={key}
@@ -224,12 +254,19 @@ export function SidePanel({
                 : undefined
             }
             onChange={value => setNames(all => ({ ...all, [key]: value }))}
-            onReplace={(value, clear) =>
-              onReplaceAll({ kind: 'entity', language, key, value }, leaveOut =>
-                ai.rename(key, value, short > 0, clear, leaveOut)
-              )
-            }
+            onReplace={(value, clear) => put(value, short > 0, clear)}
           />
+        )}
+        {refused?.key === key && refused.value === names[key] && (
+          <Button
+            size="sm"
+            variant="ghost"
+            color="neutral"
+            disabled={run !== null}
+            onClick={() => put(refused.value, true, refused.clear)}
+          >
+            {t('landingEditorReplacePlain')}
+          </Button>
         )}
       </PanelCard>
     );

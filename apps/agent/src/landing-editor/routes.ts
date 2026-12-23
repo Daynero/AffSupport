@@ -1,5 +1,5 @@
 import { createReadStream, createWriteStream } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { FastifyInstance, FastifyReply } from 'fastify';
@@ -23,11 +23,14 @@ import {
   MAX_IMAGE_BYTES,
   MAX_VIDEO_BYTES,
   mediaKindOf,
+  readHead,
+  sniffMedia,
   takeMedia,
   uploadPath
 } from './media.js';
 import { LandingProjects, type LandingProject, type LandingSourceFile } from './project.js';
-import { MIME } from './serve.js';
+import { fileInside, MIME } from './serve.js';
+import { LandingThumbnails } from './thumbnail.js';
 
 const ROOT = '/api/landing-editor';
 /** Texts of a big landing in every language; everything else the agent takes is far smaller. */
@@ -37,7 +40,8 @@ const STATUS: Partial<Record<LandingEditorError, number>> = {
   LANDING_NOT_FOUND: 404,
   REVISION_CONFLICT: 409,
   LANDING_EXPORT_RUNNING: 409,
-  LANDING_TOO_LARGE: 413
+  LANDING_TOO_LARGE: 413,
+  LANDING_SAVE_FAILED: 500
 };
 
 type WithProject = { Params: { id: string } };
@@ -50,8 +54,9 @@ export interface LandingEditorDeps {
 export class LandingEditor {
   readonly exporter: LandingExporter;
   private projects: LandingProjects | null = null;
-  /** Replacements being taken in: a video may need converting. */
-  private readonly taking = new Set<AbortController>();
+  private readonly thumbnails = new LandingThumbnails();
+  /** Replacements being taken in, with their projects: a video may need converting. */
+  private readonly taking = new Map<AbortController, string>();
 
   constructor({ tools }: LandingEditorDeps) {
     this.exporter = new LandingExporter(tools);
@@ -63,7 +68,7 @@ export class LandingEditor {
 
   async cancelAll(): Promise<number> {
     const taking = this.taking.size;
-    for (const controller of this.taking) controller.abort();
+    for (const controller of this.taking.keys()) controller.abort();
     return taking + (await this.exporter.cancelAll());
   }
 
@@ -73,12 +78,16 @@ export class LandingEditor {
 
   async shutdown(): Promise<void> {
     await this.cancelAll();
+    await this.thumbnails.shutdown();
     await this.projects?.shutdown();
   }
 
   register(app: FastifyInstance, { allowedOrigins, acceptingNewTasks }: ToolContext): void {
-    const { exporter } = this;
-    const projects = new LandingProjects([...allowedOrigins], id => exporter.running(id));
+    const { exporter, taking, thumbnails } = this;
+    const projects = new LandingProjects(
+      [...allowedOrigins],
+      id => exporter.running(id) || [...taking.values()].includes(id)
+    );
     this.projects = projects;
 
     /** Runs the step and answers a failure with a code from the closed list. */
@@ -169,6 +178,7 @@ export class LandingEditor {
 
     app.delete<WithProject>(`${ROOT}/projects/:id`, (request, reply) =>
       answer(reply, 'LANDING_NOT_FOUND', async () => {
+        for (const [controller, id] of taking) if (id === request.params.id) controller.abort();
         await exporter.forget(request.params.id);
         await projects.close(request.params.id);
         return { ok: true };
@@ -197,9 +207,15 @@ export class LandingEditor {
     );
 
     app.post<WithMedia>(`${ROOT}/projects/:id/media/:mediaId`, async (request, reply) => {
+      if (!acceptingNewTasks()) {
+        const refused = await request.file().catch(() => undefined);
+        refused?.file.resume();
+        return updating(reply);
+      }
       const controller = new AbortController();
+      const { signal } = controller;
       // Counted before the bytes arrive: an update must not cut the upload in two.
-      this.taking.add(controller);
+      taking.set(controller, request.params.id);
       try {
         return await answer(reply, 'LANDING_MEDIA_FAILED', async () => {
           const project = projects.get(request.params.id);
@@ -209,42 +225,74 @@ export class LandingEditor {
           if (!part) throw new LandingFailure('LANDING_MEDIA_TYPE');
           const upload = uploadPath(project.mediaDir);
           try {
-            await pipeline(part.file, createWriteStream(upload, { flags: 'wx' }));
+            await pipeline(part.file, createWriteStream(upload, { flags: 'wx' }), { signal });
             if (part.file.truncated) throw new LandingFailure('LANDING_TOO_LARGE');
-            const file = await takeMedia(upload, media, project.mediaDir, controller.signal);
-            await project.addFile(file);
+            const file = await takeMedia(upload, media, project.mediaDir, signal);
+            try {
+              signal.throwIfAborted();
+              await project.addFile(file);
+            } catch (error) {
+              // Closed meanwhile, or not written down: nobody would ever ask for the file.
+              for (const name of [file.file, file.poster])
+                if (name) await rm(path.join(project.mediaDir, name), { force: true });
+              throw error;
+            }
             return file;
           } finally {
             await rm(upload, { force: true }).catch(() => {});
           }
         });
       } finally {
-        this.taking.delete(controller);
+        taking.delete(controller);
       }
     });
 
     app.get<WithMedia & { Querystring: { file?: string } }>(
       `${ROOT}/projects/:id/media/:mediaId/file`,
       (request, reply) =>
-        answer(reply, 'LANDING_NOT_FOUND', () => {
+        answer(reply, 'LANDING_NOT_FOUND', async () => {
           const project = projects.get(request.params.id);
           const media = mediaOf(project, request.params.mediaId);
           const { file } = request.query;
-          let from: string;
-          if (file !== undefined) {
-            if (!Object.hasOwn(project.files, file)) throw new LandingFailure('LANDING_NOT_FOUND');
-            from = path.join(project.mediaDir, file);
-          } else {
-            if (!media.file) throw new LandingFailure('LANDING_NOT_FOUND');
-            from = path.join(project.landing.root, ...media.file.split('/'));
-          }
-          const type = MIME[path.extname(from).toLowerCase()] ?? 'application/octet-stream';
+          const asked = file === undefined ? media.file : file;
+          if (!asked || (file !== undefined && !Object.hasOwn(project.files, file)))
+            throw new LandingFailure('LANDING_NOT_FOUND');
+          const from = await fileInside(
+            file === undefined ? project.landing.root : project.mediaDir,
+            asked
+          );
+          // By the content: a program called `photo.jpg` is not handed out as a picture.
+          const found = from && sniffMedia(await readHead(from));
+          if (!from || !found || found.kind !== mediaKindOf(media))
+            throw new LandingFailure('LANDING_NOT_FOUND');
+          const type = MIME[`.${found.extension}`] ?? 'application/octet-stream';
+          // Its own ending stays when it says the same; `photo.command` gets the real one.
+          const own = path.extname(from).toLowerCase();
+          const extension = MIME[own] === type ? own : `.${found.extension}`;
           return reply
             .header('Cache-Control', 'private, no-store')
             .header('X-Content-Type-Options', 'nosniff')
-            .header('Content-Disposition', attachmentHeader(media.file, from))
+            .header('Content-Disposition', attachmentHeader(media.file, from, extension))
             .type(type)
             .send(createReadStream(from));
+        })
+    );
+
+    app.get<WithProject & { Querystring: { page?: string } }>(
+      `${ROOT}/projects/:id/pages/thumbnail`,
+      (request, reply) =>
+        answer(reply, 'LANDING_NOT_FOUND', async () => {
+          const project = projects.get(request.params.id);
+          const { page } = request.query;
+          // Only a page the landing has, by its exact name: anything else is no path of ours.
+          const known = typeof page === 'string' && project.landing.pages.has(page);
+          const file = known ? await thumbnails.read(project, page) : null;
+          if (!file) throw new LandingFailure('LANDING_NOT_FOUND');
+          return reply
+            .header('Cache-Control', 'private, no-store')
+            .header('X-Content-Type-Options', 'nosniff')
+            .type('image/jpeg')
+            .send(await readFile(file));
         })
     );
 

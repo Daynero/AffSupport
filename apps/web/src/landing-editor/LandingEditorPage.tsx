@@ -68,8 +68,8 @@ export default function LandingEditorPage() {
     if (connected && !outdated) setWorked(true);
   }, [connected, outdated]);
 
-  if (connected && !outdated) return <Workspace flow={flow} connected />;
-  if (worked && !outdated) return <Workspace flow={flow} connected={false} />;
+  const ready = connected && !outdated;
+  if (ready || worked) return <Workspace flow={flow} connected={ready} outdated={outdated} />;
   if (checking && patient && !connectedOnce)
     return (
       <main className="page-container">
@@ -79,7 +79,16 @@ export default function LandingEditorPage() {
   return <NoAgent outdated={outdated} />;
 }
 
-function Workspace({ flow, connected }: { flow: string; connected: boolean }) {
+function Workspace({
+  flow,
+  connected,
+  outdated
+}: {
+  flow: string;
+  connected: boolean;
+  /** Soty here cannot do this any more: an open landing stays, a new one is not opened. */
+  outdated: boolean;
+}) {
   const { t } = useI18n();
   const toasts = useOptionalToasts();
   const [view, setView] = useState<LandingProjectView | null>(null);
@@ -88,6 +97,7 @@ function Workspace({ flow, connected }: { flow: string; connected: boolean }) {
     setView(next);
     setOpened(count => count + 1);
   };
+  if (!view && outdated) return <NoAgent outdated />;
   if (!view) return <StartScreen flow={flow} connected={connected} onOpen={show} />;
   return (
     <LandingEditor
@@ -95,6 +105,7 @@ function Workspace({ flow, connected }: { flow: string; connected: boolean }) {
       view={view}
       flow={flow}
       connected={connected}
+      update={outdated && <UpdateSoty size="sm" />}
       onLeave={() => show(null)}
       onReload={() =>
         void openRecent(view.id).then(show, error =>
@@ -105,12 +116,32 @@ function Workspace({ flow, connected }: { flow: string; connected: boolean }) {
   );
 }
 
+/** A connected Soty that cannot do this is asked to update, not to be installed. */
+function UpdateSoty({ size }: { size?: 'sm' }) {
+  const { t } = useI18n();
+  const { connection } = useAgent();
+  const [asking, setAsking] = useState(false);
+  return (
+    <>
+      <Button {...(size ? { size } : {})} onClick={() => setAsking(true)}>
+        {t('agentLockUpdate')}
+      </Button>
+      {asking && (
+        <LocalAppDialog
+          tool="landingOptimizer"
+          connection={connection === 'connected' ? 'agent_update_required' : connection}
+          subject={t('landingEditor')}
+          onClose={() => setAsking(false)}
+        />
+      )}
+    </>
+  );
+}
+
 /** No Soty on this computer, or one that cannot do this yet. */
 function NoAgent({ outdated }: { outdated: boolean }) {
   const { t } = useI18n();
-  const { connection } = useAgent();
   const entering = usePageEntrance();
-  const [asking, setAsking] = useState(false);
   const installable = canInstallAgentHere();
   const name = t('landingEditor');
   const caption = t('landingEditorCaption');
@@ -123,7 +154,7 @@ function NoAgent({ outdated }: { outdated: boolean }) {
           className="tool-setup-state"
           title={name}
           description={`${caption} ${t('toolRunsInSotyUpdate')}`}
-          action={<Button onClick={() => setAsking(true)}>{t('agentLockUpdate')}</Button>}
+          action={<UpdateSoty />}
         />
       ) : (
         <AgentLockedState
@@ -141,15 +172,6 @@ function NoAgent({ outdated }: { outdated: boolean }) {
                 : 'toolRunsInSoty'
           )}`}
           secondary={installable && <ReconnectAction surface="landing_optimizer" size="md" />}
-        />
-      )}
-      {asking && (
-        <LocalAppDialog
-          tool="landingOptimizer"
-          // A connected Soty that cannot do this yet is asked to update, not to be installed.
-          connection={connection === 'connected' ? 'agent_update_required' : connection}
-          subject={name}
-          onClose={() => setAsking(false)}
         />
       )}
     </main>

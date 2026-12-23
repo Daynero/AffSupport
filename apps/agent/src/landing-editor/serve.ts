@@ -60,17 +60,23 @@ export interface PreviewServer {
   close: () => Promise<void>;
 }
 
-export function previewPolicy(origin: string, ancestors: readonly string[]): string {
+export function previewPolicy(
+  origin: string,
+  ancestors: readonly string[],
+  hosts: readonly string[] = []
+): string {
+  const shown = [origin, ...hosts].join(' ');
   // An isolated document has no origin for 'self' to mean, so the server is named in full.
   return [
     'sandbox allow-scripts',
     "default-src 'none'",
     `script-src ${origin} 'unsafe-inline' 'unsafe-eval'`,
-    `style-src ${origin} https: 'unsafe-inline'`,
-    `img-src ${origin} https: data: blob:`,
-    `media-src ${origin} https: data: blob:`,
-    `font-src ${origin} https: data:`,
+    `style-src ${shown} 'unsafe-inline'`,
+    `img-src ${shown} data: blob:`,
+    `media-src ${shown} data: blob:`,
+    `font-src ${shown} data:`,
     "connect-src 'none'",
+    "webrtc 'block'",
     "form-action 'none'",
     "object-src 'none'",
     "frame-src 'none'",
@@ -108,6 +114,8 @@ export function annotatePage(
     start + (/^<[^\s/>]+/u.exec(html.slice(start, start + 80))?.[0].length ?? 1);
   for (const media of parsed.media)
     insert(afterName(media.tag.start), ` data-soty-media="${media.id}"`);
+  for (const link of parsed.links)
+    insert(afterName(link.tag.start), ` data-soty-link="${link.id}"`);
   for (const block of parsed.blocks) {
     if (block.attribute) continue;
     if (block.host) insert(afterName(block.host.start), ` data-soty-id="${block.id}"`);
@@ -213,8 +221,9 @@ export async function startPreview(sources: PreviewSources): Promise<PreviewServ
   const { landing, mediaDir } = sources;
   const secret = randomBytes(24).toString('base64url');
   let origin = '';
+  let policy = '';
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
-    response.setHeader('Content-Security-Policy', previewPolicy(origin, sources.frameAncestors));
+    response.setHeader('Content-Security-Policy', policy);
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader('Cache-Control', 'no-store');
@@ -239,8 +248,8 @@ export async function startPreview(sources: PreviewSources): Promise<PreviewServ
     const [given = '', area, ...rest] = parts;
     if (!sameSecret(given, secret)) return notFound();
     // The isolated page has the origin "null", and fonts and modules ask for CORS even so.
-    // Whoever knows the secret already has the files, so this opens nothing more.
-    response.setHeader('Access-Control-Allow-Origin', '*');
+    // Nobody else does: a site that got hold of the address still cannot read an answer.
+    response.setHeader('Access-Control-Allow-Origin', 'null');
     const name = rest.join('/');
     if (area === 'bridge.js' && !rest.length) {
       response.setHeader('Content-Type', MIME['.js']!);
@@ -298,6 +307,7 @@ export async function startPreview(sources: PreviewSources): Promise<PreviewServ
     server.listen(0, '127.0.0.1', resolve);
   });
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  policy = previewPolicy(origin, sources.frameAncestors, landing.hosts);
   return {
     url: `${origin}/${secret}/`,
     close: () =>

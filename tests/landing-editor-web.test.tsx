@@ -11,7 +11,9 @@ import {
   landingAskPrice,
   landingPicturesPrice,
   landingTranslateAsks,
+  LANDING_MAX_LANGUAGES,
   LANDING_MEASURE_WIDTHS,
+  linkTarget,
   type LandingBlock,
   type LandingEditState,
   type LandingMedia,
@@ -57,7 +59,6 @@ import { LandingEditor } from '../apps/web/src/landing-editor/LandingEditor';
 import { FrameDiff, pageUrl, takeFrameMessage } from '../apps/web/src/landing-editor/frame';
 import { picturesLeft } from '../apps/web/src/landing-editor/pictures';
 import { excerpt } from '../apps/web/src/landing-editor/matches';
-import { linkTarget } from '../apps/web/src/landing-editor/links';
 import { LandingSaver, type SaverCalls } from '../apps/web/src/landing-editor/saver';
 import { loadLanguage } from '../apps/web/src/dictionaries';
 import { creditsCountKey, translate } from '../apps/web/src/i18n';
@@ -286,7 +287,13 @@ describe('edits', () => {
     expect(
       await screen.findByText(word('landingEditorConflict'), {}, { timeout: 3000 })
     ).toBeTruthy();
+    // What was typed here has nowhere to go, and it is said before it is gone.
     fireEvent.click(screen.getByRole('button', { name: word('landingEditorReload') }));
+    expect(onReload).not.toHaveBeenCalled();
+    const question = (await screen.findByText(word('landingEditorReloadTitle'))).closest(
+      '[role="alertdialog"], [role="dialog"]'
+    ) as HTMLElement;
+    fireEvent.click(within(question).getByRole('button', { name: word('landingEditorReload') }));
     expect(onReload).toHaveBeenCalledOnce();
   }, 20_000);
 
@@ -323,7 +330,42 @@ describe('edits', () => {
   });
 });
 
+describe('the keys of Undo and Redo', () => {
+  it('are the same ones on a layout with other letters', async () => {
+    const { load, type } = open();
+    await load();
+    type('b3', 'Лише завтра');
+    const redo = screen.getByRole('button', { name: word('landingEditorRedo') });
+    // W of a French keyboard stands where Z does here.
+    fireEvent.keyDown(window, { key: 'w', code: 'KeyZ', ctrlKey: true });
+    expect(undoButton()).toHaveProperty('disabled', false);
+    fireEvent.keyDown(window, { key: 'я', code: 'KeyZ', ctrlKey: true });
+    expect(undoButton()).toHaveProperty('disabled', true);
+    fireEvent.keyDown(window, { key: 'н', code: 'KeyY', ctrlKey: true });
+    expect(redo).toHaveProperty('disabled', true);
+    fireEvent.click(undoButton());
+    fireEvent.keyDown(window, { key: 'Я', code: 'KeyZ', metaKey: true, shiftKey: true });
+    expect(redo).toHaveProperty('disabled', true);
+    expect(undoButton()).toHaveProperty('disabled', false);
+  });
+});
+
 describe('saving that goes wrong', () => {
+  it('is said until it works again, with a way to try at once', async () => {
+    mocks.save.mockRejectedValueOnce(new Error('LANDING_SAVE_FAILED'));
+    const { load, type } = open();
+    await load();
+    type('b3', 'Лише завтра');
+    const alert = await screen.findByText(word('landingEditorNotSaved'), {}, { timeout: 3000 });
+    fireEvent.click(
+      within(alert.closest<HTMLElement>('.landing-editor-alert')!).getByRole('button', {
+        name: word('retry')
+      })
+    );
+    await waitFor(() => expect(screen.queryByText(word('landingEditorNotSaved'))).toBeNull());
+    expect(saves()).toHaveLength(2);
+  });
+
   const first = analysed();
   const second = editBlock(first, blocks[2]!, 'uk', 'Лише завтра');
 
@@ -673,6 +715,33 @@ describe('paid steps', () => {
     expect(await screen.findByRole('radio', { name: 'German' })).toBeTruthy();
   }, 20_000);
 
+  it('offers no language more than a landing can keep, before anything is paid', async () => {
+    const languages = 'pl de fr es it pt ro cs sk hu bg hr sl et lv lt fi sv da nl'.split(' ');
+    const full = { ...analysed(), languages: languages.slice(0, LANDING_MAX_LANGUAGES) };
+    open(full);
+    fireEvent.click(screen.getByRole('button', { name: word('landingEditorTranslate') }));
+    const greek = (await screen.findByText('Greek')).closest<HTMLElement>('[role="menuitem"]')!;
+    // Named without a price, and a press does nothing.
+    expect(greek.textContent).toBe('Greek');
+    const most = translate('en', 'landingEditorMostLanguages', { count: LANDING_MAX_LANGUAGES });
+    expect(screen.getByText(most)).toBeTruthy();
+    fireEvent.click(greek);
+    expect(mocks.ask).not.toHaveBeenCalled();
+  }, 20_000);
+
+  it('puts a name in without its cases when they could not be made', async () => {
+    mocks.ask.mockRejectedValue(new Error('BACKEND_UNREACHABLE'));
+    const { load, renders } = open();
+    await load();
+    const field = screen.getByLabelText(word('landingEditorNewProduct'));
+    fireEvent.change(field, { target: { value: 'Казкин' } });
+    expect(screen.queryByRole('button', { name: word('landingEditorReplacePlain') })).toBeNull();
+    fireEvent.submit(field.closest('form')!);
+    fireEvent.click(await screen.findByRole('button', { name: word('landingEditorReplacePlain') }));
+    await waitFor(() => expect(JSON.stringify(renders().at(-1)!.blocks)).toContain('Казкин'));
+    expect(field).toHaveProperty('value', '');
+  });
+
   /** Starts a translation whose parts are answered by hand. */
   const translating = async () => {
     const answers: (() => Promise<void>)[] = [];
@@ -877,6 +946,7 @@ describe('a landing of several pages', () => {
     await waitFor(() => expect(button).toHaveProperty('disabled', false));
     fireEvent.click(button);
     const dialog = await screen.findByRole('dialog');
+    // A page and its one place, three times.
     expect(within(dialog).getAllByRole('checkbox')).toHaveLength(6);
     fireEvent.click(within(dialog).getAllByRole('checkbox').at(-1)!);
     fireEvent.click(
@@ -911,6 +981,138 @@ describe('a landing of several pages', () => {
     );
     await waitFor(() => expect(saves()).toHaveLength(1), { timeout: 3000 });
     expect(saves()[0]!.state.links).toEqual({ l4: '{offer}', l5: '{offer}' });
+  }, 20_000);
+
+  const typeAddress = async (shown: Awaited<ReturnType<typeof start>>, id: string, to: string) => {
+    shown.say(over(id));
+    fireEvent.click(
+      within(await linkTools()).getByRole('button', { name: word('landingEditorChangeAddress') })
+    );
+    const field = screen.getByLabelText(word('landingEditorAddress'));
+    fireEvent.change(field, { target: { value: to } });
+    return field;
+  };
+
+  it('keeps an address being typed while the page moves', async () => {
+    const first = await start();
+    const field = await typeAddress(first, 'l4', '{off');
+    const rect = (y: number) => ({
+      type: 'rects',
+      rects: [{ id: 'm1', x: 0, y, w: 800, h: 400, visible: true }]
+    });
+    first.say(rect(0));
+    first.say(rect(40));
+    expect(field.isConnected).toBe(true);
+    expect(field).toHaveProperty('value', '{off');
+  });
+
+  it('refuses an address out of the landing, and says why', async () => {
+    const first = await start();
+    const field = await typeAddress(first, 'l1', '../index.html');
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect((await linkTools()).textContent).toContain(word('landingEditorOutsideAddress'));
+    fireEvent.submit(field.closest('form')!);
+    expect(undoButton()).toHaveProperty('disabled', true);
+  });
+
+  it('shows the address a bare domain becomes, and writes that one', async () => {
+    const first = await start();
+    const field = await typeAddress(first, 'l1', 'mysite.example/offer');
+    const whole = 'https://mysite.example/offer';
+    expect((await linkTools()).textContent).toContain(
+      translate('en', 'landingEditorAddressBecomes', { address: whole })
+    );
+    fireEvent.submit(field.closest('form')!);
+    await waitFor(() => expect(saves()).toHaveLength(1), { timeout: 3000 });
+    expect(saves()[0]!.state.links).toEqual({ l1: whole });
+  });
+
+  const replaceOwn = async (query: string, by: string) => {
+    fireEvent.change(screen.getByLabelText(word('landingEditorFind')), {
+      target: { value: query }
+    });
+    const field = screen.getByLabelText(word('landingEditorReplaceWith'));
+    fireEvent.change(field, { target: { value: by } });
+    const button = within(field.closest('form')!).getByRole('button');
+    await waitFor(() => expect(button).toHaveProperty('disabled', false));
+    fireEvent.click(button);
+  };
+
+  it('asks about each match of one text, and about one on another page', async () => {
+    const first = await start();
+    first.type('b1', 'Ціна, цінна ціна');
+    await replaceOwn('ціна', 'вартість');
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getAllByRole('checkbox')).toHaveLength(3);
+    fireEvent.click(within(dialog).getAllByRole('checkbox')[1]!);
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: `${word('landingEditorReplace')} · 1` })
+    );
+    await waitFor(() =>
+      expect(JSON.stringify(first.renders().at(-1)!.blocks)).toContain('Ціна, цінна вартість')
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    await replaceOwn('замовити', 'взяти');
+    expect((await screen.findByRole('dialog')).textContent).toContain('Форма вигадана');
+  }, 20_000);
+
+  it('does not put one list of places in place of another', async () => {
+    let answer = (_: unknown) => {};
+    mocks.upload.mockImplementation(() => new Promise(resolve => (answer = resolve)));
+    const first = await start();
+    first.say({
+      type: 'rects',
+      rects: [{ id: 'm1', x: 0, y: 0, w: 800, h: 400, visible: true }]
+    });
+    await screen.findByRole('group', { name: word('landingEditorPicture') });
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    const dataTransfer = {
+      types: ['Files'],
+      files: [new File(['x'], 'new.png', { type: 'image/png' })]
+    };
+    Object.assign(drop, { clientX: 50, clientY: 50, dataTransfer });
+    act(() => void window.dispatchEvent(drop));
+
+    await replaceOwn('Вигадин', 'Казкин');
+    const words = await screen.findByRole('dialog');
+    fireEvent.click(within(words).getAllByRole('checkbox').at(-1)!);
+    await act(async () => answer({ file: 'new.png', kind: 'image', poster: null, size: 10 }));
+    const title = translate('en', 'landingEditorSameFiles', { count: 1 });
+    expect(screen.queryByText(title)).toBeNull();
+    fireEvent.click(
+      within(words).getByRole('button', { name: `${word('landingEditorReplace')} · 2` })
+    );
+    await screen.findByText(title);
+    // Its own ticks, all there.
+    fireEvent.click(screen.getByRole('button', { name: `${word('landingEditorReplace')} · 1` }));
+    await waitFor(() => expect(saves().at(-1)?.state.media.m2).toEqual({ file: 'new.png' }), {
+      timeout: 3000
+    });
+    expect(JSON.stringify(saves().at(-1)!.state.edits)).toContain('Казкин');
+  }, 20_000);
+
+  it('leaves a place that has another file already to the person', async () => {
+    mocks.upload.mockResolvedValue({ file: 'new.png', kind: 'image', poster: null, size: 10 });
+    const own = { ...state(), media: { m2: { file: 'other.png' } } };
+    const shown = open(own, vi.fn(), { ...projectView(own), ...site });
+    shown.say({ type: 'ready' });
+    shown.say({
+      type: 'rects',
+      rects: [{ id: 'm1', x: 0, y: 0, w: 800, h: 400, visible: true }]
+    });
+    await screen.findByRole('group', { name: word('landingEditorPicture') });
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    const dataTransfer = {
+      types: ['Files'],
+      files: [new File(['x'], 'new.png', { type: 'image/png' })]
+    };
+    Object.assign(drop, { clientX: 50, clientY: 50, dataTransfer });
+    act(() => void window.dispatchEvent(drop));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain(word('landingEditorAnotherFile'));
+    for (const tick of within(dialog).getAllByRole('checkbox'))
+      expect(tick).toHaveProperty('checked', false);
   }, 20_000);
 
   it('offers a new file to the other places of the old one, in the same step', async () => {

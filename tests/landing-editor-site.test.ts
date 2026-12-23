@@ -11,8 +11,10 @@ import {
   emptyLandingState,
   findMatches,
   landingChanged,
+  landingAddress,
   landingHref,
   linkHref,
+  linkTarget,
   onPage,
   pageTrail,
   readFrameMessage,
@@ -122,7 +124,7 @@ describe('a landing of several pages (097)', () => {
       ['order/form.html', 'Вам передзвонить Ірина Бойко'],
       ['order/done/thanks.html', 'Дякуємо! Ірина Бойко']
     ]);
-    const next = replaceEverywhere(state, site, rename, new Set(['b2']));
+    const next = replaceEverywhere(state, site, rename, new Set([matches[1]!.id]));
     expect(read(next, 'b1')).toBe('Порада Ірини Бойко');
     expect(read(next, 'b2')).toBe('Вам передзвонить Олена Коваль');
     expect(read(next, 'b3')).toBe('Дякуємо! Ірина Бойко');
@@ -134,15 +136,25 @@ describe('a landing of several pages (097)', () => {
       blocks: { b1: 'Rada {P.g}', b2: 'Zadzwoni {P}', b3: 'Dziękujemy! {P}' },
       forms: { person: { forms: { n: 'Olena Kowal', g: 'Oleny Kowal' }, short: {} } }
     });
-    const next = replaceEverywhere(state, site, rename, new Set(['b1']));
+    const matches = findMatches(state, site, rename);
+    expect(matches.map(one => [one.page, one.language])).toEqual([
+      ['index.html', 'uk'],
+      ['index.html', 'pl'],
+      ['order/form.html', 'uk'],
+      ['order/form.html', 'pl'],
+      ['order/done/thanks.html', 'uk'],
+      ['order/done/thanks.html', 'pl']
+    ]);
+    const next = replaceEverywhere(state, site, rename, new Set([matches[1]!.id]));
+    expect(read(next, 'b1')).toBe('Порада Ірини Бойко');
     expect(read(next, 'b1', 'pl')).toBe('Rada Oleny Kowal');
     expect(read(next, 'b2', 'pl')).toBe('Zadzwoni Ірина Бойко');
   });
 
   it('replaces a word and an address on every page', () => {
     const own = { kind: 'own', language: 'uk', query: 'Дякуємо', by: 'Спасибі' } as const;
-    expect(findMatches(analysed(), site, own).map(one => one.id)).toEqual(['b3']);
-    const change = { kind: 'link', from: 'https://shop.example/x', to: '{offer}' } as const;
+    expect(findMatches(analysed(), site, own).map(one => one.place)).toEqual(['b3']);
+    const change = { kind: 'link', link: 'a4', to: '{offer}' } as const;
     const state = emptyLandingState();
     expect(findMatches(state, site, change).map(one => one.page)).toEqual([
       'index.html',
@@ -222,5 +234,157 @@ describe('a landing of several pages (097)', () => {
       rect: null
     });
     expect(readFrameMessage({ ...head, type: 'link', rect: { id: 'a1', x: NaN } }, 'c')).toBeNull();
+  });
+
+  it('asks about every match, not every text, and takes whole words only', () => {
+    const blocks = [
+      { id: 'b1', page: 'index.html', source: 'Ціна: наша ціна — цінний подарунок', marks: [] }
+    ];
+    const own = { kind: 'own', language: 'und', query: 'ціна', by: 'вартість' } as const;
+    const start = emptyLandingState();
+    const matches = findMatches(start, { ...site, blocks }, own);
+    expect(matches.map(one => one.after)).toEqual([
+      'вартість: наша ціна — цінний подарунок',
+      'Ціна: наша вартість — цінний подарунок'
+    ]);
+    const next = replaceEverywhere(start, { ...site, blocks }, own, new Set([matches[0]!.id]));
+    expect(blockText(next, blocks[0]!, 'und')).toBe('Ціна: наша вартість — цінний подарунок');
+  });
+
+  it('leaves out one name of two in the same text', () => {
+    const blocks = [
+      { id: 'b1', page: 'index.html', source: 'Олена Коваль. Пише Олена Коваль', marks: [] }
+    ];
+    const start = applyAnalysis(emptyLandingState(), blocks, {
+      language: 'uk',
+      person: { value: 'Олена Коваль', forms: { n: 'Олена Коваль' }, short: {} },
+      product: null,
+      price: null,
+      oldPrice: null
+    });
+    const matches = findMatches(start, { ...site, blocks }, rename);
+    expect(matches).toHaveLength(2);
+    const next = replaceEverywhere(start, { ...site, blocks }, rename, new Set([matches[1]!.id]));
+    expect(blockText(next, blocks[0]!, 'uk')).toBe('Ірина Бойко. Пише Олена Коваль');
+  });
+
+  it('replaces a word of a text not translated yet in the original', () => {
+    const { state } = applyTranslation(analysed(), site.blocks, {
+      language: 'pl',
+      blocks: { b1: 'Rada {P.g}' },
+      forms: {}
+    });
+    const own = { kind: 'own', language: 'pl', query: 'Дякуємо', by: 'Спасибі' } as const;
+    const next = replaceEverywhere(state, site, own);
+    expect(next.edits).toEqual({ uk: { b3: 'Спасибі! {P}' } });
+    expect(read(next, 'b3', 'pl')).toBe('Спасибі! Олена Коваль');
+  });
+
+  it('does not call a place that kept the old name changed', () => {
+    const start = analysed();
+    const [first] = findMatches(start, site, rename);
+    let next = replaceEverywhere(start, site, rename, new Set([first!.id]));
+    expect([...changedPages(next, site)]).toEqual([]);
+    next = changeMedia(next, 'm4', { file: 'b.webp' });
+    expect(read(resetPage(next, site, 'index.html'), 'b1')).toBe('Порада Олени Коваль');
+  });
+});
+
+/** Two folders with a page of the same name in each. */
+const twins: LandingSite = {
+  pages: ['index.html', 'thanks.html', 'form/index.html', 'form/thanks.html'].map(path => ({
+    path,
+    title: path
+  })),
+  blocks: [],
+  media: [picture('m1', 'index.html', 'files.info')],
+  links: [
+    link('a1', 'index.html', 'thanks.html', 'thanks.html'),
+    link('a2', 'form/index.html', 'thanks.html', 'form/thanks.html'),
+    link('a3', 'form/index.html', '../thanks.html', 'thanks.html'),
+    link('a4', 'form/index.html', '/thanks.html?from=form', 'thanks.html'),
+    link('a5', 'index.html', '#order'),
+    link('a6', 'index.html', '#top'),
+    link('a7', 'form/index.html', '../index.html#order', 'index.html')
+  ]
+};
+
+describe('addresses of a landing in folders', () => {
+  const start = emptyLandingState();
+
+  it('are the same when they lead to the same page, and are written for each page anew', () => {
+    const change = { kind: 'link', link: 'a1', to: 'form/thanks.html' } as const;
+    expect(
+      findMatches(start, twins, change).map(one => [one.place, one.before, one.after])
+    ).toEqual([
+      ['a1', 'thanks.html', 'form/thanks.html'],
+      ['a3', '../thanks.html', 'thanks.html'],
+      ['a4', '/thanks.html?from=form', 'thanks.html']
+    ]);
+    expect(replaceEverywhere(start, twins, change).links).toEqual({
+      a1: 'form/thanks.html',
+      a3: 'thanks.html',
+      a4: 'thanks.html'
+    });
+    const site = { kind: 'link', link: 'a2', to: 'https://shop.example' } as const;
+    expect(replaceEverywhere(start, twins, site).links).toEqual({ a2: 'https://shop.example' });
+    const place = { kind: 'link', link: 'a5', to: '#form' } as const;
+    expect(replaceEverywhere(start, twins, place).links).toEqual({
+      a5: '#form',
+      a7: '../index.html#form'
+    });
+  });
+
+  it('may not leave the folder of the landing', () => {
+    for (const [page, href] of [
+      ['index.html', '../index.html'],
+      ['index.html', 'form/../../x.html'],
+      ['index.html', '%2e%2e/x.html'],
+      ['index.html', '..\\x.html'],
+      ['form/index.html', '../../index.html']
+    ] as const) {
+      expect(landingAddress(twins, page, href)).toEqual({ refused: 'outside' });
+      const one = twins.links.find(item => item.page === page)!;
+      expect(changeLink(start, one, href)).toBe(start);
+    }
+    expect(landingAddress(twins, 'form/index.html', '../index.html')).toEqual({
+      href: '../index.html'
+    });
+    expect(landingAddress(twins, 'index.html', 'javascript:x')).toEqual({ refused: 'address' });
+    expect(
+      linkTarget({ ...start, links: { a1: '../x.html' } }, twins.pages, twins.links[0]!)
+    ).toEqual({ to: null, broken: true });
+  });
+
+  it('get https:// when they are another site, unless the landing has such a file', () => {
+    const typed = (href: string, page = 'index.html') => landingAddress(twins, page, href);
+    expect(typed('mysite.com/offer')).toEqual({ href: 'https://mysite.com/offer' });
+    expect(typed('t.me/bot')).toEqual({ href: 'https://t.me/bot' });
+    expect(typed('www.shop.example:8080?x={sub}')).toEqual({
+      href: 'https://www.shop.example:8080?x={sub}'
+    });
+    expect(typed('магазин.укр')).toEqual({ href: 'https://магазин.укр' });
+    for (const same of [
+      'files.info',
+      'thanks.html',
+      'policy.pdf',
+      'form/',
+      '{offer}',
+      '#order',
+      'tel:+380',
+      '//cdn.example/x'
+    ])
+      expect(typed(same)).toEqual({ href: same });
+    expect(typed('files.info', 'form/index.html')).toEqual({ href: 'https://files.info' });
+  });
+
+  it('change the way to a page', () => {
+    expect(pageTrail(twins, 'form/thanks.html')).toEqual(['form/thanks.html']);
+    const state = changeLink(start, twins.links[0]!, 'form/');
+    expect(pageTrail(twins, 'form/thanks.html', state)).toEqual([
+      'index.html',
+      'form/index.html',
+      'form/thanks.html'
+    ]);
   });
 });

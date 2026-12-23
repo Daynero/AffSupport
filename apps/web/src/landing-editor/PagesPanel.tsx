@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import { ChevronLeft, FileText, RotateCcw } from 'lucide-react';
-import { pageTrail, type LandingPage, type LandingSite } from '@video-compressor/shared';
+import {
+  pageTrail,
+  type LandingEditState,
+  type LandingPage,
+  type LandingSite
+} from '@video-compressor/shared';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { Badge, Breadcrumb, Button, IconButton } from '../components/ui/index';
 import { useI18n } from '../i18n';
@@ -103,11 +108,13 @@ export function PagesPanel({
 /** The way back, and the way here from the first page. */
 export function PagePath({
   site,
+  state,
   page,
   onOpen,
   onBack
 }: {
   site: LandingSite;
+  state: LandingEditState;
   page: string;
   onOpen: (page: string) => void;
   onBack: (() => void) | null;
@@ -126,7 +133,7 @@ export function PagePath({
       </IconButton>
       <Breadcrumb
         label={t('landingEditorPath')}
-        items={pageTrail(site, page).map(path => ({
+        items={pageTrail(site, page, state).map(path => ({
           id: path,
           label: titles.get(path) ?? path,
           onSelect: () => onOpen(path)

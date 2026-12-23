@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { open, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { open, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { LandingMedia, LandingMediaFile } from '@video-compressor/shared';
 import { ffmpegPath, probeImage, probeMedia, type MediaInfo } from '../ffmpeg/tools.js';
+import { replaceFile } from '../files/replace-file.js';
 import { encodeImageToWebp } from '../landing/images.js';
 import { optimizeVideo } from '../landing/video.js';
 import { sanitizeFileName } from '../platform/platform.js';
@@ -49,7 +50,21 @@ export function sniffMedia(head: Buffer): MediaType | null {
   return null;
 }
 
-async function readHead(file: string): Promise<Buffer> {
+/** Containers the landing tool compresses and browsers do not play: MPEG streams. */
+const isMpegStream = (head: Buffer) =>
+  /^000001b[a3]/u.test(head.toString('hex', 0, 4)) ||
+  [0, 4].some(at => head[at] === 0x47 && head[at + 188 + at] === 0x47);
+
+/**
+ * Whether the file is what its name says. FFmpeg goes by the content: a playlist called `a.mp4`
+ * would make it open whatever files and addresses are written in it.
+ */
+export async function isMedia(file: string, kind: 'image' | 'video'): Promise<boolean> {
+  const head = await readHead(file);
+  return sniffMedia(head)?.kind === kind || (kind === 'video' && isMpegStream(head));
+}
+
+export async function readHead(file: string): Promise<Buffer> {
   const handle = await open(file, 'r');
   try {
     const { buffer, bytesRead } = await handle.read(Buffer.alloc(4_096), 0, 4_096, 0);
@@ -63,7 +78,16 @@ function ffmpeg(args: string[], signal: AbortSignal): Promise<boolean> {
   return new Promise(resolve => {
     const child = spawnTracked(
       ffmpegPath,
-      ['-nostdin', '-hide_banner', '-loglevel', 'error', ...args],
+      // A film may not send it anywhere but to the file itself.
+      [
+        '-nostdin',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-protocol_whitelist',
+        'file,pipe',
+        ...args
+      ],
       { toolId: 'landing-editor' }
     );
     // Read and dropped, so ffmpeg never waits on a full pipe.
@@ -98,7 +122,7 @@ async function takeVideo(
 ): Promise<string> {
   if (playsAnywhere(type, info)) {
     if (type.extension === 'mp4' || type.extension === 'webm') {
-      await rename(source, `${target}.${type.extension}`);
+      await replaceFile(source, `${target}.${type.extension}`);
       return type.extension;
     }
     // The same pictures in another box: nothing is lost and it takes a moment.
@@ -167,7 +191,7 @@ export async function takeMedia(
         !['png', 'jpg', 'gif'].includes(type.extension) || (await probeImage(upload)) !== null;
       if (!real) throw new LandingFailure('LANDING_MEDIA_FAILED');
       const file = `${id}.${type.extension}`;
-      await rename(upload, path.join(mediaDir, file));
+      await replaceFile(upload, path.join(mediaDir, file));
       return { file, kind, poster: null, size };
     }
     const info = await probeMedia(upload);
@@ -176,8 +200,8 @@ export async function takeMedia(
     const poster = await makePoster(`${draft}.${extension}`, info.duration, draft, signal);
     if (signal.aborted) throw new LandingFailure('LANDING_MEDIA_FAILED');
     const file = `${id}.${extension}`;
-    await rename(`${draft}.${extension}`, path.join(mediaDir, file));
-    if (poster) await rename(`${draft}.webp`, `${target}.poster.webp`);
+    await replaceFile(`${draft}.${extension}`, path.join(mediaDir, file));
+    if (poster) await replaceFile(`${draft}.webp`, `${target}.poster.webp`);
     const taken = await stat(path.join(mediaDir, file));
     return { file, kind, poster: poster ? `${id}.poster.webp` : null, size: taken.size };
   } finally {
@@ -190,9 +214,13 @@ export async function takeMedia(
 }
 
 /** `attachment` with a name old and new browsers read, whatever letters it has. */
-export function attachmentHeader(original: string | null, file: string): string {
+export function attachmentHeader(
+  original: string | null,
+  file: string,
+  extension = path.extname(file).toLowerCase()
+): string {
   const stem = path.posix.basename(original ?? file).replace(/\.[^.]*$/u, '');
-  const name = `${sanitizeFileName(stem) || 'media'}${path.extname(file).toLowerCase()}`;
+  const name = `${sanitizeFileName(stem).replace(/^(?=con(?:in|out)\$)/iu, '_') || 'media'}${extension}`;
   const plain = name.replace(/[^\w.() -]/gu, '_');
   const full = encodeURIComponent(name).replace(
     /['()*]/gu,

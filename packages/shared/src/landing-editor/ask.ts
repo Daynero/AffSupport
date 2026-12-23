@@ -207,7 +207,16 @@ export function landingUniqueTexts(blocks: readonly LandingAskBlock[]): string[]
   return [...new Set(blocks.map(block => block.text))].filter(hasLandingWords);
 }
 
-/** The parts of a translation still to be made: blocks already translated are left out. */
+/** No other language fits: the project would not be read back with one more. */
+export function landingLanguagesFull(state: LandingEditState): boolean {
+  // The landing's own language takes a place even while it is unknown.
+  return state.languages.length + (state.language === null ? 1 : 0) >= LANDING_MAX_LANGUAGES;
+}
+
+/**
+ * The parts of a translation still to be made: blocks already translated, or written in that
+ * language by the person, are left out. Names without their forms are a part of their own.
+ */
 export function landingTranslateAsks(
   state: LandingEditState,
   blocks: readonly LandingBlock[],
@@ -215,6 +224,8 @@ export function landingTranslateAsks(
 ): LandingTranslateAsk[] {
   const from = sourceLanguage(state);
   if (to === from || !isTarget(to)) return [];
+  const begun = state.languages.includes(to);
+  if (!begun && landingLanguagesFull(state)) return [];
   const { person, product } = state.entities;
   const names = {
     person: person.value || null,
@@ -225,6 +236,7 @@ export function landingTranslateAsks(
   const nameless: LandingAskBlock[] = [];
   for (const block of blocks) {
     if (state.translations[to]?.[block.id] !== undefined) continue;
+    if (state.edits[to]?.[block.id] !== undefined) continue;
     // As the person left it: an edit made before translating is what gets translated.
     const text = blockTemplate(state, block, from);
     if (!hasLandingWords(text)) {
@@ -253,10 +265,11 @@ export function landingTranslateAsks(
     if (parts[0]) parts[0].push(...nameless);
     else parts.push(nameless);
   }
-  const wantsForms =
+  const formless =
     (names.person !== null && !person.forms[to]?.n) ||
-    (names.product !== null && !product.forms[to]?.n) ||
-    !groups.size;
+    (names.product !== null && !product.forms[to]?.n);
+  const wantsForms = formless || !groups.size;
+  if (!parts.length && begun && formless) parts.push([]);
   return parts.map((part, index) => ({
     action: 'translate',
     from,

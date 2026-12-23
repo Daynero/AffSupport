@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { FolderOpen } from 'lucide-react';
-import type {
-  LandingEditState,
-  LandingExportItem,
-  LandingExportRequest,
-  LandingMedia
+import {
+  landingTranslateAsks,
+  type LandingBlock,
+  type LandingEditState,
+  type LandingExportItem,
+  type LandingExportRequest,
+  type LandingMedia
 } from '@video-compressor/shared';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import {
@@ -27,6 +29,7 @@ export function ExportDialog({
   onClose,
   name,
   languages,
+  blocks,
   media,
   exporting,
   state,
@@ -36,6 +39,7 @@ export function ExportDialog({
   onClose: () => void;
   name: string;
   languages: readonly string[];
+  blocks: readonly LandingBlock[];
   media: readonly LandingMedia[];
   exporting: ExportHandle;
   /** The landing as it is now. */
@@ -52,6 +56,19 @@ export function ExportDialog({
   const [renameMedia, setRename] = useState(false);
   const { view, running, starting, progress } = exporting;
   const chosen = languages.filter(code => !without.has(code));
+  /** Texts that would leave in the language of the original. */
+  const untranslated = useMemo(() => {
+    const counts = new Map<string, number>();
+    if (open)
+      for (const code of languages) {
+        const asks = landingTranslateAsks(state, blocks, code);
+        counts.set(
+          code,
+          asks.reduce((sum, ask) => sum + ask.blocks.length, 0)
+        );
+      }
+    return counts;
+  }, [open, languages, state, blocks]);
   const busy = running || starting;
   const base = name.replace(/\.zip$/iu, '');
   const made = view?.items.filter(item => item.status === 'done') ?? [];
@@ -164,7 +181,11 @@ export function ExportDialog({
                         {item?.output ??
                           `${base}${languages.length > 1 ? `-${code}` : ''}${archive ? '.zip' : ''}`}
                       </strong>
-                      <small>{languageName(code)}</small>
+                      <small>
+                        {languageName(code)}
+                        {Boolean(untranslated.get(code)) &&
+                          ` · ${t('landingEditorNotTranslated', { count: untranslated.get(code)! })}`}
+                      </small>
                     </span>
                   }
                   checked={!without.has(code)}

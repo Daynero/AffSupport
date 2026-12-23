@@ -3,7 +3,6 @@ import { copyFile, lstat, mkdir, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { openPromise, type Entry, type ZipFile } from 'yauzl';
-import { hostPlatform } from '../platform/platform.js';
 import { LandingFailure } from './errors.js';
 
 /**
@@ -34,9 +33,10 @@ function entryName(entry: Entry): string {
   }
 }
 
-/** Names Windows has no way to write. */
+/** Names Windows has no way to write; refused everywhere, since projects and results travel. */
 const windowsRefuses = (name: string) =>
-  /[<>:"|?*]|[. ]$/u.test(name) || /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/iu.test(name);
+  /[<>:"|?*]|[. ]$/u.test(name) ||
+  /^(?:con|prn|aux|nul|com\d|lpt\d|conin\$|conout\$)(?:\.|$)/iu.test(name);
 
 interface Item {
   entry: Entry;
@@ -57,7 +57,7 @@ function checkEntry(entry: Entry): Item | null {
   if (name.endsWith('/') || type === 0o040000 || !segments.length || JUNK.test(name)) return null;
   if (entry.isEncrypted() || !entry.canDecodeFileData())
     throw new LandingFailure('LANDING_UNREADABLE');
-  if (hostPlatform() === 'windows' && segments.some(windowsRefuses)) throw unsafe();
+  if (segments.some(windowsRefuses)) throw unsafe();
   if (segments.length > LANDING_LIMITS.depth) throw unsafe();
   const { uncompressedSize, compressedSize } = entry;
   if (uncompressedSize > LANDING_LIMITS.fileBytes) throw new LandingFailure('LANDING_TOO_LARGE');

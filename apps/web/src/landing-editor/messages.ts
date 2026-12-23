@@ -15,7 +15,8 @@ const COPY: Record<LandingEditorError, TranslationKey> = {
   LANDING_MEDIA_FAILED: 'landingEditorMediaFailed',
   LANDING_EXPORT_FAILED: 'landingEditorExportFailed',
   LANDING_EXPORT_RUNNING: 'landingEditorExportRunning',
-  LANDING_NO_SPACE: 'landingEditorNoSpace'
+  LANDING_NO_SPACE: 'landingEditorNoSpace',
+  LANDING_SAVE_FAILED: 'landingEditorNotSaved'
 };
 
 /** What went wrong, for a person; `fallback` names the step that did not work out. */

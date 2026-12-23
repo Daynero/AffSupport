@@ -4,6 +4,8 @@ import net from 'node:net';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LandingProjectView } from '../packages/shared/src/index.js';
+import { landingHosts } from '../apps/agent/src/landing-editor/hosts.js';
+import { previewPolicy } from '../apps/agent/src/landing-editor/serve.js';
 import { unpackLanding } from '../apps/agent/src/landing-editor/unpack.js';
 import {
   multipart,
@@ -56,7 +58,11 @@ describe('an archive made to do harm', () => {
     ['aa/evil.txt', '..\\evil.txt'],
     ['aevil.txt', '/evil.txt'],
     ['aa/evil.txt', 'C:/evil.txt'],
-    ['aa/evil.txt', 'aa/ev\0l.txt']
+    ['aa/evil.txt', 'aa/ev\0l.txt'],
+    ['aa/evil.txt', 'aa/ev:l.txt'],
+    ['aa/evil.html', 'aa/NUL..html'],
+    ['aa/evil00.js', 'aa/conin$.js'],
+    ['aa/evil00.txt', 'aa/CONOUT$.js']
   ] as const)
     it(`refuses the name ${JSON.stringify(to)}`, async () => {
       expect(to).toHaveLength(from.length);
@@ -206,6 +212,78 @@ describe('the preview server', () => {
     expect(twice).not.toContain('One');
   });
 
+  it('lets in the sites the landing shows something from, and no others', async () => {
+    const files: LandingFixture = {
+      'index.html':
+        '<head><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=A">' +
+        '<link rel="canonical" href="https://canonical.example/">' +
+        '<script src="https://script.example/a.js"></script></head><p>One</p>' +
+        '<img src="https://cdn.example/a.png"><img data-src="//lazy.example:8443/a" src="x.gif">' +
+        '<img srcset="https://set.example/a.png 1x, https://set2.example/b.png 2x">' +
+        '<img src="https://dot.example/p?id=1" width="1" height="1">' +
+        '<img src="https://hidden.example/p" style="display:none">' +
+        '<img src="https://www.facebook.com/tr?id=1"><noscript><img src="https://no.example/a.png"></noscript>' +
+        '<img src="http://192.168.0.1/a.png"><img src="http://localhost:9/a.png"><img src="http://nas.local/a.png">' +
+        '<img src="https://x.example; script-src *">' +
+        '<video poster="https://poster.example/a.jpg"><source src="https://film.example/a.mp4"></video>' +
+        '<a href="https://link.example/">z</a><style>.a{background:url(https://inline.example/a.png)}</style>',
+      'a.css': '@font-face{src:url(https://font.example/a.woff2)}'
+    };
+    started = await startEditorAgent(true);
+    const zip = await writeLandingZip(path.join(root, 'upload.zip'), files);
+    const body = multipart('Site.zip', await started.zipOf(zip));
+    const view = (
+      await started.call('POST', 'projects/open/upload', body)
+    ).json<LandingProjectView>();
+    const preview = new URL(view.previewUrl);
+    const { headers } = await ask(preview, `${preview.pathname}p/index.html`);
+    const policy = new Map(
+      String(headers['content-security-policy'])
+        .split('; ')
+        .map(one => [one.split(' ')[0]!, one.split(' ').slice(1)] as const)
+    );
+    const outside = policy.get('img-src')!.filter(one => /^https?:/u.test(one));
+    expect(outside.sort()).toEqual(
+      [
+        preview.origin,
+        'http://lazy.example:8443',
+        'https://cdn.example',
+        'https://film.example',
+        'https://font.example',
+        'https://fonts.googleapis.com',
+        'https://fonts.gstatic.com',
+        'https://inline.example',
+        'https://poster.example',
+        'https://set.example',
+        'https://set2.example'
+      ].sort()
+    );
+    for (const name of ['img-src', 'media-src', 'font-src', 'style-src'])
+      for (const wide of ['https:', 'http:', '*']) expect(policy.get(name)).not.toContain(wide);
+    expect(policy.get('script-src')).toEqual([preview.origin, "'unsafe-inline'", "'unsafe-eval'"]);
+    expect(policy.get('webrtc')).toEqual(["'block'"]);
+    expect(headers['access-control-allow-origin']).toBe('null');
+  });
+
+  it('puts nothing into the policy but plain names of hosts', () => {
+    expect(
+      landingHosts([
+        "https://a.example/'; script-src *",
+        'https://user:pass@b.example/x',
+        'https://[::1]/a.png',
+        'https://127.0.0.1/a.png',
+        'https://2130706433/a.png',
+        'https://bare/a.png',
+        'ftp://c.example/a',
+        'javascript:alert(1)',
+        'not an address'
+      ])
+    ).toEqual(['https://a.example', 'https://b.example']);
+    const many = Array.from({ length: 500 }, (_, n) => `https://h${n}.example/a.png`);
+    expect(landingHosts(many)).toHaveLength(100);
+    expect(previewPolicy('http://127.0.0.1:1', [])).toContain('img-src http://127.0.0.1:1 data:');
+  });
+
   it('stops with the project', async () => {
     const { preview, call, view } = await openLanding();
     await call('DELETE', `projects/${view.id}`);
@@ -251,6 +329,73 @@ describe('what the landing gets from the agent itself', () => {
       'OPTIONS'
     );
     expect(asked.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
+  it('is no page with the token inside a frame or a picture, told without an Origin', async () => {
+    const { agent, preview } = await openLanding();
+    const to = new URL(agent.origin);
+    const nonce = 'nonce=abcdefgh12345678';
+    const status = async (target: string, headers: Record<string, string>) => {
+      const answer = await ask(to, target, headers);
+      if (answer.status === 403) expect(answer.body).not.toContain(agent.token);
+      return answer.status;
+    };
+    for (const target of ['/pair', '/local', '/local/widget']) {
+      for (const dest of ['iframe', 'frame', 'embed', 'object', 'image', 'script', 'empty'])
+        expect([target, dest, await status(target, { 'sec-fetch-dest': dest })]).toEqual([
+          target,
+          dest,
+          403
+        ]);
+      // A person's own tab or the app's window, and a browser too old to say.
+      for (const headers of [{ 'sec-fetch-dest': 'document' }, {}] as Record<string, string>[])
+        expect([target, (await status(target, headers)) < 400]).toEqual([target, true]);
+    }
+    const handshake = `/pair/handshake?${nonce}`;
+    const dest = { 'sec-fetch-dest': 'iframe' };
+    const own = [...agent.allowedOrigins][0]!;
+    expect(await status(handshake, { ...dest, referer: `${preview.origin}/` })).toBe(403);
+    expect(await status(handshake, { ...dest, referer: 'https://evil.example/' })).toBe(403);
+    expect(await status(handshake, { ...dest, referer: `${own}/x` })).toBe(200);
+    expect(await status(handshake, dest)).toBe(200);
+    expect(await status(handshake, { referer: 'https://evil.example/' })).toBe(200);
+  });
+
+  it('may not take its frame to another site, as the local copy tells the browser', async () => {
+    const { agent } = await openLanding();
+    const { status, headers } = await ask(new URL(agent.origin), '/index.html');
+    expect(status).toBe(200);
+    const [, ...frames] = String(headers['content-security-policy']).split(' ');
+    expect(headers['content-security-policy']).toMatch(/^frame-src /u);
+    expect(frames).toContain('http://127.0.0.1:*');
+    for (const wide of ['*', 'http:', 'https:', "'self'"]) expect(frames).not.toContain(wide);
+  });
+
+  it('gives a ticket for one file or one small picture of a page, and nothing wider', async () => {
+    const { agent, view } = await openLanding();
+    const ticket = async (wanted: string) =>
+      (
+        await agent.app.inject({
+          method: 'POST',
+          url: '/api/tickets',
+          headers: { 'x-session-token': agent.token, origin: agent.config.publicOrigin as string },
+          payload: { path: wanted }
+        })
+      ).statusCode;
+    const project = `/api/landing-editor/projects/${view.id}`;
+    expect(await ticket(`${project}/media/m1/file`)).toBe(200);
+    expect(await ticket(`${project}/pages/thumbnail`)).toBe(200);
+    for (const wanted of [
+      project,
+      `${project}/state`,
+      `${project}/export`,
+      `${project}/media/m1`,
+      `${project}/media/m1/file/../../../state`,
+      `${project}/media/../file`,
+      '/api/landing-editor/recent',
+      '/api/landing-editor/projects/open/recent'
+    ])
+      expect([wanted, await ticket(wanted)]).not.toEqual([wanted, 200]);
   });
 
   it('is announced only by an agent that has the editor', async () => {

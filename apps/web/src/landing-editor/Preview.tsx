@@ -1,6 +1,7 @@
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   linkHref,
+  linkTarget,
   type LandingLink,
   type LandingMedia,
   type LandingSite
@@ -11,7 +12,6 @@ import { sourceUrl, mediaUrl, type FrameContent, type FrameMode } from './frame'
 import { acceptedTypes, fits, mediaAt, screenRects, type ScreenRect } from './media';
 import { MediaTools, type MediaActions } from './MediaTools';
 import { hasDrawnWords } from './pictures';
-import { linkTarget } from './links';
 import { LinkTools, useLinger, type ShownLink } from './LinkTools';
 import { usePreview, type StageControl } from './usePreview';
 
@@ -292,9 +292,11 @@ export function Preview({
                 />
               );
             })}
-          {link && linkRect.visible && !held && !preview.moving.size && (
+          {/* While an address is typed the page may move, and the field must stay. */}
+          {link && (linkHeld || (linkRect.visible && !held && !preview.moving.size)) && (
             <LinkTools
               key={link.id}
+              site={site}
               shown={shownLink(link)}
               rect={{
                 left: linkRect.x * scale,

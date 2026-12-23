@@ -1,16 +1,21 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { LANDING_MAX_MEDIA, type LandingBlock, type LandingMedia } from '@video-compressor/shared';
+import {
+  LANDING_MAX_MEDIA,
+  type LandingBlock,
+  type LandingLink,
+  type LandingMedia
+} from '@video-compressor/shared';
 import { resolveReference } from '../landing/references.js';
 import { walkFiles } from '../landing/scan.js';
 import { cssAddresses, readBackgrounds, type CssBackgrounds, type CssSource } from './css.js';
-import { parsePage, type ParseCounters, type ParsedPage } from './parse.js';
+import { landingHosts } from './hosts.js';
+import { parsePage, SCHEME, type ParseCounters, type ParsedPage } from './parse.js';
 import { decodeText } from './text.js';
 
 /** One landing on the disk, read: its files, pages, stylesheets and what can be changed in them. */
 
 const PAGE = /\.html?$/iu;
-const SCHEME = /^\s*(?:[a-z][a-z0-9+.-]*:|\/\/)/iu;
 
 /** The landing's files by the way an address may spell them. */
 export class LandingFiles {
@@ -74,6 +79,40 @@ export interface Landing {
   unread: string[];
   blocks: LandingBlock[];
   media: LandingMedia[];
+  links: LandingLink[];
+  /** Other sites the landing shows something from, as sources for the preview's policy. */
+  hosts: string[];
+}
+
+/** Where a link leads, by the same rule the page has for an address typed into it. */
+function linkLeads(
+  files: LandingFiles,
+  pages: ReadonlyMap<string, ParsedPage>,
+  { page, base }: ParsedPage,
+  href: string
+): Pick<LandingLink, 'to' | 'broken'> {
+  const nowhere = { to: null, broken: false };
+  const plain = href
+    .trim()
+    .replace(/[?#].*$/su, '')
+    .replace(/\\/gu, '/');
+  // Another site, a script, a macro of a tracker, a place on the same page.
+  if (!plain || SCHEME.test(plain) || /[{}]/u.test(plain)) return nowhere;
+  const here = base === null ? page : baseFile(page, base);
+  if (here === null) return nowhere;
+  const name = resolveReference(here, plain);
+  const missing = { to: null, broken: /\.html?$/iu.test(plain) };
+  if (name === null) return missing;
+  const folder = name === '.' ? '' : name.replace(/\/$/u, '');
+  for (const one of [
+    folder,
+    path.posix.join(folder, 'index.html'),
+    path.posix.join(folder, 'index.htm')
+  ]) {
+    const file = one ? files.find(one) : null;
+    if (file) return { to: pages.has(file) ? file : null, broken: false };
+  }
+  return missing;
 }
 
 /** `index.html` first, pages of the root before the ones in folders. */
@@ -88,13 +127,21 @@ export function orderPages(names: Iterable<string>): string[] {
 export async function readLanding(root: string): Promise<Landing> {
   const files = new LandingFiles((await walkFiles(root)).map(file => file.relPath));
   const bytes = (name: string) => readFile(path.join(root, ...name.split('/')));
-  const counters: ParseCounters = { blocks: 0, media: 0 };
+  const counters: ParseCounters = { blocks: 0, media: 0, links: 0 };
   const pages = new Map<string, ParsedPage>();
   const legacyPages = new Set<string>();
   const stylesheets = new Map<string, Stylesheet>();
   const unread: string[] = [];
   const sources: CssSource[] = [];
-  const ownerOf = new Map<string, string>();
+  /** Stylesheet → the pages it is on. */
+  const sheetPages = new Map<string, Set<string>>();
+  const addSheet = (file: string, on: Iterable<string>) => {
+    const all = sheetPages.get(file) ?? new Set();
+    const before = all.size;
+    for (const page of on) all.add(page);
+    sheetPages.set(file, all);
+    return all.size > before;
+  };
 
   for (const name of orderPages(files.names)) {
     const before = { ...counters };
@@ -108,7 +155,7 @@ export async function readLanding(root: string): Promise<Landing> {
         sources.push({ page: name, css, resolve: address => resolve(address, parsed.base) });
       for (const address of parsed.stylesheets) {
         const file = resolve(address, parsed.base);
-        if (file && !ownerOf.has(file)) ownerOf.set(file, name);
+        if (file) addSheet(file, [name]);
       }
     } catch {
       Object.assign(counters, before);
@@ -120,20 +167,32 @@ export async function readLanding(root: string): Promise<Landing> {
     const { text, utf8 } = decodeText(await bytes(name));
     stylesheets.set(name, { file: name, css: text, utf8 });
   }
-  // A stylesheet brought in by another one belongs to the same page.
-  for (const [file, page] of ownerOf)
+  // A stylesheet brought in by another one is on the same pages; two may bring in each other.
+  const imports = [...sheetPages.keys()];
+  for (let file = imports.pop(); file !== undefined; file = imports.pop())
     for (const { value, sheet } of cssAddresses(stylesheets.get(file)?.css ?? '')) {
       const next = sheet ? files.resolve(file, value) : null;
-      if (next && !ownerOf.has(next)) ownerOf.set(next, page);
+      if (next && addSheet(next, sheetPages.get(file)!)) imports.push(next);
     }
-  for (const { file, css } of stylesheets.values())
+  for (const { file, css } of stylesheets.values()) {
+    const on = sheetPages.get(file);
     sources.push({
-      page: ownerOf.get(file) ?? first,
+      page: first,
+      ...(on ? { pages: [...pages.keys()].filter(page => on.has(page)) } : {}),
       css,
       resolve: address => files.resolve(file, address)
     });
+  }
   const backgrounds = readBackgrounds(sources, counters, LANDING_MAX_MEDIA);
   const parsed = [...pages.values()];
+  const styles = [...parsed.flatMap(page => page.css), ...stylesheets.values()];
+  const hosts = landingHosts([
+    ...parsed.flatMap(page => page.external),
+    ...styles
+      .flatMap(({ css }) => cssAddresses(css, true))
+      .map(({ value }) => value)
+      .filter(value => /^(?:https?:)?\/\//iu.test(value))
+  ]);
   return {
     root,
     files,
@@ -142,6 +201,16 @@ export async function readLanding(root: string): Promise<Landing> {
     stylesheets,
     backgrounds,
     unread,
+    hosts,
+    links: parsed.flatMap(page =>
+      page.links.map(({ id, page: name, via, href }) => ({
+        id,
+        page: name,
+        via,
+        href,
+        ...linkLeads(files, pages, page, href)
+      }))
+    ),
     blocks: parsed.flatMap(page =>
       page.blocks.map(({ id, page: name, source, marks, attribute }) => ({
         id,

@@ -232,6 +232,8 @@ export function useLandingAi(
           try {
             const { translation } = await ask(question, mine);
             if (mine.stopped) return attempt.canceled();
+            // A line the server threw away as broken is not translated either.
+            refused += question.blocks.filter(({ id }) => !(id in translation.blocks)).length;
             change(state => {
               const { person, product } = state.entities;
               const { forms } = translation;
@@ -273,8 +275,8 @@ export function useLandingAi(
 
   /**
    * Another person or product everywhere, with its case forms in every language there is.
-   * `plain`: with nothing to pay with, the name goes in as it is typed. `leaveOut`: the blocks
-   * that keep the old one.
+   * `plain`: with nothing to pay with, the name goes in as it is typed. `leaveOut`: the matches
+   * that keep the old one. `failed`: the forms could not be made, and nothing was changed.
    */
   const rename = useCallback(
     (
@@ -282,7 +284,8 @@ export function useLandingAi(
       value: string,
       plain: boolean,
       done: () => void,
-      leaveOut?: ReadonlySet<string>
+      leaveOut?: ReadonlySet<string>,
+      failed?: () => void
     ) => {
       const put = (
         state: LandingEditState,
@@ -324,8 +327,9 @@ export function useLandingAi(
           attempt.done();
           if (live.current) done();
         } catch (caught) {
-          if (mine.stopped) attempt.canceled();
-          else attempt.failed(caught);
+          if (mine.stopped) return attempt.canceled();
+          attempt.failed(caught);
+          if (live.current) failed?.();
         }
       });
     },

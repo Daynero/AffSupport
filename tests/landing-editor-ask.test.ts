@@ -6,6 +6,7 @@ import {
   applyTranslation,
   blockChanged,
   blockText,
+  editBlock,
   emptyLandingState,
   landingAnalyzeAsk,
   landingAskPrice,
@@ -17,6 +18,7 @@ import {
   readLandingState,
   replaceEntity,
   LANDING_ANALYZE_MAX_CHARS,
+  LANDING_MAX_LANGUAGES,
   LANDING_PART_BLOCKS,
   LANDING_PART_CHARS,
   LANDING_PICTURE_MAX_CHARS,
@@ -203,6 +205,58 @@ describe('the parts of a translation', () => {
     const huge = landingTranslateAsks(state, [block('b1', 'слово '.repeat(1_600))], 'pl');
     expect(huge).toHaveLength(1);
     expect(landingAskPrice(huge[0]!)).toBe(11);
+  });
+});
+
+describe('what is not asked, and not paid for', () => {
+  it('is one language more than a landing may have', () => {
+    const codes = [
+      ...['uk', 'pl', 'en', 'de', 'fr', 'es', 'it', 'pt', 'ro', 'cs'],
+      ...['sk', 'hu', 'bg', 'hr', 'sr', 'sl', 'lt', 'lv', 'et', 'fi']
+    ];
+    const full = { ...analysed(), languages: codes };
+    expect(codes).toHaveLength(LANDING_MAX_LANGUAGES);
+    expect(landingTranslateAsks(full, blocks, 'tr')).toEqual([]);
+    expect(landingTranslateAsks(full, blocks, 'pl')).not.toEqual([]);
+    expect(landingTranslateAsks({ ...full, languages: codes.slice(1) }, blocks, 'tr')).not.toEqual(
+      []
+    );
+    const unknown = { ...full, language: null, languages: codes.slice(1) };
+    expect(landingTranslateAsks(unknown, blocks, 'tr')).toEqual([]);
+  });
+
+  it('is a text the person wrote in that language', () => {
+    const state = editBlock(analysed(), blocks[2]!, 'pl', 'Zamów');
+    const asked = landingTranslateAsks(state, blocks, 'pl').flatMap(part => part.blocks);
+    expect(asked.some(one => one.id === 'b3')).toBe(false);
+  });
+});
+
+describe('forms a translation lacks', () => {
+  it('are asked for alone, once the first name is back', () => {
+    const { state } = applyTranslation(analysed(), blocks, {
+      language: 'pl',
+      blocks: Object.fromEntries(
+        landingTranslateAsks(analysed(), blocks, 'pl').flatMap(part =>
+          part.blocks.map(one => [one.id, one.text])
+        )
+      ),
+      forms: {}
+    });
+    const [ask, ...rest] = landingTranslateAsks(state, blocks, 'pl');
+    expect(rest).toEqual([]);
+    expect(ask).toMatchObject({ blocks: [], withForms: true });
+    expect(landingAskPrice(ask!)).toBe(1);
+    expect(readLandingAsk(JSON.parse(JSON.stringify(ask)))).toEqual(ask);
+    const { entities } = applyTranslation(state, blocks, {
+      language: 'pl',
+      blocks: {},
+      forms: {
+        person: { forms: { n: 'Ołena Kowal' }, short: {} },
+        product: { forms: { n: 'Normalis' } }
+      }
+    }).state;
+    expect(landingTranslateAsks({ ...state, entities }, blocks, 'pl')).toEqual([]);
   });
 });
 

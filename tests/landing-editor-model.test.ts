@@ -214,10 +214,28 @@ describe('translation', () => {
   });
 });
 
+describe('an edit begun before the language was known', () => {
+  it('is kept in the language found meanwhile', () => {
+    const next = editBlock(analysed(), blocks[0]!, 'und', 'Лікарка радить');
+    expect(next.edits).toEqual({ uk: { [blocks[0]!.id]: 'Лікарка радить' } });
+    expect(read(next, 0)).toBe('Лікарка радить');
+  });
+});
+
 describe('own words', () => {
-  it('finds a word with its endings and replaces it in one state', () => {
+  it('takes a hyphen, a sign and a dash as ordinary characters', () => {
+    const text = [{ ...blocks[0]!, source: 'Омега-3 на 50-60 днів - 100% (так)', marks: [] }];
+    const start = emptyLandingState();
+    for (const query of ['Омега-3', '50-60', '-', '(так)', 'днів - 100%'])
+      expect(countOwn(start, text, 'und', query)).toBeGreaterThan(0);
+    expect(blockPieces(start, text[0]!, 'und', 'омега-3')[0]).toEqual({ t: 'Омега-3', h: 'own' });
+  });
+
+  it('finds a whole word only and replaces it in one state', () => {
     const state = analysed();
-    expect(countOwn(state, blocks, 'uk', 'знижки')).toBe(1);
+    expect(countOwn(state, blocks, 'uk', 'знижка')).toBe(1);
+    expect(countOwn(state, blocks, 'uk', 'знижки')).toBe(0);
+    expect(countOwn(state, blocks, 'uk', 'зниж')).toBe(0);
     expect(countOwn(state, blocks, 'uk', '  ')).toBe(0);
     const next = replaceOwn(state, blocks, 'uk', 'сьогодні', '$& завтра');
     expect(read(next, 3)).toBe('Лише $& завтра знижка');

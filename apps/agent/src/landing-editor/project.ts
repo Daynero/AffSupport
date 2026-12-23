@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { copyFile, mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, readFile, realpath, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import {
@@ -19,12 +19,15 @@ import {
   UPLOADED_LANDING_OUTPUT_FOLDER,
   writableUploadedOutputDir
 } from '../files/output-destination.js';
+import { replaceFile } from '../files/replace-file.js';
 import { applicationSupportRoot } from '../files/support-dir.js';
 import { detectLandingRoot } from '../landing/scan.js';
 import { landingNameFromSource } from '../landing/workspace.js';
-import { isNotWritable, LandingFailure } from './errors.js';
+import { sanitizeFileName } from '../platform/platform.js';
+import { isNotWritable, LandingFailure, saveFailure } from './errors.js';
 import { readLanding, type Landing } from './landing.js';
 import { MEDIA_NAME, startPreview, type PreviewServer } from './serve.js';
+import { THUMBNAILS } from './thumbnail.js';
 import { copyLanding, listFolder, PROJECT_SUFFIX, unpackLanding } from './unpack.js';
 
 /**
@@ -54,6 +57,12 @@ interface StoredMedia {
   file: string | null;
 }
 
+interface StoredLink {
+  id: string;
+  page: string;
+  href: string;
+}
+
 interface ProjectFile {
   version: number;
   id: string;
@@ -65,6 +74,8 @@ interface ProjectFile {
   fingerprint: string;
   blocks: StoredBlock[];
   media: StoredMedia[];
+  /** null for a project saved before links were read. */
+  links: StoredLink[] | null;
   state: LandingEditState;
   boxes: Record<string, LandingBox[]>;
   files: Record<string, LandingMediaFile>;
@@ -88,7 +99,7 @@ async function writeFileSafely(file: string, text: string): Promise<void> {
     } finally {
       await handle.close();
     }
-    await rename(temporary, file);
+    await replaceFile(temporary, file);
   } catch (error) {
     await rm(temporary, { force: true }).catch(() => {});
     throw error;
@@ -106,9 +117,37 @@ function readMediaFiles(value: unknown): Record<string, LandingMediaFile> {
   return files;
 }
 
+/** The name goes into the results' own: whatever the file says, it is one plain name. */
+const plainName = (name: string) =>
+  sanitizeFileName(path.posix.basename(name.replace(/\\/gu, '/')).slice(0, MAX_NAME_CHARS)) ||
+  'landing';
+
+/**
+ * A project may have been handed over by somebody. A link in it would read, or write over, any file
+ * of this computer, so its own folders have to be folders and its files plain files.
+ */
+async function refuseLinks(folder: string, { root, files }: ProjectFile): Promise<void> {
+  const folders = ['source', 'media', THUMBNAILS];
+  let inside = 'source';
+  for (const part of root.split(/[\\/]/u).filter(Boolean))
+    folders.push((inside = path.join(inside, part)));
+  const names = Object.values(files).flatMap(({ file, poster }) =>
+    poster ? [file, poster] : [file]
+  );
+  const check = async (name: string, directory: boolean) => {
+    const info = await lstat(path.join(folder, name)).catch(() => null);
+    if (info && !(directory ? info.isDirectory() : info.isFile()))
+      throw new LandingFailure('LANDING_UNREADABLE');
+  };
+  for (const name of folders) await check(name, true);
+  for (const name of names) await check(path.join('media', name), false);
+}
+
 async function readProjectFile(folder: string): Promise<ProjectFile> {
   const file = path.join(folder, PROJECT_FILE);
-  if ((await stat(file)).size > MAX_PROJECT_BYTES) throw new LandingFailure('LANDING_UNREADABLE');
+  const info = await lstat(file);
+  if (!info.isFile() || info.size > MAX_PROJECT_BYTES)
+    throw new LandingFailure('LANDING_UNREADABLE');
   let source: Partial<ProjectFile>;
   try {
     source = JSON.parse(await readFile(file, 'utf8')) as Partial<ProjectFile>;
@@ -118,7 +157,7 @@ async function readProjectFile(folder: string): Promise<ProjectFile> {
   if (typeof source?.version === 'number' && source.version > LANDING_PROJECT_VERSION)
     throw new LandingFailure('LANDING_PROJECT_VERSION');
   const state = readLandingState(source?.state);
-  const { id, name, revision, root, fingerprint, blocks, media } = source ?? {};
+  const { id, name, revision, root, fingerprint, blocks, media, links } = source ?? {};
   if (
     !state ||
     typeof id !== 'string' ||
@@ -137,12 +176,13 @@ async function readProjectFile(folder: string): Promise<ProjectFile> {
   return {
     version: LANDING_PROJECT_VERSION,
     id,
-    name: name.slice(0, MAX_NAME_CHARS),
+    name: plainName(name),
     revision: revision!,
     root,
     fingerprint,
     blocks,
     media,
+    links: Array.isArray(links) ? links : null,
     state,
     boxes: readLandingBoxes(source.boxes) ?? {},
     files: readMediaFiles(source.files)
@@ -159,6 +199,9 @@ const storedBlocks = (landing: Landing): StoredBlock[] =>
 
 const storedMedia = (landing: Landing): StoredMedia[] =>
   landing.media.map(({ id, kind, page, file }) => ({ id, kind, page, file }));
+
+const storedLinks = (landing: Landing): StoredLink[] =>
+  landing.links.map(({ id, page, href }) => ({ id, page, href }));
 
 /** Old id → new id of the same thing; the second of two equal texts stays the second. */
 function matchIds<T extends { id: string }>(
@@ -194,13 +237,18 @@ function renameKeys<T>(all: Record<string, T>, ids: ReadonlyMap<string, string>)
 function followLanding(file: ProjectFile, landing: Landing): ProjectFile | null {
   const blocks = storedBlocks(landing);
   const media = storedMedia(landing);
+  const links = storedLinks(landing);
+  const same = (before: unknown, after: unknown) =>
+    JSON.stringify(before) === JSON.stringify(after);
   if (
-    JSON.stringify(blocks) === JSON.stringify(file.blocks) &&
-    JSON.stringify(media) === JSON.stringify(file.media)
+    same(blocks, file.blocks) &&
+    same(media, file.media) &&
+    (file.links === null || same(links, file.links))
   )
     return null;
   const blockIds = matchIds(file.blocks, blocks, one => [one.page, one.source, one.attribute]);
   const mediaIds = matchIds(file.media, media, one => [one.page, one.kind, one.file]);
+  const linkIds = matchIds(file.links ?? [], links, one => [one.page, one.href]);
   const { state } = file;
   const byLanguage = (all: LandingEditState['edits']) =>
     Object.fromEntries(
@@ -210,23 +258,57 @@ function followLanding(file: ProjectFile, landing: Landing): ProjectFile | null 
     ...file,
     blocks,
     media,
+    links,
     boxes: renameKeys(file.boxes, mediaIds),
     state: {
       ...state,
       templates: renameKeys(state.templates, blockIds),
       translations: byLanguage(state.translations),
       edits: byLanguage(state.edits),
-      media: renameKeys(state.media, mediaIds)
+      media: renameKeys(state.media, mediaIds),
+      pictures: renameKeys(state.pictures, mediaIds),
+      links: renameKeys(state.links, linkIds)
     }
   };
+}
+
+/** A state may name only what this landing has: an export must not meet a stranger. */
+function fitsLanding(
+  landing: Landing,
+  state: LandingEditState,
+  files: Record<string, LandingMediaFile>
+): boolean {
+  const known = (all: object, ids: { has: (id: string) => boolean }) =>
+    Object.keys(all).every(id => ids.has(id));
+  const blocks = new Set(landing.blocks.map(block => block.id));
+  const media = new Map(landing.media.map(one => [one.id, one]));
+  const texts = [
+    state.templates,
+    ...Object.values(state.translations),
+    ...Object.values(state.edits)
+  ];
+  return (
+    texts.every(one => known(one, blocks)) &&
+    known(state.links, new Set(landing.links.map(link => link.id))) &&
+    known(state.pictures, media) &&
+    Object.entries(state.media).every(([id, { file }]) => {
+      const one = media.get(id);
+      if (!one || file === undefined) return Boolean(one);
+      const kind = one.kind === 'video' || one.kind === 'embed' ? 'video' : 'image';
+      return !one.sprite && Object.hasOwn(files, file) && files[file]!.kind === kind;
+    })
+  );
 }
 
 export class LandingProject {
   usedAt = Date.now();
   private last: Promise<unknown> = Promise.resolve();
+  private closed = false;
 
   private constructor(
     readonly folder: string,
+    /** The same folder however it was reached: over a link, or in other letters. */
+    readonly place: string,
     readonly landing: Landing,
     private file: ProjectFile,
     private readonly preview: PreviewServer
@@ -238,20 +320,39 @@ export class LandingProject {
     freshId = false
   ): Promise<LandingProject> {
     let file = await readProjectFile(folder);
+    await refuseLinks(folder, file);
     const landing = await readLanding(path.join(folder, 'source', file.root));
     if (!landing.pages.size)
       throw new LandingFailure(landing.unread.length ? 'LANDING_UNREADABLE' : 'LANDING_NO_HTML');
     const moved = followLanding(file, landing);
+    const next = {
+      ...(moved ?? { ...file, links: storedLinks(landing) }),
+      ...(freshId ? { id: randomBytes(16).toString('hex') } : {})
+    };
+    // What a model said of a picture is no loss; older apps kept it for pictures that are gone.
+    const pictures = new Map(landing.media.map(({ id }) => [id, id]));
+    next.state = { ...next.state, pictures: renameKeys(next.state.pictures, pictures) };
+    if (!fitsLanding(landing, next.state, next.files))
+      throw new LandingFailure('LANDING_UNREADABLE');
     if (moved || freshId) {
       const target = path.join(folder, PROJECT_FILE);
-      if (moved && file.revision > 0) await copyFile(target, `${target}.before`);
-      file = { ...(moved ?? file), ...(freshId ? { id: randomBytes(16).toString('hex') } : {}) };
-      await writeFileSafely(target, JSON.stringify(file));
+      try {
+        if (moved && file.revision > 0)
+          await writeFileSafely(`${target}.before`, await readFile(target, 'utf8'));
+        await writeFileSafely(target, JSON.stringify(next));
+      } catch (error) {
+        throw saveFailure(error);
+      }
     }
+    file = next;
     const mediaDir = path.join(folder, 'media');
     await mkdir(mediaDir, { recursive: true });
+    await sweep(folder, LEFT_IN_PROJECT);
+    await sweep(mediaDir, LEFT_IN_MEDIA);
+    await sweep(path.join(folder, THUMBNAILS), LEFT_IN_MEDIA);
+    await sweep(path.dirname(folder), LEFT_BESIDE);
     const preview = await startPreview({ landing, mediaDir, frameAncestors });
-    return new LandingProject(folder, landing, file, preview);
+    return new LandingProject(folder, await realpath(folder), landing, file, preview);
   }
 
   get id() {
@@ -269,21 +370,26 @@ export class LandingProject {
   get files() {
     return this.file.files;
   }
+  get previewUrl() {
+    return this.preview.url;
+  }
   get mediaDir() {
     return path.join(this.folder, 'media');
   }
 
   view(): LandingProjectView {
     const { id, revision, name, boxes, files, state } = this.file;
-    const { pages, blocks, media } = this.landing;
+    const { pages, links, blocks, media } = this.landing;
     return {
       id,
       revision,
       name,
       previewUrl: this.preview.url,
-      // Titles and links are read from the pages in the next step (ROUND2-A).
-      pages: [...pages.keys()].map(page => ({ path: page, title: page })),
-      links: [],
+      pages: [...pages.values()].map(({ page, title }) => ({
+        path: page,
+        title: title || path.posix.basename(page)
+      })),
+      links,
       blocks,
       media,
       boxes,
@@ -294,11 +400,17 @@ export class LandingProject {
 
   /** One write at a time, each from what the one before it left. */
   private update(change: (file: ProjectFile) => ProjectFile): Promise<ProjectFile> {
+    // The folder may be opened anew by now, and that one writes the file.
+    if (this.closed) return Promise.reject(new LandingFailure('LANDING_NOT_FOUND'));
     const next = this.last
       .catch(() => {})
       .then(async () => {
         const file = change(this.file);
-        await writeFileSafely(path.join(this.folder, PROJECT_FILE), JSON.stringify(file));
+        try {
+          await writeFileSafely(path.join(this.folder, PROJECT_FILE), JSON.stringify(file));
+        } catch (error) {
+          throw saveFailure(error);
+        }
         this.file = file;
         return file;
       });
@@ -309,30 +421,11 @@ export class LandingProject {
   async save({ revision, state, boxes }: LandingSaveRequest): Promise<number> {
     const saved = await this.update(file => {
       if (file.revision !== revision) throw new LandingFailure('REVISION_CONFLICT');
-      this.check(state);
+      if (!fitsLanding(this.landing, state, file.files))
+        throw new LandingFailure('LANDING_STATE_INVALID');
       return { ...file, state, boxes: boxes ?? file.boxes, revision: revision + 1 };
     });
     return saved.revision;
-  }
-
-  /** A state may name only what this landing has: an export must not meet a stranger. */
-  private check(state: LandingEditState): void {
-    const invalid = () => new LandingFailure('LANDING_STATE_INVALID');
-    const blocks = new Set(this.landing.blocks.map(block => block.id));
-    for (const texts of [
-      state.templates,
-      ...Object.values(state.translations),
-      ...Object.values(state.edits)
-    ])
-      if (!Object.keys(texts).every(id => blocks.has(id))) throw invalid();
-    const media = new Map(this.landing.media.map(one => [one.id, one]));
-    for (const [id, change] of Object.entries(state.media)) {
-      const one = media.get(id);
-      if (!one) throw invalid();
-      if (change.file === undefined) continue;
-      const kind = one.kind === 'video' || one.kind === 'embed' ? 'video' : 'image';
-      if (one.sprite || this.file.files[change.file]?.kind !== kind) throw invalid();
-    }
   }
 
   async addFile(file: LandingMediaFile): Promise<void> {
@@ -344,7 +437,9 @@ export class LandingProject {
     await this.last.catch(() => {});
   }
 
+  /** What was asked for before is still written; nothing after it is. */
   async close(): Promise<void> {
+    this.closed = true;
     await this.settled();
     await this.preview.close();
   }
@@ -379,16 +474,19 @@ async function findProject(
   }
 }
 
-const TEMPORARY = /^\.[a-f0-9]{12}\.soty-landing-new$/u;
+/** Under these names lie things half made: a project, a result, a saved file, a replacement. */
+const LEFT_BESIDE = /^\.[a-f0-9]{12}\.soty-landing-(?:new|export)$/u;
+const LEFT_IN_PROJECT = /^project\.json(?:\.before)?\.[a-f0-9]{12}\.tmp$/u;
+const LEFT_IN_MEDIA = /^\.[a-f0-9]{16}\.[a-z0-9.]+$/u;
 
-/** A project that was being made when the app was stopped: a copy of the landing nobody opened. */
-async function removeLeftovers(parent: string): Promise<void> {
-  for (const name of await readdir(parent).catch(() => [])) {
-    if (!TEMPORARY.test(name)) continue;
-    const folder = path.join(parent, name);
-    const info = await stat(folder).catch(() => null);
+/** Removes what an app that was stopped half way left; a day old, so nobody is at it any more. */
+async function sweep(folder: string, left: RegExp): Promise<void> {
+  for (const name of await readdir(folder).catch(() => [])) {
+    if (!left.test(name)) continue;
+    const file = path.join(folder, name);
+    const info = await lstat(file).catch(() => null);
     if (info && Date.now() - info.mtimeMs > 24 * 60 * 60 * 1000)
-      await rm(folder, { recursive: true, force: true }).catch(() => {});
+      await rm(file, { recursive: true, force: true }).catch(() => {});
   }
 }
 
@@ -399,7 +497,7 @@ async function createProject(
   parent: string,
   folder: string
 ): Promise<void> {
-  await removeLeftovers(parent);
+  await sweep(parent, LEFT_BESIDE);
   const temporary = path.join(parent, `.${randomBytes(6).toString('hex')}.soty-landing-new`);
   await mkdir(temporary);
   try {
@@ -420,12 +518,13 @@ async function createProject(
       fingerprint,
       blocks: storedBlocks(landing),
       media: storedMedia(landing),
+      links: storedLinks(landing),
       state: emptyLandingState(),
       boxes: {},
       files: {}
     };
     await writeFileSafely(path.join(temporary, PROJECT_FILE), JSON.stringify(file));
-    await rename(temporary, folder);
+    await replaceFile(temporary, folder);
   } catch (error) {
     await rm(temporary, { recursive: true, force: true }).catch(() => {});
     throw error;
@@ -446,7 +545,7 @@ async function fingerprintOf({ kind, path: from }: LandingSourceFile): Promise<s
 async function projectFolder(source: LandingSourceFile): Promise<string> {
   // A person may choose the project itself instead of the landing.
   if (source.kind === 'folder' && source.path.endsWith(PROJECT_SUFFIX)) {
-    const own = await stat(path.join(source.path, PROJECT_FILE)).catch(() => null);
+    const own = await lstat(path.join(source.path, PROJECT_FILE)).catch(() => null);
     if (own?.isFile()) return source.path;
   }
   const name = landingNameFromSource(source.name).slice(0, MAX_NAME_CHARS).trim() || 'landing';
@@ -523,12 +622,14 @@ class RecentProjects {
 export class LandingProjects {
   private readonly opened = new Map<string, LandingProject>();
   private readonly recent = new RecentProjects();
+  /** Projects writing their last word: the same folder is not read before it is there. */
+  private readonly closing = new Set<Promise<void>>();
   private last: Promise<unknown> = Promise.resolve();
   private opening = 0;
 
   constructor(
     private readonly frameAncestors: readonly string[],
-    /** A project whose export runs is not closed to make room. */
+    /** A project with an export or a replacement under way is not closed to make room. */
     private readonly inUse: (id: string) => boolean
   ) {}
 
@@ -570,7 +671,9 @@ export class LandingProjects {
   }
 
   private async openFolder(folder: string): Promise<LandingProject> {
-    let project = [...this.opened.values()].find(one => one.folder === folder);
+    await Promise.allSettled(this.closing);
+    const place = await realpath(folder);
+    let project = [...this.opened.values()].find(one => one.place === place);
     if (!project) {
       project = await LandingProject.load(folder, this.frameAncestors);
       if (this.opened.has(project.id)) {
@@ -592,8 +695,15 @@ export class LandingProjects {
 
   async close(id: string): Promise<void> {
     const project = this.opened.get(id);
+    if (!project) return;
     this.opened.delete(id);
-    await project?.close();
+    const closing = project.close();
+    this.closing.add(closing);
+    try {
+      await closing;
+    } finally {
+      this.closing.delete(closing);
+    }
   }
 
   async settled(): Promise<void> {
