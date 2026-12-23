@@ -166,6 +166,49 @@ it('says so when the last words did not get there', async () => {
   expect(await screen.findByText(/could not|failed|couldn/i)).toBeTruthy();
 });
 
+it('keeps the order when a task is left with one write on its way and more typed', async () => {
+  const versions: unknown[] = [];
+  const held: Array<() => void> = [];
+  const updateTask = vi.fn(
+    (_team: string, id: string, patch: { title?: string; expectedUpdatedAt?: string }) => {
+      versions.push([patch.title, patch.expectedUpdatedAt]);
+      return new Promise(resolve =>
+        held.push(() => resolve(task(id, { title: patch.title, updatedAt: `v${versions.length}` })))
+      );
+    }
+  );
+  board(client({ updateTask }));
+  await screen.findByText('Task a');
+  fireEvent.click(card('a'));
+  await waitFor(() => expect(title()).toBe('Task a'));
+  const field = document.querySelector('#team-task-title')!;
+  fireEvent.change(field, { target: { value: 'One' } });
+  await waitFor(() => expect(updateTask).toHaveBeenCalledOnce(), { timeout: 2000 });
+  fireEvent.change(field, { target: { value: 'Two' } });
+  fireEvent.click(card('b'));
+  await waitFor(() => expect(title()).toBe('Task b'));
+  expect(updateTask).toHaveBeenCalledOnce();
+  held[0]!();
+  await waitFor(() => expect(updateTask).toHaveBeenCalledTimes(2));
+  expect(versions[1]).toEqual(['Two', 'v1']);
+  held[1]!();
+});
+
+it('says so when a write already on its way fails after the task was left', async () => {
+  let fail: (error: Error) => void = () => undefined;
+  const updateTask = vi.fn(() => new Promise((_, reject) => (fail = reject)));
+  board(client({ updateTask }));
+  await screen.findByText('Task a');
+  fireEvent.click(card('a'));
+  await waitFor(() => expect(title()).toBe('Task a'));
+  fireEvent.change(document.querySelector('#team-task-title')!, { target: { value: 'Renamed' } });
+  await waitFor(() => expect(updateTask).toHaveBeenCalledOnce(), { timeout: 2000 });
+  fireEvent.click(card('b'));
+  await waitFor(() => expect(title()).toBe('Task b'));
+  fail(new Error('offline'));
+  expect(await screen.findByText(/could not|failed|couldn/i)).toBeTruthy();
+});
+
 it('closes on Escape and gives the focus back to the card', async () => {
   board(client());
   await screen.findByText('Task a');
