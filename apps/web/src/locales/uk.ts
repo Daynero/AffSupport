@@ -1903,8 +1903,6 @@ export const uk: Record<keyof typeof en, string> = {
   imageTooLarge: 'Зображення завелике. Виберіть файл до 50 МБ.',
   teamTaskDetachPending: 'Відкріплюємо вкладення…',
   teamTaskCleanupWaiting: 'Вкладення відкріплено. Очікуємо підтвердження прибирання файла.',
-  teamTaskCleanupRetained:
-    'Вкладення відкріплено. Файл збережено: не підтверджено походження або відсутність іншого використання.',
   teamTaskCleanupTrashed: 'Невикористаний файл вкладення перенесено до кошика простору.',
   teamBulkTrashFile: 'Файл {number}',
   teamBulkTrashHide: 'Прибрати панель',
@@ -4680,6 +4678,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamDriveChooseAnother: 'Обрати іншу папку',
   teamExplorerTreeLabel: 'Папки',
   teamExplorerTreeWidth: 'Ширина дерева папок',
+  sidePanelWidth: 'Ширина панелі',
   teamExplorerRootLabel: 'Усі файли',
   teamExplorerBreadcrumbLabel: 'Розташування',
   teamExplorerHistoryLabel: 'Навігація папками',

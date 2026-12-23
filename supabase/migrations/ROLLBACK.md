@@ -13,6 +13,15 @@ newest migration before this one that defines them, take the two `perform` lines
 `service_mutate_space_materials`, then drop the three new functions. After an undo a catalog that
 lies in the trash loses its public videos within a minute and comes back without an address, so
 bring back what must live before undoing.
+## 20270221105000 — a trashed folder leaves empty
+
+Replaces the body of `private.space_trash_delete_until`. Undo: re-run it from 20270221100000.
+
+## 20270221104000 — one public video serves two files
+
+Replaces the body of `private.space_catalog_use_copy` and writes the missing rows of
+`private.catalog_video_r2_uses`. Undo: re-run the body from 20261226250000. The rows stay: each names
+the copy its catalog links, and leaves with the catalog.
 
 ## 20270221103000 — a retired spare leaves past the guard
 

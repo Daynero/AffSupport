@@ -1061,6 +1061,13 @@ export function TaskEditor({
     setPersistedAttachments(current =>
       current.filter(item => item.materialId !== attachment.materialId)
     );
+    // The count leaves with the tile: a count left behind reads as "one more to load".
+    const count = (step: number) =>
+      setTask(current => ({
+        ...current,
+        attachmentCount: Math.max(0, current.attachmentCount + step)
+      }));
+    count(-1);
     let receipt: TaskCleanupReceipt | null = null;
     try {
       if (client.detachTaskMaterialSafely) {
@@ -1077,6 +1084,7 @@ export function TaskEditor({
     } catch (cause) {
       flow.fail(cause);
       setPersistedAttachments(current => uniqueAttachments(current, [attachment]));
+      count(1);
       push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
       return;
     } finally {
@@ -1091,6 +1099,7 @@ export function TaskEditor({
             current.map(item => (item.id === restored.id ? restored : item))
           );
           setPersistedAttachments(current => uniqueAttachments(current, [attachment]));
+          count(1);
           onChanged({ ...task, attachmentCount: persistedAttachments.length });
         } else
           await addAttachments([
@@ -1871,20 +1880,28 @@ export function TaskEditor({
                     />
                   )}
                 </div>
-                {pendingDetaches > 0 && <p role="status">{t('teamTaskDetachPending')}</p>}
+                {/* The tile is gone and the toast says so. These steps are for a screen reader:
+                    drawn, each one made the dialog a line taller and shorter again. A kept file
+                    is the ordinary end and needs no words. */}
+                {pendingDetaches > 0 && (
+                  <p role="status" className="visually-hidden">
+                    {t('teamTaskDetachPending')}
+                  </p>
+                )}
                 {(cleanupReceipts.length > 0 || cleanupReadFailed) && (
                   <div role="status" aria-live="polite">
                     {cleanupReadFailed && <p>{t('teamBulkTrashUnknown')}</p>}
                     {cleanupReceipts
-                      .filter(item => item.state !== 'cancelled')
+                      .filter(item => item.state !== 'cancelled' && item.state !== 'retained')
                       .map(item => (
-                        <p key={item.id}>
+                        <p
+                          key={item.id}
+                          className={item.state === 'trashed' ? undefined : 'visually-hidden'}
+                        >
                           {t(
                             item.state === 'trashed'
                               ? 'teamTaskCleanupTrashed'
-                              : item.state === 'retained'
-                                ? 'teamTaskCleanupRetained'
-                                : 'teamTaskCleanupWaiting'
+                              : 'teamTaskCleanupWaiting'
                           )}
                         </p>
                       ))}

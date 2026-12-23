@@ -3,8 +3,11 @@
 -- 20270221100000 refuses to erase a file a catalog of an R2 space links. The updater's own videos
 -- are linked too, and a spare it retired before any sheet carried it (its public copy failed, the
 -- settings changed) kept that link, so `service_retire_space_restitch_copies` could not remove it
--- and the space went on paying for it. Retired by its own catalog, and not in the address the
--- catalog has now: such a video holds nothing. Everything else is held as before.
+-- and the space went on paying for it. Retired by its own catalog, and in no address the catalog
+-- has now: such a video holds nothing. Everything else is held as before, and so is a retired video
+-- while a round of its catalog is open or not confirmed: the feed may carry it already, and
+-- `private.catalog_image_complete_update_v1` brings such a video back. One whose public copy failed
+-- was never an address, round or not.
 --
 -- Its public copy goes with it (foreign key): the guard of copies does not decide again about a file
 -- the first guard has just let go. A copy that serves another file with the same content stays.
@@ -35,7 +38,16 @@ begin
             where given_up.material_id = old.id and given_up.role = 'retired'
               and given_up.catalog_material_id = link.catalog_material_id
               and strpos(coalesce(catalog.current_video_link, ''), copy.object_key) = 0
-              and strpos(coalesce(catalog.video_link, ''), copy.object_key) = 0))
+              and strpos(coalesce(catalog.video_link, ''), copy.object_key) = 0
+              and strpos(coalesce(catalog.settings_snapshot::text, ''), copy.object_key) = 0
+              and (copy.state = 'failed' or not (
+                exists (
+                  select 1 from public.team_catalog_updater_items item
+                   where item.catalog_material_id = catalog.material_id
+                     and (item.reconciliation_required or item.lease_expires_at > pg_catalog.clock_timestamp()))
+                or exists (
+                  select 1 from private.catalog_update_reconciliations pending
+                   where pending.catalog_material_id = catalog.material_id)))))
   then
     raise exception 'IN_USE' using errcode = '23503',
       detail = 'A catalog stands on this file.';
