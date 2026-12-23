@@ -26,7 +26,9 @@ const OWNER_ONE = OWNER;
 type Json = Record<string, any>;
 
 beforeAll(async () => {
-  db = await createTeamTestDb({ throughMigration: '20270127100000_catalog_content_followup.sql' });
+  db = await createTeamTestDb({
+    throughMigration: '20270217100000_catalog_content_find_everywhere.sql'
+  });
   await createUser(db, { id: OWNER, email: 'content-owner@example.invalid' });
   await createUser(db, { id: STRANGER, email: 'content-stranger@example.invalid' });
   await db.root(
@@ -910,5 +912,148 @@ describe('after the live check (20270127100000)', () => {
       [id]
     ]);
     expect((await context([id]))[0]!.busy).toBe('queued');
+  });
+});
+
+describe('find → replace, and undo under a later change (20270217100000)', () => {
+  const IMAGE = 'https://images.test/x.png';
+  const rows = [
+    { title: 'Soft polo', description: 'Knit', price: 25, salePrice: 20, imageLink: IMAGE },
+    { title: 'Tee', description: 'A polo', price: 40, imageLink: IMAGE },
+    { title: 'Cap', description: 'Wool', price: 30, imageLink: IMAGE }
+  ];
+  const snapshot = { title: 'Soft polo', description: 'Knit', price: 25, imageLink: IMAGE, rows };
+  const refresh = async (id: string) =>
+    (
+      await db.root<{ refresh_texts: boolean }>(
+        'select refresh_texts from public.team_catalog_update_profiles where catalog_material_id=$1',
+        [id]
+      )
+    )[0]!.refresh_texts;
+  const receiptOf = async (change: string) =>
+    (await db.root<{ v: Json }>('select private.catalog_content_receipt($1) v', [change]))[0]!.v;
+  const change = async (id: string, kind: string, patch: Json, params: Json = { kind }) => {
+    const change = randomUUID();
+    const plan = await begin(id, change, {
+      kind,
+      params,
+      revision: await revision(id, kind),
+      patch
+    });
+    expect(plan.state).toBe('accepted');
+    await settle(change, 'applied');
+    return { change, plan };
+  };
+  const giveBack = async (change: string) => {
+    const back = randomUUID();
+    await undo(change, back);
+    await settle(back, 'applied', 'u1');
+    return back;
+  };
+
+  it('writes links and row values as one change, counts a row once, and gives all of it back', async () => {
+    const id = await catalog({ snapshot, link: 'https://offer.test/?s=polo' });
+    const [entry] = await context([id], 'find');
+    expect(entry!.record.rows[0]).toEqual({
+      title: 'Soft polo',
+      description: 'Knit',
+      price: 25,
+      salePrice: 20,
+      saleWindow: null
+    });
+    expect(entry!.record.flat).toEqual({ title: 'Soft polo', description: 'Knit', price: 25 });
+    const action = { kind: 'find', find: 'polo', replace: 'shirt', in: ['link', 'title'] };
+    const done = await change(
+      id,
+      'find',
+      {
+        sourceLink: 'https://offer.test/?s=shirt',
+        flat: { title: 'Soft shirt' },
+        rows: [
+          [0, { title: 'Soft shirt' }],
+          [1, { description: 'A shirt' }]
+        ]
+      },
+      action
+    );
+    expect(done.plan).toMatchObject({
+      outputKind: 'find',
+      changedFields: ['description', 'link', 'title'],
+      receipt: { rows: 3, action }
+    });
+    const written = await record(id);
+    expect(written.source_link).toBe('https://offer.test/?s=shirt');
+    expect(written.settings_snapshot.rows.map((r: Json) => [r.title, r.description])).toEqual([
+      ['Soft shirt', 'Knit'],
+      ['Tee', 'A shirt'],
+      ['Cap', 'Wool']
+    ]);
+    expect(await refresh(id)).toBe(false);
+
+    const back = await giveBack(done.change);
+    expect(await record(id)).toEqual({
+      source_link: 'https://offer.test/?s=polo',
+      settings_snapshot: snapshot
+    });
+    expect(await refresh(id)).toBe(true);
+    // An undo asked for nothing of its own.
+    expect((await receiptOf(back)).action).toBeUndefined();
+  });
+
+  it('counts the rows of one block’s link and the rows of a text together, once each', async () => {
+    const id = await catalog({
+      snapshot: {
+        ...snapshot,
+        _catalogCreativeKind: 'video',
+        _catalogCreatives: ['a', 'b'].map((alias, ordinal) => ({
+          ordinal,
+          materialId: randomUUID(),
+          alias,
+          kind: 'video',
+          sourceLink: `https://${alias}.test/`
+        })),
+        _catalogRowCreatives: [0, 1, 1]
+      }
+    });
+    const { plan } = await change(id, 'find', {
+      creatives: [{ k: 0, sourceLink: 'https://c.test/' }],
+      rows: [
+        [0, { title: 'X' }],
+        [2, { title: 'Y' }]
+      ]
+    });
+    expect(plan.receipt.rows).toBe(2);
+  });
+
+  it('a link found and replaced leaves «refresh texts» on; the profile is not a patch’s to write', async () => {
+    const id = await catalog({ snapshot });
+    await change(id, 'find', { sourceLink: 'https://only.test/' });
+    expect(await refresh(id)).toBe(true);
+    await expect(
+      begin(id, randomUUID(), {
+        kind: 'find',
+        revision: await revision(id, 'find'),
+        patch: { profile: { refreshTexts: true } }
+      })
+    ).rejects.toThrow('INVALID_INPUT');
+  });
+
+  it.each([
+    ['the first first', [0, 1, 2]],
+    ['the last first', [2, 1, 0]],
+    ['the middle first', [1, 0, 2]]
+  ])('gives «refresh texts» back with the last undo of a chain: %s', async (_name, order) => {
+    const id = await catalog({ snapshot });
+    const chain = [
+      await change(id, 'price', { flat: { price: 50 }, rows: [[0, { price: 50 }]] }),
+      await change(id, 'text', { flat: { title: 'New' }, rows: [[0, { title: 'New' }]] }),
+      await change(id, 'find', { rows: [[1, { description: 'A shirt' }]] })
+    ];
+    for (const [step, index] of order.entries()) {
+      expect(await refresh(id)).toBe(false);
+      await giveBack(chain[index]!.change);
+      expect(await refresh(id)).toBe(step === 2);
+    }
+    expect((await record(id)).settings_snapshot).toEqual(snapshot);
   });
 });

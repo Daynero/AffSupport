@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { Check, Copy, File, Film, Folder, Link2 } from 'lucide-react';
+import { CalendarClock, Check, Copy, File, Film, Folder, Link2 } from 'lucide-react';
 import { IconButton } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
@@ -61,16 +61,18 @@ const ICONS = {
   done: `${SVG.replace('{c}', 'is-done')}<path d="M20 6 9 17l-5-5"/></svg>`,
   file: `${SVG.replace('{c}', 'is-thing')}<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>`,
   folder: `${SVG.replace('{c}', 'is-thing')}<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>`,
-  project: `${SVG.replace('{c}', 'is-thing')}<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/></svg>`
+  project: `${SVG.replace('{c}', 'is-thing')}<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/></svg>`,
+  catalog: `${SVG.replace('{c}', 'is-thing')}<path d="M16 14v2.2l1.6 1"/><path d="M16 2v3"/><path d="M21 7.338V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2h2.338"/><path d="M3 9h5.859"/><path d="M8 2v3"/><circle cx="16" cy="16" r="6"/></svg>`
 };
 
 const THING_ICON: Record<TaskThingLink['thing'], ThingIcon> = {
   item: 'file',
   folder: 'folder',
-  project: 'project'
+  project: 'project',
+  catalog: 'catalog'
 };
 
-/** A file, folder or project of this space drawn as a chip: its kind's mark and its name. */
+/** A file, folder, project or catalog of this space drawn as a chip: its kind's mark and its name. */
 function thingChipFor(link: TaskThingLink, name: ThingChipName | undefined): HTMLAnchorElement {
   const element = document.createElement('a');
   element.setAttribute('contenteditable', 'false');
@@ -733,7 +735,7 @@ function ExternalChip({ url }: { url: string }) {
   );
 }
 
-const THING_MARK = { file: File, folder: Folder, project: Film } as const;
+const THING_MARK = { file: File, folder: Folder, project: Film, catalog: CalendarClock } as const;
 
 /** The brief as read on a card: its launches as chips that do not open anything themselves. */
 export function TaskNoteText({ teamId, text }: { teamId: string; text: string }) {

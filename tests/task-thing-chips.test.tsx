@@ -12,7 +12,8 @@ const state = vi.hoisted(() => ({
   navigate: vi.fn(),
   tree: vi.fn(),
   list: vi.fn(),
-  projects: vi.fn()
+  projects: vi.fn(),
+  catalogs: vi.fn()
 }));
 vi.mock('../apps/web/src/lib/navigation', async original => ({
   ...(await original<typeof import('../apps/web/src/lib/navigation')>()),
@@ -22,7 +23,12 @@ vi.mock('../apps/web/src/api/team', async original => {
   const real = await original<typeof import('../apps/web/src/api/team')>();
   return {
     ...real,
-    teamApi: { ...real.teamApi, listFolderTree: state.tree, listMaterials: state.list }
+    teamApi: {
+      ...real.teamApi,
+      listFolderTree: state.tree,
+      listMaterials: state.list,
+      listTeamProductCatalogSnapshot: state.catalogs
+    }
   };
 });
 vi.mock('../apps/web/src/studio/project/store', async original => ({
@@ -31,6 +37,7 @@ vi.mock('../apps/web/src/studio/project/store', async original => ({
 }));
 
 const { TaskNoteEditor, TaskNoteText } = await import('../apps/web/src/team/tasks/TaskNoteEditor');
+const { catalogManagerRoute } = await import('../apps/web/src/team/routes');
 const { parseTaskNote } = await import('../apps/web/src/team/tasks/taskLaunchLinks');
 const { forgetThingChipNames } = await import('../apps/web/src/team/tasks/taskThingNames');
 
@@ -144,4 +151,29 @@ it('draws the things on a card as chips that open nothing themselves', async () 
   await waitFor(() => expect(screen.getByTestId('card').textContent).toContain('Монтаж TR'));
   expect(screen.getByTestId('card').querySelectorAll('.task-thing-chip')).toHaveLength(1);
   expect(screen.getByTestId('card').querySelector('a')).toBeNull();
+});
+
+it('names a catalog by the address its card gives a task, and says when it is gone (091)', async () => {
+  const catalogUrl = `${HOST}${catalogManagerRoute(TEAM, 'cat1')}`;
+  const gone = `${HOST}${catalogManagerRoute(TEAM, 'cat2')}`;
+  expect(parseTaskNote(catalogUrl, TEAM)).toEqual([
+    { thing: 'catalog', id: 'cat1', parent: null, url: catalogUrl }
+  ]);
+  // The manager itself, and another space's catalog, are no one thing here.
+  expect(parseTaskNote(`${HOST}/team/${TEAM}?updater=1`, TEAM)).not.toContainEqual(
+    expect.objectContaining({ thing: 'catalog' })
+  );
+  expect(parseTaskNote(`${HOST}${catalogManagerRoute(OTHER, 'cat1')}`, TEAM)).not.toContainEqual(
+    expect.objectContaining({ thing: 'catalog' })
+  );
+  state.catalogs.mockResolvedValue({ rows: [{ catalogId: 'cat1', name: 'TR 84_v1' }] });
+  render(<Field initial={`${catalogUrl} ${gone}`} />);
+  const field = screen.getByRole('textbox', { name: 'Description' });
+  await waitFor(() => expect(field.textContent).toContain('TR 84_v1'));
+  expect(state.catalogs).toHaveBeenCalledOnce();
+  const chips = [...field.querySelectorAll<HTMLAnchorElement>('a.task-thing-chip')];
+  expect(chips.map(chip => chip.dataset.icon)).toEqual(['catalog', 'catalog']);
+  expect(chips.map(chip => chip.hasAttribute('data-missing'))).toEqual([false, true]);
+  fireEvent.click(chips[0]!);
+  expect(state.navigate).toHaveBeenCalledWith(catalogManagerRoute(TEAM, 'cat1'));
 });
