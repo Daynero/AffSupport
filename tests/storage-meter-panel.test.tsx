@@ -398,6 +398,8 @@ describe('StorageItemsList', () => {
         />
       </ToastProvider>
     );
+    // Emptying asks what goes along (№ 12); nothing does here.
+    vi.spyOn(spaceStorageApi, 'deletionEffect').mockResolvedValue({ leaving: [], standing: [] });
     fireEvent.click(await screen.findByRole('button', { name: 'Empty trash' }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toContain('Empty the trash?');
