@@ -49,7 +49,6 @@ function keepOpened(id: string | null): void {
  * its toasts, where every failure of the editor is said.
  */
 export default function LandingEditorPage({ teamId }: { teamId: string }) {
-  const { t } = useI18n();
   const { connection, connectedOnce, capabilities, releaseBlocked } = useAgent();
   const connected = connection === 'connected';
   const able = capabilities.includes(LANDING_EDITOR_CAPABILITY);
