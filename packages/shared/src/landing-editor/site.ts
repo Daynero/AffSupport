@@ -174,16 +174,27 @@ function decoded(text: string): string {
   }
 }
 
+/** The folders the addresses on `page` are counted from. */
+function foldersOf(pages: readonly LandingPage[], page: string): string[] {
+  const base = pages.find(one => one.path === page)?.base;
+  if (base === undefined) return page.split('/').slice(0, -1);
+  return base ? base.split('/') : [];
+}
+
 /**
  * The file of the landing an address on `page` leads to, and the place in it; null for another
  * site, a macro of a tracker and an address of nothing, `outside` when it climbs out of the folder.
  */
-function leadsTo(page: string, href: string): { path: string; place: string } | 'outside' | null {
+function leadsTo(
+  pages: readonly LandingPage[],
+  page: string,
+  href: string
+): { path: string; place: string } | 'outside' | null {
   const [, name = '', query = '', place = ''] = /^([^?#]*)(\?[^#]*)?(#.*)?$/su.exec(href.trim())!;
   const plain = name.trim().replace(/\\/gu, '/');
   if (ELSEWHERE.test(plain) || /[{}]/u.test(plain)) return null;
   if (!plain) return query || place.length > 1 ? { path: page, place } : null;
-  const parts = plain.startsWith('/') ? [] : page.split('/').slice(0, -1);
+  const parts = plain.startsWith('/') ? [] : foldersOf(pages, page);
   const steps = decoded(plain).split('/');
   for (const step of steps) {
     if (step === '..') {
@@ -217,7 +228,7 @@ export function linkTarget(
 ): LinkTarget {
   const href = linkHref(state, link);
   if (href === link.href) return { to: link.to, broken: link.broken };
-  const aim = leadsTo(link.page, href);
+  const aim = leadsTo(pages, link.page, href);
   if (aim === 'outside') return { to: null, broken: true };
   // Another site, a macro of a tracker, a place on the same page.
   if (!aim || /^[?#]/u.test(href)) return { to: null, broken: false };
@@ -246,7 +257,7 @@ export function landingAddress(site: LandingSite, page: string, typed: string): 
   const text = typed.trim();
   const ending = DOMAIN.exec(text)?.[2]?.toLowerCase();
   if (ending !== undefined && !FILES.has(ending)) {
-    const aim = leadsTo(page, text);
+    const aim = leadsTo(site.pages, page, text);
     const own =
       typeof aim === 'object' &&
       aim !== null &&
@@ -256,25 +267,24 @@ export function landingAddress(site: LandingSite, page: string, typed: string): 
   }
   const href = landingHref(text);
   if (href === null) return { refused: 'address' };
-  return leadsTo(page, href) === 'outside' ? { refused: 'outside' } : { href };
+  return leadsTo(site.pages, page, href) === 'outside' ? { refused: 'outside' } : { href };
 }
 
 /** Equal for addresses that lead to one place, from whichever pages and however written. */
 function aimOf(state: LandingEditState, site: LandingSite, link: LandingLink): string {
   const href = linkHref(state, link);
-  const aim = leadsTo(link.page, href);
+  const aim = leadsTo(site.pages, link.page, href);
   if (aim === null || aim === 'outside') return `as written ${href}`;
   const page = linkTarget(state, site.pages, link).to ?? pageAt(site.pages, aim.path);
   return `file ${page ?? aim.path}${aim.place}`;
 }
 
 /** An address typed on the page `from`, written so that it leads to the same place from `page`. */
-function hrefFor(href: string, from: string, page: string): string {
-  const aim = leadsTo(from, href);
+function hrefFor(pages: readonly LandingPage[], href: string, from: string, page: string): string {
+  const aim = leadsTo(pages, from, href);
   if (from === page || aim === null || aim === 'outside' || /^[\\/]/u.test(href)) return href;
-  const folders = page.split('/').slice(0, -1);
-  if (/^[^?#]/u.test(href) && folders.join('/') === from.split('/').slice(0, -1).join('/'))
-    return href;
+  const folders = foldersOf(pages, page);
+  if (/^[^?#]/u.test(href) && folders.join('/') === foldersOf(pages, from).join('/')) return href;
   const names = aim.path.split('/');
   let same = 0;
   while (same < Math.min(folders.length, names.length - 1) && folders[same] === names[same])
@@ -289,11 +299,13 @@ function hrefFor(href: string, from: string, page: string): string {
 export function changeLink(
   state: LandingEditState,
   link: LandingLink,
-  href: string | null
+  href: string | null,
+  /** For what a `<base>` makes of the address. */
+  pages: readonly LandingPage[] = []
 ): LandingEditState {
   const next = href === null ? link.href : landingHref(href);
   if (next === null || next === linkHref(state, link)) return state;
-  if (next !== link.href && leadsTo(link.page, next) === 'outside') return state;
+  if (next !== link.href && leadsTo(pages, link.page, next) === 'outside') return state;
   const others = without(state.links, new Set([link.id]));
   return { ...state, links: next === link.href ? others : { ...others, [link.id]: next } };
 }
@@ -371,7 +383,7 @@ function changeLinks(
   if (from !== undefined)
     for (const link of sameLinks(state, site, change.link))
       if (!leaveOut.has(link.id))
-        next = changeLink(next, link, hrefFor(change.to, from, link.page));
+        next = changeLink(next, link, hrefFor(site.pages, change.to, from, link.page), site.pages);
   return next;
 }
 

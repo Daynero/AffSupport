@@ -68,6 +68,8 @@ export interface LandingPage {
   path: string;
   /** What its `<title>` says, else its file's name. */
   title: string;
+  /** The folder a `<base>` counts its addresses from, '' for the landing's own; else its own one. */
+  base?: string;
 }
 
 /** An address on a page: a link, a form's `action`, or another page shown inside in a frame. */

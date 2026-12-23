@@ -136,6 +136,8 @@ class LandingJobOptimizer {
   /** What "run it again" would prepare from. Null for anything that arrived as bytes. */
   private repeatSource: { kind: 'zip' | 'folder'; path: string } | null = null;
   private pendingName = 'landing';
+  /** Names of files kept outside for the run, which come back under them. */
+  private reserved: readonly string[] = [];
   private running = false;
   private controller: AbortController | null = null;
   /** Set by cancel() so the aborted run reports "cancelled", not "failed". */
@@ -350,7 +352,8 @@ class LandingJobOptimizer {
   }
 
   /** Finishes an uploaded folder: the files are already in place, just scan. */
-  async finishFolderUpload() {
+  async finishFolderUpload(reserved: readonly string[]) {
+    this.reserved = reserved;
     await this.finalizePreparation();
   }
 
@@ -500,7 +503,10 @@ class LandingJobOptimizer {
 
   private async processAssets(signal: AbortSignal) {
     const root = this.landingRoot!;
-    const scanned = new Set((await walkFiles(root)).map(file => file.relPath));
+    const scanned = new Set([
+      ...(await walkFiles(root)).map(file => file.relPath),
+      ...this.reserved
+    ]);
     applyJobProgress(this.job!);
     for (const item of this.job!.assets) {
       throwIfAborted(signal);
@@ -755,8 +761,8 @@ class LandingJobOptimizer {
      * the HTML gets told is the end of that chain, not the middle of it.
      */
     if (this.active.renameMedia) {
-      const onDisk = new Set((await walkFiles(root)).map(file => file.relPath));
-      const numbered = numberedRenames(this.job!.assets, onDisk);
+      const taken = [...(await walkFiles(root)).map(file => file.relPath), ...this.reserved];
+      const numbered = numberedRenames(this.job!.assets, new Set(taken));
       for (const item of this.job!.assets) {
         const current = item.newRelPath ?? item.relPath;
         const target = numbered.get(current);
@@ -1001,11 +1007,12 @@ export class LandingOptimizer {
     }
   }
 
-  async finishFolderUpload() {
+  /** `reserved`: names nothing in the result may take, by their paths in the landing. */
+  async finishFolderUpload(reserved: readonly string[] = []) {
     const worker = this.activeUpload;
     if (!worker) throw new Error('No landing upload is in progress.');
     try {
-      await worker.finishFolderUpload();
+      await worker.finishFolderUpload(reserved);
       this.activeUpload = null;
     } catch (error) {
       this.activeUpload = null;

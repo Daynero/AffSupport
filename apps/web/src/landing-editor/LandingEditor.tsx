@@ -370,7 +370,7 @@ export function LandingEditor({
     });
   };
   const setAddress = (link: LandingLink, href: string | null) => {
-    const here = () => change(before => changeLink(before, link, href));
+    const here = () => change(before => changeLink(before, link, href, view.pages));
     if (href === null) return here();
     const wanted: LandingReplace = { kind: 'link', link: link.id, to: href };
     replaceAll(

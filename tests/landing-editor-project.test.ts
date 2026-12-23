@@ -1,5 +1,15 @@
 import { execFile } from 'node:child_process';
-import { readdir, readFile, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  symlink,
+  utimes,
+  writeFile
+} from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { crc32 } from 'node:zlib';
@@ -150,6 +160,21 @@ describe('a project', () => {
   it('opens the pages of a landing with server code beside them', async () => {
     const { view } = await openUpload({ 'order.php': '<?php', 'promo.htm': '<p>One</p>' });
     expect(view.pages.map(page => page.path)).toEqual(['promo.htm']);
+  });
+
+  it('says from which folder a page with a base counts its addresses', async () => {
+    const { view } = await openUpload({
+      'index.html': '<p>One</p>',
+      'sub/a.html': '<base href="/"><p>Two</p>',
+      'sub/b.html': '<base href="deep/"><p>Three</p>',
+      'sub/c.html': '<base href="https://other.example/"><p>Four</p>'
+    });
+    expect(view.pages.map(({ path, base }) => [path, base])).toEqual([
+      ['index.html', undefined],
+      ['sub/a.html', ''],
+      ['sub/b.html', 'sub/deep'],
+      ['sub/c.html', undefined]
+    ]);
   });
 
   it('keeps one writer: an old revision and unknown texts are refused', async () => {
@@ -390,6 +415,32 @@ describeRequiring(binaries, 'replacing media', () => {
     expect(await readdir(path.join(downloads(), 'Landing.soty-landing', 'media'))).toEqual([]);
   });
 
+  it('keeps the old picture for a page in windows-1251 that cannot be changed', async () => {
+    const png = await picture('red', 'new.png');
+    // «фото.png»
+    const name = Buffer.from([0xf4, 0xee, 0xf2, 0xee, 0x2e, 0x70, 0x6e, 0x67]);
+    const { view, call } = await openUpload({
+      'index.html': '<p>One</p><img src="фото.png"><img src="other.png">',
+      'фото.png': png,
+      'other.png': png,
+      'other.php': Buffer.concat([Buffer.from('<img src="'), name, Buffer.from('">')]),
+      // Each rule looks like the end of a name, and not one has a quote to end at.
+      'a.css': '}.a.bcd#id{'.repeat(90_000)
+    });
+    let state = emptyLandingState();
+    for (const { id } of view.media) {
+      const { file } = await put(call, view, id, png);
+      state = changeMedia(state, id, { file: file.file });
+    }
+    await save(call, view, state);
+    const started = performance.now();
+    await finishExport(call, view.id, AS_IS);
+    expect(performance.now() - started).toBeLessThan(10_000);
+    const files = await readLandingZip(path.join(downloads(), 'Landing.zip'));
+    expect(files.has('фото.png')).toBe(true);
+    expect(files.has('other.png')).toBe(false);
+  });
+
   it('compresses through the landing tool and leaves the person’s settings alone', async () => {
     const png = await make('noise.png', '-i', 'mandelbrot=s=320x240', '-frames:v', '1');
     const { view, call } = await openUpload({
@@ -454,6 +505,53 @@ describeRequiring(binaries, 'compression', () => {
     });
     for (const name of names) expect(files.has(`img/${name}`), name).toBe(true);
     expect(files.has('img/unused.png')).toBe(false);
+  });
+
+  it('leaves a UTF-8 file with a broken letter as it is', async () => {
+    const broken = (text: string) => Buffer.concat([Buffer.from(text), Buffer.from([0xd0])]);
+    const page = broken('<meta charset="utf-8"><p>Привіт</p>');
+    const script = broken('say("Замовити");//');
+    const files = await made({ 'index.html': page, 'app.js': script });
+    expect(files.get('index.html')).toEqual(page);
+    expect(files.get('app.js')).toEqual(script);
+  });
+
+  it('takes the name of no file it could not read', async () => {
+    const png = await noise('a.png');
+    const files = await made(
+      {
+        'index.html': '<p>One</p><img src="a.png"><img src="b.png">',
+        'a.png': png,
+        'b.png': png,
+        'img1.webp': 'no picture',
+        'b.webp': 'no picture either'
+      },
+      { renameMedia: true }
+    );
+    expect(files.get('img1.webp')!.toString()).toBe('no picture');
+    expect(files.get('b.webp')!.toString()).toBe('no picture either');
+    const html = files.get('index.html')!.toString();
+    for (const [, name] of html.matchAll(/src="([^"]+)"/gu))
+      expect(sniffMedia(files.get(name!)!), name).toMatchObject({ extension: 'webp' });
+  });
+
+  it('changes files that came as read-only', async () => {
+    const from = await writeLandingFolder(path.join(root, 'site'), {
+      'index.html': '<p>One</p><img src="a.png">',
+      'a.png': await noise('a.png')
+    });
+    for (const name of ['index.html', 'a.png']) await chmod(path.join(from, name), 0o444);
+    const project = await opener().open({ name: 'site', kind: 'folder', path: from, beside: root });
+    const { id, name, folder, mediaDir, landing, state, boxes, files } = project;
+    const exporter = new LandingExporter(() => ({ ffmpeg: true, ffprobe: true }));
+    exporter.start(
+      { id, name, folder, mediaDir, landing, state, boxes, files },
+      { ...AS_IS, images: 'optimal', stripMetadata: true }
+    );
+    await waitFor(() => !exporter.busy(), { timeoutMs: 60_000, describe: 'the export to end' });
+    expect(exporter.view(id).items).toMatchObject([{ status: 'done', error: null }]);
+    const made = await readLandingZip(exporter.output(id, und)!);
+    expect(made.get('index.html')!.toString()).toContain('src="a.webp"');
   });
 
   it('gives a playlist under the name of a film back as it was, unopened', async () => {

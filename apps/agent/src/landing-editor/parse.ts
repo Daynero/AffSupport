@@ -579,14 +579,19 @@ export function parsePage(
       const draft = draftRun(html, nodes, { start: first.start, end: last.end });
       const outside = html.slice(first.start, last.end);
       const start = first.start + /^[\t\n\f\r ]*/u.exec(outside)![0].length;
-      const end = last.end - /[\t\n\f\r ]*$/u.exec(outside)![0].length;
+      let { end } = last;
+      // A pattern for the end would be tried from every space inside as well.
+      while (end > start && /[\t\n\f\r ]/u.test(html[end - 1]!)) end -= 1;
       const tag = host && startTag(host);
       // The tag must stand right before the words: a copy made by the parser names another place.
       const own =
         tag &&
         !copied.has(tag.start) &&
         tag.end <= start &&
-        /^(?:\s|<!--[\s\S]*?-->)*$/u.test(html.slice(tag.end, start));
+        !html
+          .slice(tag.end, start)
+          .replace(/<!--[\s\S]*?-->/gu, '')
+          .trim();
       if (draft && addBlock({ ...draft, span: { start, end }, host: own ? tag : null })) return;
     }
     // Too long or too broken to be one text: every piece that stands by itself still can be.

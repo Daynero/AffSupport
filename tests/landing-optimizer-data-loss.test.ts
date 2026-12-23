@@ -42,18 +42,20 @@ async function optimize(
 const renumberOnly = { renameMedia: true, optimizeImages: false };
 
 describe('renumbering over a name that is being vacated', () => {
-  it('does not delete the file that took the old name', async () => {
+  it('gives it to no other file: what nobody can rewrite still asks for the first one', async () => {
     const read = await optimize(
       {
         'img2.png': 'first',
         'zz.png': 'second',
-        'index.html': '<img src="img2.png"><img src="zz.png">'
+        'index.html': '<img src="img2.png"><img src="zz.png">',
+        'send.php': '<?php $photo = "img2.png";'
       },
       renumberOnly
     );
     expect((await read('img1.png')).toString()).toBe('first');
-    expect((await read('img2.png')).toString()).toBe('second');
-    expect((await read('index.html')).toString()).toBe('<img src="img1.png"><img src="img2.png">');
+    expect((await read('img2.png')).toString()).toBe('first');
+    expect((await read('zz.png')).toString()).toBe('second');
+    expect((await read('index.html')).toString()).toBe('<img src="img1.png"><img src="zz.png">');
   });
 });
 

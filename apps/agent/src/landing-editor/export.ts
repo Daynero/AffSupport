@@ -1,6 +1,16 @@
 import { randomBytes } from 'node:crypto';
 import { constants, readFileSync } from 'node:fs';
-import { cp, copyFile, mkdir, readFile, rm, stat, statfs, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  cp,
+  copyFile,
+  mkdir,
+  readFile,
+  rm,
+  stat,
+  statfs,
+  writeFile
+} from 'node:fs/promises';
 import path from 'node:path';
 import {
   LANDING_UNKNOWN_LANGUAGE,
@@ -21,6 +31,7 @@ import { landingErrorCodeOf, LandingFailure } from './errors.js';
 import { LandingFiles, type Landing } from './landing.js';
 import { isMedia } from './media.js';
 import { fileInside } from './serve.js';
+import { decodeText } from './text.js';
 
 /**
  * Makes the finished landing: for each language a copy of `source/` with the changes in it, then the
@@ -61,6 +72,13 @@ async function insideOr(root: string, name: string): Promise<string> {
   return file;
 }
 
+/** A copy takes the original's mode along, and a read-only one could not be changed any more. */
+async function copyWritable(from: string, to: string): Promise<void> {
+  await copyFile(from, to);
+  const { mode } = await stat(to);
+  if (!(mode & 0o200)) await chmod(to, mode | 0o200);
+}
+
 /** The text as it was, and without the ways HTML and addresses write a space, a `&` or a letter. */
 function spellings(text: string): string[] {
   const plain = text.replace(/&(?:amp|#38|#x26);/giu, '&').replace(/(?:%[0-9a-f]{2})+/giu, one => {
@@ -75,10 +93,10 @@ function spellings(text: string): string[] {
 
 /**
  * Ends of names standing by themselves: `'.jpg'`, `-big.jpg` after `${n}`. A script puts the rest
- * of the name before them, and nobody can tell which names come out.
+ * of the name before them, and nobody can tell which names come out. What follows `?` is not read:
+ * looked for from every `}` of a long stylesheet, its end takes minutes.
  */
-const PIECES =
-  /["'`}]([._-][^\s"'`{}/<>()]*\.[a-z0-9]{2,5}|\.[a-z0-9]{2,5})(?:[?#][^"'`]*)?["'`]/gu;
+const PIECES = /["'`}]([._-][^\s"'`{}/<>()?#]*\.[a-z0-9]{2,5}|\.[a-z0-9]{2,5})(?=["'`?#])/gu;
 
 /** Which of these files some text of the landing still names, a script's own strings included. */
 async function mentioned(root: string, names: readonly string[]): Promise<Set<string>> {
@@ -87,7 +105,7 @@ async function mentioned(root: string, names: readonly string[]): Promise<Set<st
   const wanted = names.map(name => ({ name, plain: LandingFiles.key(path.posix.basename(name)) }));
   for (const file of await walkFiles(root)) {
     if (!MENTIONS.test(file.relPath) || file.size > MAX_MENTIONS_BYTES) continue;
-    const texts = spellings(await readFile(file.absPath, 'utf8'));
+    const texts = spellings(decodeText(await readFile(file.absPath)).text);
     const pieces = new Set(texts.flatMap(text => [...text.matchAll(PIECES)].map(one => one[1]!)));
     for (const { name, plain } of wanted) {
       if (found.has(name)) continue;
@@ -316,13 +334,14 @@ export class LandingExporter {
     for (const name of sources.keys()) {
       stopIfAborted(signal);
       const text = build.texts.get(name);
-      if (text === undefined) await copyFile(await insideOr(landing.root, name), await place(name));
+      if (text === undefined)
+        await copyWritable(await insideOr(landing.root, name), await place(name));
       else await writeFile(await place(name), text, 'utf8');
       progress((at += 1) / sources.size);
     }
     for (const [name, file] of build.added) {
       stopIfAborted(signal);
-      await copyFile(await insideOr(mediaDir, file), await place(name));
+      await copyWritable(await insideOr(mediaDir, file), await place(name));
     }
     // The old picture goes too, unless something we could not change still asks for it.
     const replaced = [...build.replaced];
@@ -354,9 +373,9 @@ export class LandingExporter {
       const input = path.join(await optimizer.beginUpload('folder', 'landing'), 'site');
       await this.write(source, build, sources, input, signal, share => report(share, 0, 10));
       const held = path.join(staging, 'held');
-      await this.hold(input, held);
+      const reserved = await this.hold(input, held);
       const before = (await walkFiles(input)).map(file => file.relPath);
-      await optimizer.finishFolderUpload();
+      await optimizer.finishFolderUpload(reserved);
       signal.addEventListener('abort', stop, { once: true });
       stopIfAborted(signal);
       optimizer.queueStart();
@@ -374,7 +393,7 @@ export class LandingExporter {
           const kept = newRelPath ? await fileInside(job.outputPath, relPath) : null;
           if (kept) await stripFileMetadata(kept);
         }
-      // A renamed picture may have taken one of these names: better no result than a wrong picture.
+      // Their names were kept free; were one taken after all, better no result than a wrong picture.
       for (const { relPath, absPath } of await walkFiles(held)) {
         const place = inFolder(job.outputPath, relPath);
         await mkdir(path.dirname(place), { recursive: true });
@@ -393,8 +412,10 @@ export class LandingExporter {
   /**
    * Files that are not the pictures or videos their names say. FFmpeg reads the content, and a
    * playlist called `a.mp4` would send it to any file or address; they wait the compression out.
+   * Answers with their names.
    */
-  private async hold(input: string, held: string): Promise<void> {
+  private async hold(input: string, held: string): Promise<string[]> {
+    const names: string[] = [];
     await mkdir(held, { recursive: true });
     for (const { relPath, absPath } of await walkFiles(input)) {
       const kind = classifyAsset(relPath);
@@ -402,7 +423,9 @@ export class LandingExporter {
       const place = inFolder(held, relPath);
       await mkdir(path.dirname(place), { recursive: true });
       await replaceFile(absPath, place);
+      names.push(relPath);
     }
+    return names;
   }
 
   /**
@@ -424,7 +447,7 @@ export class LandingExporter {
       const from = added ? await insideOr(mediaDir, added) : await insideOr(landing.root, name);
       const to = inFolder(output, name);
       await mkdir(path.dirname(to), { recursive: true });
-      await copyFile(from, to);
+      await copyWritable(from, to);
       // Only what compression took in is ever gone, so it is a picture or a video for sure.
       if (stripMetadata) await stripFileMetadata(to);
     }

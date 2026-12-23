@@ -25,7 +25,7 @@ import { detectLandingRoot } from '../landing/scan.js';
 import { landingNameFromSource } from '../landing/workspace.js';
 import { sanitizeFileName } from '../platform/platform.js';
 import { isNotWritable, LandingFailure, saveFailure } from './errors.js';
-import { readLanding, type Landing } from './landing.js';
+import { baseFile, readLanding, type Landing } from './landing.js';
 import { MEDIA_NAME, startPreview, type PreviewServer } from './serve.js';
 import { THUMBNAILS } from './thumbnail.js';
 import { copyLanding, listFolder, PROJECT_SUFFIX, unpackLanding } from './unpack.js';
@@ -385,10 +385,16 @@ export class LandingProject {
       revision,
       name,
       previewUrl: this.preview.url,
-      pages: [...pages.values()].map(({ page, title }) => ({
-        path: page,
-        title: title || path.posix.basename(page)
-      })),
+      pages: [...pages.values()].map(({ page, title, base }) => {
+        // A base of another site goes once a link is changed, and leaves the page's own folder.
+        const from = base === null ? null : baseFile(page, base);
+        const folder = from === null ? null : path.posix.dirname(from);
+        return {
+          path: page,
+          title: title || path.posix.basename(page),
+          ...(folder === null ? {} : { base: folder === '.' ? '' : folder })
+        };
+      }),
       links,
       blocks,
       media,

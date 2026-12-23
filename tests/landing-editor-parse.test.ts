@@ -14,6 +14,7 @@ import {
   writePage,
   type ParsedPage
 } from '../apps/agent/src/landing-editor/parse.js';
+import { sniffMedia } from '../apps/agent/src/landing-editor/media.js';
 import { annotatePage } from '../apps/agent/src/landing-editor/serve.js';
 import { decodeText } from '../apps/agent/src/landing-editor/text.js';
 
@@ -115,6 +116,18 @@ describe('reading and writing a page', () => {
         '<img src="img/a.png" alt="Two"><noscript>no</noscript><template><p>no</p></template><p>Three</p>'
     );
     expect(sources(page)).toEqual(['One', 'Two', 'Three']);
+  });
+
+  it('reads long rows of spaces and of comments without trying them every way', () => {
+    const started = performance.now();
+    const words = `One${' '.repeat(200_000)}<b>two</b>`;
+    const comments = '<!-- x -->'.repeat(40);
+    const page = parse(`<p>${words}</p><div>${comments}<b>Three</b> four \n</div>`);
+    expect(write(page)).toBe(page.html);
+    expect(page.blocks.at(-1)!.source).toBe('<1>Three</1> four');
+    expect(sniffMedia(Buffer.from(`${comments}<p>`))).toBeNull();
+    expect(sniffMedia(Buffer.from(`${comments}<svg>`))).toMatchObject({ extension: 'svg' });
+    expect(performance.now() - started).toBeLessThan(5_000);
   });
 
   it('does not join texts that a table keeps apart', () => {
@@ -240,6 +253,16 @@ describe('encodings', () => {
   it('believes the bytes before the page’s own word', () => {
     const html = '<meta charset="windows-1251"><p>Привіт 😀</p>';
     expect(decodeText(Buffer.from(html))).toEqual({ text: html, utf8: true });
+  });
+
+  it('reads UTF-8 with a letter cut in half as UTF-8', () => {
+    const cut = (text: string) => Buffer.concat([Buffer.from(text), Buffer.from([0xd0])]);
+    const said = '<meta charset="utf-8"><p>Так';
+    expect(decodeText(cut(said))).toEqual({ text: `${said}\uFFFD`, utf8: true });
+    expect(decodeText(cut('say("Замовити")'))).toEqual({
+      text: 'say("Замовити")\uFFFD',
+      utf8: true
+    });
   });
 
   it('escapes what goes into an attribute', () => {

@@ -45,7 +45,8 @@ export function sniffMedia(head: Buffer): MediaType | null {
   if (head.subarray(0, 4).equals(Buffer.from('1a45dfa3', 'hex')))
     return video(ascii(0, 256).includes('webm') ? 'webm' : 'mkv');
   const text = head.toString('utf8').replace(/^\uFEFF/u, '');
-  if (/^\s*(?:<\?xml[^>]*\?>|<!--[\s\S]*?-->|<!doctype[^>]*>|\s)*<svg[\s>]/iu.test(text))
+  // One way only to read each comment: with two, every next one doubles the time.
+  if (/^(?:<\?xml[^>]*\?>|<!--(?:(?!-->)[\s\S])*-->|<!doctype[^>]*>|\s)*<svg[\s>]/iu.test(text))
     return image('svg');
   return null;
 }

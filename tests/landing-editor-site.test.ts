@@ -378,6 +378,31 @@ describe('addresses of a landing in folders', () => {
     expect(typed('files.info', 'form/index.html')).toEqual({ href: 'https://files.info' });
   });
 
+  it('are counted from the base of their page', () => {
+    const based: LandingSite = {
+      pages: [
+        { path: 'index.html', title: 'a' },
+        { path: 'new.html', title: 'b' },
+        { path: 'sub/index.html', title: 'c', base: '' },
+        { path: 'sub/two.html', title: 'd' }
+      ],
+      blocks: [],
+      media: [],
+      links: [
+        link('a1', 'sub/index.html', 'index.html', 'index.html'),
+        link('a2', 'sub/two.html', '../index.html', 'index.html'),
+        link('a3', 'sub/two.html', 'index.html', 'sub/index.html')
+      ]
+    };
+    const change = { kind: 'link', link: 'a1', to: 'new.html' } as const;
+    const state = replaceEverywhere(start, based, change);
+    expect(state.links).toEqual({ a1: 'new.html', a2: '../new.html' });
+    for (const one of based.links.slice(0, 2))
+      expect(linkTarget(state, based.pages, one)).toEqual({ to: 'new.html', broken: false });
+    expect(landingAddress(based, 'sub/index.html', '../new.html')).toEqual({ refused: 'outside' });
+    expect(changeLink(start, based.links[0]!, '../new.html', based.pages)).toBe(start);
+  });
+
   it('change the way to a page', () => {
     expect(pageTrail(twins, 'form/thanks.html')).toEqual(['form/thanks.html']);
     const state = changeLink(start, twins.links[0]!, 'form/');
