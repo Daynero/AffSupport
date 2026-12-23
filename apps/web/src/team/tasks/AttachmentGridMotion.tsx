@@ -22,13 +22,16 @@ const settle = ({ target, currentTarget }: Event) => {
  */
 export function AttachmentGridMotion({
   ids,
+  uploads = '',
   add
 }: {
   ids: ReadonlySet<string>;
+  /** The files on their way up, by name of their own: their tiles take cells as well. */
+  uploads?: string;
   add: RefObject<HTMLElement | null>;
 }) {
   // By the files, not the set: a quiet re-read makes a new set of the same ones.
-  const files = [...ids].join();
+  const files = `${[...ids].join()}|${uploads}`;
   const before = useRef<Element[] | null>(null);
 
   const remember = () => {
@@ -37,7 +40,7 @@ export function AttachmentGridMotion({
     before.current = [...grid.children];
     rememberPlaces(grid, `${TILE}, .team-task-attachment-add`);
     for (const tile of grid.querySelectorAll<HTMLElement>(TILE))
-      // An upload's tile has no file yet, and is not this one's to see out.
+      // An upload's tile has no file yet, and leaves no copy: its file takes the cell.
       if (tile.dataset.attached && !ids.has(tile.dataset.attached)) leaveCopy(tile, 'is-leaving');
   };
 
@@ -46,9 +49,14 @@ export function AttachmentGridMotion({
     if (!known) return;
     before.current = null;
     const grid = add.current!.parentElement!;
+    // An upload that is done gives its cell to the file: that cell was never empty, so the file
+    // does not fade in from nothing there.
+    let handed = known.filter(
+      tile => tile.classList.contains('is-uploading') && !tile.isConnected
+    ).length;
     // An attribute, not a class: React writes the class when a draft becomes the attachment.
     for (const tile of grid.children)
-      if (!known.includes(tile)) {
+      if (!known.includes(tile) && handed-- <= 0) {
         tile.setAttribute('data-arrived', '');
         tile.addEventListener('animationend', settle);
       }

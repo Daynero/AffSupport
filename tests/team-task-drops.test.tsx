@@ -235,6 +235,8 @@ describe('files dropped on a task', () => {
     const tiles = () => section.querySelectorAll('.team-task-attachment:not([data-auto-ghost])');
     expect(tiles()).toHaveLength(1);
     expect(tiles()[0]!.classList.contains('is-uploading')).toBe(true);
+    // A new cell fades in …
+    expect(tiles()[0]!.hasAttribute('data-arrived')).toBe(true);
     const counts = new Set<number>();
     const watch = new MutationObserver(() => counts.add(tiles().length));
     watch.observe(section, { childList: true, subtree: true });
@@ -243,6 +245,8 @@ describe('files dropped on a task', () => {
     watch.disconnect();
     expect([...counts]).toEqual([1]);
     expect(tiles()[0]!.textContent).toContain('brief.pdf');
+    // … and the file that takes it over does not: the cell would blink empty.
+    expect(tiles()[0]!.hasAttribute('data-arrived')).toBe(false);
   });
 
   it('takes the upload’s tile away when the link is not written, and goes on', async () => {

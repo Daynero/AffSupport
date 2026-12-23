@@ -55,11 +55,11 @@ export interface PreviewPaneClient extends ThumbnailSessionClient {
 }
 
 /**
- * What the card waits for before it is shown in place of the one before it: its picture, and
- * the note — the two that arrive a moment after the name does.
+ * What the card waits for before it is shown in place of the one before it: its picture, the
+ * note and the tasks it is on — the three that arrive a moment after the name does.
  */
 const CARD_NOT_READY =
-  '.team-material-detail-visual [aria-busy="true"], .team-material-note-pending';
+  '.team-material-detail-visual [aria-busy="true"], .team-material-note-pending, .material-tasks[data-reading]';
 
 export function PreviewPane({
   row,

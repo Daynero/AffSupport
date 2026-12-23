@@ -797,6 +797,21 @@ describe('one control for two players', () => {
     await waitFor(() => expect(document.querySelector('.catalog-reinsert-loading')).toBeNull());
   });
 
+  it('waits for the address and for the size under one spinner', async () => {
+    // One stood there at once for the address, went, and came again for the size.
+    const pair = (src: string | null) => (
+      <ReinsertCompare before={{ src, onFailed: vi.fn() }} after={{ src, onFailed: vi.fn() }} />
+    );
+    const spinners = () => document.querySelectorAll('.catalog-reinsert-loading').length;
+    const view = render(pair(null));
+    expect(document.querySelector('.catalog-reinsert-frame')!.childElementCount).toBe(1);
+    await waitFor(() => expect(spinners()).toBe(2));
+    view.rerender(pair('https://files.test/one.mp4'));
+    expect(spinners()).toBe(2);
+    for (const video of document.querySelectorAll('video')) sized(video, 900, 900);
+    await waitFor(() => expect(spinners()).toBe(0));
+  });
+
   it('paints the frame once its shape is known, and the picture with its first frame', () => {
     // A wide frame was drawn first and turned narrow; then the picture stood in it at once.
     compare();

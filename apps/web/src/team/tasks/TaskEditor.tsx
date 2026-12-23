@@ -1917,6 +1917,7 @@ export function TaskEditor({
                   teamId={teamId}
                   client={client}
                   attachedMaterialIds={visibleMaterialIds}
+                  uploads={uploads.map(item => item.id).join()}
                   startTrail={
                     persistedAttachments[0]
                       ? attachmentFolders.trailOf(persistedAttachments[0].materialId)

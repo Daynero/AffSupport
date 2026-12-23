@@ -148,7 +148,9 @@ export function ReinsertCompare({
   const [shown, setShown] = useState<Partial<Record<CompareSide, string | null>>>({});
   const [waiting, setWaiting] = useState(false);
   const [slow, setSlow] = useState(false);
-  const loading = waiting || shape === null;
+  // One wait from the first request to the picture: the address and then the size, not a spinner each.
+  const holding = waiting || shape === null;
+  const loading = holding || !before.src || (after !== null && !after.src);
   useEffect(() => {
     if (!loading) return setSlow(false);
     const timer = setTimeout(() => setSlow(true), COMPARE_SPINNER_MS);
@@ -341,7 +343,7 @@ export function ReinsertCompare({
               )}
               <div className="catalog-reinsert-stage">
                 <div className="catalog-reinsert-frame" data-shaped={shape !== null || undefined}>
-                  {!source ? null : source.src ? (
+                  {source?.src && (
                     <video
                       ref={element => {
                         ref.current = element;
@@ -392,13 +394,19 @@ export function ReinsertCompare({
                         source.onFailed();
                       }}
                     />
-                  ) : (
-                    <Spinner />
                   )}
-                  {source?.src && (lost(side, source.src) || slow) && (
+                  {source?.src && lost(side, source.src) ? (
                     <span className="catalog-reinsert-loading">
-                      {lost(side, source.src) ? t('teamTaskPreviewUnavailable') : <Spinner />}
+                      {t('teamTaskPreviewUnavailable')}
                     </span>
+                  ) : (
+                    source &&
+                    slow &&
+                    (holding || !source.src) && (
+                      <span className="catalog-reinsert-loading">
+                        <Spinner />
+                      </span>
+                    )
                   )}
                   {!single && (
                     <span className="catalog-reinsert-sound">

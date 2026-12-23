@@ -149,6 +149,8 @@ describe('another file in the open card (058)', () => {
     rerender(<Pane row={image('b', 'second.png')} />);
     // The answer for the second file is still on its way: nothing of the first may stand there.
     expect(live()).toHaveLength(0);
+    // The copy of the first waits for it, as it does for the picture.
+    expect(container.querySelectorAll('.material-tasks[data-reading]')).toHaveLength(1);
   });
 
   it('does not ask twice for a picture that has just failed', async () => {

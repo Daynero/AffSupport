@@ -206,6 +206,7 @@ export function TaskAttachmentPicker({
   teamId,
   client = defaultClient,
   attachedMaterialIds,
+  uploads,
   onAdd,
   startTrail,
   pathOf,
@@ -223,6 +224,8 @@ export function TaskAttachmentPicker({
   teamId: string;
   client?: TaskAttachmentPickerClient;
   attachedMaterialIds: ReadonlySet<string>;
+  /** What is on its way up beside the cell, for the grid's motion. */
+  uploads?: string;
   onAdd: (materials: TaskAttachmentCandidate[]) => void;
   /** The folder to open in — the one the task's files are already in (024). */
   startTrail?: { id: string; name: string }[];
@@ -546,7 +549,9 @@ export function TaskAttachmentPicker({
 
   return (
     <>
-      {!trigger && <AttachmentGridMotion ids={attachedMaterialIds} add={addTile} />}
+      {!trigger && (
+        <AttachmentGridMotion ids={attachedMaterialIds} uploads={uploads} add={addTile} />
+      )}
       {trigger ? (
         trigger(() => {
           if (startTrail && startTrail.length > 0) setPath(startTrail);
