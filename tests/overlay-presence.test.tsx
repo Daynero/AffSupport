@@ -101,6 +101,73 @@ describe('leaving overlays (058, FR-019)', () => {
     expect(document.body.querySelector('.is-closing')).toBeNull();
   });
 
+  describe('a loading frame giving way to its window', () => {
+    const motions = new Map<Element, { currentTime: number | null; finish: () => void }>();
+    let entrance: number | null = null;
+
+    beforeEach(() => {
+      motions.clear();
+      // The frame's own entrance is at `entrance`, or over; the window's has only begun.
+      Object.defineProperty(Element.prototype, 'getAnimations', {
+        configurable: true,
+        value(this: Element) {
+          if (this.textContent?.includes('Loading'))
+            return entrance === null ? [] : [{ currentTime: entrance }];
+          const motion = motions.get(this) ?? { currentTime: 0, finish: vi.fn() };
+          motions.set(this, motion);
+          return [motion];
+        }
+      });
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(Element.prototype, 'getAnimations');
+    });
+
+    function Lazy({ title = 'Replace' }: { title?: string }) {
+      const [ready, setReady] = useState(false);
+      return (
+        <>
+          <button onClick={() => setReady(true)}>land</button>
+          {ready ? (
+            <Modal key="window" title={title} onClose={() => undefined}>
+              Content
+            </Modal>
+          ) : (
+            <Modal key="frame" title="Replace" onClose={() => undefined}>
+              Loading
+            </Modal>
+          )}
+        </>
+      );
+    }
+
+    it('stands solid at once, and only the frame fades over it', async () => {
+      entrance = null;
+      render(<Lazy />);
+      await press('land');
+      const dialog = screen.getByRole('dialog');
+      expect(motions.get(dialog)!.finish).toHaveBeenCalled();
+      expect(motions.get(dialog.parentElement!)!.finish).toHaveBeenCalled();
+      expect(document.body.querySelectorAll('.is-closing.is-handover')).toHaveLength(1);
+    });
+
+    it('goes on from where the frame’s entrance was, with nothing to fade', async () => {
+      entrance = 80;
+      render(<Lazy />);
+      await press('land');
+      expect(motions.get(screen.getByRole('dialog'))!.currentTime).toBe(80);
+      expect(document.body.querySelector('.is-closing')).toBeNull();
+    });
+
+    it('is not taken for a window of another name', async () => {
+      entrance = null;
+      render(<Lazy title="History" />);
+      await press('land');
+      expect(motions.size).toBe(0);
+      expect(document.body.querySelectorAll('.is-closing:not(.is-handover)')).toHaveLength(1);
+    });
+  });
+
   it('does not copy a surface that holds media', async () => {
     function WithVideo() {
       const [open, setOpen] = useState(true);
