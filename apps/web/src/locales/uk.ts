@@ -1634,6 +1634,7 @@ export const uk: Record<keyof typeof en, string> = {
   lookingForAgent: 'Шукаємо Soty…',
   agentConnected: 'Soty підключено',
   agentDisconnected: 'Soty від’єднано',
+  agentNotRunning: 'Soty не підключено',
   agentReady: 'Soty знайдено',
   agentUpdateRequired: 'Потрібне оновлення Soty',
   webUpdateRequired: 'Потрібне оновлення сторінки',

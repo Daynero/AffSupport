@@ -24,6 +24,11 @@ describe('Soty brand identity', () => {
   it('uses Soty in connection and install strings in both languages', () => {
     expect(translate('en', 'agentConnected')).toBe('Soty connected');
     expect(translate('uk', 'agentConnected')).toBe('Soty підключено');
+    // Not "не запущено": this page cannot tell a missing Agent apart from a
+    // browser that refuses to look at loopback, and claiming the app is off
+    // sends people to reinstall one they already have.
+    expect(translate('uk', 'agentNotRunning')).toBe('Soty не підключено');
+    expect(translate('en', 'agentNotRunning')).toBe('Soty not connected');
     expect(translate('uk', 'agentUpdateRequired')).toBe('Потрібне оновлення Soty');
     expect(translate('uk', 'downloadAgent')).toBe('Встановити Soty');
     expect(translate('en', 'downloadAgent')).toBe('Install Soty');
@@ -177,15 +182,10 @@ describe('Soty design system', () => {
   });
 
   it('reserves tabular numbers for timers, progress and metrics', () => {
-    // The free tools' queue has its own sheet: the run line, the outcome and a file's sizes.
-    const bench = readFileSync('apps/web/src/styles/tool-bench.css', 'utf8');
-    for (const [sheet, selector] of [
-      [css, '.job-timer {'],
-      [bench, '.batch-outcome {'],
-      [bench, '.file-row-sizes {']
-    ] as const) {
-      expect(sheet).toContain(selector);
-      const block = sheet.slice(sheet.indexOf(selector));
+    // `.batch-counts` went with the dead-rule pass (021, T150) — nothing had
+    // rendered it for some time; the batch heading is what counts on screen now.
+    for (const selector of ['.job-timer', '.job-progress-meta', '.batch-progress-heading > span']) {
+      const block = css.slice(css.indexOf(selector));
       expect(block.slice(0, block.indexOf('}'))).toContain('font-variant-numeric: tabular-nums');
     }
   });
