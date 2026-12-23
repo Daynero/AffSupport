@@ -30,7 +30,9 @@ export function tabDrafts<T>(name: string): Map<string, T> {
 function read<T>(store: string): Array<[string, T]> {
   try {
     const found = JSON.parse(sessionStorage.getItem(store) ?? '[]') as unknown;
-    return Array.isArray(found) ? found.filter(entry => Array.isArray(entry)) : [];
+    return Array.isArray(found)
+      ? found.filter((entry): entry is [string, T] => Array.isArray(entry))
+      : [];
   } catch {
     return [];
   }
