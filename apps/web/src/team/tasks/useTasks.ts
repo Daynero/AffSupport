@@ -435,7 +435,7 @@ export function useTasks({
       )
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'team_task_labels', filter: `team_id=eq.${teamId}` },
+        { event: '*', schema: 'public', table: 'team_labels', filter: `team_id=eq.${teamId}` },
         scheduleRefetch
       )
       .subscribe();
