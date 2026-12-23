@@ -12,7 +12,7 @@ import {
   CREATION_NOT_RECEIVED_AFTER_MS,
   withCatalogCommandDeadline
 } from '../catalog-updater/catalogCommandCoordinator';
-import { beginCatalogUiFlow } from '../catalog-updater/analytics';
+import { beginCatalogUiFlow, noteCatalogUi } from '../catalog-updater/analytics';
 import { recoveryInstallation } from '../../api/recovery-installation';
 import {
   CatalogCreationVideoFields,
@@ -42,7 +42,7 @@ import type {
   ProductCatalogSummary
 } from '../../api/team';
 import { CatalogFixButton, catalogCodeMessage } from '../catalogFixActions';
-import { CatalogBackgroundStalledNote } from '../catalog-updater/CatalogBackgroundStalledNote';
+import { CatalogVideoWaitingNote } from '../catalog-updater/CatalogVideoWaitingNote';
 import { Modal } from '../../components/Modal';
 import {
   Button,
@@ -570,7 +570,8 @@ export function CreateProductCatalogDialog({
     return () => {
       active = false;
     };
-  }, [client, teamId, workspaceRevision, agent?.connection]);
+    // A quick restart of Soty keeps the connection and changes only the instance.
+  }, [client, teamId, workspaceRevision, agent?.connection, agent?.lastKnownAgent?.instanceId]);
 
   useEffect(() => {
     if (!durationPreference.current || durationPreference.current.key !== preferenceKey) {
@@ -1311,8 +1312,12 @@ export function CreateProductCatalogDialog({
   const copy = async (text: string, done: TranslationKey = 'productCatalogLinkCopied') => {
     try {
       await navigator.clipboard.writeText(text);
+      // A name copied is not an address copied.
+      if (done !== 'productCatalogNameCopied') noteCatalogUi('copy_link', { source: 'create' });
       push({ tone: 'success', text: t(done) });
     } catch {
+      if (done !== 'productCatalogNameCopied')
+        noteCatalogUi('copy_link', { source: 'create' }, 'UNKNOWN');
       push({ tone: 'error', text: t('teamToastLinkCopyFailed') });
     }
   };
@@ -1690,14 +1695,10 @@ export function CreateProductCatalogDialog({
                 <p className="team-inline-note">
                   {catalogCodeMessage(videoPending.waitReason, t, { space: Boolean(feedSpace) })}
                 </p>
-                <CatalogFixButton
-                  teamId={teamId}
-                  code={videoPending.waitReason}
-                  onRepaired={() => void checkVideo()}
-                />
+                <CatalogFixButton teamId={teamId} code={videoPending.waitReason} />
               </div>
             ) : videoPending.backgroundStalled ? (
-              <CatalogBackgroundStalledNote teamId={teamId} onRetried={() => void checkVideo()} />
+              <CatalogVideoWaitingNote teamId={teamId} />
             ) : null)}
           {/* 057 T113: an R2 variation whose run went silent is retried, or has used its tries. */}
           {videoPending?.retry && videoPending.state === 'preparing' && (

@@ -6,32 +6,32 @@ import { WorkspaceChip } from './WorkspaceChip';
 /** Opens the current processing batch after its dialog has been closed. */
 export function BackgroundWorkChip({
   onOpen,
-  blocked = false,
-  onBlocked
+  needsUpdate = false,
+  onNeedsUpdate
 }: {
   onOpen: () => void;
-  /** The space's background work needs setting up (the panel has the action). */
-  blocked?: boolean;
-  onBlocked?: () => void;
+  /** Soty is too old for this space (the panel has the update). */
+  needsUpdate?: boolean;
+  onNeedsUpdate?: () => void;
 }) {
   const { t } = useI18n();
   const batch = useOptionalLibraryProcessing();
   const operations = useOptionalWorkspaceOperations();
   const batchRunning = batch?.phase === 'running';
-  if (!batchRunning && !operations?.sessionOnly && !blocked) return null;
+  if (!batchRunning && !operations?.sessionOnly && !needsUpdate) return null;
 
   const settled = batch ? batch.done + batch.skipped + batch.failed : 0;
   const total = batch ? Math.max(batch.total, settled + (batch.activeKind ? 1 : 0), 1) : 1;
   return (
     <>
-      {blocked && (
+      {needsUpdate && (
         <WorkspaceChip
           tone="warn"
           opensDialog
-          label={t('spaceHealthBackgroundSetup')}
-          onPress={onBlocked}
+          label={t('spaceHealthUpdateSoty')}
+          onPress={onNeedsUpdate}
         >
-          {t('spaceHealthBackgroundSetup')}
+          {t('spaceHealthUpdateSoty')}
         </WorkspaceChip>
       )}
       {batchRunning && batch && (

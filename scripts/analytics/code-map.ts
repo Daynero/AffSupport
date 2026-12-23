@@ -2326,7 +2326,7 @@ export const CODE_MAP: Readonly<Record<string, CodeLocation>> = Object.freeze({
       'supabase/functions/team-recovery/handler.ts'
     ],
     check:
-      'Inspect the correlated request, installed restitch_contract_version and closed error_code alongside the persisted checkpoint. A proven pre-lease executor refusal closes only its no-job receipt; lost bookkeeping or unknown Drive outcomes remain fenced. Older producers may omit the cause, which remains unknown.'
+      'Inspect the correlated request, installed restitch_contract_version and closed error_code alongside the persisted checkpoint. A proven pre-lease executor refusal closes only its no-job receipt; lost bookkeeping or unknown Drive outcomes remain fenced. Older producers may omit the cause, which remains unknown. Rate-limited waiting and resumed stages name the refused action in reason; a probe report itself can succeed after a different request failed. Explicit retry acceptance is scheduling evidence, not delivery.'
   },
   'tariff:recovery:execution_reserved': {
     files: [

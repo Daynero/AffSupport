@@ -1,15 +1,9 @@
 import type { en } from './en';
 
 export const uk: Record<keyof typeof en, string> = {
-  backgroundRecoveryAttention: 'Фонова робота очікує.',
-  backgroundRecoveryNotStarted:
-    'Фонова робота Soty на цьому комп’ютері не запустилась. Спробуйте ще раз — це займе кілька секунд.',
-  backgroundRecoveryRetry: 'Спробувати ще раз',
-  backgroundRecoveryUpdateTo:
+  sotyUpdateForSpaceTo:
     'Оновіть Soty до {version}, щоб працювали перезашивка й оновлення каталогів.',
-  backgroundRecoveryUpdate: 'Оновіть Soty, щоб працювали перезашивка й оновлення каталогів.',
-  backgroundRecoveryRepair: 'Налаштувати заново',
-  backgroundRecoveryRepairing: 'Налаштовуємо…',
+  sotyUpdateForSpace: 'Оновіть Soty, щоб працювали перезашивка й оновлення каталогів.',
   launchesBulkWork: 'Масові запуски',
   launchesBulkSubmitting: 'Приймаємо {count} запусків…',
   launchesBulkReconnecting: 'Відновлюємо зв’язок. Показано останній підтверджений прогрес.',
@@ -79,7 +73,7 @@ export const uk: Record<keyof typeof en, string> = {
   appUpdateDone: 'Готово',
   appUpdateMenu: 'Оновлення Soty',
   appUpdateBusy:
-    'Soty ще завершувала фонову роботу, тому встановлення не почалося. Нічого не втрачено — спробуйте ще раз трохи згодом.',
+    'Soty ще завершувала свої справи, тому встановлення не почалося. Нічого не втрачено — спробуйте ще раз трохи згодом.',
   appUpdateCancelled: 'Оновлення скасовано. Можна продовжувати роботу.',
   appUpdateStatusTitle: 'Оновлення Soty',
   appUpdateStatusUnavailable: 'Не вдалося прочитати стан оновлення. Спробуйте оновити статус.',
@@ -140,8 +134,7 @@ export const uk: Record<keyof typeof en, string> = {
     'Наступна спроба ({attempt} з {of}) почнеться сама, щойно Soty відповість.',
   catalogVideoVariantsFailed:
     'Одне з відео не вдалося зробити за три спроби. Скасуйте створення й створіть каталог ще раз.',
-  catalogVideoCreationWaitingAgent:
-    'Чекає на комп’ютерний агент. Увімкніть фонову роботу на цьому комп’ютері, щоб продовжити.',
+  catalogVideoCreationWaitingAgent: 'Чекає, доки Soty запустять на комп’ютері.',
   catalogVideoCreationCanceling: 'Скасування запитано; очікуємо підтвердження завершення.',
 
   catalogPublicationStatusUnknown: 'Стан публікації посилань креативів ще не підтверджено.',
@@ -174,21 +167,18 @@ export const uk: Record<keyof typeof en, string> = {
     'Посилання ще не записано в таблицю. Перевірте стан трохи згодом.',
   catalogPublicationRetry: 'Опублікувати ще раз',
   catalogPublicationRetried: 'Запис повернуто в чергу — посилання з’являться в таблиці за хвилину.',
-  catalogWaitAgentRequired:
-    'Відео нікому готувати: для цього простору немає комп’ютера з Soty і фоновою роботою. Відкрийте Soty і під’єднайте його.',
+  catalogWaitAgentRequired: 'Чекає, доки Soty запустять на комп’ютері. Відео підготуються самі.',
   catalogWaitSpaceAgentRequired:
-    'Варіації ніхто не робить: Soty на цьому комп’ютері не відкрито, а фонову роботу для простору не налаштовано. Відкрийте тут Soty — або увімкніть фонову роботу, і їх буде зроблено, навіть коли сторінку закрито.',
-  catalogWaitAgentIdConflict:
-    'Фонову роботу простору налаштовано на кількох комп’ютерах, і жоден не взявся за відео. Налаштуйте її заново на комп’ютері, де працює Soty.',
-  catalogWaitAgentStalled:
-    'Soty з фоновою роботою давно не відповідає — комп’ютер вимкнено або Soty зупинився. Відкрийте Soty або налаштуйте фонову роботу заново.',
+    'Чекає, доки Soty запустять на комп’ютері. Варіації зробляться самі.',
+  catalogWaitAgentIdConflict: 'Чекає, доки Soty запустять на комп’ютері, де ви працюєте.',
+  catalogWaitAgentStalled: 'Чекає, доки Soty запустять на комп’ютері. Відео підготуються самі.',
   catalogWaitNeedsReauth:
     'Простір утратив підключення до Google Drive — відео не готуються, доки власник не підключить Drive знову.',
   catalogWaitSpaceBlocked: 'Простір призупинено — відео не готуються, доки тариф не продовжено.',
   catalogWaitImagePoolUnconfirmed:
     'Картинки для каталогу зараз не підтверджено, тому каталог не зібрано. Відео збережено — продовжте створення за кілька хвилин.',
   catalogWaitAgentUpdateRequired:
-    'Soty на комп’ютері з фоновою роботою застарів — оновіть його, і відео почнуть готуватися.',
+    'Soty на комп’ютері застаріла — оновіть її, і відео почнуть готуватися.',
   catalogFixReconnectDrive: 'Підключити Drive знову',
   catalogFixOpenTariff: 'Відкрити тариф',
   teamErrorDiskFull:
@@ -375,8 +365,6 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesLegacySources: 'Наявні джерела Google Drive',
   catalogImagesPublicNotice:
     'Завантажені картинки будуть публічно доступні за посиланнями для каталогів. Додавайте лише те, що можете публікувати.',
-  catalogImagesDescription:
-    'Один раз завантажте картинки й використовуйте готові посилання в каталогах.',
   catalogImagesLoading: 'Завантажуємо стан картинок…',
   catalogImagesSetupRequired:
     'Завантаження зображень ще не підключене для цього простору. Чинні картинки й каталоги залишаються доступними.',
@@ -623,7 +611,7 @@ export const uk: Record<keyof typeof en, string> = {
   launchesProgressErrorUnconfirmed: 'Помилка — перевірте стан',
   launchesProgressNotStarted: 'Запуск не почався',
   launchesSpaceVariationsAgentRequired:
-    'Перезашиті варіації робить Soty на вашому комп’ютері. Відкрийте Soty на цьому комп’ютері або увімкніть фонову роботу для простору — і запустіть генерацію знову. Нову генерацію ще не запущено.',
+    'Перезашиті варіації робить Soty на вашому комп’ютері. Відкрийте Soty на цьому комп’ютері й запустіть генерацію знову. Нову генерацію ще не запущено.',
   launchesCatalogExecutorRequired:
     'Щоб перезашивати відео каталогу, відкрийте актуальний застосунок Soty та під’єднайте його до цього браузера. Нову генерацію ще не запущено.',
   launchesProgressActionRequired: 'Потрібна дія',
@@ -1424,6 +1412,7 @@ export const uk: Record<keyof typeof en, string> = {
   publicMoreStorageItem: '+{n} ГБ — {price}',
   publicMoreCellsItem: '+{n} чарунок — {price}',
   publicMoreSeatItem: '+1 людина — {price}',
+  publicCodeLabelPromo: 'Промокод',
   publicCodeLabel: 'Код друга або промокод',
   publicCodeGives: 'Код друга подвоює чарунки на перші {days} днів.',
   publicCodeSaved: 'Код {code} збережено. Він спрацює після входу й підключення тарифу.',
@@ -3043,8 +3032,6 @@ export const uk: Record<keyof typeof en, string> = {
     'Не вдалося завантажити зображення в простір. Перевірте інтернет і повторіть збереження. Налаштування не збережено.',
   teamRestitchForbidden: 'Ви не можете змінювати цей простір.',
   teamSettingsTabProductCatalog: 'Каталоги',
-  productCatalogSettingsDescription:
-    'Кожен каталог у цьому просторі повторює ці значення в кожному товарі.',
   productCatalogTitleLabel: 'Назва',
   productCatalogDescriptionLabel: 'Опис',
   productCatalogImageLinkLabel: 'Посилання на картинку',
@@ -3120,8 +3107,6 @@ export const uk: Record<keyof typeof en, string> = {
   catalogDefaultsUnavailable: 'Зміна недоступна',
   catalogDefaultsLoadFailed: 'Не вдалося завантажити',
   productCatalogSummaryTitle: 'Налаштування каталогу',
-  productCatalogSummaryDescription:
-    'Кожен рядок бере своє з того, що нижче; тут видно, чи є з чого брати.',
   productCatalogSummaryPriceUnsaved: 'Ціна — ще не збережена',
   productCatalogSummaryReady: 'Готово до створення каталогу',
   productCatalogSummaryBlocked: 'Додайте відсутні матеріали та збережіть ціну.',
@@ -3378,10 +3363,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogCardAddress: 'Адреса',
   catalogCardState: 'Стан',
   catalogCardUpdates: 'Оновлення',
-  catalogCardVideo: 'Відео',
   catalogCardFile: 'Файл',
-  catalogCardUpdatedAt: 'Оновлено: {date}',
-  catalogCardNextAt: 'Наступне: {date}',
   catalogUpdaterSaveShort: 'Зберегти',
   catalogBulkKeep: 'Не змінювати',
   catalogBulkOn: 'Увімкнути',
@@ -3476,8 +3458,6 @@ export const uk: Record<keyof typeof en, string> = {
     'Видалити {count} вибраних каталогів назавжди? Їхні відео для реклами зникнуть одразу. Оригінали відео лишаться у просторі.',
   catalogUpdaterTitle: 'Каталоги',
   catalogUpdaterFilters: 'Фільтри',
-  catalogUpdaterProfileActiveAttempt:
-    'Оновлення вже виконується. Збережені налаштування застосуються до наступної спроби.',
   catalogUpdaterProfileUnknown: 'Налаштування оновлення недоступні',
   catalogUpdaterBrowseFiles: 'Обрати вихідне відео у Провіднику',
   catalogUpdaterSpaceSettings: 'Налаштування каталогів',
@@ -3505,10 +3485,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogIconsReadinessWarning: 'Не вдалося підготувати відео.',
   catalogCreatedShort: 'Створено',
   catalogCreatedFilter: 'Дата створення',
-  catalogCreatedFrom: 'Від',
-  catalogCreatedTo: 'До',
   catalogCreatedClear: 'Скинути дати створення',
-  catalogCreatedOlder30: 'Старіші за 30 днів',
   catalogCreatedChooseRange: 'Оберіть період створення',
   catalogCreatedBefore: 'До {date}',
   catalogCreatedAfter: 'Від {date}',
@@ -3527,10 +3504,6 @@ export const uk: Record<keyof typeof en, string> = {
     'Відео перешивається під час оновлення, приблизно 10 хв. Комп’ютер із Soty має не засинати',
   catalogRunVideoNotPrepared: 'Відео ще не підготовлене',
   catalogRunVideoWaiting: 'Очікуємо підготовку відео…',
-  catalogBackgroundStalled:
-    ' · Фонова робота на цьому комп’ютері зупинилась, тому відео не готується.',
-  catalogBackgroundStalledRetried:
-    ' · Soty не бере це завдання. Перезапустіть Soty: закрийте його через меню (Quit) і відкрийте знову.',
   catalogVideoComputerSilentSince: 'Відео не оновлено — комп’ютер не відповідає з {date}.',
   catalogVideoComputerSilent: 'Відео не оновлено — комп’ютер не відповідає.',
   catalogRunNextVideoFailed: 'Не вдалося підготувати наступне відео · деталі',
@@ -3581,7 +3554,6 @@ export const uk: Record<keyof typeof en, string> = {
   catalogUpdaterClose: 'Закрити',
   catalogUpdaterSearch: 'Відео або каталог',
   catalogUpdaterClearSearch: 'Очистити пошук',
-  catalogUpdaterCurrentProblem: 'Поточна проблема:',
   // 072 П5 — a running catalog, its moving work, its Drive folder, its history.
   catalogLockedWhileRunning:
     'Іде оновлення — налаштування можна змінити після нього або зупиніть оновлення',
@@ -3620,20 +3592,8 @@ export const uk: Record<keyof typeof en, string> = {
   catalogUpdaterUnknownTime: 'час невідомий',
   catalogUpdaterRetry: 'Повторити',
   catalogUpdaterMixed: 'Різні значення',
-  catalogUpdaterProfile: 'Налаштування оновлення',
   catalogUpdaterSaveProfile: 'Зберегти налаштування',
-  catalogUpdaterProfilePreview: 'Наступне оновлення змінить: {changes}',
-  catalogUpdaterProfileSchedulePreview: 'Розклад після збереження: {interval}',
   catalogUpdaterProfileConflict: 'Налаштування змінилися в іншому місці після відкриття.',
-  catalogUpdaterProfileConflictAction:
-    'Перевірте зміни вище, а потім збережіть свій вибір поверх актуальних налаштувань.',
-  catalogUpdaterSaveWithLatest: 'Зберегти поверх актуальних налаштувань',
-  catalogUpdaterProfileOverlap:
-    'Ви та інший користувач змінили: {changes}. Збереження вашого вибору замінить його значення.',
-  catalogUpdaterKeepOtherChanges: 'Зберегти значення іншого користувача',
-  catalogUpdaterConfirmOverwrite: 'Переглянути й підтвердити заміну',
-  catalogUpdaterConfirmOverwriteAgain:
-    'Ваш вибір замінить іншу зміну. Натисніть «Зберегти поверх актуальних налаштувань», щоб завершити.',
   catalogUpdaterEndedAt: 'Завершено {date}',
   catalogUpdaterActualChanges: 'Що оновлено: {changes}',
   catalogUpdaterNoActualEvidence: 'деталі змін недоступні',
@@ -3661,11 +3621,6 @@ export const uk: Record<keyof typeof en, string> = {
   catalogUpdaterPartialVideoKept: 'Відео лишилось попереднє.',
   catalogUpdaterPartialUnknown:
     'Зафіксовано частковий результат, але доставлену частину не вдалося підтвердити. Перевірте таблицю перед повтором.',
-  catalogUpdaterRestitchReadiness:
-    'Soty підготує відео з налаштуваннями простору. Залиште комп’ютерний застосунок підключеним. Ручне оновлення дочекається готового відео.',
-  catalogUpdaterRestitchReady: 'Резервне відео готове.',
-  catalogUpdaterRestitchPreparing: 'Комп’ютерний агент готує резервне відео.',
-  catalogUpdaterRestitchWaiting: 'Резервне відео ще не готове. Доступність агента не підтверджено.',
   catalogUpdaterLinkVariationEffect: 'Додає випадкову варіацію до посилань товарів.',
   catalogUpdaterImagesEffect:
     'Обирає доступні зображення. Якщо оновлення текстів вимкнене, картинки мають відповідати збереженим назвам і описам.',
@@ -3852,16 +3807,9 @@ export const uk: Record<keyof typeof en, string> = {
   launchesTailImage: 'Зображення',
   launchesTailVideo: 'Відео',
   teamRestitchAddFolder: 'Додати папку',
-  teamRestitchSourcesExplain:
-    'Картинки беруться з підключеного Google Drive. Оберіть файли або цілі папки; на сервер нічого не копіюється.',
-  teamRestitchLead:
-    'Soty ставить вашу картинку на перший кадр кожного відео каталогу й довгу картинку після нього. Старі картинки на краях зрізаються, саме відео не змінюється.',
-  teamRestitchLeadVideo:
-    'Soty ставить вашу картинку на перший кадр кожного відео каталогу й довге відео після нього. Старі картинки на краях зрізаються, саме відео не змінюється.',
   teamRestitchOldOperation:
     'Раніше тут було обрано «{mode}». Тепер Soty завжди перезашиває: зрізає старі картинки, якщо вони є, і ставить нові. Збережіть, щоб застосувати.',
-  teamRestitchOffAlert:
-    'Перезашивку вимкнено: немає ні початкової, ні фінальної картинки. Каталог не зможе оновлювати відео з перезашивкою — увімкніть хоча б одну.',
+  teamRestitchOffAlert: 'Перезашивку вимкнено: оновлення відео з перезашивкою не працюватиме.',
   teamRestitchPartStart: 'Початок',
   teamRestitchPartVideo: 'Ваше відео',
   teamRestitchPartEnd: 'Фінал',
@@ -3874,8 +3822,6 @@ export const uk: Record<keyof typeof en, string> = {
   teamRestitchSliderLow: 'Найкоротша тривалість фіналу',
   teamRestitchSliderHigh: 'Найдовша тривалість фіналу',
   teamRestitchMinutesRandom: '{span} хв · щоразу різна',
-  teamRestitchSliderHint:
-    'Розведіть повзунки — кожне відео отримає випадкову тривалість між ними. Зведіть — усі отримають однакову.',
   teamRestitchValueRandom: '{span} хвилин, щоразу випадково',
   teamRestitchValueExactOne: '{span} хвилина',
   teamRestitchValueExactFew: '{span} хвилини',
@@ -3887,19 +3833,15 @@ export const uk: Record<keyof typeof en, string> = {
   teamRestitchSumVideo: 'ваше відео',
   teamRestitchSummary: 'Готове відео: {parts}',
   teamRestitchVideoExplain:
-    'Тут ваше відео з каталогу. Soty його не перекодовує й не обрізає: якщо на початку чи в кінці вже є старі картинки — зрізає їх і ставить нові, якщо немає — просто додає.',
+    'Не перекодовується й не обрізається. Старі картинки на краях зрізаються.',
   teamRestitchStartSwitch: 'Картинка на початку',
-  teamRestitchStartHint: 'Перший кадр ролика — його видно, поки відео не почало грати.',
-  teamRestitchEndHint: 'Показується після відео, без звуку.',
+  teamRestitchEndHint: 'Без звуку',
   teamRestitchStartTurnOn: 'Увімкнути картинку на початку',
   teamRestitchStartTurnOff: 'Вимкнути картинку на початку',
   teamRestitchEndTurnOn: 'Увімкнути картинку після відео',
   teamRestitchEndTurnOff: 'Вимкнути картинку після відео',
-  teamRestitchStartOffHint: 'Вимкнено: відео почнеться одразу, без картинки.',
-  teamRestitchEndOffHint: 'Вимкнено: після відео нічого не додається.',
   teamRestitchDurationLabel: 'Тривалість',
   teamRestitchFitTitle: 'Як картинка ляже в кадр',
-  teamRestitchOwnerPoolsNote: 'Це пули власника. Зніміть позначку вище, щоб обрати свої.',
   teamRestitchLegacyBanner:
     'Цей простір досі посилається на {count} картинок з бібліотеки одного компʼютера. Оберіть джерела з простору, щоб далі перезашивати.',
   teamRestitchLegacyRepick: 'Обрати з простору',
@@ -3912,8 +3854,6 @@ export const uk: Record<keyof typeof en, string> = {
   teamRestitchPrepareUnsupported: '{count} із них цей інструмент не читає',
   teamRestitchPrepareNeedsDefaults: 'Спершу увімкніть початкову або фінальну картинку вище.',
   teamRestitchBoostTitle: 'Перезашиті відео — за секунди',
-  teamRestitchBoostLead:
-    'Soty один раз заздалегідь читає відео простору — і далі кожна перезашивка без очікування, для всіх.',
   teamRestitchBoostCompare: 'Було — хвилини, стане — секунди',
   teamRestitchBoostBefore: 'хвилини',
   teamRestitchBoostAfter: 'секунди',
@@ -3933,7 +3873,6 @@ export const uk: Record<keyof typeof en, string> = {
   teamRestitchBoostPaused: 'На паузі. Готове збережено — продовжимо з наступного відео.',
   teamRestitchBoostEmpty: 'У просторі ще немає відео.',
   teamRestitchBoostFailed: 'Не вдалося: {count}',
-  teamRestitchBoostIncludesManual: 'Відео, які ви вже перезашивали, рахуються самі.',
   teamRestitchBoostDownloading: 'Завантажуємо «{name}»',
   teamRestitchBoostBytes: '{done} з {total}',
   teamSpaceSettingsBack: 'Назад до простору',
@@ -4394,7 +4333,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamBatchSummaryPartial: 'Обробку завершено, невдач: {failed} — {names}',
   teamBatchSummaryNothing: 'Обробляти більше нічого',
   teamBatchChip: 'Обробка {done}/{total}',
-  teamBatchChipOpen: 'Фонова обробка — оброблено {done} з {total}',
+  teamBatchChipOpen: 'У роботі — оброблено {done} з {total}',
   teamToastUploaded: 'Файл завантажено',
   teamToastRenamed: 'Файл перейменовано',
   teamToastMoved: 'Файл переміщено',
@@ -5278,6 +5217,8 @@ export const uk: Record<keyof typeof en, string> = {
   promoCodeSeatsInUse: 'У просторі більше людей, ніж дає цей тариф',
   promoCodeFailed: 'Не вдалося активувати. Спробуйте ще раз.',
   referralBound: 'Код прийнято. Подвійні чарунки почнуть діяти з оплатою тарифу.',
+  codeAccepted: 'Код прийнято',
+  codeNotApplicable: 'Цей код тут не діє',
   referralSelf: 'Це ваш власний код',
   referralAlreadyBound: 'Ви вже ввели код друга',
   referralMutual: 'Цей друг уже ввів ваш код',
@@ -5396,22 +5337,13 @@ export const uk: Record<keyof typeof en, string> = {
   tariffBannerHide: 'Сховати до завтра',
   tariffToastRenewed: 'Тариф продовжено до {date}',
   tariffToastGranted: 'Простір відкрито до {date}',
-  tariffBackgroundTitle: 'Фонова робота на цьому комп’ютері',
-  tariffBackgroundDescription:
-    'Дозвольте Soty готувати відео каталогів, коли простір закрито у браузері. Дозвіл можна вимкнути будь-коли.',
-  tariffBackgroundUpgrade: 'Під’єднайте оновлений застосунок Soty, щоб дозволити фонову роботу.',
-  tariffBackgroundEnable: 'Дозволити фонову роботу',
-  tariffBackgroundDisable: 'Вимкнути на цьому комп’ютері',
-  tariffBackgroundPaused:
-    'Фонова робота призупинилась через збій зв’язку. Вона відновиться сама за кілька хвилин, або спробуйте зараз.',
-  tariffBackgroundFailed: 'Налаштування не підтверджено. Перевірте Soty та спробуйте ще раз.',
-  tariffRecoveryRunning: 'Відновлюємо фонову роботу…',
-  tariffRecoveryComplete: 'Фонову роботу відновлено.',
+  tariffRecoveryRunning: 'Відновлюємо роботу простору…',
+  tariffRecoveryComplete: 'Роботу простору відновлено.',
   tariffRecoverySettled: 'Відновлення завершено. Вимкнена вручну робота лишилася вимкненою.',
   tariffRecoveryPartial: 'Частина роботи ще потребує уваги.',
-  tariffRecoveryAgent: 'Відкрийте Soty на комп’ютері, якому дозволено фонову роботу.',
+  tariffRecoveryAgent: 'Чекає, доки Soty запустять на комп’ютері.',
   tariffRecoveryDrive: 'Повторно під’єднайте Google Диск у налаштуваннях простору.',
-  tariffRecoverySetup: 'Фонова робота запуститься автоматично після підключення Soty.',
+  tariffRecoverySetup: 'Продовжиться саме, щойно Soty запустять.',
   tariffRecoveryPermissions:
     'Автор операції більше не має дозволу. Власник простору може розпочати нову операцію.',
   tariffRecoveryManual: 'Вимкнена вручну робота залишається вимкненою.',
@@ -6138,8 +6070,9 @@ export const uk: Record<keyof typeof en, string> = {
   spaceHealthTitle: 'Стан простору',
   spaceHealthOk: 'Усе працює',
   spaceHealthOkOpen: 'Стан простору: усе працює',
-  spaceHealthBusy: 'Фонова робота · {count}',
-  spaceHealthBusyOpen: 'Фонова робота: {count} — відкрити стан простору',
+  spaceHealthUpdateSoty: 'Оновіть Soty',
+  spaceHealthBusy: 'У роботі · {count}',
+  spaceHealthBusyOpen: 'У роботі: {count} — відкрити стан простору',
   spaceHealthMore: 'ще {count}',
   spaceHealthMoreOpen: 'Ще {count} потребують уваги — відкрити стан простору',
   spaceHealthStorage: 'Сховище',
@@ -6153,7 +6086,6 @@ export const uk: Record<keyof typeof en, string> = {
   spaceHealthRealtimeOk: 'Надходять',
   spaceHealthRealtimeWaiting: 'Підключаємо…',
   spaceHealthWorkIdle: 'Нічого не виконується',
-  spaceHealthBackgroundSetup: 'Фон потребує налаштування',
   spaceHealthAttention: 'Потрібна увага',
   spaceHealthAttentionOpen: 'Відкрити стан простору',
   spaceHealthUpdaterIdle: 'Нічого за розкладом',
@@ -6265,7 +6197,7 @@ export const uk: Record<keyof typeof en, string> = {
   homeAgentInviteBody: 'Він стискає, зашиває й розшифровує відео на вашому комп’ютері.',
   homeAgentInviteLater: 'Не зараз',
   toolTileNeedsSoty: 'Потрібен Soty на комп’ютері',
-  restitchExecutorBackground: 'Перезашивку виконає комп’ютер із фоновою роботою.',
+  restitchExecutorBackground: 'Перезашивку виконає комп’ютер із Soty.',
   restitchExecutorNone:
     'Перезашивку робить Soty на комп’ютері. Без нього створюйте без перезашивки.',
   teamExplorerPreviewBySoty: 'Прев’ю зробить Soty на комп’ютері',
