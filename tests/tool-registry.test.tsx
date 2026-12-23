@@ -131,7 +131,6 @@ describe('web tool registry', () => {
       { id: 'stitcher', path: '/stitcher' },
       { id: 'transcription', path: '/transcription' },
       { id: 'landingOptimizer', path: '/landing-optimizer' },
-      { id: 'twoFactor', path: '/2fa' },
       { id: 'landingPreview', path: '/landing-preview' },
       { id: 'landingEditor', path: '/landing-editor' }
     ]);
@@ -147,13 +146,11 @@ describe('web tool registry', () => {
     const rank = { available: 0, beta: 1, 'coming-soon': 2, 'in-development': 3 } as const;
     const shown = catalogueTools.map(tool => rank[tool.status]);
     expect(shown).toEqual([...shown].sort((a, b) => a - b));
-    // Every tool with a place on the home screen is in it, and equal standing
-    // keeps declaration order.
-    expect(catalogueTools).toEqual(expect.arrayContaining(webTools.filter(tool => tool.group)));
-    expect(catalogueTools.map(tool => tool.id)).not.toContain('twoFactor');
+    // Every tool is in it, and equal standing keeps declaration order.
+    expect(catalogueTools).toHaveLength(webTools.length);
     const available = catalogueTools.filter(tool => tool.status === 'available');
     expect(available.map(tool => tool.id)).toEqual(
-      webTools.filter(tool => tool.group && tool.status === 'available').map(tool => tool.id)
+      webTools.filter(tool => tool.status === 'available').map(tool => tool.id)
     );
   });
 
@@ -348,11 +345,9 @@ describe('a tool that runs in the browser', () => {
     }
   });
 
-  it('gives the 2FA notebook no tile: its code is on the home page itself, whatever the agent does', () => {
+  it('keeps the 2FA code on the home page itself, whatever the agent does', () => {
     agent.connection = 'disconnected';
     renderHome();
-    const codes = webTools.find(tool => tool.id === 'twoFactor')!;
-    expect(screen.queryByRole('link', { name: translate('en', codes.labelKey) })).toBeNull();
     expect(screen.getByRole('textbox', { name: translate('en', 'quickCodeField') })).toBeTruthy();
   });
 

@@ -7,7 +7,6 @@ import {
   AudioLines,
   Combine,
   Eye,
-  KeyRound,
   PenLine,
   Shrink,
   SlidersHorizontal
@@ -47,10 +46,6 @@ const transcription = recoverableLazy(
 );
 const stitcher = recoverableLazy(
   () => import('../stitcher/StitcherPage'),
-  module => module.default
-);
-const twoFactor = recoverableLazy(
-  () => import('../two-factor/TwoFactorPage'),
   module => module.default
 );
 // A build without VITE_LANDING_EDITOR=on does not carry this page's code at all: the literal
@@ -103,7 +98,7 @@ export const HOME_GROUPS: readonly WebToolGroup[] = ['video', 'landing'];
  * for `landing-editor-v1` itself; once a published manifest carries it, it can become an
  * `'agent'` tool.
  */
-export type BrowserToolId = 'twoFactor' | 'landingEditor';
+export type BrowserToolId = 'landingEditor';
 
 /**
  * Where a tool actually runs.
@@ -127,8 +122,7 @@ type WebToolShared = {
    * page's job.
    */
   captionKey: TranslationKey;
-  /** `null` has a page and no tile: it is reached from somewhere else. */
-  group: WebToolGroup | null;
+  group: WebToolGroup;
   icon: ComponentType;
   /** Web-only acknowledgment gate; null when the tool has no flag. */
   featureFlag: FeatureId | null;
@@ -249,22 +243,6 @@ export const webTools: readonly WebTool[] = [
     preload: landingOptimizer.preload
   },
   {
-    // The keys people saved before the code moved onto the home page itself. The
-    // page keeps them, and only those who have some are shown the way to it.
-    id: 'twoFactor',
-    runtime: 'browser',
-    analyticsId: 'two-factor',
-    path: '/2fa',
-    labelKey: 'twoFactorNotebook',
-    captionKey: 'twoFactorNotebookCaption',
-    group: null,
-    icon: KeyRound,
-    featureFlag: 'twoFactorNotebook',
-    status: statusFor('twoFactorNotebook'),
-    page: twoFactor.Component,
-    preload: twoFactor.preload
-  },
-  {
     id: 'landingPreview',
     runtime: 'agent',
     analyticsId: 'landing-preview',
@@ -310,14 +288,14 @@ const STATUS_ORDER: Record<WebToolStatus, number> = {
  * The catalogue as the home screen shows it.
  *
  * Sorted rather than hand-ordered, because a tool's status follows its feature
- * flag: flipping one released the 2FA wallet without anybody remembering to move
+ * flag: flipping one releases a tool without anybody remembering to move
  * its tile, and the next flag flip would have left the order stale in the same
  * way. `sort` is stable, so tools of equal standing keep the order they are
  * declared in above — which is still where the deliberate grouping lives.
  */
-export const catalogueTools: readonly WebTool[] = webTools
-  .filter(tool => tool.group !== null)
-  .sort((first, second) => STATUS_ORDER[first.status] - STATUS_ORDER[second.status]);
+export const catalogueTools: readonly WebTool[] = [...webTools].sort(
+  (first, second) => STATUS_ORDER[first.status] - STATUS_ORDER[second.status]
+);
 
 /**
  * The catalogue as rows: one per group, in `HOME_GROUPS` order, each keeping
