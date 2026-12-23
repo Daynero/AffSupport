@@ -3,6 +3,7 @@ import type { CatalogMaterialItem } from '@video-compressor/shared';
 import type { TeamMaterialSummary } from '../../api/team';
 import { useI18n } from '../../i18n';
 import type { TeamRouteQuery } from '../routes';
+import { companionOf } from './companions';
 import type { useExplorer } from './ExplorerProvider';
 import type { useFolderPage } from './useFolderPage';
 import { summaryOf } from './summary';
@@ -18,6 +19,7 @@ export function useExplorerReveal({
   explorer,
   currentFolderId,
   page,
+  held,
   onPreview,
   onQueryChange,
   onNotFound
@@ -27,6 +29,8 @@ export function useExplorerReveal({
   explorer: ReturnType<typeof useExplorer>;
   currentFolderId: string | null;
   page: ReturnType<typeof useFolderPage>;
+  /** Read, but not shown until the video they belong to has been read too. */
+  held?: ReadonlySet<string>;
   onPreview?: (material: TeamMaterialSummary) => void;
   onQueryChange: (patch: Partial<TeamRouteQuery>) => void;
   /** The address named a folder or a file the space no longer has; told once per address. */
@@ -62,11 +66,13 @@ export function useExplorerReveal({
       return;
     }
     if (currentFolderId !== (query.folderId ?? null) || page.loading) return;
-    if (!page.rows.some(row => row.id === revealItemId)) {
-      if (page.hasMore) void page.loadMore();
+    if (held?.has(revealItemId) || !page.rows.some(row => row.id === revealItemId)) {
+      // Not after a page that would not load: every render would ask for it again, without end.
+      if (page.hasMore && !page.error) void page.loadMore();
       // Every page is in and the file is not among them. A folder that failed to load, or one
       // shown through a kind filter, proves nothing about the file.
-      else if (!page.error && query.kinds.length === 0) tellMissing('file', revealItemId);
+      else if (!page.hasMore && !page.error && query.kinds.length === 0)
+        tellMissing('file', revealItemId);
       return;
     }
     revealedItem.current = revealItemId;
@@ -82,10 +88,14 @@ export function useExplorerReveal({
     // until the file stops moving, it ends up in the middle of the window, as it was meant to.
     let frames = 0;
     let lastTop = Number.NaN;
+    const named = page.rows.find(candidate => candidate.id === revealItemId);
+    // A file folded under its video has no element of its own: the video is where it is.
+    const owner = named ? companionOf(named) : null;
     const settle = () => {
-      const element = Array.from(document.querySelectorAll<HTMLElement>('[data-material-id]')).find(
-        candidate => candidate.dataset.materialId === revealItemId
-      );
+      const drawn = Array.from(document.querySelectorAll<HTMLElement>('[data-material-id]'));
+      const element =
+        drawn.find(candidate => candidate.dataset.materialId === revealItemId) ??
+        drawn.find(candidate => candidate.dataset.materialId === owner);
       if (!element?.scrollIntoView) return;
       const top = element.getBoundingClientRect().top;
       if (Math.abs(top - lastTop) < 2 || frames >= 12) return;
@@ -98,6 +108,7 @@ export function useExplorerReveal({
   }, [
     currentFolderId,
     explorer.nodes,
+    held,
     nodeOf,
     onPreview,
     onQueryChange,

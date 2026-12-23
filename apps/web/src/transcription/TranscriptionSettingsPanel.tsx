@@ -1,5 +1,5 @@
 import { memo, useEffect, useId, useState } from 'react';
-import { SettingsPanelHeader } from '../components/SettingsPanelHeader';
+import { SettingsBody, SettingsPanelHeader } from '../components/SettingsPanelHeader';
 import { Target, Zap } from 'lucide-react';
 import {
   TRANSCRIPTION_LANGUAGE_CODES,
@@ -101,7 +101,7 @@ export const TranscriptionSettingsPanel = memo(function TranscriptionSettingsPan
           </>
         }
       />
-      <div id={bodyId} className="settings-body" hidden={!open}>
+      <SettingsBody id={bodyId} open={open}>
         <div className="transcription-settings-grid">
           <div className="field-group transcription-language-field">
             <div className="field-label">
@@ -164,7 +164,7 @@ export const TranscriptionSettingsPanel = memo(function TranscriptionSettingsPan
             </p>
           </div>
         </div>
-      </div>
+      </SettingsBody>
     </section>
   );
 });

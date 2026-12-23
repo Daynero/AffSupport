@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOptionalAgent } from '../AgentContext';
 import { Button } from '../components/ui/index';
+import { useToolOpened } from '../tools/tool-active';
 import { useI18n } from '../i18n';
 import { analytics, trackTeamLandingRender } from '../analytics/service';
 import { trackToolError } from '../analytics/errors';
@@ -39,13 +40,7 @@ export default function LandingPreviewPage() {
     local: boolean;
   } | null>(null);
 
-  useEffect(() => {
-    document.title = `${t('landingGallery')} — Soty`;
-  }, [t]);
-
-  useEffect(() => {
-    analytics.track('tool_opened', { tool_identifier: 'landing-preview' });
-  }, []);
+  useToolOpened('landing-preview', `${t('landingGallery')} — Soty`);
 
   useEffect(() => {
     const active = state.catalogs.find(catalog => catalog.id === state.activeCatalogId);
