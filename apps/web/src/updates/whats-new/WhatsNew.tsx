@@ -84,9 +84,11 @@ export function WhatsNew({
     const box = list.current;
     // A press during a glide ends that glide too, half-way: only the end at the goal counts.
     const ended = () => {
-      const to = goal.current === null ? undefined : sections()[goal.current];
-      const top = box && to && Math.min(to.offsetTop, box.scrollHeight - box.clientHeight);
-      if (box && top !== undefined && Math.abs(top - box.scrollTop) > 2) return;
+      const to = goal.current === null ? null : sections()[goal.current];
+      if (box && to) {
+        const top = Math.min(to.offsetTop, box.scrollHeight - box.clientHeight);
+        if (Math.abs(top - box.scrollTop) > 2) return;
+      }
       settle();
     };
     box?.addEventListener('scrollend', ended);
