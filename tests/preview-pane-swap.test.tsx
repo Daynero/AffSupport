@@ -134,6 +134,23 @@ describe('another file in the open card (058)', () => {
     expect(live(container).querySelector('h3')!.textContent).toBe('third.png');
   });
 
+  it('never shows one file’s tasks in the card of the next', async () => {
+    vi.mocked(teamApi.listMaterialTasks).mockImplementation((_team, id) =>
+      id === 'a'
+        ? Promise.resolve([{ id: 'task-a', title: 'Task of the first', status: 'todo' as const }])
+        : new Promise(() => {})
+    );
+    const { container, rerender } = render(<Pane row={image('a', 'first.png')} />);
+    const live = () =>
+      [...container.querySelectorAll('.material-tasks li')].filter(
+        item => !item.closest('[inert], [aria-hidden="true"]')
+      );
+    await waitFor(() => expect(live()).toHaveLength(1));
+    rerender(<Pane row={image('b', 'second.png')} />);
+    // The answer for the second file is still on its way: nothing of the first may stand there.
+    expect(live()).toHaveLength(0);
+  });
+
   it('does not ask twice for a picture that has just failed', async () => {
     const { container, rerender } = render(<Pane row={image('a', 'first.png')} />);
     await waitFor(() => expect(picture(container)).not.toBeNull());

@@ -237,12 +237,18 @@ export function PreviewPane({
         companions={companions}
         catalogFacts={
           row.kind === 'folder' ? null : (
-            <MaterialCatalogFacts teamId={teamId} material={{ id: row.id, name: row.name }} />
+            <MaterialCatalogFacts
+              key={row.id}
+              teamId={teamId}
+              material={{ id: row.id, name: row.name }}
+            />
           )
         }
         inTasks={
           row.kind === 'folder' ? null : (
+            // Its own per file: the last file's tasks stood here, with links, until the answer came.
             <MaterialTasks
+              key={row.id}
               teamId={teamId}
               material={{ id: row.id, name: row.name }}
               revision={revision}
