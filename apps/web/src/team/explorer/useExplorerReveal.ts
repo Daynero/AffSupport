@@ -3,6 +3,7 @@ import type { CatalogMaterialItem } from '@video-compressor/shared';
 import type { TeamMaterialSummary } from '../../api/team';
 import { useI18n } from '../../i18n';
 import type { TeamRouteQuery } from '../routes';
+import { companionOf } from './companions';
 import type { useExplorer } from './ExplorerProvider';
 import type { useFolderPage } from './useFolderPage';
 import { summaryOf } from './summary';
@@ -87,10 +88,14 @@ export function useExplorerReveal({
     // until the file stops moving, it ends up in the middle of the window, as it was meant to.
     let frames = 0;
     let lastTop = Number.NaN;
+    const named = page.rows.find(candidate => candidate.id === revealItemId);
+    // A file folded under its video has no element of its own: the video is where it is.
+    const owner = named ? companionOf(named) : null;
     const settle = () => {
-      const element = Array.from(document.querySelectorAll<HTMLElement>('[data-material-id]')).find(
-        candidate => candidate.dataset.materialId === revealItemId
-      );
+      const drawn = Array.from(document.querySelectorAll<HTMLElement>('[data-material-id]'));
+      const element =
+        drawn.find(candidate => candidate.dataset.materialId === revealItemId) ??
+        drawn.find(candidate => candidate.dataset.materialId === owner);
       if (!element?.scrollIntoView) return;
       const top = element.getBoundingClientRect().top;
       if (Math.abs(top - lastTop) < 2 || frames >= 12) return;
