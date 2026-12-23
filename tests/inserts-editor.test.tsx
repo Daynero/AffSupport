@@ -44,7 +44,12 @@ vi.mock('../apps/web/src/studio/diagnostics', () => ({ studioAttempt: () => vi.f
 vi.mock('../apps/web/src/inserts/library', async original => ({
   ...(await original<typeof import('../apps/web/src/inserts/library')>()),
   loadLibraryFolder: (...args: unknown[]) => mocks.folder(...args),
-  scanLibraryTree: vi.fn(async () => ({ groups: [], capped: false }))
+  // The space still has the picked folder when it is looked at again, 400 ms after the screen
+  // opens: an empty answer would mean it was deleted, and take the clips away mid-test.
+  scanLibraryTree: vi.fn(async () => ({
+    groups: [{ id: 'money', path: ['Money'], clips: 3 }],
+    capped: false
+  }))
 }));
 
 const SPACE = 'space';
