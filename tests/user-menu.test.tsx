@@ -22,6 +22,14 @@ vi.mock('../apps/web/src/lib/referral-flag', () => ({
   }
 }));
 
+// The atlas and the guides are off in the product (no videos yet).
+const guides = vi.hoisted(() => ({ on: false }));
+vi.mock('../apps/web/src/lib/knowledge-flag', () => ({
+  get KNOWLEDGE_UI_ENABLED() {
+    return guides.on;
+  }
+}));
+
 vi.mock('../apps/web/src/auth/AuthContext.js', () => ({
   useAuth: () => ({
     user: { id: person.id, email: 'owner@example.test' },
@@ -56,6 +64,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   referral.on = true;
+  guides.on = false;
   vi.restoreAllMocks();
 });
 
@@ -89,6 +98,18 @@ describe('the way to the keys saved before', () => {
 });
 
 describe('user menu', () => {
+  it('has no atlas entry while the guides are hidden, and has it once they are on', () => {
+    render(<UserMenu />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
+    expect(screen.queryByRole('menuitem', { name: 'Atlas' })).toBeNull();
+    cleanup();
+
+    guides.on = true;
+    render(<UserMenu />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
+    expect(screen.getByRole('menuitem', { name: 'Atlas' })).toBeTruthy();
+  });
+
   it('keeps Team Workspace reachable from every authenticated page', () => {
     render(<UserMenu />);
 

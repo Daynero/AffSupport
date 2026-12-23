@@ -13,6 +13,7 @@ import { useBrowserRoute } from '../lib/navigation';
 import { parseTeamRoute } from '../team/routes';
 import { kyivTime, useCredits } from './store';
 import { useCellsVisible } from './useCellsVisible';
+import { ASSISTANT_UI_ENABLED } from '../lib/assistant-flag';
 
 export interface CreditsButtonProps {
   /** `compact` is the assistant window's chip: the number only. */
@@ -94,7 +95,8 @@ export function CreditsButton({ compact = false, offerAssistant = true }: Credit
           ) : (
             <p className="credits-panel-line">{t('creditsUnavailable')}</p>
           )}
-          {offerAssistant &&
+          {ASSISTANT_UI_ENABLED &&
+            offerAssistant &&
             (inSpace ? (
               <Button
                 size="sm"
