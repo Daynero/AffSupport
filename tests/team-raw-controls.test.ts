@@ -182,6 +182,18 @@ const OUTSIDE_TEAM_ALLOWED: Record<string, { count: number; reason: string }> = 
   // hover and focus; the inventory `Button` brings its own height and wraps its label. They are
   // mock-ups for the owner to choose from: the chosen shell is rebuilt in `team/workspace/` on
   // the inventory, and these entries go with the prototypes.
+  'apps/web/src/dev/nav/mock-c/MockShell.tsx': {
+    count: 1,
+    reason: 'nav prototype (dev only): the command field in the top bar, with words and keys'
+  },
+  'apps/web/src/dev/nav/mock-c/Rail.tsx': {
+    count: 1,
+    reason: 'nav prototype (dev only): «Ще» as a cell of the rail, among link cells'
+  },
+  'apps/web/src/dev/nav/mock-c/screens/Hub.tsx': {
+    count: 1,
+    reason: 'nav prototype (dev only): a first step of an empty space as one pressable row'
+  },
   'apps/web/src/dev/nav/shared/identity.tsx': {
     count: 1,
     reason: 'nav prototype (dev only): the stack of avatars as one pressable row'
@@ -198,11 +210,6 @@ const OUTSIDE_TEAM_ALLOWED: Record<string, { count: number; reason: string }> = 
   'apps/web/src/dev/nav/variants/ShellB.tsx': {
     count: 2,
     reason: 'nav prototype (dev only): the space and the search field in the bar, each with words'
-  },
-  'apps/web/src/dev/nav/variants/ShellC.tsx': {
-    count: 2,
-    reason:
-      'nav prototype (dev only): the command field in the top bar, and «Ще» as a cell of the rail'
   },
   'apps/web/src/dev/nav/variants/b-tabs.tsx': {
     count: 1,
