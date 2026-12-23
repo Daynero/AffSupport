@@ -1,5 +1,6 @@
 import {
   entitySurfaces,
+  escapeLandingText,
   parseTemplate,
   printTemplate,
   sameTemplateShape,
@@ -10,12 +11,14 @@ import {
 } from './template.js';
 import {
   LANDING_ENTITY_KEYS,
+  LANDING_MAX_TITLE_CHARS,
   LANDING_UNKNOWN_LANGUAGE,
   type LandingBlock,
   type LandingEntities,
   type LandingEntityKey,
   type LandingForms,
   type LandingMediaChange,
+  type LandingPage,
   type LandingEditState
 } from './types.js';
 
@@ -400,4 +403,25 @@ export function applyPictures(
   const entries = Object.entries(found);
   if (entries.every(([mediaId, text]) => state.pictures[mediaId] === text)) return state;
   return { ...state, pictures: { ...state.pictures, ...found } };
+}
+
+/** The pages with their `<title>` as it reads now: after a replacement, or in another language. */
+export function pagesNow(
+  state: LandingEditState,
+  pages: readonly LandingPage[],
+  blocks: readonly LandingBlock[],
+  language: string
+): LandingPage[] {
+  return pages.map(page => {
+    const source = escapeLandingText(page.title);
+    // The head stands first, so the first block with these words is the title itself.
+    const cut = page.title.length === LANDING_MAX_TITLE_CHARS;
+    const title = blocks.find(
+      one =>
+        one.page === page.path &&
+        !one.attribute &&
+        (one.source === source || (cut && one.source.startsWith(source)))
+    );
+    return title ? { ...page, title: blockText(state, title, language) || page.title } : page;
+  });
 }

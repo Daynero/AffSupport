@@ -4,6 +4,7 @@ import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { openPromise, type Entry, type ZipFile } from 'yauzl';
 import { LandingFailure } from './errors.js';
+import { placeNames, tellNames, type Placed } from './names.js';
 
 /**
  * Brings somebody else's landing onto the disk. The whole archive is checked before the first file
@@ -20,7 +21,7 @@ export const LANDING_LIMITS = {
   depth: 40
 };
 
-const JUNK = /(?:^|\/)(?:__MACOSX(?:\/|$)|\.DS_Store$|Thumbs\.db$|\._[^/]*$)/iu;
+const JUNK = /(?:^|\/)(?:__MACOSX(?:\/|$)|\.git(?:\/|$)|\.DS_Store$|Thumbs\.db$|\._[^/]*$)/iu;
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
 
 /** Names without the UTF-8 mark: macOS writes UTF-8 all the same, old Windows archivers cp866. */
@@ -32,11 +33,6 @@ function entryName(entry: Entry): string {
     return new TextDecoder('ibm866').decode(raw);
   }
 }
-
-/** Names Windows has no way to write; refused everywhere, since projects and results travel. */
-const windowsRefuses = (name: string) =>
-  /[<>:"|?*]|[. ]$/u.test(name) ||
-  /^(?:con|prn|aux|nul|com\d|lpt\d|conin\$|conout\$)(?:\.|$)/iu.test(name);
 
 interface Item {
   entry: Entry;
@@ -57,7 +53,6 @@ function checkEntry(entry: Entry): Item | null {
   if (name.endsWith('/') || type === 0o040000 || !segments.length || JUNK.test(name)) return null;
   if (entry.isEncrypted() || !entry.canDecodeFileData())
     throw new LandingFailure('LANDING_UNREADABLE');
-  if (segments.some(windowsRefuses)) throw unsafe();
   if (segments.length > LANDING_LIMITS.depth) throw unsafe();
   const { uncompressedSize, compressedSize } = entry;
   if (uncompressedSize > LANDING_LIMITS.fileBytes) throw new LandingFailure('LANDING_TOO_LARGE');
@@ -84,7 +79,11 @@ async function readItems(zip: ZipFile): Promise<Item[]> {
   return items;
 }
 
-export async function unpackLanding(zipPath: string, destination: string): Promise<void> {
+/** Unpacks it, and says which files could not keep their names. */
+export async function unpackLanding(
+  zipPath: string,
+  destination: string
+): Promise<Placed['renamed']> {
   const root = path.resolve(destination);
   let zip: ZipFile;
   try {
@@ -99,9 +98,11 @@ export async function unpackLanding(zipPath: string, destination: string): Promi
   }
   try {
     const items = await readItems(zip);
+    const { places, renamed, names } = placeNames(items.map(item => item.segments));
+    const written: { file: string; size: number }[] = [];
     await mkdir(root, { recursive: true });
-    for (const { entry, segments } of items) {
-      const target = path.join(root, ...segments);
+    for (const [at, { entry }] of items.entries()) {
+      const target = path.join(root, ...places[at]!);
       if (!target.startsWith(root + path.sep)) throw new LandingFailure('LANDING_UNSAFE_ARCHIVE');
       await mkdir(path.dirname(target), { recursive: true });
       // The size in the directory is checked while reading: a lying entry ends with an error.
@@ -109,7 +110,10 @@ export async function unpackLanding(zipPath: string, destination: string): Promi
         await zip.openReadStreamPromise(entry),
         createWriteStream(target, { mode: 0o644 })
       );
+      written.push({ file: target, size: entry.uncompressedSize });
     }
+    await tellNames(written, names);
+    return renamed;
   } finally {
     zip.close();
   }

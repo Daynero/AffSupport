@@ -4,7 +4,6 @@ import {
   ChevronDown,
   CircleUserRound,
   Gift,
-  KeyRound,
   Languages,
   LayoutGrid,
   LifeBuoy,
@@ -29,7 +28,6 @@ import { LazyReferralInfoDialog } from './LazyReferralInfoDialog';
 import { REFERRAL_UI_ENABLED } from '../lib/referral-flag';
 import { SupportDialog } from './SupportDialog';
 import { UserAvatar } from './UserAvatar';
-import { useHasSavedKeys } from '../two-factor/saved-keys';
 import { KNOWLEDGE_UI_ENABLED } from '../lib/knowledge-flag';
 
 /**
@@ -81,7 +79,6 @@ export function UserMenu() {
   const [technicalSupportOpen, setTechnicalSupportOpen] = useState(false);
   const [referralOpen, setReferralOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const savedKeys = useHasSavedKeys(user?.id, open);
   const email = profile?.email || user?.email || '';
   const fullName = profile?.display_name || '';
   // The whole name, cut by the stylesheet when it is long: a first name alone
@@ -135,18 +132,6 @@ export function UserMenu() {
       trailing: here('/account') ? hereMark : undefined,
       onSelect: () => navigateTo('/account')
     },
-    // The page of keys saved in Soty has no tile any more; whoever has some finds it here.
-    ...(savedKeys
-      ? [
-          {
-            id: 'saved-keys',
-            label: t('twoFactorNotebook'),
-            icon: icon(KeyRound),
-            trailing: here('/2fa') ? hereMark : undefined,
-            onSelect: () => navigateTo('/2fa')
-          } satisfies MenuEntry
-        ]
-      : []),
     ...(REFERRAL_UI_ENABLED
       ? [
           {

@@ -15,9 +15,14 @@ export const LANDING_MAX_LINKS = 5_000;
 export const LANDING_MAX_BLOCK_CHARS = 5_000;
 export const LANDING_MAX_LANGUAGES = 20;
 export const LANDING_MAX_VALUE_CHARS = 200;
+/** A page is named by its `<title>`, cut to this. */
+export const LANDING_MAX_TITLE_CHARS = 200;
 
-/** Nominative, genitive, dative, accusative, instrumental. */
-export const LANDING_CASES = ['n', 'g', 'd', 'a', 'i'] as const;
+/**
+ * Nominative, genitive, dative, accusative, instrumental, vocative. The order settles which case a
+ * spelling shared by several is: a vocative that reads like the nominative stays the nominative.
+ */
+export const LANDING_CASES = ['n', 'g', 'd', 'a', 'i', 'v'] as const;
 export type LandingCase = (typeof LANDING_CASES)[number];
 export type LandingForms = Partial<Record<LandingCase, string>>;
 
@@ -108,6 +113,13 @@ export interface LandingMediaChange {
   file?: string;
   /** Whole per cent of the original size, 10–300; absent at 100. */
   scale?: number;
+}
+
+/** A form's hidden field: ids, tokens, addresses and sums for a payment. It is never rewritten. */
+export interface LandingHiddenField {
+  page: string;
+  name: string;
+  value: string;
 }
 
 /** Everything Undo goes back over. */

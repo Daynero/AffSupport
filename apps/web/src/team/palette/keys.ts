@@ -22,6 +22,7 @@ export const SECTION_LETTERS: Readonly<Record<TeamSection, string>> = {
   launches: 'l',
   studio: 's',
   uploads: 'u',
+  'landing-editor': 'd',
   accounts: 'a',
   members: 'm'
 };

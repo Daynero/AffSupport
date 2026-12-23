@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  PROCESS_INTERRUPTED,
   RESTITCH_CONTRACT_VERSION,
   RESTITCH_TAIL_VIDEO_CAPABILITY,
   type TeamAgentProcessRequest
@@ -136,7 +137,9 @@ const UNANSWERED = new Set([
   'CONNECTION_FAILED',
   'PAIRING_REQUIRED',
   'TIMEOUT',
-  'ENTITLEMENT_REQUIRED'
+  'ENTITLEMENT_REQUIRED',
+  // The same going away, said by a Soty that had the time to say it.
+  PROCESS_INTERRUPTED
 ]);
 
 /*

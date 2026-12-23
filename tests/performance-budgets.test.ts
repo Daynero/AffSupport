@@ -329,7 +329,7 @@ const FEATURE_093_FIRST_SCREEN_ALLOWANCE = 9_100;
 // The check cannot be lazy: it decides whether the lazy layer is fetched at all. Approved by the
 // orchestrator on 2026-12-21 ("a small allowance for what is left once it is out of the entry").
 // Second round the same day (812276a1a, asked by the owner through the orchestrator): caps of
-// three shapes, icicles and a garland on the space header, holly on the banner, snow in two
+// three shapes, icicles and a garland on the space header, holly on the banner (removed 2026-12-23), snow in two
 // layers. All of it is in the lazy stylesheet: holiday-winter.css 2 008 -> 4 053 B, so the lazy
 // part is 587 + 4 053 = 4 640 B (was 2 595). Not lazy: only the new --holiday-* tokens, which
 // must live in tokens.css — index.css 14 338 -> 14 566 B, +228 B. The entry chunk is unchanged.
