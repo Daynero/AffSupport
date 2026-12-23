@@ -93,13 +93,12 @@ export function MembersList({ nav }: { nav: ProtoNav }) {
   const manage = canManage(nav.space);
   const { spaceId } = nav;
   const remove = (member: MemberItem) => {
-    const before = data.members;
     changeSpace(spaceId, now => ({
       ...now,
       members: now.members.filter(item => item.id !== member.id)
     }));
     say(`${memberPerson(member).name}: доступ закрито`, () =>
-      changeSpace(spaceId, now => ({ ...now, members: before }))
+      changeSpace(spaceId, now => ({ ...now, members: [...now.members, member] }))
     );
   };
   return (
@@ -286,13 +285,15 @@ export function Trash({ nav }: { nav: ProtoNav }) {
         {canManage(nav.space) && data.trash.length > 0 && (
           <HoldToConfirmButton
             hint="Утримуйте, щоб очистити"
-            onConfirm={() =>
+            onConfirm={() => {
               changeSpace(nav.spaceId, now => ({
                 ...now,
                 trash: [],
                 ...record(now, `Кошик очищено: ${filesWord(now.trash.length)}`, 'warning')
-              }))
-            }
+              }));
+              // Takes the place of a «Повернути» that has nothing to bring back any more.
+              say('Кошик очищено');
+            }}
           >
             Очистити · {sizeOf(total)}
           </HoldToConfirmButton>

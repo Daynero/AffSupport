@@ -13,6 +13,7 @@ import {
   VIDEOS
 } from '../shared/mock-content';
 import { createLocalStore, useLocalStore } from '../shared/local-store';
+import { count } from './text';
 
 /**
  * Everything the clickable mock of variant C holds, in this browser: each space with its own
@@ -425,16 +426,30 @@ const INITIAL: MockData = {
     links: 'members',
     noteTasks: true,
     noteCatalogs: true,
-    noteMontages: false,
+    noteMontages: true,
     noteLaunches: true,
     power: 80
   },
   signedOut: false
 };
 
+/** What an older or a broken file left in the browser is dropped whole. */
+function isMockData(value: unknown): value is MockData {
+  if (!value || typeof value !== 'object') return false;
+  const { spaces, notes, invitations, me, content } = value as Partial<MockData>;
+  return (
+    Array.isArray(spaces) &&
+    spaces.length > 0 &&
+    Array.isArray(notes) &&
+    Array.isArray(invitations) &&
+    Boolean(me && content) &&
+    spaces.every(space => Boolean(content?.[(space as MockSpace).id]))
+  );
+}
+
 const store = createLocalStore<MockData>(
   'soty.nav-proto.c.data.v1',
-  value => (value && typeof value === 'object' && 'content' in value ? (value as MockData) : null),
+  value => (isMockData(value) ? value : null),
   INITIAL
 );
 
@@ -468,7 +483,10 @@ export function useSpaceData(spaceId: string): SpaceData {
 
 export function memberPerson(member: MemberItem): MockPerson {
   const known = PEOPLE.find(item => item.id === member.id);
-  if (known) return { ...known, role: member.role };
+  if (known) {
+    const name = known.id === ME.id ? store.read().me.name : known.name;
+    return { ...known, name, role: member.role };
+  }
   const email = member.email ?? '';
   return {
     id: member.id,
@@ -503,6 +521,33 @@ export function isEmptySpace(data: SpaceData): boolean {
       data.accounts.length ===
     0
   );
+}
+
+/** What was opened lately and is still there. */
+export function recentOf(data: SpaceData): RecentItem[] {
+  return data.recent.filter(({ place, sub }) => {
+    const here = (list: ReadonlyArray<{ id: string }>) => list.some(item => item.id === sub);
+    switch (place) {
+      case 'explorer': {
+        const at = sub.lastIndexOf(':');
+        return at < 0
+          ? data.folders.includes(sub)
+          : data.files.some(file => file.id === sub.slice(at + 1));
+      }
+      case 'tasks':
+        return here(data.tasks);
+      case 'launches':
+        return here(data.launches);
+      case 'catalogs':
+        return here(data.catalogs);
+      case 'studio':
+        return here(data.montages);
+      case 'accounts':
+        return here(data.accounts);
+      default:
+        return true;
+    }
+  });
 }
 
 export interface Trouble {
@@ -706,12 +751,23 @@ function hasWork(data: MockData): boolean {
   return Object.values(data.content).some(space => workOf(space).length > 0);
 }
 
-function advance(space: MockSpace, data: SpaceData): { data: SpaceData; notes: NoteItem[] } {
+function advance(
+  space: MockSpace,
+  data: SpaceData,
+  me: MeSettings
+): { data: SpaceData; notes: NoteItem[] } {
   if (workOf(data).length === 0) return { data, notes: [] };
   const notes: NoteItem[] = [];
   let history = data.history;
   const finish = (title: string, detail: string, place: PlaceId, sub: string) => {
     history = [{ id: newId('h'), title, meta: 'щойно', tone: 'success' }, ...history];
+    const wanted =
+      place === 'studio'
+        ? me.noteMontages
+        : place === 'catalogs'
+          ? me.noteCatalogs
+          : me.noteLaunches;
+    if (!wanted) return;
     notes.push({
       id: newId('n'),
       spaceId: space.id,
@@ -737,7 +793,12 @@ function advance(space: MockSpace, data: SpaceData): { data: SpaceData; notes: N
     if (next === undefined) return item;
     if (next !== null) return { ...item, progress: next };
     const { progress: _done, ...ready } = item;
-    finish(`Каталог «${item.name}» оновлено`, `${item.products} товарів`, 'catalogs', item.id);
+    finish(
+      `Каталог «${item.name}» оновлено`,
+      count(item.products, 'товар', 'товари', 'товарів'),
+      'catalogs',
+      item.id
+    );
     return { ...ready, state: 'Готовий' as const, updated: 'щойно' };
   });
   const launches = data.launches.map(item => {
@@ -745,7 +806,12 @@ function advance(space: MockSpace, data: SpaceData): { data: SpaceData; notes: N
     if (next === undefined) return item;
     if (next !== null) return { ...item, progress: next };
     const { progress: _done, ...ready } = item;
-    finish(`Запуск «${item.name}» завершено`, `${item.creatives} креативів`, 'launches', item.id);
+    finish(
+      `Запуск «${item.name}» завершено`,
+      count(item.creatives, 'креатив', 'креативи', 'креативів'),
+      'launches',
+      item.id
+    );
     return { ...ready, state: 'Готово' as const, when: 'щойно' };
   });
   const montages = data.montages.map(item => {
@@ -767,7 +833,7 @@ export function tick(): void {
     const content: Record<string, SpaceData> = { ...data.content };
     let notes = data.notes;
     for (const space of data.spaces) {
-      const moved = advance(space, spaceData(data, space.id));
+      const moved = advance(space, spaceData(data, space.id), data.me);
       content[space.id] = moved.data;
       notes = [...moved.notes, ...notes];
     }

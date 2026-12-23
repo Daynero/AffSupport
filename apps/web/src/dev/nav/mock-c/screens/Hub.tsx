@@ -35,6 +35,7 @@ import {
   memberPerson,
   myOpenTasks,
   planOf,
+  recentOf,
   troubles,
   usedGb,
   usedShare,
@@ -173,6 +174,7 @@ export function Hub({ nav }: { nav: ProtoNav }) {
   const work = workOf(data);
   const first = work[0];
   const problems = troubles(data);
+  const recent = recentOf(data);
   const tools = [...visibleTools(false)].sort((a, b) => a.rank - b.rank);
   const people = data.members.filter(member => !member.email).map(memberPerson);
 
@@ -296,13 +298,13 @@ export function Hub({ nav }: { nav: ProtoNav }) {
         </div>
       )}
 
-      {data.recent.length > 0 && (
+      {recent.length > 0 && (
         <section className="np-c-section" aria-labelledby="np-c-recent">
           <h2 className="np-c-h2" id="np-c-recent">
             Недавнє
           </h2>
           <ul className="np-c-recent">
-            {data.recent.map(item => {
+            {recent.map(item => {
               const Icon = RECENT_ICON[item.place] ?? (item.sub.includes(':') ? FilePlay : Folder);
               return (
                 <li key={`${item.place}/${item.sub}`}>

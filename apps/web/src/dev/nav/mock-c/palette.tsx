@@ -364,10 +364,12 @@ const ARMED_MS = 1500;
 
 /** ⌘K, ⌘/ and `G` then a letter; the letter is read by its key, so a Ukrainian layout works too. */
 export function useKeys({
+  on,
   nav,
   onPalette,
   onKeys
 }: {
+  on: boolean;
   nav: ProtoNav;
   onPalette: () => void;
   onKeys: () => void;
@@ -375,6 +377,7 @@ export function useKeys({
   const latest = useRef({ nav, onPalette, onKeys });
   latest.current = { nav, onPalette, onKeys };
   useEffect(() => {
+    if (!on) return;
     let armedAt = 0;
     const onKey = (event: globalThis.KeyboardEvent) => {
       const now = latest.current;
@@ -401,5 +404,5 @@ export function useKeys({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [on]);
 }

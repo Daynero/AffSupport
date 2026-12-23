@@ -645,11 +645,20 @@ button.np-c-step {
 
 @media (max-width: 480px) {
   .np-c-shell {
-    grid-template-columns: 64px minmax(0, 1fr);
+    grid-template-columns: 72px minmax(0, 1fr);
   }
 
   .np-c-item {
-    width: 60px;
+    width: 71px;
+  }
+
+  /* The name keeps its line; the people and the buttons go under it. */
+  .np-c-hub-title {
+    flex: 1 0 60%;
+  }
+
+  .np-c-crumbs li:not(.is-current, .np-c-crumb-space) {
+    flex-shrink: 20;
   }
 
   /* The tile of the rail names the space; the gear stays. */

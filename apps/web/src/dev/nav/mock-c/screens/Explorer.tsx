@@ -263,7 +263,9 @@ export function Explorer({ nav, move }: { nav: ProtoNav; move: Move }) {
             const clean = name.replaceAll(':', ' ').trim();
             setNaming(false);
             if (!clean) return;
-            changeSpace(nav.spaceId, now => ({ ...now, folders: [...now.folders, clean] }));
+            if (!data.folders.includes(clean)) {
+              changeSpace(nav.spaceId, now => ({ ...now, folders: [...now.folders, clean] }));
+            }
             nav.go('explorer', clean);
           }}
         />

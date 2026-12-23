@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useContext, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   Button,
@@ -16,14 +16,10 @@ import { ICON_SIZE, ICON_STROKE } from '../../../components/icons';
 import type { LucideIcon } from 'lucide-react';
 import { followInApp } from '../model';
 import type { PlaceId, ProtoNav } from '../model';
+import { Leaving } from './store';
+import { count } from './text';
 
-export function count(value: number, one: string, few: string, many: string): string {
-  const tens = value % 100;
-  const units = value % 10;
-  const word =
-    tens > 10 && tens < 20 ? many : units === 1 ? one : units > 1 && units < 5 ? few : many;
-  return `${value.toLocaleString('uk-UA')} ${word}`;
-}
+export { count } from './text';
 
 export const filesWord = (value: number) => count(value, 'файл', 'файли', 'файлів');
 
@@ -173,9 +169,11 @@ export function FormModal({
   children: ReactNode;
 }) {
   const id = useId();
+  // The window hangs outside its screen: it closes with the screen, so a second press makes no copy.
+  const leaving = useContext(Leaving);
   return (
     <Modal
-      open
+      open={!leaving}
       size="sm"
       title={title}
       onClose={onClose}
@@ -196,7 +194,7 @@ export function FormModal({
         className="np-fields"
         onSubmit={event => {
           event.preventDefault();
-          if (!disabled) onSubmit();
+          if (!disabled && !leaving) onSubmit();
         }}
       >
         {children}

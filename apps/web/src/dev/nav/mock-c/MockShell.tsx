@@ -253,7 +253,7 @@ export default function MockShell() {
   const [keysOpen, setKeysOpen] = useState(false);
   const openPalette = useCallback(() => setPaletteOpen(true), []);
   const openKeys = useCallback(() => setKeysOpen(true), []);
-  useKeys({ nav, onPalette: openPalette, onKeys: openKeys });
+  useKeys({ on: !mock.signedOut, nav, onPalette: openPalette, onKeys: openKeys });
 
   const data = spaceData(mock, nav.spaceId);
   const page: SettingsPageId = isSettingsPage(nav.sub) ? nav.sub : 'space-general';
