@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ComponentType, useEffect, useState } from 'react';
+import { lazy, Suspense, type ComponentType, useEffect, useLayoutEffect, useState } from 'react';
 import { AgentProvider, useAgent, useAgentStatus } from './AgentContext';
 import { AgentLockProvider } from './agent-lock/AgentLockProvider';
 import { Header } from './App';
@@ -128,6 +128,12 @@ function ApplicationShell({ path, route }: { path: string; route: string }) {
   const spaceReconnects = useSpaceOffersReconnect();
   // A space takes a wide screen, and the bar above it stands on the same axis.
   const inSpace = parseTeamRoute(route) !== null;
+  // The honeycomb is drawn outside this shell, so the body carries the word for it.
+  useLayoutEffect(() => {
+    if (!import.meta.env.VITE_SIDE_PANEL || !inSpace) return;
+    document.body.classList.add('is-space-ground');
+    return () => document.body.classList.remove('is-space-ground');
+  }, [inSpace]);
   return (
     <div className={inSpace ? 'app-shell is-space' : 'app-shell'}>
       <HintLayer />
