@@ -6886,3 +6886,9 @@ refuses otherwise); leaving them is harmless.
 Adds `landing-editor` to the tools `public.analytics_properties_are_safe_v2` accepts. To go back, replace the
 function with the body it had before, from the newest earlier migration that writes it; events of the editor are
 then refused, and nothing else changes. Leaving it is harmless.
+
+## 20270218100000 — the tariff reply says whether a paid tariff is current
+
+Re-creates `private.team_tariff_json(uuid, uuid)` with one more key, `current`. A web without it
+reads the state instead. To go back: re-run the function body from
+`20261206141000_tariff_time_seam.sql`.
