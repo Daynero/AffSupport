@@ -189,9 +189,18 @@ function AccountSections({ profile, provider }: { profile: Profile; provider: st
   const invitationClient = useMemo<InvitationListClient>(() => {
     let listing: ReturnType<typeof teamApi.listMyInvitations> | null = null;
     return {
-      listMyInvitations: () => (listing ??= teamApi.listMyInvitations()),
-      acceptInvitation: (id, token) => teamApi.acceptInvitation(id, token),
-      declineInvitation: (id, token) => teamApi.declineInvitation(id, token)
+      // A failed read is not kept: the list offers to read again.
+      listMyInvitations: options => {
+        if (options?.fresh) listing = null;
+        return (listing ??= teamApi.listMyInvitations().catch((cause: unknown) => {
+          listing = null;
+          throw cause;
+        }));
+      },
+      acceptInvitation: id => teamApi.acceptInvitation(id),
+      declineInvitation: id => teamApi.declineInvitation(id),
+      readLinkedInvitation: id => teamApi.readLinkedInvitation(id),
+      listTeams: () => teamApi.listTeams()
     };
   }, []);
 
@@ -220,24 +229,24 @@ function AccountSections({ profile, provider }: { profile: Profile; provider: st
 
   return (
     <>
-      {showInvitations && (
-        <Card
-          as="section"
-          role="section"
-          className="team-panel settings-section account-invitations"
-          aria-labelledby="invitation-inbox-heading"
-        >
-          <ToastProvider>
+      {/* Around the card, not in it: the last answer takes the card away, and its toast stays. */}
+      <ToastProvider>
+        {showInvitations && (
+          <Card
+            as="section"
+            role="section"
+            className="team-panel settings-section account-invitations"
+            aria-labelledby="invitation-inbox-heading"
+          >
             <InvitationList
               client={invitationClient}
               headingId="invitation-inbox-heading"
               linkedInvitationId={linkedInvitationId}
-              linkedToken={linked?.get('invite') ?? undefined}
               onAnswered={() => setPending(count => (count === null ? count : count - 1))}
             />
-          </ToastProvider>
-        </Card>
-      )}
+          </Card>
+        )}
+      </ToastProvider>
       <ProfileSection profile={profile} provider={provider} />
       <AppearanceSection />
       <SpacesSection invitationsEmpty={pending === 0 && !linkedInvitationId} />

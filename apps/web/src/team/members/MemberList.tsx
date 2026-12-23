@@ -38,6 +38,7 @@ import { OwnershipTransferDialog } from './OwnershipTransferDialog';
 import { SettingsSection } from '../workspace/SettingsSection';
 import { memberAttempt } from './diagnostics';
 import { seatItem, type SeatControls } from './seats';
+import { roleWithinReach } from './authority';
 
 export interface MemberManagementClient {
   listMembers: (teamId: string, options?: { signal?: AbortSignal }) => Promise<TeamMemberSummary[]>;
@@ -214,6 +215,13 @@ export function MemberList({
                       member.effectivePermissions[flag] !== ROLE_PERMISSIONS[member.baseRole][flag]
                   ).length;
             const self = member.userId === auth?.user?.id;
+            /* Nobody changes their own rights, or those of someone of a higher role: the server
+               refuses both, so the row offers neither. Leaving has its own line below. */
+            const manageable =
+              canManage &&
+              !self &&
+              member.role !== 'owner' &&
+              roleWithinReach(activeTeam, member.baseRole);
             return (
               <li key={member.membershipId} data-member-id={member.userId}>
                 <div className="team-member-identity">
@@ -246,7 +254,7 @@ export function MemberList({
                   )}
                 </div>
                 <div className="team-member-actions">
-                  {canManage && member.role !== 'owner' && (
+                  {manageable && (
                     <Button
                       type="button"
                       variant="ghost"
@@ -291,7 +299,7 @@ export function MemberList({
                             )
                           ]
                         : []),
-                      ...(canManage && member.role !== 'owner'
+                      ...(manageable
                         ? [
                             ...(isOwner
                               ? [

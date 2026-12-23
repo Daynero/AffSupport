@@ -9,21 +9,31 @@ import {
 import { leaveCopy } from '../lib/auto-crossfade';
 import { BeforeChange } from '../lib/before-change';
 import { moveFromPlaces, rememberPlaces } from '../lib/layout-move';
+import { MORPHS, morphPage } from './page-drop-motion';
 
 /** What gives way when a file comes or goes, or the bar gains and loses its second line. */
 const ROW = '.file-row:not([data-auto-ghost])';
-const MOVERS = `.settings-panel, .batch-toolbar, ${ROW}, .batch-chips > *, .primary-actions > *`;
+const REST = `.batch-toolbar, ${ROW}, .batch-chips > *, .primary-actions > *`;
+const MOVERS = `.settings-panel, ${REST}`;
 /** A cleared queue leaves as the handful of rows on screen, not as hundreds of copies. */
 const MAX_LEAVING = 12;
 
 const pageOf = (inside: HTMLElement | null) => inside?.closest('main');
 
 /** Everything on a tool's page that `of` pushes aside travels to its new place. */
-export function MoveAside({ of, inside }: { of: string; inside: RefObject<HTMLElement | null> }) {
+export function MoveAside({
+  of,
+  inside,
+  movers = MOVERS
+}: {
+  of: string;
+  inside: RefObject<HTMLElement | null>;
+  movers?: string;
+}) {
   useLayoutEffect(() => {
     moveFromPlaces(pageOf(inside.current));
   }, [of, inside]);
-  return <BeforeChange of={of} run={() => rememberPlaces(pageOf(inside.current), MOVERS)} />;
+  return <BeforeChange of={of} run={() => rememberPlaces(pageOf(inside.current), movers)} />;
 }
 
 /**
@@ -45,13 +55,22 @@ export function FileList({
   const keys = Children.toArray(children).map(child => isValidElement(child) && child.key);
   const before = useRef(keys);
   const of = keys.join('|');
+  // The first file, or the last one gone: the page changes between its card and its list.
+  const turns = !keys.length !== !before.current.length;
   useLayoutEffect(() => {
     before.current = keys;
+    const page = pageOf(list.current);
+    if (turns && page) morphPage(page);
   });
   const letGo = () => {
-    // The wide-open zone of an empty page and the narrow one over a list dissolve into each other.
-    if (!keys.length !== !before.current.length)
-      leaveCopy(pageOf(list.current)?.querySelector<HTMLElement>('.drop-zone'), 'is-leaving');
+    if (turns) {
+      const page = pageOf(list.current);
+      for (const part of MORPHS) {
+        // Turned back before the last turn ended: one shape leaves at a time.
+        page?.querySelectorAll(`${part}.is-leaving`).forEach(copy => copy.remove());
+        leaveCopy(page?.querySelector<HTMLElement>(part), 'is-leaving');
+      }
+    }
     const rows = [...(list.current?.querySelectorAll<HTMLElement>(`:scope > ${ROW}`) ?? [])];
     const stay = new Set(keys);
     rows
@@ -69,7 +88,7 @@ export function FileList({
       data-file-list
       aria-label={label}
     >
-      <MoveAside of={of} inside={list} />
+      <MoveAside of={of} inside={list} movers={turns ? REST : MOVERS} />
       <BeforeChange of={of} run={letGo} />
       {children}
     </section>
