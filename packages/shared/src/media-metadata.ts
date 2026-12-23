@@ -708,7 +708,31 @@ class PatchSet {
     this.write(box.start + 4, FREE);
     this.zero(box.start + box.headerSize, box.end - box.start - box.headerSize);
   }
+  /** Blanks what follows the last box: one `free` box of that size, so the file stays all boxes. */
+  freeTail(offset: number, length: number): void {
+    if (length < 8) return this.zero(offset, length);
+    const header = new Uint8Array(8);
+    // Size 0 means «to the end of the file», for a tail that does not fit in 32 bits.
+    new DataView(header.buffer).setUint32(0, length > 0xffffffff ? 0 : length);
+    header.set(FREE, 4);
+    this.write(offset, header);
+    this.zero(offset + 8, length - 8);
+  }
 }
+
+/** Boxes of a file that hold or index its pictures and sound. Phones and cameras put everything
+ *  else beside them: a motion photo's whole clip (`mpvd`), Samsung's `sefd`, previews, telemetry. */
+const KEPT_TOP_LEVEL = new Set([
+  'ftyp',
+  'styp',
+  'pdin',
+  'moof',
+  'mfra',
+  'mdat',
+  'imda',
+  'sidx',
+  'ssix'
+]);
 
 /**
  * Plans the in-place scrub of an ISO-BMFF file: which bytes to overwrite so that no metadata is
@@ -722,8 +746,14 @@ export function planIsoBmffMetadataPatches(source: MediaByteSource): MediaMetada
   let at = 0;
   let sawMoov = false;
   while (at + 8 <= source.size) {
-    const box = readTopLevelHeader(source.read(at, 16), at, source.size);
-    if (!box) break;
+    const header = source.read(at, 16);
+    const box = readTopLevelHeader(header, at, source.size);
+    if (!box) {
+      // Media cut short by an unfinished download still plays as far as it goes; the rest of what
+      // is not a box is a trailer (Samsung, Insta360) and holds the place and the camera.
+      if (KEPT_TOP_LEVEL.has(ascii(header, 4, 4))) at = source.size;
+      break;
+    }
     switch (box.type) {
       case 'moov': {
         sawMoov = true;
@@ -753,10 +783,12 @@ export function planIsoBmffMetadataPatches(source: MediaByteSource): MediaMetada
         patches.zero(box.start + box.headerSize, box.end - box.start - box.headerSize);
         break;
       default:
+        if (!KEPT_TOP_LEVEL.has(box.type)) patches.free(box);
         break;
     }
     at = box.end;
   }
+  if (at < source.size) patches.freeTail(at, source.size - at);
   if (format === 'isobmff' && !sawMoov) return { format, supported: false, patches: [] };
   return { format, supported: true, patches: patches.patches };
 }
@@ -1223,6 +1255,8 @@ class MissingRange extends Error {
 
 /** Smallest read made while planning; box headers are 8–16 bytes and live close together. */
 const PLANNING_READ_BYTES = 64 * 1024;
+/** Between fragments: a fragment's own headers, then the media box that is skipped. */
+const FRAGMENT_READ_BYTES = 16 * 1024;
 const PLANNING_MAX_READS = 64;
 
 /**
@@ -1234,8 +1268,10 @@ const PLANNING_MAX_READS = 64;
  */
 export async function planIsoBmffMetadataPatchesRemote(
   size: number,
-  read: (offset: number, length: number) => Promise<Uint8Array>
+  read: (offset: number, length: number) => Promise<Uint8Array>,
+  maxReads = PLANNING_MAX_READS
 ): Promise<MediaMetadataPatchPlan> {
+  const unsupported: MediaMetadataPatchPlan = { format: 'unknown', supported: false, patches: [] };
   const cache: { offset: number; bytes: Uint8Array }[] = [];
   const source: MediaByteSource = {
     size,
@@ -1249,19 +1285,38 @@ export async function planIsoBmffMetadataPatchesRemote(
       throw new MissingRange(offset, end - offset);
     }
   };
-  for (let reads = 0; reads <= PLANNING_MAX_READS; reads += 1) {
-    try {
-      return planIsoBmffMetadataPatches(source);
-    } catch (error) {
-      if (!(error instanceof MissingRange)) {
-        return { format: 'unknown', supported: false, patches: [] };
+  let reads = 0;
+  /** Runs `step`, fetching what it misses; null when the file takes more reads than allowed. */
+  const withReads = async <T>(step: () => T, minBytes: number): Promise<T | null> => {
+    for (;;) {
+      try {
+        return step();
+      } catch (error) {
+        if (!(error instanceof MissingRange)) return null;
+        const length = Math.min(size - error.offset, Math.max(error.length, minBytes));
+        if (length <= 0 || reads > maxReads) return null;
+        reads += 1;
+        cache.push({ offset: error.offset, bytes: await read(error.offset, length) });
       }
-      const length = Math.min(size - error.offset, Math.max(error.length, PLANNING_READ_BYTES));
-      if (length <= 0) return { format: 'unknown', supported: false, patches: [] };
-      cache.push({ offset: error.offset, bytes: await read(error.offset, length) });
     }
+  };
+  // The headers of the top level first, one after another: a fragmented file has hundreds, and
+  // planning anew after each of them would cost their square.
+  let fragments = false;
+  for (let at = 0; at + 8 <= size;) {
+    const header = await withReads(
+      () => source.read(at, 16),
+      fragments ? FRAGMENT_READ_BYTES : PLANNING_READ_BYTES
+    );
+    if (!header) return unsupported;
+    const box = readTopLevelHeader(header, at, size);
+    if (!box) break;
+    fragments ||= box.type === 'moof';
+    at = box.end;
   }
-  return { format: 'unknown', supported: false, patches: [] };
+  return (
+    (await withReads(() => planIsoBmffMetadataPatches(source), PLANNING_READ_BYTES)) ?? unsupported
+  );
 }
 
 /**

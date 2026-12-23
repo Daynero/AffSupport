@@ -36,6 +36,11 @@ export interface SpaceShareReadDeps {
 }
 
 export const SPACE_SHARE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
+/**
+ * How long an address is remembered: long enough for the burst of requests a player opens a video
+ * with, short enough that «the old addresses no longer open» is true when a person tries one.
+ */
+export const SPACE_SHARE_CACHE_MS = 3_000;
 const CACHE_CONTROL = 'private, no-store';
 
 /**
@@ -55,6 +60,7 @@ const isInlineType = (type: string): boolean =>
  * What a person sees at an address that gives no file: one plain sentence instead of a code.
  * `gone` does not say why (closed, deleted or never there) — that is nobody's business but the
  * space's. `unclean` is a file that is there and cannot be given without its metadata.
+ * `later` is a failure of ours that passes.
  * No colour is spelled: the browser's own dark page and system font.
  */
 const PAGES = {
@@ -78,6 +84,17 @@ const PAGES = {
     en: {
       title: 'This file can’t be opened from a link',
       body: 'Ask the person who shared it to send you the file itself.'
+    }
+  },
+  later: {
+    status: 503,
+    uk: {
+      title: 'Файл зараз не відкривається',
+      body: 'Спробуйте ще раз за хвилину.'
+    },
+    en: {
+      title: 'The file can’t be opened right now',
+      body: 'Try again in a minute.'
     }
   }
 } as const;
@@ -169,7 +186,7 @@ export async function handleSpaceShareRead(
   try {
     target = await deps.resolve(token);
   } catch {
-    return respond(request, 503, 'STORAGE_UNAVAILABLE');
+    return page(request, 'later');
   }
   if (!target) return gone(request);
   // Defence in depth: the key must be an object key of the team the link names, never staging.
@@ -244,7 +261,7 @@ export async function handleSpaceShareRead(
     if (!body) return gone(request);
     return new Response(body.body, { status, headers });
   } catch {
-    return respond(request, 503, 'STORAGE_UNAVAILABLE');
+    return page(request, 'later');
   }
 }
 

@@ -25,6 +25,7 @@ interface Counts {
 }
 interface Closed {
   closed: number;
+  closedNow: number;
   remaining: number;
   inAds: number;
   notYours: number;
@@ -111,17 +112,22 @@ const marks = (who: string, ids: string[]) =>
     [team, ids]
   );
 
-const catalog = async (parent: string, sourceLink: string, snapshot: object = {}) => {
+const catalog = async (
+  parent: string,
+  sourceLink: string,
+  snapshot: object = {},
+  space: string = team
+) => {
   const [video, id] = [await file(parent), randomUUID()];
   await db.root(
     `insert into public.team_materials(id,team_id,parent_folder_id,name,kind,category,companion_of,companion_kind)
      values($1,$2,$3,$4,'file','other',$5,'product_catalog')`,
-    [id, team, parent, `Catalog ${id}`, video]
+    [id, space, parent, `Catalog ${id}`, video]
   );
   await db.root(
     `insert into public.team_product_catalogs(material_id,team_id,video_material_id,created_by,source_link,product_count,sheet_url,video_link,settings_snapshot)
      values($1,$2,$3,$4,$5,1,$6,'https://videos.test/v/x.mp4',$7)`,
-    [id, team, video, OWNER, sourceLink, `https://videos.test/feeds/${hex(16)}.csv`, snapshot]
+    [id, space, video, OWNER, sourceLink, `https://videos.test/feeds/${hex(16)}.csv`, snapshot]
   );
   return { id, video };
 };
@@ -165,7 +171,13 @@ describe('one file', () => {
     expect(await marks(EDITOR, [id])).toEqual([
       { material_id: id, open_count: 1, closable_count: 1 }
     ]);
-    expect(await close(EDITOR, [id])).toEqual({ closed: 1, remaining: 0, inAds: 0, notYours: 0 });
+    expect(await close(EDITOR, [id])).toEqual({
+      closed: 1,
+      closedNow: 1,
+      remaining: 0,
+      inAds: 0,
+      notYours: 0
+    });
     expect(await opens(token)).toBe(false);
     expect(await marks(EDITOR, [id])).toEqual([]);
 
@@ -286,7 +298,35 @@ describe('many files', () => {
     // The connection breaks here; the same press goes on.
     expect(await close(EDITOR, [top], { request })).toMatchObject({ closed: 1000, remaining: 203 });
     expect(await close(EDITOR, [top], { request })).toMatchObject({ closed: LINKS, remaining: 0 });
-    expect(await close(EDITOR, [top], { request })).toMatchObject({ closed: LINKS, remaining: 0 });
+    expect(await close(EDITOR, [top], { request })).toMatchObject({
+      closed: LINKS,
+      closedNow: 0,
+      remaining: 0
+    });
+  }, 30_000);
+
+  it('in the trash are told by the portion, so the caller knows to go on', async () => {
+    const kept = await linked(top);
+    await scenery(() =>
+      db.root(
+        `update public.team_materials set lifecycle='trashed',trashed_at=now()
+         where team_id=$1 and name like 'Bulk %' and lifecycle='active'
+           and id in (select material_id from public.space_share_links where revoked_at is null)`,
+        [team]
+      )
+    );
+    const request = randomUUID();
+    const portions = [];
+    for (;;) {
+      const portion = await close(EDITOR, [top], { request });
+      portions.push(portion.closedNow);
+      if (portion.remaining === 0) {
+        expect(portion.closed).toBe(1);
+        break;
+      }
+    }
+    expect(portions).toEqual([500, 500, LINKS + 1 - 1000]);
+    expect(await opens(kept.token)).toBe(false);
   }, 30_000);
 
   it('that change on the way are told as they are', async () => {
@@ -324,7 +364,7 @@ describe('who may close', () => {
     expect(await marks(VIEWER, [theirs.id])).toEqual([
       { material_id: theirs.id, open_count: 1, closable_count: 0 }
     ]);
-    expect(await close(VIEWER, [top])).toEqual({ closed: 1, remaining: 0, inAds: 0, notYours: 1 });
+    expect(await close(VIEWER, [top])).toMatchObject({ closed: 1, remaining: 0, notYours: 1 });
     expect(await opens(mine.token)).toBe(false);
     expect(await opens(theirs.token)).toBe(true);
     expect(await close(OTHER_VIEWER, [theirs.id])).toMatchObject({ closed: 0, notYours: 1 });
@@ -363,7 +403,22 @@ describe('who may close', () => {
 describe('ads', () => {
   const address = (token: string) => `https://files.test/s/${token}`;
 
-  it('do not use these links by themselves: closing leaves a catalog of the file as it was', async () => {
+  it('do not use these links by themselves: no function but those of the links knows them', async () => {
+    const users = await db.root<{ proname: string }>(
+      "select distinct proname from pg_proc where prosrc like '%space_share_link%' order by 1"
+    );
+    // A catalog or launch function here would mean ads that die with a closed link.
+    expect(users.map(row => row.proname)).toEqual([
+      'service_space_share_resolve',
+      'space_share_link_get_or_create',
+      'space_share_links_close',
+      'space_share_links_count',
+      'space_share_links_held',
+      'space_share_links_open'
+    ]);
+  });
+
+  it('stay as they were when the links of their video are closed', async () => {
     const top = await folder(root);
     const { id, video } = await catalog(top, 'https://offer.test/?s=1');
     const token = await issue(video);
@@ -374,9 +429,21 @@ describe('ads', () => {
     expect(await close(EDITOR, [top])).toMatchObject({ closed: 1 });
     expect(await opens(token)).toBe(false);
     expect(await read()).toEqual(before);
-    expect(JSON.stringify(before)).not.toContain('/s/');
   });
 
+  const launched = (space: string, url: string) =>
+    scenery(async () => {
+      const [launch, revision] = [randomUUID(), randomUUID()];
+      await db.root(
+        'insert into public.team_launches(id,team_id,created_by,active_revision_id) values($1,$2,$3,$4)',
+        [launch, space, EDITOR, revision]
+      );
+      await db.root(
+        `insert into public.team_launch_revisions(id,team_id,launch_id,revision_no,result_kind,config,sources,original_url,generated_url,sub_values,created_by)
+         values($1,$2,$3,1,'generated','{}','{}',$4,$4,'{}',$5)`,
+        [revision, space, launch, url, EDITOR]
+      );
+    });
   const pasted: [string, (parent: string, token: string) => Promise<unknown>][] = [
     ['the product link', (parent, token) => catalog(parent, address(token))],
     [
@@ -384,6 +451,22 @@ describe('ads', () => {
       (parent, token) =>
         catalog(parent, `https://offer.test/?to=${encodeURIComponent(address(token))}&x=1`)
     ],
+    [
+      'the product link, inside an address inside another',
+      (parent, token) => {
+        const twice = encodeURIComponent(encodeURIComponent(address(token)));
+        return catalog(parent, `https://offer.test/?to=${twice}`);
+      }
+    ],
+    [
+      'the picture of the catalog settings',
+      (parent, token) => catalog(parent, 'https://offer.test/', { imageLink: address(token) })
+    ],
+    [
+      'a catalog of another space',
+      (parent, token) => scenery(() => catalog(parent, address(token), { note: 'x' }, otherTeam))
+    ],
+    ['the address of a launch in another space', (_, token) => launched(otherTeam, address(token))],
     [
       'the link of a second creative',
       (parent, token) =>
@@ -414,22 +497,7 @@ describe('ads', () => {
           )
         )
     ],
-    [
-      'the address of a launch',
-      (_, token) =>
-        scenery(async () => {
-          const [launch, revision] = [randomUUID(), randomUUID()];
-          await db.root(
-            'insert into public.team_launches(id,team_id,created_by,active_revision_id) values($1,$2,$3,$4)',
-            [launch, team, EDITOR, revision]
-          );
-          await db.root(
-            `insert into public.team_launch_revisions(id,team_id,launch_id,revision_no,result_kind,config,sources,original_url,generated_url,sub_values,created_by)
-             values($1,$2,$3,1,'generated','{}','{}',$4,$4,'{}',$5)`,
-            [revision, team, launch, address(token), EDITOR]
-          );
-        })
-    ]
+    ['the address of a launch', (_, token) => launched(team, address(token))]
   ];
 
   it.each(pasted)('ask apart when a person pasted one: %s', async (_, paste) => {
@@ -438,7 +506,7 @@ describe('ads', () => {
     const free = await linked(top);
     await paste(root, used.token);
     expect(await count(EDITOR, [top])).toEqual({ closable: 1, inAds: 1, notYours: 0 });
-    expect(await close(EDITOR, [top])).toEqual({ closed: 1, remaining: 0, inAds: 1, notYours: 0 });
+    expect(await close(EDITOR, [top])).toMatchObject({ closed: 1, remaining: 0, inAds: 1 });
     expect(await opens(used.token)).toBe(true);
     expect(await opens(free.token)).toBe(false);
     expect(await close(EDITOR, [top], { ads: true })).toMatchObject({ closed: 1, inAds: 0 });

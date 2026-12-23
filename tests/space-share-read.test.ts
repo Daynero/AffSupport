@@ -167,6 +167,8 @@ describe('handleSpaceShareRead', () => {
       bucket: setup().bucket
     });
     expect(response.status).toBe(503);
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(await response.text()).toContain('<h1>Файл зараз не відкривається</h1>');
   });
 
   it('honours a path prefix (the beta route)', async () => {

@@ -318,6 +318,54 @@ describe('a GIF', () => {
   });
 });
 
+describe('an MP4, MOV or HEIC', () => {
+  const box = (type: string, ...body: Uint8Array[]) => {
+    const inside = concat(...body);
+    const size = new Uint8Array(4);
+    new DataView(size.buffer).setUint32(0, inside.length + 8);
+    return concat(size, text(type), inside);
+  };
+  const place = text('iPhone +50.4501+030.5234/ 2026-12-20');
+  const movie = concat(
+    box('ftyp', text('isom\0\0\0\0isom')),
+    box('moov', box('mvhd', new Uint8Array(100))),
+    box('mdat', text('pictures and sound'))
+  );
+  const photo = concat(
+    box('ftyp', text('heic\0\0\0\0mif1heic')),
+    box('meta', new Uint8Array(4)),
+    box('mdat', text('the picture'))
+  );
+  const clean = (bytes: Uint8Array) => {
+    const result = stripMediaMetadata(bytes);
+    expect(result.supported).toBe(true);
+    expect(result.bytes.length).toBe(bytes.length);
+    expect(contains(result.bytes, '+50.4501')).toBe(false);
+    expect(Buffer.from(stripMediaMetadata(result.bytes).bytes)).toEqual(Buffer.from(result.bytes));
+    return result.bytes;
+  };
+
+  it.each([
+    ['the clip of a motion photo', photo, box('mpvd', movie, place)],
+    ['Samsung’s own box', photo, box('sefd', place)],
+    ['Samsung’s own box in a video', movie, box('sefd', place)],
+    ['a trailer that is no box', movie, place],
+    ['a trailer after a photo', photo, place],
+    ['a box cut short', movie, box('udta', place, place).subarray(0, 60)],
+    ['a trailer shorter than a box', concat(movie, box('free', place)), text('+50.450')]
+  ])('loses %s and keeps the rest byte for byte', (_name, file, extra) => {
+    const out = clean(concat(file, extra));
+    if (!contains(file, '+50.4501'))
+      expect(Buffer.from(out.subarray(0, file.length))).toEqual(Buffer.from(file));
+    expect(Buffer.from(out.subarray(file.length)).includes('+50')).toBe(false);
+  });
+
+  it('keeps the media of an unfinished download', () => {
+    const cut = concat(movie, box('mdat', text('half of the last fragment'))).subarray(0, -10);
+    expect(Buffer.from(stripMediaMetadata(cut).bytes)).toEqual(Buffer.from(cut));
+  });
+});
+
 describeRequiring(ffmpegBinaries, 'real files through the real decoder', () => {
   let dir = '';
   afterAll(async () => {

@@ -3,6 +3,7 @@ import { stripMediaMetadata } from '../packages/shared/src/media-metadata.js';
 import type { SpaceReadBucket } from '../packages/shared/src/team/space-read.js';
 import {
   createSharePlanCache,
+  planShare,
   SHARE_MAX_IMAGE_BYTES,
   shareLinkRefusal,
   shareStretches,
@@ -26,6 +27,7 @@ const u32 = (...values: number[]) => {
   values.forEach((value, n) => new DataView(out.buffer).setUint32(n * 4, value));
   return out;
 };
+const EBML = Uint8Array.from([0x1a, 0x45, 0xdf, 0xa3]);
 const contains = (bytes: Uint8Array, needle: string) =>
   Buffer.from(bytes).includes(Buffer.from(needle, 'latin1'));
 /** Bytes with no 0xFF among them, so they can stand for a JPEG scan as well. */
@@ -81,6 +83,22 @@ function movie(places: number, mediaBytes: number, moovLast = false): Uint8Array
   return moovLast ? concat(ftyp, mdat, moov) : concat(ftyp, moov, mdat);
 }
 
+/** What a phone or a 360 camera leaves after the last box: no box at all. */
+const trailer = text('SEFHSEFT iPhone +50.4501+030.5234/ Kyiv');
+
+/** Headers without samples, then a fragment after a fragment, with a private box among them. */
+function fragmented(fragments: number): Uint8Array {
+  const parts = [
+    box('ftyp', text('iso5'), u32(0), text('iso5')),
+    box('moov', box('mvhd', u32(0, 0xaaaaaaaa, 0xbbbbbbbb, 1000, 1000)), track('vide', []))
+  ];
+  for (let n = 0; n < fragments; n += 1) {
+    parts.push(box('moof', box('mfhd', u32(0, n + 1))), box('mdat', noise(70_000)));
+    if (n === 150) parts.push(box('gpsd', text('iPhone +50.4501')));
+  }
+  return concat(...parts);
+}
+
 function jpeg(scanBytes: number): Uint8Array {
   const segment = (marker: number, body: Uint8Array) =>
     concat(Uint8Array.from([0xff, marker, (body.length + 2) >> 8, (body.length + 2) & 255]), body);
@@ -131,7 +149,7 @@ function serve(
       bucket,
       ...(options.plans ? { plans: options.plans } : {})
     });
-  return { call, reads };
+  return { call, reads, bucket };
 }
 const bodyOf = async (response: Response) => new Uint8Array(await response.arrayBuffer());
 const same = (a: Uint8Array, b: Uint8Array) => Buffer.compare(a, b) === 0;
@@ -141,6 +159,8 @@ describe('a public link gives the file without its metadata', () => {
     ['a movie, headers first', movie(3, 900_000), 'IMG_1.MOV', 'video/quicktime'],
     ['a movie, headers last', movie(3, 900_000, true), 'a.mp4', 'video/mp4'],
     ['a movie with places all over it', movie(40, 12_000_000), 'b.mp4', 'video/mp4'],
+    ['a movie with a trailer', concat(movie(3, 900_000), trailer), 'a.mp4', 'video/mp4'],
+    ['a movie in fragments', fragmented(300), 'f.mp4', 'video/mp4'],
     ['a photo', jpeg(300_000), 'photo.jpg', 'image/jpeg'],
     ['a small photo', jpeg(500), 'photo.jpg', 'image/jpeg'],
     ['a photo under a name that says nothing', jpeg(300_000), 'photo', 'application/octet-stream']
@@ -177,10 +197,40 @@ describe('a public link gives the file without its metadata', () => {
     expect((await call({ range: `bytes=${size}-` })).status).toBe(416);
   });
 
-  it('keeps the reads of one answer under what a Worker may make', async () => {
-    const { call, reads } = serve(movie(400, 12_000_000), 'long.mov');
+  /** Bytes of the answer that go through JavaScript, and its separate changed stretches. */
+  const throughScript = (plan: Parameters<typeof shareStretches>[0]) => {
+    const changed = shareStretches(plan, 0, plan.size).flatMap(part =>
+      'data' in part || part.patches.length === 0 ? [] : [part.length]
+    );
+    return { bytes: changed.reduce((sum, length) => sum + length, 0), stretches: changed.length };
+  };
+
+  it('passes a phone’s video by, not through JavaScript', async () => {
+    // A record every 0.4 MB, as an iPhone writes them all over the media.
+    const bytes = movie(30, 12_000_000);
+    const { call, reads, bucket } = serve(bytes, 'long.mov');
     await bodyOf(await call());
-    expect(reads.length).toBeLessThanOrEqual(25);
+    expect(reads.length).toBeLessThanOrEqual(70);
+    const object = { key: KEY, size: bytes.length, fileName: 'long.mov', contentType: '' };
+    const plan = await planShare(bucket, object);
+    if (plan.kind !== 'patches') throw new Error(plan.kind);
+    // The first place is near the headers and is read with them; the other 29 stay apart.
+    expect(throughScript(plan).bytes).toBeLessThan(256 * 1024);
+    expect(throughScript(plan).stretches).toBe(30);
+  });
+
+  it('keeps the reads of one answer under what a Worker may make', () => {
+    const patches = Array.from({ length: 5_000 }, (_, n) => ({ offset: n * 1e6 + 9, length: 20 }));
+    expect(throughScript({ kind: 'patches', size: 5e9, patches }).stretches).toBeLessThanOrEqual(
+      200
+    );
+  });
+
+  it('plans a movie in hundreds of fragments within its reads, and refuses thousands', async () => {
+    const { call, reads } = serve(fragmented(300), 'f.mp4');
+    expect((await call({}, 'HEAD')).status).toBe(200);
+    expect(reads.length).toBeLessThanOrEqual(310);
+    expect((await serve(fragmented(450), 'f.mp4').call({}, 'HEAD')).status).toBe(415);
   });
 
   it('plans an object once', async () => {
@@ -204,6 +254,8 @@ describe('what cannot be cleaned is not given', () => {
   const refused: [string, Uint8Array, string, string][] = [
     ['a WebM', text('\x1aEß£ matroska +50.4501'), 'a.webm', 'video/webm'],
     ['a WebM under another name', text('\x1aEß£ matroska'), 'a', 'video/webm'],
+    ['a WebM under a name without a kind', concat(EBML, text('matroska +50.4501')), 'a', ''],
+    ['an AVI under a document name', text('RIFF1234AVI LIST +50.4501'), 'a.bin', ''],
     ['a photo cut short', jpeg(500).subarray(0, 400), 'a.jpg', 'image/jpeg'],
     ['a camera original', concat(text('II*\0'), noise(200)), 'a.dng', 'image/x-adobe-dng'],
     ['a TIFF under a document name', concat(text('MM\0*'), noise(200)), 'a.bin', ''],

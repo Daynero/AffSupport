@@ -598,9 +598,13 @@ export function parseSpaceLinksCount(value: unknown): SpaceParsed<SpaceLinksCoun
     : fail;
 }
 
-/** One portion: `closed` is the whole press so far, `remaining` is what the next portion takes. */
+/**
+ * One portion: `closed` is the whole press so far, `closedNow` this portion alone (files in the
+ * trash included), `remaining` is what the next portion takes.
+ */
 export interface SpaceLinksCloseResult {
   closed: number;
+  closedNow: number;
   remaining: number;
   inAds: number;
   notYours: number;
@@ -608,9 +612,9 @@ export interface SpaceLinksCloseResult {
 
 export function parseSpaceLinksClose(value: unknown): SpaceParsed<SpaceLinksCloseResult> {
   if (!isRecord(value)) return fail;
-  const { closed, remaining, inAds, notYours } = value;
-  return count(closed) && count(remaining) && count(inAds) && count(notYours)
-    ? okValue({ closed, remaining, inAds, notYours })
+  const { closed, closedNow, remaining, inAds, notYours } = value;
+  return count(closed) && count(closedNow) && count(remaining) && count(inAds) && count(notYours)
+    ? okValue({ closed, closedNow, remaining, inAds, notYours })
     : fail;
 }
 

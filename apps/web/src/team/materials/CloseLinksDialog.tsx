@@ -156,7 +156,7 @@ export function CloseLinksDialog({
             disabled={busy}
             onClick={onClose}
           >
-            {t(nothing || phase === 'stopped' ? 'teamClose' : 'teamCancel')}
+            {t(phase === 'stopped' ? 'closeLinksFinish' : nothing ? 'teamClose' : 'teamCancel')}
           </Button>
           {!nothing && (
             <Button
@@ -180,7 +180,9 @@ export function CloseLinksDialog({
             busy={count === null}
             placeholder={<LoadingState shape="text" count={1} label={t('closeLinksCounting')} />}
           >
-            <p className="prose">{t(nothing ? 'closeLinksNothing' : 'closeLinksBody')}</p>
+            {phase !== 'stopped' && (
+              <p className="prose">{t(nothing ? 'closeLinksNothing' : 'closeLinksBody')}</p>
+            )}
             {count !== null && count.notYours > 0 && (
               <p className="prose">
                 {t(closeLinksKey(language, count.notYours, 'others'), { count: count.notYours })}

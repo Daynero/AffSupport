@@ -8,9 +8,10 @@
 --   * Who may close: the member who issued the link, and those who manage the space's files
 --     ("edit"). The server decides link by link; a folder closes what the caller may close and says
 --     how many are left.
---   * A link a person pasted into a catalog or a launch of the same space is counted apart and is
---     closed only when the caller says so. Catalogs and launches never put such a link in by
---     themselves: their videos and pictures have addresses of their own.
+--   * A link a person pasted into a catalog or a launch is counted apart and is closed only when the
+--     caller says so. Another space may use it as well: that shows as the number and nothing else.
+--     Catalogs and launches never put such a link in by themselves: their videos and pictures have
+--     addresses of their own.
 --   * Closing goes in portions of 500. Every portion carries the id of the person's one press, so a
 --     lost answer can be asked for again and the total stays true.
 --   * Files of the folder that lie in the trash are closed along with it: restored later, they do
@@ -59,8 +60,12 @@ language sql stable security definer set search_path = '' as $$
   where climb.node = any (p_materials);
 $$;
 
--- Tokens a person pasted into a live catalog or launch of the space: the product link, a cell of
--- the sheet editor, a launch's address or its draft, and what is being created right now.
+-- Tokens a person pasted into a live catalog or launch of the space: the product link, the image
+-- of its settings, a cell of the sheet editor, a launch's address or its draft, and what is being
+-- created right now. In the catalogs and launches of other spaces only the short columns are read:
+-- the snapshots of every space would be too much for one press.
+-- `pasted` is materialized: inlined, every snapshot would be unpacked for the filter and again for
+-- the search.
 create function private.space_share_tokens_in_ads(p_team uuid)
 returns table (token text)
 language sql stable security definer set search_path = '' as $$
@@ -69,10 +74,16 @@ language sql stable security definer set search_path = '' as $$
     from public.team_product_catalogs record
     join public.team_materials material on material.id = record.material_id
     where record.team_id = p_team and material.lifecycle = 'active'
-  ), pasted(body) as (
+  ), pasted(body) as materialized (
     select concat_ws(' ', record.source_link, record.video_link, record.current_video_link,
+      record.settings_snapshot ->> 'imageLink', record.settings_snapshot ->> 'image_link',
       record.settings_snapshot ->> '_catalogCreatives')
     from live_catalogs record
+    union all
+    select concat_ws(' ', record.source_link, record.video_link, record.current_video_link)
+    from public.team_product_catalogs record
+    join public.team_materials material on material.id = record.material_id
+    where record.team_id <> p_team and material.lifecycle = 'active'
     union all
     select edit.writes::text from private.catalog_sheet_edits edit
     join live_catalogs record on record.material_id = edit.catalog_material_id
@@ -88,17 +99,23 @@ language sql stable security definer set search_path = '' as $$
     left join public.team_launch_revisions revision on revision.id = launch.active_revision_id
     where launch.team_id = p_team and launch.archived_at is null
     union all
+    select concat_ws(' ', revision.original_url, revision.generated_url)
+    from public.team_launches launch
+    join public.team_launch_revisions revision on revision.id = launch.active_revision_id
+    where launch.team_id <> p_team and launch.archived_at is null
+    union all
     select line.request::text from private.quick_catalog_rows line
     where line.team_id = p_team and line.state in ('pending', 'running')
     union all
     select intent.request_payload ->> 'sourceLink' from private.catalog_generation_intents intent
     where intent.team_id = p_team and intent.state not in ('registered', 'canceled')
   )
-  -- `%2F` too: an address often travels inside another one.
+  -- `%2F` and `%252F` too: an address often travels inside another one, or inside two.
   select distinct found[1]
   from pasted,
-    lateral regexp_matches(pasted.body, '(?:/|%2[Ff])s(?:/|%2[Ff])([A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])', 'g') found
-  where pasted.body like '%/s/%' or pasted.body ilike '%\%2Fs\%2F%';
+    lateral regexp_matches(pasted.body, '(?:/|%(?:25)?2[Ff])s(?:/|%(?:25)?2[Ff])([A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])', 'g') found
+  where pasted.body like '%/s/%' or pasted.body ilike '%\%2Fs\%2F%'
+    or pasted.body ilike '%\%252Fs\%252F%';
 $$;
 
 -- The checks every function below starts with. Returns whether the caller manages the files.
@@ -174,7 +191,8 @@ end;
 $$;
 
 -- One portion. `closed` is everything this press has closed so far, so a repeated call after a lost
--- answer says the same; `remaining` is what the next portion will take. What the folder holds is
+-- answer says the same; `closedNow` is this portion alone, files in the trash included, and tells
+-- whether going on helps; `remaining` is what the next portion will take. What the folder holds is
 -- read again every time: a file added meanwhile is closed, one moved out is not.
 create function public.space_share_links_close(
   p_team uuid,
@@ -188,6 +206,7 @@ declare
   v_manages boolean := private.space_share_links_caller(p_team, p_materials);
   v_due uuid[];
   v_ads text[] := '{}';
+  v_now integer;
   v_closed integer;
   v_remaining integer;
   v_left_ads integer;
@@ -219,6 +238,7 @@ begin
      set revoked_at = clock_timestamp(), revoked_by = v_actor, close_request = p_request
     from portion
    where link.id = portion.id;
+  get diagnostics v_now = row_count;
 
   select count(*)::integer into v_closed
   from public.space_share_links link
@@ -238,7 +258,7 @@ begin
   join public.team_materials material on material.id = link.material_id
   where link.id in (select held.link_id from private.space_share_links_held(p_team, p_materials) held);
   return jsonb_build_object(
-    'closed', v_closed, 'remaining', v_remaining, 'inAds', v_left_ads, 'notYours', v_not_yours
+    'closed', v_closed, 'closedNow', v_now, 'remaining', v_remaining, 'inAds', v_left_ads, 'notYours', v_not_yours
   );
 end;
 $$;

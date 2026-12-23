@@ -15,8 +15,8 @@ import type { SpaceReadBucket } from './space-read.js';
  * about where, when or with what they were made. The object in the space is never touched — the
  * bytes are cleaned on their way out, so links given long ago are clean too.
  *
- * The files host is a Worker with 128 MB of memory, 10 ms of CPU and 50 reads per request, so
- * nothing here passes a whole video through JavaScript. The headers are read once into a plan;
+ * The files host is a Worker with 128 MB of memory, 10 ms of CPU and 1000 reads of R2 per request
+ * (Workers Free, December 2026), so nothing here passes a whole video through JavaScript. The headers are read once into a plan;
  * the stretches the plan leaves alone go from R2 to the reader natively, and only the stretches
  * it changes are touched.
  *
@@ -39,12 +39,18 @@ const MiB = 1024 * KiB;
 export const SHARE_MAX_IMAGE_BYTES = 32 * MiB;
 /** All headers of one video read while planning; an hour of 60 fps needs about 4 MB. */
 const MAX_HEADER_BYTES = 32 * MiB;
-const MAX_PLANNING_READS = 28;
+/** A fragmented video takes a read per fragment: 400 are a quarter of an hour at 2 s each. */
+const MAX_PLANNING_READS = 400;
 const HEAD_BYTES = 64 * KiB;
 /** Changed stretches closer than this are one read. */
 const JOIN_BYTES = 256 * KiB;
-/** Separate stretches of one answer; each costs up to two reads. */
-const MAX_STRETCHES = 8;
+/**
+ * Separate changed stretches of one answer; each costs up to two reads. An iPhone writes a record
+ * twice a second all over the video, and joining those would pass the whole of it through here.
+ */
+const MAX_STRETCHES = 200;
+/** Pieces of a rebuilt picture; the small ones travel inside the plan. */
+const MAX_PIECES = 16;
 const WINDOW_BYTES = 4 * MiB;
 
 /** Extensions «Download» sends to Soty on the computer, because only FFmpeg can clean them. */
@@ -66,6 +72,17 @@ export function shareLinkRefusal(
 const TIFF_LIKE = ['II*\0', 'II+\0', 'MM\0*', 'MM\0+', 'IIRO', 'IIRS', 'IIU\0', 'FUJI'];
 const isTiffLike = (head: Uint8Array): boolean =>
   TIFF_LIKE.includes(String.fromCharCode(...head.subarray(0, 4)));
+
+/** Containers only FFmpeg can clean, under whatever name: WebM and MKV, AVI, WMV, FLV. */
+const isForeignVideo = (head: Uint8Array): boolean => {
+  const latin = String.fromCharCode(...head.subarray(0, 12));
+  return (
+    latin.startsWith('\x1a\x45\xdf\xa3') ||
+    (latin.startsWith('RIFF') && latin.startsWith('AVI ', 8)) ||
+    latin.startsWith('\x30\x26\xb2\x75\x8e\x66\xcf\x11') ||
+    latin.startsWith('FLV\x01')
+  );
+};
 
 /** Pictures that hold no such data, or that «Download» gives as they are. */
 const PLAIN_IMAGE = /^image\/(?:svg|bmp|x-ms-bmp|x-icon|vnd\.microsoft\.icon|vnd\.adobe)/u;
@@ -103,7 +120,7 @@ export async function planShare(
   const head = await readRange(bucket, key, 0, Math.min(HEAD_BYTES, size));
   const format = detectMediaMetadataFormat(head);
   const unclean = (): SharePlan =>
-    isTiffLike(head) || isMedia(object.fileName, object.contentType)
+    isTiffLike(head) || isForeignVideo(head) || isMedia(object.fileName, object.contentType)
       ? { kind: 'refused' }
       : { kind: 'original' };
   if (format === 'unknown') return unclean();
@@ -112,13 +129,17 @@ export async function planShare(
     let reads = 0;
     let total = 0;
     try {
-      const plan = await planIsoBmffMetadataPatchesRemote(size, async (offset, length) => {
-        if (offset + length <= head.length) return head.subarray(offset, offset + length);
-        reads += 1;
-        total += length;
-        if (reads > MAX_PLANNING_READS || total > MAX_HEADER_BYTES) throw new TooMuchToRead();
-        return readRange(bucket, key, offset, length);
-      });
+      const plan = await planIsoBmffMetadataPatchesRemote(
+        size,
+        async (offset, length) => {
+          if (offset + length <= head.length) return head.subarray(offset, offset + length);
+          reads += 1;
+          total += length;
+          if (reads > MAX_PLANNING_READS || total > MAX_HEADER_BYTES) throw new TooMuchToRead();
+          return readRange(bucket, key, offset, length);
+        },
+        MAX_PLANNING_READS
+      );
       if (plan.supported) return { kind: 'patches', size, patches: plan.patches };
     } catch (error) {
       if (!(error instanceof TooMuchToRead)) throw error;
@@ -165,7 +186,7 @@ function inlineSmallPieces(
       }
     }
     flush();
-    if (out.length <= 2 * MAX_STRETCHES) return out;
+    if (out.length <= MAX_PIECES) return out;
   }
 }
 

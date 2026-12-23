@@ -37,8 +37,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const done = (closed: number, remaining = 0, inAds = 0, notYours = 0) => ({
+const done = (closed: number, remaining = 0, inAds = 0, notYours = 0, closedNow = closed) => ({
   closed,
+  closedNow,
   remaining,
   inAds,
   notYours
@@ -61,9 +62,9 @@ describe('what the server answers', () => {
     expect(parseSpaceOpenLinks(row).ok).toBe(false);
     expect(parseSpaceOpenLinks([{ ...row, closable_count: 4 }]).ok).toBe(false);
     expect(parseSpaceLinksCount({ closable: 1, inAds: 0 }).ok).toBe(false);
-    expect(parseSpaceLinksClose({ closed: 1, remaining: -1, inAds: 0, notYours: 0 }).ok).toBe(
-      false
-    );
+    expect(parseSpaceLinksClose(done(1)).ok).toBe(true);
+    expect(parseSpaceLinksClose({ ...done(1), remaining: -1 }).ok).toBe(false);
+    expect(parseSpaceLinksClose({ ...done(1), closedNow: undefined }).ok).toBe(false);
   });
 });
 
@@ -81,16 +82,29 @@ describe('closing', () => {
     const closeShareLinks = vi.fn(async () => answers.shift()!);
     const onProgress = vi.fn();
     const result = await closeLinks(input([uuid(1)], onProgress), clientOf({ closeShareLinks }));
-    expect(result).toEqual(done(1203));
+    expect(result).toEqual({ closed: 1203, remaining: 0, inAds: 0, notYours: 0 });
     expect(onProgress.mock.calls.flat()).toEqual([500, 1000, 1203]);
     expect(closeShareLinks).toHaveBeenCalledTimes(3);
     expect(closeShareLinks).toHaveBeenCalledWith(team, [uuid(1)], uuid(7), false);
   });
 
   it('stops and says what is left when a portion closes nothing', async () => {
-    const closeShareLinks = vi.fn(async () => done(10, 5));
-    expect(await closeLinks(input([uuid(1)]), clientOf({ closeShareLinks }))).toEqual(done(10, 5));
+    const answers = [done(10, 5), done(10, 5, 0, 0, 0)];
+    const closeShareLinks = vi.fn(async () => answers.shift()!);
+    expect(await closeLinks(input([uuid(1)]), clientOf({ closeShareLinks }))).toMatchObject({
+      closed: 10,
+      remaining: 5
+    });
     expect(closeShareLinks).toHaveBeenCalledTimes(2);
+  });
+
+  it('goes on through a portion of files in the trash, which the total leaves out', async () => {
+    const answers = [done(1, 701, 0, 0, 500), done(1, 201, 0, 0, 500), done(1, 0, 0, 0, 201)];
+    const closeShareLinks = vi.fn(async () => answers.shift()!);
+    expect(await closeLinks(input([uuid(1)]), clientOf({ closeShareLinks }))).toMatchObject({
+      closed: 1,
+      remaining: 0
+    });
   });
 
   it('asks again after a lost answer, and not after a refusal', async () => {
@@ -101,7 +115,7 @@ describe('closing', () => {
       .mockResolvedValue(done(3));
     const closing = closeLinks(input([uuid(1)]), clientOf({ closeShareLinks }));
     await vi.runAllTimersAsync();
-    expect(await closing).toEqual(done(3));
+    expect(await closing).toMatchObject({ closed: 3, remaining: 0 });
 
     const refused = vi.fn(async () => {
       throw new TeamApiError('PERMISSION_DENIED', false);
@@ -126,7 +140,10 @@ describe('closing', () => {
     });
     const answers = [done(500, 0, 1), done(501, 0, 1)];
     const closeShareLinks = vi.fn(async () => answers.shift()!);
-    expect(await closeLinks(input(ids), clientOf({ closeShareLinks }))).toEqual(done(501, 0, 2));
+    expect(await closeLinks(input(ids), clientOf({ closeShareLinks }))).toMatchObject({
+      closed: 501,
+      inAds: 2
+    });
   });
 });
 
@@ -261,6 +278,9 @@ describe('the question', () => {
     await user.click(await confirm());
     await screen.findByText(translate('en', 'closeLinksStopped'));
     expect(screen.getByText('10 of 24 closed')).toBeTruthy();
+    // Ten are closed and some are not: neither «will no longer open» nor a second «Close».
+    expect(screen.queryByText(translate('en', 'closeLinksBody'))).toBeNull();
+    expect(screen.getByRole('button', { name: translate('en', 'closeLinksFinish') })).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: translate('en', 'retry') }));
     await screen.findByText('24 links closed.');

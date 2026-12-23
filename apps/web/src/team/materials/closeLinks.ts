@@ -75,7 +75,6 @@ export async function closeLinks(
 ): Promise<CloseLinksOutcome> {
   const outcome = { closed: 0, remaining: 0, inAds: 0, notYours: 0 };
   for (const portion of portionsOf(input.ids)) {
-    let before = -1;
     for (;;) {
       const result = await closePortion(
         client,
@@ -87,13 +86,12 @@ export async function closeLinks(
       // `closed` is the whole press, over every portion of a long selection.
       outcome.closed = result.closed;
       input.onProgress(result.closed);
-      if (result.remaining === 0 || result.closed === before) {
+      if (result.remaining === 0 || result.closedNow === 0) {
         outcome.remaining += result.remaining;
         outcome.inAds += result.inAds;
         outcome.notYours += result.notYours;
         break;
       }
-      before = result.closed;
     }
   }
   return outcome;
