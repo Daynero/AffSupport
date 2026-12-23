@@ -510,7 +510,11 @@ export class TeamProcessBridge {
       }
       return sourceLanguage ? { ...result, sourceLanguage } : result;
     } catch (error) {
-      const code = controller.signal.aborted ? abortCode(controller.signal) : safeErrorCode(error);
+      const code = controller.signal.aborted
+        ? abortCode(controller.signal)
+        : request.toolId === 'inserts' && (error as NodeJS.ErrnoException | null)?.code === 'ENOSPC'
+          ? 'INSERTS_DISK_FULL'
+          : safeErrorCode(error);
       const canceled =
         controller.signal.aborted &&
         code !== 'PROCESS_RESULT_UNCERTAIN' &&

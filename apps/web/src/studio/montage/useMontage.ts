@@ -168,7 +168,10 @@ export function useMontage(input: {
         });
       },
       editAll: (make: (doc: MontageDoc, index: number) => MontageDoc, live?: boolean) => {
-        going = Boolean(live);
+        if (!live) settleAll();
+        // Under a drag it is a part of the drag: that one ends it, and is still told by its start.
+        const dragged = !going && ref.current.histories.some(entry => entry.anchor !== null);
+        going = Boolean(live) && !dragged;
         changeTogether((history, at) => edited(history, doc => make(doc, at), live));
       },
       snapshot: () => ref.current.histories.map(history => history.now)

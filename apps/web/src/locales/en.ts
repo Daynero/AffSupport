@@ -5753,6 +5753,8 @@ export const en = {
   aiPriceChanged: 'The price changed. Check it and press again.',
   insertsPriceMoved:
     'The folders or the words changed, so this is a new montage. The new price is on the button; nothing was charged.',
+  insertsPriceMovedAdding:
+    'The folders or the words changed, so adding a variation now costs as much as a new montage. Yours will stay. Nothing was charged.',
   aiClientUpgrade: 'Reload the page to continue.',
   assistantDisabled: 'The assistant is not enabled in this space yet.',
   assistantForbidden: 'You cannot edit launches in this space.',

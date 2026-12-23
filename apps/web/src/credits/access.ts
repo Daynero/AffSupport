@@ -80,6 +80,8 @@ const PLAIN = {
   aiUnavailable: 'aiUnavailableRetry',
   aiRejected: 'aiRejectedPlain',
   aiPriceChanged: 'aiPriceChangedPlain',
+  insertsPriceMoved: 'aiPriceChangedPlain',
+  insertsPriceMovedAdding: 'aiPriceChangedPlain',
   reinsertPriceMoved: 'aiPriceChangedPlain'
 } as const;
 

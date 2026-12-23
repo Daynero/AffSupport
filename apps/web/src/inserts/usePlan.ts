@@ -24,7 +24,8 @@ import {
   type InsertsAnswer
 } from '@video-compressor/shared';
 import { TeamApiError } from '../api/team';
-import { useI18n } from '../i18n';
+import { cellsCopy } from '../credits/access';
+import { useI18n, type TranslationKey } from '../i18n';
 import { useMissingCredits, usePaidStep } from '../studio/ai/usePaidStep';
 import { insertClipOf } from '../studio/montage/document';
 import type { MontageDoc } from '../studio/montage/types';
@@ -88,8 +89,8 @@ export function usePlan(options: PlanOptions): PlanModel {
         : insertsJobPrice(analysis.durationMs, variations);
   const missing = useMissingCredits(price);
   // Said about the recipe that price is for: with the recipe changed there is nothing to say.
-  const [moved, setMoved] = useState<string | null>(null);
-  const error = moved === null ? failure : moved === counting ? t('insertsPriceMoved') : null;
+  const [moved, setMoved] = useState<{ of: string; copy: TranslationKey } | null>(null);
+  const error = moved === null ? failure : moved.of === counting ? t(cellsCopy(moved.copy)) : null;
 
   const longestFillMs = useMemo(
     // Until the clips are read the lane says what it would with clips of any length.
@@ -175,7 +176,10 @@ export function usePlan(options: PlanOptions): PlanModel {
       stands: () => live.current.setup.voice?.id === asked.voice?.id,
       repriced: now => {
         setCounted({ of, price: now });
-        setMoved(of);
+        const { counting: shown } = live.current;
+        const copy = added ? 'insertsPriceMovedAdding' : 'insertsPriceMoved';
+        // The recipe changed while the server counted: the button has a price of its own again.
+        setMoved({ of: shown, copy: shown === of ? copy : 'aiPriceChanged' });
       },
       done: answer => {
         const { scope, setup: now, reading: latest, montage, onComposed } = live.current;

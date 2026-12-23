@@ -503,6 +503,26 @@ describe('useMontage', () => {
     act(() => drag.current.edit(doc => ({ ...doc, hookText: 'a' }), true));
     act(() => drag.current.settleAll());
     expect(drag.current.live).toBe(true);
+
+    // The rhythm comes under a drag: still one insert is the person's, not all of them.
+    const under = open();
+    const held = (volume: number) => (): MontageDoc => ({
+      ...laid(),
+      placements: [placement(0), { ...placement(1), volume }]
+    });
+    act(() => under.current.edit(held(0.5), true));
+    act(() => under.current.editAll(shifted, true));
+    act(() => under.current.edit(held(0.6), true));
+    act(() => under.current.settle());
+    expect(under.current.live).toBe(false);
+    expect(under.current.doc.placements.map(item => item.byHand)).toEqual([undefined, true]);
+
+    // A common change that changes nothing ends the one that was going all the same.
+    const idle = open();
+    act(() => idle.current.editAll(shifted, true));
+    act(() => idle.current.editAll(doc => doc));
+    act(() => idle.current.settleAll());
+    expect(idle.current.live).toBe(false);
   });
 
   it('shows as many variations as are wanted, and keeps the others with their history', () => {
