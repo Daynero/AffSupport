@@ -445,24 +445,23 @@ function HealthPanel({
           : needsUpdate
             ? updateText
             : tones.work === 'attention'
-                ? t('teamWorkspaceSessionOnly')
-                : t('spaceHealthWorkIdle'),
-      action:
-        needsUpdate ? (
-          <UpdateSotyAction />
-        ) : batch?.phase === 'running' ? (
-          <Button
-            size="xs"
-            variant="outline"
-            color="neutral"
-            onClick={() => {
-              close();
-              props.onOpenProcess();
-            }}
-          >
-            {t('spaceHealthOpen')}
-          </Button>
-        ) : undefined
+              ? t('teamWorkspaceSessionOnly')
+              : t('spaceHealthWorkIdle'),
+      action: needsUpdate ? (
+        <UpdateSotyAction />
+      ) : batch?.phase === 'running' ? (
+        <Button
+          size="xs"
+          variant="outline"
+          color="neutral"
+          onClick={() => {
+            close();
+            props.onOpenProcess();
+          }}
+        >
+          {t('spaceHealthOpen')}
+        </Button>
+      ) : undefined
     },
     updater: {
       status: updater

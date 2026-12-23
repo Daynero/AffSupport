@@ -69,7 +69,8 @@ export const en = {
   appUpdateCurrent: 'You have the latest version of Soty — {version}.',
   appUpdateDone: 'Done',
   appUpdateMenu: 'Soty updates',
-  appUpdateBusy: 'Soty was still finishing its work, so installation did not start. Nothing was lost — try again a little later.',
+  appUpdateBusy:
+    'Soty was still finishing its work, so installation did not start. Nothing was lost — try again a little later.',
   appUpdateCancelled: 'The update was cancelled. You can keep working.',
   appUpdateStatusTitle: 'Soty update',
   appUpdateStatusUnavailable: 'The update status could not be read. Try refreshing it.',
@@ -167,17 +168,21 @@ export const en = {
   catalogPublicationRetry: 'Publish again',
   catalogPublicationRetried:
     'The write is back in the queue — the links appear in the sheet within a minute.',
-  catalogWaitAgentRequired: 'Waiting for Soty to be opened on a computer. The videos are prepared by themselves.',
-  catalogWaitSpaceAgentRequired: 'Waiting for Soty to be opened on a computer. The variations are made by themselves.',
+  catalogWaitAgentRequired:
+    'Waiting for Soty to be opened on a computer. The videos are prepared by themselves.',
+  catalogWaitSpaceAgentRequired:
+    'Waiting for Soty to be opened on a computer. The variations are made by themselves.',
   catalogWaitAgentIdConflict: 'Waiting for Soty to be opened on the computer you work on.',
-  catalogWaitAgentStalled: 'Waiting for Soty to be opened on a computer. The videos are prepared by themselves.',
+  catalogWaitAgentStalled:
+    'Waiting for Soty to be opened on a computer. The videos are prepared by themselves.',
   catalogWaitNeedsReauth:
     'The space lost its Google Drive connection — the videos are not prepared until the owner reconnects Drive.',
   catalogWaitSpaceBlocked:
     'The space is paused — the videos are not prepared until the tariff is renewed.',
   catalogWaitImagePoolUnconfirmed:
     'The catalog pictures cannot be confirmed right now, so the catalog was not assembled. The videos are kept — continue the creation in a few minutes.',
-  catalogWaitAgentUpdateRequired: 'Soty on the computer is out of date — update it and the videos start.',
+  catalogWaitAgentUpdateRequired:
+    'Soty on the computer is out of date — update it and the videos start.',
   catalogFixReconnectDrive: 'Reconnect Drive',
   catalogFixOpenTariff: 'Open the tariff',
   teamErrorDiskFull:
@@ -610,7 +615,8 @@ export const en = {
     'The video or the re-stitch pictures changed while the launch was running. Start the generation again.',
   launchesProgressErrorUnconfirmed: 'Error — check the status',
   launchesProgressNotStarted: 'The launch did not start',
-  launchesSpaceVariationsAgentRequired: 'Re-stitched variations are made by Soty on your computer. Open Soty on this computer and generate again. The new generation has not started.',
+  launchesSpaceVariationsAgentRequired:
+    'Re-stitched variations are made by Soty on your computer. Open Soty on this computer and generate again. The new generation has not started.',
   launchesCatalogExecutorRequired:
     'To restitch catalog videos, open the latest Soty app and connect it to this browser. The new generation has not started.',
   launchesProgressActionRequired: 'Action required',

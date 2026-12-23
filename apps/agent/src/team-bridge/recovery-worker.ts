@@ -51,6 +51,7 @@ interface RecoveryEnrollment {
   endpoint: string;
   installationId: string;
   until: number;
+  createdAt: number;
   actorId: string;
   cancelled?: boolean;
   challengeId?: string;
@@ -358,6 +359,18 @@ type LocalState = { stage: 'blocked'; reason: string; code: string } | { stage: 
  */
 export const PERMISSION_REASK_MS = 15 * 60_000;
 /**
+ * How long a sign-out may take before the person counts as staying: a sign-out that failed
+ * half-way leaves them signed in, and their work goes on.
+ */
+const LEAVING_MS = 60_000;
+/**
+ * One setup keeps its ticket through lost replies, but not for ever: a ticket whose permission
+ * was withdrawn before this computer confirmed it is refused every time, and the space stayed
+ * «pending» for good. A little over the server's fifteen minutes, after which a permission
+ * nobody used gives way to a new ticket (20261226870000).
+ */
+const TICKET_MAX_AGE_MS = 16 * 60_000;
+/**
  * A delegation this close to its end is renewed by the next open page while it still works: the
  * old one is withdrawn only after the new one is stored (CORE.md, row 10).
  */
@@ -406,6 +419,16 @@ export class TeamRecoveryWorker {
   #closed = false;
   #updatePaused = false;
   #loaded = false;
+  /**
+   * Who signed in or out while the journal could not be read yet. The withdrawals it asks for
+   * are made once the registrations are known; until then nothing may be written over them.
+   */
+  #actorsBeforeLoad: Array<string | null> = [];
+  /**
+   * Who is signing out right now. They stay the current actor until every consumer has let go;
+   * a page open in that moment must not set their space up again.
+   */
+  #leaving: { actorId: string; until: number } | null = null;
   #loadRetry: ReturnType<typeof setTimeout> | null = null;
   #loadFailures = 0;
   /** Delegations near their end: they work, and the next open page renews them (row 10). */
@@ -540,6 +563,8 @@ export class TeamRecoveryWorker {
         endpoint,
         ticket: secret.refresh,
         until: Date.parse(secret.expiresAt),
+        createdAt:
+          metadata.createdAt ?? Date.parse(secret.expiresAt) - RECOVERY_BUDGET.enrollmentMs,
         ...(typeof challengeId === 'string' ? { challengeId } : {})
       });
     }
@@ -548,6 +573,13 @@ export class TeamRecoveryWorker {
       saved.enrollments?.[0]?.installationId ??
       this.#installation;
     this.#loaded = true;
+    if (this.#closed) return;
+    for (const actorId of this.#actorsBeforeLoad.splice(0)) {
+      // A write that fails here is made again by the withdrawal itself.
+      await this.#cancelSetups().catch(() => undefined);
+      for (const r of this.#registrations.filter(r => r.actorId !== actorId || !r.actorId))
+        await this.#markRetiring(r).catch(() => undefined);
+    }
     for (const registration of this.#registrations) this.#schedule(registration, 0);
   }
   #retryLoad() {
@@ -584,7 +616,20 @@ export class TeamRecoveryWorker {
         item.teamId === teamId &&
         item.endpoint === normalizedEndpoint
     );
-    if (pending) {
+    if (
+      pending &&
+      !this.#redeeming.has(pending[1]) &&
+      pending[1].createdAt + TICKET_MAX_AGE_MS <= now
+    ) {
+      const { account, persistence } = pending[1];
+      pending[1].cancelled = true;
+      this.#enrollments.delete(pending[0]);
+      if (account)
+        void Promise.resolve(persistence)
+          .catch(() => undefined)
+          .then(() => this.#secrets.delete(account))
+          .catch(() => undefined);
+    } else if (pending) {
       if (pending[1].until <= now) {
         pending[1].until = now + RECOVERY_BUDGET.enrollmentMs;
         pending[1].challengeId = undefined;
@@ -607,6 +652,7 @@ export class TeamRecoveryWorker {
       !UUID.test(teamId) ||
       !actorId ||
       !UUID.test(actorId) ||
+      this.#isLeaving(actorId) ||
       otherSpaces.size >= 6
     )
       throw new Error('WRONG_STATE');
@@ -619,7 +665,8 @@ export class TeamRecoveryWorker {
       teamId,
       endpoint: normalizedEndpoint,
       installationId: this.#installation,
-      until: now + RECOVERY_BUDGET.enrollmentMs
+      until: now + RECOVERY_BUDGET.enrollmentMs,
+      createdAt: now
     });
     return this.#enrollmentReceipt(id, this.#enrollments.get(id)!);
   }
@@ -649,8 +696,9 @@ export class TeamRecoveryWorker {
     enrollment.renewalDelegationId ??= this.#registrations.find(
       r =>
         r.teamId === teamId &&
-        this.#isCurrent(r) &&
-        (this.#expiredCredentials.has(r.delegationId) ||
+        r.actorId === actorId &&
+        (r.revoking ||
+          this.#expiredCredentials.has(r.delegationId) ||
           this.#rejectedCredentials.has(r.delegationId) ||
           this.#renewSoon.has(r.delegationId))
     )?.delegationId;
@@ -784,7 +832,16 @@ export class TeamRecoveryWorker {
       // First the new credential, then the old one's withdrawal, never the other way round: an
       // interruption between them leaves two working ones, and it used to leave none.
       if (!this.#registrations.includes(registration)) this.#registrations.unshift(registration);
-      await this.#save();
+      try {
+        await this.#save();
+      } catch (error) {
+        // The credential is in the key store and works already; its record is written by the
+        // next save. Left unscheduled, the space read as «ready» and nothing ever ran.
+        if (matches() && this.#isCurrent(registration))
+          for (const row of this.#registrations.filter(row => row.teamId === enrollment.teamId))
+            this.#schedule(row, 0);
+        throw error;
+      }
       if (!matches() || !this.#isCurrent(registration)) {
         await this.#retire(registration);
         const failure = !Object.hasOwn(response, 'actorId')
@@ -840,19 +897,25 @@ export class TeamRecoveryWorker {
         checkpoint?.stage !== 'claiming' &&
         checkpoint?.stage !== 'accepted' &&
         !this.#variantControllers.has(delegation));
+    const retiring = !!registration && !this.#isCurrent(registration);
     const automaticSetup =
-      registration && !this.#isCurrent(registration)
-        ? 'retiring'
-        : !this.#loaded ||
-            this.#closed ||
-            !this.options.currentActorId() ||
-            (this.options.allowed && !this.options.allowed())
-          ? 'blocked'
+      !this.#loaded ||
+      this.#closed ||
+      !this.options.currentActorId() ||
+      this.#isLeaving(this.options.currentActorId()) ||
+      (this.options.allowed && !this.options.allowed())
+        ? retiring
+          ? 'retiring'
+          : 'blocked'
+        : registration && !retiring && !renewable
+          ? // A setup left unfinished beside a working credential (the computer went down before
+            // its record was cleared) is over: asked to finish it, the page never would.
+            'ready'
           : pending
             ? 'pending'
-            : registration && !renewable
-              ? 'ready'
-              : 'eligible';
+            : // An old credential still being withdrawn (a busy key store, a server that does not
+              // answer) does not hold the new one back: both may stand for a while (R4).
+              'eligible';
     return {
       automaticSetup,
       enabled:
@@ -871,9 +934,7 @@ export class TeamRecoveryWorker {
         : {}),
       installationId: registration?.installationId ?? this.#installation,
       state:
-        registration && !this.#isCurrent(registration)
-          ? 'blocked'
-          : (checkpoint?.stage ?? 'idle'),
+        registration && !this.#isCurrent(registration) ? 'blocked' : (checkpoint?.stage ?? 'idle'),
       reason:
         registration && !this.#isCurrent(registration)
           ? registration.actorId && this.options.currentActorId() !== null
@@ -942,6 +1003,8 @@ export class TeamRecoveryWorker {
     return { retrying: true };
   }
   async remove(teamId: string) {
+    // What is registered is not known yet: «removed» would be untrue.
+    if (!this.#loaded) throw new Error('AGENT_REQUIRED');
     await this.#cancelSetups(teamId);
     return this.#removeRegistrations(teamId);
   }
@@ -976,6 +1039,16 @@ export class TeamRecoveryWorker {
   }
   /** Stop old ownership durably before the next native account becomes current. */
   async prepareActorChange(actorId: string | null) {
+    const current = this.options.currentActorId();
+    this.#leaving =
+      current && current !== actorId ? { actorId: current, until: this.#now() + LEAVING_MS } : null;
+    if (!this.#loaded) {
+      this.#actorsBeforeLoad.push(actorId);
+      return;
+    }
+    await this.#withdrawOthers(actorId);
+  }
+  async #withdrawOthers(actorId: string | null) {
     await this.#cancelSetups();
     for (const r of this.#registrations.filter(r => r.actorId !== actorId || !r.actorId)) {
       await this.#markRetiring(r);
@@ -983,6 +1056,9 @@ export class TeamRecoveryWorker {
       if (running) void running.finally(() => this.#schedule(r, 0)).catch(() => undefined);
       else this.#schedule(r, 0);
     }
+  }
+  #isLeaving(actorId: string | null) {
+    return !!actorId && this.#leaving?.actorId === actorId && this.#leaving.until > this.#now();
   }
   #isCurrent(r: RecoveryRegistration) {
     return (
@@ -1230,7 +1306,10 @@ export class TeamRecoveryWorker {
     await Promise.allSettled(this.#running.values());
     await this.#save();
   }
-  #save() {
+  #save(): Promise<void> {
+    // Nothing was read yet: what is in memory is not what this computer has, and writing it
+    // would leave every space without its permission.
+    if (!this.#loaded) return Promise.resolve();
     this.#checkpoints = this.#checkpoints.map(checkpoint => {
       const value = { ...checkpoint };
       delete value.retryEpisodes;
@@ -1278,6 +1357,7 @@ export class TeamRecoveryWorker {
                   installationId: enrollment.installationId,
                   endpoint: enrollment.endpoint,
                   account: enrollment.account,
+                  createdAt: enrollment.createdAt,
                   ...(enrollment.renewalDelegationId
                     ? { renewalDelegationId: enrollment.renewalDelegationId }
                     : {})
@@ -1658,6 +1738,28 @@ export class TeamRecoveryWorker {
     await this.#checkpoint(r, requestId, held.request.operationId, 'settled', null, code);
   }
   /**
+   * A job this build cannot read (kept by another build, or already let go when the computer
+   * went down before the checkpoint said so). Reading the same bytes again never helps, and the
+   * space did nothing else for good. The job is dropped, never run again: the server closes it
+   * once its lease has lapsed, and the next claim goes on.
+   */
+  async #dropUnreadableJob(r: RecoveryRegistration, secrets: RecoverySecrets, requestId: string) {
+    if (secrets.active) {
+      secrets.active = null;
+      await this.#secrets.write(r.account, secrets);
+      this.options.record?.('recovery_claim_released', {
+        team_id: r.teamId,
+        error_code: 'INVALID_RESPONSE',
+        request_id: requestId,
+        delegation_id: r.delegationId
+      });
+    }
+    this.#retryNotBefore.delete(r.delegationId);
+    this.#failures.delete(r.delegationId);
+    await this.#checkpoint(r, requestId, null, 'settled');
+    this.#schedule(r, RECOVERY_BUDGET.claimMs);
+  }
+  /**
    * Asks the server to settle the job this computer holds, and records what came of it:
    * `settled`, `pending` (asked again after a probe's pause, as before), `released` (see
    * #releaseHeld) or `stopped` (this registration is no longer the current one).
@@ -1779,6 +1881,12 @@ export class TeamRecoveryWorker {
       this.#checkpoints.find(c => c.delegationId === r.delegationId)?.requestId ?? randomUUID();
     try {
       if (!(await this.#checkIdentity(r))) return;
+      // The newest credential of a space stands first. One it replaced is withdrawn here when
+      // the setup itself was cut short before it could do that.
+      if (this.#registrations.find(row => row.teamId === r.teamId && this.#isCurrent(row)) !== r) {
+        await this.#retire(r);
+        return;
+      }
       const retryDelay = (this.#retryNotBefore.get(r.delegationId) ?? 0) - this.#now();
       if (retryDelay > 0) {
         this.#schedule(r, retryDelay);
@@ -1876,7 +1984,10 @@ export class TeamRecoveryWorker {
         }
         this.#paused.delete(r.delegationId);
         const active = secrets.active ? activeClaim(secrets.active, r) : null;
-        if (secrets.active && !active) throw new Error('INVALID_RESPONSE');
+        if (secrets.active && !active) {
+          await this.#dropUnreadableJob(r, secrets, requestId);
+          return;
+        }
         this.#episodes.set(r.delegationId, [
           ...(history ?? []).filter(t => t > this.#now() - 3_600_000),
           this.#now()
@@ -1894,7 +2005,10 @@ export class TeamRecoveryWorker {
       if (saved?.stage === 'running') {
         // A prior process may have uploaded before its reply was lost. Never rerun it.
         const active = activeClaim(secrets.active, r);
-        if (!active) throw new Error('INVALID_RESPONSE');
+        if (!active) {
+          await this.#dropUnreadableJob(r, secrets, requestId);
+          return;
+        }
         const outcome = await this.#settleHeld(r, secrets, active, requestId);
         if (outcome === 'stopped' || outcome === 'pending') return;
         if (outcome === 'released') {
@@ -2096,7 +2210,12 @@ export class TeamRecoveryWorker {
         return;
       }
       const active = activeClaim(value, r);
-      if (!active) throw new Error('INVALID_RESPONSE');
+      if (!active) {
+        // The same request would be answered with the same job: the next question is a new one.
+        requestId = randomUUID();
+        await this.#checkpoint(r, requestId, null, 'claiming');
+        throw new Error('INVALID_RESPONSE');
+      }
       secrets.active = value;
       await this.#secrets.write(r.account, secrets);
       await this.#checkpoint(r, requestId, active.request.operationId, 'accepted');

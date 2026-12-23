@@ -1,5 +1,4 @@
 import type { StorageBackend } from '@video-compressor/shared';
-import { useState } from 'react';
 import { useOptionalAgent } from '../AgentContext';
 import { ReconnectAction } from '../components/ReconnectAction';
 import { Button, uiClasses } from '../components/ui/index';

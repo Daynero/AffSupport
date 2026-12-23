@@ -48,7 +48,7 @@ export interface SpaceHealthInput {
   /** `null` outside the agent's provider (a test, a page with no local app). */
   agent: { connection: ConnectionState; availability: Availability; mode: AgentMode } | null;
   realtime: { state: TeamRealtimeState; graceElapsed: boolean };
-  work: { batchRunning: boolean; sessionOnly: boolean; backgroundBlocked?: boolean };
+  work: { batchRunning: boolean; sessionOnly: boolean; updateNeeded?: boolean };
   updater: CatalogUpdaterState | null;
 }
 

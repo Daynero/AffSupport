@@ -72,7 +72,8 @@ export const uk: Record<keyof typeof en, string> = {
   appUpdateCurrent: 'Встановлено найновішу версію Soty — {version}.',
   appUpdateDone: 'Готово',
   appUpdateMenu: 'Оновлення Soty',
-  appUpdateBusy: 'Soty ще завершувала свої справи, тому встановлення не почалося. Нічого не втрачено — спробуйте ще раз трохи згодом.',
+  appUpdateBusy:
+    'Soty ще завершувала свої справи, тому встановлення не почалося. Нічого не втрачено — спробуйте ще раз трохи згодом.',
   appUpdateCancelled: 'Оновлення скасовано. Можна продовжувати роботу.',
   appUpdateStatusTitle: 'Оновлення Soty',
   appUpdateStatusUnavailable: 'Не вдалося прочитати стан оновлення. Спробуйте оновити статус.',
@@ -167,7 +168,8 @@ export const uk: Record<keyof typeof en, string> = {
   catalogPublicationRetry: 'Опублікувати ще раз',
   catalogPublicationRetried: 'Запис повернуто в чергу — посилання з’являться в таблиці за хвилину.',
   catalogWaitAgentRequired: 'Чекає, доки Soty запустять на комп’ютері. Відео підготуються самі.',
-  catalogWaitSpaceAgentRequired: 'Чекає, доки Soty запустять на комп’ютері. Варіації зробляться самі.',
+  catalogWaitSpaceAgentRequired:
+    'Чекає, доки Soty запустять на комп’ютері. Варіації зробляться самі.',
   catalogWaitAgentIdConflict: 'Чекає, доки Soty запустять на комп’ютері, де ви працюєте.',
   catalogWaitAgentStalled: 'Чекає, доки Soty запустять на комп’ютері. Відео підготуються самі.',
   catalogWaitNeedsReauth:
@@ -175,7 +177,8 @@ export const uk: Record<keyof typeof en, string> = {
   catalogWaitSpaceBlocked: 'Простір призупинено — відео не готуються, доки тариф не продовжено.',
   catalogWaitImagePoolUnconfirmed:
     'Картинки для каталогу зараз не підтверджено, тому каталог не зібрано. Відео збережено — продовжте створення за кілька хвилин.',
-  catalogWaitAgentUpdateRequired: 'Soty на комп’ютері застаріла — оновіть її, і відео почнуть готуватися.',
+  catalogWaitAgentUpdateRequired:
+    'Soty на комп’ютері застаріла — оновіть її, і відео почнуть готуватися.',
   catalogFixReconnectDrive: 'Підключити Drive знову',
   catalogFixOpenTariff: 'Відкрити тариф',
   teamErrorDiskFull:
@@ -609,7 +612,8 @@ export const uk: Record<keyof typeof en, string> = {
     'Відео або картинки для перезашивки змінилися, поки тривав запуск. Запустіть генерацію ще раз.',
   launchesProgressErrorUnconfirmed: 'Помилка — перевірте стан',
   launchesProgressNotStarted: 'Запуск не почався',
-  launchesSpaceVariationsAgentRequired: 'Перезашиті варіації робить Soty на вашому комп’ютері. Відкрийте Soty на цьому комп’ютері й запустіть генерацію знову. Нову генерацію ще не запущено.',
+  launchesSpaceVariationsAgentRequired:
+    'Перезашиті варіації робить Soty на вашому комп’ютері. Відкрийте Soty на цьому комп’ютері й запустіть генерацію знову. Нову генерацію ще не запущено.',
   launchesCatalogExecutorRequired:
     'Щоб перезашивати відео каталогу, відкрийте актуальний застосунок Soty та під’єднайте його до цього браузера. Нову генерацію ще не запущено.',
   launchesProgressActionRequired: 'Потрібна дія',

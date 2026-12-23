@@ -45,6 +45,7 @@ export interface RecoveryEnrollmentMetadata {
   installationId: string;
   endpoint: string;
   account: string;
+  createdAt?: number;
   renewalDelegationId?: string;
 }
 const UUID = /^[0-9a-f-]{36}$/iu;
@@ -219,6 +220,9 @@ export class RecoveryJournal {
         installationId: item.installationId as string,
         endpoint: item.endpoint,
         account: item.account,
+        ...(typeof item.createdAt === 'number' && Number.isFinite(item.createdAt)
+          ? { createdAt: item.createdAt }
+          : {}),
         ...(typeof item.renewalDelegationId === 'string'
           ? { renewalDelegationId: item.renewalDelegationId }
           : {})

@@ -1690,10 +1690,7 @@ export function CreateProductCatalogDialog({
                 <p className="team-inline-note">
                   {catalogCodeMessage(videoPending.waitReason, t, { space: Boolean(feedSpace) })}
                 </p>
-                <CatalogFixButton
-                  teamId={teamId}
-                  code={videoPending.waitReason}
-                />
+                <CatalogFixButton teamId={teamId} code={videoPending.waitReason} />
               </div>
             ) : videoPending.backgroundStalled ? (
               <CatalogVideoWaitingNote teamId={teamId} />
