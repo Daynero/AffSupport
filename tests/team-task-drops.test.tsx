@@ -214,6 +214,57 @@ describe('files dropped on a task', () => {
     expect(screen.queryByText(/will be added/iu)).toBeNull();
   });
 
+  it('keeps the upload’s tile until the attachment takes its place', async () => {
+    // It went with the last byte: «Add from the space» jumped back a cell, then forward again.
+    let link = () => {};
+    const api = client({
+      attachTaskMaterials: vi.fn(async ({ materialIds }: { materialIds: string[] }) => {
+        await new Promise<void>(resolve => (link = resolve));
+        return {
+          attached: materialIds.map(materialId => ({ materialId, position: 0 })),
+          alreadyAttached: [],
+          rejected: []
+        };
+      })
+    } as Partial<TaskEditorClient>);
+    wrap(api);
+    await screen.findByRole('heading', { name: 'Files' });
+    const section = attachmentsSection();
+    drop(section, [new File(['one'], 'brief.pdf', { type: 'application/pdf' })]);
+    await waitFor(() => expect(api.attachTaskMaterials).toHaveBeenCalled());
+    const tiles = () => section.querySelectorAll('.team-task-attachment:not([data-auto-ghost])');
+    expect(tiles()).toHaveLength(1);
+    expect(tiles()[0]!.classList.contains('is-uploading')).toBe(true);
+    const counts = new Set<number>();
+    const watch = new MutationObserver(() => counts.add(tiles().length));
+    watch.observe(section, { childList: true, subtree: true });
+    link();
+    await waitFor(() => expect(section.querySelector('.is-uploading')).toBeNull());
+    watch.disconnect();
+    expect([...counts]).toEqual([1]);
+    expect(tiles()[0]!.textContent).toContain('brief.pdf');
+  });
+
+  it('takes the upload’s tile away when the link is not written, and goes on', async () => {
+    const attachTaskMaterials = vi
+      .fn(async ({ materialIds }: { materialIds: string[] }) => ({
+        attached: materialIds.map(materialId => ({ materialId, position: 0 })),
+        alreadyAttached: [],
+        rejected: []
+      }))
+      .mockRejectedValueOnce(new Error('FORBIDDEN'));
+    wrap(client({ attachTaskMaterials } as unknown as Partial<TaskEditorClient>));
+    await screen.findByRole('heading', { name: 'Files' });
+    const section = attachmentsSection();
+    drop(section, [
+      new File(['one'], 'lost.pdf', { type: 'application/pdf' }),
+      new File(['two'], 'kept.pdf', { type: 'application/pdf' })
+    ]);
+    await waitFor(() => expect(section.textContent).toContain('kept.pdf'));
+    await waitFor(() => expect(section.querySelector('.is-uploading')).toBeNull());
+    expect(section.textContent).not.toContain('lost.pdf');
+  });
+
   it('says which file failed and keeps going with the rest', async () => {
     let attempt = 0;
     const api = client({

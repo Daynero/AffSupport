@@ -867,8 +867,15 @@ export function TaskEditor({
       return;
     }
 
-    /** Sends one file into a folder and returns the material it became. */
-    const sendOne = async (file: File, destinationMaterialId: string): Promise<string | null> => {
+    /**
+     * Sends one file into a folder. Its tile stands until `attach` is done: gone with the last
+     * byte, it left its cell empty until the server had written the link.
+     */
+    const sendOne = async (
+      file: File,
+      destinationMaterialId: string,
+      attach?: (materialId: string) => Promise<void>
+    ): Promise<void> => {
       const tracking = {
         id: `${Date.now()}:${file.name}:${Math.random().toString(36).slice(2, 8)}`,
         name: file.name,
@@ -898,12 +905,12 @@ export function TaskEditor({
             )
         });
         if (!uploaded.materialId) throw new Error('INVALID_RESPONSE');
+        await attach?.(uploaded.materialId);
         update(notice, {
           tone: 'success',
           sticky: false,
           text: t('teamTaskAttachmentUploaded', { name: file.name })
         });
-        return uploaded.materialId;
       } catch (cause) {
         update(notice, {
           tone: 'error',
@@ -913,7 +920,6 @@ export function TaskEditor({
             reason: teamErrorMessageFor(cause, t)
           })
         });
-        return null;
       } finally {
         setUploads(current => current.filter(item => item.id !== tracking.id));
       }
@@ -1031,10 +1037,9 @@ export function TaskEditor({
         break;
       }
       budget.left -= 1;
-      const materialId = await sendOne(file, root.materialId);
-      if (materialId) {
-        await attachOne({ materialId, name: file.name, category: fileCategory(file) });
-      }
+      await sendOne(file, root.materialId, materialId =>
+        attachOne({ materialId, name: file.name, category: fileCategory(file) })
+      );
     }
     if (budget.left <= 0 && folders.length > 0) {
       push({
