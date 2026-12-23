@@ -100,7 +100,6 @@ export const TOOL_PATHS = [
   '/stitcher',
   '/transcription',
   '/landing-optimizer',
-  '/2fa',
   '/landing-preview',
   '/landing-editor'
 ] as const;

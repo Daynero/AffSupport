@@ -355,10 +355,10 @@ export default defineConfig(({ mode }) => ({
               includeDependenciesRecursively: false,
               priority: 1
             },
-            /* The 2FA strip of the home page and the old page draw the same code, one chunk. */
+            /* The home page's 2FA strip and a space's accounts draw the same code, one chunk. */
             {
               name: 'two-factor-code',
-              test: /(?:[\\/]src[\\/]two-factor[\\/](?:clipboard|clock-skew|saved-keys|totp-clock)|shared[\\/]dist[\\/]totp)\.(?:ts|js)$/u,
+              test: /(?:[\\/]src[\\/]two-factor[\\/](?:clipboard|clock-skew|totp-clock)|shared[\\/]dist[\\/]totp)\.(?:ts|js)$/u,
               includeDependenciesRecursively: false,
               priority: 1
             },
