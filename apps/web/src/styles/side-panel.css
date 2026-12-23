@@ -222,3 +222,12 @@
 .team-beside {
   --side-panel-end: calc(var(--space-5) + 1px + 4 * var(--space-4));
 }
+
+/* A window keeps its corner for the close button; the panel's is in its own head. The date joins the
+   facts in the row they wrap to instead of standing alone at the far end of it. */
+.ui-side-panel .team-task-title-row {
+  padding-right: 0;
+}
+.ui-side-panel .team-task-date-field {
+  margin-left: 0;
+}
