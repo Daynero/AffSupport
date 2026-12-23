@@ -1,28 +1,79 @@
 /* What the four queue tools share around their files: the wide-open zone of an empty page
    and the second line of the batch bar. */
 
+:root
+  .workspace:has(> .add-files-section:not(.is-leaving) > .drop-zone.is-spacious)
+  > :not(.is-leaving) {
+  width: 100%;
+  max-width: 46rem;
+  margin-inline: auto;
+}
+/* An empty page is one card in the middle: the zone, and the settings as its lower part. */
+.workspace > .add-files-section:has(> .drop-zone.is-spacious) {
+  position: static;
+  margin-top: var(--space-6);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+.workspace
+  > .add-files-section:has(> .drop-zone.is-spacious):has(
+    + .settings-panel,
+    + .is-leaving + .settings-panel
+  ) {
+  border-bottom-color: transparent;
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.workspace > .add-files-section:not(.is-leaving):has(> .drop-zone.is-spacious) + .settings-panel,
+.workspace
+  > .add-files-section:not(.is-leaving):has(> .drop-zone.is-spacious)
+  + .is-leaving
+  + .settings-panel {
+  margin-top: calc(-1 * var(--space-3) - 1px);
+  border-color: var(--color-border);
+  border-top-right-radius: 0;
+  border-top-left-radius: 0;
+  background: var(--color-surface);
+}
+.workspace > .settings-panel {
+  transition:
+    background-color var(--motion-slow) var(--ease-fade),
+    border-color var(--motion-slow) var(--ease-fade);
+}
 .workspace > .add-files-section .drop-zone.is-spacious {
   flex-flow: column;
   justify-content: center;
-  gap: var(--space-3);
-  min-height: 272px;
+  gap: var(--space-2);
+  min-height: 136px;
   text-align: center;
 }
 .workspace > .add-files-section .drop-zone.is-spacious > div {
   display: grid;
   flex: none;
   justify-items: center;
-  gap: var(--space-1);
+  gap: var(--space-px);
+}
+.workspace > .add-files-section .drop-zone.is-spacious .drop-icon svg {
+  width: var(--control-height-xs);
+  height: var(--control-height-xs);
 }
 .workspace > .add-files-section .drop-zone.is-spacious strong {
   font-size: var(--text-title);
+  text-wrap: balance;
 }
 .workspace > .add-files-section .drop-zone.is-spacious > .drop-zone-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: var(--space-2);
-  margin-top: var(--space-2);
+  margin-top: var(--space-1);
+}
+/* Over a list: one line, «Add more». */
+.workspace > .add-files-section .drop-zone:not(.is-spacious) {
+  min-height: var(--control-height-lg);
+  padding-block: var(--space-1);
 }
 
 .batch-run,
@@ -347,11 +398,16 @@
     translate: 0 calc(-1 * var(--space-3));
   }
 }
-.file-row.is-leaving,
-.drop-zone.is-leaving {
+.file-row.is-leaving {
   transition: none;
   /* Shorter than what arrives: two lists read through each other are a smear. */
   animation: tool-part-leave var(--motion-fast) var(--ease-fade) both;
+}
+/* The intake's old shape closes into the new one (`morphIntake`) and is gone when it gets there. */
+.workspace > .add-files-section.is-leaving {
+  z-index: calc(var(--layer-header) + 2);
+  margin: 0;
+  animation: tool-part-leave var(--motion-slow) var(--ease-fade) both;
 }
 @keyframes tool-part-leave {
   to {

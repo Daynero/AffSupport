@@ -80,6 +80,7 @@ export function StartScreen({
           tool="landingEditor"
           disabled={!connected || opening}
           importing={opening}
+          spacious
           chooseFiles={() => void open(() => pickLanding('zip'))}
           addDroppedFiles={() => {}}
           onDropData={drop}

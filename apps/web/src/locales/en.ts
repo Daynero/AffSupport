@@ -1955,6 +1955,7 @@ export const en = {
   pageDropPreviewRefusal: 'A folder with landings is needed',
   pageDropSkipped: 'Skipped: {count}. {reason}',
   dropTitle: 'Drag videos here or choose files',
+  dropAddMore: 'Add more',
   dropOutcomeOk: 'Added successfully',
   dropOutcomeFail: "Couldn't add — check the file format",
   dropFormats: 'MP4, MOV, M4V, MKV, WebM, AVI, MPEG, MTS',

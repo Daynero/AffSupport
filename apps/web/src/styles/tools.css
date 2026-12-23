@@ -43,8 +43,8 @@
   padding: var(--space-3) var(--space-4);
 }
 .workspace > .add-files-section .drop-zone .drop-icon svg {
-  width: var(--control-height-xs);
-  height: var(--control-height-xs);
+  width: var(--icon-size);
+  height: var(--icon-size);
 }
 .workspace > .add-files-section .drop-zone > div {
   display: flex;

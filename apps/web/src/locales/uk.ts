@@ -1943,6 +1943,7 @@ export const uk: Record<keyof typeof en, string> = {
   pageDropPreviewRefusal: 'Потрібна папка з лендінгами',
   pageDropSkipped: 'Пропущено: {count}. {reason}',
   dropTitle: 'Перетягніть відео сюди або виберіть файли',
+  dropAddMore: 'Додати ще',
   dropOutcomeOk: 'Успішно додано',
   dropOutcomeFail: 'Не вдалося додати — перевірте формат файла',
   dropFormats: 'MP4, MOV, M4V, MKV, WebM, AVI, MPEG, MTS',
