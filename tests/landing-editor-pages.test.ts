@@ -286,12 +286,18 @@ describe('the script inside the preview', () => {
         await waitFor(async () => (await said('link')).length === 2, { describe: 'its end' });
         expect((await said('link'))[1]).toMatchObject({ rect: null });
         await frame.locator('a').click();
-        // A click made by the landing's own script is not the person's.
+        // A click made by the landing's own script is not the person's. Both keys: with the other
+        // system's one alone the browser follows the link in the frame itself.
         await frame.evaluate(() =>
           document
             .querySelector('a')!
             .dispatchEvent(
-              new MouseEvent('click', { metaKey: true, bubbles: true, cancelable: true })
+              new MouseEvent('click', {
+                metaKey: true,
+                ctrlKey: true,
+                bubbles: true,
+                cancelable: true
+              })
             )
         );
         await frame.locator('a').click({ modifiers: ['ControlOrMeta'] });
