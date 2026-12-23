@@ -155,6 +155,10 @@ function keepAtoms(template: string, block: LandingBlock): string {
   return printTemplate(nodes);
 }
 
+/** Words with marks the way the preview reads them back: one space for a run of them. */
+const asRead = (template: string) =>
+  template.replace(/[\s\u00a0]+/gu, run => (run.includes('\u00a0') ? '\u00a0' : ' ')).trim();
+
 /** A person typed into the block. `typed` has marks and escaped words, as the preview reports it. */
 export function editBlock(
   state: LandingEditState,
@@ -163,6 +167,14 @@ export function editBlock(
   typed: string
 ): LandingEditState {
   const before = blockTemplate(state, block, language);
+  // Clicked and left as it was: the tokens keep the case each stands in.
+  const shown = fillTokens(
+    parseTemplate(before, block.marks),
+    state.entities,
+    blockLanguage(state, block, language)
+  );
+  if (asRead(printTemplate(parseTemplate(typed, block.marks))) === asRead(printTemplate(shown)))
+    return state;
   // An edit is read in the language it is made in, whatever the block was showing until then.
   const surfaces = [
     ...entitySurfaces(state.entities, language),
@@ -316,12 +328,21 @@ export function replaceEntity(
   const entity = state.entities[key];
   const next = value.trim();
   if (!next || (next === entity.value && !Object.keys(forms).length)) return state;
-  const changed = { ...entity, value: next, forms };
+  const first = entity.first ?? {
+    forms: entity.forms,
+    short: key === 'person' ? state.entities.person.short : {}
+  };
+  // The landing's own name again: with the forms its text was found in.
+  const back = next === entity.found && !Object.keys(forms).length;
+  const { found } = entity;
+  const changed = back
+    ? { found, value: next, forms: first.forms }
+    : { found, value: next, forms, first };
   return {
     ...state,
     entities: {
       ...state.entities,
-      [key]: key === 'person' ? { ...changed, short } : changed
+      [key]: key === 'person' ? { ...changed, short: back ? first.short : short } : changed
     }
   };
 }
@@ -367,4 +388,14 @@ export function changeMedia(
 /** Back to the very first file and size. */
 export function resetMedia(state: LandingEditState, mediaId: string): LandingEditState {
   return changeMedia(state, mediaId, { file: undefined, scale: undefined });
+}
+
+/** Which pictures have words drawn on them; a newer look replaces what an older one found. */
+export function applyPictures(
+  state: LandingEditState,
+  found: Record<string, boolean>
+): LandingEditState {
+  const entries = Object.entries(found);
+  if (entries.every(([mediaId, text]) => state.pictures[mediaId] === text)) return state;
+  return { ...state, pictures: { ...state.pictures, ...found } };
 }

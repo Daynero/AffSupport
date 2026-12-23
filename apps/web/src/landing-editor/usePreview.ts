@@ -15,15 +15,43 @@ const STILL_MS = 160;
 const READY_GAP_MS = 250;
 /** `focus` for the next block follows `edit` of the last one at once. */
 const NEXT_BLOCK_MS = 60;
+/** The words come back from the frame at once; a frame that is silent is not waited for. */
+const FINISH_MS = 300;
+/** A page that has said nothing for this long has not opened. */
+const OPEN_MS = 15_000;
+/** Blocks that follow one another faster than this are not a person's work: one step together. */
+const HAND_MS = 500;
+/** More edits than this in a second, and the rest are thrown away. */
+const MOST_EDITS = 5;
 
-export interface PreviewHandle {
+/**
+ * The person has pressed something in the last seconds, here or in the frame: the browser counts
+ * a press in a frame for the page around it too, and a script cannot make one up.
+ */
+const byHand = () => navigator.userActivation?.isActive !== false;
+
+/** What the editor may ask of the page on the stage. */
+export interface StageControl {
+  /** A block is being typed in. */
+  editing: () => boolean;
+  /** Takes what is typed, as a click elsewhere would. */
+  finish: () => Promise<void>;
+}
+
+export interface PreviewHandle extends StageControl {
   frame: RefObject<HTMLIFrameElement | null>;
   src: string;
   ready: boolean;
+  /** It did not open. */
+  stuck: boolean;
   rects: readonly LandingRect[];
   /** Pictures on their way: the page scrolls, or a carousel turns. Their buttons hide. */
   moving: ReadonlySet<string>;
+  /** The link under the pointer. */
+  link: LandingRect | null;
   send: (message: LandingPageMessage) => void;
+  /** Draws the sizes as they are written, over the ones tried on. */
+  redraw: () => void;
 }
 
 /** Pictures that went somewhere, not the ones that only changed their size. */
@@ -41,14 +69,23 @@ export function usePreview({
   page,
   mode,
   onEdit,
+  onEditing,
   onSelect,
+  onGo,
   returnFocus
 }: {
   content: FrameContent;
   page: string;
   mode: FrameMode;
-  onEdit: (blockId: string, text: string) => void;
+  /**
+   * `language`: the one the block stood in when the person began to type. `group`: one step of
+   * Undo; edits nobody made by hand are all one, so they cannot push the real steps out.
+   */
+  onEdit: (blockId: string, text: string, language: string, group: string) => void;
+  onEditing: (editing: boolean) => void;
   onSelect: (mediaId: string | null) => void;
+  /** A link was pressed with Ctrl or ⌘. */
+  onGo: (linkId: string) => void;
   /** Text is no longer being typed: the page's own shortcuts should work again. */
   returnFocus: () => void;
 }): PreviewHandle {
@@ -58,9 +95,22 @@ export function usePreview({
   const [edits, setEdits] = useState(0);
   const [rects, setRects] = useState<readonly LandingRect[]>([]);
   const [moving, setMoving] = useState<ReadonlySet<string>>(() => new Set());
+  const [link, setLink] = useState<LandingRect | null>(null);
   const [diff] = useState(() => new FrameDiff());
-  const handlers = useRef({ onEdit, onSelect, returnFocus });
-  handlers.current = { onEdit, onSelect, returnFocus };
+  const [stuck, setStuck] = useState(false);
+  const { language } = content;
+  const handlers = useRef({ onEdit, onEditing, onSelect, onGo, returnFocus, language });
+  handlers.current = { onEdit, onEditing, onSelect, onGo, returnFocus, language };
+  // Set only while the person's own focus is in the frame, so a script cannot edit by itself.
+  const typing = useRef<{ blockId: string; language: string } | null>(null);
+  const finished = useRef<() => void>(() => {});
+
+  const setTyping = useCallback((blockId: string | null) => {
+    if (blockId === (typing.current?.blockId ?? null)) return;
+    typing.current = blockId === null ? null : { blockId, language: handlers.current.language };
+    handlers.current.onEditing(blockId !== null);
+    if (blockId === null) finished.current();
+  }, []);
 
   const send = useCallback(
     (message: LandingPageMessage) => postToFrame(frame.current, channel, message),
@@ -86,14 +136,20 @@ export function usePreview({
     let readyAt = 0;
     let readyTimer = 0;
     let focusTimer = 0;
-    // Set only while the person's own focus is in the frame, so a script cannot edit by itself.
-    let typing: string | null = null;
+    let editedAt: number[] = [];
+    let group = '';
+    const openTimer = window.setTimeout(() => setStuck(true), OPEN_MS);
 
     const listen = (event: MessageEvent) => {
       const message = takeFrameMessage(event, frame.current, channel);
       if (!message) return;
       const inFrame = document.activeElement === frame.current;
       if (message.type === 'ready') {
+        window.clearTimeout(openTimer);
+        setStuck(false);
+        // The page loaded anew under the hands: nothing is typed in it.
+        setTyping(null);
+        setLink(null);
         const wait = Math.max(0, readyAt + READY_GAP_MS - performance.now());
         window.clearTimeout(readyTimer);
         readyTimer = window.setTimeout(() => {
@@ -110,29 +166,44 @@ export function usePreview({
           setRects(last);
         });
       } else if (message.type === 'focus') {
+        if (!message.blockId) setTyping(null);
         if (!inFrame) return;
         window.clearTimeout(focusTimer);
-        typing = message.blockId;
+        setTyping(message.blockId);
         handlers.current.onSelect(message.mediaId);
         if (!message.blockId) handlers.current.returnFocus();
       } else if (message.type === 'edit') {
-        if (typing !== message.blockId) return;
-        typing = null;
+        const typed = typing.current;
+        if (typed?.blockId !== message.blockId) return;
         diff.forget(message.blockId);
-        handlers.current.onEdit(message.blockId, message.text);
+        const now = performance.now();
+        const last = editedAt.at(-1);
+        editedAt = editedAt.filter(at => now - at < 1000);
+        if (editedAt.length < MOST_EDITS) {
+          editedAt.push(now);
+          if (!byHand()) group = 'typed';
+          else if (last === undefined || now - last >= HAND_MS || group === 'typed')
+            group = `typed:${crypto.randomUUID()}`;
+          handlers.current.onEdit(message.blockId, message.text, typed.language, group);
+        }
+        setTyping(null);
         setEdits(count => count + 1);
         focusTimer = window.setTimeout(() => {
           if (document.activeElement === frame.current) handlers.current.returnFocus();
         }, NEXT_BLOCK_MS);
+      } else if (message.type === 'link') setLink(message.rect);
+      else if (message.type === 'go') {
+        if (inFrame && byHand()) handlers.current.onGo(message.linkId);
       }
     };
     window.addEventListener('message', listen);
     return () => {
       window.removeEventListener('message', listen);
       cancelAnimationFrame(drawing);
-      for (const timer of [still, readyTimer, focusTimer]) window.clearTimeout(timer);
+      for (const timer of [still, readyTimer, focusTimer, openTimer]) window.clearTimeout(timer);
+      setTyping(null);
     };
-  }, [channel, diff]);
+  }, [channel, diff, setTyping]);
 
   useEffect(() => {
     if (loads) send({ type: 'mode', outline: mode.outline, highlight: mode.highlight });
@@ -144,9 +215,27 @@ export function usePreview({
     if (message) send(message);
   }, [loads, edits, content, diff, send]);
 
+  const editing = useCallback(() => typing.current !== null, []);
+  const finish = useCallback(() => {
+    if (!typing.current) return Promise.resolve();
+    return new Promise<void>(resolve => {
+      const timer = window.setTimeout(resolve, FINISH_MS);
+      finished.current = () => {
+        window.clearTimeout(timer);
+        resolve();
+      };
+      handlers.current.returnFocus();
+    });
+  }, []);
+  const redraw = useCallback(() => {
+    diff.touch();
+    setEdits(count => count + 1);
+  }, [diff]);
+
   const src = useMemo(
     () => pageUrl(content.previewUrl, page, channel),
     [content.previewUrl, page, channel]
   );
-  return { frame, src, ready: loads > 0, rects, moving, send };
+  const ready = loads > 0;
+  return { frame, src, ready, stuck, rects, moving, link, send, editing, finish, redraw };
 }

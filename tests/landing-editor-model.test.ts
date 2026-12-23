@@ -3,6 +3,7 @@ import {
   applyAnalysis,
   applyTranslation,
   blockChanged,
+  blockNodes,
   blockPieces,
   blockTemplate,
   blockText,
@@ -13,6 +14,7 @@ import {
   editBlock,
   emptyLandingState,
   endGroup,
+  fillTokens,
   parseTemplate,
   printTemplate,
   readFrameMessage,
@@ -148,6 +150,16 @@ describe('names and prices', () => {
     const state = editBlock(analysed(), blocks[1]!, 'uk', 'Інше');
     const back = editBlock(state, blocks[1]!, 'uk', 'Порада Олени Коваль: Нормаліс за 499 грн');
     expect(back.edits).toEqual({});
+  });
+
+  it('is not an edit to click into a block and leave it as it was', () => {
+    const state = analysed();
+    for (const one of blocks) {
+      const shown = printTemplate(fillTokens(blockNodes(state, one, 'uk'), state.entities, 'uk'));
+      expect(editBlock(state, one, 'uk', shown)).toBe(state);
+      // The page reads a run of spaces back as one.
+      expect(editBlock(state, one, 'uk', ` ${shown.replace(' ', '  ')} `)).toBe(state);
+    }
   });
 
   it('brings back a picture deleted together with the words around it, but not a line break', () => {

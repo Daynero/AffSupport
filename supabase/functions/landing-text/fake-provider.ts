@@ -1,7 +1,8 @@
 /**
  * A stand-in for Claude on the beta stack (097), so the landing editor can be checked without an
  * API key. Deterministic: names and prices are found by simple rules, a translated line is
- * "[pl] line" with its marks and tokens kept, a name gets plausible endings.
+ * "[pl] line" with its marks and tokens kept, a name gets plausible endings, and about half of the
+ * pictures have words, the same ones every time.
  *
  *   fake         — answers
  *   fake-refuse  — every call is declined (stop_reason "refusal")
@@ -151,8 +152,19 @@ function namesOf(user: string, language: string) {
 
 const CODE = /\(([a-z]{2,3}(?:-[A-Za-z]{2,4})?)\)/u;
 
+/** Not a look at the picture: a coin tossed with its bytes. */
+function pictures(images: NonNullable<ClaudeRequest['images']>): unknown {
+  return {
+    pictures: images.map(({ data }, index) => ({
+      n: index + 1,
+      text: [...data].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 2 === 1
+    }))
+  };
+}
+
 function answer(request: ClaudeRequest): unknown {
   const asked = (request.schema.properties ?? {}) as Record<string, unknown>;
+  if (asked.pictures) return pictures(request.images ?? []);
   if (asked.price) return analyze(request.user);
   if (asked.lines) {
     const line = /^To: (.*)$/mu.exec(request.user)?.[1] ?? '';

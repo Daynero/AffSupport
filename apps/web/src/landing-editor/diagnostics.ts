@@ -3,12 +3,14 @@ import { captureAnalyticsActor } from '../analytics/actorScope';
 import { trackToolError, type ToolErrorStage } from '../analytics/errors';
 
 /** One attempt at a step of the landing editor (031, 097). */
-export type EditorAction = 'open' | 'analyze' | 'translate' | 'forms' | 'media' | 'export';
+export type EditorAction =
+  'open' | 'analyze' | 'translate' | 'forms' | 'pictures' | 'media' | 'export';
 
 const STAGE: Record<EditorAction, ToolErrorStage<'landing-editor'>> = {
   open: 'open',
   analyze: 'process',
   forms: 'process',
+  pictures: 'process',
   translate: 'translate',
   media: 'upload',
   export: 'package'

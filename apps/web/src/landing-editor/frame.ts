@@ -63,6 +63,7 @@ export class FrameDiff {
   private media = new Map<string, string>();
   private css = '';
   private language = '';
+  private touched = false;
 
   /** The frame loaded anew: it shows the landing as it came. */
   reset(): void {
@@ -75,6 +76,11 @@ export class FrameDiff {
   /** The person typed into it: what stands there now is theirs, not what was sent. */
   forget(blockId: string): void {
     this.blocks.delete(blockId);
+  }
+
+  /** A size was tried on: the next message goes even if it says nothing new, and clears it. */
+  touch(): void {
+    this.touched = true;
   }
 
   next(content: FrameContent): Extract<LandingPageMessage, { type: 'render' }> | null {
@@ -102,17 +108,20 @@ export class FrameDiff {
         replaced.set(id, JSON.stringify(change));
         if (this.media.get(id) !== replaced.get(id)) media[id] = change;
       }
-      if (scale) css += scaleCss(`[data-soty-media="${id}"]`, scale, boxes[id] ?? []);
+      if (scale)
+        css += scaleCss(`[data-soty-media="${id}"]`, scale, boxes[id] ?? [], Boolean(file));
     }
     for (const id of this.media.keys()) if (!replaced.has(id)) media[id] = null;
     this.media = replaced;
 
     const same =
+      !this.touched &&
       css === this.css &&
       language === this.language &&
       !Object.keys(blocks).length &&
       !Object.keys(media).length;
     if (same) return null;
+    this.touched = false;
     this.css = css;
     this.language = language;
     return { type: 'render', blocks, media, css, language };

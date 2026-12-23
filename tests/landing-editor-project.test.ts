@@ -113,7 +113,7 @@ describe('a project', () => {
     const source = { name: 'Shop.zip', kind: 'zip', path: zip, beside: root } as const;
     const first = await opener().open(source);
     expect(first.folder).toBe(path.join(root, 'Shop.soty-landing'));
-    expect(first.view().pages).toEqual(['index.html']);
+    expect(first.view().pages.map(page => page.path)).toEqual(['index.html']);
     await first.save({ revision: 0, state: { ...emptyLandingState(), language: 'es' } });
     await opener().close(first.id);
 
@@ -130,7 +130,7 @@ describe('a project', () => {
   it('opens a folder and does not touch it', async () => {
     const from = await writeLandingFolder(path.join(root, 'site'), LANDING);
     const project = await opener().open({ name: 'site', kind: 'folder', path: from, beside: root });
-    expect(project.view().pages).toEqual(['index.html', 'more/two.html']);
+    expect(project.view().pages.map(page => page.path)).toEqual(['index.html', 'more/two.html']);
     const names = await readdir(from, { recursive: true, withFileTypes: true });
     expect(names.filter(one => one.isFile())).toHaveLength(Object.keys(LANDING).length);
     expect(await readFile(path.join(from, 'index.html'), 'utf8')).toBe(LANDING['index.html']);
@@ -144,7 +144,7 @@ describe('a project', () => {
 
   it('opens the pages of a landing with server code beside them', async () => {
     const { view } = await openUpload({ 'order.php': '<?php', 'promo.htm': '<p>One</p>' });
-    expect(view.pages).toEqual(['promo.htm']);
+    expect(view.pages.map(page => page.path)).toEqual(['promo.htm']);
   });
 
   it('keeps one writer: an old revision and unknown texts are refused', async () => {

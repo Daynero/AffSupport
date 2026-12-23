@@ -148,6 +148,8 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       else node.setAttribute(name, value);
   };
   const backgrounds = new Map();
+  /** Media with a person's file in place: as high as that file's own proportions make them. */
+  const replaced = new Set();
   const readBackgrounds = () => {
     let list = {};
     try { list = JSON.parse(document.querySelector('script[data-soty-backgrounds]').textContent); } catch {}
@@ -170,6 +172,8 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
   };
 
   const swap = (id, change) => {
+    if (change) replaced.add(id);
+    else replaced.delete(id);
     for (const node of backgrounds.get(id) || []) {
       remember(node);
       if (change) node.style.setProperty('background-image', 'url("' + change.url + '")', 'important');
@@ -273,7 +277,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     const w = Math.min(box.w * percent / 100, Math.max(room, Math.min(box.w, view)));
     const set = (name, value) => node.style.setProperty(name, value, 'important');
     set('width', w + 'px');
-    set('height', box.h * w / box.w + 'px');
+    set('height', replaced.has(id) ? 'auto' : box.h * w / box.w + 'px');
     set('max-width', 'none');
     set('max-height', 'none');
     set('min-width', '0');
@@ -311,6 +315,8 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     const id = root.getAttribute('data-soty-id');
     const text = read(root);
     if (keep && text.length <= ${LANDING_MAX_BLOCK_CHARS}) send({ type: 'edit', blockId: id, text });
+    // Nothing is taken, but the page still has to know that the typing is over.
+    else send({ type: 'focus', blockId: null, mediaId: null });
     draw(id);
     queue();
   };

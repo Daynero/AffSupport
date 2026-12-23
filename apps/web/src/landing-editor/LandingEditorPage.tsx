@@ -13,7 +13,7 @@ import { Button, EmptyState, RouteSkeleton } from '../components/ui/index';
 import { useI18n } from '../i18n';
 import { usePageEntrance } from '../lib/navigation';
 import { canInstallAgentHere } from '../lib/platform';
-import { readProject } from './api';
+import { openRecent } from './api';
 import { LandingEditor } from './LandingEditor';
 import { failureKey } from './messages';
 import { StartScreen } from './StartScreen';
@@ -97,7 +97,7 @@ function Workspace({ flow, connected }: { flow: string; connected: boolean }) {
       connected={connected}
       onLeave={() => show(null)}
       onReload={() =>
-        void readProject(view.id).then(show, error =>
+        void openRecent(view.id).then(show, error =>
           toasts?.push({ tone: 'error', text: t(failureKey(error, 'landingEditorOpenFailed')) })
         )
       }

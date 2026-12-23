@@ -75,6 +75,10 @@ export type LandingFrameMessage =
   | { type: 'rects'; rects: LandingRect[] }
   | { type: 'edit'; blockId: string; text: string }
   | { type: 'focus'; blockId: string | null; mediaId: string | null }
+  /** The link under the pointer or the focus, and where it stands; null when there is none. */
+  | { type: 'link'; rect: LandingRect | null }
+  /** Opening a link was asked for with Ctrl or ⌘; Soty decides where it leads by its own list. */
+  | { type: 'go'; linkId: string }
   /** The answer to `measure`: original boxes on a screen `width` wide. */
   | { type: 'measured'; width: number; boxes: { id: string; w: number; h: number; x: number }[] };
 
@@ -114,6 +118,14 @@ function length(value: unknown, min = 0): value is number {
   return typeof value === 'number' && value >= min && value <= 1_000_000;
 }
 
+function readRect(value: unknown): LandingRect | null {
+  const rect = record(value);
+  if (!rect || !isLandingId(rect.id)) return null;
+  const { id, x, y, w, h } = rect;
+  if (!length(x, -1_000_000) || !length(y, -1_000_000) || !length(w) || !length(h)) return null;
+  return { id, x, y, w, h, visible: rect.visible === true };
+}
+
 export function readFrameMessage(value: unknown, channel: string): LandingFrameMessage | null {
   const data = record(value);
   if (!data || data.v !== LANDING_BRIDGE_VERSION || !channel || data.channel !== channel)
@@ -129,15 +141,20 @@ export function readFrameMessage(value: unknown, channel: string): LandingFrameM
     const mediaId = isLandingId(data.mediaId) ? data.mediaId : null;
     return { type: 'focus', blockId, mediaId };
   }
+  if (data.type === 'go')
+    return isLandingId(data.linkId) ? { type: 'go', linkId: data.linkId } : null;
+  if (data.type === 'link') {
+    if (data.rect === null) return { type: 'link', rect: null };
+    const rect = readRect(data.rect);
+    return rect && { type: 'link', rect };
+  }
   if (data.type === 'rects') {
     if (!Array.isArray(data.rects) || data.rects.length > LANDING_MAX_RECTS) return null;
     const rects: LandingRect[] = [];
     for (const item of data.rects) {
-      const rect = record(item);
-      if (!rect || !isLandingId(rect.id)) return null;
-      const { id, x, y, w, h } = rect;
-      if (!length(x, -1_000_000) || !length(y, -1_000_000) || !length(w) || !length(h)) return null;
-      rects.push({ id, x, y, w, h, visible: rect.visible === true });
+      const rect = readRect(item);
+      if (!rect) return null;
+      rects.push(rect);
     }
     return { type: 'rects', rects };
   }

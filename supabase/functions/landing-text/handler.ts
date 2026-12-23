@@ -9,16 +9,23 @@ import {
 import type { ClaudeModel, ClaudeRequest } from '../_shared/claude.ts';
 import { TeamFunctionError } from '../_shared/errors.ts';
 import { runPaidStep, type PaidStepDeps } from '../_shared/paid-step.ts';
-import { landingPrompt, readAnalysis, readFormsAnswer, readTranslation } from './model.ts';
+import {
+  landingPrompt,
+  readAnalysis,
+  readFormsAnswer,
+  readPicturesAnswer,
+  readTranslation
+} from './model.ts';
 
 /**
- * The landing editor's three questions (097), paid in чарунки: which names and prices a landing is
- * about, its text in another language, and the case forms of a new name.
+ * The landing editor's four questions (097), paid in чарунки: which names and prices a landing is
+ * about, its text in another language, the case forms of a new name, and which of its pictures have
+ * words drawn on them.
  *
- * Only words leave the machine: no markup, no addresses, no files, and none are logged. What the
- * model is asked and how its answer is checked is model.ts; the money, the key of the job and the
- * replay of a lost answer are the shared paid step's (_shared/paid-step.ts); the price is
- * landingAskPrice, the same function the button asks.
+ * Only words and small copies of pictures leave the machine: no markup, no addresses, no file
+ * names, and nothing is logged. What the model is asked and how its answer is checked is model.ts;
+ * the money, the key of the job and the replay of a lost answer are the shared paid step's
+ * (_shared/paid-step.ts); the price is landingAskPrice, the same function the button asks.
  */
 
 /** The model a transcript is translated with; `high` there was what stopped it inventing words. */
@@ -28,7 +35,9 @@ const CALLS = {
   // `maxInput` bounds the prompt for the month's hold: a character is at worst about a token.
   analyze: { feature: 'landing_analyze', effort: 'medium', maxTokens: 8_000, maxInput: 30_000 },
   translate: { feature: 'landing_translate', effort: 'high', maxTokens: 16_000, maxInput: 16_000 },
-  forms: { feature: 'landing_analyze', effort: 'medium', maxTokens: 16_000, maxInput: 4_000 }
+  forms: { feature: 'landing_analyze', effort: 'medium', maxTokens: 16_000, maxInput: 4_000 },
+  // 24 pictures of at most 640 px are about 13 000 tokens; the hold has room for a dearer count.
+  pictures: { feature: 'landing_analyze', effort: 'medium', maxTokens: 8_000, maxInput: 40_000 }
 } as const;
 
 const JOB_KEY = /^[A-Za-z0-9_-]{8,100}$/u;
@@ -73,9 +82,12 @@ function readAnswer(ask: LandingAsk, value: unknown): LandingAnswer {
   } else if (ask.action === 'translate') {
     const translation = readTranslation(ask, value);
     if (translation) return { translation };
-  } else {
+  } else if (ask.action === 'forms') {
     const forms = readFormsAnswer(ask, value);
     if (forms) return { forms };
+  } else {
+    const pictures = readPicturesAnswer(ask, value);
+    if (pictures) return { pictures };
   }
   throw new Error('LANDING_ANSWER_REJECTED');
 }
@@ -98,7 +110,7 @@ export async function landingTextJob(
   const { result, ...receipt } = await runPaidStep<{ asked: string; answer: LandingAnswer }>(
     {
       feature: call.feature,
-      // Two actions share a feature: the action is part of the key, so one never replays another.
+      // Three actions share a feature: the action is part of the key, so one never replays another.
       jobKey: `${ask.action}:${job.jobKey}`,
       price,
       expectedPrice: job.expectedPrice,

@@ -1670,6 +1670,32 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     note: 'No text of the landing, name of a file or path is ever sent.'
   },
   {
+    id: 'landing_editor.pictures',
+    tool: 'landing-editor',
+    toolColumn: 'landing-editor',
+    title: 'Landing editor · find words drawn on pictures',
+    stages: ['start', 'terminal'],
+    stageEvents: {
+      start: ['operation_started'],
+      terminal: ['operation_completed', 'operation_failed', 'operation_cancelled']
+    },
+    start: [
+      { event: 'operation_started', correlate: 'flow_id', flowStep: 'landing_editor_pictures' }
+    ],
+    terminal: [
+      { event: 'operation_completed', correlate: 'flow_id', flowStep: 'landing_editor_pictures' },
+      { event: 'operation_failed', correlate: 'flow_id', flowStep: 'landing_editor_pictures' },
+      { event: 'operation_cancelled', correlate: 'flow_id', flowStep: 'landing_editor_pictures' }
+    ],
+    readiness: { event: 'tool_ready', correlate: 'none' },
+    error: { event: 'error_occurred', correlate: 'flow_id' },
+    platforms: BOTH,
+    unobservable: ['whether every such picture was found'],
+    producerStatus: 'emitted',
+    source: 'events',
+    note: 'No text of the landing, name of a file or path is ever sent.'
+  },
+  {
     id: 'landing_editor.translate',
     tool: 'landing-editor',
     toolColumn: 'landing-editor',

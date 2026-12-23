@@ -21,14 +21,14 @@ export function scaleToSlider(scale: number): number {
   return value / (value < 0 ? 100 - LANDING_SCALE_MIN : LANDING_SCALE_MAX - 100);
 }
 
-/** An arrow key: to the next multiple of 5 in that direction. */
-export function stepScale(scale: number, direction: 1 | -1): number {
-  const steps = scale / STEP;
-  return clampScale((direction > 0 ? Math.floor(steps) + 1 : Math.ceil(steps) - 1) * STEP);
+/** A key: to the next multiple of `step` in that direction. */
+export function stepScale(scale: number, direction: 1 | -1, step = STEP): number {
+  const steps = scale / step;
+  return clampScale((direction > 0 ? Math.floor(steps) + 1 : Math.ceil(steps) - 1) * step);
 }
 
 /** Screen widths a landing's pictures are measured at. */
-export const LANDING_MEASURE_WIDTHS = [360, 390, 720, 1280, 1920] as const;
+export const LANDING_MEASURE_WIDTHS = [360, 390, 720, 768, 1024, 1280, 1920] as const;
 
 /** One picture's original box on a screen `v` wide: its size and the middle of it, in pixels. */
 export interface LandingBox {
@@ -64,8 +64,15 @@ function between(a: number, b: number, from: number, to: number): string {
  * The size as CSS, the same text for the preview and for the exported page. "Per cent of the
  * original" has no CSS of its own (a picture can be `auto`, `50%` or `320px` wide, and each screen
  * its own), so the original box is measured at a few widths and the size runs evenly between them.
+ *
+ * `replaced`: another file stands there, and its height comes from its own proportions.
  */
-export function scaleCss(selector: string, scale: number, measured: readonly LandingBox[]): string {
+export function scaleCss(
+  selector: string,
+  scale: number,
+  measured: readonly LandingBox[],
+  replaced = false
+): string {
   const boxes = measured
     .filter(box => box.w > 0 && box.h > 0 && box.v > 0)
     .slice()
@@ -74,8 +81,9 @@ export function scaleCss(selector: string, scale: number, measured: readonly Lan
   const sized = boxes.map(box => ({ v: box.v, ...scaledBox(box, scale) }));
   const rule = (a: (typeof sized)[number], b: (typeof sized)[number]) => {
     const width = `min(${between(a.w, b.w, a.v, b.v)}, 100vw)`;
+    const height = replaced ? 'auto' : between(a.h, b.h, a.v, b.v);
     return (
-      `${selector}{width:${width}!important;height:${between(a.h, b.h, a.v, b.v)}!important;` +
+      `${selector}{width:${width}!important;height:${height}!important;` +
       `min-width:0!important;max-width:none!important;min-height:0!important;` +
       `max-height:none!important;flex-shrink:0!important;` +
       // Wider than its own column: step out evenly on both sides instead of to the right.

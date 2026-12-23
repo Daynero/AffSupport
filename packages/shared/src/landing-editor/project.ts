@@ -1,10 +1,12 @@
 import { LANDING_SCALE_MAX, LANDING_SCALE_MIN, type LandingBox } from './size.js';
+import { landingHref } from './site.js';
 import {
   LANDING_CASES,
   LANDING_ENTITY_KEYS,
   LANDING_MAX_BLOCK_CHARS,
   LANDING_MAX_BLOCKS,
   LANDING_MAX_LANGUAGES,
+  LANDING_MAX_LINKS,
   LANDING_MAX_MEDIA,
   LANDING_MAX_VALUE_CHARS,
   LANDING_UNKNOWN_LANGUAGE,
@@ -12,8 +14,10 @@ import {
   type LandingEntities,
   type LandingEntity,
   type LandingForms,
+  type LandingLink,
   type LandingMedia,
   type LandingMediaChange,
+  type LandingPage,
   type LandingEditState
 } from './types.js';
 import { isLandingId } from './view.js';
@@ -28,7 +32,9 @@ export interface LandingProjectView {
   name: string;
   /** The preview server's address, secret included. Pages and media are under it. */
   previewUrl: string;
-  pages: string[];
+  /** The first one opens first. */
+  pages: LandingPage[];
+  links: LandingLink[];
   blocks: LandingBlock[];
   media: LandingMedia[];
   /** Original boxes of the media by id; empty until the page has measured them. */
@@ -162,7 +168,12 @@ function readEntity(value: unknown): LandingEntity | null {
   const forms = mapValues(source?.forms, LANDING_MAX_LANGUAGES, languageKey, readForms);
   if (!source || current === null || !forms || (found === null && source.found !== null))
     return null;
-  return { found, value: current, forms };
+  if (source.first === undefined) return { found, value: current, forms };
+  const kept = dict(source.first, 2);
+  const firstForms = mapValues(kept?.forms, LANDING_MAX_LANGUAGES, languageKey, readForms);
+  const firstShort = mapValues(kept?.short, LANDING_MAX_LANGUAGES, languageKey, readForms);
+  if (!firstForms || !firstShort) return null;
+  return { found, value: current, forms, first: { forms: firstForms, short: firstShort } };
 }
 
 const MEDIA_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/u;
@@ -208,6 +219,18 @@ export function readLandingState(value: unknown): LandingEditState | null {
   );
   const edits = mapValues(source.edits, LANDING_MAX_LANGUAGES + 1, languageKey, readTemplates);
   const media = mapValues(source.media, LANDING_MAX_MEDIA, isLandingId, readMediaChange);
+  // A project saved before pictures were looked at has no such field.
+  const pictures =
+    source.pictures === undefined
+      ? {}
+      : mapValues(source.pictures, LANDING_MAX_MEDIA, isLandingId, item =>
+          typeof item === 'boolean' ? item : null
+        );
+  // Nor has one saved before links could be changed.
+  const links =
+    source.links === undefined
+      ? {}
+      : mapValues(source.links, LANDING_MAX_LINKS, isLandingId, landingHref);
   const given = dict(source.entities, LANDING_ENTITY_KEYS.length);
   const person = readEntity(given?.person);
   const product = readEntity(given?.product);
@@ -219,10 +242,20 @@ export function readLandingState(value: unknown): LandingEditState | null {
     languageKey,
     readForms
   );
-  if (!templates || !translations || !edits || !media) return null;
+  if (!templates || !translations || !edits || !media || !pictures || !links) return null;
   if (!person || !product || !price || !oldPrice || !short) return null;
   const entities: LandingEntities = { person: { ...person, short }, product, price, oldPrice };
-  return { language, languages, templates, translations, edits, entities, media };
+  return {
+    language,
+    languages,
+    templates,
+    translations,
+    edits,
+    entities,
+    media,
+    pictures,
+    links
+  };
 }
 
 export function readLandingBoxes(value: unknown): Record<string, LandingBox[]> | null {

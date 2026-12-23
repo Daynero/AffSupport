@@ -281,7 +281,9 @@ export class LandingProject {
       revision,
       name,
       previewUrl: this.preview.url,
-      pages: [...pages.keys()],
+      // Titles and links are read from the pages in the next step (ROUND2-A).
+      pages: [...pages.keys()].map(page => ({ path: page, title: page })),
+      links: [],
       blocks,
       media,
       boxes,

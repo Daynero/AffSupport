@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { FolderOpen } from 'lucide-react';
 import type {
+  LandingEditState,
   LandingExportItem,
   LandingExportRequest,
   LandingMedia
@@ -28,6 +29,7 @@ export function ExportDialog({
   languages,
   media,
   exporting,
+  state,
   onReveal
 }: {
   open: boolean;
@@ -36,6 +38,8 @@ export function ExportDialog({
   languages: readonly string[];
   media: readonly LandingMedia[];
   exporting: ExportHandle;
+  /** The landing as it is now. */
+  state: LandingEditState;
   onReveal: (language: string) => void;
 }) {
   const { t, locale, languageName } = useWords();
@@ -52,6 +56,10 @@ export function ExportDialog({
   const base = name.replace(/\.zip$/iu, '');
   const made = view?.items.filter(item => item.status === 'done') ?? [];
   const finished = Boolean(view && !running && made.length);
+  // Not all of it is there, or the landing has changed since.
+  const again =
+    chosen.some(code => !made.some(item => item.language === code)) ||
+    (exporting.made !== null && exporting.made !== state);
 
   const quality = (label: string, value: Quality, set: (value: Quality) => void) => (
     <div className="landing-editor-line">
@@ -107,30 +115,39 @@ export function ExportDialog({
           <Button variant="outline" color="neutral" onClick={() => void exporting.cancel()}>
             {t('cancel')}
           </Button>
-        ) : finished ? (
-          <Button
-            leading={<FolderOpen size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
-            onClick={() => onReveal(made[0]!.language)}
-          >
-            {t('landingEditorReveal')}
-          </Button>
         ) : (
-          <Button
-            loading={starting}
-            disabled={!chosen.length}
-            onClick={() =>
-              void exporting.start({
-                languages: chosen,
-                images,
-                videos,
-                archive,
-                stripMetadata,
-                renameMedia
-              })
-            }
-          >
-            {`${t('landingEditorExport')} ${chosen.length}`}
-          </Button>
+          <>
+            {finished && (
+              <Button
+                variant={again ? 'outline' : 'solid'}
+                color={again ? 'neutral' : 'primary'}
+                leading={
+                  <FolderOpen size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                }
+                onClick={() => onReveal(made[0]!.language)}
+              >
+                {t('landingEditorReveal')}
+              </Button>
+            )}
+            {(!finished || again) && (
+              <Button
+                loading={starting}
+                disabled={!chosen.length}
+                onClick={() =>
+                  void exporting.start({
+                    languages: chosen,
+                    images,
+                    videos,
+                    archive,
+                    stripMetadata,
+                    renameMedia
+                  })
+                }
+              >
+                {`${t('landingEditorExport')} ${chosen.length}`}
+              </Button>
+            )}
+          </>
         )
       }
     >

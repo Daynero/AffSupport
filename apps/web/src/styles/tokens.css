@@ -379,7 +379,8 @@
   /* ---- Landing editor (097) -------------------------------------------------
      What was found on a landing, as data, not state: the card and its words on
      the page share a hue. The page itself is another document and is painted by
-     the local app (apps/agent/src/landing-editor/bridge.ts). */
+     the local app (apps/agent/src/landing-editor/bridge.ts) with the same hues, written
+     there by hand: change one, change the other. */
   --landing-person: var(--task-tag-purple);
   --landing-product: var(--task-tag-teal);
   --landing-price: var(--task-tag-honey);

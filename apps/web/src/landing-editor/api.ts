@@ -9,6 +9,7 @@ import {
   type LandingSaveRequest
 } from '@video-compressor/shared';
 import { request, requestBody, ticketedUrl, uploadForm } from '../api/client';
+import { agentFetchOptions } from '../connection';
 
 /** The local app's side of the landing editor (097): `/api/landing-editor/`. */
 
@@ -43,8 +44,6 @@ export async function pickLanding(kind: 'zip' | 'folder'): Promise<LandingProjec
 export const openRecent = (id: string) =>
   requestBody<LandingProjectView>(`${ROOT}/projects/open/recent`, { id });
 
-export const readProject = (id: string) => request<LandingProjectView>(project(id));
-
 export const closeProject = (id: string) => request<{ ok: true }>(project(id), 'DELETE');
 
 export const saveProject = (id: string, body: LandingSaveRequest) =>
@@ -56,13 +55,45 @@ export const uploadMedia = (id: string, mediaId: string, file: File) =>
     fileForm(file)
   );
 
-/** The browser's own download: the file as it was, or the one put in its place. */
-export async function downloadMedia(id: string, mediaId: string, file?: string): Promise<void> {
+async function mediaAddress(id: string, mediaId: string, file?: string): Promise<string> {
   const url = await ticketedUrl(
     project(id, `/media/${encodeURIComponent(mediaId)}/file`),
     file ? { file } : {}
   );
   if (!url) throw new Error('CONNECTION_FAILED');
+  return url;
+}
+
+/** A file of the local app, to be looked at; null when there is none. */
+async function readFile(url: string): Promise<Blob | null> {
+  let response: Response;
+  try {
+    response = await fetch(url, agentFetchOptions(url, window.location.origin));
+    if (response.ok) return await response.blob();
+  } catch (error) {
+    throw new Error('CONNECTION_FAILED', { cause: error });
+  }
+  if (response.status === 404) return null;
+  throw new Error('CONNECTION_FAILED');
+}
+
+/** The landing's own picture. */
+export const readPicture = async (id: string, mediaId: string) =>
+  readFile(await mediaAddress(id, mediaId));
+
+/** How a page looks, in small; null when it cannot be drawn. */
+export async function readThumbnail(id: string, page: string): Promise<Blob | null> {
+  try {
+    const url = await ticketedUrl(project(id, '/pages/thumbnail'), { page });
+    return url ? await readFile(url) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The browser's own download: the file as it was, or the one put in its place. */
+export async function downloadMedia(id: string, mediaId: string, file?: string): Promise<void> {
+  const url = await mediaAddress(id, mediaId, file);
   const link = document.createElement('a');
   link.href = url;
   link.download = '';

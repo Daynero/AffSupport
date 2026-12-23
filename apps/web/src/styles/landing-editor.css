@@ -78,10 +78,6 @@
   white-space: nowrap;
 }
 
-.landing-editor-pages {
-  width: 160px;
-}
-
 .landing-editor-languages {
   max-width: 40vw;
   overflow-x: auto;
@@ -103,15 +99,119 @@
   grid-template-columns: minmax(0, 1fr) 320px;
 }
 
+.landing-editor-work[data-pages] {
+  grid-template-columns: 200px minmax(0, 1fr) 320px;
+}
+
+/* Pages -------------------------------------------------------------------- */
+
+.landing-editor-pages {
+  overflow-y: auto;
+  padding: var(--space-2);
+  border-right: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.landing-editor-pages > ul {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.landing-editor-pages li {
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+}
+
+.landing-editor-pages li[data-current] {
+  border-color: var(--color-accent);
+}
+
+.landing-editor-pages li > .ui-button {
+  height: auto;
+  padding: var(--space-2);
+  font-weight: inherit;
+  text-align: start;
+}
+
+.landing-editor-pages .ui-button-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.landing-editor-page {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.landing-editor-thumbnail {
+  display: grid;
+  overflow: hidden;
+  aspect-ratio: 16 / 10;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  background: var(--color-bg);
+  place-items: center;
+}
+
+.landing-editor-thumbnail > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
+.landing-editor-caption > small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.landing-editor-changed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--space-2) var(--space-1);
+}
+
+.landing-editor-center {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.landing-editor-path {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.landing-editor-stages {
+  position: relative;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
 /* The landing -------------------------------------------------------------- */
 
 .landing-editor-stage {
-  position: relative;
+  position: absolute;
+  inset: 0;
   overflow: hidden;
-  min-width: 0;
-  min-height: 0;
   background: color-mix(in oklab, var(--color-bg) 92%, black);
   outline: none;
+}
+
+/* Kept in its frame, so it comes back scrolled as it was left. */
+.landing-editor-stage[data-away] {
+  visibility: hidden;
 }
 
 .landing-editor-frame {
@@ -143,6 +243,13 @@
   pointer-events: none;
 }
 
+.landing-editor-stuck {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  left: var(--space-3);
+}
+
 .landing-editor-glass,
 .landing-editor-layer {
   position: absolute;
@@ -157,6 +264,10 @@
 .landing-editor-media {
   position: absolute;
   border-radius: var(--radius-sm);
+}
+
+.landing-editor-media[data-words] {
+  border: 2px solid var(--color-warning);
 }
 
 .landing-editor-media[data-over] {
@@ -222,6 +333,52 @@
   font-size: var(--text-md);
   font-variant-numeric: tabular-nums;
   text-align: end;
+}
+
+.landing-editor-link {
+  position: absolute;
+  pointer-events: auto;
+}
+
+.landing-editor-link .landing-editor-plate {
+  width: max-content;
+}
+
+.landing-editor-address {
+  overflow: hidden;
+  padding-inline: var(--space-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Matches ------------------------------------------------------------------ */
+
+.landing-editor-matches {
+  display: grid;
+  overflow-y: auto;
+  max-height: 60vh;
+  gap: var(--space-4);
+}
+
+.landing-editor-matches ul {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: 0 0 0 var(--space-6);
+  list-style: none;
+}
+
+.landing-editor-match {
+  overflow-wrap: anywhere;
+}
+
+.landing-editor-match > del {
+  color: var(--color-text-muted);
+}
+
+.landing-editor-match > ins {
+  color: var(--color-success);
+  text-decoration: none;
 }
 
 /* Replacements ------------------------------------------------------------- */
@@ -335,6 +492,22 @@
     overflow-y: auto;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(420px, 1fr) auto;
+  }
+
+  .landing-editor-work[data-pages] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(420px, 1fr) auto;
+  }
+
+  .landing-editor-pages {
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .landing-editor-pages > ul {
+    grid-auto-columns: 180px;
+    grid-auto-flow: column;
+    overflow-x: auto;
   }
 
   .landing-editor-side {

@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { LandingExportRequest, LandingExportView } from '@video-compressor/shared';
+import type {
+  LandingEditState,
+  LandingExportRequest,
+  LandingExportView
+} from '@video-compressor/shared';
 import { cancelExport, errorCode, readExport, startExport } from './api';
 import { editorAttempt, type EditorAttempt } from './diagnostics';
 
@@ -12,10 +16,13 @@ export function useExport(
   project: string,
   flow: string,
   flush: () => Promise<boolean>,
+  current: () => LandingEditState,
   onFailure: (error: unknown) => void
 ) {
   const [view, setView] = useState<LandingExportView | null>(null);
   const [starting, setStarting] = useState(false);
+  /** What the last export was made of; an edit after it makes another one worth it. */
+  const [made, setMade] = useState<LandingEditState | null>(null);
   const attempt = useRef<EditorAttempt | null>(null);
   const failed = useRef(onFailure);
   failed.current = onFailure;
@@ -24,10 +31,10 @@ export function useExport(
     setView(next);
     if (next.running || !attempt.current) return;
     const broken = next.items.find(item => item.status === 'failed');
-    const made = next.items.filter(item => item.status === 'done').length;
+    const files = next.items.filter(item => item.status === 'done').length;
     if (broken) attempt.current.failed(broken.error ?? 'LANDING_EXPORT_FAILED');
     else if (next.items.some(item => item.status === 'canceled')) attempt.current.canceled();
-    else attempt.current.done(made);
+    else attempt.current.done(files);
     attempt.current = null;
   }, []);
 
@@ -82,7 +89,9 @@ export function useExport(
       try {
         // What is on the disk is what is exported.
         if (!(await flush())) throw new Error('LANDING_STATE_INVALID');
+        const state = current();
         const next = await startExport(project, request);
+        setMade(state);
         attempt.current = mine;
         take(next);
       } catch (error) {
@@ -92,7 +101,7 @@ export function useExport(
         setStarting(false);
       }
     },
-    [flow, flush, project, take]
+    [current, flow, flush, project, take]
   );
 
   const cancel = useCallback(async () => {
@@ -114,6 +123,6 @@ export function useExport(
           ) / items.length
         )
       : null;
-  return { view, starting, running, progress, start, cancel, clear: () => setView(null) };
+  return { view, made, starting, running, progress, start, cancel, clear: () => setView(null) };
 }
 export type ExportHandle = ReturnType<typeof useExport>;

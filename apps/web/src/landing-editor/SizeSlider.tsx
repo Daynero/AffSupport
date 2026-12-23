@@ -13,6 +13,8 @@ import { useI18n } from '../i18n';
 const DOUBLE_MS = 600;
 /** A run of arrow presses is one step until the keys rest. */
 const REST_MS = 800;
+/** Page Up and Page Down. */
+const PAGE_STEP = 25;
 
 /** 10–100–300 %, a hundred in the middle (097). */
 export function SizeSlider({
@@ -34,7 +36,8 @@ export function SizeSlider({
 }) {
   const { t } = useI18n();
   const [position, setPosition] = useState<number | null>(null);
-  const run = useRef({ id: 0, at: 0 });
+  // Unique, not counted: the buttons are drawn anew all the time, and a count would start again.
+  const run = useRef({ id: '', at: -Infinity });
   const rest = useRef(0);
   const settle = useRef(onSettle);
   settle.current = onSettle;
@@ -52,9 +55,9 @@ export function SizeSlider({
 
   const write = (next: number, within: number) => {
     const now = performance.now();
-    if (now - run.current.at > within) run.current.id += 1;
+    if (now - run.current.at > within) run.current.id = crypto.randomUUID();
     run.current.at = now;
-    onCommit(next, String(run.current.id));
+    onCommit(next, run.current.id);
   };
   const byKey = (next: number) => {
     window.clearTimeout(rest.current);
@@ -99,11 +102,15 @@ export function SizeSlider({
               ? stepScale(scale, 1)
               : event.key === 'ArrowLeft' || event.key === 'ArrowDown'
                 ? stepScale(scale, -1)
-                : event.key === 'Home'
-                  ? LANDING_SCALE_MIN
-                  : event.key === 'End'
-                    ? LANDING_SCALE_MAX
-                    : null;
+                : event.key === 'PageUp'
+                  ? stepScale(scale, 1, PAGE_STEP)
+                  : event.key === 'PageDown'
+                    ? stepScale(scale, -1, PAGE_STEP)
+                    : event.key === 'Home'
+                      ? LANDING_SCALE_MIN
+                      : event.key === 'End'
+                        ? LANDING_SCALE_MAX
+                        : null;
           if (next === null || disabled) return;
           event.preventDefault();
           event.stopPropagation();

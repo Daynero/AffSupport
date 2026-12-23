@@ -6,6 +6,7 @@ import {
   Monitor,
   Plus,
   Redo2,
+  RotateCcw,
   Smartphone,
   SquareDashed,
   Tablet,
@@ -23,7 +24,6 @@ import {
   DropdownMenu,
   IconButton,
   SegmentedControl,
-  Select,
   Spinner,
   type MenuEntry
 } from '../components/ui/index';
@@ -39,12 +39,14 @@ export function TopBar({
   ai,
   language,
   onLanguage,
-  page,
-  onPage,
   device,
   onDevice,
   outline,
   onOutline,
+  canUndo,
+  onUndo,
+  onRedo,
+  onResetAll,
   exporting,
   onExport,
   onLeave
@@ -53,12 +55,16 @@ export function TopBar({
   ai: LandingAi;
   language: string;
   onLanguage: (language: string) => void;
-  page: string;
-  onPage: (page: string) => void;
   device: Device;
   onDevice: (device: Device) => void;
   outline: boolean;
   onOutline: () => void;
+  /** There is a step to take back, or work to stop. */
+  canUndo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  /** null when nothing was changed. */
+  onResetAll: (() => void) | null;
   /** Per cent of the export under way; null when there is none. */
   exporting: number | null;
   onExport: () => void;
@@ -103,7 +109,9 @@ export function TopBar({
     )
       .map(to => ({ to, name: languageName(to) }))
       .sort((a, b) => a.name.localeCompare(b.name));
+    const pages = view.pages.length;
     return [
+      ...(pages > 1 ? [{ heading: t('landingEditorAllPages', { count: pages }) }] : []),
       ...first,
       ...targets.flatMap(({ to, name }): MenuEntry[] => {
         if (!analyzed) return [{ id: to, label: name, disabled: true, onSelect: () => {} }];
@@ -125,16 +133,6 @@ export function TopBar({
       <strong className="landing-editor-name" title={view.name}>
         {view.name}
       </strong>
-      {view.pages.length > 1 && (
-        <Select
-          size="sm"
-          className="landing-editor-pages"
-          aria-label={t('landingEditorPage')}
-          value={page}
-          options={view.pages.map(path => ({ value: path, label: path }))}
-          onChange={onPage}
-        />
-      )}
       <SegmentedControl
         size="sm"
         className="landing-editor-languages"
@@ -214,11 +212,18 @@ export function TopBar({
           }
         ]}
       />
-      <IconButton label={t('landingEditorUndo')} disabled={!project.canUndo} onClick={project.undo}>
+      <IconButton label={t('landingEditorUndo')} disabled={!canUndo} onClick={onUndo}>
         <Undo2 {...ICON} />
       </IconButton>
-      <IconButton label={t('landingEditorRedo')} disabled={!project.canRedo} onClick={project.redo}>
+      <IconButton label={t('landingEditorRedo')} disabled={!project.canRedo} onClick={onRedo}>
         <Redo2 {...ICON} />
+      </IconButton>
+      <IconButton
+        label={t('landingEditorResetAll')}
+        disabled={!onResetAll}
+        onClick={() => onResetAll?.()}
+      >
+        <RotateCcw {...ICON} />
       </IconButton>
       <Button size="sm" leading={<Download {...ICON} />} onClick={onExport}>
         {exporting === null

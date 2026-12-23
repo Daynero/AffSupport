@@ -37,6 +37,7 @@ export function MediaTools({
   selected,
   sizable,
   busy,
+  drawnWords,
   over,
   videoUrl,
   actions,
@@ -54,6 +55,8 @@ export function MediaTools({
   /** Its original size is known, so it can be changed. */
   sizable: boolean;
   busy: boolean;
+  /** Text is drawn on the picture itself: no translation reaches it. */
+  drawnWords: boolean;
   /** A file is held over it. */
   over: boolean;
   videoUrl: string | null;
@@ -66,10 +69,11 @@ export function MediaTools({
   const roomy = isRoomy(place);
   const video = media.kind === 'video' || (media.kind === 'embed' && Boolean(change?.file));
 
-  const frame = (
+  const frame = (over || drawnWords) && (
     <span
       className="landing-editor-media"
       data-over={over || undefined}
+      data-words={drawnWords || undefined}
       style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }}
     />
   );
@@ -86,7 +90,7 @@ export function MediaTools({
       </span>
     ) : null;
 
-  if (!roomy && !selected && !held && !busy) return over ? frame : null;
+  if (!roomy && !selected && !held && !busy) return frame || null;
 
   const words = roomy && place.width >= WORDS_WIDTH;
   const beside = {
@@ -128,7 +132,7 @@ export function MediaTools({
 
   return (
     <>
-      {over && frame}
+      {frame}
       <div
         className="landing-editor-tools"
         role="group"
@@ -160,6 +164,11 @@ export function MediaTools({
               media.kind === 'embed' && !change?.file ? 'landingEditorPlayer' : 'landingEditorVideo'
             )}
             {duration !== null && ` · ${clock(duration)}`}
+          </Badge>
+        )}
+        {drawnWords && (
+          <Badge size="sm" color="warning" variant="solid">
+            {t('landingEditorDrawnWords')}
           </Badge>
         )}
         <div className="landing-editor-plate">

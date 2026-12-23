@@ -11,7 +11,7 @@ import {
   type LandingMediaFile,
   type LandingProjectView
 } from '@video-compressor/shared';
-import { saveProject } from './api';
+import { openRecent, saveProject } from './api';
 import { LandingSaver, type SaveStatus } from './saver';
 
 export interface ProjectHandle {
@@ -33,12 +33,19 @@ export interface ProjectHandle {
   addFile: (file: LandingMediaFile) => void;
   /** Everything is on the disk once this is true. */
   flush: () => Promise<boolean>;
+  /** Something is not on the disk yet. */
+  dirty: () => boolean;
 }
+
+/** The last editor of each landing: a late answer for an older one has nowhere to go. */
+const editors = new Map<string, LandingSaver>();
 
 /** An opened landing: its edits, Undo, and the saving of both (097). */
 export function useProject(
   view: LandingProjectView,
-  onSaveFailed: (code: string) => void
+  onSaveFailed: (code: string) => void,
+  /** The local app had closed the project and opened it anew, maybe at another address. */
+  onReopened: (previewUrl: string) => void
 ): ProjectHandle {
   const [history, setHistory] = useState<LandingHistory>(() => startHistory(view.state));
   const [boxes, setBoxes] = useState(view.boxes);
@@ -47,29 +54,26 @@ export function useProject(
   const latest = useRef(history);
   const latestBoxes = useRef(view.boxes);
   const saver = useRef<LandingSaver | null>(null);
-  const failed = useRef(onSaveFailed);
-  failed.current = onSaveFailed;
+  const tell = useRef({ onSaveFailed, onReopened });
+  tell.current = { onSaveFailed, onReopened };
 
   useEffect(() => {
-    const made = new LandingSaver(
-      view.revision,
-      body => saveProject(view.id, body),
-      (next, code) => {
+    const made: LandingSaver = new LandingSaver(view.revision, {
+      send: body => saveProject(view.id, body),
+      read: async () => {
+        const there = await openRecent(view.id);
+        tell.current.onReopened(there.previewUrl);
+        return there;
+      },
+      alone: () => editors.get(view.id) === made,
+      status: (next, code) => {
         setStatus(next);
-        if (code) failed.current(code);
+        if (code) tell.current.onSaveFailed(code);
       }
-    );
+    });
     saver.current = made;
-    const warn = (event: BeforeUnloadEvent) => {
-      if (!made.dirty) return;
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => {
-      window.removeEventListener('beforeunload', warn);
-      made.close();
-    };
+    editors.set(view.id, made);
+    return () => made.close();
   }, [view.id, view.revision]);
 
   const put = useCallback((next: LandingHistory) => {
@@ -94,7 +98,8 @@ export function useProject(
         saver.current?.change({ state: latest.current.present, boxes: latestBoxes.current });
       },
       addFile: (file: LandingMediaFile) => setFiles(all => ({ ...all, [file.file]: file })),
-      flush: () => saver.current?.flush() ?? Promise.resolve(true)
+      flush: () => saver.current?.flush() ?? Promise.resolve(true),
+      dirty: () => saver.current?.dirty ?? false
     }),
     [put]
   );

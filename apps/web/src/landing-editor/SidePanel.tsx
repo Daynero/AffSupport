@@ -1,16 +1,18 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { ArrowDown, Eye, EyeOff } from 'lucide-react';
 import {
   countEntities,
   countOwn,
-  replaceEntity,
-  replaceOwn,
+  findMatches,
+  replaceEverywhere,
   type LandingEntityKey,
-  type LandingHighlight
+  type LandingHighlight,
+  type LandingReplace
 } from '@video-compressor/shared';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { Button, Card, IconButton, Input } from '../components/ui/index';
 import { isAnalyzed, useWords } from './language';
+import { hasDrawnWords } from './pictures';
 import { analyzePrice, namePrice, type LandingAi, type NameKey } from './useLandingAi';
 import type { ProjectHandle } from './useProject';
 
@@ -22,6 +24,7 @@ function PanelCard({
   count,
   shown,
   onShow,
+  onNext,
   children
 }: {
   tone: LandingHighlight;
@@ -29,6 +32,8 @@ function PanelCard({
   count: number | null;
   shown: boolean;
   onShow: () => void;
+  /** Brings the next of them into view, on whichever page it is. */
+  onNext: () => void;
   children: ReactNode;
 }) {
   const { t } = useWords();
@@ -43,6 +48,16 @@ function PanelCard({
       aside={
         <>
           {count !== null && <span className="landing-editor-count">{count}</span>}
+          {Boolean(count) && (
+            <IconButton
+              size="sm"
+              label={`${t('landingEditorNextMatch')}: ${title}`}
+              title={t('landingEditorNextMatch')}
+              onClick={onNext}
+            >
+              <ArrowDown {...EYE} />
+            </IconButton>
+          )}
           <IconButton
             size="sm"
             label={`${t('landingEditorHighlight')}: ${title}`}
@@ -119,7 +134,9 @@ export function SidePanel({
   shown,
   onShow,
   query,
-  onQuery
+  onQuery,
+  onPlace,
+  onReplaceAll
 }: {
   project: ProjectHandle;
   ai: LandingAi;
@@ -129,6 +146,10 @@ export function SidePanel({
   /** What is looked for by hand. */
   query: string;
   onQuery: (query: string) => void;
+  /** A block or a picture to bring into view. */
+  onPlace: (id: string, page: string) => void;
+  /** Shows every place of the change first, when there are several. */
+  onReplaceAll: (change: LandingReplace, apply: (leaveOut: ReadonlySet<string>) => void) => void;
 }) {
   const { t, price } = useWords();
   const { state, change, view } = project;
@@ -139,6 +160,34 @@ export function SidePanel({
     () => (query.trim() ? countOwn(state, blocks, language, query) : null),
     [state, blocks, language, query]
   );
+  const last = useRef(new Map<string, string>());
+  /** The place after the one shown last, round and round. */
+  const step = (of: string, places: readonly { id: string; page: string }[]) => {
+    const at = places.findIndex(({ id }) => id === last.current.get(of));
+    const place = places[(at + 1) % places.length];
+    if (!place) return;
+    last.current.set(of, place.id);
+    onPlace(place.id, place.page);
+  };
+  const nextMatch = (of: LandingHighlight, changes: readonly LandingReplace[]) => {
+    const ids = new Set(changes.flatMap(one => findMatches(state, view, one).map(({ id }) => id)));
+    // Words of an attribute stand nowhere on the page.
+    step(
+      of,
+      blocks.filter(block => !block.attribute && ids.has(block.id))
+    );
+  };
+  const asItIs = (key: LandingEntityKey): LandingReplace[] => {
+    const { value } = state.entities[key];
+    return value ? [{ kind: 'entity', language, key, value }] : [];
+  };
+  const replacePrice = (key: 'price' | 'oldPrice', value: string, clear: () => void) => {
+    const wanted: LandingReplace = { kind: 'entity', language, key, value };
+    onReplaceAll(wanted, leaveOut => {
+      change(before => replaceEverywhere(before, view, wanted, leaveOut));
+      clear();
+    });
+  };
   const { run } = ai;
   const isFound = (key: LandingEntityKey) => Boolean(state.entities[key].value);
   const current = (key: LandingEntityKey) => {
@@ -160,6 +209,7 @@ export function SidePanel({
         count={counts[key]}
         shown={shown.has(key)}
         onShow={() => onShow(key)}
+        onNext={() => nextMatch(key, asItIs(key))}
       >
         {current(key)}
         {isFound(key) && (
@@ -174,7 +224,11 @@ export function SidePanel({
                 : undefined
             }
             onChange={value => setNames(all => ({ ...all, [key]: value }))}
-            onReplace={(value, clear) => ai.rename(key, value, short > 0, clear)}
+            onReplace={(value, clear) =>
+              onReplaceAll({ kind: 'entity', language, key, value }, leaveOut =>
+                ai.rename(key, value, short > 0, clear, leaveOut)
+              )
+            }
           />
         )}
       </PanelCard>
@@ -183,6 +237,17 @@ export function SidePanel({
 
   const analysis = isAnalyzed(state) ? null : analyzePrice(blocks);
   const analysisShort = ai.missing(analysis);
+  const drawn = useMemo(
+    () => view.media.filter(item => hasDrawnWords(state, item.id)),
+    [view.media, state]
+  );
+  const pages = view.pages.length;
+  const allPages = pages > 1 && (
+    <small className="landing-editor-note">{t('landingEditorAllPages', { count: pages })}</small>
+  );
+  const looking = run?.action === 'pictures';
+  const look = ai.picturesPrice;
+  const lookShort = ai.missing(look);
 
   return (
     <aside className="landing-editor-side" aria-label={t('landingEditorReplacements')}>
@@ -196,15 +261,13 @@ export function SidePanel({
             count={counts.price + counts.oldPrice}
             shown={shown.has('price')}
             onShow={() => onShow('price')}
+            onNext={() => nextMatch('price', [...asItIs('price'), ...asItIs('oldPrice')])}
           >
             {current('price')}
             {isFound('price') && (
               <ReplaceRow
                 label={t('landingEditorNewPrice')}
-                onReplace={(value, clear) => {
-                  change(before => replaceEntity(before, 'price', value));
-                  clear();
-                }}
+                onReplace={(value, clear) => replacePrice('price', value, clear)}
               />
             )}
             {isFound('oldPrice') && (
@@ -214,10 +277,7 @@ export function SidePanel({
                 </p>
                 <ReplaceRow
                   label={t('landingEditorOldPrice')}
-                  onReplace={(value, clear) => {
-                    change(before => replaceEntity(before, 'oldPrice', value));
-                    clear();
-                  }}
+                  onReplace={(value, clear) => replacePrice('oldPrice', value, clear)}
                 />
               </>
             )}
@@ -234,6 +294,7 @@ export function SidePanel({
             >
               {`${t('landingEditorAnalyze')} · ${price(analysis)}`}
             </Button>
+            {allPages}
             {analysisShort > 0 && (
               <small className="landing-editor-note">
                 {t('studioShort', { count: analysisShort })}
@@ -242,12 +303,56 @@ export function SidePanel({
           </Card>
         )
       )}
+      {(look !== null || looking || drawn.length > 0) && (
+        <Card
+          as="section"
+          role="panel"
+          className="landing-editor-card"
+          {...(drawn.length
+            ? {
+                title: t('landingEditorDrawnWordsTitle'),
+                aside: (
+                  <>
+                    <span className="landing-editor-count">{drawn.length}</span>
+                    <IconButton
+                      size="sm"
+                      label={t('landingEditorNextPicture')}
+                      onClick={() => step('pictures', drawn)}
+                    >
+                      <ArrowDown {...EYE} />
+                    </IconButton>
+                  </>
+                )
+              }
+            : {})}
+        >
+          {(look !== null || looking) && (
+            <Button
+              block
+              variant="outline"
+              color="neutral"
+              loading={looking}
+              disabled={run !== null || lookShort > 0}
+              onClick={ai.lookAtPictures}
+            >
+              {`${t('landingEditorFindDrawnWords')} · ${
+                looking ? `${run.done}/${run.total}` : price(look ?? 0)
+              }`}
+            </Button>
+          )}
+          {(look !== null || looking) && allPages}
+          {lookShort > 0 && (
+            <small className="landing-editor-note">{t('studioShort', { count: lookShort })}</small>
+          )}
+        </Card>
+      )}
       <PanelCard
         tone="own"
         title={t('landingEditorOwn')}
         count={found}
         shown={shown.has('own')}
         onShow={() => onShow('own')}
+        onNext={() => nextMatch('own', [{ kind: 'own', language, query, by: query }])}
       >
         <Input
           type="search"
@@ -261,9 +366,12 @@ export function SidePanel({
           label={t('landingEditorReplaceWith')}
           disabled={!found}
           onReplace={(value, clear) => {
-            change(before => replaceOwn(before, blocks, language, query, value));
-            clear();
-            onQuery('');
+            const wanted: LandingReplace = { kind: 'own', language, query, by: value };
+            onReplaceAll(wanted, leaveOut => {
+              change(before => replaceEverywhere(before, view, wanted, leaveOut));
+              clear();
+              onQuery('');
+            });
           }}
         />
       </PanelCard>

@@ -1,11 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { LandingMedia } from '@video-compressor/shared';
-import { FileTrigger, type FileTriggerHandle } from '../components/ui/index';
+import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import {
+  linkHref,
+  type LandingLink,
+  type LandingMedia,
+  type LandingSite
+} from '@video-compressor/shared';
+import { Alert, Button, FileTrigger, type FileTriggerHandle } from '../components/ui/index';
 import { useI18n } from '../i18n';
 import { sourceUrl, mediaUrl, type FrameContent, type FrameMode } from './frame';
 import { acceptedTypes, fits, mediaAt, screenRects, type ScreenRect } from './media';
 import { MediaTools, type MediaActions } from './MediaTools';
-import { usePreview } from './usePreview';
+import { hasDrawnWords } from './pictures';
+import { linkTarget } from './links';
+import { LinkTools, useLinger, type ShownLink } from './LinkTools';
+import { usePreview, type StageControl } from './usePreview';
 
 export type Device = 'desktop' | 'tablet' | 'phone';
 export const DEVICE_WIDTH: Record<Device, number> = { phone: 390, tablet: 834, desktop: 1440 };
@@ -36,19 +44,31 @@ const carriesFiles = (data: DataTransfer | null) => Boolean(data?.types.includes
  * mouse, a dragged file too, so while one may be coming a sheet of glass lies over it.
  */
 export function Preview({
-  content,
+  active,
+  content: latest,
+  site,
   media,
   page,
   device,
   mode,
   busyMedia,
+  target,
+  control,
+  onTarget,
   onEdit,
+  onEditing,
   onReady,
+  onReopen,
   onReplace,
   onDropRefused,
+  onOpenLink,
+  onAddress,
   actions,
   children
 }: {
+  /** The page on the stage; another one waits unseen, scrolled as it was left. */
+  active: boolean;
+  site: LandingSite;
   content: FrameContent;
   /** Pictures and videos of this page. */
   media: readonly LandingMedia[];
@@ -57,16 +77,31 @@ export function Preview({
   mode: FrameMode;
   /** Pictures whose new file is on its way. */
   busyMedia: ReadonlySet<string>;
-  onEdit: (blockId: string, text: string) => void;
+  /** A picture to bring into view. */
+  target: string | null;
+  control: React.Ref<StageControl>;
+  /** It is in view. */
+  onTarget: () => void;
+  onEdit: (blockId: string, text: string, language: string, group: string) => void;
+  onEditing: (editing: boolean) => void;
   onReady: () => void;
+  /** The page has not opened, and is asked for again. */
+  onReopen: () => void;
   onReplace: (media: LandingMedia, file: File) => void;
   /** A picture for a video, or the other way round. */
   onDropRefused: () => void;
+  onOpenLink: (link: LandingLink) => void;
+  /** null puts back the address the link came with. */
+  onAddress: (link: LandingLink, href: string | null) => void;
   actions: Omit<MediaActions, 'live' | 'pick'>;
   /** The unseen frame that measures. */
   children?: React.ReactNode;
 }) {
   const { t } = useI18n();
+  // A page out of sight takes in what changed when it comes back.
+  const seen = useRef(latest);
+  if (active) seen.current = latest;
+  const content = seen.current;
   const stage = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const size = useSize(stage);
@@ -82,20 +117,36 @@ export function Preview({
     if (picking) picker.current?.open();
   }, [picking]);
 
+  const links = useMemo(
+    () => new Map(site.links.filter(link => link.page === page).map(link => [link.id, link])),
+    [site.links, page]
+  );
   const preview = usePreview({
     content,
     page,
     mode,
     onEdit,
+    onEditing,
     onSelect: setSelected,
+    onGo: id => {
+      const link = active ? links.get(id) : undefined;
+      if (link) onOpenLink(link);
+    },
     returnFocus: () => stage.current?.focus({ preventScroll: true })
   });
-  const { ready, send } = preview;
-  const told = useRef(onReady);
-  told.current = onReady;
+  const { ready, send, editing, finish, redraw } = preview;
+  useImperativeHandle(control, () => ({ editing, finish }), [editing, finish]);
+  const told = useRef({ onReady, onTarget });
+  told.current = { onReady, onTarget };
   useEffect(() => {
-    if (ready) told.current();
-  }, [ready]);
+    if (ready && active) told.current.onReady();
+  }, [ready, active]);
+  useEffect(() => {
+    if (!ready || !active || !target) return;
+    send({ type: 'scrollTo', id: target });
+    setSelected(target);
+    told.current.onTarget();
+  }, [ready, active, target, send]);
 
   const natural = DEVICE_WIDTH[device];
   const scale = size.width ? Math.min(1, size.width / natural) : 1;
@@ -105,13 +156,23 @@ export function Preview({
   const rects = useMemo(() => screenRects(preview.rects, scale, box), [preview.rects, scale, box]);
 
   const put = (item: LandingMedia, file: File | undefined) => {
-    if (!file) return;
+    if (!file || busyMedia.has(item.id)) return;
     if (fits(item, file)) onReplace(item, file);
     else onDropRefused();
   };
-  const target = useRef({ rects, media, put });
-  target.current = { rects, media, put };
+  const [linkHeld, setLinkHeld] = useState(false);
+  const linkRect = useLinger(active ? preview.link : null, linkHeld);
+  const link = linkRect && links.get(linkRect.id);
+  const shownLink = (one: LandingLink): ShownLink => {
+    const { to, broken } = linkTarget(content.state, site.pages, one);
+    const title = to === null ? undefined : site.pages.find(({ path }) => path === to)?.title;
+    return { link: one, href: linkHref(content.state, one), title: title ?? to, broken };
+  };
+
+  const drag = useRef({ rects, media, busyMedia, put });
+  drag.current = { rects, media, busyMedia, put };
   useEffect(() => {
+    if (!active) return;
     let timer = 0;
     const end = () => {
       window.clearTimeout(timer);
@@ -121,8 +182,9 @@ export function Preview({
     const under = (event: DragEvent) => {
       const at = layer.current?.getBoundingClientRect();
       if (!at) return null;
-      const { rects: places, media: items } = target.current;
-      return mediaAt(places, items, event.clientX - at.left, event.clientY - at.top);
+      const { rects: places, media: items, busyMedia: busy } = drag.current;
+      const found = mediaAt(places, items, event.clientX - at.left, event.clientY - at.top);
+      return found && !busy.has(found.id) ? found : null;
     };
     const dragOver = (event: DragEvent) => {
       if (!carriesFiles(event.dataTransfer)) return;
@@ -141,7 +203,7 @@ export function Preview({
       const found = under(event);
       const file = event.dataTransfer?.files[0];
       end();
-      if (found) target.current.put(found, file);
+      if (found) drag.current.put(found, file);
     };
     const look = () => setAway(!document.hasFocus());
     window.addEventListener('dragenter', dragOver);
@@ -157,7 +219,7 @@ export function Preview({
       window.removeEventListener('blur', look);
       window.removeEventListener('focus', look);
     };
-  }, []);
+  }, [active]);
 
   const { state, files, previewUrl, boxes } = content;
   const videoUrl = (item: LandingMedia) => {
@@ -167,7 +229,13 @@ export function Preview({
   };
 
   return (
-    <div className="landing-editor-stage" ref={stage} tabIndex={-1}>
+    <div
+      className="landing-editor-stage"
+      ref={stage}
+      tabIndex={-1}
+      data-away={!active || undefined}
+      aria-hidden={!active || undefined}
+    >
       <div className="landing-editor-frame" data-device={device} style={{ width }}>
         <iframe
           ref={preview.frame}
@@ -190,7 +258,8 @@ export function Preview({
           />
         )}
         <div className="landing-editor-layer" ref={layer}>
-          {mode.outline &&
+          {active &&
+            mode.outline &&
             media.map(item => {
               const held = sizing?.id === item.id ? sizing.rect : null;
               const rect = rects.get(item.id) ?? held;
@@ -202,12 +271,16 @@ export function Preview({
                   change={state.media[item.id]}
                   rect={rect}
                   held={held}
-                  onSizing={on => setSizing(on ? { id: item.id, rect } : null)}
+                  onSizing={on => {
+                    setSizing(on ? { id: item.id, rect } : null);
+                    if (!on) redraw();
+                  }}
                   stage={box}
                   hidden={preview.moving.has(item.id)}
                   selected={selected === item.id}
                   sizable={Boolean(boxes[item.id]?.some(({ w, h }) => w > 0 && h > 0))}
                   busy={busyMedia.has(item.id)}
+                  drawnWords={hasDrawnWords(state, item.id)}
                   over={over === item.id}
                   videoUrl={videoUrl(item)}
                   actions={{
@@ -219,8 +292,37 @@ export function Preview({
                 />
               );
             })}
+          {link && linkRect.visible && !held && !preview.moving.size && (
+            <LinkTools
+              key={link.id}
+              shown={shownLink(link)}
+              rect={{
+                left: linkRect.x * scale,
+                top: linkRect.y * scale,
+                width: linkRect.w * scale,
+                height: linkRect.h * scale
+              }}
+              stage={box}
+              onHeld={setLinkHeld}
+              onOpen={() => onOpenLink(link)}
+              onAddress={href => onAddress(link, href)}
+            />
+          )}
         </div>
       </div>
+      {preview.stuck && (
+        <Alert
+          color="warning"
+          live="alert"
+          className="landing-editor-stuck"
+          title={t('landingEditorNoPage')}
+          action={
+            <Button size="sm" onClick={onReopen}>
+              {t('landingEditorRefresh')}
+            </Button>
+          }
+        />
+      )}
       <FileTrigger
         ref={picker}
         label={t('landingEditorReplace')}

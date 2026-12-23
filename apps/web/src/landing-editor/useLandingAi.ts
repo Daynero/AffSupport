@@ -1,31 +1,39 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AI_CREDIT_REFUSALS,
   applyAnalysis,
+  applyPictures,
   applyTranslation,
   isLandingLanguage,
   landingAnalyzeAsk,
   landingAskPrice,
   landingFormsAsk,
+  landingPicturesPrice,
   landingTranslateAsks,
-  replaceEntity,
+  LANDING_PICTURES_PER_ASK,
+  replaceEverywhere,
+  sourceLanguage,
   type LandingAsk,
   type LandingBlock,
   type LandingEditState,
   type LandingForms,
+  type LandingPicturesAsk,
   type LandingTextAnswers
 } from '@video-compressor/shared';
 import { refreshCredits, useCredits } from '../credits/store';
 import { useI18n } from '../i18n';
-import { askPaid, paidFailure, type PaidAnswer } from '../studio/ai/paidStep';
+import { askPaid, paidFailure, paidJobKey, type PaidAnswer } from '../studio/ai/paidStep';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../team/errors';
+import { readPicture } from './api';
 import { editorAttempt } from './diagnostics';
+import { failureKey } from './messages';
+import { pictureJpeg, picturesLeft } from './pictures';
 import type { ProjectHandle } from './useProject';
 
 export type NameKey = 'person' | 'product';
 
 export interface AiRun {
-  action: 'analyze' | 'translate' | 'forms';
+  action: LandingAsk['action'];
   /** The language being made, or the name being replaced. */
   subject: string | null;
   done: number;
@@ -47,13 +55,41 @@ function readAnswer<Action extends LandingAsk['action']>(
       ? answer.analysis
       : action === 'translate'
         ? answer.translation
-        : answer.forms;
+        : action === 'pictures'
+          ? answer.pictures
+          : answer.forms;
   const whole =
     isObject(body) &&
     (action !== 'analyze' || isLandingLanguage(body.language)) &&
     (action !== 'translate' || (isObject(body.blocks) && isObject(body.forms)));
   if (!whole) throw new Error('INVALID_RESPONSE');
   return answer as unknown as LandingTextAnswers[Action];
+}
+
+/** A fresh key for a question whose old one the server has spent; it outlives a reload. */
+const FRESH = 'soty.landing-text.key.';
+const fresh = new Map<string, string>();
+function freshKey(job: string): string | undefined {
+  try {
+    return sessionStorage.getItem(FRESH + job) ?? fresh.get(job);
+  } catch {
+    return fresh.get(job);
+  }
+}
+function renewKey(job: string): void {
+  const key = crypto.randomUUID();
+  fresh.set(job, key);
+  try {
+    sessionStorage.setItem(FRESH + job, key);
+  } catch {
+    /* Kept for this visit alone. */
+  }
+}
+
+/** One press. `from`: the landing as it was then. */
+interface Work {
+  stopped: boolean;
+  from: LandingEditState;
 }
 
 /** The price of everything still to be asked; null when there is nothing to ask. */
@@ -88,10 +124,10 @@ export function useLandingAi(
   const { t } = useI18n();
   const { status } = useCredits();
   const [run, setRun] = useState<AiRun | null>(null);
-  const busy = useRef(false);
+  const work = useRef<Work | null>(null);
   const live = useRef(true);
-  /** A fresh key for a question whose old key the server has spent. */
-  const salts = useRef(new Map<string, string>());
+  /** Pictures that no browser can draw. */
+  const [unread, setUnread] = useState<ReadonlySet<string>>(() => new Set());
   const tell = useRef({ t, onLanguage, onFailure });
   tell.current = { t, onLanguage, onFailure };
   const { current, change, view } = project;
@@ -105,22 +141,24 @@ export function useLandingAi(
   }, []);
 
   const ask = useCallback(
-    async <Action extends LandingAsk['action']>(question: LandingAsk & { action: Action }) => {
+    async <Action extends LandingAsk['action']>(
+      question: LandingAsk & { action: Action },
+      mine: Work
+    ) => {
       const price = landingAskPrice(question);
       if (price === null) throw new Error('INVALID_INPUT');
-      const key = JSON.stringify(question);
+      const job = { fn: 'landing-text', price, body: { ...question }, about: 'landing-editor' };
+      const name = await paidJobKey(job);
       try {
-        const answer = await askPaid(
-          { fn: 'landing-text', price, body: { ...question }, about: 'landing-editor' },
-          salts.current.get(key)
-        );
+        const answer = await askPaid(job, freshKey(name));
         return readAnswer(question.action, answer);
       } catch (caught) {
         const details = (caught as { details?: Record<string, unknown> } | null)?.details;
-        const { copy, freshKey } = paidFailure(teamErrorCodeOf(caught), details);
-        if (freshKey) salts.current.set(key, crypto.randomUUID());
+        const { copy, freshKey: spent } = paidFailure(teamErrorCodeOf(caught), details);
+        if (spent) renewKey(name);
         const say = tell.current;
-        if (live.current) say.onFailure(copy ? say.t(copy) : teamErrorMessageFor(caught, say.t));
+        if (live.current && !mine.stopped)
+          say.onFailure(copy ? say.t(copy) : teamErrorMessageFor(caught, say.t));
         throw caught;
       } finally {
         void refreshCredits();
@@ -130,27 +168,48 @@ export function useLandingAi(
   );
 
   /** Closed before anything is awaited: a second press does nothing. */
-  const start = useCallback((first: AiRun, work: () => Promise<void>) => {
-    if (busy.current) return;
-    busy.current = true;
-    setRun(first);
-    void work().finally(() => {
-      busy.current = false;
-      if (live.current) setRun(null);
-    });
+  const start = useCallback(
+    (first: AiRun, job: (mine: Work) => Promise<void>) => {
+      if (work.current) return;
+      const mine: Work = { stopped: false, from: current() };
+      work.current = mine;
+      setRun(first);
+      void job(mine).finally(() => {
+        if (work.current !== mine) return;
+        work.current = null;
+        if (live.current) setRun(null);
+      });
+    },
+    [current]
+  );
+
+  /**
+   * Nothing more is asked, and the answer on its way is not laid down: the same question is
+   * answered again for free. Gives the landing as it was when the work began.
+   */
+  const stop = useCallback((): LandingEditState | null => {
+    const mine = work.current;
+    if (!mine) return null;
+    mine.stopped = true;
+    work.current = null;
+    setRun(null);
+    return mine.from;
   }, []);
+  const working = useCallback(() => work.current !== null, []);
 
   const analyze = useCallback(() => {
     const question = landingAnalyzeAsk(blocks);
     if (!question) return;
-    start({ action: 'analyze', subject: null, done: 0, total: 1 }, async () => {
+    start({ action: 'analyze', subject: null, done: 0, total: 1 }, async mine => {
       const attempt = editorAttempt('analyze', flow);
       try {
-        const { analysis } = await ask(question);
+        const { analysis } = await ask(question, mine);
+        if (mine.stopped) return attempt.canceled();
         change(state => applyAnalysis(state, blocks, analysis));
         attempt.done();
       } catch (caught) {
-        attempt.failed(caught);
+        if (mine.stopped) attempt.canceled();
+        else attempt.failed(caught);
       }
     });
   }, [ask, blocks, change, flow, start]);
@@ -160,7 +219,7 @@ export function useLandingAi(
       const asks = landingTranslateAsks(current(), blocks, to);
       if (!asks.length) return;
       const total = asks.length;
-      start({ action: 'translate', subject: to, done: 0, total }, async () => {
+      start({ action: 'translate', subject: to, done: 0, total }, async mine => {
         const attempt = editorAttempt('translate', flow);
         // All the parts of one press are one step of Undo.
         const group = `translate:${crypto.randomUUID()}`;
@@ -168,8 +227,11 @@ export function useLandingAi(
         let refused = 0;
         let failure: unknown = null;
         for (const [index, question] of asks.entries()) {
+          // Nobody is there to see the rest, and it is not paid for.
+          if (mine.stopped || !live.current) return attempt.canceled();
           try {
-            const { translation } = await ask(question);
+            const { translation } = await ask(question, mine);
+            if (mine.stopped) return attempt.canceled();
             change(state => {
               const { person, product } = state.entities;
               const { forms } = translation;
@@ -194,10 +256,12 @@ export function useLandingAi(
             if (made === 1 && live.current) tell.current.onLanguage(to);
           } catch (caught) {
             failure = caught;
-            if (!live.current || STOPS.has(teamErrorCodeOf(caught) ?? '')) break;
+            if (STOPS.has(teamErrorCodeOf(caught) ?? '')) break;
           }
-          if (live.current) setRun({ action: 'translate', subject: to, done: index + 1, total });
+          if (live.current && !mine.stopped)
+            setRun({ action: 'translate', subject: to, done: index + 1, total });
         }
+        if (mine.stopped) return attempt.canceled();
         if (failure) attempt.failed(failure);
         else attempt.done(total);
         if (!failure && refused && live.current)
@@ -209,20 +273,46 @@ export function useLandingAi(
 
   /**
    * Another person or product everywhere, with its case forms in every language there is.
-   * `plain`: with nothing to pay with, the name goes in as it is typed.
+   * `plain`: with nothing to pay with, the name goes in as it is typed. `leaveOut`: the blocks
+   * that keep the old one.
    */
   const rename = useCallback(
-    (key: NameKey, value: string, plain: boolean, done: () => void) => {
+    (
+      key: NameKey,
+      value: string,
+      plain: boolean,
+      done: () => void,
+      leaveOut?: ReadonlySet<string>
+    ) => {
+      const put = (
+        state: LandingEditState,
+        forms?: Record<string, LandingForms>,
+        short?: Record<string, LandingForms>
+      ) =>
+        replaceEverywhere(
+          state,
+          view,
+          {
+            kind: 'entity',
+            language: sourceLanguage(state),
+            key,
+            value,
+            ...(forms ? { forms } : {}),
+            ...(short ? { short } : {})
+          },
+          leaveOut
+        );
       const question = plain ? null : landingFormsAsk(current(), { [key]: value });
       if (!question) {
-        change(state => replaceEntity(state, key, value));
+        change(state => put(state));
         done();
         return;
       }
-      start({ action: 'forms', subject: key, done: 0, total: 1 }, async () => {
+      start({ action: 'forms', subject: key, done: 0, total: 1 }, async mine => {
         const attempt = editorAttempt('forms', flow);
         try {
-          const { forms } = await ask(question);
+          const { forms } = await ask(question, mine);
+          if (mine.stopped) return attempt.canceled();
           const cases: Record<string, LandingForms> = {};
           const short: Record<string, LandingForms> = {};
           for (const [language, found] of Object.entries(forms)) {
@@ -230,21 +320,90 @@ export function useLandingAi(
             if (name) cases[language] = name.forms;
             if (key === 'person' && found.person) short[language] = found.person.short;
           }
-          change(state => replaceEntity(state, key, value, cases, short));
+          change(state => put(state, cases, short));
           attempt.done();
           if (live.current) done();
         } catch (caught) {
-          attempt.failed(caught);
+          if (mine.stopped) attempt.canceled();
+          else attempt.failed(caught);
         }
       });
     },
-    [ask, change, current, flow, start]
+    [ask, change, current, flow, start, view]
   );
+
+  const left = useMemo(
+    () => picturesLeft(view.media, project.state, unread),
+    [view.media, project.state, unread]
+  );
+  /** Looks for words drawn on the landing's own pictures. */
+  const lookAtPictures = useCallback(() => {
+    const total = left.length;
+    if (!total) return;
+    start({ action: 'pictures', subject: null, done: 0, total }, async mine => {
+      const attempt = editorAttempt('pictures', flow);
+      const group = `pictures:${crypto.randomUUID()}`;
+      const broken: string[] = [];
+      let images: LandingPicturesAsk['images'] = [];
+      let failure: unknown = null;
+      const gone = () => mine.stopped || !live.current;
+      for (const [index, ids] of left.entries()) {
+        if (gone()) return attempt.canceled();
+        let blob: Blob | null;
+        try {
+          blob = await readPicture(view.id, ids[0]!);
+        } catch (caught) {
+          failure = caught;
+          if (!gone()) tell.current.onFailure(tell.current.t(failureKey(caught, 'aiUnavailable')));
+          break;
+        }
+        const jpeg = blob && (await pictureJpeg(blob));
+        if (jpeg) images.push({ id: ids[0]!, jpeg });
+        else broken.push(...ids);
+        // Full parts only, but for the last: their prices add up to the one on the button.
+        if (images.length < LANDING_PICTURES_PER_ASK && index < total - 1) continue;
+        if (gone()) return attempt.canceled();
+        if (images.length) {
+          try {
+            const { pictures } = await ask({ action: 'pictures', images }, mine);
+            if (mine.stopped) return attempt.canceled();
+            const found: Record<string, boolean> = {};
+            for (const same of left) {
+              const words = pictures[same[0]!];
+              if (typeof words === 'boolean') for (const id of same) found[id] = words;
+            }
+            change(state => applyPictures(state, found), group);
+          } catch (caught) {
+            failure = caught;
+            if (STOPS.has(teamErrorCodeOf(caught) ?? '')) break;
+          }
+          images = [];
+        }
+        if (live.current && !mine.stopped)
+          setRun({ action: 'pictures', subject: null, done: index + 1, total });
+      }
+      if (live.current && broken.length) setUnread(before => new Set([...before, ...broken]));
+      if (mine.stopped) attempt.canceled();
+      else if (failure) attempt.failed(failure);
+      else attempt.done(total);
+    });
+  }, [ask, change, flow, left, start, view.id]);
 
   /** How many чарунки a price is short of; 0 when there are enough or it cannot be told. */
   const missing = (price: number | null) =>
     price !== null && status ? Math.max(0, price - status.available) : 0;
 
-  return { run, missing, analyze, translate, rename };
+  return {
+    run,
+    working,
+    stop,
+    missing,
+    analyze,
+    translate,
+    rename,
+    lookAtPictures,
+    /** null when every picture has been looked at. */
+    picturesPrice: landingPicturesPrice(left.length) || null
+  };
 }
 export type LandingAi = ReturnType<typeof useLandingAi>;

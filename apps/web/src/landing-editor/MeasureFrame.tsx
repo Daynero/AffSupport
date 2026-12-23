@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { LANDING_MEASURE_WIDTHS, type LandingBox } from '@video-compressor/shared';
+import {
+  LANDING_MEASURE_WIDTHS,
+  type LandingBox,
+  type LandingMedia
+} from '@video-compressor/shared';
 import { pageUrl, postToFrame, takeFrameMessage } from './frame';
 
 /** So tall that a picture waiting to come into view loads too. */
@@ -17,10 +21,13 @@ const ANSWER_MS = 3_000;
 export function MeasureFrame({
   previewUrl,
   page,
+  media,
   onMeasured
 }: {
   previewUrl: string;
   page: string;
+  /** Pictures of this page: a script of the landing may answer with anything. */
+  media: readonly LandingMedia[];
   /** Boxes by media; null when the page did not answer. */
   onMeasured: (boxes: Record<string, LandingBox[]> | null) => void;
 }) {
@@ -32,6 +39,8 @@ export function MeasureFrame({
   });
   const done = useRef(onMeasured);
   done.current = onMeasured;
+  const known = useRef(media);
+  known.current = media;
 
   useEffect(() => {
     const node = frame.current;
@@ -74,7 +83,10 @@ export function MeasureFrame({
         answer = null;
         if (!live) return;
         if (!boxes) return done.current(null);
-        for (const { id, w, h, x } of boxes) (result[id] ??= []).push({ v: width, w, h, x });
+        const wanted = new Set(known.current.map(item => item.id));
+        // One box for a picture at each width, the first of them.
+        for (const { id, w, h, x } of boxes)
+          if (wanted.delete(id)) (result[id] ??= []).push({ v: width, w, h, x });
       }
       done.current(result);
     })();

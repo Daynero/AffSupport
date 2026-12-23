@@ -58,7 +58,15 @@ export interface LandingFormsAsk {
   product: string | null;
 }
 
-export type LandingAsk = LandingAnalyzeAsk | LandingTranslateAsk | LandingFormsAsk;
+/** Which pictures have words drawn on them, for a person to redraw: Soty only points them out. */
+export interface LandingPicturesAsk {
+  action: 'pictures';
+  /** `id` is the media's; `jpeg` is base64 without a `data:` prefix, made small by the page. */
+  images: { id: string; jpeg: string }[];
+}
+
+export type LandingAsk =
+  LandingAnalyzeAsk | LandingTranslateAsk | LandingFormsAsk | LandingPicturesAsk;
 
 /** What goes over the wire: the question, the paid job's key and the price the button showed. */
 export type LandingTextRequest = LandingAsk & {
@@ -71,6 +79,8 @@ export interface LandingTextAnswers {
   analyze: { analysis: LandingAnalysis };
   translate: { translation: LandingTranslation };
   forms: { forms: Record<string, LandingEntityForms> };
+  /** A picture the model gave no answer for has no key. */
+  pictures: { pictures: Record<string, boolean> };
 }
 
 /** Most characters of the landing the search for names and prices reads. */
@@ -81,6 +91,13 @@ export const LANDING_PART_CHARS = 4_000;
 /** The most one part may hold: a single block at its own limit, tokens and marks included. */
 export const LANDING_PART_MAX_CHARS = LANDING_MAX_BLOCK_CHARS * 2;
 export const LANDING_PART_BLOCKS = 80;
+
+/** Most pictures in one question; more are asked about in parts of this many. */
+export const LANDING_PICTURES_PER_ASK = 24;
+/** The longer side a picture is made small to; a smaller one is sent as it is. */
+export const LANDING_PICTURE_MAX_EDGE = 640;
+/** Most base64 characters of one picture: a full question stays under the function's 4 MiB. */
+export const LANDING_PICTURE_MAX_CHARS = 160 * 1024;
 
 const PIECE = /\\([\\<{])|<\/?\d{1,4}(\/?)>|\{(?:([PpD])(?:\.[ngdai])?|price|old)\^?\}/gu;
 
@@ -263,6 +280,13 @@ export function landingFormsAsk(
 
 const LANGUAGES_PER_CREDIT = 3;
 const ANALYZE_CHARS_PER_CREDIT = 12_000;
+/** Divides LANDING_PICTURES_PER_ASK, so the parts add up to the price of the whole. */
+const PICTURES_PER_CREDIT = 8;
+
+/** The price of looking at this many pictures, all parts together, before any is made small. */
+export function landingPicturesPrice(count: number): number {
+  return Math.ceil(Math.max(0, count) / PICTURES_PER_CREDIT);
+}
 
 /**
  * Whole credits for one question; null when it is outside what one question may be.
@@ -273,7 +297,9 @@ const ANALYZE_CHARS_PER_CREDIT = 12_000;
  *   rate a transcript is translated at;
  * - analyze: the answer and its thinking, about 2 000 tokens, are one credit and every started
  *   12 000 characters read are one more;
- * - forms: about 300 tokens a language and as many of thinking: one credit for three languages.
+ * - forms: about 300 tokens a language and as many of thinking: one credit for three languages;
+ * - pictures: at most 550 tokens each at 640 px, so 24 are 13 000 in and up to 2 000 out, $0.0023:
+ *   one credit for eight.
  */
 export function landingAskPrice(ask: LandingAsk): number | null {
   if (ask.action === 'forms') {
@@ -281,6 +307,10 @@ export function landingAskPrice(ask: LandingAsk): number | null {
     const { length } = ask.languages;
     if (length < 1 || length > LANDING_MAX_LANGUAGES) return null;
     return Math.ceil(length / LANGUAGES_PER_CREDIT);
+  }
+  if (ask.action === 'pictures') {
+    const { length } = ask.images;
+    return length < 1 || length > LANDING_PICTURES_PER_ASK ? null : landingPicturesPrice(length);
   }
   if (ask.action === 'analyze') {
     const size = ask.blocks.reduce((sum, block) => sum + count(block.text), 0);
@@ -293,6 +323,15 @@ export function landingAskPrice(ask: LandingAsk): number | null {
   if (!size && !(ask.withForms && (ask.names.person || ask.names.product))) return null;
   return Math.max(1, Math.ceil(size / TRANSLATION_UNITS_PER_MINUTE));
 }
+
+/** Base64 of something that begins as a JPEG does. */
+const JPEG = /^\/9j\/[A-Za-z0-9+/]+={0,2}$/u;
+
+const isJpeg = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  value.length <= LANDING_PICTURE_MAX_CHARS &&
+  value.length % 4 === 0 &&
+  JPEG.test(value);
 
 /** The question as it came over the wire, every field bounded; null when any part does not fit. */
 export function readLandingAsk(value: unknown): LandingAsk | null {
@@ -308,6 +347,18 @@ export function readLandingAsk(value: unknown): LandingAsk | null {
     if (new Set(languages).size !== languages.length) return null;
     if (!isName(person) || !isName(product)) return null;
     const ask: LandingFormsAsk = { action: 'forms', languages, person, product };
+    return landingAskPrice(ask) === null ? null : ask;
+  }
+
+  if (raw.action === 'pictures') {
+    if (!Array.isArray(raw.images) || raw.images.length > LANDING_PICTURES_PER_ASK) return null;
+    const images: LandingPicturesAsk['images'] = [];
+    for (const item of raw.images) {
+      const { id, jpeg } = (item ?? {}) as Record<string, unknown>;
+      if (!isLandingId(id) || !isJpeg(jpeg) || images.some(image => image.id === id)) return null;
+      images.push({ id, jpeg });
+    }
+    const ask: LandingPicturesAsk = { action: 'pictures', images };
     return landingAskPrice(ask) === null ? null : ask;
   }
 

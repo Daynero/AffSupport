@@ -11,6 +11,7 @@ export const LANDING_EDITOR_CAPABILITY = 'landing-editor-v1';
 
 export const LANDING_MAX_BLOCKS = 5_000;
 export const LANDING_MAX_MEDIA = 2_000;
+export const LANDING_MAX_LINKS = 5_000;
 export const LANDING_MAX_BLOCK_CHARS = 5_000;
 export const LANDING_MAX_LANGUAGES = 20;
 export const LANDING_MAX_VALUE_CHARS = 200;
@@ -58,6 +59,28 @@ export interface LandingMedia {
   file: string | null;
   /** Several pictures cut from one file: only marked, never replaced. */
   sprite: boolean;
+  /** Every page it is seen on, when a stylesheet shares it among several. */
+  pages?: string[];
+}
+
+export interface LandingPage {
+  /** Its path inside the landing, with forward slashes; how blocks and links name it. */
+  path: string;
+  /** What its `<title>` says, else its file's name. */
+  title: string;
+}
+
+/** An address on a page: a link, a form's `action`, or another page shown inside in a frame. */
+export interface LandingLink {
+  id: string;
+  page: string;
+  via: 'link' | 'form' | 'frame';
+  /** As the landing wrote it. */
+  href: string;
+  /** The landing's page it opens; null for another site, a file, a place on the same page. */
+  to: string | null;
+  /** It names a file of the landing that is not there. */
+  broken: boolean;
 }
 
 export interface LandingEntity {
@@ -67,6 +90,8 @@ export interface LandingEntity {
   value: string;
   /** Case forms of `value`, by language. A missing form falls back to the nominative. */
   forms: Record<string, LandingForms>;
+  /** The forms of `found`, kept while another value stands in its place. */
+  first?: { forms: Record<string, LandingForms>; short: Record<string, LandingForms> };
 }
 
 export interface LandingEntities {
@@ -97,6 +122,13 @@ export interface LandingEditState {
   edits: Record<string, Record<string, string>>;
   entities: LandingEntities;
   media: Record<string, LandingMediaChange>;
+  /**
+   * Whether words are drawn on a picture, by media; no key while nobody has looked. It is about the
+   * landing's own picture, so a replaced file does not change it.
+   */
+  pictures: Record<string, boolean>;
+  /** New addresses, by link. */
+  links: Record<string, string>;
 }
 
 /** The language key edits are kept under while the landing's own language is unknown. */
@@ -119,6 +151,8 @@ export function emptyLandingState(): LandingEditState {
       price: emptyEntity(),
       oldPrice: emptyEntity()
     },
-    media: {}
+    media: {},
+    pictures: {},
+    links: {}
   };
 }
