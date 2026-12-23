@@ -418,6 +418,27 @@ it('keeps a new task the board still shows empty, when somebody else has filled 
   expect(api.deleteTask).not.toHaveBeenCalled();
 });
 
+it('keeps a new task whose first tag is still being made when it is left', async () => {
+  const createTaskLabel = vi.fn(() => new Promise(() => undefined));
+  const api = client({
+    createTask: vi.fn(async () => task('new', { title: 'New task' })),
+    createTaskLabel
+  });
+  board(api);
+  await screen.findByText('Task a');
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+  await waitFor(() => expect(title()).toBe('New task'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Tag' }));
+  const field = await screen.findByRole('searchbox', { name: 'Find or create a tag' });
+  fireEvent.change(field, { target: { value: 'Urgent' } });
+  fireEvent.click(await screen.findByRole('button', { name: /Urgent/u }));
+  await waitFor(() => expect(createTaskLabel).toHaveBeenCalledOnce());
+  fireEvent.click(card('b'));
+  await waitFor(() => expect(title()).toBe('Task b'));
+  await act(async () => {});
+  expect(api.deleteTask).not.toHaveBeenCalled();
+});
+
 it('gives the words back when the task they were lost from is open again already', async () => {
   let fail!: (cause: Error) => void;
   const updateTask = vi.fn(
