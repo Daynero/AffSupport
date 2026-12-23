@@ -431,6 +431,10 @@
   .sf-mac-menu {
     background: var(--mac-raised);
   }
+  /* The menu's own scroll shadows are drawn in the product's colour. */
+  .sf-mac-menu .ui-menu {
+    background: none;
+  }
 
   /* ── What macOS asks ──────────────────────────────────────────────────────────────── */
 
@@ -453,7 +457,7 @@
     display: grid;
     gap: var(--space-4);
     justify-items: center;
-    width: min(340px, 100%);
+    width: min(360px, 100%);
     padding: var(--space-5) var(--space-4) var(--space-4);
     border: 1px solid var(--mac-line);
     border-radius: var(--radius-xl);

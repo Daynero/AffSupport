@@ -321,7 +321,7 @@
   .sf-start-button[data-on='false'] {
     opacity: 0;
     pointer-events: none;
-    transform: scale(1, 0.16);
+    transform: translateY(var(--space-2)) scale(1, 0.1);
   }
   .sf-start-steps {
     display: block;
