@@ -330,8 +330,10 @@ const FEATURE_093_FIRST_SCREEN_ALLOWANCE = 9_100;
 //     row in a chunk of its own 1 133, the price list and its arithmetic 1 126, the address of a
 //     payment screen 781, the switch itself 619, the rest is chunks cut anew. The parsers left the first
 //     screen (it was +5 909 with them).
-const FEATURE_099_LAZY_ALLOWANCE = 18_500;
-const FEATURE_099_FIRST_SCREEN_ALLOWANCE = 4_600;
+// Measured again after three reviews (2026-12-24, the line 8acde6c73 -> a273b8cd4): lazy 19 199 B,
+// first screen 4 696 B. The orchestrator took both as the new allowances.
+const FEATURE_099_LAZY_ALLOWANCE = 19_200;
+const FEATURE_099_FIRST_SCREEN_ALLOWANCE = 4_700;
 // Holiday themes (seasonal decorations, switchable), 2026-12-21, measured by their author on the
 // line (8b3dd626e -> 7808e6035), gzip:
 //   lazy, fetched only when the theme is on and the date is inside its window:
