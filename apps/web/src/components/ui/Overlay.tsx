@@ -192,18 +192,20 @@ function copyLiveState(from: HTMLElement, to: HTMLElement): Array<() => void> {
  * person. Played as a leave and an arrival, both are half-transparent at once: the page showed
  * through the window and its title stood twice («Замінити вставки», filmed 2026-12-23). So when a
  * surface leaves in the very commit that brings one with the same title, the new one goes on from
- * where the frame's own entrance was, and only the frame's content fades, over a solid window. */
+ * where the frame's own entrance was, and only the frame's content fades, over a solid window.
+ * The two may differ in height, so the copy is moved to keep its title on the window's title. */
 
 /** The surface that came in the commit being made, for the one that leaves in it. */
 let arrived: HTMLElement | null = null;
 
 /** The title's own words; the guide's pin may already stand beside them. */
 const titleOf = (node: HTMLElement) => node.querySelector('h2')?.firstChild?.textContent;
+const titleTop = (node: HTMLElement) => node.querySelector('h2')?.getBoundingClientRect().top ?? 0;
 
 const motionsOf = (node: Element | null) => node?.getAnimations?.() ?? [];
 
 /** Copies `node` as it stands now; the returned call puts the copy up and plays it out. */
-function takeExitCopy(node: HTMLElement): ((handover: boolean) => void) | null {
+function takeExitCopy(node: HTMLElement): ((next?: HTMLElement) => void) | null {
   if (typeof document === 'undefined' || !node.isConnected || reducedMotion()) return null;
   // An engine without Web Animations (jsdom) cannot play the motion, and a copy
   // that never animates would only sit in the document until its timeout.
@@ -232,9 +234,11 @@ function takeExitCopy(node: HTMLElement): ((handover: boolean) => void) | null {
     }
   }
   const scrolls = copyLiveState(node, ghost);
-  return handover => {
-    ghost.classList.toggle('is-handover', handover);
+  return next => {
+    if (next) ghost.classList.add('is-handover');
     document.body.appendChild(ghost);
+    if (next && ghost.firstElementChild instanceof HTMLElement)
+      ghost.firstElementChild.style.translate = `0 ${titleTop(next) - titleTop(ghost)}px`;
     // Scroll is kept only by an element that is laid out, so it is set once the copy is in.
     for (const scroll of scrolls) scroll();
     let removed = false;
@@ -251,7 +255,7 @@ function takeExitCopy(node: HTMLElement): ((handover: boolean) => void) | null {
 }
 
 export function playExitMotion(node: HTMLElement) {
-  takeExitCopy(node)?.(false);
+  takeExitCopy(node)?.();
 }
 
 /**
@@ -283,13 +287,13 @@ export function useExitMotionRef<T extends HTMLElement>(
           if (node.isConnected) return;
           const next = arrived;
           const title = titleOf(node);
-          if (!next?.isConnected || !title || titleOf(next) !== title) return show(false);
+          if (!next?.isConnected || !title || titleOf(next) !== title) return show();
           for (const motion of [next, next.firstElementChild].flatMap(motionsOf)) {
             if (entrance == null) motion.finish();
             else motion.currentTime = entrance;
           }
           // A frame still coming in has shown nothing yet that would have to fade.
-          if (entrance == null) show(true);
+          if (entrance == null) show(next);
         });
       assignRef(live.current, null);
     };

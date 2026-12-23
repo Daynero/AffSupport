@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import React, { StrictMode, useState } from 'react';
+import React, { lazy, StrictMode, Suspense, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Modal as BareModal } from '../apps/web/src/components/Modal';
 import { Modal } from '../apps/web/src/components/ui/Overlay';
 
 function Harness({ initiallyOpen = true }: { initiallyOpen?: boolean }) {
@@ -31,8 +32,10 @@ beforeEach(() => {
   Object.defineProperty(document, 'getAnimations', { configurable: true, value: () => [] });
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  // A window still open at the end of a test leaves its copy a microtask later.
+  await Promise.resolve();
   Reflect.deleteProperty(document, 'getAnimations');
   document.body.querySelectorAll('.is-closing').forEach(node => node.remove());
   vi.useRealTimers();
@@ -157,6 +160,31 @@ describe('leaving overlays (058, FR-019)', () => {
       await press('land');
       expect(motions.get(screen.getByRole('dialog'))!.currentTime).toBe(80);
       expect(document.body.querySelector('.is-closing')).toBeNull();
+    });
+
+    it('is the same for a chunk that lands, in a window with a surface of its own', async () => {
+      entrance = null;
+      const frame = (body: string) => (
+        <BareModal bare backdropClassName="own-backdrop" labelledBy="title">
+          <h2 id="title">Catalogs</h2>
+          {body}
+        </BareModal>
+      );
+      let land = (_: { default: () => React.JSX.Element }) => {};
+      const Window = lazy(() => new Promise<Parameters<typeof land>[0]>(done => (land = done)));
+      render(
+        <StrictMode>
+          <Suspense fallback={frame('Loading')}>
+            <Window />
+          </Suspense>
+        </StrictMode>
+      );
+      await act(async () => {
+        land({ default: () => frame('Content') });
+        await vi.advanceTimersByTimeAsync(400);
+      });
+      expect(screen.getByRole('dialog').textContent).toContain('Content');
+      expect(motions.get(screen.getByRole('dialog'))!.finish).toHaveBeenCalled();
     });
 
     it('is not taken for a window of another name', async () => {
