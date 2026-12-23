@@ -416,11 +416,13 @@ export class TeamProcessBridge {
         {
           operationId: request.operationId,
           transferUrl: request.transferUrl,
-          grant: request.sourceGrant
+          grant: request.sourceGrant,
+          ...(journal
+            ? { onWorkspace: workspace => journal.note(request.operationId, { workspace }) }
+            : {})
         },
         controller.signal
       );
-      await journal?.note(request.operationId, { workspace: downloaded.workspace });
       throwIfAborted(controller.signal);
 
       await execution?.authorize();

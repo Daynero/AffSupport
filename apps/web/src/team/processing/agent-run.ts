@@ -12,6 +12,8 @@
  *  - Soty never got it — hand it over again under the same id. Soty refuses an id it is already
  *    working on, so there are never two jobs for one file;
  *  - Soty is about to update and takes nothing new — it is asked again under the same id;
+ *  - Soty is away — a caller that can repeat the job waits until it is back, however long that
+ *    takes: only the next Soty can say whether the job was cut off;
  *  - Soty restarted and lost it — the lost link is reported as the failure it is, and the caller
  *    closes the operation as for any other failure. Soty does not tell the space about a job
  *    that failed on this computer, so nobody else would.
@@ -68,6 +70,8 @@ interface FollowOptions {
   signal?: AbortSignal;
   /** How long the job may stay unaccounted for. Time Soty spends working is not counted. */
   waitMs?: number;
+  /** Asked at every look that finds no Soty: true waits on, for as long as it is away. */
+  whileAway?: () => boolean;
   look?: (operationId: string, signal?: AbortSignal) => Promise<AgentLook>;
 }
 
@@ -81,6 +85,7 @@ async function followRun<T>({
   verdict,
   signal,
   waitMs = OVER_LINK_WAIT_MS,
+  whileAway = () => false,
   look = lookAtRun
 }: FollowOptions & {
   operationId: string;
@@ -153,6 +158,10 @@ async function followRun<T>({
       if (answer.kind === 'over') throw answer.error;
       if (cutOff && answer.kind === 'open') throw new Error(PROCESS_INTERRUPTED);
 
+      if (!agent && !finished && whileAway()) {
+        doubtSince = null;
+        continue;
+      }
       doubtSince ??= Date.now();
       const patience = finished ? Math.max(waitMs, FINISHED_WAIT_MS) : waitMs;
       if (Date.now() - doubtSince >= patience) throw lost;

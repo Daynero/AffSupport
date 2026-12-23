@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, open, readFile, rename, rm, unlink } from 'node:fs/promises';
+import { lstat, mkdir, open, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { isRecord, PROCESS_INTERRUPTED } from '@video-compressor/shared';
+import { REMOVE_WITH_RETRIES, replaceFile } from '../files/replace-file.js';
+import { cleaningName } from '../files/strip-metadata.js';
 
 /**
  * Which files Soty had in its hands, kept on disk.
@@ -24,6 +26,8 @@ export interface RunRecord {
   workspace: string | null;
   /** A file on its way into the person's folder. */
   saving: SavingFile | null;
+  /** The folder the person chose for it, so that a repeat does not ask for it again. */
+  destination: string | null;
   at: number;
 }
 
@@ -31,7 +35,7 @@ export interface SavingFile {
   /** Our hidden name beside the final one. */
   partial: string;
   target: string;
-  /** Which file on the disk the partial is; null until its copy is complete. */
+  /** Which file on the disk the partial is; null until it is ready to be put in place. */
   identity: string | null;
 }
 
@@ -42,35 +46,47 @@ const KEEP_RECORDS = 200;
 /** How long after its end a run is still worth telling a page about. */
 const TELL_MS = 10 * 60_000;
 const WORKSPACE_PREFIX = 'soty-team-process-';
-const PARTIAL = /^\.[0-9a-f-]{36}\.soty-partial$/u;
+const PARTIAL = /^\.[0-9a-f-]{36}\.soty-partial(?:\.[^./\\]{1,16})?$/u;
 
 export class RunJournal {
   readonly #file: string;
   readonly #now: () => number;
   #runs = new Map<string, RunRecord>();
   #writes: Promise<void> = Promise.resolve();
+  /** The previous Soty left something that is not written down as settled yet. */
+  #found = false;
 
   private constructor(root: string, now: () => number) {
     this.#file = path.join(root, FILE_NAME);
     this.#now = now;
   }
 
-  /** Reads what the previous Soty left, and removes the leftovers of what it did not finish. */
+  /**
+   * Reads what the previous Soty left. Only reads: a second copy of the app gets no port, and
+   * must not touch what the first one is making. `removeLeftovers` follows once the port is ours.
+   */
   static async open(root: string, now: () => number = Date.now): Promise<RunJournal> {
     const journal = new RunJournal(root, now);
     await journal.#load();
-    let changed = false;
     for (const run of journal.#runs.values()) {
       if (run.state !== 'open') continue;
-      await removeLeftovers(run);
-      run.state = 'interrupted';
-      run.workspace = null;
-      run.saving = null;
+      run.state = (await wasPutInPlace(run)) ? 'done' : 'interrupted';
       run.at = now();
-      changed = true;
+      journal.#found = true;
     }
-    if (changed) await journal.#save().catch(() => undefined);
     return journal;
+  }
+
+  /** Removes what the runs of the previous Soty left half-made; what will not go is kept listed. */
+  async removeLeftovers(): Promise<void> {
+    for (const run of this.#runs.values()) {
+      if (run.state === 'open' || (!run.workspace && !run.saving)) continue;
+      this.#found = true;
+      if (run.workspace && (await removedWorkspace(run.workspace))) run.workspace = null;
+      if (run.saving && (await removedPartial(run.saving.partial))) run.saving = null;
+    }
+    if (this.#found) await this.#save().catch(() => undefined);
+    this.#found = false;
   }
 
   /** The recent runs a page may still be asking about. */
@@ -79,6 +95,11 @@ export class RunJournal {
     return [...this.#runs.values()]
       .filter(run => run.state === state && run.at >= since)
       .map(run => run.operationId);
+  }
+
+  /** Where the run that is being repeated was to be saved. */
+  destinationOf(operationId: string): string | null {
+    return this.#runs.get(operationId)?.destination ?? null;
   }
 
   /**
@@ -102,6 +123,7 @@ export class RunJournal {
       state: 'open',
       workspace: null,
       saving: null,
+      destination: null,
       at: this.#now()
     });
     try {
@@ -116,7 +138,7 @@ export class RunJournal {
 
   async note(
     operationId: string,
-    patch: Partial<Pick<RunRecord, 'workspace' | 'saving'>>
+    patch: Partial<Pick<RunRecord, 'workspace' | 'saving' | 'destination'>>
   ): Promise<void> {
     const run = this.#runs.get(operationId);
     if (run?.state !== 'open') return;
@@ -131,6 +153,7 @@ export class RunJournal {
     run.state = state;
     run.workspace = null;
     run.saving = null;
+    if (state !== 'interrupted') run.destination = null;
     run.at = this.#now();
     await this.#save().catch(() => undefined);
   }
@@ -175,7 +198,7 @@ export class RunJournal {
       } finally {
         await handle.close();
       }
-      await rename(staged, this.#file);
+      await replaceFile(staged, this.#file);
     } catch (error) {
       await rm(staged, { force: true }).catch(() => undefined);
       throw error;
@@ -193,21 +216,36 @@ export async function fileIdentity(file: string): Promise<string | null> {
   }
 }
 
-async function removeLeftovers(run: RunRecord): Promise<void> {
-  if (run.workspace && path.basename(run.workspace).startsWith(WORKSPACE_PREFIX))
-    await rm(run.workspace, { recursive: true, force: true }).catch(() => undefined);
-  if (!run.saving) return;
-  const { partial, target, identity } = run.saving;
-  // The final name may hold the person's own file: it goes only if it is the very file this
-  // run was putting there.
-  if (identity && (await fileIdentity(target)) === identity)
-    await unlink(target).catch(() => undefined);
-  if (PARTIAL.test(path.basename(partial))) await unlink(partial).catch(() => undefined);
+/**
+ * A file gets its final name only when nothing is left to do to it. So a run whose file stands
+ * under that name had finished, whether or not Soty lived to write it down — and the file is the
+ * person's from then on, never a leftover.
+ */
+async function wasPutInPlace({ saving }: RunRecord): Promise<boolean> {
+  return Boolean(saving?.identity) && (await fileIdentity(saving!.target)) === saving!.identity;
+}
+
+async function removedWorkspace(workspace: string): Promise<boolean> {
+  if (!path.basename(workspace).startsWith(WORKSPACE_PREFIX)) return true;
+  return removed(workspace);
+}
+
+/** The hidden copy, and the one the metadata cleaner writes beside it. */
+async function removedPartial(partial: string): Promise<boolean> {
+  if (!PARTIAL.test(path.basename(partial))) return true;
+  return (await removed(cleaningName(partial))) && (await removed(partial));
+}
+
+function removed(target: string): Promise<boolean> {
+  return rm(target, REMOVE_WITH_RETRIES).then(
+    () => true,
+    () => false
+  );
 }
 
 function parseRun(value: unknown): RunRecord | null {
   if (!isRecord(value)) return null;
-  const { operationId, retryOf, state, workspace, saving, at } = value;
+  const { operationId, retryOf, state, workspace, saving, destination, at } = value;
   if (typeof operationId !== 'string' || !ID.test(operationId)) return null;
   if (state !== 'open' && state !== 'done' && state !== 'over' && state !== 'interrupted')
     return null;
@@ -228,6 +266,8 @@ function parseRun(value: unknown): RunRecord | null {
             identity: typeof saving.identity === 'string' ? saving.identity : null
           }
         : null,
+    destination:
+      typeof destination === 'string' && path.isAbsolute(destination) ? destination : null,
     at: typeof at === 'number' && Number.isFinite(at) ? at : 0
   };
 }

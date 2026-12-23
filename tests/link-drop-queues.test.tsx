@@ -200,7 +200,7 @@ describe('one job followed through a break', () => {
   });
 
   it('says a job was cut off only after the space has said it has no result', async () => {
-    const cutOff = { state: 'failed', errorCode: 'PROCESS_INTERRUPTED' };
+    const cutOff = { state: 'failed', errorCode: 'PROCESS_INTERRUPTED' } as const;
     send.mockRejectedValue(broken());
     look.mockResolvedValue({ startedAt: Date.now() + 1, run: cutOff });
     const lost = expect(follow()).rejects.toThrow('PROCESS_INTERRUPTED');
@@ -267,6 +267,42 @@ describe('one job followed through a break', () => {
     await vi.advanceTimersByTimeAsync(65_000);
     await expect(result).rejects.toThrow('CONNECTION_FAILED');
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits as long as it takes for a Soty the caller waits for, and hears how it ended', async () => {
+    send.mockRejectedValue(broken());
+    look.mockRejectedValue(broken());
+    mocks.read.mockRejectedValue(broken());
+    let here = true;
+    const start = () => {
+      const result = runOverLink({
+        teamId: 'team',
+        operationId: 'op',
+        send,
+        look,
+        whileAway: () => here
+      });
+      result.catch(() => undefined);
+      return result;
+    };
+    const result = start();
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    // The next Soty says the job was cut off; the space may need a moment more to answer.
+    agentStartedAt = Date.now();
+    look.mockResolvedValue(at({ state: 'failed', errorCode: 'PROCESS_INTERRUPTED' }));
+    await vi.advanceTimersByTimeAsync(20_000);
+    mocks.read.mockResolvedValue(operation('running'));
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(result).rejects.toThrow('PROCESS_INTERRUPTED');
+    expect(send).toHaveBeenCalledTimes(1);
+
+    // Nobody is there to wait for it any more.
+    look.mockRejectedValue(broken());
+    const left = start();
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    here = false;
+    await vi.advanceTimersByTimeAsync(65_000);
+    await expect(left).rejects.toThrow('CONNECTION_FAILED');
   });
 
   it('passes a real refusal on at once, without asking anybody', async () => {
@@ -518,6 +554,37 @@ describe('the explorer’s queue', () => {
     expect(first.retryOf).toBeNull();
     expect(second.retryOf).toBe(first.operationId);
     expect(mocks.cancel).not.toHaveBeenCalled();
+    expect(errors()).toHaveLength(0);
+    expect(hook.result.current.finished).toMatchObject({ id: 'a', ok: true });
+  });
+
+  it('does a file once more when the killed Soty was started again only much later', async () => {
+    mocks.request.mockResolvedValue({ kind: 'agent', transferUrl: 'url', grant: {} });
+    mocks.download
+      .mockImplementationOnce(async () => {
+        localRuns = null;
+        throw broken();
+      })
+      .mockResolvedValueOnce({ saved: true, fileName: 'a.mp4', sizeBytes: 1, destination: '/f' });
+    const hook = setup();
+    act(() =>
+      hook.result.current.enqueue([
+        {
+          ...job('a'),
+          tool: 'download',
+          deliver: { batch: { destination: '/f' }, metadata: 'clean' }
+        }
+      ])
+    );
+    // Longer than a lost link is waited for, and than a silent folder picker is.
+    await advance(12 * 60_000);
+    expect(hook.result.current.active?.id).toBe('a');
+    expect(errors()).toHaveLength(0);
+    const first = mocks.download.mock.calls[0]![0].operationId;
+    agentStartedAt = Date.now();
+    localRuns = [{ operationId: first, state: 'failed', errorCode: 'PROCESS_INTERRUPTED' }];
+    await advance(10_000);
+    expect(mocks.download.mock.calls.map(([request]) => request.retryOf)).toEqual([null, first]);
     expect(errors()).toHaveLength(0);
     expect(hook.result.current.finished).toMatchObject({ id: 'a', ok: true });
   });

@@ -642,7 +642,7 @@ for (;;) {
   teamHistoryCursor = records[records.length - 1]!.seq;
 }
 teamOperationEvents.restoreFailures(teamHistory);
-// The runs a killed Soty left open. Read, and their leftovers removed, before any new one begins.
+// The runs a killed Soty left open. Their leftovers go once the port is ours.
 const teamRunJournal = await RunJournal.open(
   path.join(applicationSupportRoot(), 'Runs', config.environment)
 );
@@ -1508,6 +1508,7 @@ try {
   nativeUpdates?.afterListening();
   // Only now: a second copy of the app gets no port, and must not remove what the first one makes.
   void localMovies.clear();
+  void teamRunJournal.removeLeftovers();
 } catch (error) {
   app.log.error(error);
   // The port is the usual reason, and it is a category, not a secret.

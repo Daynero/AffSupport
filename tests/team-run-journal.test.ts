@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -14,6 +15,17 @@ import {
 } from '../apps/agent/src/team-bridge/process.js';
 import { RunJournal } from '../apps/agent/src/team-bridge/run-journal.js';
 import { removeTemporaryDirectory } from './support/temp-dir.js';
+
+/** Files somebody else holds open, as a scanner does on Windows. */
+const held = vi.hoisted(() => new Set<string>());
+vi.mock('node:fs/promises', async original => {
+  const real = await original<typeof import('node:fs/promises')>();
+  const rm: typeof real.rm = async (target, options) => {
+    if (held.has(String(target))) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    return real.rm(target, options);
+  };
+  return { ...real, rm };
+});
 
 const roots: string[] = [];
 async function temporaryRoot() {
@@ -48,7 +60,7 @@ const processRequest = (operationId = 'run-1') => ({
 
 describe('a Soty that was killed', () => {
   /** Starts a real process, waits until it is where `at` says, and kills it. */
-  async function kill(at: 'encoding' | 'cleaning' | 'saved') {
+  async function kill(at: 'encoding' | 'downloading' | 'cleaning' | 'placed' | 'saved') {
     const root = await temporaryRoot();
     const destination = path.join(root, 'folder');
     await mkdir(destination);
@@ -84,7 +96,11 @@ describe('a Soty that was killed', () => {
     child.kill('SIGKILL');
     await closed;
     roots.push(workspace);
-    return { workspace, destination, journal: await RunJournal.open(path.join(root, 'journal')) };
+    const journal = await RunJournal.open(path.join(root, 'journal'));
+    // Until the port is its own, the next one only reads.
+    expect(await exists(workspace)).toBe(true);
+    await journal.removeLeftovers();
+    return { workspace, destination, journal };
   }
 
   it('is told of by the next one, and its half-made file is gone', async () => {
@@ -102,6 +118,56 @@ describe('a Soty that was killed', () => {
     const { destination, journal } = await kill('cleaning');
     expect(journal.recent('interrupted')).toEqual(['run-1']);
     expect(await readdir(destination)).toEqual([]);
+  }, 60_000);
+
+  it('leaves no scratch folder when it was killed in the middle of a download', async () => {
+    const { workspace, journal } = await kill('downloading');
+    expect(journal.recent('interrupted')).toEqual(['run-1']);
+    expect(await exists(workspace)).toBe(false);
+  }, 60_000);
+
+  it('never takes a finished file for a leftover, even one it had no time to write down', async () => {
+    const { destination, journal } = await kill('placed');
+    expect(journal.recent('done')).toEqual(['run-1']);
+    expect(journal.recent('interrupted')).toEqual([]);
+    expect(await readdir(destination)).toEqual(['clip.mp4']);
+    expect(await readFile(path.join(destination, 'clip.mp4'), 'utf8')).toBe('downloaded');
+  }, 60_000);
+
+  it('is followed by one that does the file once more, into the same folder, once', async () => {
+    const { destination, journal } = await kill('cleaning');
+    const workspace = await temporaryRoot();
+    const file = path.join(workspace, 'source.mp4');
+    await writeFile(file, 'downloaded');
+    const chooseDestination = vi.fn();
+    const bridge = new TeamDownloadBridge({
+      transfer: {
+        downloadSource: async () => ({
+          workspace,
+          file,
+          sizeBytes: 10,
+          sourceVersion: '1',
+          sourceChecksum: null,
+          cleanup: async () => undefined
+        })
+      },
+      chooseDestination,
+      reveal: () => undefined,
+      stripMetadata: async () => undefined,
+      journal
+    });
+    const again = (operationId: string) =>
+      bridge.download({
+        operationId,
+        retryOf: 'run-1',
+        transferUrl: 'https://project.supabase.co/functions/v1/drive-transfer/range',
+        transferGrant: grant('download_range'),
+        fileName: 'clip.mp4'
+      });
+    await expect(again('run-2')).resolves.toMatchObject({ fileName: 'clip.mp4' });
+    await expect(again('run-3')).rejects.toThrow('PROCESS_INTERRUPTED');
+    expect(chooseDestination).not.toHaveBeenCalled();
+    expect(await readdir(destination)).toEqual(['clip.mp4']);
   }, 60_000);
 
   it('keeps a file it had finished, and says so, so that it is not made twice', async () => {
@@ -138,10 +204,30 @@ describe('the journal of runs', () => {
       saving: { partial: path.join(root, 'notes.txt'), target, identity: '1:2:3' }
     });
     await writeFile(path.join(root, 'notes.txt'), 'mine too');
-    await RunJournal.open(root);
+    await (await RunJournal.open(root)).removeLeftovers();
     // Nor a folder or a hidden file that is not named like Soty's own.
     expect(await readFile(target, 'utf8')).toBe('mine');
     expect(await readFile(path.join(root, 'notes.txt'), 'utf8')).toBe('mine too');
+  });
+
+  it('keeps what it could not remove, for the next time', async () => {
+    const root = await temporaryRoot();
+    const name = `.${randomUUID()}.soty-partial.mp4`;
+    const partial = path.join(root, name);
+    await writeFile(partial, 'half');
+    const journal = await RunJournal.open(root);
+    await journal.begin('run-1', null);
+    await journal.note('run-1', {
+      saving: { partial, target: path.join(root, 'clip.mp4'), identity: null }
+    });
+    held.add(partial);
+    await (await RunJournal.open(root)).removeLeftovers();
+    expect(await exists(partial)).toBe(true);
+    held.clear();
+    const next = await RunJournal.open(root);
+    await next.removeLeftovers();
+    expect(await exists(partial)).toBe(false);
+    expect(next.recent('interrupted')).toEqual(['run-1']);
   });
 
   it('starts over from a file it cannot read', async () => {

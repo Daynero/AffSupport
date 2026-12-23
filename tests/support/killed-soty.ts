@@ -1,10 +1,12 @@
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { cleaningName } from '../../apps/agent/src/files/strip-metadata.js';
 import { TeamDownloadBridge } from '../../apps/agent/src/team-bridge/download.js';
 import { TeamOperationEvents } from '../../apps/agent/src/team-bridge/events.js';
 import { TeamProcessBridge } from '../../apps/agent/src/team-bridge/process.js';
 import { RunJournal } from '../../apps/agent/src/team-bridge/run-journal.js';
+import type { TeamSourceDownloadRequest } from '../../apps/agent/src/team-bridge/transfer.js';
 
 /**
  * A process of its own with Soty's bridges in it, for a test that kills it for real. It says
@@ -23,14 +25,18 @@ async function main() {
   await writeFile(file, 'downloaded');
   const journal = await RunJournal.open(journalRoot);
   const transfer = {
-    downloadSource: async () => ({
-      workspace,
-      file,
-      sizeBytes: 10,
-      sourceVersion: '1',
-      sourceChecksum: null,
-      cleanup: async () => undefined
-    }),
+    downloadSource: async (request: TeamSourceDownloadRequest) => {
+      await request.onWorkspace?.(workspace);
+      if (at === 'downloading') await reached(workspace);
+      return {
+        workspace,
+        file,
+        sizeBytes: 10,
+        sourceVersion: '1',
+        sourceChecksum: null,
+        cleanup: async () => undefined
+      };
+    },
     uploadResult: forever
   };
   const grant = (purpose: 'process_input' | 'finalize' | 'download_range') => ({
@@ -62,10 +68,17 @@ async function main() {
       { page: true }
     );
   } else {
+    // The file is in its place, and the line that says so never reached the disk.
+    if (at === 'placed') journal.end = () => reached(workspace);
     const bridge = new TeamDownloadBridge({
       transfer,
       reveal: () => undefined,
-      stripMetadata: async () => (at === 'cleaning' ? reached(workspace) : undefined),
+      stripMetadata: async copy => {
+        if (at !== 'cleaning') return;
+        // The clean copy is written beside the file before it takes its place.
+        await copyFile(copy, cleaningName(copy));
+        await reached(workspace);
+      },
       journal
     });
     await bridge.download({

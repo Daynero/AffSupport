@@ -109,6 +109,20 @@ export function watchStall(
   };
 }
 
+/**
+ * The file in hand waits for a Soty that is away as the files behind it do, while the page is
+ * still in the space. The silence is not the picker's, so the watch above starts over.
+ */
+export function waitsForSoty(
+  here: { current: boolean },
+  lastSignal: { current: number }
+): () => boolean {
+  return () => {
+    lastSignal.current = Date.now();
+    return here.current;
+  };
+}
+
 /** Where one file stands in the queue for one tool: running, waiting (1 = next), or not in it. */
 export type AgentQueueFileState =
   { state: 'running'; progress: number } | { state: 'queued'; position: number };

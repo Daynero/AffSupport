@@ -45,6 +45,7 @@ import {
   attachResultToTask,
   deliberateStop,
   takeOriginalsPlace,
+  waitsForSoty,
   watchStall,
   localCompressProgress,
   localDownloadProgress,
@@ -238,7 +239,13 @@ export function useAgentQueue({
       if (!mounted.current) throw new Error('PROCESS_CANCELED');
       handedAt = Date.now();
     };
+    const link = { signal: run.wait.signal, whileAway: waitsForSoty(mounted, downloadSignal) };
     setTActive({ ...next, operationId: null });
+    const beginLocally = () => {
+      const localOperationId = (run.localOperationId = crypto.randomUUID());
+      setTActive(current => (current?.id === next.id ? { ...current, localOperationId } : current));
+      return localOperationId;
+    };
     const dropRest = (same: (job: AgentQueueItem) => boolean) => {
       const dropped = queueRef.current.slice(1).filter(same).length;
       setTQueue(current => current.filter((job, index) => index === 0 || !same(job)));
@@ -271,11 +278,7 @@ export function useAgentQueue({
           const grant = await teamApi.requestDownload(teamId, next.id, 'agent');
           checkStopped();
           if (grant.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
-          const localOperationId = crypto.randomUUID();
-          run.localOperationId = localOperationId;
-          setTActive(current =>
-            current && current.id === next.id ? { ...current, localOperationId } : current
-          );
+          const localOperationId = beginLocally();
           const batch = next.deliver.batch;
           // The app answers once, at the end. A request it never answers — a folder picker
           // nobody sees, a closed app — would keep this file "in progress" for good, so silence
@@ -297,7 +300,7 @@ export function useAgentQueue({
                   reveal: !batch.destination,
                   retryOf: next.repeats?.operationId ?? null
                 },
-                { signal: run.wait.signal }
+                link
               ).catch(cause => settleLocalCutOff(cause, localOperationId)),
               watch.stalled
             ]);
@@ -320,11 +323,7 @@ export function useAgentQueue({
           const grant = await teamApi.requestDownload(teamId, next.id, 'agent');
           checkStopped();
           if (grant.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
-          const localOperationId = crypto.randomUUID();
-          run.localOperationId = localOperationId;
-          setTActive(current =>
-            current && current.id === next.id ? { ...current, localOperationId } : current
-          );
+          const localOperationId = beginLocally();
           const batch = localBatch.current;
           const saved = await downloadOverLink(
             {
@@ -337,7 +336,7 @@ export function useAgentQueue({
               reveal: !batch.revealed,
               retryOf: next.repeats?.operationId ?? null
             },
-            { signal: run.wait.signal }
+            link
           ).catch(cause => settleLocalCutOff(cause, localOperationId));
           batch.revealed = true;
           if (saved.destination) {
@@ -431,7 +430,7 @@ export function useAgentQueue({
         const finished = await runOverLink({
           teamId,
           operationId: result.operationId,
-          signal: run.wait.signal,
+          ...link,
           send: () => startTeamAgentProcess(request)
         }).catch(cause => settleCutOff(cause, teamId, result.operationId, run.wait.signal));
         stage = 'finalizing';
@@ -565,20 +564,20 @@ export function useAgentQueue({
           // Stop may have emptied the queue meanwhile; then there is nothing to put back.
           setTQueue(current => current.map(job => (job === next ? { ...job, repeats } : job)));
           setTActive(null);
-          return;
+        } else {
+          setTFinished(current => ({
+            id: next.id,
+            tool: next.tool,
+            ok: outcome === 'success',
+            seq: (current?.seq ?? 0) + 1
+          }));
+          setTDone(current => current + 1);
+          setTActive(null);
+          // Stop may have removed this job already and a fresh batch may now be
+          // waiting. Remove this exact job, never the new batch's first item.
+          setTQueue(current => current.filter(item => item !== next));
+          changed();
         }
-        setTFinished(current => ({
-          id: next.id,
-          tool: next.tool,
-          ok: outcome === 'success',
-          seq: (current?.seq ?? 0) + 1
-        }));
-        setTDone(current => current + 1);
-        setTActive(null);
-        // Stop may have removed this job already and a fresh batch may now be
-        // waiting. Remove this exact job, never the new batch's first item.
-        setTQueue(current => current.filter(item => item !== next));
-        changed();
       }
     })();
   }, [

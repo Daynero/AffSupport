@@ -731,7 +731,8 @@ export type TeamAgentPreviewResult =
 
 /**
  * Soty ended — quit, updated or was killed — with the work in its hands. Nobody stopped the
- * work and nothing is wrong with the file. Soty's own code: it is never stored in the space.
+ * work and nothing is wrong with the file. Soty's own code: the space keeps it as the reason of
+ * a library or catalog job that ended so, and does not list it among its own errors.
  */
 export const PROCESS_INTERRUPTED = 'PROCESS_INTERRUPTED';
 
