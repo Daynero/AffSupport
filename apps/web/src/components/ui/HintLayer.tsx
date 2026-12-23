@@ -193,9 +193,11 @@ export function HintLayer() {
       pendingHost = host;
       pending = setTimeout(show, HINT_DELAY_MS);
     };
+    // A press focuses too, and a pointer has the name itself to rest on.
+    let byKey = false;
     const onFocus = (event: FocusEvent) => {
       const target = event.target;
-      if (!(target instanceof HTMLElement) || !target.matches(':focus-visible')) return;
+      if (!byKey || !(target instanceof HTMLElement)) return;
       const host = target.closest<HTMLElement>(`[${FOCUS_HINT}]`);
       // From one option of a group to the next: the hint is the group's, and stays.
       if (!host || host === activeHost || !tooltipAnchorAllowed(host)) return;
@@ -211,7 +213,12 @@ export function HintLayer() {
         clear();
     };
     const onKey = (event: KeyboardEvent) => {
+      byKey = true;
       if (event.key === 'Escape') clear();
+    };
+    const onPress = () => {
+      byKey = false;
+      clear();
     };
     // Focus scrolls its control into view, so a focus hint goes along with it.
     const onScroll = () => {
@@ -247,10 +254,11 @@ export function HintLayer() {
     window.addEventListener(OVERLAY_OPEN_EVENT, clear);
     document.addEventListener('mouseover', onOver);
     document.addEventListener('mouseout', onOut);
-    document.addEventListener('focusin', onFocus);
-    document.addEventListener('focusout', onBlur);
-    document.addEventListener('keydown', onKey);
-    document.addEventListener('pointerdown', clear);
+    // Captured: a control may keep its own keys and focus from reaching the document.
+    document.addEventListener('focusin', onFocus, true);
+    document.addEventListener('focusout', onBlur, true);
+    document.addEventListener('keydown', onKey, true);
+    document.addEventListener('pointerdown', onPress, true);
     window.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', clear);
     return () => {
@@ -261,10 +269,10 @@ export function HintLayer() {
       window.removeEventListener(OVERLAY_OPEN_EVENT, clear);
       document.removeEventListener('mouseover', onOver);
       document.removeEventListener('mouseout', onOut);
-      document.removeEventListener('focusin', onFocus);
-      document.removeEventListener('focusout', onBlur);
-      document.removeEventListener('keydown', onKey);
-      document.removeEventListener('pointerdown', clear);
+      document.removeEventListener('focusin', onFocus, true);
+      document.removeEventListener('focusout', onBlur, true);
+      document.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('pointerdown', onPress, true);
       window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', clear);
     };
