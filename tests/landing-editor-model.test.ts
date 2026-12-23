@@ -146,6 +146,21 @@ describe('names and prices', () => {
     expect(read(state, 1)).toBe('Слово Олени Коваль, лише 10 грн');
   });
 
+  it('keeps a name called out, but not as a case of its own when it reads like the nominative', () => {
+    const called = (v: string) =>
+      replaceEntity(
+        analysed(),
+        'person',
+        'Ганна Коваль',
+        { uk: { n: 'Ганна Коваль' } },
+        { uk: { n: 'Ганна', v } }
+      );
+    const typed = (state: LandingEditState, text: string) =>
+      blockTemplate(editBlock(state, blocks[3]!, 'uk', text), blocks[3]!, 'uk');
+    expect(typed(called('Ганно'), 'Ганно, дякую!')).toBe('{p.v}, дякую!');
+    expect(typed(called('Ганна'), 'Ганна, дякую!')).toBe('{p}, дякую!');
+  });
+
   it('forgets an edit typed back to what it was', () => {
     const state = editBlock(analysed(), blocks[1]!, 'uk', 'Інше');
     const back = editBlock(state, blocks[1]!, 'uk', 'Порада Олени Коваль: Нормаліс за 499 грн');

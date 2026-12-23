@@ -144,7 +144,7 @@ export function resolveTeamEntry(input: {
    * parameter still attached.
    */
   const spaceRoute = (spaceId: string) => {
-    if (!route.driveReturn) return buildTeamRoute({ spaceId });
+    if (!route.driveReturn) return buildTeamRoute({ spaceId, section: route.section });
     // The built route already carries `?settings=1`, so the return code needs
     // `&`. Joined with a second `?` it became part of the settings value, the
     // panel never saw `drive=connected`, and coming back from Google landed on
@@ -690,7 +690,14 @@ export function TeamSpace({
         teams={teams}
         loading={loading}
         error={loadError}
-        onEnter={teamId => navigateTo(buildTeamRoute({ spaceId: teamId }))}
+        onEnter={teamId =>
+          navigateTo(
+            buildTeamRoute({
+              spaceId: teamId,
+              section: route.kind === 'resolver' ? route.section : undefined
+            })
+          )
+        }
         onResume={teamId => setFlow({ mode: 'resume', teamId })}
         onCreate={() => setFlow({ mode: 'create' })}
         onRemove={setRemoving}

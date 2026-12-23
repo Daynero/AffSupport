@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   grant: vi.fn(),
   local: vi.fn(),
   cancelLocal: vi.fn(),
+  look: vi.fn(),
   push: vi.fn(),
   changed: vi.fn(),
   rename: vi.fn(),
@@ -30,6 +31,10 @@ vi.mock('../apps/web/src/api/client', async importOriginal => {
     cancelTeamDownload: mocks.cancelLocal
   };
 });
+vi.mock('../apps/web/src/team/processing/agent-run', async importOriginal => ({
+  ...(await importOriginal<typeof import('../apps/web/src/team/processing/agent-run')>()),
+  lookAtRun: mocks.look
+}));
 vi.mock('../apps/web/src/api/useAgentEventStream', () => ({
   useAgentEventStream: () => undefined
 }));
@@ -67,6 +72,7 @@ beforeEach(() => {
     fileName: 'a.txt'
   });
   mocks.cancelLocal.mockResolvedValue(true);
+  mocks.look.mockResolvedValue({ startedAt: 1, run: null });
 });
 afterEach(() => {
   cleanup();
@@ -101,6 +107,31 @@ describe('a download the app never answers', () => {
       tone: 'error',
       text: 'teamErrorDownloadStalled'
     });
+  });
+
+  it('leaves a long download alone in a hidden tab, which hears nothing of it', async () => {
+    let save!: (saved: unknown) => void;
+    mocks.local.mockReturnValue(new Promise(resolve => (save = resolve)));
+    mocks.look.mockResolvedValue({ startedAt: 1, run: { state: 'running', errorCode: null } });
+    const hook = renderHook(() =>
+      useAgentQueue({
+        teamId: 'qa-team',
+        actionsClient: { renameMaterial: mocks.rename },
+        onChanged: mocks.changed
+      })
+    );
+    act(() => hook.result.current.enqueue([job('a'), job('b')]));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4 * DOWNLOAD_STALL_MS);
+    });
+    expect(hook.result.current.active?.id).toBe('a');
+    expect(mocks.cancelLocal).not.toHaveBeenCalled();
+    await act(async () => {
+      save({ saved: true, fileName: 'a.txt', sizeBytes: 1, destination: '/tmp' });
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(mocks.local).toHaveBeenCalledTimes(2);
+    expect(mocks.push).not.toHaveBeenCalledWith(expect.objectContaining({ tone: 'error' }));
   });
 
   it('does not touch a download that answers in time', async () => {
@@ -147,5 +178,17 @@ describe('watchStall', () => {
     const result = watch.stalled.catch(error => (error as Error).message);
     await vi.advanceTimersByTimeAsync(31_000);
     await expect(result).resolves.toBe('DOWNLOAD_STALLED');
+  });
+
+  it('gives an app that cannot be asked a minute more', async () => {
+    const watch = watchStall({ current: Date.now() }, 30_000, 1000, () =>
+      Promise.reject(new Error('CONNECTION_FAILED'))
+    );
+    const settled = vi.fn();
+    watch.stalled.catch(settled);
+    await vi.advanceTimersByTimeAsync(85_000);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(settled).toHaveBeenCalledOnce();
   });
 });
