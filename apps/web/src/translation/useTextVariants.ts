@@ -1,7 +1,7 @@
 /**
  * The texts of one transcript (063): the original and every translation of it, with the ones in
- * flight followed live. Shared by the space's video text and the local transcriber, which differ
- * only in where the original comes from and where translations are filed.
+ * flight followed live. A space's video text can be translated from here; the local transcriber
+ * only reads the finished translations it was given earlier.
  */
 import {
   groupTranslationUnits,
