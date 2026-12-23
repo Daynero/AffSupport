@@ -360,12 +360,13 @@ export default defineConfig(({ mode }) => ({
             },
             /*
              * What nearly every part of a space reads first, and a visitor never does: whose cache
-             * this is, what the person may do, and a launch's defaults. They import only libraries
-             * and the leaves above, so nothing they import can come back to them.
+             * this is, what the person may do, and a launch's defaults. They import only libraries,
+             * the leaves above and each other: `tariffs` stands between `access` and `recovery`, and
+             * from a file of its own it made the two load in a circle.
              */
             {
               name: 'space-leaves',
-              test: /(?:[\\/]src[\\/](?:credits[\\/]access|team[\\/]private-cache-scope)|shared[\\/]dist[\\/]team[\\/](?:launches[\\/]defaults|recovery))\.(?:ts|js)$/u,
+              test: /(?:[\\/]src[\\/](?:credits[\\/]access|team[\\/]private-cache-scope)|shared[\\/]dist[\\/]team[\\/](?:launches[\\/]defaults|recovery|tariffs))\.(?:ts|js)$/u,
               includeDependenciesRecursively: false,
               priority: 1
             },
