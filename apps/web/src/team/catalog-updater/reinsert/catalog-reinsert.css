@@ -148,8 +148,9 @@
 .catalog-reinsert-compare {
   /* The shape of a clip until the new version says its own. */
   --reinsert-aspect: 1.7778;
-  /* Half the screen: on 800 px the control and the actions still fit under it. */
-  --reinsert-frame-height: 50vh;
+  /* Half the screen: on 800 px the control and the actions still fit under it. In a narrow
+     column, no taller than a vertical clip can be there. */
+  --reinsert-frame-height: min(50vh, calc(100cqi * 16 / 9));
   display: grid;
   gap: var(--space-3);
 }
@@ -189,23 +190,50 @@
   color: var(--color-neutral-text);
 }
 
+/* The place of the picture, one height whatever its shape: the control under it never moves. */
+.catalog-reinsert-stage {
+  display: grid;
+  place-items: center;
+  height: var(--reinsert-frame-height);
+}
+
 .catalog-reinsert-frame {
   position: relative;
   display: grid;
   place-items: center;
-  justify-self: center;
   width: min(100cqi, calc(var(--reinsert-frame-height) * var(--reinsert-aspect)));
   aspect-ratio: var(--reinsert-aspect);
   overflow: hidden;
   border-radius: var(--radius-md);
+}
+
+/* The dark ground comes once the shape is known, the picture over it with its first frame. */
+.catalog-reinsert-frame::before {
+  position: absolute;
+  inset: 0;
   background: var(--grey-900);
+  content: '';
 }
 
 .catalog-reinsert-frame > video {
+  position: relative;
   display: block;
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+
+.catalog-reinsert-frame::before,
+.catalog-reinsert-frame > video,
+.catalog-reinsert-sound {
+  opacity: 0;
+  transition: opacity var(--motion-base) var(--ease-fade);
+}
+
+.catalog-reinsert-frame[data-shaped]::before,
+.catalog-reinsert-frame > video[data-shown],
+.catalog-reinsert-frame[data-shaped] > .catalog-reinsert-sound {
+  opacity: 1;
 }
 
 .catalog-reinsert-controls {
@@ -237,10 +265,12 @@
   bottom: var(--space-2);
 }
 
-/* Over the picture, not beside the time: there it pushed the timeline each time it came. */
-.catalog-reinsert-loading {
+/* Over the picture, not beside the time: there it pushed the timeline each time it came. The window's
+   own placeholder has this name too and is taller than the picture: here it is the picture's size. */
+.catalog-reinsert-frame > .catalog-reinsert-loading {
   position: absolute;
   inset: 0;
+  min-height: 0;
   display: grid;
   place-items: center;
   pointer-events: none;

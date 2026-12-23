@@ -797,6 +797,29 @@ describe('one control for two players', () => {
     await waitFor(() => expect(document.querySelector('.catalog-reinsert-loading')).toBeNull());
   });
 
+  it('paints the frame once its shape is known, and the picture with its first frame', () => {
+    // A wide frame was drawn first and turned narrow; then the picture stood in it at once.
+    compare();
+    const fresh = document.querySelectorAll('video')[1];
+    const place = fresh!.closest<HTMLElement>('.catalog-reinsert-frame')!;
+    const shape = () =>
+      document
+        .querySelector<HTMLElement>('.catalog-reinsert-compare')!
+        .style.getPropertyValue('--reinsert-aspect');
+    expect(place.dataset.shaped).toBeUndefined();
+    Object.defineProperty(fresh!, 'videoWidth', { configurable: true, value: 1080 });
+    Object.defineProperty(fresh!, 'videoHeight', { configurable: true, value: 1080 });
+    fireEvent.loadedMetadata(fresh!);
+    expect(place.dataset.shaped).toBe('true');
+    expect(shape()).toBe('1');
+    expect(fresh!.dataset.shown).toBeUndefined();
+    fireEvent.loadedData(fresh!);
+    expect(fresh!.dataset.shown).toBe('true');
+    // The same player, where it stood: nothing was mounted again or wound back.
+    expect(document.querySelectorAll('video')[1]).toBe(fresh);
+    expect(fresh!.currentTime).toBe(0);
+  });
+
   it('the sound comes from one of them, switched by hand', async () => {
     compare();
     const { before, after } = players();

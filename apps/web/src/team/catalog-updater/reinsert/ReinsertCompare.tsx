@@ -49,7 +49,7 @@ export const COMPARE_LONGER_SECONDS = 1;
 const CAN_GO_ON = 3;
 /** `HTMLMediaElement.HAVE_ENOUGH_DATA`: the browser expects to reach the end without a stop. */
 const ENOUGH = 4;
-/** Until a player says its size, the frame has the common shape of a clip. */
+/** A player that never says its size gets the common shape of a clip. */
 const DEFAULT_ASPECT = 16 / 9;
 
 export type CompareSide = 'before' | 'after';
@@ -136,14 +136,21 @@ export function ReinsertCompare({
     after: null
   });
   const [sound, setSound] = useState<CompareSide>('after');
-  const [aspect, setAspect] = useState(DEFAULT_ASPECT);
+  /**
+   * Null until a player says its size: the frame is not painted before that, or a wide one was
+   * drawn first and turned narrow under the reader's eyes.
+   */
+  const [shape, setShape] = useState<number | null>(null);
+  /** The address whose first picture has come, by side: a new address fades in again. */
+  const [shown, setShown] = useState<Partial<Record<CompareSide, string | null>>>({});
   const [waiting, setWaiting] = useState(false);
   const [slow, setSlow] = useState(false);
+  const loading = waiting || shape === null;
   useEffect(() => {
-    if (!waiting) return setSlow(false);
+    if (!loading) return setSlow(false);
     const timer = setTimeout(() => setSlow(true), COMPARE_SPINNER_MS);
     return () => clearTimeout(timer);
-  }, [waiting]);
+  }, [loading]);
 
   /** Alone, «Before» is heard whatever the switch says. */
   const heard: CompareSide = after ? sound : 'before';
@@ -291,7 +298,7 @@ export function ReinsertCompare({
   return (
     <div
       className="catalog-reinsert-compare"
-      style={{ '--reinsert-aspect': String(aspect) } as CSSProperties}
+      style={{ '--reinsert-aspect': String(shape ?? DEFAULT_ASPECT) } as CSSProperties}
     >
       <div className="catalog-reinsert-players" data-alone={single || undefined}>
         {(
@@ -309,75 +316,83 @@ export function ReinsertCompare({
                   {names?.[side] && <FileName name={names[side]} />}
                 </figcaption>
               )}
-              <div className="catalog-reinsert-frame">
-                {!source ? null : source.src ? (
-                  <video
-                    ref={element => {
-                      ref.current = element;
-                      element?.setAttribute('referrerpolicy', 'no-referrer');
-                    }}
-                    src={source.src}
-                    playsInline
-                    preload="auto"
-                    disablePictureInPicture
-                    muted={heard !== side}
-                    // Alone, it is the version the catalogs show now.
-                    aria-label={t(
-                      side === 'after' || alone ? 'catalogReinsertAfter' : 'catalogReinsertBefore'
-                    )}
-                    onLoadedMetadata={event => {
-                      const { videoWidth, videoHeight, duration: length } = event.currentTarget;
-                      if (side === shapeSide && videoWidth > 0 && videoHeight > 0)
-                        setAspect(videoWidth / videoHeight);
-                      if (Number.isFinite(length))
-                        setLengths(known =>
-                          known[side] === length ? known : { ...known, [side]: length }
-                        );
-                      // A new address goes on from the second the timeline shows: after a
-                      // replace both sides get new addresses at once, so neither can be asked.
-                      if (at > 0 && Number.isFinite(length))
-                        event.currentTarget.currentTime = Math.min(at, length);
-                    }}
-                    onTimeUpdate={
-                      side === clockSide && !playing
-                        ? event => {
-                            // A player emptied for a new address says zero: that is not a seek.
-                            if (event.currentTarget.readyState > 0)
-                              setAt(event.currentTarget.currentTime);
-                          }
-                        : undefined
-                    }
-                    onEnded={side === clockSide ? ended : undefined}
-                    onError={source.onFailed}
-                  />
-                ) : (
-                  <Spinner />
-                )}
-                {source?.src && slow && (
-                  <span className="catalog-reinsert-loading">
-                    <Spinner />
-                  </span>
-                )}
-                {!single && (
-                  <span className="catalog-reinsert-sound">
-                    <IconButton
-                      size="sm"
-                      title=""
-                      variant="soft"
-                      label={`${t('catalogReinsertSound')} · ${t(
-                        side === 'before' ? 'catalogReinsertBefore' : 'catalogReinsertAfter'
-                      )}`}
-                      aria-pressed={heard === side}
-                      onClick={() => setSound(side)}
-                    >
-                      {heard === side ? (
-                        <Volume2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                      ) : (
-                        <VolumeX size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <div className="catalog-reinsert-stage">
+                <div className="catalog-reinsert-frame" data-shaped={shape !== null || undefined}>
+                  {!source ? null : source.src ? (
+                    <video
+                      ref={element => {
+                        ref.current = element;
+                        element?.setAttribute('referrerpolicy', 'no-referrer');
+                      }}
+                      src={source.src}
+                      data-shown={shown[side] === source.src || undefined}
+                      onLoadedData={() => setShown(known => ({ ...known, [side]: source.src }))}
+                      playsInline
+                      preload="auto"
+                      disablePictureInPicture
+                      muted={heard !== side}
+                      // Alone, it is the version the catalogs show now.
+                      aria-label={t(
+                        side === 'after' || alone ? 'catalogReinsertAfter' : 'catalogReinsertBefore'
                       )}
-                    </IconButton>
-                  </span>
-                )}
+                      onLoadedMetadata={event => {
+                        const { videoWidth, videoHeight, duration: length } = event.currentTarget;
+                        const sized = videoWidth > 0 && videoHeight > 0;
+                        setShape(known =>
+                          sized && (side === shapeSide || known === null)
+                            ? videoWidth / videoHeight
+                            : (known ?? DEFAULT_ASPECT)
+                        );
+                        if (Number.isFinite(length))
+                          setLengths(known =>
+                            known[side] === length ? known : { ...known, [side]: length }
+                          );
+                        // A new address goes on from the second the timeline shows: after a
+                        // replace both sides get new addresses at once, so neither can be asked.
+                        if (at > 0 && Number.isFinite(length))
+                          event.currentTarget.currentTime = Math.min(at, length);
+                      }}
+                      onTimeUpdate={
+                        side === clockSide && !playing
+                          ? event => {
+                              // A player emptied for a new address says zero: that is not a seek.
+                              if (event.currentTarget.readyState > 0)
+                                setAt(event.currentTarget.currentTime);
+                            }
+                          : undefined
+                      }
+                      onEnded={side === clockSide ? ended : undefined}
+                      onError={source.onFailed}
+                    />
+                  ) : (
+                    <Spinner />
+                  )}
+                  {source?.src && slow && (
+                    <span className="catalog-reinsert-loading">
+                      <Spinner />
+                    </span>
+                  )}
+                  {!single && (
+                    <span className="catalog-reinsert-sound">
+                      <IconButton
+                        size="sm"
+                        title=""
+                        variant="soft"
+                        label={`${t('catalogReinsertSound')} · ${t(
+                          side === 'before' ? 'catalogReinsertBefore' : 'catalogReinsertAfter'
+                        )}`}
+                        aria-pressed={heard === side}
+                        onClick={() => setSound(side)}
+                      >
+                        {heard === side ? (
+                          <Volume2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                        ) : (
+                          <VolumeX size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                        )}
+                      </IconButton>
+                    </span>
+                  )}
+                </div>
               </div>
             </figure>
           ))}
