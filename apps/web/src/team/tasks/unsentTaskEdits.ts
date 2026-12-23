@@ -1,5 +1,6 @@
 import type { TeamTaskPatch, TeamTaskSummary } from '@video-compressor/shared';
 import { privateCacheActor } from '../private-cache-scope';
+import { tabDrafts } from '../tabDrafts';
 
 /** What was typed into a task that was left before the server took it. */
 export interface UnsentTaskEdit {
@@ -10,8 +11,8 @@ export interface UnsentTaskEdit {
   behind?: boolean;
 }
 
-/** In memory and outside the board: another section may be on screen when the write fails. */
-const unsent = new Map<string, UnsentTaskEdit>();
+/** Outside the board: another section may be on screen when the write fails. */
+const unsent = tabDrafts<UnsentTaskEdit>('task-edits');
 /** One person's words are never given to the next one signed in here. */
 const keyOf = (taskId: string) => `${privateCacheActor()}:${taskId}`;
 
