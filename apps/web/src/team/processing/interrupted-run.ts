@@ -58,7 +58,7 @@ export async function whoCanceled(
 /**
  * What a run in the space came to after Soty's end cut it off. The upload may have been taken a
  * moment before, so the space is asked by closing the run: the answer is its final state either
- * way. Without an answer the file is not repeated — nobody can say it was not made, and that is
+ * way. Without an answer, or with a refusal, the file is not repeated — nobody can say it was not made, and that is
  * what the person is told: a lost link, not a lost file.
  */
 export async function settleCutOff(
@@ -70,7 +70,7 @@ export async function settleCutOff(
   if (!cutOff(cause)) throw cause;
   for (const until = Date.now() + OVER_LINK_WAIT_MS; ;) {
     const closed = await teamApi.cancelOperation(teamId, operationId).catch((error: unknown) => {
-      if (error instanceof TeamApiError && !error.retryable) throw cause;
+      if (error instanceof TeamApiError && !error.retryable) throw new Error('CONNECTION_FAILED');
       return null;
     });
     if (signal.aborted) throw signal.reason;

@@ -83,15 +83,19 @@ export function useQueueFailures(again: (item: AgentQueueItem) => void) {
   const offers = useRef<number[]>([]);
   const latest = useRef(again);
   latest.current = again;
-  useEffect(
-    () => () => {
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
       for (const id of offers.current) update(id, { action: undefined });
-    },
-    [update]
-  );
+    };
+  }, [update]);
   return useCallback(
     (item: AgentQueueItem, cause: unknown, lastStage: string | undefined) => {
       const toast = queueFailureToast(item, cause, lastStage, t, () => latest.current(item));
+      // A file may be given up on after the space was left: words only, from the start.
+      if (!open.current) delete toast.action;
       const id = push(toast);
       if (toast.action) offers.current.push(id);
     },

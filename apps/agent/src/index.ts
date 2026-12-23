@@ -113,7 +113,8 @@ import { TeamSourceCache } from './team-bridge/source-cache.js';
 import { defaultQualityForInstalledModels, whisperAvailable } from './whisper/tools.js';
 import { sweepAbandonedTempDirectories, VIDEO_TEMP_PREFIXES } from './whisper/transcriber.js';
 import { pathGrants } from './files/path-grants.js';
-import { AgentUpdateCoordinator } from './update/coordinator.js';
+import { AgentUpdateCoordinator, AppUpdateError } from './update/coordinator.js';
+import { createUpdateHandoff, nextWrite } from './update/handoff.js';
 import { NativeAppUpdateService } from './update/service.js';
 import { syncUpdateStateFiles } from './update/receipt.js';
 import { loginItemServiceFromEnvironment } from './login-item/service.js';
@@ -1211,20 +1212,23 @@ keepAwake.start();
 // Every background producer is paused through its own admission seam. Existing
 // claims continue; the final flush proves their results reached durable storage.
 async function flushUpdateWorkload() {
-  saveChain = saveChain.then(() => saveState(queue.persisted()));
-  await saveChain;
+  const state = nextWrite(saveChain, () => saveState(queue.persisted()));
+  saveChain = state.chain;
+  await state.done;
   if (transcriptionPersistTimer) {
     clearTimeout(transcriptionPersistTimer);
     transcriptionPersistTimer = null;
   }
-  transcriptionSaveChain = transcriptionSaveChain.then(() =>
+  const transcripts = nextWrite(transcriptionSaveChain, () =>
     saveTranscriptionState(transcriptionQueue.persisted())
   );
-  await transcriptionSaveChain;
-  stitcherSaveChain = stitcherSaveChain.then(() =>
+  transcriptionSaveChain = transcripts.chain;
+  await transcripts.done;
+  const stitches = nextWrite(stitcherSaveChain, () =>
     saveStitcherState(stitchQueue.state(), undefined, true)
   );
-  await stitcherSaveChain;
+  stitcherSaveChain = stitches.chain;
+  await stitches.done;
   // Which part refused is recorded: «APP_UPDATE_BUSY» alone left a refused update on
   // the owner's Mac to be diagnosed by elimination (next QA, 2026-11-17).
   const participant = async (name: string, flush: (() => Promise<void>) | undefined) => {
@@ -1390,30 +1394,18 @@ await teamRecoveryWorker
  * canonical module list reports that all current work has settled. This lets a
  * replacement launcher take over without interrupting a user's active task.
  */
-let drainAgainAt = 0;
-function requestUpdateDrain(targetBuildId: string) {
-  if (shuttingDown || !updateBarrier.accepting() || performance.now() < drainAgainAt) return;
-  queue.requestUpdateDrain(targetBuildId);
-  const attempt = randomUUID();
-  const epoch = updateBarrier.acquire(attempt);
-  void updateBarrier
-    .drainHoweverLong(attempt, epoch)
-    .then(() => shutdown(UPDATE_HANDOFF_EXIT_CODE, 'update'))
-    .catch(() => {
-      diagnosticsLog.record('update', 'native_update_stage', {
-        stage: 'failed',
-        error_code: 'APP_UPDATE_FLUSH_FAILED'
-      });
-      // Legacy queue remains visibly pending. A failed flush never becomes exit 76: Soty goes on
-      // working, and the newer build on the disk is noticed again after a pause.
-      drainAgainAt = performance.now() + 60_000;
-      try {
-        updateBarrier.release(attempt, epoch);
-      } catch {
-        /* Committed: the shutdown under way owns the hold. */
-      }
-    });
-}
+const requestUpdateDrain = createUpdateHandoff({
+  barrier: updateBarrier,
+  queue,
+  closing: () => shuttingDown,
+  handOver: () => shutdown(UPDATE_HANDOFF_EXIT_CODE, 'update'),
+  // A failed flush never becomes exit 76: Soty goes on working.
+  failed: error =>
+    diagnosticsLog.record('update', 'native_update_stage', {
+      stage: 'failed',
+      error_code: error instanceof AppUpdateError ? error.code : 'unknown'
+    })
+});
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const app = await buildServer({

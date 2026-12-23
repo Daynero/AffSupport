@@ -726,6 +726,32 @@ describe('the explorer’s queue', () => {
     expect(hook.result.current.active).toBeNull();
   });
 
+  it('does not say "not made" when the space refuses to tell', async () => {
+    mocks.start.mockResolvedValue({ operationId: 'op-1' });
+    mocks.run.mockRejectedValueOnce(interrupted());
+    mocks.cancel.mockRejectedValue(new TeamApiError('PERMISSION_DENIED', false));
+    const hook = setup();
+    act(() => hook.result.current.enqueue([job('a')]));
+    await advance(5_000);
+    expect(errors().map(([toast]) => toast.text)).toEqual(['teamQueueLinkLostFile']);
+  });
+
+  it('tells of a file cut off after its space was left, without a button that does nothing', async () => {
+    mocks.start.mockResolvedValue({ operationId: 'op-1' });
+    let end!: (cause: Error) => void;
+    mocks.run.mockReturnValueOnce(new Promise((_, no) => (end = no)));
+    mocks.cancel.mockResolvedValue(operation('canceled'));
+    const hook = setup();
+    act(() => hook.result.current.enqueue([job('a')]));
+    await advance(1_000);
+    hook.unmount();
+    end(interrupted());
+    await advance(10_000);
+    expect(errors().map(([toast]) => toast.text)).toEqual(['teamQueueCutOffFile']);
+    expect(errors()[0]![0].action).toBeUndefined();
+    expect(mocks.start).toHaveBeenCalledTimes(1);
+  });
+
   it('does not bring back a file the person stopped while it waited to be repeated', async () => {
     mocks.start.mockResolvedValue({ operationId: 'op-1' });
     mocks.run.mockRejectedValueOnce(interrupted());
@@ -766,18 +792,20 @@ describe('the explorer’s queue', () => {
 
   it.each([
     { underWay: true, quits: true, asked: ['a', 'a', 'b'] },
+    // A hidden tab never sees it under way, but the folder was known: no picker was there.
+    { underWay: false, quits: true, folder: '/f', asked: ['a', 'a', 'b'] },
     { underWay: true, quits: false, asked: ['a'] },
     { underWay: false, quits: false, asked: ['a'] }
   ])(
     'keeps the rest of a batch when an older Soty quits, not when the person cancels: under way $underWay, quits $quits',
-    async ({ underWay, quits, asked }) => {
+    async ({ underWay, quits, asked, folder = null }) => {
       mocks.request.mockResolvedValue({ kind: 'agent', transferUrl: 'url', grant: {} });
       let end!: (cause: Error) => void;
       mocks.download
         .mockReturnValueOnce(new Promise((_, no) => (end = no)))
         .mockResolvedValue({ saved: true, fileName: 'a.mp4', sizeBytes: 1, destination: '/f' });
       const hook = setup();
-      const batch = { destination: null };
+      const batch = { destination: folder };
       act(() =>
         hook.result.current.enqueue(
           ['a', 'b'].map(id => ({

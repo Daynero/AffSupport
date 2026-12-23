@@ -83,20 +83,32 @@ export const DOWNLOAD_STALL_MS = 5 * 60_000;
 /**
  * Rejects with `DOWNLOAD_STALLED` once `lastSignal` has not moved for `ms`. Race it against the
  * request; call `stop` when the request settles. `lastSignal` is a clock reading the caller
- * refreshes whenever the app says anything about the run.
+ * refreshes whenever the app says anything about the run. A hidden tab hears nothing of a file that
+ * is coming along well, so the app is asked (`working`) before it is given up on; when it cannot
+ * be asked, a minute more.
  */
 export function watchStall(
   lastSignal: { current: number },
   ms: number = DOWNLOAD_STALL_MS,
-  tick: number = 1000
+  tick: number = 1000,
+  working: () => Promise<boolean> = async () => false
 ): { stalled: Promise<never>; stop: () => void } {
   let timer: ReturnType<typeof setInterval> | null = null;
+  let asking = false;
   const stalled = new Promise<never>((_, reject) => {
     timer = setInterval(() => {
-      if (Date.now() - lastSignal.current >= ms) {
-        if (timer) clearInterval(timer);
-        reject(new Error('DOWNLOAD_STALLED'));
-      }
+      const heard = lastSignal.current;
+      if (asking || Date.now() - heard < ms) return;
+      asking = true;
+      void working()
+        .catch(() => (Date.now() - heard < ms + 60_000 ? null : false))
+        .then(answer => {
+          asking = false;
+          if (answer) lastSignal.current = Date.now();
+          if (answer !== false || lastSignal.current !== heard) return;
+          if (timer) clearInterval(timer);
+          reject(new Error('DOWNLOAD_STALLED'));
+        });
     }, tick);
   });
   // The caller may stop the watch without ever racing it to the end.

@@ -108,14 +108,18 @@ export class AgentUpdateCoordinator {
   /**
    * `drain` for a handoff nobody will ask for again: work longer than its limit is waited for,
    * with the hold kept. Giving up there left Soty refusing every new task until it was restarted.
+   * Only a write that says "busy" with no work left is given up on: what it waits for — background
+   * work paused half-way — cannot end while the hold is on.
    */
   async drainHoweverLong(attempt: string, epoch: string): Promise<void> {
-    for (;;) {
+    for (let refused = 0; ;) {
       try {
         await this.drain(attempt, epoch, new AbortController().signal);
         return this.commit(attempt, epoch);
       } catch (error) {
         if (!(error instanceof AppUpdateError) || error.code !== 'APP_UPDATE_BUSY') throw error;
+        refused = this.permits.size || this.work.busy() ? 0 : refused + 1;
+        if (refused >= 5) throw error;
       }
       await new Promise<void>(resolve => {
         setTimeout(resolve, 1_000).unref();
@@ -134,8 +138,10 @@ export class AgentUpdateCoordinator {
       const mutation = !['GET', 'HEAD', 'OPTIONS'].includes(request.method);
       const nativeWork = route.startsWith('/native/');
       if ((!mutation || !route.startsWith('/api/')) && !nativeWork) return;
-      // Cancellation remains available while draining; resuming/starting does not.
-      if (/(?:\/cancel|\/cancel-all|\/stop)$/.test(route)) return;
+      // Ending or resuming what already runs remains available while draining, starting does not:
+      // the update waits for a paused file, and nothing else could ever finish it.
+      if (/\/(?:cancel|cancel-all|stop|pause)$/.test(route)) return;
+      if (request.method === 'DELETE' && route.startsWith('/api/team/preview/')) return;
       const permit = this.admission();
       if (!permit) return reply.code(409).send({ error: 'UPDATE_PENDING' });
       releases.set(request, permit);

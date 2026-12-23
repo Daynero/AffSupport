@@ -10,7 +10,7 @@ import {
 import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { useOptionalAgent } from '../../AgentContext';
-import { downloadOverLink, linkBeforeNext, runOverLink } from '../processing/agent-run';
+import { downloadOverLink, linkBeforeNext, lookAtRun, runOverLink } from '../processing/agent-run';
 import {
   anotherSoty,
   repeatOf,
@@ -277,11 +277,11 @@ export function useAgentQueue({
       setTActive(current => (current?.id === next.id ? { ...current, localOperationId } : current));
       return localOperationId;
     };
-    /* "Canceled" from a picker is the person's word. Once the work is under way it may be Soty's
-       own end, and the rest of the batch must not go with it. */
-    const settleLocal = async (cause: unknown, id: string) =>
+    /* "Canceled" from a picker is the person's word. With the folder known, or the work seen under
+       way (a hidden tab sees nothing), it may be Soty's own end: the rest must not go with it. */
+    const settleLocal = async (cause: unknown, id: string, folder?: string | null) =>
       settleLocalCutOff(
-        downloadUnderWay.current === id
+        folder || downloadUnderWay.current === id || document.visibilityState === 'hidden'
           ? await whoCanceled(cause, null, id, handedAt, run.wait.signal)
           : cause,
         id
@@ -325,7 +325,10 @@ export function useAgentQueue({
           // nobody sees, a closed app — would keep this file "in progress" for good, so silence
           // from the app for too long ends the run as a failure and closes its picker.
           downloadSignal.current = Date.now();
-          const watch = watchStall(downloadSignal);
+          const watch = watchStall(downloadSignal, undefined, undefined, async () => {
+            const { run: known } = await lookAtRun(localOperationId, run.wait.signal);
+            return known?.state === 'running';
+          });
           let saved: Awaited<ReturnType<typeof downloadOverLink>>;
           try {
             saved = await Promise.race([
@@ -342,7 +345,7 @@ export function useAgentQueue({
                   retryOf: next.repeats?.operationId ?? null
                 },
                 link
-              ).catch(cause => settleLocal(cause, localOperationId)),
+              ).catch(cause => settleLocal(cause, localOperationId, batch.destination)),
               watch.stalled
             ]);
           } catch (cause) {
@@ -366,19 +369,20 @@ export function useAgentQueue({
           if (grant.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
           const localOperationId = beginLocally();
           const batch = localBatch.current;
+          const destination = batch.folder ?? next.local.folder ?? null;
           const saved = await downloadOverLink(
             {
               operationId: localOperationId,
               transferUrl: grant.transferUrl,
               transferGrant: grant.grant,
               fileName: next.name,
-              destination: batch.folder ?? next.local.folder ?? null,
+              destination,
               compress: { embed: next.local.embed, suffix: next.local.suffix },
               reveal: !batch.revealed,
               retryOf: next.repeats?.operationId ?? null
             },
             link
-          ).catch(cause => settleLocal(cause, localOperationId));
+          ).catch(cause => settleLocal(cause, localOperationId, destination));
           batch.revealed = true;
           if (saved.destination) {
             batch.folder = saved.destination;
@@ -542,9 +546,11 @@ export function useAgentQueue({
         });
       } catch (cause) {
         // Soty ended with the file in its hands: the file keeps its place and is done again.
-        repeats = run.stopped ? null : repeatOf(cause, next, handedAt);
+        // With the space left there is no queue to keep it in, and it is told of like any other.
+        const kept = !run.stopped && mounted.current;
+        repeats = kept ? repeatOf(cause, next, handedAt) : null;
         // About to update, it takes nothing new: the file waits for the next Soty at the head.
-        refused = !run.stopped && refusedForUpdate(cause);
+        refused = kept && refusedForUpdate(cause);
         if (repeats || refused) {
           // Nothing failed: the same file is done by the next run, and that one is counted.
           outcome = 'cancelled';
