@@ -376,7 +376,8 @@ const FEATURE_LINK_DROPS_SHARED_ALLOWANCE = 7_671;
 // and its words in the dictionaries. Measured in CI, two builds side by side, gzip: line
 // dbd553de6 against e3be83a4c, shared/existing 1 748 644 -> 1 751 437 = +2 793 B. Turning the
 // editor on in production will need the page's own allowance.
-const FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE = 3_000;
+// +400 B on 2026-12-24 for the editor's own scrolling, allowed by the orchestrator (t10k).
+const FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE = 3_400;
 // The side panel beside a list (files first), 2026-12-23: a build switch, on in the beta only.
 // MEASURED in CI, two builds side by side, gzip, without the switch: 373db0935 against 8aedc82d5,
 // shared/existing 1 751 135 -> 1 752 033 = +898 B: what the explorer's one pane and the splitter's

@@ -4344,6 +4344,8 @@ export const en = {
     'The task and its notes are removed for everyone. The files attached to it are not deleted.',
   teamToastTaskDeleted: 'Task deleted',
   teamToastAttachmentDetached: '“{name}” detached from the task',
+  teamToastAttachmentDetachedTrash:
+    '“{name}” detached. If nothing else uses the file, it goes to the trash.',
   teamDriveDetachConfirmTitle: 'Disconnect Google Drive?',
   teamDriveDetachConfirmBody:
     'Everyone in this space loses access to its files here. Nothing is deleted from Google Drive, and reconnecting the same folder restores the catalog.',
