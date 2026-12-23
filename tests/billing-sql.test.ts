@@ -1573,7 +1573,126 @@ describe('the terms change', () => {
     });
   });
 
-  it('money an administrator recorded reaches as many months as it is worth and the plan runs', async () => {
+  describe('a plan an administrator gave for money', () => {
+    let admin = '';
+    const asAdmin = async <T>(sql: string, params: unknown[]) => {
+      if (!admin) {
+        admin = await person();
+        await harness.root('insert into public.admin_users (user_id) values ($1)', [admin]);
+      }
+      return (
+        await harness.asUser<{ r: T }>(
+          admin,
+          `select set_config('soty.tariff_mutation', 'on', true), ${sql} as r`,
+          params
+        )
+      )[0]!.r;
+    };
+    const record = (tariff: string, dollars: number) =>
+      asAdmin('public.admin_record_tariff_payment($1, $2, private.kyiv_today())', [
+        tariff,
+        dollars
+      ]);
+    /** The window of a grant: the days first, the money right after. */
+    const given = async (code: string, months: number, dollars: number) => {
+      const user = await person();
+      const team = await space(user);
+      const { id } = await asAdmin<{ id: string }>(
+        `public.admin_grant_space_tariff((select email from auth.users where id = $1), $3,
+           (private.kyiv_today() + make_interval(months => $4))::date, 0, $2)`,
+        [user, team, code, months]
+      );
+      await record(id, dollars);
+      return { user, team, id, days: await monthDays(months) };
+    };
+    /** `pass`, for the days the journal keeps too. */
+    const passGiven = async (team: string, days: number) => {
+      await pass(team, days);
+      await harness.root(
+        `update public.space_tariff_events
+            set created_at = created_at - make_interval(days => $2::integer),
+                before = case when before is not null then jsonb_set(before, '{endsOn}',
+                  to_jsonb(((before ->> 'endsOn')::date - $2::integer)::text)) end,
+                after = jsonb_set(after, '{endsOn}', to_jsonb(((after ->> 'endsOn')::date - $2::integer)::text))
+          where team_id = $1`,
+        [team, days]
+      );
+    };
+
+    it.each([
+      ['three months', 3, 60],
+      ['three months with a discount', 3, 45],
+      ['a year for ten months', 12, 200],
+      ['a year with a discount', 12, 90],
+      ['a month and a month as a gift', 2, 20]
+    ])('%s: up, no paid day is lost', async (_name, months, dollars) => {
+      const { user, team, days } = await given('solo', months, dollars);
+      const credit = Math.min(dollars * 100, 6900);
+      expect(await quote(user, team, 'lead')).toMatchObject({
+        starts: 'now',
+        creditCents: credit,
+        creditDays: days,
+        amountCents: 6900 - credit,
+        lostDays: 0
+      });
+    });
+
+    it('up in the middle of the term counts the days that are left, and the refund brings them back', async () => {
+      const { user, team, days } = await given('solo', 3, 45);
+      await passGiven(team, 31);
+      const credit = Math.floor((4500 * (days - 31)) / days);
+      expect(await quote(user, team, 'lead')).toMatchObject({
+        creditCents: credit,
+        creditDays: days - 31,
+        lostDays: 0
+      });
+      const up = await pay(user, { team, plan: 'lead' });
+      expect(up.cents).toBe(6900 - credit);
+      expect(await plan(team)).toEqual({ ...base, plan: 'lead', days: await monthDays() });
+      expect(await event('refunded', up.id)).toBe('refunded');
+      expect(await plan(team)).toEqual({ ...base, plan: 'solo', days: days - 31 });
+    });
+
+    it('down: every paid day of the dearer plan runs first', async () => {
+      const { user, team, days } = await given('lead', 3, 150);
+      expect(await quote(user, team, 'solo')).toMatchObject({
+        starts: 'later',
+        creditCents: 0,
+        amountCents: 2000,
+        lostDays: 0
+      });
+      await pay(user, { team, plan: 'solo' });
+      expect(await plan(team)).toMatchObject({ plan: 'lead', live: true, next: `solo in ${days}` });
+    });
+
+    it('an extension has its own term, days of a code between them are not paid for', async () => {
+      const { user, team, id, days } = await given('solo', 1, 20);
+      await harness.root(`update public.space_tariffs set ends_on = ends_on + 10 where id = $1`, [
+        id
+      ]);
+      await asAdmin('public.admin_extend_space_tariff($1, 3)', [id]);
+      await record(id, 45);
+      const total = ((await plan(team)) as { days: number }).days;
+      expect(await quote(user, team, 'lead')).toMatchObject({
+        creditCents: 6500,
+        creditDays: total - 10,
+        lostDays: 10
+      });
+      expect(total).toBeGreaterThan(days + 10);
+    });
+
+    it('a second payment for the same term adds its money and no days', async () => {
+      const { user, team, id, days } = await given('solo', 3, 45);
+      await record(id, 15);
+      expect(await quote(user, team, 'lead')).toMatchObject({
+        creditCents: 6000,
+        creditDays: days,
+        lostDays: 0
+      });
+    });
+  });
+
+  it('a recorded payment without a term reaches as many months as it is worth and the plan runs', async () => {
     const recorded = async (dollars: number, days: number) => {
       const user = await person();
       const team = await space(user);

@@ -350,11 +350,39 @@ as $$
   from private.billing_invoices as i where i.id = p_invoice;
 $$;
 
+-- The term a payment an administrator recorded was for: the days that the last grant or extension by
+-- an administrator before it added. The windows of a grant and of an edit record the money right after
+-- the days, so this is the term the person agreed to, whatever the discount. No row: the payment came
+-- without such a change, and its term is not known.
+create function private.billing_recorded_term(p_payment uuid)
+returns table (event_id uuid, starts_on date, ends_on date)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select e.id,
+         greatest((e.before ->> 'endsOn')::date, (e.created_at at time zone 'Europe/Kyiv')::date),
+         (e.after ->> 'endsOn')::date
+  from public.tariff_payments as p
+  join public.space_tariff_events as e on e.tariff_id = p.tariff_id
+  where p.id = p_payment
+    and e.kind in ('granted', 'extended', 'updated')
+    and e.undone_at is null
+    and e.created_at <= p.created_at
+    and not (e.after ? 'promo')
+    and (e.actor_id = p.created_by or exists (select 1 from public.admin_users as a where a.user_id = e.actor_id))
+    and (e.before is null or (e.after ->> 'endsOn')::date > (e.before ->> 'endsOn')::date)
+  order by e.created_at desc
+  limit 1;
+$$;
+
 -- What of the plan is paid for and not used yet, by the money behind it: the invoices of the plan
 -- in their order, the seats and storage bought until its last day, then the payments an
--- administrator recorded, one after another. Such a payment names no term, so it reaches as many
--- months as its money is worth and the plan still runs; five months' money or more on a longer term
--- is a year. Money that went back is not counted. Days of a code are in no row.
+-- administrator recorded. Such a payment stands for its own term; a second one for the same term (a
+-- seat added later) adds money and no days. One whose term is not known reaches as many months as its
+-- money is worth and the plan still runs; five months' money or more on a longer term is a year.
+-- Money that went back is not counted. Days of a code are in no row.
 create function private.billing_unused(p_tariff uuid)
 returns table (
   invoice_id uuid, payment_id uuid, cents integer, days integer, of_term boolean,
@@ -374,6 +402,9 @@ declare
   span integer;
   paid_months integer;
   held_months integer;
+  starts_on date;
+  terms uuid[] := '{}';
+  again boolean;
   worth integer;
   src record;
 begin
@@ -413,24 +444,38 @@ begin
   for src in
     select p.id, p.paid_on, round(p.amount_usd * 100)::integer as amount,
            exists (select 1 from private.billing_credits as c
-                   where c.from_payment = p.id and c.closed_at is null) as spent
+                   where c.from_payment = p.id and c.closed_at is null) as spent,
+           term.event_id as term_id, term.starts_on as term_from, term.ends_on as term_to
     from public.tariff_payments as p
+    left join lateral private.billing_recorded_term(p.id) as term on true
     where p.tariff_id = p_tariff and p.billing_payment_id is null and p.voided_at is null
     order by p.paid_on, p.created_at
   loop
-    covered := greatest(coalesce(covered, src.paid_on), src.paid_on);
-    paid_months := case when month > 0 then greatest(1, round(src.amount::numeric / month)::integer) else 1 end;
-    held_months := greatest(1, ceil((tariff.ends_on - covered) / 31.0)::integer);
-    span := case when month > 0 and src.amount >= month * 5 and held_months > paid_months then 366
-                 else 31 * least(paid_months, held_months) end;
-    covered := covered + span;
-    days := least(days_left, covered - greatest(covered - span, today));
+    again := coalesce(src.term_id = any (terms), false);
+    starts_on := case when again then greatest(src.term_from, src.paid_on) else src.term_from end;
+    if src.term_to > starts_on then
+      terms := terms || src.term_id;
+      span := src.term_to - starts_on;
+      covered := greatest(covered, src.term_to);
+    else
+      again := false;
+      starts_on := greatest(coalesce(covered, src.paid_on), src.paid_on);
+      paid_months := case when month > 0 then greatest(1, round(src.amount::numeric / month)::integer) else 1 end;
+      held_months := greatest(1, ceil((tariff.ends_on - starts_on) / 31.0)::integer);
+      span := case when month > 0 and src.amount >= month * 5 and held_months > paid_months then 366
+                   else 31 * least(paid_months, held_months) end;
+      covered := starts_on + span;
+    end if;
+    days := least(case when again then greatest(0, tariff.ends_on - today) else days_left end,
+                  starts_on + span - greatest(starts_on, today));
     continue when days <= 0 or src.spent;
-    days_left := days_left - days;
+    if not again then
+      days_left := days_left - days;
+    end if;
     invoice_id := null;
     payment_id := src.id;
     cents := floor(src.amount::numeric * days / span)::integer;
-    of_term := true;
+    of_term := not again;
     period_from := null;
     period_to := null;
     return next;
