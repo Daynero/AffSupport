@@ -29,12 +29,15 @@ import {
   resetMedia,
   resetPage,
   sameMedia,
-  sourceLanguage
+  sourceLanguage,
+  pagesNow
 } from '@video-compressor/shared';
 import { useOptionalToasts } from '../components/toast';
 import { ReconnectAction } from '../components/ReconnectAction';
-import { Alert, Button, ConfirmDialog } from '../components/ui/index';
+import { Alert, Button, ConfirmDialog, Spinner } from '../components/ui/index';
 import type { TranslationKey } from '../i18n';
+import { repaint } from '../lib/repaint';
+import { parseTeamRoute } from '../team/routes';
 import {
   closeProject,
   downloadMedia,
@@ -59,6 +62,7 @@ import { TopBar } from './TopBar';
 import { useExport } from './useExport';
 import { useLandingAi } from './useLandingAi';
 import { useLeaveGuard } from './useLeaveGuard';
+import { useNarrow } from './useNarrow';
 import { usePages } from './usePages';
 import type { StageControl } from './usePreview';
 import { useProject } from './useProject';
@@ -67,6 +71,8 @@ import { useProject } from './useProject';
 const MEASURE_AFTER_MS = 600;
 /** A page that did not answer is measured again, but not for ever. */
 const MEASURE_TRIES = 3;
+/** Kept in the browser once the note about other sites' scripts has been said. */
+const SCRIPTS_NOTED = 'soty.landingEditor.scriptsNoted';
 const ALL: readonly LandingHighlight[] = ['person', 'product', 'price', 'own'];
 
 const isTyping = (target: EventTarget | null) =>
@@ -80,6 +86,7 @@ const isTyping = (target: EventTarget | null) =>
 
 /** One opened landing: the bar, the landing itself and the panel of replacements (097). */
 export function LandingEditor({
+  teamId,
   view,
   flow,
   connected,
@@ -87,6 +94,8 @@ export function LandingEditor({
   onLeave,
   onReload
 }: {
+  /** The space whose tab this is. */
+  teamId: string;
   view: LandingProjectView;
   /** Ties every step of this visit together in diagnostics. */
   flow: string;
@@ -108,6 +117,37 @@ export function LandingEditor({
 
   /** Where the local app serves the landing now; the stage follows once nothing is typed in it. */
   const [served, setServed] = useState(view.previewUrl);
+  // The preview runs the landing's own scripts only: said once, or the page looks broken.
+  useEffect(() => {
+    if (!push) return;
+    try {
+      if (localStorage.getItem(SCRIPTS_NOTED)) return;
+      localStorage.setItem(SCRIPTS_NOTED, '1');
+    } catch {
+      return;
+    }
+    push({ tone: 'info', text: t('landingEditorScriptsOff'), sticky: true });
+  }, [push, t]);
+  // What the local app could not take in as it is: said once for a project that is opened.
+  const told = useRef<string | null>(null);
+  useEffect(() => {
+    if (!push || told.current === view.id) return;
+    told.current = view.id;
+    if (view.renamed?.length) {
+      const names = view.renamed.slice(0, 5).map(one => `${one.from} → ${one.to}`);
+      const more = view.renamed.length - names.length;
+      const list = `${names.join(', ')}${more > 0 ? ` (+${more})` : ''}`;
+      push({ tone: 'info', text: t('landingEditorRenamed', { names: list }), sticky: true });
+    }
+    if (view.damaged)
+      push({
+        tone: 'error',
+        text: t('landingEditorDamaged', { name: view.damaged }),
+        sticky: true
+      });
+    if (view.partial) push({ tone: 'info', text: t('landingEditorPartial'), sticky: true });
+    if (view.lost) push({ tone: 'info', text: t('landingEditorLost'), sticky: true });
+  }, [push, t, view]);
   const project = useProject(view, code => reportSaveFailure(code, flow), setServed);
   const { state, boxes, files, change, current, addBoxes, addFile, settle, undo, redo, flush } =
     project;
@@ -115,7 +155,13 @@ export function LandingEditor({
   const [chosen, setChosen] = useState(() => sourceLanguage(view.state));
   const languages = landingLanguages(state);
   const language = languages.includes(chosen) ? chosen : languages[0]!;
-  const [device, setDevice] = useState<Device>('desktop');
+  const narrow = useNarrow();
+  const [picked, setDevice] = useState<Device | null>(null);
+  const device = picked ?? (narrow ? 'phone' : 'desktop');
+  /** Another tab saved this landing: it can only be read again. */
+  const frozen = project.status === 'conflict';
+  /** The page reset last, and the landing as that left it. */
+  const [wiped, setWiped] = useState<{ page: string; left: LandingEditState } | null>(null);
   const [outline, setOutline] = useState(true);
   const [shown, setShown] = useState<ReadonlySet<LandingHighlight>>(() => new Set(ALL));
   const [query, setQuery] = useState('');
@@ -129,6 +175,12 @@ export function LandingEditor({
   const finishTyping = useCallback(async () => stage.current?.finish(), []);
   const pages = usePages(view.pages[0]?.path ?? '', finishTyping);
   const { page } = pages;
+  /** The last page that was painted: it stays in sight while the next one opens. */
+  const [painted, setPainted] = useState(page);
+  const sitePages = useMemo(
+    () => pagesNow(state, view.pages, view.blocks, language),
+    [state, view.pages, view.blocks, language]
+  );
   /** Looked over one after another: a file may arrive while another list is open. */
   const [reviews, setReviews] = useState<readonly (Review & { id: string })[]>([]);
   const lookOver = useCallback(
@@ -167,6 +219,7 @@ export function LandingEditor({
   const ai = useLandingAi(
     project,
     flow,
+    teamId,
     made => {
       if (lookedAt.current === looking.current && !stage.current?.editing()) setChosen(made);
     },
@@ -174,8 +227,14 @@ export function LandingEditor({
   );
   const { run } = ai;
   useEffect(() => {
-    if (run?.action === 'translate' && run.done === 0) lookedAt.current = looking.current;
+    if (run?.action === 'translate' && run.done === 0 && !run.stopping)
+      lookedAt.current = looking.current;
   }, [run]);
+  // Nothing more can be written after another tab saved, so nothing more is bought.
+  const { stop: stopAi } = ai;
+  useEffect(() => {
+    if (frozen) stopAi();
+  }, [frozen, stopAi]);
 
   /** What is being typed goes to the disk with the rest. */
   const saveAll = useCallback(async () => {
@@ -223,19 +282,21 @@ export function LandingEditor({
     return from.includes(current());
   };
   const takeBack = () => {
-    if (!stopWork()) undo();
+    if (!frozen && !stopWork()) undo();
   };
   const putBack = () => {
-    if (!project.canRedo) return;
+    if (frozen || !project.canRedo) return;
     stopWork();
     redo();
   };
   const steps = useRef({ takeBack, putBack });
   steps.current = { takeBack, putBack };
+  const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const key = historyKey(event);
-      if (!key || isTyping(event.target)) return;
+      // Under another tab of the space the landing stays open, and the keys are that tab's.
+      if (!key || isTyping(event.target) || root.current?.closest('[hidden]')) return;
       if (document.querySelector('[role="dialog"]')) return;
       event.preventDefault();
       if (key === 'redo') steps.current.putBack();
@@ -281,7 +342,8 @@ export function LandingEditor({
   };
 
   const replace = async (mediaId: string, file: File) => {
-    if (uploads.current.has(mediaId)) return;
+    // A file dropped on the window reaches even a stage that is shut.
+    if (frozen || uploads.current.has(mediaId)) return;
     const attempt = editorAttempt('media', flow);
     const mine = { from: current() };
     uploads.current.set(mediaId, mine);
@@ -338,6 +400,11 @@ export function LandingEditor({
   };
   const working = () => ai.working() || uploads.current.size > 0;
   const guard = useLeaveGuard({
+    // Another tab of the same space keeps the editor as it is: nothing is left.
+    stays: path => {
+      const to = parseTeamRoute(path);
+      return to?.kind === 'space' && to.spaceId === teamId;
+    },
     unfinished: () => working() || project.dirty() || Boolean(stage.current?.editing()),
     finish: async () => {
       const saved = (await saveAll()) || !project.dirty();
@@ -385,14 +452,14 @@ export function LandingEditor({
   const empty = !media.length && blocks.filter(block => !block.attribute).length <= 1;
 
   return (
-    <div className="landing-editor">
+    <div className="landing-editor" ref={root}>
       <TopBar
         project={project}
         ai={ai}
         language={language}
         onLanguage={setChosen}
         device={device}
-        onDevice={setDevice}
+        onDevice={next => repaint(() => setDevice(next))}
         outline={outline}
         onOutline={() => setOutline(before => !before)}
         canUndo={project.canUndo || ai.run !== null || busyMedia.size > 0}
@@ -420,7 +487,7 @@ export function LandingEditor({
           color="warning"
           className="landing-editor-alert"
           title={t(update ? 'toolRunsInSotyUpdate' : 'linkConnectSoty')}
-          action={update ?? <ReconnectAction surface="landing_optimizer" size="sm" />}
+          action={update || <ReconnectAction surface="landing_optimizer" size="sm" />}
         />
       ) : (
         project.failure !== null && (
@@ -453,21 +520,30 @@ export function LandingEditor({
           title={t('landingEditorEmptyPage')}
         />
       )}
-      <div className="landing-editor-work" data-pages={view.pages.length > 1 || undefined}>
+      <div
+        className="landing-editor-work"
+        data-pages={view.pages.length > 1 || undefined}
+        inert={frozen}
+      >
         {view.pages.length > 1 && (
           <PagesPanel
             project={view.id}
-            pages={view.pages}
+            pages={sitePages}
             page={page}
             changed={changed}
             onOpen={path => pages.open(path)}
-            onReset={path => change(before => resetPage(before, view, path))}
+            onReset={path => {
+              change(before => resetPage(before, view, path));
+              setWiped({ page: path, left: current() });
+            }}
+            undoable={wiped?.left === state ? wiped.page : null}
+            onUndo={takeBack}
           />
         )}
         <div className="landing-editor-center">
           {view.pages.length > 1 && (
             <PagePath
-              site={view}
+              site={{ ...view, pages: sitePages }}
               state={state}
               page={page}
               onOpen={path => pages.open(path)}
@@ -475,21 +551,29 @@ export function LandingEditor({
             />
           )}
           <div className="landing-editor-stages">
-            {pages.kept.map(path => (
+            {/* In sight only while no page is painted: the styles decide that. */}
+            <div className="landing-editor-waiting">
+              <Spinner size="md" />
+            </div>
+            {/* The painted page is kept past the limit: it is what is in sight meanwhile. */}
+            {(pages.kept.includes(painted) ? pages.kept : [...pages.kept, painted]).map(path => (
               <Preview
                 key={`${path} ${previewUrl} ${reloads}`}
                 active={path === page}
+                behind={path === painted && path !== page}
                 control={path === page ? stage : null}
                 content={content}
-                site={view}
+                site={{ ...view, pages: sitePages }}
                 media={media}
                 page={path}
                 device={device}
                 mode={mode}
                 busyMedia={busyMedia}
+                covered={exportOpen || Boolean(review)}
                 target={path === page ? pages.target : null}
                 onTarget={pages.reached}
                 onReady={measure}
+                onShown={() => setPainted(path)}
                 onReopen={reopen}
                 onEditing={setEditing}
                 onEdit={(blockId, text, typedIn, group) => {
@@ -571,7 +655,7 @@ export function LandingEditor({
         <ReviewDialog
           key={review.id}
           review={review}
-          pages={view.pages}
+          pages={sitePages}
           onClose={() => setReviews(all => all.filter(one => one !== review))}
         />
       )}

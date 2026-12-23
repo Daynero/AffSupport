@@ -158,8 +158,12 @@ export class TeamPreviewBridge {
     this.#initialized = true;
   }
 
+  /**
+   * Only a preview being made is work. An open one lives until the page closes it, and a page may
+   * never do so: counted here, it held an update back, and with it every new task, for good.
+   */
   busy() {
-    return this.#controllers.size > 0 || this.#landingSessions.size > 0 || this.#origin.busy();
+    return this.#controllers.size > 0;
   }
 
   async previewArchive(request: TeamPreviewTransferRequest): Promise<TeamArchivePreviewResponse> {

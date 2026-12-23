@@ -700,6 +700,8 @@ export async function downloadTeamFileWithAgent(input: {
    */
   metadata?: 'clean' | 'original';
   folders?: string[];
+  /** See `TeamAgentProcessRequest.retryOf`. */
+  retryOf?: string | null;
   /** 015: re-stitch after downloading, with the space's defaults. */
   process?:
     | { tool: 'compressor'; embed: boolean; suffix: string }
@@ -776,6 +778,7 @@ export async function downloadTeamFileWithAgent(input: {
     ...(input.process ? { process: input.process } : {}),
     ...(input.compress ? { compress: input.compress } : {}),
     ...(input.reveal === false ? { reveal: false } : {}),
+    ...(input.retryOf === undefined ? {} : { retryOf: input.retryOf }),
     metadata: input.metadata === 'original' ? 'keep' : 'strip'
   });
   if (
