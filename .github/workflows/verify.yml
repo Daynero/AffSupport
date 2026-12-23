@@ -36,25 +36,60 @@ jobs:
       - run: npm ci
       - run: node scripts/verify-all.mjs --form=fast --gates=static
 
-  # The whole suite, in two jobs of four shards each.
+  # The whole suite on Linux: the first answer. Linux runners are plentiful and have
+  # four cores, so three shards overlap in a job and a broken test is named while
+  # the Macs are still in their queue. macOS and Windows below run the whole suite
+  # too: this job adds an early answer, it does not stand in for them.
+  test-linux:
+    name: test-linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shards: ['1,2,3', '4,5,6', '7,8']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Install media test dependencies
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+      - run: node scripts/verify-all.mjs --form=fast --gates=suite
+        env:
+          SOTY_SUITE_SHARDS: ${{ matrix.shards }}
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: verification-result-linux-${{ strategy.job-index }}
+          path: |
+            verification-result.json
+            verification-suite.json
+            verification-progress.log
+          if-no-files-found: ignore
+
+  # The whole suite, in four jobs of two shards each, and the two overlap.
   #
-  # The hosted Macs differ by a factor of two: the same files took 31 minutes on
-  # one and 59 on another, and on a slow one the suite no longer fitted the job.
-  # It was cut off in its last shard with nothing failing, which reads as red and
-  # says nothing. Two jobs, not four as on Windows: hosted Macs are few, and the
-  # queue for a third and a fourth costs more than it saves.
+  # One shard process uses one core of the runner's three, and most of its time is
+  # process starts and imports, so two at once cost little more than one. Four jobs
+  # and the macOS build are five hosted Macs, which is how many run at a time;
+  # coverage waits for the build, so it never takes a Mac from these.
+  #
+  # Overlapping shards also do not stop at the first failure: one run names them all.
   #
   # `SOTY_SUITE_SHARDS` is read by scripts/run-unit-suite.mjs, as it is in
   # release-windows.yml; a test checks that the jobs own every shard once.
   test-macos:
     name: test-macos
     runs-on: macos-latest
-    # Half of the suite is 40 minutes on a slow Mac; reserve setup and evidence upload too.
-    timeout-minutes: 75
+    # A shard is ten minutes, and a slow Mac takes twice that.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shards: ['1,2,3,4', '5,6,7,8']
+        shards: ['1,2', '3,4', '5,6', '7,8']
     env:
       NODE_OPTIONS: --max-old-space-size=2048
     steps:
@@ -74,6 +109,7 @@ jobs:
       - run: node scripts/verify-all.mjs --form=fast --gates=suite
         env:
           SOTY_SUITE_SHARDS: ${{ matrix.shards }}
+          SOTY_SUITE_CONCURRENCY: 2
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -87,6 +123,10 @@ jobs:
 
   coverage-macos:
     name: coverage-macos
+    # After the build, not beside it: hosted Macs are five at a time, and the ones that
+    # decide a merge go first. Whatever the build said, coverage is still measured.
+    needs: build
+    if: ${{ !cancelled() }}
     runs-on: macos-latest
     # Coverage needs the whole suite in one job: the suite's own 90 minutes, and setup.
     timeout-minutes: 105
@@ -102,22 +142,24 @@ jobs:
       - run: npm ci
       - run: brew install ffmpeg
       - run: node scripts/verify-all.mjs --form=release --gates=suite
+        env:
+          SOTY_SUITE_CONCURRENCY: 2
       - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: verification-coverage-macos
           path: |
+            coverage/coverage-summary.json
             verification-result.json
             verification-suite.json
             verification-progress.log
           if-no-files-found: ignore
 
-  # The whole suite, in four jobs of two shards each, the way the release splits it.
+  # The whole suite, in four jobs of two shards each, the way the release splits it;
+  # here the two overlap, as on macOS above.
   #
   # A shard takes twelve minutes on a slow hosted Windows, so eight in turn are
-  # longer than the 90 minutes the suite may take, with nothing failing. And a
-  # job stops at its first failing shard: in one job a test that cannot pass here
-  # hid whatever the seven shards behind it had to say.
+  # longer than the 90 minutes the suite may take, with nothing failing.
   test-windows:
     name: test-windows
     runs-on: windows-latest
@@ -145,6 +187,7 @@ jobs:
       - run: node scripts/verify-all.mjs --form=fast --gates=suite
         env:
           SOTY_SUITE_SHARDS: ${{ matrix.shards }}
+          SOTY_SUITE_CONCURRENCY: 2
 
       - uses: actions/upload-artifact@v6
         if: always()
