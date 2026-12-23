@@ -70,6 +70,9 @@ const invitationState = async (invitation: string) =>
 
 beforeAll(async () => {
   h = await createTeamTestDb();
+  // The harness hashes to sixteen bytes; an invitation's token is held to SHA-256's thirty-two.
+  await h.root(`create or replace function extensions.digest(text, text) returns bytea
+    language sql immutable as $$ select sha256(convert_to($1, 'UTF8')) $$`);
   for (const [user, name] of [
     [owner, 'owner'],
     [admin, 'admin'],
