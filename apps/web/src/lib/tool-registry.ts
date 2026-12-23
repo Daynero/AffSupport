@@ -52,8 +52,13 @@ const twoFactor = recoverableLazy(
   () => import('../two-factor/TwoFactorPage'),
   module => module.default
 );
-const landingEditor = recoverableLazy(
-  () => import('../landing-editor/LandingEditorPage'),
+// A build without VITE_LANDING_EDITOR=on does not carry this page's code at all: the literal
+// comparison is what lets the bundler drop it. Its address leads home there anyway.
+const landingEditor = recoverableLazy<{ default: ComponentType }, object>(
+  () =>
+    import.meta.env.VITE_LANDING_EDITOR === 'on'
+      ? import('../landing-editor/LandingEditorPage')
+      : Promise.resolve({ default: () => null }),
   module => module.default
 );
 
