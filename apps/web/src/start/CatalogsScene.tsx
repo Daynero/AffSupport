@@ -1,30 +1,41 @@
 import { Check, Copy, File, Film, Play, Plus } from 'lucide-react';
+import { useState } from 'react';
 import type { Scene, SceneProps } from './LiveScene';
 import { SceneButton, between, cx, useSceneWords } from './scene-kit';
 
-/** «23.12»: today, or so many days from it. */
-function day(from: number): string {
-  const date = new Date();
-  date.setDate(date.getDate() + from);
-  return [date.getDate(), date.getMonth() + 1].map(n => String(n).padStart(2, '0')).join('.');
-}
+const pad = (n: number) => String(n).padStart(2, '0');
+/** «23.12». */
+const day = (date: Date) => `${pad(date.getDate())}.${pad(date.getMonth() + 1)}`;
 
-/** How often → when the next update comes, if it is six in the evening now. */
-const EVERY = [
-  ['catalogUpdaterEveryHour', `${day(0)}, 19:00`],
-  ['catalogUpdaterEvery3Hours', `${day(0)}, 21:00`],
-  ['catalogUpdaterEvery6Hours', `${day(1)}, 00:00`],
-  ['catalogUpdaterEveryDay', `${day(1)}, 09:00`],
-  ['catalogUpdaterEveryWeek', `${day((8 - new Date().getDay()) % 7 || 7)}, 09:00`]
-] as const;
-const JUST_NOW = `${day(0)}, 18:00`;
-const BEFORE = `${day(-1)}, 09:00`;
+/** The scene's dates, counted from the hour it is played at: none of them is made up. */
+export function catalogDates(now: Date) {
+  const at = (days: number, hour: number) => {
+    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, hour);
+    return `${day(date)}, ${pad(date.getHours())}:00`;
+  };
+  const hour = now.getHours();
+  return {
+    created: day(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 11)),
+    before: at(-1, 9),
+    justNow: at(0, hour),
+    /** How often → when the next update comes. */
+    every: [
+      ['catalogUpdaterEveryHour', at(0, hour + 1)],
+      ['catalogUpdaterEvery3Hours', at(0, hour + 3)],
+      ['catalogUpdaterEvery6Hours', at(0, hour + 6)],
+      ['catalogUpdaterEveryDay', at(1, 9)],
+      ['catalogUpdaterEveryWeek', at((8 - now.getDay()) % 7 || 7, 9)]
+    ] as const
+  };
+}
 const NAMES = ['TR_01', 'TR_02', 'PH_01', 'PH_02'];
 
 function View({ t, phone, pick, said, act, say }: SceneProps) {
   const w = useSceneWords();
-  const chosen = EVERY.find(([key]) => key === pick) ?? (t >= 6 ? EVERY[3] : undefined);
-  const [every, next] = chosen ?? EVERY[3];
+  // Counted anew with every repeat: a tab left open past midnight stays right.
+  const [{ created, before, justNow, every: choices }] = useState(() => catalogDates(new Date()));
+  const chosen = choices.find(([key]) => key === pick) ?? (t >= 6 ? choices[3] : undefined);
+  const [every, next] = chosen ?? choices[3];
   const saved = t >= 7;
   const open = t >= 5.4 && t < 7;
   const selected = t >= 0.8 && t < 7;
@@ -37,7 +48,7 @@ function View({ t, phone, pick, said, act, say }: SceneProps) {
       ? [8.3 + index * 0.1, 8.5 + index * 0.3, 9.3 + index * 0.3]
       : [1.6 + index * 0.1, 1.9 + index * 0.55, 2.9 + index * 0.55];
     const state = t >= starts && t < ends ? 'work' : t >= queued && t < starts ? 'queue' : 'ok';
-    const when = t >= ends ? (auto ? next : JUST_NOW) : auto ? JUST_NOW : BEFORE;
+    const when = t >= ends ? (auto ? next : justNow) : auto ? justNow : before;
     return { name, state, when, done: state === 'work' ? between(t, starts, ends) : 0 };
   });
   const busy = rows.filter(row => row.state !== 'ok').length;
@@ -71,7 +82,7 @@ function View({ t, phone, pick, said, act, say }: SceneProps) {
             <div className="sc-col ct-name">
               <b className="sc-cut">{name}</b>
               {!phone && (
-                <span className="sc-dim sc-sm">{w('catalogsCreated', { day: day(-11) })}</span>
+                <span className="sc-dim sc-sm">{w('catalogsCreated', { day: created })}</span>
               )}
             </div>
             <div className="sc-col ct-state">
@@ -119,7 +130,7 @@ function View({ t, phone, pick, said, act, say }: SceneProps) {
                   <small>{next}</small>
                 </>
               ) : (
-                w('landingMediaOff')
+                w('catalogUpdaterOff')
               )}
             </SceneButton>
             {!phone && (
@@ -168,7 +179,7 @@ function View({ t, phone, pick, said, act, say }: SceneProps) {
       <div className={cx('sc-card sc-col ct-panel sc-in', !open && 'is-off')} inert={!open}>
         <b>{w('catalogUpdaterWhen')}</b>
         <div className="ct-options">
-          {EVERY.map(([key]) => (
+          {choices.map(([key]) => (
             <SceneButton
               key={key}
               className={chosen?.[0] === key ? 'is-picked' : ''}

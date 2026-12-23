@@ -793,7 +793,26 @@
 
   .show-bar-row {
     min-height: 44px;
-    padding-block: 4px;
+    padding: 4px 8px 4px 14px;
+  }
+
+  /* With rows picked the bar holds the action, the bin and the broom: one line, whatever the verb. */
+  .show-bar-row.has-picked {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .show-bar-row.has-picked .show-all span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  /* Four rows fit without a scroll of a few pixels that would take the finger from the page. */
+  .show-pane > .show-list {
+    gap: 4px;
   }
 
   .show-row {

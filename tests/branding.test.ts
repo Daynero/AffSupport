@@ -56,6 +56,9 @@ describe('Soty brand identity', () => {
     const html = readFileSync('apps/web/index.html', 'utf8');
     expect(html).toContain('<title>Soty — безкоштовні інструменти для медіабаєрів</title>');
     expect(html).toContain('content="Безкоштовні інструменти для медіабаєрів."');
+    // The script that turns the head English before the app runs says the app's own words.
+    expect(html).toContain(`document.title = '${translate('en', 'pageTitleHome')}'`);
+    expect(html).toContain(`'content', '${translate('en', 'publicHomeTitle')}'`);
     expect(html).toContain('href="/icon-192.png"');
     expect(html).toContain('rel="apple-touch-icon"');
     expect(html).toContain('rel="manifest"');

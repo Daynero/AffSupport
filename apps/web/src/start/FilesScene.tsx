@@ -5,7 +5,7 @@ import { SceneButton, cx, useSceneWords } from './scene-kit';
 const STATES = [
   ['teamTaskStatusTodo', 'todo'],
   ['teamTaskStatusInProgress', 'work'],
-  ['appUpdateDone', 'done']
+  ['teamTaskStatusDone', 'done']
 ] as const;
 
 function FileLine({ name, about, on }: { name: string; about: string; on?: boolean }) {

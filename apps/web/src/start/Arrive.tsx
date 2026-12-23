@@ -1,5 +1,6 @@
 import { Suspense, useLayoutEffect, useRef, type ComponentType, type ReactNode } from 'react';
 import { Skeleton } from '../components/ui/index';
+import { useI18n } from '../i18n';
 import { ChunkFailedActions, recoverableLazy } from '../lib/recoverable-lazy';
 
 const ARRIVE = 300;
@@ -21,6 +22,16 @@ function Arrive({ children }: { children: ReactNode }) {
   );
 }
 
+function Lost({ children }: { children: ReactNode }) {
+  const { t } = useI18n();
+  return (
+    <div className="home-wait is-lost" role="alert">
+      <p>{t('chunkFailedTitle')}</p>
+      {children}
+    </div>
+  );
+}
+
 /**
  * A demo in a chunk of its own. Its shape stands in while it loads; code that did not come leaves
  * the same two ways out as everywhere: ask again, or reload the page.
@@ -32,9 +43,9 @@ export function livePart<Props extends object>(
     load,
     module => module.default,
     (_, retry) => (
-      <div className="home-wait is-lost">
+      <Lost>
         <ChunkFailedActions onRetry={retry} />
-      </div>
+      </Lost>
     )
   );
   return function LivePart(props: Props) {

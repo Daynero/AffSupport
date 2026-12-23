@@ -93,7 +93,7 @@ describe('a demo whose code did not come', () => {
     const address = `${location.origin}/assets/Showcase-1a2b3c4d.js`;
     const again = vi.fn(async () => ({ default: () => <p>came at last</p> }));
     setChunkImporter(again);
-    const Part = livePart(() =>
+    const Part = livePart<object>(() =>
       Promise.reject(new TypeError(`Failed to fetch dynamically imported module: ${address}`))
     );
     render(<Part />);
@@ -105,7 +105,7 @@ describe('a demo whose code did not come', () => {
 
   it('offers to reload the page when a new address would not help', async () => {
     const { livePart } = await import('../apps/web/src/start/Arrive');
-    const Part = livePart(() => Promise.reject(new Error('offline')));
+    const Part = livePart<object>(() => Promise.reject(new Error('offline')));
     render(<Part />);
     expect(await screen.findAllByRole('button')).toHaveLength(1);
   }, 30_000);

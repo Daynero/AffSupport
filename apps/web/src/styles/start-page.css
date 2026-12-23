@@ -190,7 +190,8 @@
 }
 
 .home-wait.is-lost {
-  grid-template: 1fr / 1fr;
+  grid-template: auto auto / 1fr;
+  place-content: center;
   place-items: center;
 }
 

@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { Fragment, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { cx } from './scene-kit';
-import { Action, DropZone, Tool, Track, type Change, type Words } from './showcase-kit';
+import { Action, DropZone, Tool, Track, type Change, type Say, type Words } from './showcase-kit';
 import { isBusy, pages, type Row, type Story } from './showcase-story';
 
 /** Every example page has its own pair of colours: the accent and the light ground. */
@@ -95,12 +95,16 @@ export function ShowcasePreview({
   story,
   word,
   total,
-  change
+  calm,
+  change,
+  say
 }: {
   story: Story;
   word: Words;
   total: string;
+  calm: boolean;
   change: Change;
+  say: Say;
 }) {
   const { rows, current, grid, phone, zoom, query, shown } = story;
   const stage = useRef<HTMLDivElement>(null);
@@ -134,6 +138,8 @@ export function ShowcasePreview({
     now.empty = false;
     now.lead = 0.2;
     now.shown = 0;
+    now.query = '';
+    now.current = 0;
   };
   if (story.empty)
     return (
@@ -142,7 +148,7 @@ export function ShowcasePreview({
           title={word('previewDrop')}
           formats={word('previewFormats')}
           big={word('previewPick')}
-          onDrop={() => change(render)}
+          onDrop={own => (own ? say('ownFile') : change(render))}
         />
         <section className="show-card show-spaces">
           <b>{word('accountSpacesTitle')}</b>
@@ -264,10 +270,17 @@ export function ShowcasePreview({
                 })
               }
             >
-              {word('teamSyncStop')}
+              {word('batchStop')}
             </Action>
           ) : (
-            <Action Icon={RefreshCw} tone="main" onClick={() => change(render)}>
+            <Action
+              Icon={RefreshCw}
+              tone="main"
+              onClick={() => {
+                change(render);
+                if (calm) say('teamTaskStatusDone');
+              }}
+            >
               {word('uploadsRefresh')}
             </Action>
           )}
@@ -319,7 +332,7 @@ export function ShowcasePreview({
                 <FolderOpen aria-hidden="true" />
                 <span>{row.name}</span>
                 {row.phase === 'done' ? (
-                  <i role="img" aria-label={word('appUpdateDone')} />
+                  <i role="img" aria-label={word('teamTaskStatusDone')} />
                 ) : (
                   <small>{word(state(row))}</small>
                 )}
@@ -328,7 +341,7 @@ export function ShowcasePreview({
           ))}
         </nav>
         <div ref={stage} className="show-card show-stage">
-          {grid && !rows.some(found) ? (
+          {!rows.some(found) ? (
             <div className="show-nothing">
               <b>{word('catalogUpdaterNoMatches')}</b>
               <Action

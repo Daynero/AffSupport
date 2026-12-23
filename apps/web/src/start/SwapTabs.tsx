@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { stillCopy, useCalm } from './stage-clock';
+import { copyOf, useCalm } from './stage-clock';
 
 /** The tab outline's flight and the content's slide run together, in milliseconds. */
 const MOVE = 380;
@@ -90,7 +90,7 @@ export function SwapTabs<Id extends string>({
     if (!calm && typeof pane.current.animate === 'function') {
       // From where the picture is now: a quick second press finds it on its way.
       const { opacity, transform } = getComputedStyle(pane.current);
-      const ghost = stillCopy(pane.current.cloneNode(true) as HTMLElement, ghosts.current);
+      const ghost = copyOf(pane.current, ghosts.current);
       ghost.animate(
         [
           { transform, opacity },

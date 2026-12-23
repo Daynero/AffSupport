@@ -278,7 +278,7 @@ function View({ t, act }: SceneProps) {
         <span className="sc-grow" />
         <SceneButton className="is-main lc-export" down={down(8.9)} onClick={() => act('export')}>
           <Download />
-          {w('transcriptionExport')}
+          {w('landingEditorExport')}
         </SceneButton>
       </div>
       <div className="sc-row lc-mid">
@@ -387,7 +387,7 @@ function View({ t, act }: SceneProps) {
         {hit(`${w('landingConsults')} `, page.names[0])}
         <div className="sc-row lc-actions">
           <span className="sc-grow" />
-          <span className="sc-dim sc-sm">{w('catalogImagesCancelAction')}</span>
+          <span className="sc-dim sc-sm">{w('cancel')}</span>
           <SceneButton
             className="is-main lc-confirm"
             down={down(5.4)}
@@ -413,7 +413,7 @@ function View({ t, act }: SceneProps) {
               ? w('landingZip')
               : t >= 9.9
                 ? w('landingPercent', { n: Math.round(between(t, 9.9, 10.7) * 100) })
-                : `${w('transcriptionExport')} 2`}
+                : `${w('landingEditorExport')} 2`}
           </SceneButton>
         </div>
       </div>

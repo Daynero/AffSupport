@@ -85,7 +85,7 @@ const en: Record<SceneWord, string> = {
   landingPercent: 'Exporting · {n}%',
 
   launchesLabel: 'Launches: from creatives to a ready link',
-  launchesPath: 'Files › ',
+  launchesPath: 'Explorer › ',
   launchesPicked: '{n} selected',
   launchesNameValue: 'Promo · creatives 1–3',
 

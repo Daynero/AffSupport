@@ -9,6 +9,8 @@ export type Words = (
   key: ShowWord | TranslationKey,
   values?: Record<string, string | number>
 ) => string;
+/** A short answer over the stage. */
+export type Say = (answer: ShowWord | TranslationKey) => void;
 export type Change = (move: (story: Story) => void) => void;
 
 export function Track({ value, label }: { value: number; label: string }) {

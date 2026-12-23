@@ -213,7 +213,7 @@ describe('google-sign-in exchange', () => {
 
 describe('the static public pages', () => {
   const index =
-    '<!doctype html><html lang="uk"><head><title>Soty — Твій помічник</title></head><body><div id="root"></div><script type="module" src="/assets/index.js"></script></body></html>';
+    '<!doctype html><html lang="uk"><head><title>Soty — Твій помічник</title><meta name="description" content="Головна" /><meta property="og:title" content="Головна" /><meta property="og:description" content="Головна" /><meta name="twitter:title" content="Головна" /><meta name="twitter:description" content="Головна" /></head><body><div id="root"></div><script type="module" src="/assets/index.js"></script></body></html>';
 
   it('writes the homepage, privacy and terms with readable bodies and the app untouched', () => {
     const pages = staticPublicPages(index, 'support@example.test');
@@ -245,6 +245,10 @@ describe('the static public pages', () => {
     expect(pricing).toContain('<title>Pricing — Soty</title>');
     expect(pricing).toContain('<a href="/install">Install</a>');
     expect(pages[5]!.html).toContain('<title>Install — Soty</title>');
+    // A shared link to another page does not carry the home page's promise.
+    expect(pages[0]!.html.match(/content="Головна"/gu)).toHaveLength(5);
+    for (const { html } of pages.slice(1)) expect(html).not.toContain('Головна');
+    expect(pricing).toContain('<meta property="og:title" content="Pricing — Soty" />');
   });
 
   it('refuses an index without the mount point or a missing support email', () => {
