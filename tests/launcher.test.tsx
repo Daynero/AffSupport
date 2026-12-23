@@ -28,7 +28,6 @@ describe('Soty product launcher', () => {
       { id: 'stitcher', path: '/stitcher', status: 'available' },
       { id: 'transcription', path: '/transcription', status: 'available' },
       { id: 'landingOptimizer', path: '/landing-optimizer', status: 'available' },
-      { id: 'twoFactor', path: '/2fa', status: 'available' },
       { id: 'landingPreview', path: '/landing-preview', status: 'available' },
       { id: 'landingEditor', path: '/landing-editor', status: 'available' }
     ]);
@@ -41,7 +40,6 @@ describe('Soty product launcher', () => {
       'stitcher',
       'transcription',
       'landing-optimizer',
-      'two-factor',
       'landing-preview',
       'landing-editor'
     ]);
