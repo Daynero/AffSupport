@@ -314,16 +314,6 @@
 .team-space-health-anchor:empty {
   display: none;
 }
-/* Whether Soty is on this computer: always there, told by its shape and then by its colour. */
-.team-agent-mark[data-state='on'] {
-  color: var(--color-success);
-}
-.team-agent-mark[data-state='again'] {
-  color: var(--color-warning);
-}
-.team-agent-mark[data-state='off'] {
-  color: var(--color-text-muted);
-}
 /* A chip gives way only when its own row is narrower than it (a phone), and says the rest in its name. */
 .team-space-health .ui-chip {
   min-width: 0;

@@ -1361,13 +1361,15 @@ describe('copies nothing uses leave Drive', () => {
     expect(indexes[0]!.indexdef).toContain('(output_material_id)');
   }, 60_000);
 
-  it('runs where the worker is woken, so a space without an updater is swept too', async () => {
+  it('runs in a job of its own, so a space without an updater is swept too', async () => {
+    // 20270220110000: out of the per-minute invoker.
     const source = (
       await harness.root<{ source: string }>(
         `select pg_get_functiondef('private.invoke_catalog_updater_worker()'::regprocedure) as source`
       )
     )[0]!.source;
-    expect(source).toContain('private.retire_unused_restitch_copies()');
+    expect(source).not.toContain('private.retire_unused_restitch_copies');
+    expect(source).toContain('soty-restitch-copies-retirement');
   }, 60_000);
 
   it('retires the copies of a catalog re-created over it', async () => {

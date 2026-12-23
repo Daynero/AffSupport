@@ -393,9 +393,48 @@ function HandoffDeparture() {
   return <AuthLoadingScreen callback />;
 }
 
+const RECOVERY_RETRY_MIN_MS = 10_000;
+const RECOVERY_RETRY_MAX_MS = 2 * 60_000;
+
 export function AuthRecoveryScreen() {
   const { error, refreshProfile, signOut } = useAuth();
   const { t } = useI18n();
+  // The network or the server came back: the page the person was opening opens without a press.
+  useEffect(() => {
+    if (error === 'session' || error === 'signout') return;
+    let active = true;
+    let tries = 0;
+    let timer: number | undefined;
+    const next = () => {
+      const pause = Math.min(RECOVERY_RETRY_MAX_MS, RECOVERY_RETRY_MIN_MS * 2 ** tries);
+      tries += 1;
+      // Spread, so pages that lost the server together do not return together.
+      timer = window.setTimeout(() => void ask(), pause * (1 + Math.random() / 2));
+    };
+    const ask = async () => {
+      window.clearTimeout(timer);
+      if (document.visibilityState !== 'hidden') {
+        try {
+          await refreshProfile({ quiet: true });
+        } catch {
+          /* The screen already says so; ask again later. */
+        }
+      }
+      if (active) next();
+    };
+    const online = () => {
+      tries = 0;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void ask(), 500 + Math.random() * 1_500);
+    };
+    next();
+    window.addEventListener('online', online);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      window.removeEventListener('online', online);
+    };
+  }, [error, refreshProfile]);
   const message =
     error === 'network'
       ? t('authNetworkError')

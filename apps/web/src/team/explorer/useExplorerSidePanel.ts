@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import {
+  NO_PANEL,
   SIDE_PANEL_WIDTH,
   useInnerWidth,
   useSidePanelWidth,
@@ -42,10 +43,7 @@ export interface ExplorerRoom {
   crowded: (tree: number) => boolean;
 }
 
-export function useExplorerRoom(
-  surfaceRef: RefObject<HTMLElement | null>,
-  view: ExplorerView
-): ExplorerRoom {
+function useRoom(surfaceRef: RefObject<HTMLElement | null>, view: ExplorerView): ExplorerRoom {
   const inner = useInnerWidth(surfaceRef, SIDE_PANEL);
   return useMemo(() => {
     const full = (tree: number | null) =>
@@ -62,6 +60,12 @@ export function useExplorerRoom(
   }, [inner, view]);
 }
 
+const NO_ROOM: ExplorerRoom = { inner: 0, full: () => 0, floor: () => 0, crowded: () => false };
+
+/** `useRoom`; in a build without the panel, nothing (`lib/side-panel-flag.ts`). */
+export const useExplorerRoom: typeof useRoom =
+  import.meta.env.VITE_SIDE_PANEL === false ? () => NO_ROOM : useRoom;
+
 /**
  * The files beside the shared side panel: how wide the panel may be, the size the tiles keep, and
  * where the eye is while the row gets shorter or longer.
@@ -70,7 +74,7 @@ export function useExplorerRoom(
  * chosen file (or, with none in sight, the first one that is) stays at the height it was pressed
  * at: the page is scrolled by as much as the file was moved, and every tile travels to its place.
  */
-export function useExplorerSidePanel({
+function useBesidePanel({
   room,
   mainRef,
   shown,
@@ -165,6 +169,23 @@ export function useExplorerSidePanel({
   const className = !shown ? '' : SIDE_PANEL ? ' has-side-panel' : ' has-pane';
   return { size, style, className, flow, beforeFlow };
 }
+
+/** The pane as it is in a build without the panel: a column that comes and goes. */
+const useColumnPane: typeof useBesidePanel = ({ mainRef, shown, treePane }) => {
+  useLayoutEffect(() => {
+    moveFromPlaces(mainRef.current);
+  }, [mainRef, shown]);
+  return {
+    size: NO_PANEL,
+    style: treePane.surfaceStyle,
+    className: shown ? ' has-pane' : '',
+    flow: String(shown),
+    beforeFlow: useCallback(() => rememberPlaces(mainRef.current, LIST_MOVERS), [mainRef])
+  };
+};
+
+export const useExplorerSidePanel: typeof useBesidePanel =
+  import.meta.env.VITE_SIDE_PANEL === false ? useColumnPane : useBesidePanel;
 
 const floor = (value: number) => Math.floor(value * 100) / 100;
 

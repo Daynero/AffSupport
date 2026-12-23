@@ -14,7 +14,8 @@ beforeAll(async () => {
       create role history_migrator;
       create table public.team_catalog_events(id bigint primary key, occurred_at timestamptz);
       create table public.team_audit_events(id bigint primary key);
-      create table cron.job_run_details(runid bigint primary key, end_time timestamptz, status text);
+      create table cron.job_run_details(runid bigint primary key, end_time timestamptz, status text,
+        start_time timestamptz);
       insert into public.team_audit_events values (1);
       insert into public.team_catalog_events
         select i, now() - interval '8 days' from generate_series(1, 51) i;
@@ -35,6 +36,12 @@ beforeAll(async () => {
     `);
   await db.exec(
     await readFile('supabase/migrations/20261202110000_operational_history_retention.sql', 'utf8')
+  );
+  await db.exec(
+    await readFile(
+      'supabase/migrations/20270220100000_cron_history_reads_its_expired_end.sql',
+      'utf8'
+    )
   );
   await db.exec('reset role');
 });
