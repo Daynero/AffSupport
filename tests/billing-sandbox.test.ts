@@ -1,7 +1,6 @@
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { billingProviders } from '../supabase/functions/_shared/billing-providers';
-// @ts-expect-error a script of the beta, without types
 import { createSandboxServer } from '../scripts/billing-sandbox.mjs';
 
 const secret = 'sandbox-secret-for-tests-0123456789abcdef';

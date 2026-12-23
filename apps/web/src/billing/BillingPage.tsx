@@ -1,6 +1,7 @@
 import '../styles/billing.lazy.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BillingInvoice, BillingOverview } from '@video-compressor/shared';
+import { analytics } from '../analytics/service';
 import { billingApi, type BillingClient } from '../api/billing';
 import { ToastProvider } from '../components/toast';
 import { Alert, Button, Skeleton } from '../components/ui/index';
@@ -59,6 +60,9 @@ export default function BillingPage({
   useEffect(() => {
     document.title = `${t('billingPlan')} — Soty`;
   }, [t]);
+  useEffect(() => {
+    analytics.track('billing_screen_viewed', { screen_identifier: place.screen });
+  }, [place.screen]);
 
   const go = useCallback((next: BillingRoute, replace = false) => {
     navigateTo(billingRoute(next), { replace, motion: 'page' });

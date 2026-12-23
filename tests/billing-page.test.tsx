@@ -2,6 +2,7 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { analytics } from '../apps/web/src/analytics/service';
 import BillingPage from '../apps/web/src/billing/BillingPage';
 import { billingRoute } from '../apps/web/src/billing/route';
 import {
@@ -65,6 +66,19 @@ describe('choosing a plan', () => {
     await waitFor(() => expect(address()).toContain('plan=lead'));
     expect(address()).toContain('helpers=1');
     expect(await screen.findByRole('heading', { name: 'Оплата' })).toBeTruthy();
+  });
+
+  it('reports each screen once per arrival, and nothing that was chosen on it', async () => {
+    const track = vi.spyOn(analytics, 'track');
+    open(fakeBilling(), '/billing?new=1&plan=lead');
+    const next = await screen.findByRole('button', { name: /^Далі/u });
+    fireEvent.click(screen.getByRole('button', { name: 'Більше помічників' }));
+    fireEvent.click(next);
+    await screen.findByRole('heading', { name: 'Оплата' });
+    expect(track.mock.calls.filter(([name]) => name === 'billing_screen_viewed')).toEqual([
+      ['billing_screen_viewed', { screen_identifier: 'plans' }],
+      ['billing_screen_viewed', { screen_identifier: 'order' }]
+    ]);
   });
 
   it('says the storage in gigabytes, not as a place on the slider', async () => {
