@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import type { Rpc } from './ai-allowance.ts';
 import { authorizeCaller } from './auth.ts';
+import type { ClaudeClient } from './claude.ts';
 import { createClaudeClient } from './claude-sdk.ts';
 import { corsHeadersForRequest, corsPreflight } from './cors.ts';
 import { errorResponse, mapUnknownError, successResponse, TeamFunctionError } from './errors.ts';
@@ -19,6 +20,11 @@ interface RpcCapable {
 export function servePaidStep(options: {
   maxBodyBytes: number;
   run: (body: unknown, deps: PaidStepDeps) => Promise<object>;
+  /**
+   * A stand-in for the model. Asked for only on the beta stack and only without a key, so
+   * production can never answer with it; a function that names none answers MODEL_UNAVAILABLE.
+   */
+  standIn?: () => ClaudeClient | null;
 }): void {
   Deno.serve(async request => {
     const preflight = corsPreflight(request);
@@ -52,10 +58,15 @@ export function servePaidStep(options: {
       // The key is the project's ANTHROPIC_API_KEY secret; no build of the app ever carries it.
       // maxRetries 0: every billed call is one recorded attempt, as for the assistant.
       const apiKey = Deno.env.get('ANTHROPIC_API_KEY') ?? '';
+      const beta = Deno.env.get('SOTY_ENVIRONMENT') === 'beta';
       const result = await options.run(body.value, {
         userId: identity.userId,
         serviceRpc: (service as unknown as RpcCapable).rpc.bind(service),
-        client: apiKey ? createClaudeClient(apiKey, { maxRetries: 0 }) : null,
+        client: apiKey
+          ? createClaudeClient(apiKey, { maxRetries: 0 })
+          : beta
+            ? (options.standIn?.() ?? null)
+            : null,
         signal: request.signal
       });
       return successResponse(result, cors);

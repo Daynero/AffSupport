@@ -18,6 +18,7 @@ import {
   readFrameMessage,
   readLandingExport,
   readLandingState,
+  landingTranslateAsks,
   redo,
   replaceEntity,
   replaceOwn,
@@ -282,6 +283,22 @@ describe('what comes from outside', () => {
     ])
       expect(readFrameMessage(bad, 'c')).toBeNull();
     expect(readFrameMessage({ ...edit, channel: '' }, '')).toBeNull();
+  });
+
+  it('translates the original as the person left it', () => {
+    let state = editBlock(analysed(), blocks[0]!, 'uk', 'Лікарка радить');
+    state = editBlock(state, blocks[2]!, 'uk', '');
+    const asked = landingTranslateAsks(state, blocks, 'pl').flatMap(ask => ask.blocks);
+    expect(asked.find(one => one.id === 'b1')?.text).toBe('Лікарка радить');
+    expect(asked.some(one => one.id === 'b3')).toBe(false);
+    const done = applyTranslation(state, blocks, {
+      language: 'pl',
+      blocks: { b1: 'Lekarka radzi' },
+      forms: {}
+    });
+    expect(done.rejected).toEqual([]);
+    expect(blockText(done.state, blocks[0]!, 'pl')).toBe('Lekarka radzi');
+    expect(blockText(done.state, blocks[2]!, 'pl')).toBe('');
   });
 
   it('reads its own state back and refuses a changed shape', () => {

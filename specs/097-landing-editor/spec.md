@@ -94,28 +94,43 @@ ZIP або тека → переклад → правка тексту клік�
 | Напрям      | Тип        | Дані                                                      |
 | ----------- | ---------- | --------------------------------------------------------- |
 | кадр → Soty | `ready`    | —                                                         |
+|             | `measured` | початкові рамки медіа на цій ширині екрана                |
 |             | `rects`    | до 500 медіа: `id`, `x`, `y`, `w`, `h`, видимість         |
 |             | `edit`     | `blockId`, текст до 5 000 знаків                          |
 |             | `focus`    | `blockId` або `mediaId`                                   |
 | Soty → кадр | `render`   | готовий текст блоків, адреси медіа, розмір `scale` 10–300 |
 |             | `mode`     | пунктир увімкнено/вимкнено, які збіги підсвітити          |
 |             | `scrollTo` | `id`                                                      |
+|             | `scale`    | розмір під рухомим слайдером                              |
+|             | `measure`  | просить `measured`                                        |
 
 Ленд може переписати сторінку сам; місток стежить (`MutationObserver`) і накладає правки знову, не
 частіше ніж раз на кадр і з межею повторів, щоб не зациклитись зі скриптом ленду.
 
 ## Маршрути агента
 
-Під `/api/landing-editor/`, з наявними перевірками токена й походження:
+Під `/api/landing-editor/`, з наявними перевірками токена й походження. Помилка — `{ "error": код }`
+з `LANDING_EDITOR_ERRORS`; типи відповідей — `packages/shared/src/landing-editor/project.ts`.
 
-- `POST projects/open` (ZIP, тека або наявний проєкт), `GET projects/:id`, `DELETE projects/:id`
-  (закрити, файли лишаються);
-- `PUT projects/:id/state` (`revision`, правки, сутності, переклади);
-- `POST projects/:id/media/:mediaId`, `DELETE` (скинути), `GET …/original|current` (скачати);
-- `POST projects/:id/export` (мови, якість, архів, метадані, імена), `POST …/export/cancel`;
-- `GET events`.
+| Запит                                  | Дія                                                                                                        | Відповідь                                              |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `GET recent`                           | проєкти, які відкривали на цьому комп'ютері                                                                | `{ projects: LandingRecentProject[] }`                 |
+| `POST projects/open/upload`            | ZIP у `multipart` (`file`, як в обробці лендів); якщо файл знайдено на диску — проєкт поруч із ним         | `LandingProjectView`                                   |
+| `POST projects/open/select`            | тіло `{ kind: 'zip' \| 'folder' }`, системне вікно вибору                                                  | `LandingProjectView`; `{ canceled: true }` — скасовано |
+| `POST projects/open/recent`            | тіло `{ id }`                                                                                              | `LandingProjectView`                                   |
+| `GET projects/:id`                     | проєкт, як він збережений; `404 LANDING_NOT_FOUND`, якщо не відкритий                                      | `LandingProjectView`                                   |
+| `DELETE projects/:id`                  | закрити; файли лишаються                                                                                   | `{ ok: true }`                                         |
+| `PUT projects/:id/state`               | `LandingSaveRequest`; стара `revision` — `409 REVISION_CONFLICT`                                           | `{ revision }`                                         |
+| `POST projects/:id/media/:mediaId`     | файл у `multipart`; стан не міняє — це робить екран через `changeMedia` і `PUT state`                      | `LandingMediaFile`                                     |
+| `GET projects/:id/media/:mediaId/file` | «Скачати»: `?file=<назва в media/>` — замінений, без нього — початковий; `Content-Disposition: attachment` | файл                                                   |
+| `POST projects/:id/export`             | `LandingExportRequest`; експорт уже йде — `409 LANDING_EXPORT_RUNNING`                                     | `LandingExportView`                                    |
+| `GET projects/:id/export`              | екран питає раз на 500 мс, доки `running`                                                                  | `LandingExportView`                                    |
+| `POST projects/:id/export/cancel`      | зупинити                                                                                                   | `LandingExportView`                                    |
+| `POST projects/:id/export/reveal`      | тіло `{ language }`, показати ZIP у Finder чи Провіднику                                                   | `{ ok: true }`                                         |
 
-Можливість `landing-editor-v1` в `AGENT_CAPABILITIES`: старий агент — екран просить оновити Soty.
+Той самий ZIP, відкритий знову, відкриває той самий проєкт. Можливість `landing-editor-v1` в
+`AGENT_CAPABILITIES`: старий агент — екран просить оновити Soty. «Скинути» — це стан, окремого
+запиту немає. Зовнішні файли (`file: null`) у першій версії не скачуємо.
 
 ## Розмір картинки й відео
 
@@ -145,10 +160,11 @@ ZIP або тека → переклад → правка тексту клік�
 
 ## ШІ і чарунки
 
-Функція `landing-text` на `servePaidStep`/`runPaidStep`, дві дії:
+Функція `landing-text` на `servePaidStep`/`runPaidStep`, три дії (`landing-editor/ask.ts`):
 
 - `analyze` — сутності, їхні форми в тексті, мова ленду;
-- `translate` — блоки частинами + відмінки особи й препарату цільовою мовою.
+- `translate` — блоки частинами; перша частина приносить і відмінки особи й препарату цією мовою;
+- `forms` — відмінки нового імені чи препарату для мов, які вже є (фіча `landing_analyze`).
 
 Дві нові фічі в `AI_CREDIT_FEATURES` і `private.ai_features`: `landing_analyze`, `landing_translate`;
 міграція `20270210100000`. Ціна видна на кнопці до натискання; повтор з тим самим `jobKey`

@@ -29,15 +29,18 @@ export function sourceLanguage(state: LandingEditState): string {
   return state.language ?? LANDING_UNKNOWN_LANGUAGE;
 }
 
-/** The block without a person's own edit: its translation, or the original text. */
+/**
+ * The block without a person's own edit in this language: its translation, or the original as the
+ * person left it. A text corrected before translating is what the other languages start from.
+ */
 export function baseTemplate(
   state: LandingEditState,
   block: LandingBlock,
   language: string
 ): string {
-  const original = state.templates[block.id] ?? block.source;
-  if (language === sourceLanguage(state)) return original;
-  return state.translations[language]?.[block.id] ?? original;
+  const source = sourceLanguage(state);
+  if (language === source) return state.templates[block.id] ?? block.source;
+  return state.translations[language]?.[block.id] ?? blockTemplate(state, block, source);
 }
 
 /** What the block says in this language: a person's edit, else the translation, else the original. */
@@ -268,8 +271,8 @@ export function applyTranslation(
   for (const block of blocks) {
     const text = translation.blocks[block.id];
     if (text === undefined) continue;
-    const original = state.templates[block.id] ?? block.source;
-    if (sameTemplateShape(original, text, block.marks)) accepted[block.id] = text;
+    const asked = blockTemplate(state, block, sourceLanguage(state));
+    if (sameTemplateShape(asked, text, block.marks)) accepted[block.id] = text;
     else rejected.push(block.id);
   }
   const { person, product } = state.entities;

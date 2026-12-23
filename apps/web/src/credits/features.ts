@@ -6,7 +6,9 @@ const FEATURE_NAME: Record<AiCreditFeature, TranslationKey> = {
   transcript_translation: 'creditsFeatureTranslation',
   launch_assistant: 'creditsFeatureAssistant',
   video_inserts: 'creditsFeatureVideoInserts',
-  reinsert_find: 'creditsFeatureReinsertFind'
+  reinsert_find: 'creditsFeatureReinsertFind',
+  landing_analyze: 'creditsFeatureLandingAnalyze',
+  landing_translate: 'creditsFeatureLandingTranslate'
 };
 
 /** A feature the server has and this page does not yet know is shown by its id, not by another's name. */

@@ -33,7 +33,46 @@ export interface LandingProjectView {
   media: LandingMedia[];
   /** Original boxes of the media by id; empty until the page has measured them. */
   boxes: Record<string, LandingBox[]>;
+  /** Files a person brought in, by their name in `media/`. A state names them; Undo may too. */
+  files: Record<string, LandingMediaFile>;
   state: LandingEditState;
+}
+
+/** The answer to a file dropped on a picture or a video; the page then writes it into the state. */
+export interface LandingMediaFile {
+  /** Its name in `media/`, for `changeMedia` and for `<previewUrl>m/<file>`. */
+  file: string;
+  kind: 'image' | 'video';
+  /** A video's own frame, a file in `media/` too. */
+  poster: string | null;
+  size: number;
+}
+
+/** A project opened before on this computer, newest first. */
+export interface LandingRecentProject {
+  id: string;
+  name: string;
+  openedAt: string;
+}
+
+export type LandingExportStatus = 'waiting' | 'running' | 'done' | 'failed' | 'canceled';
+
+export interface LandingExportItem {
+  language: string;
+  status: LandingExportStatus;
+  /** 0–100 while running. */
+  progress: number;
+  /** The result's name without the folder; null until it is there. */
+  output: string | null;
+  originalBytes: number | null;
+  outputBytes: number | null;
+  error: LandingEditorError | null;
+}
+
+/** The last export of a project; the page asks for it while it is running. */
+export interface LandingExportView {
+  running: boolean;
+  items: LandingExportItem[];
 }
 
 export interface LandingSaveRequest {
@@ -59,9 +98,11 @@ export const LANDING_EDITOR_ERRORS = [
   'LANDING_UNREADABLE',
   'LANDING_PROJECT_VERSION',
   'REVISION_CONFLICT',
+  'LANDING_STATE_INVALID',
   'LANDING_MEDIA_TYPE',
   'LANDING_MEDIA_FAILED',
   'LANDING_EXPORT_FAILED',
+  'LANDING_EXPORT_RUNNING',
   'LANDING_NO_SPACE'
 ] as const;
 export type LandingEditorError = (typeof LANDING_EDITOR_ERRORS)[number];

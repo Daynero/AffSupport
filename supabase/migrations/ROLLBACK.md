@@ -6853,3 +6853,15 @@ agent's `disconnect` already takes: the delegation's pending/running `process` o
 canceled at once instead of waiting for the agent. No data or contract changes. To go back: re-run
 the function body from `20261206100000_team_recovery_delegation.sql` as `create or replace function`
 with the same `revoke`/`grant` lines. Operations already canceled stay canceled, as after a disconnect.
+
+## 20270210100000 — the paid steps of the landing editor (097)
+
+Forward-only. Adds two rows, `landing_analyze` and `landing_translate`, to `private.ai_features`. To go back,
+delete them only while no `private.ai_credit_ledger` or `private.ai_jobs` row names them (the foreign key
+refuses otherwise); leaving them is harmless.
+
+## 20270210200000 — the landing editor in product analytics (097)
+
+Adds `landing-editor` to the tools `public.analytics_properties_are_safe_v2` accepts. To go back, replace the
+function with the body it had before, from the newest earlier migration that writes it; events of the editor are
+then refused, and nothing else changes. Leaving it is harmless.
