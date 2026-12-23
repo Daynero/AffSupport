@@ -256,10 +256,17 @@ describe('a new launch draft (FR-003)', () => {
     const tail = async () =>
       ((await withSpaceEndKind(SPACE, fresh())) as { catalog: { restitchTail?: string } }).catalog
         .restitchTail;
-    readDefaults.mockRejectedValueOnce(new Error('offline'));
-    expect(await tail()).toBeUndefined();
-    readDefaults.mockResolvedValue({ endKind: 'video' } as never);
-    expect(await tail()).toBe('video');
+    // The first read of the visit fails: it is asked again, not taken for a picture.
+    vi.useFakeTimers();
+    try {
+      readDefaults.mockRejectedValueOnce(new Error('offline'));
+      readDefaults.mockResolvedValue({ endKind: 'video' } as never);
+      const first = tail();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(await first).toBe('video');
+    } finally {
+      vi.useRealTimers();
+    }
     readDefaults.mockRejectedValueOnce(new Error('offline'));
     expect(await tail()).toBe('video');
     readDefaults.mockResolvedValue({} as never);

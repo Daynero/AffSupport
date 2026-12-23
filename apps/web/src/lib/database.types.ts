@@ -9209,6 +9209,10 @@ export type GeneratedDatabase = {
       };
       dismiss_team_bulk_trash: { Args: { p_group: string; p_team: string }; Returns: undefined };
       draw_restitch_screens: { Args: { p_exclude?: string[]; p_team: string }; Returns: Json };
+      draw_restitch_screens_for_end: {
+        Args: { p_end: string; p_exclude?: string[]; p_team: string };
+        Returns: Json;
+      };
       edit_launch_dictionary: {
         Args: {
           p_expected_updated_at: string;

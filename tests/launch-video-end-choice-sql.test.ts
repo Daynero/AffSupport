@@ -189,6 +189,54 @@ describe('after the migration', () => {
     ).rejects.toThrow('INVALID_INPUT');
   });
 
+  it('draws on an open page for the end of the set, not for the member’s own', async () => {
+    // The member ends on a picture; the space has only videos for the end and nothing for the start.
+    await db.db.exec(
+      "update public.team_restitch_defaults set end_kind='image' where team_id=pg_temp.team()"
+    );
+    const owner = (await db.db.query<{ id: string }>('select pg_temp.owner() id')).rows[0]!.id;
+    const draw = (user: string, end: string) =>
+      db.asUser<{ v: { screens: unknown[] } }>(
+        user,
+        'select public.draw_restitch_screens_for_end(pg_temp.team(),$1) v',
+        [end]
+      );
+    expect((await draw(owner, 'video'))[0]!.v.screens).toEqual([]);
+    await expect(draw(owner, 'film')).rejects.toThrow('INVALID_INPUT');
+    await expect(draw('05791050-0000-4000-8000-000000000999', 'video')).rejects.toThrow(
+      'RESTITCH_FORBIDDEN'
+    );
+  });
+
+  it('draws a member’s variations from the pool their settings were counted for', async () => {
+    const MEMBER = '05791050-0000-4000-8000-000000000002';
+    const PICTURE = '05791050-0000-4000-8000-000000000150';
+    await db.db.exec(`
+      insert into auth.users(id,aud,role,email,raw_app_meta_data,raw_user_meta_data) values
+        ('${MEMBER}','authenticated','authenticated','launch-variants-member@test.invalid','{}','{}');
+      insert into public.team_members(team_id,user_id,base_role) values (pg_temp.team(),'${MEMBER}','admin')
+        on conflict do nothing;
+      insert into public.space_objects(id,team_id,content_id,byte_size,content_type,r2_key,state) values
+        ('05791050-0000-4000-8000-000000000250',pg_temp.team(),repeat('a',64),900,'image/png',
+          't/'||pg_temp.team()||'/o/'||repeat('a',64),'committed');
+      insert into public.team_materials(id,team_id,parent_folder_id,name,kind,category,mime_type,space_object_id,size_bytes)
+        values ('${PICTURE}',pg_temp.team(),'05791050-0000-4000-8000-000000000101','own.png','file','image','image/png',
+          '05791050-0000-4000-8000-000000000250',900);
+      insert into public.team_member_restitch_preferences(team_id,user_id,use_owner,configured,end_enabled,source_mode)
+        values (pg_temp.team(),'${MEMBER}',false,true,false,'drive');
+      select private.replace_restitch_sources(pg_temp.team(),'${MEMBER}','start',
+        jsonb_build_array(jsonb_build_object('materialId','${PICTURE}')));`);
+    const draw = (actor: string) =>
+      db.db.query<{ v: { screens: Array<{ materialId: string }> } }>(
+        `select public.service_draw_restitch_screens_for_settings(pg_temp.team(),$1,
+          private.effective_restitch_defaults_json(pg_temp.team(),'${MEMBER}')) v`,
+        [actor]
+      );
+    expect((await draw(MEMBER)).rows[0]!.v.screens).toMatchObject([
+      { slot: 'start', materialId: PICTURE }
+    ]);
+  });
+
   it('saves the choice for an offer, and only the two there are', async () => {
     await saveProfile({ restitchTail: 'video' });
     await saveProfile({ restitchTail: 'image' });

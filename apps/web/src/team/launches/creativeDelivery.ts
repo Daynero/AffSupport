@@ -37,13 +37,18 @@ export interface CreativeDelivery {
  * under a person's hands.
  */
 const RETRY_DELAYS_MS = [1_000, 3_000, 8_000];
+/** Then every half a minute, for about half an hour. */
+const RETRY_LATER_MS = 30_000;
+const RETRY_ATTEMPTS = 60;
 const MOVED_ATTEMPTS = 3;
 const keyOf = (teamId: string, launchId: string | null) => `${teamId}:${launchId ?? ''}`;
 const carried = new Map<string, number>();
 const watchers = new Set<() => void>();
 const receivers = new Map<string, (result: CreativeResult) => void>();
-const listeners = new Map<string, (delivery: CreativeDelivery) => void>();
-/** Said once the launches are on screen again, when nobody was there to hear it. */
+/** Answers whether it could say it: the space it speaks in may be gone. */
+type Listener = (delivery: CreativeDelivery) => boolean;
+const listeners = new Map<string, Listener>();
+/** Said once the space is on screen again, when nobody was there to hear it. */
 const unheard = new Map<string, { epoch: number; deliveries: CreativeDelivery[] }>();
 
 const warnBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -66,6 +71,17 @@ export function watchCarriedCreatives(notify: () => void): () => void {
 }
 export const creativesCarried = (teamId: string, launchId: string | null) =>
   launchId !== null && carried.has(keyOf(teamId, launchId));
+/** Once nothing is on its way to these launches any more. */
+export const creativesSettled = (teamId: string, launchIds: string[]) =>
+  new Promise<void>(resolve => {
+    const look = () => {
+      if (launchIds.some(id => creativesCarried(teamId, id))) return;
+      stop();
+      resolve();
+    };
+    const stop = watchCarriedCreatives(look);
+    look();
+  });
 
 /** The open form of a launch takes what is still on its way to it. */
 export function receiveCarriedCreatives(
@@ -80,25 +96,18 @@ export function receiveCarriedCreatives(
   };
 }
 
-/** Every delivery made without a form, and the ones nobody has heard of yet. */
-export function onCreativeDelivery(
-  teamId: string,
-  listen: (delivery: CreativeDelivery) => void
-): () => void {
+/**
+ * Every delivery made without a form, and the ones nobody has heard of yet. The last listener
+ * stays after its section is left, so that the result is said wherever the person is by then.
+ */
+export function onCreativeDelivery(teamId: string, listen: Listener): void {
   listeners.set(teamId, listen);
   const waiting = unheard.get(teamId);
   unheard.delete(teamId);
   if (waiting?.epoch === privateCacheActorEpoch()) waiting.deliveries.forEach(listen);
-  return () => {
-    if (listeners.get(teamId) === listen) listeners.delete(teamId);
-  };
 }
 function announce(teamId: string, delivery: CreativeDelivery) {
-  const listen = listeners.get(teamId);
-  if (listen) {
-    listen(delivery);
-    return;
-  }
+  if (listeners.get(teamId)?.(delivery)) return;
   const epoch = privateCacheActorEpoch();
   const waiting = unheard.get(teamId);
   unheard.set(teamId, {
@@ -107,52 +116,68 @@ function announce(teamId: string, delivery: CreativeDelivery) {
   });
 }
 
-/** The same request again while the server may yet answer it. */
-async function patient<T>(request: () => Promise<T>): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await request();
-    } catch (error) {
-      const delay = RETRY_DELAYS_MS[attempt];
-      if (delay === undefined || !(error instanceof TeamApiError) || !error.retryable) throw error;
-      await new Promise(resolve => setTimeout(resolve, delay));
+/**
+ * Writes the files into the saved launch, asking again until the server answers: a lost connection
+ * does not end what is already uploaded. null: the launch was opened again and its form has them.
+ */
+async function write(
+  { teamId, launchId, ...unsaved }: CreativeTarget,
+  brought: CreativeResult
+): Promise<CreativeDelivery | null> {
+  const { picked } = brought;
+  let sent: Parameters<typeof launchApi.save>[0] | null = null;
+  let moved = 0;
+  const actor = privateCacheActorEpoch();
+  for (let attempt = 0; ;) {
+    if (actor !== privateCacheActorEpoch()) return null;
+    const receive = launchId && receivers.get(keyOf(teamId, launchId));
+    if (receive) {
+      receive(brought);
+      return null;
     }
-  }
-}
-
-async function write(target: CreativeTarget, picked: PickedCreative[]): Promise<CreativeDelivery> {
-  const { teamId, launchId } = target;
-  for (let attempt = 1; ; attempt++) {
-    const latest = launchId ? await patient(() => launchApi.detail(teamId, launchId)) : null;
-    const base = latest?.draft ?? target.config;
-    const { patch, refusal } = addPickedCreatives(base, picked);
-    if (!patch)
-      // Already there is what was wanted; any other refusal is said.
-      return {
-        launchId,
-        added: 0,
-        error: refusal && refusal !== 'duplicate' ? { kind: refusal } : null
-      };
-    const config: LaunchDraft = { ...base, ...patch };
-    // The form looks its sources up when a creative changes them; so does this.
-    const complete = [config.agentRowId, config.offerId, config.buyerId, config.materialId].every(
-      Boolean
-    );
-    const sources = complete ? await launchApi.selection(teamId, config).catch(() => null) : null;
-    const request = {
-      teamId,
-      id: launchId,
-      version: latest?.version ?? null,
-      requestKey: crypto.randomUUID(),
-      config,
-      sources
-    };
+    if (!picked.length) return { launchId, added: 0, error: null };
     try {
-      const saved = await patient(() => launchApi.save(request));
-      return { launchId: saved.id, added: picked.length, error: null };
+      // A launch never saved is made by one request, the same one each time.
+      if (launchId || !sent) {
+        const latest = launchId ? await launchApi.detail(teamId, launchId) : null;
+        const base = latest?.draft ?? unsaved.config;
+        const { patch, refusal } = addPickedCreatives(base, picked);
+        if (!patch)
+          // Already there is what was wanted, by an answer that was lost; other refusals are said.
+          return refusal === 'duplicate' || !refusal
+            ? { launchId, added: sent ? picked.length : 0, error: null }
+            : { launchId, added: 0, error: { kind: refusal } };
+        const config: LaunchDraft = { ...base, ...patch };
+        // The form looks its sources up when a creative changes them; so does this.
+        const complete = [
+          config.agentRowId,
+          config.offerId,
+          config.buyerId,
+          config.materialId
+        ].every(Boolean);
+        const sources = complete
+          ? await launchApi.selection(teamId, config).catch(error => {
+              if (error instanceof TeamApiError && error.retryable) throw error;
+              return null;
+            })
+          : null;
+        sent = {
+          teamId,
+          id: launchId,
+          version: latest?.version ?? null,
+          requestKey: crypto.randomUUID(),
+          config,
+          sources
+        };
+      }
+      return { launchId: (await launchApi.save(sent)).id, added: picked.length, error: null };
     } catch (error) {
-      const moved = error instanceof TeamApiError && error.code === 'LAUNCH_VERSION_CONFLICT';
-      if (!moved || !launchId || attempt >= MOVED_ATTEMPTS) throw error;
+      if (!(error instanceof TeamApiError)) throw error;
+      if (launchId && error.code === 'LAUNCH_VERSION_CONFLICT' && ++moved < MOVED_ATTEMPTS)
+        continue;
+      if (!error.retryable || attempt >= RETRY_ATTEMPTS) throw error;
+      await new Promise(resolve => setTimeout(resolve, RETRY_DELAYS_MS[attempt] ?? RETRY_LATER_MS));
+      attempt++;
     }
   }
 }
@@ -169,20 +194,12 @@ export function carryCreatives(
     try {
       const brought = await result;
       if (!brought || actor !== privateCacheActorEpoch()) return;
-      const receive = target.launchId ? receivers.get(key) : undefined;
-      if (receive) {
-        receive(brought);
-        return;
-      }
-      let delivery: CreativeDelivery = { launchId: target.launchId, added: 0, error: null };
-      if (brought.picked.length) {
-        try {
-          delivery = await write(target, brought.picked);
-        } catch (cause) {
-          delivery.error = { kind: 'upload', cause };
-        }
-      }
-      if (actor !== privateCacheActorEpoch()) return;
+      const delivery = await write(target, brought).catch((cause: unknown): CreativeDelivery => ({
+        launchId: target.launchId,
+        added: 0,
+        error: { kind: 'upload', cause }
+      }));
+      if (!delivery || actor !== privateCacheActorEpoch()) return;
       announce(target.teamId, { ...delivery, error: delivery.error ?? brought.error });
     } finally {
       count(key, -1);

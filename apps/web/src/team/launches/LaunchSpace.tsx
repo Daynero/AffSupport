@@ -20,6 +20,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ComponentProps,
   type ReactNode
 } from 'react';
@@ -93,7 +94,13 @@ import { LaunchListFilter } from './LaunchListFilter';
 import { useLaunchFold } from './launchMorph';
 import { ListBesidePanel } from '../workspace/ListBesidePanel';
 
-import { onCreativeDelivery, type CreativeDelivery } from './creativeDelivery';
+import {
+  creativesCarried,
+  creativesSettled,
+  onCreativeDelivery,
+  watchCarriedCreatives,
+  type CreativeDelivery
+} from './creativeDelivery';
 import { creativeErrorText } from './creativeErrorText';
 import { DeferredLaunchSession, preloadLaunchSession } from './DeferredLaunchSession';
 import { prefetchCatalogVideoR2Availability } from '../product-catalog/useCatalogVideoR2Availability';
@@ -844,6 +851,10 @@ function LaunchSpaceContent({
     onCopied: () => toasts?.push({ tone: 'success', text: t('launchesBulkSelectedCopied') })
   });
   const eligible = items.filter(i => selectedIds.has(i.id) && batchEligible(i));
+  // A creative still on its way belongs to the launch: generating waits for it.
+  const awaited = useSyncExternalStore(watchCarriedCreatives, () =>
+    eligible.some(row => creativesCarried(teamId, row.id))
+  );
   // Restore server-owned batches on re-entry, even before the next Generate click.
   useEffect(() => {
     if (!actorId) return;
@@ -891,6 +902,10 @@ function LaunchSpaceContent({
     setBatchLoading(true);
     launchBatchLoading(id, 'started');
     try {
+      await creativesSettled(
+        teamId,
+        selected.map(row => row.id)
+      );
       let executorId = recoveryInstallation();
       if (selected.some(row => row.method === 'catalog')) {
         try {
@@ -937,27 +952,35 @@ function LaunchSpaceContent({
     }
   };
   // Creatives whose window was gone before they were up: what came of them is said here.
-  const delivered = useRef<(delivery: CreativeDelivery) => void>(() => {});
+  // It goes on being said after this section is left, for as long as the space can show it.
+  const delivered = useRef<(delivery: CreativeDelivery) => boolean>(() => false);
   delivered.current = ({ launchId, added, error: failure }) => {
-    const openHere = launchId !== null && launchId === open;
+    const here = scope.current.mounted;
+    const openHere = here && launchId !== null && launchId === open;
+    let said: number | undefined;
     if (failure)
-      toasts?.push({
+      said = toasts?.push({
         tone: 'error',
+        sticky: true,
         text: t('launchCreativeUploadFailed', { reason: creativeErrorText(failure, t) })
       });
     else if (added)
-      toasts?.push({
+      said = toasts?.push({
         tone: 'success',
         text: t('launchCreativesDelivered', { count: added }),
         ...(launchId && !(openHere && !query.revisionId)
           ? { action: { label: t('materialActionOpen'), run: () => route(launchId, 'settings') } }
           : {})
       });
-    if (!added) return;
-    if (openHere) setDetailRetry(n => n + 1);
-    refreshOrFail();
+    if (added && here) {
+      if (openHere) setDetailRetry(n => n + 1);
+      refreshOrFail();
+    }
+    return said !== 0;
   };
-  useEffect(() => onCreativeDelivery(teamId, delivery => delivered.current(delivery)), [teamId]);
+  useEffect(() => {
+    onCreativeDelivery(teamId, delivery => delivered.current(delivery));
+  }, [teamId]);
   const batchItemFor = (id: string) =>
     batches.flatMap(value => value.items).find(item => item.launchId === id);
   const visibleDetail =
@@ -1465,11 +1488,11 @@ function LaunchSpaceContent({
                     t('launchesBulkGenerate', { count: eligible.length }),
                     Play,
                     () => void startBatch(),
-                    !eligible.length || batchSubmissionPending || batchLoading,
+                    !eligible.length || batchSubmissionPending || batchLoading || awaited,
                     {
                       variant: 'primary',
                       title: !eligible.length ? t('launchesBulkDraftsOnly') : undefined,
-                      loading: batchLoading
+                      loading: batchLoading || awaited
                     }
                   )}
                 {selectionAct(

@@ -59,6 +59,18 @@ async function ownEndKind(teamId: string): Promise<'image' | 'video' | null> {
   }
 }
 
+const END_KIND_RETRY_MS = [2_000, 5_000, 15_000, 30_000];
+
+/** The same, asking again after a failed read while it is `wanted`. */
+async function patientEndKind(teamId: string, wanted: () => boolean = () => true) {
+  for (let attempt = 0; ; attempt++) {
+    const kind = await ownEndKind(teamId);
+    const delay = END_KIND_RETRY_MS[attempt];
+    if (kind || delay === undefined || !wanted()) return kind;
+    await new Promise(resolve => setTimeout(resolve, delay));
+  }
+}
+
 /**
  * Defaults that turn re-stitch on without naming its end (FR-003): it follows the person's
  * effective settings, so a space (or a member) set to a video starts its catalogs on a video.
@@ -71,7 +83,7 @@ export async function withSpaceEndKind<T extends { catalog?: LaunchCatalogConfig
 ): Promise<T> {
   const catalog = draft.catalog;
   if (!catalog?.restitchEnabled || catalog.restitchTail || !isR2Space(teamId)) return draft;
-  return (await ownEndKind(teamId)) === 'video'
+  return (await patientEndKind(teamId)) === 'video'
     ? { ...draft, catalog: { ...catalog, restitchTail: 'video' as const } }
     : draft;
 }
@@ -87,8 +99,6 @@ export function withNamedEnd<T extends { catalog?: LaunchCatalogConfig | null }>
     : draft;
 }
 
-const END_KIND_RETRY_MS = [2_000, 5_000, 15_000, 30_000];
-
 /**
  * What a new re-stitch starts as: the end the person's effective settings name. null while it is
  * not known; a failed read is tried again, and until then nothing is claimed or sent as a choice.
@@ -99,18 +109,11 @@ export function useDefaultRestitchMode(teamId: string): 'image' | 'video' | null
   useEffect(() => {
     if (!r2) return;
     let live = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const read = (attempt: number) =>
-      void ownEndKind(teamId).then(kind => {
-        if (!live) return;
-        if (kind) setFound({ teamId, kind });
-        else if (attempt < END_KIND_RETRY_MS.length)
-          timer = setTimeout(() => read(attempt + 1), END_KIND_RETRY_MS[attempt]);
-      });
-    read(0);
+    void patientEndKind(teamId, () => live).then(kind => {
+      if (live && kind) setFound({ teamId, kind });
+    });
     return () => {
       live = false;
-      clearTimeout(timer);
     };
   }, [teamId, r2]);
   if (!r2) return 'image';

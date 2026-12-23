@@ -942,6 +942,15 @@ async function withOwnEnd(draft: Draft, end: () => Promise<unknown>): Promise<Dr
     : draft;
 }
 
+/** The member's effective re-stitch settings, read once for a message; null when they cannot be. */
+function ownEndOf(deps: EngineDeps) {
+  let settings: Promise<unknown> | null = null;
+  return () =>
+    (settings ??= call(deps.callerRpc, 'get_effective_restitch_defaults', {
+      p_team: deps.teamId
+    }).catch(() => null));
+}
+
 function refsFor(
   resolution: Resolution,
   change: AssistantFieldChange,
@@ -1190,11 +1199,7 @@ async function createDrafts(
     }
   }
   if (offerId) base.offerId = offerId;
-  let restitch: Promise<unknown> | null = null;
-  const ownEnd = () =>
-    (restitch ??= call(deps.callerRpc, 'get_effective_restitch_defaults', {
-      p_team: deps.teamId
-    }).catch(() => null));
+  const ownEnd = ownEndOf(deps);
   let campaigns = 0;
   let row = 0;
   for (const account of accounts) {
@@ -1259,6 +1264,7 @@ async function updateRows(
         a => row.account && sameAccount(a.split('*')[0] || row.account, row.account)
       )
     );
+  const ownEnd = ownEndOf(deps);
   for (const [index, target] of targets.entries()) {
     // «на вільних» over several drafts: each takes the next ad account of the pool.
     const changes = action.fields.map(change => {
@@ -1290,6 +1296,9 @@ async function updateRows(
       if (target.account && sameAccount(override.account, target.account))
         next = applyChanges(next, override.fields, resolution, deps, problems);
     }
+    // Turned on by this edit without naming its end; a draft that already had it on keeps its own.
+    if (!isRecord(before.catalog) || before.catalog.restitchEnabled !== true)
+      next = await withOwnEnd(next, ownEnd);
     if (JSON.stringify(next) === JSON.stringify(before)) continue;
     const fields = Object.keys({ ...before, ...next })
       .filter(key => JSON.stringify(before[key]) !== JSON.stringify(next[key]))

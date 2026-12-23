@@ -385,6 +385,8 @@ export function LaunchSession({
   /* The general profile as last saved here, so the form can say it matches it. */
   const [generalProfile, setGeneralProfile] = useState(defaults);
   const ownEnd = useDefaultRestitchMode(teamId);
+  // A new launch still waiting to learn the person's own end.
+  const [endPending, setEndPending] = useState(false);
   useEffect(() => setGeneralProfile(defaults), [defaults]);
   const [defaultsConflict, setDefaultsConflict] = useState<{ offerId?: string } | null>(null);
   const [defaultsReview, setDefaultsReview] = useState<{
@@ -719,9 +721,12 @@ export function LaunchSession({
       draft.setConfig(withSeedCreatives(blank, initialSeed?.materials, initialSeed?.kind));
       // FR-003: a default-on re-stitch starts on the space's own end kind. The read is async, so it
       // lands as a second step, only while the person has not touched the re-stitch meanwhile.
+      setEndPending(true);
       void withSpaceEndKind(teamId, blank).then(withTail => {
+        setEndPending(false);
         if (withTail === blank) return;
-        draft.acknowledge(withTail);
+        // Saved meanwhile: then the end is an edit of what was saved.
+        if (!ownSavedId.current) draft.acknowledge(withTail);
         draft.setConfig(current =>
           current.catalog?.restitchEnabled && !current.catalog.restitchTail
             ? { ...current, catalog: { ...current.catalog, restitchTail: 'video' as const } }
@@ -1963,7 +1968,8 @@ export function LaunchSession({
   const saveDefaults = (scope: 'offer' | 'workspace') => {
     // Read at click time: the selected offer and values are what the button names.
     const offerId = scope === 'offer' ? draft.config.offerId : undefined;
-    const config = draft.config;
+    // A saved profile without an end stands for the person's own; this launch makes a picture.
+    const config = withNamedEnd(draft.config, 'image');
     const version = offerId ? (offerDefaults.profile?.version ?? null) : defaultsVersion;
     void run(async () => {
       const pending = defaultsIntent.current;
@@ -2526,6 +2532,7 @@ export function LaunchSession({
               ) : undefined
             }
             creativeUploads={creativeUploads}
+            unnamedEnd={endPending ? ownEnd : 'image'}
             submitted={submitted}
             submitAttempt={submitAttempt}
             keptFields={keptFields}
@@ -2739,7 +2746,14 @@ export function LaunchSession({
           editable={editable}
           disabled={locked}
           confirming={restoreTarget?.id ?? null}
-          changes={restoreTarget ? launchDraftChanges(draft.config, restoreTarget.config) : []}
+          changes={
+            restoreTarget
+              ? launchDraftChanges(
+                  withNamedEnd(draft.config, 'image'),
+                  withNamedEnd(restoreTarget.config, 'image')
+                )
+              : []
+          }
           unsaved={draft.dirty || overridesDirty}
           decisionBusy={working || generationLocked}
           savePending={workingCopyIntent.current !== null}

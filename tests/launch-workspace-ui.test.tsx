@@ -3236,6 +3236,80 @@ it('gives the creative to the reopened form instead of writing under it', async 
   expect(screen.queryByText('Creatives added to the launch: 1')).toBeNull();
 });
 
+it('saves the picture a launch without a named end makes, whatever the person’s own end is', async () => {
+  seams.edit = true;
+  seams.manage = true;
+  seams.detail.mockResolvedValue({
+    ...detail('SYNTHETIC_UNNAMED_END'),
+    draft: launchConfig({
+      method: 'catalog',
+      catalog: {
+        productCount: 5,
+        restitchEnabled: true,
+        finalDurationMode: 'random-30-40',
+        customFinalDurationSeconds: null
+      }
+    })
+  });
+  seams.setDefaults.mockResolvedValue({ version: '1' });
+  render(<LaunchSpace teamId={TEAM} query={query} />);
+  const save = await screen.findByRole('button', { name: 'Save for offer' });
+  await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(save);
+  await waitFor(() => expect(seams.setDefaults).toHaveBeenCalledOnce());
+  expect(seams.setDefaults.mock.calls[0]![3]).toMatchObject({ catalog: { restitchTail: 'image' } });
+});
+
+it('writes the creative once the server answers again, although the save landed unanswered', async () => {
+  const { TeamApiError } = await import('../apps/web/src/api/team');
+  const { resolve, at, view } = await dropIntoLaunch();
+  view.rerender(at({ launchId: undefined }));
+  seams.detail.mockRejectedValueOnce(new TeamApiError('BACKEND_UNREACHABLE', true));
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+    expect(savedCreatives()).toEqual([]);
+    seams.save.mockImplementationOnce(async ({ config }: { config: LaunchDraft }) => {
+      // It was written, and the answer was lost.
+      const written = { ...(await seams.detail()), draft: config, version: '9' };
+      seams.detail.mockImplementation(async () => written);
+      throw new TeamApiError('BACKEND_UNREACHABLE', true);
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(await screen.findByText('Creatives added to the launch: 1')).toBeTruthy();
+  expect(savedCreatives().filter(config => config.includes(NEW_CREATIVE))).toHaveLength(1);
+});
+
+it('says what came of an upload in another section of the space', async () => {
+  const { reject, view } = await dropIntoLaunch();
+  view.rerender(
+    <ToastProvider>
+      <p>Tasks</p>
+    </ToastProvider>
+  );
+  await act(async () => reject(new Error('offline')));
+  expect(await screen.findByText(/^Not every creative was added to the launch\./u)).toBeTruthy();
+});
+
+it('does not generate a launch from the list while its creative is on the way', async () => {
+  seams.list.mockResolvedValue({
+    items: [{ ...listLaunch(), hasResult: false }],
+    nextCursor: null
+  });
+  const { resolve, at, view } = await dropIntoLaunch();
+  view.rerender(at({ launchId: undefined }));
+  fireEvent.click((await screen.findAllByRole('checkbox', { name: 'Select launch' }))[0]!);
+  const generate = () =>
+    screen.getByRole('button', { name: /Generate selected \(1\)/u }) as HTMLButtonElement;
+  const closed = () => generate().disabled || generate().getAttribute('aria-disabled') === 'true';
+  expect(closed()).toBe(true);
+  await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+  await waitFor(() => expect(closed()).toBe(false));
+});
+
 it('creating with the original video keeps the edits made by hand', async () => {
   seams.edit = true;
   seams.realGeneration = true;

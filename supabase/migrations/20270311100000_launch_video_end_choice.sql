@@ -25,7 +25,8 @@
 --    for; the two-argument one asks for the member's own. drive-ops reads the settings for the
 --    end chosen (service_restitch_settings_for_end), and the acceptance compares with the same.
 -- 5. A variation's pictures were drawn by the space owner's settings, not by those its set froze:
---    service_draw_restitch_screens_for_settings.
+--    service_draw_restitch_screens_for_settings. On an open page they were drawn by the member's own
+--    end instead of the set's: draw_restitch_screens_for_end.
 --
 -- Order: this migration first, drive-ops and space-storage after it. A drive-ops built before the
 -- fix still sends the space's video end for a Launch that says nothing; that is accepted as it was
@@ -80,8 +81,21 @@ revoke all on function public.service_restitch_settings_for_end(uuid, uuid, text
   from public, anon, authenticated;
 grant execute on function public.service_restitch_settings_for_end(uuid, uuid, text) to service_role;
 
--- The pool is the space's, as service_draw_restitch_screens has it; what is drawn from it is what
--- the variation's own set froze.
+-- Whose pool a member's re-stitching draws from: their own when they keep one, else null, the
+-- space's — as effective_restitch_defaults_json counts it and draw_restitch_screens takes it.
+create or replace function private.restitch_pool_user(p_team uuid, p_actor uuid)
+returns uuid language sql stable security definer set search_path = '' as $$
+  select preference.user_id
+    from public.team_member_restitch_preferences as preference
+    join public.teams as team on team.id = preference.team_id
+   where preference.team_id = p_team and preference.user_id = p_actor
+     and not preference.use_owner and team.owner_id <> p_actor
+$$;
+revoke all on function private.restitch_pool_user(uuid, uuid)
+  from public, anon, authenticated, service_role;
+
+-- What is drawn is what the variation's own set froze, from the pool those settings were counted
+-- for: the space's pool may hold none of the pictures the member's own settings ask for.
 create or replace function public.service_draw_restitch_screens_for_settings(
   p_team uuid, p_actor uuid, p_settings jsonb, p_exclude uuid[] default '{}'
 )
@@ -90,13 +104,35 @@ begin
   if not exists (select 1 from public.teams where id = p_team) then
     raise exception 'RESTITCH_INVALID' using errcode = '22023';
   end if;
-  return private.draw_restitch_screens_for(p_team, null, p_settings, p_exclude);
+  return private.draw_restitch_screens_for(
+    p_team, private.restitch_pool_user(p_team, p_actor), p_settings, p_exclude);
 end
 $$;
 revoke all on function public.service_draw_restitch_screens_for_settings(uuid, uuid, jsonb, uuid[])
   from public, anon, authenticated;
 grant execute on function public.service_draw_restitch_screens_for_settings(uuid, uuid, jsonb, uuid[])
   to service_role;
+
+-- The same for the page: draw_restitch_screens goes by the member's own end, so a set frozen with
+-- a video end found no picture to draw where the member ends on one.
+create or replace function public.draw_restitch_screens_for_end(
+  p_team uuid, p_end text, p_exclude uuid[] default '{}'
+)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null or not private.can(p_team, 'view', auth.uid()) then
+    raise exception 'RESTITCH_FORBIDDEN' using errcode = '42501';
+  end if;
+  if p_end is null or p_end not in ('image', 'video') then
+    raise exception 'INVALID_INPUT' using errcode = '22023';
+  end if;
+  return private.draw_restitch_screens_for(p_team, private.restitch_pool_user(p_team, auth.uid()),
+    private.effective_restitch_defaults_json(p_team, auth.uid(), p_end), p_exclude);
+end
+$$;
+revoke all on function public.draw_restitch_screens_for_end(uuid, text, uuid[])
+  from public, anon, authenticated, service_role;
+grant execute on function public.draw_restitch_screens_for_end(uuid, text, uuid[]) to authenticated;
 
 -- Whether the end a Launch's variations are frozen with is the one the Launch asked for.
 --   p_sent  settings.endKind as drive-ops froze it (absent = a picture)

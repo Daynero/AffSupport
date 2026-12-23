@@ -1480,6 +1480,46 @@ describe('064 assistant — freeing ad accounts', () => {
     );
   });
 
+  it.each([
+    [false, 'video'],
+    [true, undefined]
+  ])('an edit of a draft whose re-stitch is on: %s ends it on %s', async (on, end) => {
+    const world = space({ endKind: 'video' });
+    const created = await world.send(
+      '1 запуск ProCaps на G2',
+      model({
+        reply: 'ok',
+        actions: [action({ offer: 'ProCaps', accounts: ['G2'], count: 1, base: 'offer_defaults' })]
+      })
+    );
+    const launch = [...world.launches.values()][0]!;
+    const draft = restitched();
+    launch.draft = {
+      ...launch.draft,
+      ...draft,
+      catalog: { ...draft.catalog, restitchEnabled: on }
+    };
+    await world.send(
+      'увімкни перезашивку',
+      model({
+        reply: 'ok',
+        actions: [
+          action({
+            type: 'update_fields',
+            rows: [1],
+            fields: [
+              { field: 'catalog.restitchEnabled', op: 'set', value: true },
+              { field: 'catalog.productCount', op: 'set', value: 70 }
+            ]
+          })
+        ]
+      }),
+      firstCard(created).id
+    );
+    expect(launch.draft.catalog).toMatchObject({ restitchEnabled: true, productCount: 70 });
+    expect(tailOf(launch.draft)).toBe(end);
+  });
+
   it('a copied row keeps the end it has', async () => {
     const world = space({ endKind: 'video' });
     const created = await world.send(

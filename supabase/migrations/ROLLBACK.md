@@ -7205,7 +7205,7 @@ drop index concurrently if exists private.process_upload_ownership_unpublished_i
 
 ## 20270311100000_launch_video_end_choice.sql
 
-Roll drive-ops and space-storage back first: both call functions dropped here, and with the comparison below, a drive-ops that reads an absent
+Roll the web, drive-ops and space-storage back first: all three call functions dropped here, and with the comparison below, a drive-ops that reads an absent
 `restitchTail` as a picture has its Launches refused in a space whose end is a video. After this a
 Launch with «Зашити відео» stops starting again in a space whose end is a picture, and a profile
 with a video end cannot be saved. Profiles already saved with `restitchTail` keep it; the next save
@@ -7244,6 +7244,8 @@ drop function private.launch_video_end_allowed(uuid, jsonb, jsonb, jsonb);
 drop function private.effective_restitch_defaults_json(uuid, uuid, text);
 drop function public.service_restitch_settings_for_end(uuid, uuid, text);
 drop function public.service_draw_restitch_screens_for_settings(uuid, uuid, jsonb, uuid[]);
+drop function public.draw_restitch_screens_for_end(uuid, text, uuid[]);
+drop function private.restitch_pool_user(uuid, uuid);
 ```
 
 ## 20270311110000_launch_carries_manual_edits.sql

@@ -7720,17 +7720,21 @@ export const teamApi = {
 
   /**
    * One picture per enabled slot for a job, drawn by the server from the caller's effective
-   * pools (030). `exclude` is the one picture a failed grant said not to try again.
+   * pools (030). `exclude` is the one picture a failed grant said not to try again; `end` is what
+   * the job was frozen with, when that need not be the caller's own.
    */
   async drawRestitchScreens(
     teamId: string,
-    options: { exclude?: readonly string[] } = {}
+    options: { exclude?: readonly string[]; end?: 'image' | 'video' } = {}
   ): Promise<RestitchDrawResult> {
+    const args = { p_team: teamId, p_exclude: [...(options.exclude ?? [])] };
     const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('draw_restitch_screens', {
-        p_team: teamId,
-        p_exclude: [...(options.exclude ?? [])]
-      })
+      options.end
+        ? requireSupabaseClient().rpc('draw_restitch_screens_for_end', {
+            ...args,
+            p_end: options.end
+          })
+        : requireSupabaseClient().rpc('draw_restitch_screens', args)
     );
     throwRpc(error);
     const parsed = parseRestitchDrawResult(data);
