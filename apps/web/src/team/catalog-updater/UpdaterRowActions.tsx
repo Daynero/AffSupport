@@ -6,6 +6,7 @@ import { useI18n } from '../../i18n';
 import type { TeamAnalyticsStorage, TeamPermissions } from '@video-compressor/shared';
 import type { CatalogRegistryRow } from '../../api/team';
 import { useCatalogFileActions } from './useCatalogFileActions';
+import { noteCatalogUi } from './analytics';
 
 /**
  * Whether the catalog's video link is still to be added (owner, 2026-12-05): one that is already
@@ -140,6 +141,19 @@ export function UpdaterRowActions({
     ...pick('trash', t('catalogMenuDelete'))
   ];
 
+  // Which item was chosen, counted in one place for all of them.
+  const counted = menuItems.map((entry): MenuEntry => {
+    if (entry === 'separator' || !('onSelect' in entry) || !entry.onSelect) return entry;
+    const select = entry.onSelect;
+    return {
+      ...entry,
+      onSelect: () => {
+        noteCatalogUi('menu', { detail: entry.id });
+        select();
+      }
+    };
+  });
+
   return (
     <div className="team-updater-row-actions">
       <IconButton
@@ -157,7 +171,7 @@ export function UpdaterRowActions({
         onClose={() => setOpen(false)}
         label={t('materialActionsFor', { name: row.name })}
         placement="bottom-end"
-        items={menuItems}
+        items={counted}
       />
       {dialogs}
     </div>

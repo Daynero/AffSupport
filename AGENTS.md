@@ -299,6 +299,25 @@ how the CI jobs split the work.
 A gate that hangs fails rather than holding the command open, and each carries
 its own timeout.
 
+### Checking a branch in the cloud
+
+```bash
+npm run check:cloud                       # or: -- --base origin/<line>
+```
+
+Commit, then run this instead of tests and types on the owner's Mac. It checks
+the commit on GitHub's Linux runners: the tests related to what the branch
+changed, all types, and the format and lint of the changed files. It waits,
+prints the failures and exits with the verdict; `-- --no-wait` prints only the
+link. The base is the branch's upstream; when that is the branch itself, name
+the line with `--base`. It pushes to a temporary `cloud-check/…` branch and
+deletes it after the run, so your own branch does not move.
+
+Related means: tests that import a changed file through any chain, name its path,
+or list its folder. A change to `package.json` or the test setup runs the whole
+suite. It is a quick answer, not the verdict: macOS and Windows run only in
+`verify.yml`, on the pull request of the line.
+
 ## Creating a worktree
 
 Never symlink `node_modules` to another worktree: `@video-compressor/*` then

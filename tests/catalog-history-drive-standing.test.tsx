@@ -49,7 +49,7 @@ it('names a catalog of the previous folder as such, with no reconnect and no ret
   // The past failure is told as what it was, not «reconnect Drive».
   expect(await screen.findByText(en.catalogOtherFolderAttemptReason)).toBeTruthy();
   expect(screen.queryByRole('button', { name: en.catalogUpdaterRetryNow })).toBeNull();
-  expect(screen.queryByText(en.catalogUpdaterCurrentProblem)).toBeNull();
+  expect(screen.queryByText('Current problem:')).toBeNull();
 });
 
 it('a Drive failure whose Drive works again offers the retry, not a scary problem', async () => {
@@ -64,7 +64,7 @@ it('a connection that needs signing in again says so in plain words', async () =
   render(<CatalogStatusDetails {...base} driveConnection={{ state: 'needs_reauth' }} />);
   // The way on is one button to the space settings, not a paragraph about it.
   expect(await screen.findByText(en.catalogUpdaterResult_failed)).toBeTruthy();
-  expect(screen.queryByText(en.catalogUpdaterCurrentProblem)).toBeNull();
+  expect(screen.queryByText('Current problem:')).toBeNull();
 });
 
 it('keeps each try on one line with its details folded', async () => {

@@ -399,14 +399,12 @@
     "apps/web/src/team/catalog-updater/CatalogDefaultsEditor.tsx": 99.43,
     "apps/web/src/team/catalog-updater/CatalogIconControls.tsx": 94.41,
     "apps/web/src/team/catalog-updater/CatalogIdentity.tsx": 100,
-    "apps/web/src/team/catalog-updater/CatalogProfileEditor.tsx": 60.21,
     "apps/web/src/team/catalog-updater/CatalogProfileVideoCount.tsx": 94.73,
     "apps/web/src/team/catalog-updater/CatalogProgressRow.tsx": 99.29,
     "apps/web/src/team/catalog-updater/CatalogStatusDetails.tsx": 83.78,
     "apps/web/src/team/catalog-updater/CatalogUpdateProgress.tsx": 100,
     "apps/web/src/team/catalog-updater/CatalogUpdaterChip.tsx": 100,
     "apps/web/src/team/catalog-updater/CatalogUpdaterDialog.tsx": 90.34,
-    "apps/web/src/team/catalog-updater/UpdaterCountdown.tsx": 100,
     "apps/web/src/team/catalog-updater/UpdaterIntervalPicker.tsx": 99.45,
     "apps/web/src/team/catalog-updater/UpdaterRowActions.tsx": 99.07,
     "apps/web/src/team/catalog-updater/analytics.ts": 98.05,
@@ -898,6 +896,16 @@
       "coverage": 96.2,
       "removed_in": "816e9a8f9e4c205ad07068b4d12e877f58cde647",
       "reason": "The light theme and the theme choice were removed by the owner's decision (dark only, 092): the header toggle and the theme module went with them. Global and remaining numeric floors unchanged."
+    },
+    "apps/web/src/team/catalog-updater/CatalogProfileEditor.tsx": {
+      "coverage": 60.21,
+      "removed_in": "3f07e6921a06459b06b740b1da6dcfef38928fdc",
+      "reason": "091: the per-catalog profile editor had no caller left; the catalog card and «Змінити вміст» do its work and carry their own floors. Global and remaining numeric floors unchanged."
+    },
+    "apps/web/src/team/catalog-updater/UpdaterCountdown.tsx": {
+      "coverage": 100,
+      "removed_in": "3f07e6921a06459b06b740b1da6dcfef38928fdc",
+      "reason": "091: the countdown component had no caller left and was removed without a successor. Global and remaining numeric floors unchanged."
     }
   }
 }

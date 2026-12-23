@@ -10,9 +10,11 @@ import {
 import { Copy } from 'lucide-react';
 import {
   CATALOG_CONTENT_PREVIEW_LIMITS,
-  CATALOG_CONTENT_TEXT_MAX,
+  catalogContentLinkOf,
   catalogContentLinkProblem,
+  CATALOG_CONTENT_PLACES,
   type CatalogContentAction,
+  type CatalogContentFound,
   type CatalogContentPreview,
   type CatalogContentProblemCode
 } from '@video-compressor/shared';
@@ -20,15 +22,7 @@ import { catalogContentApi, type CatalogContentClient } from '../../../api/catal
 import type { CatalogRegistryRow } from '../../../api/team';
 import { ICON_SIZE, ICON_STROKE } from '../../../components/icons';
 import { useToasts } from '../../../components/toast';
-import {
-  Button,
-  FormField,
-  IconButton,
-  Input,
-  Progress,
-  SegmentedControl,
-  Tabs
-} from '../../../components/ui/index';
+import { Button, FormField, IconButton, Input, Progress, Tabs } from '../../../components/ui/index';
 import { useI18n } from '../../../i18n';
 import { privateCacheActor } from '../../private-cache-scope';
 import { copyCatalogAddress } from '../../product-catalog/copyCatalogAddress';
@@ -38,6 +32,7 @@ import { CatalogWindow } from '../CatalogWindow';
 import type { CatalogRowContext } from '../CatalogUpdaterRow';
 import { REINSERT_BLOCKER_WORDS } from '../reinsert/useCatalogReinsert';
 import {
+  CATALOG_CONTENT_FIELD_WORDS,
   CATALOG_CONTENT_PROBLEM_WORDS,
   CATALOG_CONTENT_SKIP_WORDS,
   catalogsCountKey,
@@ -48,6 +43,23 @@ import { diffLinks } from './catalogContentDiff';
 import { type CatalogContentStore, useCatalogContentStore } from './catalogContentStore';
 import { catalogContentSummary, catalogContentSummaryLine } from './catalogContentSummary';
 import { useCatalogContentLinks, type CatalogContentLinkReader } from './useCatalogContentLinks';
+import {
+  CatalogContentFindForm,
+  CatalogContentPriceForm,
+  CatalogContentTextForm
+} from './CatalogContentValueForms';
+import {
+  EMPTY_FIND,
+  EMPTY_PRICE,
+  EMPTY_TEXT,
+  findAction,
+  priceAction,
+  textAction,
+  type FindFields,
+  type PriceFields,
+  type TextFields,
+  type ValuesResult
+} from './catalogContentValues';
 import './catalog-content.css';
 
 /** The preview waits for the person to stop typing. */
@@ -55,8 +67,7 @@ export const CONTENT_PREVIEW_DELAY_MS = 300;
 const NOW_LINKS_SHOWN = 5;
 const LISTED = 5;
 
-type Tab = 'link' | 'video';
-type Mode = 'replace' | 'find';
+type Tab = 'link' | 'price' | 'text' | 'find' | 'video';
 
 export interface CatalogContentWindowProps {
   teamId: string;
@@ -75,7 +86,17 @@ export interface CatalogContentWindowProps {
 
 /** Several answers of the server (one a fifty catalogs) as the one it would have been. */
 function merged(parts: readonly CatalogContentPreview[]): CatalogContentPreview {
+  const found = parts.reduce<CatalogContentFound | null>(
+    (sum, part) =>
+      part.found
+        ? (Object.fromEntries(
+            CATALOG_CONTENT_PLACES.map(place => [place, (sum?.[place] ?? 0) + part.found![place]])
+          ) as CatalogContentFound)
+        : sum,
+    null
+  );
   return {
+    ...(found ? { found } : {}),
     catalogs: parts.flatMap(part => part.catalogs),
     totals: {
       catalogs: parts.reduce((sum, part) => sum + part.totals.catalogs, 0),
@@ -87,7 +108,10 @@ function merged(parts: readonly CatalogContentPreview[]): CatalogContentPreview 
       .filter(
         (example, index, all) =>
           all.findIndex(
-            other => other.before === example.before && other.after === example.after
+            other =>
+              other.field === example.field &&
+              other.before === example.before &&
+              other.after === example.after
           ) === index
       )
       .slice(0, 3),
@@ -161,26 +185,36 @@ export function CatalogContentWindow({
   const links = useCatalogContentLinks(teamId, rows, readLinks, settledStage);
 
   const swapRows = reinsert ? rows.filter(row => reinsert.swapOffers(row)) : [];
-  const tabs: Tab[] = swapRows.length > 0 ? ['link', 'video'] : ['link'];
+  const tabs: Tab[] = [
+    'link',
+    'price',
+    'text',
+    'find',
+    ...(swapRows.length > 0 ? (['video'] as const) : [])
+  ];
   const [tab, setTab] = useState<Tab>('link');
-  const [mode, setMode] = useState<Mode>('replace');
   const [value, setValue] = useState('');
-  const [find, setFind] = useState('');
-  const [replace, setReplace] = useState('');
+  const [priceFields, setPriceFields] = useState<PriceFields>(EMPTY_PRICE);
+  const [textFields, setTextFields] = useState<TextFields>(EMPTY_TEXT);
+  const [findFields, setFindFields] = useState<FindFields>(EMPTY_FIND);
 
   // What the fields say: the action to preview, or the one word the field answers with.
-  const trimmed = value.trim();
+  const trimmed = catalogContentLinkOf(value.trim());
   let action: CatalogContentAction | null = null;
   let problem: CatalogContentProblemCode | null = null;
-  if (mode === 'replace') {
-    if (trimmed) {
-      problem = catalogContentLinkProblem(trimmed);
-      if (!problem) action = { kind: 'link', mode: 'replace', value: trimmed };
-    }
-  } else if (find) {
-    if (find.length > CATALOG_CONTENT_TEXT_MAX || replace.length > CATALOG_CONTENT_TEXT_MAX)
-      problem = 'too_long';
-    else action = { kind: 'link', mode: 'find', find, replace };
+  let values: ValuesResult = { action: null, invalid: new Map() };
+  if (tab === 'price') {
+    values = priceAction(priceFields);
+    action = values.action;
+  } else if (tab === 'text') {
+    values = textAction(textFields);
+    action = values.action;
+  } else if (tab === 'find') {
+    values = findAction(findFields);
+    action = values.action;
+  } else if (tab === 'link' && trimmed) {
+    problem = catalogContentLinkProblem(trimmed);
+    if (!problem) action = { kind: 'link', mode: 'replace', value: trimmed };
   }
   const actionKey = action ? JSON.stringify(action) : '';
   const idsKey = rows.map(row => row.catalogId).join(',');
@@ -200,7 +234,7 @@ export function CatalogContentWindow({
   const [preview, setPreview] = useState<PreviewState>({ kind: 'idle' });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!action || tab !== 'link' || mine) {
+    if (!action || mine) {
       setPreview({ kind: 'idle' });
       return;
     }
@@ -215,7 +249,7 @@ export function CatalogContentWindow({
         try {
           const actorId = privateCacheActor();
           if (!actorId) throw new Error('actor');
-          const size = CATALOG_CONTENT_PREVIEW_LIMITS.link;
+          const size = CATALOG_CONTENT_PREVIEW_LIMITS[action!.kind];
           const ids = idsKey.split(',');
           const parts: CatalogContentPreview[] = [];
           for (let from = 0; from < ids.length; from += size)
@@ -251,7 +285,7 @@ export function CatalogContentWindow({
       controller.abort();
     };
     // The action is read through its key: a new object with the same words asks nothing again.
-  }, [actionKey, idsKey, tab, Boolean(mine), attempt, teamId, client]);
+  }, [actionKey, idsKey, Boolean(mine), attempt, teamId, client]);
 
   const data =
     preview.kind === 'ready' ? preview.data : preview.kind === 'loading' ? preview.last : null;
@@ -322,7 +356,9 @@ export function CatalogContentWindow({
     return [...counts.entries()].sort((a, b) => b[1] - a[1]);
   }, [rows, links]);
   const nowBlock =
-    rows.length === 1 ? (
+    tab === 'price' || tab === 'text' || tab === 'find' ? (
+      <span>{t(catalogsCountKey(language, rows.length), { count: rows.length })}</span>
+    ) : rows.length === 1 ? (
       <>
         {links.get(rows[0]!.catalogId) && (
           <div className="catalog-content-now-link">
@@ -366,57 +402,48 @@ export function CatalogContentWindow({
   const fieldId = useId();
   const word = problem ? t(CATALOG_CONTENT_PROBLEM_WORDS[problem]) : undefined;
 
+  const linkField: ReactNode = (
+    <FormField label={t('catalogContentModeReplace')} htmlFor={fieldId} error={word}>
+      <Input
+        id={fieldId}
+        inputMode="url"
+        autoComplete="off"
+        spellCheck={false}
+        invalid={Boolean(problem)}
+        value={value}
+        onChange={event => setValue(event.target.value)}
+        onBlur={() => setValue(current => current.trim())}
+        onKeyDown={onEnter}
+      />
+    </FormField>
+  );
+
   const form: ReactNode = (
     <>
-      <SegmentedControl
-        size="sm"
-        label={t('catalogContentTabLink')}
-        value={mode}
-        options={[
-          { value: 'replace', label: t('catalogContentModeReplace') },
-          { value: 'find', label: t('catalogContentModeFind') }
-        ]}
-        onChange={next => setMode(next as Mode)}
-      />
-      {mode === 'replace' ? (
-        <FormField error={word}>
-          <Input
-            id={fieldId}
-            aria-label={t('catalogContentModeReplace')}
-            inputMode="url"
-            autoComplete="off"
-            spellCheck={false}
-            invalid={Boolean(problem)}
-            value={value}
-            onChange={event => setValue(event.target.value)}
-            onBlur={() => setValue(current => current.trim())}
-            onKeyDown={onEnter}
-          />
-        </FormField>
+      {tab === 'price' ? (
+        <CatalogContentPriceForm
+          fields={priceFields}
+          onChange={setPriceFields}
+          result={values}
+          onEnter={onEnter}
+        />
+      ) : tab === 'text' ? (
+        <CatalogContentTextForm
+          fields={textFields}
+          onChange={setTextFields}
+          result={values}
+          onEnter={onEnter}
+        />
+      ) : tab === 'find' ? (
+        <CatalogContentFindForm
+          fields={findFields}
+          onChange={setFindFields}
+          result={values}
+          onEnter={onEnter}
+          found={action ? (data?.found ?? null) : null}
+        />
       ) : (
-        <div className="catalog-content-pair">
-          <FormField error={word}>
-            <Input
-              aria-label={t('catalogContentFind')}
-              autoComplete="off"
-              spellCheck={false}
-              invalid={Boolean(problem)}
-              value={find}
-              onChange={event => setFind(event.target.value)}
-              onKeyDown={onEnter}
-            />
-          </FormField>
-          <FormField>
-            <Input
-              aria-label={t('catalogContentReplaceWith')}
-              autoComplete="off"
-              spellCheck={false}
-              value={replace}
-              onChange={event => setReplace(event.target.value)}
-              onKeyDown={onEnter}
-            />
-          </FormField>
-        </div>
+        linkField
       )}
       {action && (
         <section className="catalog-card-section" aria-label={t('catalogContentWillChange')}>
@@ -434,7 +461,16 @@ export function CatalogContentWindow({
                 </span>
               ) : data ? (
                 nothing ? (
-                  <strong>{t('catalogContentNothing')}</strong>
+                  <strong>
+                    {t(
+                      // A catalog left out was not searched: «no match» is said of one that was.
+                      data.found &&
+                        data.catalogs.some(entry => entry.state !== 'skipped') &&
+                        CATALOG_CONTENT_PLACES.every(place => !data.found![place])
+                        ? 'catalogContentProblemNoMatch'
+                        : 'catalogContentNothing'
+                    )}
+                  </strong>
                 ) : (
                   <strong>
                     {t('catalogContentWillChange')}:{' '}
@@ -450,13 +486,28 @@ export function CatalogContentWindow({
             {preview.kind !== 'error' && data && !nothing && (
               <ul className="catalog-content-list">
                 {data.examples.map(example => (
-                  <li key={`${example.catalogId}-${example.row}`}>
-                    <Marked before={example.before} after={example.after} />
+                  <li key={`${example.catalogId}-${example.row}-${example.field}`}>
+                    {action?.kind === 'link' ||
+                    (action?.kind === 'find' &&
+                      example.field !== 'price' &&
+                      example.field !== 'salePrice') ? (
+                      <Marked before={example.before} after={example.after} />
+                    ) : (
+                      <Shown before={example.before} after={example.after} />
+                    )}
+                    {action?.kind === 'find' && (
+                      <span className="catalog-content-count">
+                        {t(CATALOG_CONTENT_FIELD_WORDS[example.field])}
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>
             )}
           </div>
+          {preview.kind !== 'error' && ready.some(catalog => catalog.disablesRefreshTexts) && (
+            <span className="catalog-content-count">{t('catalogContentRefreshOff')}</span>
+          )}
           {skipped.length > 0 && (
             <Listed
               title={t('catalogContentSkipped', { count: skipped.length })}
@@ -581,7 +632,7 @@ export function CatalogContentWindow({
       {(mine.stage === 'done' || mine.stage === 'undone') && (
         <>
           <p className="catalog-content-done">
-            {catalogContentSummaryLine(summary, mine.stage, t, language)}
+            {catalogContentSummaryLine(summary, mine.stage, t, language, mine.action.kind)}
           </p>
           <div className="catalog-card-line">
             {summary.undoable > 0 && (
@@ -626,6 +677,8 @@ export function CatalogContentWindow({
     </div>
   );
 
+  // A price and an added text put nothing in another's place: they change.
+  const replaces = tab === 'link' || tab === 'find';
   const finished = mine && (mine.stage === 'done' || mine.stage === 'undone');
   return (
     <CatalogWindow
@@ -647,11 +700,13 @@ export function CatalogContentWindow({
             <Button color="neutral" variant="ghost" onClick={onClose}>
               {t('teamCancel')}
             </Button>
-            {tab === 'link' && (
+            {tab !== 'video' && (
               <Button color="primary" disabled={!canApply} onClick={apply}>
                 {ready.length > 1
-                  ? t('catalogContentReplaceMany', { count: ready.length })
-                  : t('catalogContentReplace')}
+                  ? t(replaces ? 'catalogContentReplaceMany' : 'catalogContentChangeMany', {
+                      count: ready.length
+                    })
+                  : t(replaces ? 'catalogContentReplace' : 'catalogContentChange')}
               </Button>
             )}
           </>
@@ -668,7 +723,7 @@ export function CatalogContentWindow({
             onChange={setTab}
             items={tabs.map(id => ({
               id,
-              label: t(id === 'link' ? 'catalogContentTabLink' : 'catalogContentTabVideo')
+              label: t(TAB_WORDS[id])
             }))}
           />
         )}
@@ -678,9 +733,35 @@ export function CatalogContentWindow({
             {nowBlock}
           </section>
         )}
-        {mine ? result : tab === 'link' ? form : video}
+        {mine ? result : tab === 'video' ? video : form}
       </div>
     </CatalogWindow>
+  );
+}
+
+const TAB_WORDS = {
+  link: 'catalogContentTabLink',
+  price: 'catalogContentTabPrice',
+  text: 'catalogContentTabText',
+  find: 'catalogContentModeFind',
+  video: 'catalogContentTabVideo'
+} as const;
+
+/** A price or a text, was → became (nothing to mark inside: the whole value changed). */
+function Shown({ before, after }: { before: string; after: string }) {
+  const { t } = useI18n();
+  return (
+    <span className="catalog-content-example">
+      <span className="sr-only">{t('catalogContentWas')} </span>
+      <span className="catalog-content-link">{before}</span>
+      <span className="sr-only">{t('catalogContentBecomes')} </span>
+      <span className="catalog-content-link">
+        <span aria-hidden="true" className="catalog-content-arrow">
+          →{' '}
+        </span>
+        {after}
+      </span>
+    </span>
   );
 }
 

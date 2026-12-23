@@ -31,10 +31,11 @@ export interface TaskExternalLink {
   external: string;
 }
 /**
- * A file, a folder or a Studio project of this space, named by its address (089). `parent` is
- * what the name is looked up by: the folder a file stands in, the tool a project was made with.
+ * A file, a folder, a Studio project (089) or a catalog (091) of this space, named by its address.
+ * `parent` is what the name is looked up by: the folder a file stands in, the tool a project was
+ * made with.
  */
-export type TaskThingKind = 'item' | 'folder' | 'project';
+export type TaskThingKind = 'item' | 'folder' | 'project' | 'catalog';
 export interface TaskThingLink {
   thing: TaskThingKind;
   id: string;
@@ -64,7 +65,8 @@ export const partText = (part: TaskNotePart): string =>
 
 /**
  * What an address of this space points at, read by the site's own route parser: a file, a
- * folder of the explorer, a project of the Studio. Anything else is not a thing.
+ * folder of the explorer, a project of the Studio, a catalog in the manager. Anything else is not
+ * a thing.
  */
 export function thingOfUrl(url: string, teamId: string): TaskThingLink | null {
   let address: URL;
@@ -77,6 +79,9 @@ export function thingOfUrl(url: string, teamId: string): TaskThingLink | null {
   if (route?.kind !== 'space' || route.spaceId.toLowerCase() !== teamId.toLowerCase()) return null;
   const query = route.query;
   if (route.section === 'explorer') {
+    // `catalogManagerRoute`: the manager opened at one catalog.
+    const catalog = query.updater ? address.searchParams.get('catalog')?.trim() : null;
+    if (catalog) return { thing: 'catalog', id: catalog, parent: null, url };
     // A view of the explorer (a search, the trash, a dialog) is not one thing.
     if (
       query.q ||

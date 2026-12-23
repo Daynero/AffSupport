@@ -23,6 +23,7 @@ import {
 import { CatalogIconControls } from './CatalogIconControls';
 import { CatalogIdentity } from './CatalogIdentity';
 import { CatalogProgressRow } from './CatalogProgressRow';
+import type { CatalogUiSource } from './analytics';
 import { CatalogCopyAddressButton } from './CatalogCopyAddressButton';
 import { CatalogRowWordCell, catalogWordKey } from './CatalogRowWordCell';
 import { catalogRowWord } from './catalogRowWord';
@@ -79,7 +80,10 @@ export interface CatalogRowContext {
   /** Everything a row opens, run or stops — the dialog owns the windows. */
   open: (
     what: 'configure' | 'history' | 'rename' | 'publication' | 'videoCatalogs',
-    row: CatalogRegistryRow
+    row: CatalogRegistryRow,
+    from?: CatalogUiSource,
+    /** The state word pressed, when that is what opened it. */
+    word?: string
   ) => void;
   run: (row: CatalogRegistryRow) => void;
   stop: (row: CatalogRegistryRow) => void;
@@ -159,7 +163,6 @@ export function CatalogUpdaterRow({
   const { t } = useI18n();
   const actions = {
     configure: () => ctx.open('configure', row),
-    history: () => ctx.open('history', row),
     rename: () => ctx.open('rename', row),
     publication: () => ctx.open('publication', row),
     videoCatalogs: () => ctx.open('videoCatalogs', row),
@@ -247,7 +250,7 @@ export function CatalogUpdaterRow({
             <CatalogIdentity
               name={row.name}
               parts={catalogNameParts(row.name)}
-              onConfigure={actions.configure}
+              onConfigure={() => ctx.open('configure', row, 'name')}
             />
             <CatalogSaveIndicator state={state} />
           </span>
@@ -363,9 +366,9 @@ export function CatalogUpdaterRow({
           shortWhen={ctx.shortWhen}
           onPress={
             word.action === 'configure'
-              ? actions.configure
+              ? () => ctx.open('configure', row, 'word')
               : ctx.client.listCatalogUpdateAttempts
-                ? actions.history
+                ? () => ctx.open('history', row, 'word', word.word)
                 : undefined
           }
         />
@@ -496,8 +499,12 @@ export function CatalogUpdaterRow({
               onChanged={actions.reload}
               onRename={ctx.permissions.edit ? actions.rename : undefined}
               onReveal={ctx.onReveal}
-              onConfigure={actions.configure}
-              onHistory={ctx.client.listCatalogUpdateAttempts ? actions.history : undefined}
+              onConfigure={() => ctx.open('configure', row, 'menu')}
+              onHistory={
+                ctx.client.listCatalogUpdateAttempts
+                  ? () => ctx.open('history', row, 'menu')
+                  : undefined
+              }
               onVideoCatalogs={actions.videoCatalogs}
               onContent={
                 ctx.content?.offers(row) ? () => ctx.content?.open([row], 'menu') : undefined

@@ -234,25 +234,6 @@ describe('find → replace in a link', () => {
 });
 
 describe('the rest of the contract', () => {
-  it('answers INVALID_INPUT for price and text until 5b', () => {
-    for (const action of [
-      { kind: 'price', price: { from: 10, to: 20 }, discount: 'none' },
-      { kind: 'text', field: 'title', op: 'prefix', text: 'New ' }
-    ] as CatalogContentAction[])
-      expect(
-        planCatalogContentChange(
-          {
-            catalogId: CATALOG,
-            productCount: 1,
-            record: single('https://a.test/'),
-            refreshTexts: true
-          },
-          action,
-          SEED
-        )
-      ).toEqual({ ok: false, code: 'INVALID_INPUT' });
-  });
-
   it('draws the same number for the same seed, catalog and row', () => {
     const a = catalogContentRandom(SEED, CATALOG, 7);
     expect(catalogContentRandom(SEED, CATALOG, 7)).toBe(a);
@@ -281,10 +262,17 @@ describe('the rest of the contract', () => {
     ).toBeNull();
     expect(
       parseCatalogContentAction({ kind: 'price', price: { from: 20, to: 10 }, discount: 'none' })
+    ).toEqual({ kind: 'price', price: { from: 20, to: 10 }, discount: 'none' });
+    expect(
+      parseCatalogContentAction({ kind: 'price', price: { from: 1.5, to: 10 }, discount: 'none' })
     ).toBeNull();
     expect(
       parseCatalogContentAction({ kind: 'text', field: 'both', op: 'suffix', text: '!' })
     ).toEqual({ kind: 'text', field: 'both', op: 'suffix', text: '!' });
+    const everywhere = { kind: 'find', find: 'a', replace: '', in: ['price', 'link', 'link'] };
+    expect(parseCatalogContentAction(everywhere)).toEqual({ ...everywhere, in: ['link', 'price'] });
+    expect(parseCatalogContentAction({ ...everywhere, in: ['image'] })).toBeNull();
+    expect(parseCatalogContentAction({ ...everywhere, in: undefined })).toBeNull();
     const action = { kind: 'link', mode: 'find', find: 'a', replace: 'b' };
     expect(
       parseCatalogContentPreviewRequest({ ...scope, catalogIds: [CATALOG], action, seed: SEED })

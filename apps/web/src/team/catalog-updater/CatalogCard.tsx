@@ -225,7 +225,7 @@ export function CatalogCard({
             color="neutral"
             disabled={!row.sheetUrl?.trim()}
             onClick={() =>
-              void copyCatalogAddress({ url: row.sheetUrl, feed: files.feed }, { push, t })
+              void copyCatalogAddress({ url: row.sheetUrl, feed: files.feed }, { push, t }, 'card')
             }
           >
             {t('productCatalogCopyLink')}
@@ -259,7 +259,7 @@ export function CatalogCard({
                   size="sm"
                   variant="ghost"
                   color="neutral"
-                  onClick={() => ctx.open('history', row)}
+                  onClick={() => ctx.open('history', row, 'card')}
                 >
                   {t('catalogUpdaterHistory')}
                 </Button>

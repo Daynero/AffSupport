@@ -12,7 +12,7 @@ import {
   CREATION_NOT_RECEIVED_AFTER_MS,
   withCatalogCommandDeadline
 } from '../catalog-updater/catalogCommandCoordinator';
-import { beginCatalogUiFlow } from '../catalog-updater/analytics';
+import { beginCatalogUiFlow, noteCatalogUi } from '../catalog-updater/analytics';
 import { recoveryInstallation } from '../../api/recovery-installation';
 import {
   CatalogCreationVideoFields,
@@ -1312,8 +1312,12 @@ export function CreateProductCatalogDialog({
   const copy = async (text: string, done: TranslationKey = 'productCatalogLinkCopied') => {
     try {
       await navigator.clipboard.writeText(text);
+      // A name copied is not an address copied.
+      if (done !== 'productCatalogNameCopied') noteCatalogUi('copy_link', { source: 'create' });
       push({ tone: 'success', text: t(done) });
     } catch {
+      if (done !== 'productCatalogNameCopied')
+        noteCatalogUi('copy_link', { source: 'create' }, 'UNKNOWN');
       push({ tone: 'error', text: t('teamToastLinkCopyFailed') });
     }
   };

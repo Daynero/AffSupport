@@ -2075,7 +2075,7 @@ it('shows, in the card of a catalog that needs attention, the cause and the one 
   const card = screen.getAllByRole('dialog').at(-1)!;
   const state = card.querySelector('.catalog-state-line')!;
   expect(within(state as HTMLElement).getByText(en.catalogFixReconnectDrive)).toBeTruthy();
-  expect(state.textContent).not.toContain(en.catalogCardNextAt.slice(0, 5));
+  expect(state.textContent).not.toContain('Next:');
 });
 describe('the card, as a window of its own (091, 2b review)', () => {
   const openCard = async (api: DialogClient, team?: TeamContextSnapshot) => {

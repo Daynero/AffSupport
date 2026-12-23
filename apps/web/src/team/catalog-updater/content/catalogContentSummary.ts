@@ -1,6 +1,7 @@
+import type { CatalogContentAction } from '@video-compressor/shared';
 import type { Language, TranslationKey } from '../../../i18n';
 import type { CatalogContentBatch } from './catalogContentStore';
-import { catalogsCountKey } from './catalogContentWords';
+import { CATALOG_CONTENT_DONE_WORDS, catalogsCountKey } from './catalogContentWords';
 import { undoOpen } from './catalogContentStore';
 
 export interface CatalogContentSummary {
@@ -35,7 +36,8 @@ export function catalogContentSummaryLine(
   summary: CatalogContentSummary,
   stage: CatalogContentBatch['stage'],
   t: Translate,
-  language: Language
+  language: Language,
+  kind: CatalogContentAction['kind'] = 'link'
 ): string {
   if (stage === 'undone' || stage === 'undoing') {
     const head = `${t('catalogContentReverted')} · ${t(catalogsCountKey(language, summary.reverted), { count: summary.reverted })}`;
@@ -43,7 +45,7 @@ export function catalogContentSummaryLine(
       ? `${head}, ${t('catalogContentNotRevertedInline', { count: summary.notReverted })}`
       : head;
   }
-  const head = `${t('catalogContentDoneLink')} · ${t(catalogsCountKey(language, summary.changed), { count: summary.changed })}`;
+  const head = `${t(CATALOG_CONTENT_DONE_WORDS[kind])} · ${t(catalogsCountKey(language, summary.changed), { count: summary.changed })}`;
   return summary.skipped > 0
     ? `${head}, ${t('catalogContentSkippedInline', { count: summary.skipped })}`
     : head;

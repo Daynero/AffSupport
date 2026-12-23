@@ -97,6 +97,7 @@ import { configuredEnvironment } from '../lib/config';
 import type { Profile } from '../lib/database.types';
 import { internalLink, navigateTo, usePageEntrance } from '../lib/navigation';
 import { useHolidayEnabled } from '../lib/holiday-switch';
+import { REFERRAL_UI_ENABLED } from '../lib/referral-flag';
 import { installedReleaseStatus } from '../release-manifest';
 import { InvitationList, type InvitationListClient } from '../team/lobby/InvitationList';
 import { buildTeamRoute } from '../team/routes';
@@ -239,11 +240,13 @@ function AccountSections({ profile, provider }: { profile: Profile; provider: st
       <AppearanceSection />
       <SpacesSection invitationsEmpty={pending === 0 && !linkedInvitationId} />
       <LocalAppSection />
-      <ToastProvider>
-        <Suspense fallback={null}>
-          <ReferralSection />
-        </Suspense>
-      </ToastProvider>
+      {REFERRAL_UI_ENABLED && (
+        <ToastProvider>
+          <Suspense fallback={null}>
+            <ReferralSection />
+          </Suspense>
+        </ToastProvider>
+      )}
       <SessionSection />
     </>
   );
