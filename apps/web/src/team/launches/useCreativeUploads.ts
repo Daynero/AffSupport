@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { LaunchCreativeKind } from '@video-compressor/shared';
 import { teamApi } from '../../api/team.js';
 import {
@@ -12,11 +12,19 @@ import {
   retryableError
 } from '../../analytics/file-attempt-errors.js';
 import { uploadTeamFile } from '../catalog/material-actions-client.js';
-import { privateCacheEpoch, usePrivateCacheEpoch } from '../private-cache-scope.js';
+import { privateCacheActorEpoch } from '../private-cache-scope.js';
 import type { CreativeRefusal, PickedCreative } from './launchCreatives.js';
+import {
+  carryCreatives,
+  creativesCarried,
+  receiveCarriedCreatives,
+  watchCarriedCreatives,
+  type CreativePickError,
+  type CreativeResult,
+  type CreativeTarget
+} from './creativeDelivery.js';
 
-export type CreativePickError =
-  { kind: CreativeRefusal | 'oversize' } | { kind: 'upload'; cause?: unknown };
+export type { CreativePickError } from './creativeDelivery.js';
 
 export interface CreativeUploads {
   /** Bytes are still on their way. */
@@ -35,14 +43,16 @@ export interface CreativeUploads {
 /**
  * Creatives on their way from the computer into a launch.
  *
- * The owner decides how long an upload lives. The launch session owns it for a launch, so the
- * settings form may close (the Result tab, an old version) or lock (a save) and the files still
- * reach the draft; a quick-catalog row owns its own, for as long as the row takes edits.
+ * The owner decides how long an upload lives. A launch names the `launch` it uploads for: the
+ * settings form may close (the Result tab) or lock (a save) and the files still reach the draft,
+ * and when the whole window goes (closed, an old version, another section) `creativeDelivery`
+ * takes the upload over. A quick-catalog row names none: its uploads end with the row's edits.
  */
 export function useCreativeUploads({
   teamId,
   scope,
   ready,
+  launch,
   onArrived,
   onFailed,
   onBusyChange
@@ -52,6 +62,8 @@ export function useCreativeUploads({
   scope: string;
   /** The draft takes changes now; until it does, what has arrived is held. */
   ready: boolean;
+  /** The launch as it is now; `receives` when its form can take what an earlier window left. */
+  launch?: Omit<CreativeTarget, 'teamId'> & { receives: boolean };
   onArrived: (picked: PickedCreative[]) => CreativeRefusal | null;
   onFailed?: (cause: unknown) => void;
   onBusyChange?: (busy: boolean) => void;
@@ -60,21 +72,60 @@ export function useCreativeUploads({
   const [arrived, setArrived] = useState<PickedCreative[]>([]);
   const [error, setError] = useState<CreativePickError | null>(null);
   const [names, setNames] = useState<Record<string, string>>({});
-  const epoch = usePrivateCacheEpoch();
   const authority = useRef({ scope, revision: 0 });
   if (authority.current.scope !== scope)
     authority.current = { scope, revision: authority.current.revision + 1 };
   const mounted = useRef(true);
-  const active = useRef<{ revision: number; finish: () => void } | null>(null);
+  const active = useRef<{
+    revision: number;
+    finish: () => void;
+    carry: (target: CreativeTarget) => void;
+  } | null>(null);
   const handlers = useRef({ onArrived, onFailed, onBusyChange });
   handlers.current = { onArrived, onFailed, onBusyChange };
+  const receivedFor = launch?.receives ? launch.launchId : null;
+  const carried = useSyncExternalStore(watchCarriedCreatives, () =>
+    creativesCarried(teamId, receivedFor)
+  );
+  const left = useRef({ teamId, launch, arrived });
+  left.current = { teamId, launch, arrived };
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
-      active.current?.finish();
+      const { teamId, launch, arrived: held } = left.current;
+      // Read now, not at the last render: the save on the way out may just have made the launch.
+      const target = launch && {
+        teamId,
+        launchId: launch.launchId,
+        config: launch.config,
+        sources: launch.sources
+      };
+      const upload = active.current;
+      if (target && upload?.revision === authority.current.revision) upload.carry(target);
+      else upload?.finish();
+      if (target && held.length)
+        carryCreatives(target, Promise.resolve({ picked: held, error: null }));
     };
   }, []);
+  const settle = useCallback(({ picked, error: failure }: CreativeResult) => {
+    // Files already uploaded stay chosen even when a later one fails.
+    if (picked.length) {
+      setNames(previous => ({
+        ...previous,
+        ...Object.fromEntries(picked.map(item => [item.id, item.name]))
+      }));
+      setArrived(previous => [...previous, ...picked]);
+    }
+    if (failure) {
+      setError(failure);
+      handlers.current.onFailed?.(failure.kind === 'upload' ? failure.cause : failure);
+    }
+  }, []);
+  useEffect(
+    () => (receivedFor ? receiveCarriedCreatives(teamId, receivedFor, settle) : undefined),
+    [teamId, receivedFor, settle]
+  );
   useEffect(() => {
     setError(null);
     setArrived([]);
@@ -83,11 +134,14 @@ export function useCreativeUploads({
   }, [scope]);
 
   const start: CreativeUploads['start'] = files => {
-    if (active.current || arrived.length > 0 || files.length === 0) return;
+    if (active.current || carried || arrived.length > 0 || files.length === 0) return;
+    if (!mounted.current) return;
     const revision = authority.current.revision;
+    const actor = privateCacheActorEpoch();
+    let handedOver = false;
     const wanted = () =>
-      mounted.current && revision === authority.current.revision && epoch === privateCacheEpoch();
-    if (!wanted()) return;
+      actor === privateCacheActorEpoch() &&
+      (handedOver || (mounted.current && revision === authority.current.revision));
     // One observed attempt per file, started before the destination is found.
     const attempts = files.map(({ file }) => ({
       attempt: startTeamFileAttempt({
@@ -117,16 +171,13 @@ export function useCreativeUploads({
       if (mounted.current) setTransferring(false);
       handlers.current.onBusyChange?.(false);
     };
-    active.current = { revision, finish };
-    setTransferring(true);
-    setError(null);
-    handlers.current.onBusyChange?.(true);
-    void (async () => {
+    const run = async (): Promise<CreativeResult | null> => {
       const picked: PickedCreative[] = [];
+      let failure: CreativePickError | null = null;
       let current: (typeof attempts)[number] | undefined;
       try {
         const folder = await teamApi.ensureTaskDropFolder(teamId);
-        if (!wanted()) return;
+        if (!wanted()) return null;
         for (const [index, { file, kind }] of files.entries()) {
           current = attempts[index]!;
           current.stage = 'uploading';
@@ -138,7 +189,7 @@ export function useCreativeUploads({
             replaceMaterialId: null,
             versionOfMaterialId: null
           });
-          if (!wanted()) return;
+          if (!wanted()) return null;
           if (!result.materialId || result.state !== 'succeeded')
             throw new Error('INVALID_RESPONSE');
           current.stage = 'finalizing';
@@ -151,32 +202,37 @@ export function useCreativeUploads({
           });
         }
       } catch (cause) {
-        if (wanted()) {
-          // The failing file (or, before any upload, every file) carries the cause.
-          for (const entry of current ? [current] : attempts) {
-            entry.done = true;
-            reportFileAttemptError(entry.attempt, cause);
-            completeTeamFileAttempt(entry.attempt, {
-              outcome: analyticsOutcome(cause),
-              retryable: retryableError(cause),
-              stage: entry.stage
-            });
-          }
-          setError({ kind: 'upload', cause });
-          handlers.current.onFailed?.(cause);
+        if (!wanted()) return null;
+        // The failing file (or, before any upload, every file) carries the cause.
+        for (const entry of current ? [current] : attempts) {
+          entry.done = true;
+          reportFileAttemptError(entry.attempt, cause);
+          completeTeamFileAttempt(entry.attempt, {
+            outcome: analyticsOutcome(cause),
+            retryable: retryableError(cause),
+            stage: entry.stage
+          });
         }
-      } finally {
-        // Files already uploaded stay chosen even when a later one fails.
-        if (picked.length && wanted()) {
-          setNames(previous => ({
-            ...previous,
-            ...Object.fromEntries(picked.map(item => [item.id, item.name]))
-          }));
-          setArrived(picked);
-        }
-        finish();
+        failure = { kind: 'upload', cause };
       }
-    })();
+      return { picked, error: failure };
+    };
+    setTransferring(true);
+    setError(null);
+    handlers.current.onBusyChange?.(true);
+    const result = run();
+    active.current = {
+      revision,
+      finish,
+      carry: target => {
+        handedOver = true;
+        carryCreatives(target, result);
+      }
+    };
+    void result.then(brought => {
+      if (brought && !handedOver && wanted()) settle(brought);
+      finish();
+    });
   };
 
   const flush = useCallback(() => {
@@ -190,7 +246,7 @@ export function useCreativeUploads({
   }, [ready, flush]);
 
   return {
-    transferring,
+    transferring: transferring || carried,
     held: arrived.length > 0,
     error,
     clearError: useCallback(() => setError(null), []),

@@ -2,6 +2,7 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { ToastProvider } from '../apps/web/src/components/toast';
 import { LaunchSpace } from '../apps/web/src/team/launches/LaunchSpace';
 import { teamApi } from '../apps/web/src/api/team';
 import { emptyTeamRouteQuery } from '../apps/web/src/team/routes';
@@ -48,6 +49,7 @@ const seams = vi.hoisted(() => ({
   generate: vi.fn(),
   selection: vi.fn(),
   refreshSources: vi.fn(),
+  upload: vi.fn(),
   list: vi.fn(),
   metadata: vi.fn(),
   members: [] as Array<{ userId: string; displayName: string }>,
@@ -113,6 +115,7 @@ vi.mock('../apps/web/src/api/team', () => ({
     refreshSources: seams.refreshSources
   },
   teamApi: {
+    ensureTaskDropFolder: async () => ({ materialId: 'drops' }),
     listMembers: vi.fn(async () => seams.members),
     listAssignees: vi.fn(async () => seams.members),
     createTask: vi.fn(),
@@ -127,6 +130,10 @@ vi.mock('../apps/web/src/api/team', () => ({
       super(code);
     }
   }
+}));
+vi.mock('../apps/web/src/team/catalog/material-actions-client', async original => ({
+  ...(await original<typeof import('../apps/web/src/team/catalog/material-actions-client')>()),
+  uploadTeamFile: seams.upload
 }));
 vi.mock('../apps/web/src/api/team-launch-assignments', async importOriginal => {
   const actual =
@@ -158,8 +165,13 @@ vi.mock('../apps/web/src/team/launches/LaunchEditor', () => ({
     disabled,
     accountAssignment,
     sourceNotice,
-    keptFields
+    keptFields,
+    creativeUploads
   }: {
+    creativeUploads?: {
+      transferring: boolean;
+      start: (files: Array<{ file: File; kind: 'video' }>) => void;
+    };
     keptFields?: ReadonlySet<string>;
     accountAssignment?: React.ReactNode;
     sourceNotice?: React.ReactNode;
@@ -213,6 +225,14 @@ vi.mock('../apps/web/src/team/launches/LaunchEditor', () => ({
         >
           Add note
         </button>
+        <button
+          onClick={() =>
+            creativeUploads?.start([{ file: new File(['v'], 'new.mp4'), kind: 'video' }])
+          }
+        >
+          Drop creative
+        </button>
+        {creativeUploads?.transferring && <span>Creative on its way</span>}
         <button disabled={disabled} onClick={() => onChange({ age: 50 })}>
           Age 50
         </button>
@@ -316,6 +336,7 @@ function resetSeams() {
   seams.detail.mockReset();
   seams.history.mockReset();
   seams.save.mockReset();
+  seams.upload.mockReset();
   seams.saveWorkingCopy.mockReset().mockResolvedValue({ id: LAUNCH, version: '2' });
   seams.draftOtherWriters.mockReset().mockResolvedValue(null);
   seams.generate.mockReset();
@@ -3130,4 +3151,78 @@ it('takes quick=1 away quietly, by a replacement, from someone who may not make 
   } finally {
     window.history.replaceState({}, '', '/');
   }
+});
+
+/* О14: the upload belongs to the launch, not to its window. */
+const NEW_CREATIVE = '79999999-0000-4000-8000-0000000000c1';
+async function dropIntoLaunch() {
+  seams.edit = true;
+  let settle!: { resolve: (value: unknown) => void; reject: (reason: unknown) => void };
+  seams.upload.mockImplementationOnce(
+    () => new Promise((resolve, reject) => (settle = { resolve, reject }))
+  );
+  const saved: LaunchDetail = {
+    ...detail('https://example.invalid/creative'),
+    workStatus: 'todo',
+    draft: launchConfig({ method: 'catalog', originalUrl: 'https://example.invalid/creative' })
+  };
+  seams.detail.mockImplementation(async () => saved);
+  seams.save.mockImplementation(async () => ({ id: LAUNCH, version: '2' }));
+  const at = (next: Partial<typeof query>) => (
+    <ToastProvider>
+      <LaunchSpace teamId={TEAM} query={{ ...query, ...next }} />
+    </ToastProvider>
+  );
+  const view = render(at({}));
+  fireEvent.click(await screen.findByRole('button', { name: 'Drop creative' }));
+  await screen.findByText('Creative on its way');
+  await waitFor(() => expect(seams.upload).toHaveBeenCalledOnce());
+  seams.save.mockClear();
+  return { ...settle, at, view };
+}
+const savedCreatives = () =>
+  seams.save.mock.calls.map(([input]) => JSON.stringify((input as { config: unknown }).config));
+
+it('adds a creative to the launch although an old version was opened meanwhile', async () => {
+  const { resolve, at, view } = await dropIntoLaunch();
+  seams.detail.mockImplementationOnce(() => new Promise(() => {}));
+  view.rerender(at({ revisionId: 'old-revision' }));
+  await waitFor(() => expect(screen.queryByText('Creative on its way')).toBeNull());
+  await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+  await waitFor(() =>
+    expect(savedCreatives().some(config => config.includes(NEW_CREATIVE))).toBe(true)
+  );
+});
+
+it('adds a creative to the launch closed while it was uploading, and says so', async () => {
+  const { resolve, at, view } = await dropIntoLaunch();
+  view.rerender(at({ launchId: undefined }));
+  await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+  await waitFor(() =>
+    expect(savedCreatives().some(config => config.includes(NEW_CREATIVE))).toBe(true)
+  );
+  expect(await screen.findByText('Creatives added to the launch: 1')).toBeTruthy();
+});
+
+it('says that a creative was lost after its launch was closed', async () => {
+  const { reject, at, view } = await dropIntoLaunch();
+  view.rerender(at({ launchId: undefined }));
+  await act(async () => reject(new Error('offline')));
+  expect(await screen.findByText(/^Not every creative was added to the launch\./u)).toBeTruthy();
+  expect(seams.save).not.toHaveBeenCalled();
+});
+
+it('gives the creative to the reopened form instead of writing under it', async () => {
+  const { resolve, at, view } = await dropIntoLaunch();
+  view.rerender(at({ launchId: undefined }));
+  await waitFor(() => expect(screen.queryByText('Creative on its way')).toBeNull());
+  view.rerender(at({}));
+  // Still on its way, so «Generate» waits for it here too.
+  await screen.findByText('Creative on its way');
+  await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+  await waitFor(() => expect(screen.queryByText('Creative on its way')).toBeNull());
+  await waitFor(() =>
+    expect(savedCreatives().some(config => config.includes(NEW_CREATIVE))).toBe(true)
+  );
+  expect(screen.queryByText('Creatives added to the launch: 1')).toBeNull();
 });

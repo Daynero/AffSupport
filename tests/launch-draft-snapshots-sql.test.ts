@@ -78,6 +78,20 @@ it('keeps no copy of settings a version already holds', async () => {
   expect((await list()).map(row => row.config.age)).toEqual([21, 22]);
 });
 
+it('keeps a copy of settings whose version the history no longer lists', async () => {
+  await db.root(
+    `insert into public.team_launch_revisions(team_id,launch_id,revision_no,result_kind,config,sources,original_url,generated_url,sub_values,created_by)
+     select $1,$2,n,'generated',jsonb_build_object('age',1000+n),'{}','https://a.invalid','https://a.invalid','{}',$3
+       from generate_series(2,51) n`,
+    [team, launch, ACTOR]
+  );
+  await draft({ age: 1002 });
+  expect(await keep()).toBe(false);
+  await draft({ age: 30 });
+  expect(await keep()).toBe(true);
+  expect((await list())[0]!.config.age).toBe(30);
+});
+
 it('keeps the newest twenty', async () => {
   for (let age = 40; age < 62; age += 1) {
     await draft({ age });

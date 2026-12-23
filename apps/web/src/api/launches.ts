@@ -667,7 +667,8 @@ export const launchApi = {
     );
     throwRpc(error);
     if (!Array.isArray(data)) throw new TeamApiError('INVALID_RESPONSE', false);
-    return data.map(r => {
+    // One copy that cannot be read must not close the whole history.
+    return data.flatMap(r => {
       const config = isRecord(r) ? parseLaunchDraft(r.config) : null;
       if (
         !isRecord(r) ||
@@ -676,8 +677,8 @@ export const launchApi = {
         typeof r.createdAt !== 'string' ||
         !Number.isFinite(new Date(r.createdAt).getTime())
       )
-        throw new TeamApiError('INVALID_RESPONSE', false);
-      return { id: r.id, createdAt: r.createdAt, kind: 'draft' as const, config };
+        return [];
+      return [{ id: r.id, createdAt: r.createdAt, kind: 'draft' as const, config }];
     });
   },
   async saveWorkingCopy(input: {

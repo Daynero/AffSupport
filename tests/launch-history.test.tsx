@@ -24,7 +24,7 @@ function props() {
     ],
     editable: true,
     disabled: false,
-    confirming: true,
+    confirming: 'old' as string | null,
     changes: ['launchesMaxBudget' as const, 'launchesCreative' as const],
     unsaved: true,
     decisionBusy: false,
@@ -80,7 +80,7 @@ it('blocks restore decisions after edit access is revoked or generation locks in
 });
 it('lets a viewer inspect a ready historical result without offering restore', () => {
   const p = props();
-  render(<LaunchHistory {...p} editable={false} confirming={false} />);
+  render(<LaunchHistory {...p} editable={false} confirming={null} />);
   expect(screen.queryByRole('button', { name: 'Restore configuration' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /#1/u }));
   expect(p.onView).toHaveBeenCalledWith('old');
@@ -88,7 +88,7 @@ it('lets a viewer inspect a ready historical result without offering restore', (
 });
 it('labels failed attempts and only allows restoring their configuration, with no result presented as ready', () => {
   const p = props();
-  render(<LaunchHistory {...p} confirming={false} rows={[{ ...p.rows[0], state: 'failed' }]} />);
+  render(<LaunchHistory {...p} confirming={null} rows={[{ ...p.rows[0], state: 'failed' }]} />);
   expect(screen.getByText('Generation needs attention')).toBeTruthy();
   const buttons = screen.getAllByRole('button');
   expect(buttons[0]).toHaveProperty('disabled', true);
@@ -222,7 +222,7 @@ it('stages an old dated configuration without restoring its source or changing t
 });
 
 it('explains an empty history without offering restore actions', () => {
-  render(<LaunchHistory {...props()} rows={[]} confirming={false} />);
+  render(<LaunchHistory {...props()} rows={[]} confirming={null} />);
   expect(screen.getByRole('status').textContent).toBe('No versions yet');
   expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
 });
@@ -231,13 +231,26 @@ it('names what a restore changes before it is pressed, and offers nothing when n
   const p = { ...props(), unsaved: false };
   const view = render(<LaunchHistory {...p} rows={[]} />);
   expect(screen.getByText('Will change: Maximum budget per campaign, Creative.')).toBeTruthy();
-  expect(screen.getByText('The current settings stay in History.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Discard and restore' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
   expect(p.onSave).toHaveBeenCalledOnce();
   view.rerender(<LaunchHistory {...p} rows={[]} changes={[]} />);
   expect(screen.getByText('The launch already has these settings.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Restore configuration' })).toBeNull();
+});
+it('asks at the row whose restore was pressed, and takes the focus there', () => {
+  const p = props();
+  const rows = [3, 2, 1].map(revisionNo => ({ ...p.rows[0]!, id: `v${revisionNo}`, revisionNo }));
+  const view = render(<LaunchHistory {...p} rows={rows} confirming={null} />);
+  view.rerender(<LaunchHistory {...p} rows={rows} confirming="v2" />);
+  const save = screen.getByRole('button', { name: 'Save and restore' });
+  const at = (name: RegExp) => screen.getByRole('button', { name });
+  const follows = (first: Node, second: Node) =>
+    Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(follows(at(/^#2/u), save)).toBe(true);
+  expect(follows(save, at(/^#1/u))).toBe(true);
+  expect(document.activeElement?.contains(save)).toBe(true);
+  expect(document.activeElement).not.toBe(document.body);
 });
 it('lists a kept draft, which can be restored but has no result to open', () => {
   const draft = {
@@ -246,7 +259,7 @@ it('lists a kept draft, which can be restored but has no result to open', () => 
     kind: 'draft' as const,
     config: launchConfig()
   };
-  const p = { ...props(), confirming: false, rows: [draft] };
+  const p = { ...props(), confirming: null, rows: [draft] };
   render(<LaunchHistory {...p} />);
   expect(screen.getByText('Draft')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));

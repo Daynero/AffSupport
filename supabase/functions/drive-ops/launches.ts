@@ -13,6 +13,7 @@ import { assertSpaceLaunchCatalog } from './launch-space-source.ts';
 import { launchFailure } from '../_shared/launch-failures.ts';
 import {
   parseLaunchConfig,
+  parseLaunchOverrides,
   parseLaunchSources,
   launchPreview,
   type LaunchConfig,
@@ -107,10 +108,18 @@ async function generateLaunchUnchecked(
           input.expectedExecutorId
         ))) ||
     (input.spaceForeground !== undefined && input.spaceForeground !== true) ||
-    // The result edits kept by the person; the acceptance checks each value (20270311110000).
     (input.carryOverrides !== undefined && !isRecord(input.carryOverrides))
   )
     throw new TeamFunctionError('INVALID_INPUT');
+  // The result edits kept by the person, by the rules the page reads a revision with: one it
+  // refuses would make the launch impossible to open. The acceptance checks which may go over.
+  if (input.carryOverrides !== undefined) {
+    const carried = parseLaunchOverrides(input.carryOverrides, 999);
+    if (!carried.ok)
+      throw new TeamFunctionError(
+        carried.errors.advertisingUrl ? 'LAUNCH_URL_INVALID' : 'INVALID_INPUT'
+      );
+  }
   // 057 T119: only an R2 space's page hands its variations to the member's open Soty itself.
   if (input.spaceForeground === true && !deps.spaceStorage)
     throw new TeamFunctionError('STORAGE_BACKEND_MISMATCH', { retryable: false });

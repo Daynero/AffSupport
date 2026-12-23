@@ -361,7 +361,9 @@ describe('explicit operational launch assignment', () => {
       [{ campaigns: { 1: { name: 'Mine', budget: '1' } } }, 'INVALID_INPUT'],
       [{ campaigns: { 1: {} } }, 'INVALID_INPUT'],
       [{ catalogUrl: 'https://sheet.test/' }, 'INVALID_INPUT'],
-      [{ advertisingUrl: 'javascript:1' }, 'LAUNCH_URL_INVALID']
+      [{ advertisingUrl: 'javascript:1' }, 'LAUNCH_URL_INVALID'],
+      [{ advertisingUrl: 'https://user:pass@mine.test/' }, 'LAUNCH_URL_INVALID'],
+      [{ advertisingUrl: 'https://mine.test/\\a' }, 'LAUNCH_URL_INVALID']
     ] as const)
       await expect(
         call('service_accept_launch_generation', await carrying(refused))

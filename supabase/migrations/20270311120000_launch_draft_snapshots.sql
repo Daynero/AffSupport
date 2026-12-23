@@ -4,12 +4,14 @@
 --
 -- * private.launch_draft_snapshots holds the settings only (no result, no sources: those are
 --   looked up again when a draft comes back). The newest 20 of a launch are kept; they go with it.
--- * keep_launch_draft keeps nothing that the history already has: the settings of a version, or a
---   draft kept before (that one becomes the newest).
+-- * keep_launch_draft keeps nothing that the history already shows: the settings of one of its 50
+--   versions (list_launch_revisions), or a draft kept before (that one becomes the newest).
 -- * list_launch_revisions is left alone: an editor opened before the release refuses a row kind it
 --   does not know, so drafts come from a function of their own.
 --
 -- Additive; nothing existing is changed. ROLLBACK.md names the reverse step.
+
+begin;
 
 create table private.launch_draft_snapshots (
   id uuid primary key default gen_random_uuid(),
@@ -39,8 +41,11 @@ begin
   -- A restore leaves the notes alone, so a draft that differs in notes only is the same settings.
   settings := l.draft_config - 'notes';
   if settings = '{}'::jsonb or exists (
-    select 1 from public.team_launch_revisions r
-     where r.team_id = p_team and r.launch_id = p_launch and r.config - 'notes' = settings
+    select 1 from (
+      select v.config from public.team_launch_revisions v
+       where v.team_id = p_team and v.launch_id = p_launch
+       order by v.revision_no desc limit 50) r
+     where r.config - 'notes' = settings
   ) then
     return jsonb_build_object('kept', false);
   end if;
@@ -73,3 +78,5 @@ revoke all on function public.keep_launch_draft(uuid, uuid),
   public.list_launch_draft_snapshots(uuid, uuid) from public, anon;
 grant execute on function public.keep_launch_draft(uuid, uuid),
   public.list_launch_draft_snapshots(uuid, uuid) to authenticated;
+
+commit;

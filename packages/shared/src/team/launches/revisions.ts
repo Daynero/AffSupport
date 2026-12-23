@@ -209,13 +209,22 @@ export function parseLaunchOverrides(
 /** What a new generation may take over from the edits made by hand in the result. */
 export type LaunchCarriedOverrides = Pick<LaunchOverrides, 'advertisingUrl' | 'campaigns'>;
 export interface LaunchManualEdits {
-  /** The hand-made link; `moved` when the settings now give another one, so keeping it is a choice. */
-  link: { value: string; moved: boolean } | null;
-  /** Hand-made campaign names; `fits` is false once the campaigns are not the same in number. */
-  names: { ordinal: number; value: string }[];
+  /**
+   * The hand-made link; `moved` when the settings now give another one, so keeping it is a choice.
+   * `fits` is false for one that is no address: no result can hold it.
+   */
+  link: { value: string; moved: boolean; fits: boolean } | null;
+  /** Hand-made campaign names; `moved` as for the link. */
+  names: { ordinal: number; value: string; moved: boolean }[];
+  /** False once the campaigns are not the same in number: no name has its campaign any more. */
   fits: boolean;
   /** The link to the catalog this generation replaces: it has no place in the new result. */
   catalogUrl: string | null;
+}
+/** Which edits go over: the link, and the names of these campaigns. */
+export interface LaunchKeptEdits {
+  link: boolean;
+  names: readonly number[];
 }
 /** The edits a person made in the result, as «Update launch» has to show them before the press. */
 export function launchManualEdits(
@@ -234,27 +243,67 @@ export function launchManualEdits(
             (after.method === 'catalog' &&
               Object.values(after.subConfig).some(
                 part => Array.isArray(part) && (part as readonly string[]).includes('catalogName')
-              ))
+              )),
+          fits: isLaunchUrl(overrides.advertisingUrl)
         }
       : null;
+  const nameIn = (preview: LaunchPreview, ordinal: number) =>
+    preview.campaigns.find(c => c.ordinal === ordinal)?.name;
   const names = Object.entries(overrides.campaigns ?? {})
-    .flatMap(([ordinal, row]) =>
-      row.name && next.campaigns.find(c => c.ordinal === Number(ordinal))?.name !== row.name
-        ? [{ ordinal: Number(ordinal), value: row.name }]
-        : []
-    )
+    .flatMap(([key, row]) => {
+      const ordinal = Number(key);
+      const generated = nameIn(next, ordinal);
+      return row.name && generated !== row.name
+        ? [{ ordinal, value: row.name, moved: nameIn(previous, ordinal) !== generated }]
+        : [];
+    })
     .sort((left, right) => left.ordinal - right.ordinal);
   const catalogUrl = overrides.catalogUrl ?? null;
   if (!link && names.length === 0 && !catalogUrl) return null;
   return { link, names, fits: previous.campaigns.length === next.campaigns.length, catalogUrl };
 }
+/**
+ * What is kept unless the person says otherwise: every edit the settings did not move under.
+ * After a press already answered, its answer stands, and an edit made since goes over as well.
+ */
+export function launchKeptByDefault(
+  edits: LaunchManualEdits | null,
+  answered?: { overrides: LaunchOverrides; carry?: LaunchCarriedOverrides | undefined } | null
+): LaunchKeptEdits {
+  const kept = (
+    value: string,
+    moved: boolean,
+    then: string | undefined,
+    carried: string | undefined
+  ) => (!answered ? !moved : then === value ? carried === value : true);
+  return {
+    link:
+      !!edits?.link &&
+      kept(
+        edits.link.value,
+        edits.link.moved,
+        answered?.overrides.advertisingUrl,
+        answered?.carry?.advertisingUrl
+      ),
+    names: (edits?.names ?? [])
+      .filter(row =>
+        kept(
+          row.value,
+          row.moved,
+          answered?.overrides.campaigns?.[row.ordinal]?.name,
+          answered?.carry?.campaigns?.[row.ordinal]?.name
+        )
+      )
+      .map(row => row.ordinal)
+  };
+}
 /** The chosen edits in the shape the generation request carries; nothing chosen is `undefined`. */
 export function launchCarriedOverrides(
   edits: LaunchManualEdits | null,
-  keep: { link: boolean; names: boolean }
+  keep: LaunchKeptEdits
 ): LaunchCarriedOverrides | undefined {
-  const link = keep.link ? edits?.link : null;
-  const names = keep.names && edits?.fits ? edits.names : [];
+  const link = keep.link && edits?.link?.fits ? edits.link : null;
+  const names = edits?.fits ? edits.names.filter(row => keep.names.includes(row.ordinal)) : [];
   if (!link && names.length === 0) return undefined;
   return {
     ...(link ? { advertisingUrl: link.value } : {}),

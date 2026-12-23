@@ -32,7 +32,6 @@ import {
 import { creativeSelectKey, useI18n } from '../../i18n.js';
 import { useCreativePictures } from './creativePictures.js';
 import { privateCacheEpoch, usePrivateCacheEpoch } from '../private-cache-scope.js';
-import { teamErrorMessageFor } from '../errors.js';
 import { useOptionalToasts } from '../../components/toast.js';
 import {
   LaunchCreativeLabelField,
@@ -41,6 +40,7 @@ import {
   LaunchCreativeThumbnail
 } from './LaunchCreativeList.js';
 import { MaterialTagChips } from '../labels/MaterialTagChips';
+import { creativeErrorText } from './creativeErrorText.js';
 import {
   addPickedCreatives,
   creativesPatch,
@@ -245,20 +245,7 @@ export function LaunchCreativePicker({
       : 'video/*,image/*'
     : 'video/*,image/*';
   const shownError = error ?? transfer.error;
-  const errorText =
-    shownError === null
-      ? null
-      : shownError.kind === 'upload'
-        ? teamErrorMessageFor(shownError.cause, t)
-        : shownError.kind === 'mixed'
-          ? t('launchCreativesMixed')
-          : shownError.kind === 'duplicate'
-            ? t('launchCreativeDuplicate')
-            : shownError.kind === 'limit'
-              ? t('launchCreativesLimit')
-              : shownError.kind === 'oversize'
-                ? t('launchCreativeVideoSizeLimit')
-                : t('launchesOneFile');
+  const errorText = shownError && creativeErrorText(shownError, t);
   const previewed = creatives.find(creative => creative.materialId === previewId);
   const n = config.catalog?.productCount ?? creatives.length;
   const shareMax = maxCopiesFor(n, creatives.length);

@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import {
   launchCarriedOverrides,
+  launchKeptByDefault,
   type LaunchCarriedOverrides,
   type LaunchManualEdits
 } from '@video-compressor/shared';
@@ -32,8 +33,9 @@ export function LaunchChangeReview({
   const { t } = useI18n();
   const titleId = useId();
   const editsId = useId();
-  // A link the settings now make differently is newer than the edit: keeping the old one is asked.
-  const [keep, setKeep] = useState({ link: edits?.link?.moved === false, names: true });
+  const namesId = useId();
+  // What the settings now make differently is newer than the edit: keeping the old one is asked.
+  const [keep, setKeep] = useState(() => launchKeptByDefault(edits));
   const videoChanged = restitch && impact.mediaChanged;
   const changes = [
     ...(impact.namesChanged ? [{ Icon: Megaphone, label: t('launchesReviewCampaigns') }] : []),
@@ -64,7 +66,7 @@ export function LaunchChangeReview({
       {edits && (
         <section className="launch-change-review-edits" aria-labelledby={editsId}>
           <h4 id={editsId}>{t('launchesReviewEdits')}</h4>
-          {edits.link && (
+          {edits.link?.fits && (
             <div>
               <Checkbox
                 label={t('launchesReviewKeepUrl')}
@@ -76,19 +78,29 @@ export function LaunchChangeReview({
             </div>
           )}
           {edits.names.length > 0 && edits.fits && (
-            <div>
-              <Checkbox
-                label={t('launchesReviewKeepNames')}
-                checked={keep.names}
-                disabled={disabled}
-                onChange={names => setKeep(current => ({ ...current, names }))}
-              />
-              {edits.names.map(row => (
-                <p key={row.ordinal}>{`${row.ordinal}. ${row.value}`}</p>
+            <div role="group" aria-labelledby={namesId}>
+              <p id={namesId}>{t('launchesReviewKeepNames')}</p>
+              {edits.names.map(({ ordinal, value }) => (
+                <Checkbox
+                  key={ordinal}
+                  label={`${ordinal}. ${value}`}
+                  checked={keep.names.includes(ordinal)}
+                  disabled={disabled}
+                  onChange={on =>
+                    setKeep(current => ({
+                      ...current,
+                      names: on
+                        ? [...current.names, ordinal]
+                        : current.names.filter(kept => kept !== ordinal)
+                    }))
+                  }
+                />
               ))}
             </div>
           )}
-          {(!edits.fits && edits.names.length > 0) || edits.catalogUrl ? (
+          {(!edits.fits && edits.names.length > 0) ||
+          edits.link?.fits === false ||
+          edits.catalogUrl ? (
             <Alert
               color="warning"
               icon={<TriangleAlert size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
@@ -96,6 +108,12 @@ export function LaunchChangeReview({
               {!edits.fits &&
                 edits.names.map(row => <p key={row.ordinal}>{`${row.ordinal}. ${row.value}`}</p>)}
               {!edits.fits && edits.names.length > 0 && <p>{t('launchesReviewNamesLeft')}</p>}
+              {edits.link?.fits === false && (
+                <>
+                  <p>{edits.link.value}</p>
+                  <p>{t('launchesReviewUrlLeft')}</p>
+                </>
+              )}
               {edits.catalogUrl && <p>{t('launchesReviewCatalogUrlLeft')}</p>}
             </Alert>
           ) : null}

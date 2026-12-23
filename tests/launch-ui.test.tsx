@@ -19,8 +19,8 @@ it('reviews only affected outputs and lets the user return before confirming', a
     impact: { namesChanged: false, urlChanged: false, catalogChanged: false, mediaChanged: true },
     restitch: true,
     edits: {
-      link: { value: 'https://offer.test/?mine=1', moved: false },
-      names: [{ ordinal: 2, value: 'My second' }],
+      link: { value: 'https://offer.test/?mine=1', moved: false, fits: true },
+      names: [{ ordinal: 2, value: 'My second', moved: false }],
       fits: true,
       catalogUrl: null
     },
@@ -62,8 +62,11 @@ it('keeps only the manual edits left ticked, and says which cannot be kept', () 
     onCancel: vi.fn()
   };
   const edits = {
-    link: { value: 'https://offer.test/?mine=1', moved: true },
-    names: [{ ordinal: 1, value: 'Mine' }],
+    link: { value: 'https://offer.test/?mine=1', moved: true, fits: true },
+    names: [
+      { ordinal: 1, value: 'Mine', moved: false },
+      { ordinal: 2, value: 'Old date', moved: true }
+    ],
     fits: true,
     catalogUrl: null
   };
@@ -71,8 +74,9 @@ it('keeps only the manual edits left ticked, and says which cannot be kept', () 
   const box = (name: string) => screen.getByRole<HTMLInputElement>('checkbox', { name });
   // The settings now give another link, so the old one is kept only when asked.
   expect(box('Keep the advertising URL').checked).toBe(false);
-  expect(box('Keep the campaign names').checked).toBe(true);
-  fireEvent.click(box('Keep the campaign names'));
+  expect(box('1. Mine').checked).toBe(true);
+  expect(box('2. Old date').checked).toBe(false);
+  fireEvent.click(box('1. Mine'));
   fireEvent.click(screen.getByRole('button', { name: 'Update launch' }));
   expect(onConfirm).toHaveBeenLastCalledWith(undefined);
   cleanup();
@@ -88,6 +92,33 @@ it('keeps only the manual edits left ticked, and says which cannot be kept', () 
   expect(screen.getByText(/catalog will be new/u)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Update launch' }));
   expect(onConfirm).toHaveBeenLastCalledWith(undefined);
+});
+it('does not offer a hand-made link that is no address', () => {
+  const onConfirm = vi.fn();
+  render(
+    <LaunchChangeReview
+      impact={{
+        namesChanged: false,
+        urlChanged: false,
+        catalogChanged: false,
+        mediaChanged: false
+      }}
+      restitch={false}
+      edits={{
+        link: { value: 'mine.test/ a', moved: false, fits: false },
+        names: [],
+        fits: true,
+        catalogUrl: null
+      }}
+      disabled={false}
+      onConfirm={onConfirm}
+      onCancel={vi.fn()}
+    />
+  );
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(screen.getByText('mine.test/ a')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Update launch' }));
+  expect(onConfirm).toHaveBeenCalledWith(undefined);
 });
 it('shows stopped and failed generation without confusing workflow status', () => {
   const value: LaunchSummary = {

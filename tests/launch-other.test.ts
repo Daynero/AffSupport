@@ -92,6 +92,10 @@ describe('Launch other server orchestration', () => {
     await expect(
       generateLaunch(deps(), { ...input, carryOverrides: 'all' }, ACTOR)
     ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    for (const advertisingUrl of ['https://user:pass@a.test/', 'https://a.test:99999/', 'a.test'])
+      await expect(
+        generateLaunch(deps(), { ...input, carryOverrides: { advertisingUrl } }, ACTOR)
+      ).rejects.toMatchObject({ code: 'LAUNCH_URL_INVALID' });
   });
   it('replays success before live source reads and rejects payload mismatch', async () => {
     const service = vi.fn();

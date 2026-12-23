@@ -13,6 +13,7 @@ import {
   launchInputsLocked,
   launchPreview,
   launchCarriedOverrides,
+  launchKeptByDefault,
   launchManualEdits,
   launchRevisionImpact,
   launchValuesEqual,
@@ -87,11 +88,12 @@ import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { useGenerateShortcut } from './useGenerateShortcut';
 import { stoppedForSilence } from './computerWait';
 import { useLaunchAutosave } from './useLaunchAutosave';
-import { useExitAfterUpload } from './useExitAfterUpload';
 import { addPickedCreatives } from './launchCreatives';
 import { useCreativeUploads } from './useCreativeUploads';
+import type { CreativePickError } from './creativeDelivery';
+import { creativeErrorText } from './creativeErrorText';
 import { LAUNCH_FIELD_LABELS, launchDraftChanges, undoLaunchRestore } from './launchFieldLabels';
-import { usePrivateCacheEpoch } from '../private-cache-scope';
+import { privateCacheActorEpoch } from '../private-cache-scope';
 import { LaunchAssignmentControls } from './LaunchAssignmentControls';
 import { applyProfileValues, profileValues } from './profileValues';
 import { launchCreativesRefusal } from './launchCreativesRefusal';
@@ -348,7 +350,6 @@ export function LaunchSession({
   /** Leaving without the unsaved edits was chosen, so nothing stands in the way of it. */
   const leavingUnsaved = useRef(false);
   const workingRef = useRef(false);
-  const requestExitRef = useRef<(leave: () => void) => void>(() => {});
   const [dictionaryBusy, setDictionaryBusy] = useState(false);
   const dictionaryRequests = useRef(0);
   const [submitted, setSubmitted] = useState(false);
@@ -423,7 +424,10 @@ export function LaunchSession({
   const pendingGeneration = useRef<string | null>(null);
   const approvedOutputs = useRef<LaunchOverrides | null>(null);
   /** What the person kept in the last «Update launch», for the repeats of that same press. */
-  const approvedCarry = useRef<{ carry?: LaunchCarriedOverrides } | null>(null);
+  const approvedCarry = useRef<{
+    overrides: LaunchOverrides;
+    carry?: LaunchCarriedOverrides;
+  } | null>(null);
   const approvedConfig = useRef<{ config: LaunchConfig; sources: LaunchSourceSnapshot } | null>(
     null
   );
@@ -538,34 +542,50 @@ export function LaunchSession({
     launchInputsLocked(detail?.generation?.state ?? null, detail?.generation?.errorCode);
   const locked = inputLocked || autosaving;
   const formShown = useRef(true);
-  const cacheEpoch = usePrivateCacheEpoch();
   /* The session, not the settings form, carries an upload: the form closes with its tab and
-     locks with every save, and the files still have to reach this launch. */
+     locks with every save, and the files still have to reach this launch. When the session goes
+     too, `creativeDelivery` brings them there. */
+  const sayUploadError = (failure: CreativePickError) => {
+    // Beside the drop zone when the form is there and stays, said aloud when it does not.
+    if (formShown.current && pendingExit === null && !exitInFlight.current) return;
+    toasts?.push({
+      tone: 'error',
+      text: t('launchCreativeUploadFailed', { reason: creativeErrorText(failure, t) })
+    });
+  };
   const creativeUploads = useCreativeUploads({
     teamId,
-    scope: `${cacheEpoch}:${teamId}`,
+    scope: `${privateCacheActorEpoch()}:${teamId}`,
+    launch: {
+      get launchId() {
+        return detail?.id ?? ownSavedId.current;
+      },
+      config: draft.config,
+      sources: draft.sources,
+      receives: editable && !historical
+    },
     ready: editable && !historical && !inputLocked,
     onArrived: picked => {
       const { patch, refusal } = addPickedCreatives(draft.config, picked);
       if (patch)
         draft.setConfig(old => ({ ...old, ...(addPickedCreatives(old, picked).patch ?? {}) }));
+      if (refusal) sayUploadError({ kind: refusal });
       return refusal;
     },
-    onFailed: cause => {
-      // Beside the drop zone when the form is there, said aloud when it is not.
-      if (!formShown.current)
-        toasts?.push({
-          tone: 'error',
-          text: t('launchCreativeUploadFailed', { reason: teamErrorMessageFor(cause, t) })
-        });
-    }
+    onFailed: cause => sayUploadError({ kind: 'upload', cause })
   });
   const uploading = creativeUploads.transferring;
-  const waitForUpload = useExitAfterUpload(
-    uploading,
-    leave => requestExitRef.current(leave),
-    creativeUploads.held
-  );
+  // A reload ends an upload for good, so the page asks before it unloads.
+  const uploadUnsettled = uploading || creativeUploads.held;
+  useEffect(() => {
+    if (!uploadUnsettled) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [uploadUnsettled]);
   // Deleting waits for the same things as editing, except a cancelled launch that is only
   // removing its leftovers: it can be deleted, its inputs stay closed.
   const deleteLocked =
@@ -743,13 +763,6 @@ export function LaunchSession({
         event.preventDefault();
         return;
       }
-      if (leavingSection && uploading) {
-        // The creative being uploaded belongs in the draft: leave once it is there.
-        event.preventDefault();
-        const { path, replace, animate } = event.detail;
-        waitForUpload(() => navigateTo(path, replace, animate));
-        return;
-      }
       if (leavingSection && leavingUnsaved.current) return;
       if (
         leavingSection &&
@@ -780,9 +793,7 @@ export function LaunchSession({
     revisionId,
     t,
     autosaving,
-    uploading,
     creativeUploads.held,
-    waitForUpload,
     copying.busy,
     copying.hasUnresolvedRequest
   ]);
@@ -1079,6 +1090,8 @@ export function LaunchSession({
       () => launchApi.save(intended)
     );
     saveIntent.current = null;
+    // Leaving may follow before the page shows the saved launch; it is this one all the same.
+    ownSavedId.current = result.id;
     draft.acknowledge(intended.config, intended.sources, result.version);
     await reload(result.id);
   };
@@ -1361,7 +1374,7 @@ export function LaunchSession({
     submitted: GenerationRequest,
     carry?: LaunchCarriedOverrides
   ) => {
-    approvedCarry.current = { carry };
+    approvedCarry.current = { overrides, ...(carry ? { carry } : {}) };
     // Hold exactly what is generated: the generation fills in the catalog video
     // defaults, and an editor left on the shorter shape would autosave it back.
     const request = { ...submitted, config: withCatalogGenerationDefaults(submitted.config) };
@@ -1452,17 +1465,20 @@ export function LaunchSession({
         approvedOutputs.current = overrides;
         approvedConfig.current = { config: prepared.config, sources: prepared.sources };
         setOriginalVideoPreparing(false);
-        // The same update by another way: the edits it was to keep go with it. When this page never
-        // asked (it was reopened since), what «Update launch» would have ticked is kept.
+        // The same update by another way: the edits it was to keep go with it, and so do the ones
+        // made since. When this page never asked (it was reopened), what «Update launch» would
+        // have ticked is kept.
         const revision = prepared.detail.activeRevision;
         const next = previewOf(prepared.config, prepared.sources);
         const edits =
           revision && next.ok
             ? launchManualEdits(overrides, revision.baseline, next.value, prepared.config)
             : null;
-        const carry = approvedCarry.current
-          ? approvedCarry.current.carry
-          : launchCarriedOverrides(edits, { link: edits?.link?.moved === false, names: true });
+        const carry = launchCarriedOverrides(
+          edits,
+          launchKeptByDefault(edits, approvedCarry.current)
+        );
+        approvedCarry.current = { overrides, ...(carry ? { carry } : {}) };
         await generation.generate(
           prepared.detail,
           prepared.config,
@@ -1603,14 +1619,10 @@ export function LaunchSession({
   }, [exitNamed]);
   /**
    * Every way out — the close button, a click beside the dialog, Escape — keeps the
-   * launch: unsaved edits are saved before the dialog goes. A creative still uploading
-   * is waited for, since closing would drop it; the status line says it is uploading.
+   * launch: unsaved edits are saved before the dialog goes. A creative still uploading goes
+   * on without it and is added to the saved launch.
    */
   const requestExit = (leave: () => void) => {
-    if (uploading) {
-      waitForUpload(leave);
-      return;
-    }
     if (exitFailed.current && !exitInFlight.current && !workingRef.current) {
       leavingUnsaved.current = true;
       leave();
@@ -1629,7 +1641,6 @@ export function LaunchSession({
       leave();
     else if (!exitInFlight.current) setPendingExit(() => leave);
   };
-  requestExitRef.current = requestExit;
   const close = () => {
     exitTo.current = null;
     requestExit(() => followExit.current());
@@ -1757,8 +1768,11 @@ export function LaunchSession({
         lastIds.current = null;
         // Notes are said about the launch, not about a version of its settings.
         const restored: LaunchDraft = { ...target.config };
-        if (draft.config.notes === undefined) delete restored.notes;
-        else restored.notes = draft.config.notes;
+        // The saved ones, a colleague's included, unless this page has its own not saved yet.
+        const ownNotes = !saveEdits && !launchValuesEqual(draft.config.notes, detail.draft.notes);
+        const { notes } = ownNotes ? draft.config : latest.draft;
+        if (notes === undefined) delete restored.notes;
+        else restored.notes = notes;
         draft.setConfig(restored);
         draft.setSources(null);
         setRestoreTarget(null);
@@ -2724,7 +2738,7 @@ export function LaunchSession({
           rows={history}
           editable={editable}
           disabled={locked}
-          confirming={restoreTarget !== null}
+          confirming={restoreTarget?.id ?? null}
           changes={restoreTarget ? launchDraftChanges(draft.config, restoreTarget.config) : []}
           unsaved={draft.dirty || overridesDirty}
           decisionBusy={working || generationLocked}

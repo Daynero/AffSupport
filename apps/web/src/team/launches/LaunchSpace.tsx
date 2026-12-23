@@ -93,6 +93,8 @@ import { LaunchListFilter } from './LaunchListFilter';
 import { useLaunchFold } from './launchMorph';
 import { ListBesidePanel } from '../workspace/ListBesidePanel';
 
+import { onCreativeDelivery, type CreativeDelivery } from './creativeDelivery';
+import { creativeErrorText } from './creativeErrorText';
 import { DeferredLaunchSession, preloadLaunchSession } from './DeferredLaunchSession';
 import { prefetchCatalogVideoR2Availability } from '../product-catalog/useCatalogVideoR2Availability';
 import {
@@ -934,6 +936,28 @@ function LaunchSpaceContent({
       if (scope.current.mounted) setBatchLoading(false);
     }
   };
+  // Creatives whose window was gone before they were up: what came of them is said here.
+  const delivered = useRef<(delivery: CreativeDelivery) => void>(() => {});
+  delivered.current = ({ launchId, added, error: failure }) => {
+    const openHere = launchId !== null && launchId === open;
+    if (failure)
+      toasts?.push({
+        tone: 'error',
+        text: t('launchCreativeUploadFailed', { reason: creativeErrorText(failure, t) })
+      });
+    else if (added)
+      toasts?.push({
+        tone: 'success',
+        text: t('launchCreativesDelivered', { count: added }),
+        ...(launchId && !(openHere && !query.revisionId)
+          ? { action: { label: t('materialActionOpen'), run: () => route(launchId, 'settings') } }
+          : {})
+      });
+    if (!added) return;
+    if (openHere) setDetailRetry(n => n + 1);
+    refreshOrFail();
+  };
+  useEffect(() => onCreativeDelivery(teamId, delivery => delivered.current(delivery)), [teamId]);
   const batchItemFor = (id: string) =>
     batches.flatMap(value => value.items).find(item => item.launchId === id);
   const visibleDetail =

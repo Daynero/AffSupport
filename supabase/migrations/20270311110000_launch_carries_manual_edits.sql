@@ -26,12 +26,14 @@ begin
   end if;
   for k, v in select key, value from jsonb_each(p_carry) loop
     if k = 'advertisingUrl' then
-      -- The checks of save_launch_overrides, which an edit passed when it was first saved.
+      -- The checks of save_launch_overrides, and two of the page's: a link with a backslash or
+      -- with credentials would be written into a revision that the page then refuses to read.
       if jsonb_typeof(v) <> 'string' or char_length(v #>> '{}') not between 1 and 8192
          or (v #>> '{}') ~ '[[:cntrl:]]' then
         raise exception 'INVALID_INPUT' using errcode = '22023';
       end if;
-      if (v #>> '{}') !~* '^https?://[^/[:space:]?#]+' or (v #>> '{}') ~ '[[:space:]]' then
+      if (v #>> '{}') !~* '^https?://[^/[:space:]?#]+' or (v #>> '{}') ~ '[[:space:]\\]'
+         or (v #>> '{}') ~ '^[^/]*//[^/?#]*@' then
         raise exception 'LAUNCH_URL_INVALID' using errcode = '22023';
       end if;
     elsif k = 'campaigns' then

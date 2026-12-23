@@ -514,6 +514,7 @@ export function useLaunchGeneration(
         !error.retryable &&
         [
           'INVALID_INPUT',
+          'LAUNCH_URL_INVALID',
           'RESTITCH_INVALID',
           'RESTITCH_SOURCES_INVALID',
           'SOURCE_CHANGED',
