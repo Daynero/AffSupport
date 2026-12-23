@@ -14,6 +14,8 @@
  * - Nothing from `team/**` is imported: a public page may use this file.
  */
 
+import { REFERRAL_UI_ENABLED } from './referral-flag';
+
 export type AcquisitionKind = 'code' | 'ref' | 'src';
 
 export interface AcquisitionMark {
@@ -140,7 +142,7 @@ export function clearPendingReferralCode(): void {
 
 /** Whatever the field should start with: a promo code first, else a friend's code. */
 export function pendingFieldCode(): string | null {
-  return pendingPromoCode() ?? pendingReferralCode();
+  return pendingPromoCode() ?? (REFERRAL_UI_ENABLED ? pendingReferralCode() : null);
 }
 
 /** What to tell the server after the first sign-in: the stored label, else `direct`. */
