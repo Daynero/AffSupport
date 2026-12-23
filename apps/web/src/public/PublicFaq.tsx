@@ -6,6 +6,8 @@ export type FaqEntry = { id: string; question: string; answer: string };
 
 const MOVE: KeyframeAnimationOptions = { duration: 300, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' };
 
+const ANSWER: KeyframeAnimationOptions = { duration: 200, delay: 100, fill: 'backwards' };
+
 /** Everything an opened answer pushes: the questions, what stands under them, the page's foot. */
 function pushed(section: HTMLElement): HTMLElement[] {
   const around = [...(section.parentElement?.children ?? [])] as HTMLElement[];
@@ -21,6 +23,7 @@ export function PublicFaq({ entries }: { entries: ReadonlyArray<FaqEntry> }) {
   const { t } = useI18n();
   const section = useRef<HTMLElement>(null);
   const places = useRef<Map<HTMLElement, number> | null>(null);
+  const opened = useRef('');
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
 
   useLayoutEffect(() => {
@@ -32,6 +35,10 @@ export function PublicFaq({ entries }: { entries: ReadonlyArray<FaqEntry> }) {
       if (gone && typeof element.animate === 'function')
         element.animate([{ transform: `translateY(${gone}px)` }, { transform: 'none' }], MOVE);
     }
+    // The answer shows once the questions below have made room for it.
+    const answer = section.current?.querySelector<HTMLElement>(`#accordion-${opened.current}`);
+    if (answer && !answer.hidden && typeof answer.animate === 'function')
+      answer.animate([{ opacity: 0 }, { opacity: 1 }], ANSWER);
   }, [open]);
 
   return (
@@ -41,6 +48,7 @@ export function PublicFaq({ entries }: { entries: ReadonlyArray<FaqEntry> }) {
         className="public-faq"
         openIds={open}
         onToggle={id => {
+          opened.current = id;
           if (section.current)
             places.current = new Map(
               pushed(section.current).map(item => [item, item.getBoundingClientRect().top])

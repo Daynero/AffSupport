@@ -123,8 +123,10 @@ export function LiveScene({
       const at = scene.marks[mark];
       if (at === undefined) return;
       if (pick) now.pick = pick;
+      // With reduced motion a press shows what it leads to: the moment before the next action.
+      const next = Math.min(scene.length, ...Object.values(scene.marks).filter(m => m > at));
       Object.assign(now, {
-        t: calm ? still : at + 0.01,
+        t: calm ? Math.max(at + 0.01, next - 0.3) : at + 0.01,
         hold: 0,
         touched: true,
         acted: performance.now()

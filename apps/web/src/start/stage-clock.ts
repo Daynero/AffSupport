@@ -62,12 +62,37 @@ export function useFrames(running: boolean, step: (seconds: number) => void) {
   }, [running]);
 }
 
-/** The old picture melts over the new one, so a repeat never shows an empty frame. */
-export function leaveGhost(pane: HTMLElement, ghosts: HTMLElement) {
-  const ghost = pane.cloneNode(true) as HTMLElement;
+/** A still copy of a picture. A copy would play its style rules' entrances again: they are cut. */
+export function stillCopy(ghost: HTMLElement, into: HTMLElement) {
   ghost.inert = true;
   ghost.setAttribute('aria-hidden', 'true');
-  ghosts.append(ghost);
+  into.append(ghost);
+  for (const entrance of ghost.getAnimations?.({ subtree: true }) ?? []) entrance.cancel();
+  return ghost;
+}
+
+/**
+ * A still copy of a whole stage as it looks now. Cloning loses how far a list was scrolled and the
+ * fading of copies already on their way out: the first is carried over, the second are left out.
+ */
+export function copyOf(pane: HTMLElement, into: HTMLElement) {
+  const ghost = stillCopy(pane.cloneNode(true) as HTMLElement, into);
+  const copies = ghost.querySelectorAll('*');
+  pane.querySelectorAll('*').forEach((element, index) => {
+    const copy = copies[index];
+    if (!copy) return;
+    if (element.scrollTop) copy.scrollTop = element.scrollTop;
+    if (element.scrollLeft) copy.scrollLeft = element.scrollLeft;
+  });
+  ghost
+    .querySelectorAll('.is-leaving, .show-ghosts > *, .sc-ghosts > *')
+    .forEach(old => old.remove());
+  return ghost;
+}
+
+/** The old picture melts over the new one, so a repeat never shows an empty frame. */
+export function leaveGhost(pane: HTMLElement, ghosts: HTMLElement) {
+  const ghost = copyOf(pane, ghosts);
   if (!ghost.animate) return ghost.remove();
   ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, fill: 'forwards' }).onfinish =
     () => ghost.remove();

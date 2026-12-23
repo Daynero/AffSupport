@@ -1925,7 +1925,7 @@ export const uk: Record<keyof typeof en, string> = {
     'Не вдалося відкрити системний вибір файлів. Перевірте, чи антивірус або робоча політика не заблокували PowerShell, і спробуйте ще раз.',
   nativePickerTimeout:
     'Системний вибір файлів не відкрився. Перевірте приховане вікно на панелі завдань і спробуйте ще раз.',
-  pageTitleHome: 'Soty — Твій помічник у медіабаїнгу',
+  pageTitleHome: 'Soty — безкоштовні інструменти для медіабаєрів',
   pageTitleCompressor: 'Стиснення відео — Soty',
   pageTitleLanding: 'Оптимізація лендінгів — Soty',
   pageTitleTranscription: 'Транскрипція — Soty',

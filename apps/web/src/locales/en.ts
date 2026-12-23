@@ -1938,7 +1938,7 @@ export const en = {
     'The system file picker could not open. Check whether security software or your work policy blocked PowerShell, then try again.',
   nativePickerTimeout:
     'The system file picker did not open. Check the taskbar for a hidden window, then try again.',
-  pageTitleHome: 'Soty — your media buying assistant',
+  pageTitleHome: 'Soty — free tools for media buyers',
   pageTitleCompressor: 'Video Compressor — Soty',
   pageTitleLanding: 'Landing Optimizer — Soty',
   pageTitleTranscription: 'Transcription — Soty',

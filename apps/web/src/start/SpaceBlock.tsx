@@ -1,22 +1,17 @@
 import { Film, Folder, Pen, Rocket, Table } from 'lucide-react';
-import { lazy, Suspense, useEffect, useRef, useState, type ComponentType } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
 import { internalLink } from '../lib/navigation';
 import { loginUrl } from '../lib/redirects';
-import { Arrive, orNothing } from './Arrive';
+import { livePart } from './Arrive';
 import { homeWords } from './home-words';
 import type { SpaceSceneId } from './SpaceScenes';
 import { SwapTabs } from './SwapTabs';
 
-const SpaceScenes = lazy<ComponentType<{ id: SpaceSceneId }>>(() =>
-  import('./SpaceScenes').catch(orNothing)
-);
-
-/** How far below the window the block may be when its scenes start loading. */
-const NEAR = '700px 0px';
+const SpaceScenes = livePart<{ id: SpaceSceneId }>(() => import('./SpaceScenes'));
 const SPACES = loginUrl('/team');
 
-/** What a space gives: five live scenes, fetched only once the block comes near. */
+/** What a space gives: five live scenes, fetched only once the block is on screen. */
 export function SpaceBlock() {
   const words = homeWords[useI18n().language];
   const block = useRef<HTMLElement>(null);
@@ -25,14 +20,11 @@ export function SpaceBlock() {
 
   useEffect(() => {
     if (!block.current || typeof IntersectionObserver === 'undefined') return setNear(true);
-    const watcher = new IntersectionObserver(
-      entries => {
-        if (!entries.some(entry => entry.isIntersecting)) return;
-        setNear(true);
-        watcher.disconnect();
-      },
-      { rootMargin: NEAR }
-    );
+    const watcher = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      setNear(true);
+      watcher.disconnect();
+    });
     watcher.observe(block.current);
     return () => watcher.disconnect();
   }, []);
@@ -68,13 +60,7 @@ export function SpaceBlock() {
             { id: 'files', label: words.files, Icon: Folder }
           ]}
         >
-          {near && (
-            <Suspense fallback={null}>
-              <Arrive>
-                <SpaceScenes id={scene} />
-              </Arrive>
-            </Suspense>
-          )}
+          {near && <SpaceScenes id={scene} />}
         </SwapTabs>
       </div>
     </section>

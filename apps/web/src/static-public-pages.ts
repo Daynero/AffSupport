@@ -1,4 +1,6 @@
 import { publicTariffPlans } from './lib/tariff-plans';
+import { en } from './locales/en';
+import { uk } from './locales/uk';
 import { dataDeletion, privacy, terms, type LegalSection } from './pages/legal-content';
 
 /**
@@ -42,12 +44,24 @@ function legalBody(title: string, sections: readonly LegalSection[], supportEmai
   return `<noscript><main><h1>${escapeHtml(title)} — Soty</h1>${content}<p>Contact: <a href="mailto:${escapeHtml(supportEmail)}">${escapeHtml(supportEmail)}</a></p>${LEGAL_LINKS}</main></noscript>`;
 }
 
-function withBody(indexHtml: string, noscript: string, title?: string): string {
+/** What a page is called in its tab and in the card of a shared link. */
+type Head = { title: string; description: string };
+
+function withBody(indexHtml: string, noscript: string, head?: Head): string {
   const root = '<div id="root"></div>';
   if (!indexHtml.includes(root))
     throw new Error('static-public-pages: #root not found in index.html');
   let html = indexHtml.replace(root, `${root}\n    ${noscript}`);
-  if (title) html = html.replace(/<title>[^<]*<\/title>/u, `<title>${escapeHtml(title)}</title>`);
+  if (!head) return html;
+  html = html.replace(/<title>[^<]*<\/title>/u, `<title>${escapeHtml(head.title)}</title>`);
+  // The home page's promise is not this page's: a link to it is shared under its own words.
+  for (const part of ['title', 'description'] as const) {
+    const tag = new RegExp(
+      `(<meta (?:name|property)="(?:og:|twitter:)?${part}" content=")[^"]*`,
+      'gu'
+    );
+    html = html.replace(tag, (_, start: string) => start + escapeHtml(head[part]));
+  }
   return html;
 }
 
@@ -55,7 +69,10 @@ export function staticPublicPages(indexHtml: string, supportEmail: string): Stat
   if (!SUPPORT_EMAIL_PATTERN.test(supportEmail)) {
     throw new Error('static-public-pages: the support email is not configured');
   }
-  const homepage = `<noscript><main><h1>Soty</h1><p>Tools for media buyers. Compress video, swap intros, turn speech into text, get landing pages ready. No need to upload your files anywhere. A plan is only for the space: storage, tasks and members.</p><p lang="uk">Інструменти для медіабаєрів. Стискайте відео, міняйте заставки, перетворюйте мову на текст, готуйте лендинги. Файли не треба нікуди завантажувати. Тариф потрібен лише для простору: сховища, завдань, учасників.</p>${PUBLIC_LINKS}${LEGAL_LINKS}</main></noscript>`;
+  // The page's own first screen, from its dictionaries: a copy kept here would drift from it.
+  const firstScreen = (words: Record<'publicHomeTitle' | 'publicHomeDescription', string>) =>
+    `${escapeHtml(words.publicHomeTitle)} ${escapeHtml(words.publicHomeDescription)}`;
+  const homepage = `<noscript><main><h1>Soty</h1><p>${firstScreen(en)} A plan is only for the space: storage, tasks and members.</p><p lang="uk">${firstScreen(uk)} Тариф потрібен лише для простору: сховища, завдань, учасників.</p>${PUBLIC_LINKS}${LEGAL_LINKS}</main></noscript>`;
   const plans = publicTariffPlans()
     .map(plan => {
       const each =
@@ -71,35 +88,38 @@ export function staticPublicPages(indexHtml: string, supportEmail: string): Stat
     { fileName: 'index.html', html: withBody(indexHtml, homepage) },
     {
       fileName: 'privacy.html',
-      html: withBody(
-        indexHtml,
-        legalBody('Privacy Policy', privacy.en, supportEmail),
-        'Privacy Policy — Soty'
-      )
+      html: withBody(indexHtml, legalBody('Privacy Policy', privacy.en, supportEmail), {
+        title: 'Privacy Policy — Soty',
+        description: 'What data Soty uses and how it is kept.'
+      })
     },
     {
       fileName: 'terms.html',
-      html: withBody(
-        indexHtml,
-        legalBody('Terms of Use', terms.en, supportEmail),
-        'Terms of Use — Soty'
-      )
+      html: withBody(indexHtml, legalBody('Terms of Use', terms.en, supportEmail), {
+        title: 'Terms of Use — Soty',
+        description: 'The rules of using Soty.'
+      })
     },
     {
       fileName: 'data-deletion.html',
-      html: withBody(
-        indexHtml,
-        legalBody('Delete your data', dataDeletion.en, supportEmail),
-        'Delete your data — Soty'
-      )
+      html: withBody(indexHtml, legalBody('Delete your data', dataDeletion.en, supportEmail), {
+        title: 'Delete your data — Soty',
+        description: 'How to delete the data Soty keeps about you.'
+      })
     },
     {
       fileName: 'pricing.html',
-      html: withBody(indexHtml, pricing, 'Pricing — Soty')
+      html: withBody(indexHtml, pricing, {
+        title: 'Pricing — Soty',
+        description: 'Plans for a Soty space: storage, team, Studio and AI actions.'
+      })
     },
     {
       fileName: 'install.html',
-      html: withBody(indexHtml, install, 'Install — Soty')
+      html: withBody(indexHtml, install, {
+        title: 'Install — Soty',
+        description: 'The Soty app for Mac and Windows: it processes video on your own computer.'
+      })
     }
   ];
 }

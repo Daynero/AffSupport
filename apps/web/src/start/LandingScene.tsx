@@ -214,7 +214,7 @@ function View({ t, act }: SceneProps) {
         <span className="sc-dim sc-sm sc-cut">{path}</span>
         {on && (
           <span className={cx('sc-badge is-work sc-in', t < 2.4 && 'is-off')}>
-            {w('landingChanged')}
+            {w('landingEditorChanged')}
           </span>
         )}
       </span>
@@ -271,14 +271,14 @@ function View({ t, act }: SceneProps) {
           <span className="lc-slide">
             <SceneButton className="lc-translate" down={down(6.9)} onClick={() => act('translate')}>
               <Plus />
-              {w('landingTranslate')}
+              {w('landingEditorTranslate')}
             </SceneButton>
           </span>
         </div>
         <span className="sc-grow" />
         <SceneButton className="is-main lc-export" down={down(8.9)} onClick={() => act('export')}>
           <Download />
-          {w('landingExport')}
+          {w('landingEditorExport')}
         </SceneButton>
       </div>
       <div className="sc-row lc-mid">
@@ -336,7 +336,7 @@ function View({ t, act }: SceneProps) {
           <div className="sc-card sc-col lc-person">
             <div className="sc-row sc-sm">
               <i className="lc-dot" />
-              <b className="sc-grow">{w('landingPerson')}</b>
+              <b className="sc-grow">{w('landingEditorPerson')}</b>
               <span className="sc-dim">4</span>
             </div>
             <span className={cx('lc-name lc-current', t >= SWAP && 'is-new')}>
@@ -355,21 +355,21 @@ function View({ t, act }: SceneProps) {
                   {name}
                   <i className="lc-caret" />
                 </span>
-                <span>{w('landingNewName')}</span>
+                <span>{w('landingEditorNewPerson')}</span>
               </span>
               <SceneButton
                 className={cx('lc-replace', t >= 3.45 && t < 5.55 && 'is-main')}
                 down={down(3.8)}
                 onClick={() => act('replace')}
               >
-                {w('landingReplace')}
+                {w('launchCreativeReplace')}
               </SceneButton>
             </div>
           </div>
           <div className="sc-card sc-col lc-other">
             <div className="sc-row sc-sm">
               <i className="lc-dot is-green" />
-              <b className="sc-grow">{w('landingProduct')}</b>
+              <b className="sc-grow">{w('landingEditorProduct')}</b>
               <span className="sc-dim">4</span>
             </div>
             <span>{language === 'uk' ? 'Садолік' : 'Sadolik'}</span>
@@ -378,7 +378,7 @@ function View({ t, act }: SceneProps) {
       </div>
       <div className={cx('lc-scrim sc-in', !(asking || exporting) && 'is-off')} />
       <div className={cx('lc-dialog sc-in', !asking && 'is-off')} inert={!asking}>
-        <b className="lc-title">{w('landingReplaceAll')}</b>
+        <b className="lc-title">{w('landingEditorReplaceAll')}</b>
         {group(page.site, 3)}
         {hit('', page.names[0])}
         {hit(page.tips[0], page.names[1], page.tips[1])}
@@ -387,18 +387,18 @@ function View({ t, act }: SceneProps) {
         {hit(`${w('landingConsults')} `, page.names[0])}
         <div className="sc-row lc-actions">
           <span className="sc-grow" />
-          <span className="sc-dim sc-sm">{w('landingCancel')}</span>
+          <span className="sc-dim sc-sm">{w('cancel')}</span>
           <SceneButton
             className="is-main lc-confirm"
             down={down(5.4)}
             onClick={() => act('confirm')}
           >
-            {w('landingReplace')} · 4
+            {w('launchCreativeReplace')} · 4
           </SceneButton>
         </div>
       </div>
       <div className={cx('lc-dialog lc-out sc-in', !exporting && 'is-off')} inert={!exporting}>
-        <b className="lc-title">{w('landingExportTitle')}</b>
+        <b className="lc-title">{w('insertsExport')}</b>
         {zip(page.file, w('landingFrom'), 9.9)}
         {zip(other.file, w('landingTo'), 10.05)}
         <div className="sc-row lc-actions">
@@ -413,7 +413,7 @@ function View({ t, act }: SceneProps) {
               ? w('landingZip')
               : t >= 9.9
                 ? w('landingPercent', { n: Math.round(between(t, 9.9, 10.7) * 100) })
-                : `${w('landingExport')} 2`}
+                : `${w('landingEditorExport')} 2`}
           </SceneButton>
         </div>
       </div>

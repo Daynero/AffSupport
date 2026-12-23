@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type ComponentType } from 'react';
+import { useEffect, useState } from 'react';
 import { uiClasses } from './components/ui/index';
 import { useI18n } from './i18n';
 import { internalLink } from './lib/navigation';
@@ -6,7 +6,7 @@ import { CopyLinkButton } from './public/CopyLinkButton';
 import { PublicFaq, sharedFaq } from './public/PublicFaq';
 import { PublicShell } from './public/PublicShell';
 import { sectionLink } from './public/section-link';
-import { Arrive, orNothing } from './start/Arrive';
+import { livePart } from './start/Arrive';
 import { HomePlans } from './start/HomePlans';
 import { homeWords } from './start/home-words';
 import type { ShowTool } from './start/showcase-story';
@@ -15,9 +15,7 @@ import { SwapTabs } from './start/SwapTabs';
 import { TOOL_LOOK, ToolCards } from './start/ToolCards';
 import './styles/start-page.lazy.css';
 
-const Showcase = lazy<ComponentType<{ tool: ShowTool }>>(() =>
-  import('./start/Showcase').catch(orNothing)
-);
+const Showcase = livePart<{ tool: ShowTool }>(() => import('./start/Showcase'));
 
 /** The tools' own backdrop, honeycomb over violet, so that the demo reads as the app. */
 const BACKDROP =
@@ -102,11 +100,7 @@ export default function PublicHomePage() {
             onPick={setTool}
             tabs={SHOWN.map(id => ({ id, label: words[id], ...TOOL_LOOK[id] }))}
           >
-            <Suspense fallback={null}>
-              <Arrive>
-                <Showcase tool={tool} />
-              </Arrive>
-            </Suspense>
+            <Showcase tool={tool} />
           </SwapTabs>
         </div>
         <p className="home-note">{words.demoNote}</p>

@@ -1,10 +1,13 @@
 import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { useCalm } from './stage-clock';
+import { copyOf, useCalm } from './stage-clock';
 
 /** The tab outline's flight and the content's slide run together, in milliseconds. */
 const MOVE = 380;
 const FADE = 150;
+/** The old picture is gone before the new one shows: two pictures never lie over each other. */
+const OUT = 120;
+const IN: KeyframeAnimationOptions = { duration: MOVE - OUT, delay: OUT, fill: 'backwards' };
 const SIDE = 48;
 const STEPS = 30;
 const SLIDE: KeyframeAnimationOptions = {
@@ -75,7 +78,8 @@ export function SwapTabs<Id extends string>({
   const calm = useCalm();
 
   const pick = (id: Id) => {
-    if (id === value || !bar.current || !outline.current || !pane.current) return;
+    if (id === value || !bar.current || !outline.current || !pane.current || !ghosts.current)
+      return;
     const order = tabs.map(tab => tab.id);
     const side = order.indexOf(id) > order.indexOf(value) ? 1 : -1;
     leaving.current = {
@@ -84,16 +88,15 @@ export function SwapTabs<Id extends string>({
       side
     };
     if (!calm && typeof pane.current.animate === 'function') {
-      const ghost = pane.current.cloneNode(true) as HTMLElement;
-      ghost.inert = true;
-      ghost.setAttribute('aria-hidden', 'true');
-      ghosts.current?.append(ghost);
+      // From where the picture is now: a quick second press finds it on its way.
+      const { opacity, transform } = getComputedStyle(pane.current);
+      const ghost = copyOf(pane.current, ghosts.current);
       ghost.animate(
         [
-          { transform: 'none', opacity: 1 },
+          { transform, opacity },
           { transform: `translateX(${-side * SIDE}px)`, opacity: 0 }
         ],
-        { ...SLIDE, fill: 'forwards' }
+        { duration: OUT, fill: 'forwards' }
       ).onfinish = () => ghost.remove();
     }
     onPick(id);
@@ -124,19 +127,17 @@ export function SwapTabs<Id extends string>({
               SLIDE
             )
           );
-        // On a phone the row scrolls sideways: the picked tab comes into view.
-        row.scrollTo({
-          left: current.offsetLeft - (row.clientWidth - current.offsetWidth) / 2,
-          behavior: 'smooth'
-        });
         pane.current?.animate(
-          [
-            { transform: `translateX(${old.side * SIDE}px)`, opacity: 0 },
-            { transform: 'none', opacity: 1 }
-          ],
-          SLIDE
+          [{ transform: `translateX(${old.side * SIDE}px)` }, { transform: 'none' }],
+          { ...SLIDE, ...IN }
         );
+        pane.current?.animate([{ opacity: 0 }, { opacity: 1 }], IN);
       }
+      // On a phone the row scrolls sideways: the picked tab comes into view.
+      row.scrollTo?.({
+        left: current.offsetLeft - (row.clientWidth - current.offsetWidth) / 2,
+        behavior: calm ? 'auto' : 'smooth'
+      });
     }
     if (typeof ResizeObserver === 'undefined') return;
     const watcher = new ResizeObserver(settle);

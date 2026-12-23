@@ -1,10 +1,11 @@
+import type { TranslationKey } from '../i18n';
 import type { ShowWord } from './showcase-words';
 
 /** Seconds one tool works for, waits before it, and stands finished before the repeat. */
 export const WORK = 9.5;
 export const LEAD = 0.5;
 export const HOLD = 3.5;
-/** The most rows the showcase takes: more would not fit its height. */
+/** The most rows the showcase takes: more says nothing new. */
 export const MOST = 8;
 
 export type ShowTool = 'compressor' | 'stitcher' | 'transcription' | 'landing' | 'preview';
@@ -84,26 +85,33 @@ export const PAGES = [
 
 export const TOOL_WORDS: Record<
   RowTool,
-  { verb: ShowWord; run: ShowWord; drop: ShowWord; formats: ShowWord | string; pauses: boolean }
+  {
+    verb: ShowWord | TranslationKey;
+    run: ShowWord | TranslationKey;
+    drop: ShowWord | TranslationKey;
+    /** The formats themselves, or the key of a word. */
+    formats: string;
+    pauses: boolean;
+  }
 > = {
   compressor: {
-    verb: 'compressorVerb',
-    run: 'compressorRun',
-    drop: 'compressorDrop',
+    verb: 'compressOne',
+    run: 'statusProcessing',
+    drop: 'dropTitle',
     formats: 'MP4, MOV, M4V, MKV, WebM, AVI, MPEG, MTS',
     pauses: true
   },
   stitcher: {
-    verb: 'stitcherVerb',
-    run: 'stitcherRun',
-    drop: 'compressorDrop',
-    formats: 'stitcherFormats',
+    verb: 'quickCatalogRestitch',
+    run: 'stitcherProcessing',
+    drop: 'dropTitle',
+    formats: 'stitcherDropFormats',
     pauses: false
   },
   transcription: {
     verb: 'transcriptionVerb',
     run: 'transcriptionRun',
-    drop: 'transcriptionDrop',
+    drop: 'transcriptionDropTitle',
     formats: 'MP4, MOV, MKV, WebM, MP3, M4A, WAV, FLAC, OGG',
     pauses: true
   },
