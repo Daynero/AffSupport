@@ -129,7 +129,6 @@ const labels: Record<string, string> = {
   transcriptionCopySelection: 'Copy selection',
   transcriptionCopiedAll: 'Copied all text',
   transcriptionCopiedSelection: 'Copied selection',
-  transcriptionLanguageSearch: 'Search languages',
   transcriptionTranslating: 'Translating into {language}…',
   transcriptionTranslationEmpty: 'Translation is empty',
   transcriptionPreview: 'Preview',

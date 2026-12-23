@@ -250,6 +250,7 @@ a {
 /* A screen the router moved focus to (058, FR-024) is not a control; the
    ring would only say that the page changed, which the page already says. */
 .page-viewport > main[tabindex='-1']:focus,
+.tool-pane > main[tabindex='-1']:focus,
 .page-viewport[tabindex='-1']:focus,
 .team-space-shell-body[tabindex='-1']:focus {
   outline: none;
@@ -439,10 +440,7 @@ a {
 .inline-actions,
 .selection-actions,
 .primary-actions,
-.output-control-row,
-.job-title-line,
-.job-actions,
-.batch-progress-heading {
+.output-control-row {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -701,10 +699,7 @@ a {
 .settings-panel,
 .batch-toolbar,
 .batch-progress,
-.job-row,
-.result-summary,
 .onboarding-panel,
-/* The shared Alert, with the larger corner the launcher's panels have. */
 .blocking-message {
   border-radius: var(--radius-lg);
 }
@@ -720,11 +715,8 @@ a {
   background: color-mix(in oklab, var(--purple-900) 55%, var(--color-surface));
 }
 .settings-panel .settings-body {
-  display: contents;
-}
-/* display:contents outranks the hidden attribute, so say it explicitly. */
-.settings-panel .settings-body[hidden] {
-  display: none;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
 }
 .settings-panel .section-heading {
   grid-column: 1 / -1;
@@ -833,17 +825,6 @@ a {
 .mode-detail {
   display: grid;
   grid-column: 1 / -1;
-}
-
-.estimate-tag {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-full);
-  color: var(--color-text-muted);
-  background: var(--color-surface-subtle);
-  font-size: var(--text-lg);
-  font-weight: 650;
 }
 
 .add-files-section > p,
@@ -961,20 +942,6 @@ a {
   gap: 6px;
 }
 
-.image-columns {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
-  min-width: 0;
-}
-/* Two galleries of thumbnails do not fit across a phone: below this they take
-   the width one at a time rather than each overflowing its half. */
-@media (max-width: 480px) {
-  .image-columns {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 .image-column {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1067,7 +1034,7 @@ a {
 }
 
 .image-add-tile .image-drop-message > strong,
-.image-add-tile .image-drop-message > span {
+.image-add-tile .image-drop-message > span:not(.image-drop-icon) {
   min-width: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
@@ -1121,10 +1088,6 @@ a {
   transition: transform var(--dur-control) var(--ease-standard);
 }
 
-.drop-zone.is-dragging .drop-icon {
-  transform: translateY(-2px) scale(1.06);
-}
-
 .selected-image-tile {
   position: relative;
   min-width: 0;
@@ -1145,10 +1108,11 @@ a {
   position: absolute;
   inset: 0;
   display: grid;
-  align-content: center;
+  align-content: start;
   justify-items: center;
   gap: var(--space-1);
-  padding: 0 var(--space-2);
+  /* The length keeps the lower corner to itself. */
+  padding: var(--space-4) var(--space-2) 0;
   color: var(--color-text);
 }
 
@@ -1169,9 +1133,9 @@ a {
   overflow: hidden;
   padding: 2px 5px;
   border-radius: var(--radius-sm);
-  color: var(--color-on-accent);
+  color: var(--color-text);
   background: color-mix(in srgb, var(--purple-950) 66%, transparent);
-  font-size: var(--text-md);
+  font-size: var(--text-caption);
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1227,10 +1191,6 @@ a {
 
 .selected-image-action.is-delete:hover:not(:disabled) {
   color: var(--color-error);
-}
-
-.final-duration-field {
-  min-width: 0;
 }
 
 .embedding-fit-row {
@@ -1500,31 +1460,24 @@ input.is-invalid {
   cursor: pointer;
 }
 
-.drop-zone:hover:not(.is-disabled),
-.drop-zone.is-dragging {
+.drop-zone:hover:not(.is-disabled) {
   /* Hover deepens the field and brightens the dashed outline. */
   border-color: var(--honey-400);
   color: var(--honey-400);
   background: color-mix(in oklab, var(--honey-700) 55%, var(--color-surface));
 }
 .drop-zone:hover:not(.is-disabled) .drop-icon,
-.drop-zone.is-dragging .drop-icon,
 .drop-zone:hover:not(.is-disabled) strong,
-.drop-zone.is-dragging strong,
-.drop-zone:hover:not(.is-disabled) span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner),
-.drop-zone.is-dragging span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner) {
+.drop-zone:hover:not(.is-disabled)
+  span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner):not(.drop-zone-actions *) {
   /* Fully opaque, fully saturated honey — no wash on the type itself. */
   color: var(--honey-400);
   opacity: 1;
 }
 .drop-zone .drop-icon,
 .drop-zone strong,
-.drop-zone span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner) {
+.drop-zone span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner):not(.drop-zone-actions *) {
   transition: color var(--dur-control) var(--ease-standard);
-}
-
-.drop-zone.is-dragging {
-  box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--honey-800) 25%, transparent);
 }
 
 .drop-zone.is-disabled {
@@ -1541,7 +1494,7 @@ input.is-invalid {
   font-size: var(--text-3xl);
 }
 
-.drop-zone span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner) {
+.drop-zone span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner):not(.drop-zone-actions *) {
   font-size: var(--text-xl);
 }
 
@@ -1576,84 +1529,12 @@ input.is-invalid {
   padding: var(--space-3) var(--space-4);
 }
 
-.batch-progress-heading {
-  justify-content: space-between;
-  font-size: var(--text-xl);
-}
-
-.batch-progress-heading > span {
-  min-width: 40px;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
 /* ============================================================
    Video cards
    ============================================================ */
 .video-list {
   display: grid;
   gap: var(--space-2);
-}
-
-.job-row {
-  min-width: 0;
-  padding: var(--space-3);
-  transition:
-    border-color var(--dur-control) var(--ease-standard),
-    box-shadow var(--dur-control) var(--ease-standard);
-
-  /* FR-044: the queue has no upper bound, and a row is not cheap — a preview,
-     a progress bar, an estimate panel and a details grid each.
-
-     Rendering is skipped for rows outside the viewport, rather than the rows
-     being removed from the document. Windowing would be the textbook answer and
-     is the wrong one here: these rows expand, so their heights are not known
-     ahead of time, and every windowing implementation for variable heights buys
-     smooth scrolling with jumpy scrollbars and broken find-in-page. This keeps
-     the DOM whole — search, keyboard navigation and screen readers all still
-     traverse it — and skips only the layout and paint.
-
-     The intrinsic size is a collapsed row's height. It only has to be close:
-     it is what the scrollbar is sized from before a row has been rendered
-     once, so a wrong value costs a scrollbar that settles, not a broken list. */
-  content-visibility: auto;
-  contain-intrinsic-size: auto 132px;
-}
-
-/* One selection ring, and it belongs to the dark body only: an outer border
-   would wrap the coloured status rail as well. */
-.job-row.is-selected {
-  border-color: transparent;
-  box-shadow: none;
-}
-
-.job-row.is-processing {
-  border-color: color-mix(in srgb, var(--color-accent) 35%, var(--color-border));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 7%, transparent);
-}
-
-.job-header {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: start;
-  gap: var(--space-3);
-}
-
-.job-title-block {
-  display: grid;
-  min-width: 0;
-  gap: 3px;
-}
-
-.job-title-line {
-  min-width: 0;
-}
-
-.job-title-line h3 {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* Status chips: color transitions keep state changes calm. */
@@ -1713,35 +1594,6 @@ input.is-invalid {
   font-variant-numeric: tabular-nums;
 }
 
-.job-actions {
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
-.job-actions .soty-button,
-.job-actions .ui-button {
-  min-height: 44.2px;
-  padding: 0 15.6px;
-  font-size: inherit;
-  animation: fade-in var(--dur-control) var(--ease-enter);
-}
-
-.job-progress-meta {
-  display: flex;
-  min-width: 76px;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  color: var(--color-text-muted);
-  font-size: var(--text-lg);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.job-progress-meta strong {
-  width: 38px;
-}
-
 /* Soty conversion loader: three ribbons compress into one. */
 .soty-loader {
   display: inline-block;
@@ -1791,31 +1643,6 @@ input.is-invalid {
   animation-delay: -0.75s;
 }
 
-.media-panel {
-  display: grid;
-  min-width: 0;
-  align-content: start;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border-radius: var(--radius-md);
-  background: var(--color-surface-subtle);
-}
-
-.estimate-panel {
-  border: 1px dashed var(--color-border-strong);
-}
-
-.estimate-panel.has-warning {
-  border-color: color-mix(in srgb, var(--color-warning) 42%, var(--color-border));
-  background: var(--color-warning-soft);
-}
-
-.result-panel {
-  border: 1px solid color-mix(in srgb, var(--color-success) 24%, var(--color-border));
-  background: var(--color-success-soft);
-  animation: success-in var(--dur-complete) var(--ease-enter);
-}
-
 /* Estimate → result morph (JobRow OutcomePanel). At rest the slot holds one
    panel in a single 1fr track. While a job completes, both phases mount and
    the row tracks flow 1fr 0fr → 0fr 1fr (the Collapse pattern), so the slot
@@ -1859,52 +1686,6 @@ input.is-invalid {
 
 .outcome-slot.is-morphing.is-run .outcome-phase-result {
   opacity: 1;
-}
-
-/* Match the estimate panel's title-row height (h4 + ≈ tag + help button), so
-   the size figure sits at the same offset in both phases of the morph. */
-.result-panel > h4 {
-  display: flex;
-  min-height: 21px;
-  align-items: center;
-}
-
-.estimate-tag {
-  min-height: 21px;
-  padding: 0 7px;
-}
-
-.estimate-size,
-.result-size {
-  display: flex;
-  min-height: 28px;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2);
-}
-
-.estimate-size strong,
-.result-size strong {
-  font-size: var(--text-7xl);
-  font-variant-numeric: tabular-nums;
-}
-
-.estimate-size span,
-.result-size span {
-  color: var(--color-text-muted);
-  font-size: var(--text-lg);
-}
-
-/* Estimation state: dots + shimmer inside the reserved block, so the
-   card height does not change when numbers arrive. */
-.estimate-state,
-.panel-loading {
-  display: flex;
-  min-height: 28px;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--color-text-muted);
-  font-size: var(--text-xl);
 }
 
 .soty-dots {
@@ -2046,101 +1827,14 @@ input.is-invalid {
   animation: fade-in var(--dur-section) var(--ease-enter);
 }
 
-.inline-warning,
 .warning-text {
   color: var(--color-warning) !important;
   font-size: var(--text-xl);
 }
 
-.media-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px var(--space-3);
-  margin: 0;
-}
-
-.media-grid > div {
-  min-width: 0;
-}
-
-.media-grid dt,
-.output-path span {
-  color: var(--color-text-muted);
-  font-size: var(--text-md);
-  font-weight: 600;
-}
-
-.media-grid dd {
-  margin: 1px 0 0;
-  overflow: hidden;
-  font-size: var(--text-xl);
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.output-path {
-  display: grid;
-  min-width: 0;
-  padding-top: var(--space-2);
-  border-top: 1px solid color-mix(in srgb, var(--color-success) 18%, var(--color-border));
-}
-
-.output-path strong {
-  overflow: hidden;
-  font-size: var(--text-lg);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* ============================================================
    Checkbox
    ============================================================ */
-
-.soty-empty-state {
-  display: grid;
-  min-height: 120px;
-  place-content: center;
-  justify-items: center;
-  gap: var(--space-1);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  color: var(--color-text-muted);
-  background: var(--color-surface);
-  text-align: center;
-}
-
-.result-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-3) var(--space-4);
-}
-
-.result-summary h2 {
-  margin-right: auto;
-}
-
-.result-summary dl {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-  margin: 0;
-}
-
-.result-summary dt {
-  color: var(--color-text-muted);
-  font-size: var(--text-md);
-}
-
-.result-summary dd {
-  margin: 0;
-  font-size: var(--text-xl);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
 
 .media-actions {
   border: 1px solid var(--color-border);
@@ -2583,21 +2277,6 @@ input.is-invalid {
   }
 }
 
-@keyframes success-in {
-  0% {
-    opacity: 0.4;
-    transform: scale(0.99);
-  }
-  60% {
-    box-shadow: 0 0 0 5px color-mix(in srgb, var(--color-success) 12%, transparent);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1);
-    box-shadow: 0 0 0 0 transparent;
-  }
-}
-
 @keyframes ribbon-squeeze-top {
   0%,
   100% {
@@ -2687,10 +2366,6 @@ input.is-invalid {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .image-columns {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .image-column {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2760,23 +2435,6 @@ input.is-invalid {
     flex: 0 0 auto;
   }
 
-  .job-header {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .job-actions {
-    grid-column: 2;
-    justify-content: flex-start;
-  }
-
-  .result-summary {
-    align-items: flex-start;
-  }
-
-  .result-summary h2 {
-    width: 100%;
-  }
-
   /* The sentence, then its action under it — a column, not a wrapped row: in the tool pages'
      grid a wrapped row measured one line short and the reconnect hung out under the box
      (070 T069). */
@@ -2819,18 +2477,8 @@ input.is-invalid {
     justify-content: flex-start;
   }
 
-  .media-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .batch-toolbar .ui-button {
     min-height: 36px;
-  }
-
-  .result-summary dl {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    width: 100%;
   }
 }
 
@@ -4091,7 +3739,6 @@ input.is-invalid {
 
 @media (prefers-reduced-motion: reduce) {
   .login-accent,
-  .transcription-copy-popover,
   .release-update-notice,
   .modal-backdrop,
   .modal,
@@ -4114,18 +3761,10 @@ input.is-invalid {
     animation: none !important;
   }
 
-  .landing-batch-card.is-completed::before {
-    display: none;
-  }
-
   /* The rest of this tool. One rule was covered and six were not, so a person who asked the
      system for less motion still got a card that flew in, a summary that slid, a highlight
      that pulsed, and every one of twenty-two rows animating as it finished. */
-  .landing-batch-card,
-  .landing-batch-card.is-completed,
-  .landing-success-summary,
   .landing-asset-item.is-optimized,
-  .landing-current-asset,
   .landing-compare-modal,
   .landing-compare-stage.is-nudging .landing-compare-before-layer,
   .landing-compare-stage.is-nudging .landing-compare-divider {
@@ -4200,308 +3839,10 @@ input.is-invalid {
   flex: none;
 }
 
-.landing-jobs-list {
-  display: grid;
-  gap: var(--space-3);
-}
-
-.landing-batch-card {
-  position: relative;
-  overflow: hidden;
-  padding: 0;
-  box-shadow: 0 5px 22px var(--tint-soft);
-  animation: landing-card-in var(--dur-layout) var(--ease-enter);
-  transition:
-    border-color var(--dur-control) var(--ease-standard),
-    box-shadow var(--dur-control) var(--ease-standard);
-}
-
-.landing-batch-card.is-processing {
-  border-color: color-mix(in srgb, var(--color-accent) 36%, var(--color-border));
-  box-shadow: 0 8px 28px color-mix(in srgb, var(--color-accent) 9%, transparent);
-}
-
-.landing-batch-card.is-queued {
-  border-color: color-mix(in srgb, var(--color-accent) 22%, var(--color-border));
-}
-
-.landing-batch-card.is-completed {
-  border-color: color-mix(in srgb, var(--color-success) 28%, var(--color-border));
-  animation: landing-complete-in var(--motion-slow) var(--ease-enter);
-}
-
-.landing-batch-card.is-completed::before {
-  position: absolute;
-  z-index: var(--layer-raised);
-  top: 0;
-  bottom: 0;
-  left: -25%;
-  width: 24%;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    color-mix(in srgb, var(--color-white) 72%, transparent),
-    transparent
-  );
-  content: '';
-  pointer-events: none;
-  animation: landing-success-sweep var(--motion-slow) var(--ease-enter) both;
-}
-
-.landing-batch-header {
-  position: relative;
-  z-index: var(--layer-raised);
-  display: grid;
-  /* The selection box first, then the landing, then what can be done to it — the order the
-     compressor's rows have had since they gained a selection. */
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-4);
-}
-
-.landing-batch-select {
-  gap: 0;
-}
-
-/* The inventory's ghost button around the card's identity (070 T037): the doubled class undoes
-   its plate, height and press, and the label slot steps aside so the icon, the words and the
-   chevron are the grid's own items. */
-.ui-button.landing-batch-toggle:hover:not(:disabled),
-.ui-button.landing-batch-toggle:active:not(:disabled) {
-  background: transparent;
-  transform: none;
-}
-
-.ui-button.landing-batch-toggle {
-  display: grid;
-  width: 100%;
-  justify-self: stretch;
-  height: auto;
-  min-width: 0;
-  min-height: 0;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 0;
-  border: 0;
-  color: inherit;
-  background: transparent;
-  font-size: inherit;
-  font-weight: inherit;
-  text-align: left;
-  white-space: normal;
-  transform: none;
-}
-
-.landing-batch-toggle .ui-button-label {
-  display: contents;
-}
-
-.ui-button.landing-batch-toggle:disabled {
-  opacity: 1;
-  cursor: default;
-}
-
-.landing-source-icon {
-  display: grid;
-  width: 48px;
-  height: 48px;
-  flex: 0 0 auto;
-  place-items: center;
-  border-radius: var(--radius-lg);
-  color: var(--color-accent-hover);
-  background: var(--color-accent-soft);
-  transition:
-    transform var(--dur-section) var(--ease-standard),
-    background var(--dur-section) var(--ease-standard);
-}
-
-.landing-batch-toggle:hover:not(:disabled) .landing-source-icon {
-  background: color-mix(in srgb, var(--color-accent-soft) 76%, var(--color-surface));
-  transform: translateY(-1px) scale(1.025);
-}
-
-.landing-batch-card.is-completed .landing-source-icon {
-  color: var(--color-success);
-  background: var(--color-success-soft);
-}
-
-.landing-source-icon svg {
-  width: 28px;
-  height: 28px;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.8;
-}
-
-.landing-batch-identity {
-  display: grid;
-  min-width: 0;
-  gap: 3px;
-}
-
-.landing-batch-title-line {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.landing-batch-title-line > strong {
-  max-width: min(520px, 55vw);
-  overflow: hidden;
-  font-size: var(--text-4xl);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.landing-batch-subtitle,
-.landing-current-asset {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 6px;
-  color: var(--color-text-muted);
-  font-size: var(--text-xl);
-  font-variant-numeric: tabular-nums;
-}
-
-.landing-current-asset {
-  display: block;
-  overflow: hidden;
-  color: var(--color-accent-hover);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  animation: fade-in var(--dur-control) var(--ease-enter);
-}
-
-.landing-batch-chevron {
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  color: var(--color-text-muted);
-  background: var(--color-surface-muted);
-  transition:
-    color var(--dur-control) var(--ease-standard),
-    transform var(--dur-section) var(--ease-standard);
-}
-
-.landing-batch-chevron svg {
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.8;
-}
-
-.landing-batch-card.is-expanded .landing-batch-chevron {
-  color: var(--color-accent-hover);
-  transform: rotate(180deg);
-}
-
-.landing-batch-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
-
-/*
- * The card's actions collapse the way the toolbar's do.
- *
- * Four buttons of prose in a header whose other column is a landing's name: at anything under
- * a wide window they took the room the name needed, and "Лендінг успішно оптимізовано" was
- * cut off mid-word behind "Відкрити результат". The toolbar has done this for as long as it
- * has existed; the card measures itself rather than the window, because a card in a narrow
- * column has the same problem a card in a narrow window does.
- */
-.landing-batch-header {
-  container-type: inline-size;
-}
-
-@container (max-width: 860px) {
-  .landing-batch-actions .action-label {
-    display: none;
-  }
-
-  .landing-batch-actions .soty-button {
-    width: 38px;
-    min-width: 38px;
-    flex: 0 0 auto;
-    padding: 0;
-    justify-content: center;
-  }
-}
-
-.landing-batch-progress {
-  position: relative;
-  z-index: var(--layer-raised);
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4) var(--space-4);
-  border-top: 1px solid var(--color-border);
-  background: linear-gradient(180deg, var(--color-surface-subtle), var(--color-surface));
-}
-
-.landing-progress-copy {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  color: var(--color-text-muted);
-  font-size: var(--text-xl);
-}
-
-.landing-progress-copy strong {
-  min-width: 40px;
-  color: var(--color-text);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.landing-success-summary {
-  position: relative;
-  z-index: var(--layer-raised);
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border-top: 1px solid color-mix(in srgb, var(--color-success) 18%, var(--color-border));
-  background: linear-gradient(135deg, var(--color-success-soft), var(--color-surface) 74%);
-  animation: landing-summary-in var(--dur-complete) var(--ease-enter) both;
-}
-
-.landing-size-result {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2);
-  color: var(--color-text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.landing-size-result > strong {
-  color: var(--color-text);
-  font-size: var(--text-6xl);
-}
-
-.landing-total-saving {
-  padding: 3px 8px;
-  border-radius: var(--radius-full);
-  color: var(--color-success);
-  background: color-mix(in srgb, var(--color-white) 72%, transparent);
-  font-size: var(--text-xl);
-  font-weight: 700;
-}
-
 .landing-success-metrics {
   display: flex;
   flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
   margin: 0;
 }
 
@@ -4519,10 +3860,6 @@ input.is-invalid {
   background: transparent;
 }
 
-.landing-success-metrics {
-  gap: var(--space-4);
-}
-
 .landing-success-metrics dt {
   color: var(--color-text-muted);
   font-size: var(--text-lg);
@@ -4538,18 +3875,14 @@ input.is-invalid {
   color: var(--color-error);
 }
 
-.landing-batch-error {
+.landing-row-details {
   display: grid;
-  gap: 4px;
-  padding: var(--space-3) var(--space-4);
-  border-top: 1px solid color-mix(in srgb, var(--color-error) 18%, var(--color-border));
-  color: var(--color-error);
-  background: var(--color-error-soft);
+  gap: var(--space-2);
+  justify-items: start;
 }
 
-.landing-batch-error span {
-  font-size: var(--text-xl);
-  overflow-wrap: anywhere;
+.landing-row-details > :is(.landing-assets-collapse, .landing-heaviest, dl) {
+  justify-self: stretch;
 }
 
 .landing-assets-collapse.is-open {
@@ -5222,14 +4555,6 @@ input.is-invalid {
   outline-offset: 3px;
 }
 
-/* The header keeps its three columns whether or not a job can be selected, so the title and
-   its icon do not slide sideways the moment a run starts and back when it ends. */
-.landing-batch-header:not(:has(.landing-batch-select))::before {
-  content: '';
-  display: block;
-  width: 20px;
-}
-
 /*
  * Legible on whatever is behind it.
  *
@@ -5314,39 +4639,6 @@ input.is-invalid {
   font-variant-numeric: tabular-nums;
 }
 
-@keyframes landing-card-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.995);
-  }
-}
-
-@keyframes landing-complete-in {
-  0% {
-    border-color: var(--color-border);
-    transform: scale(0.995);
-  }
-  55% {
-    box-shadow: 0 0 0 6px color-mix(in srgb, var(--color-success) 10%, transparent);
-  }
-}
-
-@keyframes landing-success-sweep {
-  from {
-    transform: translateX(0) skewX(-16deg);
-  }
-  to {
-    transform: translateX(620%) skewX(-16deg);
-  }
-}
-
-@keyframes landing-summary-in {
-  from {
-    opacity: 0;
-    transform: translateY(-5px);
-  }
-}
-
 @keyframes landing-asset-finished {
   0% {
     background: var(--color-accent-softer);
@@ -5364,33 +4656,6 @@ input.is-invalid {
 }
 
 @media (max-width: 768px) {
-  .landing-batch-header {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-3);
-  }
-
-  .landing-batch-actions {
-    justify-content: flex-start;
-    padding-left: 60px;
-  }
-
-  .landing-batch-actions .button-primary {
-    flex: 1;
-  }
-
-  .landing-batch-title-line > strong {
-    max-width: calc(100vw - 190px);
-  }
-
-  .landing-success-metrics {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .landing-success-metrics > div {
-    justify-content: space-between;
-  }
-
   .landing-asset-item {
     grid-template-columns: 74px minmax(0, 1fr);
     gap: var(--space-2);
@@ -5421,55 +4686,6 @@ input.is-invalid {
 }
 
 @media (max-width: 480px) {
-  .ui-button.landing-batch-toggle {
-    grid-template-columns: 44px minmax(0, 1fr) auto;
-    align-items: start;
-    gap: var(--space-2);
-  }
-
-  .landing-source-icon {
-    width: 42px;
-    height: 42px;
-  }
-
-  .landing-source-icon svg {
-    width: 24px;
-    height: 24px;
-  }
-
-  .landing-batch-actions {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    padding-left: 0;
-  }
-
-  .landing-batch-actions .soty-button {
-    width: 100%;
-  }
-
-  .landing-batch-title-line > strong {
-    max-width: calc(100vw - 190px);
-  }
-
-  .landing-batch-title-line .status-badge {
-    order: 2;
-    min-height: 21px;
-  }
-
-  .landing-batch-subtitle {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 0;
-  }
-
-  .landing-batch-subtitle > span[aria-hidden] {
-    display: none;
-  }
-
-  .landing-success-metrics {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .landing-asset-item {
     grid-template-columns: 74px minmax(0, 1fr);
   }
@@ -5507,12 +4723,6 @@ input.is-invalid {
 /* Hardcoded light surfaces that tokens don't reach */
 :root[data-theme='dark'] .selected-image-action:hover:not(:disabled) {
   background: color-mix(in srgb, var(--purple-950) 90%, transparent);
-}
-:root[data-theme='dark'] .landing-total-saving {
-  background: color-mix(in srgb, var(--color-success) 20%, transparent);
-}
-:root[data-theme='dark'] .landing-success-metrics > div {
-  background: color-mix(in srgb, var(--purple-950) 72%, transparent);
 }
 :root[data-theme='dark'] .login-page {
   background:
@@ -5868,61 +5078,6 @@ input.is-invalid {
 }
 .transcription-language-field {
   max-width: 420px;
-}
-
-.transcription-copy-menu {
-  position: relative;
-  display: flex;
-  align-items: stretch;
-}
-.transcription-copy-menu .transcription-copy-action {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-/* Placed by the component now (021): it is portalled to the body so the
-   toolbar cannot clip it, and it flips above the trigger when the window is
-   short. What is left here is what it looks like. */
-.transcription-copy-popover {
-  z-index: var(--layer-popover);
-  display: grid;
-  gap: var(--space-2);
-  width: 250px;
-  padding: var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-menu);
-  animation: pop-in var(--dur-pop) var(--ease-enter);
-  transform-origin: top right;
-  text-align: left;
-}
-.transcription-copy-popover fieldset {
-  display: grid;
-  gap: 5px;
-  padding: 0;
-  border: 0;
-}
-.transcription-copy-popover legend {
-  padding: 0 0 4px;
-  color: var(--color-text-muted);
-  font-size: var(--text-caption);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-.transcription-copy-popover label {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-label);
-  cursor: pointer;
-}
-.transcription-row-error {
-  margin-top: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
-  background: var(--color-error-soft);
-  color: var(--color-error);
-  font-size: var(--text-caption);
 }
 
 /* One-time model download gate */
@@ -8062,12 +7217,6 @@ body {
   height: 6px;
 }
 
-.landing-batch-actions .soty-button {
-  min-height: 44.2px;
-  padding-inline: var(--space-4);
-  font-size: inherit;
-}
-
 /* Team task workspace */
 /*
  * The editor, two columns wide and one column narrow (024).
@@ -9448,7 +8597,6 @@ body {
 
 /* Circular legacy controls must satisfy the global touch floor on both axes.
    Otherwise their fixed width and inherited minimum height produce an oval. */
-.landing-batch-chevron,
 .team-explorer-tile-play {
   flex: 0 0 auto;
   width: var(--control-height-lg);
@@ -9737,13 +8885,6 @@ body {
 
 /* The held-but-not-in-force note. Muted rather than dangerous: nothing has
    failed, the value simply has nowhere to apply yet. */
-
-.estimate-growth-warning {
-  margin: 0 0 8px;
-  font-size: var(--text-sm);
-  line-height: 1.4;
-  color: var(--color-text-muted);
-}
 
 .power-panel__pending {
   margin: 0;
@@ -11196,7 +10337,7 @@ input[type='number'] {
 .drop-zone strong {
   color: var(--color-text);
 }
-.drop-zone span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner) {
+.drop-zone span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner):not(.drop-zone-actions *) {
   color: var(--color-text-muted);
 }
 
@@ -11211,8 +10352,12 @@ input[type='number'] {
 :root:not([data-theme='dark']) .drop-zone .drop-icon,
 :root[data-theme='light'] .drop-zone strong,
 :root:not([data-theme='dark']) .drop-zone strong,
-:root[data-theme='light'] .drop-zone span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner),
-:root:not([data-theme='dark']) .drop-zone span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner) {
+:root[data-theme='light']
+  .drop-zone
+  span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner):not(.drop-zone-actions *),
+:root:not([data-theme='dark'])
+  .drop-zone
+  span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner):not(.drop-zone-actions *) {
   color: var(--color-text-muted);
 }
 :root[data-theme='light'] .drop-zone strong,
@@ -11224,9 +10369,7 @@ input[type='number'] {
   color: var(--honey-500);
 }
 :root[data-theme='light'] .drop-zone:hover:not(.is-disabled),
-:root:not([data-theme='dark']) .drop-zone:hover:not(.is-disabled),
-:root[data-theme='light'] .drop-zone.is-dragging,
-:root:not([data-theme='dark']) .drop-zone.is-dragging {
+:root:not([data-theme='dark']) .drop-zone:hover:not(.is-disabled) {
   border-color: var(--honey-400);
   background: color-mix(in oklab, var(--honey-300) 55%, var(--color-surface));
 }
@@ -11264,12 +10407,14 @@ input[type='number'] {
 }
 .drop-zone.is-ok .drop-icon,
 .drop-zone.is-ok strong,
-.drop-zone.is-ok span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner) {
+.drop-zone.is-ok
+  span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner):not(.drop-zone-actions *) {
   color: var(--green-300);
 }
 .drop-zone.is-fail .drop-icon,
 .drop-zone.is-fail strong,
-.drop-zone.is-fail span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner) {
+.drop-zone.is-fail
+  span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner):not(.drop-zone-actions *) {
   color: var(--red-300);
 }
 
@@ -11301,9 +10446,6 @@ input[type='number'] {
     box-shadow: none;
   }
 }
-.job-row.is-fresh {
-  animation: job-fresh-glow 3s var(--ease-standard) both;
-}
 
 /* Progress is a hairline strip under the row with its percentage at the end:
    no card of its own — no border, no fill, no padding. */
@@ -11322,10 +10464,6 @@ input[type='number'] {
 .batch-toolbar .batch-progress .ui-progress {
   flex: 1;
 }
-.batch-toolbar .batch-progress-value {
-  flex: 0 0 auto;
-  font-size: var(--text-lg);
-}
 .batch-toolbar .ui-progress {
   height: 3px;
   min-height: 0;
@@ -11338,20 +10476,6 @@ input[type='number'] {
 .batch-chips {
   line-height: 1;
 }
-.batch-toolbar .batch-progress-heading {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-.batch-toolbar .batch-progress-heading > :first-child {
-  flex: 1;
-  min-width: 0;
-}
-.batch-progress-value {
-  color: var(--color-text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
 /* Toolbar per the reference: select-all checkbox, status chips in the middle,
    actions on the right. */
 .batch-toolbar .select-all-box {
@@ -11508,201 +10632,6 @@ input[type='number'] {
 .batch-toolbar .primary-actions .ui-button {
   font-weight: 700;
 }
-
-/* ============================================================
-   File cards — the reference layout
-   ============================================================ */
-.job-row {
-  position: relative;
-  display: grid;
-  /* Before and after get the same width; the action column keeps its width
-     even while a job runs (its buttons move into the progress panel), so the
-     two information columns never change size mid-run. */
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 228px;
-  gap: var(--space-4);
-  /* Clipped to the card's own radius so the status rail cannot square off the
-     corners behind it, and clipped to the padding box so the rail colour never
-     paints under the border — that sliver showed past the selection ring. */
-  overflow: hidden;
-  background-clip: padding-box;
-  border-radius: var(--radius-lg);
-}
-/* A status rail down the left edge with the card body floating beside it:
-   the rail paints the card's own background, and ::before lays the body over
-   it — inset by the rail's width and rounded on all four corners, so the dark
-   area meets the colour with a curve rather than a right angle. */
-.job-row::before {
-  content: '';
-  position: absolute;
-  inset: -1px -1px -1px 8px;
-  z-index: 0;
-  border-radius: var(--radius-lg);
-  background: inherit;
-}
-.job-row > *,
-.job-side > * {
-  position: relative;
-  z-index: 1;
-}
-/* The rail's colour is the card's own background, showing through the 8px
-   the body does not cover. */
-.job-row[data-state='processing'],
-.job-row[data-state='queued'] {
-  background-color: var(--action-view);
-}
-.job-row[data-state='completed'] {
-  background-color: var(--green-500);
-}
-.job-row[data-state='failed'] {
-  background-color: var(--red-500);
-}
-.job-row[data-state='cancelled'],
-.job-row[data-state='interrupted'],
-.job-row[data-state='ready'],
-.job-row[data-state='analyzing'] {
-  /* A solid light grey, not a translucent wash, so the rail reads the same
-     over every background. */
-  background-color: var(--slate-400);
-}
-.job-main {
-  display: grid;
-  align-content: start;
-  gap: var(--space-3);
-  min-width: 0;
-}
-.job-side {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: var(--space-3);
-  min-width: 0;
-}
-/* Actions stack vertically to the right of the outcome panel. The column
-   sizes to the widest label — a fixed width made the buttons overflow their
-   cell and cover the panel beside them. */
-.job-side .job-actions {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
-  justify-items: stretch;
-  gap: 8px;
-  /* One width for every card: the widest action ('Показати у папці') sets it,
-     so a card with two buttons is not narrower than its neighbour. */
-  width: max-content;
-  min-width: 228px;
-  max-width: 280px;
-}
-.job-side .job-actions .soty-button,
-.job-side .job-actions .ui-button {
-  justify-content: flex-start;
-  gap: 10px;
-  width: 100%;
-  min-width: 0;
-  min-height: 42px;
-  padding: 0 14px;
-  border-radius: var(--radius-md);
-  white-space: nowrap;
-}
-/* Running: the progress panel owns the right side, cancel sits inline. */
-.job-progress-panel {
-  display: grid;
-  gap: 10px;
-  padding: 14px 16px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface-subtle);
-}
-.job-progress-title {
-  color: var(--amber-600);
-}
-.job-progress-line {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-.job-progress-line .ui-progress {
-  flex: 1;
-  height: 8px;
-}
-.job-progress-value {
-  min-width: 48px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.job-progress-panel .job-progress-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  color: var(--color-text-muted);
-}
-.job-progress-panel .job-actions {
-  display: flex;
-  gap: 8px;
-  width: auto;
-  margin-left: auto;
-}
-.job-progress-panel .job-actions .soty-button,
-.job-progress-panel .job-actions .ui-button {
-  width: auto;
-  min-height: 38px;
-}
-
-/* The outcome panel and the action stack each keep their own cell. */
-.job-side > .media-panel,
-.job-side > .outcome-slot {
-  min-width: 0;
-  margin: 0;
-}
-.job-row {
-  padding-left: calc(var(--space-4) + 6px);
-}
-/* Left column: metadata without its own heading, as in the reference. */
-.job-main .original-panel {
-  padding: 0;
-  border: none;
-  background: transparent;
-}
-
-/* Card status pills follow the rail colours: blue running, green done,
-   red failed, quiet grey for anything not started. */
-.job-row .status-badge {
-  min-height: 26px;
-  padding: 0 10px;
-}
-.job-row .status-processing,
-.job-row .status-queued,
-.job-row .status-analyzing {
-  color: var(--sky-300);
-  background: color-mix(in oklab, var(--action-view) 20%, transparent);
-}
-.job-row .status-completed {
-  color: var(--green-400);
-  background: color-mix(in oklab, var(--green-500) 18%, transparent);
-}
-.job-row .status-failed {
-  color: var(--red-400);
-  background: color-mix(in oklab, var(--red-500) 18%, transparent);
-}
-.job-row .status-cancelled,
-.job-row .status-ready,
-.job-row .status-interrupted {
-  color: var(--color-text-muted);
-  background: color-mix(in oklab, var(--color-text) 10%, transparent);
-}
-
-/* The error strip belongs to the whole card, not to its left column. */
-.job-row > .collapse {
-  grid-column: 1 / -1;
-}
-/* Tighter card rhythm: the reference cards are compact. */
-.job-row {
-  padding-top: var(--space-3);
-  padding-bottom: var(--space-3);
-  row-gap: var(--space-2);
-}
-.job-main .media-grid {
-  row-gap: 10px;
-}
-
 /* The primary settings row sits on the same dark slab as the embedding
    block, with fading hairlines between its groups (like the toolbar's). */
 .settings-primary-row {
@@ -11744,31 +10673,6 @@ input[type='number'] {
   font-weight: 600;
 }
 
-/* A fading hairline between the start and final image columns. */
-.image-columns > * + * {
-  position: relative;
-}
-.image-columns > * + *::before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: calc(var(--space-5) / -2);
-  width: 1px;
-  height: 82%;
-  transform: translateY(-50%);
-  background: linear-gradient(
-    to bottom,
-    transparent 0%,
-    color-mix(in oklab, var(--color-text) 22%, transparent) 50%,
-    transparent 100%
-  );
-}
-
-/* Both galleries occupy the same slab: their height comes from the taller of
-   the two, so a column with one image is not a stub beside a full one. */
-.image-columns {
-  align-items: stretch;
-}
 .image-column-body {
   align-content: start;
 }
@@ -11789,28 +10693,6 @@ input[type='number'] {
   padding-bottom: 6px;
 }
 
-/* A full-width hairline between the embedding settings row and the two image
-   columns, fading out at both ends like the vertical ones. */
-.settings-panel .image-columns {
-  position: relative;
-  padding-top: var(--space-3);
-}
-.settings-panel .image-columns::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 1px;
-  background: linear-gradient(
-    to right,
-    transparent 0%,
-    color-mix(in oklab, var(--color-text) 20%, transparent) 12%,
-    color-mix(in oklab, var(--color-text) 20%, transparent) 88%,
-    transparent 100%
-  );
-}
-
 /* Estimation progress: a short, quiet bar. */
 .estimate-bar {
   display: inline-block;
@@ -11829,63 +10711,6 @@ input[type='number'] {
   transform: scaleX(var(--fill-ratio, 0));
   transform-origin: left center;
   transition: transform var(--dur-control) var(--ease-standard);
-}
-
-/* Each card carries a faint wash of its rail colour. */
-.job-row[data-state='processing']::before,
-.job-row[data-state='queued']::before {
-  background: color-mix(in oklab, var(--action-view) 15%, var(--color-surface));
-}
-.job-row[data-state='completed']::before {
-  background: color-mix(in oklab, var(--green-500) 14%, var(--color-surface));
-}
-.job-row[data-state='failed']::before {
-  background: color-mix(in oklab, var(--red-500) 8%, var(--color-surface));
-}
-.job-row[data-state='cancelled']::before,
-.job-row[data-state='interrupted']::before {
-  background: color-mix(in oklab, var(--color-text) 5%, var(--color-surface));
-}
-.job-row[data-state='ready']::before,
-.job-row[data-state='analyzing']::before {
-  background: var(--color-surface);
-}
-
-/* Processing panel: sizes on the left, timer, then the two actions in a row. */
-.job-progress-sizes {
-  color: var(--color-text);
-  font-weight: 600;
-  white-space: nowrap;
-}
-.job-progress-panel .job-actions {
-  flex-wrap: nowrap;
-}
-/* On a phone the running panel's line is a size, an elapsed time and two
-   controls, and it does not fit: it wrapped off the left edge of its own card,
-   taking "175 MB → ~49.6 MB" with it. It wraps onto two lines instead. */
-@media (max-width: 640px) {
-  .job-progress-panel .job-progress-meta {
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
-  .job-progress-panel .job-actions {
-    margin-left: 0;
-  }
-}
-
-/* Card actions share the toolbar's palette: filled orange for the run/repeat
-   action, outlined red for delete, quiet outlines for the rest. */
-.job-side .job-actions .button-primary,
-.job-progress-panel .job-actions .button-primary {
-  border: none;
-  color: var(--color-white);
-  background: linear-gradient(180deg, var(--amber-550) 0%, var(--amber-700) 100%);
-  box-shadow: none;
-  font-weight: 700;
-}
-.job-side .job-actions .button-primary:hover:not(:disabled),
-.job-progress-panel .job-actions .button-primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, var(--amber-400) 0%, var(--amber-550) 100%);
 }
 
 /* When the bar runs out of room the three actions drop their words and become
@@ -11909,27 +10734,15 @@ input[type='number'] {
   justify-content: center;
 }
 
-/* Narrow windows: the card's two columns stack instead of squeezing.
- *
- * `.job-side` is `display: contents`, so its panels are the card's own grid
- * items — and the running panel asks for column 2. With one column declared
- * that request made an implicit second one, which took the width and left the
- * file's name a fifteen-pixel sliver on a phone. Everything spans the single
- * column here instead. */
-@media (max-width: 1280px) {
-  .job-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .job-row > .job-main,
-  .job-row .job-side > * {
-    grid-column: 1 / -1;
-  }
-}
-
 /* Second stage: the status words drop away and only their numbers remain,
    each keeping its colour and its hover hint. */
 .batch-toolbar-row.is-compact-chips .chip-word {
-  display: none;
+  /* Still read out: a bare number says nothing. */
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 .batch-toolbar-row.is-compact-chips .batch-chips {
   gap: 14px;
@@ -11971,130 +10784,6 @@ input[type='number'] {
   margin-left: auto;
 }
 
-/* A selected card wears a slightly heavier outline. */
-.job-row {
-  cursor: pointer;
-}
-/* The selection ring hugs the dark body, leaving the status rail untouched. */
-.job-row.is-selected {
-  outline: none;
-}
-.job-row.is-selected::before {
-  box-shadow: inset 0 0 0 4px color-mix(in oklab, var(--honey-500) 70%, transparent);
-}
-
-/* The side wrapper stops being a box of its own so the outcome panel and the
-   action stack sit directly on the card's grid — that is what keeps the two
-   information columns equal. */
-.job-side {
-  display: contents;
-}
-.job-progress-panel {
-  /* Starts where the estimate panel starts and runs to the card's right edge:
-     while a job runs there is no action stack beside it to make room for. */
-  grid-column: 2 / -1;
-}
-.job-row > .job-main {
-  grid-column: 1;
-}
-
-/* The stack keeps its own height instead of stretching with the row. */
-.job-row > .job-actions {
-  align-self: start;
-}
-/* Compact outcome panels: the card should stand about as tall as its four
-   actions, not twice that. */
-.job-side .media-panel,
-.job-row .outcome-slot .media-panel {
-  padding: 10px 12px;
-  gap: 6px;
-}
-.job-row .media-panel .media-grid {
-  row-gap: 8px;
-}
-
-/* Two full-height hairlines down the metric grid — one line per column
-   boundary, spanning both rows, fading out at both ends. */
-.media-grid {
-  position: relative;
-}
-.media-grid::before,
-.media-grid::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 1px;
-  background: linear-gradient(
-    to bottom,
-    transparent 0%,
-    color-mix(in oklab, var(--color-text) 20%, transparent) 18%,
-    color-mix(in oklab, var(--color-text) 20%, transparent) 82%,
-    transparent 100%
-  );
-}
-.media-grid::before {
-  left: calc(33.333% - var(--space-3) / 2);
-}
-.media-grid::after {
-  left: calc(66.666% - var(--space-3) / 2);
-}
-
-/* The source metrics sink to the bottom of their column so they line up with
-   the outcome grid, which starts under its own heading and headline figure.
-   The second row takes the leftover height and the panel sits at its end —
-   an auto margin cannot do it, because a content-sized row has no slack. */
-.job-main {
-  grid-template-rows: auto minmax(0, 1fr);
-}
-.job-main .original-panel {
-  align-self: end;
-  margin-top: 0;
-}
-
-/* The percentage belongs to the bar, right beside it — not pushed to the far
-   edge of the panel. */
-.estimate-state {
-  justify-content: flex-start;
-}
-.estimate-state small {
-  margin-left: 2px;
-  font-variant-numeric: tabular-nums;
-}
-
-/* The estimate badge sits in the panel's corner. */
-.estimate-tag {
-  margin-left: auto;
-}
-
-/* The status pill mirrors the estimate badge: pinned to the right edge of the
-   card's left column. */
-.job-title-line {
-  width: 100%;
-}
-.job-title-line .status-badge {
-  margin-left: auto;
-}
-
-/* Pause and cancel sit centred in the progress panel — the left-aligned card
-   stack rule does not apply to them. */
-.job-progress-panel .job-actions .soty-button,
-.job-progress-panel .job-actions .ui-button {
-  justify-content: center;
-}
-/* The source metrics end exactly where the outcome grid does: the panel adds
-   its own padding and border below its last row. */
-.job-main .original-panel {
-  padding-bottom: 11px;
-}
-
-/* A finished panel ends with the saved-file path, so its metric grid sits
-   higher than the panel's floor. The source grid lifts by exactly that
-   trailing block, keeping the two grids on one line. */
-.job-row[data-state='completed'] .job-main .original-panel {
-  padding-bottom: 72px;
-}
-
 /* ============================================================
    Light theme corrections for the compressor
    ============================================================ */
@@ -12123,80 +10812,15 @@ input[type='number'] {
   border-color: color-mix(in oklab, var(--color-accent) 22%, transparent);
   background: var(--color-white);
 }
-/* No violet-blue halo around cards — a soft neutral lift instead. */
-:root[data-theme='light'] .job-row,
-:root:not([data-theme='dark']) .job-row {
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--grey-900) 8%, transparent);
-}
-:root[data-theme='light'] .job-row.is-selected,
-:root:not([data-theme='dark']) .job-row.is-selected {
-  border-color: transparent;
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--grey-900) 8%, transparent);
-}
-:root[data-theme='light'] .job-row.is-selected::before,
-:root:not([data-theme='dark']) .job-row.is-selected::before {
-  box-shadow: inset 0 0 0 4px var(--honey-600);
-}
-/* Card body tints: gentle washes on white, not saturated fills. */
-:root[data-theme='light'] .job-row[data-state='processing']::before,
-:root:not([data-theme='dark']) .job-row[data-state='processing']::before,
-:root[data-theme='light'] .job-row[data-state='queued']::before,
-:root:not([data-theme='dark']) .job-row[data-state='queued']::before {
-  background: color-mix(in oklab, var(--action-view) 7%, var(--color-white));
-}
-:root[data-theme='light'] .job-row[data-state='completed']::before,
-:root:not([data-theme='dark']) .job-row[data-state='completed']::before {
-  background: color-mix(in oklab, var(--green-500) 7%, var(--color-white));
-}
-:root[data-theme='light'] .job-row[data-state='failed']::before,
-:root:not([data-theme='dark']) .job-row[data-state='failed']::before {
-  background: color-mix(in oklab, var(--red-500) 6%, var(--color-white));
-}
-:root[data-theme='light'] .job-row[data-state='cancelled']::before,
-:root:not([data-theme='dark']) .job-row[data-state='cancelled']::before,
-:root[data-theme='light'] .job-row[data-state='ready']::before,
-:root:not([data-theme='dark']) .job-row[data-state='ready']::before,
-:root[data-theme='light'] .job-row[data-state='interrupted']::before,
-:root:not([data-theme='dark']) .job-row[data-state='interrupted']::before {
-  background: var(--color-white);
-}
 /* Status counters keep their meaning but stop glowing on white — the light
    theme used to darken them by hand here, which is what the role's text shade
    is for, and by hand they landed at 2.88:1 and 3.41:1. */
-
-/* Each gallery sits on its own light slab, the same one the settings rows
-   use — so the tiles read as a group rather than floating on the panel. */
-.settings-panel .image-columns > .image-column {
-  padding: var(--space-3);
-  border: 1px solid color-mix(in oklab, var(--color-accent) 26%, transparent);
-  border-radius: var(--radius-md);
-  background: color-mix(in oklab, var(--color-accent) 6%, var(--color-surface));
-}
-:root[data-theme='light'] .settings-panel .image-columns > .image-column,
-:root:not([data-theme='dark']) .settings-panel .image-columns > .image-column {
-  border-color: color-mix(in oklab, var(--color-accent) 20%, transparent);
-  background: var(--color-white);
-}
-/* The divider between the two galleries is redundant once each has a slab. */
-.image-columns > * + *::before {
-  display: none;
-}
 
 /* The error slot under a gallery reserves 16px even with nothing to say, and
    the slab added its own padding on top — leaving a visible gap under the last
    tile row. It collapses when empty and the slab keeps a thin margin. */
 .image-grid-error:empty {
   display: none;
-}
-.settings-panel .image-columns > .image-column {
-  padding-bottom: 8px;
-}
-
-/* The gallery fills its slab, so both columns end on the same line. */
-.settings-panel .image-columns > .image-column {
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
-  align-content: start;
 }
 .image-column-body {
   min-height: 0;
@@ -12219,13 +10843,6 @@ input[type='number'] {
   color: color-mix(in oklab, var(--color-text) 70%, transparent);
 }
 
-/* Dropping anywhere on a slot panel adds to that gallery, so the whole panel
-   answers the drag — not only the tile grid inside it. */
-.settings-panel .image-columns > .image-column.is-dragging {
-  border-color: color-mix(in oklab, var(--color-accent) 60%, transparent);
-  background: color-mix(in oklab, var(--color-accent) 14%, var(--color-surface));
-}
-
 /* ============================================================
    Video Stitcher (014)
    ============================================================
@@ -12233,12 +10850,6 @@ input[type='number'] {
    settings panel, the picto groups, the image tiles, the action bar and the
    job rows are the compressor's own classes, so the two tools stay one
    application rather than two that look alike. */
-
-/* The start slot has nothing to configure — its screen is one frame — so its
-   column sizes to its tiles instead of stretching to match the one beside it. */
-.stitcher-page .image-columns {
-  align-items: start;
-}
 
 .stitch-note {
   margin: var(--space-3) 0 0;
@@ -12356,25 +10967,6 @@ input[type='number'] {
 
 /* Add and its caret: the inventory's outline button with an icon button joined to its right
    edge, drawn with the same border (070 T038). */
-.tfa-add {
-  display: flex;
-  align-items: stretch;
-}
-
-.tfa-add .ui-button.tfa-add-main {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-
-.tfa-add .ui-icon-button.tfa-add-more {
-  width: 34px;
-  min-width: 34px;
-  height: auto;
-  border: 1px solid var(--ui-border);
-  border-left-width: 0;
-  border-radius: 0 var(--radius-md) var(--radius-md) 0;
-}
-
 /* --- Menus ----------------------------------------------------------------- */
 
 .tfa-menu-anchor {
@@ -12394,54 +10986,6 @@ input[type='number'] {
   border-radius: var(--radius-md);
   background: var(--color-surface);
   box-shadow: var(--shadow-menu);
-}
-
-/* --- A code for a key that is not stored ----------------------------------- */
-
-/* Its own heading, because without one it was a wide input with a placeholder
-   directly under a wide input with a placeholder, and people typed account
-   searches into it. */
-/* One line. It is the least-used thing on the page and it was the second
-   largest, standing above the content it is not — the heading sits inline
-   rather than on a line of its own.
-
-   The table's actions column is what stands between the code column's edge and
-   the frame's, so the bar reserves the same width and the one-off code lands
-   exactly where the stored ones are. */
-.tfa-quick {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  padding-right: calc(var(--tfa-actions-width) + var(--space-4));
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-}
-
-.tfa-quick-heading {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.tfa-quick .tfa-code {
-  flex: 0 0 auto;
-}
-
-/* The inventory's field (070 T038); here it only takes the bar's spare width. */
-.ui-input.tfa-quick-field {
-  flex: 1 1 auto;
-  width: auto;
-}
-
-.tfa-quick-error {
-  color: var(--color-error);
-  font-size: var(--text-sm);
 }
 
 /* --- The code, which is also the button that copies it --------------------- */
@@ -12988,16 +11532,6 @@ input[type='number'] {
    squeezing it to its icon, and a revealed key takes a line above the code instead of one
    character per line beside it. */
 @media (max-width: 640px) {
-  .tfa-quick {
-    flex-wrap: wrap;
-    padding-right: var(--space-4);
-  }
-
-  .ui-input.tfa-quick-field {
-    flex-basis: 100%;
-    order: 1;
-  }
-
   .tfa-code-cell {
     flex-wrap: wrap;
   }

@@ -905,6 +905,8 @@
   gap: var(--space-2);
 }
 .launch-detail {
+  /* How narrow it is, is its own matter: a window on a phone and the side panel on a desk. */
+  container: launch / inline-size;
   box-sizing: border-box;
   min-width: 0;
 }
@@ -943,7 +945,7 @@
   background: transparent;
   outline: none;
 }
-@media (max-width: 640px) {
+@container launch (max-width: 582px) {
   .launch-result-warning {
     grid-template-columns: auto minmax(0, 1fr);
   }
@@ -1362,7 +1364,7 @@
   padding-inline-start: var(--space-1);
   border-inline-start: 1px solid var(--color-neutral-border);
 }
-@media (max-width: 640px) {
+@container launch (max-width: 582px) {
   .launch-editor-source-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -5442,7 +5444,7 @@
 .launch-account-browser .team-task-picker-item-copy small.text-warning-text {
   color: var(--color-warning-text);
 }
-@media (max-width: 640px) {
+@container launch (max-width: 582px) {
   .launch-editor-budget-row {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, max-content));
@@ -5643,7 +5645,7 @@
 }
 
 /* On narrow screens, show the name instead of making a copy target a tiny scroll strip. */
-@media (max-width: 640px) {
+@container launch (max-width: 582px) {
   .launch-result-row .ui-button.launch-result-value {
     height: auto;
   }
@@ -6141,17 +6143,6 @@ a.task-launch-chip:hover {
   min-width: 0;
   white-space: nowrap;
 }
-.file-name-head {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: pre;
-}
-.file-name-tail {
-  flex: none;
-  white-space: pre;
-}
-
 /* A file, folder or project of this space as a chip (089): the launch chip's shape with the
    kind's mark before the name. A thing that is gone keeps the mark and loses the name. */
 .task-thing-chip {

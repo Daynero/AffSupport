@@ -12,6 +12,7 @@
 
 import {
   clampStitchEndDuration,
+  parseFinalDurationRange,
   parseSourceProfile,
   type SourceProfile,
   type StitchOperation
@@ -24,6 +25,8 @@ import {
   type StartImageDurationMode
 } from '../types.js';
 import { parseRestitchTailCopies, type RestitchTailCopy } from './tail-copies.js';
+
+export { parseFinalDurationRange } from '../stitcher.js';
 
 export const RESTITCH_OPERATIONS = ['restitch', 'stitch', 'unstitch'] as const;
 export const RESTITCH_FIT_MODES = ['cover', 'contain', 'stretch'] as const;
@@ -247,23 +250,6 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback
 function finite(value: unknown): number | null {
   const parsed = typeof value === 'number' ? value : Number(value);
   return Number.isFinite(parsed) ? parsed : null;
-}
-
-/**
- * A random final-picture range as the server accepts it (`freeze_restitch_selection_defaults`):
- * two whole minutes in seconds, 60–3600, in order. Anything else is no range at all.
- */
-export function parseFinalDurationRange(value: unknown): readonly [number, number] | null {
-  if (!Array.isArray(value) || value.length !== 2) return null;
-  const [low, high] = value as unknown[];
-  const minute = (entry: unknown) =>
-    typeof entry === 'number' &&
-    Number.isInteger(entry) &&
-    entry >= 60 &&
-    entry <= 3600 &&
-    entry % 60 === 0;
-  if (!minute(low) || !minute(high) || (low as number) > (high as number)) return null;
-  return [low as number, high as number];
 }
 
 /**

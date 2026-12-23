@@ -3025,6 +3025,7 @@ function imageEmbeddingSettingsKey(settings: AgentSettings['imageEmbedding']) {
     settings.startDurationMode,
     settings.customStartDurationMs,
     settings.fitMode,
-    ...(settings.endKind === 'video' ? ['video'] : [])
+    ...(settings.endKind === 'video' ? ['video'] : []),
+    ...(settings.finalDurationRangeSeconds ? [settings.finalDurationRangeSeconds] : [])
   ]);
 }

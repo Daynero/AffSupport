@@ -702,8 +702,20 @@ export async function buildTailVideoSegment(
     copy: options.copy
   });
   if (!picture.ok) return picture;
+  const muxed = await muxTailPicture(picture.path, options);
+  return muxed.ok ? { ...picture, path: muxed.path } : muxed;
+}
+
+/** A tail's picture with the body's own silence under it: the segment the join takes. */
+export async function muxTailPicture(
+  picturePath: string,
+  options: Pick<
+    TailVideoSegmentOptions,
+    'profile' | 'screen' | 'workDir' | 'name' | 'silenceBankPath' | 'signal' | 'onChild'
+  >
+): Promise<{ ok: true; path: string } | { ok: false; error: TailVideoError }> {
   const muxed = await muxScreen({
-    videoPath: picture.path,
+    videoPath: picturePath,
     audioPath: path.join(options.workDir, `${options.name}-a.aac`),
     output: path.join(options.workDir, `${options.name}.mp4`),
     silenceBankPath: options.silenceBankPath,
@@ -721,7 +733,7 @@ export async function buildTailVideoSegment(
           : 'TAIL_VIDEO_ENCODE_FAILED'
     };
   }
-  return { ...picture, path: muxed.path };
+  return { ok: true, path: muxed.path };
 }
 
 /** The copy shape of a body's tail, as a candidate's copies name it; null when none may serve. */

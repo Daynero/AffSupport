@@ -1458,6 +1458,16 @@
 .team-explorer-selection-bar[data-fit='tight'] .team-explorer-selection-elsewhere {
   display: none;
 }
+/* On a phone, and beside the panel on a small screen, the bare icons still need more than the bar
+   has: they scroll inside it, so none crosses the × or widens the page. The padding is room for
+   the focus ring. */
+@container (max-width: 560px) {
+  .team-explorer-selection-bar .ui-selection-actions {
+    overflow-x: auto;
+    padding-block: var(--space-1);
+    scrollbar-width: none;
+  }
+}
 /* The acts never shrink under their own content: a squeezed «⋯» read as a stray dot. */
 .team-explorer-selection-bar .ui-selection-actions > * {
   flex: none;

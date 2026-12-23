@@ -473,6 +473,14 @@ export function WorkspaceShell({
   );
   if (section === 'tasks' && query && tasksQuery !== query) setTasksQuery(query);
 
+  // And for the launch open beside its board: a tab away and back leaves it open, as a task is.
+  const [openLaunch, setOpenLaunch] = useState<string | null>(null);
+  if (import.meta.env.VITE_SIDE_PANEL && section === 'launches') {
+    // A new one is saved as it is left and has its own card then: the empty form is not returned to.
+    const shown = query?.launchId === 'new' ? null : (query?.launchId ?? null);
+    if (openLaunch !== shown) setOpenLaunch(shown);
+  }
+
   /*
    * The studio is still being finished (feature-flags.ts): until this browser has said it
    * knows, its tab asks first, as a locked tool's card does, and so does its address
@@ -772,10 +780,13 @@ export function WorkspaceShell({
                       studioProject: shownProject,
                       studioShelf: shownShelf
                     }
-                : undefined
+                : import.meta.env.VITE_SIDE_PANEL && target === 'launches'
+                  ? { launchId: openLaunch }
+                  : undefined
       }),
     [
       explorerQuery,
+      openLaunch,
       shownProject,
       shownShelf,
       shownTool,

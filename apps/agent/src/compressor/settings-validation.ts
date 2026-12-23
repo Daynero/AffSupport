@@ -11,6 +11,7 @@ import {
   RESOLUTION_MIN,
   VIDEO_BITRATE_MAX_KBPS,
   VIDEO_BITRATE_MIN_KBPS,
+  parseFinalDurationRange,
   type AgentSettings,
   type AgentSettingsPatch,
   type ImageEmbeddingSettings
@@ -193,6 +194,17 @@ export function parseSettingsPatch(
         return { ok: false, error: 'INVALID_CUSTOM_IMAGE_DURATION' };
       }
       imageEmbedding.customFinalDurationSeconds = value;
+    }
+    const range = body.imageEmbedding.finalDurationRangeSeconds;
+    if (range === null) delete imageEmbedding.finalDurationRangeSeconds;
+    else if (range !== undefined) {
+      const parsed = parseFinalDurationRange(range);
+      if (!parsed) return { ok: false, error: 'INVALID_CUSTOM_IMAGE_DURATION' };
+      imageEmbedding.finalDurationRangeSeconds = parsed;
+    }
+    // A range lives only with its mode, so a later switch cannot bring an old one back.
+    if (imageEmbedding.finalDurationMode !== 'random-centered') {
+      delete imageEmbedding.finalDurationRangeSeconds;
     }
     if (body.imageEmbedding.startDurationMode !== undefined) {
       if (
