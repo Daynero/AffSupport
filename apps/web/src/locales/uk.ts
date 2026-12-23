@@ -2814,6 +2814,10 @@ export const uk: Record<keyof typeof en, string> = {
   teamCompressLocal: 'Локально на компʼютері',
   teamCompressKeptBesideCatalog:
     '{name}: це відео використовує каталог. Оригінал не змінено, стиснена копія збережена поруч.',
+  teamUnstitchKeptBesideCatalog:
+    '{name}: це відео використовує каталог. Оригінал не змінено, чисте відео збережене поруч.',
+  teamUnstitchKeptUnchecked:
+    '{name}: не вдалося перевірити каталоги. Оригінал не змінено, чисте відео збережене поруч.',
   teamCompressLocalSaved: 'Збережено локально: {name}',
   teamCompressLocalAsk: 'Soty спитає папку один раз — на початку стиснення',
   teamCompressLocalChange: 'Вибрати іншу папку',
@@ -4570,7 +4574,8 @@ export const uk: Record<keyof typeof en, string> = {
   processUnstitchReplace: 'Замість наявних',
   processUnstitchBeside: 'Поруч',
   processUnstitchPrefix: 'Префікс назви',
-  processUnstitchReplaceR2: 'Оригінали підуть у кошик простору, їх можна відновити звідти.',
+  processUnstitchReplaceR2:
+    'Оригінали підуть у кошик простору, їх можна відновити звідти. Відео з каталогу не замінюємо: чисте збережеться поруч.',
   processActionCompress: 'Стиснути відео',
   processScopeFile: 'Цей файл',
   processScopeSelection: 'Виділені файли · {count}',

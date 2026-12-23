@@ -1,6 +1,8 @@
+import { spaceStorageApi } from '../../api/space-storage';
 import { teamApi } from '../../api/team';
 import type { useToasts } from '../../components/toast';
 import type { useI18n } from '../../i18n';
+import { DELETION_EFFECT_WAIT_MS } from '../deletionEffect';
 import { announceTaskAttachmentsChanged } from '../tasks/taskAttachmentEvents';
 import type { CutOffRun } from '../processing/interrupted-run';
 import type { AgentQueue } from './useAgentQueue';
@@ -233,13 +235,40 @@ export async function attachResultToTask({
   });
 }
 
-/** The original goes to the trash, where it can be restored, and the result takes its name. */
+/** `catalog`: a catalog uses the original; `unread`: nobody could say whether one does. */
+export type OriginalsPlace = 'taken' | 'catalog' | 'unread';
+
+/** A queue does not stand behind this read for longer than a person would. */
+async function catalogsAllow(teamId: string, original: string): Promise<OriginalsPlace> {
+  let timer: number | undefined;
+  try {
+    const effect = await Promise.race([
+      spaceStorageApi.deletionEffect(teamId, [original]),
+      new Promise<never>((_, reject) => {
+        timer = window.setTimeout(() => reject(new Error('TIMEOUT')), DELETION_EFFECT_WAIT_MS);
+      })
+    ]);
+    return effect.leaving.length + effect.standing.length > 0 ? 'catalog' : 'taken';
+  } catch {
+    return 'unread';
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+/**
+ * The original goes to the trash, where it can be restored, and the result takes its name. A video
+ * a catalog uses stays as it is (as under the compressor, 2026-12-08): the trash would take the
+ * catalog with it. One that could not be checked stays too.
+ */
 export async function takeOriginalsPlace(
   teamId: string,
   original: string,
   materialId: string,
   name: string
-): Promise<void> {
+): Promise<OriginalsPlace> {
+  const allowed = await catalogsAllow(teamId, original);
+  if (allowed !== 'taken') return allowed;
   await teamApi.trashMaterial({
     teamId,
     materialId: original,
@@ -254,4 +283,5 @@ export async function takeOriginalsPlace(
       idempotencyKey: crypto.randomUUID()
     })
     .catch(() => undefined);
+  return 'taken';
 }

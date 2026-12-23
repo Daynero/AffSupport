@@ -2826,6 +2826,10 @@ export const en = {
   teamCompressLocal: 'Locally on this computer',
   teamCompressKeptBesideCatalog:
     '{name}: a catalog uses this video. The original is unchanged; the compressed copy is saved beside it.',
+  teamUnstitchKeptBesideCatalog:
+    '{name}: a catalog uses this video. The original is unchanged; the clean video is saved beside it.',
+  teamUnstitchKeptUnchecked:
+    '{name}: catalogs could not be checked. The original is unchanged; the clean video is saved beside it.',
   teamCompressLocalSaved: 'Saved locally: {name}',
   teamCompressLocalAsk: 'Soty asks for a folder once, as the compression starts',
   teamCompressLocalChange: 'Choose another folder',
@@ -4594,7 +4598,8 @@ export const en = {
   processUnstitchReplace: 'Instead of the originals',
   processUnstitchBeside: 'Beside them',
   processUnstitchPrefix: 'Name prefix',
-  processUnstitchReplaceR2: 'The originals go to the space trash, where they can be restored.',
+  processUnstitchReplaceR2:
+    'The originals go to the space trash, where they can be restored. A video used by a catalog is not replaced: the clean one is saved beside it.',
   processActionCompress: 'Compress videos',
   processScopeFile: 'This file',
   processScopeSelection: 'Selected files · {count}',

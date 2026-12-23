@@ -515,9 +515,18 @@ export function useAgentQueue({
             })
             .catch(() => undefined);
         }
-        if (next.replaces && finished.materialId) {
-          await takeOriginalsPlace(teamId, next.replaces, finished.materialId, next.name);
-        }
+        const place =
+          next.replaces && finished.materialId
+            ? await takeOriginalsPlace(teamId, next.replaces, finished.materialId, next.name)
+            : 'taken';
+        if (place !== 'taken')
+          push({
+            tone: 'info',
+            text: t(
+              place === 'catalog' ? 'teamUnstitchKeptBesideCatalog' : 'teamUnstitchKeptUnchecked',
+              { name: next.name }
+            )
+          });
         // A video a live catalog needs is not overwritten: the space kept the compression beside
         // it as a copy (20261231400000), and says so here.
         const keptBeside = Boolean(
@@ -536,7 +545,8 @@ export function useAgentQueue({
             // The space names a kept copy as the dialog names one: `<stem>_1.mp4` for the
             // source's own name.
             name:
-              keptBeside && next.outputName.toLowerCase() === next.name.toLowerCase()
+              (keptBeside || place !== 'taken') &&
+              next.outputName.toLowerCase() === next.name.toLowerCase()
                 ? next.outputName.replace(/(\.[^.]+)?$/u, '_1$1')
                 : next.outputName
           },
