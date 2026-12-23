@@ -208,6 +208,7 @@ describe('drop zone and list selection', () => {
   it('renders a keyboard-focusable multiple-file drop target', () => {
     const markup = renderToStaticMarkup(
       <DropZone
+        tool="compressor"
         disabled={false}
         importing={false}
         chooseFiles={() => {}}

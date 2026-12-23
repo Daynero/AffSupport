@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useIntakeHeight } from './components/useIntakeHeight';
 import { openNativeAppUpdate } from './updates/openNativeAppUpdate';
 import { UpdateButton, useUpdateSpeaksForLink } from './updates/UpdateButton';
-import { AlertTriangle, Ban, Broom, Check, Files, Loader, Pause, Play, Trash2 } from 'lucide-react';
+import { Ban, FolderOpen, Pause, Play, RefreshCw } from 'lucide-react';
 import {
   COMPRESSION_LIFECYCLE,
   imageSelectionSupported,
@@ -40,11 +40,13 @@ import {
   newestJobsFirst,
   removableSelectedIds,
   selectableJobIds,
-  startableSelectedIds,
+  startable,
   stoppable,
   toggleSelection
 } from './queue-ui';
 import { DropZone } from './components/DropZone';
+import { BatchBar } from './components/BatchBar';
+import { batchNext } from './components/batch-next';
 import { JobRow } from './components/JobRow';
 import { MediaActionsPanel } from './components/MediaActionsPanel';
 import { SettingsPanel } from './components/SettingsPanel';
@@ -68,17 +70,7 @@ import {
   safeCompressionProperties
 } from './analytics/compression';
 import { trackToolReady } from './analytics/readiness';
-import {
-  Alert,
-  Button,
-  Checkbox,
-  EmptyState,
-  IconButton,
-  Progress,
-  Spinner,
-  uiClasses,
-  useCompactToolbar
-} from './components/ui/index';
+import { Alert, Button, Spinner, uiClasses } from './components/ui/index';
 import { ReconnectAction } from './components/ReconnectAction';
 
 const COMPRESSOR_SELECTION_KEY = 'wishly.compressor.selection.v1';
@@ -126,7 +118,6 @@ export default function CompressorPage() {
   // measured rather than guessed at a breakpoint: the same window is wide
   // enough in English and too narrow in Ukrainian.
   // The same measurement the stitcher's toolbar uses; see `useCompactToolbar`.
-  const { ref: toolbarRow, compactActions, compactChips } = useCompactToolbar();
 
   const [intake, setIntake] = useState<'ok' | 'fail' | null>(null);
   const [intakeMessage, setIntakeMessage] = useState<string | null>(null);
@@ -470,8 +461,7 @@ export default function CompressorPage() {
     }
   };
 
-  const startSelected = async () => {
-    const ids = startableSelectedIds(state.jobs, selected);
+  const start = async (ids: string[]) => {
     if (
       !ids.length ||
       !embeddingFormValid ||
@@ -567,10 +557,6 @@ export default function CompressorPage() {
   // Derived from the job list and the selection, so they change when those do
   // and not when a progress tick arrives. Each of these walks every job; three
   // walks per render, several times a second, on a list with no upper bound.
-  const selectedStartable = useMemo(
-    () => startableSelectedIds(state.jobs, selected),
-    [state.jobs, selected]
-  );
   const selectedRemovable = useMemo(
     () => removableSelectedIds(state.jobs, selected),
     [state.jobs, selected]
@@ -599,19 +585,74 @@ export default function CompressorPage() {
     [state.jobs]
   );
   const summary = useMemo(() => calculateQueueSummary(state.jobs), [state.jobs]);
+  const activeCount = state.jobs.filter(
+    job => job.status === 'queued' || job.status === 'processing'
+  ).length;
+  const next = useMemo(
+    () =>
+      batchNext({
+        running: runningJob !== null,
+        selected,
+        ready: state.jobs.filter(job => job.status === 'ready').map(job => job.id),
+        repeatable: state.jobs
+          .filter(job => job.status !== 'ready' && startable(job))
+          .map(job => job.id),
+        failed: state.jobs
+          .filter(job => job.status === 'failed' || job.status === 'interrupted')
+          .map(job => job.id),
+        done: counts.completed
+      }),
+    [runningJob, selected, state.jobs, counts.completed]
+  );
+  const startCount = next.kind === 'start' || next.kind === 'repeat' ? next.ids.length : 0;
   const blocked = compressBlock({
     running: state.running,
     embeddingEnabled: state.settings.imageEmbedding.enabled,
     // 086: a video end needs no picture, same as the agent's own rule.
     embeddingHasImages: embeddingHasSource(state.settings.imageEmbedding),
     embeddingFormValid,
-    selectedCount: selected.size,
-    startableCount: selectedStartable.length,
+    selectedCount: startCount,
+    startableCount: startCount,
     // Counted from the same list the batch panel renders, so the button and
     // the numbers beside it can no longer tell different stories.
-    activeCount: state.jobs.filter(job => job.status === 'queued' || job.status === 'processing')
-      .length
+    activeCount
   });
+
+  const empty = state.jobs.length === 0;
+  const folder = {
+    label: t('openResultsFolder'),
+    icon: <FolderOpen size={18} strokeWidth={1.75} aria-hidden="true" />,
+    disabled: !connected,
+    run: () => void action('/api/output/reveal')
+  };
+  // Whatever the queue needs next: hold it, run it, run it again, or go to what it made.
+  const primary =
+    runningJob !== null
+      ? {
+          label: t(allPaused ? 'jobResume' : 'jobPause'),
+          icon: allPaused ? (
+            <Play size={18} strokeWidth={1.75} aria-hidden="true" />
+          ) : (
+            <Pause size={18} strokeWidth={1.75} aria-hidden="true" />
+          ),
+          disabled: !connected,
+          run: () => void action(`/api/jobs/${runningJob.id}/pause`, 'POST', { paused: !allPaused })
+        }
+      : next.kind === 'start' || next.kind === 'repeat'
+        ? {
+            label: `${t(next.kind === 'start' ? 'compressOne' : 'retry')} (${next.ids.length})`,
+            icon:
+              next.kind === 'start' ? (
+                <Play size={18} strokeWidth={1.75} aria-hidden="true" />
+              ) : (
+                <RefreshCw size={18} strokeWidth={1.75} aria-hidden="true" />
+              ),
+            disabled: !connected || blocked !== null,
+            run: () => void start(next.ids)
+          }
+        : next.kind === 'folder'
+          ? folder
+          : null;
 
   if (connection === 'checking') {
     return (
@@ -656,6 +697,7 @@ export default function CompressorPage() {
             onSkipped={message => addToast(message, 'warning')}
             disabled={!connected || importing || !state.tools.ffprobe}
             importing={importing}
+            spacious={empty}
             outcome={intake}
             outcomeMessage={intakeMessage}
             chooseFiles={() => void selectNativeFiles()}
@@ -670,6 +712,7 @@ export default function CompressorPage() {
         </section>
 
         <SettingsPanel
+          empty={empty}
           explicitImageChoice={imageSelectionSupported(toolContracts)}
           settings={state.settings}
           disabled={!connected}
@@ -683,185 +726,59 @@ export default function CompressorPage() {
           t={t}
         />
 
-        {state.jobs.length > 0 && (
-          <>
-            <section
-              className="batch-toolbar"
-              aria-label={t('fileActions', { name: t('appName') })}
-            >
-              <div
-                className={`batch-toolbar-row ${compactActions ? 'is-compact' : ''} ${
-                  compactChips ? 'is-compact-chips' : ''
-                }`.trim()}
-                ref={toolbarRow}
-              >
-                <div className="selection-actions">
-                  <Checkbox
-                    className="select-all-box"
-                    checked={selectableIds.length > 0 && selected.size === selectableIds.length}
-                    disabled={!connected || selectableIds.length === 0}
-                    onChange={all => setSelected(all ? new Set(selectableIds) : new Set())}
-                    label={<strong>{t('selectAll')}</strong>}
-                  />
-                  <Button
-                    color="neutral"
-                    variant="ghost"
-                    disabled={!connected || selected.size === 0}
-                    onClick={() => {
-                      setSelected(new Set());
-                      setLastSelectedIndex(null);
-                    }}
-                  >
-                    {selected.size > 0
-                      ? t('clearSelectionCount', { count: selected.size })
-                      : t('clearSelection')}
-                  </Button>
-                </div>
-                <div className="batch-chips" aria-hidden="true">
-                  <span
-                    className="batch-chip"
-                    title={t('chipFilesMany', { count: state.jobs.length })}
-                  >
-                    {/* The word folds away on a narrow bar; the icon stays, so a count is never a
-                        bare digit told apart by colour alone (070, the tools pass). */}
-                    <span className="chip-icon">
-                      <Files size={12} strokeWidth={2} aria-hidden="true" />
-                    </span>
-                    <b>{state.jobs.length}</b>
-                    <span className="chip-word">
-                      {' '}
-                      {t(fileCountKey(language, state.jobs.length), { count: state.jobs.length })
-                        .replace(String(state.jobs.length), '')
-                        .trim()}
-                    </span>
-                  </span>
-                  {/* All four counters stay on screen — a zero is information too. */}
-                  <span
-                    className="batch-chip is-processing"
-                    title={t('chipProcessing', { count: counts.processing })}
-                  >
-                    <span className="chip-icon">
-                      <Loader size={12} strokeWidth={2} aria-hidden="true" />
-                    </span>
-                    <b>{counts.processing}</b>
-                    <span className="chip-word">
-                      {' '}
-                      {t('chipProcessing', { count: counts.processing })
-                        .replace(String(counts.processing), '')
-                        .trim()}
-                    </span>
-                  </span>
-                  <span
-                    className="batch-chip is-done"
-                    title={t('chipCompleted', { count: counts.completed })}
-                  >
-                    <span className="chip-icon">
-                      <Check size={12} strokeWidth={2} aria-hidden="true" />
-                    </span>
-                    <b>{counts.completed}</b>
-                    <span className="chip-word">
-                      {' '}
-                      {t('chipCompleted', { count: counts.completed })
-                        .replace(String(counts.completed), '')
-                        .trim()}
-                    </span>
-                  </span>
-                  <span
-                    className="batch-chip is-failed"
-                    title={t('chipFailed', { count: counts.failed })}
-                  >
-                    <span className="chip-icon">
-                      <AlertTriangle size={12} strokeWidth={2} aria-hidden="true" />
-                    </span>
-                    <b>{counts.failed}</b>
-                    <span className="chip-word">
-                      {' '}
-                      {t('chipFailed', { count: counts.failed })
-                        .replace(String(counts.failed), '')
-                        .trim()}
-                    </span>
-                  </span>
-                </div>
-                <div className="primary-actions">
-                  {/* While something is encoding the primary button becomes
-                    pause/resume for the whole run — the reason text it used to
-                    sit beside said the same thing and did nothing. */}
-                  {runningJob ? (
-                    <Button
-                      color="primary"
-                      variant="solid"
-                      disabled={!connected}
-                      title={t(allPaused ? 'resumeAll' : 'pauseAll')}
-                      onClick={() =>
-                        void action(`/api/jobs/${runningJob.id}/pause`, 'POST', {
-                          paused: !allPaused
-                        })
-                      }
-                    >
-                      {allPaused ? (
-                        <Play size={18} strokeWidth={1.75} aria-hidden="true" />
-                      ) : (
-                        <Pause size={18} strokeWidth={1.75} aria-hidden="true" />
-                      )}
-                      <span className="action-label">
-                        {t(allPaused ? 'resumeAll' : 'pauseAll')}
-                      </span>
-                    </Button>
-                  ) : (
-                    <Button
-                      color="primary"
-                      variant="solid"
-                      disabled={!connected || blocked !== null}
-                      title={t('compressSelected')}
-                      onClick={() => void startSelected()}
-                    >
-                      <Play size={18} strokeWidth={1.75} aria-hidden="true" />
-                      <span className="action-label">
-                        {`${t('compressSelected')}${selected.size ? ` (${selected.size})` : ''}`}
-                      </span>
-                    </Button>
-                  )}
-                  {anythingStoppable && (
-                    <Button
-                      color="error"
-                      variant="soft"
-                      disabled={!connected || stopInFlight}
-                      title={t('stopAll')}
-                      onClick={() => void stopAll()}
-                    >
-                      <Ban size={18} strokeWidth={1.75} aria-hidden="true" />
-                      <span className="action-label">{t('stopAll')}</span>
-                    </Button>
-                  )}
-                  {/* The two housekeeping actions are icons beside the one primary (070, the
-                      tools pass): two more worded buttons made the bar fold all three to
-                      icons, and the run itself lost its name. */}
-                  <IconButton
-                    color="error"
-                    label={t('removeSelected')}
-                    disabled={!connected || selectedRemovable.length === 0}
-                    onClick={() => void removeSelected()}
-                  >
-                    <Trash2 size={18} strokeWidth={1.75} aria-hidden="true" />
-                  </IconButton>
-                  {state.jobs.some(job => isSettled(COMPRESSION_LIFECYCLE, job.status)) && (
-                    <IconButton
-                      label={t('clearFinished')}
-                      disabled={!connected}
-                      onClick={() => void action('/api/jobs/completed', 'DELETE')}
-                    >
-                      <Broom size={18} strokeWidth={1.75} aria-hidden="true" />
-                    </IconButton>
-                  )}
-                </div>
-              </div>
-              {/* Only while something runs: a bar at 0% under an idle queue was a promise of
-                  progress with nothing behind it (070, the tools pass). */}
-              {state.batch && (state.running || metrics.processing > 0) && (
-                <BatchProgress metrics={metrics} t={t} />
-              )}
-            </section>
-          </>
+        {!empty && (
+          <BatchBar
+            label={t('fileActions', { name: t('appName') })}
+            connected={connected}
+            ids={selectableIds}
+            selected={selected}
+            onSelected={ids => {
+              setSelected(ids);
+              setLastSelectedIndex(null);
+            }}
+            total={{
+              count: state.jobs.length,
+              phrase: t(fileCountKey(language, state.jobs.length), { count: state.jobs.length })
+            }}
+            counts={{
+              active: activeCount,
+              completed: counts.completed,
+              failed: counts.failed
+            }}
+            primary={primary}
+            secondary={counts.completed > 0 && next.kind === 'repeat' ? folder : null}
+            stop={
+              anythingStoppable
+                ? {
+                    label: t('batchStop'),
+                    icon: <Ban size={18} strokeWidth={1.75} aria-hidden="true" />,
+                    disabled: !connected || stopInFlight,
+                    run: () => void stopAll()
+                  }
+                : null
+            }
+            remove={{
+              disabled: selectedRemovable.length === 0,
+              run: () => void removeSelected()
+            }}
+            clear={{
+              disabled: !state.jobs.some(job => isSettled(COMPRESSION_LIFECYCLE, job.status)),
+              run: () => void action('/api/jobs/completed', 'DELETE')
+            }}
+            progress={
+              state.batch && (state.running || metrics.processing > 0)
+                ? { value: metrics.progress, paused: allPaused }
+                : null
+            }
+            saved={
+              summary.successful > 0
+                ? {
+                    sizes: `${formatSize(summary.originalSize, language)} → ${formatSize(summary.finalSize, language)}`,
+                    percent: summary.savedPercent
+                  }
+                : null
+            }
+          />
         )}
 
         {/* Not a live region.
@@ -873,47 +790,32 @@ export default function CompressorPage() {
             each row's own progressbar, which announces a value when asked
             rather than shouting it. */}
         <section className="video-list" data-file-list>
-          {state.jobs.length === 0 ? (
-            /* An empty queue is filled by choosing files, so the state carries
-               the same control the intake above it does (FR-021). */
-            <EmptyState
-              className="soty-empty-state"
-              title={t('queueEmpty')}
-              description={t('queueEmptyBody')}
-              action={
-                <Button color="neutral" variant="outline" onClick={() => void selectNativeFiles()}>
-                  {t('chooseFiles')}
-                </Button>
-              }
+          {visibleJobs.map((job, index) => (
+            <JobRow
+              key={job.id}
+              job={job}
+              selected={selected.has(job.id)}
+              fresh={freshJobs.has(job.id)}
+              disabled={!connected}
+              connected={connected}
+              compressionRunning={state.running}
+              language={language}
+              onSelected={(checked, shiftKey) => {
+                const update = toggleSelection(
+                  selected,
+                  job.id,
+                  checked,
+                  selectableIds,
+                  lastSelectedIndex,
+                  shiftKey
+                );
+                setSelected(update.selected);
+                setLastSelectedIndex(update.lastIndex ?? index);
+              }}
+              action={(url, method, body) => void action(url, method, body)}
+              t={t}
             />
-          ) : (
-            visibleJobs.map((job, index) => (
-              <JobRow
-                key={job.id}
-                job={job}
-                selected={selected.has(job.id)}
-                fresh={freshJobs.has(job.id)}
-                disabled={!connected}
-                connected={connected}
-                compressionRunning={state.running}
-                language={language}
-                onSelected={(checked, shiftKey) => {
-                  const update = toggleSelection(
-                    selected,
-                    job.id,
-                    checked,
-                    selectableIds,
-                    lastSelectedIndex,
-                    shiftKey
-                  );
-                  setSelected(update.selected);
-                  setLastSelectedIndex(update.lastIndex ?? index);
-                }}
-                action={(url, method, body) => void action(url, method, body)}
-                t={t}
-              />
-            ))
-          )}
+          ))}
         </section>
 
         <MediaActionsPanel
@@ -923,32 +825,6 @@ export default function CompressorPage() {
           onStopAll={() => void mediaAction('/api/media-actions/cancel-all')}
           t={t}
         />
-
-        {(summary.successful > 0 || summary.failed > 0) && (
-          <section className="result-summary" aria-labelledby="summary-title">
-            <h2 id="summary-title">{t('summaryTitle')}</h2>
-            <dl>
-              <div>
-                <dt>{t('summaryFiles')}</dt>
-                <dd>{summary.successful}</dd>
-              </div>
-              <div>
-                <dt>{t('summaryOriginal')}</dt>
-                <dd>{formatSize(summary.originalSize, language)}</dd>
-              </div>
-              <div>
-                <dt>{t('summaryResult')}</dt>
-                <dd>{formatSize(summary.finalSize, language)}</dd>
-              </div>
-              <div>
-                <dt>{t('summarySaved')}</dt>
-                <dd>
-                  {formatSize(summary.savedBytes, language)} · {summary.savedPercent}%
-                </dd>
-              </div>
-            </dl>
-          </section>
-        )}
       </main>
       <ToastRegion toasts={toasts} />
     </>
@@ -1302,19 +1178,6 @@ function BlockingMessage({
     >
       {body}
     </Alert>
-  );
-}
-
-function BatchProgress({ metrics, t }: { metrics: ReturnType<typeof batchMetrics>; t: Translate }) {
-  return (
-    <div className="batch-progress" aria-label={t('batchProgress')}>
-      <Progress
-        value={metrics.progress}
-        label={t('overallProgress')}
-        color={metrics.processing > 0 ? 'primary' : 'neutral'}
-      />
-      <span className="batch-progress-value">{Math.round(metrics.progress)}%</span>
-    </div>
   );
 }
 

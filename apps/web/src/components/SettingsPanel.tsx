@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSettingsOpen } from './useSettingsOpen';
 import { SettingsPanelHeader } from './SettingsPanelHeader';
 import {
   Files,
@@ -40,8 +41,6 @@ const RESOLUTION_OPTIONS = [720, 1080];
 
 type UpdateSettings = (patch: AgentSettingsPatch, debounce?: boolean) => void;
 
-const SETTINGS_OPEN_KEY = 'wishly.compressor.settings-open.v1';
-
 export function SettingsPanel({
   settings,
   disabled,
@@ -53,6 +52,7 @@ export function SettingsPanel({
   removeEndVideo,
   onEmbeddingValidityChange = () => {},
   explicitImageChoice = false,
+  empty = true,
   t
 }: {
   settings: AgentSettings;
@@ -67,26 +67,11 @@ export function SettingsPanel({
   imageUrl?: (id: string) => string;
   onEmbeddingValidityChange?: (valid: boolean) => void;
   explicitImageChoice?: boolean;
+  /** Nothing in the queue yet: the settings are what the page has to show. */
+  empty?: boolean;
   t: Translate;
 }) {
-  // The whole panel folds down to its title line so the file list can own
-  // the screen once the settings are set — and the choice survives a reload,
-  // because re-collapsing it after every refresh is the kind of small chore
-  // that makes a tool feel forgetful.
-  const [open, setOpen] = useState(() => {
-    try {
-      return localStorage.getItem(SETTINGS_OPEN_KEY) !== 'closed';
-    } catch {
-      return true;
-    }
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem(SETTINGS_OPEN_KEY, open ? 'open' : 'closed');
-    } catch {
-      // Private windows and blocked site data: the panel simply opens by default.
-    }
-  }, [open]);
+  const [open, toggleOpen] = useSettingsOpen('compressor', empty);
   // The optimal preset overrides the custom fields, so the summary reads the
   // encoding that will actually run rather than the untouched form values.
   const summary = encodingFromSettings(settings);
@@ -104,7 +89,7 @@ export function SettingsPanel({
         titleId="settings-title"
         bodyId="settings-body"
         open={open}
-        onToggle={() => setOpen(current => !current)}
+        onToggle={toggleOpen}
         summary={
           <>
             <span>

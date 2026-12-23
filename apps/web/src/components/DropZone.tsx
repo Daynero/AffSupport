@@ -11,6 +11,7 @@ import {
   sortDroppedPaths,
   type DropTool
 } from '../tools/drop-kinds';
+import '../styles/tool-bench.lazy.css';
 import { PageDrop } from '../tools/PageDrop';
 
 /**
@@ -32,6 +33,8 @@ export function DropZone({
   formats,
   importingLabel,
   secondaryAction,
+  spacious,
+  chooseLabel,
   t
 }: {
   tool: DropTool;
@@ -60,6 +63,10 @@ export function DropZone({
    * a row of buttons growing underneath and turning the zone into a header for them.
    */
   secondaryAction?: { label: string; run: () => void; disabled?: boolean };
+  /** Nothing on the page yet: the zone is the page, with its button inside. */
+  spacious?: boolean;
+  /** The word on that button, where «choose files» is not it. */
+  chooseLabel?: string;
   t: Translate;
 }) {
   const take = (data: DataTransfer) => {
@@ -87,9 +94,22 @@ export function DropZone({
     chooseFiles();
   };
 
+  const second = secondaryAction && (
+    <Button
+      color="neutral"
+      variant="outline"
+      size={spacious ? 'md' : 'sm'}
+      className="drop-zone-secondary"
+      disabled={disabled || secondaryAction.disabled}
+      onClick={() => secondaryAction.run()}
+    >
+      {secondaryAction.label}
+    </Button>
+  );
+
   return (
     <div
-      className={`drop-zone ${disabled ? 'is-disabled' : ''} ${outcome === 'ok' ? 'is-ok' : outcome === 'fail' ? 'is-fail' : ''}`}
+      className={`drop-zone ${spacious ? 'is-spacious' : ''} ${disabled ? 'is-disabled' : ''} ${outcome === 'ok' ? 'is-ok' : outcome === 'fail' ? 'is-fail' : ''}`}
       role="button"
       tabIndex={disabled ? -1 : 0}
       aria-disabled={disabled}
@@ -121,19 +141,17 @@ export function DropZone({
         </strong>
         <span>{formats ?? t('dropFormats')}</span>
       </div>
-      {secondaryAction && (
-        /* The inventory's button keeps the press to itself (React Aria stops the click and the
-           keys), so the zone's own dialog does not open under this one. */
-        <Button
-          color="neutral"
-          variant="outline"
-          size="sm"
-          className="drop-zone-secondary"
-          disabled={disabled || secondaryAction.disabled}
-          onClick={() => secondaryAction.run()}
-        >
-          {secondaryAction.label}
-        </Button>
+      {/* The inventory's button keeps the press to itself (React Aria stops the click and the
+          keys), so the zone's own dialog does not open under these. */}
+      {spacious ? (
+        <div className="drop-zone-actions">
+          <Button color="primary" disabled={disabled} onClick={chooseFiles}>
+            {chooseLabel ?? t('chooseFiles')}
+          </Button>
+          {second}
+        </div>
+      ) : (
+        second
       )}
     </div>
   );

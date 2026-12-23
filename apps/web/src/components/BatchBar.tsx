@@ -81,6 +81,7 @@ function Act({
 }) {
   return (
     <Button
+      className={color === 'primary' ? 'batch-primary' : undefined}
       color={color}
       variant={variant}
       disabled={action.disabled}

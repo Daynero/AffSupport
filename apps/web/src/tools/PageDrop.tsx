@@ -183,6 +183,8 @@ export function PageDrop({
 
   const Icon = said.refused ? TriangleAlert : kind.icon;
   const count = !said.refused && said.count > 0 && kind.count?.(language, said.count);
+  // Rendered to a string there is no page to cover.
+  if (typeof document === 'undefined') return null;
   return (
     <>
       <span ref={anchor} hidden />

@@ -1122,10 +1122,6 @@ a {
   transition: transform var(--dur-control) var(--ease-standard);
 }
 
-.drop-zone.is-dragging .drop-icon {
-  transform: translateY(-2px) scale(1.06);
-}
-
 .selected-image-tile {
   position: relative;
   min-width: 0;
@@ -1501,31 +1497,24 @@ input.is-invalid {
   cursor: pointer;
 }
 
-.drop-zone:hover:not(.is-disabled),
-.drop-zone.is-dragging {
+.drop-zone:hover:not(.is-disabled) {
   /* Hover deepens the field and brightens the dashed outline. */
   border-color: var(--honey-400);
   color: var(--honey-400);
   background: color-mix(in oklab, var(--honey-700) 55%, var(--color-surface));
 }
 .drop-zone:hover:not(.is-disabled) .drop-icon,
-.drop-zone.is-dragging .drop-icon,
 .drop-zone:hover:not(.is-disabled) strong,
-.drop-zone.is-dragging strong,
-.drop-zone:hover:not(.is-disabled) span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner),
-.drop-zone.is-dragging span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner) {
+.drop-zone:hover:not(.is-disabled)
+  span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner):not(.drop-zone-actions *) {
   /* Fully opaque, fully saturated honey — no wash on the type itself. */
   color: var(--honey-400);
   opacity: 1;
 }
 .drop-zone .drop-icon,
 .drop-zone strong,
-.drop-zone span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner) {
+.drop-zone span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner):not(.drop-zone-actions *) {
   transition: color var(--dur-control) var(--ease-standard);
-}
-
-.drop-zone.is-dragging {
-  box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--honey-800) 25%, transparent);
 }
 
 .drop-zone.is-disabled {
@@ -1542,7 +1531,7 @@ input.is-invalid {
   font-size: var(--text-3xl);
 }
 
-.drop-zone span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner) {
+.drop-zone span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner):not(.drop-zone-actions *) {
   font-size: var(--text-xl);
 }
 
@@ -11386,7 +11375,7 @@ input[type='number'] {
 .drop-zone strong {
   color: var(--color-text);
 }
-.drop-zone span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner) {
+.drop-zone span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner):not(.drop-zone-actions *) {
   color: var(--color-text-muted);
 }
 
@@ -11401,8 +11390,12 @@ input[type='number'] {
 :root:not([data-theme='dark']) .drop-zone .drop-icon,
 :root[data-theme='light'] .drop-zone strong,
 :root:not([data-theme='dark']) .drop-zone strong,
-:root[data-theme='light'] .drop-zone span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner),
-:root:not([data-theme='dark']) .drop-zone span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner) {
+:root[data-theme='light']
+  .drop-zone
+  span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner):not(.drop-zone-actions *),
+:root:not([data-theme='dark'])
+  .drop-zone
+  span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner):not(.drop-zone-actions *) {
   color: var(--color-text-muted);
 }
 :root[data-theme='light'] .drop-zone strong,
@@ -11414,9 +11407,7 @@ input[type='number'] {
   color: var(--honey-500);
 }
 :root[data-theme='light'] .drop-zone:hover:not(.is-disabled),
-:root:not([data-theme='dark']) .drop-zone:hover:not(.is-disabled),
-:root[data-theme='light'] .drop-zone.is-dragging,
-:root:not([data-theme='dark']) .drop-zone.is-dragging {
+:root:not([data-theme='dark']) .drop-zone:hover:not(.is-disabled) {
   border-color: var(--honey-400);
   background: color-mix(in oklab, var(--honey-300) 55%, var(--color-surface));
 }
@@ -11454,12 +11445,14 @@ input[type='number'] {
 }
 .drop-zone.is-ok .drop-icon,
 .drop-zone.is-ok strong,
-.drop-zone.is-ok span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner) {
+.drop-zone.is-ok
+  span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner):not(.drop-zone-actions *) {
   color: var(--green-300);
 }
 .drop-zone.is-fail .drop-icon,
 .drop-zone.is-fail strong,
-.drop-zone.is-fail span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner) {
+.drop-zone.is-fail
+  span:not(.drop-icon):not(.soty-spinner):not(.ui-spinner):not(.drop-zone-actions *) {
   color: var(--red-300);
 }
 
