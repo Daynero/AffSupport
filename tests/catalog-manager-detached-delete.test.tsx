@@ -105,7 +105,11 @@ function Manager({ catalogId }: { catalogId: string }) {
     busyIds: new Set<string>(),
     rowsById: new Map(rows.map(row => [row.catalogId, row]))
   };
-  return <CatalogUpdaterSideDialogs {...(closed as never)} />;
+  return (
+    <CatalogUpdaterSideDialogs
+      {...(closed as unknown as React.ComponentProps<typeof CatalogUpdaterSideDialogs>)}
+    />
+  );
 }
 
 // 20270221110000: an R2 catalog is deleted through the one window, and «for good» is only said

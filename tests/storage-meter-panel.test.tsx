@@ -296,7 +296,7 @@ describe('StorageItemsList', () => {
       vi.spyOn(spaceStorageApi, 'deletionEffect').mockImplementation(async (_team, ids) => ({
         leaving: [],
         standing: [],
-        waiting: ids.includes(trashed.id!)
+        waiting: ids?.includes(trashed.id!)
           ? [{ id: '7c000000-0000-4000-8000-000000000009', name: 'Summer sale' }]
           : []
       }));

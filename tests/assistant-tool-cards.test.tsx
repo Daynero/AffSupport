@@ -222,7 +222,7 @@ describe('the assistant’s delete card in an R2 space (20270221110000)', () => 
     const onRun = vi.fn();
     try {
       render(
-        <AuthContextOverride value={{ user: { id: 'u' } }}>
+        <AuthContextOverride value={{ user: { id: 'u' } } as never}>
           <TeamProvider
             initialTeams={[
               {

@@ -2,7 +2,7 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import type { TeamPermissions } from '@video-compressor/shared';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { teamApi } from '../apps/web/src/api/team';
@@ -211,8 +211,8 @@ function Explorer({ trashMaterial }: { trashMaterial: ReturnType<typeof vi.fn> }
 }
 
 describe('the explorer', () => {
-  let companion: ReturnType<typeof vi.spyOn>;
-  let catalogs: ReturnType<typeof vi.spyOn>;
+  let companion: MockInstance<typeof teamApi.getTranscriptCompanion>;
+  let catalogs: MockInstance<typeof teamApi.listProductCatalogs>;
 
   beforeEach(() => {
     companion = vi

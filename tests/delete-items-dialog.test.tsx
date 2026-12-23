@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DeleteItemsDialog } from '../apps/web/src/team/DeleteItemsDialog';
@@ -147,8 +147,8 @@ describe('«Delete» pressed before the names of what goes along have come', () 
     await user.click(dialog.button());
     await user.click(screen.getByRole('checkbox'));
     await user.click(screen.getByRole('checkbox'));
-    dialog.answer(effect([]));
-    await new Promise(resolve => setTimeout(resolve, 50));
+    // The names are in when this is over: the press below acts at once instead of waiting.
+    await act(async () => dialog.answer(effect([])));
     expect(dialog.onConfirm).not.toHaveBeenCalled();
     await user.click(dialog.button());
     expect(dialog.onConfirm).toHaveBeenCalledTimes(1);
