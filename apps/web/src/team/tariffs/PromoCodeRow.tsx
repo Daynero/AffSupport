@@ -63,7 +63,7 @@ export function PromoCodeRow({
           analytics.track('referral_code_bound', {});
           push({
             tone: 'success',
-            text: t(REFERRAL_UI_ENABLED ? 'referralBound' : 'codeAccepted')
+            text: t(REFERRAL_UI_ENABLED ? 'referralBoundApp' : 'codeAccepted')
           });
         } else {
           analytics.track('promo_code_redeemed', { feature_identifier: result.planCode });

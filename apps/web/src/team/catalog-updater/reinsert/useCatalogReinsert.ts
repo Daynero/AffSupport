@@ -7,7 +7,7 @@
  * finished video of the space: it needs no app on this computer, so it is offered apart.
  */
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { reinsertSupported } from '@video-compressor/shared';
 import type { TeamPermissions } from '@video-compressor/shared';
 import { useOptionalAgentStatus } from '../../../AgentContext';
@@ -251,6 +251,31 @@ export function useCatalogReinsert(
       live = false;
     };
   }, [teamId, videoIds]);
+  /*
+   * The list learned that a catalog was written while its row still says «replacing» or waits:
+   * the server is asked at once, not at the poll's next turn, which may be half a minute off.
+   */
+  const written = useRef(new Map<string, string>());
+  useEffect(() => {
+    if (!allowed) return;
+    const stale = new Set<string>();
+    for (const row of rows) {
+      const stamp = `${row.lastUpdatedAt ?? ''}|${row.updatePending}`;
+      const before = written.current.get(row.catalogId);
+      written.current.set(row.catalogId, stamp);
+      if (before === undefined || before === stamp || !isVideoCatalog(row)) continue;
+      if (
+        !videoSwapUnderWay(snapshot, row) &&
+        reinsertStateOf(snapshot, row.videoId) !== 'replacing' &&
+        !reinsertBlockerOf(snapshot, row)
+      )
+        continue;
+      stale.add(row.videoId);
+      const swap = snapshot.swaps.get(row.catalogId);
+      if (swap) stale.add(swap.videoId).add(swap.replacement.materialId);
+    }
+    if (stale.size) void queueModule?.reinsertQueueOf(teamId).refresh([...stale]);
+  }, [allowed, rows, snapshot, teamId]);
   // The manager closed or another space opened: the space's queue asks the server nothing more
   // until it is read again. A video being made goes on.
   useEffect(() => () => queueModule?.reinsertQueueOf(teamId).rest(), [teamId]);

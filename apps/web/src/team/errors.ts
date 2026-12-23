@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { cellsCopy } from '../credits/access';
 import type { StorageBackend, TeamErrorCode } from '@video-compressor/shared';
 import { TEAM_ERROR_CODES } from '@video-compressor/shared';
 import type { TranslationKey } from '../i18n';
@@ -332,7 +333,7 @@ export function teamErrorMessage(
   const syncCopy = code ? syncErrorCopy(code) : undefined;
   if (syncCopy) return t(syncCopy);
   if (!code || !isTeamErrorCode(code)) return t('teamErrorUnknown');
-  return t(COPY[code]);
+  return t(cellsCopy(COPY[code]));
 }
 
 /**

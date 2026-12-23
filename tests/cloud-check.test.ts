@@ -19,6 +19,7 @@ const SOURCES: Record<string, string> = {
   'tests/reads.test.ts': "readFileSync('apps/web/src/other.ts')",
   'tests/walks.test.ts': "readdirSync(path.join(root, 'apps/web/src'))",
   'tests/alone.test.ts': 'export {};',
+  'tests/hygiene.test.ts': "readdirSync(path.join(import.meta.dirname, '.'))",
   'tests/whole-e2e.test.ts': "import '../apps/web/src/a';"
 };
 const pick = (...changed: string[]) =>
@@ -39,8 +40,17 @@ describe('the tests that answer for a change', () => {
     ]);
   });
 
+  it('takes the test that lists the folder it lives in, when a test there changes', () => {
+    // suite-hygiene reads every test and names no folder: a broken rule was green here, red in CI.
+    expect(pick('tests/alone.test.ts').tests).toEqual([
+      'tests/alone.test.ts',
+      'tests/hygiene.test.ts'
+    ]);
+    expect(pick('apps/web/src/other.ts').tests).not.toContain('tests/hygiene.test.ts');
+  });
+
   it('takes a changed test itself, and still finds the importers of a deleted file', () => {
-    expect(pick('tests/alone.test.ts').tests).toEqual(['tests/alone.test.ts']);
+    expect(pick('tests/alone.test.ts').tests).toContain('tests/alone.test.ts');
     expect(
       relatedTests({
         files: Object.keys(SOURCES),
@@ -53,7 +63,7 @@ describe('the tests that answer for a change', () => {
   it('runs the whole suite, without the end-to-end files, when the setup changes', () => {
     const { tests, everything } = pick('package-lock.json');
     expect(everything).toBe('package-lock.json');
-    expect(tests).toHaveLength(6);
+    expect(tests).toHaveLength(7);
   });
 });
 

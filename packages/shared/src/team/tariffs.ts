@@ -107,6 +107,8 @@ export interface TeamTariff {
   daysLeft: number | null;
   isOwner: boolean;
   updaterPausedByTariff: boolean;
+  /** A paid tariff covers the space today, grace days included; absent on older servers. */
+  current?: boolean;
   recovery?: WorkspaceRecovery | null;
 }
 
@@ -446,6 +448,7 @@ export function parseTeamTariff(value: unknown): TeamTariff | null {
     daysLeft: integer(row.daysLeft),
     isOwner: flag(row.isOwner),
     updaterPausedByTariff: flag(row.updaterPausedByTariff),
+    ...(typeof row.current === 'boolean' ? { current: row.current } : {}),
     ...(row.recovery !== undefined ? { recovery: parseWorkspaceRecovery(row.recovery) } : {})
   };
 }

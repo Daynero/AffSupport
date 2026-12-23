@@ -52,6 +52,7 @@ export function SpaceSwitcher({
         <Button
           variant="ghost"
           className="team-space-switcher-trigger"
+          aria-haspopup="dialog"
           aria-expanded={menuOpen}
           aria-controls={menuId}
           disabled={settingsOpen}
