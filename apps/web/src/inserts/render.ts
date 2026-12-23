@@ -14,6 +14,7 @@ import {
   type TeamProcessStartResult
 } from '@video-compressor/shared';
 import { startTeamAgentProcess } from '../api/client';
+import { overLink } from '../api/over-link';
 import { teamApi } from '../api/team';
 import { mapLimited } from '../lib/map-limited';
 import { cuesOfDoc } from '../studio/montage/document';
@@ -71,13 +72,20 @@ export interface RenderRunInput {
   onGrants?(count: number, total: number): void;
 }
 
+export interface RenderRun extends Rendered {
+  run: InsertsRunOptions;
+  /**
+   * The same run for a second handing over. The app keeps the captions in memory, so one that
+   * restarted since has lost them, and they are handed over again.
+   */
+  again(): Promise<InsertsRunOptions>;
+}
+
 /**
  * The run options of one document, checked by the app's own parser. Throws a run's code
  * (`RUN_ERROR_KEYS`) or the space's error; a stop throws the signal's reason.
  */
-export async function renderRunOf(
-  input: RenderRunInput
-): Promise<Rendered & { run: InsertsRunOptions }> {
+export async function renderRunOf(input: RenderRunInput): Promise<RenderRun> {
   const { teamId, doc, analysis, reinsert, signal } = input;
   if (!reinsert && !analysis) throw new Error('INSERTS_SOURCE_NOT_VIDEO');
   const { placements, hook, music } = renderedOf(doc);
@@ -100,7 +108,7 @@ export async function renderRunOf(
   // the preview shows, the person's own among them. A replaced video has its own in the picture.
   const heard = reinsert ? null : analysis;
   const cues = heard ? cuesOfDoc({ ...doc, hook }, heard) : [];
-  let captionsId: string | null = null;
+  let handCaptions: (() => Promise<string>) | null = null;
   if (heard && cues.length) {
     const width = evenSide(heard.width);
     const height = evenSide(heard.height);
@@ -113,8 +121,10 @@ export async function renderRunOf(
       signal.throwIfAborted();
       throw new Error('INSERTS_CAPTIONS_FAILED');
     });
-    captionsId = await uploadCaptions(track, width, height);
+    handCaptions = () => uploadCaptions(track, width, height);
   }
+  // Handed over twice, a track is one more in the app's memory for an hour, and nothing else.
+  const captionsId = handCaptions ? await overLink(handCaptions, { signal }) : null;
   signal.throwIfAborted();
 
   const run = exportRunOptions({
@@ -127,7 +137,8 @@ export async function renderRunOf(
     transfers,
     ...(reinsert ? { reinsert, crf: REINSERT_EXPORT_CRF } : {})
   });
-  return { placements, hook, music, run };
+  const again = async () => (handCaptions ? { ...run, captionsId: await handCaptions() } : run);
+  return { placements, hook, music, run, again };
 }
 
 export interface SpaceRenderInput {

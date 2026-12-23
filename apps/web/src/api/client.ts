@@ -1330,6 +1330,8 @@ export async function relaySpacePart(input: {
         ...privateNetworkInit
       });
     } catch (error) {
+      // The person stopped the upload: nothing was wrong with the link.
+      input.signal?.throwIfAborted();
       reportRequestFailure('connection_failed');
       throw new Error('CONNECTION_FAILED', { cause: error });
     }

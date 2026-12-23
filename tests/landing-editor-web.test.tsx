@@ -1,0 +1,1239 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  applyAnalysis,
+  applyTranslation,
+  editBlock,
+  emptyLandingState,
+  landingAnalyzeAsk,
+  landingAskPrice,
+  landingPicturesPrice,
+  landingTranslateAsks,
+  LANDING_MAX_LANGUAGES,
+  LANDING_MEASURE_WIDTHS,
+  linkTarget,
+  type LandingBlock,
+  type LandingEditState,
+  type LandingMedia,
+  type LandingPageMessage,
+  type LandingProjectView,
+  type LandingSaveRequest,
+  type LandingTranslateAsk
+} from '@video-compressor/shared';
+
+const mocks = vi.hoisted(() => ({
+  save: vi.fn(),
+  upload: vi.fn(),
+  openRecent: vi.fn(),
+  picture: vi.fn(),
+  jpeg: vi.fn(),
+  ask: vi.fn(),
+  available: 1000
+}));
+
+vi.mock('../apps/web/src/landing-editor/api', async importOriginal => ({
+  ...(await importOriginal<typeof import('../apps/web/src/landing-editor/api')>()),
+  saveProject: (id: string, body: unknown) => mocks.save(id, body),
+  uploadMedia: (...args: unknown[]) => mocks.upload(...args),
+  openRecent: (id: string) => mocks.openRecent(id),
+  readPicture: (...args: unknown[]) => mocks.picture(...args),
+  readThumbnail: async () => null,
+  closeProject: async () => ({ ok: true })
+}));
+vi.mock('../apps/web/src/landing-editor/pictures', async importOriginal => ({
+  ...(await importOriginal<typeof import('../apps/web/src/landing-editor/pictures')>()),
+  pictureJpeg: (blob: unknown) => mocks.jpeg(blob)
+}));
+vi.mock('../apps/web/src/credits/store', () => ({
+  useCredits: () => ({ status: { available: mocks.available } }),
+  refreshCredits: async () => undefined
+}));
+vi.mock('../apps/web/src/studio/ai/paidStep', async importOriginal => ({
+  ...(await importOriginal<typeof import('../apps/web/src/studio/ai/paidStep')>()),
+  askPaid: (...args: unknown[]) => mocks.ask(...args)
+}));
+
+import { LandingEditor } from '../apps/web/src/landing-editor/LandingEditor';
+import { FrameDiff, pageUrl, takeFrameMessage } from '../apps/web/src/landing-editor/frame';
+import { picturesLeft } from '../apps/web/src/landing-editor/pictures';
+import { excerpt } from '../apps/web/src/landing-editor/matches';
+import { LandingSaver, type SaverCalls } from '../apps/web/src/landing-editor/saver';
+import { loadLanguage } from '../apps/web/src/dictionaries';
+import { creditsCountKey, translate } from '../apps/web/src/i18n';
+import { navigateTo } from '../apps/web/src/lib/navigation';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
+
+const bold = { n: 1, tag: 'b', atom: false };
+const block = (id: string, source: string, marks: LandingBlock['marks'] = []): LandingBlock => ({
+  id,
+  page: 'index.html',
+  source,
+  marks
+});
+const blocks = [
+  block('b1', 'Лікарка <1>Олена Вигадана</1> радить', [bold]),
+  block('b2', 'Засіб Вигадин за 499 грн'),
+  block('b3', 'Лише сьогодні')
+];
+const picture = (id: string, extra: Partial<LandingMedia> = {}): LandingMedia => ({
+  id,
+  kind: 'image',
+  page: 'index.html',
+  file: `img/${id}.jpg`,
+  sprite: false,
+  ...extra
+});
+const media = [picture('m1'), picture('m2', { kind: 'embed', file: null })];
+
+const analysis = {
+  language: 'uk',
+  person: {
+    value: 'Олена Вигадана',
+    forms: { n: 'Олена Вигадана' },
+    short: { n: 'Олена' }
+  },
+  product: { value: 'Вигадин', forms: { n: 'Вигадин' } },
+  price: { value: '499 грн', forms: {} },
+  oldPrice: null
+};
+const analysed = () => applyAnalysis(emptyLandingState(), blocks, analysis);
+
+const projectView = (state: LandingEditState, revision = 1): LandingProjectView => ({
+  id: 'p1',
+  revision,
+  name: 'landing.zip',
+  previewUrl: 'http://127.0.0.1:4999/secret/',
+  pages: [{ path: 'index.html', title: 'Вигаданий ленд' }],
+  links: [],
+  blocks,
+  media,
+  boxes: { m1: [{ v: 1440, w: 800, h: 400, x: 400 }] },
+  files: {},
+  state
+});
+
+const word = (key: Parameters<typeof translate>[1]) => translate('en', key);
+const cost = (count: number) => translate('en', creditsCountKey('en', count), { count });
+
+/** One page in its frame: what the editor tells it, and a voice for it. */
+function stand(frame: HTMLIFrameElement) {
+  const channel = new URL(frame.src).searchParams.get('soty-channel')!;
+  const sent: LandingPageMessage[] = [];
+  vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation(((message: never) => {
+    sent.push(message);
+  }) as never);
+  const say = (data: object, from: { channel?: string; source?: Window | null } = {}) =>
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: { v: 1, channel: from.channel ?? channel, ...data },
+          source: from.source === undefined ? frame.contentWindow : from.source
+        })
+      );
+    });
+  const renders = () => sent.flatMap(message => (message.type === 'render' ? [message] : []));
+  const type = (blockId: string, text: string) => {
+    act(() => frame.focus());
+    say({ type: 'focus', blockId, mediaId: null });
+    say({ type: 'edit', blockId, text });
+  };
+  return { frame, channel, sent, say, renders, type };
+}
+
+function open(state = analysed(), onReload = vi.fn(), view = projectView(state)) {
+  const onLeave = vi.fn();
+  const { unmount } = render(
+    <LandingEditor
+      view={view}
+      flow="11111111-1111-4111-8111-111111111111"
+      connected
+      onLeave={onLeave}
+      onReload={onReload}
+    />
+  );
+  const frame = screen.getByLabelText(word('landingEditorFrame')) as HTMLIFrameElement;
+  const { channel, sent, say, renders, type } = stand(frame);
+  const load = async () => {
+    say({ type: 'ready' });
+    await waitFor(() => expect(renders()).toHaveLength(1));
+    say({
+      type: 'rects',
+      rects: [
+        { id: 'm1', x: 0, y: 0, w: 800, h: 400, visible: true },
+        { id: 'm2', x: 0, y: 420, w: 800, h: 400, visible: true }
+      ]
+    });
+    await screen.findByRole('group', { name: word('landingEditorPicture') });
+  };
+  return { frame, channel, sent, renders, say, load, type, onReload, onLeave, unmount };
+}
+
+const saves = () => mocks.save.mock.calls.map(call => call[1] as LandingSaveRequest);
+const undoButton = () => screen.getByRole('button', { name: word('landingEditorUndo') });
+
+// A person with a bought space, who is shown the AI steps and their price.
+beforeEach(() => primeCellsVisible(true));
+
+beforeEach(async () => {
+  await loadLanguage('en');
+  localStorage.setItem('language', 'en');
+  mocks.available = 1000;
+  let revision = 1;
+  mocks.save.mockImplementation(async () => ({ revision: ++revision }));
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1440);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(900);
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  mocks.save.mockReset();
+  mocks.upload.mockReset();
+  for (const mock of [mocks.ask, mocks.openRecent, mocks.picture, mocks.jpeg]) mock.mockReset();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+const saverCalls = (calls: Partial<SaverCalls>): SaverCalls => ({
+  send: vi.fn(),
+  read: vi.fn(),
+  alone: () => true,
+  status: vi.fn(),
+  ...calls
+});
+
+describe('the frame', () => {
+  it('is isolated, and its address carries nothing but the page and the channel', () => {
+    const { frame, channel } = open();
+    expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
+    expect(frame.getAttribute('allow')).toBe('');
+    expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer');
+    expect(frame.src).toBe(pageUrl('http://127.0.0.1:4999/secret/', 'index.html', channel));
+  });
+
+  it('listens only to its own window and channel', async () => {
+    const { say, renders, frame, channel } = open();
+    say({ type: 'ready' });
+    await waitFor(() => expect(renders()).toHaveLength(1));
+    const rects = (id: string) => ({
+      type: 'rects',
+      rects: [{ id, x: 0, y: 0, w: 800, h: 400, visible: true }]
+    });
+    say(rects('m2'));
+    say(rects('m1'), { source: window });
+    say(rects('m1'), { source: null });
+    say(rects('m1'), { channel: 'another' });
+    expect(await screen.findByRole('group', { name: word('landingEditorPlayer') })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: word('landingEditorPicture') })).toBeNull();
+
+    const event = (data: unknown, source: Window | null) =>
+      new MessageEvent('message', { data, source });
+    const good = { v: 1, channel, type: 'ready' };
+    expect(takeFrameMessage(event(good, frame.contentWindow), frame, channel)).toEqual({
+      type: 'ready'
+    });
+    expect(takeFrameMessage(event(good, window), frame, channel)).toBeNull();
+    expect(takeFrameMessage(event(good, null), null, channel)).toBeNull();
+  });
+
+  it('takes no edit the person did not make', async () => {
+    const { say, load } = open();
+    await load();
+    // Focus is not in the frame: a script of the landing is talking to itself.
+    say({ type: 'focus', blockId: 'b3', mediaId: null });
+    say({ type: 'edit', blockId: 'b3', text: 'Підміна' });
+    expect(undoButton()).toHaveProperty('disabled', true);
+  });
+});
+
+describe('edits', () => {
+  it('sends everything once, then only what changed, and saves one after another', async () => {
+    const { load, renders, type } = open();
+    await load();
+    expect(Object.keys(renders()[0]!.blocks)).toEqual(['b1', 'b2', 'b3']);
+
+    type('b3', 'Лише завтра');
+    await waitFor(() => expect(renders()).toHaveLength(2));
+    expect(Object.keys(renders()[1]!.blocks)).toEqual(['b3']);
+    await waitFor(() => expect(saves()).toHaveLength(1), { timeout: 3000 });
+    expect(saves()[0]!.revision).toBe(1);
+    expect(JSON.stringify(saves()[0]!.state)).toContain('Лише завтра');
+
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    await waitFor(() => expect(renders()).toHaveLength(3));
+    expect(Object.keys(renders()[2]!.blocks)).toEqual(['b3']);
+    await waitFor(() => expect(saves()).toHaveLength(2), { timeout: 3000 });
+    expect(saves()[1]!.revision).toBe(2);
+    expect(JSON.stringify(saves()[1]!.state)).not.toContain('Лише завтра');
+  });
+
+  it('replaces a price in the whole landing as one step', async () => {
+    const { load, renders } = open();
+    await load();
+    fireEvent.change(screen.getByLabelText(word('landingEditorNewPrice')), {
+      target: { value: '777 грн' }
+    });
+    fireEvent.submit(screen.getByLabelText(word('landingEditorNewPrice')).closest('form')!);
+    await waitFor(() => expect(renders()).toHaveLength(2));
+    expect(JSON.stringify(renders()[1]!.blocks)).toContain('777 грн');
+    fireEvent.click(undoButton());
+    expect(undoButton()).toHaveProperty('disabled', true);
+  });
+
+  it('says when the landing was changed elsewhere, and offers the fresh one', async () => {
+    mocks.save.mockRejectedValue(new Error('REVISION_CONFLICT'));
+    const theirs = editBlock(analysed(), blocks[2]!, 'uk', 'Їхній текст');
+    mocks.openRecent.mockResolvedValue(projectView(theirs, 2));
+    const { load, type, onReload } = open();
+    await load();
+    type('b3', 'Лише завтра');
+    expect(
+      await screen.findByText(word('landingEditorConflict'), {}, { timeout: 3000 })
+    ).toBeTruthy();
+    // What was typed here has nowhere to go, and it is said before it is gone.
+    fireEvent.click(screen.getByRole('button', { name: word('landingEditorReload') }));
+    expect(onReload).not.toHaveBeenCalled();
+    const question = (await screen.findByText(word('landingEditorReloadTitle'))).closest(
+      '[role="alertdialog"], [role="dialog"]'
+    ) as HTMLElement;
+    fireEvent.click(within(question).getByRole('button', { name: word('landingEditorReload') }));
+    expect(onReload).toHaveBeenCalledOnce();
+  }, 20_000);
+
+  it('writes the newest state only, never two at a time', async () => {
+    vi.useFakeTimers();
+    try {
+      const answers: (() => void)[] = [];
+      let revision = 5;
+      const send = vi.fn(
+        (_: LandingSaveRequest) =>
+          new Promise<{ revision: number }>(resolve =>
+            answers.push(() => resolve({ revision: ++revision }))
+          )
+      );
+      const saver = new LandingSaver(5, saverCalls({ send }));
+      const state = (language: string) => ({ ...emptyLandingState(), languages: [language] });
+      saver.change({ state: state('uk') });
+      await vi.advanceTimersByTimeAsync(700);
+      saver.change({ state: state('de') });
+      saver.change({ state: state('pl') });
+      await vi.advanceTimersByTimeAsync(700);
+      expect(send).toHaveBeenCalledTimes(1);
+      answers[0]!();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(send.mock.calls[1]![0]).toMatchObject({ revision: 6, state: { languages: ['pl'] } });
+      expect(saver.dirty).toBe(true);
+      answers[1]!();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(saver.dirty).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('the keys of Undo and Redo', () => {
+  it('are the same ones on a layout with other letters', async () => {
+    const { load, type } = open();
+    await load();
+    type('b3', 'Лише завтра');
+    const redo = screen.getByRole('button', { name: word('landingEditorRedo') });
+    // W of a French keyboard stands where Z does here.
+    fireEvent.keyDown(window, { key: 'w', code: 'KeyZ', ctrlKey: true });
+    expect(undoButton()).toHaveProperty('disabled', false);
+    fireEvent.keyDown(window, { key: 'я', code: 'KeyZ', ctrlKey: true });
+    expect(undoButton()).toHaveProperty('disabled', true);
+    fireEvent.keyDown(window, { key: 'н', code: 'KeyY', ctrlKey: true });
+    expect(redo).toHaveProperty('disabled', true);
+    fireEvent.click(undoButton());
+    fireEvent.keyDown(window, { key: 'Я', code: 'KeyZ', metaKey: true, shiftKey: true });
+    expect(redo).toHaveProperty('disabled', true);
+    expect(undoButton()).toHaveProperty('disabled', false);
+  });
+});
+
+describe('saving that goes wrong', () => {
+  it('is said until it works again, with a way to try at once', async () => {
+    mocks.save.mockRejectedValueOnce(new Error('LANDING_SAVE_FAILED'));
+    const { load, type } = open();
+    await load();
+    type('b3', 'Лише завтра');
+    const alert = await screen.findByText(word('landingEditorNotSaved'), {}, { timeout: 3000 });
+    fireEvent.click(
+      within(alert.closest<HTMLElement>('.landing-editor-alert')!).getByRole('button', {
+        name: word('retry')
+      })
+    );
+    await waitFor(() => expect(screen.queryByText(word('landingEditorNotSaved'))).toBeNull());
+    expect(saves()).toHaveLength(2);
+  });
+
+  const first = analysed();
+  const second = editBlock(first, blocks[2]!, 'uk', 'Лише завтра');
+
+  it('takes a lost answer to a save for what it is', async () => {
+    const send = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('REVISION_CONFLICT'))
+      .mockResolvedValue({ revision: 9 });
+    // The local app writes the fields in an order of its own.
+    const stored = Object.fromEntries(
+      Object.entries(second).reverse()
+    ) as unknown as LandingEditState;
+    const read = vi.fn().mockResolvedValue({ revision: 6, state: stored, boxes: {} });
+    const saver = new LandingSaver(5, saverCalls({ send, read }));
+    saver.change({ state: second });
+    const written = saver.flush();
+    const third = editBlock(second, blocks[2]!, 'uk', 'Лише зараз');
+    saver.change({ state: third });
+    expect(await written).toBe(true);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1]![0]).toEqual({ revision: 6, state: third });
+  });
+
+  it('opens a closed landing again and writes there', async () => {
+    const send = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('LANDING_NOT_FOUND'))
+      .mockResolvedValue({ revision: 6 });
+    const read = vi.fn().mockResolvedValue({ revision: 5, state: first, boxes: {} });
+    const saver = new LandingSaver(5, saverCalls({ send, read }));
+    saver.change({ state: second });
+    expect(await saver.flush()).toBe(true);
+    expect(read).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not knock for ever at a landing that is gone', async () => {
+    vi.useFakeTimers();
+    try {
+      const send = vi.fn().mockRejectedValue(new Error('LANDING_NOT_FOUND'));
+      const read = vi.fn().mockRejectedValue(new Error('LANDING_NOT_FOUND'));
+      const status = vi.fn();
+      const saver = new LandingSaver(5, saverCalls({ send, read, status }));
+      saver.change({ state: second });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(status).toHaveBeenLastCalledWith('failed', 'LANDING_NOT_FOUND');
+      expect(saver.dirty).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('boxes the local app refuses', () => {
+  it('are thrown away, and the edits are saved without them', async () => {
+    const send = vi.fn(async (request: LandingSaveRequest) => {
+      if (request.boxes) throw new Error('LANDING_STATE_INVALID');
+      return { revision: 6 };
+    });
+    const saver = new LandingSaver(5, saverCalls({ send }));
+    saver.change({ state: analysed(), boxes: { m1: [] } });
+    expect(await saver.flush()).toBe(true);
+    expect(saver.dirty).toBe(false);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('typing that is not finished', () => {
+  it('leaves the landing alone when nothing was changed', async () => {
+    const { load, type } = open();
+    await load();
+    type('b1', 'Лікарка <1>Олена Вигадана</1> радить');
+    expect(undoButton()).toHaveProperty('disabled', true);
+  });
+
+  it('is not lost on the way out of the page or out of the editor', async () => {
+    const { frame, load, say, onLeave } = open();
+    await load();
+    const closing = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(closing()).toBe(false);
+    act(() => frame.focus());
+    say({ type: 'focus', blockId: 'b3', mediaId: null });
+    expect(closing()).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: word('landingEditorLeave') }));
+    // The frame lost the focus, and says what was typed.
+    say({ type: 'edit', blockId: 'b3', text: 'Лише завтра' });
+    await waitFor(() => expect(onLeave).toHaveBeenCalledOnce());
+    expect(JSON.stringify(saves().at(-1)!.state)).toContain('Лише завтра');
+  });
+
+  it('stops a link of Soty until the landing is saved', async () => {
+    const { load, type } = open();
+    await load();
+    type('b3', 'Лише завтра');
+    act(() => navigateTo('/elsewhere'));
+    expect(window.location.pathname).not.toBe('/elsewhere');
+    await waitFor(() => expect(window.location.pathname).toBe('/elsewhere'));
+    expect(saves()).toHaveLength(1);
+    window.history.replaceState(null, '', '/');
+  });
+});
+
+describe('pictures', () => {
+  const tools = () => screen.getByRole('group', { name: word('landingEditorPicture') });
+  const slider = () => within(tools()).getByRole('slider');
+
+  it('changes the size as one step, and a double click gives the original back', async () => {
+    const { load, renders } = open();
+    await load();
+    expect(within(tools()).queryByRole('button', { name: word('landingEditorReset') })).toBeNull();
+
+    for (let press = 0; press < 5; press += 1) fireEvent.keyDown(slider(), { key: 'ArrowRight' });
+    await waitFor(() => expect(renders().at(-1)!.css).toContain('m1'));
+    fireEvent.click(undoButton());
+    expect(undoButton()).toHaveProperty('disabled', true);
+    await waitFor(() => expect(renders().at(-1)!.css).toBe(''));
+
+    fireEvent.keyDown(slider(), { key: 'End' });
+    expect(within(tools()).getByText('300 %')).toBeTruthy();
+    fireEvent.doubleClick(slider());
+    expect(within(tools()).getByText('100 %')).toBeTruthy();
+  });
+
+  it('gives a player no download and no size until a video takes its place', async () => {
+    const { load } = open();
+    await load();
+    const player = screen.getByRole('group', { name: word('landingEditorPlayer') });
+    expect(
+      within(player).queryByRole('button', { name: word('landingEditorDownload') })
+    ).toBeNull();
+    expect(within(player).queryByRole('slider')).toBeNull();
+    expect(within(player).getByRole('button', { name: word('landingEditorReplace') })).toBeTruthy();
+  });
+
+  it('shows a dropped picture and resets it', async () => {
+    mocks.upload.mockResolvedValue({ file: 'new.png', kind: 'image', poster: null, size: 10 });
+    const { load, renders } = open();
+    await load();
+    const file = new File(['x'], 'new.png', { type: 'image/png' });
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    Object.assign(drop, {
+      clientX: 50,
+      clientY: 50,
+      dataTransfer: { types: ['Files'], files: [file] }
+    });
+    act(() => void window.dispatchEvent(drop));
+    await waitFor(() =>
+      expect(renders().at(-1)!.media).toEqual({
+        m1: { url: 'http://127.0.0.1:4999/secret/m/new.png', poster: null }
+      })
+    );
+    expect(mocks.upload).toHaveBeenCalledWith('p1', 'm1', file);
+    fireEvent.click(within(tools()).getByRole('button', { name: word('landingEditorReset') }));
+    await waitFor(() => expect(renders().at(-1)!.media).toEqual({ m1: null }));
+    expect(within(tools()).queryByRole('button', { name: word('landingEditorReset') })).toBeNull();
+  });
+
+  it('makes every move of the slider a step of its own, also by Page Up', async () => {
+    const { load } = open();
+    await load();
+    fireEvent.keyDown(slider(), { key: 'PageUp' });
+    expect(within(tools()).getByText('125 %')).toBeTruthy();
+    // The buttons are drawn anew: a move after that is another step.
+    const outline = screen.getByRole('button', { name: word('landingEditorOutline') });
+    fireEvent.click(outline);
+    fireEvent.click(outline);
+    fireEvent.keyDown(slider(), { key: 'PageUp' });
+    expect(within(tools()).getByText('150 %')).toBeTruthy();
+    // From the slider itself, which is an input too.
+    fireEvent.keyDown(slider(), { key: 'z', metaKey: true });
+    expect(within(tools()).getByText('125 %')).toBeTruthy();
+  });
+
+  it('gives a replaced picture the height of its own file', () => {
+    const state = { ...analysed(), media: { m1: { file: 'new.png', scale: 50 } } };
+    const content = {
+      state,
+      blocks,
+      boxes: projectView(state).boxes,
+      files: {},
+      language: 'uk',
+      query: '',
+      previewUrl: 'http://127.0.0.1:4999/secret/'
+    };
+    expect(new FrameDiff().next(content)!.css).toContain('height:auto!important');
+    const own = { ...content, state: { ...state, media: { m1: { scale: 50 } } } };
+    expect(new FrameDiff().next(own)!.css).not.toContain('height:auto');
+  });
+
+  it('takes one file at a time, and Undo stops it without losing Redo', async () => {
+    let answer = (_: unknown) => {};
+    mocks.upload.mockImplementation(() => new Promise(resolve => (answer = resolve)));
+    const { load, type, renders } = open();
+    await load();
+    type('b3', 'Лише завтра');
+    fireEvent.click(undoButton());
+    const drop = () => {
+      const event = new Event('drop', { bubbles: true, cancelable: true });
+      const file = new File(['x'], 'new.png', { type: 'image/png' });
+      const dataTransfer = { types: ['Files'], files: [file] };
+      Object.assign(event, { clientX: 50, clientY: 50, dataTransfer });
+      act(() => void window.dispatchEvent(event));
+    };
+    drop();
+    drop();
+    expect(mocks.upload).toHaveBeenCalledOnce();
+
+    fireEvent.click(undoButton());
+    await act(async () => answer({ file: 'new.png', kind: 'image', poster: null, size: 10 }));
+    expect(JSON.stringify(renders())).not.toContain('new.png');
+    const redo = screen.getByRole('button', { name: word('landingEditorRedo') });
+    expect(redo).toHaveProperty('disabled', false);
+  });
+
+  it('asks about each file once, never about players, sprites or replaced pictures', () => {
+    const all = [
+      ...media,
+      picture('m3', { file: 'img/m1.jpg', kind: 'background' }),
+      picture('m4', { sprite: true }),
+      picture('m5', { file: null }),
+      picture('m6', { kind: 'video' }),
+      picture('m7'),
+      picture('m8')
+    ];
+    const state = { ...analysed(), media: { m7: { file: 'new.png' } }, pictures: { m8: false } };
+    expect(picturesLeft(all, state, new Set())).toEqual([['m1', 'm3']]);
+    expect(picturesLeft(all, state, new Set(['m1', 'm3']))).toEqual([]);
+  });
+
+  it('marks a picture with words on it until another file takes its place', async () => {
+    mocks.picture.mockResolvedValue(new Blob(['x']));
+    mocks.jpeg.mockResolvedValue('/9j/AAAA');
+    mocks.ask.mockResolvedValue({ pictures: { m1: true } });
+    mocks.upload.mockResolvedValue({ file: 'new.png', kind: 'image', poster: null, size: 10 });
+    const { load, sent } = open();
+    await load();
+    const price = landingPicturesPrice(1);
+    const name = `${word('landingEditorFindDrawnWords')} · ${cost(price)}`;
+    fireEvent.click(screen.getByRole('button', { name }));
+    expect(await within(tools()).findByText(word('landingEditorDrawnWords'))).toBeTruthy();
+    expect(mocks.ask.mock.calls[0]![0]).toMatchObject({
+      price,
+      body: { action: 'pictures', images: [{ id: 'm1', jpeg: '/9j/AAAA' }] }
+    });
+    expect(screen.queryByRole('button', { name })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: word('landingEditorNextPicture') }));
+    await waitFor(() =>
+      expect(sent.some(message => message.type === 'scrollTo' && message.id === 'm1')).toBe(true)
+    );
+
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    const file = new File(['x'], 'new.png', { type: 'image/png' });
+    const dataTransfer = { types: ['Files'], files: [file] };
+    Object.assign(drop, { clientX: 50, clientY: 50, dataTransfer });
+    act(() => void window.dispatchEvent(drop));
+    await waitFor(() =>
+      expect(within(tools()).queryByText(word('landingEditorDrawnWords'))).toBeNull()
+    );
+  }, 20_000);
+
+  it('keeps one measured box a width, and only for pictures the page has', async () => {
+    const own = analysed();
+    const { load } = open(own, vi.fn(), { ...projectView(own), boxes: {} });
+    await load();
+    const unseen = await waitFor(
+      () => {
+        const found = document.querySelector<HTMLIFrameElement>('.landing-editor-measure');
+        expect(found).toBeTruthy();
+        return found!;
+      },
+      { timeout: 5000 }
+    );
+    const { say, sent } = stand(unseen);
+    say({ type: 'ready' });
+    fireEvent.load(unseen);
+    for (const [index, width] of LANDING_MEASURE_WIDTHS.entries()) {
+      const asked = () => sent.filter(({ type }) => type === 'measure');
+      await waitFor(() => expect(asked()).toHaveLength(index + 1), { timeout: 5000 });
+      const box = (id: string, w: number) => ({ id, w, h: 100, x: 50 });
+      say({ type: 'measured', width, boxes: [box('m1', 300), box('m1', 999), box('m9', 300)] });
+    }
+    await waitFor(() => expect(saves().at(-1)?.boxes).toBeTruthy(), { timeout: 5000 });
+    const { boxes } = saves().at(-1)!;
+    expect(Object.keys(boxes!)).toEqual(['m1']);
+    expect(boxes!.m1!.map(({ v, w }) => [v, w])).toEqual(
+      LANDING_MEASURE_WIDTHS.map(width => [width, 300])
+    );
+  }, 20_000);
+
+  it('puts nothing over the landing without the outlines', async () => {
+    const { load } = open();
+    await load();
+    fireEvent.click(screen.getByRole('button', { name: word('landingEditorOutline') }));
+    expect(screen.queryByRole('group', { name: word('landingEditorPicture') })).toBeNull();
+  });
+});
+
+describe('paid steps', () => {
+  it('names the price of the analysis on its button, before the press', async () => {
+    open(emptyLandingState());
+    const price = landingAskPrice(landingAnalyzeAsk(blocks)!)!;
+    const button = screen.getByRole('button', {
+      name: `${word('landingEditorAnalyze')} · ${cost(price)}`
+    });
+    expect(mocks.ask).not.toHaveBeenCalled();
+    mocks.ask.mockResolvedValue({ analysis });
+    fireEvent.click(button);
+    expect(await screen.findByText(word('landingEditorPerson'))).toBeTruthy();
+    expect(mocks.ask.mock.calls[0]![0]).toMatchObject({ fn: 'landing-text', price });
+  });
+
+  it('does not ask when there is not enough to pay with', () => {
+    mocks.available = 0;
+    open(emptyLandingState());
+    const button = screen.getByRole('button', {
+      name: new RegExp(word('landingEditorAnalyze'), 'u')
+    });
+    expect(button).toHaveProperty('disabled', true);
+  });
+
+  it('brings a landing that went away by itself back without its scripts, then says so', async () => {
+    const { frame, say } = open();
+    say({ type: 'ready' });
+    fireEvent.load(frame);
+    vi.useFakeTimers();
+    try {
+      fireEvent.load(frame);
+      act(() => void vi.advanceTimersByTime(5_000));
+      expect(new URL(frame.src).searchParams.has('soty-still')).toBe(true);
+      expect(screen.queryByText(word('landingEditorNoPage'))).toBeNull();
+      fireEvent.load(frame);
+      act(() => void vi.advanceTimersByTime(5_000));
+      expect(screen.getByText(word('landingEditorNoPage'))).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('names the price of a language in the menu, and opens the language once it is there', async () => {
+    open();
+    fireEvent.click(screen.getByRole('button', { name: word('landingEditorTranslate') }));
+    const price = landingTranslateAsks(analysed(), blocks, 'de').reduce(
+      (sum, ask) => sum + landingAskPrice(ask)!,
+      0
+    );
+    // By its text: asking a menu of a hundred languages for roles takes jsdom seconds.
+    const german = (await screen.findByText('German')).closest<HTMLElement>('[role="menuitem"]')!;
+    expect(german.textContent).toContain(cost(price));
+
+    mocks.ask.mockImplementation(
+      async ({ body }: { body: Pick<LandingTranslateAsk, 'blocks'> }) => ({
+        translation: {
+          blocks: Object.fromEntries(body.blocks.map(({ id, text }) => [id, text])),
+          forms: {}
+        }
+      })
+    );
+    fireEvent.click(german);
+    expect(await screen.findByRole('radio', { name: 'German' })).toBeTruthy();
+  }, 20_000);
+
+  it('offers no language more than a landing can keep, before anything is paid', async () => {
+    const languages = 'pl de fr es it pt ro cs sk hu bg hr sl et lv lt fi sv da nl'.split(' ');
+    const full = { ...analysed(), languages: languages.slice(0, LANDING_MAX_LANGUAGES) };
+    open(full);
+    fireEvent.click(screen.getByRole('button', { name: word('landingEditorTranslate') }));
+    const greek = (await screen.findByText('Greek')).closest<HTMLElement>('[role="menuitem"]')!;
+    // Named without a price, and a press does nothing.
+    expect(greek.textContent).toBe('Greek');
+    const most = translate('en', 'landingEditorMostLanguages', { count: LANDING_MAX_LANGUAGES });
+    expect(screen.getByText(most)).toBeTruthy();
+    fireEvent.click(greek);
+    expect(mocks.ask).not.toHaveBeenCalled();
+  }, 20_000);
+
+  it('puts a name in without its cases when they could not be made', async () => {
+    mocks.ask.mockRejectedValue(new Error('BACKEND_UNREACHABLE'));
+    const { load, renders } = open();
+    await load();
+    const field = screen.getByLabelText(word('landingEditorNewProduct'));
+    fireEvent.change(field, { target: { value: 'Казкин' } });
+    expect(screen.queryByRole('button', { name: word('landingEditorReplacePlain') })).toBeNull();
+    fireEvent.submit(field.closest('form')!);
+    fireEvent.click(await screen.findByRole('button', { name: word('landingEditorReplacePlain') }));
+    await waitFor(() => expect(JSON.stringify(renders().at(-1)!.blocks)).toContain('Казкин'));
+    expect(field).toHaveProperty('value', '');
+  });
+
+  /** Starts a translation whose parts are answered by hand. */
+  const translating = async () => {
+    const answers: (() => Promise<void>)[] = [];
+    mocks.ask.mockImplementation(
+      ({ body }: { body: Pick<LandingTranslateAsk, 'blocks'> }) =>
+        new Promise(resolve =>
+          answers.push(async () => {
+            const words = body.blocks.map(({ id, text }) => [id, text]);
+            await act(async () =>
+              resolve({ translation: { blocks: Object.fromEntries(words), forms: {} } })
+            );
+          })
+        )
+    );
+    fireEvent.click(screen.getByRole('button', { name: word('landingEditorTranslate') }));
+    const german = (await screen.findByText('German')).closest<HTMLElement>('[role="menuitem"]')!;
+    fireEvent.click(german);
+    await waitFor(() => expect(answers).toHaveLength(1));
+    return answers;
+  };
+
+  it('does not change the language under a block being typed in', async () => {
+    const { frame, load, say } = open();
+    await load();
+    const answers = await translating();
+    act(() => frame.focus());
+    say({ type: 'focus', blockId: 'b3', mediaId: null });
+    await answers[0]!();
+    const german = await screen.findByRole('radio', { name: 'German' });
+    expect(
+      german.getAttribute('aria-checked') ?? String((german as HTMLInputElement).checked)
+    ).toBe('false');
+    say({ type: 'edit', blockId: 'b3', text: 'Лише завтра' });
+    await waitFor(() => expect(saves().length).toBeGreaterThan(0), { timeout: 3000 });
+    await waitFor(() => expect(saves().at(-1)!.state.edits).toHaveProperty('uk'), {
+      timeout: 3000
+    });
+    expect(saves().at(-1)!.state.edits.de).toBeUndefined();
+  }, 20_000);
+
+  it('is stopped by Undo, and its answer is not laid down', async () => {
+    const { load } = open();
+    await load();
+    const answers = await translating();
+    fireEvent.click(undoButton());
+    await answers[0]!();
+    expect(screen.queryByRole('radio', { name: 'German' })).toBeNull();
+    expect(undoButton()).toHaveProperty('disabled', true);
+  }, 20_000);
+
+  it('asks before leaving, and keeps an answer that came after', async () => {
+    const { load, onLeave, unmount } = open();
+    await load();
+    const answers = await translating();
+    fireEvent.click(screen.getByRole('button', { name: word('landingEditorLeave') }));
+    expect(await screen.findByText(word('landingEditorWorkingTitle'))).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: word('landingEditorLeaveAnyway') }));
+    expect(onLeave).toHaveBeenCalledOnce();
+    unmount();
+    await answers[0]!();
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    expect(saves()[0]!.state.languages).toContain('de');
+    expect(mocks.ask).toHaveBeenCalledOnce();
+  }, 20_000);
+
+  it('keeps what a person typed over a translation, and asks only for what is missing', () => {
+    const translation = { language: 'de', blocks: { b3: 'Nur heute' }, forms: {} };
+    const translated = applyTranslation(analysed(), blocks, translation).state;
+    const left = landingTranslateAsks(translated, blocks, 'de');
+    expect(left.length).toBeGreaterThan(0);
+    expect(JSON.stringify(left)).not.toContain('"b3"');
+
+    const typed = editBlock(translated, blocks[2]!, 'de', 'Nur morgen');
+    const again = applyTranslation(typed, blocks, translation).state;
+    const diff = new FrameDiff();
+    const content = {
+      state: again,
+      blocks,
+      boxes: {},
+      files: {},
+      language: 'de',
+      query: '',
+      previewUrl: 'http://127.0.0.1:4999/secret/'
+    };
+    expect(JSON.stringify(diff.next(content)!.blocks.b3)).toContain('Nur morgen');
+    expect(diff.next(content)).toBeNull();
+  });
+});
+
+describe('a landing of several pages', () => {
+  const INDEX = 'index.html';
+  const FORM = 'order/form.html';
+  const THANKS = 'order/done/index.html';
+  const at = (page: string, one: LandingBlock): LandingBlock => ({ ...one, page });
+  const link = (id: string, page: string, href: string, to: string | null, broken = false) => ({
+    id,
+    page,
+    via: 'link' as const,
+    href,
+    to,
+    broken
+  });
+  const OFFER = 'https://offer.example/';
+  const site = {
+    pages: [
+      { path: INDEX, title: 'Головна вигадана' },
+      { path: FORM, title: 'Форма вигадана' },
+      { path: THANKS, title: 'Дякуємо вигадане' }
+    ],
+    blocks: [
+      at(INDEX, block('b1', 'Засіб Вигадин удома')),
+      at(FORM, block('b2', 'Замовити Вигадин')),
+      at(THANKS, block('b3', 'Вигадин уже їде'))
+    ],
+    media: [picture('m1'), picture('m2', { page: FORM, file: 'img/m1.jpg' })],
+    links: [
+      link('l1', INDEX, 'order/form.html', FORM),
+      link('l2', FORM, 'done/', THANKS),
+      link('l3', THANKS, '../../gone.html', null, true),
+      link('l4', INDEX, OFFER, null),
+      link('l5', FORM, OFFER, null)
+    ]
+  };
+  const state = () => applyAnalysis(emptyLandingState(), site.blocks, analysis);
+  const start = async () => {
+    const own = state();
+    const shown = open(own, vi.fn(), { ...projectView(own), ...site });
+    shown.say({ type: 'ready' });
+    await waitFor(() => expect(shown.renders()).toHaveLength(1));
+    return shown;
+  };
+  const frames = () => [
+    ...document.querySelectorAll<HTMLIFrameElement>('.landing-editor-frame > iframe')
+  ];
+  const frameOf = (page: string) => frames().find(({ src }) => src.includes(`/p/${page}?`));
+  const arrive = async (page: string) => {
+    await waitFor(() => expect(frameOf(page)).toBeTruthy());
+    const there = stand(frameOf(page)!);
+    there.say({ type: 'ready' });
+    await waitFor(() => expect(there.renders()).toHaveLength(1));
+    return there;
+  };
+  const over = (id: string) => ({
+    type: 'link',
+    rect: { id, x: 10, y: 100, w: 200, h: 40, visible: true }
+  });
+  const trail = () => screen.getByLabelText(word('landingEditorPath')).textContent;
+  const linkTools = () => screen.findByRole('group', { name: word('landingEditorLink') });
+
+  it('walks by a link, takes what is being typed along, and comes back', async () => {
+    const first = await start();
+    act(() => first.frame.focus());
+    first.say({ type: 'focus', blockId: 'b1', mediaId: null });
+    first.say(over('l1'));
+    fireEvent.click(within(await linkTools()).getByRole('button', { name: 'Форма вигадана' }));
+    first.say({ type: 'edit', blockId: 'b1', text: 'Засіб для дому' });
+
+    const form = await arrive(FORM);
+    expect(trail()).toContain('Головна вигадана');
+    form.type('b2', 'Замовити зараз');
+    act(() => form.frame.focus());
+    form.say({ type: 'go', linkId: 'l2' });
+    await arrive(THANKS);
+    expect(trail()).toContain('Дякуємо вигадане');
+
+    fireEvent.click(screen.getByRole('button', { name: word('landingEditorBack') }));
+    await waitFor(() => expect(trail()).not.toContain('Дякуємо вигадане'));
+    // The same frame, not a new load of the page.
+    expect(frameOf(FORM)).toBe(form.frame);
+    await waitFor(() => expect(saves().length).toBeGreaterThan(0), { timeout: 3000 });
+    await waitFor(
+      () => {
+        const written = JSON.stringify(saves().at(-1)!.state.edits);
+        expect(written).toContain('Засіб для дому');
+        expect(written).toContain('Замовити зараз');
+      },
+      { timeout: 3000 }
+    );
+    const list = screen.getByRole('navigation', { name: word('landingEditorPages') });
+    expect(within(list).getAllByText(word('landingEditorChanged'))).toHaveLength(2);
+  }, 20_000);
+
+  it('goes nowhere by a link the landing does not have, or one that leads away', async () => {
+    const first = await start();
+    // Nobody is in the frame: a script asks.
+    first.say({ type: 'go', linkId: 'l1' });
+    act(() => first.frame.focus());
+    first.say({ type: 'go', linkId: 'l9' });
+    first.say({ type: 'go', linkId: 'l4' });
+    first.say(over('l4'));
+    expect((await linkTools()).textContent).toContain(OFFER);
+    expect(frames()).toHaveLength(1);
+  });
+
+  it('replaces everywhere but in the places left out, as one step', async () => {
+    const first = await start();
+    const query = screen.getByLabelText(word('landingEditorFind'));
+    fireEvent.change(query, { target: { value: 'Вигадин' } });
+    const field = screen.getByLabelText(word('landingEditorReplaceWith'));
+    fireEvent.change(field, { target: { value: 'Казкин' } });
+    const button = within(field.closest('form')!).getByRole('button');
+    await waitFor(() => expect(button).toHaveProperty('disabled', false));
+    fireEvent.click(button);
+    const dialog = await screen.findByRole('dialog');
+    // A page and its one place, three times.
+    expect(within(dialog).getAllByRole('checkbox')).toHaveLength(6);
+    fireEvent.click(within(dialog).getAllByRole('checkbox').at(-1)!);
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: `${word('landingEditorReplace')} · 2` })
+    );
+    await waitFor(() => expect(JSON.stringify(first.renders().at(-1))).toContain('Казкин'));
+    await waitFor(() => expect(saves()).toHaveLength(1), { timeout: 3000 });
+    const { edits } = saves()[0]!.state;
+    expect(JSON.stringify(edits)).toContain('b2');
+    expect(JSON.stringify(edits)).not.toContain('b3');
+    fireEvent.click(undoButton());
+    expect(undoButton()).toHaveProperty('disabled', true);
+  }, 20_000);
+
+  it('refuses an address that runs a script, and offers the others with the same one', async () => {
+    const first = await start();
+    first.say(over('l4'));
+    fireEvent.click(
+      within(await linkTools()).getByRole('button', { name: word('landingEditorChangeAddress') })
+    );
+    const field = screen.getByLabelText(word('landingEditorAddress'));
+    fireEvent.change(field, { target: { value: 'javascript:alert(1)' } });
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    fireEvent.submit(field.closest('form')!);
+    expect(undoButton()).toHaveProperty('disabled', true);
+
+    fireEvent.change(field, { target: { value: '{offer}' } });
+    fireEvent.submit(field.closest('form')!);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: `${word('landingEditorReplace')} · 2` })
+    );
+    await waitFor(() => expect(saves()).toHaveLength(1), { timeout: 3000 });
+    expect(saves()[0]!.state.links).toEqual({ l4: '{offer}', l5: '{offer}' });
+  }, 20_000);
+
+  const typeAddress = async (shown: Awaited<ReturnType<typeof start>>, id: string, to: string) => {
+    shown.say(over(id));
+    fireEvent.click(
+      within(await linkTools()).getByRole('button', { name: word('landingEditorChangeAddress') })
+    );
+    const field = screen.getByLabelText(word('landingEditorAddress'));
+    fireEvent.change(field, { target: { value: to } });
+    return field;
+  };
+
+  it('keeps an address being typed while the page moves', async () => {
+    const first = await start();
+    const field = await typeAddress(first, 'l4', '{off');
+    const rect = (y: number) => ({
+      type: 'rects',
+      rects: [{ id: 'm1', x: 0, y, w: 800, h: 400, visible: true }]
+    });
+    first.say(rect(0));
+    first.say(rect(40));
+    expect(field.isConnected).toBe(true);
+    expect(field).toHaveProperty('value', '{off');
+  });
+
+  it('refuses an address out of the landing, and says why', async () => {
+    const first = await start();
+    const field = await typeAddress(first, 'l1', '../index.html');
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect((await linkTools()).textContent).toContain(word('landingEditorOutsideAddress'));
+    fireEvent.submit(field.closest('form')!);
+    expect(undoButton()).toHaveProperty('disabled', true);
+  });
+
+  it('shows the address a bare domain becomes, and writes that one', async () => {
+    const first = await start();
+    const field = await typeAddress(first, 'l1', 'mysite.example/offer');
+    const whole = 'https://mysite.example/offer';
+    expect((await linkTools()).textContent).toContain(
+      translate('en', 'landingEditorAddressBecomes', { address: whole })
+    );
+    fireEvent.submit(field.closest('form')!);
+    await waitFor(() => expect(saves()).toHaveLength(1), { timeout: 3000 });
+    expect(saves()[0]!.state.links).toEqual({ l1: whole });
+  });
+
+  const replaceOwn = async (query: string, by: string) => {
+    fireEvent.change(screen.getByLabelText(word('landingEditorFind')), {
+      target: { value: query }
+    });
+    const field = screen.getByLabelText(word('landingEditorReplaceWith'));
+    fireEvent.change(field, { target: { value: by } });
+    const button = within(field.closest('form')!).getByRole('button');
+    await waitFor(() => expect(button).toHaveProperty('disabled', false));
+    fireEvent.click(button);
+  };
+
+  it('asks about each match of one text, and about one on another page', async () => {
+    const first = await start();
+    first.type('b1', 'Ціна, цінна ціна');
+    await replaceOwn('ціна', 'вартість');
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getAllByRole('checkbox')).toHaveLength(3);
+    fireEvent.click(within(dialog).getAllByRole('checkbox')[1]!);
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: `${word('landingEditorReplace')} · 1` })
+    );
+    await waitFor(() =>
+      expect(JSON.stringify(first.renders().at(-1)!.blocks)).toContain('Ціна, цінна вартість')
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    await replaceOwn('замовити', 'взяти');
+    expect((await screen.findByRole('dialog')).textContent).toContain('Форма вигадана');
+  }, 20_000);
+
+  it('does not put one list of places in place of another', async () => {
+    let answer = (_: unknown) => {};
+    mocks.upload.mockImplementation(() => new Promise(resolve => (answer = resolve)));
+    const first = await start();
+    first.say({
+      type: 'rects',
+      rects: [{ id: 'm1', x: 0, y: 0, w: 800, h: 400, visible: true }]
+    });
+    await screen.findByRole('group', { name: word('landingEditorPicture') });
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    const dataTransfer = {
+      types: ['Files'],
+      files: [new File(['x'], 'new.png', { type: 'image/png' })]
+    };
+    Object.assign(drop, { clientX: 50, clientY: 50, dataTransfer });
+    act(() => void window.dispatchEvent(drop));
+
+    await replaceOwn('Вигадин', 'Казкин');
+    const words = await screen.findByRole('dialog');
+    fireEvent.click(within(words).getAllByRole('checkbox').at(-1)!);
+    await act(async () => answer({ file: 'new.png', kind: 'image', poster: null, size: 10 }));
+    const title = translate('en', 'landingEditorSameFiles', { count: 1 });
+    expect(screen.queryByText(title)).toBeNull();
+    fireEvent.click(
+      within(words).getByRole('button', { name: `${word('landingEditorReplace')} · 2` })
+    );
+    await screen.findByText(title);
+    // Its own ticks, all there.
+    fireEvent.click(screen.getByRole('button', { name: `${word('landingEditorReplace')} · 1` }));
+    await waitFor(() => expect(saves().at(-1)?.state.media.m2).toEqual({ file: 'new.png' }), {
+      timeout: 3000
+    });
+    expect(JSON.stringify(saves().at(-1)!.state.edits)).toContain('Казкин');
+  }, 20_000);
+
+  it('leaves a place that has another file already to the person', async () => {
+    mocks.upload.mockResolvedValue({ file: 'new.png', kind: 'image', poster: null, size: 10 });
+    const own = { ...state(), media: { m2: { file: 'other.png' } } };
+    const shown = open(own, vi.fn(), { ...projectView(own), ...site });
+    shown.say({ type: 'ready' });
+    shown.say({
+      type: 'rects',
+      rects: [{ id: 'm1', x: 0, y: 0, w: 800, h: 400, visible: true }]
+    });
+    await screen.findByRole('group', { name: word('landingEditorPicture') });
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    const dataTransfer = {
+      types: ['Files'],
+      files: [new File(['x'], 'new.png', { type: 'image/png' })]
+    };
+    Object.assign(drop, { clientX: 50, clientY: 50, dataTransfer });
+    act(() => void window.dispatchEvent(drop));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain(word('landingEditorAnotherFile'));
+    for (const tick of within(dialog).getAllByRole('checkbox'))
+      expect(tick).toHaveProperty('checked', false);
+  }, 20_000);
+
+  it('offers a new file to the other places of the old one, in the same step', async () => {
+    mocks.upload.mockResolvedValue({ file: 'new.png', kind: 'image', poster: null, size: 10 });
+    const first = await start();
+    first.say({
+      type: 'rects',
+      rects: [{ id: 'm1', x: 0, y: 0, w: 800, h: 400, visible: true }]
+    });
+    await screen.findByRole('group', { name: word('landingEditorPicture') });
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    const file = new File(['x'], 'new.png', { type: 'image/png' });
+    const dataTransfer = { types: ['Files'], files: [file] };
+    Object.assign(drop, { clientX: 50, clientY: 50, dataTransfer });
+    act(() => void window.dispatchEvent(drop));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: `${word('landingEditorReplace')} · 1` })
+    );
+    await waitFor(() => expect(saves()).toHaveLength(1), { timeout: 3000 });
+    expect(saves()[0]!.state.media).toEqual({ m1: { file: 'new.png' }, m2: { file: 'new.png' } });
+    fireEvent.click(undoButton());
+    expect(undoButton()).toHaveProperty('disabled', true);
+  }, 20_000);
+
+  it('resets everything after a question, as one step', async () => {
+    const first = await start();
+    const reset = screen.getByRole('button', { name: word('landingEditorResetAll') });
+    expect(reset).toHaveProperty('disabled', true);
+    first.type('b1', 'Засіб для дому');
+    await waitFor(() => expect(reset).toHaveProperty('disabled', false));
+    fireEvent.click(reset);
+    // A question of this kind is an alert dialog.
+    const question = (await screen.findByText(word('landingEditorResetAllTitle'))).closest(
+      '[role="alertdialog"], [role="dialog"]'
+    ) as HTMLElement;
+    fireEvent.click(within(question).getByRole('button', { name: word('landingEditorResetAll') }));
+    await waitFor(() => expect(saves().at(-1)?.state.edits).toEqual({}), { timeout: 3000 });
+    fireEvent.click(undoButton());
+    expect(undoButton()).toHaveProperty('disabled', false);
+  }, 20_000);
+
+  it('takes a flood of edits no hand made for one step, and only a few of them', async () => {
+    Object.defineProperty(navigator, 'userActivation', {
+      configurable: true,
+      value: { isActive: false }
+    });
+    try {
+      const first = await start();
+      for (let count = 0; count < 30; count += 1) first.type('b1', `Підміна ${count}`);
+      expect(JSON.stringify(first.renders())).not.toContain('Підміна 29');
+      fireEvent.click(undoButton());
+      expect(undoButton()).toHaveProperty('disabled', true);
+    } finally {
+      Reflect.deleteProperty(navigator, 'userActivation');
+    }
+  });
+
+  it('knows where a new address leads', () => {
+    const own = state();
+    const [first, , , away] = site.links;
+    const to = (page: (typeof site.links)[number], href: string) =>
+      linkTarget({ ...own, links: { [page.id]: href } }, site.pages, page);
+    expect(linkTarget(own, site.pages, site.links[2]!)).toEqual({ to: null, broken: true });
+    expect(to(away!, 'order/done')).toEqual({ to: THANKS, broken: false });
+    expect(to(first!, 'order/none.html')).toEqual({ to: null, broken: true });
+    expect(to(first!, 'tel:+380')).toEqual({ to: null, broken: false });
+    expect(to(first!, '{offer}')).toEqual({ to: null, broken: false });
+  });
+
+  it('shows what changes by whole words', () => {
+    expect(excerpt('Засіб Вигадин удома', 'Засіб Казкин удома')).toEqual({
+      lead: 'Засіб ',
+      was: 'Вигадин',
+      now: 'Казкин',
+      tail: ' удома'
+    });
+  });
+});
+
+describe('without a bought space', () => {
+  beforeEach(() => primeCellsVisible(false));
+
+  it('offers no AI step and names no price, and keeps editing and export', () => {
+    open(emptyLandingState());
+    const named = (key: 'landingEditorAnalyze' | 'landingEditorTranslate') =>
+      screen.queryByRole('button', { name: new RegExp(word(key), 'u') });
+    expect(named('landingEditorAnalyze')).toBeNull();
+    expect(named('landingEditorTranslate')).toBeNull();
+    expect(screen.queryByText(new RegExp(word('landingEditorFindDrawnWords'), 'u'))).toBeNull();
+    expect(undoButton()).toBeTruthy();
+    expect(screen.getByRole('button', { name: word('landingEditorExport') })).toBeTruthy();
+  });
+
+  it('keeps a translation already made, with nothing new to buy', () => {
+    open();
+    expect(
+      screen.queryByRole('button', { name: new RegExp(word('landingEditorTranslate'), 'u') })
+    ).toBeNull();
+    expect(screen.getByLabelText(word('landingEditorNewPrice'))).toBeTruthy();
+  });
+});

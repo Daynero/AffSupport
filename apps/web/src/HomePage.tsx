@@ -93,8 +93,8 @@ import { useI18n, type TranslationKey } from './i18n';
 import { analytics } from './analytics/service';
 import { agentKnown } from './api/pairing-token';
 import { teamApi, type TeamContextSnapshot } from './api/team';
-import type { SpaceAccess } from '@video-compressor/shared';
-import { formatTariffShortDay } from './team/tariffs/format';
+import type { SpaceAccess, SpaceAccessTeam } from '@video-compressor/shared';
+import { formatTariffDay, formatTariffShortDay } from './team/tariffs/format';
 import { Alert, Badge, Button, Card, Skeleton } from './components/ui/index';
 import { ReconnectAction } from './components/ReconnectAction';
 import { ICON_SIZE, ICON_STROKE } from './components/icons';
@@ -108,6 +108,7 @@ import { usePageEntrance } from './lib/navigation';
 import {
   catalogueByGroup,
   catalogueTools,
+  isOffered,
   type AgentWebTool,
   type WebTool,
   type WebToolGroup
@@ -310,6 +311,16 @@ function Tile({
   );
 }
 
+/** The bee among its boxes: every tile of a space stands in the same scene. */
+const SPACE_SCENE = (
+  <>
+    <span className="home-tile-boxes-frame">
+      <img className="home-tile-boxes" src="/workspace-banner.png" alt="" />
+    </span>
+    <img className="home-tile-bee" src="/workspace-bee.png" alt="" />
+  </>
+);
+
 export default function HomePage({ navigate }: { navigate: (path: string) => void }) {
   const { t, language } = useI18n();
   const { connection, connectedOnce, reconnect, toolAvailable, toolAvailability } = useAgent();
@@ -329,7 +340,7 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
       .querySelector('meta[name="description"]')
       ?.setAttribute('content', 'A collection of local Soty tools for working with your files.');
     analytics.track('home_viewed', {});
-    for (const tool of catalogueTools) {
+    for (const tool of catalogueTools.filter(isOffered)) {
       analytics.track('tool_impression', { tool_identifier: tool.analyticsId });
     }
   }, []);
@@ -412,7 +423,9 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
       active = false;
     };
   }, [teams.length, teamsLoading]);
-  const pausedSpaces = (access?.teams ?? []).filter(team => team.accessState === 'blocked');
+  const pausedSpaces = (access?.teams ?? []).filter(
+    team => team.accessState === 'blocked' && !teams.some(known => known.id === team.teamId)
+  );
   const spacesOpen: boolean | null =
     teams.length > 0
       ? true
@@ -503,6 +516,16 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
       </Badge>
     );
   };
+  /* The paused screen's own words, cut to a tile: what happened, and who can undo it. */
+  const pausedReason = (team: SpaceAccessTeam) => {
+    if (team.role !== 'owner' && !team.tariff.isOwner) {
+      return team.ownerName
+        ? t('tariffBlockedMemberBody', { owner: team.ownerName })
+        : t('tariffBlockedMemberBodyNoOwner');
+    }
+    const date = formatTariffDay(team.tariff.endsOn, language, team.tariff.tariffToday);
+    return date ? t('homePausedOwner', { date }) : t('homePausedOwnerNoDate');
+  };
   const createSpaceHref = teamResolverRoute({ create: true });
 
   /*
@@ -546,7 +569,7 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
 
       {teamsLoading && teams.length === 0 ? (
         <Skeleton shape="block" label={t('teamWorkspace')} className="home-spaces-loading" />
-      ) : spaces.length > 0 ? (
+      ) : spaces.length + pausedSpaces.length > 0 ? (
         <ul className="home-grid">
           {spaces.map(space => {
             const readiness = spaceReadiness(space);
@@ -560,14 +583,7 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
                 href={href}
                 onFollow={() => navigate(href)}
                 icon={<LayoutDashboard />}
-                artwork={
-                  <>
-                    <span className="home-tile-boxes-frame">
-                      <img className="home-tile-boxes" src="/workspace-banner.png" alt="" />
-                    </span>
-                    <img className="home-tile-bee" src="/workspace-bee.png" alt="" />
-                  </>
-                }
+                artwork={SPACE_SCENE}
                 title={space.name}
                 badge={tariffBadge(space.id)}
                 caption={t(roleKey(space.role))}
@@ -589,23 +605,35 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
               />
             );
           })}
-        </ul>
-      ) : pausedSpaces[0] ? (
-        <ul className="home-grid">
-          {/* A paused space is still this person's (034, US6.2): its tile leads to the screen
-              that says so, at the space's own address. */}
-          <Tile
-            href={buildTeamRoute({ spaceId: pausedSpaces[0].teamId })}
-            onFollow={() => navigate(buildTeamRoute({ spaceId: pausedSpaces[0]!.teamId }))}
-            icon={<LayoutDashboard />}
-            title={pausedSpaces[0].name}
-            caption={t(roleKey(pausedSpaces[0].role as TeamContextSnapshot['role']))}
-            badge={
-              <Badge color="neutral" variant="soft" size="xs">
-                {t('tariffStatePaused')}
-              </Badge>
-            }
-          />
+          {/* A paused space is still this person's (034, US6.2): its tile says why it stands and
+              leads to the screen, at the space's own address, where it can be brought back.
+              Every one of them is here: the list of spaces leaves the paused ones out. */}
+          {pausedSpaces.map(team => {
+            const href = buildTeamRoute({ spaceId: team.teamId });
+            return (
+              <Tile
+                key={team.teamId}
+                href={href}
+                onFollow={() => navigate(href)}
+                icon={<LayoutDashboard />}
+                /* Side by side the tiles are half as wide, and the bee stood on the reason. */
+                artwork={spaces.length + pausedSpaces.length === 1 ? SPACE_SCENE : undefined}
+                title={team.name}
+                badge={
+                  <Badge color="neutral" variant="soft" size="xs">
+                    {t('tariffStatePaused')}
+                  </Badge>
+                }
+                caption={pausedReason(team)}
+                trailing={
+                  <>
+                    {t('homePausedHow')}
+                    <ArrowRight size={ICON_SIZE - 4} strokeWidth={ICON_STROKE} />
+                  </>
+                }
+              />
+            );
+          })}
         </ul>
       ) : (
         <ul className="home-grid">
@@ -617,14 +645,7 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
             icon={
               spacesOpen ? <Plus size={ICON_SIZE} strokeWidth={ICON_STROKE} /> : <LayoutDashboard />
             }
-            artwork={
-              <>
-                <span className="home-tile-boxes-frame">
-                  <img className="home-tile-boxes" src="/workspace-banner.png" alt="" />
-                </span>
-                <img className="home-tile-bee" src="/workspace-bee.png" alt="" />
-              </>
-            }
+            artwork={SPACE_SCENE}
             title={t(
               spacesOpen
                 ? 'teamSpaceEmptyAction'
@@ -772,7 +793,7 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
                   <h3 className="home-section-title">{t(GROUP_LABEL[group])}</h3>
                 </div>
                 <ul className="home-stack">
-                  {tools.map(tool => {
+                  {tools.filter(isOffered).map(tool => {
                     const openable = tool.status !== 'coming-soon';
                     // Asked only of agent tools: a browser tool has no contract to
                     // be compatible with, and `toolAvailability` takes a `SotyToolId`.

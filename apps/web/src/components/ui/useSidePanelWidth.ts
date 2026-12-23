@@ -101,7 +101,7 @@ function useWidth({
   };
 }
 
-const NO_PANEL: SidePanelSize = {
+export const NO_PANEL: SidePanelSize = {
   width: SIDE_PANEL_WIDTH.initial,
   min: SIDE_PANEL_WIDTH.min,
   max: SIDE_PANEL_WIDTH.max,

@@ -398,6 +398,11 @@
   filter: drop-shadow(0 0 var(--space-2) color-mix(in srgb, currentColor 7%, transparent));
 }
 
+.home-section--landing .home-stack > li:nth-child(3) .home-tile-icon svg {
+  color: var(--home-editor);
+  filter: drop-shadow(0 0 var(--space-2) color-mix(in srgb, currentColor 7%, transparent));
+}
+
 .home-section--other .home-tile-icon svg {
   color: var(--home-two-factor);
   filter: drop-shadow(0 0 var(--space-2) color-mix(in srgb, currentColor 7%, transparent));
@@ -450,6 +455,13 @@
 
 .home-tile-note {
   font-weight: var(--weight-label);
+}
+
+@media (width > 768px) {
+  /* The words stop where the bee begins: a paused space's reason is a sentence, not a role. */
+  .home-section--spaces .home-tile.has-artwork .home-tile-caption {
+    max-width: calc(100% - var(--space-6) * 12);
+  }
 }
 
 /* 077: the note is a lock — Soty on a computer runs this tool. The tile still opens. */
@@ -519,17 +531,11 @@
   }
 }
 
-/* From there to a laptop the scene keeps to the tile's end, so the words have
-   the whole of the left; the bee is a size smaller there, or its antennae reach
-   "All spaces" above the tile. */
+/* From there to a laptop the bee is a size smaller, or its antennae reach "All spaces"
+   above the tile. It keeps clear of the tile's end: that is where the action stands. */
 @media (width > 768px) and (width <= 1024px) {
   .home-tile-bee {
-    right: var(--space-3);
     height: 128%;
-  }
-
-  .home-tile-boxes {
-    right: calc(var(--space-6) * 2);
   }
 }
 
@@ -543,6 +549,13 @@
   .home-tile {
     gap: var(--space-3);
     padding: var(--space-3);
+  }
+
+  /* Why a space is paused, and that its files are kept, is said whole: two lines of a
+     phone's column ended at "Everything…". */
+  .home-section--spaces .home-tile-caption {
+    -webkit-line-clamp: none;
+    line-clamp: none;
   }
 
   /* On a phone the laptop's 85 px plate took a quarter of the row and pushed

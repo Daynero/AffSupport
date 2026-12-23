@@ -44,6 +44,7 @@ export type CapabilityTool =
   | 'landing-optimizer'
   | 'landing-preview'
   | 'two-factor'
+  | 'landing-editor'
   | 'team'
   | 'link'
   | 'update'
@@ -63,6 +64,7 @@ export interface CapabilitySignal {
   /** Closed discriminator for a capability sharing generic 031 operation events. */
   flowStep?:
     | `workspace_${'task_copy' | 'task_detach' | 'task_cleanup' | 'bulk_trash' | 'restore'}`
+    | `landing_editor_${'open' | 'analyze' | 'forms' | 'translate' | 'pictures' | 'media' | 'export'}`
     | `studio_${'analysis' | 'plan' | 'find' | 'restore' | 'space' | 'local' | 'draft' | 'edit'}`
     | 'theme'
     | 'catalog_image_prompt'
@@ -1636,6 +1638,183 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     producerStatus: 'emitted',
     source: 'events',
     note: 'Opens and feature_enabled only; there is no operation to terminate, so the capability is at best partial.'
+  },
+
+  {
+    id: 'landing_editor.open',
+    tool: 'landing-editor',
+    toolColumn: 'landing-editor',
+    title: 'Landing editor · open a landing',
+    stages: ['start', 'terminal'],
+    stageEvents: {
+      start: ['operation_started'],
+      terminal: ['operation_completed', 'operation_failed', 'operation_cancelled']
+    },
+    start: [{ event: 'operation_started', correlate: 'flow_id', flowStep: 'landing_editor_open' }],
+    terminal: [
+      { event: 'operation_completed', correlate: 'flow_id', flowStep: 'landing_editor_open' },
+      { event: 'operation_failed', correlate: 'flow_id', flowStep: 'landing_editor_open' },
+      { event: 'operation_cancelled', correlate: 'flow_id', flowStep: 'landing_editor_open' }
+    ],
+    readiness: { event: 'tool_ready', correlate: 'none' },
+    error: { event: 'error_occurred', correlate: 'flow_id' },
+    platforms: BOTH,
+    unobservable: ['what the landing looks like'],
+    producerStatus: 'emitted',
+    source: 'events',
+    note: 'No text of the landing, name of a file or path is ever sent. Closing the system picker is a cancellation.'
+  },
+  {
+    id: 'landing_editor.analyze',
+    tool: 'landing-editor',
+    toolColumn: 'landing-editor',
+    title: 'Landing editor · find names and prices',
+    stages: ['start', 'terminal'],
+    stageEvents: {
+      start: ['operation_started'],
+      terminal: ['operation_completed', 'operation_failed', 'operation_cancelled']
+    },
+    start: [
+      { event: 'operation_started', correlate: 'flow_id', flowStep: 'landing_editor_analyze' }
+    ],
+    terminal: [
+      { event: 'operation_completed', correlate: 'flow_id', flowStep: 'landing_editor_analyze' },
+      { event: 'operation_failed', correlate: 'flow_id', flowStep: 'landing_editor_analyze' },
+      { event: 'operation_cancelled', correlate: 'flow_id', flowStep: 'landing_editor_analyze' }
+    ],
+    readiness: { event: 'tool_ready', correlate: 'none' },
+    error: { event: 'error_occurred', correlate: 'flow_id' },
+    platforms: BOTH,
+    unobservable: ['whether the right names were found'],
+    producerStatus: 'emitted',
+    source: 'events',
+    note: 'No text of the landing, name of a file or path is ever sent. The paid step itself is in the credits ledger (landing_analyze).'
+  },
+  {
+    id: 'landing_editor.forms',
+    tool: 'landing-editor',
+    toolColumn: 'landing-editor',
+    title: 'Landing editor · replace a name with its case forms',
+    stages: ['start', 'terminal'],
+    stageEvents: {
+      start: ['operation_started'],
+      terminal: ['operation_completed', 'operation_failed', 'operation_cancelled']
+    },
+    start: [{ event: 'operation_started', correlate: 'flow_id', flowStep: 'landing_editor_forms' }],
+    terminal: [
+      { event: 'operation_completed', correlate: 'flow_id', flowStep: 'landing_editor_forms' },
+      { event: 'operation_failed', correlate: 'flow_id', flowStep: 'landing_editor_forms' },
+      { event: 'operation_cancelled', correlate: 'flow_id', flowStep: 'landing_editor_forms' }
+    ],
+    readiness: { event: 'tool_ready', correlate: 'none' },
+    error: { event: 'error_occurred', correlate: 'flow_id' },
+    platforms: BOTH,
+    unobservable: ['whether the forms read well'],
+    producerStatus: 'emitted',
+    source: 'events',
+    note: 'No text of the landing, name of a file or path is ever sent.'
+  },
+  {
+    id: 'landing_editor.pictures',
+    tool: 'landing-editor',
+    toolColumn: 'landing-editor',
+    title: 'Landing editor · find words drawn on pictures',
+    stages: ['start', 'terminal'],
+    stageEvents: {
+      start: ['operation_started'],
+      terminal: ['operation_completed', 'operation_failed', 'operation_cancelled']
+    },
+    start: [
+      { event: 'operation_started', correlate: 'flow_id', flowStep: 'landing_editor_pictures' }
+    ],
+    terminal: [
+      { event: 'operation_completed', correlate: 'flow_id', flowStep: 'landing_editor_pictures' },
+      { event: 'operation_failed', correlate: 'flow_id', flowStep: 'landing_editor_pictures' },
+      { event: 'operation_cancelled', correlate: 'flow_id', flowStep: 'landing_editor_pictures' }
+    ],
+    readiness: { event: 'tool_ready', correlate: 'none' },
+    error: { event: 'error_occurred', correlate: 'flow_id' },
+    platforms: BOTH,
+    unobservable: ['whether every such picture was found'],
+    producerStatus: 'emitted',
+    source: 'events',
+    note: 'No text of the landing, name of a file or path is ever sent.'
+  },
+  {
+    id: 'landing_editor.translate',
+    tool: 'landing-editor',
+    toolColumn: 'landing-editor',
+    title: 'Landing editor · translate into one language',
+    stages: ['start', 'terminal'],
+    stageEvents: {
+      start: ['operation_started'],
+      terminal: ['operation_completed', 'operation_failed', 'operation_cancelled']
+    },
+    start: [
+      { event: 'operation_started', correlate: 'flow_id', flowStep: 'landing_editor_translate' }
+    ],
+    terminal: [
+      { event: 'operation_completed', correlate: 'flow_id', flowStep: 'landing_editor_translate' },
+      { event: 'operation_failed', correlate: 'flow_id', flowStep: 'landing_editor_translate' },
+      { event: 'operation_cancelled', correlate: 'flow_id', flowStep: 'landing_editor_translate' }
+    ],
+    readiness: { event: 'tool_ready', correlate: 'none' },
+    error: { event: 'error_occurred', correlate: 'flow_id' },
+    platforms: BOTH,
+    unobservable: ['quality of the translation'],
+    producerStatus: 'emitted',
+    source: 'events',
+    note: 'No text of the landing, name of a file or path is ever sent. One attempt is one press, however many parts it had; a failed part leaves the others in place.'
+  },
+  {
+    id: 'landing_editor.media',
+    tool: 'landing-editor',
+    toolColumn: 'landing-editor',
+    title: 'Landing editor · replace a picture or a video',
+    stages: ['start', 'terminal'],
+    stageEvents: {
+      start: ['operation_started'],
+      terminal: ['operation_completed', 'operation_failed', 'operation_cancelled']
+    },
+    start: [{ event: 'operation_started', correlate: 'flow_id', flowStep: 'landing_editor_media' }],
+    terminal: [
+      { event: 'operation_completed', correlate: 'flow_id', flowStep: 'landing_editor_media' },
+      { event: 'operation_failed', correlate: 'flow_id', flowStep: 'landing_editor_media' },
+      { event: 'operation_cancelled', correlate: 'flow_id', flowStep: 'landing_editor_media' }
+    ],
+    readiness: { event: 'tool_ready', correlate: 'none' },
+    error: { event: 'error_occurred', correlate: 'flow_id' },
+    platforms: BOTH,
+    unobservable: ['how the new file looks on the page'],
+    producerStatus: 'emitted',
+    source: 'events',
+    note: 'No text of the landing, name of a file or path is ever sent.'
+  },
+  {
+    id: 'landing_editor.export',
+    tool: 'landing-editor',
+    toolColumn: 'landing-editor',
+    title: 'Landing editor · export the landing',
+    stages: ['start', 'terminal'],
+    stageEvents: {
+      start: ['operation_started'],
+      terminal: ['operation_completed', 'operation_failed', 'operation_cancelled']
+    },
+    start: [
+      { event: 'operation_started', correlate: 'flow_id', flowStep: 'landing_editor_export' }
+    ],
+    terminal: [
+      { event: 'operation_completed', correlate: 'flow_id', flowStep: 'landing_editor_export' },
+      { event: 'operation_failed', correlate: 'flow_id', flowStep: 'landing_editor_export' },
+      { event: 'operation_cancelled', correlate: 'flow_id', flowStep: 'landing_editor_export' }
+    ],
+    readiness: { event: 'tool_ready', correlate: 'none' },
+    error: { event: 'error_occurred', correlate: 'flow_id' },
+    platforms: BOTH,
+    unobservable: ['the exported archive itself'],
+    producerStatus: 'emitted',
+    source: 'events',
+    note: 'No text of the landing, name of a file or path is ever sent. item_count is the number of languages written.'
   },
 
   /* --------------------------------------------------------------------- *

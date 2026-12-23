@@ -16,9 +16,9 @@ const BLINK_MS = 2_000;
 const AGAIN_MS = 12_000;
 
 const LOOK: Record<AgentMarkState, { Icon: typeof PlugZap; label: TranslationKey }> = {
-  on: { Icon: PlugZap, label: 'agentMarkOn' },
-  again: { Icon: RefreshCw, label: 'agentMarkAgain' },
-  off: { Icon: Unplug, label: 'agentMarkOff' }
+  on: { Icon: PlugZap, label: 'agentConnected' },
+  again: { Icon: RefreshCw, label: 'agentReconnecting' },
+  off: { Icon: Unplug, label: 'agentNotRunning' }
 };
 
 /**
