@@ -326,18 +326,55 @@ describe('catalog content window', () => {
     expect(screen.getByRole('dialog', { name: 'Content of 3 catalogs' })).toBeTruthy();
   });
 
-  it('finds and replaces as a substring, case as typed', async () => {
-    const { client } = setup([row(1)]);
-    fireEvent.click(screen.getByRole('radio', { name: 'Find → replace' }));
-    type('Find', 'utm=a');
-    type('Replace with', 'utm=b');
-    await settle(CONTENT_PREVIEW_DELAY_MS + 10);
-    expect(vi.mocked(client.preview).mock.calls[0]![0].action).toEqual({
-      kind: 'link',
-      mode: 'find',
-      find: 'utm=a',
-      replace: 'utm=b'
+  it('finds everywhere, says where, and leaves out a place switched off', async () => {
+    const { client } = setup([row(1)], {
+      preview: vi.fn(async () =>
+        previewOf([entry(1)], {
+          found: { link: 4, title: 2, description: 0, price: 0 },
+          examples: [
+            { catalogId: id(1), row: 0, field: 'title', before: 'Polo a', after: 'Polo b' }
+          ]
+        })
+      )
     });
+    fireEvent.click(screen.getByRole('tab', { name: 'Find → replace' }));
+    type('Find', 'a');
+    type('Replace with', 'b');
+    await settle(CONTENT_PREVIEW_DELAY_MS + 10);
+    const action = { kind: 'find', find: 'a', replace: 'b' };
+    expect(vi.mocked(client.preview).mock.calls[0]![0].action).toEqual({
+      ...action,
+      in: ['link', 'title', 'description', 'price']
+    });
+    await screen.findByText(/Will change/);
+    const places = within(screen.getByRole('list', { name: 'Where' })).getAllByRole('listitem');
+    expect(places.map(place => place.textContent)).toEqual([
+      'Link4',
+      'Title2',
+      'Description0',
+      'Price0'
+    ]);
+    fireEvent.click(within(places[0]!).getByRole('checkbox'));
+    await settle(CONTENT_PREVIEW_DELAY_MS + 10);
+    expect(vi.mocked(client.preview).mock.calls.at(-1)![0].action).toEqual({
+      ...action,
+      in: ['title', 'description', 'price']
+    });
+    expect(screen.getByRole('button', { name: 'Replace' })).toBeTruthy();
+  });
+
+  it('says so when it is found nowhere', async () => {
+    setup([row(1)], {
+      preview: vi.fn(async () =>
+        previewOf([entry(1, { state: 'nothing', changedRows: 0 })], {
+          found: { link: 0, title: 0, description: 0, price: 0 }
+        })
+      )
+    });
+    fireEvent.click(screen.getByRole('tab', { name: 'Find → replace' }));
+    type('Find', 'zzz');
+    await settle(CONTENT_PREVIEW_DELAY_MS + 10);
+    expect(await screen.findByText('No match')).toBeTruthy();
   });
 
   it('has a tab of the video only where the space can swap it', async () => {
@@ -364,6 +401,126 @@ describe('catalog content window', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Video' }));
     expect(await screen.findByRole('button', { name: 'Swap video' })).toBeTruthy();
     expect(within(screen.getByRole('dialog')).getByText('video 1.mp4')).toBeTruthy();
+  });
+});
+
+describe('the price and text tabs (wave 5b)', () => {
+  it('has the tabs in order: link, price, text, find', () => {
+    setup([row(1)]);
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([
+      'Link',
+      'Price',
+      'Text',
+      'Find → replace'
+    ]);
+  });
+
+  it('previews a price range after the typing stops, and says the refresh turns off', async () => {
+    const { client } = setup([row(1)], {
+      preview: vi.fn(async () =>
+        previewOf([entry(1, { disablesRefreshTexts: true })], {
+          examples: [
+            { catalogId: id(1), row: 0, field: 'price', before: '10,00 USD', after: '25,00 USD' }
+          ]
+        })
+      )
+    });
+    fireEvent.click(screen.getByRole('tab', { name: 'Price' }));
+    type('Price from, $', '20');
+    type('Price to, $', '30');
+    await settle(CONTENT_PREVIEW_DELAY_MS + 10);
+    expect(vi.mocked(client.preview).mock.calls[0]![0].action).toEqual({
+      kind: 'price',
+      price: { from: 20, to: 30 },
+      discount: 'keep'
+    });
+    expect(await screen.findByText(/Will change: 1 catalog · 4 rows/)).toBeTruthy();
+    expect(screen.getByText('25,00 USD')).toBeTruthy();
+    expect(screen.getByText('Names, texts and prices: turns off')).toBeTruthy();
+  });
+
+  it('asks nothing for a range that is the wrong way round', async () => {
+    const { client } = setup([row(1)]);
+    fireEvent.click(screen.getByRole('tab', { name: 'Price' }));
+    type('Price from, $', '30');
+    type('Price to, $', '20');
+    await settle(CONTENT_PREVIEW_DELAY_MS + 10);
+    expect(client.preview).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Price to, $').getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText('Less than «from»')).toBeTruthy();
+  });
+
+  it('keeps a price as typed: «12,5» is a word under the field, never 125', async () => {
+    const { client } = setup([row(1)]);
+    fireEvent.click(screen.getByRole('tab', { name: 'Price' }));
+    type('Price to, $', '200');
+    for (const typed of ['12,5', '12.99']) {
+      type('Price from, $', typed);
+      await settle(CONTENT_PREVIEW_DELAY_MS + 10);
+      expect((screen.getByLabelText('Price from, $') as HTMLInputElement).value).toBe(typed);
+      expect(screen.getByText('Whole number only')).toBeTruthy();
+    }
+    expect(client.preview).not.toHaveBeenCalled();
+    type('Price from, $', '$10');
+    await settle(CONTENT_PREVIEW_DELAY_MS + 10);
+    expect(screen.queryByText('Whole number only')).toBeNull();
+    expect(vi.mocked(client.preview).mock.calls[0]![0].action).toMatchObject({
+      price: { from: 10, to: 200 }
+    });
+  });
+
+  it('takes a discount range and applies the price with the primary', async () => {
+    const { client, onClose } = setup([row(1), row(2)]);
+    fireEvent.click(screen.getByRole('tab', { name: 'Price' }));
+    type('Price from, $', '10');
+    type('Price to, $', '10');
+    fireEvent.click(screen.getByRole('radio', { name: 'From – to %' }));
+    type('Discount from, %', '10');
+    type('Discount to, %', '20');
+    await settle(CONTENT_PREVIEW_DELAY_MS + 10);
+    fireEvent.click(await screen.findByRole('button', { name: 'Change in 2 catalogs' }));
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(vi.mocked(client.apply).mock.calls[0]![0].action).toEqual({
+      kind: 'price',
+      price: { from: 10, to: 10 },
+      discount: { from: 10, to: 20 }
+    });
+  });
+
+  it('previews a prefix and a suffix of the text', async () => {
+    const { client } = setup([row(1)]);
+    fireEvent.click(screen.getByRole('tab', { name: 'Text' }));
+    type('Text', 'New ');
+    await settle(CONTENT_PREVIEW_DELAY_MS + 10);
+    expect(vi.mocked(client.preview).mock.calls[0]![0].action).toEqual({
+      kind: 'text',
+      field: 'title',
+      op: 'prefix',
+      text: 'New '
+    });
+    fireEvent.click(screen.getByRole('radio', { name: 'Description' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'At the end' }));
+    type('Text', '!');
+    await settle(CONTENT_PREVIEW_DELAY_MS + 10);
+    expect(vi.mocked(client.preview).mock.calls.at(-1)![0].action).toEqual({
+      kind: 'text',
+      field: 'description',
+      op: 'suffix',
+      text: '!'
+    });
+  });
+
+  it('names a price change in the result line', async () => {
+    const { store } = setup([row(1)], {
+      apply: vi.fn(async request => receipt(request, { kind: 'price' }))
+    });
+    fireEvent.click(screen.getByRole('tab', { name: 'Price' }));
+    type('Price from, $', '10');
+    type('Price to, $', '20');
+    await settle(CONTENT_PREVIEW_DELAY_MS + 10);
+    fireEvent.click(await screen.findByRole('button', { name: 'Change' }));
+    await vi.waitFor(() => expect(store.getSnapshot().batch?.stage).toBe('done'));
+    expect(store.noteOf(store.getSnapshot().batch!.items[0]!.changeId)).toBe('$10–20');
   });
 });
 

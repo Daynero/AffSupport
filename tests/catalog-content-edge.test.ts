@@ -276,6 +276,7 @@ function planOf(extra: Record<string, unknown> = {}) {
     attempts: value.attempts,
     leaseOwner: value.leaseOwner,
     outputKind: 'link' as const,
+    changedFields: null,
     feedId: FEED,
     productCount: 4,
     record: record(NEW),
@@ -434,21 +435,197 @@ describe('the routes', () => {
     expect(rpc.calls[0]![1]).toMatchObject({ p_fields: 'link', p_actor: ACTOR });
   });
 
-  it('preview: price and text are not there yet', async () => {
-    const rpc = service({ service_catalog_content_context: contextOf([okEntry()]) });
-    await expect(
+  it('preview: a text change counts rows and names the refresh it turns off', async () => {
+    const rpc = service({
+      service_catalog_content_context: contextOf([
+        okEntry({
+          record: {
+            ...record(OLD),
+            rowsUsable: true,
+            flat: { title: 'Polo', description: 'Knit', price: 12 },
+            rows: [
+              { title: 'Polo', description: 'Knit' },
+              { title: 'Tee', description: 'Soft' },
+              { title: 'Tee', description: 'Knit' },
+              { title: 'Cap', description: '' }
+            ]
+          }
+        })
+      ])
+    });
+    const preview = await handleCatalogContent(
+      'preview',
+      {
+        ...scope,
+        catalogIds: [CATALOG],
+        action: { kind: 'text', field: 'title', op: 'prefix', text: 'New ' },
+        seed: BATCH
+      },
+      ACTOR,
+      { service: rpc as never, feeds: null }
+    );
+    expect(preview).toMatchObject({
+      totals: { catalogs: 1, rows: 4 },
+      catalogs: [
+        { catalogId: CATALOG, state: 'ready', changedRows: 4, disablesRefreshTexts: true }
+      ],
+      examples: expect.arrayContaining([
+        expect.objectContaining({ field: 'title', before: 'Polo', after: 'New Polo' })
+      ])
+    });
+    expect(rpc.calls[0]![1]).toMatchObject({ p_fields: 'text' });
+  });
+
+  it('preview: «find» adds up where it stands; apply writes every column it may touch', async () => {
+    const found = {
+      ...record(OLD),
+      rowsUsable: true,
+      flat: { title: 'Polo', description: 'Knit', price: 12 },
+      rows: ['Polo', 'Tee', 'Tee', 'Cap'].map(title => ({
+        title,
+        description: 'Knit',
+        price: 12,
+        salePrice: null,
+        saleWindow: null
+      }))
+    };
+    const other = '66666666-6666-4666-8666-666666666666';
+    const action = {
+      kind: 'find',
+      find: 'Polo',
+      replace: 'Shirt',
+      in: ['link', 'title', 'description', 'price']
+    };
+    const read = service({
+      service_catalog_content_context: contextOf([
+        okEntry({ record: found }),
+        // No link of its own: searched in what it has, not skipped.
+        okEntry({ catalogId: other, record: { ...found, sourceLink: null } })
+      ])
+    });
+    const preview = await handleCatalogContent(
+      'preview',
+      { ...scope, catalogIds: [CATALOG, other], action, seed: BATCH },
+      ACTOR,
+      { service: read as never, feeds: null }
+    );
+    expect(read.calls[0]![1]).toMatchObject({ p_fields: 'find' });
+    expect(preview).toMatchObject({
+      totals: { catalogs: 2, rows: 2 },
+      found: { link: 0, title: 2, description: 0, price: 0 }
+    });
+
+    const { store, rowsNow } = bucket();
+    // Typed by hand into the feed (081): no record knows it.
+    const typed = rowsNow().map(line => [...line]);
+    typed[5]![column('description')] = 'By hand';
+    await store.putFeed(
+      catalogFeedKey(FEED),
+      catalogFeedCsv(typed.map(line => line.map(v => ({ t: 'string' as const, v })))),
+      'round-1',
+      signal
+    );
+    const link = rowsNow()[2]![column('link')];
+    const write = (changedFields: string[] | undefined) =>
       handleCatalogContent(
-        'preview',
+        'apply',
         {
           ...scope,
-          catalogIds: [CATALOG],
-          action: { kind: 'text', field: 'title', op: 'prefix', text: 'New ' },
-          seed: BATCH
+          catalogId: CATALOG,
+          changeId: CHANGE,
+          batchId: BATCH,
+          revision: REVISION,
+          action
         },
         ACTOR,
-        { service: rpc as never, feeds: null }
-      )
-    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+        {
+          service: service({
+            service_catalog_content_context: contextOf([okEntry({ record: found })]),
+            service_begin_catalog_content_change: (args: { p_owner: string }) =>
+              plan({
+                leaseOwner: args.p_owner,
+                changeKind: 'find',
+                outputKind: 'find',
+                changedFields,
+                record: {
+                  ...found,
+                  sourceLink: NEW,
+                  rows: found.rows.map((r, i) => (i === 0 ? { ...r, title: 'Shirt' } : r))
+                }
+              }),
+            service_settle_catalog_content_change: receipt('applied', { kind: 'find' })
+          }) as never,
+          feeds: store
+        }
+      );
+    expect(await write(['title'])).toMatchObject({ state: 'applied', kind: 'find' });
+    expect(rowsNow()[2]![column('title')]).toBe('Shirt');
+    expect(rowsNow()[2]![column('link')]).toBe(link);
+    expect(rowsNow()[5]![column('description')]).toBe('By hand');
+    await write(['link']);
+    expect(rowsNow()[2]![column('link')]).not.toBe(link);
+    expect(rowsNow()[5]![column('description')]).toBe('By hand');
+    // A database that does not name the fields yet: every column of the kind, as before.
+    await write(undefined);
+    expect(rowsNow()[5]![column('description')]).toBe('Knit');
+  });
+
+  it('apply: a price change goes to begin as row patches and the feed gets the price cells', async () => {
+    const { store, rowsNow } = bucket();
+    const rows = [0, 1, 2, 3].map(() => ({ price: 12, salePrice: null, saleWindow: null }));
+    const priced = {
+      ...record(OLD),
+      rowsUsable: true,
+      flat: { title: 'Polo', description: 'Knit', price: 12 },
+      rows
+    };
+    let patch: { rows: [number, Record<string, unknown>][]; flat: unknown } | null = null;
+    const rpc = service({
+      service_catalog_content_context: contextOf([okEntry({ record: priced })]),
+      service_begin_catalog_content_change: (args: {
+        p_owner: string;
+        p_request: { patch: typeof patch };
+      }) => {
+        patch = args.p_request.patch;
+        return plan({
+          leaseOwner: args.p_owner,
+          changeKind: 'price',
+          outputKind: 'price',
+          record: {
+            ...priced,
+            flat: { ...priced.flat, price: 20 },
+            rows: rows.map(() => ({
+              price: 20,
+              salePrice: 15,
+              saleWindow: '2027-01-01T00:00+00:00/2027-02-01T23:59+00:00'
+            }))
+          }
+        });
+      },
+      service_settle_catalog_content_change: receipt('applied', { kind: 'price' })
+    });
+    await handleCatalogContent(
+      'apply',
+      {
+        ...scope,
+        catalogId: CATALOG,
+        changeId: CHANGE,
+        batchId: BATCH,
+        revision: REVISION,
+        action: { kind: 'price', price: { from: 20, to: 20 }, discount: { from: 25, to: 25 } }
+      },
+      ACTOR,
+      { service: rpc as never, feeds: store }
+    );
+    expect(patch!.rows).toHaveLength(4);
+    expect(patch!.rows[0]![1]).toMatchObject({ price: 20, salePrice: 15 });
+    expect(patch!.flat).toEqual({ price: 20 });
+    const feed = rowsNow();
+    expect(feed[2]![column('price')]).toBe('20,00 USD');
+    expect(feed[2]![column('sale_price')]).toBe('15,00 USD');
+    expect(feed[2]![column('sale_price_effective_date')]).toBe(
+      '2027-01-01T00:00+00:00/2027-02-01T23:59+00:00'
+    );
   });
 
   it('undo: the change named, then the same path', async () => {
@@ -625,8 +802,7 @@ describe('second review', () => {
         okEntry({ record: { ...record(OLD), sourceLink: null } })
       ])
     });
-    // Not «no_link»: the record is read as for any kind (source_link is NOT NULL in the table;
-    // a record without it is a broken answer, which 5b's price/text may revisit).
+    // Not «no_link»: its prices and texts are there to change.
     await expect(
       handleCatalogContent(
         'preview',
@@ -639,7 +815,7 @@ describe('second review', () => {
         ACTOR,
         { service: rpc as never, feeds: null }
       )
-    ).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+    ).resolves.toMatchObject({ catalogs: [{ catalogId: CATALOG, state: 'ready' }] });
   });
 
   it('a first attempt that landed between the reads is answered, not refused', async () => {
