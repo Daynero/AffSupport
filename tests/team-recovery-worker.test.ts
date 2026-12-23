@@ -2237,6 +2237,112 @@ describe('background recovery worker', () => {
       expect(f.process.process).not.toHaveBeenCalled();
     }
   );
+  describe('a rotation whose reply was lost, met by the probe that resumes the space', () => {
+    /** The server rotated «r…» already: it knows that handle only as the previous one. */
+    function rotatedServer(f: Awaited<ReturnType<typeof fixture>>, ended = false) {
+      const asked: Array<{ action: string; credential: string; rotationId?: string }> = [];
+      const fresh = 'n'.repeat(43);
+      f.fetcher.mockImplementation(async (_url, init) => {
+        const body = JSON.parse(String(init?.body)) as { action: string; rotationId?: string };
+        const credential = String(
+          (init?.headers as Record<string, string>)['x-team-recovery-credential']
+        );
+        asked.push({
+          action: body.action,
+          credential,
+          ...(body.rotationId ? { rotationId: body.rotationId } : {})
+        });
+        const repeated =
+          !ended &&
+          body.action === 'rotate' &&
+          credential === 'r'.repeat(43) &&
+          body.rotationId === REQUEST;
+        const known = !ended && (credential === fresh || credential === 'k'.repeat(43));
+        if (!repeated && !known)
+          return new Response(JSON.stringify({ ok: false, error: { code: 'AUTH_REQUIRED' } }), {
+            status: 401
+          });
+        const value = repeated
+          ? {
+              refresh: fresh,
+              claim: 'k'.repeat(43),
+              claimExpiresAt: new Date(Date.now() + 300_000).toISOString()
+            }
+          : { allowed: true, job: null, operationCredential: null };
+        return new Response(JSON.stringify({ ok: true, value }));
+      });
+      return asked;
+    }
+    async function parked(f: Awaited<ReturnType<typeof fixture>>) {
+      const journal = await f.journal.load();
+      await f.journal.save({
+        ...journal,
+        checkpoints: journal.checkpoints.map(checkpoint => ({
+          ...checkpoint,
+          stage: 'blocked' as const,
+          reason: 'retry_exhausted' as const
+        }))
+      });
+    }
+
+    it('asks for the same rotation again and works on, with nobody at the page', async () => {
+      const f = await fixture();
+      await parked(f);
+      const asked = rotatedServer(f);
+      await f.worker.load();
+      await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.probeMs + CLAIM_MIN_GAP_MS);
+      await f.worker.idle();
+      expect(asked.slice(0, 2)).toEqual([
+        { action: 'probe', credential: 'r'.repeat(43) },
+        { action: 'rotate', credential: 'r'.repeat(43), rotationId: REQUEST }
+      ]);
+      expect(asked.slice(2).map(call => call.action)).toContain('claim');
+      expect(f.getSecrets()).toMatchObject({ refresh: 'n'.repeat(43), claim: 'k'.repeat(43) });
+      expect(f.getSecrets().rotationId).not.toBe(REQUEST);
+      expect(f.worker.status(TEAM)).toMatchObject({ automaticSetup: 'ready', reason: null });
+      expect(f.record).toHaveBeenCalledWith(
+        'recovery_state',
+        expect.objectContaining({ stage: 'resumed', reason: 'lost_rotation_repeated' })
+      );
+      expect(f.record).not.toHaveBeenCalledWith(
+        'recovery_state',
+        expect.objectContaining({ reason: 'needs_agent_setup' })
+      );
+    });
+
+    it('heals a space an older Soty had already given up on for this', async () => {
+      const f = await fixture();
+      await parked(f);
+      const asked = rotatedServer(f, true);
+      await f.worker.load();
+      await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.probeMs);
+      await f.worker.idle();
+      expect(asked.map(call => call.action)).toEqual(['probe', 'rotate']);
+      expect(f.worker.status(TEAM)).toMatchObject({
+        automaticSetup: 'eligible',
+        reason: 'needs_agent_setup'
+      });
+      rotatedServer(f);
+      await vi.advanceTimersByTimeAsync(REJECTED_REASK_MS + RECOVERY_BUDGET.probeMs);
+      await f.worker.idle();
+      expect(f.worker.status(TEAM)).toMatchObject({ automaticSetup: 'ready', reason: null });
+    });
+
+    it('keeps the refusal of a delegation that really ended, once an hour', async () => {
+      const f = await fixture();
+      await parked(f);
+      const asked = rotatedServer(f, true);
+      await f.worker.load();
+      await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.probeMs + REJECTED_REASK_MS / 2);
+      await f.worker.idle();
+      expect(asked.map(call => call.action)).toEqual(['probe', 'rotate']);
+      expect(f.worker.status(TEAM)).toMatchObject({
+        state: 'blocked',
+        reason: 'needs_agent_setup',
+        automaticSetup: 'eligible'
+      });
+    });
+  });
   it('resumes a space on its own once the server takes the refused credential again', async () => {
     const f = await fixture();
     f.fetcher

@@ -90,5 +90,6 @@ it('gates both recovery protocol capabilities on protected credential support', 
     const unavailable = advertisedCapabilities({ ...platform, recoveryCredentials: false });
     expect(unavailable).not.toContain('team-background-recovery');
     expect(unavailable).not.toContain('team-background-recovery-actor-bound');
+    expect(unavailable).not.toContain('team-background-recovery-many-spaces');
   }
 });

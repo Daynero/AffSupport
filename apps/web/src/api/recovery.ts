@@ -100,6 +100,11 @@ interface RecoveryScope {
   actorId: string;
   isCurrent: () => boolean;
   signal?: AbortSignal;
+  /**
+   * A space nobody is looking at is set up without the change pulse: the pulse makes every open
+   * page read its own space again, and would cut that space's own setup short.
+   */
+  quiet?: boolean;
   onSetupStage?: (event: RecoverySetupObservation) => void;
   /** Only an explicit new-work action may waive a prior local retry cooldown. */
   resumeBlockedWork?: boolean;
@@ -318,7 +323,7 @@ async function setUpRecovery(
       throw new Error('INVALID_RESPONSE');
     stage = 'ready';
     observe('succeeded');
-    notifyRecoveryChanged();
+    if (!scope.quiet) notifyRecoveryChanged();
     return ownership;
   } catch (error) {
     const code =
@@ -335,7 +340,10 @@ async function setUpRecovery(
  * The server first: a record dropped here while its delegation stayed live there left a delegation
  * nobody holds, and the next setup was refused for it.
  */
-export async function resetRefusedBackgroundCredential(teamId: string): Promise<void> {
+export async function resetRefusedBackgroundCredential(
+  teamId: string,
+  quiet = false
+): Promise<void> {
   const signal = new AbortController().signal;
   const bounded = <T>(run: (signal: AbortSignal) => Promise<T>) =>
     withReadDeadline(run, signal, 10_000);
@@ -353,6 +361,6 @@ export async function resetRefusedBackgroundCredential(teamId: string): Promise<
       request(`/api/team/recovery/${encodeURIComponent(teamId)}`, 'DELETE', signal)
     );
   } finally {
-    notifyRecoveryChanged();
+    if (!quiet) notifyRecoveryChanged();
   }
 }

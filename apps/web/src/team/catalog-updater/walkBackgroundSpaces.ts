@@ -1,0 +1,119 @@
+import { ensureAgentEntitlement } from '../../api/entitlement.js';
+import {
+  backgroundRecoveryStatus,
+  ensureBackgroundRecovery,
+  type BackgroundRecoveryStatus,
+  type RecoverySetupObservation
+} from '../../api/recovery.js';
+import { withReadDeadline } from '../readCoordinator.js';
+import { healRefusedBackground, selfHealWait } from './backgroundSelfHeal.js';
+
+/*
+ * Background work in the spaces nobody has open (owner, 2026-12-23: it simply works, always and
+ * for everyone). A permission lives thirty days, ends with a sign-out and with lost rights, and
+ * only a signed-in page may give a new one. The open space does that for itself
+ * (`useRestitchPreparer`); this walks the others, one at a time, and says nothing to anyone.
+ */
+
+/** How many spaces a Soty keeps, by whether it says it keeps many (0905983d7). */
+export const REACH_MANY_SPACES = 50;
+export const REACH_FEW_SPACES = 6;
+/** A space whose setup was refused is left alone this long, then twice as long, up to the most. */
+export const REACH_FIRST_PAUSE_MS = 60_000;
+export const REACH_MAX_PAUSE_MS = 15 * 60_000;
+const STEP_TIMEOUT_MS = 10_000;
+
+/** Answers about one space; anything else may mean that Soty or the server is away. */
+const SPACE_REFUSALS = new Set([
+  'AGENT_UPDATE_REQUIRED',
+  'AUTH_REQUIRED',
+  'EXPIRED',
+  'INVALID_INPUT',
+  'INVALID_RESPONSE',
+  'NOT_FOUND',
+  'PERMISSION_DENIED',
+  'SPACE_BLOCKED',
+  'WRONG_STATE'
+]);
+
+export interface ReachScope {
+  actorId: string;
+  /** Every space of this person where they may process files, the open one too. */
+  spaceIds: readonly string[];
+  /** The open space sets itself up. Read before each space: the person walks on meanwhile. */
+  openSpaceId: () => string | null;
+  isCurrent: () => boolean;
+  signal: AbortSignal;
+  manySpaces: boolean;
+  onSetupStage?: (event: RecoverySetupObservation) => void;
+}
+
+/** A Soty before 1.8.6 keeps a refused credential and says «blocked» instead of asking anew. */
+const refused = (value: BackgroundRecoveryStatus) =>
+  value.automaticSetup === 'blocked' &&
+  value.reason === 'needs_agent_setup' &&
+  value.errorCode !== 'AGENT_UPDATE_REQUIRED';
+
+export type ReachPauses = Map<string, { count: number; until: number }>;
+
+/** One walk over the spaces. Never throws. */
+export async function reachBackgroundSpaces(scope: ReachScope, pauses: ReachPauses): Promise<void> {
+  // A Soty with fewer places than spaces keeps the ones it has; the free ones are for the
+  // spaces the person really opens.
+  const crowded = scope.spaceIds.length > (scope.manySpaces ? REACH_MANY_SPACES : REACH_FEW_SPACES);
+  const live = () => scope.isCurrent() && !scope.signal.aborted;
+  let unanswered = 0;
+  for (const teamId of scope.spaceIds) {
+    if (!live()) return;
+    if (teamId === scope.openSpaceId() || (pauses.get(teamId)?.until ?? 0) > Date.now()) continue;
+    const read = () =>
+      withReadDeadline(
+        signal => backgroundRecoveryStatus(teamId, signal),
+        scope.signal,
+        STEP_TIMEOUT_MS
+      );
+    try {
+      let value = await read();
+      if (!live()) return;
+      if (refused(value) && selfHealWait(teamId) === 0) {
+        // A Soty nobody is signed in to says the same of a permission that works.
+        await withReadDeadline(
+          signal => ensureAgentEntitlement(signal),
+          scope.signal,
+          STEP_TIMEOUT_MS
+        );
+        value = await read();
+        if (!live()) return;
+        if (refused(value)) {
+          await healRefusedBackground(teamId, true);
+          if (!live()) return;
+          value = await read();
+        }
+      }
+      const wanted = ['eligible', 'pending'].includes(value.automaticSetup ?? '');
+      if (!live()) return;
+      if (wanted && (value.enabled || !crowded) && teamId !== scope.openSpaceId())
+        await ensureBackgroundRecovery(teamId, {
+          actorId: scope.actorId,
+          isCurrent: scope.isCurrent,
+          signal: scope.signal,
+          quiet: true,
+          ...(scope.onSetupStage ? { onSetupStage: scope.onSetupStage } : {})
+        });
+      pauses.delete(teamId);
+      unanswered = 0;
+    } catch (error) {
+      if (!live()) return;
+      const count = (pauses.get(teamId)?.count ?? 0) + 1;
+      pauses.set(teamId, {
+        count,
+        until:
+          Date.now() +
+          Math.min(REACH_MAX_PAUSE_MS, REACH_FIRST_PAUSE_MS * 2 ** Math.min(count - 1, 8))
+      });
+      // One space without an answer never hides the ones behind it; two in a row is an outage.
+      if (error instanceof Error && SPACE_REFUSALS.has(error.message)) unanswered = 0;
+      else if (++unanswered >= 2) return;
+    }
+  }
+}

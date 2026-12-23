@@ -69,6 +69,11 @@ const HolidayLayer = lazy(() =>
   import('./holiday/HolidayLayer').catch(() => ({ default: () => null }))
 );
 
+/** Quiet and optional to this screen: a chunk that does not arrive is asked for by the next page. */
+const BackgroundReach = lazy(() =>
+  import('./team/catalog-updater/BackgroundReach').catch(() => ({ default: () => null }))
+);
+
 function HolidayDecorations() {
   const active = useActiveHoliday();
   return active ? (
@@ -88,6 +93,9 @@ export default function ProtectedSoty({ path, route = path }: { path: string; ro
           <UpdateCenter>
             <AgentLockProvider>
               <TeamProvider client={teamApi}>
+                <Suspense fallback={null}>
+                  <BackgroundReach />
+                </Suspense>
                 <ApplicationShell path={path} route={route} />
               </TeamProvider>
             </AgentLockProvider>

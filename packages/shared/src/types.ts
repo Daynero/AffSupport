@@ -917,6 +917,12 @@ export const AGENT_CAPABILITIES = [
    * offers that button on a stalled round only where this is advertised (2026-11-24).
    */
   'team-background-recovery-lost-handle',
+  /**
+   * This computer keeps background work for 50 spaces, not six (0905983d7). An older one that is
+   * full refuses the next space for good, so the page sets up only the space in front of the
+   * person there and leaves the others their places.
+   */
+  'team-background-recovery-many-spaces',
   'catalog-video-foreground-v1',
   /**
    * One connection carries every channel, instead of one connection per tool.

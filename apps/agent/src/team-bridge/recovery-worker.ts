@@ -1644,6 +1644,36 @@ export class TeamRecoveryWorker {
     }
   }
   /**
+   * The probe that resumes a parked or paused space. A refused handle may be one the server has
+   * already replaced by a rotation whose reply never came: the probe knows only the newest one,
+   * while the same rotation asked again gives a new pair, however late (20270212210000). Asked
+   * once before the refusal is believed; without it the space waited, an hour at a time, for
+   * somebody to open its page. A delegation that really ended refuses the rotation too.
+   */
+  async #resumeProbe(
+    r: RecoveryRegistration,
+    secrets: RecoverySecrets,
+    body: { localState?: LocalState }
+  ): Promise<Record<string, unknown>> {
+    try {
+      return await this.#probe(r, secrets.refresh, body);
+    } catch (error) {
+      if (!(error instanceof RecoveryRequestError) || error.message !== 'AUTH_REQUIRED')
+        throw error;
+      if (!(await this.#checkIdentity(r))) return { allowed: false };
+      await this.#rotate(r, secrets, true);
+      this.#rejectedCredentials.delete(r.delegationId);
+      this.options.record?.('recovery_state', {
+        team_id: r.teamId,
+        stage: 'resumed',
+        reason: 'lost_rotation_repeated',
+        delegation_id: r.delegationId
+      });
+      // The server checks the space and the person's rights before it rotates.
+      return { allowed: true };
+    }
+  }
+  /**
    * 072: tells the server why this computer's background work stopped (or that it works again).
    * It used to say nothing: the worker parked itself and asked once an hour, and the round read
    * «Чекає на комп'ютерний агент…» for a day. Never fails the caller, and never spends the probe
@@ -1819,8 +1849,9 @@ export class TeamRecoveryWorker {
     }
     return value.value;
   }
-  async #rotate(r: RecoveryRegistration, secrets: RecoverySecrets) {
+  async #rotate(r: RecoveryRegistration, secrets: RecoverySecrets, handleRefused = false) {
     if (
+      !handleRefused &&
       secrets.claim &&
       secrets.claimExpiresAt &&
       Date.parse(secrets.claimExpiresAt) > this.#now() + 60_000
@@ -2082,7 +2113,7 @@ export class TeamRecoveryWorker {
         }
         this.#retryNotBefore.set(r.delegationId, this.#now() + RECOVERY_BUDGET.probeMs);
         await this.#save();
-        const probe = await this.#probe(r, secrets.refresh, {});
+        const probe = await this.#resumeProbe(r, secrets, {});
         if (!(await this.#checkIdentity(r))) return;
         if (probe.allowed !== true) {
           this.#schedule(r, RECOVERY_BUDGET.probeMs);
@@ -2136,7 +2167,7 @@ export class TeamRecoveryWorker {
         }
         this.#retryNotBefore.set(r.delegationId, this.#now() + RECOVERY_BUDGET.probeMs);
         await this.#save();
-        const probe = await this.#probe(r, secrets.refresh, this.#probeBody(r));
+        const probe = await this.#resumeProbe(r, secrets, this.#probeBody(r));
         if (!(await this.#checkIdentity(r))) return;
         if (probe.allowed !== true) {
           this.#schedule(
