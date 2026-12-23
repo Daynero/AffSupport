@@ -80,7 +80,7 @@ function clipTo(box: DOMRect, other: DOMRect, radius: string): string {
 }
 
 /** An element that stands in a new box opens out of the one it had, or closes into it. */
-export function growFrom(node: HTMLElement | null, from: DOMRect, leaving = false) {
+function growFrom(node: HTMLElement, from: DOMRect, leaving = false) {
   if (!moves(node) || !from.width) return;
   const box = node.getBoundingClientRect();
   if (!box.width) return;
@@ -94,18 +94,30 @@ export function growFrom(node: HTMLElement | null, from: DOMRect, leaving = fals
   node.animate(leaving ? [whole, apart] : [apart, whole], slideTiming());
 }
 
+/** What the card of an empty page and the page over a list share, each in its own shape. */
+export const MORPHS = ['.add-files-section', '.settings-panel'];
+
+/** Where a part comes to rest: settings that fold as the first file arrives end as their strip. */
+function restOf(node: HTMLElement): DOMRect {
+  const box = node.getBoundingClientRect();
+  const fold = node.querySelector<HTMLElement>(':scope > .settings-fold:not(.is-open)');
+  return new DOMRect(box.x, box.y, box.width, box.height - (fold?.offsetHeight ?? 0));
+}
+
 /**
- * The card of an empty page and the line over a list are one surface: the one that left
+ * The card of an empty page and the line over a list are one surface: the shape that left
  * (`leaveCopy`) closes into the box of the other while the other opens out of its own.
  */
-export function morphIntake(page: HTMLElement) {
-  const [left, now] = ['.is-leaving', ':not(.is-leaving)'].map(which =>
-    page.querySelector<HTMLElement>(`.add-files-section${which}`)
-  );
-  if (!left || !now) return;
-  const [from, to] = [left, now].map(node => node.getBoundingClientRect()) as [DOMRect, DOMRect];
-  growFrom(now, from);
-  growFrom(left, to, true);
+export function morphPage(page: HTMLElement) {
+  for (const part of MORPHS) {
+    const [left, now] = ['.is-leaving', ':not(.is-leaving)'].map(which =>
+      page.querySelector<HTMLElement>(`${part}${which}`)
+    );
+    if (!left || !now) continue;
+    const from = left.getBoundingClientRect();
+    growFrom(left, restOf(now), true);
+    growFrom(now, from);
+  }
 }
 
 /** The gold frame: out of the zone's own box to the window's edges, and back into it. */

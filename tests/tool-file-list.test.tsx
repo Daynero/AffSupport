@@ -3,16 +3,18 @@ import React from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { growFrom, leaveCopy, morphIntake, moveFromPlaces, rememberPlaces } = vi.hoisted(() => ({
-  growFrom: vi.fn(),
-  morphIntake: vi.fn(),
+const { leaveCopy, morphPage, moveFromPlaces, rememberPlaces } = vi.hoisted(() => ({
+  morphPage: vi.fn(),
   leaveCopy: vi.fn(),
   moveFromPlaces: vi.fn(),
   rememberPlaces: vi.fn()
 }));
 vi.mock('../apps/web/src/lib/auto-crossfade', () => ({ leaveCopy }));
 vi.mock('../apps/web/src/lib/layout-move', () => ({ moveFromPlaces, rememberPlaces }));
-vi.mock('../apps/web/src/tools/page-drop-motion', () => ({ growFrom, morphIntake }));
+vi.mock('../apps/web/src/tools/page-drop-motion', () => ({
+  MORPHS: ['.add-files-section', '.settings-panel'],
+  morphPage
+}));
 
 import { FileList } from '../apps/web/src/tools/FileList';
 
@@ -59,14 +61,16 @@ describe('the files of a free tool', () => {
     const intake = view.container.querySelector('.add-files-section');
     const panel = view.container.querySelector('.settings-panel');
     view.rerender(page(['a']));
-    expect(leaveCopy.mock.calls).toEqual([[intake, 'is-leaving']]);
-    expect(morphIntake).toHaveBeenCalledTimes(1);
-    expect(growFrom).toHaveBeenLastCalledWith(panel, expect.objectContaining({ top: 10 }));
+    expect(leaveCopy.mock.calls).toEqual([
+      [intake, 'is-leaving'],
+      [panel, 'is-leaving']
+    ]);
+    expect(morphPage).toHaveBeenLastCalledWith(view.container.querySelector('main'));
     // The panel grows out of its old box; the list's own things only slide.
     expect(rememberPlaces.mock.calls[0]![1]).not.toContain('.settings-panel');
     view.rerender(page(['a', 'b']));
-    expect(morphIntake).toHaveBeenCalledTimes(1);
+    expect(morphPage).toHaveBeenCalledTimes(1);
     view.rerender(page([]));
-    expect(morphIntake).toHaveBeenCalledTimes(2);
+    expect(morphPage).toHaveBeenCalledTimes(2);
   });
 });

@@ -9,7 +9,7 @@ import {
 import { leaveCopy } from '../lib/auto-crossfade';
 import { BeforeChange } from '../lib/before-change';
 import { moveFromPlaces, rememberPlaces } from '../lib/layout-move';
-import { growFrom, morphIntake } from './page-drop-motion';
+import { MORPHS, morphPage } from './page-drop-motion';
 
 /** What gives way when a file comes or goes, or the bar gains and loses its second line. */
 const ROW = '.file-row:not([data-auto-ghost])';
@@ -54,25 +54,19 @@ export function FileList({
   const list = useRef<HTMLElement>(null);
   const keys = Children.toArray(children).map(child => isValidElement(child) && child.key);
   const before = useRef(keys);
-  const panel = useRef<DOMRect | null>(null);
   const of = keys.join('|');
   // The first file, or the last one gone: the page changes between its card and its list.
   const turns = !keys.length !== !before.current.length;
   useLayoutEffect(() => {
     before.current = keys;
     const page = pageOf(list.current);
-    const from = panel.current;
-    panel.current = null;
-    if (!from || !page) return;
-    morphIntake(page);
-    growFrom(page.querySelector<HTMLElement>('.settings-panel'), from);
+    if (turns && page) morphPage(page);
   });
   const letGo = () => {
     if (turns) {
       const page = pageOf(list.current);
-      leaveCopy(page?.querySelector<HTMLElement>('.add-files-section'), 'is-leaving');
-      panel.current =
-        page?.querySelector('.settings-panel')?.getBoundingClientRect() ?? new DOMRect();
+      for (const part of MORPHS)
+        leaveCopy(page?.querySelector<HTMLElement>(`${part}:not(.is-leaving)`), 'is-leaving');
     }
     const rows = [...(list.current?.querySelectorAll<HTMLElement>(`:scope > ${ROW}`) ?? [])];
     const stay = new Set(keys);

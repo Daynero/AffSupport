@@ -64,6 +64,7 @@
 /* --- The settings panel: one surface, cells in a line ------------------------------------ */
 
 .settings-panel {
+  container: tool-settings / inline-size;
   /* The rows bring their own space above them, so a folded row (custom settings, embedding)
      leaves no gap of its own at the bottom of the panel. */
   gap: 0 var(--space-5);
