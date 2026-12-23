@@ -1,10 +1,16 @@
-import { X } from 'lucide-react';
-import { useEffect, useId, useRef } from 'react';
+import { ChevronDown, X } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ICON_STROKE } from '../../components/icons';
 import { SotyMark } from '../../components/SotyLogo';
-import { Button, IconButton, useDialogBehaviour } from '../../components/ui/index';
+import {
+  Button,
+  DropdownMenu,
+  FileName,
+  IconButton,
+  useDialogBehaviour
+} from '../../components/ui/index';
 import type { Answer, Ask } from './finder-model';
-import type { Notice } from './model';
+import type { Notice, World } from './model';
 import { useLeaving, useLingering } from './motion';
 
 /** macOS asks before a file leaves: one line, the safe answer in blue. */
@@ -89,13 +95,15 @@ function NoticeCard({
       <SotyMark size={34} />
       <span className="sf-notice-said">
         <strong>{notice.text}</strong>
-        {notice.detail && <span>{notice.detail}</span>}
+        {notice.detail && (
+          <span>
+            <FileName name={notice.detail} />
+          </span>
+        )}
       </span>
-      {notice.action && (
-        <Button size="sm" className="sf-mac-button" variant="soft" color="neutral" onClick={onAct}>
-          {notice.action.label}
-        </Button>
-      )}
+      <Button size="sm" className="sf-mac-button" variant="soft" color="neutral" onClick={onAct}>
+        {notice.action.label}
+      </Button>
       <IconButton label="Закрити" title="" size="xs" onClick={onClose}>
         <X size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />
       </IconButton>
@@ -103,21 +111,75 @@ function NoticeCard({
   );
 }
 
+/** macOS asks once whether Soty may send notifications: its own card, waiting for an answer. */
+function PermissionCard({
+  leaving,
+  onAnswer
+}: {
+  leaving: boolean;
+  onAnswer: (allowed: boolean) => void;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <li className="sf-notice" data-leaving={leaving} inert={leaving}>
+      <SotyMark size={34} />
+      <span className="sf-notice-said">
+        <strong>Сповіщення програми „Soty“</strong>
+        <span>Сповіщення можуть містити банери, звуки та позначки на іконці</span>
+      </span>
+      <Button
+        ref={trigger}
+        size="sm"
+        className="sf-mac-button"
+        variant="soft"
+        color="neutral"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        trailing={<ChevronDown size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+        onClick={() => setOpen(!open)}
+      >
+        Опції
+      </Button>
+      <DropdownMenu
+        open={open && !leaving}
+        onClose={() => setOpen(false)}
+        anchor={trigger}
+        label="Сповіщення програми „Soty“"
+        placement="bottom-end"
+        className="sf-mac sf-mac-menu"
+        items={[
+          { id: 'allow', label: 'Дозволити', onSelect: () => onAnswer(true) },
+          { id: 'deny', label: 'Не дозволяти', onSelect: () => onAnswer(false) }
+        ]}
+      />
+    </li>
+  );
+}
+
 /** Notifications of the Mac, in the corner where macOS puts them. */
 export function MacNotices({
+  permission,
+  onPermission,
   notices,
   still,
   onAct,
   onClose
 }: {
+  permission: World['permission'];
+  onPermission: (allowed: boolean) => void;
   notices: readonly Notice[];
   still: boolean;
   onAct: (notice: Notice) => void;
   onClose: (id: string) => void;
 }) {
-  const { items, leaving } = useLeaving(notices, '--motion-base');
+  // Without the permission nothing is drawn here: the same events wait in the folder's window.
+  const drawn = permission === 'allowed' ? notices.filter(notice => !notice.quiet) : [];
+  const { items, leaving } = useLeaving(drawn, '--motion-base');
+  const asking = useLingering(permission === 'asking' ? true : null);
   return (
     <ul className="sf-notices sf-mac" aria-live="polite">
+      {asking.shown && <PermissionCard leaving={asking.leaving} onAnswer={onPermission} />}
       {items.map(notice => (
         <NoticeCard
           key={notice.id}

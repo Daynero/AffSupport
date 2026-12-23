@@ -4,7 +4,7 @@
 @layer soty {
   :root:has(.sf-scene) {
     --sf-desk: 0px;
-    --sf-finder: 656px;
+    --sf-finder: 672px;
     /* The middle of what the desk leaves free, from the right edge. */
     --sf-middle: calc((100vw - var(--sf-desk)) / 2);
   }
@@ -12,6 +12,8 @@
     --sf-desk: 236px;
   }
   .sf-scene {
+    /* Finder and the folder's window share one top edge. */
+    --sf-top: max(var(--space-6), calc((100vh - 464px) / 2));
     display: grid;
     grid-template-columns: var(--sf-desk) minmax(0, 1fr);
     min-height: 100vh;
@@ -66,6 +68,21 @@
   .sf-page h1 {
     font-size: var(--text-title);
   }
+  .sf-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sf-space {
+    display: grid;
+    min-width: 0;
+  }
+  .sf-aside {
+    padding-bottom: var(--space-4);
+  }
+  .sf-aside .ui-alert {
+    align-items: center;
+  }
   .sf-tiles {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
@@ -110,6 +127,41 @@
     font-size: var(--text-title);
   }
 
+  /* ── The video of a catalogue and the one to take its place ───────────────────────── */
+
+  .sf-swap-catalog {
+    display: inline-flex;
+    gap: var(--space-2);
+    align-items: center;
+    color: var(--color-neutral-text-muted);
+  }
+  .sf-versions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: var(--space-3);
+    align-items: center;
+  }
+  .sf-version {
+    display: grid;
+    gap: var(--space-2);
+    justify-items: center;
+    min-width: 0;
+    padding: var(--space-4) var(--space-3);
+    border: 1px solid var(--color-neutral-border);
+    border-radius: var(--radius-lg);
+    background: var(--color-neutral-surface-muted);
+  }
+  .sf-version > span:not(.file-name) {
+    color: var(--color-neutral-text-muted);
+    font-size: var(--text-caption);
+  }
+  /* The whole cell is the name's room: it measures its own box before it cuts anything. */
+  .sf-version > .file-name {
+    justify-content: center;
+    justify-self: stretch;
+    text-align: center;
+  }
+
   /* ── macOS ────────────────────────────────────────────────────────────────────────── */
 
   .sf-mac {
@@ -141,7 +193,7 @@
 
   .sf-finder {
     position: fixed;
-    top: 12vh;
+    top: var(--sf-top);
     right: var(--space-6);
     z-index: var(--layer-modal-nested);
     display: grid;
@@ -226,7 +278,7 @@
   }
   .sf-finder-main {
     display: grid;
-    grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
+    grid-template-rows: auto auto auto auto minmax(0, 1fr) auto auto;
     min-width: 0;
     min-height: 0;
   }
@@ -306,7 +358,7 @@
   .sf-finder-columns,
   .sf-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 118px 58px;
+    grid-template-columns: minmax(0, 1fr) 104px 58px;
     column-gap: var(--space-2);
     align-items: center;
   }
@@ -333,7 +385,7 @@
     scrollbar-color: color-mix(in srgb, var(--color-white) 24%, transparent) transparent;
   }
   .sf-row {
-    grid-template-columns: 14px 16px minmax(0, 1fr) 18px 118px 58px;
+    grid-template-columns: 14px 16px minmax(0, 1fr) 18px 104px 58px;
     height: 28px;
     padding: 0 var(--space-2);
     border-radius: var(--radius-sm);
@@ -492,12 +544,13 @@
 
   .sf-notices {
     position: fixed;
-    top: var(--space-4);
+    /* Clear of the count on the «Простір» button below. */
+    top: var(--space-2);
     right: var(--space-4);
     z-index: var(--layer-toast);
     display: grid;
     gap: var(--space-2);
-    width: min(420px, 100vw - var(--space-4) * 2);
+    width: min(496px, 100vw - var(--space-4) * 2);
     padding: 0;
     margin: 0;
     pointer-events: none;
@@ -582,6 +635,9 @@
     }
   }
   @media (max-width: 768px) {
+    .sf-scene {
+      --sf-top: var(--space-6);
+    }
     .sf-finder,
     .sf-finder[data-place='alone'] {
       right: var(--space-4);

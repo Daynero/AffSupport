@@ -45,7 +45,7 @@ import {
   keepChoice,
   placeOf,
   rowsOf,
-  unsentOf,
+  shownName,
   type Answer,
   type Entry,
   type Kind,
@@ -53,7 +53,7 @@ import {
   type Row
 } from './finder-model';
 import { MacAsk } from './MacDialogs';
-import { FOLDER, TOTAL_FILES, usage, type World } from './model';
+import { ASIDE, FOLDER, TOTAL_FILES, usage, type World } from './model';
 import { useLeaving, useRowTravel } from './motion';
 import { Swap } from './Swap';
 import { fileSize, gb } from './words';
@@ -67,21 +67,12 @@ export interface FinderActs {
   onTrash: () => void;
   onTakeOut: () => void;
   onUndo: () => void;
-  onCatalog: (entry: Entry) => void;
+  /** Opens the file, the folder or the catalogue in Soty itself. */
+  onSoty: (entry: Entry) => void;
+  onSignIn: () => void;
   onMenuClosed: () => void;
   onAnswer: (answer: Answer) => void;
 }
-
-const LEFTOVER = 'Soty — не надіслано';
-const WHY: Entry = {
-  id: 'why',
-  name: 'Чому ці файли тут.txt',
-  kind: 'text',
-  parent: null,
-  size: 0.002,
-  changed: 'Сьогодні, 19:30',
-  place: 'local'
-};
 
 const glyph = { size: 16, strokeWidth: ICON_STROKE, 'aria-hidden': true } as const;
 const KIND: Record<Exclude<Kind, 'catalog'>, typeof FileVideo> = {
@@ -102,7 +93,7 @@ const SAID: Record<Place, string> = {
   cloud: 'У хмарі',
   loading: 'Завантажується',
   local: 'На комп’ютері',
-  kept: 'Зберігається завжди',
+  kept: 'Зберігається на комп’ютері',
   unsent: 'Не надіслано',
   error: 'Не надіслано'
 };
@@ -135,11 +126,16 @@ const SIDE = [
   { label: 'Спільне', Icon: Users }
 ] as const;
 
+const together = (ids: readonly string[]) => [...ids].sort().join(' ');
+
 export function FinderWindow({ world, ...acts }: { world: World } & FinderActs) {
   const { folder, leftover, selected } = world;
   const list = useRef<HTMLDivElement>(null);
   const anchor = useRef<string | null>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; of: string } | null>(null);
+  // The menu is about the files it was opened on: it goes when they, or the window, change under it.
+  if (menu && (menu.of !== together(selected) || world.finder === 'away' || world.ask))
+    setMenu(null);
   const press = useRef<{ x: number; y: number; id: string } | null>(null);
   const [drag, setDrag] = useState<{ x: number; y: number; over: boolean } | null>(null);
 
@@ -157,10 +153,16 @@ export function FinderWindow({ world, ...acts }: { world: World } & FinderActs) 
     const frame = requestAnimationFrame(() => {
       const moves = list.current?.closest('.sf-finder')?.getAnimations() ?? [];
       void Promise.allSettled(moves.map(move => move.finished)).then(() => {
-        const chosen = list.current?.querySelectorAll('[aria-selected="true"]');
-        const rect = chosen?.item(chosen.length - 1)?.getBoundingClientRect();
+        const chosen = [
+          ...(list.current?.querySelectorAll<HTMLElement>('[aria-selected="true"]') ?? [])
+        ];
+        const rect = chosen.at(-1)?.getBoundingClientRect();
         if (live && rect)
-          setMenu({ x: rect.left + rect.width * 0.32, y: rect.top + rect.height / 2 });
+          setMenu({
+            x: rect.left + rect.width * 0.32,
+            y: rect.top + rect.height / 2,
+            of: together(chosen.map(row => row.dataset.row ?? ''))
+          });
       });
     });
     return () => {
@@ -190,14 +192,14 @@ export function FinderWindow({ world, ...acts }: { world: World } & FinderActs) 
   };
   const openEntry = (entry: Entry) => {
     if (entry.kind === 'folder') acts.onInside(entry.id);
-    else if (entry.kind === 'catalog') acts.onCatalog(entry);
+    else if (entry.kind === 'catalog') acts.onSoty(entry);
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
     const key = event.key;
     const last = rows.find(row => row.id === selected.at(-1));
     if (event.metaKey || event.ctrlKey) {
-      if (key === 'Backspace' && selected.length && !leftover) acts.onTrash();
+      if (key === 'Backspace' && selected.length) acts.onTrash();
       else if (key.toLowerCase() === 'z') acts.onUndo();
       else if (key.toLowerCase() === 'a') acts.onSelect(ids);
       else if ((key === 'ArrowDown' || key.toLowerCase() === 'o') && last) openEntry(last.entry);
@@ -220,7 +222,7 @@ export function FinderWindow({ world, ...acts }: { world: World } & FinderActs) 
 
   // A file is taken out of the folder by dragging it onto the desk in the side panel.
   const onPointerDown = (event: PointerEvent, entry: Entry) => {
-    if (event.button !== 0 || leftover) return;
+    if (event.button !== 0) return;
     press.current = { x: event.clientX, y: event.clientY, id: entry.id };
     if (!selected.includes(entry.id) && !event.metaKey && !event.shiftKey)
       acts.onSelect([entry.id]);
@@ -256,8 +258,10 @@ export function FinderWindow({ world, ...acts }: { world: World } & FinderActs) 
     };
   }, [onMove]);
 
-  const inside = world.entries.find(entry => entry.id === world.inside);
-  const title = leftover ? LEFTOVER : (inside?.name ?? FOLDER);
+  const here = leftover ? world.aside : world.entries;
+  const inside = here.find(entry => entry.id === world.inside);
+  const root = leftover ? ASIDE : FOLDER;
+  const title = inside?.name ?? root;
   const free = `${gb(usage(world).free)} ГБ вільно`;
   const away = world.finder === 'away';
   return (
@@ -290,8 +294,8 @@ export function FinderWindow({ world, ...acts }: { world: World } & FinderActs) 
           <Cloud {...glyph} />
           iCloud Drive
         </span>
-        {!leftover && (
-          <span className="is-here">
+        {folder.phase !== 'off' && (
+          <span className={leftover ? undefined : 'is-here'}>
             <SotyMark size={16} />
             <span className="sf-finder-here">{FOLDER}</span>
           </span>
@@ -341,6 +345,21 @@ export function FinderWindow({ world, ...acts }: { world: World } & FinderActs) 
           </div>
         </Collapse>
 
+        <Collapse open={!world.session && !leftover}>
+          <div className="sf-finder-enable">
+            <span>Увійдіть у Soty</span>
+            <Button
+              size="sm"
+              variant="soft"
+              color="neutral"
+              className="sf-mac-button is-safe"
+              onClick={acts.onSignIn}
+            >
+              Увійти
+            </Button>
+          </div>
+        </Collapse>
+
         <div className="sf-finder-columns" aria-hidden="true">
           <b>Назва</b>
           <span>Дата змінення</span>
@@ -363,7 +382,7 @@ export function FinderWindow({ world, ...acts }: { world: World } & FinderActs) 
               key={id}
               entry={entry}
               depth={depth}
-              mark={leftover ? { place: 'local' } : placeOf(world.entries, entry)}
+              mark={placeOf(here, entry)}
               selected={selected.includes(id)}
               leaving={leaving.has(id)}
               open={world.expanded.includes(id)}
@@ -373,9 +392,13 @@ export function FinderWindow({ world, ...acts }: { world: World } & FinderActs) 
               onOpen={openEntry}
               onMenu={event => {
                 event.preventDefault();
-                if (leftover) return;
-                if (!selected.includes(id)) acts.onSelect([id]);
-                setMenu({ x: event.clientX, y: event.clientY });
+                const already = selected.includes(id);
+                if (!already) acts.onSelect([id]);
+                setMenu({
+                  x: event.clientX,
+                  y: event.clientY,
+                  of: together(already ? selected : [id])
+                });
               }}
             />
           ))}
@@ -387,7 +410,7 @@ export function FinderWindow({ world, ...acts }: { world: World } & FinderActs) 
           ) : (
             <SotyMark size={14} />
           )}
-          <span>{leftover ? LEFTOVER : FOLDER}</span>
+          <span>{root}</span>
           {inside && (
             <>
               <ChevronRight {...glyph} size={12} />
@@ -430,10 +453,10 @@ export function FinderWindow({ world, ...acts }: { world: World } & FinderActs) 
 
 /** The rows with an id of their own; a folder being read for the first time fills up. */
 function useFinderRows(world: World): Array<Row & { id: string }> {
-  const { folder, entries, inside, expanded, leftover } = world;
-  if (leftover)
-    return [...unsentOf(entries), WHY].map(entry => ({ id: entry.id, entry, depth: 0 }));
-  const all = rowsOf(entries, inside, expanded).map(row => ({ ...row, id: row.entry.id }));
+  const { folder, inside, expanded, leftover } = world;
+  const here = leftover ? world.aside : world.entries;
+  const all = rowsOf(here, inside, expanded).map(row => ({ ...row, id: row.entry.id }));
+  if (leftover) return all;
   if (folder.phase === 'listing')
     return all.slice(0, Math.ceil((all.length * folder.listed) / TOTAL_FILES));
   return folder.phase === 'off' || folder.phase === 'connecting' || folder.phase === 'enable'
@@ -442,16 +465,29 @@ function useFinderRows(world: World): Array<Row & { id: string }> {
 }
 
 function menuItems(world: World, acts: FinderActs, openEntry: (entry: Entry) => void): MenuEntry[] {
-  const { entries, selected } = world;
+  const { selected, leftover } = world;
+  const entries = leftover ? world.aside : world.entries;
   const icon = (Icon: typeof Pin) => <Icon {...glyph} size={ICON_SIZE} />;
   const only = selected.length === 1 ? entries.find(entry => entry.id === selected[0]) : undefined;
   const choice = keepChoice(entries, selected);
   const items: MenuEntry[] = [];
-  if (only?.kind === 'folder' || only?.kind === 'catalog')
-    items.push(
-      { id: 'open', label: 'Відкрити', icon: icon(Folder), onSelect: () => openEntry(only) },
-      'separator'
-    );
+  if (only?.kind === 'folder')
+    items.push({
+      id: 'open',
+      label: 'Відкрити',
+      icon: icon(Folder),
+      onSelect: () => openEntry(only)
+    });
+  // Soty's own row. A file that is not in the space yet has nothing to open there.
+  if (only && !leftover && only.place !== 'error' && only.place !== 'unsent')
+    items.push({
+      id: 'soty',
+      label: 'Відкрити в Soty',
+      icon: <SotyMark size={ICON_SIZE} />,
+      onSelect: () => acts.onSoty(only)
+    });
+  if (items.length) items.push('separator');
+  if (leftover) choice.keep = choice.release = false;
   if (choice.keep)
     items.push({
       id: 'keep',
@@ -528,7 +564,7 @@ function FinderRow({
         {folder && <ChevronRight {...glyph} size={12} />}
       </span>
       <KindIcon kind={entry.kind} />
-      <FileName name={entry.name} />
+      <FileName name={shownName(entry)} />
       <PlaceMark {...mark} />
       <span className="sf-row-date">{entry.changed}</span>
       <span className="sf-row-size">
