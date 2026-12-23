@@ -1624,8 +1624,6 @@ export const en = {
     'Less text than this recording should hold — speech under music may have been missed.',
   transcriptionExportFailed: 'The file could not be prepared.',
   transcriptionCopyFailed: 'Could not copy to the clipboard.',
-  transcriptionLanguageHintShort: 'About language detection',
-  transcriptionQualityHintShort: 'About the recognition modes',
   transcriptionSeekHint:
     'Click a word to jump the player there; with a segment focused, Enter does the same.',
   transcriptionRetryAccurate: 'Run again in Accurate mode',
@@ -1850,7 +1848,6 @@ export const en = {
     'Data used for each second of video. A higher value means better quality and a larger file.',
   bitrateUnit: 'kbps',
   saveResults: 'Save results',
-  saveTooltip: 'Choose where the agent saves completed videos.',
   nextToOriginals: 'Next to originals',
   nextToOriginalsWord: 'Beside',
   chooseFolder: 'Separate folder',

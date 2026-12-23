@@ -1,14 +1,8 @@
 /* What the four queue tools share around their files: the wide-open zone of an empty page
    and the second line of the batch bar. */
 
-:root
-  .workspace:has(> .add-files-section:not(.is-leaving) > .drop-zone.is-spacious)
-  > :not(.is-leaving, .visually-hidden) {
-  width: 100%;
-  max-width: 46rem;
-  margin-inline: auto;
-}
-/* An empty page is one card in the middle: the zone, and the settings as its lower part. */
+/* An empty page is one card, as wide as the list that follows it: the zone, and the settings
+   as its lower part. */
 .workspace > .add-files-section:has(> .drop-zone.is-spacious) {
   position: static;
   margin-top: var(--space-6);

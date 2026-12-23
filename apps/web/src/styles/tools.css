@@ -383,16 +383,9 @@
   background: none;
 }
 
-/* A phone: the second way into the zone goes under its words instead of squeezing them into
-   a column four words wide. */
+/* A phone: what does not fit beside the zone's words goes under them. */
 @media (max-width: 640px) {
   .workspace > .add-files-section .drop-zone {
     flex-wrap: wrap;
-  }
-  .workspace > .add-files-section .drop-zone:not(.is-spacious) > div {
-    flex: 1 0 70%;
-  }
-  .workspace > .add-files-section .drop-zone:not(.is-spacious) .drop-zone-secondary {
-    margin-left: calc(var(--control-height-xs) + var(--space-3));
   }
 }

@@ -1616,8 +1616,6 @@ export const uk: Record<keyof typeof en, string> = {
     'Тексту менше, ніж мав би дати такий запис — мовлення під музикою могло загубитися.',
   transcriptionExportFailed: 'Не вдалося підготувати файл.',
   transcriptionCopyFailed: 'Не вдалося скопіювати в буфер обміну.',
-  transcriptionLanguageHintShort: 'Про визначення мови',
-  transcriptionQualityHintShort: 'Про режими розпізнавання',
   transcriptionSeekHint:
     'Клік по слову перемотує плеєр до нього; з виділеним абзацом те саме робить Enter.',
   transcriptionRetryAccurate: 'Розпізнати ще раз точно',
@@ -1838,7 +1836,6 @@ export const uk: Record<keyof typeof en, string> = {
     'Кількість даних на секунду відео. Більше значення — краща якість і більший файл.',
   bitrateUnit: 'kbps',
   saveResults: 'Збереження результатів',
-  saveTooltip: 'Виберіть, куди агент збереже готові відео.',
   nextToOriginals: 'Поруч з оригіналами',
   nextToOriginalsWord: 'Поруч',
   chooseFolder: 'Окрема папка',

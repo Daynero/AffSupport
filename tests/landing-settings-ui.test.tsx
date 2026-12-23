@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { defaultLandingSettings } from '@video-compressor/shared';
 import { LandingSettingsPanel } from '../apps/web/src/landing/LandingOptimizerPage';
@@ -15,10 +15,10 @@ afterEach(cleanup);
 /**
  * The Landing Optimizer's settings, in the compressor's idiom.
  *
- * Four groups in one row, each of them a row of pictos with the answer spelled out
- * underneath: the two kinds of media, where the result goes, and the switches that apply to
- * the landing as a whole. Explanations live in tooltips, never in the row, because a row that
- * explains itself in prose is a row that wraps onto three lines.
+ * Four groups in one row, each of them a row of pictos with its word on it: the two kinds of
+ * media, where the result goes, and the switches that apply to the landing as a whole.
+ * Explanations live in tooltips, never in the row, because a row that explains itself in prose
+ * is a row that wraps onto three lines.
  */
 describe('landing optimizer settings', () => {
   function panel(overrides = {}) {
@@ -36,8 +36,7 @@ describe('landing optimizer settings', () => {
     return { ...view, update, chooseOutputFolder };
   }
 
-  it('keeps the compact controls in one row and moves explanations into tooltips', async () => {
-    const user = userEvent.setup();
+  it('keeps the compact controls in one row and moves explanations into tooltips', () => {
     const { container } = panel({ videoQuality: 'high' });
 
     const row = container.querySelector('.landing-settings-primary-row');
@@ -57,8 +56,15 @@ describe('landing optimizer settings', () => {
     );
 
     expect(screen.queryByText('Much lighter, still clean.')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Much lighter, still clean.' }));
-    expect(screen.getByRole('tooltip').textContent).toBe('Much lighter, still clean.');
+    // The words stand on the buttons, and the reason behind the name of the setting: no «?».
+    expect(within(row as HTMLElement).queryAllByRole('button')).toHaveLength(0);
+    expect(screen.getByText('Image quality').getAttribute('title')).toBe(
+      'Much lighter, still clean.'
+    );
+    expect(
+      screen.getByRole('radiogroup', { name: 'Image quality', description: /still clean/u })
+    ).toBeTruthy();
+    expect(screen.getByRole('switch', { name: 'Create ZIP', description: /ZIP/u })).toBeTruthy();
   });
 
   it('turns one kind of media off without touching the other', async () => {
