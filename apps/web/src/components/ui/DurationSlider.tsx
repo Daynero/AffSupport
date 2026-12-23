@@ -48,8 +48,14 @@ export function DurationSlider({
     value: readonly [number, number];
     part: number | 'range';
   } | null>(null);
-  const commitRef = useRef(onCommit);
-  commitRef.current = onCommit;
+  /** Commits not answered yet, oldest first: an answer to a superseded one must not undo the last. */
+  const sent = useRef<string[]>([]);
+  const commit = (next: readonly [number, number]) => {
+    sent.current.push(next.join());
+    onCommit(next);
+  };
+  const commitRef = useRef(commit);
+  commitRef.current = commit;
   const valueRef = useRef(value);
   valueRef.current = value;
   const finishDrag = (cancel = false, pointerId?: number) => {
@@ -81,8 +87,13 @@ export function DurationSlider({
     };
   }, []);
   useLayoutEffect(() => {
-    setLive(value);
-    liveRef.current = value;
+    const answered = sent.current.indexOf(value.join());
+    const superseded = answered >= 0 && answered < sent.current.length - 1;
+    sent.current = superseded ? sent.current.slice(answered + 1) : [];
+    if (!superseded) {
+      setLive(value);
+      liveRef.current = value;
+    }
     if (
       previous.current.range !== range &&
       typeof matchMedia === 'function' &&
@@ -280,7 +291,7 @@ export function DurationSlider({
               };
               if (!(event.key in changes) && event.key !== 'Home' && event.key !== 'End') return;
               event.preventDefault();
-              const next: [number, number] = [...live];
+              const next: [number, number] = [...liveRef.current];
               const low = index === 1 ? next[0] : 1;
               const high = index === 0 && range ? next[1] : 60;
               next[index] =
@@ -290,7 +301,7 @@ export function DurationSlider({
                     ? high
                     : Math.max(low, Math.min(high, next[index] + changes[event.key]));
               update(next);
-              onCommit(next);
+              commit(next);
             }}
           >
             <GripVertical size={20} strokeWidth={1.75} aria-hidden="true" />

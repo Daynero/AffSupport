@@ -13,10 +13,8 @@ import {
 } from '../packages/shared/src/types.js';
 import {
   ImageDropArea,
-  formatMinutesInput,
   isSupportedImageFile,
   parseMillisecondsInput,
-  parseMinutesInput,
   ImageEmbeddingSection
 } from '../apps/web/src/components/ImageEmbeddingSection';
 import { SettingsPanel } from '../apps/web/src/components/SettingsPanel';
@@ -60,18 +58,26 @@ describe('image embedding settings UI', () => {
     render(<SettingsHarness />);
     // The panel stays mounted for a smooth expand animation but is hidden
     // from assistive technology until the switch is enabled.
-    const hiddenPanel = screen.getByText('Opening frame').closest('.ui-collapse');
+    const hiddenPanel = screen
+      .getByRole('heading', { name: 'Start', hidden: true })
+      .closest('.ui-collapse');
     expect(hiddenPanel?.getAttribute('aria-hidden')).toBe('true');
     expect(hiddenPanel?.classList.contains('is-open')).toBe(false);
     await user.click(screen.getByText('Embed images into video'));
     expect(
-      screen.getByText('Opening frame').closest('.ui-collapse')?.getAttribute('aria-hidden')
+      screen
+        .getByRole('heading', { name: 'Start', hidden: true })
+        .closest('.ui-collapse')
+        ?.getAttribute('aria-hidden')
     ).toBe(null);
     expect(
-      screen.getByText('Opening frame').closest('.ui-collapse')?.classList.contains('is-open')
+      screen
+        .getByRole('heading', { name: 'Start', hidden: true })
+        .closest('.ui-collapse')
+        ?.classList.contains('is-open')
     ).toBe(true);
-    expect(screen.getByText('Opening frame')).toBeTruthy();
-    expect(screen.getByText('Final image')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Start', hidden: true })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Final' })).toBeTruthy();
     expect(screen.getByText('Replace existing')).toBeTruthy();
     expect(
       screen.getByText('Add at least one image or turn this option off before starting.')
@@ -206,24 +212,19 @@ describe('image embedding settings UI', () => {
     expect(screen.getByText('Choose a PNG, JPG/JPEG or WebP image.')).toBeTruthy();
   });
 
-  it('supports every duration range, validates custom minutes, and switches fit modes', async () => {
+  it('picks an exact or a random final length and switches fit modes', async () => {
     const user = userEvent.setup();
-    const validity = vi.fn();
-    render(<SettingsHarness enabled endImage={asset('end.webp')} onValidity={validity} />);
-    for (const name of ['Random: 30–40 min', 'Random: 40–50 min', 'Random: 50–60 min']) {
-      // Pictos are a radio group on the inventory since 070 T036.
-      await user.click(screen.getByRole('radio', { name }));
-      expect(screen.getByRole('radio', { name, checked: true })).toBeTruthy();
-    }
-    await user.click(screen.getAllByRole('radio', { name: 'Custom duration' })[1]);
-    const custom = screen.getByLabelText('Custom duration in minutes');
-    expect(screen.getByText('minutes')).toBeTruthy();
-    await user.clear(custom);
-    await user.type(custom, '0');
-    expect(screen.getByText(/whole number of minutes greater than 0/)).toBeTruthy();
-    await user.clear(custom);
-    await user.type(custom, '54');
-    await waitFor(() => expect(validity).toHaveBeenLastCalledWith(true));
+    const update = vi.fn();
+    render(<SettingsHarness enabled endImage={asset('end.webp')} onPatch={update} />);
+    // The stored preset shows as the range it is.
+    expect(screen.getByText('40–50 minutes')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Exact' }));
+    expect(screen.getByText('45 minutes')).toBeTruthy();
+    expect(update).toHaveBeenLastCalledWith({
+      imageEmbedding: { finalDurationMode: 'custom', customFinalDurationSeconds: 45 * 60 }
+    });
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Final length' }), { key: 'End' });
+    expect(screen.getByText('60 minutes')).toBeTruthy();
 
     for (const name of ['Fill and crop', 'Fit completely', 'Stretch']) {
       // Pictos are a radio group on the inventory since 070 T036.
@@ -233,12 +234,37 @@ describe('image embedding settings UI', () => {
     expect(screen.getByText('Stretching can distort the image proportions.')).toBeTruthy();
   });
 
+  it('sends a from–to range only to an agent that takes one', async () => {
+    const user = userEvent.setup();
+    for (const durationRange of [true, false]) {
+      const update = vi.fn();
+      const view = render(
+        <SettingsHarness
+          enabled
+          endImage={asset('end.webp')}
+          durationRange={durationRange}
+          onPatch={update}
+        />
+      );
+      await user.click(screen.getByRole('button', { name: 'Exact' }));
+      await user.click(screen.getByRole('button', { name: 'Random' }));
+      expect(update).toHaveBeenLastCalledWith({
+        imageEmbedding: {
+          finalDurationMode: 'random-centered',
+          customFinalDurationSeconds: 45 * 60,
+          ...(durationRange ? { finalDurationRangeSeconds: [40 * 60, 50 * 60] } : {})
+        }
+      });
+      view.unmount();
+    }
+  });
+
   it('offers short start-frame presets and validates a custom millisecond duration', async () => {
     const user = userEvent.setup();
     const validity = vi.fn();
     render(<SettingsHarness enabled startImage={asset('opening.png')} onValidity={validity} />);
     expect(screen.getByRole('radio', { name: '1 frame', checked: true })).toBeTruthy();
-    await user.click(screen.getAllByRole('radio', { name: 'Custom duration' })[0]);
+    await user.click(screen.getByRole('radio', { name: 'Custom duration' }));
     const custom = screen.getByLabelText('Custom duration in milliseconds');
     await user.clear(custom);
     await user.type(custom, '0');
@@ -246,17 +272,6 @@ describe('image embedding settings UI', () => {
     await waitFor(() => expect(validity).toHaveBeenLastCalledWith(false));
     await user.clear(custom);
     await user.type(custom, '250');
-    await waitFor(() => expect(validity).toHaveBeenLastCalledWith(true));
-  });
-
-  it('does not require a final-image duration when only the opening frame is selected', async () => {
-    const user = userEvent.setup();
-    const validity = vi.fn();
-    render(<SettingsHarness enabled startImage={asset('opening.png')} onValidity={validity} />);
-    await user.click(screen.getAllByRole('radio', { name: 'Custom duration' })[1]);
-    const custom = screen.getByLabelText('Custom duration in minutes');
-    await user.clear(custom);
-    await user.type(custom, '0');
     await waitFor(() => expect(validity).toHaveBeenLastCalledWith(true));
   });
 
@@ -338,14 +353,6 @@ describe('image setting validation helpers', () => {
     expect(isSupportedImageFile({ name: 'photo.JPEG', type: 'image/jpeg' })).toBe(true);
     expect(isSupportedImageFile({ name: 'photo.webp', type: '' })).toBe(true);
     expect(isSupportedImageFile({ name: 'photo.png', type: 'image/gif' })).toBe(false);
-    expect(parseMinutesInput('1')).toBe(60);
-    expect(parseMinutesInput('54')).toBe(3240);
-    expect(parseMinutesInput('5999')).toBe(359_940);
-    expect(parseMinutesInput('6000')).toBeNull();
-    expect(parseMinutesInput('0')).toBeNull();
-    expect(parseMinutesInput('12:00')).toBeNull();
-    expect(formatMinutesInput(3240)).toBe('54');
-    expect(parseMillisecondsInput('1')).toBe(1);
     expect(parseMillisecondsInput('250')).toBe(250);
     expect(parseMillisecondsInput('60000')).toBe(60_000);
     expect(parseMillisecondsInput('60001')).toBeNull();
@@ -358,8 +365,12 @@ function SettingsHarness({
   enabled = false,
   startImage = null,
   endImage = null,
-  onValidity = () => {}
+  onValidity = () => {},
+  durationRange = false,
+  onPatch
 }: {
+  durationRange?: boolean;
+  onPatch?: (patch: AgentSettingsPatch) => void;
   enabled?: boolean;
   startImage?: ImageAsset | null;
   endImage?: ImageAsset | null;
@@ -378,7 +389,11 @@ function SettingsHarness({
     <SettingsPanel
       settings={settings}
       disabled={false}
-      updateSettings={patch => setSettings(current => mergeSettings(current, patch))}
+      updateSettings={patch => {
+        onPatch?.(patch);
+        setSettings(current => mergeSettings(current, patch));
+      }}
+      durationRange={durationRange}
       chooseOutputFolder={() => {}}
       uploadImages={async () => {}}
       removeImage={async () => {}}

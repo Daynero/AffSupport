@@ -12,6 +12,7 @@ import {
   Shrink,
   SlidersHorizontal
 } from 'lucide-react';
+import { TOOL_TAB_PATHS } from './motion-registry';
 import { recoverableLazy } from './recoverable-lazy';
 
 /**
@@ -77,15 +78,15 @@ export type WebToolStatus = 'available' | 'beta' | 'coming-soon' | 'in-developme
 /**
  * Where a tool sits on the home screen.
  *
- * Six tiles in one undifferentiated grid asked the reader to scan all six every
- * time; three short rows named by the errand ("video", "landing pages", "other")
- * let the eye land on the right row first. The registry names the group and
- * the home screen draws the rows; `HOME_GROUPS` below is the reading order.
+ * Tiles in one undifferentiated grid asked the reader to scan all of them every
+ * time; short rows named by the errand ("video", "landing pages") let the eye
+ * land on the right row first. The registry names the group and the home screen
+ * draws the rows; `HOME_GROUPS` below is the reading order.
  */
-export type WebToolGroup = 'video' | 'landing' | 'other';
+export type WebToolGroup = 'video' | 'landing';
 
 /** The groups in the order the home screen shows them. */
-export const HOME_GROUPS: readonly WebToolGroup[] = ['video', 'landing', 'other'];
+export const HOME_GROUPS: readonly WebToolGroup[] = ['video', 'landing'];
 
 /**
  * A tool that runs entirely in the browser and asks the local app for nothing.
@@ -126,7 +127,8 @@ type WebToolShared = {
    * page's job.
    */
   captionKey: TranslationKey;
-  group: WebToolGroup;
+  /** `null` has a page and no tile: it is reached from somewhere else. */
+  group: WebToolGroup | null;
   icon: ComponentType;
   /** Web-only acknowledgment gate; null when the tool has no flag. */
   featureFlag: FeatureId | null;
@@ -247,16 +249,15 @@ export const webTools: readonly WebTool[] = [
     preload: landingOptimizer.preload
   },
   {
-    // The only tool in the catalogue that runs entirely in the browser, and it
-    // sits after the media tools for that reason: the tile order is the reading
-    // order, and this one answers a different question from the four above it.
+    // The keys people saved before the code moved onto the home page itself. The
+    // page keeps them, and only those who have some are shown the way to it.
     id: 'twoFactor',
     runtime: 'browser',
     analyticsId: 'two-factor',
     path: '/2fa',
     labelKey: 'twoFactorNotebook',
     captionKey: 'twoFactorNotebookCaption',
-    group: 'other',
+    group: null,
     icon: KeyRound,
     featureFlag: 'twoFactorNotebook',
     status: statusFor('twoFactorNotebook'),
@@ -314,9 +315,9 @@ const STATUS_ORDER: Record<WebToolStatus, number> = {
  * way. `sort` is stable, so tools of equal standing keep the order they are
  * declared in above — which is still where the deliberate grouping lives.
  */
-export const catalogueTools: readonly WebTool[] = [...webTools].sort(
-  (first, second) => STATUS_ORDER[first.status] - STATUS_ORDER[second.status]
-);
+export const catalogueTools: readonly WebTool[] = webTools
+  .filter(tool => tool.group !== null)
+  .sort((first, second) => STATUS_ORDER[first.status] - STATUS_ORDER[second.status]);
 
 /**
  * The catalogue as rows: one per group, in `HOME_GROUPS` order, each keeping
@@ -331,6 +332,11 @@ export function catalogueByGroup(): ReadonlyArray<{
     tools: catalogueTools.filter(tool => tool.group === group)
   })).filter(row => row.tools.length > 0);
 }
+
+/** The tools behind the strip of tabs, in the strip's order (lib/motion-registry.ts). */
+export const toolTabs: readonly WebTool[] = TOOL_TAB_PATHS.flatMap(
+  path => webTools.find(tool => tool.path === path) ?? []
+);
 
 /** Whether this build carries the tool at all: no tile and no address otherwise. */
 export function isOffered(tool: WebTool): boolean {

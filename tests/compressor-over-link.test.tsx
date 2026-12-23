@@ -56,7 +56,9 @@ const queueState = (jobs: QueueState['jobs']): QueueState => ({
 const lost = () => new Error('CONNECTION_FAILED');
 const video = (name: string) => new File(['x'], name, { type: 'video/mp4' });
 const drop = (...files: File[]) =>
-  fireEvent.drop(document.querySelector('.drop-zone')!, { dataTransfer: { files } });
+  fireEvent.drop(document.querySelector('.drop-zone')!, {
+    dataTransfer: { types: ['Files'], files }
+  });
 /** Lets what was refused settle, then says Soty is back. */
 const linkBack = () =>
   act(async () => {

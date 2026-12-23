@@ -4,11 +4,12 @@ import {
   OVERLAY_KINDS,
   SCREEN_KINDS,
   TOOL_PATHS,
+  TOOL_TAB_PATHS,
   motionBetween,
   screenOf
 } from '../apps/web/src/lib/motion-registry';
 import { NAV_SCREENS } from '../apps/web/src/analytics/events';
-import { webTools } from '../apps/web/src/lib/tool-registry';
+import { catalogueTools, isOffered, webTools } from '../apps/web/src/lib/tool-registry';
 import { TEAM_SECTIONS, buildTeamRoute, emptyTeamRouteQuery } from '../apps/web/src/team/routes';
 
 describe('transition registry (058, FR-001/FR-026)', () => {
@@ -19,6 +20,20 @@ describe('transition registry (058, FR-001/FR-026)', () => {
 
   it('lists the same tool paths as the tool registry', () => {
     expect([...TOOL_PATHS].sort()).toEqual(webTools.map(tool => tool.path).sort());
+  });
+
+  it('gives every catalogue tool a tab, and swipes only between tabs', () => {
+    expect([...TOOL_TAB_PATHS].sort()).toEqual(
+      // The landing editor is a screen of its own, and only some builds carry it.
+      catalogueTools
+        .filter(isOffered)
+        .map(tool => tool.path)
+        .sort()
+    );
+    expect(motionBetween('/compressor', '/landing-preview?team=a')).toBe('swipe');
+    expect(motionBetween('/compressor', '/2fa')).toBe('page');
+    expect(motionBetween('/', '/stitcher')).toBe('page');
+    expect(motionBetween('/stitcher', '/stitcher')).toBe('none');
   });
 
   it('maps every tool, every space section and every fixed page to a known screen', () => {

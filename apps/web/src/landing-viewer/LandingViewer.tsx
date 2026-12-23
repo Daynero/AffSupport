@@ -1,12 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type DragEvent,
-  type ReactNode
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowLeft,
   Ban,
@@ -37,6 +29,7 @@ import {
 } from '../components/ui/index';
 import { ReconnectAction } from '../components/ReconnectAction';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
+import { useToolActive } from '../tools/tool-active';
 import { useI18n } from '../i18n';
 import { navigateTo } from '../lib/navigation';
 import {
@@ -44,6 +37,8 @@ import {
   firstDroppedDirectory,
   sampleDroppedFolder
 } from '../components/DropZone';
+import { DROP_KINDS, droppedFolders, sortDropped, sortDroppedPaths } from '../tools/drop-kinds';
+import { PageDrop } from '../tools/PageDrop';
 import { emptyState, type LandingPreviewItem, type LandingViewerSource } from './types';
 import { readViewerPreferences, writeViewerPreferences } from './viewerPreferences';
 import { useLandingViewport } from './useLandingViewport';
@@ -122,8 +117,6 @@ export function LandingViewer({
 
   const viewerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
-  const dragDepth = useRef(0);
-  const [dragging, setDragging] = useState(false);
   const toolbar = useToolbarStages({ stages: VIEWER_TOOLBAR_STAGES, fits: viewerToolbarFits });
 
   const preferences = useMemo(() => readViewerPreferences(), []);
@@ -138,6 +131,7 @@ export function LandingViewer({
     [selectAt]
   );
 
+  const onScreen = useToolActive();
   const viewport = useLandingViewport({
     canvasRef,
     viewerRef,
@@ -148,7 +142,7 @@ export function LandingViewer({
     initial: { zoomMode: preferences.zoomMode, customScale: preferences.customScale },
     remeasureKey: `${state.activeCatalogId ?? ''}:${loaded ? 1 : 0}`,
     // The shortcuts belong to the stage; on the welcome page they only stole "-" and "+".
-    keyboardEnabled: loaded && Boolean(state.activeCatalogId)
+    keyboardEnabled: onScreen && loaded && Boolean(state.activeCatalogId)
   });
   resetScrollRef.current = viewport.resetScroll;
   const { scale, zoomMode } = viewport;
@@ -186,16 +180,6 @@ export function LandingViewer({
   }, [gridMode, neighbourKey, source]);
 
   const dropEnabled = capabilities.openPaths;
-  const onDragEnter = (event: DragEvent) => {
-    event.preventDefault();
-    dragDepth.current += 1;
-    setDragging(true);
-  };
-  const onDragLeave = (event: DragEvent) => {
-    event.preventDefault();
-    dragDepth.current = Math.max(0, dragDepth.current - 1);
-    if (!dragDepth.current) setDragging(false);
-  };
   // Resolve a dropped folder the browser wouldn't give us a path for: read a sample file from it and
   // let the agent match it back to disk, then open it exactly like the picker. Falls back to the
   // picker only when the folder genuinely can't be located.
@@ -219,7 +203,11 @@ export function LandingViewer({
 
   const openDropData = (data: DataTransfer) => {
     // Fast path: some contexts expose the OS path directly via the URI list.
-    const paths = droppedFilePaths(data);
+    const { paths } = sortDroppedPaths(
+      DROP_KINDS.landingPreview,
+      droppedFilePaths(data),
+      droppedFolders(data)
+    );
     if (paths.length) {
       openPaths([paths[0]]);
       return;
@@ -228,22 +216,30 @@ export function LandingViewer({
     // path on the agent.
     void openDroppedFolder(firstDroppedDirectory(data));
   };
-
-  const handleDrop = (event: DragEvent) => {
-    event.preventDefault();
-    dragDepth.current = 0;
-    setDragging(false);
-    openDropData(event.dataTransfer);
+  const takeDropped = (data: DataTransfer) => {
+    const kind = DROP_KINDS.landingPreview;
+    const folders = droppedFolders(data);
+    const fits =
+      sortDroppedPaths(kind, droppedFilePaths(data), folders).paths.length > 0 ||
+      sortDropped(kind, Array.from(data.files), folders).any;
+    if (fits) openDropData(data);
+    return fits;
   };
 
+  // «Back» out of a full-screen viewer: a hidden pane must not go on owning the screen.
   useEffect(() => {
-    if (!sidebarOpen || !narrow) return;
+    if (onScreen || !viewerRef.current) return;
+    if (document.fullscreenElement === viewerRef.current) void document.exitFullscreen();
+  }, [onScreen]);
+
+  useEffect(() => {
+    if (!onScreen || !sidebarOpen || !narrow) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setSidebarOpen(false);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [narrow, sidebarOpen, setSidebarOpen]);
+  }, [narrow, onScreen, sidebarOpen, setSidebarOpen]);
 
   const selectAndScroll = (id: string) => {
     setSelectedId(id);
@@ -312,11 +308,7 @@ export function LandingViewer({
   return (
     <div
       ref={viewerRef}
-      className={`lv-viewer ${sidebarOpen ? '' : 'sidebar-collapsed'} ${dragging ? 'is-dragging' : ''} ${gridMode ? 'is-grid-mode' : ''}`.trim()}
-      onDragEnter={dropEnabled ? onDragEnter : undefined}
-      onDragOver={dropEnabled ? event => event.preventDefault() : undefined}
-      onDragLeave={dropEnabled ? onDragLeave : undefined}
-      onDrop={dropEnabled ? handleDrop : undefined}
+      className={`lv-viewer ${sidebarOpen ? '' : 'sidebar-collapsed'} ${gridMode ? 'is-grid-mode' : ''}`.trim()}
     >
       <header className="lv-toolbar" ref={toolbar.ref}>
         <div className="lv-group is-leading">
@@ -823,12 +815,7 @@ export function LandingViewer({
           )}
         </footer>
       )}
-      {dragging && (
-        <div className="lv-drop-overlay">
-          <strong>{t('landingGalleryDropActive')}</strong>
-          <span>{t('landingGalleryDropHint')}</span>
-        </div>
-      )}
+      {dropEnabled && <PageDrop tool="landingPreview" disabled={false} take={takeDropped} />}
     </div>
   );
 }

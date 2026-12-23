@@ -2,25 +2,26 @@
  * 2FA Wallet (feature 016).
  *
  * A table of accounts: a name, and one button that turns the stored key into
- * the six digits already sitting on the clipboard. Above it, a bar for a key
- * that is not stored at all — paste it, take the code, store nothing.
+ * the six digits already sitting on the clipboard.
  *
- * The only tool in the catalogue that asks the local app for nothing, which is
- * why the registry marks it `runtime: 'browser'`.
+ * It takes no new keys. A code for a key is read on the home page, where nothing
+ * is stored (`QuickCodeStrip`); this page keeps what people saved before that, in
+ * full working order, and lets them take it away as a file.
  */
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Clipboard, Plus, Shield, Trash2 } from 'lucide-react';
+import { ChevronDown, Download, Shield, Trash2 } from 'lucide-react';
 import { analytics } from '../analytics/service';
-import { Button, Checkbox, IconButton, SearchField } from '../components/ui/index';
+import { Button, Checkbox, SearchField } from '../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { ToastProvider, useToasts } from '../components/toast';
 import { useI18n, type TranslationKey } from '../i18n';
-import { usePageEntrance } from '../lib/navigation';
+import { navigateTo, usePageEntrance } from '../lib/navigation';
 import { currentBrowserPlatform } from '../lib/platform';
 import { measureClockSkew } from './clock-skew';
 import { Countdown } from './Countdown';
-import { QuickCode } from './QuickCode';
+import { forgetSavedKeysAnswer } from './saved-keys';
+import { saveKeysAsFile } from './save-keys';
 import { useIdle, useTotpStep } from './totp-clock';
 import { TwoFactorProvider, useTwoFactor } from './TwoFactorContext';
 import { TwoFactorEditRow, TwoFactorRow } from './TwoFactorRow';
@@ -57,7 +58,7 @@ function TwoFactorWallet() {
   const { t } = useI18n();
   const { push } = useToasts();
   const entering = usePageEntrance();
-  const { entries, status, errorCode, add, edit, remove } = useTwoFactor();
+  const { entries, status, errorCode, edit, remove } = useTwoFactor();
   // One step counter for every code on the page, and one idle watch for all of
   // them — see totp-clock.ts for why neither belongs to a row.
   const step = useTotpStep();
@@ -65,7 +66,6 @@ function TwoFactorWallet() {
 
   const [query, setQuery] = useState('');
   const [order, setOrder] = useState<SortOrder>('az');
-  const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [clockOffBy, setClockOffBy] = useState<number | null>(null);
@@ -144,33 +144,13 @@ function TwoFactorWallet() {
     if (failed > 0) push({ tone: 'error', text: t('twoFactorDeleteFailed') });
   };
 
-  /**
-   * The second way in: a key already on the clipboard, straight into a draft row.
-   * Reading the clipboard needs the browser's permission, and a refusal is an
-   * ordinary answer here rather than an error worth dwelling on.
-   */
-  const pasteFromClipboard = async () => {
-    let text = '';
-    try {
-      text = (await navigator.clipboard.readText()).trim();
-    } catch {
-      push({ tone: 'error', text: t('twoFactorClipboardBlocked') });
-      return;
-    }
-    if (text === '') return;
-    setEditingId(null);
-    setAdding(true);
-    // The draft row mounts on the next paint; fill its key field once it exists.
-    window.setTimeout(() => {
-      const field = document.querySelector<HTMLInputElement>(
-        '.tfa-row.is-editing .tfa-edit-key input'
-      );
-      if (!field) return;
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-      setter?.call(field, text);
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    }, 0);
-  };
+  // Nothing is saved here any more, so an empty page is nobody's destination.
+  const nothingLeft = status === 'ready' && entries.length === 0;
+  useEffect(() => {
+    if (!nothingLeft) return;
+    forgetSavedKeysAnswer();
+    navigateTo('/', true);
+  }, [nothingLeft]);
 
   const shortcutHint = currentBrowserPlatform() === 'macos' ? '⌘K' : 'Ctrl K';
 
@@ -204,23 +184,16 @@ function TwoFactorWallet() {
         <div className="tfa-header-actions">
           <SortMenu order={order} onChange={setOrder} />
 
-          {/* Deliberately quiet. An account is added once; a code is taken
-              twenty times a day, so the loud thing on this page is the codes. */}
-          <div className="tfa-add">
+          {entries.length > 0 && (
             <Button
               color="neutral"
               variant="outline"
-              className="tfa-add-main"
-              leading={<Plus size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
-              onClick={() => {
-                setEditingId(null);
-                setAdding(true);
-              }}
+              leading={<Download size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+              onClick={() => saveKeysAsFile(entries)}
             >
-              {t('twoFactorAdd')}
+              {t('twoFactorTakeAway')}
             </Button>
-            <AddMenu onPaste={() => void pasteFromClipboard()} />
-          </div>
+          )}
         </div>
       </header>
 
@@ -232,10 +205,9 @@ function TwoFactorWallet() {
         </Alert>
       )}
 
-      {/* Always there, never behind a toggle: the moment somebody needs a code
-          for a key they have not stored is not a moment to go looking for the
-          control that produces one. */}
-      <QuickCode step={step} />
+      <Alert color="info" variant="soft">
+        {t('twoFactorClosing')}
+      </Alert>
 
       <div className="tfa-table-frame">
         <table className="tfa-table">
@@ -280,32 +252,14 @@ function TwoFactorWallet() {
             </tr>
           </thead>
           <tbody>
-            {adding && (
-              <TwoFactorEditRow
-                requireSeed
-                onCancel={() => setAdding(false)}
-                onSave={async (name, seed) => {
-                  const failure = await add(name, seed ?? '');
-                  if (failure) return failure;
-                  analytics.track('feature_enabled', {
-                    tool_identifier: 'two-factor',
-                    feature_identifier: 'entry_added'
-                  });
-                  setAdding(false);
-                  return null;
-                }}
-              />
-            )}
-
             {visible.map(entry =>
               editingId === entry.id ? (
                 <TwoFactorEditRow
                   key={entry.id}
                   initialName={entry.name}
-                  requireSeed={false}
                   onCancel={() => setEditingId(null)}
-                  onSave={async (name, seed) => {
-                    const failure = await edit(entry.id, name, seed);
+                  onSave={async name => {
+                    const failure = await edit(entry.id, name, null);
                     if (failure) return failure;
                     setEditingId(null);
                     return null;
@@ -318,10 +272,7 @@ function TwoFactorWallet() {
                   step={step}
                   selected={selected.has(entry.id)}
                   onSelectedChange={on => selectOne(entry.id, on)}
-                  onEdit={() => {
-                    setAdding(false);
-                    setEditingId(entry.id);
-                  }}
+                  onEdit={() => setEditingId(entry.id)}
                   onDelete={() => remove(entry.id)}
                 />
               )
@@ -338,17 +289,6 @@ function TwoFactorWallet() {
                 ? t('twoFactorLoadFailedSignedOut')
                 : t('twoFactorLoadFailed')
             }
-          />
-        )}
-        {/* No action here on purpose: FR-021 asks that the way out be offered,
-            and on this page it always is — the header's Add sits above this
-            state, on screen, never behind a toggle. A second button with the
-            same name would be two answers to one question. */}
-        {status === 'ready' && entries.length === 0 && !adding && (
-          <EmptyState
-            className="tfa-notice"
-            title={t('twoFactorEmpty')}
-            description={t('twoFactorEmptyBody')}
           />
         )}
         {/* Distinct from the empty notebook on purpose: "you have nothing" and
@@ -402,42 +342,6 @@ function SortMenu({ order, onChange }: { order: SortOrder; onChange: (order: Sor
           checked: order === value,
           onSelect: () => onChange(value)
         }))}
-      />
-    </div>
-  );
-}
-
-function AddMenu({ onPaste }: { onPaste: () => void }) {
-  const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  const anchor = useRef<HTMLDivElement>(null);
-
-  return (
-    <div className="tfa-menu-anchor" ref={anchor}>
-      <IconButton
-        label={t('twoFactorAddOptions')}
-        className="tfa-add-more"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen(value => !value)}
-      >
-        <ChevronDown size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-      </IconButton>
-      <DropdownMenu
-        open={open}
-        onClose={() => setOpen(false)}
-        anchor={anchor}
-        placement="bottom-end"
-        label={t('twoFactorAddOptions')}
-        className="tfa-menu tfa-menu-right"
-        items={[
-          {
-            id: 'paste',
-            label: t('twoFactorAddFromClipboard'),
-            icon: <Clipboard size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />,
-            onSelect: onPaste
-          }
-        ]}
       />
     </div>
   );

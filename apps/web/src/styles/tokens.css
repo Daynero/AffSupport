@@ -181,7 +181,6 @@
   --home-optimizer: #22c55e;
   --home-preview: #f6c453;
   --home-editor: #7cb2ff;
-  --home-two-factor: #3b82f6;
   --ice-50: #eafcff;
 
   /* ---- Identity hues ------------------------------------------------------
@@ -483,6 +482,16 @@
   --ease-out-curve: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out-curve: cubic-bezier(0.65, 0, 0.35, 1);
   --ease-linear: linear;
+  /* Changing the tool (the tabs of the free tools): the pages slide on this curve while the
+     marker sweeps along the strip. At speed it is drawn out by a share of its way, up to the
+     maximum, and loses a little height — in full from the given distance on. No overshoot;
+     past the 300ms ceiling because the eye follows a thing across the screen. */
+  --motion-tab: 380ms;
+  --ease-tab: cubic-bezier(0.22, 0.9, 0.3, 1);
+  --tab-stretch: 0.4;
+  --tab-stretch-max: 96px;
+  --tab-squash: 0.16;
+  --tab-squash-over: 160px;
   /* Entering, for a large surface (058). On the steep curve above four fifths
      of a fade happen in its first three frames, and a dialog the size of the
      window read as appearing at once; this one spends its time evenly enough
