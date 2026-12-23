@@ -225,10 +225,11 @@
   grid-auto-rows: minmax(var(--launch-card-min-height), auto);
   align-items: stretch;
 }
-/* The window's own body is this tall (catalog-reinsert.css, which comes with the window): while its
-   code is on the way, the frame already has its size and does not grow under the hand. */
+/* The body of «Replace inserts» is a picture of half the screen (--reinsert-frame-height, whose
+   stylesheet comes with the window), the name over it and the timeline under it. While its code is
+   on the way, the window already has that size and does not grow under the hand. */
 .catalog-reinsert-loading {
-  min-height: 64vh;
+  min-height: calc(50vh + var(--space-6) * 4 + var(--space-4));
 }
 /* A card on its way is a card's height: the row's, not a picture's. */
 .launch-grid > .ui-skeleton--tile {
