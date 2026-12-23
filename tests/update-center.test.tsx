@@ -314,9 +314,11 @@ describe('an act the installed app cannot do', () => {
 });
 
 describe('the daily window', () => {
+  // A removed key falls back to what the page itself remembers from the test before.
+  const EARLIER = '2000-01-01';
   const old = () => app({ agentVersion: '1.7.2', toolContracts: { teamWorkspace: 2 } });
   const mounted = async (agent: AgentContextValue, shownToday = false) => {
-    if (!shownToday) localStorage.removeItem('soty.update.shown.v1');
+    if (!shownToday) localStorage.setItem('soty.update.shown.v1', EARLIER);
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const publish = vi.fn();
     render(
@@ -348,14 +350,14 @@ describe('the daily window', () => {
     await mounted(old());
     await look();
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(localStorage.getItem('soty.update.shown.v1')).toBeNull();
+    expect(localStorage.getItem('soty.update.shown.v1')).toBe(EARLIER);
     h.busy = false;
     await look();
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
   it('does not come back the same day after the person opened it and said «later»', async () => {
-    localStorage.removeItem('soty.update.shown.v1');
+    localStorage.setItem('soty.update.shown.v1', EARLIER);
     h.busy = true;
     drawn(old());
     await userEvent.click(await button(t('updateHintAvailable', { version: '9.0.0' })));

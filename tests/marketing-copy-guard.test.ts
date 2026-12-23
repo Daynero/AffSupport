@@ -179,7 +179,8 @@ const FREE_ALLOWED: ReadonlySet<string> = new Set([
   'teamErrorDriveStorageFull',
   'teamRestitchScreenFetchFailed',
   'teamStorageBodyQuota',
-  'teamTaskAgentIsFree'
+  'teamTaskAgentIsFree',
+  'updateWindowNoSpace'
 ]);
 
 const PRICE_WORDS = /безкоштовн|безоплатн|без підписок|no subscriptions|subscription required/iu;

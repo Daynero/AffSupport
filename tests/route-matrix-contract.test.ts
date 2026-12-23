@@ -85,7 +85,15 @@ describe('the route matrix', () => {
     //
     // `/design/nav` is the chooser of the navigation prototypes, on mock data.
     // It sits behind the same `import.meta.env.DEV` constant as `/design`, so a
-    // production build has neither the route nor the module.
-    expect(unswept).toEqual(['/account', '/admin', '/auth/callback', '/design', '/design/nav']);
+    // production build has neither the route nor the module. `/design/update`
+    // (098, the approved look of the update window) is behind it as well.
+    expect(unswept).toEqual([
+      '/account',
+      '/admin',
+      '/auth/callback',
+      '/design',
+      '/design/nav',
+      '/design/update'
+    ]);
   });
 });
