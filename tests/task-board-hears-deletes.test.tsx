@@ -69,6 +69,18 @@ it('reads the board again on the signal of its space, once for a burst', async (
   await waitFor(() => expect(result.current.tasks.map(task => task.id)).toEqual(['two']));
   await settle();
   expect(fixture.listTasks).toHaveBeenCalledTimes(reads + 1);
+
+  // A stream of changes right after it is one more read, a moment later, and not one each.
+  for (let i = 0; i < 4; i++) {
+    act(() => signal.tell());
+    await act(() => new Promise<void>(done => setTimeout(done, 100)));
+  }
+  expect(fixture.listTasks).toHaveBeenCalledTimes(reads + 1);
+  await waitFor(() => expect(fixture.listTasks).toHaveBeenCalledTimes(reads + 2), {
+    timeout: 2_500
+  });
+  await settle();
+  expect(fixture.listTasks).toHaveBeenCalledTimes(reads + 2);
 });
 
 it('reads again once the channel is back, since what it missed is not replayed', async () => {

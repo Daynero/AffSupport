@@ -159,6 +159,10 @@ export interface TasksClient {
 
 const defaultClient: TasksClient = teamApi;
 const PAGE_SIZE = 50;
+/** A teammate's change is shown at once after a quiet moment, and a burst of them is one read. */
+const LIVE_GATHER_MS = 300;
+const LIVE_READ_EVERY_MS = 1_500;
+
 /** How long the list waits before it asks again by itself after a failed read. */
 const LIST_RETRY_PAUSES_MS = [1_500, 5_000];
 /** Answers that asking again does not change. */
@@ -466,15 +470,17 @@ export function useTasks({
     let active = true;
     let away = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let readAt = 0;
     const scheduleRefetch = () => {
       invalidateSpaceReads(teamId, ['tasks']);
-      if (!active) return;
-      // Coalesce bursts (e.g. a peer attaching many materials at once).
-      if (timer) clearTimeout(timer);
+      // Later changes join the read already on its way instead of putting it off.
+      if (!active || timer) return;
+      const pause = Math.max(LIVE_GATHER_MS, readAt + LIVE_READ_EVERY_MS - Date.now());
       timer = setTimeout(() => {
         timer = null;
+        readAt = Date.now();
         void refetchRef.current();
-      }, 300);
+      }, pause);
     };
 
     const channel: RealtimeChannel = supabase
