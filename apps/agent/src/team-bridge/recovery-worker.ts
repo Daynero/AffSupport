@@ -1234,6 +1234,7 @@ export class TeamRecoveryWorker {
   }
   async #retireNow(r: RecoveryRegistration, asked: boolean) {
     if (!this.#registrations.includes(r)) return;
+    this.#followClock();
     await this.#markRetiring(r);
     const floor =
       ((asked ? this.#serverRetryNotBefore : this.#retryNotBefore).get(r.delegationId) ?? 0) -
@@ -1554,6 +1555,11 @@ export class TeamRecoveryWorker {
     for (const pauses of [this.#retryNotBefore, this.#serverRetryNotBefore, this.#probeNotBefore])
       for (const [id, at] of pauses) if (at > 0) pauses.set(id, Math.max(1, at - back));
     for (const claim of this.#claims.values()) claim.at -= back;
+    for (const setup of this.#enrollments.values()) {
+      setup.until -= back;
+      if (setup.holdOldUntil) setup.holdOldUntil -= back;
+    }
+    if (this.#leaving) this.#leaving.until -= back;
     for (const failure of this.#failures.values()) failure.since -= back;
     for (const outage of this.#outages.values()) outage.since -= back;
     for (const [id, tries] of this.#episodes)
@@ -1820,6 +1826,7 @@ export class TeamRecoveryWorker {
       Date.parse(secrets.claimExpiresAt) > this.#now() + 60_000
     )
       return;
+    const asked = this.#now();
     // Persist rotation ID before send. The same ID is reused after a lost response.
     await this.#secrets.write(r.account, secrets);
     const value = await this.#call(r.endpoint, 'rotate', secrets.refresh, {
@@ -1836,7 +1843,12 @@ export class TeamRecoveryWorker {
       throw new Error('INVALID_RESPONSE');
     secrets.refresh = value.refresh;
     secrets.claim = value.claim;
-    secrets.claimExpiresAt = value.claimExpiresAt;
+    // The server's time read on a clock that is behind would keep a dead credential for hours.
+    const expires = Math.min(
+      Date.parse(value.claimExpiresAt) || 0,
+      asked + RECOVERY_BUDGET.credentialMs
+    );
+    secrets.claimExpiresAt = new Date(expires).toISOString();
     secrets.rotationId = randomUUID();
     await this.#secrets.write(r.account, secrets);
   }
@@ -2026,6 +2038,8 @@ export class TeamRecoveryWorker {
     }
   }
   async #attempt(r: RecoveryRegistration, attempt: number) {
+    this.#followClock();
+    let claimTurn = false;
     let requestId =
       this.#checkpoints.find(c => c.delegationId === r.delegationId)?.requestId ?? randomUUID();
     try {
@@ -2036,7 +2050,6 @@ export class TeamRecoveryWorker {
         await this.#retire(r);
         return;
       }
-      this.#followClock();
       const retryDelay = (this.#retryNotBefore.get(r.delegationId) ?? 0) - this.#now();
       if (retryDelay > 0) {
         this.#schedule(r, retryDelay);
@@ -2188,6 +2201,7 @@ export class TeamRecoveryWorker {
         this.#schedule(r, turn);
         return;
       }
+      claimTurn = true;
       await this.#rotate(r, secrets);
       if (!(await this.#checkIdentity(r))) return;
       if (!secrets.claim) throw new Error('AUTH_REQUIRED');
@@ -2768,6 +2782,9 @@ export class TeamRecoveryWorker {
       this.#retryNotBefore.set(r.delegationId, this.#now() + delay);
       await this.#save();
       this.#schedule(r, delay);
+    } finally {
+      // Taken and not used: a variant ran instead, or the tick ended before the claim.
+      if (claimTurn) this.#claimTurns.forget(r.delegationId);
     }
   }
 }

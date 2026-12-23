@@ -145,6 +145,8 @@ function limitedServer(spaces: number) {
   let paused = false;
   let offline = false;
   let latency = 0;
+  let ahead = 0;
+  const issued: number[] = [];
   const over = (log: Map<number, number[]>, n: number, gap: number, limit: number) => {
     const now = Date.now();
     const recent = [...log.values()].flat().filter(at => at > now - 60_000);
@@ -168,10 +170,22 @@ function limitedServer(spaces: number) {
         ? refuse('RATE_LIMITED', 429)
         : answer({ allowed: !paused });
     if (paused) return refuse('SPACE_BLOCKED', 403);
+    const key = issued.at(-1);
+    if (body.action === 'claim' && key && Date.now() + ahead > key + RECOVERY_BUDGET.credentialMs)
+      return refuse('AUTH_REQUIRED', 401);
     if (body.action === 'claim')
       return over(claims, n, 30_000, RECOVERY_BUDGET.installationClaimsPerMinute)
         ? refuse('RATE_LIMITED', 429)
         : answer({ job: null, operationCredential: null });
+    if (body.action === 'rotate') {
+      const now = Date.now() + ahead;
+      issued.push(now);
+      return answer({
+        refresh: `r${String(n).padStart(3, '0')}`.padEnd(43, 'r'),
+        claim: `c${String(n).padStart(3, '0')}`.padEnd(43, 'c'),
+        claimExpiresAt: new Date(now + RECOVERY_BUDGET.credentialMs).toISOString()
+      });
+    }
     return answer({});
   });
   return {
@@ -182,6 +196,7 @@ function limitedServer(spaces: number) {
     all: Array.from({ length: spaces }, (_, n) => n),
     setPaused: (value: boolean) => (paused = value),
     setOffline: (value: boolean) => (offline = value),
+    setAhead: (ms: number) => (ahead = ms),
     setLatency: (ms: number) => (latency = ms)
   };
 }
@@ -245,7 +260,7 @@ async function computer(spaces: number) {
     await worker.load();
     return worker;
   };
-  return { server, start };
+  return { server, start, vault };
 }
 /** Lets the clock run in steps; every tick finishes its journal writes before the next step. */
 async function run(worker: TeamRecoveryWorker, ms: number, step = 1_000) {
@@ -339,6 +354,14 @@ describe('a computer of many spaces', () => {
     server.claims.clear();
     await run(worker, 62_000);
     expect(server.claims.get(0)?.length).toBeGreaterThan(0);
+  });
+  it('renews its key in time on a clock three hours behind the server', async () => {
+    const { server, start, vault } = await computer(1);
+    vault.get('soty-recovery-0')!.claimExpiresAt = null;
+    server.setAhead(3 * 3_600_000);
+    const from = Date.now();
+    await run(await start(), 15 * 60_000);
+    expect(widestGap(server.claims.get(0) ?? [], from, Date.now())).toBeLessThanOrEqual(65_000);
   });
   it.each([false, true])(
     'a paused space comes back on time after the clock is set back (restarted: %s)',
