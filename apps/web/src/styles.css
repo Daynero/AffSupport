@@ -442,7 +442,6 @@ a {
 .output-control-row,
 .job-title-line,
 .job-actions,
-.panel-title-with-help,
 .batch-progress-heading {
   display: flex;
   align-items: center;
@@ -1868,14 +1867,6 @@ input.is-invalid {
   display: flex;
   min-height: 21px;
   align-items: center;
-}
-
-.panel-title-with-help {
-  flex-wrap: wrap;
-}
-
-.panel-title-with-help h4 {
-  margin-right: auto;
 }
 
 .estimate-tag {
@@ -3506,11 +3497,6 @@ input.is-invalid {
   justify-self: start;
 }
 
-.support-error {
-  color: var(--color-error);
-  font-size: var(--text-xl);
-}
-
 /* The support evidence bundle (031 T015): shown whole, read-only, before it can be copied. */
 .diagnostics-bundle-actions {
   display: flex;
@@ -3612,23 +3598,6 @@ input.is-invalid {
   color: var(--color-text);
   background: color-mix(in srgb, var(--color-accent-soft) 72%, var(--color-surface));
   box-shadow: 0 2px 8px color-mix(in srgb, var(--color-accent) 10%, transparent);
-}
-
-/* A platform with no build yet keeps its neighbours' height, so the grid of
-   choices does not step (070: the inventory's disabled button is shorter). */
-.platform-download-unavailable {
-  min-height: 58px;
-  border-style: dashed;
-}
-.platform-download-unavailable .ui-button-label {
-  display: grid;
-  justify-items: center;
-  gap: 0;
-}
-.platform-download-reason {
-  color: var(--color-text-muted);
-  font-size: var(--text-caption);
-  font-weight: var(--weight-body);
 }
 
 .platform-download-button:hover {
@@ -3784,12 +3753,6 @@ input.is-invalid {
   border-color: var(--color-accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 12%, transparent);
   outline: 0;
-}
-
-.dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-3);
 }
 
 .admin-heading {
@@ -4269,11 +4232,6 @@ input.is-invalid {
 
   .activity-chart {
     min-width: 430px;
-  }
-
-  .dialog-actions {
-    align-items: stretch;
-    flex-direction: column-reverse;
   }
 
   .legal-content {
@@ -6773,31 +6731,6 @@ input.is-invalid {
 }
 
 /* Preparing a space's material: a sentence, a button, and a way to stop it. */
-/* A phone column is narrower than "Підготувати відео простору"; the button
-   wraps its label rather than pushing the panel wider than the card. */
-.team-restitch-prepare,
-.team-restitch-prepare-actions {
-  min-width: 0;
-}
-.team-restitch-prepare-actions > .soty-button {
-  min-width: 0;
-  white-space: normal;
-  text-align: center;
-}
-.team-restitch-prepare {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin-top: var(--space-4);
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--color-border);
-}
-.team-restitch-prepare-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
 .team-space-lobby-header > div,
 .team-space-settings-header > :first-child {
   min-width: 0;
@@ -7892,18 +7825,12 @@ button,
   gap: var(--space-2);
   align-items: center;
 }
-.team-material-inline-form,
 .team-text-editor,
 .team-process-dialog,
 .team-operation-status,
 .team-provenance {
   display: grid;
   gap: var(--space-3);
-}
-/* The rename form: the field takes the dialog's full width, the actions sit below it.
-   Its field is the design-system Input, so no legacy input rule applies to it. */
-.team-material-inline-form {
-  grid-template-columns: minmax(0, 1fr);
 }
 .team-operation-overlay label {
   display: grid;
@@ -8536,7 +8463,6 @@ body {
 }
 
 .team-task-space-heading,
-.team-task-card-heading,
 .team-task-card-footer,
 .team-task-attachment-caption,
 .team-task-attachments-heading {
@@ -9709,7 +9635,6 @@ body {
 /* Circular legacy controls must satisfy the global touch floor on both axes.
    Otherwise their fixed width and inherited minimum height produce an oval. */
 .landing-batch-chevron,
-.team-explorer-filter-clear,
 .team-explorer-tile-play {
   flex: 0 0 auto;
   width: var(--control-height-lg);
@@ -13325,15 +13250,6 @@ input[type='number'] {
   color: var(--color-text-muted);
   text-align: center;
 }
-.team-updater-filter-field {
-  display: grid;
-  gap: var(--space-1);
-  min-width: 0;
-}
-.team-updater-filter-field > span {
-  font-size: var(--text-sm);
-  color: var(--color-text-muted);
-}
 .team-updater-row-actions {
   display: inline-flex;
   gap: var(--space-1);
@@ -13969,15 +13885,6 @@ a.history-subject {
 }
 .product-catalog-unsaved.is-failed {
   color: var(--color-error-text);
-}
-/* Re-stitch · Stitch · Remove: a picture and its word in each segment, wrapping on a phone. */
-.team-restitch-operation {
-  flex-wrap: wrap;
-}
-.team-restitch-operation button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
 }
 
 /* Whether a catalog can be made at all (024, US23): one line per column of the sheet. */
