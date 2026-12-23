@@ -14,6 +14,8 @@ import {
   type SignInDependencies
 } from '../supabase/functions/google-sign-in/handler';
 import { evaluateTeamProviderReadiness } from '../supabase/functions/drive-connect/readiness';
+import { en } from '../apps/web/src/locales/en';
+import { uk } from '../apps/web/src/locales/uk';
 import { staticPublicPages } from '../apps/web/src/static-public-pages';
 
 /**
@@ -234,6 +236,11 @@ describe('the static public pages', () => {
     expect(privacy).toContain('Limited Use');
     expect(privacy).toContain('mailto:support@example.test');
     expect(pages[0]!.html).toContain('<title>Soty — Твій помічник</title>');
+    // Read without scripts, the homepage opens with the words of its own first screen.
+    for (const words of [en, uk]) {
+      expect(pages[0]!.html).toContain(words.publicHomeTitle);
+      expect(pages[0]!.html).toContain(words.publicHomeDescription);
+    }
     const pricing = pages[4]!.html;
     expect(pricing).toContain('<title>Pricing — Soty</title>');
     expect(pricing).toContain('<a href="/install">Install</a>');

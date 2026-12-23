@@ -1,4 +1,6 @@
 import { publicTariffPlans } from './lib/tariff-plans';
+import { en } from './locales/en';
+import { uk } from './locales/uk';
 import { dataDeletion, privacy, terms, type LegalSection } from './pages/legal-content';
 
 /**
@@ -55,7 +57,10 @@ export function staticPublicPages(indexHtml: string, supportEmail: string): Stat
   if (!SUPPORT_EMAIL_PATTERN.test(supportEmail)) {
     throw new Error('static-public-pages: the support email is not configured');
   }
-  const homepage = `<noscript><main><h1>Soty</h1><p>Tools for media buyers. Compress video, swap intros, turn speech into text, get landing pages ready. No need to upload your files anywhere. A plan is only for the space: storage, tasks and members.</p><p lang="uk">Інструменти для медіабаєрів. Стискайте відео, міняйте заставки, перетворюйте мову на текст, готуйте лендинги. Файли не треба нікуди завантажувати. Тариф потрібен лише для простору: сховища, завдань, учасників.</p>${PUBLIC_LINKS}${LEGAL_LINKS}</main></noscript>`;
+  // The page's own first screen, from its dictionaries: a copy kept here would drift from it.
+  const firstScreen = (words: Record<'publicHomeTitle' | 'publicHomeDescription', string>) =>
+    `${escapeHtml(words.publicHomeTitle)} ${escapeHtml(words.publicHomeDescription)}`;
+  const homepage = `<noscript><main><h1>Soty</h1><p>${firstScreen(en)} A plan is only for the space: storage, tasks and members.</p><p lang="uk">${firstScreen(uk)} Тариф потрібен лише для простору: сховища, завдань, учасників.</p>${PUBLIC_LINKS}${LEGAL_LINKS}</main></noscript>`;
   const plans = publicTariffPlans()
     .map(plan => {
       const each =
