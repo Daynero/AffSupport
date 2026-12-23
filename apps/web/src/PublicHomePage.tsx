@@ -1,180 +1,155 @@
-import { useEffect } from 'react';
-import { Badge, uiClasses } from './components/ui/index';
-import { useI18n, type TranslationKey } from './i18n';
-import { isProtected } from './lib/feature-flags';
+import { useEffect, useState } from 'react';
+import { uiClasses } from './components/ui/index';
+import { useI18n } from './i18n';
 import { internalLink } from './lib/navigation';
 import { CopyLinkButton } from './public/CopyLinkButton';
-import { PlanCardsCompact } from './public/PlanCards';
-import { HOME_FAQ, PublicFaq } from './public/PublicFaq';
+import { PublicFaq, sharedFaq } from './public/PublicFaq';
 import { PublicShell } from './public/PublicShell';
-import { ProductShot } from './public/ProductShot';
+import { sectionLink } from './public/section-link';
+import { livePart } from './start/Arrive';
+import { HomePlans } from './start/HomePlans';
+import { homeWords } from './start/home-words';
+import type { ShowTool } from './start/showcase-story';
+import { SpaceBlock } from './start/SpaceBlock';
+import { SwapTabs } from './start/SwapTabs';
+import { TOOL_LOOK, ToolCards } from './start/ToolCards';
+import './styles/start-page.lazy.css';
 
-const FEATURES: ReadonlyArray<{
-  id: string;
-  file: string;
-  title: TranslationKey;
-  text: TranslationKey;
-  alt: TranslationKey;
-}> = [
-  {
-    id: 'video',
-    file: 'shot-video.webp',
-    title: 'publicFeatureVideoTitle',
-    text: 'publicFeatureVideoText',
-    alt: 'publicFeatureVideoShotAlt'
-  },
-  {
-    id: 'studio',
-    file: 'shot-studio.webp',
-    title: 'publicFeatureStudioTitle',
-    text: 'publicFeatureStudioText',
-    alt: 'publicFeatureStudioShotAlt'
-  },
-  {
-    id: 'space',
-    file: 'shot-space.webp',
-    title: 'publicFeatureSpaceTitle',
-    text: 'publicFeatureSpaceText',
-    alt: 'publicFeatureSpaceShotAlt'
-  }
+const Showcase = livePart<{ tool: ShowTool }>(() => import('./start/Showcase'));
+
+/** The tools' own backdrop, honeycomb over violet, so that the demo reads as the app. */
+const BACKDROP =
+  `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='83.14'%3E%3Cpath d='M24 0v13.86L48 27.7v27.72L24 69.28v13.86M24 13.86 0 27.7v27.72l24 13.86' fill='none' stroke='%23553f9c' stroke-opacity='.3'/%3E%3C/svg%3E"), ` +
+  'radial-gradient(1000px 600px at 70% 30%, #2b1d5c, #1d1440)';
+
+const SHOWN: readonly ShowTool[] = [
+  'compressor',
+  'stitcher',
+  'transcription',
+  'landing',
+  'preview'
 ];
 
-const STEPS: ReadonlyArray<TranslationKey> = ['publicStep1', 'publicStep2', 'publicStep3'];
-const FILES: ReadonlyArray<TranslationKey> = ['publicFiles1', 'publicFiles2', 'publicFiles3'];
-
 /**
- * The open home page (093, W2): what Soty does, how to start, where the files are, the plans
- * in short and the questions. It needs no session and imports nothing from the team space.
+ * The open home page: the tools at work, what each does, how to start, what a space adds, the
+ * plans in short and the questions. It needs no session and imports nothing from the team space;
+ * the live demos are chunks of their own and never hold back the first screen.
  */
 export default function PublicHomePage() {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const words = homeWords[language];
+  const [tool, setTool] = useState<ShowTool>('compressor');
 
-  // An in-app move to "/#features" arrives without the browser's own jump to the fragment.
+  // An in-app move to "/#tools" arrives without the browser's own jump to the fragment.
   useEffect(() => {
     const id = decodeURIComponent(location.hash.slice(1));
     if (id) document.getElementById(id)?.scrollIntoView();
   }, []);
 
-  const primary = (path: string, label: TranslationKey) => (
+  const start = (look: 'solid' | 'outline') => (
     <a
-      className={uiClasses('button', { color: 'primary', variant: 'solid', size: 'lg' })}
-      href={path}
-      onClick={event => internalLink(event, path)}
+      className={uiClasses('button', {
+        color: look === 'solid' ? 'primary' : 'neutral',
+        variant: look,
+        size: 'lg',
+        className: 'home-wide'
+      })}
+      href="/login"
+      onClick={event => internalLink(event, '/login')}
     >
-      {t(label)}
+      {t('publicHomeSignIn')}
     </a>
   );
-  const quiet = (path: string, label: TranslationKey) => (
-    <a
-      className={uiClasses('button', { color: 'neutral', variant: 'outline', size: 'lg' })}
-      href={path}
-      onClick={event => internalLink(event, path)}
-    >
-      {t(label)}
-    </a>
+  const paid = (
+    <>
+      {words.paidBefore}
+      <a href="/#space" onClick={event => sectionLink(event, 'space')}>
+        {words.paidLink}
+      </a>
+      {words.paidAfter}
+    </>
   );
 
   return (
     <PublicShell page="home">
-      <section className="public-hero-grid" aria-labelledby="public-home-title">
-        <div className="public-lede">
-          <p className="public-eyebrow-line">{t('publicHomeEyebrow')}</p>
+      <section className="home-hero" aria-labelledby="public-home-title">
+        <div className="home-top">
           <h1 id="public-home-title">{t('publicHomeTitle')}</h1>
-          <p className="public-lede-text">{t('publicHomeDescription')}</p>
-          <div className="public-actions public-desktop-only">
-            {primary('/login', 'publicHomeSignIn')}
-            {quiet('/pricing', 'publicHomePricing')}
-          </div>
-          <div className="public-phone-only">
-            <p className="public-phone-hint">{t('publicHomeMobileHint')}</p>
-            <div className="public-actions">
+          <div className="home-side">
+            <p>{t('publicHomeDescription')}</p>
+            <div className="home-cta home-wide">
+              {start('solid')}
+              <small>
+                {words.appFor}
+                <br />
+                {paid}
+              </small>
+            </div>
+            <div className="home-cta home-narrow">
               <CopyLinkButton />
-              {quiet('/login', 'publicHomeSignIn')}
+              <small>
+                {words.onComputer} {paid}
+              </small>
             </div>
           </div>
-          <p className="public-platforms">{t('publicHomePlatforms')}</p>
         </div>
-        {/* 1600 x 1000, taken from the beta by hand (public/landing/shot-hero.webp). */}
-        <ProductShot
-          file="shot-hero.webp"
-          width={1600}
-          height={1000}
-          alt={t('publicHeroShotAlt')}
-          variant="hero"
-          priority
-        />
+        <div className="home-demo" style={{ background: BACKDROP }}>
+          <SwapTabs<ShowTool>
+            label={words.demoTabs}
+            value={tool}
+            onPick={setTool}
+            tabs={SHOWN.map(id => ({ id, label: words[id], ...TOOL_LOOK[id] }))}
+          >
+            <Showcase tool={tool} />
+          </SwapTabs>
+        </div>
+        <p className="home-note">{words.demoNote}</p>
       </section>
 
-      <section className="public-block" id="features" aria-labelledby="public-features-title">
-        <h2 id="public-features-title">{t('publicFeaturesTitle')}</h2>
-        <ul className="public-cards">
-          {FEATURES.map(feature => (
-            <li key={feature.id} className="public-card">
-              {/* 1200 x 750 each (public/landing/shot-video|studio|space.webp). */}
-              <ProductShot
-                file={feature.file}
-                width={1200}
-                height={750}
-                alt={t(feature.alt)}
-                variant="card"
-              />
-              <h3>
-                {t(feature.title)}
-                {/* The Studio still opens behind «still in development» (lib/feature-flags):
-                    while that gate stands, the page says so. The two go away together. */}
-                {feature.id === 'studio' && isProtected('studio') && (
-                  <Badge color="primary" variant="soft" size="xs">
-                    {t('betaBadge')}
-                  </Badge>
-                )}
-              </h3>
-              <p>{t(feature.text)}</p>
-            </li>
-          ))}
-        </ul>
+      <section className="home-block" id="tools" tabIndex={-1} aria-labelledby="public-tools-title">
+        <h2 id="public-tools-title">{words.toolsTitle}</h2>
+        <ToolCards />
       </section>
 
-      <section className="public-block" aria-labelledby="public-steps-title">
-        <h2 id="public-steps-title">{t('publicStepsTitle')}</h2>
-        <ol className="public-steps">
-          {STEPS.map(step => (
-            <li key={step} className="public-step">
-              {t(step)}
+      <section className="home-block" aria-labelledby="public-steps-title">
+        <h2 id="public-steps-title">{words.stepsTitle}</h2>
+        <ol className="home-steps">
+          {(['step1', 'step2', 'step3'] as const).map(step => (
+            <li key={step}>
+              <b>{words[step]}</b>
+              <span>{words[`${step}Text`]}</span>
             </li>
           ))}
         </ol>
-        <a
-          className="public-more"
-          href="/install"
-          onClick={event => internalLink(event, '/install')}
-        >
-          {t('publicStepsInstallLink')}
+      </section>
+
+      <SpaceBlock />
+
+      <section className="home-block" id="plans" tabIndex={-1} aria-labelledby="public-plans-title">
+        <h2 id="public-plans-title">{words.plansTitle}</h2>
+        <HomePlans
+          action={
+            <>
+              {start('outline')}
+              <span className="home-narrow">
+                <CopyLinkButton variant="outline" />
+              </span>
+            </>
+          }
+        />
+        <a className="home-more" href="/pricing" onClick={event => internalLink(event, '/pricing')}>
+          {words.plansAll}
         </a>
       </section>
 
-      <section className="public-block" aria-labelledby="public-files-title">
-        <h2 id="public-files-title">{t('publicFilesTitle')}</h2>
-        <ul className="public-facts">
-          {FILES.map(fact => (
-            <li key={fact}>{t(fact)}</li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="public-block" aria-labelledby="public-plans-title">
-        <h2 id="public-plans-title">{t('publicPlansTitle')}</h2>
-        <p className="public-block-lead">{t('publicPlansLead')}</p>
-        <PlanCardsCompact />
-        <a
-          className="public-more"
-          href="/pricing"
-          onClick={event => internalLink(event, '/pricing')}
-        >
-          {t('publicPlansAll')}
-        </a>
-      </section>
-
-      <PublicFaq entries={HOME_FAQ} />
+      <PublicFaq
+        entries={[
+          { id: 'pay', question: words.faqPayQ, answer: words.faqPayA },
+          { id: 'why-app', question: words.faqWhyAppQ, answer: words.faqWhyAppA },
+          { id: 'windows', question: words.faqWindowsQ, answer: words.faqWindowsA },
+          ...sharedFaq(t, ['plan', 'cells', 'get'])
+        ]}
+      />
     </PublicShell>
   );
 }
