@@ -99,3 +99,32 @@ it('offers to ask again when the server did not answer, and the second answer is
   expect(await screen.findByRole('button', { name: /TR_1\.mp4/u }, { timeout: 3000 })).toBeTruthy();
   expect(screen.queryByRole('button', { name: /^(Спробувати знову|Try again)$/u })).toBeNull();
 });
+
+it('dissolves the open folder and its path into the answer, from where they stood', async () => {
+  // The folder's list went and the answer took its place in one frame.
+  Object.defineProperty(Element.prototype, 'animate', {
+    configurable: true,
+    value: vi.fn(() => ({ finished: new Promise(() => undefined), cancel: vi.fn() }))
+  });
+  try {
+    const client = renderPicker([video(1)]);
+    client.listMaterials.mockResolvedValue([video(77)] as never);
+    fireEvent.click(screen.getByRole('button', { name: 'Open picker' }));
+    await screen.findByRole('button', { name: /TR_77\.mp4/u });
+    const results = document.querySelector<HTMLElement>('.modal-search-results')!;
+    results.scrollTop = 40;
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'tr' } });
+    await screen.findByRole('button', { name: /TR_1\.mp4/u }, { timeout: 3000 });
+    const copy = document.querySelector<HTMLElement>('.modal-search-results[data-auto-ghost]')!;
+    expect(copy.textContent).toContain('TR_77.mp4');
+    expect(copy.scrollTop).toBe(40);
+    expect(copy.hasAttribute('inert')).toBe(true);
+    expect(document.querySelector('.team-task-picker-path.is-leaving')).not.toBeNull();
+    // The list itself is the same node, already with the answer and at its top.
+    expect(document.querySelector('.modal-search-results:not([data-auto-ghost])')).toBe(results);
+    expect(results.textContent).toContain('TR_1.mp4');
+    expect(results.scrollTop).toBe(0);
+  } finally {
+    Reflect.deleteProperty(Element.prototype, 'animate');
+  }
+});

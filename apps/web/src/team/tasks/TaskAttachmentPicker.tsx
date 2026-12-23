@@ -38,6 +38,8 @@ import { retryTileOnce } from '../explorer/tileRetry';
 import { useThumbnailSession, type ThumbnailSessionClient } from '../explorer/useThumbnailSession';
 import { r2ResultPicture, useR2ResultFacts } from '../explorer/r2ResultPictures';
 import { oneOf, persistedViewKey, usePersistedState } from '../persistedView';
+import { crossfadePart, leaveCopy } from '../../lib/auto-crossfade';
+import { BeforeChange } from '../../lib/before-change';
 import { searchWithLayoutFallback } from '../../lib/layoutFallback';
 import { useSustained } from '../../lib/useSustained';
 import { formatSize } from '../../format';
@@ -417,6 +419,16 @@ export function TaskAttachmentPicker({
   useLayoutEffect(() => {
     if (arrived !== null && results.current) results.current.scrollTop = 0;
   }, [arrived]);
+  // One list gives way to another by dissolving into it: a search's answer used to take the place
+  // of the open folder in one frame, and of its path above it.
+  const trail = useRef<HTMLDivElement>(null);
+  const answer = error ? 'error' : arrived;
+  const dissolve = () => {
+    if (answer === null || !results.current?.firstElementChild) return;
+    crossfadePart(results.current, { brief: true });
+    if (found !== null && trail.current?.dataset.searchActive === 'false')
+      leaveCopy(trail.current, 'is-leaving');
+  };
 
   // Typing settles before the space is asked: one request per pause, not per
   // keystroke. Under two characters there is nothing worth searching for.
@@ -602,8 +614,10 @@ export function TaskAttachmentPicker({
                 onChange={setSearch}
               />
             )}
+            <BeforeChange of={answer} run={dissolve} />
             {/* The trail is about the open folder, and a search is not in one. */}
             <div
+              ref={trail}
               className="team-task-picker-path"
               data-search-active={found !== null}
               aria-hidden={found !== null || undefined}

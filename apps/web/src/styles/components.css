@@ -5594,6 +5594,14 @@
 .modal-search .team-task-picker-path[data-search-active='true'] {
   display: none;
 }
+/* The list that is giving way covers the one under it until it has faded (lib/auto-crossfade.ts),
+   and the path leaves with it. */
+.modal-search-results[data-auto-ghost] {
+  background: var(--color-surface);
+}
+.team-task-picker-path.is-leaving {
+  animation: ui-fade-out var(--motion-fast) var(--ease-fade) both;
+}
 @media (max-height: 480px) {
   .modal.modal-search {
     padding: var(--space-3);

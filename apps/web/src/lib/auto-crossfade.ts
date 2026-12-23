@@ -124,9 +124,10 @@ function copyState(from: HTMLElement, to: HTMLElement): Array<() => void> {
   const target = to.querySelectorAll<HTMLElement>('*');
   const count = Math.min(source.length, target.length);
   const scrolls: Array<() => void> = [];
-  for (let index = 0; index < count; index += 1) {
-    const a = source[index]!;
-    const b = target[index]!;
+  // From -1, the part itself: a list that scrolls in its own box was copied from its top.
+  for (let index = -1; index < count; index += 1) {
+    const a = source[index] ?? from;
+    const b = target[index] ?? to;
     const { scrollTop, scrollLeft } = a;
     if (scrollTop || scrollLeft)
       scrolls.push(() => {
