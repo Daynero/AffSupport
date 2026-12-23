@@ -63,6 +63,10 @@ verify_jwt = false
 [functions.reinsert-find]
 verify_jwt = false
 
+# Landing editor: names, prices, translation and case forms; verifies the caller's JWT itself.
+[functions.landing-text]
+verify_jwt = false
+
 [functions.preview-warm]
 verify_jwt = false
 

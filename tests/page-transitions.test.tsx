@@ -15,6 +15,12 @@ vi.mock('../apps/web/src/App.js', async () => {
 });
 vi.mock('../apps/web/src/landing/LandingOptimizerPage.js', () => ({ default: () => null }));
 vi.mock('../apps/web/src/transcription/TranscriptionPage.js', () => ({ default: () => null }));
+vi.mock('../apps/web/src/landing-editor/LandingEditorPage.js', async () => {
+  const ReactModule = await import('react');
+  return {
+    default: () => ReactModule.createElement('main', { 'data-testid': 'landing-editor-page' })
+  };
+});
 vi.mock('../apps/web/src/pages/AccountPage.js', async () => {
   const ReactModule = await import('react');
   return {
@@ -234,5 +240,29 @@ describe('the studio, while still locked', () => {
       screen.getByRole('button', { name: 'Not now' }).click();
     });
     expect(location.pathname).toBe('/');
+  });
+});
+
+describe('the landing editor, a page only some builds carry', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('is its own address in a build that says so', async () => {
+    vi.stubEnv('VITE_LANDING_EDITOR', 'on');
+    history.replaceState(null, '', '/landing-editor');
+    render(<ProtectedSoty path="/landing-editor" />);
+    expect(await screen.findByTestId('landing-editor-page')).toBeTruthy();
+    expect(location.pathname).toBe('/landing-editor');
+  });
+
+  it('leads home everywhere else, and asks nobody whether to open it', () => {
+    // What a browser that unlocked it before would still hold.
+    localStorage.setItem('wishly.feature-unlock.landingEditor', 'true');
+    history.replaceState(null, '', '/landing-editor');
+    render(<ProtectedSoty path="/landing-editor" />);
+    expect(location.pathname).toBe('/');
+    expect(screen.queryByTestId('landing-editor-page')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
