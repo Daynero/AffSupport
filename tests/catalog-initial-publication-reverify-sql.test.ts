@@ -23,9 +23,9 @@ it('lists registered intents with an open initial check and paces their retries'
   // 194000 moved the registered branch behind a committed pacing claim; 20261217130000
   // asks the owed test column by column (catalog-initial-recovery-listing-by-column-sql).
   expect(listing).toContain('from private.catalog_initial_publication_reverify r');
-  // The interrupted branch is unchanged.
+  // The interrupted branch asks the same; since 20270220110000 it is a candidate list of its own.
   expect(listing).toMatch(
-    /\(i\.state in \('interrupted', 'create_started', 'created', 'finalized'\)\s+and i\.next_attempt_at <= statement_timestamp\(\)/u
+    /where i\.state in \('interrupted', 'create_started', 'created', 'finalized'\)\s+and i\.next_attempt_at <= statement_timestamp\(\)/u
   );
   const begin = (
     await db.root<{ d: string }>(
