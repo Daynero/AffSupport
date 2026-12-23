@@ -7,7 +7,7 @@ import type { TeamPermissions } from '@video-compressor/shared';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { teamApi } from '../apps/web/src/api/team';
 import { useExplorerFileOps } from '../apps/web/src/team/explorer/useExplorerFileOps';
-import { useExplorerTrashAsk } from '../apps/web/src/team/explorer/useExplorerTrashAsk';
+import { TRASH_DROP } from '../apps/web/src/team/explorer/materialDrag';
 import { releaseRowsWorking } from '../apps/web/src/team/explorer/workingRows';
 import { rememberSpaceBackend, spaceStorageApi } from '../apps/web/src/api/space-storage';
 import { setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope';
@@ -192,24 +192,20 @@ function Explorer({ trashMaterial }: { trashMaterial: ReturnType<typeof vi.fn> }
     clearSelection: vi.fn(),
     select: vi.fn(),
     nodeOf: () => null,
-    pathTo: () => []
-  });
-  const ask = useExplorerTrashAsk({
-    teamId: TEAM,
-    permissions,
-    inTrash: false,
-    trashRows: ops.trashRows
+    pathTo: () => [],
+    inTrash: false
   });
   return (
     <>
       <button
         onClick={() =>
-          ask.askTrash([{ id: VIDEO, name: 'clip.mp4', category: 'video', kind: 'file' }])
+          ops.askTrash([{ id: VIDEO, name: 'clip.mp4', category: 'video', kind: 'file' }])
         }
       >
         Go
       </button>
-      {ask.dialog}
+      <button onClick={() => ops.dropMaterials?.(TRASH_DROP, [VIDEO])}>Drag to trash</button>
+      {ops.trashDialog}
     </>
   );
 }
@@ -236,6 +232,18 @@ describe('the explorer', () => {
     );
     await userEvent.click(screen.getByText('Go'));
   }
+
+  it('asks about a file dragged onto the trash, as the menu does', async () => {
+    const trash = vi.fn().mockResolvedValue(answer({ deleted: 0 }));
+    render(
+      <ToastProvider>
+        <Explorer trashMaterial={trash} />
+      </ToastProvider>
+    );
+    await userEvent.click(screen.getByText('Drag to trash'));
+    expect(await screen.findByText(SENTENCE)).toBeTruthy();
+    expect(trash).not.toHaveBeenCalled();
+  });
 
   it.each([
     ['a catalog nobody named', { deleted: 0, untoldCatalogs: 1 }, /Nothing was erased/u],

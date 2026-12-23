@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { isR2Space } from '../../api/space-storage';
 import { DeleteItemsDialog } from '../DeleteItemsDialog';
 import type { DeletionTold } from '../deletionEffect';
@@ -26,10 +26,14 @@ export function useExplorerTrashAsk({
   trashRows: TrashRows;
 }): { askTrash: (rows: TrashableMaterial[]) => void; dialog: ReactNode } {
   const [pending, setPending] = useState<TrashableMaterial[] | null>(null);
-  const askTrash = (rows: TrashableMaterial[]) => {
-    if (isR2Space(teamId) && permissions?.delete && !inTrash) setPending(rows);
-    else void trashRows(rows);
-  };
+  const mayDelete = permissions?.delete;
+  const askTrash = useCallback(
+    (rows: TrashableMaterial[]) => {
+      if (isR2Space(teamId) && mayDelete && !inTrash) setPending(rows);
+      else void trashRows(rows);
+    },
+    [teamId, mayDelete, inTrash, trashRows]
+  );
   const dialog = pending ? (
     <DeleteItemsDialog
       teamId={teamId}

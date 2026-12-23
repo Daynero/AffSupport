@@ -18,6 +18,7 @@ import type { MaterialActionsClient } from '../catalog/material-actions-client';
 import { trackMaterialAction } from '../materials/materialActionAnalytics';
 import { moveWorkspaceMaterials } from './moveCoordinator';
 import { ROOT_DROP, TRASH_DROP } from './materialDrag';
+import { useExplorerTrashAsk } from './useExplorerTrashAsk';
 import { markRowsWorking, pruneRowsWorking, releaseRowsWorking } from './workingRows';
 import type { useOptionalWorkspaceOperations } from './WorkspaceOperationsProvider';
 import type { useExplorer } from './ExplorerProvider';
@@ -31,6 +32,7 @@ export type TrashableMaterial = Pick<TeamMaterialRow, 'id' | 'name' | 'category'
   kind: string;
   parentFolderId?: string | null;
   driveFileId?: string;
+  companionKind?: string | null;
 };
 
 type TrashOptions = { permanent?: boolean } & Partial<DeletionTold>;
@@ -51,7 +53,8 @@ export function useExplorerFileOps({
   clearSelection,
   select,
   nodeOf,
-  pathTo
+  pathTo,
+  inTrash
 }: {
   teamId: string;
   actionsClient: MaterialActionsClient;
@@ -64,6 +67,7 @@ export function useExplorerFileOps({
   select: ReturnType<typeof useExplorer>['select'];
   nodeOf: ReturnType<typeof useExplorer>['nodeOf'];
   pathTo: ReturnType<typeof useExplorer>['pathTo'];
+  inTrash: boolean | undefined;
 }) {
   const agent = useOptionalAgent();
   const { t, language } = useI18n();
@@ -308,7 +312,9 @@ export function useExplorerFileOps({
       // along, and the catalog's own call would then find nothing.
       const ordered = permanent
         ? [...rows].sort(
-            (a, b) => Number(b.category === 'catalog') - Number(a.category === 'catalog')
+            (a, b) =>
+              Number(b.companionKind === 'product_catalog') -
+              Number(a.companionKind === 'product_catalog')
           )
         : rows;
       for (const row of ordered) {
@@ -438,6 +444,14 @@ export function useExplorerFileOps({
     if (!page.loading) pruneRowsWorking(new Set(page.rows.map(row => row.id)));
   }, [page.loading, page.rows]);
 
+  /** In an R2 space every way to the trash, the drag included, asks first. */
+  const { askTrash, dialog: trashDialog } = useExplorerTrashAsk({
+    teamId,
+    permissions,
+    inTrash,
+    trashRows
+  });
+
   /**
    * Where a drop can land (FR-029): a folder of the tree or the list, «Усі файли» (the root), and the
    * trash. The last two are named by the words from `materialDrag`, so every place that takes a drop
@@ -451,8 +465,7 @@ export function useExplorerFileOps({
             if (target === TRASH_DROP) {
               if (!permissions?.delete) return;
               trackMaterialAction({ action: 'trash', surface: 'drag', count: ids.length, teamId });
-              // The same trash as the keyboard and the menu: no question, with the way back.
-              void trashRows(
+              askTrash(
                 ids.map(id => {
                   const row = rowOf(id);
                   return {
@@ -461,7 +474,8 @@ export function useExplorerFileOps({
                     category: row?.category ?? null,
                     kind: row?.kind ?? 'file',
                     parentFolderId: row?.parentFolderId ?? null,
-                    ...(row?.driveFileId ? { driveFileId: row.driveFileId } : {})
+                    ...(row?.driveFileId ? { driveFileId: row.driveFileId } : {}),
+                    ...(row?.companionKind ? { companionKind: row.companionKind } : {})
                   };
                 })
               );
@@ -488,8 +502,8 @@ export function useExplorerFileOps({
             void moveTo(destination, movable);
           }
         : undefined,
-    [moveTo, page.rows, pathTo, permissions?.delete, permissions?.edit, teamId, trashRows]
+    [askTrash, moveTo, page.rows, pathTo, permissions?.delete, permissions?.edit, teamId]
   );
 
-  return { tailClient, dropMaterials, downloadOriginal, trashRows };
+  return { tailClient, dropMaterials, downloadOriginal, trashRows, askTrash, trashDialog };
 }
