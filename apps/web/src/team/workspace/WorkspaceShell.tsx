@@ -160,9 +160,11 @@ const sheetChunk = recoverableLazy(
   () => import('../palette/PaletteHost'),
   module => module.ShortcutSheet
 );
-/* The quick launch over a file or a task: asked for by the first press on it. */
+/* The quick launch over a file or a task. Taken from the Launches section's module, not its own:
+   a second way into the launch code would make all of it shared, and that module is warmed in
+   idle time anyway, so the first press finds it here. */
 const quickLaunchChunk = recoverableLazy(
-  () => import('../launches/QuickLaunchLayer'),
+  () => import('../launches/LaunchSpace'),
   module => module.QuickLaunchLayer
 );
 const QuickLaunchLayer = quickLaunchChunk.Component;

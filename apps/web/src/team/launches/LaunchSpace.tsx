@@ -98,6 +98,10 @@ import {
 } from '../product-catalog/catalogPreferences';
 import { searchWithLayoutFallback } from '../../lib/layoutFallback';
 
+// The space opens the quick launch over a file or a task from here, so the launch code keeps one
+// way in and stays out of what every section shares (WorkspaceShell, `quickLaunchChunk`).
+export { QuickLaunchLayer } from './QuickLaunchLayer';
+
 function isOlderLaunchDetail(next: LaunchDetail, current: LaunchDetail | null): boolean {
   if (!current || current.id !== next.id) return false;
   return (
