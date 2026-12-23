@@ -127,7 +127,7 @@ async function fixture(
   });
   let data: RecoverySecrets = {
     refresh: 'r'.repeat(43),
-    expiresAt: new Date(Date.now() + 86400000).toISOString(),
+    expiresAt: new Date(Date.now() + 30 * 86400000).toISOString(),
     rotationId: REQUEST,
     claim: 'c'.repeat(43),
     claimExpiresAt: new Date(Date.now() + 300000).toISOString(),

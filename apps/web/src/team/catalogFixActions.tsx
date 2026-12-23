@@ -1,7 +1,6 @@
 import type { StorageBackend } from '@video-compressor/shared';
 import { useState } from 'react';
 import { useOptionalAgent } from '../AgentContext';
-import { disableBackgroundRecovery } from '../api/recovery';
 import { ReconnectAction } from '../components/ReconnectAction';
 import { Button, uiClasses } from '../components/ui/index';
 import { useI18n, type TranslationKey, type Translate } from '../i18n';
@@ -24,8 +23,6 @@ import { UpdateSotyAction, useAgentTooOldForSpace } from './catalog-updater/upda
 export type CatalogFixAction =
   /** Soty on this computer is not reachable from the page: the one «Reconnect». */
   | 'connect_agent'
-  /** Background work exists but does not take the work: set it up again. */
-  | 'repair_background'
   /** The computer's Soty is too old for the work. */
   | 'update_agent'
   /** The space's Drive connection is gone: the owner reconnects it in the settings. */
@@ -43,8 +40,8 @@ export type CatalogFixAction =
 
 const ACTION_BY_CODE: Readonly<Record<string, CatalogFixAction>> = {
   AGENT_REQUIRED: 'connect_agent',
-  AGENT_STALLED: 'repair_background',
-  AGENT_ID_CONFLICT: 'repair_background',
+  AGENT_STALLED: 'connect_agent',
+  AGENT_ID_CONFLICT: 'connect_agent',
   AGENT_UPDATE_REQUIRED: 'update_agent',
   RESTITCH_CLIENT_OUTDATED: 'update_agent',
   NEEDS_REAUTH: 'drive',
@@ -80,7 +77,7 @@ export function catalogFixActionFor(code: string | null | undefined): CatalogFix
 /**
  * Catalog readings of codes whose general sentence says something else here: AGENT_REQUIRED in
  * general is «Soty is not running on this computer», but a catalog's videos wait for *any*
- * computer with background work; AGENT_ID_CONFLICT in general is an account's agent ID.
+ * computer of the space; AGENT_ID_CONFLICT in general is an account's agent ID.
  */
 const CATALOG_COPY: Readonly<Record<string, TranslationKey>> = {
   AGENT_REQUIRED: 'catalogWaitAgentRequired',
@@ -99,8 +96,8 @@ const CATALOG_COPY: Readonly<Record<string, TranslationKey>> = {
 
 /**
  * The catalog reading of a thrown error: a refused «Оновити зараз» with AGENT_REQUIRED means no
- * computer with background work for this space, not «Soty is not running here» (production
- * 2026-11-27: Soty was connected, its background work was not).
+ * computer of this space has taken it yet, not «Soty is not running here» (production
+ * 2026-11-27).
  */
 export function catalogErrorMessageFor(error: unknown, t: Translate): string {
   const code = teamErrorCodeOf(error);
@@ -110,10 +107,7 @@ export function catalogErrorMessageFor(error: unknown, t: Translate): string {
 /** Where a full Google storage is cleaned up; it is the owner's Google account. */
 export const GOOGLE_STORAGE_URL = 'https://drive.google.com/settings/storage';
 
-/**
- * 057 T119: an R2 space's variations are made by the member's open Soty, handed over by the page,
- * or by background work when the page is closed: «nothing makes them» names both doors.
- */
+/** 057 T119: an R2 space's variations are made by the member's Soty. */
 const SPACE_CATALOG_COPY: Readonly<Record<string, TranslationKey>> = {
   AGENT_REQUIRED: 'catalogWaitSpaceAgentRequired'
 };
@@ -151,46 +145,10 @@ function SettingsDoor({
   );
 }
 
-function RepairBackground({ teamId, onRepaired }: { teamId: string; onRepaired?: () => void }) {
-  const { t } = useI18n();
-  const [repairing, setRepairing] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
-  // A Soty too old for this space is updated, not set up again (06.12).
+/** A connected Soty that does not take the work: only a too old one needs the person. */
+function UpdateIfTooOld({ teamId }: { teamId: string }) {
   const tooOld = useAgentTooOldForSpace(teamId);
-  const repair = async () => {
-    setRepairing(true);
-    setFailure(null);
-    try {
-      // Withdraws the background credential on both sides; the page's own setup loop hears the
-      // change and sets up a new one (CatalogBackgroundStalledNote, BackgroundRecoveryNotice).
-      await disableBackgroundRecovery(teamId);
-      onRepaired?.();
-    } catch (error) {
-      setFailure(
-        teamErrorMessageFor(
-          error instanceof Error && /^[A-Z][A-Z0-9_]{1,63}$/u.test(error.message)
-            ? { code: error.message }
-            : error,
-          t
-        )
-      );
-    } finally {
-      setRepairing(false);
-    }
-  };
-  if (tooOld) return <UpdateSotyAction />;
-  return (
-    <>
-      <Button variant="outline" size="sm" disabled={repairing} onClick={() => void repair()}>
-        {t(repairing ? 'backgroundRecoveryRepairing' : 'backgroundRecoveryRepair')}
-      </Button>
-      {failure && (
-        <span role="alert" className="team-inline-error">
-          {failure}
-        </span>
-      )}
-    </>
-  );
+  return tooOld ? <UpdateSotyAction /> : null;
 }
 
 /**
@@ -200,14 +158,11 @@ function RepairBackground({ teamId, onRepaired }: { teamId: string; onRepaired?:
 export function CatalogFixButton({
   teamId,
   code,
-  onRepaired,
   onRetry,
   catalogUrl
 }: {
   teamId: string;
   code: string | null | undefined;
-  /** Background work was set up again; the caller reads its state anew. */
-  onRepaired?: () => void;
   /** The caller's own «try again» for passing trouble; without it there is no button. */
   onRetry?: () => void;
   /** The catalog's sheet, for a source that changed under it; without it there is no button. */
@@ -274,9 +229,6 @@ export function CatalogFixButton({
   // Everything about the computer starts from reaching Soty on it.
   if (agent?.connection !== 'connected' || action === 'update_agent')
     return <ReconnectAction surface="team_actions" size="sm" />;
-  // Reached, and the work still is not taken: set background work up again — only an agent
-  // that reports a lost handle cleanly can be repaired from here without parking the space.
-  if (agent.capabilities?.includes('team-background-recovery-lost-handle'))
-    return <RepairBackground teamId={teamId} onRepaired={onRepaired} />;
-  return null;
+  // Reached: it takes the work by itself.
+  return <UpdateIfTooOld teamId={teamId} />;
 }

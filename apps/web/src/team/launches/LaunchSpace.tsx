@@ -4,7 +4,10 @@ import { onLaunchesChanged, registerLaunchRunner } from '../assistant/bridge.js'
 import { launchCardState, launchDeleteLocked } from './launchPresentation.js';
 import { batchEligible } from './batchModel.js';
 import { ensureBackgroundRecovery } from '../../api/recovery.js';
-import { observeBackgroundSetup } from '../catalog-updater/backgroundSetupAnalytics.js';
+import {
+  observeBackgroundRetry,
+  observeBackgroundSetup
+} from '../catalog-updater/backgroundSetupAnalytics.js';
 import { recoveryInstallation } from '../../api/recovery-installation.js';
 import { useLaunchListSelection } from './useLaunchListSelection.js';
 import { useOptionalToasts } from '../../components/toast';
@@ -882,7 +885,8 @@ function LaunchSpaceContent({
             actorId,
             isCurrent: current,
             resumeBlockedWork: true,
-            onSetupStage: observeBackgroundSetup
+            onSetupStage: observeBackgroundSetup,
+            onRetry: observeBackgroundRetry
           });
           if (status.enabled) executorId = status.installationId;
         } catch {

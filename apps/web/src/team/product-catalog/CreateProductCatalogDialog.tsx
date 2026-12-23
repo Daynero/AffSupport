@@ -42,7 +42,7 @@ import type {
   ProductCatalogSummary
 } from '../../api/team';
 import { CatalogFixButton, catalogCodeMessage } from '../catalogFixActions';
-import { CatalogBackgroundStalledNote } from '../catalog-updater/CatalogBackgroundStalledNote';
+import { CatalogVideoWaitingNote } from '../catalog-updater/CatalogVideoWaitingNote';
 import { Modal } from '../../components/Modal';
 import {
   Button,
@@ -1693,11 +1693,10 @@ export function CreateProductCatalogDialog({
                 <CatalogFixButton
                   teamId={teamId}
                   code={videoPending.waitReason}
-                  onRepaired={() => void checkVideo()}
                 />
               </div>
             ) : videoPending.backgroundStalled ? (
-              <CatalogBackgroundStalledNote teamId={teamId} onRetried={() => void checkVideo()} />
+              <CatalogVideoWaitingNote teamId={teamId} />
             ) : null)}
           {/* 057 T113: an R2 variation whose run went silent is retried, or has used its tries. */}
           {videoPending?.retry && videoPending.state === 'preparing' && (

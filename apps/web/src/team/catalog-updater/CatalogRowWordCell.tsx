@@ -27,6 +27,19 @@ const WORD_KEYS: Record<CatalogWord, TranslationKey> = {
 
 export const catalogWordKey = (word: CatalogWord): TranslationKey => WORD_KEYS[word];
 
+/** Codes of the computer's own permission to work: repaired without the person (CORE.md, R8). */
+const SELF_MENDING_CODES: ReadonlySet<string> = new Set([
+  'AUTH_REQUIRED',
+  'PERMISSION_DENIED',
+  'RECOVERY_SECRET_LOST',
+  'BACKEND_UNREACHABLE',
+  'INVALID_RESPONSE',
+  'INVALID_INPUT',
+  'AGENT_REQUIRED',
+  'AGENT_STALLED',
+  'AGENT_ID_CONFLICT'
+]);
+
 /**
  * The sentence behind the word (091): the stage, the reason, the hint the row used to write out
  * under the name. It lives in the word's tooltip and in the history, not in the row.
@@ -94,11 +107,13 @@ export function catalogWordTitle(
         const reason = catalogCodeMessage(word.code, t);
         return nextTry ? `${reason} · ${nextTry}` : reason;
       }
-      // The computer answered and said why it stopped: that beats «open Soty», which would not help.
-      if (row.videoKept?.blockCode)
-        return t('catalogVideoBackgroundBlocked', {
-          reason: catalogCodeMessage(row.videoKept.blockCode, t)
-        });
+      // The computer answered and said why it stopped: that beats «open Soty», which would not
+      // help. What Soty puts right by itself is not told: the video is simply being prepared.
+      const blocked = row.videoKept?.blockCode;
+      if (blocked)
+        return SELF_MENDING_CODES.has(blocked)
+          ? t('catalogRunPreparingVideo')
+          : catalogCodeMessage(blocked, t);
       return row.videoKept?.computerSeenAt
         ? `${t('catalogVideoComputerSilentSince', { date: when(row.videoKept.computerSeenAt) })} ${t('computerWaiting')}`
         : `${t('catalogVideoComputerSilent')} ${t('computerWaiting')}`;

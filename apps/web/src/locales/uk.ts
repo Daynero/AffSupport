@@ -1,15 +1,9 @@
 import type { en } from './en';
 
 export const uk: Record<keyof typeof en, string> = {
-  backgroundRecoveryAttention: 'Фонова робота очікує.',
-  backgroundRecoveryNotStarted:
-    'Фонова робота Soty на цьому комп’ютері не запустилась. Спробуйте ще раз — це займе кілька секунд.',
-  backgroundRecoveryRetry: 'Спробувати ще раз',
-  backgroundRecoveryUpdateTo:
+  sotyUpdateForSpaceTo:
     'Оновіть Soty до {version}, щоб працювали перезашивка й оновлення каталогів.',
-  backgroundRecoveryUpdate: 'Оновіть Soty, щоб працювали перезашивка й оновлення каталогів.',
-  backgroundRecoveryRepair: 'Налаштувати заново',
-  backgroundRecoveryRepairing: 'Налаштовуємо…',
+  sotyUpdateForSpace: 'Оновіть Soty, щоб працювали перезашивка й оновлення каталогів.',
   launchesBulkWork: 'Масові запуски',
   launchesBulkSubmitting: 'Приймаємо {count} запусків…',
   launchesBulkReconnecting: 'Відновлюємо зв’язок. Показано останній підтверджений прогрес.',
@@ -78,8 +72,7 @@ export const uk: Record<keyof typeof en, string> = {
   appUpdateCurrent: 'Встановлено найновішу версію Soty — {version}.',
   appUpdateDone: 'Готово',
   appUpdateMenu: 'Оновлення Soty',
-  appUpdateBusy:
-    'Soty ще завершувала фонову роботу, тому встановлення не почалося. Нічого не втрачено — спробуйте ще раз трохи згодом.',
+  appUpdateBusy: 'Soty ще завершувала свої справи, тому встановлення не почалося. Нічого не втрачено — спробуйте ще раз трохи згодом.',
   appUpdateCancelled: 'Оновлення скасовано. Можна продовжувати роботу.',
   appUpdateStatusTitle: 'Оновлення Soty',
   appUpdateStatusUnavailable: 'Не вдалося прочитати стан оновлення. Спробуйте оновити статус.',
@@ -140,8 +133,7 @@ export const uk: Record<keyof typeof en, string> = {
     'Наступна спроба ({attempt} з {of}) почнеться сама, щойно Soty відповість.',
   catalogVideoVariantsFailed:
     'Одне з відео не вдалося зробити за три спроби. Скасуйте створення й створіть каталог ще раз.',
-  catalogVideoCreationWaitingAgent:
-    'Чекає на комп’ютерний агент. Увімкніть фонову роботу на цьому комп’ютері, щоб продовжити.',
+  catalogVideoCreationWaitingAgent: 'Чекає, доки Soty запустять на комп’ютері.',
   catalogVideoCreationCanceling: 'Скасування запитано; очікуємо підтвердження завершення.',
 
   catalogPublicationStatusUnknown: 'Стан публікації посилань креативів ще не підтверджено.',
@@ -174,21 +166,16 @@ export const uk: Record<keyof typeof en, string> = {
     'Посилання ще не записано в таблицю. Перевірте стан трохи згодом.',
   catalogPublicationRetry: 'Опублікувати ще раз',
   catalogPublicationRetried: 'Запис повернуто в чергу — посилання з’являться в таблиці за хвилину.',
-  catalogWaitAgentRequired:
-    'Відео нікому готувати: для цього простору немає комп’ютера з Soty і фоновою роботою. Відкрийте Soty і під’єднайте його.',
-  catalogWaitSpaceAgentRequired:
-    'Варіації ніхто не робить: Soty на цьому комп’ютері не відкрито, а фонову роботу для простору не налаштовано. Відкрийте тут Soty — або увімкніть фонову роботу, і їх буде зроблено, навіть коли сторінку закрито.',
-  catalogWaitAgentIdConflict:
-    'Фонову роботу простору налаштовано на кількох комп’ютерах, і жоден не взявся за відео. Налаштуйте її заново на комп’ютері, де працює Soty.',
-  catalogWaitAgentStalled:
-    'Soty з фоновою роботою давно не відповідає — комп’ютер вимкнено або Soty зупинився. Відкрийте Soty або налаштуйте фонову роботу заново.',
+  catalogWaitAgentRequired: 'Чекає, доки Soty запустять на комп’ютері. Відео підготуються самі.',
+  catalogWaitSpaceAgentRequired: 'Чекає, доки Soty запустять на комп’ютері. Варіації зробляться самі.',
+  catalogWaitAgentIdConflict: 'Чекає, доки Soty запустять на комп’ютері, де ви працюєте.',
+  catalogWaitAgentStalled: 'Чекає, доки Soty запустять на комп’ютері. Відео підготуються самі.',
   catalogWaitNeedsReauth:
     'Простір утратив підключення до Google Drive — відео не готуються, доки власник не підключить Drive знову.',
   catalogWaitSpaceBlocked: 'Простір призупинено — відео не готуються, доки тариф не продовжено.',
   catalogWaitImagePoolUnconfirmed:
     'Картинки для каталогу зараз не підтверджено, тому каталог не зібрано. Відео збережено — продовжте створення за кілька хвилин.',
-  catalogWaitAgentUpdateRequired:
-    'Soty на комп’ютері з фоновою роботою застарів — оновіть його, і відео почнуть готуватися.',
+  catalogWaitAgentUpdateRequired: 'Soty на комп’ютері застаріла — оновіть її, і відео почнуть готуватися.',
   catalogFixReconnectDrive: 'Підключити Drive знову',
   catalogFixOpenTariff: 'Відкрити тариф',
   teamErrorDiskFull:
@@ -622,8 +609,7 @@ export const uk: Record<keyof typeof en, string> = {
     'Відео або картинки для перезашивки змінилися, поки тривав запуск. Запустіть генерацію ще раз.',
   launchesProgressErrorUnconfirmed: 'Помилка — перевірте стан',
   launchesProgressNotStarted: 'Запуск не почався',
-  launchesSpaceVariationsAgentRequired:
-    'Перезашиті варіації робить Soty на вашому комп’ютері. Відкрийте Soty на цьому комп’ютері або увімкніть фонову роботу для простору — і запустіть генерацію знову. Нову генерацію ще не запущено.',
+  launchesSpaceVariationsAgentRequired: 'Перезашиті варіації робить Soty на вашому комп’ютері. Відкрийте Soty на цьому комп’ютері й запустіть генерацію знову. Нову генерацію ще не запущено.',
   launchesCatalogExecutorRequired:
     'Щоб перезашивати відео каталогу, відкрийте актуальний застосунок Soty та під’єднайте його до цього браузера. Нову генерацію ще не запущено.',
   launchesProgressActionRequired: 'Потрібна дія',
@@ -3499,11 +3485,6 @@ export const uk: Record<keyof typeof en, string> = {
     'Відео перешивається під час оновлення, приблизно 10 хв. Комп’ютер із Soty має не засинати',
   catalogRunVideoNotPrepared: 'Відео ще не підготовлене',
   catalogRunVideoWaiting: 'Очікуємо підготовку відео…',
-  catalogBackgroundStalled:
-    ' · Фонова робота на цьому комп’ютері зупинилась, тому відео не готується.',
-  catalogBackgroundStalledRetried:
-    ' · Soty не бере це завдання. Перезапустіть Soty: закрийте його через меню (Quit) і відкрийте знову.',
-  catalogVideoBackgroundBlocked: 'Відео не оновлено — фонова робота призупинена. {reason}',
   catalogVideoComputerSilentSince: 'Відео не оновлено — комп’ютер не відповідає з {date}.',
   catalogVideoComputerSilent: 'Відео не оновлено — комп’ютер не відповідає.',
   catalogRunNextVideoFailed: 'Не вдалося підготувати наступне відео · деталі',
@@ -4367,7 +4348,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamBatchSummaryPartial: 'Обробку завершено, невдач: {failed} — {names}',
   teamBatchSummaryNothing: 'Обробляти більше нічого',
   teamBatchChip: 'Обробка {done}/{total}',
-  teamBatchChipOpen: 'Фонова обробка — оброблено {done} з {total}',
+  teamBatchChipOpen: 'У роботі — оброблено {done} з {total}',
   teamToastUploaded: 'Файл завантажено',
   teamToastRenamed: 'Файл перейменовано',
   teamToastMoved: 'Файл переміщено',
@@ -5369,22 +5350,13 @@ export const uk: Record<keyof typeof en, string> = {
   tariffBannerHide: 'Сховати до завтра',
   tariffToastRenewed: 'Тариф продовжено до {date}',
   tariffToastGranted: 'Простір відкрито до {date}',
-  tariffBackgroundTitle: 'Фонова робота на цьому комп’ютері',
-  tariffBackgroundDescription:
-    'Дозвольте Soty готувати відео каталогів, коли простір закрито у браузері. Дозвіл можна вимкнути будь-коли.',
-  tariffBackgroundUpgrade: 'Під’єднайте оновлений застосунок Soty, щоб дозволити фонову роботу.',
-  tariffBackgroundEnable: 'Дозволити фонову роботу',
-  tariffBackgroundDisable: 'Вимкнути на цьому комп’ютері',
-  tariffBackgroundPaused:
-    'Фонова робота призупинилась через збій зв’язку. Вона відновиться сама за кілька хвилин, або спробуйте зараз.',
-  tariffBackgroundFailed: 'Налаштування не підтверджено. Перевірте Soty та спробуйте ще раз.',
-  tariffRecoveryRunning: 'Відновлюємо фонову роботу…',
-  tariffRecoveryComplete: 'Фонову роботу відновлено.',
+  tariffRecoveryRunning: 'Відновлюємо роботу простору…',
+  tariffRecoveryComplete: 'Роботу простору відновлено.',
   tariffRecoverySettled: 'Відновлення завершено. Вимкнена вручну робота лишилася вимкненою.',
   tariffRecoveryPartial: 'Частина роботи ще потребує уваги.',
-  tariffRecoveryAgent: 'Відкрийте Soty на комп’ютері, якому дозволено фонову роботу.',
+  tariffRecoveryAgent: 'Чекає, доки Soty запустять на комп’ютері.',
   tariffRecoveryDrive: 'Повторно під’єднайте Google Диск у налаштуваннях простору.',
-  tariffRecoverySetup: 'Фонова робота запуститься автоматично після підключення Soty.',
+  tariffRecoverySetup: 'Продовжиться саме, щойно Soty запустять.',
   tariffRecoveryPermissions:
     'Автор операції більше не має дозволу. Власник простору може розпочати нову операцію.',
   tariffRecoveryManual: 'Вимкнена вручну робота залишається вимкненою.',
@@ -5393,9 +5365,6 @@ export const uk: Record<keyof typeof en, string> = {
   tariffRecoveryCheckpoint:
     'Безпечного checkpoint немає. Перевірте результат перед новим запуском.',
   tariffRecoveryQueue: 'Реєстрація очікує на сервіс. Ваші дані збережено.',
-  backgroundRecoveryRateLimited:
-    'Фонова робота на цьому комп’ютері чекає через обмеження кількості запитів сервером. Soty спробує знову.',
-  backgroundRecoveryRetryPaused: 'Фонова робота на цьому комп’ютері призупинена.',
   tariffRecoveryRetry: 'Автоматичні повтори зупинено. Перевірте залежність і повторіть дію явно.',
   tariffRecoverySuperseded: 'Цю роботу замінили нові налаштування або відновлення.',
   tariffRecoveryUnknown: 'Відновлення не підтверджено. Перевірте операцію перед повтором.',
@@ -6114,8 +6083,9 @@ export const uk: Record<keyof typeof en, string> = {
   spaceHealthTitle: 'Стан простору',
   spaceHealthOk: 'Усе працює',
   spaceHealthOkOpen: 'Стан простору: усе працює',
-  spaceHealthBusy: 'Фонова робота · {count}',
-  spaceHealthBusyOpen: 'Фонова робота: {count} — відкрити стан простору',
+  spaceHealthUpdateSoty: 'Оновіть Soty',
+  spaceHealthBusy: 'У роботі · {count}',
+  spaceHealthBusyOpen: 'У роботі: {count} — відкрити стан простору',
   spaceHealthMore: 'ще {count}',
   spaceHealthMoreOpen: 'Ще {count} потребують уваги — відкрити стан простору',
   spaceHealthStorage: 'Сховище',
@@ -6129,7 +6099,6 @@ export const uk: Record<keyof typeof en, string> = {
   spaceHealthRealtimeOk: 'Надходять',
   spaceHealthRealtimeWaiting: 'Підключаємо…',
   spaceHealthWorkIdle: 'Нічого не виконується',
-  spaceHealthBackgroundSetup: 'Фон потребує налаштування',
   spaceHealthAttention: 'Потрібна увага',
   spaceHealthAttentionOpen: 'Відкрити стан простору',
   spaceHealthUpdaterIdle: 'Нічого за розкладом',
@@ -6241,7 +6210,7 @@ export const uk: Record<keyof typeof en, string> = {
   homeAgentInviteBody: 'Він стискає, зашиває й розшифровує відео на вашому комп’ютері.',
   homeAgentInviteLater: 'Не зараз',
   toolTileNeedsSoty: 'Потрібен Soty на комп’ютері',
-  restitchExecutorBackground: 'Перезашивку виконає комп’ютер із фоновою роботою.',
+  restitchExecutorBackground: 'Перезашивку виконає комп’ютер із Soty.',
   restitchExecutorNone:
     'Перезашивку робить Soty на комп’ютері. Без нього створюйте без перезашивки.',
   teamExplorerPreviewBySoty: 'Прев’ю зробить Soty на комп’ютері',

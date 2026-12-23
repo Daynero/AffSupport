@@ -1220,6 +1220,8 @@ export class TeamRecoveryWorker {
     this.#closed = true;
     for (const controller of this.#variantControllers.values())
       controller.abort(new Error('PROCESS_RESULT_UNCERTAIN'));
+    if (this.#loadRetry) clearTimeout(this.#loadRetry);
+    this.#loadRetry = null;
     for (const timer of this.#timers.values()) clearTimeout(timer);
     this.#timers.clear();
     for (const checkpoint of this.#checkpoints)

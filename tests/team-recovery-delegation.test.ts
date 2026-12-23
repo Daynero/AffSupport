@@ -135,17 +135,18 @@ describe('scoped background delegation', () => {
     await expect(call('delegate', H(63), input)).rejects.toThrow(/AUTH_REQUIRED/u);
     const restored = await call('delegate', H(61), input);
     expect(restored.challengeId).not.toBe(first.challengeId);
-    expect(
-      await db.root(
+    const retired = async () =>
+      db.root(
         'select revoked_at is not null retired from private.team_recovery_delegations where id=$1',
         [redeemed.delegationId]
-      )
-    ).toEqual([{ retired: true }]);
+      );
+    expect(await retired()).toEqual([{ retired: false }]);
     await call('redeem', H(61), {
       challengeId: restored.challengeId,
       refresh: 'y'.repeat(43),
       refreshHash: H(64)
     });
+    expect(await retired()).toEqual([{ retired: true }]);
     expect(
       await db.root(
         'select count(*)::integer count from private.team_recovery_delegations where revoked_at is null'
@@ -390,6 +391,64 @@ describe('scoped background delegation', () => {
     await expect(call('redeem', H(55), redeem)).rejects.toThrow(/AUTH_REQUIRED/u);
     await expect(call('delegate', H(55), input)).rejects.toThrow(/AUTH_REQUIRED/u);
   });
+  // 20270212220000: the new permission first, then the old one is withdrawn.
+  describe('new before old', () => {
+    const input = { actorId: OWNER, teamId: team, installationId: INSTALL, automatic: true };
+    const live = async () =>
+      (
+        await db.root<{ id: string }>(
+          'select id from private.team_recovery_delegations where revoked_at is null'
+        )
+      ).map(row => row.id);
+    const redeem = (hash: number, challengeId: unknown, refresh: number) =>
+      call('redeem', H(hash), { challengeId, refresh: 'n'.repeat(43), refreshHash: H(refresh) });
+    /** A live delegation in use a minute ago, the state an early renewal starts from. */
+    async function working() {
+      input.teamId = team;
+      await db.root('delete from private.team_recovery_delegations');
+      await db.root('delete from private.team_recovery_enrollments');
+      const first = await call('delegate', H(91), input);
+      const old = await redeem(91, first.challengeId, 92);
+      await db.root('update private.team_recovery_delegations set last_probe_at=clock_timestamp()');
+      return { first, old, renewal: { ...input, renewalDelegationId: old.delegationId } };
+    }
+
+    it('keeps the old one through a cut after delegate, and withdraws it with the redeem', async () => {
+      const { first, old, renewal } = await working();
+      const challenge = await call('delegate', H(93), renewal);
+      expect(await live()).toEqual([old.delegationId]);
+      expect(await call('delegate', H(93), renewal)).toEqual(challenge);
+      // The old setup's lost reply is still answered while its delegation lives.
+      expect((await redeem(91, first.challengeId, 99)).delegationId).toBe(old.delegationId);
+      const fresh = await redeem(93, challenge.challengeId, 94);
+      expect(await live()).toEqual([fresh.delegationId]);
+      expect(await redeem(93, challenge.challengeId, 95)).toEqual(fresh);
+      expect(await call('delegate', H(93), renewal)).toEqual(challenge);
+      await expect(redeem(91, first.challengeId, 99)).rejects.toThrow(/AUTH_REQUIRED/u);
+    });
+
+    it('a redeem that fails leaves the old one live', async () => {
+      const { old, renewal } = await working();
+      const challenge = await call('delegate', H(93), renewal);
+      // A refresh hash already taken: the insert fails after the withdrawal.
+      await expect(redeem(93, challenge.challengeId, 92)).rejects.toThrow();
+      expect(await live()).toEqual([old.delegationId]);
+    });
+
+    it.each(['signed out', 'revoked by hand'])(
+      'a ticket is worth nothing once the computer is %s before the redeem',
+      async how => {
+        const { renewal } = await working();
+        const challenge = await call('delegate', H(93), renewal);
+        if (how === 'signed out')
+          await db.asUser(OWNER, 'select public.retire_team_recovery_installation($1)', [INSTALL]);
+        else await db.asUser(OWNER, 'select public.revoke_team_recovery($1,$2)', [team, INSTALL]);
+        await expect(redeem(93, challenge.challengeId, 94)).rejects.toThrow(/AUTH_REQUIRED/u);
+        expect(await live()).toEqual([]);
+      }
+    );
+  });
+
   describe('actor-bound retirement', () => {
     it.each(['redeem', 'claim', 'checkpoint'])(
       'fences an older Edge RPC %s without relying on its handler',
