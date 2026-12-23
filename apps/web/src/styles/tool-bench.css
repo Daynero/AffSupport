@@ -1,0 +1,68 @@
+/* What the four queue tools share around their files: the wide-open zone of an empty page
+   and the second line of the batch bar. */
+
+.drop-zone.is-spacious {
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 272px;
+  text-align: center;
+}
+.drop-zone.is-spacious strong {
+  font-size: var(--text-title);
+}
+.drop-zone.is-spacious .drop-zone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.batch-run,
+.batch-outcome {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+}
+.batch-run {
+  padding: var(--space-1) 0 var(--space-1);
+  color: var(--color-text-muted);
+}
+.batch-run .ui-progress {
+  flex: 1;
+  min-width: 0;
+}
+/* The line reaches the bar's own edges; its padding is `.batch-toolbar`'s (tools.css). */
+.batch-outcome {
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 calc(-1 * var(--space-3)) calc(-1 * var(--space-2)) calc(-1 * var(--space-4));
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--color-border);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+  background: var(--color-success-soft);
+  font-weight: 600;
+  text-wrap: balance;
+}
+.batch-outcome svg {
+  flex: none;
+  width: var(--icon-size);
+  height: var(--icon-size);
+  color: var(--color-success);
+}
+.batch-outcome em {
+  color: var(--color-success);
+  font-style: normal;
+}
+.batch-outcome-note {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+.batch-outcome.is-failed {
+  background: var(--color-error-soft);
+}
+.batch-outcome.is-failed > svg {
+  color: var(--color-error);
+}
