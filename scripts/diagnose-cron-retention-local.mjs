@@ -93,15 +93,14 @@ try {
     for (const expired of [false, true]) {
       sql(`truncate cron.job_run_details;
         insert into cron.job_run_details
-        select n,'succeeded',clock_timestamp()-interval '${expired ? '8 days' : '1 day'}'
-        from generate_series(1,${rows}) n;
+        select n,'succeeded',ended,ended from (select n,
+          clock_timestamp()-interval '${expired ? '8 days' : '1 day'}' ended from generate_series(1,${rows}) n) runs;
         analyze cron.job_run_details;`);
-      // The exact victim-selection query from the cleaner, with the same bound.
+      // One page of the cleaner's walk, as it reads it.
       const plan = JSON.parse(
         sql(`explain (analyze,buffers,format json)
-        select d.runid from cron.job_run_details d
-        where d.end_time < current_timestamp-interval '7 days'
-        and d.status in ('succeeded','failed') order by d.runid limit 500;`)
+        select d.runid,d.status,d.start_time,d.end_time from cron.job_run_details d
+        where d.runid > -1 order by d.runid limit 500;`)
       );
       const started = performance.now();
       const removed = Number(sql('select private.cleanup_cron_history()'));
