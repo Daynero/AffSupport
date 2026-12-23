@@ -5,6 +5,11 @@ import { moveFromPlaces, rememberPlaces } from '../../lib/layout-move';
 
 const TILE = '.team-task-attachment:not([data-auto-ghost])';
 
+/** Once in, it is a tile like the rest: the mark left on would play the arrival again. */
+const settle = ({ target, currentTarget }: Event) => {
+  if (target === currentTarget) (target as Element).removeAttribute('data-arrived');
+};
+
 /**
  * A file joining a task, or leaving it, is seen to do so.
  *
@@ -43,7 +48,10 @@ export function AttachmentGridMotion({
     const grid = add.current!.parentElement!;
     // An attribute, not a class: React writes the class when a draft becomes the attachment.
     for (const tile of grid.children)
-      if (!known.includes(tile)) tile.setAttribute('data-arrived', '');
+      if (!known.includes(tile)) {
+        tile.setAttribute('data-arrived', '');
+        tile.addEventListener('animationend', settle);
+      }
     moveFromPlaces(grid);
   }, [files, add]);
 

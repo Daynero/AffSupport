@@ -8623,6 +8623,7 @@ body {
 .team-task-attachment[data-arrived] {
   animation: ui-fade-in var(--motion-base) var(--ease-fade);
 }
+.team-task-picker-path.is-leaving,
 .team-task-attachment.is-leaving {
   animation: ui-fade-out var(--motion-fast) var(--ease-fade) both;
 }

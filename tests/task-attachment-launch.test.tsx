@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -322,6 +322,11 @@ describe("a task's heading", () => {
       expect(back!.hasAttribute('data-arrived')).toBe(true);
       expect(second!.hasAttribute('data-arrived')).toBe(false);
       expect(moves).toContainEqual({ node: add, from: '-200px 0px' });
+      // A motion inside the tile is not the tile's own; its own is over once.
+      fireEvent.animationEnd(back!.firstElementChild!);
+      expect(back!.hasAttribute('data-arrived')).toBe(true);
+      fireEvent.animationEnd(back!);
+      expect(back!.hasAttribute('data-arrived')).toBe(false);
     } finally {
       delete (Element.prototype as { animate?: unknown }).animate;
     }
