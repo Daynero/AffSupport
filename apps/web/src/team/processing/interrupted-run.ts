@@ -1,0 +1,97 @@
+import { PROCESS_INTERRUPTED, type TeamFileOperationResult } from '@video-compressor/shared';
+import { teamApi, TeamApiError } from '../../api/team';
+import { agentLinkOr, OVER_LINK_LOOK_MS, OVER_LINK_WAIT_MS } from '../../api/over-link';
+import { lookAtRun } from './agent-run';
+
+/**
+ * Soty's end cut this run off, and the space has closed it: it can no longer produce a result,
+ * so the file may be handed over again without a second copy appearing.
+ */
+export class RunCutOff extends Error {
+  constructor(readonly operationId: string) {
+    super(PROCESS_INTERRUPTED);
+  }
+}
+
+export interface CutOffRun {
+  operationId: string;
+  /** When the run was handed to the Soty that ended with it. */
+  handedAt: number;
+}
+
+function cutOff(cause: unknown): boolean {
+  return cause instanceof Error && cause.message === PROCESS_INTERRUPTED;
+}
+
+/**
+ * What a run in the space came to after Soty's end cut it off. The upload may have been taken a
+ * moment before, so the space is asked by closing the run: the answer is its final state either
+ * way. Without an answer the file is not repeated — nobody can say it was not made.
+ */
+export async function settleCutOff(
+  cause: unknown,
+  teamId: string,
+  operationId: string,
+  signal: AbortSignal
+): Promise<TeamFileOperationResult> {
+  if (!cutOff(cause)) throw cause;
+  for (const until = Date.now() + OVER_LINK_WAIT_MS; ;) {
+    const closed = await teamApi.cancelOperation(teamId, operationId).catch((error: unknown) => {
+      if (error instanceof TeamApiError && !error.retryable) throw cause;
+      return null;
+    });
+    if (signal.aborted) throw signal.reason;
+    if (closed?.state === 'succeeded')
+      return {
+        operationId,
+        state: 'succeeded',
+        materialId: closed.resultMaterialId,
+        reused: false
+      };
+    if (closed?.state === 'canceled' || closed?.state === 'failed')
+      throw new RunCutOff(operationId);
+    if (Date.now() >= until) throw cause;
+    await agentLinkOr(OVER_LINK_LOOK_MS, signal);
+  }
+}
+
+/** The same for a file saved to this computer: Soty removed what it had not finished. */
+export function settleLocalCutOff(cause: unknown, operationId: string): never {
+  throw cutOff(cause) ? new RunCutOff(operationId) : cause;
+}
+
+/** The run to repeat, when this is one and the file has not been repeated yet. */
+export function repeatOf(
+  cause: unknown,
+  item: { repeats?: CutOffRun | null },
+  handedAt: number
+): CutOffRun | null {
+  return cause instanceof RunCutOff && !item.repeats
+    ? { operationId: cause.operationId, handedAt }
+    : null;
+}
+
+/**
+ * Holds a repeat until another Soty is there. The one that ended answers for a few seconds more,
+ * and the page still calls it connected: a file handed over then would run out of patience before
+ * an update has put the next Soty in place. Not bounded while Soty is away, like the wait between
+ * files; one that answers all along is taken as it is.
+ */
+export async function anotherSoty(
+  repeats: CutOffRun | null | undefined,
+  wanted: () => boolean,
+  signal: AbortSignal
+): Promise<void> {
+  let answersSince: number | null = null;
+  while (repeats && wanted()) {
+    const soty = await lookAtRun(repeats.operationId, signal).catch(() => null);
+    if (signal.aborted) throw signal.reason;
+    if (!soty) answersSince = null;
+    else {
+      answersSince ??= Date.now();
+      if (soty.startedAt === null || soty.startedAt > repeats.handedAt) return;
+      if (Date.now() - answersSince >= OVER_LINK_WAIT_MS) return;
+    }
+    await agentLinkOr(OVER_LINK_LOOK_MS, signal);
+  }
+}

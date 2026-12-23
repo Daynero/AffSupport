@@ -729,8 +729,19 @@ export type TeamAgentPreviewResult =
       reason: TeamPreviewUnavailableReason;
     };
 
+/**
+ * Soty ended — quit, updated or was killed — with the work in its hands. Nobody stopped the
+ * work and nothing is wrong with the file. Soty's own code: it is never stored in the space.
+ */
+export const PROCESS_INTERRUPTED = 'PROCESS_INTERRUPTED';
+
 export interface TeamAgentProcessRequest {
   operationId: string;
+  /**
+   * Sent by a caller that repeats work Soty's end cut off: null for a first run, otherwise the
+   * run this one repeats. Soty keeps such runs on disk and takes a repeat once.
+   */
+  retryOf?: string | null;
   toolId: string;
   options: unknown;
   sourceGrant: TeamTransferGrant;

@@ -18,7 +18,7 @@
  *
  * Everything else Soty says is a real answer and passes straight through.
  */
-import type { TeamFileOperationResult } from '@video-compressor/shared';
+import { PROCESS_INTERRUPTED, type TeamFileOperationResult } from '@video-compressor/shared';
 import { agentUrl, downloadTeamFileWithAgent, fetchAgentDiagnostics } from '../../api/client';
 import {
   agentLinkOr,
@@ -130,7 +130,10 @@ async function followRun<T>({
         continue;
       }
       if (run?.state === 'succeeded') finished = true;
-      if (run?.state === 'failed') throw new Error(run.errorCode ?? 'PROCESS_FAILED');
+      // Soty's own end cut the job off. The space may still have taken the result a moment
+      // before, so it is asked first; if it has none, the caller is told what happened.
+      const cutOff = run?.state === 'failed' && run.errorCode === PROCESS_INTERRUPTED;
+      if (run?.state === 'failed' && !cutOff) throw new Error(run.errorCode ?? 'PROCESS_FAILED');
       // Soty restores a job its own shutdown cut off as "canceled". Nobody stopped that one:
       // it is a lost job, and is reported as such below.
       if (run?.state === 'canceled' && !restarted)
@@ -148,6 +151,7 @@ async function followRun<T>({
       }
       if (answer.kind === 'done') return answer.result;
       if (answer.kind === 'over') throw answer.error;
+      if (cutOff && answer.kind === 'open') throw new Error(PROCESS_INTERRUPTED);
 
       doubtSince ??= Date.now();
       const patience = finished ? Math.max(waitMs, FINISHED_WAIT_MS) : waitMs;
@@ -244,7 +248,7 @@ export async function linkBeforeNext(away: () => boolean, signal?: AbortSignal):
   while (away()) await agentLinkOr(OVER_LINK_LOOK_MS, signal);
 }
 
-async function lookAtRun(operationId: string, signal?: AbortSignal): Promise<AgentLook> {
+export async function lookAtRun(operationId: string, signal?: AbortSignal): Promise<AgentLook> {
   const own = new AbortController();
   const stop = () => own.abort();
   const timer = setTimeout(stop, LOOK_TIMEOUT_MS);

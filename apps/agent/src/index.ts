@@ -13,6 +13,7 @@ import { NativeRestitchJournal } from './team-bridge/native-restitch-journal.js'
 import { ScreenCacheError } from './team-bridge/screen-cache.js';
 import { TeamRecoveryWorker } from './team-bridge/recovery-worker.js';
 import { RecoveryJournal } from './team-bridge/recovery-journal.js';
+import { RunJournal } from './team-bridge/run-journal.js';
 import { createAgentInstance } from './server/instance.js';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -641,6 +642,14 @@ for (;;) {
   teamHistoryCursor = records[records.length - 1]!.seq;
 }
 teamOperationEvents.restoreFailures(teamHistory);
+// The runs a killed Soty left open. Read, and their leftovers removed, before any new one begins.
+const teamRunJournal = await RunJournal.open(
+  path.join(applicationSupportRoot(), 'Runs', config.environment)
+);
+teamOperationEvents.restoreRuns({
+  done: teamRunJournal.recent('done'),
+  interrupted: teamRunJournal.recent('interrupted')
+});
 const teamEvents = new EventChannel<TeamOperationEvent>(allowedOrigins, () =>
   teamOperationEvents.snapshot()
 );
@@ -739,7 +748,9 @@ entitlementGate.onBeforeActorChange(async () => {
 const teamProcessBridge = new TeamProcessBridge({
   transfer: teamCachedTransfer,
   delegates: teamDelegates,
-  events: teamOperationEvents
+  events: teamOperationEvents,
+  ending: () => shuttingDown,
+  journal: teamRunJournal
 });
 const catalogRuntimeBootId = randomUUID();
 const protectedCatalogVariantProcess: NonNullable<
@@ -920,7 +931,9 @@ const creativeLibraryProcessBridge = new CreativeLibraryProcessBridge({
 const teamDownloadBridge = new TeamDownloadBridge({
   transfer: teamTransfer,
   delegates: teamDelegates,
-  events: teamOperationEvents
+  events: teamOperationEvents,
+  ending: () => shuttingDown,
+  journal: teamRunJournal
 });
 /**
  * Looking at a space's materials ahead of time, so a download does not have to.

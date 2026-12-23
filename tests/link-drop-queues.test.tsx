@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => ({
     capabilities: string[];
   },
   start: vi.fn(),
+  request: vi.fn(),
   cancel: vi.fn(),
   read: vi.fn(),
   run: vi.fn(),
@@ -53,6 +54,7 @@ vi.mock('../apps/web/src/api/team', async importOriginal => {
     teamApi: {
       ...actual.teamApi,
       startProcess: mocks.start,
+      requestDownload: mocks.request,
       cancelOperation: mocks.cancel,
       getOperation: mocks.read
     }
@@ -195,6 +197,19 @@ describe('one job followed through a break', () => {
     await vi.advanceTimersByTimeAsync(6_000);
     await expect(result).rejects.toThrow('CONNECTION_FAILED');
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('says a job was cut off only after the space has said it has no result', async () => {
+    const cutOff = { state: 'failed', errorCode: 'PROCESS_INTERRUPTED' };
+    send.mockRejectedValue(broken());
+    look.mockResolvedValue({ startedAt: Date.now() + 1, run: cutOff });
+    const lost = expect(follow()).rejects.toThrow('PROCESS_INTERRUPTED');
+    await vi.advanceTimersByTimeAsync(3_000);
+    await lost;
+    mocks.read.mockResolvedValue(operation('succeeded', 'result'));
+    const kept = follow();
+    await vi.advanceTimersByTimeAsync(3_000);
+    await expect(kept).resolves.toMatchObject({ state: 'succeeded', materialId: 'result' });
   });
 
   it('hands over again after a restart that the request never reached', async () => {
@@ -390,6 +405,121 @@ describe('the explorer’s queue', () => {
     expect(vi.getTimerCount()).toBe(0);
     expect(mocks.start).toHaveBeenCalledTimes(1);
     expect(errors()).toHaveLength(0);
+  });
+
+  const interrupted = () => new Error('PROCESS_INTERRUPTED');
+  /** Soty quits with the first file, and another one is there `after` ms later. */
+  const nextSoty = (after: number) =>
+    setTimeout(() => {
+      agentStartedAt = Date.now();
+      localRuns = [];
+    }, after);
+
+  it('does a file Soty ended with once more, in its place, without a word', async () => {
+    mocks.start
+      .mockResolvedValueOnce({ operationId: 'op-1' })
+      .mockResolvedValueOnce({ operationId: 'op-2' })
+      .mockResolvedValueOnce({ operationId: 'op-3' });
+    mocks.run
+      .mockRejectedValueOnce(interrupted())
+      .mockResolvedValueOnce(made('op-2'))
+      .mockResolvedValueOnce(made('op-3'));
+    mocks.cancel.mockResolvedValue(operation('canceled'));
+    const hook = setup();
+    act(() => hook.result.current.enqueue([job('a'), job('b')]));
+    await advance(1_000);
+    // The one that is quitting still answers; the file waits for another.
+    expect(mocks.start).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.active?.id).toBe('a');
+    nextSoty(90_000);
+    localRuns = null;
+    await advance(95_000);
+    expect(mocks.start.mock.calls.map(([request]) => request.materialId)).toEqual(['a', 'a', 'b']);
+    expect(mocks.run.mock.calls.map(([request]) => request.retryOf)).toEqual([null, 'op-1', null]);
+    expect(mocks.cancel.mock.calls).toEqual([['team', 'op-1']]);
+    expect(errors()).toHaveLength(0);
+    expect(hook.result.current.finished).toMatchObject({ id: 'b', ok: true });
+  });
+
+  it('gives up on a file that Soty ends with twice, and says so', async () => {
+    mocks.start
+      .mockResolvedValueOnce({ operationId: 'op-1' })
+      .mockResolvedValueOnce({ operationId: 'op-2' })
+      .mockResolvedValueOnce({ operationId: 'op-3' });
+    mocks.run
+      .mockRejectedValueOnce(interrupted())
+      .mockRejectedValueOnce(interrupted())
+      .mockResolvedValueOnce(made('op-3'));
+    mocks.cancel.mockResolvedValue(operation('canceled'));
+    const hook = setup();
+    act(() => hook.result.current.enqueue([job('a'), job('b')]));
+    nextSoty(1_000);
+    await advance(10_000);
+    expect(mocks.start.mock.calls.map(([request]) => request.materialId)).toEqual(['a', 'a', 'b']);
+    expect(errors().map(([toast]) => toast.text)).toEqual(['teamErrorProcessInterrupted']);
+    expect(hook.result.current.finished).toMatchObject({ id: 'b', ok: true });
+  });
+
+  it('takes the result the space already has instead of making a second one', async () => {
+    mocks.start.mockResolvedValue({ operationId: 'op-1' });
+    mocks.run.mockRejectedValueOnce(interrupted());
+    mocks.cancel.mockResolvedValue(operation('succeeded', 'result'));
+    const hook = setup();
+    act(() => hook.result.current.enqueue([job('a')]));
+    await advance(1_000);
+    expect(mocks.start).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.finished).toMatchObject({ id: 'a', ok: true });
+    expect(errors()).toHaveLength(0);
+  });
+
+  it('does not repeat a file while the space has not closed the first run', async () => {
+    mocks.start.mockResolvedValue({ operationId: 'op-1' });
+    mocks.run.mockRejectedValueOnce(interrupted());
+    mocks.cancel.mockRejectedValue(broken());
+    const hook = setup();
+    act(() => hook.result.current.enqueue([job('a')]));
+    await advance(3 * 60_000);
+    expect(mocks.start).toHaveBeenCalledTimes(1);
+    expect(errors()).toHaveLength(1);
+    expect(hook.result.current.active).toBeNull();
+  });
+
+  it('does not bring back a file the person stopped while it waited to be repeated', async () => {
+    mocks.start.mockResolvedValue({ operationId: 'op-1' });
+    mocks.run.mockRejectedValueOnce(interrupted());
+    mocks.cancel.mockResolvedValue(operation('canceled'));
+    const hook = setup();
+    act(() => hook.result.current.enqueue([job('a')]));
+    await advance(5_000);
+    expect(hook.result.current.active?.id).toBe('a');
+    await act(async () => hook.result.current.stopNow());
+    nextSoty(0);
+    await advance(60_000);
+    expect(hook.result.current.active).toBeNull();
+    expect(mocks.start).toHaveBeenCalledTimes(1);
+    expect(errors()).toHaveLength(0);
+  });
+
+  it('saves a file to this computer once more after Soty ended with it', async () => {
+    mocks.request.mockResolvedValue({ kind: 'agent', transferUrl: 'url', grant: {} });
+    mocks.download
+      .mockRejectedValueOnce(interrupted())
+      .mockResolvedValueOnce({ saved: true, fileName: 'a.mp4', sizeBytes: 1, destination: '/f' });
+    const hook = setup();
+    const batch = { destination: '/f' };
+    act(() =>
+      hook.result.current.enqueue([
+        { ...job('a'), tool: 'download', deliver: { batch, metadata: 'clean' } }
+      ])
+    );
+    nextSoty(1_000);
+    await advance(10_000);
+    const [first, second] = mocks.download.mock.calls.map(([request]) => request);
+    expect(first.retryOf).toBeNull();
+    expect(second.retryOf).toBe(first.operationId);
+    expect(mocks.cancel).not.toHaveBeenCalled();
+    expect(errors()).toHaveLength(0);
+    expect(hook.result.current.finished).toMatchObject({ id: 'a', ok: true });
   });
 
   it('refuses at once when Soty was never there', async () => {

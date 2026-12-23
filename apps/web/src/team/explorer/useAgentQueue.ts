@@ -14,6 +14,13 @@ import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { useOptionalAgent } from '../../AgentContext';
 import { downloadOverLink, linkBeforeNext, runOverLink } from '../processing/agent-run';
+import {
+  anotherSoty,
+  repeatOf,
+  settleCutOff,
+  settleLocalCutOff,
+  type CutOffRun
+} from '../processing/interrupted-run';
 import { useTeamOperation } from '../processing/useTeamOperation';
 import type { MaterialActionsClient } from '../catalog/useMaterialActions';
 import { rememberLocalFolder } from './compressPlan';
@@ -37,6 +44,7 @@ export {
 import {
   attachResultToTask,
   deliberateStop,
+  takeOriginalsPlace,
   watchStall,
   localCompressProgress,
   localDownloadProgress,
@@ -221,14 +229,21 @@ export function useAgentQueue({
     };
     /* Taken as the active file even while Soty is away, so there is something to stop; nothing
        is opened for it until the link is back, and the files behind it keep their turn. */
+    let handedAt = 0;
     const linkBack = async () => {
       const away = () =>
         hadLink.current && agentRef.current?.teamWorkspaceAvailability === 'disconnected';
-      if (!away()) return;
-      await linkBeforeNext(() => mounted.current && away(), run.wait.signal);
+      if (away()) await linkBeforeNext(() => mounted.current && away(), run.wait.signal);
+      await anotherSoty(next.repeats, () => mounted.current, run.wait.signal);
       if (!mounted.current) throw new Error('PROCESS_CANCELED');
+      handedAt = Date.now();
     };
     setTActive({ ...next, operationId: null });
+    const dropRest = (same: (job: AgentQueueItem) => boolean) => {
+      const dropped = queueRef.current.slice(1).filter(same).length;
+      setTQueue(current => current.filter((job, index) => index === 0 || !same(job)));
+      setTTotal(current => current - dropped);
+    };
     // What a transcript copy needs (012): the copy itself, and the rename this queue already uses.
     const tailClient = {
       copyMaterial: (input: Parameters<typeof teamApi.copyMaterial>[0]) =>
@@ -246,6 +261,7 @@ export function useAgentQueue({
         stage: 'downloading'
       });
       let outcome: TeamAnalyticsOutcome = 'success';
+      let repeats: CutOffRun | null = null;
       let stage: TeamAnalyticsStage = 'downloading';
       try {
         await linkBack();
@@ -278,10 +294,11 @@ export function useAgentQueue({
                   destination: batch.destination,
                   ...(next.deliver.folders ? { folders: next.deliver.folders } : {}),
                   metadata: next.deliver.metadata,
-                  reveal: !batch.destination
+                  reveal: !batch.destination,
+                  retryOf: next.repeats?.operationId ?? null
                 },
                 { signal: run.wait.signal }
-              ),
+              ).catch(cause => settleLocalCutOff(cause, localOperationId)),
               watch.stalled
             ]);
           } catch (cause) {
@@ -317,10 +334,11 @@ export function useAgentQueue({
               fileName: next.name,
               destination: batch.folder ?? next.local.folder ?? null,
               compress: { embed: next.local.embed, suffix: next.local.suffix },
-              reveal: !batch.revealed
+              reveal: !batch.revealed,
+              retryOf: next.repeats?.operationId ?? null
             },
             { signal: run.wait.signal }
-          );
+          ).catch(cause => settleLocalCutOff(cause, localOperationId));
           batch.revealed = true;
           if (saved.destination) {
             batch.folder = saved.destination;
@@ -407,14 +425,15 @@ export function useAgentQueue({
           toolId: next.tool,
           options: next.options ?? {},
           sourceGrant: result.sourceGrant,
-          finalizeGrant: result.finalizeGrant
+          finalizeGrant: result.finalizeGrant,
+          retryOf: next.repeats?.operationId ?? null
         };
         const finished = await runOverLink({
           teamId,
           operationId: result.operationId,
           signal: run.wait.signal,
           send: () => startTeamAgentProcess(request)
-        });
+        }).catch(cause => settleCutOff(cause, teamId, result.operationId, run.wait.signal));
         stage = 'finalizing';
         /*
          * A transcript is named after its video, including the second time.
@@ -448,20 +467,7 @@ export function useAgentQueue({
             .catch(() => undefined);
         }
         if (next.replaces && finished.materialId) {
-          await teamApi.trashMaterial({
-            teamId,
-            materialId: next.replaces,
-            idempotencyKey: crypto.randomUUID()
-          });
-          await teamApi
-            .renameMaterial({
-              teamId,
-              materialId: finished.materialId,
-              newName: next.name,
-              conflictMode: 'cancel',
-              idempotencyKey: crypto.randomUUID()
-            })
-            .catch(() => undefined);
+          await takeOriginalsPlace(teamId, next.replaces, finished.materialId, next.name);
         }
         // A video a live catalog needs is not overwritten: the space kept the compression beside
         // it as a copy (20261231400000), and says so here.
@@ -490,6 +496,12 @@ export function useAgentQueue({
           client: tailClient
         });
       } catch (cause) {
+        // Soty ended with the file in its hands: the file keeps its place and is done again.
+        repeats = run.stopped ? null : repeatOf(cause, next, handedAt);
+        if (repeats) {
+          outcome = 'failure';
+          return;
+        }
         // A run somebody stopped on purpose is not a failure, and saying so in red is how a
         // deliberate act starts looking like a fault. Everything below still happens — the
         // space is told the run is over either way.
@@ -498,32 +510,15 @@ export function useAgentQueue({
           setTStopped(current => current + 1);
           // A local run refused at the folder picker (or stopped) takes the rest of its
           // batch with it: each of them would open the same picker again.
-          if (next.local || next.deliver) {
-            const localJob = (job: AgentQueueItem) =>
-              next.deliver ? job.deliver?.batch === next.deliver.batch : Boolean(job.local);
-            const dropped = queueRef.current.slice(1).filter(localJob).length;
-            if (dropped > 0) {
-              setTQueue(current => [
-                ...current.slice(0, 1),
-                ...current.slice(1).filter(job => !localJob(job))
-              ]);
-              setTTotal(current => current - dropped);
-            }
-          }
+          if (next.local || next.deliver)
+            dropRest(job =>
+              next.deliver ? job.deliver?.batch === next.deliver.batch : Boolean(job.local)
+            );
         } else {
           outcome = 'failure';
           // Each of the batch's files would wait for the same silent picker.
-          if (next.deliver && cause instanceof Error && cause.message === 'DOWNLOAD_STALLED') {
-            const same = (job: AgentQueueItem) => job.deliver?.batch === next.deliver?.batch;
-            const dropped = queueRef.current.slice(1).filter(same).length;
-            if (dropped > 0) {
-              setTQueue(current => [
-                ...current.slice(0, 1),
-                ...current.slice(1).filter(j => !same(j))
-              ]);
-              setTTotal(current => current - dropped);
-            }
-          }
+          if (next.deliver && cause instanceof Error && cause.message === 'DOWNLOAD_STALLED')
+            dropRest(job => job.deliver?.batch === next.deliver?.batch);
           trackToolError({
             tool: 'team',
             stage: 'process',
@@ -550,7 +545,7 @@ export function useAgentQueue({
           agentStage.current.delete(over);
         }
       } finally {
-        completeTeamWorkflow(workflow, { outcome, retryable: false, stage });
+        completeTeamWorkflow(workflow, { outcome, retryable: repeats !== null, stage });
         if (started)
           analytics.track(
             outcome === 'success'
@@ -566,6 +561,12 @@ export function useAgentQueue({
             }
           );
         if (activeRun.current === run) activeRun.current = null;
+        if (repeats) {
+          // Stop may have emptied the queue meanwhile; then there is nothing to put back.
+          setTQueue(current => current.map(job => (job === next ? { ...job, repeats } : job)));
+          setTActive(null);
+          return;
+        }
         setTFinished(current => ({
           id: next.id,
           tool: next.tool,

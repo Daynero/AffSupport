@@ -2,6 +2,7 @@ import { teamApi } from '../../api/team';
 import type { useToasts } from '../../components/toast';
 import type { useI18n } from '../../i18n';
 import { announceTaskAttachmentsChanged } from '../tasks/taskAttachmentEvents';
+import type { CutOffRun } from '../processing/interrupted-run';
 import type { AgentQueue } from './useAgentQueue';
 
 /**
@@ -53,6 +54,8 @@ export type AgentQueueItem = {
    * original goes to the trash, where it can be restored, and the result takes its name.
    */
   replaces?: string;
+  /** Soty's end cut this file off once: the queue is doing it a second, last time. */
+  repeats?: CutOffRun | null;
   options?: Record<string, unknown>;
 };
 
@@ -202,4 +205,27 @@ export async function attachResultToTask({
       }
     }
   });
+}
+
+/** The original goes to the trash, where it can be restored, and the result takes its name. */
+export async function takeOriginalsPlace(
+  teamId: string,
+  original: string,
+  materialId: string,
+  name: string
+): Promise<void> {
+  await teamApi.trashMaterial({
+    teamId,
+    materialId: original,
+    idempotencyKey: crypto.randomUUID()
+  });
+  await teamApi
+    .renameMaterial({
+      teamId,
+      materialId,
+      newName: name,
+      conflictMode: 'cancel',
+      idempotencyKey: crypto.randomUUID()
+    })
+    .catch(() => undefined);
 }
