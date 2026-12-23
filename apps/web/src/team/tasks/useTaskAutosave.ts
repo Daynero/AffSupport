@@ -113,7 +113,11 @@ export function useTaskAutosave({
   const writer = useCoalescedWrite<TeamTaskPatch>({
     merge: (held, next) => ({ ...held, ...next }),
     write: async patch => {
-      const updated = await writeRef.current(patch);
+      const updated = await writeRef.current(patch).catch((error: unknown) => {
+        // Still on its way when the task was left: nobody is there to see the receipt fail.
+        if (!live.current) lostRef.current?.();
+        throw error;
+      });
       // A successful earlier edit must not be replayed with a later refused field.
       if (refused.current) {
         const remaining = { ...refused.current };
@@ -250,6 +254,7 @@ export function useTaskAutosave({
   );
 
   // Close still flushes an ordinary draft, but never bypasses a known conflict.
+  const { send: queue, savingRef: writing } = writer;
   useEffect(() => {
     live.current = true;
     return () => {
@@ -263,10 +268,12 @@ export function useTaskAutosave({
       if (blocked.current) return;
       // A write that failed gets its last chance here, with whatever was typed after it.
       const last = failed.current ? { ...refused.current, ...held } : held;
-      if (last && Object.keys(last).length)
-        void writeRef.current(last).catch(() => lostRef.current?.());
+      if (!last || !Object.keys(last).length) return;
+      // Behind a write on its way: sent beside it, it would carry the version that write replaces.
+      if (writing.current) queue(last);
+      else void writeRef.current(last).catch(() => lostRef.current?.());
     };
-  }, []);
+  }, [queue, writing]);
 
   const overwrite = useCallback(() => {
     const patch = { ...refused.current, ...pending.current };
