@@ -7247,3 +7247,21 @@ drop function if exists public.erase_removed_team_label(uuid, uuid);
 
 Leave `private.removed_labels`: it is the only copy of the tags removed since. Stored keys and
 issued links are not touched either way.
+
+## 20270310100000 — closing public links
+
+Additive. Drop the functions; a page that asks for them then
+shows no mark and says one general sentence on "Close link":
+
+```sql
+drop function if exists public.space_share_links_close(uuid, uuid[], uuid, boolean);
+drop function if exists public.space_share_links_count(uuid, uuid[]);
+drop function if exists public.space_share_links_open(uuid, uuid[]);
+drop function if exists private.space_share_links_caller(uuid, uuid[]);
+drop function if exists private.space_share_tokens_in_ads(uuid);
+drop function if exists private.space_share_links_held(uuid, uuid[]);
+```
+
+Leave the columns `revoked_by` and `close_request`, their indexes and every `revoked_at`: a link a
+person closed has to stay closed. Never set `revoked_at` back to null: it would open addresses that
+people were told are dead.

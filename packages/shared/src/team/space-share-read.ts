@@ -47,6 +47,67 @@ const isInlineType = (type: string): boolean =>
   INLINE_TYPE.test(type.split(';')[0]!.trim().toLowerCase()) &&
   !type.toLowerCase().startsWith('image/svg');
 
+/**
+ * What a person sees at an address that no longer opens: one plain sentence instead of a code. It
+ * does not say why (closed, deleted or never there) — that is nobody's business but the space's.
+ * No colour is spelled: the browser's own dark page and system font.
+ */
+const GONE = {
+  uk: {
+    title: 'Файл більше не доступний',
+    body: 'Попросіть нове посилання в того, хто ним поділився.'
+  },
+  en: {
+    title: 'This file is no longer available',
+    body: 'Ask the person who shared it for a new link.'
+  }
+} as const;
+
+function goneLanguage(request: Request): keyof typeof GONE {
+  const accepted = request.headers.get('accept-language') ?? '';
+  return accepted === '' || /(?:^|[\s,])(?:uk|ru)\b/iu.test(accepted) ? 'uk' : 'en';
+}
+
+function gonePage(language: keyof typeof GONE): string {
+  const { title, body } = GONE[language];
+  return `<!doctype html>
+<html lang="${language}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>${title}</title>
+<style>
+:root { color-scheme: dark; }
+body { margin: 0; min-height: 100vh; min-height: 100svh; display: grid; place-content: center; padding: 1.5rem; box-sizing: border-box; text-align: center; font: 1rem/1.5 system-ui, sans-serif; }
+h1 { margin: 0 0 0.5rem; font-size: 1.375rem; font-weight: 600; line-height: 1.3; }
+p { margin: 0; opacity: 0.7; }
+</style>
+</head>
+<body><main><h1>${title}</h1><p>${body}</p></main></body>
+</html>
+`;
+}
+
+/** 404 as a page. HEAD answers the same headers without the body. */
+function gone(request: Request): Response {
+  const language = goneLanguage(request);
+  const headers = new Headers({
+    'cache-control': 'no-store',
+    'referrer-policy': 'no-referrer',
+    'x-content-type-options': 'nosniff',
+    'content-type': 'text/html; charset=utf-8',
+    'content-language': language,
+    vary: 'accept-language',
+    'content-security-policy':
+      "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  });
+  return new Response(request.method === 'HEAD' ? null : gonePage(language), {
+    status: 404,
+    headers
+  });
+}
+
 function respond(request: Request, status: number, code: string, extra?: HeadersInit): Response {
   const headers = new Headers({
     'cache-control': 'no-store',
@@ -74,14 +135,14 @@ export async function handleSpaceShareRead(
   try {
     url = new URL(request.url);
   } catch {
-    return respond(request, 404, 'NOT_FOUND');
+    return gone(request);
   }
   const token = spaceShareToken(url.pathname, deps.pathPrefix ?? '');
-  if (token === null) return respond(request, 404, 'NOT_FOUND');
+  if (token === null) return gone(request);
   if (request.method !== 'GET' && request.method !== 'HEAD')
     return respond(request, 405, 'METHOD_NOT_ALLOWED', { allow: 'GET, HEAD' });
   const downloads = url.searchParams.getAll('dl');
-  if (downloads.length > 1) return respond(request, 404, 'NOT_FOUND');
+  if (downloads.length > 1) return gone(request);
   const download = downloads[0] === '1';
 
   let target: SpaceShareTarget | null;
@@ -90,16 +151,16 @@ export async function handleSpaceShareRead(
   } catch {
     return respond(request, 503, 'STORAGE_UNAVAILABLE');
   }
-  if (!target) return respond(request, 404, 'NOT_FOUND');
+  if (!target) return gone(request);
   // Defence in depth: the key must be an object key of the team the link names, never staging.
   const parts = target.key.split('/');
   if (!SPACE_KEY_PATTERN.test(target.key) || parts[2] === 'u' || parts[1] !== target.teamId)
-    return respond(request, 404, 'NOT_FOUND');
+    return gone(request);
 
   try {
     const rangeHeader = request.headers.get('range');
     const object = await deps.bucket.head(target.key);
-    if (!object) return respond(request, 404, 'NOT_FOUND');
+    if (!object) return gone(request);
     const range = parseRange(rangeHeader, object.size);
     if (range.kind === 'bad')
       return respond(request, 416, 'RANGE_NOT_SATISFIABLE', {
@@ -130,7 +191,7 @@ export async function handleSpaceShareRead(
       headers.set('content-length', String(object.size));
       if (request.method === 'HEAD') return new Response(null, { status: 200, headers });
       const body = await deps.bucket.get(target.key);
-      if (!body) return respond(request, 404, 'NOT_FOUND');
+      if (!body) return gone(request);
       return new Response(body.body, { status: 200, headers });
     }
     headers.set('content-length', String(range.length));
@@ -142,7 +203,7 @@ export async function handleSpaceShareRead(
     const body = await deps.bucket.get(target.key, {
       range: { offset: range.offset, length: range.length }
     });
-    if (!body) return respond(request, 404, 'NOT_FOUND');
+    if (!body) return gone(request);
     return new Response(body.body, { status: 206, headers });
   } catch {
     return respond(request, 503, 'STORAGE_UNAVAILABLE');

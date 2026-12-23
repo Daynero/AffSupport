@@ -77,6 +77,35 @@ describe('handleSpaceShareRead', () => {
     expect((await call(`/s/${'B'.repeat(43)}`)).status).toBe(404);
   });
 
+  it('says in words that the file is gone, in the reader’s language, and never in JSON', async () => {
+    const { call } = setup(null);
+    const cases: Array<[string | null, string, string]> = [
+      [null, 'uk', 'Файл більше не доступний'],
+      ['uk-UA,uk;q=0.9,en;q=0.8', 'uk', 'Файл більше не доступний'],
+      ['en-US,ru;q=0.5', 'uk', 'Файл більше не доступний'],
+      ['en-US,en;q=0.9', 'en', 'This file is no longer available']
+    ];
+    for (const [accepted, language, title] of cases) {
+      const response = await call(
+        `/s/${TOKEN}`,
+        accepted === null ? undefined : { headers: { 'accept-language': accepted } }
+      );
+      expect(response.status).toBe(404);
+      expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+      expect(response.headers.get('content-language')).toBe(language);
+      expect(response.headers.get('vary')).toBe('accept-language');
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(response.headers.get('content-security-policy')).toContain("default-src 'none'");
+      const page = await response.text();
+      expect(page).toContain(`<h1>${title}</h1>`);
+      expect(page).not.toContain('NOT_FOUND');
+      expect(page).not.toContain(TOKEN);
+    }
+    const head = await call(`/s/${TOKEN}`, { method: 'HEAD' });
+    expect(head.status).toBe(404);
+    expect(await head.text()).toBe('');
+  });
+
   it('serves the file inline with the right type, no immutable caching', async () => {
     const { call } = setup();
     const response = await call(`/s/${TOKEN}`);
