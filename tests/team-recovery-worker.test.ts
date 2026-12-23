@@ -2310,6 +2310,29 @@ describe('background recovery worker', () => {
       );
     });
 
+    it('asks again after a pause of the space too', async () => {
+      const f = await fixture();
+      f.fetcher.mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: false, error: { code: 'SPACE_BLOCKED' } }), {
+          status: 403
+        })
+      );
+      const asked = rotatedServer(f);
+      await f.worker.load();
+      await vi.advanceTimersByTimeAsync(0);
+      await f.worker.idle();
+      expect(f.fetcher).toHaveBeenCalledTimes(1);
+      expect(asked).toEqual([]);
+      await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.probeMs + CLAIM_MIN_GAP_MS);
+      await f.worker.idle();
+      expect(asked.slice(0, 2)).toEqual([
+        { action: 'probe', credential: 'r'.repeat(43) },
+        { action: 'rotate', credential: 'r'.repeat(43), rotationId: REQUEST }
+      ]);
+      expect(asked.slice(2).map(call => call.action)).toContain('claim');
+      expect(f.worker.status(TEAM)).toMatchObject({ automaticSetup: 'ready', reason: null });
+    });
+
     it('heals a space an older Soty had already given up on for this', async () => {
       const f = await fixture();
       await parked(f);
