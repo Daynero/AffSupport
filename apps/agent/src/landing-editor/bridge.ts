@@ -1,4 +1,8 @@
-import { LANDING_BRIDGE_VERSION, LANDING_MAX_BLOCK_CHARS, LANDING_MAX_RECTS } from '@video-compressor/shared';
+import {
+  LANDING_BRIDGE_VERSION,
+  LANDING_MAX_BLOCK_CHARS,
+  LANDING_MAX_RECTS
+} from '@video-compressor/shared';
 
 /**
  * The script that runs inside the preview frame, next to the landing's own scripts.

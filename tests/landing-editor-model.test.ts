@@ -222,7 +222,11 @@ describe('undo', () => {
     history = commit(history, changeMedia(history.present, 'm1', { file: 'a.webp' }));
     for (const scale of [120, 140, 160])
       history = commit(history, changeMedia(history.present, 'm1', { scale }), 'scale:m1');
-    history = commit(endGroup(history), changeMedia(history.present, 'm1', { scale: 200 }), 'scale:m1');
+    history = commit(
+      endGroup(history),
+      changeMedia(history.present, 'm1', { scale: 200 }),
+      'scale:m1'
+    );
     expect(history.past).toHaveLength(3);
     history = undo(undo(history));
     expect(history.present.media).toEqual({ m1: { file: 'a.webp' } });

@@ -74,7 +74,15 @@ export function readBackgrounds(
 export function cssEdits(css: string, replace: (address: string) => string | null): TextEdit[] {
   return cssAddresses(css).flatMap(({ value, start, end }) => {
     const next = replace(value);
-    return next === null ? [] : [{ start, end, text: encodeURI(next).replace(/['()]/gu, char => `%${char.charCodeAt(0).toString(16)}`) }];
+    return next === null
+      ? []
+      : [
+          {
+            start,
+            end,
+            text: encodeURI(next).replace(/['()]/gu, char => `%${char.charCodeAt(0).toString(16)}`)
+          }
+        ];
   });
 }
 

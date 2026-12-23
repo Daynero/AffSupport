@@ -196,10 +196,7 @@ export async function startPreview(sources: PreviewSources): Promise<PreviewServ
   const secret = randomBytes(24).toString('base64url');
   let origin = '';
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
-    response.setHeader(
-      'Content-Security-Policy',
-      previewPolicy(origin, sources.frameAncestors)
-    );
+    response.setHeader('Content-Security-Policy', previewPolicy(origin, sources.frameAncestors));
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader('Cache-Control', 'no-store');

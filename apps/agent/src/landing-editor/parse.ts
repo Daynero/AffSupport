@@ -107,7 +107,8 @@ const CLOSED = new Set(
     ' '
   )
 );
-const EMBED = /^(?:https?:)?\/\/(?:www\.)?(?:youtube(?:-nocookie)?\.com|youtu\.be|player\.vimeo\.com)\//iu;
+const EMBED =
+  /^(?:https?:)?\/\/(?:www\.)?(?:youtube(?:-nocookie)?\.com|youtu\.be|player\.vimeo\.com)\//iu;
 
 const isElement = (node: Node): node is Element => 'tagName' in node;
 const isText = (node: Node): node is TextNode => node.nodeName === '#text';
@@ -214,8 +215,7 @@ const TEXT_ATTRIBUTES: Record<string, (element: Element) => boolean> = {
     element.tagName === 'input' &&
     ['submit', 'button', 'reset'].includes((attribute(element, 'type') ?? '').toLowerCase()),
   content: element =>
-    element.tagName === 'meta' &&
-    (attribute(element, 'name') ?? '').toLowerCase() === 'description'
+    element.tagName === 'meta' && (attribute(element, 'name') ?? '').toLowerCase() === 'description'
 };
 
 /** `resolve` turns an address on this page into a file of the landing, or null. */
