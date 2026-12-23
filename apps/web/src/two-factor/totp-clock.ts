@@ -14,8 +14,6 @@
 import { useEffect, useState } from 'react';
 import { TOTP_STEP_SECONDS, totpStepEndsAt } from '@video-compressor/shared';
 
-export const STEP_MS = TOTP_STEP_SECONDS * 1000;
-
 export interface TotpStep {
   /** The RFC 6238 counter. Changes once per step; a stable memo key for digits. */
   counter: number;
@@ -78,35 +76,4 @@ export function useTotpStep(periodSeconds: number = TOTP_STEP_SECONDS): TotpStep
   }, [periodSeconds]);
 
   return step;
-}
-
-/**
- * Whether the person has stopped touching the page.
- *
- * Codes on screen are a deliberate trade — they live thirty seconds and are
- * single-use, unlike the keys, which stay hidden. But a wallet left open on a
- * shared desk is still a wallet left open, so after a quiet spell the digits
- * blur, and any movement at all brings them back. No control, no setting, and
- * nothing to remember.
- */
-export function useIdle(afterMs: number): boolean {
-  const [idle, setIdle] = useState(false);
-
-  useEffect(() => {
-    let timer = 0;
-    const wake = () => {
-      setIdle(false);
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => setIdle(true), afterMs);
-    };
-    const events = ['pointermove', 'pointerdown', 'keydown', 'scroll', 'focus'] as const;
-    for (const event of events) window.addEventListener(event, wake, { passive: true });
-    wake();
-    return () => {
-      window.clearTimeout(timer);
-      for (const event of events) window.removeEventListener(event, wake);
-    };
-  }, [afterMs]);
-
-  return idle;
 }

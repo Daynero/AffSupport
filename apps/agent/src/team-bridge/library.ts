@@ -25,7 +25,7 @@ export interface CreativeLibraryProcessRequest {
 
 export interface CreativeLibraryProcessBridgeOptions {
   /** Existing team process coordinator; this module never starts a second worker runtime. */
-  process: Pick<TeamProcessBridge, 'process' | 'cancel'>;
+  process: Pick<TeamProcessBridge, 'process' | 'cancel' | 'interrupt'>;
   toolForKind?: Readonly<Partial<Record<LibraryJobKind, string>>>;
 }
 
@@ -60,15 +60,18 @@ export class CreativeLibraryProcessBridge {
     if (this.#active.has(request.attemptId)) return Promise.reject(new Error('WRONG_STATE'));
     const toolId = this.#toolForKind[request.kind];
     if (!toolId) return Promise.reject(new Error('AGENT_UPDATE_REQUIRED'));
-    const promise = this.#process.process({
-      operationId: request.operationId,
-      toolId,
-      options: isRecord(request.options) ? request.options : {},
-      transferUrl: request.transferUrl,
-      cloudBaseUrl: request.cloudBaseUrl,
-      sourceGrant: request.sourceGrant,
-      finalizeGrant: request.finalizeGrant
-    });
+    const promise = this.#process.process(
+      {
+        operationId: request.operationId,
+        toolId,
+        options: isRecord(request.options) ? request.options : {},
+        transferUrl: request.transferUrl,
+        cloudBaseUrl: request.cloudBaseUrl,
+        sourceGrant: request.sourceGrant,
+        finalizeGrant: request.finalizeGrant
+      },
+      { page: true }
+    );
     this.#active.set(request.attemptId, { operationId: request.operationId, promise });
     void promise.finally(() => this.#active.delete(request.attemptId)).catch(() => undefined);
     return promise;
@@ -95,7 +98,7 @@ export class CreativeLibraryProcessBridge {
   }
 
   async shutdown(): Promise<void> {
-    for (const active of this.#active.values()) this.#process.cancel(active.operationId);
+    for (const active of this.#active.values()) this.#process.interrupt(active.operationId);
     await Promise.allSettled([...this.#active.values()].map(active => active.promise));
   }
 }

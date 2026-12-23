@@ -714,6 +714,13 @@ export class JobQueue {
     this.notify();
   }
 
+  /** The handoff did not happen: new work is taken again until it is asked for once more. */
+  cancelUpdateDrain() {
+    if (this.updateState.state === 'none') return;
+    this.updateState = { state: 'none', targetBuildId: null };
+    this.notify();
+  }
+
   persisted() {
     const durableJobs = this.jobs.filter(job => !this.teamJobSettings.has(job.id));
     return {

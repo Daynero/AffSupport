@@ -2,6 +2,7 @@ import { teamApi } from '../../api/team';
 import type { useToasts } from '../../components/toast';
 import type { useI18n } from '../../i18n';
 import { announceTaskAttachmentsChanged } from '../tasks/taskAttachmentEvents';
+import type { CutOffRun } from '../processing/interrupted-run';
 import type { AgentQueue } from './useAgentQueue';
 
 /**
@@ -53,6 +54,8 @@ export type AgentQueueItem = {
    * original goes to the trash, where it can be restored, and the result takes its name.
    */
   replaces?: string;
+  /** Soty's end cut this file off once: the queue is doing it a second, last time. */
+  repeats?: CutOffRun | null;
   options?: Record<string, unknown>;
 };
 
@@ -80,20 +83,32 @@ export const DOWNLOAD_STALL_MS = 5 * 60_000;
 /**
  * Rejects with `DOWNLOAD_STALLED` once `lastSignal` has not moved for `ms`. Race it against the
  * request; call `stop` when the request settles. `lastSignal` is a clock reading the caller
- * refreshes whenever the app says anything about the run.
+ * refreshes whenever the app says anything about the run. A hidden tab hears nothing of a file that
+ * is coming along well, so the app is asked (`working`) before it is given up on; when it cannot
+ * be asked, a minute more.
  */
 export function watchStall(
   lastSignal: { current: number },
   ms: number = DOWNLOAD_STALL_MS,
-  tick: number = 1000
+  tick: number = 1000,
+  working: () => Promise<boolean> = async () => false
 ): { stalled: Promise<never>; stop: () => void } {
   let timer: ReturnType<typeof setInterval> | null = null;
+  let asking = false;
   const stalled = new Promise<never>((_, reject) => {
     timer = setInterval(() => {
-      if (Date.now() - lastSignal.current >= ms) {
-        if (timer) clearInterval(timer);
-        reject(new Error('DOWNLOAD_STALLED'));
-      }
+      const heard = lastSignal.current;
+      if (asking || Date.now() - heard < ms) return;
+      asking = true;
+      void working()
+        .catch(() => (Date.now() - heard < ms + 60_000 ? null : false))
+        .then(answer => {
+          asking = false;
+          if (answer) lastSignal.current = Date.now();
+          if (answer !== false || lastSignal.current !== heard) return;
+          if (timer) clearInterval(timer);
+          reject(new Error('DOWNLOAD_STALLED'));
+        });
     }, tick);
   });
   // The caller may stop the watch without ever racing it to the end.
@@ -103,6 +118,20 @@ export function watchStall(
     stop: () => {
       if (timer) clearInterval(timer);
     }
+  };
+}
+
+/**
+ * The file in hand waits for a Soty that is away as the files behind it do, while the page is
+ * still in the space. The silence is not the picker's, so the watch above starts over.
+ */
+export function waitsForSoty(
+  here: { current: boolean },
+  lastSignal: { current: number }
+): () => boolean {
+  return () => {
+    lastSignal.current = Date.now();
+    return here.current;
   };
 }
 
@@ -202,4 +231,27 @@ export async function attachResultToTask({
       }
     }
   });
+}
+
+/** The original goes to the trash, where it can be restored, and the result takes its name. */
+export async function takeOriginalsPlace(
+  teamId: string,
+  original: string,
+  materialId: string,
+  name: string
+): Promise<void> {
+  await teamApi.trashMaterial({
+    teamId,
+    materialId: original,
+    idempotencyKey: crypto.randomUUID()
+  });
+  await teamApi
+    .renameMaterial({
+      teamId,
+      materialId,
+      newName: name,
+      conflictMode: 'cancel',
+      idempotencyKey: crypto.randomUUID()
+    })
+    .catch(() => undefined);
 }

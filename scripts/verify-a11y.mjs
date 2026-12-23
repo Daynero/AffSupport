@@ -49,8 +49,7 @@ const ROUTES = [
   '/landing-optimizer',
   '/landing-preview',
   '/landing-editor',
-  '/stitcher',
-  '/2fa'
+  '/stitcher'
 ];
 const THEMES = ['light', 'dark'];
 

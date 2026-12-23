@@ -255,6 +255,10 @@ describe('the workspace palette', () => {
 });
 
 describe('the shortcut sheet', () => {
+  // The sheet of a build that carries the landing editor (097), which is every key there is.
+  beforeEach(() => void vi.stubEnv('VITE_LANDING_EDITOR', 'on'));
+  afterEach(() => void vi.unstubAllEnvs());
+
   it('lists every binding the registry holds, and nothing else', () => {
     render(
       <ToastProvider>
@@ -284,6 +288,18 @@ describe('the shortcut sheet', () => {
     const terms = screen.getAllByRole('term').map(node => node.textContent);
     expect(terms).toHaveLength(WORKSPACE_SHORTCUTS.length - 1);
     expect(terms).not.toContain('Uploads');
+  });
+
+  it('leaves out the key to the landing editor in a build without one (097)', () => {
+    vi.stubEnv('VITE_LANDING_EDITOR', '');
+    render(
+      <ToastProvider>
+        <ShortcutSheet onClose={vi.fn()} uploads />
+      </ToastProvider>
+    );
+    const terms = screen.getAllByRole('term').map(node => node.textContent);
+    expect(terms).toHaveLength(WORKSPACE_SHORTCUTS.length - 1);
+    expect(terms).not.toContain('Landing editor');
   });
 
   it('draws a chord as one cap per key', () => {

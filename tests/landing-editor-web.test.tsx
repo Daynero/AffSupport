@@ -40,7 +40,24 @@ vi.mock('../apps/web/src/landing-editor/api', async importOriginal => ({
   openRecent: (id: string) => mocks.openRecent(id),
   readPicture: (...args: unknown[]) => mocks.picture(...args),
   readThumbnail: async () => null,
+  recentProjects: async () => [],
   closeProject: async () => ({ ok: true })
+}));
+// Only the page around the editor asks for the local app.
+vi.mock('../apps/web/src/AgentContext', () => ({
+  useAgent: () => ({
+    connection: 'connected',
+    connectedOnce: true,
+    capabilities: ['landing-editor-v1'],
+    releaseBlocked: false
+  }),
+  // The one «Reconnect» button asks for it.
+  useOptionalAgent: () => ({
+    attempt: null,
+    connection: 'disconnected',
+    reason: null,
+    reconnect: vi.fn()
+  })
 }));
 vi.mock('../apps/web/src/landing-editor/pictures', async importOriginal => ({
   ...(await importOriginal<typeof import('../apps/web/src/landing-editor/pictures')>()),
@@ -55,7 +72,9 @@ vi.mock('../apps/web/src/studio/ai/paidStep', async importOriginal => ({
   askPaid: (...args: unknown[]) => mocks.ask(...args)
 }));
 
+import { ToastProvider } from '../apps/web/src/components/toast';
 import { LandingEditor } from '../apps/web/src/landing-editor/LandingEditor';
+import LandingEditorPage from '../apps/web/src/landing-editor/LandingEditorPage';
 import { FrameDiff, pageUrl, takeFrameMessage } from '../apps/web/src/landing-editor/frame';
 import { picturesLeft } from '../apps/web/src/landing-editor/pictures';
 import { excerpt } from '../apps/web/src/landing-editor/matches';
@@ -146,6 +165,7 @@ function open(state = analysed(), onReload = vi.fn(), view = projectView(state))
   const onLeave = vi.fn();
   const { unmount } = render(
     <LandingEditor
+      teamId="space-1"
       view={view}
       flow="11111111-1111-4111-8111-111111111111"
       connected
@@ -291,6 +311,9 @@ describe('edits', () => {
     expect(
       await screen.findByText(word('landingEditorConflict'), {}, { timeout: 3000 })
     ).toBeTruthy();
+    // The landing is shut until it is read again.
+    expect(document.querySelector('.landing-editor-work')!.hasAttribute('inert')).toBe(true);
+    expect(undoButton()).toHaveProperty('disabled', true);
     // What was typed here has nowhere to go, and it is said before it is gone.
     fireEvent.click(screen.getByRole('button', { name: word('landingEditorReload') }));
     expect(onReload).not.toHaveBeenCalled();
@@ -350,6 +373,17 @@ describe('the keys of Undo and Redo', () => {
     fireEvent.click(undoButton());
     fireEvent.keyDown(window, { key: 'Я', code: 'KeyZ', metaKey: true, shiftKey: true });
     expect(redo).toHaveProperty('disabled', true);
+    expect(undoButton()).toHaveProperty('disabled', false);
+  });
+
+  it('are another tab’s while the editor is not on screen', async () => {
+    const { frame, load, type } = open();
+    await load();
+    type('b3', 'Лише завтра');
+    const panel = frame.closest('.landing-editor')!.parentElement!;
+    panel.setAttribute('hidden', '');
+    fireEvent.keyDown(window, { key: 'z', code: 'KeyZ', ctrlKey: true });
+    panel.removeAttribute('hidden');
     expect(undoButton()).toHaveProperty('disabled', false);
   });
 });
@@ -474,6 +508,19 @@ describe('typing that is not finished', () => {
     expect(window.location.pathname).not.toBe('/elsewhere');
     await waitFor(() => expect(window.location.pathname).toBe('/elsewhere'));
     expect(saves()).toHaveLength(1);
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('lets another tab of its space through, and stops on the way to another space', async () => {
+    const { load, type } = open();
+    await load();
+    type('b3', 'Лише завтра');
+    // The editor stays mounted under the other tab: there is nothing to ask and nothing to wait.
+    act(() => navigateTo('/team/space-1/tasks'));
+    expect(window.location.pathname).toBe('/team/space-1/tasks');
+    act(() => navigateTo('/team/space-2'));
+    expect(window.location.pathname).toBe('/team/space-1/tasks');
+    await waitFor(() => expect(window.location.pathname).toBe('/team/space-2'));
     window.history.replaceState(null, '', '/');
   });
 });
@@ -673,6 +720,121 @@ describe('pictures', () => {
   });
 });
 
+describe('a small picture and a narrow window', () => {
+  const small = {
+    type: 'rects',
+    rects: [
+      { id: 'm1', x: 0, y: 0, w: 200, h: 100, visible: true },
+      { id: 'm2', x: 0, y: 420, w: 200, h: 100, visible: true }
+    ]
+  };
+  const picture = () => screen.queryByRole('group', { name: word('landingEditorPicture') });
+  const player = () => screen.queryByRole('group', { name: word('landingEditorPlayer') });
+
+  it('keeps the buttons of a small player in sight, as nothing can choose it', async () => {
+    const { load, say } = open();
+    await load();
+    say(small);
+    await waitFor(() => expect(picture()).toBeNull());
+    expect(
+      within(player()!).getByRole('button', { name: word('landingEditorReplace') })
+    ).toBeTruthy();
+  });
+
+  it('keeps the slider under the keys when its picture gets small', async () => {
+    const { load, say } = open();
+    await load();
+    act(() => within(picture()!).getByRole('slider').focus());
+    say(small);
+    await waitFor(() => expect(picture()!.getAttribute('data-place')).toBe('beside'));
+  });
+
+  it('folds the bar into a menu, shows a phone and waits for a picture to be chosen', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(max-width: 640px)',
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {}
+    }));
+    try {
+      const { frame, say, renders } = open();
+      say({ type: 'ready' });
+      await waitFor(() => expect(renders()).toHaveLength(1));
+      say({ type: 'rects', rects: [{ id: 'm1', x: 0, y: 0, w: 390, h: 200, visible: true }] });
+      expect(document.querySelector('.landing-editor-frame')!.getAttribute('data-device')).toBe(
+        'phone'
+      );
+      expect(screen.queryByRole('button', { name: word('landingEditorRedo') })).toBeNull();
+      expect(picture()).toBeNull();
+      act(() => frame.focus());
+      say({ type: 'focus', blockId: null, mediaId: 'm1' });
+      await waitFor(() => expect(picture()).toBeTruthy());
+      fireEvent.click(screen.getByRole('button', { name: word('landingEditorMore') }));
+      expect(
+        await screen.findByRole('menuitem', { name: word('landingEditorResetAll') })
+      ).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('what of the person’s work found no place', () => {
+  it('is said once when the landing opens', async () => {
+    render(
+      <ToastProvider>
+        <LandingEditor
+          teamId="space-1"
+          view={{ ...projectView(analysed()), lost: true }}
+          flow="11111111-1111-4111-8111-111111111111"
+          connected
+          onLeave={vi.fn()}
+          onReload={vi.fn()}
+        />
+      </ToastProvider>
+    );
+    expect(await screen.findByText(word('landingEditorLost'))).toBeTruthy();
+    expect(screen.getAllByText(word('landingEditorLost'))).toHaveLength(1);
+  });
+});
+
+describe('Soty gone while a landing is open', () => {
+  it('has the button to connect it again, where there is nothing to update', () => {
+    render(
+      <LandingEditor
+        teamId="space-1"
+        view={projectView(analysed())}
+        flow="11111111-1111-4111-8111-111111111111"
+        connected={false}
+        update={false}
+        onLeave={vi.fn()}
+        onReload={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('button', { name: word('linkReconnect') })).toBeTruthy();
+  });
+});
+
+describe('a reload of the page', () => {
+  it('comes back to the landing that was open, until it is left', async () => {
+    sessionStorage.setItem('soty.landingEditor.open', 'p1');
+    mocks.openRecent.mockResolvedValue(projectView(analysed()));
+    render(
+      <ToastProvider>
+        <LandingEditorPage teamId="space-1" />
+      </ToastProvider>
+    );
+    expect(await screen.findByLabelText(word('landingEditorFrame'))).toBeTruthy();
+    expect(mocks.openRecent).toHaveBeenCalledWith('p1');
+    // The preview has no scripts of other sites, and that is said.
+    expect(await screen.findByText(word('landingEditorScriptsOff'))).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: word('landingEditorLeave') }));
+    await waitFor(() => expect(sessionStorage.getItem('soty.landingEditor.open')).toBeNull());
+  });
+});
+
 describe('paid steps', () => {
   it('names the price of the analysis on its button, before the press', async () => {
     open(emptyLandingState());
@@ -684,7 +846,10 @@ describe('paid steps', () => {
     mocks.ask.mockResolvedValue({ analysis });
     fireEvent.click(button);
     expect(await screen.findByText(word('landingEditorPerson'))).toBeTruthy();
-    expect(mocks.ask.mock.calls[0]![0]).toMatchObject({ fn: 'landing-text', price });
+    const job = mocks.ask.mock.calls[0]![0] as { body: object };
+    expect(job).toMatchObject({ fn: 'landing-text', price, beside: { teamId: 'space-1' } });
+    // The space is no part of the job's key: the same question is not paid for again elsewhere.
+    expect(job.body).not.toHaveProperty('teamId');
   });
 
   it('does not ask when there is not enough to pay with', () => {
@@ -812,6 +977,26 @@ describe('paid steps', () => {
     await answers[0]!();
     expect(screen.queryByRole('radio', { name: 'German' })).toBeNull();
     expect(undoButton()).toHaveProperty('disabled', true);
+  }, 20_000);
+
+  it('stops after the part already paid for, and keeps what it made', async () => {
+    const long = [
+      block('b1', 'Довгий рядок '.repeat(250)),
+      block('b2', 'Інший рядок '.repeat(250))
+    ];
+    const own = applyAnalysis(emptyLandingState(), long, analysis);
+    open(own, vi.fn(), { ...projectView(own), blocks: long });
+    const answers = await translating();
+    fireEvent.click(screen.getByRole('button', { name: word('landingEditorStop') }));
+    await answers[0]!();
+    expect(await screen.findByRole('radio', { name: 'German' })).toBeTruthy();
+    // What is left is offered again, with its price; nothing of it was asked.
+    expect(
+      await screen.findByRole('button', {
+        name: new RegExp(word('landingEditorTranslateRest'), 'u')
+      })
+    ).toBeTruthy();
+    expect(mocks.ask).toHaveBeenCalledOnce();
   }, 20_000);
 
   it('asks before leaving, and keeps an answer that came after', async () => {
@@ -998,6 +1183,8 @@ describe('a landing of several pages', () => {
     fireEvent.change(field, { target: { value: '{offer}' } });
     fireEvent.submit(field.closest('form')!);
     const dialog = await screen.findByRole('dialog');
+    // The window took the pointer: the buttons of the link must not stay behind it.
+    expect(document.querySelector('.landing-editor-link')).toBeNull();
     fireEvent.click(
       within(dialog).getByRole('button', { name: `${word('landingEditorReplace')} · 2` })
     );
@@ -1177,16 +1364,58 @@ describe('a landing of several pages', () => {
     expect(undoButton()).toHaveProperty('disabled', false);
   }, 20_000);
 
-  it('takes a flood of edits no hand made for one step, and only a few of them', async () => {
+  it('offers to take the reset of a page back, right where it was made', async () => {
+    const first = await start();
+    first.type('b1', 'Засіб для дому');
+    const list = screen.getByRole('navigation', { name: word('landingEditorPages') });
+    const undoHere = () => within(list).queryByRole('button', { name: word('landingEditorUndo') });
+    fireEvent.click(
+      await within(list).findByRole('button', {
+        name: `${word('landingEditorResetPage')}: Головна вигадана`
+      })
+    );
+    fireEvent.click(undoHere()!);
+    await waitFor(() => expect(within(list).getByText(word('landingEditorChanged'))).toBeTruthy());
+    expect(undoHere()).toBeNull();
+  });
+
+  it('takes no edit from a script while nobody presses anything', async () => {
     Object.defineProperty(navigator, 'userActivation', {
       configurable: true,
       value: { isActive: false }
     });
     try {
       const first = await start();
+      first.type('b1', 'Підміна');
+      expect(JSON.stringify(first.renders())).not.toContain('Підміна');
+      expect(undoButton()).toHaveProperty('disabled', true);
+    } finally {
+      Reflect.deleteProperty(navigator, 'userActivation');
+    }
+  });
+
+  it('takes a flood of edits no hand made for one step, and only a few of them', async () => {
+    let isActive = true;
+    Object.defineProperty(navigator, 'userActivation', {
+      configurable: true,
+      value: {
+        get isActive() {
+          return isActive;
+        }
+      }
+    });
+    try {
+      const first = await start();
       // The limit is by the second: the clock stands still, so a slow machine floods it too.
       const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now());
-      for (let count = 0; count < 30; count += 1) first.type('b1', `Підміна ${count}`);
+      // Each block is opened by a press, and its words come with no hand on anything.
+      for (let count = 0; count < 30; count += 1) {
+        isActive = true;
+        act(() => first.frame.focus());
+        first.say({ type: 'focus', blockId: 'b1', mediaId: null });
+        isActive = false;
+        first.say({ type: 'edit', blockId: 'b1', text: `Підміна ${count}` });
+      }
       clock.mockRestore();
       expect(JSON.stringify(first.renders())).not.toContain('Підміна 29');
       fireEvent.click(undoButton());

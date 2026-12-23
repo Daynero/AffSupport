@@ -3,15 +3,7 @@ import type { SotyToolId } from '@video-compressor/shared';
 import type { AnalyticsTool } from '../analytics/events';
 import type { TranslationKey } from '../i18n';
 import { isInBuild, isProtected, type FeatureId } from './feature-flags';
-import {
-  AudioLines,
-  Combine,
-  Eye,
-  KeyRound,
-  PenLine,
-  Shrink,
-  SlidersHorizontal
-} from 'lucide-react';
+import { AudioLines, Combine, Eye, Shrink, SlidersHorizontal } from 'lucide-react';
 import { TOOL_TAB_PATHS } from './motion-registry';
 import { recoverableLazy } from './recoverable-lazy';
 
@@ -49,20 +41,6 @@ const stitcher = recoverableLazy(
   () => import('../stitcher/StitcherPage'),
   module => module.default
 );
-const twoFactor = recoverableLazy(
-  () => import('../two-factor/TwoFactorPage'),
-  module => module.default
-);
-// A build without VITE_LANDING_EDITOR=on does not carry this page's code at all: the literal
-// comparison is what lets the bundler drop it. Its address leads home there anyway.
-const landingEditor = recoverableLazy<{ default: ComponentType }, object>(
-  () =>
-    import.meta.env.VITE_LANDING_EDITOR === 'on'
-      ? import('../landing-editor/LandingEditorPage')
-      : Promise.resolve({ default: () => null }),
-  module => module.default
-);
-
 // The single source of truth for the Soty web tools. Adding a tool here
 // registers its route (ProtectedSoty), its home-page tile (HomePage) and its
 // path classification (routeKind) in one step.
@@ -97,13 +75,8 @@ export const HOME_GROUPS: readonly WebToolGroup[] = ['video', 'landing'];
  * `deploy:web` until an agent release publishes it. That gate is right for a
  * tool that needs the agent and exactly wrong for one that does not: it would
  * hold a browser-only page hostage to a release it has no stake in.
- *
- * The landing editor (097) is here for the same gate, though the local app does its work: it is
- * finished behind its flag before any published agent knows it. Its page looks for the app and
- * for `landing-editor-v1` itself; once a published manifest carries it, it can become an
- * `'agent'` tool.
  */
-export type BrowserToolId = 'twoFactor' | 'landingEditor';
+export type BrowserToolId = never;
 
 /**
  * Where a tool actually runs.
@@ -127,8 +100,7 @@ type WebToolShared = {
    * page's job.
    */
   captionKey: TranslationKey;
-  /** `null` has a page and no tile: it is reached from somewhere else. */
-  group: WebToolGroup | null;
+  group: WebToolGroup;
   icon: ComponentType;
   /** Web-only acknowledgment gate; null when the tool has no flag. */
   featureFlag: FeatureId | null;
@@ -249,22 +221,6 @@ export const webTools: readonly WebTool[] = [
     preload: landingOptimizer.preload
   },
   {
-    // The keys people saved before the code moved onto the home page itself. The
-    // page keeps them, and only those who have some are shown the way to it.
-    id: 'twoFactor',
-    runtime: 'browser',
-    analyticsId: 'two-factor',
-    path: '/2fa',
-    labelKey: 'twoFactorNotebook',
-    captionKey: 'twoFactorNotebookCaption',
-    group: null,
-    icon: KeyRound,
-    featureFlag: 'twoFactorNotebook',
-    status: statusFor('twoFactorNotebook'),
-    page: twoFactor.Component,
-    preload: twoFactor.preload
-  },
-  {
     id: 'landingPreview',
     runtime: 'agent',
     analyticsId: 'landing-preview',
@@ -278,20 +234,6 @@ export const webTools: readonly WebTool[] = [
     capability: 'landing-preview',
     page: landingPreview.Component,
     preload: landingPreview.preload
-  },
-  {
-    id: 'landingEditor',
-    runtime: 'browser',
-    analyticsId: 'landing-editor',
-    path: '/landing-editor',
-    labelKey: 'landingEditor',
-    captionKey: 'landingEditorCaption',
-    group: 'landing',
-    icon: PenLine,
-    featureFlag: 'landingEditor',
-    status: statusFor('landingEditor'),
-    page: landingEditor.Component,
-    preload: landingEditor.preload
   }
 ];
 
@@ -310,14 +252,14 @@ const STATUS_ORDER: Record<WebToolStatus, number> = {
  * The catalogue as the home screen shows it.
  *
  * Sorted rather than hand-ordered, because a tool's status follows its feature
- * flag: flipping one released the 2FA wallet without anybody remembering to move
+ * flag: flipping one releases a tool without anybody remembering to move
  * its tile, and the next flag flip would have left the order stale in the same
  * way. `sort` is stable, so tools of equal standing keep the order they are
  * declared in above — which is still where the deliberate grouping lives.
  */
-export const catalogueTools: readonly WebTool[] = webTools
-  .filter(tool => tool.group !== null)
-  .sort((first, second) => STATUS_ORDER[first.status] - STATUS_ORDER[second.status]);
+export const catalogueTools: readonly WebTool[] = [...webTools].sort(
+  (first, second) => STATUS_ORDER[first.status] - STATUS_ORDER[second.status]
+);
 
 /**
  * The catalogue as rows: one per group, in `HOME_GROUPS` order, each keeping

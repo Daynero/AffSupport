@@ -153,10 +153,9 @@ export function annotatePage(
       edits.push({ start: start + css.span.start, end: end + css.span.start, text });
   }
   // Such a page would leave the frame by itself, and there would be nothing to edit.
-  return applyEdits(html, edits).replace(
-    /(<meta\s(?:[^<>]{0,400}\s)?http-equiv\s*=\s*["']?)refresh\b/giu,
-    '$1x-refresh'
-  );
+  for (const span of parsed.refreshes)
+    edits.push({ ...span, text: attributeText('http-equiv', 'x-refresh') });
+  return applyEdits(html, edits);
 }
 
 function sameSecret(given: string, secret: string): boolean {
@@ -293,7 +292,7 @@ export async function startPreview(sources: PreviewSources): Promise<PreviewServ
     const type = mimeOf(file);
     response.setHeader('Content-Type', type);
     if (/^text\/(?:css|javascript|html)/u.test(type)) {
-      const { text } = decodeText(await readFile(file));
+      const { text } = decodeText(await readFile(file), landing.encoding);
       const css = type.startsWith('text/css');
       response.end(
         css

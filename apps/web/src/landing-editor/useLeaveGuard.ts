@@ -10,8 +10,11 @@ export type LeaveQuestion = 'working' | 'unsaved';
  */
 export function useLeaveGuard({
   unfinished,
-  finish
+  finish,
+  stays
 }: {
+  /** An address that keeps the editor on the page: going there loses nothing. */
+  stays?: (path: string) => boolean;
   /** Something would be lost, or stopped, by leaving this moment. */
   unfinished: () => boolean;
   /** Saves what can be saved; null when nothing is left to ask about. */
@@ -34,8 +37,8 @@ export function useLeaveGuard({
       else go();
     });
   };
-  const latest = useRef({ unfinished, leave });
-  latest.current = { unfinished, leave };
+  const latest = useRef({ unfinished, leave, stays });
+  latest.current = { unfinished, leave, stays };
 
   useEffect(() => {
     live.current = true;
@@ -46,13 +49,13 @@ export function useLeaveGuard({
     };
     const navigate = (event: Event) => {
       if (passing.current || !(event instanceof CustomEvent)) return;
-      if (!latest.current.unfinished()) return;
-      event.preventDefault();
       const { path, replace, animate } = event.detail as {
         path: string;
         replace: boolean;
         animate: boolean;
       };
+      if (latest.current.stays?.(path) || !latest.current.unfinished()) return;
+      event.preventDefault();
       latest.current.leave(() => {
         passing.current = true;
         navigateTo(path, replace, animate);

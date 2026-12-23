@@ -40,6 +40,7 @@ import {
 } from '../supabase/functions/landing-text/model';
 import {
   LANDING_MODEL,
+  landingTextCall,
   landingTextJob,
   parseLandingTextJob
 } from '../supabase/functions/landing-text/handler';
@@ -69,9 +70,9 @@ const blocks = [
 
 const found = {
   language: 'uk',
-  person: { n: 'Олена Коваль', g: 'Олени Коваль', d: 'Олені Коваль', a: '', i: '' },
-  short: { n: 'Олена', g: '', d: '', a: '', i: '' },
-  product: { n: 'Нормаліс', g: 'Нормалісу', d: '', a: 'Нормаліс', i: '' },
+  person: { n: 'Олена Коваль', g: 'Олени Коваль', d: 'Олені Коваль', a: '', i: '', v: '' },
+  short: { n: 'Олена', g: '', d: '', a: '', i: '', v: '' },
+  product: { n: 'Нормаліс', g: 'Нормалісу', d: '', a: 'Нормаліс', i: '', v: '' },
   price: '499 грн',
   oldPrice: '998 грн'
 };
@@ -82,7 +83,7 @@ function analysed(): LandingEditState {
 }
 
 const text = (id: string, words: string) => ({ id, text: words });
-const NO_FORMS = { n: '', g: '', d: '', a: '', i: '' };
+const NO_FORMS = { n: '', g: '', d: '', a: '', i: '', v: '' };
 
 describe('the question about names and prices', () => {
   it('sends plain words, each once, and nothing that has none', () => {
@@ -112,6 +113,26 @@ describe('the question about names and prices', () => {
     expect(ids).toEqual(expect.arrayContaining(['b1', 'b201', 'b231', 'b400']));
     expect(ids).toEqual([...ids].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))));
     expect(landingAskPrice(ask)).toBe(3);
+  });
+
+  it('reaches the middle of a long landing whose sentences all begin with a capital', () => {
+    const letters = 'абвгдежзиклмнопрстуфхцчшщэюя';
+    // 120 different first words, each coming back, none of them a name.
+    const opener = (at: number) =>
+      `Щ${letters[(at % 120) % 28]}${letters[Math.floor((at % 120) / 28)]}но`;
+    const filler = (at: number) =>
+      `${opener(at)} абзац ${at} ${'звичайні слова без імен '.repeat(12)}`;
+    const long = Array.from({ length: 400 }, (_, at) => block(`b${at + 1}`, filler(at)));
+    for (const at of [3, 150, 390]) long[at] = block(`b${at + 1}`, `${filler(at)} пише Коваль`);
+    long[260] = block('b261', `${filler(260)} дякую пану Ковалю`);
+    const ask = landingAnalyzeAsk(long)!;
+    const chosen = ask.blocks.map(one => Number(one.id.slice(1)));
+    expect(chosen).toContain(261);
+    for (let tenth = 0; tenth < 10; tenth += 1)
+      expect(chosen.some(id => id > tenth * 40 && id <= (tenth + 1) * 40)).toBe(true);
+    const size = ask.blocks.reduce((sum, one) => sum + one.text.length, 0);
+    expect(size).toBeLessThanOrEqual(LANDING_ANALYZE_MAX_CHARS);
+    expect(size).toBeGreaterThan(LANDING_ANALYZE_MAX_CHARS * 0.9);
   });
 
   it('keeps only forms that stand in the text', () => {
@@ -419,8 +440,154 @@ describe('forms of a new name', () => {
       { ...ask, languages: ['uk'] },
       { languages: [one('uk', { n: 'Мария Шевчук', g: 'Марии Шевчук' }, { n: 'Мария' })] }
     );
-    expect(other).toEqual({ uk: { person: { forms: { n: 'Марія Шевчук' }, short: {} } } });
+    // Cases of another word and none of this one: not an answer, so the cells go back.
+    expect(other).toBeNull();
+    // Where one language has its cases, the other one stands without them.
+    const half = readFormsAnswer(
+      { ...ask, languages: ['uk', 'pl'] },
+      { languages: [languages[0]!, one('pl', { n: 'Мария Шевчук', g: 'Марии Шевчук' })] }
+    );
+    expect(Object.keys(half!.uk!.person!.forms)).toEqual(['n', 'g']);
+    expect(half!.pl).toEqual({});
     expect(readFormsAnswer(ask, { languages: languages.slice(0, 1) })).toBeNull();
+  });
+
+  it('keeps the cases of the same name written with other capitals or another apostrophe', () => {
+    const typed = landingFormsAsk(analysed(), { person: "дар'я коваль" })!;
+    const answer = {
+      languages: [
+        {
+          code: 'uk',
+          person: { ...NO_FORMS, n: 'Дар’я Коваль', g: 'Дар’ї Коваль' },
+          short: { ...NO_FORMS, n: 'Дар’я', g: 'Дар’ї' },
+          product: NO_FORMS
+        }
+      ]
+    };
+    expect(readFormsAnswer(typed, answer)).toEqual({
+      uk: {
+        person: {
+          forms: { n: "дар'я коваль", g: "Дар'ї Коваль" },
+          short: { n: "Дар'я", g: "Дар'ї" }
+        }
+      }
+    });
+  });
+});
+
+describe('a name somebody is called by', () => {
+  const comments = [
+    block('b1', 'Ганна Коваль радить. Ганна знає'),
+    block('b2', 'Ірина: «Ганно, дякую!»'),
+    block('b3', 'ГАННО КОВАЛЬ, допоможіть')
+  ];
+  const answer = {
+    ...found,
+    person: { ...NO_FORMS, n: 'Ганна Коваль', v: 'Ганно Коваль' },
+    short: { ...NO_FORMS, n: 'Ганна', v: 'Ганно' },
+    product: NO_FORMS
+  };
+  const named = (all: LandingBlock[], reply: object) =>
+    applyAnalysis(emptyLandingState(), all, readAnalysis(landingAnalyzeAsk(all)!, reply)!);
+
+  it('changes with the rest of the names', () => {
+    const state = named(comments, answer);
+    expect(state.templates).toEqual({
+      b1: '{P} радить. {p} знає',
+      b2: 'Ірина: «{p.v}, дякую!»',
+      b3: '{P.v^}, допоможіть'
+    });
+    expect(landingPlainText(state.templates.b2!)).toBe('Ірина: «, дякую!»');
+    for (const one of comments) expect(blockChanged(state, one, 'uk')).toBe(false);
+    const { uk } = readFormsAnswer(landingFormsAsk(state, { person: 'Олена Шевчук' })!, {
+      languages: [
+        {
+          code: 'uk',
+          person: { ...NO_FORMS, n: 'Олена Шевчук', v: 'Олено Шевчук' },
+          short: { ...NO_FORMS, n: 'Олена', v: 'Олено' },
+          product: NO_FORMS
+        }
+      ]
+    })!;
+    const next = replaceEntity(
+      state,
+      'person',
+      'Олена Шевчук',
+      { uk: uk!.person!.forms },
+      { uk: uk!.person!.short }
+    );
+    expect(comments.map(one => blockText(next, one, 'uk'))).toEqual([
+      'Олена Шевчук радить. Олена знає',
+      'Ірина: «Олено, дякую!»',
+      'ОЛЕНО ШЕВЧУК, допоможіть'
+    ]);
+    // Forms without the vocative, as projects had them before: the nominative stands there.
+    const bare = replaceEntity(state, 'person', 'Олена Шевчук', { uk: { n: 'Олена Шевчук' } });
+    expect(blockText(bare, comments[1]!, 'uk')).toBe('Ірина: «Олена, дякую!»');
+    expect(readLandingState(JSON.parse(JSON.stringify(next)))).toEqual(next);
+    expect(readLandingState(JSON.parse(JSON.stringify(bare)))).toEqual(bare);
+  });
+
+  it('is told from the dative by how it stands', () => {
+    const all = [
+      block('b1', 'Андрію, дякую! Напишіть Андрію сьогодні'),
+      block('b2', 'Дякую, Андрію. Лист прийшов Андрію, а не Олегу')
+    ];
+    const reply = {
+      ...answer,
+      person: { ...NO_FORMS, n: 'Андрій', d: 'Андрію', v: 'Андрію' },
+      short: NO_FORMS
+    };
+    expect(named(all, reply).templates).toEqual({
+      b1: '{P.v}, дякую! Напишіть {P.d} сьогодні',
+      b2: 'Дякую, {P.v}. Лист прийшов {P.d}, а не Олегу'
+    });
+  });
+
+  it('stays the nominative when it is spelled like it', () => {
+    const all = [block('b1', 'Лікар Микита. Микита, дякую!')];
+    const same = { ...NO_FORMS, n: 'Микита', v: 'Микита' };
+    const reply = { ...answer, person: same, short: NO_FORMS };
+    expect(named(all, reply).templates).toEqual({ b1: 'Лікар {P}. {P}, дякую!' });
+  });
+
+  it('is found in a language with no other case, and in none that has no cases', () => {
+    const forms = (language: string, name: string, v: string) =>
+      readAnalysis(landingAnalyzeAsk([block('b1', `${name}. ${v}!`)])!, {
+        ...answer,
+        language,
+        person: { ...NO_FORMS, n: name, g: v, v },
+        short: NO_FORMS
+      })!.person!.forms;
+    expect(forms('bg', 'Иван', 'Иване')).toEqual({ n: 'Иван', v: 'Иване' });
+    expect(forms('en', 'Anna', 'Annie')).toEqual({ n: 'Anna' });
+    const state = { ...analysed(), languages: ['uk', 'bg', 'en'] };
+    const { user } = landingPrompt(landingFormsAsk(state, { person: 'Іван' })!);
+    expect(user.split('\n').slice(-3)).toEqual([
+      'Ukrainian (uk)',
+      'Bulgarian (bg) — only n and v',
+      'English (en) — only n'
+    ]);
+  });
+
+  it('may be the case a translation needs', () => {
+    expect(readTranslatedText('{p}, дякую!', '{p.v}, dziękuję!')).toBe('{p.v}, dziękuję!');
+    // A price has no case.
+    expect(readTranslatedText('за {price}', 'za {price.v}')).toBeNull();
+    const state = named(comments, answer);
+    const system = (to: string) =>
+      landingPrompt(landingTranslateAsks(state, comments, to)[0]!).system;
+    expect(system('pl')).toContain('v vocative');
+    expect(system('bg')).toContain('only the vocative');
+    expect(system('en')).not.toContain('{P.v}');
+  });
+
+  it('is known to the stand-in', async () => {
+    const reply = await createFakeClient('fake', 0).create(
+      landingTextCall(landingAnalyzeAsk(comments)!),
+      new AbortController().signal
+    );
+    expect(JSON.parse(reply.text!)).toMatchObject({ short: { n: 'Ганна', v: 'Ганно' } });
   });
 });
 
@@ -553,15 +720,24 @@ describe('landing-text answered by the stand-in', () => {
   afterEach(() => vi.restoreAllMocks());
 
   const USER = '64900000-0000-4000-8000-000000000097';
+  const SPACE = '64900000-0000-4000-8000-000000000001';
+  const OTHER_SPACE = '64900000-0000-4000-8000-000000000002';
   const wire = (ask: LandingAsk, jobKey = 'landing-0001') => ({
     ...ask,
+    teamId: SPACE,
     jobKey,
     expectedPrice: landingAskPrice(ask),
     priceVersion: AI_PRICE_VERSION
   });
   /** What `get_my_space_access` answers a person who holds a space with a current tariff. */
   const bought = { mode: 'workspace', canCreate: false, teams: [], pendingTariff: null };
-  const spaceAccess = (reply: object | null) => async () => ({ data: reply, error: null });
+  /** The caller's two questions: what they have bought, and whether they belong to this space. */
+  const spaceAccess = (reply: object | null) => async (name: string, args: object) => {
+    if (name !== 'assert_team_member') return { data: reply, error: null };
+    return (args as { p_team: string }).p_team === SPACE
+      ? { data: true, error: null }
+      : { data: null, error: { code: '42501', message: 'PERMISSION_DENIED' } };
+  };
   const paying = spaceAccess({ ...bought, canCreate: true });
   function stand(
     mode: 'fake' | 'fake-refuse' | 'fake-down' = 'fake',
@@ -605,6 +781,27 @@ describe('landing-text answered by the stand-in', () => {
       code: 'MODEL_UNAVAILABLE'
     });
     expect(unknown.calls).toHaveLength(0);
+  });
+
+  it('refuses an ask without a space, or from one the caller is not in, before the money', async () => {
+    const one = stand();
+    const paid = vi.spyOn(one.money, 'rpc');
+    const body = wire(landingAnalyzeAsk(blocks)!);
+    for (const teamId of [undefined, '', 'space-1'])
+      expect(() => parseLandingTextJob({ ...body, teamId })).toThrow(TeamFunctionError);
+    expect(await failure(one.run({ ...body, teamId: OTHER_SPACE }))).toMatchObject({
+      code: 'PERMISSION_DENIED'
+    });
+    // No answer about the membership is no leave to ask either.
+    const silent = stand('fake', async (name: string) =>
+      name === 'assert_team_member'
+        ? { data: null, error: { code: '57014', message: 'canceling statement' } }
+        : { data: { ...bought, canCreate: true }, error: null }
+    );
+    expect(await failure(silent.run(body))).toMatchObject({ code: 'MODEL_UNAVAILABLE' });
+    expect(one.calls).toHaveLength(0);
+    expect(silent.calls).toHaveLength(0);
+    expect(paid).not.toHaveBeenCalled();
   });
 
   it('takes a landing from its names to another language and another person', async () => {
