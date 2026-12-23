@@ -84,6 +84,7 @@ export interface CapabilitySignal {
     | 'transcript_translation'
     | `launch_assistant_${'send' | 'launch' | 'open'}`
     | 'launch_batch_loading'
+    | 'background_retry'
     | `background_setup_${'ownership' | 'enroll' | 'delegate' | 'confirm' | 'ready'}`
     | `meta_${'options' | 'link' | 'businesses' | 'connect' | 'disconnect' | 'create' | 'status'}`
     | 'members_list'
@@ -220,6 +221,29 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
       'Missing or delayed browser signals leave enrollment or readiness unknown. Protected native status and recovery journal are fallback evidence; setup success does not prove media generation or visible result delivery.'
     ],
     note: 'Automatic authenticated setup reuses secure native enrollment, exact ticket replay and actor/session fences. inspect reconstructs each closed stage independently; a completed enrollment stage is not a completed setup. Only opaque flow IDs, closed stages/outcomes/error codes are collected, never tickets, paths, provider payloads or names.'
+  },
+
+  {
+    id: 'team.background_retry',
+    tool: 'team',
+    title: 'Retry background work on this computer',
+    stages: ['retry_requested', 'retry_status_read'],
+    stageEvents: {
+      retry_requested: ['operation_started'],
+      retry_status_read: ['operation_completed']
+    },
+    start: [{ event: 'operation_started', correlate: 'flow_id', flowStep: 'background_retry' }],
+    terminal: [
+      { event: 'operation_completed', correlate: 'flow_id', flowStep: 'background_retry' },
+      { event: 'operation_failed', correlate: 'flow_id', flowStep: 'background_retry' }
+    ],
+    platforms: BOTH,
+    producerStatus: 'emitted',
+    source: 'events',
+    unobservable: [
+      'A retry acceptance and status read do not prove work ran or video became visible. Missing browser or native journal records leave the outcome or server-limited action unknown. A legacy blocked status may omit its error code.'
+    ],
+    note: 'The native recovery_state journal correlates explicit retry_requested and retry_accepted by flow_id, request_id and delegation_id. Server rate waits/resumes name probe, claim or rotate in reason, retain RATE_LIMITED, and do not consume retry budget. A successful probe confirms admission only; reconcile request and catalog delivery separately. No credentials, paths or user content.'
   },
 
   {

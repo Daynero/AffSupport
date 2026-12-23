@@ -6854,6 +6854,13 @@ canceled at once instead of waiting for the agent. No data or contract changes. 
 the function body from `20261206100000_team_recovery_delegation.sql` as `create or replace function`
 with the same `revoke`/`grant` lines. Operations already canceled stay canceled, as after a disconnect.
 
+## 20270216100000 — how insistently pages remind to update Soty (098)
+
+Adds the one-row table `public.app_update_settings` and the functions `public.app_update_policy()`
+(any signed-in page) and `public.admin_set_app_update_policy(text, integer)` (administrators).
+Nothing existing changes. To go back: drop the two functions, then the table. A page that finds no
+function reminds by its built-in defaults, so either order with the web is safe.
+
 ## 20270217100000 — «Change content»: find → replace everywhere; an undo keeps «refresh texts» off under a later change (091 wave 5b)
 
 Edits eight functions of 20270126100000 / 20270127100000 in place (each on a line that occurs once; a moved

@@ -504,7 +504,7 @@ it('waits for automatic background recovery without a manual resume/settings act
   renderDialog(client([item], running));
   await screen.findByLabelText('polo.mp4 catalog');
   const status = document.querySelector('.catalog-row-problem') as HTMLElement;
-  expect(status.textContent).toContain('Waiting for the computer agent');
+  expect(status.textContent).toContain('Waiting for Soty to be opened on a computer');
   expect(within(status).queryByRole('button', { name: 'Resume' })).toBeNull();
   expect(within(status).queryByRole('button', { name: 'Open settings' })).toBeNull();
   expect(retryBackgroundRecovery).not.toHaveBeenCalled();
@@ -1270,6 +1270,28 @@ it('says in the row that the video was not updated because the computer does not
   expect(said).toMatch(/the computer has not answered since/);
   expect(said).toContain('Open Soty on your computer');
   expect(screen.getByRole('button', { name: /Needs attention/ }).textContent).toMatch(/1$/);
+});
+
+it('says the video is being prepared when the computer answered with a block it gets over itself', async () => {
+  const limited = row('1', 'limited.mp4', {
+    inUpdater: true,
+    videoKept: {
+      reason: 'COMPUTER_SILENT',
+      computerSeenAt: '2026-12-07T19:35:00Z',
+      blockCode: 'RATE_LIMITED'
+    },
+    profile: {
+      ...profileFor(row('1', '').catalogId),
+      restitch: true,
+      restitchStatus: 'preparing',
+      lastResult: 'partial'
+    }
+  });
+  renderDialog(client([limited], running));
+  const limitedRow = (await screen.findByLabelText('limited.mp4 catalog')).closest('tr')!;
+  expect(wordTip(limitedRow)).toBe(en.catalogRunPreparingVideo);
+  expect(wordTip(limitedRow)).not.toMatch(/Too many requests|background/iu);
+  expect(within(limitedRow).queryByText(/Open Soty on your computer/)).toBeNull();
 });
 
 it('shows catalog creation dates and filters inclusively by creation instead of last update', async () => {

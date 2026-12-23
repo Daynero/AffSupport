@@ -15178,6 +15178,12 @@ a.history-subject {
   width: min(520px, 100%);
 }
 
+/* Three cards of one tab: the panel itself keeps them apart. */
+#admin-panel-access {
+  display: grid;
+  gap: var(--space-4);
+}
+
 .release-testers-form {
   display: flex;
   flex-wrap: wrap;

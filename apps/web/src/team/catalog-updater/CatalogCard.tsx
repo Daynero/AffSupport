@@ -324,7 +324,6 @@ export function CatalogCard({
               <CatalogFixButton
                 teamId={teamId}
                 code={profile.restitchBlockedCode ?? 'RESTITCH_INVALID'}
-                onRepaired={ctx.reload}
                 catalogUrl={row.sheetUrl}
               />
             </div>

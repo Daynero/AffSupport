@@ -137,6 +137,14 @@
       "note": "Set only by next:quick: the next badge names the offered app build and the site commit. Absent means the badge shows the release build id."
     },
     {
+      "name": "VITE_UPDATE_BUTTON",
+      "surface": "web",
+      "required": [],
+      "secret": false,
+      "format": "enum:on|off",
+      "note": "on shows the header's update button (098) and its reminders in that build; unset keeps the notices it replaces."
+    },
+    {
       "name": "VITE_ANALYTICS_ENABLED",
       "surface": "web",
       "required": [],

@@ -883,10 +883,11 @@ const protectedCatalogVariantProcess: NonNullable<
 const teamRecoveryWorker = new TeamRecoveryWorker({
   screenRefusals: teamId => teamScreenCache.refusalHistory(teamId),
   environment: config.environment,
-  currentActorId: () => entitlementGate.currentActorId(),
+  // Signed in, not «holds a fresh offline token»: the server checks the rights every time.
+  currentActorId: () => entitlementGate.signedInActorId(),
   journal: new RecoveryJournal(path.join(applicationSupportRoot(), 'Recovery', config.environment)),
   process: teamProcessBridge,
-  allowed: () => entitlementGate.status().entitled,
+  allowed: () => entitlementGate.status().entitled || entitlementGate.signedInActorId() !== null,
   catalogVariants: hasCapability('team-background-recovery-actor-bound')
     ? {
         nativeInstanceId: catalogRuntimeBootId,
@@ -936,7 +937,7 @@ const nativeRestitchController = hasCapability('team-background-recovery-actor-b
       endpoint: `${config.backendOrigin}/functions/v1/drive-ops`,
       environment: config.environment,
       nativeInstanceId: catalogRuntimeBootId,
-      currentActorId: () => entitlementGate.currentActorId(),
+      currentActorId: () => entitlementGate.signedInActorId(),
       journal: new NativeRestitchJournal(
         path.join(applicationSupportRoot(), 'NativeRestitch', config.environment)
       ),

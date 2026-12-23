@@ -1585,7 +1585,12 @@ function build(): Record<string, CodeLocation> {
 
   // `investigate`'s stale-agent hypothesis: the user runs an older local app than others do.
   map['agent:stale_version'] = {
-    files: ['apps/web/src/components/ReleaseUpdateNotice.tsx', WEB_AGENT_CONTEXT, AGENT_QUEUE],
+    files: [
+      'apps/web/src/components/ReleaseUpdateNotice.tsx',
+      'apps/web/src/updates/UpdateEngine.tsx',
+      WEB_AGENT_CONTEXT,
+      AGENT_QUEUE
+    ],
     check: 'Whether the update prompt was shown and why the local app was not updated.'
   };
 
@@ -1596,6 +1601,8 @@ function build(): Record<string, CodeLocation> {
         'apps/agent/src/update/coordinator.ts',
         'packaging/NativeUpdates/Coordinator.swift',
         'apps/web/src/components/NativeAppUpdateNotice.tsx',
+        'apps/web/src/updates/native-update-reason.ts',
+        'apps/web/src/updates/UpdateEngine.tsx',
         WEB_FORWARDER
       ],
       check:
@@ -2417,7 +2424,7 @@ export const CODE_MAP: Readonly<Record<string, CodeLocation>> = Object.freeze({
       'supabase/functions/team-recovery/handler.ts'
     ],
     check:
-      'Inspect the correlated request, installed restitch_contract_version and closed error_code alongside the persisted checkpoint. A proven pre-lease executor refusal closes only its no-job receipt; lost bookkeeping or unknown Drive outcomes remain fenced. Older producers may omit the cause, which remains unknown.'
+      'Inspect the correlated request, installed restitch_contract_version and closed error_code alongside the persisted checkpoint. A proven pre-lease executor refusal closes only its no-job receipt; lost bookkeeping or unknown Drive outcomes remain fenced. Older producers may omit the cause, which remains unknown. Rate-limited waiting and resumed stages name the refused action in reason; a probe report itself can succeed after a different request failed. Explicit retry acceptance is scheduling evidence, not delivery.'
   },
   'tariff:recovery:execution_reserved': {
     files: [

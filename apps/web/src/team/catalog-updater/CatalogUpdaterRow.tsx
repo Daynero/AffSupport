@@ -12,7 +12,7 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 import { CatalogFixButton } from '../catalogFixActions';
-import { CatalogBackgroundStalledNote } from './CatalogBackgroundStalledNote';
+import { CatalogVideoWaitingNote } from './CatalogVideoWaitingNote';
 import {
   catalogDriveStanding,
   catalogRowActivity,
@@ -294,12 +294,11 @@ export function CatalogUpdaterRow({
           // keeps the way on: the button that repairs it (091).
           <div className="catalog-row-problem">
             {activity.motion === 'stalled' ? (
-              <CatalogBackgroundStalledNote teamId={ctx.teamId} onRetried={actions.reload} />
+              <CatalogVideoWaitingNote teamId={ctx.teamId} />
             ) : (
               <CatalogFixButton
                 teamId={ctx.teamId}
                 code={activity.code}
-                onRepaired={actions.reload}
                 catalogUrl={row.sheetUrl}
               />
             )}

@@ -19,6 +19,8 @@ interface ImportMetaEnv {
   /** Development only: answer the data layer from memory (see dev/mock-supabase.ts). */
   readonly VITE_MOCK_DATA?: string;
   readonly VITE_APP_ENVIRONMENT?: string;
+  /** `on` shows the header's update button (098) in this build; unset leaves the notices. */
+  readonly VITE_UPDATE_BUTTON?: string;
   readonly VITE_WEB_REVISION?: string;
   readonly VITE_WEB_BUILD_ID?: string;
 }
