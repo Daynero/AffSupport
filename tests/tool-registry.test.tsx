@@ -310,7 +310,7 @@ describe('web tool registry', () => {
 
 describe('a tool that runs in the browser', () => {
   /**
-   * Feature 016. The 2FA notebook is the first tool that needs nothing from the
+   * Feature 016. The 2FA tool was the first that needed nothing from the
    * local app, and the registry had no way to say so: every tool was gated on a
    * connected, contract-compatible agent, and `toolAvailable` takes a
    * `SotyToolId` — an id from the signed release contract.
