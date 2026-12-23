@@ -20,6 +20,7 @@ import { TaskEditor, type TaskEditorClient } from '../apps/web/src/team/tasks/Ta
 import { TaskSpace, type TaskSpaceClient } from '../apps/web/src/team/tasks/TaskSpace';
 import { TaskLabelsSection } from '../apps/web/src/team/labels/TaskLabelsSection';
 import type { TaskLabelsClient } from '../apps/web/src/team/labels/useTaskLabels';
+import { en } from '../apps/web/src/locales/en';
 
 /**
  * Tags on tasks (018): the dictionary in space settings, the chips on a card,
@@ -320,6 +321,26 @@ describe('the dictionary in settings', () => {
         labelId: HOT
       })
     );
+  });
+
+  it('says why a tag did not come back, and drops the row somebody else already took', async () => {
+    const user = userEvent.setup();
+    const api = client();
+    const labels = api as unknown as TaskLabelsClient;
+    wrap(<TaskLabelsSection teamId={TEAM_ID} client={api} />);
+    await user.click(await screen.findByRole('button', { name: 'Delete the tag: Hot' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete the tag' }));
+    await user.click(await screen.findByRole('button', { name: 'Removed tags: 1' }));
+
+    // Another tab erased it for good in the meantime.
+    await labels.eraseTaskLabel?.({ teamId: TEAM_ID, labelId: HOT });
+    (labels.restoreTaskLabel as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      Object.assign(new Error('NOT_FOUND'), { code: 'NOT_FOUND' })
+    );
+    await user.click(screen.getByRole('button', { name: 'Put back: Hot' }));
+    expect(await screen.findByText(en.teamErrorNotFound)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Removed tags/ })).toBeNull());
   });
 
   it('says a duplicate name in the tags\u2019 own words, not the file copy', async () => {

@@ -16,6 +16,7 @@ import {
   linkHref,
   linkTarget,
   onPage,
+  pagesNow,
   pageTrail,
   readFrameMessage,
   readLandingState,
@@ -192,6 +193,18 @@ describe('a landing of several pages (097)', () => {
     expect(read(back, 'b1')).toBe('Порада Олени Коваль');
     expect(landingChanged(back, site)).toBe(false);
     expect(back.entities).toEqual(start.entities);
+  });
+
+  it('mends a slip in the scheme of a typed address', () => {
+    const slips = {
+      'https//shop.example/go': 'https://shop.example/go',
+      'https:/shop.example': 'https://shop.example',
+      'http:shop.example': 'http://shop.example',
+      'http://shop .example': 'http://shop.example',
+      'https://shop.example/a b': 'https://shop.example/a b'
+    };
+    for (const [typed, href] of Object.entries(slips))
+      expect(landingAddress(site, 'index.html', typed)).toEqual({ href });
   });
 
   it('refuses an address that runs a script, and reads the state back', () => {
@@ -411,5 +424,29 @@ describe('addresses of a landing in folders', () => {
       'form/index.html',
       'form/thanks.html'
     ]);
+  });
+});
+
+describe('the names of the pages', () => {
+  const titled = {
+    pages: [
+      { path: 'a.html', title: 'Відгуки & поради' },
+      { path: 'b.html', title: 'b.html' }
+    ],
+    blocks: [
+      { id: 't', page: 'a.html', source: 'Відгуки & поради', marks: [] },
+      { id: 'p', page: 'a.html', source: 'Інший рядок', marks: [] }
+    ]
+  };
+
+  it('follow their <title> and fall back to what the landing came with', () => {
+    const state = editBlock(emptyLandingState(), titled.blocks[0]!, 'uk', 'Питання');
+    expect(pagesNow(state, titled.pages, titled.blocks, 'uk').map(one => one.title)).toEqual([
+      'Питання',
+      'b.html'
+    ]);
+    expect(
+      pagesNow(emptyLandingState(), titled.pages, titled.blocks, 'uk').map(one => one.title)
+    ).toEqual(['Відгуки & поради', 'b.html']);
   });
 });

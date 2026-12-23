@@ -5,6 +5,7 @@ import {
   countEntities,
   countOwn,
   findMatches,
+  hiddenWithOldWords,
   replaceEverywhere,
   type LandingEntityKey,
   type LandingHighlight,
@@ -282,6 +283,12 @@ export function SidePanel({
   const allPages = pages > 1 && (
     <small className="landing-editor-note">{t('landingEditorAllPages', { count: pages })}</small>
   );
+  // Fields a form sends as they are: never rewritten, so said, not left to be found out.
+  const kept = hiddenWithOldWords(state.entities, view.hidden ?? []);
+  const fields = kept
+    .slice(0, 5)
+    .map(({ name, value, page }) => `${name || '?'}=${value} (${page})`)
+    .join(', ');
   const looking = run?.action === 'pictures';
   const look = ai.offered ? ai.picturesPrice : null;
   const lookShort = ai.missing(look);
@@ -339,6 +346,13 @@ export function SidePanel({
             )}
           </Card>
         )
+      )}
+      {kept.length > 0 && (
+        <small className="landing-editor-note" role="status">
+          {t('landingEditorHiddenFields', {
+            fields: kept.length > 5 ? `${fields} (+${kept.length - 5})` : fields
+          })}
+        </small>
       )}
       {(look !== null || looking || drawn.length > 0) && (
         <Card

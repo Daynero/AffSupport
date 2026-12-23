@@ -74,7 +74,7 @@ export function StartScreen({
   };
 
   return (
-    <main className={`workspace landing-editor-start${entering ? ' page-enter' : ''}`}>
+    <div className={`workspace landing-editor-start${entering ? ' page-enter' : ''}`}>
       <section className="add-files-section" aria-label={t('landingEditorDropTitle')}>
         <DropZone
           tool="landingEditor"
@@ -129,6 +129,6 @@ export function StartScreen({
           </ul>
         </Card>
       )}
-    </main>
+    </div>
   );
 }

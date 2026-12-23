@@ -1443,7 +1443,6 @@ export const uk: Record<keyof typeof en, string> = {
   transcriptionCaption: 'Аудіо та відео — в текст.',
   landingOptimizerCaption: 'Стиснути медіа лендінгу й оновити посилання.',
   landingGalleryCaption: 'Прев’ю всіх лендінгів у папці.',
-  twoFactorNotebookCaption: 'Ключі 2FA, код одним натиском.',
   toolTabs: 'Інструменти',
   videoCompressor: 'Відеокомпресор',
   transcription: 'Транскрибація',
@@ -1635,6 +1634,9 @@ export const uk: Record<keyof typeof en, string> = {
   connectingAgent: 'Підключення до Soty…',
   lookingForAgent: 'Шукаємо Soty…',
   agentConnected: 'Soty підключено',
+  sotyPillVersion: 'Soty {version}',
+  sotyPillConnected: 'Soty {version} підключено',
+  sotyPillUpdating: 'Soty оновлюється',
   agentDisconnected: 'Soty від’єднано',
   agentNotRunning: 'Soty не підключено',
   agentReady: 'Soty знайдено',
@@ -2859,6 +2861,10 @@ export const uk: Record<keyof typeof en, string> = {
   teamTranscriptQueued: 'У черзі · місце {position}',
   teamQueueMarkQueued: 'У черзі',
   teamQueueMarkRunning: 'В роботі',
+  teamQueueWaitUpdating: 'Soty оновлюється. Файли зробляться після цього.',
+  teamQueueWaitAgain: 'Soty закрилася — робимо файл ще раз.',
+  teamQueueCutOffFile: 'Не зроблено: {name}. Soty закрилася.',
+  teamQueueLinkLostFile: 'Невідомо, чи зроблено: {name}. Перевірте, чи є файл.',
   teamTranscriptIngesting: 'Транскрипт готовий, підставляємо текст…',
   teamTranscriptRedo: 'Перетранскрибувати',
   teamTranscriptReused: '{name}: це аудіо вже транскрибували — скопіювали готовий текст',
@@ -4652,6 +4658,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamExplorerUploadedWithSkipped: 'Завантажено {done}, пропущено {skipped}',
   teamExplorerUploadedPartial: 'Завантажено {done} з {total}',
   teamExplorerUploadNoneDone: 'Не вдалося завантажити: {count}. {reason}',
+  teamExplorerUploadUnread: '{line}. Не прочитано: {names}.',
   teamExplorerPendingQueued: 'В черзі',
   teamExplorerPendingPreparing: 'Обробляється',
   teamExplorerPendingSending: 'Вантажиться',
@@ -4839,6 +4846,8 @@ export const uk: Record<keyof typeof en, string> = {
   teamAgentTagsTitle: 'Теги акаунтів (РК)',
   teamAgentTagNamePlaceholder: '#2, #5, Visa…',
   teamAgentTagsEmpty: 'Тегів ще немає.',
+  teamAgentTagDeleteBody: 'РК лишаться. Тег можна повернути.',
+  teamAgentTagDeleteBodyUsed: 'Його знімемо з {count}. Самі РК лишаться. Тег можна повернути.',
   teamAccountsCopied: 'Скопійовано — РК: {count}',
   teamAgentFree: 'Вільний',
   teamAgentBusy: 'Зайнятий',
@@ -5008,6 +5017,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamTranscribeFailedFile:
     'З «{name}» не вдалося зробити транскрипт — можливо, у відео немає мови або й звуку.',
   teamErrorProcessCanceled: 'Роботу зупинено.',
+  teamErrorProcessInterrupted: 'Soty закрилася. Запустіть файл ще раз.',
   teamErrorDownloadStalled: 'Soty на комп’ютері не відповіла, тож скачування зупинено.',
   teamErrorAuthRequired: 'Увійдіть ще раз, щоб продовжити.',
   teamErrorPermissionDenied: 'У вас немає дозволу на цю дію.',
@@ -5066,7 +5076,6 @@ export const uk: Record<keyof typeof en, string> = {
   teamErrorThumbnailSessionExpired: 'Мініатюри потребують оновлення. Перезавантаж сторінку.',
   teamErrorRestrictedScopeNotApproved:
     'Цей рівень доступу до Google Drive ще не схвалено для продакшну.',
-  // 2FA notebook (016) — the page itself.
   quickCodeTitle: 'Код 2FA',
   quickCodeField: 'Ключ 2FA',
   quickCodePlaceholder: 'Вставте ключ, посилання otpauth або QR',
@@ -5087,60 +5096,8 @@ export const uk: Record<keyof typeof en, string> = {
   quickCodeReadingQr: 'Читаємо QR…',
   quickCodeNoQr: 'На картинці немає QR',
   quickCodeQrUnreadable: 'QR не прочитано. Вставте ключ',
-  twoFactorTakeAway: 'Забрати файлом',
-  twoFactorClosing:
-    'Нові ключі тут більше не зберігаються. Код для будь-якого ключа — на головній.',
-  twoFactorListLabel: 'Збережені ключі 2FA',
-  twoFactorLoading: 'Відкриваю записник…',
-  twoFactorLoadFailed:
-    'Не вдалося відкрити записник. Перезавантаж сторінку, щоб спробувати ще раз.',
-  twoFactorLoadFailedSignedOut: 'Увійди знову, щоб відкрити записник.',
-  twoFactorSearchClear: 'Скинути пошук',
-  // 2FA notebook (016) — its tile in the catalogue.
-  twoFactorNotebook: 'Записник 2FA',
-  // 2FA notebook (016) — adding a key, and the row’s own actions.
-  twoFactorSave: 'Зберегти',
-  twoFactorCancel: 'Скасувати',
-  twoFactorNameRequired: 'Дай назву, щоб потім знайти.',
-  twoFactorSaveFailed: 'Не вдалося зберегти. Спробуй ще раз.',
-  twoFactorCopyKey: 'Скопіювати ключ',
-  twoFactorReveal: 'Показати ключ',
-  twoFactorHide: 'Сховати ключ',
-  twoFactorCopied: 'Скопійовано',
-  twoFactorCopyFailed: 'Не вдалося скопіювати. Ключ на екрані — виділи вручну.',
-  // 2FA notebook (016) — the code, and the clock it depends on.
-  twoFactorCodeLife: 'Код дійсний ще {seconds} с',
   twoFactorClockOff:
     'Годинник цього компʼютера збився приблизно на {seconds} с, тому сервіси відхилятимуть ці коди. Виправте годинник і перезавантажте сторінку.',
-  // 2FA notebook (016) — finding, correcting and removing a key.
-  twoFactorSearchLabel: 'Пошук за назвою або ключем',
-  twoFactorNoMatches: 'Нічого не збігається з «{query}»',
-  twoFactorEdit: 'Редагувати',
-  twoFactorDelete: 'Видалити',
-  twoFactorDeleteTitle: 'Видалити цей ключ?',
-  twoFactorDeleteBody:
-    '«{name}» зникне назавжди. Ніхто його не поверне — двофакторку доведеться налаштовувати в сервісі заново.',
-  twoFactorDeleteConfirm: 'Видалити код',
-  twoFactorDeleteFailed: 'Не вдалося видалити. Спробуй ще раз.',
-  // 2FA notebook (016) — the empty states, in the compressor’s two-line shape.
-  twoFactorNoMatchesBody: 'Спробуй частину назви або частину ключа.',
-  // 2FA notebook (016) — the wallet: header, quick code, table.
-  twoFactorSearchPlaceholder: 'Пошук акаунта…',
-  twoFactorSecondsLeft: '{seconds}с',
-  twoFactorColumnAccount: 'Акаунт',
-  twoFactorColumnActions: 'Дії',
-  twoFactorSelectAll: 'Вибрати всі показані акаунти',
-  twoFactorSelectRow: 'Вибрати {name}',
-  twoFactorDeleteSelected: 'Видалити вибрані ({count})',
-  twoFactorSort: 'Сортування: {order}',
-  twoFactorSortAz: 'А–Я',
-  twoFactorSortZa: 'Я–А',
-  twoFactorSortNewest: 'Спочатку нові',
-  twoFactorSortOldest: 'Спочатку старі',
-  twoFactorClearField: 'Очистити',
-  twoFactorNamePlaceholder: 'Назва акаунта',
-  // 2FA notebook (016) — the code cell is itself the copy button.
-  twoFactorCopyCodeFor: 'Скопіювати код для {name}',
   tariffErrorSeatsFull:
     'Усі місця в просторі зайняті. Відкличте запрошення або напишіть адміністратору про ще одне місце.',
   tariffErrorSeatsInUse:
@@ -6738,7 +6695,21 @@ export const uk: Record<keyof typeof en, string> = {
   landingEditorResetAll: 'Скинути все',
   landingEditorResetAllTitle: 'Скинути всі зміни?',
   landingEditorResetAllBody:
-    'Тексти, файли, розміри й адреси стануть, як були. Переклади залишаться.',
+    'Тексти, файли, розміри й адреси стануть, як були, правки в перекладах теж. Переклади залишаться.',
+  landingEditorMore: 'Ще',
+  landingEditorStop: 'Зупинити',
+  landingEditorRenamed:
+    'Файли з незвичними назвами перейменовано, щоб вони записувалися на будь-який диск: {names}',
+  landingEditorHiddenFields:
+    'Приховані поля форми лишилися зі старим, їх редактор не чіпає: {fields}',
+  landingEditorDamaged:
+    'Збережений проєкт у теці «{name}» пошкоджений і не прочитався. Відкрито новий, стару теку не змінено.',
+  landingEditorPartial:
+    'Прочитано не все: частини текстів, картинок чи посилань у редакторі немає. У готовому лендінгу вони лишаться як були.',
+  landingEditorLost:
+    'Частина ваших правок не знайшла свого місця в лендінгу, тож тут і в готовому лендінгу їх немає. У проєкті вони збережені.',
+  landingEditorScriptsOff:
+    'Скрипти з інших сайтів у перегляді вимкнені. У скачаному лендінгу вони працюють.',
   landingEditorLink: 'Посилання',
   landingEditorAddress: 'Адреса посилання',
   landingEditorBadAddress: 'Таку адресу не можна поставити',
@@ -6755,5 +6726,5 @@ export const uk: Record<keyof typeof en, string> = {
   landingEditorAnotherFile: 'Уже інший файл',
   landingEditorSameFiles: 'Замінити ще й тут: {count}',
   landingEditorNextMatch: 'Наступний збіг',
-  landingEditorAllPages: 'На всіх сторінках: {count}'
+  landingEditorAllPages: 'Охоплює всі сторінки: {count}'
 };

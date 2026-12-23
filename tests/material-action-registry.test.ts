@@ -188,10 +188,15 @@ describe('the material action registry', () => {
 
   it('takes the permission to download for a link that hands over the file', () => {
     const permitted = { ...permissions, download: false };
-    const answer = (id: 'copyLink' | 'share', item: MaterialRef, storageBackend: 'r2' | 'drive') =>
+    const answer = (
+      id: 'copyLink' | 'share',
+      item: MaterialRef,
+      storageBackend: 'r2' | 'drive',
+      more: Partial<ActionContext> = {}
+    ) =>
       MATERIAL_ACTIONS.find(action => action.id === id)?.available(
         item,
-        context('explorer-row', { permissions: permitted, storageBackend })
+        context('explorer-row', { permissions: permitted, storageBackend, ...more })
       );
     const refused = { ok: false, reason: 'NO_PERMISSION' };
     expect(answer('copyLink', video, 'r2')).toEqual(refused);
@@ -199,8 +204,10 @@ describe('the material action registry', () => {
     expect(answer('share', video, 'drive')).toEqual(refused);
     // A folder's address opens for the space's members only, and a catalog's is its public feed.
     expect(answer('copyLink', folder, 'r2')).toEqual({ ok: true });
-    const feed = { link: 'https://feed.test/x', productCount: 1 };
-    expect(answer('copyLink', { ...video, productCatalog: feed }, 'r2')).toEqual({ ok: true });
+    expect(answer('copyLink', video, 'r2', { copiesCatalogAddress: true })).toEqual({ ok: true });
+    // A catalog made from a video opens nothing on the video itself.
+    const productCatalog = { link: 'https://feed.test/x', productCount: 1 };
+    expect(answer('copyLink', { ...video, companions: { productCatalog } }, 'r2')).toEqual(refused);
   });
 
   it('says a trashed file is trashed rather than refusing silently', () => {

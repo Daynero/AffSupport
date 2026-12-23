@@ -1448,7 +1448,6 @@ export const en = {
   transcriptionCaption: 'Audio and video into text.',
   landingOptimizerCaption: 'Compress a landing’s media and fix its links.',
   landingGalleryCaption: 'Full-page previews of every landing in a folder.',
-  twoFactorNotebookCaption: 'Your 2FA keys, a code in one press.',
   toolTabs: 'Tools',
   videoCompressor: 'Video Compressor',
   transcription: 'Transcription',
@@ -1642,6 +1641,9 @@ export const en = {
   connectingAgent: 'Connecting to Soty…',
   lookingForAgent: 'Looking for Soty…',
   agentConnected: 'Soty connected',
+  sotyPillVersion: 'Soty {version}',
+  sotyPillConnected: 'Soty {version} is connected',
+  sotyPillUpdating: 'Soty is updating',
   agentDisconnected: 'Soty disconnected',
   // Deliberately not "Soty is not running": this page cannot tell that apart
   // from "Soty is running and the browser will not let me look", and it is the
@@ -2757,7 +2759,7 @@ export const en = {
   teamInvitationLinkClosed: 'This invitation no longer works. Ask for a new one.',
   teamInvitationSpaceExpired: 'The invitation to “{space}” has expired. Ask for a new one.',
   teamInvitationSpaceClosed: 'The invitation to “{space}” no longer works. Ask for a new one.',
-  teamInvitationNoSeat: 'The space has no free seats. Write to the person who invited you.',
+  teamInvitationNoSeat: 'Every seat in the space is taken. Write to the person who invited you.',
   teamInvitationLinkUnknown:
     'There is no such invitation for {email}. It may have been sent to another email.',
   teamInvitationAlreadyIn: 'You are already in “{space}”.',
@@ -2873,6 +2875,10 @@ export const en = {
   teamTranscriptQueued: 'Queued · place {position}',
   teamQueueMarkQueued: 'Queued',
   teamQueueMarkRunning: 'Working',
+  teamQueueWaitUpdating: 'Soty is updating. The files are made after that.',
+  teamQueueWaitAgain: 'Soty closed — making the file once more.',
+  teamQueueCutOffFile: 'Not made: {name}. Soty closed.',
+  teamQueueLinkLostFile: 'Not known if made: {name}. Check whether the file is there.',
   teamTranscriptIngesting: 'The transcript is made; its text is on its way…',
   teamTranscriptRedo: 'Re-transcribe',
   teamTranscriptReused: '{name}: the same audio already had a transcript — copied it',
@@ -4679,6 +4685,7 @@ export const en = {
   teamExplorerUploadedWithSkipped: 'Uploaded {done}, skipped {skipped}',
   teamExplorerUploadedPartial: 'Uploaded {done} of {total}',
   teamExplorerUploadNoneDone: 'Could not upload: {count}. {reason}',
+  teamExplorerUploadUnread: '{line}. Could not be read: {names}.',
   teamExplorerPendingQueued: 'Queued',
   teamExplorerPendingPreparing: 'Processing',
   teamExplorerPendingSending: 'Uploading',
@@ -4867,6 +4874,9 @@ export const en = {
   teamAgentTagsTitle: 'Ad account tags',
   teamAgentTagNamePlaceholder: '#2, #5, Visa…',
   teamAgentTagsEmpty: 'No tags yet.',
+  teamAgentTagDeleteBody: 'The ad accounts stay. The tag can be put back.',
+  teamAgentTagDeleteBodyUsed:
+    'The tag comes off {count}. The ad accounts themselves stay. It can be put back.',
   teamAccountsCopied: 'Copied — {count} ad accounts',
   teamAgentFree: 'Free',
   teamAgentBusy: 'Busy',
@@ -5036,6 +5046,7 @@ export const en = {
   teamTranscribeFailedFile:
     'Nothing could be transcribed from “{name}” — it may have no speech, or no sound at all.',
   teamErrorProcessCanceled: 'The run was stopped.',
+  teamErrorProcessInterrupted: 'Soty closed. Start the file once more.',
   teamErrorDownloadStalled: 'Soty on this computer did not answer, so the download was stopped.',
   teamErrorAuthRequired: 'Sign in again to continue.',
   teamErrorPermissionDenied: 'You do not have permission for this.',
@@ -5091,7 +5102,6 @@ export const en = {
   teamErrorThumbnailSessionExpired: 'Thumbnails need a refresh. Reload the page.',
   teamErrorRestrictedScopeNotApproved:
     'This Google Drive access level is not approved for production yet.',
-  // 2FA notebook (016) — the page itself.
   quickCodeTitle: '2FA code',
   quickCodeField: '2FA key',
   quickCodePlaceholder: 'Paste a key, an otpauth link or a QR',
@@ -5112,58 +5122,8 @@ export const en = {
   quickCodeReadingQr: 'Reading the QR…',
   quickCodeNoQr: 'No QR in the picture',
   quickCodeQrUnreadable: 'QR not read. Paste the key',
-  twoFactorTakeAway: 'Save as a file',
-  twoFactorClosing: 'New keys are no longer saved here. The code for any key is on the home page.',
-  twoFactorListLabel: 'Stored 2FA keys',
-  twoFactorLoading: 'Opening your notebook…',
-  twoFactorLoadFailed: 'Could not open your notebook. Reload the page to try again.',
-  twoFactorLoadFailedSignedOut: 'Sign in again to open your notebook.',
-  twoFactorSearchClear: 'Clear the search',
-  // 2FA notebook (016) — its tile in the catalogue.
-  twoFactorNotebook: '2FA notebook',
-  // 2FA notebook (016) — adding a key, and the row’s own actions.
-  twoFactorSave: 'Save',
-  twoFactorCancel: 'Cancel',
-  twoFactorNameRequired: 'Give it a name, so you can find it later.',
-  twoFactorSaveFailed: 'Could not save it. Try again.',
-  twoFactorCopyKey: 'Copy the key',
-  twoFactorReveal: 'Show the key',
-  twoFactorHide: 'Hide the key',
-  twoFactorCopied: 'Copied',
-  twoFactorCopyFailed: 'Could not copy. The key is on screen — select it by hand.',
-  // 2FA notebook (016) — the code, and the clock it depends on.
-  twoFactorCodeLife: 'This code is good for {seconds} more seconds',
   twoFactorClockOff:
     'This computer’s clock is about {seconds} seconds off, so services will reject these codes. Fix the clock, then reload.',
-  // 2FA notebook (016) — finding, correcting and removing a key.
-  twoFactorSearchLabel: 'Search by name or key',
-  twoFactorNoMatches: 'Nothing matches “{query}”',
-  twoFactorEdit: 'Edit',
-  twoFactorDelete: 'Delete',
-  twoFactorDeleteTitle: 'Delete this key?',
-  twoFactorDeleteBody:
-    '“{name}” goes for good. Nobody can bring it back — you would have to set two-factor up again with the service.',
-  twoFactorDeleteConfirm: 'Delete the code',
-  twoFactorDeleteFailed: 'Could not delete it. Try again.',
-  // 2FA notebook (016) — the empty states, in the compressor’s two-line shape.
-  twoFactorNoMatchesBody: 'Try part of the name, or part of the key.',
-  // 2FA notebook (016) — the wallet: header, quick code, table.
-  twoFactorSearchPlaceholder: 'Search accounts…',
-  twoFactorSecondsLeft: '{seconds}s',
-  twoFactorColumnAccount: 'Account',
-  twoFactorColumnActions: 'Actions',
-  twoFactorSelectAll: 'Select every account shown',
-  twoFactorSelectRow: 'Select {name}',
-  twoFactorDeleteSelected: 'Delete selected ({count})',
-  twoFactorSort: 'Sort: {order}',
-  twoFactorSortAz: 'A–Z',
-  twoFactorSortZa: 'Z–A',
-  twoFactorSortNewest: 'Newest first',
-  twoFactorSortOldest: 'Oldest first',
-  twoFactorClearField: 'Clear',
-  twoFactorNamePlaceholder: 'Account name',
-  // 2FA notebook (016) — the code cell is itself the copy button.
-  twoFactorCopyCodeFor: 'Copy the code for {name}',
   tariffErrorSeatsFull:
     'All seats in this space are taken. Revoke an invitation or ask the administrator for another seat.',
   tariffErrorSeatsInUse:
@@ -6764,7 +6724,21 @@ export const en = {
   landingEditorResetAll: 'Reset everything',
   landingEditorResetAllTitle: 'Reset every change?',
   landingEditorResetAllBody:
-    'Texts, files, sizes and addresses go back to what they were. Translations stay.',
+    'Texts, files, sizes and addresses go back to what they were, edits of translations too. Translations stay.',
+  landingEditorMore: 'More',
+  landingEditorStop: 'Stop',
+  landingEditorRenamed:
+    'Files with unusual names were renamed so that any disk can hold them: {names}',
+  landingEditorHiddenFields:
+    'Hidden form fields still hold the old words, the editor leaves them: {fields}',
+  landingEditorDamaged:
+    'The saved project in “{name}” is damaged and could not be read. A new one is open; the old folder is untouched.',
+  landingEditorPartial:
+    'Not everything was read: some texts, pictures or links are not in the editor. They stay as they were in the finished landing.',
+  landingEditorLost:
+    'Some of your changes found no place in the landing, so they are not here or in the finished landing. The project keeps them.',
+  landingEditorScriptsOff:
+    'Scripts from other sites are off in the preview. They work in the downloaded landing.',
   landingEditorLink: 'Link',
   landingEditorAddress: 'Link address',
   landingEditorBadAddress: 'This address cannot be used',
@@ -6781,5 +6755,5 @@ export const en = {
   landingEditorAnotherFile: 'Another file already',
   landingEditorSameFiles: 'Replace here too: {count}',
   landingEditorNextMatch: 'Next match',
-  landingEditorAllPages: 'On all pages: {count}'
+  landingEditorAllPages: 'Covers all pages: {count}'
 } as const;

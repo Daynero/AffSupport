@@ -201,6 +201,11 @@ export interface ActionContext {
   catalogSettingsReady: boolean;
   /** 1 unless the host is the selection bar. */
   selectionSize?: number;
+  /**
+   * The surface copies a catalog's own address instead of a link to the file (091). That address
+   * is the public feed, or the sheet its owner shares, so it asks for no «Скачувати».
+   */
+  copiesCatalogAddress?: boolean;
 }
 
 /**
@@ -361,10 +366,10 @@ const onR2 = (material: MaterialRef, context: ActionContext): boolean =>
 
 /**
  * Whether the link hands over the contents to anyone holding it, and so asks for «Скачувати». The
- * address of a folder on Soty's storage opens for members only; a catalog's is its public feed.
+ * address of a folder on Soty's storage opens for members only.
  */
 const linkIsTheFile = (material: MaterialRef, context: ActionContext): boolean =>
-  !material.productCatalog?.link && (isFile(material) || !onR2(material, context));
+  isFile(material) || !onR2(material, context);
 
 /**
  * The registry.
@@ -631,7 +636,7 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     // посилання»): it opens for the space's members, on the file in its preview.
     applies: material => !material.draft,
     available: (material, context) =>
-      linkIsTheFile(material, context)
+      linkIsTheFile(material, context) && !context.copiesCatalogAddress
         ? all(ready(material), may(context, 'download'))
         : ready(material)
   },

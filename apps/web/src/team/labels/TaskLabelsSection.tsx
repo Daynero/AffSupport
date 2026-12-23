@@ -39,17 +39,18 @@ import { SaveStateWord, useSaveState } from '../workspace/SaveStateWord';
 
 export type TaskLabelsSectionClient = TaskLabelsClient;
 
+const codeOf = (error: unknown): unknown =>
+  error && typeof error === 'object' && 'code' in error ? error.code : null;
+
 /**
  * A duplicate name is the one failure this panel produces in normal use, and
  * the shared mapping's sentence for it is about files. Said in the tags' own
  * words here, as the accounts list says it in accounts'.
  */
 function nameErrorKey(error: unknown): TranslationKey | null {
-  if (error && typeof error === 'object' && 'code' in error) {
-    const { code } = error as { code: unknown };
-    if (code === 'NAME_CONFLICT') return 'teamTaskTagNameConflict';
-    if (code === 'INVALID_INPUT') return 'teamTaskTagNameInvalid';
-  }
+  const code = codeOf(error);
+  if (code === 'NAME_CONFLICT') return 'teamTaskTagNameConflict';
+  if (code === 'INVALID_INPUT') return 'teamTaskTagNameInvalid';
   return null;
 }
 
@@ -73,8 +74,8 @@ const SCOPES = {
     description: null,
     placeholder: 'teamAgentTagNamePlaceholder',
     empty: 'teamAgentTagsEmpty',
-    body: 'teamTaskTagDeleteBody',
-    bodyUsed: 'teamTaskTagDeleteBodyUsed'
+    body: 'teamAgentTagDeleteBody',
+    bodyUsed: 'teamAgentTagDeleteBodyUsed'
   },
   material: {
     icon: Tag,
@@ -149,15 +150,16 @@ export function TaskLabelsSection({
     push({ tone: 'error', text: key ? t(key) : teamErrorMessageFor(cause, t) });
   };
 
-  /* Only an extra: when it cannot be read there is simply nothing to restore from here. */
+  /* Only an extra: when it cannot be read, what is on screen stays. */
   const readRemoved = useCallback(async () => {
     if (!canEdit || !source.listRemovedTaskLabels) return;
     try {
       setRemoved(await source.listRemovedTaskLabels(teamId, scope));
     } catch {
-      setRemoved([]);
+      // The next read brings it.
     }
   }, [canEdit, scope, source, teamId]);
+  useEffect(() => setRemoved([]), [scope, teamId]);
   useEffect(() => {
     void readRemoved();
   }, [readRemoved, revision]);
@@ -172,15 +174,12 @@ export function TaskLabelsSection({
       setRemoved(current => current.filter(item => item.id !== label.id));
       push({ tone: 'success', text: t('teamTaskTagRestored', { name: label.name }) });
     } catch (cause) {
-      saveState.setState('failed');
-      const code = (cause as { code?: unknown } | null)?.code;
-      push({
-        tone: 'error',
-        text:
-          code === 'WRONG_STATE'
-            ? t('teamTaskTagsFull')
-            : t(nameErrorKey(cause) ?? 'teamErrorUnknown')
-      });
+      if (codeOf(cause) === 'WRONG_STATE') {
+        saveState.setState('failed');
+        push({ tone: 'error', text: t('teamTaskTagsFull') });
+      } else fail(cause);
+      // Somebody else may have put it back or erased it: the row must not stay to refuse again.
+      void readRemoved();
     } finally {
       setBusy(false);
     }
@@ -196,6 +195,8 @@ export function TaskLabelsSection({
       setErasing(null);
     } catch (cause) {
       fail(cause);
+      if (codeOf(cause) === 'NOT_FOUND') setErasing(null);
+      void readRemoved();
     } finally {
       setBusy(false);
     }
