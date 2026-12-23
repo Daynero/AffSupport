@@ -6911,6 +6911,8 @@ To go back while no invoice exists: unschedule the three jobs, drop the triggers
 `where`, restore the two checks, drop the seat columns, drop the tables. After a real payment leave everything in place: the
 rows are the record of money.
 
+`20270225050000` adds the error code `HELPER_NOT_ADMIN` to `public.team_error_codes`; the row is harmless and stays.
+
 `20270225300000` adds two read-only views for analytics; `drop view public.analytics_billing_invoices,
 public.analytics_billing_journal` removes them and `analytics billing` then answers «unknown».
 

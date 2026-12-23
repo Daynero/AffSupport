@@ -239,7 +239,7 @@ npx supabase secrets set ANTHROPIC_API_KEY=sk-ant-... --project-ref YOUR_PROJECT
 
 Адаптери: `paddle` (картка) і `nowpayments` (крипта) — без ключів вимкнені; підставні `sandbox` і
 `sandbox_crypto` працюють лише при `SOTY_ENVIRONMENT=beta` і `BILLING_SANDBOX_SECRET` від 32 знаків.
-Хто з них продає — рядок у `private.billing_providers`. Міграції — `20270225100000`–`20270225300000`.
+Хто з них продає — рядок у `private.billing_providers`. Міграції — `20270225050000`–`20270225300000`.
 Порядок увімкнення й перевірки — `specs/099-payments/quickstart.md`.
 
 ### Каталог-синк (рекурсивний аналіз Drive)
