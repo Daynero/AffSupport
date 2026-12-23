@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { noteCatalogUi } from '../catalog-updater/analytics';
 import '../catalog-updater/catalog-windows.css';
 import { ReasonButton } from '../catalog-updater/CatalogWindow';
 import { navigateTo } from '../../lib/navigation';
@@ -323,8 +324,13 @@ export function ProductCatalogMenuDialog({
   const copy = async (text: string, done: TranslationKey) => {
     try {
       await navigator.clipboard.writeText(text);
+      // A name copied is not an address copied.
+      if (done !== 'productCatalogNameCopied')
+        noteCatalogUi('copy_link', { source: 'video_catalogs' });
       push({ tone: 'success', text: t(done) });
     } catch {
+      if (done !== 'productCatalogNameCopied')
+        noteCatalogUi('copy_link', { source: 'video_catalogs' }, 'UNKNOWN');
       push({ tone: 'error', text: t('teamToastLinkCopyFailed') });
     }
   };

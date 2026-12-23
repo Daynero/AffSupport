@@ -28,11 +28,9 @@ import { agentActionKind } from '../../lib/agent-mode';
 import { AgentLinkChip } from './AgentLinkChip';
 import { BackgroundWorkChip } from './BackgroundWorkChip';
 import { RealtimeChip } from './RealtimeChip';
-import { BackgroundRepairButton } from '../catalog-updater/BackgroundRecoveryNotice';
 import { UpdateSotyAction, useUpdateSotyText } from '../catalog-updater/updateSoty';
 import {
-  backgroundIssue,
-  canRepairBackground,
+  sotyNeedsUpdate,
   storageStale,
   useSpaceHealth,
   type HealthSource,
@@ -142,10 +140,8 @@ export function SpaceHealth(props: SpaceHealthProps) {
     work: (
       <BackgroundWorkChip
         onOpen={props.onOpenProcess}
-        blocked={Boolean(
-          backgroundIssue(props.background?.status ?? null, props.background?.errorCode ?? null)
-        )}
-        onBlocked={() => setOpen(true)}
+        needsUpdate={sotyNeedsUpdate(props.background?.errorCode ?? null)}
+        onNeedsUpdate={() => setOpen(true)}
       />
     )
   };
@@ -285,10 +281,7 @@ function HealthPanel({
   const render = useOptionalBackgroundRender();
   const batch = useOptionalLibraryProcessing();
   const updater = useUpdaterSummary(props.updater, props.updaterOffsetMs);
-  const issue = backgroundIssue(
-    props.background?.status ?? null,
-    props.background?.errorCode ?? null
-  );
+  const needsUpdate = sotyNeedsUpdate(props.background?.errorCode ?? null);
   const updateText = useUpdateSotyText();
   const smallButton = uiClasses('button', { color: 'neutral', variant: 'outline', size: 'xs' });
   const storage = useSpaceStorage(props.teamId, { enabled: onR2 });
@@ -449,35 +442,26 @@ function HealthPanel({
                 1
               )
             })
-          : issue === 'update'
+          : needsUpdate
             ? updateText
-            : issue
-              ? t('spaceHealthBackgroundSetup')
-              : tones.work === 'attention'
-                ? t('teamWorkspaceSessionOnly')
-                : t('spaceHealthWorkIdle'),
-      action:
-        issue === 'update' ? (
-          <UpdateSotyAction />
-        ) : issue &&
-          canRepairBackground(
-            props.background?.status ?? null,
-            props.background?.errorCode ?? null
-          ) ? (
-          <BackgroundRepairButton teamId={props.teamId} />
-        ) : batch?.phase === 'running' ? (
-          <Button
-            size="xs"
-            variant="outline"
-            color="neutral"
-            onClick={() => {
-              close();
-              props.onOpenProcess();
-            }}
-          >
-            {t('spaceHealthOpen')}
-          </Button>
-        ) : undefined
+            : tones.work === 'attention'
+              ? t('teamWorkspaceSessionOnly')
+              : t('spaceHealthWorkIdle'),
+      action: needsUpdate ? (
+        <UpdateSotyAction />
+      ) : batch?.phase === 'running' ? (
+        <Button
+          size="xs"
+          variant="outline"
+          color="neutral"
+          onClick={() => {
+            close();
+            props.onOpenProcess();
+          }}
+        >
+          {t('spaceHealthOpen')}
+        </Button>
+      ) : undefined
     },
     updater: {
       status: updater

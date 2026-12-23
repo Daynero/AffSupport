@@ -1,24 +1,28 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { CatalogBackgroundStalledNote } from '../apps/web/src/team/catalog-updater/CatalogBackgroundStalledNote.js';
+import { CatalogVideoWaitingNote } from '../apps/web/src/team/catalog-updater/CatalogVideoWaitingNote.js';
 import {
-  BackgroundRecoveryNotice,
-  forgetSelfHealAttempts,
   RETIRING_STUCK_MS,
-  SELF_HEAL_BACKOFF_MS
-} from '../apps/web/src/team/catalog-updater/BackgroundRecoveryNotice.js';
+  SotyUpdateNotice
+} from '../apps/web/src/team/catalog-updater/SotyUpdateNotice.js';
+import {
+  forgetSelfHealAttempts,
+  healRefusedBackground,
+  SELF_HEAL_FIRST_PAUSE_MS,
+  SELF_HEAL_MAX_PAUSE_MS,
+  selfHealWait
+} from '../apps/web/src/team/catalog-updater/backgroundSelfHeal.js';
 const seam = vi.hoisted(() => ({
   connection: 'connected',
-  capabilities: [] as string[],
   toolContracts: { teamWorkspace: 3 } as Record<string, number>,
   agentVersion: '1.8.5' as string | null,
   platform: 'macos' as string
 }));
-const recovery = vi.hoisted(() => ({ disable: vi.fn(async () => ({})) }));
+const recovery = vi.hoisted(() => ({ reset: vi.fn(async () => ({})) }));
 vi.mock('../apps/web/src/api/recovery.js', () => ({
-  disableBackgroundRecovery: recovery.disable
+  resetRefusedBackgroundCredential: recovery.reset
 }));
 vi.mock('../apps/web/src/components/InstallerDownload.js', () => ({
   InstallerDownload: ({ children }: { children: React.ReactNode }) => (
@@ -28,7 +32,6 @@ vi.mock('../apps/web/src/components/InstallerDownload.js', () => ({
 vi.mock('../apps/web/src/AgentContext.js', () => ({
   useOptionalAgent: () => ({
     connection: seam.connection,
-    capabilities: seam.capabilities,
     toolContracts: seam.toolContracts,
     agentVersion: seam.agentVersion,
     agentRuntime: { platform: seam.platform },
@@ -38,166 +41,115 @@ vi.mock('../apps/web/src/AgentContext.js', () => ({
 afterEach(() => {
   cleanup();
   seam.connection = 'connected';
-  seam.capabilities = [];
   seam.toolContracts = { teamWorkspace: 3 };
   seam.agentVersion = '1.8.5';
   seam.platform = 'macos';
-  recovery.disable.mockClear();
+  recovery.reset.mockReset();
+  recovery.reset.mockImplementation(async () => ({}));
   forgetSelfHealAttempts();
   localStorage.clear();
   vi.useRealTimers();
 });
-it('tells a stalled round to restart Soty instead of promising an automatic recovery', () => {
-  render(<CatalogBackgroundStalledNote teamId="team" />);
-  expect(screen.getByRole('status').textContent).toContain('Restart Soty');
-  expect(screen.queryByRole('button')).toBeNull();
-});
-// Production 2026-11-24: «Перезапустіть Soty» did not help a computer whose stored handle no
-// longer read back. An agent that reports that cleanly gets a way out on the stalled round.
-it('offers to set a stalled round up again where the agent reports a lost handle cleanly', async () => {
-  seam.capabilities = ['team-background-recovery-lost-handle'];
-  const reloaded = vi.fn();
-  render(<CatalogBackgroundStalledNote teamId="team-2" onRetried={reloaded} />);
-  expect(screen.getByRole('status').textContent).toContain('has stopped');
-  expect(screen.getByRole('status').textContent).not.toContain('Restart Soty');
-  fireEvent.click(screen.getByRole('button', { name: 'Set up again' }));
-  await waitFor(() => expect(recovery.disable).toHaveBeenCalledWith('team-2'));
-  await waitFor(() => expect(reloaded).toHaveBeenCalled());
-});
-it('reports connection dependency honestly instead of claiming a successful retry', () => {
-  seam.connection = 'disconnected';
-  render(<CatalogBackgroundStalledNote teamId="team" />);
-  expect(screen.getByRole('status').textContent).toContain('Waiting for the computer agent');
-});
-it('keeps ordinary setup quiet and exposes blocked ownership without an opt-in', () => {
-  const status = {
-    enabled: false,
-    installationId: 'installation',
-    state: 'pending',
-    reason: null,
-    automaticSetup: 'eligible' as const
-  };
-  const view = render(<BackgroundRecoveryNotice teamId="team" status={status} errorCode={null} />);
-  expect(screen.queryByRole('alert')).toBeNull();
-  view.rerender(
-    <BackgroundRecoveryNotice
-      teamId="team"
-      status={{ ...status, automaticSetup: 'blocked' }}
-      errorCode={null}
-    />
-  );
-  expect(screen.getByRole('status').textContent).toContain('Background work is waiting');
-  expect(screen.queryByRole('button')).toBeNull();
-});
 
-const lost = {
+const ready = {
   enabled: true,
   installationId: 'installation',
+  state: 'idle',
+  reason: null,
+  automaticSetup: 'ready' as const
+};
+const lost = {
+  ...ready,
   state: 'blocked',
   reason: 'needs_agent_setup',
   automaticSetup: 'blocked' as const
 };
-const ready = { ...lost, state: 'idle', reason: null, automaticSetup: 'ready' as const };
 
-// Owner, 2026-12-06: the «lost permission» banner kept confusing people. The page repairs it by
-// itself first; a repair that holds leaves nothing on the screen.
-it('repairs a lost credential quietly, and nothing is shown when the repair holds', async () => {
-  const view = render(<BackgroundRecoveryNotice teamId="team-1" status={lost} errorCode={null} />);
-  await waitFor(() => expect(recovery.disable).toHaveBeenCalledWith('team-1'));
-  expect(screen.queryByRole('status')).toBeNull();
-  view.rerender(<BackgroundRecoveryNotice teamId="team-1" status={ready} errorCode={null} />);
-  expect(screen.queryByRole('status')).toBeNull();
-  expect(recovery.disable).toHaveBeenCalledOnce();
+// Owner, 2026-12-23: the person enables, confirms and retries nothing, and reads nothing about it.
+it.each([
+  ['a lost permission', lost],
+  ['a setup that has not happened yet', { ...ready, enabled: false, automaticSetup: 'eligible' }],
+  ['a setup under way', { ...ready, enabled: false, automaticSetup: 'pending' }],
+  ['a withdrawn permission', { ...lost, reason: 'permission_revoked' }],
+  ['a pause after failures', { ...ready, state: 'blocked', reason: 'retry_exhausted' }],
+  ['a server limit', { ...ready, state: 'blocked', errorCode: 'RATE_LIMITED' }],
+  ['work that goes on', ready]
+] as const)('says nothing about %s', (_name, status) => {
+  const view = render(<SotyUpdateNotice teamId="team" status={status} errorCode={null} />);
+  expect(view.container.textContent).toBe('');
+  expect(screen.queryByRole('button')).toBeNull();
 });
 
-it('tries twice, a minute apart, then says so calmly with the button', async () => {
-  vi.useFakeTimers();
-  let clock = 1_000_000;
-  const now = () => clock;
-  render(<BackgroundRecoveryNotice teamId="team-2" status={lost} errorCode={null} now={now} />);
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(10);
-  });
-  expect(recovery.disable).toHaveBeenCalledTimes(1);
-  expect(screen.queryByRole('status')).toBeNull();
-  clock += SELF_HEAL_BACKOFF_MS;
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(SELF_HEAL_BACKOFF_MS);
-  });
-  expect(recovery.disable).toHaveBeenCalledTimes(2);
-  clock += SELF_HEAL_BACKOFF_MS;
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(SELF_HEAL_BACKOFF_MS);
-  });
-  // Two are the bound: no third, and the person is told.
-  expect(recovery.disable).toHaveBeenCalledTimes(2);
-  expect(screen.getByRole('status').textContent).toContain('did not start on this computer');
-  expect(screen.getByRole('status').textContent).not.toContain('lost its permission');
-  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(10);
-  });
-  expect(recovery.disable).toHaveBeenCalledTimes(3);
+it.each(['AUTH_REQUIRED', 'PERMISSION_DENIED', 'WRONG_STATE', 'BACKEND_UNREACHABLE', 'UNKNOWN'])(
+  'says nothing about a setup refused with %s',
+  errorCode => {
+    const view = render(<SotyUpdateNotice teamId="team" status={null} errorCode={errorCode} />);
+    expect(view.container.textContent).toBe('');
+  }
+);
+
+it('tells a waiting video what to do only when there is something to do', () => {
+  const view = render(<CatalogVideoWaitingNote teamId="team" />);
+  expect(screen.getByRole('status').textContent).toContain('Preparing');
+  expect(screen.queryByRole('button')).toBeNull();
+  seam.connection = 'disconnected';
+  view.rerender(<CatalogVideoWaitingNote teamId="team" />);
+  expect(screen.getByRole('status').textContent).toMatch(/Soty/u);
+  expect(screen.queryByRole('button')).toBeNull();
 });
 
-it('leaves the repair to the tab that holds it', async () => {
-  localStorage.setItem(
-    'soty.recovery.self-heal.v1:team-3',
-    JSON.stringify({ owner: 'another-tab', until: Date.now() + 30_000 })
-  );
-  render(<BackgroundRecoveryNotice teamId="team-3" status={lost} errorCode={null} />);
-  await new Promise(resolve => setTimeout(resolve, 20));
-  expect(recovery.disable).not.toHaveBeenCalled();
-  expect(screen.queryByRole('status')).toBeNull();
+it('repairs a refused credential again and again, each pause longer, up to an hour', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  let pause = SELF_HEAL_FIRST_PAUSE_MS;
+  for (let attempt = 1; attempt <= 12; attempt += 1) {
+    recovery.reset.mockRejectedValueOnce(new Error('AGENT_REQUIRED'));
+    expect(selfHealWait('team-1')).toBe(0);
+    await healRefusedBackground('team-1');
+    expect(recovery.reset).toHaveBeenCalledTimes(attempt);
+    expect(selfHealWait('team-1')).toBe(pause);
+    vi.setSystemTime(Date.now() + pause - 1);
+    await healRefusedBackground('team-1');
+    expect(recovery.reset).toHaveBeenCalledTimes(attempt);
+    vi.setSystemTime(Date.now() + 1);
+    pause = Math.min(SELF_HEAL_MAX_PAUSE_MS, pause * 2);
+  }
+});
+
+it('leaves the repair to the tab that made it', async () => {
+  await healRefusedBackground('team-3');
+  // Another tab: its own memory, the same browser storage.
+  forgetSelfHealAttempts();
+  await healRefusedBackground('team-3');
+  expect(recovery.reset).toHaveBeenCalledOnce();
+  expect(selfHealWait('team-4')).toBe(0);
 });
 
 // 06.12: a 1.7.2 app (team workspace contract 2) in an R2 space is refused on every claim; it
 // was set up again five times in a day. It is told to update, and nothing is repaired.
 it('tells a Soty too old for an R2 space to update, and repairs nothing', async () => {
   seam.toolContracts = { teamWorkspace: 2 };
-  render(<BackgroundRecoveryNotice teamId="team-4" status={lost} errorCode={null} onR2 />);
+  render(<SotyUpdateNotice teamId="team-4" status={lost} errorCode={null} onR2 />);
   expect(screen.getByRole('status').textContent).toContain('Update Soty to 1.8.2');
   expect(screen.getByRole('button', { name: 'Download latest version' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   await new Promise(resolve => setTimeout(resolve, 20));
-  expect(recovery.disable).not.toHaveBeenCalled();
+  expect(recovery.reset).not.toHaveBeenCalled();
 });
 
 it('says «update Soty» for AGENT_UPDATE_REQUIRED from the setup loop', () => {
-  render(
-    <BackgroundRecoveryNotice teamId="team-5" status={null} errorCode="AGENT_UPDATE_REQUIRED" />
-  );
+  render(<SotyUpdateNotice teamId="team-5" status={null} errorCode="AGENT_UPDATE_REQUIRED" />);
   expect(screen.getByRole('status').textContent).toContain('Update Soty to 1.8.2');
-  expect(recovery.disable).not.toHaveBeenCalled();
+  expect(recovery.reset).not.toHaveBeenCalled();
 });
 
 it('offers the update, not a set-up, on a stalled round of an R2 space', async () => {
   const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage.js');
   rememberSpaceBackend('team-r2', 'r2');
   seam.toolContracts = { teamWorkspace: 2 };
-  seam.capabilities = ['team-background-recovery-lost-handle'];
-  render(<CatalogBackgroundStalledNote teamId="team-r2" />);
+  render(<CatalogVideoWaitingNote teamId="team-r2" />);
   expect(screen.getByRole('status').textContent).toContain('Update Soty to 1.8.2');
   expect(screen.queryByRole('button', { name: 'Set up again' })).toBeNull();
 });
-it('keeps a revoked permission as it was: no repair button', () => {
-  render(
-    <BackgroundRecoveryNotice
-      teamId="team-1"
-      status={{
-        enabled: true,
-        installationId: 'installation',
-        state: 'blocked',
-        reason: 'permission_revoked',
-        automaticSetup: 'blocked'
-      }}
-      errorCode={null}
-    />
-  );
-  expect(screen.queryByRole('button')).toBeNull();
-  expect(recovery.disable).not.toHaveBeenCalled();
-});
-
 // Production 2026-12-21 (Windows, Soty 1.8.1): after «Налаштувати заново» the space stayed
 // «retiring» for an hour and the page said nothing. A Soty before 1.8.3 is told to update once
 // «retiring» has lasted 30 s; the normal short hand-over shows nothing.
@@ -205,9 +157,7 @@ it('asks an old Soty held in «retiring» to update, only after 30 s and only wh
   vi.useFakeTimers();
   seam.agentVersion = '1.8.1+110';
   const retiring = { ...ready, automaticSetup: 'retiring' as const };
-  const view = render(
-    <BackgroundRecoveryNotice teamId="team-r" status={retiring} errorCode={null} />
-  );
+  const view = render(<SotyUpdateNotice teamId="team-r" status={retiring} errorCode={null} />);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(RETIRING_STUCK_MS - 1_000);
   });
@@ -217,21 +167,21 @@ it('asks an old Soty held in «retiring» to update, only after 30 s and only wh
   });
   expect(screen.getByRole('status').textContent).toContain('Update Soty');
   expect(screen.getByRole('button', { name: 'Download latest version' })).toBeTruthy();
-  view.rerender(<BackgroundRecoveryNotice teamId="team-r" status={ready} errorCode={null} />);
+  view.rerender(<SotyUpdateNotice teamId="team-r" status={ready} errorCode={null} />);
   expect(screen.queryByRole('status')).toBeNull();
   // Back to «retiring»: the 30 s count again from the start.
-  view.rerender(<BackgroundRecoveryNotice teamId="team-r" status={retiring} errorCode={null} />);
+  view.rerender(<SotyUpdateNotice teamId="team-r" status={retiring} errorCode={null} />);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(RETIRING_STUCK_MS - 1_000);
   });
   expect(screen.queryByRole('status')).toBeNull();
-  expect(recovery.disable).not.toHaveBeenCalled();
+  expect(recovery.reset).not.toHaveBeenCalled();
 });
 
 it('says nothing about «retiring» to a Soty that lets its credential go at once', async () => {
   vi.useFakeTimers();
   const retiring = { ...ready, automaticSetup: 'retiring' as const };
-  render(<BackgroundRecoveryNotice teamId="team-n" status={retiring} errorCode={null} />);
+  render(<SotyUpdateNotice teamId="team-n" status={retiring} errorCode={null} />);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(RETIRING_STUCK_MS * 3);
   });
@@ -243,7 +193,7 @@ it('tells a Windows Soty before 1.8.5 held in «retiring» to quit it in the tra
   seam.agentVersion = '1.8.1';
   seam.platform = 'windows';
   const retiring = { ...ready, automaticSetup: 'retiring' as const };
-  render(<BackgroundRecoveryNotice teamId="team-w" status={retiring} errorCode={null} />);
+  render(<SotyUpdateNotice teamId="team-w" status={retiring} errorCode={null} />);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(RETIRING_STUCK_MS + 1_000);
   });

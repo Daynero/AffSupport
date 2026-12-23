@@ -67,7 +67,14 @@ export function registerRecoveryRoutes(
     if (!record(request.body) || typeof request.body.teamId !== 'string')
       return reply.code(400).send({ error: 'INVALID_INPUT' });
     try {
-      return await worker.retry(request.body.teamId);
+      const flowId =
+        typeof request.body.flowId === 'string' &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(request.body.flowId)
+          ? request.body.flowId
+          : undefined;
+      return await (flowId
+        ? worker.retry(request.body.teamId, flowId)
+        : worker.retry(request.body.teamId));
     } catch {
       return reply.code(409).send({ error: 'WRONG_STATE' });
     }

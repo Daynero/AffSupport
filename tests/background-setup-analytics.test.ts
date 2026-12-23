@@ -6,7 +6,10 @@ import {
   ProductAnalytics,
   type PendingAnalyticsEvent
 } from '../apps/web/src/analytics/service.js';
-import { observeBackgroundSetup } from '../apps/web/src/team/catalog-updater/backgroundSetupAnalytics.js';
+import {
+  observeBackgroundSetup,
+  observeBackgroundRetry
+} from '../apps/web/src/team/catalog-updater/backgroundSetupAnalytics.js';
 import { createAnalyticsDb, type AnalyticsTestDb } from './support/analytics-pglite.js';
 import { getInspect } from '../scripts/analytics/queries.js';
 import { sanitizeEventProperties } from '../scripts/analytics/sanitize.js';
@@ -28,7 +31,8 @@ async function deliver(
     stage: 'ownership' | 'enroll' | 'delegate' | 'confirm' | 'ready';
     outcome: 'started' | 'succeeded' | 'failed' | 'canceled';
     errorCode?: string;
-  }>
+  }>,
+  retry?: () => void
 ) {
   const delivered: PendingAnalyticsEvent[] = [];
   const service = new ProductAnalytics(async events => {
@@ -59,6 +63,7 @@ async function deliver(
     .mockImplementation((event, properties) => service.track(event, properties));
   try {
     for (const stage of stages) observeBackgroundSetup({ flowId, ...stage });
+    retry?.();
     await service.flush();
   } finally {
     spy.mockRestore();
@@ -120,4 +125,33 @@ it('replaces arbitrary provider/error text with UNKNOWN before delivery', async 
   expect(events).toHaveLength(1);
   expect(events[0].properties.error_code).toBe('UNKNOWN');
   expect(JSON.stringify(sanitizeEventProperties(events[0].properties))).not.toContain('secret');
+});
+
+it('reconstructs background retry acceptance and missing/failed readback without inferring media delivery', async () => {
+  const accepted = batchUuid(914);
+  const failed = batchUuid(915);
+  const interrupted = batchUuid(916);
+  await deliver(accepted, [], () => {
+    observeBackgroundRetry(accepted, 'started');
+    observeBackgroundRetry(accepted, 'succeeded');
+    observeBackgroundRetry(failed, 'started');
+    observeBackgroundRetry(failed, 'failed', 'RATE_LIMITED');
+    observeBackgroundRetry(interrupted, 'started');
+  });
+  expect(await getInspect(accepted, asOf)).toMatchObject({
+    capability: 'team.background_retry',
+    last_proven_stage: 'retry_status_read',
+    terminal: { outcome: 'success' }
+  });
+  expect(await getInspect(failed, asOf)).toMatchObject({
+    capability: 'team.background_retry',
+    last_proven_stage: 'retry_requested',
+    terminal: { outcome: 'failure' }
+  });
+  expect(await getInspect(interrupted, asOf)).toMatchObject({
+    capability: 'team.background_retry',
+    last_proven_stage: 'retry_requested',
+    terminal: null,
+    stages: { missing: ['retry_status_read'] }
+  });
 });
