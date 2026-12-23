@@ -358,6 +358,17 @@ export default defineConfig(({ mode }) => ({
               includeDependenciesRecursively: false,
               priority: 1
             },
+            /*
+             * What nearly every part of a space reads first, and a visitor never does: whose cache
+             * this is, what the person may do, and a launch's defaults. They import only libraries
+             * and the leaves above, so nothing they import can come back to them.
+             */
+            {
+              name: 'space-leaves',
+              test: /(?:[\\/]src[\\/](?:credits[\\/]access|team[\\/]private-cache-scope)|shared[\\/]dist[\\/]team[\\/](?:launches[\\/]defaults|recovery))\.(?:ts|js)$/u,
+              includeDependenciesRecursively: false,
+              priority: 1
+            },
             /* The 2FA strip of the home page and the old page draw the same code, one chunk. */
             {
               name: 'two-factor-code',
