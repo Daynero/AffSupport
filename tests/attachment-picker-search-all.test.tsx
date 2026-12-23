@@ -106,6 +106,14 @@ it('dissolves the open folder and its path into the answer, from where they stoo
     configurable: true,
     value: vi.fn(() => ({ finished: new Promise(() => undefined), cancel: vi.fn() }))
   });
+  // Copies are taken away by a clock of their own: seen as they come, not looked for after.
+  const left: HTMLElement[] = [];
+  const watch = new MutationObserver(records => {
+    for (const { addedNodes } of records)
+      for (const node of addedNodes)
+        if (node instanceof HTMLElement && node.dataset.autoGhost !== undefined) left.push(node);
+  });
+  watch.observe(document.body, { childList: true, subtree: true });
   try {
     const client = renderPicker([video(1)]);
     client.listMaterials.mockResolvedValue([video(77)] as never);
@@ -115,16 +123,17 @@ it('dissolves the open folder and its path into the answer, from where they stoo
     results.scrollTop = 40;
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'tr' } });
     await screen.findByRole('button', { name: /TR_1\.mp4/u }, { timeout: 3000 });
-    const copy = document.querySelector<HTMLElement>('.modal-search-results[data-auto-ghost]')!;
+    const copy = left.find(node => node.matches('.modal-search-results'))!;
     expect(copy.textContent).toContain('TR_77.mp4');
     expect(copy.scrollTop).toBe(40);
     expect(copy.hasAttribute('inert')).toBe(true);
-    expect(document.querySelector('.team-task-picker-path.is-leaving')).not.toBeNull();
+    expect(left.some(node => node.matches('.team-task-picker-path.is-leaving'))).toBe(true);
     // The list itself is the same node, already with the answer and at its top.
     expect(document.querySelector('.modal-search-results:not([data-auto-ghost])')).toBe(results);
     expect(results.textContent).toContain('TR_1.mp4');
     expect(results.scrollTop).toBe(0);
   } finally {
+    watch.disconnect();
     Reflect.deleteProperty(Element.prototype, 'animate');
   }
 });
