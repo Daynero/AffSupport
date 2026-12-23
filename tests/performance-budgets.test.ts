@@ -362,7 +362,15 @@ const FEATURE_UI_STABILITY_SHARED_ALLOWANCE = 3_000;
 // screen, so what keeps them alive does too. Allowed by the orchestrator on 2026-12-23: the
 // measured number and 303 B for a build's own spread. The line's own 274 B over the 053 base at
 // 473dbccc6 are not covered here. To be cut at the next re-baseline.
-const FEATURE_LINK_DROPS_SHARED_ALLOWANCE = 5_000;
+//
+// The second part, the same day. MEASURED in CI, two builds side by side, gzip: line 7261a0450
+// against the merge 4a8a0fff0, shared/existing 1 760 150 -> 1 762 740 = +2 590 B, of it
+// space-small +1 789 and space-reads +305: a file Soty dropped is made once more and exactly once,
+// the queue says what it waits for and waits an update of Soty out, a task or a launch whose answer
+// was lost is not made twice, and files the computer would not give are named. The texts were cut
+// first. Both parts: 4 697 + 2 590 = 7 287 B. Allowed by the orchestrator on 2026-12-23: that and
+// 384 B for a build's own spread.
+const FEATURE_LINK_DROPS_SHARED_ALLOWANCE = 7_671;
 // 097, the landing editor, which only a build with VITE_LANDING_EDITOR=on carries. A build without
 // it has no chunk of the editor (about 33 KB, lazy), but every page still downloads its tool entry
 // and its words in the dictionaries. Measured in CI, two builds side by side, gzip: line
