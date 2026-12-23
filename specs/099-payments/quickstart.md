@@ -1,0 +1,40 @@
+# 099 — увімкнення й перевірка
+
+Усе вимкнено після міграцій. На проді не вмикати без слова власника.
+
+## Бета, підставні провайдери
+
+1. Міграції `20270211100000`, `20270211200000`, `20270211300000`. Без `db reset`.
+2. Edge-функції `billing` і `billing-webhook`; секрет `BILLING_SANDBOX_SECRET` (від 32 знаків),
+   `SOTY_ENVIRONMENT=beta`.
+3. Увімкнути:
+
+   ```sql
+   update private.billing_providers set enabled = true where sandbox;
+   update private.billing_settings set enabled = true;
+   ```
+
+4. Рахунок: `POST /functions/v1/billing` від імені людини —
+   `{requestId, expectedCents, teamId, kind, plan, period, method}`; `method` — `card` або `crypto`.
+5. Подія: `POST /functions/v1/billing-webhook/sandbox` (для крипти — `/sandbox_crypto`) з підписом
+   `signWebhook` із `supabase/functions/_shared/billing-provider.ts`; формат тіла — `readSandboxBody` там само.
+6. Дивитись: `npm run -s analytics:beta -- billing --period 24h --json`, далі
+   `billing <invoice-id> --json`.
+
+Перевірити руками: та сама подія двічі; дві різні події одночасно (на локальному стенді одне
+з'єднання, гонку він не показує); повернення; оплату другого простору; скасований рахунок, гроші
+за який усе ж прийшли.
+
+## Вимкнути
+
+`update private.billing_settings set enabled = false;` — нових рахунків нема, гроші за наявні
+обробляються. Підставний провайдер зупиняється разом зі своїм рядком.
+
+## Справжній провайдер
+
+1. Адаптер у `billing-provider.ts`: `openCheckout` і `readEvent` (підпис над сирим тілом, сума в
+   центах, слово події з шести).
+2. Рядок у `private.billing_providers`: `kind`, `min_cents` — справжній мінімум провайдера.
+3. Спершу вимкнути підставний рядок того ж `kind`: увімкнений може бути лише один.
+4. Крипта: доступ видавати за сумою, а не за статусом; звіряти рахунки, чий час вийшов, — деякі
+   шлюзи після цього мовчать.
