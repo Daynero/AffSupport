@@ -91,7 +91,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: var(--space-3) calc(var(--space-6) * 2);
+  gap: var(--space-3) var(--space-6);
   margin-right: 0;
   margin-bottom: 0;
   margin-left: 0;
@@ -155,6 +155,21 @@
 }
 .settings-panel .embedding-tail-row > .embedding-duration-group {
   flex: 2 1 22rem;
+}
+/* A folded message over a gallery takes no line of its own, and an open one brings its gap:
+   the two galleries keep one top. */
+.settings-panel .settings-body > .ui-collapse.is-open > .ui-collapse-body,
+.settings-panel .embedding-tail-row .ui-collapse.is-open > .ui-collapse-body {
+  margin-top: 0;
+}
+.settings-panel .embedding-tail-row .image-column-body {
+  gap: 0;
+}
+.settings-panel .embedding-tail-row .image-column-body > :is(.ui-collapse.is-open, .ui-alert) {
+  margin-bottom: var(--space-2);
+}
+.settings-panel .embedding-tail-row .image-column-body > .embedding-hint {
+  margin-top: var(--space-2);
 }
 /* One thumbnail height for both galleries, and one line they both start from: whatever a group
    can be set to stands in its heading. */
@@ -251,6 +266,10 @@
 @media (max-width: 480px) {
   .settings-panel .fit-mode-pictos button.is-labeled:has(> span) > svg {
     display: none;
+  }
+  /* The name's ending goes under the places, which then keep one line. */
+  .settings-panel .output-control-row {
+    flex-wrap: wrap;
   }
 }
 
