@@ -74,6 +74,8 @@ export function catalogFeedDisposition(name: string): string {
     .replace(LONE_SURROGATE, '')
     // eslint-disable-next-line no-control-regex -- A header carries no control characters.
     .replace(/[\u0000-\u001f\u007f/\\]+/gu, ' ')
+    // One space at a time: the request's signature folds a run of them, the header would not.
+    .replace(/\s+/gu, ' ')
     .trim()
     .replace(/\.csv$/iu, '');
   const file = `${Array.from(clean).slice(0, 150).join('') || 'catalog'}.csv`;

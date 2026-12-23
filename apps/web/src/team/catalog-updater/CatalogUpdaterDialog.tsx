@@ -497,12 +497,16 @@ function CatalogUpdaterDialogScope({
     [rows, rowsById, query, statusFilter, sortBy, heldRevision, createdRange, now]
   );
   const previousView = useRef({ statusFilter, sortBy, createdRange });
+  /** An address took the chips off to show its catalog: nobody chose a filter. */
+  const viewResetByAddress = useRef(false);
   useEffect(() => {
     const before = previousView.current;
     previousView.current = { statusFilter, sortBy, createdRange };
-    if (registry.rows === null) return;
+    const byAddress = viewResetByAddress.current;
+    viewResetByAddress.current = false;
+    if (registry.rows === null || byAddress) return;
     const changed =
-      before.createdRange !== createdRange
+      before.createdRange.from !== createdRange.from || before.createdRange.to !== createdRange.to
         ? { field: 'createdAt' as const }
         : before.statusFilter !== statusFilter
           ? { detail: `status_${statusFilter}` }
@@ -805,6 +809,7 @@ function CatalogUpdaterDialogScope({
       return;
     }
     setAddressId(null);
+    viewResetByAddress.current = true;
     resetView();
     // The address names a catalog: its card opens over the manager (091).
     noteCatalogUi('card', { source: 'address' });

@@ -191,6 +191,42 @@ it('counts the window: opened, sent, refused, and closed with nothing sent (091)
   track.mockRestore();
 });
 
+it('counts a batch sent again under its key once, and a clean form as a new opening (091)', async () => {
+  const track = vi.spyOn(analytics, 'track');
+  const steps = () =>
+    track.mock.calls.flatMap(([event, properties]) =>
+      (properties as { flow_step?: string } | undefined)?.flow_step === 'catalog_manager_create'
+        ? [`${event}:${(properties as { action_identifier?: string }).action_identifier}`]
+        : []
+    );
+  api.submit.mockRejectedValueOnce(new TypeError('network'));
+  api.submit.mockImplementation(async (_team: string, _actor: string, key: string) => ({
+    id: key,
+    attemptKey: key,
+    canceled: false,
+    rows: [{ ordinal: 1, catalogId: null, state: 'failed', name: null, url: null, errorCode: null }]
+  }));
+  api.read.mockResolvedValue(null);
+  const view = renderCatalogs();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tracking link 1' }), {
+    target: { value: 'https://example.invalid/offer' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Repeat' }));
+  const sent = [
+    'operation_started:opened',
+    'operation_stage_completed:save_requested',
+    'operation_stage_completed:save_confirmed',
+    'operation_completed:result_visible'
+  ];
+  await waitFor(() => expect(steps()).toEqual(sent));
+  fireEvent.click(await screen.findByRole('button', { name: 'New batch' }));
+  view.unmount();
+  expect(steps()).toEqual([...sent, 'operation_started:opened', 'operation_cancelled:opened']);
+  track.mockRestore();
+});
+
 it('names each row the way the server will, and counts what it will make', async () => {
   names.nameTemplates.mockResolvedValue({
     version: '1',
