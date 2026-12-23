@@ -7,11 +7,14 @@ files="$(grep -lE "'r2'|space_object" supabase/tests/database/*.sql)"
 round() {
   for file in $files; do
     from=$(date +%s%3N)
-    psql "$url" -qXAt -f "$file" > /dev/null 2>&1
+    psql "$url" -qXAt -f "$file" > "$out/one.log" 2>&1
+    grep -q '^ERROR\|: ERROR' "$out/one.log" && echo "  error in $(basename "$file") ($1): $(grep -m1 ERROR "$out/one.log" | cut -c1-160)" >&2
     echo "$(basename "$file") $(($(date +%s%3N) - from))"
   done | sort > "$out/time-$1"
   echo "$1: $(awk '{s+=$2} END {print s}' "$out/time-$1") ms"
 }
+psql "$url" -qc 'create extension if not exists pgtap with schema extensions'
+round closed
 round closed
 psql "$url" -q <<'SQL' || exit 1
 create function private.space_folder_test_open() returns trigger
