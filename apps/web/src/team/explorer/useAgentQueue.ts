@@ -154,9 +154,7 @@ export function useAgentQueue({
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
+    return () => void (mounted.current = false);
   }, []);
   /** Which tools this run carried, so its closing toast names what was done. */
   const runTools = useRef(new Set<AgentQueueItem['tool']>());
