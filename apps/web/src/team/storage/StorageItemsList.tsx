@@ -23,6 +23,7 @@ import { teamErrorMessageFor } from '../errors';
 import { DeleteItemsDialog } from '../DeleteItemsDialog';
 import { trackMaterialAction } from '../materials/materialActionAnalytics';
 import { emptyTrashFully, keptInTrash, keptMessage, type DeletionTold } from '../deletionEffect';
+import { useErasedAlong } from '../useErasedAlong';
 import { STORAGE_CATEGORY_LABEL, useStorageWords } from './useSpaceStorage';
 
 /** What the list reads and changes; the tests hand in a fake. */
@@ -98,6 +99,11 @@ export function StorageItemsList({
   const [loadingMore, setLoadingMore] = useState(false);
   const [asked, setAsked] = useState(0);
   const [confirming, setConfirming] = useState<SpaceStorageItem | 'trash' | null>(null);
+  const erasing =
+    confirming && confirming !== 'trash' && confirming.trashed && confirming.id
+      ? [confirming.id]
+      : [];
+  const erasedAlong = useErasedAlong(teamId, erasing);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const latest = useRef(0);
@@ -417,6 +423,7 @@ export function StorageItemsList({
           onCancel={() => setConfirming(null)}
           onConfirm={() => void remove(confirming)}
           title={t('spaceStorageDeleteForeverTitle', { name: confirming.name ?? '' })}
+          {...erasedAlong}
           body={t('spaceStorageDeleteForeverBody', { size: words.bytes(confirming.freedBytes) })}
           confirmLabel={t('spaceStorageDeleteForever')}
           cancelLabel={t('cancel')}

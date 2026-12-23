@@ -22,7 +22,8 @@ import { LabeledSkeleton } from '../../components/LabeledSkeleton';
 import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../errors';
-import { emptyTrashFully, leavingSentence, useDeletionEffect } from '../deletionEffect';
+import { emptyTrashFully } from '../deletionEffect';
+import { useErasedAlong } from '../useErasedAlong';
 import {
   beginWorkspaceOperation,
   type WorkspaceOperationFlow
@@ -40,7 +41,6 @@ import {
   Badge,
   Button,
   Checkbox,
-  Collapse,
   ConfirmDialog,
   ContextMenu,
   EmptyState,
@@ -151,13 +151,7 @@ function TrashViewScope({
   const [purging, setPurging] = useState<TeamTrashedMaterial[] | null>(null);
   // Erasing a video also erases its catalogs lying in the trash: the question names them.
   const purgingIds = purging?.map(item => item.id) ?? [];
-  const purgeRead = useDeletionEffect(teamId, purgingIds);
-  const purgeAlong = leavingSentence(
-    t,
-    purgeRead.effect && { ...purgeRead.effect, leaving: [] },
-    purgingIds,
-    true
-  );
+  const erasedAlong = useErasedAlong(teamId, purgingIds);
   /** Chosen rows (090, FR-040), the anchor a Shift press counts from, and the open row menu. */
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set());
   const anchor = useRef<string | null>(null);
@@ -593,12 +587,7 @@ function TrashViewScope({
               : t('teamTrashDeleteForeverManyTitle', { count: purging.length })
           }
           body={t('teamTrashDeleteForeverBody')}
-          waiting={purgeRead.pending}
-          note={
-            <Collapse open={Boolean(purgeAlong)}>
-              <p className="prose">{purgeAlong}</p>
-            </Collapse>
-          }
+          {...erasedAlong}
           confirmLabel={t('spaceStorageDeleteForever')}
           cancelLabel={t('cancel')}
         />
