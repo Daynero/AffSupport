@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ensureAgentEntitlement } from '../apps/web/src/api/entitlement';
 import {
   ensureBackgroundRecovery,
   RECOVERY_CHANGED,
@@ -107,6 +108,7 @@ it('drops a refused credential from the app only after the server withdrew it', 
 });
 
 it('says nothing to the open pages about a space set up or repaired behind them', async () => {
+  vi.mocked(ensureAgentEntitlement).mockClear();
   calls.request.mockReset();
   calls.request
     .mockResolvedValueOnce({ ...status, enabled: false, automaticSetup: 'eligible' })
@@ -129,6 +131,8 @@ it('says nothing to the open pages about a space set up or repaired behind them'
         quiet: true
       })
     ).resolves.toEqual(status);
+    // Another person may be at work in that Soty from another browser.
+    expect(ensureAgentEntitlement).not.toHaveBeenCalled();
     await resetRefusedBackgroundCredential('synthetic-team', true);
     expect(changed).not.toHaveBeenCalled();
     expect(localStorage.getItem(RECOVERY_CHANGED)).toBeNull();

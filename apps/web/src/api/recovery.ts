@@ -102,7 +102,9 @@ interface RecoveryScope {
   signal?: AbortSignal;
   /**
    * A space nobody is looking at is set up without the change pulse: the pulse makes every open
-   * page read its own space again, and would cut that space's own setup short.
+   * page read its own space again, and would cut that space's own setup short. Nor does it sign
+   * this person in to Soty: another one may be working there from another browser, and signing in
+   * over them ends their work. Soty itself refuses a person it does not hold.
    */
   quiet?: boolean;
   onSetupStage?: (event: RecoverySetupObservation) => void;
@@ -162,8 +164,10 @@ async function setUpRecovery(
   try {
     if (!publicConfig.ok) throw new Error('INVALID_RESPONSE');
     await current();
-    await bounded(signal => ensureAgentEntitlement(signal));
-    await current();
+    if (!scope.quiet) {
+      await bounded(signal => ensureAgentEntitlement(signal));
+      await current();
+    }
     let ownership = await bounded(signal => backgroundRecoveryStatus(teamId, signal));
     await current();
     if (!ownership.automaticSetup) throw new Error('AGENT_UPDATE_REQUIRED');

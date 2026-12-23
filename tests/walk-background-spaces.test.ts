@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   REACH_FEW_SPACES,
   REACH_FIRST_PAUSE_MS,
+  REACH_SPARE_PLACES,
   reachBackgroundSpaces,
   type ReachPauses,
   type ReachScope
@@ -13,11 +14,15 @@ const calls = vi.hoisted(() => ({
   ensure: vi.fn(),
   heal: vi.fn(),
   healWait: vi.fn(() => 0),
-  entitle: vi.fn(async () => {})
+  entitle: vi.fn(async () => {}),
+  signedIn: true
 }));
 vi.mock('../apps/web/src/api/recovery', () => ({
   backgroundRecoveryStatus: (team: string) => calls.status(team),
   ensureBackgroundRecovery: (...args: unknown[]) => calls.ensure(...args)
+}));
+vi.mock('../apps/web/src/api/client', () => ({
+  request: async () => ({ entitlement: { enforced: true, entitled: calls.signedIn } })
 }));
 vi.mock('../apps/web/src/api/entitlement', () => ({ ensureAgentEntitlement: calls.entitle }));
 vi.mock('../apps/web/src/team/catalog-updater/backgroundSelfHeal', () => ({
@@ -69,6 +74,7 @@ beforeEach(() => {
   });
   calls.ensure.mockResolvedValue(ready);
   calls.healWait.mockReturnValue(0);
+  calls.signedIn = true;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -92,7 +98,6 @@ it('goes one space at a time', async () => {
   calls.ensure.mockImplementationOnce(() => new Promise<void>(resolve => (finish = resolve)));
   const walking = walk(['a', 'b']);
   await vi.waitFor(() => expect(setUp()).toEqual(['a']));
-  expect(calls.status).not.toHaveBeenCalledWith('b');
   finish();
   await walking;
   expect(setUp()).toEqual(['a', 'b']);
@@ -128,19 +133,47 @@ it('leaves a refused space alone for a while and goes on with the others', async
 });
 
 it('passes one space that does not answer, and ends the walk when nothing does', async () => {
-  answers = { a: new Error('TIMEOUT'), b: never, c: new Error('TIMEOUT'), d: new Error('TIMEOUT') };
+  answers = {
+    a: new Error('TIMEOUT'),
+    b: never,
+    c: new Error('TIMEOUT'),
+    d: new Error('TIMEOUT'),
+    e: never
+  };
   await walk(['a', 'b', 'c', 'd', 'e']);
   expect(setUp()).toEqual(['b']);
-  expect(calls.status).not.toHaveBeenCalledWith('e');
 });
 
-it('keeps the free places of an older Soty for the spaces the person opens', async () => {
-  const spaces = Array.from({ length: REACH_FEW_SPACES + 1 }, (_, n) => `space-${n}`);
-  answers = { 'space-0': expired, 'space-1': never };
+it('leaves an older Soty two places for the spaces the person opens next', async () => {
+  const spaces = Array.from({ length: REACH_FEW_SPACES }, (_, n) => `space-${n}`);
+  answers = Object.fromEntries(spaces.map(id => [id, never]));
+  answers['space-5'] = expired;
+  calls.ensure.mockImplementation(async (team: string) => {
+    answers[team] = ready;
+    return ready;
+  });
+  await walk(spaces, { manySpaces: false });
+  // What already has a place is renewed whatever happens.
+  expect(setUp()).toEqual(['space-0', 'space-1', 'space-2', 'space-5']);
+  await walk([...spaces, 'seventh'], { manySpaces: false });
+  expect(setUp()).toHaveLength(REACH_FEW_SPACES - REACH_SPARE_PLACES);
+});
+
+it('sets up what it can after a new sign-in, however many spaces there are', async () => {
+  const spaces = Array.from({ length: 9 }, (_, n) => `space-${n}`);
+  answers = Object.fromEntries(spaces.map(id => [id, never]));
+  await walk(spaces, { manySpaces: false });
+  expect(setUp()).toEqual(['space-0', 'space-1', 'space-2', 'space-3']);
+});
+
+it('gives a repaired space its own place back in a crowded Soty', async () => {
+  const spaces = Array.from({ length: REACH_FEW_SPACES }, (_, n) => `space-${n}`);
+  answers = { 'space-0': refused };
+  calls.heal.mockImplementationOnce(async (team: string) => {
+    answers[team] = never;
+  });
   await walk(spaces, { manySpaces: false });
   expect(setUp()).toEqual(['space-0']);
-  await walk(spaces.slice(0, REACH_FEW_SPACES), { manySpaces: false });
-  expect(setUp()).toEqual(['space-0', 'space-0', 'space-1']);
 });
 
 it('repairs the refused credential of an older Soty and sets the space up in the same walk', async () => {
@@ -150,11 +183,14 @@ it('repairs the refused credential of an older Soty and sets the space up in the
   });
   await walk(['a']);
   expect(calls.heal).toHaveBeenCalledWith('a', true);
+  // Somebody is signed in there, perhaps another person at work: never signed in over.
+  expect(calls.entitle).not.toHaveBeenCalled();
   expect(setUp()).toEqual(['a']);
 });
 
 it('withdraws nothing when Soty only did not know yet who is signed in', async () => {
   answers = { a: refused };
+  calls.signedIn = false;
   calls.entitle.mockImplementationOnce(async () => {
     answers.a = ready;
   });

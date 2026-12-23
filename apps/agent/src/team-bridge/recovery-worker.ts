@@ -1660,6 +1660,8 @@ export class TeamRecoveryWorker {
     } catch (error) {
       if (!(error instanceof RecoveryRequestError) || error.message !== 'AUTH_REQUIRED')
         throw error;
+      // Asleep, the reply of this rotation would be lost as well: asked at the next probe.
+      if (await this.#inDarkWake(r)) return { allowed: false };
       if (!(await this.#checkIdentity(r))) return { allowed: false };
       await this.#rotate(r, secrets, true);
       this.#rejectedCredentials.delete(r.delegationId);

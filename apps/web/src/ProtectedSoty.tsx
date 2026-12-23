@@ -74,6 +74,8 @@ const BackgroundReach = lazy(() =>
   import('./team/catalog-updater/BackgroundReach').catch(() => ({ default: () => null }))
 );
 
+const listSpaces = (signal: AbortSignal) => teamApi.listTeams({ signal });
+
 function HolidayDecorations() {
   const active = useActiveHoliday();
   return active ? (
@@ -94,7 +96,7 @@ export default function ProtectedSoty({ path, route = path }: { path: string; ro
             <AgentLockProvider>
               <TeamProvider client={teamApi}>
                 <Suspense fallback={null}>
-                  <BackgroundReach />
+                  <BackgroundReach listSpaces={listSpaces} />
                 </Suspense>
                 <ApplicationShell path={path} route={route} />
               </TeamProvider>

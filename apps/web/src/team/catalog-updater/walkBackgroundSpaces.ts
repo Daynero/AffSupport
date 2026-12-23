@@ -1,3 +1,5 @@
+import type { HealthResponse } from '@video-compressor/shared';
+import { request } from '../../api/client.js';
 import { ensureAgentEntitlement } from '../../api/entitlement.js';
 import {
   backgroundRecoveryStatus,
@@ -18,6 +20,8 @@ import { healRefusedBackground, selfHealWait } from './backgroundSelfHeal.js';
 /** How many spaces a Soty keeps, by whether it says it keeps many (0905983d7). */
 export const REACH_MANY_SPACES = 50;
 export const REACH_FEW_SPACES = 6;
+/** Places a walk never takes: they are for the spaces the person opens next. */
+export const REACH_SPARE_PLACES = 2;
 /** A space whose setup was refused is left alone this long, then twice as long, up to the most. */
 export const REACH_FIRST_PAUSE_MS = 60_000;
 export const REACH_MAX_PAUSE_MS = 15 * 60_000;
@@ -58,41 +62,58 @@ export type ReachPauses = Map<string, { count: number; until: number }>;
 
 /** One walk over the spaces. Never throws. */
 export async function reachBackgroundSpaces(scope: ReachScope, pauses: ReachPauses): Promise<void> {
-  // A Soty with fewer places than spaces keeps the ones it has; the free ones are for the
-  // spaces the person really opens.
-  const crowded = scope.spaceIds.length > (scope.manySpaces ? REACH_MANY_SPACES : REACH_FEW_SPACES);
   const live = () => scope.isCurrent() && !scope.signal.aborted;
+  const step = <T>(run: (signal: AbortSignal) => Promise<T>) =>
+    withReadDeadline(run, scope.signal, STEP_TIMEOUT_MS);
+  const status = (teamId: string) => step(signal => backgroundRecoveryStatus(teamId, signal));
+  // Counted once, when a space without a place first asks for one. A Soty that is full refuses
+  // the next space, and that one may be the space in front of the person.
+  const places: { free: number | null } = { free: null };
+  const placeLeft = async () => {
+    if (places.free === null) {
+      let taken = 0;
+      for (const teamId of scope.spaceIds) {
+        if (!live()) return false;
+        // One that does not answer may hold a place, and never keeps the others from theirs.
+        const known = await status(teamId).catch(() => null);
+        if (!known || known.enabled) taken += 1;
+      }
+      places.free =
+        (scope.manySpaces ? REACH_MANY_SPACES : REACH_FEW_SPACES) - REACH_SPARE_PLACES - taken;
+    }
+    return places.free > 0;
+  };
   let unanswered = 0;
   for (const teamId of scope.spaceIds) {
     if (!live()) return;
     if (teamId === scope.openSpaceId() || (pauses.get(teamId)?.until ?? 0) > Date.now()) continue;
-    const read = () =>
-      withReadDeadline(
-        signal => backgroundRecoveryStatus(teamId, signal),
-        scope.signal,
-        STEP_TIMEOUT_MS
-      );
     try {
-      let value = await read();
+      let value = await status(teamId);
       if (!live()) return;
+      // A repair gives the place up on the way to a new permission: it is still this space's.
+      const held = value.enabled;
       if (refused(value) && selfHealWait(teamId) === 0) {
-        // A Soty nobody is signed in to says the same of a permission that works.
-        await withReadDeadline(
-          signal => ensureAgentEntitlement(signal),
-          scope.signal,
-          STEP_TIMEOUT_MS
+        // A Soty nobody is signed in to says the same of a permission that works. Only then is
+        // this person signed in: see `quiet` in api/recovery.ts.
+        const health = await step(signal =>
+          request<Partial<HealthResponse>>('/api/health', 'GET', signal)
         );
-        value = await read();
         if (!live()) return;
+        if (health.entitlement?.enforced && !health.entitlement.entitled) {
+          await step(signal => ensureAgentEntitlement(signal));
+          value = await status(teamId);
+          if (!live()) return;
+        }
         if (refused(value)) {
           await healRefusedBackground(teamId, true);
           if (!live()) return;
-          value = await read();
+          value = await status(teamId);
         }
       }
       const wanted = ['eligible', 'pending'].includes(value.automaticSetup ?? '');
+      const place = wanted && (held || (await placeLeft()));
       if (!live()) return;
-      if (wanted && (value.enabled || !crowded) && teamId !== scope.openSpaceId())
+      if (place && teamId !== scope.openSpaceId()) {
         await ensureBackgroundRecovery(teamId, {
           actorId: scope.actorId,
           isCurrent: scope.isCurrent,
@@ -100,6 +121,8 @@ export async function reachBackgroundSpaces(scope: ReachScope, pauses: ReachPaus
           quiet: true,
           ...(scope.onSetupStage ? { onSetupStage: scope.onSetupStage } : {})
         });
+        if (!held && places.free !== null) places.free -= 1;
+      }
       pauses.delete(teamId);
       unanswered = 0;
     } catch (error) {
