@@ -1287,12 +1287,16 @@ function LaunchSpaceContent({
         busy={busy}
         className="flex min-w-0 flex-col gap-4"
         placeholder={
-          <Skeleton
-            shape="tile"
-            count={8}
-            label={t('launchesBusy')}
-            className="team-task-grid launch-grid"
-          />
+          // The line over the cards is there from the start, so the cards land where these stand.
+          <div className="flex min-w-0 flex-col gap-4">
+            <div className="text-label text-ink-muted">{t('launchesBulkNewest')}</div>
+            <Skeleton
+              shape="tile"
+              count={8}
+              label={t('launchesBusy')}
+              className="team-task-grid launch-grid"
+            />
+          </div>
         }
       >
         <div className="flex flex-wrap items-center justify-between gap-2 text-label text-ink-muted">

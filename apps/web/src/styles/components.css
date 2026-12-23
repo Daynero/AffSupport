@@ -225,6 +225,15 @@
   grid-auto-rows: minmax(var(--launch-card-min-height), auto);
   align-items: stretch;
 }
+/* The window's own body is this tall (catalog-reinsert.css, which comes with the window): while its
+   code is on the way, the frame already has its size and does not grow under the hand. */
+.catalog-reinsert-loading {
+  min-height: 64vh;
+}
+/* A card on its way is a card's height: the row's, not a picture's. */
+.launch-grid > .ui-skeleton--tile {
+  aspect-ratio: auto;
+}
 /* The launch has one opening surface; only selection and actions stand apart. */
 .team-task-card.launch-card {
   display: grid;
@@ -2781,6 +2790,8 @@
 }
 .ui-skeleton {
   display: block;
+  /* Never wider than the place it holds, whatever its shape or its row asks for. */
+  max-width: 100%;
   border-radius: var(--radius-sm);
   /* One soft highlight on a still ground, travelling slowly across: the
      ground holds most of the width, so the bar never flashes as a whole. */
@@ -2805,6 +2816,10 @@
   height: 96px;
 }
 .ui-skeleton--tile {
+  /* The width comes from the column. Left to itself in a grid whose rows have a height of their
+     own, the tile took the row's height and made its width from it: wider than the column, over
+     its neighbour and out of the card (the launches, owner 2026-12-23). */
+  width: 100%;
   aspect-ratio: 16 / 10;
 }
 .ui-skeleton--circle {

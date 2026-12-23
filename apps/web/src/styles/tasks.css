@@ -28,6 +28,11 @@
   grid-auto-rows: auto;
   align-items: stretch;
 }
+/* A card on its way is a short card's height, not a picture's. */
+.team-task-grid:not(.launch-grid) > .ui-skeleton--tile {
+  height: var(--task-card-height);
+  aspect-ratio: auto;
+}
 
 /* "+2": the rest of the accounts, folded. */
 .team-task-card .team-task-agent-chip.is-more {
