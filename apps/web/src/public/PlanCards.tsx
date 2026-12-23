@@ -17,6 +17,7 @@ import {
 } from '../lib/tariff-plans';
 import { ReferralBanner } from '../components/ReferralBanner';
 import { PricingCode } from './PricingCode';
+import { billingPlan } from '@video-compressor/shared';
 import { planFromUsd, useBillingCatalog } from '../lib/billing-open';
 import { useReferralUi } from '../lib/referral-flag';
 
@@ -47,36 +48,41 @@ export function PlanCardsCompact() {
   const usd = (amount: number) => formatUsd(language, amount);
   return (
     <ul className="public-plans">
-      {publicTariffPlans().map(plan => (
-        <li
-          key={plan.code}
-          className={`public-plan-compact${plan.code === 'solo' ? ' is-featured' : ''}`}
-        >
-          <div className="public-plan-head">
-            <h3>{t(plan.nameKey)}</h3>
-            {plan.recommended && (
-              <Badge color="primary" variant="soft">
-                {t('publicPlanRecommended')}
-              </Badge>
-            )}
-          </div>
-          <p className="public-plan-price">
-            {catalog && perSeat(plan) && <small>{t('tariffShowcaseFrom')} </small>}
-            {usd(planFromUsd(catalog, plan.code) ?? plan.priceMonthUsd)}{' '}
-            <small>{t('publicPricePerMonth')}</small>
-          </p>
-          <p>
-            {t(perSeat(plan) ? 'publicPlanStorageEach' : 'publicPlanStorage', {
-              n: plan.storageGbPerSeat
-            })}
-          </p>
-          <p>
-            {t(perSeat(plan) ? 'publicPlanCellsEach' : 'publicPlanCells', {
-              n: plan.cellsPerSeat
-            })}
-          </p>
-        </li>
-      ))}
+      {publicTariffPlans().map(plan => {
+        const sold = catalog && billingPlan(catalog, plan.code);
+        const storageGb = sold?.storageGb ?? plan.storageGbPerSeat;
+        const cells = sold?.cells ?? plan.cellsPerSeat;
+        return (
+          <li
+            key={plan.code}
+            className={`public-plan-compact${plan.code === 'solo' ? ' is-featured' : ''}`}
+          >
+            <div className="public-plan-head">
+              <h3>{t(plan.nameKey)}</h3>
+              {plan.recommended && (
+                <Badge color="primary" variant="soft">
+                  {t('publicPlanRecommended')}
+                </Badge>
+              )}
+            </div>
+            <p className="public-plan-price">
+              {catalog && perSeat(plan) && <small>{t('tariffShowcaseFrom')} </small>}
+              {usd(planFromUsd(catalog, plan.code) ?? plan.priceMonthUsd)}{' '}
+              <small>{t('publicPricePerMonth')}</small>
+            </p>
+            <p>
+              {t(perSeat(plan) ? 'publicPlanStorageEach' : 'publicPlanStorage', {
+                n: storageGb
+              })}
+            </p>
+            <p>
+              {t(perSeat(plan) ? 'publicPlanCellsEach' : 'publicPlanCells', {
+                n: cells
+              })}
+            </p>
+          </li>
+        );
+      })}
     </ul>
   );
 }

@@ -6,10 +6,14 @@ import { useI18n } from '../i18n';
 import { useBillingCatalog } from '../lib/billing-open';
 import { PlanCardsFull, PricingExtras } from './PlanCards';
 import { PRICING_FAQ, PRICING_FAQ_PAID, PublicFaq } from './PublicFaq';
+import { PricingCode } from './PricingCode';
 import { PublicShell } from './PublicShell';
 
 /** What a person pays from, while paying is open (099). */
 const PublicPlans = lazy(() => import('../billing/PublicPlans'));
+
+/** Here a friend's code changes nothing on the cards. */
+const noCards = () => undefined;
 
 /**
  * The open pricing page: the plan grid from `lib/tariff-plans.ts`, nothing from the team space.
@@ -30,7 +34,10 @@ export default function PricingPage() {
           <Suspense fallback={<RouteSkeleton variant="tiles" />}>
             <PublicPlans catalog={catalog} signedIn={Boolean(session)} />
           </Suspense>
-          <ReferralBanner />
+          <div className="public-code-stack">
+            <PricingCode onFriendCode={noCards} />
+            <ReferralBanner />
+          </div>
         </>
       ) : (
         <>
