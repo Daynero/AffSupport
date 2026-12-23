@@ -9,10 +9,11 @@ import {
   RefreshCw,
   RotateCw
 } from 'lucide-react';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { Button, type UiColor, type UiVariant } from '../../components/ui/index';
-import type { UpdateButtonState } from '../../updates/update-button';
-import { buttonHint, buttonLabel } from './words';
+import { ICON_SIZE, ICON_STROKE } from '../components/icons';
+import { Button, type UiColor, type UiVariant } from '../components/ui/index';
+import { useI18n, type Translate } from '../i18n';
+import type { UpdateButtonState } from './update-button';
+import './update-button.lazy.css';
 
 type Look = { icon: typeof Check; color: UiColor; variant: UiVariant };
 
@@ -40,8 +41,52 @@ function look(state: UpdateButtonState): Look {
   }
 }
 
+function buttonLabel(state: UpdateButtonState, t: Translate): string {
+  const version = ('version' in state && state.version) || '';
+  switch (state.kind) {
+    case 'latest':
+      return t('updateButtonLatest');
+    case 'unverified':
+      return t('updateButtonVersion', { version });
+    case 'available':
+      if (state.back) return t('updateButtonBack', { version }).trim();
+      return t(state.how === 'native' ? 'updateButtonUpdate' : 'updateButtonDownload');
+    case 'downloading':
+      return state.fraction === null
+        ? t('updateButtonDownloading')
+        : t('updateButtonProgress', { percent: Math.round(state.fraction * 100) });
+    case 'installing':
+      return t(state.waiting ? 'updateButtonWaiting' : 'updateButtonInstalling');
+    case 'ready':
+      return t(state.how === 'native' ? 'updateButtonRestart' : 'updateButtonInstall');
+    case 'failed':
+      return t('updateButtonFailed');
+    case 'offline':
+      return t('updateButtonOffline');
+  }
+}
+
+/** The whole fact for a phone, where the button is only its icon, and for a screen reader. */
+function buttonHint(state: UpdateButtonState, t: Translate): string {
+  const version = ('version' in state && state.version) || '';
+  switch (state.kind) {
+    case 'latest':
+      return t('updateHintLatest', { version });
+    case 'unverified':
+      return t('updateHintUnverified', { version });
+    case 'available':
+      return t(state.back ? 'updateHintBack' : 'updateHintAvailable', { version }).trim();
+    case 'ready':
+      return state.how === 'native'
+        ? t('updateHintRestart')
+        : t('updateHintInstall', { version }).trim();
+    default:
+      return buttonLabel(state, t);
+  }
+}
+
 /** The header's update button: one state in, one press out. Knows nothing of the bar around it. */
-export function UpdateButton({
+export function UpdateButtonView({
   state,
   narrow = false,
   onPress,
@@ -52,7 +97,9 @@ export function UpdateButton({
   onPress: () => void;
   ref?: Ref<HTMLButtonElement>;
 }) {
+  const { t } = useI18n();
   const { icon: Icon, color, variant } = look(state);
+  const hint = buttonHint(state, t);
   const measured = state.kind === 'downloading' && state.fraction !== null;
   const spinning = state.kind === 'installing' || (state.kind === 'downloading' && !measured);
   return (
@@ -67,9 +114,9 @@ export function UpdateButton({
         className="update-button"
         data-kind={state.kind}
         data-narrow={narrow || undefined}
-        aria-label={buttonHint(state)}
+        aria-label={hint}
         aria-haspopup={state.kind === 'ready' && state.how === 'native' ? undefined : 'dialog'}
-        title={buttonHint(state)}
+        title={hint}
         leading={
           measured ? (
             <span className="update-button-ring" aria-hidden="true" />
@@ -84,7 +131,7 @@ export function UpdateButton({
         }
         onClick={onPress}
       >
-        {!narrow && <span className="update-button-text">{buttonLabel(state)}</span>}
+        {!narrow && <span className="update-button-text">{buttonLabel(state, t)}</span>}
       </Button>
       {state.kind === 'available' && <i className="update-button-dot" aria-hidden="true" />}
     </span>

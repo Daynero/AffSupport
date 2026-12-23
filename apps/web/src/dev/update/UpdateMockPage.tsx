@@ -10,6 +10,8 @@ import {
   Switch
 } from '../../components/ui/index';
 import type { AppAbility } from '../../updates/app-abilities';
+import { UpdateButtonView } from '../../updates/UpdateButtonView';
+import { UpdateDialog } from '../../updates/UpdateDialog';
 import {
   DEFAULT_UPDATE_POLICY,
   localDay,
@@ -30,9 +32,13 @@ import {
   type Version,
   type World
 } from './model';
-import { UpdateButton } from './UpdateButton';
-import { UpdateDialog } from './UpdateDialog';
 import './update-mock.lazy.css';
+
+/** One line, as the signed channel carries it. */
+const SUMMARY =
+  'Замінюйте вставки у готовому відео, зберігайте відео зі Студії та додавайте відео в кінець ролика.';
+const installerName = (os: Os, version: string) =>
+  os === 'macos' ? `Soty-v${version}-macOS-arm64.dmg` : `Soty-v${version}-Windows-x64.exe`;
 
 type View = 'after' | 'before';
 type Width = 'desktop' | 'phone';
@@ -163,7 +169,6 @@ export default function UpdateMockPage() {
     window.setTimeout(() => setOpen(true), 300);
   };
   const start = () => {
-    if (state?.kind === 'available' && state.how === 'installer') return download();
     close();
     change({ step: 'downloading', fraction: 0 });
   };
@@ -322,7 +327,12 @@ export default function UpdateMockPage() {
                 </span>
               )}
               {view === 'after' && state && (
-                <UpdateButton ref={button} state={state} narrow={narrow} onPress={pressButton} />
+                <UpdateButtonView
+                  ref={button}
+                  state={state}
+                  narrow={narrow}
+                  onPress={pressButton}
+                />
               )}
               <span className="update-mock-person" aria-hidden="true">
                 Р
@@ -396,10 +406,24 @@ export default function UpdateMockPage() {
           os={world.os}
           installed={world.version}
           missing={lacks}
-          asked={state.kind === 'available' || state.kind === 'ready' ? asked : null}
+          asked={
+            asked && (state.kind === 'available' || state.kind === 'ready')
+              ? { id: asked.id, text: asked.uk }
+              : null
+          }
+          summary={SUMMARY}
+          file={installerName(world.os, ('version' in state && state.version) || OFFERED)}
+          download={(label, quiet) => (
+            <Button
+              color={quiet ? 'neutral' : 'primary'}
+              variant={quiet ? 'outline' : 'solid'}
+              onClick={download}
+            >
+              {label}
+            </Button>
+          )}
           act={{
             start,
-            download,
             defer: () => {
               close();
               change({ step: 'prepared' });
