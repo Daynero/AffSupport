@@ -231,3 +231,48 @@
 .ui-side-panel .team-task-date-field {
   margin-left: 0;
 }
+
+/* ============================================================
+   The ground of a space — a quiet honeycomb under the work, and the cards set into it.
+
+   The lit cells and the sparks are for the pages one passes through; behind a day's work the same
+   field keeps only its walls. The two colours are mixed from the brand's own purples; they become
+   roles in `tokens.css` together with the panel, when it is accepted.
+   ============================================================ */
+:root {
+  --space-ground: color-mix(in srgb, var(--purple-900) 25%, var(--purple-950));
+  --space-ground-line: color-mix(in srgb, var(--purple-800) 45%, var(--purple-900));
+}
+.soty-honeycomb {
+  background: var(--space-ground);
+}
+.soty-scene :is(.hc-base, .hc-pool, .soty-cells),
+.soty-honeycomb .soty-trace-layer {
+  transition:
+    opacity var(--motion-progress) var(--ease-standard),
+    visibility var(--motion-progress);
+}
+.soty-scene .hc-grid {
+  transition:
+    stroke var(--motion-progress) var(--ease-standard),
+    stroke-opacity var(--motion-progress) var(--ease-standard);
+}
+body:has(> #root > .app-shell.is-space) .soty-honeycomb {
+  & :is(.hc-base, .hc-pool, .soty-cells),
+  & .soty-trace-layer {
+    opacity: 0;
+    visibility: hidden;
+  }
+  & .hc-grid {
+    stroke: var(--space-ground-line);
+    stroke-opacity: 1;
+  }
+}
+.app-shell.is-space :is(.team-task-card, .team-explorer-tile) {
+  background-color: var(--color-surface-subtle);
+}
+@media (width > 768px) {
+  .app-shell.is-space .ui-side-panel {
+    border-radius: var(--radius-xl);
+  }
+}
