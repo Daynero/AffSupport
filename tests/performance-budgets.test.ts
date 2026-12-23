@@ -412,6 +412,16 @@ const FEATURE_FREE_TOOLS_SHARED_ALLOWANCE = 14_260;
 // chunk stays off the screen before sign-in. The orchestrator allowed 1 700 B on 2026-12-23, the
 // measured total and 384 B for a build's own spread.
 const FEATURE_HEADER_STATUS_SHARED_ALLOWANCE = 1_700;
+// launches-fix, 2026-12-24: edits made by hand are shown and carried over an update of the Launch, a
+// restore says what it will change, creatives outlive the window they were dropped into and are
+// written once the server answers, and the end of a re-stitched video is the one that was chosen.
+// MEASURED in CI, gzip: 8c6cf566b against line 0a8a53e04, the exclusive Launch graph
+// 99 415 -> 103 273 = +3 858 B, shared/existing 1 772 693 -> 1 774 062 = +1 369 B (its words, the
+// API it calls, the toast that stays), total 1 890 360 -> 1 895 587 = +5 227 B. Allowed by the
+// orchestrator on 2026-12-24: what is measured and up to 384 B for a build's own spread, no more
+// than 4 200 B in the Launch graph and 1 700 B outside it. To be cut at the next re-baseline.
+const FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE = 4_200;
+const FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE = 1_700;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -631,6 +641,7 @@ describeRequiring(
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
         FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
+        FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -643,7 +654,8 @@ describeRequiring(
         // 1 815 085 B (Windows) against 1 813 555 B on 692660575, 1 410-1 530 B over.
         FEATURE_091_LAUNCH_ALLOWANCE +
         // And what 096 was allowed in the Launch graph, for the same reason.
-        FEATURE_096_LAUNCH_ALLOWANCE;
+        FEATURE_096_LAUNCH_ALLOWANCE +
+        FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE;
       const manifest: unknown = JSON.parse(readFileSync(MANIFEST, 'utf8'));
       const accounts = exclusiveLazyRouteAssets(manifest, ACCOUNT_ROUTE);
       const launches = exclusiveLazyRouteAssets(manifest, LAUNCH_ROUTE);
@@ -709,7 +721,8 @@ describeRequiring(
             FEATURE_087_LAUNCH_ALLOWANCE +
             FEATURE_089_LAUNCH_ALLOWANCE +
             FEATURE_091_LAUNCH_ALLOWANCE +
-            FEATURE_096_LAUNCH_ALLOWANCE
+            FEATURE_096_LAUNCH_ALLOWANCE +
+            FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE
         );
       const feature053 = JSON.parse(readFileSync(FEATURE_053_COMPARISON, 'utf8')) as {
         base_source: string;
@@ -740,7 +753,8 @@ describeRequiring(
             FEATURE_087_LAUNCH_ALLOWANCE +
             FEATURE_089_LAUNCH_ALLOWANCE +
             FEATURE_091_LAUNCH_ALLOWANCE +
-            FEATURE_096_LAUNCH_ALLOWANCE
+            FEATURE_096_LAUNCH_ALLOWANCE +
+            FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE
         );
       expect
         .soft(
@@ -777,6 +791,7 @@ describeRequiring(
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
             FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
+            FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -842,6 +857,7 @@ describeRequiring(
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
             FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
+            FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -873,6 +889,7 @@ describeRequiring(
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
         FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
+        FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
