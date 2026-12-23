@@ -295,9 +295,10 @@ export async function listProofs() {
           return `${request} gives the name of the channel`;
       const told = await changes(computer);
       if (told.channel !== name) return 'the changes do not give the name';
-      return answers.snapshot.channelHash === told.channelHash
+      return answers.snapshot.channelHash === told.channelHash &&
+        answers.renew.channelHash === told.channelHash
         ? null
-        : 'the list and the changes speak of two channels';
+        : 'the list, the renewal and the changes speak of different channels';
     }
   });
 }

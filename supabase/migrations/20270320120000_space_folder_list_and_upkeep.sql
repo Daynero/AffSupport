@@ -106,7 +106,9 @@ begin
       old_token_until = now() + interval '10 minutes', expires_at = now() + interval '90 days'
      where x.id = m.id returning * into m;
   end if;
-  return jsonb_build_object('kind', 'ok', 'expiresAt', m.expires_at);
+  return jsonb_build_object('kind', 'ok', 'expiresAt', m.expires_at,
+    'channelHash', (select private.space_folder_channel_hash(s.channel)
+      from private.space_folder_streams s where s.team_id = m.team_id));
 end;
 $$;
 
