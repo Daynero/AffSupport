@@ -1912,8 +1912,6 @@ export const en = {
   teamBulkTrashQueued: 'Queued',
   teamBulkTrashRunning: 'In progress',
   teamBulkTrashConfirmed: 'Moved to trash',
-  teamBulkDeleteCatalogsTitle: 'Deleting catalogs',
-  teamBulkDeleteCatalogsConfirmed: 'Deleted forever',
   teamBulkTrashFailed: 'Failed',
   teamBulkTrashUnknown: 'Awaiting confirmation',
   imageSelectionRandom: 'Random enabled image',
@@ -3205,9 +3203,6 @@ export const en = {
   productCatalogActionsFor: 'Actions for {name}',
   productCatalogRemove: 'Remove variation',
   productCatalogRemoved: '{name} moved to the trash',
-  productCatalogRemovedForever: '{name} deleted forever',
-  catalogSpaceDeleteBody:
-    'The catalog “{name}” and its ad videos are deleted for good. The original video stays in the space.',
   catalogReplaceVideoTitle: 'Change video',
   catalogReinsertAction: 'Replace inserts',
   catalogReinsertMake: 'Make · {price}',
@@ -3449,12 +3444,6 @@ export const en = {
   catalogUpdaterDeleteConfirmOne: 'Move {count} selected catalog to the trash?',
   catalogUpdaterDeleteConfirmFew: 'Move {count} selected catalogs to the trash?',
   catalogUpdaterDeleteConfirmMany: 'Move {count} selected catalogs to the trash?',
-  catalogUpdaterDeleteForeverOne:
-    'Delete {count} selected catalog forever? Its ad videos go at once. The original video stays in the space.',
-  catalogUpdaterDeleteForeverFew:
-    'Delete {count} selected catalogs forever? Their ad videos go at once. The original videos stay in the space.',
-  catalogUpdaterDeleteForeverMany:
-    'Delete {count} selected catalogs forever? Their ad videos go at once. The original videos stay in the space.',
   catalogUpdaterTitle: 'Catalogs',
   catalogUpdaterFilters: 'Filters',
   catalogUpdaterProfileUnknown: 'Update settings unavailable',
@@ -6176,9 +6165,6 @@ export const en = {
   deleteItemsManyTitleOne: 'Delete {count} item?',
   deleteItemsManyTitleFew: 'Delete {count} items?',
   deleteItemsManyTitleMany: 'Delete {count} items?',
-  spaceStorageDeleteTitle: 'Move “{name}” to the trash?',
-  spaceStorageDeleteBody:
-    'Its {size} are freed once the trash is emptied, or on their own after 7 days.',
   spaceStorageDeleteForeverTitle: 'Delete “{name}” forever?',
   spaceStorageDeleteForeverBody: 'Frees {size} at once. The file cannot be brought back.',
   spaceStorageDeleted: 'Done: “{name}”',
@@ -6195,11 +6181,6 @@ export const en = {
   spaceStorageWarnWontFit: 'Won’t fit: needs ≈ {size}, {free} free.',
   spaceStorageWarnFull: 'Nothing new fits until you free up space.',
   spaceStorageFreeUp: 'Free up space',
-  spaceStorageDeleteCatalog: 'Delete catalog',
-  spaceStorageDeleteCatalogTitle: 'Delete catalog “{name}” forever?',
-  spaceStorageDeleteCatalogBody:
-    'The catalog and its ad videos are deleted for good. The original video stays in the space. Frees {size}.',
-  spaceStorageDeleteCatalogSharedNote: 'Library pictures and whatever other catalogs use stay.',
   spaceStorageEmptyTrash: 'Empty trash',
   spaceStorageEmptyTrashTitle: 'Empty the trash?',
   spaceStorageEmptyTrashBody:

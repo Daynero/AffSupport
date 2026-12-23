@@ -1900,8 +1900,6 @@ export const uk: Record<keyof typeof en, string> = {
   teamBulkTrashQueued: 'У черзі',
   teamBulkTrashRunning: 'Виконується',
   teamBulkTrashConfirmed: 'У кошику',
-  teamBulkDeleteCatalogsTitle: 'Видалення каталогів',
-  teamBulkDeleteCatalogsConfirmed: 'Видалено назавжди',
   teamBulkTrashFailed: 'Помилка',
   teamBulkTrashUnknown: 'Очікуємо підтвердження',
   imageSelectionRandom: 'Випадкове активне зображення',
@@ -3194,9 +3192,6 @@ export const uk: Record<keyof typeof en, string> = {
   productCatalogActionsFor: 'Дії для {name}',
   productCatalogRemove: 'Видалити варіацію',
   productCatalogRemoved: '{name} переміщено в кошик',
-  productCatalogRemovedForever: '{name} видалено назавжди',
-  catalogSpaceDeleteBody:
-    'Каталог «{name}» і його відео для реклами буде видалено назавжди. Оригінал відео лишиться у просторі.',
   catalogReplaceVideoTitle: 'Змінити відео',
   catalogReinsertAction: 'Замінити вставки',
   catalogReinsertMake: 'Зробити · {price}',
@@ -3437,12 +3432,6 @@ export const uk: Record<keyof typeof en, string> = {
   catalogUpdaterDeleteConfirmOne: 'Перемістити {count} вибраний каталог у кошик?',
   catalogUpdaterDeleteConfirmFew: 'Перемістити {count} вибрані каталоги у кошик?',
   catalogUpdaterDeleteConfirmMany: 'Перемістити {count} вибраних каталогів у кошик?',
-  catalogUpdaterDeleteForeverOne:
-    'Видалити {count} вибраний каталог назавжди? Його відео для реклами зникне одразу. Оригінал відео лишиться у просторі.',
-  catalogUpdaterDeleteForeverFew:
-    'Видалити {count} вибрані каталоги назавжди? Їхні відео для реклами зникнуть одразу. Оригінали відео лишаться у просторі.',
-  catalogUpdaterDeleteForeverMany:
-    'Видалити {count} вибраних каталогів назавжди? Їхні відео для реклами зникнуть одразу. Оригінали відео лишаться у просторі.',
   catalogUpdaterTitle: 'Каталоги',
   catalogUpdaterFilters: 'Фільтри',
   catalogUpdaterProfileUnknown: 'Налаштування оновлення недоступні',
@@ -6151,9 +6140,6 @@ export const uk: Record<keyof typeof en, string> = {
   deleteItemsManyTitleOne: 'Видалити {count} елемент?',
   deleteItemsManyTitleFew: 'Видалити {count} елементи?',
   deleteItemsManyTitleMany: 'Видалити {count} елементів?',
-  spaceStorageDeleteTitle: 'Перемістити «{name}» у кошик?',
-  spaceStorageDeleteBody:
-    'Місце ({size}) звільниться, щойно кошик очистять, або само через 7 днів.',
   spaceStorageDeleteForeverTitle: 'Видалити «{name}» назавжди?',
   spaceStorageDeleteForeverBody: 'Звільнить {size} одразу. Повернути файл не вийде.',
   spaceStorageDeleted: 'Готово: «{name}»',
@@ -6170,12 +6156,6 @@ export const uk: Record<keyof typeof en, string> = {
   spaceStorageWarnWontFit: 'Не поміститься: потрібно ≈ {size}, вільно {free}.',
   spaceStorageWarnFull: 'Нове не поміститься, доки не звільните місце.',
   spaceStorageFreeUp: 'Звільнити місце',
-  spaceStorageDeleteCatalog: 'Видалити каталог',
-  spaceStorageDeleteCatalogTitle: 'Видалити каталог «{name}» назавжди?',
-  spaceStorageDeleteCatalogBody:
-    'Каталог і його відео для реклами буде видалено назавжди. Оригінал відео лишиться у просторі. Звільниться {size}.',
-  spaceStorageDeleteCatalogSharedNote:
-    'Картинки з бібліотеки й те, чим користуються інші каталоги, лишаться.',
   spaceStorageEmptyTrash: 'Очистити кошик',
   spaceStorageEmptyTrashTitle: 'Очистити кошик?',
   spaceStorageEmptyTrashBody:
