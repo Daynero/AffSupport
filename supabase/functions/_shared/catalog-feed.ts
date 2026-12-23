@@ -64,6 +64,28 @@ export function catalogFeedText(rows: readonly (readonly XlsxCell[])[]): string 
   return rows.map(row => row.map(cell => csvField(catalogCellText(cell))).join(',')).join('\r\n');
 }
 
+/**
+ * The file name the feed's address downloads under («Скачати таблицю»): the catalog's name, as
+ * `Content-Disposition` carries it — a quoted ASCII fallback and, when that loses anything, the
+ * whole name per RFC 5987. `inline`, so the address still opens; Meta does not read the header.
+ */
+export function catalogFeedDisposition(name: string): string {
+  const clean = name
+    .replace(LONE_SURROGATE, '')
+    // eslint-disable-next-line no-control-regex -- A header carries no control characters.
+    .replace(/[\u0000-\u001f\u007f/\\]+/gu, ' ')
+    .trim()
+    .replace(/\.csv$/iu, '');
+  const file = `${Array.from(clean).slice(0, 150).join('') || 'catalog'}.csv`;
+  const ascii = file.replace(/[^\u0020-\u007e]|"/gu, '_');
+  if (ascii === file) return `inline; filename="${file}"`;
+  const encoded = encodeURIComponent(file).replace(
+    /['()*]/gu,
+    char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+  return `inline; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+}
+
 export function catalogFeedCsv(rows: readonly (readonly XlsxCell[])[]): Uint8Array {
   return new TextEncoder().encode(catalogFeedText(rows));
 }
@@ -128,8 +150,12 @@ export interface CatalogFeedStore {
     marker: string,
     signal: AbortSignal,
     /** Only over the object of this etag; another one there is DELIVERY_UNAVAILABLE (retryable). */
-    ifMatch?: string
+    ifMatch?: string,
+    /** The `Content-Disposition` to write; without one the object is a bare `inline`. */
+    disposition?: string
   ): Promise<{ etag: string }>;
+  /** The header the feed there carries now, so a writer that knows no name keeps it. */
+  feedDisposition?(key: string, signal: AbortSignal): Promise<string | null>;
   readFeed(
     key: string,
     signal: AbortSignal
@@ -156,6 +182,8 @@ export async function writeCatalogFeed(
     marker: string;
     /** The etag the caller read: the PUT lands only over that object. */
     ifMatch?: string;
+    /** The catalog's name, when the writer knows it; otherwise the feed keeps the one it has. */
+    name?: string;
   },
   signal: AbortSignal,
   log: (message: string, detail: string) => void = () => undefined
@@ -164,9 +192,15 @@ export async function writeCatalogFeed(
   const marker = validCatalogFeedMarker(input.marker);
   const bytes = catalogFeedCsv(input.rows);
   // Nothing is removed first: until this PUT lands whole, the previous feed keeps serving.
-  const { etag } = input.ifMatch
-    ? await store.putFeed(key, bytes, marker, signal, input.ifMatch)
-    : await store.putFeed(key, bytes, marker, signal);
+  // A PUT replaces the object's headers too. Unread is not absent: a failed look fails the write.
+  const disposition = input.name
+    ? catalogFeedDisposition(input.name)
+    : ((await store.feedDisposition?.(key, signal)) ?? undefined);
+  const { etag } = disposition
+    ? await store.putFeed(key, bytes, marker, signal, input.ifMatch, disposition)
+    : input.ifMatch
+      ? await store.putFeed(key, bytes, marker, signal, input.ifMatch)
+      : await store.putFeed(key, bytes, marker, signal);
   const url = store.feedUrl(key);
   const purged = await store.purgeUrls([url], signal).catch(() => false);
   if (!purged) log('[catalog-feed] purge failed', input.feedId);
