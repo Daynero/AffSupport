@@ -1911,7 +1911,6 @@ export const uk: Record<keyof typeof en, string> = {
   teamBulkTrashFailed: 'Помилка',
   teamBulkTrashUnknown: 'Очікуємо підтвердження',
   imagePin: 'Брати лише цю',
-  imageUnpin: 'Брати випадкову',
   imageUnavailable: 'Soty більше не може прочитати це зображення. Виберіть його повторно.',
   imageUploadFailed: 'Не вдалося додати зображення.',
   customDuration: 'Власна тривалість',

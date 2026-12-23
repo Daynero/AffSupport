@@ -147,11 +147,13 @@ export function SettingsPanel({
                   value: 'optimal',
                   label: t('optimal'),
                   title: t('optimalSummary'),
+                  word: t('optimal'),
                   short: <PictoWord icon={Sparkles} word={t('optimal')} />
                 },
                 {
                   value: 'custom',
                   label: t('custom'),
+                  word: t('customWord'),
                   short: <PictoWord icon={SlidersHorizontal} word={t('customWord')} />
                 }
               ]}
@@ -683,11 +685,13 @@ function OutputSettings({
               {
                 value: 'next-to-originals',
                 label: t('nextToOriginals'),
+                word: t('nextToOriginalsWord'),
                 short: <PictoWord icon={Files} word={t('nextToOriginalsWord')} />
               },
               {
                 value: 'chosen-folder',
                 label: t('chooseFolder'),
+                word: t('chooseFolderWord'),
                 short: <PictoWord icon={FolderOpen} word={t('chooseFolderWord')} />
               }
             ]}

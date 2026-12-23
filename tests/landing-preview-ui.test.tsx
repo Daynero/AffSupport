@@ -205,9 +205,8 @@ describe('landing preview viewer', () => {
     expect(await screen.findByRole('img', { name: 'Acme' })).toBeTruthy();
 
     // The strip of tools above is the way out: the bar has no arrow of its own.
-    expect(screen.queryByRole('button', { name: 'Back to tools' })).toBeNull();
-
     const sidebar = screen.getByRole('button', { name: 'Show or hide folder tree' });
+    expect(document.querySelector('.lv-toolbar button, .lv-toolbar a')).toBe(sidebar);
     expect(sidebar.getAttribute('title')).toBe('');
 
     const actualSize = screen.getByRole('button', { name: 'Actual size' });

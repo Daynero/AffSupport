@@ -249,9 +249,6 @@
   height: var(--icon-size-sm);
 }
 @media (max-width: 480px) {
-  .settings-panel .fit-mode-pictos {
-    flex-wrap: nowrap;
-  }
   .settings-panel .fit-mode-pictos button.is-labeled:has(> span) > svg {
     display: none;
   }

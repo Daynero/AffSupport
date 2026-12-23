@@ -524,9 +524,9 @@ it('pins one picture only when supported, and lets it go when it is switched off
     t: t('en')
   };
   const view = render(<ImageEmbeddingSection {...props} explicitChoiceAllowed={false} />);
-  expect(screen.queryByRole('button', { name: 'Always use this one' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Always use this one/u })).toBeNull();
   view.rerender(<ImageEmbeddingSection {...props} explicitChoiceAllowed />);
-  fireEvent.click(screen.getAllByRole('button', { name: 'Always use this one' })[1]!);
+  fireEvent.click(screen.getAllByRole('button', { name: /^Always use this one: /u })[1]!);
   expect(update).toHaveBeenLastCalledWith({ selectedStartImageId: 'second' });
 
   const settings = { ...props.settings, selectedStartImageId: 'second' };
@@ -536,6 +536,6 @@ it('pins one picture only when supported, and lets it go when it is switched off
     disabledImageIds: ['second'],
     selectedStartImageId: null
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Use a random one', pressed: true }));
+  fireEvent.click(screen.getByRole('button', { name: /^Always use this one: /u, pressed: true }));
   expect(update).toHaveBeenLastCalledWith({ selectedStartImageId: null });
 });

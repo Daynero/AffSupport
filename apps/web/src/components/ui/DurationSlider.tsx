@@ -174,6 +174,7 @@ export function DurationSlider({
                     ? 1
                     : 0;
           if (selected !== 'range') thumbs.current[selected]?.focus();
+          else if (locked) thumbs.current[part === '1' ? 1 : 0]?.focus();
           let initial: [number, number] = [Math.min(60, live[0]), live[1]];
           if (locked) {
             if (part === undefined) {

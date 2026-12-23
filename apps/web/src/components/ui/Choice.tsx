@@ -238,6 +238,13 @@ export function SegmentedControl<T extends string>({
   );
 }
 
+/** Voice control finds a button by the word on it, so that word has to be in its name. */
+function spokenName(label: string, word?: string): string {
+  return !word || label.toLocaleLowerCase().includes(word.toLocaleLowerCase())
+    ? label
+    : `${word}: ${label}`;
+}
+
 export interface RadioOption<T extends string> {
   value: T;
   label: ReactNode;
@@ -245,6 +252,8 @@ export interface RadioOption<T extends string> {
   icon?: ReactNode;
   /** A short value drawn as text on the plate — `24`, `1080p`, `30–40`. */
   short?: ReactNode;
+  /** The word `short` draws, when it is not the label: the name starts with what is seen. */
+  word?: string;
   description?: ReactNode;
   title?: string;
   disabled?: boolean;
@@ -308,7 +317,7 @@ export function RadioGroup<T extends string>({
               /* The name is the label; the tip may say more than the name does.
                  They were the same field once, which made the longer hint the
                  control's accessible name. */
-              aria-label={String(option.label)}
+              aria-label={spokenName(String(option.label), option.word)}
               title={option.title ?? String(option.label)}
               className={[
                 option.value === value ? 'is-selected' : '',

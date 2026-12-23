@@ -714,16 +714,19 @@ function StitchSettingsPanel({
                 {
                   value: 'restitch',
                   label: t('stitcherOpRestitch'),
+                  word: t('stitcherOpRestitch'),
                   short: <PictoWord icon={Replace} word={t('stitcherOpRestitch')} />
                 },
                 {
                   value: 'stitch',
                   label: t('stitcherOpStitch'),
+                  word: t('stitcherOpStitch'),
                   short: <PictoWord icon={Plus} word={t('stitcherOpStitch')} />
                 },
                 {
                   value: 'unstitch',
                   label: t('stitcherOpUnstitch'),
+                  word: t('stitcherOpUnstitchWord'),
                   short: <PictoWord icon={Eraser} word={t('stitcherOpUnstitchWord')} />
                 }
               ]}
@@ -751,17 +754,20 @@ function StitchSettingsPanel({
                   {
                     value: 'beside',
                     label: t('nextToOriginals'),
+                    word: t('nextToOriginalsWord'),
                     short: <PictoWord icon={Files} word={t('nextToOriginalsWord')} />
                   },
                   {
                     value: 'folder',
                     label: t('chooseFolder'),
+                    word: t('chooseFolderWord'),
                     short: <PictoWord icon={FolderOpen} word={t('chooseFolderWord')} />
                   },
                   {
                     value: 'overwrite',
                     label: t('stitcherDestinationOverwrite'),
                     title: t('stitcherDestinationHint'),
+                    word: t('stitcherDestinationOverwriteWord'),
                     short: <PictoWord icon={Replace} word={t('stitcherDestinationOverwriteWord')} />
                   }
                 ]}

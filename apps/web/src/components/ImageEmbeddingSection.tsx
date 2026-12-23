@@ -260,7 +260,7 @@ export function ImageEmbeddingSection({
                 <span className="soty-field-error">{t('invalidCustomStartDuration')}</span>
               </Collapse>
               {explicitChoiceAllowed && selectionError === 'start' && (
-                <PinGone onRandom={() => unpin('start')} t={t} />
+                <PinGone onRandom={() => unpin('start')} disabled={disabled} t={t} />
               )}
             </ImageColumn>
             <ImageColumn
@@ -296,7 +296,7 @@ export function ImageEmbeddingSection({
               t={t}
             >
               {explicitChoiceAllowed && selectionError === 'end' && (
-                <PinGone onRandom={() => unpin('end')} t={t} />
+                <PinGone onRandom={() => unpin('end')} disabled={disabled} t={t} />
               )}
             </ImageColumn>
             <section
@@ -423,14 +423,22 @@ interface PinProps {
 }
 
 /** The pinned picture is gone or switched off: nothing runs until the choice is random again. */
-function PinGone({ onRandom, t }: { onRandom: () => void; t: Translate }) {
+function PinGone({
+  onRandom,
+  disabled,
+  t
+}: {
+  onRandom: () => void;
+  disabled: boolean;
+  t: Translate;
+}) {
   return (
     <Alert
       color="warning"
       variant="soft"
       live="alert"
       action={
-        <Button size="xs" variant="secondary" onClick={onRandom}>
+        <Button size="xs" variant="secondary" disabled={disabled} onClick={onRandom}>
           {t('durationRandom')}
         </Button>
       }
@@ -546,6 +554,9 @@ export function ImageDropArea({
       setBusy(false);
     }
   };
+  // What was wrong with a picture is not said under the videos, nor the other way round.
+  const videosShown = videoTail?.active;
+  useEffect(() => setErrorKey(null), [videosShown]);
   const acceptRef = useRef(accept);
   acceptRef.current = accept;
   useEffect(() => {
@@ -738,7 +749,7 @@ export function ImageDropArea({
               {pin && (pinned === asset.id || (active.length > 1 && active.includes(asset))) && (
                 <IconButton
                   className="selected-image-action is-pin"
-                  label={t(pinned === asset.id ? 'imageUnpin' : 'imagePin')}
+                  label={`${t('imagePin')}: ${asset.fileName}`}
                   aria-pressed={pinned === asset.id}
                   disabled={disabled || busy}
                   onClick={event => {
@@ -926,17 +937,20 @@ export function EmbeddingFitField({
           {
             value: 'cover',
             label: t('fitCover'),
+            word: t('fitCoverWord'),
             short: <PictoWord icon={Crop} word={t('fitCoverWord')} />
           },
           {
             value: 'contain',
             label: t('fitContain'),
+            word: t('fitContainWord'),
             short: <PictoWord icon={Minimize2} word={t('fitContainWord')} />
           },
           {
             value: 'stretch',
             label: t('fitStretch'),
             title: t('fitStretchWarning'),
+            word: t('fitStretch'),
             short: <PictoWord icon={UnfoldVertical} word={t('fitStretch')} />
           }
         ]}

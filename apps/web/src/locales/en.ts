@@ -1923,7 +1923,6 @@ export const en = {
   teamBulkTrashFailed: 'Failed',
   teamBulkTrashUnknown: 'Awaiting confirmation',
   imagePin: 'Always use this one',
-  imageUnpin: 'Use a random one',
   imageUnavailable: 'Soty can no longer read this image. Choose it again.',
   imageUploadFailed: 'The image could not be added.',
   customDuration: 'Custom duration',
