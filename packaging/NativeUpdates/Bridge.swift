@@ -31,7 +31,10 @@ final class NativeUpdateSocket {
     while fd >= 0 {
       let client = accept(fd, nil, nil)
       if client < 0 { return }
-      handle(client)
+      // This loop holds one dispatch worker for the life of the app, so libdispatch never
+      // drains the pool around it. The agent asks twice a second; without a pool per request
+      // every parsed frame stayed in memory (2.7 GB after nine days, 2026-12-23).
+      autoreleasepool { handle(client) }
       Darwin.close(client)
     }
   }
