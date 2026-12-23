@@ -9,7 +9,15 @@ import type {
 } from '@video-compressor/shared';
 import type { BillingClient } from '../api/billing';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
-import { Alert, Button, Card, Checkbox, RadioGroup, Skeleton } from '../components/ui/index';
+import {
+  Alert,
+  Button,
+  Card,
+  Checkbox,
+  RadioGroup,
+  Select,
+  Skeleton
+} from '../components/ui/index';
 import { useI18n } from '../i18n';
 import { PromoCodeRow } from '../team/tariffs/PromoCodeRow';
 import { formatTariffDay } from '../team/tariffs/format';
@@ -20,6 +28,8 @@ import { Tween } from './Tween';
 type Open = Extract<BillingOverview, { enabled: true }>;
 type Sold = Extract<BillingQuote, { ok: true }>;
 
+/** «A new space» in the list of spaces. */
+const NEW = 'new';
 /** The least the bonus account takes part with. */
 const BONUS_MIN_CENTS = 100;
 
@@ -38,6 +48,7 @@ export function OrderScreen({
   overview,
   space,
   order,
+  onSpace,
   client,
   onBack,
   onInvoice,
@@ -46,6 +57,8 @@ export function OrderScreen({
   overview: Open;
   space: string | null;
   order: BillingOrder;
+  /** Given while the space is chosen here; null is a new one. */
+  onSpace?: ((space: string | null) => void) | undefined;
   client: BillingClient;
   onBack: () => void;
   onInvoice: (invoice: BillingInvoice) => void;
@@ -53,7 +66,7 @@ export function OrderScreen({
   onChanged: () => void;
 }) {
   const { t, language } = useI18n();
-  const [quote, setQuote] = useState<BillingQuote | null>(null);
+  const [answer, setAnswer] = useState<{ turn: string; quote: BillingQuote } | null>(null);
   const [asking, setAsking] = useState(0);
   const [unreachable, setUnreachable] = useState(false);
   const [refused, setRefused] = useState<BillingRefusal | null>(null);
@@ -66,19 +79,47 @@ export function OrderScreen({
   /** One id for one order: a press repeated after a lost answer is the same press. */
   const request = useRef<{ key: string; id: string } | null>(null);
   const orderKey = JSON.stringify([space, order]);
+  const turn = JSON.stringify([space, order, asking]);
+  const quote = answer?.quote ?? null;
+  /** The numbers on the screen are for this very order: only these are paid. */
+  const fresh = answer?.turn === turn;
 
   useEffect(() => {
     let active = true;
-    const [team, terms] = JSON.parse(orderKey) as [string | null, BillingOrder];
+    const [team, terms] = JSON.parse(turn) as [string | null, BillingOrder];
     setUnreachable(false);
     client
       .quote(team, terms)
-      .then(reply => active && setQuote(reply))
+      .then(reply => active && setAnswer({ turn, quote: reply }))
       .catch(() => active && setUnreachable(true));
     return () => {
       active = false;
     };
-  }, [client, orderKey, asking]);
+  }, [client, turn]);
+
+  const spaceName = space
+    ? (overview.spaces.find(item => item.id === space)?.name ?? '')
+    : t('billingNewSpace');
+  const spaces = [
+    ...overview.spaces.map(item => ({ value: item.id, label: item.name })),
+    ...(overview.waiting || overview.spaces.length < overview.maxSpaces
+      ? [{ value: NEW, label: t('billingNewSpace') }]
+      : [])
+  ];
+  const choice = onSpace && spaces.length > 1 && (
+    <Select
+      size="sm"
+      className="billing-space"
+      aria-label={t('billingSpace')}
+      options={spaces}
+      value={space ?? NEW}
+      disabled={busy}
+      onChange={value => {
+        setRefused(null);
+        onSpace(value === NEW ? null : value);
+      }}
+    />
+  );
 
   const back = (
     <Button
@@ -91,7 +132,7 @@ export function OrderScreen({
       {t('billingBack')}
     </Button>
   );
-  if (unreachable && !quote)
+  if (unreachable && !fresh)
     return (
       <>
         {back}
@@ -108,7 +149,7 @@ export function OrderScreen({
         </Alert>
       </>
     );
-  if (!quote)
+  if (!quote || (!quote.ok && !fresh))
     return (
       <>
         {back}
@@ -119,6 +160,13 @@ export function OrderScreen({
     return (
       <>
         {back}
+        {choice && (
+          <Card as="section">
+            <dl className="billing-rows">
+              <Row name={t('billingSpace')}>{choice}</Row>
+            </dl>
+          </Card>
+        )}
         <Alert color="warning" live="alert">
           {t(refusalKey(quote.code))}
         </Alert>
@@ -132,7 +180,8 @@ export function OrderScreen({
   const chosen = takes(method)
     ? method
     : (overview.methods.find(item => takes(item.kind))?.kind ?? method);
-  const account = Math.max(sold.bonusCents, overview.bonusCents);
+  // The quote counts what an open invoice holds: it is free again when this one is made.
+  const account = sold.bonusCents;
   const canUse = bonusPart(sold.amountCents, account, least(chosen));
   const taken = bonus ? canUse : 0;
   const due = sold.amountCents - taken;
@@ -144,11 +193,11 @@ export function OrderScreen({
   const day = (value: string) => formatTariffDay(value, language);
 
   const pay = async () => {
-    if (pressing.current) return;
+    if (pressing.current || !fresh) return;
     pressing.current = true;
     setBusy(true);
     setRefused(null);
-    const key = JSON.stringify([orderKey, chosen, taken > 0, sold.amountCents]);
+    const key = JSON.stringify([orderKey, chosen, sold.seen, due]);
     if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID() };
     let leaving = false;
     try {
@@ -157,6 +206,8 @@ export function OrderScreen({
         space,
         order,
         expectedCents: sold.amountCents,
+        seen: sold.seen,
+        dueCents: due,
         method: chosen,
         useBonus: taken > 0
       });
@@ -192,9 +243,6 @@ export function OrderScreen({
             storageGb: order.storageGb - (current?.storageGb ?? 0)
           })
         : termsText(language, order);
-  const spaceName = space
-    ? (overview.spaces.find(item => item.id === space)?.name ?? '')
-    : t('billingNewSpace');
 
   return (
     <>
@@ -223,7 +271,7 @@ export function OrderScreen({
                 <span className="billing-warning">{counted(language, 'day', sold.lostDays)}</span>
               </Row>
             )}
-            <Row name={t('billingSpace')}>{spaceName}</Row>
+            <Row name={t('billingSpace')}>{choice || spaceName}</Row>
             {order.kind === 'cells' ? (
               <Row name={t('billingTerm')}>{t('billingCellsStay')}</Row>
             ) : sold.starts === 'later' ? (
@@ -259,7 +307,16 @@ export function OrderScreen({
             />
           )}
           {/* A friend's code counts from the first payment, so it is asked before it. */}
-          {first && <PromoCodeRow defaultOpen onPlanGranted={onChanged} />}
+          {first && (
+            <PromoCodeRow
+              defaultOpen
+              onPlanGranted={() => {
+                // The plan of the code changes what this order is and costs.
+                setAsking(n => n + 1);
+                onChanged();
+              }}
+            />
+          )}
         </Card>
         <Card as="section" className="billing-order-side">
           {taken > 0 && (
@@ -277,7 +334,7 @@ export function OrderScreen({
             color="primary"
             size="lg"
             block
-            loading={busy}
+            loading={busy || !fresh}
             disabled={due > 0 && !takes(chosen)}
             onClick={() => void pay()}
           >

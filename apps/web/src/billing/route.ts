@@ -15,7 +15,11 @@ export type BillingRoute =
   | { screen: 'home'; space: string | null }
   /** `space: null` is the space that is not there yet: a plan for it, or an addition to that plan. */
   | { screen: 'plans'; space: string | null; plan?: string }
-  | { screen: 'order'; space: string | null; order: BillingOrder }
+  /**
+   * `pick`: the order was made before a space was named (the pricing page), so it is chosen on the
+   * order itself. `space` is undefined until then.
+   */
+  | { screen: 'order'; space: string | null | undefined; order: BillingOrder; pick?: true }
   | { screen: 'invoice'; invoice: string; transaction: string | null };
 
 export const BILLING_PATH = '/billing';
@@ -59,8 +63,10 @@ export function parseBillingRoute(route: string): BillingRoute {
   }
   const space = id(query.get('space'));
   const isNew = query.get('new') === '1';
-  if (!space && !isNew) return { screen: 'home', space: null };
   const order = readOrder(query);
+  if (order?.kind === 'plan' && query.get('pick') === '1')
+    return { screen: 'order', space: space ?? (isNew ? null : undefined), order, pick: true };
+  if (!space && !isNew) return { screen: 'home', space: null };
   if (order) return { screen: 'order', space, order };
   if (!isNew && query.get('view') !== 'plans') return { screen: 'home', space };
   const plan = query.get('plan') ?? '';
@@ -71,7 +77,8 @@ export function billingRoute(route: BillingRoute): string {
   const query = new URLSearchParams();
   if (route.screen === 'invoice') query.set('invoice', route.invoice);
   else if (route.space) query.set('space', route.space);
-  else if (route.screen !== 'home') query.set('new', '1');
+  else if (route.screen !== 'home' && route.space === null) query.set('new', '1');
+  if (route.screen === 'order' && route.pick) query.set('pick', '1');
   if (route.screen === 'plans' && route.space) query.set('view', 'plans');
   if (route.screen === 'plans' && route.plan) query.set('plan', route.plan);
   if (route.screen === 'order') {

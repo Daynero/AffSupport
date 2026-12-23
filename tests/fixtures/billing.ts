@@ -102,7 +102,7 @@ export const billingOverview = (rest: Partial<OpenOverview> = {}): OpenOverview 
   ],
   bonusCents: 0,
   maxSpaces: 1,
-  spaces: [{ id: BILLING_SPACE, name: 'Goor', subscription: null }],
+  spaces: [{ id: BILLING_SPACE, name: 'Goor', storage: true, subscription: null }],
   waiting: null,
   invoices: [],
   ...rest
@@ -158,7 +158,7 @@ export function fakeBilling(overview: BillingOverview = billingOverview()): Fake
       fake.invoices.set(id, { ...invoice, ...change });
     },
     overview: async () => fake.overviewNow,
-    quote: async (_space, order) => {
+    quote: async (space, order) => {
       const priceCents =
         order.kind === 'plan'
           ? (billingPriceCents(BILLING_CATALOG, order, order.period) ?? 0)
@@ -175,7 +175,8 @@ export function fakeBilling(overview: BillingOverview = billingOverview()): Fake
         startsOn: '2026-12-23',
         endsOn: '2027-01-22',
         lostDays: 0,
-        bonusCents: overview.enabled ? overview.bonusCents : 0
+        bonusCents: overview.enabled ? overview.bonusCents : 0,
+        seen: JSON.stringify([space, order, priceCents])
       };
     },
     invoice: async id => {
@@ -204,7 +205,7 @@ export function fakeBilling(overview: BillingOverview = billingOverview()): Fake
         cells: order.kind === 'cells' ? order.cells : null,
         priceCents: request.expectedCents,
         amountCents: request.expectedCents,
-        dueCents: request.expectedCents,
+        dueCents: request.dueCents,
         method: request.method
       });
       fake.invoices.set(id, invoice);

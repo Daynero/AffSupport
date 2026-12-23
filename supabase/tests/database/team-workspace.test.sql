@@ -216,7 +216,9 @@ select is_empty(
           'admin_preview_drive_account', 'admin_approve_drive_account',
           -- 072: what creating a catalog would refuse, asked before Create. Caller-checked:
           -- auth.uid() must be a member; it answers only booleans and the Drive state.
-          'team_catalog_creation_preflight'
+          'team_catalog_creation_preflight',
+          -- 099: who sits on which of the bought seats. Caller-checked: only who may manage members.
+          'team_seats'
         ))
       )
   $$,

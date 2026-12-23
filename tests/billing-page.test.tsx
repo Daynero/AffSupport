@@ -15,7 +15,9 @@ import {
 } from './fixtures/billing';
 
 vi.mock('../apps/web/src/team/tariffs/PromoCodeRow', () => ({
-  PromoCodeRow: () => <div data-testid="promo" />
+  PromoCodeRow: ({ onPlanGranted }: { onPlanGranted?: () => void }) => (
+    <button data-testid="promo" onClick={onPlanGranted} />
+  )
 }));
 
 const ORDER = billingRoute({
@@ -97,8 +99,18 @@ describe('choosing a plan', () => {
 });
 
 describe('the first screen', () => {
-  const second = { id: '33333333-3333-4333-8333-333333333333', name: 'Rara', subscription: null };
-  const paid = { id: BILLING_SPACE, name: 'Goor', subscription: billingSubscription() };
+  const second = {
+    id: '33333333-3333-4333-8333-333333333333',
+    name: 'Rara',
+    storage: true,
+    subscription: null
+  };
+  const paid = {
+    id: BILLING_SPACE,
+    name: 'Goor',
+    storage: true,
+    subscription: billingSubscription()
+  };
 
   it('is the only space itself', async () => {
     open(fakeBilling(billingOverview({ spaces: [paid], maxSpaces: 5 })), '/billing');
@@ -185,7 +197,9 @@ describe('the order', () => {
   it('says how many days go before it takes the money, on both screens', async () => {
     const client = fakeBilling(
       billingOverview({
-        spaces: [{ id: BILLING_SPACE, name: 'Goor', subscription: billingSubscription() }]
+        spaces: [
+          { id: BILLING_SPACE, name: 'Goor', storage: true, subscription: billingSubscription() }
+        ]
       })
     );
     const { quote } = client;
@@ -214,13 +228,109 @@ describe('the order', () => {
     open(
       fakeBilling(
         billingOverview({
-          spaces: [{ id: BILLING_SPACE, name: 'Goor', subscription: billingSubscription() }]
+          spaces: [
+            { id: BILLING_SPACE, name: 'Goor', storage: true, subscription: billingSubscription() }
+          ]
         })
       ),
       ORDER
     );
     await screen.findByRole('button', { name: /^Оплатити/u });
     expect(screen.queryByTestId('promo')).toBeNull();
+  });
+
+  it('is a change of the plan one has when it comes from the pricing page, or a new space', async () => {
+    const client = fakeBilling(
+      billingOverview({
+        maxSpaces: 2,
+        spaces: [
+          { id: BILLING_SPACE, name: 'Goor', storage: false, subscription: billingSubscription() }
+        ]
+      })
+    );
+    const { quote } = client;
+    const asked: unknown[] = [];
+    client.quote = async (space, order) => {
+      asked.push([space, order.kind === 'plan' && order.storageGb]);
+      const reply = await quote(space, order);
+      return reply.ok && space ? { ...reply, creditCents: 800, amountCents: 5200 } : reply;
+    };
+    const order = {
+      kind: 'plan',
+      planCode: 'lead',
+      buyers: 3,
+      helpers: 0,
+      storageGb: 50,
+      period: 'month'
+    } as const;
+    open(client, billingRoute({ screen: 'order', space: undefined, order, pick: true }));
+    // Its files are in Google Drive: the storage of the order is not for it.
+    expect(await screen.findByRole('button', { name: 'Оплатити $52' })).toBeTruthy();
+    expect(asked).toEqual([[BILLING_SPACE, 0]]);
+    expect(address()).toContain(`space=${BILLING_SPACE}`);
+
+    fireEvent.click(screen.getByRole('button', { name: /Goor/u }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Новий простір' }));
+    await waitFor(() => expect(address()).toContain('new=1'));
+    await waitFor(() => expect(asked).toHaveLength(2));
+    expect(asked[1]).toEqual([null, 50]);
+    fireEvent.click(await screen.findByRole('button', { name: /^Оплатити \$(?!52$)/u }));
+    await waitFor(() => expect(address()).toContain('invoice='));
+    expect(client.requests).toMatchObject([{ space: null, order: { storageGb: 50 } }]);
+  });
+
+  it('takes no press before the numbers of this order are here', async () => {
+    const client = fakeBilling();
+    const { quote } = client;
+    const asked: (() => void)[] = [];
+    client.quote = async (space, order) => {
+      await new Promise<void>(resolve => asked.push(resolve));
+      return quote(space, order);
+    };
+    const answer = async (turn: number) => {
+      await waitFor(() => expect(asked).toHaveLength(turn));
+      await act(async () => asked[turn - 1]!());
+    };
+    open(client, ORDER);
+    await answer(1);
+    // A plan came with the code: the order is asked for anew, and waits for the answer.
+    fireEvent.click(await screen.findByTestId('promo'));
+    const pay = screen.getByRole('button', { name: /^Оплатити/u });
+    fireEvent.click(pay);
+    expect(client.requests).toHaveLength(0);
+    await answer(2);
+    fireEvent.click(await screen.findByRole('button', { name: /^Оплатити/u }));
+    await waitFor(() => expect(client.requests).toHaveLength(1));
+    expect(client.requests[0]).toMatchObject({ dueCents: 2000, seen: expect.any(String) });
+  });
+
+  it('names the sum on the button when the bonus account pays a part', async () => {
+    const client = fakeBilling(billingOverview({ bonusCents: 500 }));
+    open(client, ORDER);
+    fireEvent.click(await screen.findByRole('checkbox', { name: /бонусн/iu }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Оплатити $15' }));
+    await waitFor(() => expect(client.requests).toHaveLength(1));
+    expect(client.requests[0]).toMatchObject({ expectedCents: 2000, dueCents: 1500 });
+  });
+
+  it('shows no storage for a space whose files are in Google Drive', async () => {
+    const spaces = (storage: boolean) => [
+      { id: BILLING_SPACE, name: 'Goor', storage, subscription: billingSubscription() }
+    ];
+    for (const storage of [true, false]) {
+      open(fakeBilling(billingOverview({ spaces: spaces(storage) })), '/billing');
+      await screen.findByText('Goor');
+      expect(screen.queryAllByText('Сховище').length > 0).toBe(storage);
+      cleanup();
+      open(
+        fakeBilling(billingOverview({ spaces: spaces(storage) })),
+        `/billing?space=${BILLING_SPACE}&view=plans`
+      );
+      await screen.findAllByText(/Соло/u);
+      expect(screen.queryAllByRole('slider').length > 0).toBe(storage);
+      expect(screen.queryAllByText(/^\d+ ГБ$/u).length > 0).toBe(storage);
+      cleanup();
+    }
   });
 
   it('offers crypto only from its least sum', async () => {

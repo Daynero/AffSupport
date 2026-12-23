@@ -42,12 +42,16 @@ const RECOMMENDED = 'solo';
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 /** What a plan opens with: the person's own terms, else the least it is sold for. */
-function startingDraft(plan: BillingPlanPrice, current: BillingSubscription | null): Draft {
+function startingDraft(
+  plan: BillingPlanPrice,
+  current: BillingSubscription | null,
+  storage: boolean
+): Draft {
   const own = current?.planCode === plan.code ? current : null;
   return {
     buyers: clamp(own?.buyers ?? plan.buyersMin, plan.buyersMin, plan.buyersMax),
     helpers: clamp(own?.helpers ?? 0, 0, plan.helpersMax),
-    storageGb: plan.addons ? (own?.storageGb ?? 0) : 0
+    storageGb: plan.addons && storage ? (own?.storageGb ?? 0) : 0
   };
 }
 
@@ -62,6 +66,7 @@ export function PlanChooser({
   catalog,
   current,
   space,
+  storage = true,
   client,
   onNext
 }: {
@@ -72,6 +77,8 @@ export function PlanChooser({
   catalog: BillingCatalog;
   current: BillingSubscription | null;
   space: string | null;
+  /** Off for a space whose files are in Google Drive: Soty has no storage to give it. */
+  storage?: boolean;
   client: BillingClient;
   onNext: (order: BillingOrder) => void;
 }) {
@@ -83,7 +90,8 @@ export function PlanChooser({
     )
   );
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
-  const draftOf = (plan: BillingPlanPrice) => drafts[plan.code] ?? startingDraft(plan, current);
+  const draftOf = (plan: BillingPlanPrice) =>
+    drafts[plan.code] ?? startingDraft(plan, current, storage);
   const plan = catalog.plans.find(item => item.code === chosen) ?? null;
   const draft = plan ? draftOf(plan) : null;
   const order = useMemo<BillingOrder | null>(
@@ -158,6 +166,7 @@ export function PlanChooser({
             draft={draftOf(item)}
             period={period}
             selected={item.code === chosen}
+            storage={storage}
             current={current?.planCode === item.code ? current : null}
             recommended={!current && item.code === RECOMMENDED}
             onSelect={() => choose(item.code)}
@@ -244,6 +253,7 @@ function PlanCard({
   draft,
   period,
   selected,
+  storage: sellsStorage,
   current,
   recommended,
   onSelect,
@@ -254,6 +264,7 @@ function PlanCard({
   draft: Draft;
   period: BillingPeriod;
   selected: boolean;
+  storage: boolean;
   current: BillingSubscription | null;
   recommended: boolean;
   onSelect: () => void;
@@ -334,9 +345,11 @@ function PlanCard({
             .filter(Boolean)
             .join(', ')}
         </li>
-        <li>
-          <Tween value={storage} format={gb => storageText(language, gb)} />
-        </li>
+        {sellsStorage && (
+          <li>
+            <Tween value={storage} format={gb => storageText(language, gb)} />
+          </li>
+        )}
         <li>
           <Tween
             value={cells}
@@ -371,7 +384,7 @@ function PlanCard({
                 onChange={helpers => onDraft({ ...draft, helpers })}
               />
             )}
-            {plan.addons && (
+            {plan.addons && sellsStorage && (
               <>
                 <div className="billing-line">
                   <span className="billing-line-name">

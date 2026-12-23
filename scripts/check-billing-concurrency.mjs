@@ -19,6 +19,7 @@ const RACES = Number(process.env.RACES ?? 12);
 
 const clients = Array.from({ length: 3 }, () => new pg.Client({ connectionString: TARGET }));
 const [control, left, right] = clients;
+/** @type {(sql: string, args?: unknown[], on?: pg.Client) => Promise<any[]>} */
 const rows = async (sql, args = [], on = control) => (await on.query(sql, args)).rows;
 const value = async (sql, args, on) => (await rows(sql, args, on))[0]?.v;
 
@@ -293,8 +294,9 @@ async function act(on, run, who) {
     await run(who, on);
   } catch (error) {
     await on.query('rollback');
-    if (['40P01', '55P03', '40001'].includes(error.code)) throw error;
-    return `refused ${error.message}`;
+    const { code, message } = /** @type {pg.DatabaseError} */ (error);
+    if (['40P01', '55P03', '40001'].includes(code ?? '')) throw error;
+    return `refused ${message}`;
   }
   return null;
 }
@@ -352,7 +354,8 @@ try {
       );
     } catch (error) {
       failed.push(name);
-      console.error(`FAIL ${name}: ${error.code ?? ''} ${error.message} ${error.where ?? ''}`);
+      const { code = '', message, where = '' } = /** @type {pg.DatabaseError} */ (error);
+      console.error(`FAIL ${name}: ${code} ${message} ${where}`);
       for (const client of clients) await client.query('rollback').catch(() => undefined);
     }
   }

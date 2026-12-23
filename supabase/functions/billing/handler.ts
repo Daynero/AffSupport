@@ -53,7 +53,10 @@ export async function startPayment(
   if (plan !== null && (typeof plan !== 'string' || !/^[a-z0-9_-]{1,40}$/.test(plan)))
     throw new BillingInputError();
   const expected = optionalCount(body.expectedCents);
-  if (expected === null) throw new BillingInputError();
+  const due = optionalCount(body.dueCents);
+  if (expected === null || due === null) throw new BillingInputError();
+  if (typeof body.seen !== 'string' || !/^[a-f0-9]{32}$/.test(body.seen))
+    throw new BillingInputError();
 
   const created = record(
     await deps.rpc('service_billing_create', {
@@ -69,7 +72,9 @@ export async function startPayment(
       p_period: body.period == null ? null : choice(body.period, PERIODS),
       p_cells: optionalCount(body.cells),
       p_use_bonus: body.useBonus === true,
-      p_method: choice(body.method, METHODS)
+      p_method: choice(body.method, METHODS),
+      p_seen: body.seen,
+      p_expected_due: due
     })
   );
   if (created?.ok !== true) {

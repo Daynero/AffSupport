@@ -66,6 +66,8 @@ export interface BillingSubscription extends BillingTerms {
 export interface BillingSpace {
   id: string;
   name: string;
+  /** Storage is sold for it: its files are on Soty's side, not in Google Drive. */
+  storage: boolean;
   subscription: BillingSubscription | null;
 }
 export interface BillingInvoice {
@@ -121,6 +123,8 @@ export type BillingQuote =
       endsOn: string;
       lostDays: number;
       bonusCents: number;
+      /** The server's word for what this quote is: a purchase names it back. */
+      seen: string;
     };
 export type BillingCreated =
   | { ok: false; code: BillingRefusal; amountCents: number | null }
@@ -238,6 +242,7 @@ export function parseBillingOverview(value: unknown): BillingOverview {
         ? {
             id: item.id,
             name: textOrNull(item.name) ?? '',
+            storage: item.storage === true,
             subscription: parseSubscription(item.subscription)
           }
         : null
@@ -257,7 +262,8 @@ export function parseBillingQuote(value: unknown): BillingQuote {
     !int(value.priceCents) ||
     !int(value.amountCents) ||
     !day(value.startsOn) ||
-    !day(value.endsOn)
+    !day(value.endsOn) ||
+    typeof value.seen !== 'string'
   )
     return { ok: false, code: 'UNKNOWN' };
   return {
@@ -270,7 +276,8 @@ export function parseBillingQuote(value: unknown): BillingQuote {
     startsOn: value.startsOn,
     endsOn: value.endsOn,
     lostDays: int(value.lostDays) ? value.lostDays : 0,
-    bonusCents: int(value.bonusCents) ? value.bonusCents : 0
+    bonusCents: int(value.bonusCents) ? value.bonusCents : 0,
+    seen: value.seen
   };
 }
 

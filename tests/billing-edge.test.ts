@@ -172,6 +172,8 @@ describe('starting a payment', () => {
   const input = {
     requestId: '97000000-0000-4000-8000-000000000003',
     expectedCents: 2000,
+    dueCents: 1500,
+    seen: 'a'.repeat(32),
     teamId: null,
     kind: 'plan',
     plan: 'solo',
@@ -216,7 +218,9 @@ describe('starting a payment', () => {
       p_period: 'month',
       p_cells: null,
       p_use_bonus: false,
-      p_method: 'card'
+      p_method: 'card',
+      p_seen: 'a'.repeat(32),
+      p_expected_due: 1500
     });
   });
 
@@ -263,6 +267,9 @@ describe('starting a payment', () => {
     { requestId: 'x' },
     { expectedCents: '2000' },
     { expectedCents: null },
+    { dueCents: null },
+    { seen: null },
+    { seen: 'x' },
     { teamId: 'x' },
     { kind: 'gift' },
     { plan: 'solo; drop' },

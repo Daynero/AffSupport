@@ -57,6 +57,9 @@ export interface BillingClient {
     space: string | null;
     order: BillingOrder;
     expectedCents: number;
+    /** `seen` of the quote on the screen, and the sum on the button. */
+    seen: string;
+    dueCents: number;
     method: BillingMethod;
     useBonus: boolean;
   }) => Promise<BillingCreated>;
@@ -87,7 +90,7 @@ export const billingApi: BillingClient = {
   },
   invoice: async id => invoiceOf(await untypedTeamRpc('billing_invoice', { p_invoice: id })),
   cancel: async id => invoiceOf(await untypedTeamRpc('billing_cancel', { p_invoice: id })),
-  create: async ({ requestId, space, order, expectedCents, method, useBonus }) => {
+  create: async ({ requestId, space, order, expectedCents, seen, dueCents, method, useBonus }) => {
     const { data, error } = await withFreshSession(() =>
       requireSupabaseClient().functions.invoke<unknown>('billing', {
         body: {
@@ -96,6 +99,8 @@ export const billingApi: BillingClient = {
           kind: order.kind,
           ...orderTerms(order),
           expectedCents,
+          seen,
+          dueCents,
           method,
           useBonus
         }

@@ -38,7 +38,21 @@ describe('billing addresses', () => {
         storageGb: 50,
         period: 'year'
       }
-    }
+    },
+    // Made on the pricing page: no space yet, then the one that was chosen, or a new one.
+    ...([undefined, SPACE, null] as const).map(space => ({
+      screen: 'order' as const,
+      space,
+      order: {
+        kind: 'plan' as const,
+        planCode: 'solo',
+        buyers: 1,
+        helpers: 0,
+        storageGb: 0,
+        period: 'month' as const
+      },
+      pick: true as const
+    }))
   ];
   it.each(places)('comes back to the same place: %j', place => {
     expect(parseBillingRoute(billingRoute(place))).toEqual(place);
@@ -51,6 +65,7 @@ describe('billing addresses', () => {
     });
     expect(parseBillingRoute('/billing?new=1&order=cells').screen).toBe('plans');
     expect(parseBillingRoute('/billing?order=cells&cells=100').screen).toBe('home');
+    expect(parseBillingRoute('/billing?pick=1&order=cells&cells=100').screen).toBe('home');
   });
 });
 

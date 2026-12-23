@@ -260,6 +260,19 @@ immutable
 set search_path = ''
 as $$ select coalesce(p_plan in ('solo', 'lead'), false); $$;
 
+-- Storage is sold where Soty keeps the files. The files of a space on Google Drive are in Google's
+-- storage; a space that is not there yet will be on Soty's.
+create function private.billing_storage_sold(p_team uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p_team is null or exists (
+    select 1 from public.teams as t where t.id = p_team and t.storage_backend = 'r2');
+$$;
+
 create function private.billing_helpers_max(p_plan text)
 returns integer
 language sql
@@ -350,39 +363,70 @@ as $$
   from private.billing_invoices as i where i.id = p_invoice;
 $$;
 
--- The term a payment an administrator recorded was for: the days that the last grant or extension by
--- an administrator before it added. The windows of a grant and of an edit record the money right after
--- the days, so this is the term the person agreed to, whatever the discount. No row: the payment came
--- without such a change, and its term is not known.
-create function private.billing_recorded_term(p_payment uuid)
-returns table (event_id uuid, starts_on date, ends_on date)
+-- The term each payment an administrator recorded was for. The windows of a grant and of an edit
+-- write the terms first and the money right after, so a payment belongs to the last change before
+-- it; when that change is paid for already and days were added within a day after the payment, it was
+-- recorded ahead of them («the sum», then «+1 month»). Otherwise it is one more payment for the same
+-- term (a part of the sum). A change that was undone does not count, so a payment follows the change
+-- that was made again.
+--
+-- A change that keeps the plan and adds days is a term of those days; any other one (a new plan, a
+-- nearer last day, more seats, a stopped plan brought back) is a term from its own day. No term
+-- begins before its money. No row: there was no such change, and the term is not known.
+create function private.billing_recorded_terms(p_tariff uuid)
+returns table (payment_id uuid, starts_on date, ends_on date)
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select e.id,
-         greatest((e.before ->> 'endsOn')::date, (e.created_at at time zone 'Europe/Kyiv')::date),
-         (e.after ->> 'endsOn')::date
-  from public.tariff_payments as p
-  join public.space_tariff_events as e on e.tariff_id = p.tariff_id
-  where p.id = p_payment
-    and e.kind in ('granted', 'extended', 'updated')
-    and e.undone_at is null
-    and e.created_at <= p.created_at
-    and not (e.after ? 'promo')
-    and (e.actor_id = p.created_by or exists (select 1 from public.admin_users as a where a.user_id = e.actor_id))
-    and (e.before is null or (e.after ->> 'endsOn')::date > (e.before ->> 'endsOn')::date)
-  order by e.created_at desc
-  limit 1;
+  with payments as (
+    select p.id, p.paid_on, p.created_at, p.created_by
+    from public.tariff_payments as p
+    where p.tariff_id = p_tariff and p.billing_payment_id is null and p.voided_at is null
+  ), changes as (
+    select e.id, e.created_at, (e.after ->> 'endsOn')::date as ends_on,
+           (e.after ->> 'endsOn')::date > (e.before ->> 'endsOn')::date as adds_days,
+           case when (e.after ->> 'endsOn')::date > (e.before ->> 'endsOn')::date
+                 and e.after ->> 'planCode' = e.before ->> 'planCode' and e.before ->> 'revokedAt' is null
+             then greatest((e.before ->> 'endsOn')::date, private.kyiv_today(e.created_at))
+             else private.kyiv_today(e.created_at) end as starts_on,
+           lead(e.created_at) over (order by e.created_at, e.id) as next_at
+    from public.space_tariff_events as e
+    where e.tariff_id = p_tariff
+      and e.kind in ('granted', 'extended', 'updated')
+      and e.undone_at is null
+      and not (e.after ? 'promo')
+      and (exists (select 1 from public.admin_users as a where a.user_id = e.actor_id)
+           or exists (select 1 from payments as p where p.created_by = e.actor_id))
+      and (e.before is null
+           or (e.after ->> 'endsOn', e.after ->> 'planCode', e.after ->> 'extraSeats', e.after ->> 'revokedAt')
+              is distinct from
+              (e.before ->> 'endsOn', e.before ->> 'planCode', e.before ->> 'extraSeats', e.before ->> 'revokedAt'))
+  ), direct as (
+    select p.id, p.paid_on, p.created_at, c.id as change_id,
+           row_number() over (partition by c.id order by p.created_at, p.id) as place
+    from payments as p
+    left join changes as c on c.created_at <= p.created_at and p.created_at < coalesce(c.next_at, 'infinity')
+  )
+  select d.id, greatest(c.starts_on, d.paid_on), c.ends_on
+  from direct as d
+  left join lateral (
+    select n.id from changes as n
+    where (d.change_id is null or d.place > 1) and n.adds_days
+      and n.created_at > d.created_at and n.created_at <= d.created_at + interval '1 day'
+      and not exists (select 1 from direct as other where other.change_id = n.id)
+    order by n.created_at limit 1) as ahead on true
+  join changes as c on c.id = coalesce(ahead.id, d.change_id)
+  where c.ends_on > greatest(c.starts_on, d.paid_on);
 $$;
 
 -- What of the plan is paid for and not used yet, by the money behind it: the invoices of the plan
 -- in their order, the seats and storage bought until its last day, then the payments an
--- administrator recorded. Such a payment stands for its own term; a second one for the same term (a
--- seat added later) adds money and no days. One whose term is not known reaches as many months as its
--- money is worth and the plan still runs; five months' money or more on a longer term is a year.
--- Money that went back is not counted. Days of a code are in no row.
+-- administrator recorded. Such a payment stands for its own term; days that another one already
+-- stands for are not counted twice, its money is. One whose term is not known, or was cut since,
+-- reaches as many months as its money is worth; five months' money or more on eleven months or more
+-- is a year. Money that went back is not counted. Days of a code are in no row.
 create function private.billing_unused(p_tariff uuid)
 returns table (
   invoice_id uuid, payment_id uuid, cents integer, days integer, of_term boolean,
@@ -398,13 +442,12 @@ declare
   tariff public.space_tariffs%rowtype;
   month integer;
   days_left integer;
+  own integer;
   covered date;
   span integer;
   paid_months integer;
-  held_months integer;
+  reach integer;
   starts_on date;
-  terms uuid[] := '{}';
-  again boolean;
   worth integer;
   src record;
 begin
@@ -443,39 +486,37 @@ begin
     tariff.plan_code, tariff.extra_seats, tariff.helper_seats, tariff.extra_storage_gb), 0);
   for src in
     select p.id, p.paid_on, round(p.amount_usd * 100)::integer as amount,
-           exists (select 1 from private.billing_credits as c
-                   where c.from_payment = p.id and c.closed_at is null) as spent,
-           term.event_id as term_id, term.starts_on as term_from, term.ends_on as term_to
+           term.starts_on as term_from, term.ends_on as term_to
     from public.tariff_payments as p
-    left join lateral private.billing_recorded_term(p.id) as term on true
+    left join private.billing_recorded_terms(p_tariff) as term on term.payment_id = p.id
     where p.tariff_id = p_tariff and p.billing_payment_id is null and p.voided_at is null
-    order by p.paid_on, p.created_at
+      -- Already a part of a later purchase.
+      and not exists (select 1 from private.billing_credits as c
+                      where c.from_payment = p.id and c.closed_at is null)
+    order by coalesce(term.starts_on, p.paid_on), p.created_at
   loop
-    again := coalesce(src.term_id = any (terms), false);
-    starts_on := case when again then greatest(src.term_from, src.paid_on) else src.term_from end;
-    if src.term_to > starts_on then
-      terms := terms || src.term_id;
-      span := src.term_to - starts_on;
-      covered := greatest(covered, src.term_to);
-    else
-      again := false;
-      starts_on := greatest(coalesce(covered, src.paid_on), src.paid_on);
+    starts_on := coalesce(src.term_from, greatest(covered, src.paid_on));
+    span := coalesce(src.term_to, tariff.ends_on) - starts_on;
+    if src.term_to is null or src.term_to > tariff.ends_on then
       paid_months := case when month > 0 then greatest(1, round(src.amount::numeric / month)::integer) else 1 end;
-      held_months := greatest(1, ceil((tariff.ends_on - starts_on) / 31.0)::integer);
-      span := case when month > 0 and src.amount >= month * 5 and held_months > paid_months then 366
-                   else 31 * least(paid_months, held_months) end;
-      covered := starts_on + span;
+      reach := case when month > 0 and src.amount >= month * 5 and span > 330 then 366 else 31 * paid_months end;
+      span := case when src.term_to is null
+        then least(reach, 31 * greatest(1, ceil(span / 31.0)::integer))
+        else least(span, greatest(reach, tariff.ends_on - starts_on)) end;
     end if;
-    days := least(case when again then greatest(0, tariff.ends_on - today) else days_left end,
-                  starts_on + span - greatest(starts_on, today));
-    continue when days <= 0 or src.spent;
-    if not again then
-      days_left := days_left - days;
-    end if;
+    own := least(starts_on + span, tariff.ends_on) - greatest(starts_on, today);
+    days := least(days_left, least(starts_on + span, tariff.ends_on) - greatest(starts_on, today, covered));
+    covered := greatest(covered, starts_on + span);
+    continue when own <= 0;
     invoice_id := null;
     payment_id := src.id;
-    cents := floor(src.amount::numeric * days / span)::integer;
-    of_term := not again;
+    cents := floor(src.amount::numeric * own / span)::integer;
+    of_term := days > 0;
+    if of_term then
+      days_left := days_left - days;
+    else
+      days := own;
+    end if;
     period_from := null;
     period_to := null;
     return next;
@@ -685,7 +726,7 @@ begin
     end if;
     extra_seats := buyers - plan.base_seats + helper_seats;
     if storage_gb < 0 or storage_gb % 10 <> 0 or private.billing_storage_cents(storage_gb) is null
-       or (storage_gb > 0 and not private.billing_addons_allowed(plan.code)) then
+       or (storage_gb > 0 and not (private.billing_addons_allowed(plan.code) and private.billing_storage_sold(p_team))) then
       reason := 'STORAGE_INVALID';
       return;
     end if;
@@ -762,7 +803,8 @@ begin
       return;
     end if;
     if storage_gb < 0 or storage_gb % 10 <> 0
-       or private.billing_storage_cents(tariff.extra_storage_gb + storage_gb) is null then
+       or private.billing_storage_cents(tariff.extra_storage_gb + storage_gb) is null
+       or (storage_gb > 0 and not private.billing_storage_sold(p_team)) then
       reason := 'STORAGE_INVALID';
       return;
     end if;
@@ -793,6 +835,22 @@ begin
 
   reason := 'KIND_INVALID';
 end;
+$$;
+
+-- What the person saw, as one word: the plan it lands on and its terms, when the purchase starts,
+-- the sum, the days taken over and the days that go. Two purchases of one price are not one purchase:
+-- a renewal in one tab is a step down after a dearer plan was bought in the other.
+create function private.billing_seen(
+  p_tariff uuid, p_basis text, p_next text, p_starts text, p_amount integer, p_credit integer,
+  p_credit_days integer, p_lost_days integer
+)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select md5(concat_ws('/', coalesce(p_tariff::text, '-'), coalesce(p_basis, '-'), coalesce(p_next, '-'),
+    coalesce(p_starts, '-'), p_amount, p_credit, p_credit_days, p_lost_days));
 $$;
 
 -- What is left to pay. Under a dollar is not worth a payment (providers do not take it).
@@ -1154,6 +1212,20 @@ as $$
     select i.bonus_cents from private.billing_invoices as i
     join public.referral_requests as r on r.id = i.bonus_request_id
     where i.id = p_invoice and r.status = 'done'), 0);
+$$;
+
+-- What the bonus account can give to a new invoice: an open one gives its part back when the next
+-- one is made.
+create function private.billing_bonus_free(p_user uuid)
+returns integer
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select greatest(0, private.billing_bonus_balance(p_user)
+    + coalesce((select sum(private.billing_bonus_held(i.id)) from private.billing_invoices as i
+                where i.user_id = p_user and i.status = 'open'), 0)::integer);
 $$;
 
 -- The friend's share follows the money that stayed: down with a partial return, up again when a
@@ -1911,7 +1983,9 @@ set search_path = ''
 as $$
   select jsonb_build_object(
     'id', p_invoice.id,
-    'teamId', p_invoice.team_id,
+    -- A plan bought ahead of its space: the space it went to since.
+    'teamId', coalesce(p_invoice.team_id, (
+      select t.team_id from public.space_tariffs as t where t.id = p_invoice.tariff_id)),
     'kind', p_invoice.kind,
     'planCode', p_invoice.plan_code,
     -- For 'plan' the people it is for, for 'adjust' the people it adds.
@@ -2045,7 +2119,8 @@ begin
     'bonusCents', greatest(0, private.billing_bonus_balance(uid)),
     'maxSpaces', (select s.max_spaces from private.billing_settings as s where s.id),
     'spaces', coalesce((
-      select jsonb_agg(jsonb_build_object('id', tm.id, 'name', tm.name, 'subscription', (
+      select jsonb_agg(jsonb_build_object('id', tm.id, 'name', tm.name,
+        'storage', private.billing_storage_sold(tm.id), 'subscription', (
         select private.billing_subscription_json(t) from public.space_tariffs as t
         where t.team_id = tm.id and t.revoked_at is null and t.ends_on + 3 >= private.kyiv_today()
         order by t.ends_on desc limit 1)) order by tm.created_at)
@@ -2094,7 +2169,9 @@ begin
     'creditCents', least(terms.credit_cents, terms.price_cents - terms.amount_cents),
     'creditDays', terms.credit_days, 'amountCents', terms.amount_cents,
     'starts', terms.starts, 'startsOn', terms.starts_on::text, 'endsOn', terms.ends_on::text,
-    'lostDays', terms.lost_days, 'bonusCents', greatest(0, private.billing_bonus_balance(uid)));
+    'lostDays', terms.lost_days, 'bonusCents', private.billing_bonus_free(uid),
+    'seen', private.billing_seen(terms.tariff_id, terms.basis, terms.next_before, terms.starts,
+      terms.amount_cents, terms.credit_cents, terms.credit_days, terms.lost_days));
 end;
 $$;
 
@@ -2162,7 +2239,10 @@ create function public.service_billing_create(
   p_period text,
   p_cells integer,
   p_use_bonus boolean,
-  p_method text
+  p_method text,
+  -- `seen` of the quote and the sum on the button. The edge function always names both.
+  p_seen text default null,
+  p_expected_due integer default null
 )
 returns jsonb
 language plpgsql
@@ -2209,15 +2289,14 @@ begin
   if terms.reason is not null then
     return jsonb_build_object('ok', false, 'code', terms.reason);
   end if;
-  if p_expected_cents is distinct from terms.amount_cents then
+  if p_expected_cents is distinct from terms.amount_cents
+     or p_seen <> private.billing_seen(terms.tariff_id, terms.basis, terms.next_before, terms.starts,
+          terms.amount_cents, terms.credit_cents, terms.credit_days, terms.lost_days) then
     return jsonb_build_object('ok', false, 'code', 'PRICE_CHANGED', 'amountCents', terms.amount_cents);
   end if;
 
   if coalesce(p_use_bonus, false) and terms.amount_cents > 0 then
-    -- What the invoices closed below hold is free again by the time it is taken.
-    bonus := least(terms.amount_cents, greatest(0, private.billing_bonus_balance(p_user)
-      + coalesce((select sum(private.billing_bonus_held(i.id)) from private.billing_invoices as i
-                  where i.user_id = p_user and i.status = 'open'), 0)::integer));
+    bonus := least(terms.amount_cents, private.billing_bonus_free(p_user));
     -- The rest has to be a sum the provider takes.
     if bonus < terms.amount_cents then
       bonus := least(bonus, terms.amount_cents - provider.min_cents);
@@ -2225,6 +2304,10 @@ begin
     if bonus < 100 then
       return jsonb_build_object('ok', false, 'code', 'BONUS_TOO_SMALL');
     end if;
+  end if;
+  if p_expected_due <> terms.amount_cents - bonus then
+    -- The bonus account changed since: the button named another sum.
+    return jsonb_build_object('ok', false, 'code', 'PRICE_CHANGED', 'amountCents', terms.amount_cents);
   end if;
   if terms.amount_cents - bonus > 0 and terms.amount_cents < provider.min_cents then
     return jsonb_build_object('ok', false, 'code', 'AMOUNT_TOO_SMALL');
@@ -3098,7 +3181,7 @@ grant execute on function public.admin_close_billing_attention(uuid) to authenti
 grant execute on function public.admin_list_billing_orphans() to authenticated;
 grant execute on function public.admin_close_billing_orphan(bigint) to authenticated;
 grant execute on function public.service_billing_create(
-  uuid, uuid, integer, uuid, text, text, integer, integer, integer, text, integer, boolean, text) to service_role;
+  uuid, uuid, integer, uuid, text, text, integer, integer, integer, text, integer, boolean, text, text, integer) to service_role;
 grant execute on function public.service_billing_attach(uuid, uuid, text, text) to service_role;
 grant execute on function public.service_billing_apply_event(
   text, text, text, uuid, text, integer, text, timestamptz, text) to service_role;

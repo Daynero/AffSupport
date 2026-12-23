@@ -222,9 +222,11 @@ export function SpaceScreen({
           </div>
         </div>
         <dl className="billing-rows">
-          <Row name={t('billingStorage')}>
-            {storageText(language, billingStorageTotal(overview.catalog, plan))}
-          </Row>
+          {(space?.storage ?? true) && (
+            <Row name={t('billingStorage')}>
+              {storageText(language, billingStorageTotal(overview.catalog, plan))}
+            </Row>
+          )}
           <Row name={t('billingCellsDaily')}>{cells}</Row>
           {overview.bonusCents > 0 && (
             <Row name={t('billingBonus')}>{money(language, overview.bonusCents)}</Row>
@@ -238,6 +240,7 @@ export function SpaceScreen({
             client={client}
             space={id}
             plan={plan}
+            storage={space?.storage ?? true}
             onGo={onGo}
           />
           <Card as="section">
@@ -266,12 +269,15 @@ export function SpaceScreen({
 }
 
 /** What can be added, each as the whole the plan will have: that is what the server is asked for. */
-export function additions(plan: Pick<BillingSubscription, 'buyers' | 'helpers' | 'storageGb'>) {
+export function additions(
+  plan: Pick<BillingSubscription, 'buyers' | 'helpers' | 'storageGb'>,
+  storage = true
+) {
   const none = { buyers: 0, helpers: 0, storageGb: 0 };
   return [
     { ...none, buyers: 1 },
     { ...none, helpers: 1 },
-    ...STORAGE_PACKS.map(storageGb => ({ ...none, storageGb }))
+    ...(storage ? STORAGE_PACKS : []).map(storageGb => ({ ...none, storageGb }))
   ].map(name => ({
     name,
     order: {
@@ -288,16 +294,18 @@ function AddToPlan({
   client,
   space,
   plan,
+  storage,
   onGo
 }: {
   client: BillingClient;
   space: string | null;
   plan: BillingSubscription;
+  storage: boolean;
   onGo: Go;
 }) {
   const { t, language } = useI18n();
   const [prices, setPrices] = useState<(number | null)[] | null>(null);
-  const [offers] = useState(() => additions(plan));
+  const [offers] = useState(() => additions(plan, storage));
   useEffect(() => {
     let active = true;
     void Promise.all(

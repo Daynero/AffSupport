@@ -25,7 +25,7 @@ export default function PublicPlans({
       space={null}
       client={billingApi}
       onNext={order => {
-        const target = billingRoute({ screen: 'order', space: null, order });
+        const target = billingRoute({ screen: 'order', space: undefined, order, pick: true });
         navigateTo(signedIn ? target : loginUrl(target));
       }}
     />

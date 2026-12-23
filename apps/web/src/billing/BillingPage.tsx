@@ -18,6 +18,16 @@ import { SpaceScreen, SpacesScreen } from './SpaceScreen';
 const NEW_SPACE = '/team?all=1';
 
 /**
+ * The space an order made on the pricing page is for, until the person says another: the plan that
+ * waits for its space, a space without a plan, else the one they have — its plan changes, with the
+ * days that are paid for taken into account.
+ */
+function spaceFor(overview: Extract<BillingOverview, { enabled: true }>): string | null {
+  if (overview.waiting) return null;
+  return (overview.spaces.find(item => !item.subscription) ?? overview.spaces[0])?.id ?? null;
+}
+
+/**
  * Paying for Soty (099): plans, the order, the invoice and what a space has. A chunk of its own;
  * while paying is closed on the server the page says so and sells nothing.
  */
@@ -71,6 +81,13 @@ export default function BillingPage({
     load();
     void refreshTeams?.();
   }, [load, refreshTeams]);
+  // The space goes into the address, so another tab's purchase does not change whose order this is.
+  const picked = place.screen === 'order' && place.space === undefined ? place : null;
+  const home =
+    picked && overview?.enabled ? billingRoute({ ...picked, space: spaceFor(overview) }) : null;
+  useEffect(() => {
+    if (home) navigateTo(home, { replace: true, motion: 'none' });
+  }, [home]);
   const newSpace = () => navigateTo(NEW_SPACE);
   const started = (invoice: BillingInvoice) => {
     // The order's place in history becomes the invoice: «Назад» from the provider lands on it.
@@ -116,6 +133,8 @@ export default function BillingPage({
       );
     if (!overview.enabled) return <Alert color="neutral">{t('billingRefusedOff')}</Alert>;
 
+    if (picked) return <Skeleton shape="block" count={2} label={t('loading')} />;
+
     const named = place.space
       ? (overview.spaces.find(item => item.id === place.space) ?? null)
       : null;
@@ -128,24 +147,38 @@ export default function BillingPage({
     const space = named ?? (offered.length === 1 ? offered[0]! : null);
     const plan = space ? space.subscription : overview.waiting;
 
-    if (place.screen === 'order')
+    if (place.screen === 'order') {
+      const { order, pick } = place;
       return (
         <OrderScreen
-          key={billingRoute(place)}
+          // Another space for the same order is the same screen.
+          key={JSON.stringify(order)}
           overview={overview}
-          space={space?.id ?? null}
-          order={place.order}
+          space={named?.id ?? null}
+          order={
+            order.kind === 'plan' && named && !named.storage ? { ...order, storageGb: 0 } : order
+          }
+          onSpace={
+            pick
+              ? id =>
+                  navigateTo(billingRoute({ screen: 'order', space: id, order, pick }), {
+                    replace: true,
+                    motion: 'none'
+                  })
+              : undefined
+          }
           client={client}
           onBack={() =>
             go({
-              screen: place.order.kind === 'plan' ? 'plans' : 'home',
-              space: space?.id ?? null
+              screen: order.kind === 'plan' ? 'plans' : 'home',
+              space: named?.id ?? null
             })
           }
           onInvoice={started}
           onChanged={load}
         />
       );
+    }
 
     if (place.screen === 'plans' && !space && bare.length > 1)
       return <SpacesScreen overview={overview} onGo={go} onNewSpace={newSpace} />;
@@ -185,6 +218,7 @@ export default function BillingPage({
         catalog={overview.catalog}
         current={plan}
         space={space?.id ?? null}
+        storage={space?.storage ?? true}
         client={client}
         onNext={order => go({ screen: 'order', space: space?.id ?? null, order })}
       />
