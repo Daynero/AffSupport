@@ -23,11 +23,12 @@ import {
   writeLandingFolder,
   type LandingFixture
 } from './support/landing-editor.js';
-import { itRequiring, requirePath } from './support/requires.js';
+import { itRequiring, requireChromiumSandbox, requirePath } from './support/requires.js';
 import { temporaryDirectory } from './support/temp-dir.js';
 import { waitFor, waitForValue } from './support/wait.js';
 
 const browser = { ...requirePath(chromium.executablePath()), names: ['chromium'] };
+const sandboxedBrowser = await requireChromiumSandbox();
 
 let root = '';
 let cleanup = async () => {};
@@ -408,7 +409,7 @@ describe('the small pictures of pages', () => {
   });
 
   itRequiring(
-    browser,
+    sandboxedBrowser,
     'are drawn once, without a request to another site',
     async () => {
       const asked: string[] = [];
