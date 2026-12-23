@@ -25,6 +25,7 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Modal } from '../../components/Modal';
 import { SettingsSection } from '../workspace/SettingsSection';
 import { MemberRowMenu } from './MemberList';
+import { withinReach } from './authority';
 
 export interface InvitationPanelClient {
   listInvitations: (teamId: string) => Promise<TeamInvitationSummary[]>;
@@ -115,7 +116,7 @@ export function InvitationPanel({
   const [confirmingRevoke, setConfirmingRevoke] = useState<string | null>(null);
   const revokeTitleId = useId();
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState<TeamBaseRole>(() => rememberedRole(teamId));
+  const [chosenRole, setRole] = useState<TeamBaseRole>(() => rememberedRole(teamId));
   const emailId = useId();
   const roleId = useId();
   const roleHelpAnchor = useRef<HTMLButtonElement>(null);
@@ -147,6 +148,10 @@ export function InvitationPanel({
   const auth = useOptionalAuth();
   const team = useOptionalTeam();
   const spaceAccess = useOptionalSpaceAccess();
+  /* Nobody invites above themselves; a role kept from before falls back to the highest left. */
+  const authority = team?.teams.find(item => item.id === teamId);
+  const inviteRoles = INVITE_ROLES.filter(value => withinReach(authority, value));
+  const role = inviteRoles.includes(chosenRole) ? chosenRole : (inviteRoles[0] ?? 'viewer');
   const [tariffSnapshot, setTariffSnapshot] = useState<{
     teamId: string;
     client: InvitationPanelClient;
@@ -373,7 +378,7 @@ export function InvitationPanel({
             : t('tariffSeatsFull', { total: tariff.seatsTotal })}
         </Alert>
       )}
-      {canManage && !(seated && (soloPlan || seatsFull)) && (
+      {canManage && inviteRoles.length > 0 && !(seated && (soloPlan || seatsFull)) && (
         <form className="team-invite-form" onSubmit={event => void submit(event)}>
           <FormField
             label={directAdd ? t('teamDirectAddEmail') : t('teamInviteEmail')}
@@ -394,7 +399,7 @@ export function InvitationPanel({
               aria-labelledby={roleId}
               value={role}
               disabled={submitting}
-              options={INVITE_ROLES.map(value => ({ value, label: t(ROLE_LABEL[value]) }))}
+              options={inviteRoles.map(value => ({ value, label: t(ROLE_LABEL[value]) }))}
               onChange={next => setRole(next as TeamBaseRole)}
             />
           </FormField>
@@ -515,7 +520,8 @@ export function InvitationPanel({
             {canManage &&
               invitation.state === 'pending' &&
               invitation.deliveryState === 'failed' &&
-              client.resendInvitation && (
+              client.resendInvitation &&
+              withinReach(authority, invitation.initialRole) && (
                 <Button
                   type="button"
                   size="sm"
@@ -532,7 +538,7 @@ export function InvitationPanel({
                 <MemberRowMenu
                   label={t('teamInvitationActionsFor', { email: invitation.targetEmail })}
                   items={[
-                    ...(client.resendInvitation
+                    ...(client.resendInvitation && withinReach(authority, invitation.initialRole)
                       ? [
                           {
                             id: 'resend',

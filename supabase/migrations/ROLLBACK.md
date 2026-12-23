@@ -7161,3 +7161,22 @@ drop index concurrently if exists private.space_catalog_variant_sets_preparing_i
 drop index concurrently if exists private.catalog_video_sets_cancel_requested_idx;
 drop index concurrently if exists private.process_upload_ownership_unpublished_idx;
 ```
+
+## 20270228100000 — nobody gives in a space more than they hold
+
+Reverse steps, in this order, inside one transaction. They bring back the hole: anyone with
+"Manage members" can make themselves an admin.
+
+1. Run again the previous bodies of the seven functions, from the files that own them:
+   `public.update_membership` and `public.remove_member` from 20260801100000,
+   `public.resend_invitation` from 20261130100000, `public.create_invitation`,
+   `public.service_direct_add_registered_member` and `private.revoke_departed_inviter_links` from
+   20261207110000 (each as `create or replace`), `public.accept_invitation` from 20261228000000.
+2. Only then drop the rule they called:
+
+```sql
+drop function if exists private.member_authority_covers(uuid, uuid, text, jsonb);
+```
+
+No data is changed by the migration. Invitations it has since revoked, because the person who
+wrote them was lowered, stay revoked; send them again.
