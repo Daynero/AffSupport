@@ -1,10 +1,24 @@
-import { useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import type { KeyboardEvent } from 'react';
 import type { Translate } from '../i18n';
 import { Button, Spinner } from './ui/index';
 import { Check, Upload, X } from 'lucide-react';
 import { ICON_STROKE } from './icons';
+import {
+  DROP_KINDS,
+  droppedFolders,
+  skippedMessage,
+  sortDropped,
+  sortDroppedPaths,
+  type DropTool
+} from '../tools/drop-kinds';
+import { PageDrop } from '../tools/PageDrop';
 
+/**
+ * A tool's intake: the dashed zone is the invitation and the button, and the whole
+ * page is the target (`PageDrop`) — a file let go beside the zone is not lost.
+ */
 export function DropZone({
+  tool,
   disabled,
   importing,
   outcome,
@@ -13,13 +27,14 @@ export function DropZone({
   addDroppedFiles,
   addDroppedFilePaths,
   onDropData,
+  onSkipped,
   title,
   formats,
-  activeLabel,
   importingLabel,
   secondaryAction,
   t
 }: {
+  tool: DropTool;
   disabled: boolean;
   importing: boolean;
   /** Confirmation flash after an import ('ok' | 'fail'). */
@@ -31,9 +46,10 @@ export function DropZone({
   addDroppedFilePaths?: (paths: string[]) => void;
   /** When provided, the raw transfer is handed over (e.g. to read folders). */
   onDropData?: (data: DataTransfer) => void;
+  /** Some of the dropped files do not fit the tool; the rest were taken. */
+  onSkipped?: (message: string) => void;
   title?: string;
   formats?: string;
-  activeLabel?: string;
   importingLabel?: string;
   /**
    * A second way in, inside the zone rather than under it.
@@ -46,36 +62,24 @@ export function DropZone({
   secondaryAction?: { label: string; run: () => void; disabled?: boolean };
   t: Translate;
 }) {
-  const depth = useRef(0);
-  const [dragging, setDragging] = useState(false);
-
-  const onDragEnter = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    if (disabled) return;
-    depth.current++;
-    setDragging(true);
-  };
-  const onDragLeave = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    depth.current = Math.max(0, depth.current - 1);
-    if (depth.current === 0) setDragging(false);
-  };
-  const onDrop = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    depth.current = 0;
-    setDragging(false);
-    if (disabled) return;
-    if (onDropData) {
-      onDropData(event.dataTransfer);
-      return;
+  const take = (data: DataTransfer) => {
+    const kind = DROP_KINDS[tool];
+    const report = (skipped: number) => skipped && onSkipped?.(skippedMessage(kind, skipped, t));
+    const paths = onDropData || addDroppedFilePaths ? droppedFilePaths(data) : [];
+    if (paths.length) {
+      const fit = sortDroppedPaths(kind, paths);
+      if (!fit.paths.length) return false;
+      if (onDropData) onDropData(data);
+      else addDroppedFilePaths?.(fit.paths);
+      report(fit.skipped);
+      return true;
     }
-    const paths = droppedFilePaths(event.dataTransfer);
-    if (paths.length && addDroppedFilePaths) {
-      addDroppedFilePaths(paths);
-      return;
-    }
-    const files = droppedFiles(event.dataTransfer.files);
-    if (files.length) addDroppedFiles(files);
+    const fit = sortDropped(kind, droppedFiles(data.files), droppedFolders(data));
+    if (!fit.any) return false;
+    if (onDropData) onDropData(data);
+    else addDroppedFiles(fit.files);
+    report(fit.skipped);
+    return true;
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (disabled || !['Enter', ' '].includes(event.key)) return;
@@ -85,20 +89,15 @@ export function DropZone({
 
   return (
     <div
-      className={`drop-zone ${dragging ? 'is-dragging' : ''} ${
-        disabled ? 'is-disabled' : ''
-      } ${outcome === 'ok' ? 'is-ok' : outcome === 'fail' ? 'is-fail' : ''}`}
+      className={`drop-zone ${disabled ? 'is-disabled' : ''} ${outcome === 'ok' ? 'is-ok' : outcome === 'fail' ? 'is-fail' : ''}`}
       role="button"
       tabIndex={disabled ? -1 : 0}
       aria-disabled={disabled}
       aria-label={title ?? t('dropTitle')}
       onClick={() => !disabled && chooseFiles()}
       onKeyDown={onKeyDown}
-      onDragEnter={onDragEnter}
-      onDragOver={event => event.preventDefault()}
-      onDragLeave={onDragLeave}
-      onDrop={onDrop}
     >
+      <PageDrop tool={tool} disabled={disabled} take={take} />
       <span className="drop-icon" aria-hidden="true">
         {outcome === 'ok' ? (
           <Check size={44} strokeWidth={ICON_STROKE} />
@@ -118,9 +117,7 @@ export function DropZone({
               ? (outcomeMessage ?? t('dropOutcomeFail'))
               : importing
                 ? (importingLabel ?? t('importingFiles'))
-                : dragging
-                  ? (activeLabel ?? t('dropActive'))
-                  : (title ?? t('dropTitle'))}
+                : (title ?? t('dropTitle'))}
         </strong>
         <span>{formats ?? t('dropFormats')}</span>
       </div>

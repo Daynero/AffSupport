@@ -1,12 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type DragEvent,
-  type ReactNode
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowLeft,
   Ban,
@@ -45,6 +37,8 @@ import {
   firstDroppedDirectory,
   sampleDroppedFolder
 } from '../components/DropZone';
+import { DROP_KINDS, droppedFolders, sortDropped, sortDroppedPaths } from '../tools/drop-kinds';
+import { PageDrop } from '../tools/PageDrop';
 import { emptyState, type LandingPreviewItem, type LandingViewerSource } from './types';
 import { readViewerPreferences, writeViewerPreferences } from './viewerPreferences';
 import { useLandingViewport } from './useLandingViewport';
@@ -123,8 +117,6 @@ export function LandingViewer({
 
   const viewerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
-  const dragDepth = useRef(0);
-  const [dragging, setDragging] = useState(false);
   const toolbar = useToolbarStages({ stages: VIEWER_TOOLBAR_STAGES, fits: viewerToolbarFits });
 
   const preferences = useMemo(() => readViewerPreferences(), []);
@@ -188,16 +180,6 @@ export function LandingViewer({
   }, [gridMode, neighbourKey, source]);
 
   const dropEnabled = capabilities.openPaths;
-  const onDragEnter = (event: DragEvent) => {
-    event.preventDefault();
-    dragDepth.current += 1;
-    setDragging(true);
-  };
-  const onDragLeave = (event: DragEvent) => {
-    event.preventDefault();
-    dragDepth.current = Math.max(0, dragDepth.current - 1);
-    if (!dragDepth.current) setDragging(false);
-  };
   // Resolve a dropped folder the browser wouldn't give us a path for: read a sample file from it and
   // let the agent match it back to disk, then open it exactly like the picker. Falls back to the
   // picker only when the folder genuinely can't be located.
@@ -230,12 +212,13 @@ export function LandingViewer({
     // path on the agent.
     void openDroppedFolder(firstDroppedDirectory(data));
   };
-
-  const handleDrop = (event: DragEvent) => {
-    event.preventDefault();
-    dragDepth.current = 0;
-    setDragging(false);
-    openDropData(event.dataTransfer);
+  const takeDropped = (data: DataTransfer) => {
+    const kind = DROP_KINDS.landingPreview;
+    const fits =
+      sortDroppedPaths(kind, droppedFilePaths(data)).paths.length > 0 ||
+      sortDropped(kind, Array.from(data.files), droppedFolders(data)).any;
+    if (fits) openDropData(data);
+    return fits;
   };
 
   useEffect(() => {
@@ -314,11 +297,7 @@ export function LandingViewer({
   return (
     <div
       ref={viewerRef}
-      className={`lv-viewer ${sidebarOpen ? '' : 'sidebar-collapsed'} ${dragging ? 'is-dragging' : ''} ${gridMode ? 'is-grid-mode' : ''}`.trim()}
-      onDragEnter={dropEnabled ? onDragEnter : undefined}
-      onDragOver={dropEnabled ? event => event.preventDefault() : undefined}
-      onDragLeave={dropEnabled ? onDragLeave : undefined}
-      onDrop={dropEnabled ? handleDrop : undefined}
+      className={`lv-viewer ${sidebarOpen ? '' : 'sidebar-collapsed'} ${gridMode ? 'is-grid-mode' : ''}`.trim()}
     >
       <header className="lv-toolbar" ref={toolbar.ref}>
         <div className="lv-group is-leading">
@@ -825,12 +804,7 @@ export function LandingViewer({
           )}
         </footer>
       )}
-      {dragging && (
-        <div className="lv-drop-overlay">
-          <strong>{t('landingGalleryDropActive')}</strong>
-          <span>{t('landingGalleryDropHint')}</span>
-        </div>
-      )}
+      {dropEnabled && <PageDrop tool="landingPreview" disabled={false} take={takeDropped} />}
     </div>
   );
 }

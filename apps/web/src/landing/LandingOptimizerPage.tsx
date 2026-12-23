@@ -500,13 +500,14 @@ export default function LandingOptimizerPage() {
             folder and no system dialog offers both at once. */}
         <section ref={intakeRef} className="add-files-section" aria-label={t('landingDropTitle')}>
           <DropZone
+            tool="landing"
+            onSkipped={message => addToast(message, 'warning')}
             disabled={!connected || importing || !state?.tools.ffmpeg}
             importing={importing}
             chooseFiles={() => void pick('/api/landing/select/zip')}
             addDroppedFiles={() => {}}
             onDropData={data => void onDropData(data)}
             title={t('landingDropTitle')}
-            activeLabel={t('landingDropActive')}
             formats={t('landingDropFormats')}
             importingLabel={t('landingImporting')}
             secondaryAction={{

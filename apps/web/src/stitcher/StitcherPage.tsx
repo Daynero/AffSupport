@@ -338,6 +338,8 @@ export function Stitcher() {
 
       <section ref={intakeRef} className="add-files-section" aria-label={t('stitcherChoose')}>
         <DropZone
+          tool="stitcher"
+          onSkipped={setMessage}
           disabled={!connected || busy}
           importing={busy}
           chooseFiles={() => void choose()}
@@ -345,7 +347,6 @@ export function Stitcher() {
           addDroppedFilePaths={canDropPaths ? take : undefined}
           title={t('stitcherDropTitle')}
           formats={t('stitcherDropFormats')}
-          activeLabel={t('stitcherDropActive')}
           importingLabel={t('stitcherInspecting')}
           t={t}
         />

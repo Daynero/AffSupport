@@ -656,6 +656,8 @@ export default function TranscriptionPage() {
           aria-label={t('transcriptionDropTitle')}
         >
           <DropZone
+            tool="transcription"
+            onSkipped={message => addToast(message, 'warning')}
             disabled={!connected || importing || !binaryReady}
             importing={importing}
             chooseFiles={() => void chooseFiles()}
@@ -664,7 +666,6 @@ export default function TranscriptionPage() {
               canUseLocalPaths ? paths => void addDroppedFilePaths(paths) : undefined
             }
             title={t('transcriptionDropTitle')}
-            activeLabel={t('transcriptionDropActive')}
             formats={t('transcriptionDropFormats')}
             importingLabel={t('transcriptionImporting')}
             t={t}
@@ -872,7 +873,7 @@ export default function TranscriptionPage() {
 
         {/* Not a live region — see the compressor queue. A list that announces itself on
             every progress tick is a screen reader that cannot be interrupted. */}
-        <section className="video-list transcription-list">
+        <section className="video-list transcription-list" data-file-list>
           {jobs.length === 0 ? (
             <EmptyState
               className="soty-empty-state"

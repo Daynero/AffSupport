@@ -1040,33 +1040,6 @@
   color: inherit;
 }
 
-/* Drop overlay while a folder is dragged over the open viewer. */
-.lv-drop-overlay {
-  position: fixed;
-  z-index: var(--layer-fullbleed);
-  inset: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  gap: 8px;
-  border: 2px dashed var(--honey-400);
-  border-radius: var(--radius-xl);
-  color: var(--honey-400);
-  background: color-mix(in oklab, var(--honey-800) 55%, var(--color-bg));
-  backdrop-filter: blur(10px);
-  pointer-events: none;
-}
-
-.lv-drop-overlay > strong {
-  font-size: var(--text-8xl);
-}
-
-.lv-drop-overlay > span {
-  color: var(--color-text);
-  opacity: 0.8;
-}
-
 /* Loading ------------------------------------------------------------------ */
 
 .lv-loading {

@@ -649,6 +649,8 @@ export default function CompressorPage() {
 
         <section ref={intakeRef} className="add-files-section" aria-label={t('chooseFiles')}>
           <DropZone
+            tool="compressor"
+            onSkipped={message => addToast(message, 'warning')}
             disabled={!connected || importing || !state.tools.ffprobe}
             importing={importing}
             outcome={intake}
@@ -867,7 +869,7 @@ export default function CompressorPage() {
             user could not interrupt it to do anything else. Progress belongs to
             each row's own progressbar, which announces a value when asked
             rather than shouting it. */}
-        <section className="video-list">
+        <section className="video-list" data-file-list>
           {state.jobs.length === 0 ? (
             /* An empty queue is filled by choosing files, so the state carries
                the same control the intake above it does (FR-021). */
