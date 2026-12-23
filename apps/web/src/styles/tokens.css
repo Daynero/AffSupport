@@ -470,6 +470,8 @@
      curves, because the built-in CSS keywords are weak. ease-out for entering
      and leaving; ease-in-out only for something already on screen. */
   --motion-fast: 150ms;
+  /* A fade alone, with nothing moving: reduced motion keeps it. */
+  --motion-fade: 150ms;
   --motion-base: 220ms;
   --motion-slow: 300ms;
   --motion-progress: 750ms;

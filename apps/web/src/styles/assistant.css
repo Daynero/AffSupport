@@ -404,9 +404,6 @@
 .credits-panel-line.is-warning {
   color: var(--color-warning-text);
 }
-.credits-chip {
-  font-variant-numeric: tabular-nums;
-}
 .assistant-card.is-undone .assistant-rows {
   opacity: 0.55;
 }
