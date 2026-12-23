@@ -1,4 +1,8 @@
-import type { TeamTaskPatch, TeamTaskSummary } from '@video-compressor/shared';
+import {
+  normalizeTeamTaskNote,
+  type TeamTaskPatch,
+  type TeamTaskSummary
+} from '@video-compressor/shared';
 import { privateCacheActor } from '../private-cache-scope';
 import { tabDrafts } from '../tabDrafts';
 
@@ -26,6 +30,16 @@ export const unsentTaskEdit = (taskId: string): UnsentTaskEdit | undefined =>
 
 export const dropUnsentTaskEdit = (taskId: string): void => void unsent.delete(keyOf(taskId));
 
+/** The same to the server, which keeps no trailing line and no double space. */
+export function sameTaskField(field: string, one: unknown, other: unknown): boolean {
+  const kept = (value: unknown) => {
+    if (typeof value !== 'string') return value ?? '';
+    if (field === 'title') return value.normalize('NFC').trim();
+    return field === 'note' && value.trim() ? (normalizeTeamTaskNote(value) ?? value) : value;
+  };
+  return kept(one) === kept(other);
+}
+
 /** Whether somebody else has since written one of the same fields, to something else. */
 export function unsentEditIsStale(
   { patch, base, behind }: UnsentTaskEdit,
@@ -33,6 +47,8 @@ export function unsentEditIsStale(
 ): boolean {
   if (behind) return now.updatedAt !== base.updatedAt;
   return (Object.keys(patch) as Array<keyof TeamTaskPatch & keyof TeamTaskSummary>).some(
-    field => now[field] !== base[field] && now[field] !== patch[field]
+    field =>
+      !sameTaskField(field, now[field], base[field]) &&
+      !sameTaskField(field, now[field], patch[field])
   );
 }

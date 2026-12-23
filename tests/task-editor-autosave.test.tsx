@@ -673,6 +673,113 @@ describe('the task editor saves itself', () => {
     expect(screen.queryByRole('heading', { name: 'Somebody else changed this task' })).toBeNull();
   });
 
+  /** A server whose copy is `now`, and an editor that opened over `then`. */
+  const openOver = async (then: TeamTaskSummary, now: Partial<TeamTaskSummary>) => {
+    let held = { ...then, ...now, updatedAt: '2026-09-05T11:00:00.000Z' };
+    const lost = { next: false };
+    const updateTask = vi.fn(async (_team: string, _id: string, patch: Record<string, unknown>) => {
+      const { expectedUpdatedAt, ...fields } = patch;
+      if (expectedUpdatedAt && expectedUpdatedAt !== held.updatedAt)
+        throw new Error('SOURCE_CHANGED');
+      const updatedAt = new Date(Date.parse(held.updatedAt) + 60_000).toISOString();
+      held = { ...held, ...fields, updatedAt };
+      if (lost.next) {
+        lost.next = false;
+        throw new Error('NETWORK_FAILED');
+      }
+      return held;
+    });
+    const api = client({
+      updateTask,
+      getTask: vi
+        .fn()
+        .mockResolvedValueOnce({ task: then, attachments: [] })
+        .mockImplementation(async () => ({ task: held, attachments: [] }))
+    });
+    open(api, vi.fn(), then);
+    await screen.findByRole('heading', { name: 'Task details' });
+    await waitFor(() => expect(api.getTask).toHaveBeenCalledOnce());
+    await act(async () => {});
+    return { updateTask, server: () => held, lost };
+  };
+  const conflict = () => screen.queryByRole('heading', { name: 'Somebody else changed this task' });
+
+  it('asks nothing when somebody else changed another field, and keeps both changes', async () => {
+    const { updateTask, server } = await openOver(task({ title: 'Old' }), { note: 'Their brief' });
+    fireEvent.change(titleField(), { target: { value: 'Mine' } });
+    fireEvent.blur(titleField());
+    await waitFor(() => expect(server().title).toBe('Mine'));
+    expect(server().note).toBe('Their brief');
+    expect(updateTask).toHaveBeenCalledTimes(2);
+    await waitFor(() =>
+      expect(document.querySelector('#team-task-description')!.textContent).toBe('Their brief')
+    );
+    expect(conflict()).toBeNull();
+  });
+
+  it("does not call one's own write, whose answer was lost, somebody else's change", async () => {
+    const then = task({ title: 'Old' });
+    const { server, lost } = await openOver(then, {});
+    // The version here is older than the server's; the first write settles that.
+    fireEvent.change(titleField(), { target: { value: 'First' } });
+    fireEvent.blur(titleField());
+    await waitFor(() => expect(server().title).toBe('First'));
+    await act(async () => {});
+    lost.next = true;
+    fireEvent.change(titleField(), { target: { value: 'Second' } });
+    fireEvent.blur(titleField());
+    await waitFor(() => expect(server().title).toBe('Second'));
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'In progress' }));
+    await waitFor(() => expect(server().status).toBe('in_progress'));
+    expect(server().title).toBe('Second');
+    expect(conflict()).toBeNull();
+  });
+
+  it('still asks when what is on the screen, though not in the write, is over a newer name', async () => {
+    const { server } = await openOver(task({ title: 'Old' }), { title: 'Theirs' });
+    fireEvent.change(titleField(), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'In progress' }));
+    await waitFor(() => expect(conflict()).toBeTruthy());
+    expect(server()).toMatchObject({ title: 'Theirs', status: 'todo' });
+  });
+
+  it('can be closed by a button while the newer version cannot be read', async () => {
+    const api = client({
+      updateTask: vi.fn().mockRejectedValue(new Error('SOURCE_CHANGED')),
+      getTask: vi
+        .fn()
+        .mockResolvedValueOnce({ task: task(), attachments: [] })
+        .mockRejectedValue(new Error('NETWORK_FAILED'))
+    });
+    const { onClose } = open(api);
+    await screen.findByRole('heading', { name: 'Task details' });
+    fireEvent.change(titleField(), { target: { value: 'My draft' } });
+    fireEvent.blur(titleField());
+    const dialog = await screen.findByRole('dialog', { name: 'Somebody else changed this task' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledOnce();
+    cleanup();
+    expect(unsentTaskEdit(TASK_ID)?.patch).toEqual({ title: 'My draft' });
+  });
+
+  it('gives in a scale still being typed, and asks, when the page is closed', async () => {
+    const scaled = task({ progressMax: 10, progressValue: 4 });
+    const api = client({
+      getTask: vi.fn(async () => ({ task: scaled, attachments: [] })),
+      updateTask: vi.fn(() => new Promise(() => undefined))
+    });
+    open(api, vi.fn(), scaled);
+    await screen.findByRole('heading', { name: 'Task details' });
+    fireEvent.change(document.querySelector('#team-task-progress-max')!, {
+      target: { value: '50' }
+    });
+    const closing = new Event('beforeunload', { cancelable: true });
+    act(() => void window.dispatchEvent(closing));
+    expect(api.updateTask).toHaveBeenCalledOnce();
+    expect(closing.defaultPrevented).toBe(true);
+  });
+
   it('offers a choice rather than a snap-back when somebody else got there first', async () => {
     const theirs = task({ title: 'What they called it', updatedAt: '2026-09-05T11:00:00.000Z' });
     const api = client({

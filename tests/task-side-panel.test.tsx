@@ -208,10 +208,16 @@ it('gives back what was typed when a task whose write failed is opened again', a
 
 it('keeps what was typed when the task is left with two versions side by side', async () => {
   const updateTask = vi.fn().mockRejectedValue({ code: 'SOURCE_CHANGED' });
-  board(client({ updateTask }));
+  const api = client({ updateTask });
+  board(api);
   await screen.findByText('Task c');
   fireEvent.click(card('c'));
   await waitFor(() => expect(title()).toBe('Task c'));
+  await waitFor(() => expect(api.getTask).toHaveBeenCalled());
+  api.getTask.mockResolvedValue({
+    task: task('c', { title: 'Theirs', updatedAt: '2026-12-05T11:00:00.000Z' }),
+    attachments: []
+  });
   fireEvent.change(document.querySelector('#team-task-title')!, { target: { value: 'Mine' } });
   fireEvent.blur(document.querySelector('#team-task-title')!);
   expect(await screen.findByRole('button', { name: /mine/i })).toBeTruthy();
@@ -393,3 +399,76 @@ it('takes the first empty draft away when another new task is made', async () =>
   await waitFor(() => expect(api.deleteTask).toHaveBeenCalledOnce());
   expect(JSON.stringify(api.deleteTask.mock.calls[0])).toContain('"new1"');
 }, 15_000);
+
+it('keeps a new task the board still shows empty, when somebody else has filled it since', async () => {
+  const api = client({ createTask: vi.fn(async () => task('new', { title: 'New task' })) });
+  board(api);
+  await screen.findByText('Task a');
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+  await waitFor(() => expect(title()).toBe('New task'));
+  await waitFor(() => expect(api.getTask).toHaveBeenCalled());
+  await act(async () => {});
+  api.getTask.mockImplementation(async ({ taskId }: { taskId: string }) => ({
+    task: task(taskId, { title: 'New task', note: 'Filled elsewhere' }),
+    attachments: []
+  }));
+  fireEvent.click(card('b'));
+  await waitFor(() => expect(title()).not.toBe('New task'));
+  await act(async () => {});
+  expect(api.deleteTask).not.toHaveBeenCalled();
+});
+
+it('gives the words back when the task they were lost from is open again already', async () => {
+  let fail!: (cause: Error) => void;
+  const updateTask = vi.fn(
+    (_team: string, _id: string, _patch: Record<string, unknown>) =>
+      new Promise<TeamTaskSummary>((_yes, no) => (fail = no))
+  );
+  board(client({ updateTask }));
+  await screen.findByText('Task a');
+  fireEvent.click(card('a'));
+  await waitFor(() => expect(title()).toBe('Task a'));
+  fireEvent.change(document.querySelector('#team-task-title')!, { target: { value: 'Renamed' } });
+  fireEvent.click(card('b'));
+  await waitFor(() => expect(title()).toBe('Task b'));
+  fireEvent.click(card('a'));
+  await waitFor(() => expect(title()).toBe('Task a'));
+  await act(async () => fail(new Error('offline')));
+  updateTask.mockImplementation(async (_team, id, patch) => ({ ...task(id), ...patch }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Open' }));
+  await waitFor(() => expect(title()).toBe('Renamed'));
+  await waitFor(() => expect(updateTask).toHaveBeenCalledTimes(2));
+  expect(updateTask.mock.calls[1]).toMatchObject([TEAM_ID, 'a', { title: 'Renamed' }]);
+});
+
+it('asks before the page unloads until a dropped file is in, whichever task is open', async () => {
+  let done!: (value: { materialId: string }) => void;
+  const uploadFile = vi.fn(() => new Promise(resolve => (done = resolve)));
+  const api = client({
+    ensureTaskDropFolder: vi.fn(async () => ({ materialId: 'drop', name: 'Task attachments' })),
+    uploadFile
+  });
+  const unload = () => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  board(api);
+  await screen.findByText('Task a');
+  fireEvent.click(card('a'));
+  await waitFor(() => expect(title()).toBe('Task a'));
+  expect(unload()).toBe(false);
+  fireEvent.drop(document.querySelector('.team-task-attachments-heading')!, {
+    dataTransfer: {
+      types: ['Files'],
+      files: [new File(['x'], 'clip.mp4', { type: 'video/mp4' })],
+      items: []
+    }
+  });
+  await waitFor(() => expect(uploadFile).toHaveBeenCalledOnce());
+  fireEvent.click(card('b'));
+  await waitFor(() => expect(title()).toBe('Task b'));
+  expect(unload()).toBe(true);
+  await act(async () => done({ materialId: 'clip' }));
+  await waitFor(() => expect(unload()).toBe(false));
+});
