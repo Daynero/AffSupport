@@ -1,0 +1,401 @@
+import { TRANSLATION_UNITS_PER_MINUTE } from '../team/transcript-translation.js';
+import {
+  blockTemplate,
+  sourceLanguage,
+  type LandingAnalysis,
+  type LandingEntityForms,
+  type LandingTranslation
+} from './edits.js';
+import { isLandingLanguage } from './project.js';
+import {
+  LANDING_MAX_BLOCK_CHARS,
+  LANDING_MAX_BLOCKS,
+  LANDING_MAX_LANGUAGES,
+  LANDING_MAX_VALUE_CHARS,
+  LANDING_UNKNOWN_LANGUAGE,
+  type LandingBlock,
+  type LandingEditState
+} from './types.js';
+import { isLandingId } from './view.js';
+
+/**
+ * What the AI is asked about a landing (the Edge Function `landing-text`), what it costs, and how
+ * its answer is read. The page builds the questions here and shows their price on the button; the
+ * function prices the same question again and refuses a label that does not match.
+ */
+
+export interface LandingAskBlock {
+  /** One block may come in several pieces for `analyze`; for `translate` an id stands once. */
+  id: string;
+  /** Plain words, no marks, for `analyze`; the template with its marks and tokens for `translate`. */
+  text: string;
+}
+
+/** Language, person, product and prices with the forms they stand in. */
+export interface LandingAnalyzeAsk {
+  action: 'analyze';
+  blocks: LandingAskBlock[];
+}
+
+/**
+ * One part of a translation; the first part also brings the case forms. Blocks that say the same
+ * are all here and are translated, and paid for, once.
+ */
+export interface LandingTranslateAsk {
+  action: 'translate';
+  from: string;
+  to: string;
+  blocks: LandingAskBlock[];
+  names: { person: string | null; short: string | null; product: string | null };
+  withForms: boolean;
+}
+
+/** Case forms of a new name or product, for the languages the landing already has. */
+export interface LandingFormsAsk {
+  action: 'forms';
+  languages: string[];
+  person: string | null;
+  product: string | null;
+}
+
+/** Which pictures have words drawn on them, for a person to redraw: Soty only points them out. */
+export interface LandingPicturesAsk {
+  action: 'pictures';
+  /** `id` is the media's; `jpeg` is base64 without a `data:` prefix, made small by the page. */
+  images: { id: string; jpeg: string }[];
+}
+
+export type LandingAsk =
+  LandingAnalyzeAsk | LandingTranslateAsk | LandingFormsAsk | LandingPicturesAsk;
+
+/** What goes over the wire: the question, the paid job's key and the price the button showed. */
+export type LandingTextRequest = LandingAsk & {
+  jobKey: string;
+  expectedPrice: number;
+  priceVersion: string;
+};
+
+export interface LandingTextAnswers {
+  analyze: { analysis: LandingAnalysis };
+  translate: { translation: LandingTranslation };
+  forms: { forms: Record<string, LandingEntityForms> };
+  /** A picture the model gave no answer for has no key. */
+  pictures: { pictures: Record<string, boolean> };
+}
+
+/** Most characters of the landing the search for names and prices reads. */
+export const LANDING_ANALYZE_MAX_CHARS = 24_000;
+const ANALYZE_PIECE_CHARS = 600;
+/** A part of a translation is closed at this size: its answer fits the model's limit with room. */
+export const LANDING_PART_CHARS = 4_000;
+/** The most one part may hold: a single block at its own limit, tokens and marks included. */
+export const LANDING_PART_MAX_CHARS = LANDING_MAX_BLOCK_CHARS * 2;
+export const LANDING_PART_BLOCKS = 80;
+
+/** Most pictures in one question; more are asked about in parts of this many. */
+export const LANDING_PICTURES_PER_ASK = 24;
+/** The longer side a picture is made small to; a smaller one is sent as it is. */
+export const LANDING_PICTURE_MAX_EDGE = 640;
+/** Most base64 characters of one picture: a full question stays under the function's 4 MiB. */
+export const LANDING_PICTURE_MAX_CHARS = 160 * 1024;
+
+const PIECE = /\\([\\<{])|<\/?\d{1,4}(\/?)>|\{(?:([PpD])(?:\.[ngdai])?|price|old)\^?\}/gu;
+
+/** The words of a template: no marks, no tokens, escaped characters as they read. */
+export function landingPlainText(template: string): string {
+  return template
+    .replace(PIECE, (_, literal?: string, atom?: string) => literal ?? (atom ? ' ' : ''))
+    .replace(/\s+/gu, ' ')
+    .trim();
+}
+
+/** Whether the block has words to translate; one of numbers and tokens alone has none. */
+export function hasLandingWords(template: string): boolean {
+  return /\p{L}/u.test(landingPlainText(template));
+}
+
+/** A name standing alone still reads differently in another language, though nobody translates it. */
+function hasNameToken(template: string): boolean {
+  return [...template.matchAll(PIECE)].some(found => found[3]);
+}
+
+/** A language to write in; the placeholder for an unknown one is not. */
+const isTarget = (value: unknown): value is string =>
+  isLandingLanguage(value) && value !== LANDING_UNKNOWN_LANGUAGE;
+
+const count = (text: string) => [...text].length;
+
+function cutAtSpaces(text: string, max: number): string[] {
+  const pieces: string[] = [];
+  let rest = text;
+  while (rest.length > max) {
+    const space = rest.lastIndexOf(' ', max);
+    const at = space > 0 ? space : max;
+    pieces.push(rest.slice(0, at));
+    rest = rest.slice(at).trim();
+  }
+  return rest ? [...pieces, rest] : pieces;
+}
+
+const CAPITALIZED = /\p{Lu}[\p{L}\p{M}'’-]+/gu;
+const MONEY =
+  /\p{Sc}\s?\d[\d\s.,]*|\d[\d\s.,]*(?:\p{Sc}|(?:грн|руб|лв|тг|сом|zł|zl|kč|kc|lei|ron|eur|euro|usd|huf|ft|tl)(?!\p{L}))/giu;
+
+/**
+ * What a long landing is searched by: its beginning and its end, then every new spelling of the
+ * words that keep coming back with a capital and every new amount of money, then an even sample.
+ */
+function pickPieces(pieces: readonly LandingAskBlock[]): LandingAskBlock[] {
+  const total = pieces.reduce((sum, piece) => sum + count(piece.text), 0);
+  if (total <= LANDING_ANALYZE_MAX_CHARS) return [...pieces];
+  const chosen = new Set<number>();
+  let left = LANDING_ANALYZE_MAX_CHARS;
+  const take = (index: number, floor = 0): boolean => {
+    const size = count(pieces[index]!.text);
+    if (chosen.has(index) || left - size < floor) return false;
+    chosen.add(index);
+    left -= size;
+    return true;
+  };
+  for (let index = 0; index < pieces.length; index += 1)
+    if (!take(index, LANDING_ANALYZE_MAX_CHARS * 0.7)) break;
+  for (let index = pieces.length - 1; index >= 0; index -= 1)
+    if (!take(index, LANDING_ANALYZE_MAX_CHARS * 0.55)) break;
+
+  const stem = (word: string) => word.toLocaleLowerCase().slice(0, 4);
+  const words = pieces.map(piece => piece.text.match(CAPITALIZED) ?? []);
+  const often = new Map<string, number>();
+  for (const word of words.flat()) often.set(stem(word), (often.get(stem(word)) ?? 0) + 1);
+  const names = new Set(
+    [...often]
+      .filter(([, times]) => times > 2)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 40)
+      .map(([key]) => key)
+  );
+  const seen = new Set<string>();
+  pieces.forEach((piece, index) => {
+    const telling = [
+      ...words[index]!.filter(word => names.has(stem(word))),
+      ...(piece.text.match(MONEY) ?? [])
+    ];
+    if (telling.some(word => !seen.has(word)) && (chosen.has(index) || take(index)))
+      for (const word of telling) seen.add(word);
+  });
+  const step = Math.max(1, Math.ceil(total / LANDING_ANALYZE_MAX_CHARS));
+  for (let index = 0; index < pieces.length; index += step) take(index);
+  return pieces.filter((_, index) => chosen.has(index));
+}
+
+/** The question about the landing's own text; null when there is nothing to read. */
+export function landingAnalyzeAsk(blocks: readonly LandingBlock[]): LandingAnalyzeAsk | null {
+  const seen = new Set<string>();
+  const pieces: LandingAskBlock[] = [];
+  for (const block of blocks) {
+    const text = landingPlainText(block.source);
+    if (!/[\p{L}\p{N}]/u.test(text) || seen.has(text)) continue;
+    seen.add(text);
+    for (const piece of cutAtSpaces(text, ANALYZE_PIECE_CHARS))
+      pieces.push({ id: block.id, text: piece });
+  }
+  if (!pieces.some(piece => /\p{L}/u.test(piece.text))) return null;
+  return { action: 'analyze', blocks: pickPieces(pieces) };
+}
+
+/** The texts of a part that go to the model, each once, in the order they stand. */
+export function landingUniqueTexts(blocks: readonly LandingAskBlock[]): string[] {
+  return [...new Set(blocks.map(block => block.text))].filter(hasLandingWords);
+}
+
+/** No other language fits: the project would not be read back with one more. */
+export function landingLanguagesFull(state: LandingEditState): boolean {
+  // The landing's own language takes a place even while it is unknown.
+  return state.languages.length + (state.language === null ? 1 : 0) >= LANDING_MAX_LANGUAGES;
+}
+
+/**
+ * The parts of a translation still to be made: blocks already translated, or written in that
+ * language by the person, are left out. Names without their forms are a part of their own.
+ */
+export function landingTranslateAsks(
+  state: LandingEditState,
+  blocks: readonly LandingBlock[],
+  to: string
+): LandingTranslateAsk[] {
+  const from = sourceLanguage(state);
+  if (to === from || !isTarget(to)) return [];
+  const begun = state.languages.includes(to);
+  if (!begun && landingLanguagesFull(state)) return [];
+  const { person, product } = state.entities;
+  const names = {
+    person: person.value || null,
+    short: person.short[from]?.n || null,
+    product: product.value || null
+  };
+  const groups = new Map<string, LandingAskBlock[]>();
+  const nameless: LandingAskBlock[] = [];
+  for (const block of blocks) {
+    if (state.translations[to]?.[block.id] !== undefined) continue;
+    if (state.edits[to]?.[block.id] !== undefined) continue;
+    // As the person left it: an edit made before translating is what gets translated.
+    const text = blockTemplate(state, block, from);
+    if (!hasLandingWords(text)) {
+      if (hasNameToken(text)) nameless.push({ id: block.id, text });
+      continue;
+    }
+    const same = groups.get(text);
+    if (same) same.push({ id: block.id, text });
+    else groups.set(text, [{ id: block.id, text }]);
+  }
+  const parts: LandingAskBlock[][] = [];
+  let size = 0;
+  let unique = 0;
+  for (const [text, group] of groups) {
+    const length = count(text);
+    if (!parts.length || size + length > LANDING_PART_CHARS || unique >= LANDING_PART_BLOCKS) {
+      parts.push([]);
+      size = 0;
+      unique = 0;
+    }
+    parts[parts.length - 1]!.push(...group);
+    size += length;
+    unique += 1;
+  }
+  if (nameless.length) {
+    if (parts[0]) parts[0].push(...nameless);
+    else parts.push(nameless);
+  }
+  const formless =
+    (names.person !== null && !person.forms[to]?.n) ||
+    (names.product !== null && !product.forms[to]?.n);
+  const wantsForms = formless || !groups.size;
+  if (!parts.length && begun && formless) parts.push([]);
+  return parts.map((part, index) => ({
+    action: 'translate',
+    from,
+    to,
+    blocks: part,
+    names,
+    withForms: index === 0 && wantsForms
+  }));
+}
+
+export function landingFormsAsk(
+  state: LandingEditState,
+  names: { person?: string; product?: string }
+): LandingFormsAsk | null {
+  const languages = [...new Set([sourceLanguage(state), ...state.languages])].filter(isTarget);
+  const person = names.person?.trim() || null;
+  const product = names.product?.trim() || null;
+  if (!languages.length || (!person && !product)) return null;
+  return { action: 'forms', languages: languages.slice(0, LANDING_MAX_LANGUAGES), person, product };
+}
+
+const LANGUAGES_PER_CREDIT = 3;
+const ANALYZE_CHARS_PER_CREDIT = 12_000;
+/** Divides LANDING_PICTURES_PER_ASK, so the parts add up to the price of the whole. */
+const PICTURES_PER_CREDIT = 8;
+
+/** The price of looking at this many pictures, all parts together, before any is made small. */
+export function landingPicturesPrice(count: number): number {
+  return Math.ceil(Math.max(0, count) / PICTURES_PER_CREDIT);
+}
+
+/**
+ * Whole credits for one question; null when it is outside what one question may be.
+ *
+ * A credit is $0.001 and the model is Haiku 5.5 ($0.10 / $0.50 per million tokens). A character is
+ * at worst a token, and thinking about doubles the answer:
+ * - translate: 900 characters are up to 1 800 tokens out and 1 000 in, $0.001: one credit, the
+ *   rate a transcript is translated at;
+ * - analyze: the answer and its thinking, about 2 000 tokens, are one credit and every started
+ *   12 000 characters read are one more;
+ * - forms: about 300 tokens a language and as many of thinking: one credit for three languages;
+ * - pictures: at most 550 tokens each at 640 px, so 24 are 13 000 in and up to 2 000 out, $0.0023:
+ *   one credit for eight.
+ */
+export function landingAskPrice(ask: LandingAsk): number | null {
+  if (ask.action === 'forms') {
+    if (!ask.person && !ask.product) return null;
+    const { length } = ask.languages;
+    if (length < 1 || length > LANDING_MAX_LANGUAGES) return null;
+    return Math.ceil(length / LANGUAGES_PER_CREDIT);
+  }
+  if (ask.action === 'pictures') {
+    const { length } = ask.images;
+    return length < 1 || length > LANDING_PICTURES_PER_ASK ? null : landingPicturesPrice(length);
+  }
+  if (ask.action === 'analyze') {
+    const size = ask.blocks.reduce((sum, block) => sum + count(block.text), 0);
+    if (size < 1 || size > LANDING_ANALYZE_MAX_CHARS) return null;
+    return 1 + Math.ceil(size / ANALYZE_CHARS_PER_CREDIT);
+  }
+  const texts = landingUniqueTexts(ask.blocks);
+  const size = texts.reduce((sum, text) => sum + count(text), 0);
+  if (texts.length > LANDING_PART_BLOCKS || size > LANDING_PART_MAX_CHARS) return null;
+  if (!size && !(ask.withForms && (ask.names.person || ask.names.product))) return null;
+  return Math.max(1, Math.ceil(size / TRANSLATION_UNITS_PER_MINUTE));
+}
+
+/** Base64 of something that begins as a JPEG does. */
+const JPEG = /^\/9j\/[A-Za-z0-9+/]+={0,2}$/u;
+
+const isJpeg = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  value.length <= LANDING_PICTURE_MAX_CHARS &&
+  value.length % 4 === 0 &&
+  JPEG.test(value);
+
+/** The question as it came over the wire, every field bounded; null when any part does not fit. */
+export function readLandingAsk(value: unknown): LandingAsk | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const isName = (name: unknown): name is string | null =>
+    name === null ||
+    (typeof name === 'string' && Boolean(name.trim()) && name.length <= LANDING_MAX_VALUE_CHARS);
+
+  if (raw.action === 'forms') {
+    const { languages, person, product } = raw;
+    if (!Array.isArray(languages) || !languages.every(isTarget)) return null;
+    if (new Set(languages).size !== languages.length) return null;
+    if (!isName(person) || !isName(product)) return null;
+    const ask: LandingFormsAsk = { action: 'forms', languages, person, product };
+    return landingAskPrice(ask) === null ? null : ask;
+  }
+
+  if (raw.action === 'pictures') {
+    if (!Array.isArray(raw.images) || raw.images.length > LANDING_PICTURES_PER_ASK) return null;
+    const images: LandingPicturesAsk['images'] = [];
+    for (const item of raw.images) {
+      const { id, jpeg } = (item ?? {}) as Record<string, unknown>;
+      if (!isLandingId(id) || !isJpeg(jpeg) || images.some(image => image.id === id)) return null;
+      images.push({ id, jpeg });
+    }
+    const ask: LandingPicturesAsk = { action: 'pictures', images };
+    return landingAskPrice(ask) === null ? null : ask;
+  }
+
+  if (raw.action !== 'analyze' && raw.action !== 'translate') return null;
+  if (!Array.isArray(raw.blocks) || raw.blocks.length > LANDING_MAX_BLOCKS) return null;
+  const blocks: LandingAskBlock[] = [];
+  const ids = new Set<string>();
+  for (const item of raw.blocks) {
+    const { id, text } = (item ?? {}) as Record<string, unknown>;
+    if (!isLandingId(id) || typeof text !== 'string') return null;
+    if (!text.trim() || text.length > LANDING_PART_MAX_CHARS) return null;
+    ids.add(id);
+    blocks.push({ id, text });
+  }
+  let ask: LandingAsk = { action: 'analyze', blocks };
+  if (raw.action === 'translate') {
+    const { from, to, withForms } = raw;
+    const { person, short, product } = (raw.names ?? {}) as Record<string, unknown>;
+    if (ids.size !== blocks.length || !isTarget(to) || from === to) return null;
+    if (!isLandingLanguage(from)) return null;
+    if (!isName(person) || !isName(short) || !isName(product)) return null;
+    if (typeof withForms !== 'boolean') return null;
+    const names = { person, short, product };
+    ask = { action: 'translate', from, to, blocks, names, withForms };
+  }
+  return landingAskPrice(ask) === null ? null : ask;
+}

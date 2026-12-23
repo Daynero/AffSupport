@@ -43,6 +43,8 @@ export interface PaidStep<Result extends object> {
 export interface PaidStepDeps {
   userId: string;
   serviceRpc: Rpc;
+  /** Database calls made as the person asking, for what only they may be told. */
+  callerRpc?: Rpc;
   client: ClaudeClient | null;
   signal?: AbortSignal;
   now?: () => number;

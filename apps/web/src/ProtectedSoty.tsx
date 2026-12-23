@@ -6,7 +6,7 @@ import { ProfileOnboarding } from './auth/AuthScreens';
 import HomePage from './HomePage';
 import FeatureLockDialog, { FeatureLockQuestion } from './components/FeatureLockDialog';
 import { useFeatureLock, type FeatureId } from './lib/feature-flags';
-import { toolByPath, type WebTool } from './lib/tool-registry';
+import { isOffered, toolByPath, type WebTool } from './lib/tool-registry';
 import { useI18n } from './i18n';
 import { navigateTo, registerRoutePreparer } from './lib/navigation';
 import { useInstallHandoff } from './lib/install-handoff';
@@ -179,6 +179,8 @@ function ToolRoute({ tool }: { tool: WebTool }) {
   // Web-only access gate — a protected tool must show the lock even on a
   // direct URL visit until this browser has acknowledged the warning.
   const locked = useToolLock(tool.featureFlag);
+  // A tool this build does not carry is an address that leads home, like any unknown one.
+  if (!isOffered(tool)) return <RedirectHome />;
   if (locked && tool.featureFlag) return <FeatureLockScreen feature={tool.featureFlag} />;
   // Nothing below this line applies to a tool that runs in the browser: there is
   // no capability to check, no version to be compatible with, and no setup

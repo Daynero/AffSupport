@@ -363,6 +363,12 @@ const FEATURE_UI_STABILITY_SHARED_ALLOWANCE = 3_000;
 // measured number and 303 B for a build's own spread. The line's own 274 B over the 053 base at
 // 473dbccc6 are not covered here. To be cut at the next re-baseline.
 const FEATURE_LINK_DROPS_SHARED_ALLOWANCE = 5_000;
+// 097, the landing editor, which only a build with VITE_LANDING_EDITOR=on carries. A build without
+// it has no chunk of the editor (about 33 KB, lazy), but every page still downloads its tool entry
+// and its words in the dictionaries. Measured in CI, two builds side by side, gzip: line
+// dbd553de6 against e3be83a4c, shared/existing 1 748 644 -> 1 751 437 = +2 793 B. Turning the
+// editor on in production will need the page's own allowance.
+const FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE = 3_000;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -578,6 +584,7 @@ describeRequiring(
         FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
         FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
         FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+        FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -720,6 +727,7 @@ describeRequiring(
             FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
             FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
             FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+            FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -781,6 +789,7 @@ describeRequiring(
             FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
             FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
             FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+            FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -808,6 +817,7 @@ describeRequiring(
         FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
         FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
         FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+        FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
