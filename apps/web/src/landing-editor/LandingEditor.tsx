@@ -29,12 +29,14 @@ import {
   resetMedia,
   resetPage,
   sameMedia,
-  sourceLanguage
+  sourceLanguage,
+  pagesNow
 } from '@video-compressor/shared';
 import { useOptionalToasts } from '../components/toast';
 import { ReconnectAction } from '../components/ReconnectAction';
-import { Alert, Button, ConfirmDialog } from '../components/ui/index';
+import { Alert, Button, ConfirmDialog, Spinner } from '../components/ui/index';
 import type { TranslationKey } from '../i18n';
+import { repaint } from '../lib/repaint';
 import {
   closeProject,
   downloadMedia,
@@ -129,6 +131,12 @@ export function LandingEditor({
   const finishTyping = useCallback(async () => stage.current?.finish(), []);
   const pages = usePages(view.pages[0]?.path ?? '', finishTyping);
   const { page } = pages;
+  /** The last page that was painted: it stays in sight while the next one opens. */
+  const [painted, setPainted] = useState(page);
+  const sitePages = useMemo(
+    () => pagesNow(state, view.pages, view.blocks, language),
+    [state, view.pages, view.blocks, language]
+  );
   /** Looked over one after another: a file may arrive while another list is open. */
   const [reviews, setReviews] = useState<readonly (Review & { id: string })[]>([]);
   const lookOver = useCallback(
@@ -392,7 +400,7 @@ export function LandingEditor({
         language={language}
         onLanguage={setChosen}
         device={device}
-        onDevice={setDevice}
+        onDevice={next => repaint(() => setDevice(next))}
         outline={outline}
         onOutline={() => setOutline(before => !before)}
         canUndo={project.canUndo || ai.run !== null || busyMedia.size > 0}
@@ -457,7 +465,7 @@ export function LandingEditor({
         {view.pages.length > 1 && (
           <PagesPanel
             project={view.id}
-            pages={view.pages}
+            pages={sitePages}
             page={page}
             changed={changed}
             onOpen={path => pages.open(path)}
@@ -467,7 +475,7 @@ export function LandingEditor({
         <div className="landing-editor-center">
           {view.pages.length > 1 && (
             <PagePath
-              site={view}
+              site={{ ...view, pages: sitePages }}
               state={state}
               page={page}
               onOpen={path => pages.open(path)}
@@ -475,13 +483,19 @@ export function LandingEditor({
             />
           )}
           <div className="landing-editor-stages">
-            {pages.kept.map(path => (
+            {/* In sight only while no page is painted: the styles decide that. */}
+            <div className="landing-editor-waiting">
+              <Spinner size="md" />
+            </div>
+            {/* The painted page is kept past the limit: it is what is in sight meanwhile. */}
+            {(pages.kept.includes(painted) ? pages.kept : [...pages.kept, painted]).map(path => (
               <Preview
                 key={`${path} ${previewUrl} ${reloads}`}
                 active={path === page}
+                behind={path === painted && path !== page}
                 control={path === page ? stage : null}
                 content={content}
-                site={view}
+                site={{ ...view, pages: sitePages }}
                 media={media}
                 page={path}
                 device={device}
@@ -490,6 +504,7 @@ export function LandingEditor({
                 target={path === page ? pages.target : null}
                 onTarget={pages.reached}
                 onReady={measure}
+                onShown={() => setPainted(path)}
                 onReopen={reopen}
                 onEditing={setEditing}
                 onEdit={(blockId, text, typedIn, group) => {
@@ -571,7 +586,7 @@ export function LandingEditor({
         <ReviewDialog
           key={review.id}
           review={review}
-          pages={view.pages}
+          pages={sitePages}
           onClose={() => setReviews(all => all.filter(one => one !== review))}
         />
       )}

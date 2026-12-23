@@ -31,6 +31,7 @@ import {
   LANDING_CASES,
   LANDING_MAX_VALUE_CHARS,
   LANDING_UNKNOWN_LANGUAGE,
+  type LandingCase,
   type LandingForms,
   type LandingMark
 } from '../../../packages/shared/dist/landing-editor/types.js';
@@ -89,17 +90,30 @@ const DATA_RULE =
 
 // ---- Case forms ----
 
-const CASE_NAMES = 'n nominative, g genitive, d dative, a accusative, i instrumental';
+const CASE_NAMES =
+  'n nominative, g genitive, d dative, a accusative, i instrumental, v vocative (the name as the person is called: "Ганно, дякую!")';
 
 /** Names do not change their written form by case here: only the nominative is asked and kept. */
 const CASELESS = new Set(
-  'ar bg bn ca da en es fa fil fr gl he hi id it ja ko lo km mk ms my nb nl nn no pt sv sw th tl ur vi zh'.split(
+  'ar bn ca da en es fa fil fr gl he hi id it ja ko lo km ms my nb nl nn no pt sv sw th tl ur vi zh'.split(
     ' '
   )
 );
 
-export function hasNameCases(language: string): boolean {
-  return !CASELESS.has(language.split('-')[0]!);
+/** Names keep one form here too, except when the person is called by it: "Иване, благодаря!". */
+const VOCATIVE_ONLY = new Set(['bg', 'mk']);
+
+/** The cases a name is written differently in. */
+export function nameCases(language: string): readonly LandingCase[] {
+  const plain = language.split('-')[0]!;
+  if (CASELESS.has(plain)) return ['n'];
+  return VOCATIVE_ONLY.has(plain) ? ['n', 'v'] : LANDING_CASES;
+}
+
+/** What the model is told where it is not to give every case; '' where it is. */
+function onlyCases(language: string): string {
+  const cases = nameCases(language);
+  return cases.length === LANDING_CASES.length ? '' : `only ${cases.join(' and ')}`;
 }
 
 const TEXT = { type: 'string' } as const;
@@ -129,8 +143,7 @@ function readForms(value: unknown, language: string): LandingForms | null {
   const n = nameText(raw.n);
   if (!n) return null;
   const forms: LandingForms = { n };
-  if (!hasNameCases(language)) return forms;
-  for (const form of LANDING_CASES) {
+  for (const form of nameCases(language)) {
     const text = nameText(raw[form]);
     // An ending is a few letters: a sentence in place of a form is not one.
     if (text && text.length <= n.length * 2 + 12) forms[form] = text;
@@ -148,7 +161,7 @@ function languageName(code: string): string {
 }
 
 const NAME_RULES = [
-  `Case forms: ${CASE_NAMES}. Write each as it stands in a sentence, capitals as in a name. Leave a form "" when the language does not have it or the name is not declined.`,
+  `Case forms: ${CASE_NAMES}. Write each as it stands in a sentence, capitals as in a name. Leave a form "" when the language does not have it or the name is not declined, and v when it is spelled like n.`,
   '- A personal name in another script is transliterated by its sound, the way the target language writes such names; in the same script its spelling is kept. Decline it by the grammar of the target language and the gender of the person.',
   '- A product or brand name in Latin letters stays exactly as it is and is not declined: only n. One in another script is written in the script of the target language.',
   '- The short name is what a text calls the person in passing: the first name, unless told otherwise.'
@@ -165,7 +178,7 @@ const ANALYZE_SYSTEM = [
   '- short: what the text calls the same person besides the full name: the first name alone, or the surname alone.',
   '- product: the name of the one product the page offers, without quotes and without words such as "capsules" or "cream" unless they belong to the name.',
   '- price: what the product costs now, and oldPrice: the crossed-out price before the discount, each with its currency. Not a delivery cost, a percentage or a prize.',
-  `For person, short and product give the case forms that stand in the text: ${CASE_NAMES}. Copy every form letter for letter from the text and leave "" for a form that is not there; only n of the person and of the product is given even when the text has other forms alone. Copy price and oldPrice exactly as they stand most often, spaces and currency included.`,
+  `For person, short and product give the case forms that stand in the text: ${CASE_NAMES}. Copy every form letter for letter from the text and leave "" for a form that is not there; a name somebody is called by, often at the start of a line of dialogue or a comment, is v, or n when it is spelled like n; only n of the person and of the product is given even when the text has other forms alone. Copy price and oldPrice exactly as they stand most often, spaces and currency included.`,
   'Use "" for anything the page does not have. Never guess.'
 ].join('\n');
 
@@ -206,10 +219,14 @@ function standing(texts: readonly string[], form: string): string | null {
   return null;
 }
 
-function standingForms(texts: readonly string[], value: unknown, cases: boolean): LandingForms {
+function standingForms(
+  texts: readonly string[],
+  value: unknown,
+  cases: readonly LandingCase[]
+): LandingForms {
   const raw = record(value);
   const forms: LandingForms = {};
-  for (const form of cases ? LANDING_CASES : (['n'] as const)) {
+  for (const form of cases) {
     const text = nameText(raw[form]);
     const there = text && standing(texts, text);
     if (there) forms[form] = there;
@@ -225,7 +242,7 @@ function firstForm(forms: LandingForms): string | null {
 function foundName(
   texts: readonly string[],
   value: unknown,
-  cases: boolean
+  cases: readonly LandingCase[]
 ): LandingFoundEntity | null {
   const forms = standingForms(texts, value, cases);
   const any = firstForm(forms);
@@ -256,7 +273,7 @@ export function readAnalysis(ask: LandingAnalyzeAsk, answer: unknown): LandingAn
   const language = languageCode(raw.language);
   if (!language) return null;
   const texts = ask.blocks.map(block => escapeLandingText(block.text));
-  const cases = hasNameCases(language);
+  const cases = nameCases(language);
   const full = foundName(texts, raw.person, cases);
   const short = foundName(texts, raw.short, cases);
   // A page that only ever says the first name: that is the person's name here.
@@ -278,6 +295,8 @@ export function readAnalysis(ask: LandingAnalyzeAsk, answer: unknown): LandingAn
 
 function translateSystem(ask: LandingTranslateAsk): string {
   const name = languageName(ask.to);
+  const cases = nameCases(ask.to);
+  const only = onlyCases(ask.to);
   return [
     `You translate the text of a web page into ${name}. The page is given as numbered lines in the order they stand: headings, paragraphs, buttons, comments. The person who edits the page reads the translation on the page and corrects it.`,
     DATA_RULE,
@@ -285,9 +304,11 @@ function translateSystem(ask: LandingTranslateAsk): string {
     `- Write each line as natural, fluent ${name}, the way a native speaker would. Keep the meaning, the claims, the numbers and the tone; do not add, soften, comment or leave anything out. A short line, such as a button, stays short.`,
     '- <1>…</1> marks a piece of the line with its own look, and <2/> a line break or a small picture. Keep every one with its number, exactly once, around the words that mean the same. Add none.',
     '- {P} (the full name of the person), {p} (the same person in short), {D} (the product), {price} and {old} (prices) are filled in later. Keep every one, as many times as it stands in the line. Do not write the name or the price in its place.',
-    hasNameCases(ask.to)
-      ? `- After a dot stands the case of the name: {P.g}, {D.a} (${CASE_NAMES}; without a dot the nominative). Use the case the ${name} sentence needs.`
-      : `- After a dot stands the case of the name, as in {P.g}. ${name} does not need it: write {P}, {p}, {D} and put prepositions in the sentence.`,
+    cases.length > 2
+      ? `- After a dot stands the case of the name: {P.g}, {D.a} (${CASE_NAMES}; without a dot the nominative). Use the case the ${name} sentence needs: {P.v} only where the person is called by the name.`
+      : cases.includes('v')
+        ? `- After a dot stands the case of the name, as in {P.g}. ${name} has only the vocative: write {P.v} or {p.v} where the person is called by the name, and {P}, {p}, {D} with prepositions everywhere else.`
+        : `- After a dot stands the case of the name, as in {P.g}. ${name} does not need it: write {P}, {p}, {D} and put prepositions in the sentence.`,
     '- ^ at the end, as in {P^}, means capital letters: keep it.',
     '- The signs ＜ ｛ ＼ are ordinary characters of the text: keep them as they are.',
     'Give every line under its number.',
@@ -295,7 +316,7 @@ function translateSystem(ask: LandingTranslateAsk): string {
       ? [
           `Also give the forms of the names in ${name}: person, short and product. A name shown as "—" has no forms: leave them "".`,
           ...NAME_RULES,
-          ...(hasNameCases(ask.to) ? [] : [`${name} has no case forms of names: give only n.`])
+          ...(only ? [`${name} has no other case forms of names: give ${only}.`] : [])
         ]
       : [])
   ].join('\n');
@@ -422,7 +443,7 @@ function formsUser(ask: LandingFormsAsk): string {
     `Person: ${named(ask.person)}`,
     `Product: ${named(ask.product)}`,
     'Languages:',
-    ...ask.languages.map(code => `${languageName(code)}${hasNameCases(code) ? '' : ' — only n'}`)
+    ...ask.languages.map(code => [languageName(code), onlyCases(code)].filter(Boolean).join(' — '))
   ].join('\n');
 }
 
