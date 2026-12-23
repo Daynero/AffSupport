@@ -19,6 +19,7 @@ import { useMaterialLink } from './useMaterialLink';
 import { useI18n } from '../../i18n';
 import { isR2Space, spaceStorageApi } from '../../api/space-storage';
 import { DeleteItemsDialog } from '../DeleteItemsDialog';
+import type { DeletionTold } from '../deletionEffect';
 import { buildTeamRoute, emptyTeamRouteQuery } from '../routes';
 import { teamApi } from '../../api/team';
 import { useToasts } from '../../components/toast';
@@ -67,11 +68,6 @@ export interface MaterialActionHostInput {
   /** The delete was confirmed and is on its way: a surface that is only a card for it can go. */
   onTrashStarted?: () => void;
   /**
-   * This material is a catalog of a space on Soty storage: «trash» deletes it at once and for
-   * good (20261227220000), so it is asked first, in those words, and nothing offers an undo.
-   */
-  spaceCatalog?: boolean;
-  /**
    * This material is a catalog and this is its address: the Google sheet of a Drive space, the CSV
    * feed of an R2 space. «Copy link» copies it instead of the file's own link — in the catalog
    * manager the file's Soty link led to a preview of the feed, and on Drive opened the sheet's
@@ -112,7 +108,6 @@ export function useMaterialActionHost({
   onChanged,
   onTrashed,
   onTrashStarted,
-  spaceCatalog = false,
   catalogAddress,
   inlineRename,
   popoverAnchor
@@ -209,26 +204,27 @@ export function useMaterialActionHost({
     onDone: () => setPrompt(null)
   });
   const [confirmR2Trash, setConfirmR2Trash] = useState(false);
-  // In a space on Soty storage a catalog is deleted for good, whichever way it was found to be one.
   const spaceR2 = isR2Space(teamId);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const trashNow = (forever = false, permanent = false) => {
+  const trashNow = (permanent = false, told?: DeletionTold) => {
     onTrashStarted?.();
-    return actions.trash({ forever, permanent }).then(code => {
+    return actions.trash({ permanent, ...told }).then(code => {
       if (!code) onTrashed?.();
     });
   };
   /**
-   * A catalog with its video in R2 is deleted for good (owner decision 2026-11-11): the
-   * copy is removed at once and the catalog cannot be restored. The manager's bulk delete
-   * and the catalogs dialog said so; this menu, shared by the explorer and every manager
-   * row, sent it to the trash without a word (found 2026-11-12). Asked only for files that
-   * can be catalogs, and only when the space reports the option on for this one.
+   * An R2 space asks first in the one delete window: it carries «Видалити назавжди» and names the
+   * catalogs that go along (20270221110000).
+   *
+   * In a Drive space a catalog with its video in R2 is deleted for good (owner decision
+   * 2026-11-11): the copy is removed at once and the catalog cannot be restored. This menu, shared
+   * by the explorer and every manager row, sent it to the trash without a word (found
+   * 2026-11-12). Asked only for files that can be catalogs, and only when the space reports the
+   * option on for this one.
    */
   const trashWithR2Warning = async () => {
-    // The catalog manager knows its row is a catalog: no need to ask the server what it is.
-    if (spaceCatalog) {
-      setConfirmR2Trash(true);
+    if (spaceR2) {
+      setConfirmDelete(true);
       return;
     }
     if (material.kind === 'file' && material.category !== 'video') {
@@ -239,11 +235,6 @@ export function useMaterialActionHost({
         setConfirmR2Trash(true);
         return;
       }
-    }
-    // An R2 space asks first: the question carries «Видалити назавжди».
-    if (spaceR2) {
-      setConfirmDelete(true);
-      return;
     }
     await trashNow();
   };
@@ -487,11 +478,13 @@ export function useMaterialActionHost({
         <DeleteItemsDialog
           nested
           teamId={teamId}
+          ids={[material.id]}
+          folder={material.kind === 'folder'}
           names={[material.name]}
           onCancel={() => setConfirmDelete(false)}
-          onConfirm={permanent => {
+          onConfirm={(permanent, told) => {
             setConfirmDelete(false);
-            void trashNow(false, permanent);
+            void trashNow(permanent, told);
           }}
         />
       )}
@@ -499,15 +492,13 @@ export function useMaterialActionHost({
         <ConfirmDialog
           nested
           title={t('catalogVideoR2DeleteTitle')}
-          body={t(spaceR2 ? 'catalogSpaceDeleteBody' : 'catalogVideoR2DeleteBody', {
-            name: material.name
-          })}
+          body={t('catalogVideoR2DeleteBody', { name: material.name })}
           confirmLabel={t('catalogVideoR2DeleteConfirm')}
           cancelLabel={t('teamCancel')}
           onCancel={() => setConfirmR2Trash(false)}
           onConfirm={() => {
             setConfirmR2Trash(false);
-            void trashNow(spaceR2);
+            void trashNow();
           }}
         />
       )}
