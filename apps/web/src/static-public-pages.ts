@@ -55,7 +55,7 @@ export function staticPublicPages(indexHtml: string, supportEmail: string): Stat
   if (!SUPPORT_EMAIL_PATTERN.test(supportEmail)) {
     throw new Error('static-public-pages: the support email is not configured');
   }
-  const homepage = `<noscript><main><h1>Soty</h1><p>Ad creatives ready to launch in minutes. Compress video, swap intros, transcribe and edit on your own computer. Your team works in one space.</p><p lang="uk">Креативи готові до запуску за хвилини. Стискайте відео, міняйте заставки, розшифровуйте й монтуйте на своєму комп’ютері. Команда працює в одному просторі.</p>${PUBLIC_LINKS}${LEGAL_LINKS}</main></noscript>`;
+  const homepage = `<noscript><main><h1>Soty</h1><p>Tools for media buyers. Compress video, swap intros, turn speech into text, get landing pages ready. No need to upload your files anywhere. A plan is only for the space: storage, tasks and members.</p><p lang="uk">Інструменти для медіабаєрів. Стискайте відео, міняйте заставки, перетворюйте мову на текст, готуйте лендинги. Файли не треба нікуди завантажувати. Тариф потрібен лише для простору: сховища, завдань, учасників.</p>${PUBLIC_LINKS}${LEGAL_LINKS}</main></noscript>`;
   const plans = publicTariffPlans()
     .map(plan => {
       const each =
