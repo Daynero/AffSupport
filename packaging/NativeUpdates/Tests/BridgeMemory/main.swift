@@ -1,14 +1,19 @@
 import Darwin
 import Foundation
 
-// Does answering the agent keep memory? The agent asks this socket twice a second for as long
-// as Soty runs, so anything a request leaves behind is gigabytes within days. Compiled with the
-// shipped Bridge.swift and Models.swift by tests/native-update-bridge-memory.test.ts.
-// Prints the heap blocks and bytes left behind per answered request.
+// Does answering the agent keep memory, and does the bridge outlive a failed accept? The agent
+// asks this socket up to twice a second for as long as Soty runs, so anything a request leaves
+// behind is gigabytes within days. Compiled with the shipped Bridge.swift and Models.swift by
+// tests/native-update-bridge-memory.test.ts. Prints what one answered request leaves behind.
 let path = CommandLine.arguments[1]
 let warmUp = 300
 let measured = 1500
 let token = "bridge-memory-probe"
+
+func fail(_ reason: String) -> Never {
+  print(reason)
+  exit(1)
+}
 
 func heap() -> (blocks: Int, bytes: Int) {
   var statistics = malloc_statistics_t()
@@ -16,27 +21,62 @@ func heap() -> (blocks: Int, bytes: Int) {
   return (Int(statistics.blocks_in_use), statistics.size_in_use)
 }
 
-/// Plain POSIX, one connection per request like the agent's own client, so that nothing the
-/// client does can be mistaken for growth of the server.
-func ask(_ frame: [UInt8], _ reply: inout [UInt8]) -> Bool {
+func openSocket() -> Int32 {
   let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-  guard fd >= 0 else { return false }
-  defer { Darwin.close(fd) }
+  var timeout = timeval(tv_sec: 10, tv_usec: 0)
+  setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+  return fd
+}
+
+func connectSocket(_ fd: Int32) -> Bool {
   var address = sockaddr_un()
   address.sun_family = sa_family_t(AF_UNIX)
   withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: Array(path.utf8) + [0]) }
-  let connected = withUnsafePointer(to: &address) { pointer in
+  return withUnsafePointer(to: &address) { pointer in
     pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
       Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
     }
+  } == 0
+}
+
+/// One connection and one new nonce per request, like the agent's own client. Plain POSIX in a
+/// pool of its own, so that nothing the client does can be mistaken for growth of the server.
+func answered() -> Bool {
+  autoreleasepool {
+    let fd = openSocket()
+    guard fd >= 0 else { return false }
+    defer { Darwin.close(fd) }
+    let frame = Array(
+      (#"{"schemaVersion":1,"nonce":"\#(UUID().uuidString)","token":"\#(token)","#
+        + #""action":"pending","payload":{}}"# + "\n").utf8)
+    guard connectSocket(fd), Darwin.send(fd, frame, frame.count, 0) == frame.count else {
+      return false
+    }
+    var reply = Data()
+    var buffer = [UInt8](repeating: 0, count: 4096)
+    while true {
+      let count = Darwin.recv(fd, &buffer, buffer.count, 0)
+      if count <= 0 { break }
+      reply.append(contentsOf: buffer.prefix(count))
+    }
+    // An «error» is also an answer, and would measure nothing of the state's projection.
+    return reply.last == 10 && reply.range(of: Data(#""value":"#.utf8)) != nil
   }
-  guard connected == 0, Darwin.send(fd, frame, frame.count, 0) == frame.count else { return false }
-  var ended = false
-  while true {
-    let count = Darwin.recv(fd, &reply, reply.count, 0)
-    if count <= 0 { return ended }
-    ended = reply[count - 1] == 10
-  }
+}
+
+/// Lets accept fail once, as it does when the process has no free descriptor left.
+func failOneAccept() {
+  var limit = rlimit()
+  getrlimit(RLIMIT_NOFILE, &limit)
+  limit.rlim_cur = 64
+  setrlimit(RLIMIT_NOFILE, &limit)
+  let client = openSocket()
+  var taken: [Int32] = []
+  while case let fd = dup(client), fd >= 0 { taken.append(fd) }
+  guard errno == EMFILE, connectSocket(client) else { fail("NO_DESCRIPTOR_PRESSURE") }
+  usleep(500_000)
+  taken.forEach { Darwin.close($0) }
+  Darwin.close(client)
 }
 
 let state = NativeUpdateState()
@@ -49,23 +89,20 @@ let bridge = try NativeUpdateSocket(path: path, token: token) { _ in
 }
 
 Thread.detachNewThread {
-  let frame = Array(
-    (#"{"schemaVersion":1,"nonce":"10000000-0000-4000-8000-000000000001","token":"\#(token)","#
-      + #""action":"pending","payload":{}}"# + "\n").utf8)
-  var reply = [UInt8](repeating: 0, count: 65_536)
   func run(_ requests: Int) {
-    for _ in 0..<requests where !autoreleasepool(invoking: { ask(frame, &reply) }) {
-      print("NO_ANSWER")
-      exit(1)
-    }
+    for _ in 0..<requests where !answered() { fail("NO_ANSWER") }
   }
   run(warmUp)
   let before = heap()
   run(measured)
   let after = heap()
+  failOneAccept()
+  let survived = answered()
   let blocks = Double(after.blocks - before.blocks) / Double(measured)
   let bytes = Double(after.bytes - before.bytes) / Double(measured)
-  print("{\"requests\":\(measured),\"blocksPerRequest\":\(blocks),\"bytesPerRequest\":\(bytes)}")
+  print(
+    "{\"blocksPerRequest\":\(blocks),\"bytesPerRequest\":\(bytes),"
+      + "\"answersAfterFailedAccept\":\(survived)}")
   exit(0)
 }
 // The bridge answers on the main run loop; the launcher's own never ends either.
