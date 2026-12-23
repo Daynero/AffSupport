@@ -332,26 +332,27 @@ async function setUpRecovery(
 /**
  * The quiet repair for a Soty that keeps a refused credential and reports «blocked» instead of
  * «eligible» (CORE.md, #27): the old record is dropped, and the page's own setup makes a new one.
- * The app's record goes even when the server could not be told.
+ * The server first: a record dropped here while its delegation stayed live there left a delegation
+ * nobody holds, and the next setup was refused for it.
  */
 export async function resetRefusedBackgroundCredential(teamId: string): Promise<void> {
   const signal = new AbortController().signal;
   const bounded = <T>(run: (signal: AbortSignal) => Promise<T>) =>
     withReadDeadline(run, signal, 10_000);
   const current = await bounded(signal => backgroundRecoveryStatus(teamId, signal));
+  await bounded(signal =>
+    invokeTeamFunction(
+      'team-recovery',
+      { action: 'revoke', teamId, installationId: current.installationId },
+      (value): value is { revoked: boolean } => record(value) && value.revoked === true,
+      { signal }
+    )
+  );
   try {
-    await bounded(signal =>
-      invokeTeamFunction(
-        'team-recovery',
-        { action: 'revoke', teamId, installationId: current.installationId },
-        (value): value is { revoked: boolean } => record(value) && value.revoked === true,
-        { signal }
-      )
-    );
-  } finally {
     await bounded(signal =>
       request(`/api/team/recovery/${encodeURIComponent(teamId)}`, 'DELETE', signal)
     );
+  } finally {
     notifyRecoveryChanged();
   }
 }

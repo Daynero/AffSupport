@@ -196,9 +196,10 @@ export class EntitlementGate {
       // Compare the verified stored subject even after grace expires: cleanup grants no work.
       if (!this.current && this.reread) {
         // Who it was could not be read; whoever it was has signed out.
+        for (const prepare of this.actorTransitions) await prepare(null);
+        await this.persist(null);
         this.stopRereading();
         this.signedOut = true;
-        await this.persist(null);
       }
       if (!this.publicKey || !this.current?.token || this.current.sub !== expectedActorId) {
         return false;

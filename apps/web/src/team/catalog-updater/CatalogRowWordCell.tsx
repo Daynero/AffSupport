@@ -27,12 +27,14 @@ const WORD_KEYS: Record<CatalogWord, TranslationKey> = {
 
 export const catalogWordKey = (word: CatalogWord): TranslationKey => WORD_KEYS[word];
 
-/** Codes of the computer's own permission to work: repaired without the person (CORE.md, R8). */
+/** Codes the computer gets over by itself, permission included: not told to the person (R8). */
 const SELF_MENDING_CODES: ReadonlySet<string> = new Set([
   'AUTH_REQUIRED',
   'PERMISSION_DENIED',
   'RECOVERY_SECRET_LOST',
   'BACKEND_UNREACHABLE',
+  'RATE_LIMITED',
+  'DRIVE_UNAVAILABLE',
   'INVALID_RESPONSE',
   'INVALID_INPUT',
   'AGENT_REQUIRED',

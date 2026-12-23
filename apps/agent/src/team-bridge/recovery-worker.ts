@@ -52,6 +52,8 @@ interface RecoveryEnrollment {
   installationId: string;
   until: number;
   createdAt: number;
+  /** Until when the credential this setup replaces takes no new work. */
+  holdOldUntil?: number;
   actorId: string;
   cancelled?: boolean;
   challengeId?: string;
@@ -370,6 +372,12 @@ const LEAVING_MS = 60_000;
  * nobody used gives way to a new ticket (20261226870000).
  */
 const TICKET_MAX_AGE_MS = 16 * 60_000;
+/** How long a renewal waits for the replaced credential's request in flight to end. */
+const RENEWAL_SETTLE_MS = 5_000;
+/** The longest pause a gateway's own Retry-After may ask for. */
+const GATEWAY_PAUSE_MAX_MS = 10 * 60_000;
+/** The longest pause after the same set of variations was refused again and again. */
+const SET_REFUSAL_PAUSE_MAX_MS = 10 * 60_000;
 /**
  * A delegation this close to its end is renewed by the next open page while it still works: the
  * old one is withdrawn only after the new one is stored (CORE.md, row 10).
@@ -433,6 +441,8 @@ export class TeamRecoveryWorker {
   #loadFailures = 0;
   /** Delegations near their end: they work, and the next open page renews them (row 10). */
   #renewSoon = new Set<string>();
+  /** The set last refused for each delegation, and how many times in a row. */
+  #setRefusals = new Map<string, { setId: string; count: number }>();
   #installation: string = randomUUID();
   #emptyClaimRecordedAt = new Map<string, number>();
   #darkWakeRecordedAt = new Map<string, number>();
@@ -606,6 +616,10 @@ export class TeamRecoveryWorker {
     for (const [key, item] of this.#enrollments)
       if (item.until <= now && (!item.account || item.confirmedDelegationId))
         this.#enrollments.delete(key);
+      // A ticket past the server's guard is of no use to any space, and it took a place of six:
+      // six setups an outage cut short refused the seventh space until one of them was opened.
+      else if (!this.#redeeming.has(item) && item.createdAt + TICKET_MAX_AGE_MS <= now)
+        this.#dropTicket(key, item);
     const normalizedEndpoint = recoveryEndpoint(endpoint, this.options.environment);
     // The native app owns setup across browser tabs. All callers receive the
     // same ticket until it expires; a second delegate cannot retire the first.
@@ -616,20 +630,7 @@ export class TeamRecoveryWorker {
         item.teamId === teamId &&
         item.endpoint === normalizedEndpoint
     );
-    if (
-      pending &&
-      !this.#redeeming.has(pending[1]) &&
-      pending[1].createdAt + TICKET_MAX_AGE_MS <= now
-    ) {
-      const { account, persistence } = pending[1];
-      pending[1].cancelled = true;
-      this.#enrollments.delete(pending[0]);
-      if (account)
-        void Promise.resolve(persistence)
-          .catch(() => undefined)
-          .then(() => this.#secrets.delete(account))
-          .catch(() => undefined);
-    } else if (pending) {
+    if (pending) {
       if (pending[1].until <= now) {
         pending[1].until = now + RECOVERY_BUDGET.enrollmentMs;
         pending[1].challengeId = undefined;
@@ -670,6 +671,47 @@ export class TeamRecoveryWorker {
     });
     return this.#enrollmentReceipt(id, this.#enrollments.get(id)!);
   }
+  #dropTicket(id: string, { account, persistence }: RecoveryEnrollment) {
+    this.#enrollments.get(id)!.cancelled = true;
+    this.#enrollments.delete(id);
+    if (account)
+      void Promise.resolve(persistence)
+        .catch(() => undefined)
+        .then(() => this.#secrets.delete(account))
+        .catch(() => undefined);
+  }
+  /**
+   * A credential renewed ahead of time still works, and the server ends its work the moment the
+   * new one is redeemed. It takes no new work from the start of the renewal to its end.
+   */
+  #renewalHoldMs(r: RecoveryRegistration): number {
+    let until = 0;
+    for (const item of this.#enrollments.values())
+      if (item.renewalDelegationId === r.delegationId && !item.cancelled)
+        until = Math.max(until, item.holdOldUntil ?? 0);
+    return Math.max(0, until - this.#now());
+  }
+  /** Before the redeem: nothing the old credential does may still be going on. */
+  async #settleBeforeRenewal(enrollment: RecoveryEnrollment) {
+    const id = enrollment.renewalDelegationId;
+    if (!id || !this.#renewSoon.has(id)) return;
+    enrollment.holdOldUntil = this.#now() + RECOVERY_BUDGET.enrollmentMs;
+    const running = this.#running.get(id);
+    if (running) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        running.catch(() => undefined),
+        new Promise<void>(resolve => {
+          timer = setTimeout(resolve, RENEWAL_SETTLE_MS);
+        })
+      ]);
+      clearTimeout(timer);
+    }
+    const stage = this.#checkpoints.find(c => c.delegationId === id)?.stage;
+    // It took a job meanwhile. The page asks again by itself once that job is done.
+    if (this.#running.has(id) || (stage && ['claiming', 'accepted', 'running'].includes(stage)))
+      throw new Error('WRONG_STATE');
+  }
   #enrollmentReceipt(id: string, enrollment: RecoveryEnrollment) {
     return {
       enrollmentId: id,
@@ -702,6 +744,8 @@ export class TeamRecoveryWorker {
           this.#rejectedCredentials.has(r.delegationId) ||
           this.#renewSoon.has(r.delegationId))
     )?.delegationId;
+    if (enrollment.renewalDelegationId && this.#renewSoon.has(enrollment.renewalDelegationId))
+      enrollment.holdOldUntil = enrollment.until;
     enrollment.account ??= this.#enrollmentAccount(receipt.enrollmentId, enrollment.endpoint);
     enrollment.persistence ??= this.#persistEnrollment(receipt.enrollmentId, enrollment).finally(
       () => {
@@ -768,6 +812,9 @@ export class TeamRecoveryWorker {
     try {
       const id = [...this.#enrollments].find(([, item]) => item === enrollment)?.[0];
       if (id && enrollment.account) await this.#persistEnrollment(id, enrollment);
+      if (enrollment.cancelled || enrollment.actorId !== this.options.currentActorId())
+        throw new Error('PERMISSION_DENIED');
+      await this.#settleBeforeRenewal(enrollment);
       if (enrollment.cancelled || enrollment.actorId !== this.options.currentActorId())
         throw new Error('PERMISSION_DENIED');
       const response = await this.#call(enrollment.endpoint, 'redeem', enrollment.ticket, {
@@ -843,7 +890,7 @@ export class TeamRecoveryWorker {
         throw error;
       }
       if (!matches() || !this.#isCurrent(registration)) {
-        await this.#retire(registration);
+        await this.#retire(registration).catch(() => this.#schedule(registration, 0));
         const failure = !Object.hasOwn(response, 'actorId')
           ? 'AGENT_UPDATE_REQUIRED'
           : !UUID.test(actorId)
@@ -869,6 +916,14 @@ export class TeamRecoveryWorker {
     } finally {
       this.#settingUp -= 1;
       this.#redeeming.delete(enrollment);
+      // Confirmed or not, the old credential is held no longer: a renewal that failed leaves it
+      // working (CORE.md, R4).
+      if (enrollment.holdOldUntil) {
+        enrollment.holdOldUntil = 0;
+        for (const row of this.#registrations)
+          if (row.delegationId === enrollment.renewalDelegationId && this.#isCurrent(row))
+            this.#schedule(row, 0);
+      }
     }
   }
   status(teamId: string) {
@@ -971,7 +1026,6 @@ export class TeamRecoveryWorker {
       throw new Error('WRONG_STATE');
     }
     const active = secrets.active ? activeClaim(secrets.active, registration) : null;
-    if (secrets.active && !active) throw new Error('INVALID_RESPONSE');
     // Retry transport/registration only. Any potentially executed grant is settled,
     // never handed to the process bridge a second time.
     this.#episodes.delete(registration.delegationId);
@@ -989,7 +1043,8 @@ export class TeamRecoveryWorker {
       registration,
       checkpoint.requestId,
       active?.request.operationId ?? null,
-      active ? 'running' : 'claiming'
+      // An unreadable job is «running» too: that stage lets it go (#dropUnreadableJob).
+      secrets.active ? 'running' : 'claiming'
     );
     this.#schedule(registration, 0);
     this.options.record?.('recovery_state', {
@@ -1617,8 +1672,14 @@ export class TeamRecoveryWorker {
     }
   }
   async #call(endpoint: string, action: string, credential: string, body: Record<string, unknown>) {
-    let response: Response;
+    let response: Response | undefined;
     let value: unknown;
+    const retryAfter = () => {
+      const header = response?.headers.get('retry-after');
+      const seconds = header && /^\d+$/u.test(header) ? Number(header) * 1000 : 0;
+      const date = header && !seconds ? Date.parse(header) - this.#now() : 0;
+      return Math.max(0, seconds || (Number.isFinite(date) ? date : 0));
+    };
     try {
       response = await this.#fetch(endpoint, {
         method: 'POST',
@@ -1644,7 +1705,7 @@ export class TeamRecoveryWorker {
       // No connection, a timeout, or a gateway page instead of an answer: Soty's own server
       // was not reached. It used to read DRIVE_UNAVAILABLE — «Google Drive не відповідає» for
       // a laptop that slept — and spend the retry budget (production 2026-11-26..12-03).
-      throw new RecoveryRequestError('BACKEND_UNREACHABLE', 0, action);
+      throw new RecoveryRequestError('BACKEND_UNREACHABLE', retryAfter(), action);
     }
     this.#backendAnswers += 1;
     if (!response.ok || !isRecord(value) || value.ok !== true || !isRecord(value.value)) {
@@ -1653,14 +1714,7 @@ export class TeamRecoveryWorker {
         isRecord(value) && isRecord(value.error) && typeof value.error.code === 'string'
           ? value.error.code
           : 'BACKEND_UNREACHABLE';
-      const header = response.headers.get('retry-after');
-      const seconds = header && /^\d+$/u.test(header) ? Number(header) * 1000 : 0;
-      const date = header && !seconds ? Date.parse(header) - this.#now() : 0;
-      throw new RecoveryRequestError(
-        code,
-        Math.max(0, seconds || (Number.isFinite(date) ? date : 0)),
-        action
-      );
+      throw new RecoveryRequestError(code, retryAfter(), action);
     }
     return value.value;
   }
@@ -2029,6 +2083,10 @@ export class TeamRecoveryWorker {
         this.#schedule(r, DARK_WAKE_RECHECK_MS);
         return;
       }
+      if (this.#renewalHoldMs(r) > 0) {
+        this.#schedule(r, this.#renewalHoldMs(r));
+        return;
+      }
       await this.#rotate(r, secrets);
       if (!(await this.#checkIdentity(r))) return;
       if (!secrets.claim) throw new Error('AUTH_REQUIRED');
@@ -2038,6 +2096,10 @@ export class TeamRecoveryWorker {
       // the hold's release asks again. A job this computer already holds is not new: it
       // goes on, and the update waits for it as for any other.
       if (this.#heldFromNewWork(secrets)) return;
+      if (this.#renewalHoldMs(r) > 0) {
+        this.#schedule(r, this.#renewalHoldMs(r));
+        return;
+      }
       const variants = this.options.catalogVariants;
       if (variants && (variants.enabled?.() ?? true) && !this.#updatePaused) {
         if (this.#variantControllers.has(r.delegationId)) {
@@ -2153,7 +2215,15 @@ export class TeamRecoveryWorker {
               null,
               code as TeamErrorCode
             );
-            this.#schedule(r, RECOVERY_BUDGET.claimMs);
+            // The server hands out its oldest set first: the same one refused again is asked for
+            // more and more rarely, not twice a minute for good.
+            const last = this.#setRefusals.get(r.delegationId);
+            const count = last?.setId === claimedSetId ? last.count + 1 : 0;
+            this.#setRefusals.set(r.delegationId, { setId: claimedSetId, count });
+            this.#schedule(
+              r,
+              Math.min(SET_REFUSAL_PAUSE_MAX_MS, RECOVERY_BUDGET.claimMs * 2 ** Math.min(count, 10))
+            );
             return;
           }
           throw cause;
@@ -2163,6 +2233,10 @@ export class TeamRecoveryWorker {
       }
       // Asked again: a set of variations takes minutes, and the hold may have come in them.
       if (this.#heldFromNewWork(secrets)) return;
+      if (this.#renewalHoldMs(r) > 0) {
+        this.#schedule(r, this.#renewalHoldMs(r));
+        return;
+      }
       if (saved?.stage !== 'claiming' && saved?.stage !== 'accepted') requestId = randomUUID();
       await this.#checkpoint(r, requestId, null, 'claiming');
       if (!(await this.#checkIdentity(r))) return;
@@ -2402,7 +2476,11 @@ export class TeamRecoveryWorker {
         };
         const steps = RECOVERY_BUDGET.backendWaitMs;
         const base = steps[Math.min(outage.count, steps.length - 1)]!;
-        const delay = Math.round(base * (0.8 + Math.random() * 0.4));
+        const asked = error instanceof RecoveryRequestError ? error.retryAfterMs : 0;
+        const delay = Math.max(
+          Math.round(base * (0.8 + Math.random() * 0.4)),
+          Math.min(GATEWAY_PAUSE_MAX_MS, asked)
+        );
         if (outage.count === 0)
           this.options.record?.('recovery_state', {
             team_id: r.teamId,

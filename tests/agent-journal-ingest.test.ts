@@ -419,7 +419,7 @@ it('retains empty native claim evidence through the privacy fence, ingestion and
   }
 });
 
-it.each([
+it.each<Record<string, string>>([
   { stage: 'blocked', reason: 'needs_agent_setup', error_code: 'AGENT_UPDATE_REQUIRED' },
   { stage: 'waiting', reason: 'rate_limited_probe', error_code: 'RATE_LIMITED' },
   { stage: 'waiting', reason: 'rate_limited_claim', error_code: 'RATE_LIMITED' },

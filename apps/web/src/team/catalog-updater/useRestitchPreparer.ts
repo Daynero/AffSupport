@@ -312,7 +312,9 @@ export function useRestitchPreparer(input: {
             !!automaticActor &&
             actorBound &&
             value.automaticSetup === 'blocked' &&
-            value.reason === 'needs_agent_setup';
+            value.reason === 'needs_agent_setup' &&
+            // Too old for the server: a new credential would be refused the same way.
+            value.errorCode !== 'AGENT_UPDATE_REQUIRED';
           if (refused && selfHealWait(teamId) === 0) {
             // A repair that took announces the change, and this look is replaced by a new one.
             await healRefusedBackground(teamId);

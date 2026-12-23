@@ -42,23 +42,38 @@ $$;
 create function private.recovery_stalled_work()
 returns table(team_id uuid, catalog_material_id uuid, since timestamptz, live_delegation boolean)
 language sql stable security definer set search_path = '' as $$
-  with work as (
-    (select j.team_id, j.catalog_material_id,
-            case when j.state = 'queued' then j.next_attempt_at else j.lease_expires_at end as since
-     from private.catalog_restitch_jobs as j
-     where (case when j.state = 'queued' then j.next_attempt_at else j.lease_expires_at end)
-             <= pg_catalog.clock_timestamp() - interval '10 minutes'
+  -- The cheap questions first: the reasons of a job are read only where a program is on line.
+  with late as materialized (
+    select j.team_id, j.catalog_material_id,
+           case when j.state = 'queued' then j.next_attempt_at else j.lease_expires_at end as since
+    from private.catalog_restitch_jobs as j
+    where (case when j.state = 'queued' then j.next_attempt_at else j.lease_expires_at end)
+            <= pg_catalog.clock_timestamp() - interval '10 minutes'
+  ), late_sets as materialized (
+    select s.id, s.team_id, s.round_catalog_id, s.created_at
+    from private.space_catalog_variant_sets as s
+    where s.state = 'preparing' and s.created_at <= pg_catalog.clock_timestamp() - interval '10 minutes'
+  ), online as materialized (
+    select t.team_id from (select l.team_id from late as l union select s.team_id from late_sets as s) as t
+    where private.recovery_program_online(t.team_id)
+  ), candidates as materialized (
+    select l.team_id, l.catalog_material_id, l.since
+    from late as l join online as o on o.team_id = l.team_id
+  ), work as (
+    -- The longest standing first: a space past the limit must not drop out between two passes.
+    (select c.team_id, c.catalog_material_id, c.since
+     from candidates as c
        -- A job the server itself holds back for a reason of the person's is not the computer's.
-       and not (private.catalog_restitch_job_blockers(j.catalog_material_id)
+     where not (private.catalog_restitch_job_blockers(c.catalog_material_id)
                 && array['updater_stopped', 'restitch_not_requested', 'recovery_blocked',
                          'source_link_unavailable', 'item_missing']::text[])
-       and private.vady_catalog_live(j.catalog_material_id, j.team_id)
+       and private.vady_catalog_live(c.catalog_material_id, c.team_id)
+     order by c.since
      limit 100)
     union all
     (select s.team_id, s.round_catalog_id, s.created_at
-     from private.space_catalog_variant_sets as s
-     where s.state = 'preparing' and s.created_at <= pg_catalog.clock_timestamp() - interval '10 minutes'
-       and exists (select 1 from private.space_catalog_variants as v
+     from late_sets as s join online as o on o.team_id = s.team_id
+     where exists (select 1 from private.space_catalog_variants as v
                    where v.set_id = s.id and v.job_id is null
                      and private.space_catalog_variant_state(v) = 'pending')
      order by s.created_at
@@ -77,7 +92,6 @@ language sql stable security definer set search_path = '' as $$
       and not exists (select 1 from public.team_operations as o
                       where o.team_id = t.team_id and o.kind = 'process'
                         and o.created_at > pg_catalog.clock_timestamp() - interval '10 minutes')
-      and private.recovery_program_online(t.team_id)
   )
   select w.team_id, w.catalog_material_id, w.since,
          exists (select 1 from private.team_recovery_delegations as d
@@ -95,7 +109,8 @@ begin
     return 0;
   end if;
   perform pg_catalog.set_config('lock_timeout', '2s', true);
-  stalled := array(select distinct w.team_id from private.recovery_stalled_work() as w limit 50);
+  stalled := array(select w.team_id from private.recovery_stalled_work() as w
+                   group by w.team_id order by pg_catalog.min(w.since) limit 50);
   -- Remembers since when each space has stood and forgets those that moved.
   perform private.vady_ripe('recovery.watchdog',
     array(select t::text from pg_catalog.unnest(stalled) as t), interval '10 minutes');
