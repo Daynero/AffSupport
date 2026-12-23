@@ -182,6 +182,31 @@ describe('the order', () => {
     expect(client.requests.at(-1)?.expectedCents).toBe(2500);
   });
 
+  it('says how many days go before it takes the money, on both screens', async () => {
+    const client = fakeBilling(
+      billingOverview({
+        spaces: [{ id: BILLING_SPACE, name: 'Goor', subscription: billingSubscription() }]
+      })
+    );
+    const { quote } = client;
+    let lostDays = 40;
+    client.quote = async (space, order) => {
+      const reply = await quote(space, order);
+      return reply.ok ? { ...reply, lostDays } : reply;
+    };
+    open(client, ORDER);
+    expect(await screen.findByText(/^Згорить із «/u)).toBeTruthy();
+    expect(screen.getByText('40 днів')).toBeTruthy();
+    cleanup();
+    open(client, `/billing?space=${BILLING_SPACE}&view=plans`);
+    expect(await screen.findByText('Згорить 40 днів')).toBeTruthy();
+    cleanup();
+    lostDays = 0;
+    open(client, ORDER);
+    await screen.findByRole('button', { name: /^Оплатити/u });
+    expect(screen.queryByText(/Згорить/u)).toBeNull();
+  });
+
   it('asks for a friend’s code at the first payment only', async () => {
     open(fakeBilling(), ORDER);
     expect(await screen.findByTestId('promo')).toBeTruthy();
