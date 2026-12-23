@@ -6,7 +6,7 @@ import { ProfileOnboarding } from './auth/AuthScreens';
 import HomePage from './HomePage';
 import FeatureLockDialog, { FeatureLockQuestion } from './components/FeatureLockDialog';
 import { useFeatureLock, type FeatureId } from './lib/feature-flags';
-import { toolByPath, type WebTool } from './lib/tool-registry';
+import { isOffered, toolByPath, type WebTool } from './lib/tool-registry';
 import { useI18n } from './i18n';
 import { navigateTo, registerRoutePreparer } from './lib/navigation';
 import { useInstallHandoff } from './lib/install-handoff';
@@ -15,12 +15,12 @@ import { HintLayer, RouteSkeleton } from './components/ui/index';
 import { KnowledgeBoot } from './knowledge/KnowledgeBoot';
 import AccountPage from './pages/AccountPage';
 import { ToolSetupState } from './components/ToolSetupState';
-import ReleaseUpdateNotice from './components/ReleaseUpdateNotice';
 import { NextChannelBadge } from './components/NextChannelBadge';
 import { ReleaseTesterGate } from './components/ReleaseTesterGate';
 import { teamApi } from './api/team';
 import { PowerProvider } from './lib/power';
 import { AutoReload } from './updates/AutoReload';
+import { UpdateCenter } from './updates/UpdateCenter';
 import { TeamProvider } from './team/TeamContext';
 import { parseTeamRoute } from './team/routes';
 import { useSpaceOffersReconnect } from './components/ReconnectAction';
@@ -82,12 +82,13 @@ export default function ProtectedSoty({ path, route = path }: { path: string; ro
       <HolidayDecorations />
       <PowerProvider>
         <ReleaseTesterGate>
-          <AgentLockProvider>
-            <TeamProvider client={teamApi}>
-              <ApplicationShell path={path} route={route} />
-            </TeamProvider>
-          </AgentLockProvider>
-          <ReleaseUpdateNotice />
+          <UpdateCenter>
+            <AgentLockProvider>
+              <TeamProvider client={teamApi}>
+                <ApplicationShell path={path} route={route} />
+              </TeamProvider>
+            </AgentLockProvider>
+          </UpdateCenter>
           <ProfileOnboarding />
         </ReleaseTesterGate>
         <NextChannelBadge />
@@ -178,6 +179,8 @@ function ToolRoute({ tool }: { tool: WebTool }) {
   // Web-only access gate — a protected tool must show the lock even on a
   // direct URL visit until this browser has acknowledged the warning.
   const locked = useToolLock(tool.featureFlag);
+  // A tool this build does not carry is an address that leads home, like any unknown one.
+  if (!isOffered(tool)) return <RedirectHome />;
   if (locked && tool.featureFlag) return <FeatureLockScreen feature={tool.featureFlag} />;
   // Nothing below this line applies to a tool that runs in the browser: there is
   // no capability to check, no version to be compatible with, and no setup

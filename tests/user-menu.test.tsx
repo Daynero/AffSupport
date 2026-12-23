@@ -11,6 +11,22 @@ vi.mock('../apps/web/src/lib/holiday-gate', async importOriginal => ({
   useActiveHoliday: () => season.on
 }));
 
+// The referral surfaces are off in the product (no payments yet); each case picks its state.
+const referral = vi.hoisted(() => ({ on: true }));
+vi.mock('../apps/web/src/lib/referral-flag', () => ({
+  get REFERRAL_UI_ENABLED() {
+    return referral.on;
+  }
+}));
+
+// The atlas and the guides are off in the product (no videos yet).
+const guides = vi.hoisted(() => ({ on: false }));
+vi.mock('../apps/web/src/lib/knowledge-flag', () => ({
+  get KNOWLEDGE_UI_ENABLED() {
+    return guides.on;
+  }
+}));
+
 vi.mock('../apps/web/src/auth/AuthContext.js', () => ({
   useAuth: () => ({
     user: { email: 'owner@example.test' },
@@ -33,6 +49,7 @@ import { UserMenu } from '../apps/web/src/components/UserMenu';
 import { AgentContextOverride } from '../apps/web/src/AgentContext';
 import { OPEN_NATIVE_APP_UPDATE } from '../apps/web/src/updates/openNativeAppUpdate';
 import { fakeAgentValue } from './support/fake-agent';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
 
 beforeEach(() => {
   localStorage.clear();
@@ -42,10 +59,27 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  referral.on = true;
+  guides.on = false;
   vi.restoreAllMocks();
 });
 
+// A person with a paid space, who is shown чарунки.
+beforeEach(() => primeCellsVisible(true));
+
 describe('user menu', () => {
+  it('has no atlas entry while the guides are hidden, and has it once they are on', () => {
+    render(<UserMenu />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
+    expect(screen.queryByRole('menuitem', { name: 'Atlas' })).toBeNull();
+    cleanup();
+
+    guides.on = true;
+    render(<UserMenu />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
+    expect(screen.getByRole('menuitem', { name: 'Atlas' })).toBeTruthy();
+  });
+
   it('keeps Team Workspace reachable from every authenticated page', () => {
     render(<UserMenu />);
 
@@ -78,6 +112,16 @@ describe('user menu', () => {
     const dialog = await screen.findByRole('dialog');
     expect(dialog.querySelectorAll('.referral-rules li')).toHaveLength(6);
     expect(dialog.textContent).toContain('15%');
+  });
+
+  it('has no «Bring a friend» row while the referral program is switched off', () => {
+    referral.on = false;
+    render(<UserMenu />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
+
+    expect(screen.queryByRole('menuitem', { name: /Bring a friend/ })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Spaces' })).toBeTruthy();
   });
 
   it('reopens Soty updates from the menu, even after an update was cancelled', () => {

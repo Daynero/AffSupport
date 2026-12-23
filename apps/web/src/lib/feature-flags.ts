@@ -18,9 +18,15 @@ export type FeatureId =
   | 'teamWorkspace'
   | 'videoStitcher'
   | 'twoFactorNotebook'
-  | 'studio';
+  | 'studio'
+  | 'landingEditor';
 
-type FeatureFlag = { protected: boolean };
+type FeatureFlag = {
+  protected: boolean;
+  /** A feature only some builds carry. In a build that answers `false` it does not exist: no
+   * tile, no address, and nothing in the browser can switch it on. */
+  inBuild?: () => boolean;
+};
 
 export const featureFlags: Record<FeatureId, FeatureFlag> = {
   videoCompressor: { protected: false },
@@ -45,11 +51,19 @@ export const featureFlags: Record<FeatureId, FeatureFlag> = {
   // The studio, a tab of a space, is still being finished: its auto inserts need an agent
   // with the `inserts` contract and the `inserts-plan` function with its migration, neither of
   // which is in production yet. Locked, the tab is not shown; its address asks first.
-  studio: { protected: true }
+  studio: { protected: true },
+  // The landing editor (097) needs an agent with `landing-editor-v1` and the `landing-text`
+  // function with its migrations, none of which is in production yet. So a build carries it
+  // only by saying so in its own environment, as the beta does.
+  landingEditor: { protected: false, inBuild: () => import.meta.env.VITE_LANDING_EDITOR === 'on' }
 };
 
 const STORAGE_PREFIX = 'wishly.feature-unlock.';
 const UNLOCK_EVENT = 'wishly-feature-unlock';
+
+export function isInBuild(feature: FeatureId): boolean {
+  return featureFlags[feature].inBuild?.() ?? true;
+}
 
 export function isProtected(feature: FeatureId): boolean {
   return featureFlags[feature].protected;
@@ -139,7 +153,7 @@ export const workspaceAnnouncementEnabled = true;
  * Unlike the acknowledgements above these gate nothing — they choose between two working
  * paths, and the old one stays intact until the flag is removed.
  */
-export type BehaviourFlag = 'explorerInlineSearch';
+export type BehaviourFlag = 'explorerInlineSearch' | 'updateButton';
 
 const BEHAVIOUR_PREFIX = 'soty.flag.';
 
@@ -147,7 +161,10 @@ const BEHAVIOUR_PREFIX = 'soty.flag.';
 const BEHAVIOUR_DEFAULTS: Record<BehaviourFlag, () => boolean> = {
   // 070 US3: the explorer's search is the toolbar field, its results take the list's place.
   explorerInlineSearch: () =>
-    import.meta.env.DEV === true || import.meta.env.VITE_APP_ENVIRONMENT === 'beta'
+    import.meta.env.DEV === true || import.meta.env.VITE_APP_ENVIRONMENT === 'beta',
+  // 098: the header's update button and its reminders. Off everywhere until the owner's word;
+  // a build that is to show it says so in its own environment, as the beta does.
+  updateButton: () => import.meta.env.VITE_UPDATE_BUTTON === 'on'
 };
 
 export function behaviourFlag(flag: BehaviourFlag): boolean {

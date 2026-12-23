@@ -66,6 +66,8 @@ import { UpdaterResumeNotice } from '../tariffs/UpdaterResumeNotice';
 import { useRestitchPreparer } from '../catalog-updater/useRestitchPreparer';
 import { MembersSection } from './MembersSection';
 import { SpaceHeader } from './SpaceHeader';
+import type { LaunchSeed } from '../launches/launchSeed';
+import { hostQuickLaunch } from '../launches/quickLaunchHost';
 import { LibraryProcessingProvider } from '../library/LibraryProcessingProvider';
 import { AgentQueueProvider } from '../processing/AgentQueueProvider';
 import { AddToTaskProvider } from '../tasks/AddToTask';
@@ -85,7 +87,7 @@ import { useStudioActivity } from '../../studio/activity';
 import { STUDIO_TOOLS, studioToolById } from '../../studio/tools';
 import { privateCacheActorEpoch, usePrivateCacheEpoch } from '../private-cache-scope.js';
 import { observeBackgroundSetup } from '../catalog-updater/backgroundSetupAnalytics.js';
-import { BackgroundRecoveryNotice } from '../catalog-updater/BackgroundRecoveryNotice.js';
+import { SotyUpdateNotice } from '../catalog-updater/SotyUpdateNotice.js';
 import { renderTeamLanding } from '../../api/client';
 import {
   buildTeamRoute,
@@ -104,6 +106,7 @@ import {
   Spinner,
   Tabs
 } from '../../components/ui/index';
+import { ASSISTANT_UI_ENABLED } from '../../lib/assistant-flag';
 
 /**
  * The sections loaded on demand (024, 058).
@@ -159,6 +162,14 @@ const sheetChunk = recoverableLazy(
   () => import('../palette/PaletteHost'),
   module => module.ShortcutSheet
 );
+/* The quick launch over a file or a task. Taken from the Launches section's module, not its own:
+   a second way into the launch code would make all of it shared, and that module is warmed in
+   idle time anyway, so the first press finds it here. */
+const quickLaunchChunk = recoverableLazy(
+  () => import('../launches/LaunchSpace'),
+  module => module.QuickLaunchLayer
+);
+const QuickLaunchLayer = quickLaunchChunk.Component;
 const PaletteHost = paletteChunk.Component;
 const ShortcutSheet = sheetChunk.Component;
 const TaskSpace = taskSection.Component;
@@ -664,6 +675,7 @@ export function WorkspaceShell({
         if (target !== 'studio' || !isLocked('studio')) void preload?.();
       }
       void paletteChunk.preload();
+      void quickLaunchChunk.preload();
       preloadProcessScopeDialog();
     }, SECTION_PRELOAD_DELAY_MS);
     return () => window.clearTimeout(idle);
@@ -788,6 +800,35 @@ export function WorkspaceShell({
         query: { studioTool: tool, studioProject: project, studioShelf: shelf }
       }),
     [teamId]
+  );
+
+  /*
+   * «Швидкий запуск» on a file opens over the screen it was pressed on. It belongs to that
+   * screen: gone from it (a link inside the form, «Назад»), the form is gone too.
+   */
+  const [quickLaunch, setQuickLaunch] = useState<{ n: number; seed: LaunchSeed | null }>();
+  const mayQuickLaunch = Boolean(user) && can('upload');
+  useEffect(() => {
+    if (!mayQuickLaunch) return;
+    return hostQuickLaunch(teamId, seed =>
+      setQuickLaunch(current => ({ n: (current?.n ?? 0) + 1, seed }))
+    );
+  }, [teamId, mayQuickLaunch]);
+  const closeQuickLaunch = useCallback(
+    () => setQuickLaunch(current => current && { ...current, seed: null }),
+    []
+  );
+  useEffect(
+    () => closeQuickLaunch,
+    [
+      teamId,
+      section,
+      query?.taskId,
+      query?.folderId,
+      query?.settings,
+      query?.updater,
+      closeQuickLaunch
+    ]
   );
 
   /** Back to a clean explorer: root, nothing selected, no search or filter. */
@@ -1450,12 +1491,11 @@ export function WorkspaceShell({
                   {/* 034 — the term running out, and the updater the pause left off. */}
                   <TariffBanner teamId={teamId} />
                   <UpdaterResumeNotice teamId={teamId} onResumed={catalogUpdater.reload} />
-                  <BackgroundRecoveryNotice
+                  <SotyUpdateNotice
                     teamId={teamId}
                     status={restitchPreparer.backgroundStatus}
                     errorCode={restitchPreparer.setupErrorCode}
                     onR2={spaceOnR2(teamId, activeTeam)}
-                    autoRepair={auth?.status === 'authenticated' && !!user && can('process')}
                   />
 
                   {/* Real links, not toggles: middle-click, copy-link and Back all work,
@@ -1905,14 +1945,29 @@ export function WorkspaceShell({
                   ) : (
                     <MaterialPreview teamId={teamId} material={previewing} onClose={closePreview} />
                   ))}
+                {quickLaunch && user && (
+                  <Suspense fallback={null}>
+                    <QuickLaunchLayer
+                      key={`${teamId}:${quickLaunch.n}`}
+                      teamId={teamId}
+                      actorId={user.id}
+                      seed={quickLaunch.seed}
+                      canRename={can('edit')}
+                      canNameSettings={can('manage_metadata')}
+                      onClose={closeQuickLaunch}
+                    />
+                  </Suspense>
+                )}
                 {/* 064: the assistant belongs to the whole space, in the corner of every section. */}
-                <Suspense fallback={null}>
-                  <AssistantWidget
-                    teamId={teamId}
-                    canEdit={can('edit') && Boolean(user)}
-                    openOnMount={assistantAsked}
-                  />
-                </Suspense>
+                {ASSISTANT_UI_ENABLED && (
+                  <Suspense fallback={null}>
+                    <AssistantWidget
+                      teamId={teamId}
+                      canEdit={can('edit') && Boolean(user)}
+                      openOnMount={assistantAsked}
+                    />
+                  </Suspense>
+                )}
               </section>
             </AgentQueueProvider>
           </AddToTaskProvider>

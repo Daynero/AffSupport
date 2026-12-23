@@ -11,12 +11,21 @@ vi.mock('../apps/web/src/lib/supabase', () => ({
   requireSupabaseClient: () => ({ rpc: vi.fn() })
 }));
 
+// The referral surfaces are off in the product (no payments yet); each case picks its state.
+const referral = vi.hoisted(() => ({ on: true }));
+vi.mock('../apps/web/src/lib/referral-flag', () => ({
+  get REFERRAL_UI_ENABLED() {
+    return referral.on;
+  }
+}));
+
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { PromoCodeRow } from '../apps/web/src/team/tariffs/PromoCodeRow';
 import { parsePromoRedeem } from '../apps/web/src/api/promo-codes';
 
 afterEach(() => {
   cleanup();
+  referral.on = true;
   localStorage.clear();
   track.mockReset();
 });
@@ -91,7 +100,7 @@ describe('PromoCodeRow with a friend’s code (093 W6)', () => {
     type('K7M2PQ9X');
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(
-      await screen.findByText('Code accepted. Double credits start when your plan is paid.')
+      await screen.findByText('Code accepted. The bonus starts when your plan is paid.')
     ).toBeTruthy();
     expect(track).toHaveBeenCalledWith('referral_code_bound', {});
     expect(JSON.stringify(track.mock.calls)).not.toContain('K7M2PQ9X');
@@ -116,6 +125,29 @@ describe('PromoCodeRow with a friend’s code (093 W6)', () => {
         .value
     ).toBe('K7M2PQ9X');
     expect(redeem).not.toHaveBeenCalled();
+  });
+});
+
+describe('PromoCodeRow with the referral program switched off', () => {
+  it('asks for a promo code only and leaves a ?ref= code out of the field', () => {
+    referral.on = false;
+    localStorage.setItem('soty.acquisition.ref', 'K7M2PQ9X');
+    row(vi.fn());
+    const field = screen.getByRole('textbox', { name: 'Promo code' }) as HTMLInputElement;
+    expect(field.value).toBe('');
+  });
+
+  it.each([
+    [{ ok: true, planCode: '', endsOn: '', outcome: 'referral_bound' }, 'Code accepted'],
+    [{ ok: false, code: 'REFERRAL_SELF' }, 'This code does not apply here']
+  ])('answers a friend’s code without naming the program', async (answer, text) => {
+    referral.on = false;
+    row(vi.fn().mockResolvedValue(answer));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Promo code' }), {
+      target: { value: 'K7M2PQ9X' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(await screen.findByText(text)).toBeTruthy();
   });
 });
 

@@ -30,6 +30,7 @@ import {
   pendingTariffGrant,
   TariffGrantIntentError
 } from '../pages/admin/tariffGrantIntent';
+import { beginPaidAccess, settlePaidAccess } from '../credits/access';
 import { catalogImageClient, getGlobalCatalogImageReadiness } from './team-catalog-images';
 import { catalogVideoR2Client } from './team-catalog-video-r2';
 import { taskRpc } from '../team/tasks/diagnostics';
@@ -7917,9 +7918,33 @@ export function fallbackSpaceAccess(allowed: boolean): SpaceAccess {
   };
 }
 
+/** One focus wakes several watchers of the same answer. */
+const SPACE_ACCESS_BURST_MS = 500;
+let spaceAccessAsking: { generation: number; at: number; reply: Promise<SpaceAccess> } | null =
+  null;
+
 export const spaceTariffApi = {
-  async getMySpaceAccess(): Promise<SpaceAccess> {
-    return parsedOrThrow(parseSpaceAccess(single(await tariffRpc('get_my_space_access'))));
+  getMySpaceAccess(): Promise<SpaceAccess> {
+    const ticket = beginPaidAccess();
+    const burst = spaceAccessAsking;
+    // Shared only within one burst and one account: a later question, asked after something
+    // changed, gets its own answer.
+    if (burst?.generation === ticket.generation && Date.now() - burst.at < SPACE_ACCESS_BURST_MS)
+      return burst.reply;
+    const reply = (async () => {
+      const access = parsedOrThrow(
+        parseSpaceAccess(single(await tariffRpc('get_my_space_access')))
+      );
+      settlePaidAccess(ticket, access);
+      return access;
+    })();
+    const asking = { generation: ticket.generation, at: Date.now(), reply };
+    spaceAccessAsking = asking;
+    const forget = () => {
+      if (spaceAccessAsking === asking) spaceAccessAsking = null;
+    };
+    reply.then(forget, forget);
+    return reply;
   },
 
   async getTeamTariff(teamId: string): Promise<TeamTariff> {

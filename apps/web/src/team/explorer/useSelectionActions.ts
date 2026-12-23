@@ -174,7 +174,7 @@ export function useSelectionActions<T extends SelectedMaterial>({
   const agent = useOptionalAgent();
   const agentLock = useAgentLock();
   const selectionDownload = useSelectionDownload({
-    onNeedsApp: () => agentLock.explain({ subject: t('materialActionDownload') })
+    onNeedsApp: ability => agentLock.explain({ subject: t('materialActionDownload'), ability })
   });
   const [moving, setMoving] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);

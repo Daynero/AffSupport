@@ -15,7 +15,13 @@ export const REFERRAL_ACCOUNT_PATH = '/account#account-referral-title';
  * only when the banner is pressed, so the banner itself stays tiny. Nothing from `team/**` is
  * imported: it opens on the public pricing page too.
  */
-export default function ReferralInfoDialog({ onClose }: { onClose: () => void }) {
+export default function ReferralInfoDialog({
+  onClose,
+  cells
+}: {
+  onClose: () => void;
+  cells?: boolean;
+}) {
   const { t } = useI18n();
   const { session } = useAuth();
   const target = session ? REFERRAL_ACCOUNT_PATH : loginUrl(REFERRAL_ACCOUNT_PATH);
@@ -42,7 +48,7 @@ export default function ReferralInfoDialog({ onClose }: { onClose: () => void })
         </a>
       }
     >
-      <ReferralRules />
+      <ReferralRules cells={cells} />
     </Modal>
   );
 }

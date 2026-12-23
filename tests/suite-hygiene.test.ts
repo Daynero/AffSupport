@@ -31,10 +31,14 @@ const SLEEP_IS_THE_POINT: Record<string, string> = {
   'catalog-sync.test.ts': 'a staggered delay that is the ordering assertion',
   'catalog-video-r2-permit.test.ts':
     'readbacks that hold the lane for a while — one at a time, in arrival order, is the assertion',
+  'entitlement.test.ts':
+    'the first re-read has to pass before asserting that nobody was signed back in',
   'launch-recovery.test.ts':
     'an execution that takes time, so that the peak of generations run at once is the assertion',
   'quick-catalog-admission.test.ts':
     'a claim that takes time, so that two lanes overlapping within the product budget is the assertion',
+  'recovery-many-spaces.test.ts':
+    'a credential store and a server that take time, on the fake clock, are the scenario',
   'restitch-multi-variation-reuse.test.ts':
     'a stub tool that holds two variations in the body build at once to prove they share one',
   'restitch-outage-converge.test.ts': 'fake-clock outage windows that are the scenario under test',
@@ -72,6 +76,15 @@ const SLEEP_IS_THE_POINT: Record<string, string> = {
   'montage-player.test.ts': 'a zero-delay macrotask yield for the players’ own promises',
   'reinsert-render.test.ts':
     'an encoder that has not taken the last picture: the settle proves the reader is left unread meanwhile',
+  'compressor-over-link.test.tsx':
+    'a zero-delay macrotask yield: the refused request settles before Soty is said to be back',
+  'over-link.test.ts': 'fake-clock work that outlasts the wait before it fails, every time',
+  'reinsert-finding.test.tsx':
+    'a zero-delay macrotask yield before asserting that a break did not end the search',
+  'stitcher-page.test.tsx':
+    'a zero-delay macrotask yield: the refused drop settles before Soty is said to be back',
+  'transcription-page.test.tsx':
+    'a zero-delay macrotask yield: the refused upload settles before Soty is said to be back',
   'team-explorer-search.test.tsx':
     'a delay before asserting one letter started no search, and typing at a person’s pace',
   'transcription-media.manual.test.ts': 'a manual test that drives a real recording',

@@ -209,7 +209,8 @@ export type AnalyticsTool =
   | 'landing-preview'
   | 'transcription'
   | 'stitcher'
-  | 'two-factor';
+  | 'two-factor'
+  | 'landing-editor';
 export type CompressionMode = 'optimal' | 'custom';
 export type RateControl = 'crf' | 'bitrate';
 
@@ -338,7 +339,8 @@ export const ANALYTICS_TOOLS = [
   'landing-preview',
   'transcription',
   'stitcher',
-  'two-factor'
+  'two-factor',
+  'landing-editor'
 ] as const satisfies readonly AnalyticsTool[];
 
 /* ---------------------------------------------------------------------------
@@ -358,6 +360,8 @@ export const ERROR_STAGES_BY_TOOL = {
   'landing-preview': ['open', 'render', 'refresh'],
   team: ['transfer', 'process', 'download', 'library'],
   stitcher: ['picker', 'drop_resolve', 'input_probe', 'settings_read', 'stitch', 'output'],
+  // Every stage here is one the database guard already knows.
+  'landing-editor': ['open', 'process', 'translate', 'upload', 'save', 'package'],
   readiness: READINESS_STAGES,
   link: LINK_STAGES
 } as const;

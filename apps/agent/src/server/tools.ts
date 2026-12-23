@@ -21,6 +21,7 @@ import {
 import { registerCompressorRoutes, type CompressorContext } from '../compressor/routes.js';
 import type { LandingOptimizer } from '../landing/optimizer.js';
 import type { LandingPreviewCatalog } from '../landing-preview/catalog.js';
+import { landingEditorModule, type LandingEditor } from '../landing-editor/routes.js';
 import { registerLandingPreviewRoutes } from '../landing-preview/routes.js';
 import { registerMediaActionRoutes } from '../media-actions/routes.js';
 import type { MediaActionQueue } from '../media-actions/queue.js';
@@ -111,6 +112,8 @@ export interface ToolModulesDeps {
     catalog: LandingPreviewCatalog;
     events: EventChannel<LandingPreviewEvent>;
   };
+  /** The landing editor (097); an agent without it does not announce the capability. */
+  landingEditor?: LandingEditor;
   transcription: { queue: TranscriptionQueue; events: EventChannel<TranscriptionEvent> };
   stitcher: {
     queue: StitchQueue;
@@ -154,6 +157,7 @@ export interface ToolModulesDeps {
  */
 export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
   const { compressor, mediaActions, landing, landingPreview, transcription, teamWorkspace } = deps;
+  const { landingEditor } = deps;
   let trimUploadBusy = () => false;
   const { stitcher } = deps;
   const directoryIntake = new DirectoryIntake();
@@ -258,6 +262,7 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
       cancelAll: async () => (landingPreview.catalog.cancel() ? 1 : 0),
       shutdown: () => landingPreview.catalog.shutdown()
     },
+    ...(landingEditor ? [landingEditorModule(landingEditor)] : []),
     {
       id: 'transcription',
       lifecycle: TRANSCRIPTION_LIFECYCLE,

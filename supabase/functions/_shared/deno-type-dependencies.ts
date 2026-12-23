@@ -43,3 +43,14 @@ import '../../../packages/shared/dist/inserts-ask.d.ts';
 import '../../../packages/shared/dist/team/tail-pool.d.ts';
 import '../../../packages/shared/dist/team/tail-copies.d.ts';
 import '../../../packages/shared/dist/reinsert-ask.d.ts';
+// 097: the landing editor's questions and the model they are about.
+import '../../../packages/shared/dist/landing-editor/types.d.ts';
+import '../../../packages/shared/dist/landing-editor/template.d.ts';
+import '../../../packages/shared/dist/landing-editor/edits.d.ts';
+import '../../../packages/shared/dist/landing-editor/size.d.ts';
+import '../../../packages/shared/dist/landing-editor/view.d.ts';
+import '../../../packages/shared/dist/landing-editor/project.d.ts';
+import '../../../packages/shared/dist/landing-editor/ask.d.ts';
+// 097: the landing editor asks whether the caller has a bought space.
+import '../../../packages/shared/dist/team/tariffs.d.ts';
+import '../../../packages/shared/dist/team/recovery.d.ts';

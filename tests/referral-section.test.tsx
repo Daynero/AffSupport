@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 vi.mock('../apps/web/src/api/team', () => ({ untypedTeamRpc: vi.fn() }));
@@ -8,6 +8,7 @@ vi.mock('../apps/web/src/api/team', () => ({ untypedTeamRpc: vi.fn() }));
 import { ToastProvider } from '../apps/web/src/components/toast';
 import ReferralSection from '../apps/web/src/team/referrals/ReferralSection';
 import { parseMyReferrals } from '../apps/web/src/api/referrals';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
 
 afterEach(cleanup);
 
@@ -40,6 +41,9 @@ function show(answer: unknown, origin = 'https://soty.test', extra = {}) {
   );
   return mine;
 }
+
+// A person with a paid space, who is shown чарунки.
+beforeEach(() => primeCellsVisible(true));
 
 describe('ReferralSection (093 W6)', () => {
   it('shows one line when nobody has entered the code yet', async () => {

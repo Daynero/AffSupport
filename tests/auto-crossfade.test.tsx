@@ -80,6 +80,47 @@ describe('auto crossfade (058)', () => {
     expect(screen.getByTestId('list').textContent).toBe('free');
   });
 
+  it('copies nothing when a menu opens, a command runs, or a file is ticked (owner, 2026-12-22)', () => {
+    render(
+      <>
+        <header>
+          <button aria-haspopup="menu" aria-expanded="false">
+            Account
+          </button>
+        </header>
+        <div className="page-viewport">
+          <main>
+            <button aria-haspopup="menu" aria-expanded="false">
+              More
+            </button>
+            <ul>
+              <li>
+                <button aria-pressed="false">Tick a row</button>
+              </li>
+            </ul>
+          </main>
+        </div>
+        <div className="ui-menu">
+          <button role="menuitem">Rename</button>
+          <button role="menuitemradio" aria-checked="false">
+            Newest first
+          </button>
+        </div>
+        <div className="ui-modal">
+          <button aria-pressed="false">Tick a file</button>
+        </div>
+      </>
+    );
+    for (const name of ['More', 'Rename', 'Tick a row', 'Tick a file', 'Account', 'Newest first']) {
+      fireEvent.click(screen.getByText(name));
+      expect(ghost(), name).toBeNull();
+    }
+    // The same choice, from a menu the page itself opened, does redraw the page.
+    fireEvent.click(screen.getByText('More'));
+    fireEvent.click(screen.getByText('Newest first'));
+    expect(ghost()).not.toBeNull();
+  });
+
   it('fades the copy once the screen is quiet, and removes it', async () => {
     render(<Board />);
     fireEvent.click(screen.getByText('Free'));

@@ -11,6 +11,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { reinsertFindPrice } from '@video-compressor/shared';
+import { overLink } from '../api/over-link';
 import { useI18n } from '../i18n';
 import { studioAttempt } from '../studio/diagnostics';
 import { useMissingCredits, usePaidStep } from '../studio/ai/usePaidStep';
@@ -116,14 +117,21 @@ export function useFinding(options: FindingOptions): FindModel {
 
     void (async () => {
       try {
-        const { contentId, found: result } = await findInserts({
-          teamId: press.teamId,
-          videoId: file.id,
-          onProgress: (stage, progress) =>
-            stands() && setRunning({ stage, fraction: progress === null ? null : progress / 100 }),
-          ask,
-          signal
-        });
+        // The app looks on through a break in the link, and a second request for the same content
+        // joins that search. Shots asked about twice are paid for once: the key is the same.
+        const { contentId, found: result } = await overLink(
+          () =>
+            findInserts({
+              teamId: press.teamId,
+              videoId: file.id,
+              onProgress: (stage, progress) =>
+                stands() &&
+                setRunning({ stage, fraction: progress === null ? null : progress / 100 }),
+              ask,
+              signal
+            }),
+          { signal }
+        );
         if (!stands()) return trace('source_changed', 'failed');
         live.current.onFound({ videoId: file.id, contentId, found: result });
         trace('analysis_ready', 'success');

@@ -93,7 +93,9 @@ export class LocalMovieExports {
     };
     if (this.jobs.size >= 32) this.jobs.delete(this.jobs.keys().next().value!);
     this.jobs.set(id, job);
-    const run = async () => {
+    /** Said only when the folder is clean and the next one may start: whoever asks starts it. */
+    const run = async (): Promise<State> => {
+      let ended: State;
       let failure: 'destination' | 'render' = 'destination';
       let dir: string | undefined;
       try {
@@ -140,7 +142,7 @@ export class LocalMovieExports {
             job.status = { state: 'running', stage: 'finalizing', progress: 100 };
             const file = await place(out.file, target, name);
             await this.deps.saved.add(id, file);
-            job.status = { state: 'done', name: path.basename(file) };
+            ended = { state: 'done', name: path.basename(file) };
           } finally {
             await out.cleanup?.().catch(() => undefined);
           }
@@ -148,19 +150,23 @@ export class LocalMovieExports {
           await input.cleanup().catch(() => undefined);
         }
       } catch {
-        job.status = signal.aborted ? { state: 'canceled' } : { state: 'failed', code: failure };
+        ended = signal.aborted ? { state: 'canceled' } : { state: 'failed', code: failure };
       } finally {
         if (dir) {
-          await removeWorkDirectory(dir);
-          await this.deps.saved.worked(dir);
+          // Left behind, it is still noted as a working folder, and the next start clears it.
+          await removeWorkDirectory(dir)
+            .then(() => this.deps.saved.worked(dir!))
+            .catch(() => undefined);
         }
       }
+      return ended;
     };
     this.current = {
       id,
       controller,
-      work: run().finally(() => {
+      work: run().then(ended => {
         this.current = undefined;
+        job.status = ended;
       })
     };
     return job.status;

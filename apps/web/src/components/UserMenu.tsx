@@ -22,10 +22,13 @@ import { useI18n } from '../i18n';
 import { navigateTo, useBrowserRoute } from '../lib/navigation';
 import { useHolidayEnabled } from '../lib/holiday-switch';
 import { analytics } from '../analytics/service';
+import { useCellsKnown } from '../credits/access';
 import { REFERRAL } from '../lib/tariff-plans';
 import { LazyReferralInfoDialog } from './LazyReferralInfoDialog';
+import { REFERRAL_UI_ENABLED } from '../lib/referral-flag';
 import { SupportDialog } from './SupportDialog';
 import { UserAvatar } from './UserAvatar';
+import { KNOWLEDGE_UI_ENABLED } from '../lib/knowledge-flag';
 
 /**
  * The account menu (024, US27).
@@ -60,6 +63,7 @@ import { UserAvatar } from './UserAvatar';
  *   the chips beside it. Under 720px only the avatar remains.
  */
 export function UserMenu() {
+  const cells = useCellsKnown();
   const { user, profile, isAdmin, signOut, status } = useAuth();
   const { t, language, setLanguage } = useI18n();
   const holiday = useHolidayEnabled();
@@ -129,14 +133,18 @@ export function UserMenu() {
       trailing: here('/account') ? hereMark : undefined,
       onSelect: () => navigateTo('/account')
     },
-    {
-      // «Приведи друга · 15 %» (093): the rules window, the same one the pricing page opens.
-      id: 'referral',
-      label: t('referralBannerTitle'),
-      icon: icon(Gift),
-      trailing: language === 'uk' ? `${REFERRAL.percent} %` : `${REFERRAL.percent}%`,
-      onSelect: () => setReferralOpen(true)
-    },
+    ...(REFERRAL_UI_ENABLED
+      ? [
+          {
+            // «Приведи друга · 15 %» (093): the rules window, the same one the pricing page opens.
+            id: 'referral',
+            label: t('referralBannerTitle'),
+            icon: icon(Gift),
+            trailing: language === 'uk' ? `${REFERRAL.percent} %` : `${REFERRAL.percent}%`,
+            onSelect: () => setReferralOpen(true)
+          }
+        ]
+      : []),
     'separator',
     ...(appUpdates
       ? [
@@ -155,15 +163,19 @@ export function UserMenu() {
       onSelect: openTechnicalSupport
     },
     /* 094 — the atlas of the product's places, one entry; its code arrives on the press. */
-    {
-      id: 'knowledge',
-      label: t('knowledgeAtlas'),
-      icon: icon(BookOpen),
-      onSelect: () =>
-        void import('../knowledge/KnowledgeRoot').then(root =>
-          root.openKnowledgeAtlas({ source: 'menu' })
-        )
-    },
+    ...(KNOWLEDGE_UI_ENABLED
+      ? [
+          {
+            id: 'knowledge',
+            label: t('knowledgeAtlas'),
+            icon: icon(BookOpen),
+            onSelect: () =>
+              void import('../knowledge/KnowledgeRoot').then(root =>
+                root.openKnowledgeAtlas({ source: 'menu' })
+              )
+          } satisfies MenuEntry
+        ]
+      : []),
     ...(isAdmin
       ? [
           {
@@ -256,7 +268,9 @@ export function UserMenu() {
           returnFocus={trigger.current}
         />
       )}
-      {referralOpen && <LazyReferralInfoDialog onClose={() => setReferralOpen(false)} />}
+      {referralOpen && (
+        <LazyReferralInfoDialog cells={cells} onClose={() => setReferralOpen(false)} />
+      )}
     </div>
   );
 }

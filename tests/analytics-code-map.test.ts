@@ -10,6 +10,7 @@ import {
   COMPRESSION_ERROR_CODES,
   DIAGNOSTIC_CATEGORIES,
   ESTIMATE_ERROR_CODES,
+  LANDING_EDITOR_ERROR_CODES,
   LANDING_ERROR_CODES,
   STITCH_ERROR_CODES,
   TRANSCRIPTION_ERROR_CODES
@@ -21,7 +22,7 @@ import {
   transcriptionErrorStage
 } from '../apps/web/src/analytics/errors';
 import { compressionErrorStage } from '../apps/web/src/analytics/compression';
-import { CODE_MAP, lookupCodeLocations } from '../scripts/analytics/code-map';
+import { CODE_MAP, LANDING_EDITOR_CODES, lookupCodeLocations } from '../scripts/analytics/code-map';
 import { investigatePrivacyFailure } from '../scripts/analytics/types';
 import { LAUNCH_ANALYTICS_CODES } from '../packages/shared/src/team/launches/lifecycle';
 
@@ -120,7 +121,12 @@ describe('code map · completeness', () => {
       ...fingerprintsOf('compressor', ESTIMATE_ERROR_CODES, () => 'estimate'),
       ...fingerprintsOf('transcription', TRANSCRIPTION_ERROR_CODES, transcriptionErrorStage),
       ...fingerprintsOf('stitcher', STITCH_ERROR_CODES, stitchErrorStage),
-      ...fingerprintsOf('landing-optimizer', LANDING_ERROR_CODES, landingErrorStage)
+      ...fingerprintsOf('landing-optimizer', LANDING_ERROR_CODES, landingErrorStage),
+      ...fingerprintsOf(
+        'landing-editor',
+        LANDING_EDITOR_ERROR_CODES,
+        code => LANDING_EDITOR_CODES[code]?.stage ?? 'missing'
+      )
     ];
     const missing = expected.filter(fingerprint => !CODE_MAP[fingerprint]);
     expect(missing).toEqual([]);

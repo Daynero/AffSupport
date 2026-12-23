@@ -12,6 +12,7 @@ import type { ClipFacts, SpaceMedia } from '../apps/web/src/studio/montage/types
 import { projectStore } from '../apps/web/src/studio/project/store';
 import { MemoryStudioDatabase, replaceStudioDatabase } from '../apps/web/src/studio/store/db';
 import { privateCacheActor } from '../apps/web/src/team/private-cache-scope';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
 
 /*
  * The replace-inserts mode as a person meets it (088): the same editor, with the places of the
@@ -21,6 +22,7 @@ import { privateCacheActor } from '../apps/web/src/team/private-cache-scope';
 
 const mocks = vi.hoisted(() => ({
   folder: vi.fn(),
+  scan: vi.fn(),
   contracts: { inserts: 99, transcription: 7, reinsert: 99 } as Record<string, number>
 }));
 
@@ -45,7 +47,7 @@ vi.mock('../apps/web/src/studio/diagnostics', () => ({ studioAttempt: () => vi.f
 vi.mock('../apps/web/src/inserts/library', async original => ({
   ...(await original<typeof import('../apps/web/src/inserts/library')>()),
   loadLibraryFolder: (...args: unknown[]) => mocks.folder(...args),
-  scanLibraryTree: vi.fn(async () => ({ groups: [], capped: false }))
+  scanLibraryTree: (...args: unknown[]) => mocks.scan(...args)
 }));
 
 const SPACE = 'space';
@@ -132,6 +134,12 @@ beforeEach(() => {
   localStorage.setItem('language', 'en');
   mocks.contracts = { inserts: 99, transcription: 7, reinsert: 99 };
   mocks.folder.mockResolvedValue({ clips: CLIPS, truncated: false, unreadable: 0 });
+  // The picked folder is looked at again 400 ms after the screen opens. The space still has it:
+  // an empty answer would mean it was deleted, and the clips would leave the recipe mid-test.
+  mocks.scan.mockResolvedValue({
+    groups: [{ id: 'money', path: ['Money'], clips: 3 }],
+    capped: false
+  });
   vi.stubGlobal('PointerEvent', MouseEvent);
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1_000);
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
@@ -143,6 +151,7 @@ afterEach(() => {
   restore();
   localStorage.clear();
   mocks.folder.mockReset();
+  mocks.scan.mockReset();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -181,6 +190,9 @@ async function open(data: InsertsProjectData) {
 
 const blocks = () =>
   document.body.querySelectorAll<HTMLElement>('.montage-clip[data-clip]:not([data-clip="main"])');
+
+// A person with a paid space, who is shown чарунки.
+beforeEach(() => primeCellsVisible(true));
 
 describe('the replace-inserts tool', () => {
   it('is a second tool of the Studio, with its own title', () => {
@@ -246,8 +258,10 @@ describe('the editor in replace-inserts mode', () => {
 
   it('says «again» only once «to the words» was done, not after the free fill', async () => {
     await open(project());
-    // A wait, not a pause: a slow runner (Windows in CI) took more than five seconds to get here.
     await waitFor(() => expect(blocks()).toHaveLength(2), { timeout: 20_000 });
+    // Past the second look at the folders, as on a slow computer: the offer has to outlive it.
+    await waitFor(() => expect(mocks.scan).toHaveBeenCalled(), { timeout: 20_000 });
+    await act(async () => undefined);
     await waitFor(
       () => expect(screen.getByRole('button', { name: /^To the words · / })).toBeTruthy(),
       { timeout: 20_000 }

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { en } from '../apps/web/src/locales/en';
 import { uk } from '../apps/web/src/locales/uk';
+import { updateWords } from '../apps/web/src/updates/update-words';
 
 /**
  * 093, FR-007 — what the interface may say about price, Google and the server.
@@ -11,7 +12,10 @@ import { uk } from '../apps/web/src/locales/uk';
  * the lines that are allowed to differ: keep them short, and add to them only on purpose.
  */
 
-const LOCALES = { uk, en } as const;
+const LOCALES = {
+  uk: { ...uk, ...updateWords.uk },
+  en: { ...en, ...updateWords.en }
+} as const;
 
 /** Lines that name Google, Drive, Sheets or Gmail on purpose: Google sign-in, spaces that still live on Drive, and the errors that Drive spaces get. */
 const GOOGLE_ALLOWED: ReadonlySet<string> = new Set([
@@ -113,7 +117,6 @@ const GOOGLE_ALLOWED: ReadonlySet<string> = new Set([
   'teamProcessSaveFailedFile',
   'teamRestitchPrepareNoDrive',
   'teamRestitchSourceDisconnected',
-  'teamRestitchSourcesExplain',
   'teamRestitchSourcesInvalid',
   'teamSpaceDetachedBody',
   'teamSpaceReauthTitle',
@@ -179,7 +182,8 @@ const FREE_ALLOWED: ReadonlySet<string> = new Set([
   'teamErrorDriveStorageFull',
   'teamRestitchScreenFetchFailed',
   'teamStorageBodyQuota',
-  'teamTaskAgentIsFree'
+  'teamTaskAgentIsFree',
+  'updateWindowNoSpace'
 ]);
 
 const PRICE_WORDS = /безкоштовн|безоплатн|без підписок|no subscriptions|subscription required/iu;

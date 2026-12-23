@@ -37,13 +37,7 @@ import {
 } from './export';
 import { useTextVariants, type TextVariant } from '../translation/useTextVariants';
 import { groupTranslationUnits } from '@video-compressor/shared';
-import {
-  DeleteTranslationButton,
-  TextVariantReader,
-  TextVariantTabs,
-  variantName
-} from '../translation/TextVariantViews';
-import { TranslationProgress } from '../translation/TranslationProgress';
+import { TextVariantReader, TextVariantTabs, variantName } from '../translation/TextVariantViews';
 import {
   Alert,
   Button,
@@ -352,8 +346,8 @@ export const TranscriptTextModal = memo(function TranscriptTextModal({
     [segments]
   );
 
-  // 063: the original and its translations. A translation is filed under this job and under
-  // the text itself, so the same transcript opened on another computer finds it too.
+  // This tool makes no translations. The ones saved while it did (063) are still read here; each
+  // is filed under this job and under the text itself, so another computer finds it too.
   const variantSource = useMemo(
     () =>
       document_ && !loadFailed && segments.length > 0
@@ -640,7 +634,7 @@ export const TranscriptTextModal = memo(function TranscriptTextModal({
             )}
           </p>
         </div>
-        {variantSource && (
+        {variants.translations.length > 0 && (
           <TextVariantTabs
             state={variants}
             value={shownVariant.key}
@@ -673,12 +667,7 @@ export const TranscriptTextModal = memo(function TranscriptTextModal({
                 : languageDisplayName(sourceLanguage, language)}
             </span>
             {showingTranslation ? (
-              <Button
-                color="neutral"
-                variant="ghost"
-                disabled={shownVariant.kind !== 'translation' || shownVariant.status !== 'ready'}
-                onClick={() => void copyTranslation()}
-              >
+              <Button color="neutral" variant="ghost" onClick={() => void copyTranslation()}>
                 {copied ? t('transcriptionCopiedAll') : t('transcriptionCopyAll')}
               </Button>
             ) : (
@@ -712,27 +701,15 @@ export const TranscriptTextModal = memo(function TranscriptTextModal({
               )}
             {shownVariant.kind === 'translation' ? (
               <div className="transcript-translation-view">
-                {shownVariant.status !== 'ready' && (
-                  <TranslationProgress
-                    variant={shownVariant}
-                    onRetry={
-                      shownVariant.status === 'failed'
-                        ? () => void variants.start(shownVariant.language)
-                        : undefined
-                    }
-                  />
-                )}
                 {shownVariant.stale && <Alert color="warning">{t('textTranslationStale')}</Alert>}
-                {shownVariant.status === 'ready' && (
-                  <TextVariantReader
-                    variant={shownVariant}
-                    activeIndex={playingIndex}
-                    onSegmentClick={index => {
-                      const start = segments[units[index]?.start ?? -1]?.startMs;
-                      if (start !== undefined && mediaRef.current) seekTo(start);
-                    }}
-                  />
-                )}
+                <TextVariantReader
+                  variant={shownVariant}
+                  activeIndex={playingIndex}
+                  onSegmentClick={index => {
+                    const start = segments[units[index]?.start ?? -1]?.startMs;
+                    if (start !== undefined && mediaRef.current) seekTo(start);
+                  }}
+                />
               </div>
             ) : loading ? (
               <div className="transcript-modal-loading" role="status">
@@ -850,27 +827,12 @@ export const TranscriptTextModal = memo(function TranscriptTextModal({
         {onExport && (
           <ExportMenu
             hasTimings={timed}
-            disabled={
-              loading ||
-              segments.length === 0 ||
-              (shownVariant.kind === 'translation' && shownVariant.status !== 'ready')
-            }
+            disabled={loading || segments.length === 0}
             onExport={exportShown}
             t={t}
           />
         )}
 
-        {shownVariant.kind === 'translation' && shownVariant.status !== 'processing' && (
-          <DeleteTranslationButton
-            state={variants}
-            variant={shownVariant}
-            onDeleted={name => {
-              setVariantKey('original');
-              onToast?.(t('textTranslationDeleted', { language: name }), 'success');
-            }}
-            onFailed={() => onToast?.(t('textTranslationDeleteFailed'), 'error')}
-          />
-        )}
         <Button
           color="neutral"
           variant="ghost"

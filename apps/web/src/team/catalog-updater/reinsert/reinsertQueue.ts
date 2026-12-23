@@ -179,6 +179,13 @@ export interface ReinsertSnapshot {
 
 type Listener = () => void;
 
+/** Something holds this video or a catalog of it that ends by itself. */
+const passing = (video: CatalogReinsertVideo | undefined): boolean =>
+  Boolean(video) &&
+  [video!.blocker, ...video!.catalogs.map(catalog => catalog.blocker)].some(
+    blocker => blocker !== null && blocker !== 'several_creatives'
+  );
+
 const isAbort = (error: unknown) =>
   (error instanceof DOMException && error.name === 'AbortError') ||
   (error instanceof Error && 'failure' in error && error.failure === 'canceled');
@@ -730,7 +737,9 @@ export class ReinsertQueue {
    * `REINSERT_WATCH_MS`, then left to the server; a version being made is watched until it is
    * done, for its file is made by the app on this computer. A swap of a catalog's video is
    * watched as a replacement is: both of its videos when this page sent it, and the video a
-   * catalog was brought to when only the server says so (the page was loaded again).
+   * catalog was brought to when only the server says so (the page was loaded again). A video that
+   * waits for something is watched the same way: read once while its catalog was being created,
+   * it said «Being created» long after (the owner's note I, 2026-12-22).
    */
   private moving(now = Date.now()): string[] {
     const ids: string[] = [];
@@ -742,7 +751,7 @@ export class ReinsertQueue {
       const swapped =
         swapping.has(id) ||
         Boolean(video?.catalogs.some(catalog => catalog.swap?.state === 'accepted'));
-      if (!own && !swapped) {
+      if (!own && !swapped && !passing(video)) {
         this.watching.delete(id);
         continue;
       }

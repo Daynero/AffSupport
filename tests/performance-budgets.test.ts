@@ -290,6 +290,17 @@ const FEATURE_090_LAZY_ALLOWANCE = 4_800;
 // for 093 above. The same rule the orchestrator approved for 093 on 2026-12-21.
 const FEATURE_094_LAZY_ALLOWANCE = 14_400;
 const FEATURE_094_FIRST_SCREEN_ALLOWANCE = 4_600;
+// 098 (the header's update button, its window and reminders), 2026-12-23. An owner-approved
+// feature; the allowance is the orchestrator's decision of the same day: what CI measured and at
+// most 300 B over. Two builds of one job on GitHub's Linux runner, gzip, the line with the catalogs'
+// and the recovery's work of the same day, without this branch and with it, measured twice: +13 632 B
+// and +13 933 B in all (a build's own hashes move it), all of it lazy — UpdateEngine 7 075 + css 702, fetched only with the `updateButton` flag on; the
+// words of the button, the window and the administrator's card in a chunk of their own; AdminPage
+// +385; and ReleaseUpdateNotice 3 326 + css 276, the old notices, which left the first screen. The
+// first screen itself (the static closure of a space's route) is 2 903 B smaller, 705 756 ->
+// 702 853. When the old notices are removed, their weight (3 602 B) is subtracted here. Margin 167 B
+// over the worse of the two.
+const FEATURE_098_LAZY_ALLOWANCE = 14_100;
 // 093 (marketing polish: the open pages, tariffs, install, referral), 2026-12-21. Measured by its
 // author, two builds in a row in one tree, gzip (line 41d1d4533 -> b3f43a341, +21 732 B in all;
 // the table is fleur/marketing-polish/briefs/BUDGET-093.md):
@@ -324,6 +335,48 @@ const FEATURE_093_FIRST_SCREEN_ALLOWANCE = 9_100;
 // must live in tokens.css — index.css 14 338 -> 14 566 B, +228 B. The entry chunk is unchanged.
 const FEATURE_HOLIDAY_LAZY_ALLOWANCE = 4_800;
 const FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE = 1_150;
+// ui-stability (the owner's thirteen notes on jumps and flicker), 2026-12-23. MEASURED in CI, two
+// builds side by side, gzip: line 83f598bef against 82903cf15, which holds it, shared/existing
+// 1 740 130 -> 1 742 851 = +2 721 B. Make-up:
+//   first screen, +1 601 B: the dissolve of a language or holiday change and the rules of what may
+//     be copied (`repaint`, `auto-crossfade`) with the files they left (+900), the quick launch
+//     over a task in the shell and the picker's compact rows (+363), the raised layer of a window
+//     opened from a window and the tick of a select (+215), index.css (+186), the rest -63
+//   not on the first screen, +1 120 B: not attributed file by file; the windows changed there are
+//     «Replace inserts» with its pair of players and the task editor
+// Cut before asking, from +83 946: the quick launch goes through LaunchSpace, so launch code has
+// one way in again and stays in the launch graph; who opens it is a module apart; the small files
+// this work had split off are back in `app-entry` and `space-small`. Allowed by the orchestrator on
+// 2026-12-23: the measured number and at most 300 B. To be cut at the next re-baseline.
+const FEATURE_UI_STABILITY_SHARED_ALLOWANCE = 3_000;
+// link-drops (a dropped link between the page, Soty and the server no longer fails live work in
+// the queues, the tools and the export), 2026-12-23. MEASURED in CI, two builds side by side, gzip:
+// line 473dbccc6 against the merge bb76ec480, shared/existing 1 744 979 -> 1 749 676 = +4 697 B
+// (+4 689 B on the line before it). Make-up:
+//   first screen, +3 511 B: space-small +3 039 (`over-link`, `link-loss`, `agent-run`,
+//     `queueFailure` and the space's queues that wait a drop out), App +224, the entry +187
+//   not on the first screen, +1 186 B: the tools' pages, the inserts and the export; not
+//     attributed file by file
+// Cut before asking, from +5 980: the four small modules went into `space-small`, which also ended
+// two import circles between chunks. The rest is the recovery itself: the queues live on the first
+// screen, so what keeps them alive does too. Allowed by the orchestrator on 2026-12-23: the
+// measured number and 303 B for a build's own spread. The line's own 274 B over the 053 base at
+// 473dbccc6 are not covered here. To be cut at the next re-baseline.
+const FEATURE_LINK_DROPS_SHARED_ALLOWANCE = 5_000;
+// 097, the landing editor, which only a build with VITE_LANDING_EDITOR=on carries. A build without
+// it has no chunk of the editor (about 33 KB, lazy), but every page still downloads its tool entry
+// and its words in the dictionaries. Measured in CI, two builds side by side, gzip: line
+// dbd553de6 against e3be83a4c, shared/existing 1 748 644 -> 1 751 437 = +2 793 B. Turning the
+// editor on in production will need the page's own allowance.
+const FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE = 3_000;
+// The side panel beside a list (files first), 2026-12-23: a build switch, on in the beta only.
+// MEASURED in CI, two builds side by side, gzip, without the switch: 373db0935 against 8aedc82d5,
+// shared/existing 1 751 135 -> 1 752 033 = +898 B: what the explorer's one pane and the splitter's
+// double click cost where the panel itself is not carried. Cut before asking, from +2 451: the
+// sheet, the width and the room hooks and three strings leave a build without the panel. The
+// orchestrator allowed up to 2 500 on 2026-12-23; this takes the measured number and 302 B for a
+// build's own spread. Turning the panel on in production will need its own number.
+const FEATURE_SIDE_PANEL_SHARED_ALLOWANCE = 1_200;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -537,9 +590,14 @@ describeRequiring(
         FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
         FEATURE_HOLIDAY_LAZY_ALLOWANCE +
         FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
+        FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+        FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
+        FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_098_LAZY_ALLOWANCE +
         FEATURE_093_LAZY_ALLOWANCE +
         FEATURE_093_FIRST_SCREEN_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
@@ -676,9 +734,14 @@ describeRequiring(
             FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
             FEATURE_HOLIDAY_LAZY_ALLOWANCE +
             FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
+            FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+            FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
+            FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_098_LAZY_ALLOWANCE +
             FEATURE_093_LAZY_ALLOWANCE +
             FEATURE_093_FIRST_SCREEN_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
@@ -734,9 +797,14 @@ describeRequiring(
             FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
             FEATURE_HOLIDAY_LAZY_ALLOWANCE +
             FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
+            FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+            FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
+            FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_098_LAZY_ALLOWANCE +
             FEATURE_093_LAZY_ALLOWANCE +
             FEATURE_093_FIRST_SCREEN_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
@@ -758,9 +826,14 @@ describeRequiring(
         FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
         FEATURE_HOLIDAY_LAZY_ALLOWANCE +
         FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
+        FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+        FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
+        FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_098_LAZY_ALLOWANCE +
         FEATURE_093_LAZY_ALLOWANCE +
         FEATURE_093_FIRST_SCREEN_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;

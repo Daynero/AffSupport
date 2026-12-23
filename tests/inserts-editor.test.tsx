@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InsertPlacement } from '@video-compressor/shared';
@@ -13,6 +13,7 @@ import type { ClipFacts, MontageDoc, SpaceMedia } from '../apps/web/src/studio/m
 import { projectStore } from '../apps/web/src/studio/project/store';
 import { privateCacheActor } from '../apps/web/src/team/private-cache-scope';
 import { MemoryStudioDatabase, replaceStudioDatabase } from '../apps/web/src/studio/store/db';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
 
 /*
  * The editor of auto inserts as a person meets it (087): a montage that was made stands on the
@@ -44,7 +45,12 @@ vi.mock('../apps/web/src/studio/diagnostics', () => ({ studioAttempt: () => vi.f
 vi.mock('../apps/web/src/inserts/library', async original => ({
   ...(await original<typeof import('../apps/web/src/inserts/library')>()),
   loadLibraryFolder: (...args: unknown[]) => mocks.folder(...args),
-  scanLibraryTree: vi.fn(async () => ({ groups: [], capped: false }))
+  // The space still has the picked folder when it is looked at again, 400 ms after the screen
+  // opens: an empty answer would mean it was deleted, and take the clips away mid-test.
+  scanLibraryTree: vi.fn(async () => ({
+    groups: [{ id: 'money', path: ['Money'], clips: 3 }],
+    capped: false
+  }))
 }));
 
 const SPACE = 'space';
@@ -110,6 +116,8 @@ function made(over: Partial<InsertsProjectData> = {}): InsertsProjectData {
   return {
     ...blankData(RECIPE),
     composed: composeKey(RECIPE),
+    // Without the answer that was paid for, the editor offers to compose again.
+    answer: { themes: [], wish: [], without: [] },
     voice: { id: 'voice', contentId: null, fromTranscript: false, analysis },
     facts: [fact('voice', 40_000), ...CLIPS],
     docs: [doc, doc],
@@ -190,6 +198,9 @@ async function open(data: InsertsProjectData, close = vi.fn()) {
 const blocks = () =>
   document.body.querySelectorAll<HTMLElement>('.montage-clip[data-clip]:not([data-clip="main"])');
 
+// A person with a paid space, who is shown чарунки.
+beforeEach(() => primeCellsVisible(true));
+
 describe('the editor of auto inserts', () => {
   it('draws the montage that was made, one block for each of its inserts', async () => {
     await open(made());
@@ -202,6 +213,9 @@ describe('the editor of auto inserts', () => {
 
   it('has no step to compose while the montage is made from this very recipe', async () => {
     await open(made());
+    // Until the clips are read there is nothing to offer, whatever the recipe says.
+    await waitFor(() => expect(mocks.folder).toHaveBeenCalled(), { timeout: 5_000 });
+    await act(async () => {});
     expect(screen.queryByRole('button', { name: /^Compose/u })).toBeNull();
   });
 

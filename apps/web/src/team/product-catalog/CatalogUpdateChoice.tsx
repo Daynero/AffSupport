@@ -19,6 +19,7 @@ import {
   updateAvailability,
   updateProfileForRow,
   effectiveUpdateChoice,
+  summarizeUpdateChoice,
   UPDATE_TOGGLES,
   type RememberedUpdate,
   type SpaceUpdateDefaults,
@@ -76,6 +77,7 @@ export function useCatalogUpdateChoice({
   const legacyImages = useLegacyCatalogImageSettings();
   const [read, setRead] = useState<Read>({ state: 'loading' });
   const [own, setOwn] = useState<RememberedUpdate>(() => remembered ?? {});
+  const [opened] = useState(own);
   const [unset, setUnset] = useState(false);
   useEffect(() => {
     if (!permitted) return;
@@ -122,6 +124,11 @@ export function useCatalogUpdateChoice({
       if (!permitted || read.state !== 'ready') return {};
       return { updateProfile: updateProfileForRow(choice, row, context) };
     },
+    /** What was chosen, for the count of the send; nothing where the choice was not offered. */
+    summary: () =>
+      permitted && read.state === 'ready'
+        ? summarizeUpdateChoice(choice, initialUpdateChoice(opened, defaults), context)
+        : undefined,
     markUnset: () => setUnset(true),
     notice: unset ? <UpdateUnsetNotice /> : null
   };

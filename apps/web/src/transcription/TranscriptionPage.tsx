@@ -35,6 +35,7 @@ import {
   transcriptionUpload,
   type TranscriptionSelectionResponse
 } from '../api/client';
+import { overLink } from '../api/over-link';
 import { Onboarding } from '../App';
 import { useAgent } from '../AgentContext';
 import { useAgentEventStream } from '../api/useAgentEventStream';
@@ -156,6 +157,13 @@ export default function TranscriptionPage() {
   const [copyContent, setCopyContent] = useState<TranscriptionCopyContent>('transcript');
   const toastId = useRef(0);
   const toastTimers = useRef(new Set<number>());
+  /** Ends with the page: what waits for Soty to come back stops waiting. */
+  const lifetime = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => controller.abort();
+  }, []);
   const { ref: toolbarRow, compactActions, compactChips } = useCompactToolbar();
   // The toolbar pins itself under the intake zone by the zone's real height, not a guess.
   const intakeRef = useRef<HTMLElement>(null);
@@ -368,9 +376,38 @@ export default function TranscriptionPage() {
   const addDroppedFiles = async (files: File[]) => {
     if (importing || !files.length) return;
     setImporting(true);
+    const signal = lifetime.current?.signal;
+    const known = new Set(jobs.map(job => job.id));
     try {
-      for (const file of files) applySelection(await transcriptionUpload(file));
+      for (const file of files) {
+        let tries = 0;
+        const response = await overLink(
+          async (): Promise<TranscriptionSelectionResponse> => {
+            tries += 1;
+            // Soty makes a second row of a copy it gets twice, so after a break it is asked
+            // whether the first one arrived before the file is sent again.
+            const now = tries > 1 ? await readTranscriptionState() : null;
+            const key = `${file.name}:${file.size}:${file.lastModified}`;
+            return now?.jobs.some(job => !known.has(job.id) && job.sourceKey === key)
+              ? { state: now, warnings: [] }
+              : transcriptionUpload(file);
+          },
+          { signal }
+        );
+        // An original found on the disk is refused the second time: it is the one just added.
+        const arrived = tries > 1 && response.state.jobs.some(job => !known.has(job.id));
+        applySelection(
+          arrived
+            ? {
+                ...response,
+                warnings: response.warnings.filter(warning => warning.reason !== 'duplicate')
+              }
+            : response
+        );
+        for (const job of response.state.jobs) known.add(job.id);
+      }
     } catch (error) {
+      if (signal?.aborted) return;
       handleError(error, 'input');
     } finally {
       setImporting(false);

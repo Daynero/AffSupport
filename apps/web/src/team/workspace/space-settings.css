@@ -11,18 +11,15 @@
   background: var(--color-neutral-surface-subtle);
 }
 .team-space-settings .settings-section .ui-card-title,
-.team-space-settings .settings-section-heading h2,
 .team-space-settings .team-panel h2 {
   font-size: var(--text-title);
   font-weight: var(--weight-label);
   margin: 0;
 }
-.team-space-settings .settings-section .ui-card-heading,
-.team-space-settings .settings-section-heading {
+.team-space-settings .settings-section .ui-card-heading {
   flex-wrap: wrap;
 }
 .team-space-settings .settings-section .ui-card-description,
-.team-space-settings .settings-section-note,
 .team-space-settings .settings-section p,
 .team-space-settings .team-panel > p {
   margin: 0;
@@ -31,12 +28,8 @@
   line-height: 1.5;
 }
 .team-space-settings .settings-section .ui-card-description,
-.team-space-settings .settings-section-note,
 .team-space-settings .settings-section p:not([role='alert']) {
   color: var(--color-text-muted);
-}
-.team-space-settings .settings-section-note:empty {
-  display: none;
 }
 .team-space-settings .field-label,
 .team-space-settings .team-task-labels-name > span {
@@ -74,11 +67,6 @@
 }
 .team-space-settings .settings-section > .ui-button {
   justify-self: start;
-}
-.team-space-settings .team-restitch-prepare {
-  gap: var(--space-4);
-  padding-top: var(--space-5);
-  margin-top: var(--space-2);
 }
 .team-space-settings .team-restitch-defaults p.team-inline-note {
   border: 0;
@@ -313,13 +301,6 @@
 }
 .team-space-settings .team-restitch-length {
   justify-items: start;
-}
-.team-space-settings .team-restitch-hint,
-.team-space-settings .team-restitch-defaults p.team-restitch-hint {
-  max-width: 70ch;
-  margin: 0;
-  color: var(--color-neutral-text-muted);
-  font-size: var(--text-caption);
 }
 
 /* A slot's pictures: tiles that show their face, a folder with its count, × in the corner. */

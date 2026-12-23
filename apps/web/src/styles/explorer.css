@@ -446,7 +446,6 @@
   justify-content: space-between;
   align-items: baseline;
 }
-.team-explorer-total,
 .team-explorer-muted {
   color: var(--color-text-muted);
   margin: 0;
@@ -611,15 +610,6 @@
   font-size: 0.9em;
   white-space: nowrap;
 }
-/* The row a menu is open in comes forward. Without it the menu is painted
-   under the rows after it — same stacking level, later in the DOM — and a
-   press meant for a colour landed on the file below. */
-.team-explorer-row:has(.team-tag-menu),
-.team-explorer-tile:has(.team-tag-menu) {
-  position: relative;
-  z-index: 3;
-}
-
 /* A narrow list keeps the name and drops the columns a person can read from
    the icon and the pane: the kind first, then the size. */
 .team-explorer-rows {
@@ -639,11 +629,6 @@
   .team-explorer-row-meta {
     display: none;
   }
-}
-.team-explorer-row-reason {
-  grid-column: 1 / -1;
-  color: var(--color-text-muted);
-  font-size: 0.85em;
 }
 @media (max-width: 1024px) {
   .team-explorer {
@@ -855,13 +840,14 @@
   background: var(--color-accent-soft);
 }
 /* A folder is a place to go into, not a picture to look at: one compact line — glyph, name,
-   count — so a folder full of folders reads as a list of places (090, FR-030). */
-.team-explorer-tile.is-folder {
+   count — so a folder full of folders reads as a list of places (090, FR-030). A file that never
+   has a picture (`is-plain`) is the same line: its frame was an empty box (owner, 2026-12-22). */
+.team-explorer-tile:is(.is-folder, .is-plain) {
   flex-direction: row;
   align-items: center;
   min-height: var(--control-height-lg);
 }
-.team-explorer-tile.is-folder .team-explorer-tile-visual {
+.team-explorer-tile:is(.is-folder, .is-plain) .team-explorer-tile-visual {
   flex: none;
   aspect-ratio: auto;
   width: var(--control-height-md);
@@ -895,13 +881,21 @@
   min-height: 0;
 }
 /* The check and the menu sit at the strip's ends, over the glyph and the count. */
-.team-explorer-tile.is-folder .team-explorer-tile-check,
-.team-explorer-tile.is-folder .team-explorer-tile-actions {
+.team-explorer-tile:is(.is-folder, .is-plain) .team-explorer-tile-check,
+.team-explorer-tile:is(.is-folder, .is-plain) .team-explorer-tile-actions {
   top: 50%;
   translate: 0 -50%;
 }
-.team-explorer-tile.is-folder .team-explorer-tile-check {
+.team-explorer-tile:is(.is-folder, .is-plain) .team-explorer-tile-check {
   left: 0;
+}
+/* A file's name is told by its end («_v10», «_v11»), so it keeps its two lines here. */
+.team-explorer-tile.is-plain .team-explorer-tile-caption {
+  justify-content: center;
+  padding: var(--space-1) var(--space-3) var(--space-1) 0;
+}
+.team-explorer-tile.is-plain .team-explorer-tile-name {
+  min-height: 0;
 }
 /* 057 (FR-038): an R2 file whose picture is still being made says so in words under its mark,
    and the mark breathes — a deliberate wait, not a broken picture. The file is already there. */
@@ -1104,22 +1098,6 @@
 .team-explorer-tile-check {
   left: 8px;
 }
-/* The same box in a list row, in the flow rather than on a picture — and only
-   there: written flat, this also caught the tile's checkbox, which carries both
-   classes, and put it back in the flow. Every tile then held a forty-pixel band
-   of nothing between its picture and its caption, with the box landing on the
-   file name when it appeared. The row's box is now a child of its own table
-   cell, so the two are told apart by where they sit rather than by a pair of
-   classes on one element — and this element is still the positioned ancestor
-   the hidden input measures itself against. */
-.team-explorer-row-check > .team-explorer-check {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  cursor: pointer;
-}
 .team-explorer-tile-actions {
   right: 8px;
   display: inline-flex;
@@ -1140,48 +1118,6 @@
 .team-explorer-tile.is-selected .team-explorer-tile-actions,
 .team-explorer-tile.is-checked .team-explorer-tile-check {
   opacity: 1;
-}
-.team-explorer-check input {
-  position: absolute;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-/* The box itself is the target, and it is what a finger aims at. */
-.team-explorer-check > span {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  /* A 1px border in --color-border all but vanished on the dark theme; a
-     stronger border and a lifted fill make the empty box legible over both the
-     dark surface and a video thumbnail. */
-  border: 1.5px solid var(--color-text-muted);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-muted);
-}
-.team-explorer-check > span::after {
-  content: '';
-  width: 12px;
-  height: 7px;
-  border: 2px solid var(--color-on-accent, var(--color-white));
-  border-top: 0;
-  border-right: 0;
-  transform: translateY(-1px) rotate(-45deg);
-  opacity: 0;
-}
-.team-explorer-check input:checked + span {
-  border-color: var(--color-accent);
-  background: var(--color-accent);
-}
-.team-explorer-check input:checked + span::after {
-  opacity: 1;
-}
-.team-explorer-check input:focus-visible + span {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
 }
 /* «Швидкий запуск» beside the «…», in the place share once had: icon buttons on the picture,
    not words in the caption competing with the file's own name. */
@@ -1236,10 +1172,6 @@
   background-color: color-mix(in srgb, var(--color-surface-raised) 86%, transparent);
   box-shadow: var(--shadow-sm);
   backdrop-filter: blur(8px);
-}
-.team-explorer-tile-date {
-  color: var(--color-text-muted);
-  font-size: var(--text-caption);
 }
 .team-explorer-tile-caption {
   display: flex;
@@ -1399,19 +1331,6 @@
   justify-content: center;
   padding: var(--space-3) 0;
 }
-.team-explorer-pane-visual {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 4 / 3;
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-muted);
-  overflow: hidden;
-}
-.team-explorer-pane-visual img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
 /* The file's name leads its card, at the weight the compressor gives a card title. It used
    to sit at body size under a picture, so the card had no head and read as a list of facts. */
 .team-explorer-pane-name {
@@ -1437,14 +1356,6 @@
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-}
-/* 022: a video's product catalog sits under its transcript, in the same ruled block. */
-.team-explorer-pane-catalog {
-  margin-top: var(--space-3);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--color-border);
-  display: grid;
-  gap: var(--space-2);
 }
 .team-explorer-pane-facts {
   display: grid;
@@ -1494,25 +1405,6 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-}
-.team-explorer-kinds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-}
-.team-explorer-kind-chip {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-full);
-  background: var(--color-surface);
-  color: var(--color-text-muted);
-  font: inherit;
-  padding: 2px var(--space-3);
-  cursor: pointer;
-}
-.team-explorer-kind-chip[aria-pressed='true'] {
-  background: var(--color-accent-softer);
-  border-color: var(--color-accent);
-  color: var(--color-text);
 }
 /* What to do with a selection (070, T024): the inventory's SelectionBar, in the strip on the
    list where the list's own controls are — the same place and the same height, so a ticked box
@@ -1739,11 +1631,6 @@
   height: 100%;
   object-fit: cover;
 }
-.team-explorer-pane-visual .team-kind-icon {
-  width: 44px;
-  height: 44px;
-  color: var(--color-text-muted);
-}
 
 /* The tree's own folder glyph, at label size. */
 .team-explorer-tree .team-kind-icon {
@@ -1779,32 +1666,6 @@
 .team-explorer-pane-icons {
   display: flex;
   gap: var(--space-2);
-}
-
-/* The background transcription queue: always visible, never blocking. */
-.team-explorer-pane-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-text-muted);
-  cursor: pointer;
-}
-
-/* Folder batch processing (015): one action per row, its scope beside it. */
-.team-explorer-pane-icon:hover {
-  color: var(--color-text);
-  border-color: var(--color-border-strong);
-  background: color-mix(in srgb, var(--color-border) 30%, transparent);
-}
-.team-explorer-pane-icon.is-destructive:hover {
-  color: var(--color-error);
-  border-color: color-mix(in srgb, var(--color-error) 45%, transparent);
-  background: color-mix(in srgb, var(--color-error) 10%, transparent);
 }
 
 /* 011 layout (owner, 2026-08-30): the toolbar row spans the breadcrumb and the
@@ -1866,18 +1727,6 @@
     justify-content: stretch;
     gap: var(--space-2);
   }
-}
-@media (hover: hover) {
-  .team-explorer-rows:not(:has(.team-explorer-row.is-checked))
-    .team-explorer-row:not(:hover):not(:focus-within)
-    .team-explorer-row-check
-    .team-explorer-check
-    > span {
-    opacity: 0;
-  }
-}
-.team-explorer-row-check .team-explorer-check > span {
-  transition: opacity var(--dur-control) var(--ease-standard);
 }
 /* The row's own actions («…», quick launch) show where a pointer or the keyboard is on the row
    (090, FR-037), not on all of them at once. They are hidden by opacity, never display, so Tab

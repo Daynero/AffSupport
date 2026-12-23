@@ -605,7 +605,6 @@ export function RestitchDefaultsSection({
       icon={Replace}
       titleId="team-restitch-settings-title"
       title={t('teamRestitchSection')}
-      description={t(form.endKind === 'video' ? 'teamRestitchLeadVideo' : 'teamRestitchLead')}
       className="team-restitch-defaults"
       aside={inherits ? undefined : <SaveStateWord state={saveState.state} />}
     >
@@ -627,7 +626,6 @@ export function RestitchDefaultsSection({
           label={t('teamRestitchUseOwner')}
         />
       )}
-      {inherits && listing && <p className="team-inline-note">{t('teamRestitchOwnerPoolsNote')}</p>}
 
       {/* Read rather than hidden: a member who cannot change this can still see what the
           space does, which is what they need in order to ask for it to change. */}
@@ -738,9 +736,6 @@ export function RestitchDefaultsSection({
           </p>
         ) : (
           <Skeleton className="team-restitch-summary-pending" shape="text" />
-        )}
-        {loaded && form.endEnabled && formEditable && (
-          <p className="team-restitch-hint">{t('teamRestitchSliderHint')}</p>
         )}
       </div>
 

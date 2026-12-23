@@ -9,13 +9,16 @@ import { RECOVERY_BUDGET } from '@video-compressor/shared';
 import {
   CLAIM_AFTER_WORK_MS,
   CLAIM_MIN_GAP_MS,
+  PERMISSION_REASK_MS,
   REJECTED_REASK_MS,
+  RENEW_BEFORE_MS,
   TeamRecoveryWorker,
   claimDelayAfterWorkMs,
   recoveryEndpoint,
   type RecoveryWorkerOptions
 } from '../apps/agent/src/team-bridge/recovery-worker';
 import {
+  RECOVERY_MAX_SPACES,
   RecoveryJournal,
   type RecoveryRegistration
 } from '../apps/agent/src/team-bridge/recovery-journal';
@@ -127,7 +130,7 @@ async function fixture(
   });
   let data: RecoverySecrets = {
     refresh: 'r'.repeat(43),
-    expiresAt: new Date(Date.now() + 86400000).toISOString(),
+    expiresAt: new Date(Date.now() + 30 * 86400000).toISOString(),
     rotationId: REQUEST,
     claim: 'c'.repeat(43),
     claimExpiresAt: new Date(Date.now() + 300000).toISOString(),
@@ -348,8 +351,15 @@ describe('background recovery worker', () => {
         })
     );
     await f.worker.remove(TEAM).catch(() => undefined);
-    expect((await f.journal.load()).registrations).toHaveLength(1);
-    expect(f.worker.status(TEAM).automaticSetup).toBe('retiring');
+    expect((await f.journal.load()).registrations).toEqual([
+      expect.objectContaining({ delegationId: DELEGATION, revoking: true })
+    ]);
+    // CORE.md R4: the old one leaves in its own time; the space is set up without waiting,
+    // and the setup names the credential it replaces.
+    expect(f.worker.status(TEAM).automaticSetup).toBe('eligible');
+    await expect(
+      f.worker.beginAutomatic(TEAM, 'http://127.0.0.1:54321/functions/v1/team-recovery', ACTOR)
+    ).resolves.toMatchObject({ renewalDelegationId: DELEGATION });
   });
 
   // Production 2026-11-27: 23 refused setups left as many tickets in the journal; after the next
@@ -551,7 +561,7 @@ describe('background recovery worker', () => {
     ).toEqual([REQUEST, REQUEST]);
   });
 
-  it('refuses automatic replacement of a retiring registration or a different actor', async () => {
+  it('refuses an automatic setup for a person who is signing out or for a different actor', async () => {
     const f = await fixture();
     await f.worker.load();
     const endpoint = 'http://127.0.0.1:54321/functions/v1/team-recovery';
@@ -595,6 +605,137 @@ describe('background recovery worker', () => {
       'claim'
     ]);
     expect(f.process.process).not.toHaveBeenCalled();
+  });
+
+  it('waits out a limited resume probe without spending a retry episode, even across restart', async () => {
+    const f = await fixture();
+    const saved = await f.journal.load();
+    saved.checkpoints[0] = {
+      ...saved.checkpoints[0]!,
+      stage: 'blocked',
+      reason: 'checkpoint_unavailable',
+      retryAttempt: 5,
+      retrySince: Date.now() - 120_000
+    };
+    await f.journal.save(saved);
+    f.fetcher.mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: false, error: { code: 'RATE_LIMITED' } }), {
+        status: 429,
+        headers: { 'retry-after': '90' }
+      })
+    );
+    f.fetcher.mockImplementation(
+      async (_url, init) =>
+        new Response(
+          JSON.stringify({
+            ok: true,
+            value:
+              JSON.parse(String(init?.body)).action === 'probe' ? { allowed: true } : { job: null }
+          })
+        )
+    );
+    // The one-shot response takes precedence over the default implementation.
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    expect(f.worker.status(TEAM).reason).toBe('checkpoint_unavailable');
+    expect((await f.journal.load()).checkpoints[0]).toMatchObject({ retryAttempt: 5 });
+    expect(f.record).toHaveBeenCalledWith(
+      'recovery_state',
+      expect.objectContaining({
+        stage: 'waiting',
+        reason: 'rate_limited_probe',
+        error_code: 'RATE_LIMITED',
+        delegation_id: DELEGATION,
+        request_id: REQUEST
+      })
+    );
+    await f.worker.shutdown();
+    const restarted = new TeamRecoveryWorker(f.worker.options);
+    workers.push(restarted);
+    await restarted.load();
+    await vi.advanceTimersByTimeAsync(89_999);
+    await restarted.idle();
+    expect(f.fetcher).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await restarted.idle();
+    expect(f.worker.options.record).toHaveBeenCalledWith(
+      'recovery_state',
+      expect.objectContaining({
+        stage: 'resumed',
+        reason: 'rate_limited_probe',
+        delegation_id: DELEGATION
+      })
+    );
+    expect(restarted.status(TEAM)).toMatchObject({ state: 'settled', reason: null });
+    expect(f.fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).action)).toEqual([
+      'probe',
+      'probe',
+      'claim'
+    ]);
+  });
+
+  it('uses one resume probe when a blocked checkpoint also waits for the space', async () => {
+    const f = await fixture();
+    const saved = await f.journal.load();
+    saved.checkpoints[0] = {
+      ...saved.checkpoints[0]!,
+      stage: 'blocked',
+      reason: 'checkpoint_unavailable'
+    };
+    await f.journal.save(saved);
+    f.fetcher.mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: false, error: { code: 'SPACE_BLOCKED' } }), { status: 403 })
+    );
+    f.fetcher.mockImplementation(
+      async (_url, init) =>
+        new Response(
+          JSON.stringify({
+            ok: true,
+            value:
+              JSON.parse(String(init?.body)).action === 'probe' ? { allowed: true } : { job: null }
+          })
+        )
+    );
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await f.worker.idle();
+    expect(f.fetcher).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    await f.worker.idle();
+    expect(f.fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).action)).toEqual([
+      'probe',
+      'probe',
+      'claim'
+    ]);
+    expect(f.worker.status(TEAM)).toMatchObject({ state: 'settled', reason: null });
+  });
+
+  it('does not park a rate-limited claim even when the hourly failure budget is spent', async () => {
+    const f = await fixture();
+    const saved = await f.journal.load();
+    saved.checkpoints[0] = {
+      ...saved.checkpoints[0]!,
+      retryEpisodes: Array.from({ length: RECOVERY_BUDGET.episodesPerHour }, () => Date.now())
+    };
+    await f.journal.save(saved);
+    f.fetcher.mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: false, error: { code: 'RATE_LIMITED' } }), { status: 429 })
+    );
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    expect(f.worker.status(TEAM)).toMatchObject({ state: 'claiming', reason: null });
+    expect(f.fetcher).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(61_000);
+    await f.worker.idle();
+    expect(f.worker.status(TEAM)).toMatchObject({ state: 'settled', reason: null });
+    expect(f.fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).action)).toEqual([
+      'claim',
+      'claim'
+    ]);
   });
 
   it('keeps a next probe after hourly retry exhaustion without a native restart', async () => {
@@ -1173,15 +1314,12 @@ describe('background recovery worker', () => {
       recoveryEndpoint('https://user:secret@example.test/functions/v1/team-recovery', 'production')
     ).toThrow();
   });
-  it('quarantines corrupt metadata and permits explicit setup without replaying work', async () => {
+  it('quarantines corrupt metadata and lets the page set the space up without replaying work', async () => {
     const f = await fixture();
     await writeFile(path.join(f.journal.root, 'recovery.json'), '{truncated');
     await expect(f.worker.load()).rejects.toThrow('INVALID_RESPONSE');
-    expect(f.worker.status(TEAM)).toMatchObject({
-      enabled: false,
-      state: 'blocked',
-      reason: 'needs_agent_setup'
-    });
+    // CORE.md row 18: the first open page sets it up by itself.
+    expect(f.worker.status(TEAM)).toMatchObject({ enabled: false, automaticSetup: 'eligible' });
     expect(
       f.worker.begin(TEAM, 'http://127.0.0.1:54321/functions/v1/team-recovery').ticketDigest
     ).toMatch(/^[0-9a-f]{64}$/u);
@@ -1216,13 +1354,7 @@ describe('background recovery worker', () => {
       delegation_id: expect.any(String)
     });
   });
-  /*
-   * A Launch of five catalogs over one video is five jobs. The 30 s between claims is the pace
-   * of an empty queue; kept after every job as well, it was two of the Launch's minutes spent
-   * on nothing (the owner's journal, 2026-12-06: 30.6 s from each `settled` to the next
-   * `accepted`, against 4–5 s of FFmpeg per variation).
-   */
-  it('asks for the next job as soon as one is done, and returns to the idle pace on an empty answer', async () => {
+  it('waits for the delegation claim window after work, then returns to the idle pace', async () => {
     const f = await fixture();
     let queued = 2;
     const claims: number[] = [];
@@ -1242,6 +1374,11 @@ describe('background recovery worker', () => {
         if (body.action === 'settle') settled.push(Date.now());
         return new Response(JSON.stringify({ ok: true, value: { pending: false } }));
       }
+      // Match service_team_recovery's per-delegation 30-second limit.
+      if (claims.length && Date.now() - claims.at(-1)! < RECOVERY_BUDGET.claimMs)
+        return new Response(JSON.stringify({ ok: false, error: { code: 'RATE_LIMITED' } }), {
+          status: 429
+        });
       claims.push(Date.now());
       const value = queued-- > 0 ? brokerClaim() : { job: null, operationCredential: null };
       return new Response(JSON.stringify({ ok: true, value }));
@@ -1254,19 +1391,18 @@ describe('background recovery worker', () => {
     finish[0]!();
     await f.worker.idle();
     expect(claims).toHaveLength(1);
-    await vi.advanceTimersByTimeAsync(CLAIM_AFTER_WORK_MS - 1);
+    await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.claimMs - 20_000 - 1);
     await f.worker.idle();
     expect(claims).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1);
     await happens(() => expect(finish).toHaveLength(2));
-    // The second job is asked for half a second after the first was reported done, not thirty.
+    // The work spent twenty seconds, so only the remaining ten seconds are needed.
     expect(settled).toHaveLength(1);
-    expect(claims[1]! - settled[0]!).toBeGreaterThanOrEqual(CLAIM_AFTER_WORK_MS);
-    expect(claims[1]! - settled[0]!).toBeLessThan(CLAIM_AFTER_WORK_MS + 1000);
+    expect(claims[1]! - settled[0]!).toBe(RECOVERY_BUDGET.claimMs - 20_000);
     await vi.advanceTimersByTimeAsync(20_000);
     finish[1]!();
     await f.worker.idle();
-    await vi.advanceTimersByTimeAsync(CLAIM_AFTER_WORK_MS);
+    await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.claimMs - 20_000);
     await f.worker.idle();
     // The queue is empty now: that answer is followed at the idle pace again.
     expect(claims).toHaveLength(3);
@@ -1309,7 +1445,7 @@ describe('background recovery worker', () => {
     );
     // The arithmetic itself: half a second after real work, the rest of the gap after none,
     // and never longer than the idle pace.
-    expect(claimDelayAfterWorkMs(20_000)).toBe(CLAIM_AFTER_WORK_MS);
+    expect(claimDelayAfterWorkMs(20_000)).toBe(CLAIM_MIN_GAP_MS - 20_000);
     expect(claimDelayAfterWorkMs(0)).toBe(CLAIM_MIN_GAP_MS);
     expect(claimDelayAfterWorkMs(CLAIM_MIN_GAP_MS - 100)).toBe(CLAIM_AFTER_WORK_MS);
     expect(claimDelayAfterWorkMs(-60_000)).toBe(CLAIM_MIN_GAP_MS);
@@ -1585,7 +1721,7 @@ describe('background recovery worker', () => {
     expect(f.worker.status(TEAM)).toMatchObject({ state: 'settled', reason: null });
     expect(f.process.process).not.toHaveBeenCalled();
   });
-  it('honors a larger Retry-After and stops if it exceeds the episode budget', async () => {
+  it('honors every Retry-After, however long, without ever parking the space', async () => {
     const f = await fixture();
     f.fetcher.mockImplementation(
       async () =>
@@ -1612,7 +1748,19 @@ describe('background recovery worker', () => {
     );
     await vi.advanceTimersByTimeAsync(120000);
     await f.worker.idle();
-    expect(f.worker.status(TEAM)).toMatchObject({ state: 'blocked', reason: 'retry_exhausted' });
+    expect(f.fetcher).toHaveBeenCalledTimes(3);
+    // CORE.md row 9: a limit is a pause, not a verdict; it spends no episode.
+    expect(f.worker.status(TEAM)).toMatchObject({
+      automaticSetup: 'ready',
+      errorCode: 'RATE_LIMITED'
+    });
+    expect(f.worker.status(TEAM).state).not.toBe('blocked');
+    await vi.advanceTimersByTimeAsync(600_000);
+    await f.worker.idle();
+    expect(f.fetcher).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await f.worker.idle();
+    expect(f.fetcher).toHaveBeenCalledTimes(4);
   });
   it.each(['seconds', 'http-date'])(
     'retains %s Retry-After across restart without issuing an early claim',
@@ -1631,13 +1779,15 @@ describe('background recovery worker', () => {
       await vi.advanceTimersByTimeAsync(0);
       await f.worker.idle();
       expect(f.fetcher).toHaveBeenCalledOnce();
-      expect((await f.journal.load()).checkpoints[0]).toMatchObject({
-        retryAttempt: 1,
-        retryNotBefore:
-          headerKind === 'seconds'
-            ? Date.now() + 120000
-            : Math.floor(Date.now() / 1000) * 1000 + 120000
-      });
+      const deadline =
+        headerKind === 'seconds'
+          ? Date.now() + 120000
+          : Math.floor(Date.now() / 1000) * 1000 + 120000;
+      const kept = (await f.journal.load()).checkpoints[0]!;
+      expect(kept).toMatchObject({ retryNotBefore: deadline, serverRetryNotBefore: deadline });
+      // The server's own limit spends nothing of the retry budget (CORE.md row 9).
+      expect(kept).not.toHaveProperty('retryAttempt');
+      expect(kept).not.toHaveProperty('retryEpisodes');
       await f.worker.shutdown();
       const restarted = new TeamRecoveryWorker(f.worker.options);
       workers.push(restarted);
@@ -1678,6 +1828,29 @@ describe('background recovery worker', () => {
     expect(f.fetcher).toHaveBeenCalledOnce();
     expect(JSON.parse(String(f.fetcher.mock.calls[0][1]?.body)).requestId).toBe(REQUEST);
   });
+  it('lets an unreadable job go when new work resumes the space, instead of refusing it', async () => {
+    const f = await fixture();
+    f.setSecrets({ ...f.getSecrets(), active: { kept: 'by another build' } });
+    const saved = await f.journal.load();
+    saved.checkpoints[0] = {
+      ...saved.checkpoints[0],
+      stage: 'blocked',
+      reason: 'retry_exhausted',
+      retryEpisodes: [Date.now()]
+    };
+    await f.journal.save(saved);
+    await f.worker.load();
+    await expect(f.worker.retry(TEAM)).resolves.toEqual({ retrying: true });
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    expect(f.getSecrets().active).toBeNull();
+    expect(f.process.process).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await f.worker.idle();
+    expect(
+      f.fetcher.mock.calls.some(([, o]) => JSON.parse(String(o?.body)).action === 'claim')
+    ).toBe(true);
+  });
   it('retains the jittered retry delay across restart', async () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
     const f = await fixture();
@@ -1714,8 +1887,8 @@ describe('background recovery worker', () => {
     await f.worker.load();
     await vi.advanceTimersByTimeAsync(0);
     await f.worker.idle();
-    expect(f.worker.status(TEAM)).toMatchObject({ state: 'blocked', reason: 'retry_exhausted' });
-    await f.worker.retry(TEAM);
+    // Nothing is parked, so there is nothing to retry: the worker comes back by itself.
+    await expect(f.worker.retry(TEAM)).rejects.toThrow('WRONG_STATE');
     await vi.advanceTimersByTimeAsync(0);
     await f.worker.idle();
     expect(f.fetcher).toHaveBeenCalledOnce();
@@ -2013,57 +2186,54 @@ describe('background recovery worker', () => {
       );
     }
   );
-  it.each(['AUTH_REQUIRED', 'PERMISSION_DENIED', 'INVALID_INPUT', 'AGENT_UPDATE_REQUIRED'])(
-    'persists permanent %s without retries or execution; a restart asks setup verdicts once more',
-    async code => {
+  // CORE.md rows 2, 13, 23, 24: no refusal is the last word, and none is asked about in a burst.
+  it.each([
+    ['AUTH_REQUIRED', REJECTED_REASK_MS],
+    ['PERMISSION_DENIED', PERMISSION_REASK_MS],
+    ['INVALID_INPUT', REJECTED_REASK_MS],
+    ['AGENT_UPDATE_REQUIRED', REJECTED_REASK_MS]
+  ])(
+    'pauses on %s, asks again by itself, also after a restart, and works once it is lifted',
+    async (code, reask) => {
       const f = await fixture();
-      f.fetcher.mockImplementation(
-        async () => new Response(JSON.stringify({ ok: false, error: { code } }), { status: 403 })
+      let refused = true;
+      f.fetcher.mockImplementation(async () =>
+        refused
+          ? new Response(JSON.stringify({ ok: false, error: { code } }), { status: 403 })
+          : new Response(JSON.stringify({ ok: true, value: { allowed: true, job: null } }))
       );
       await f.worker.load();
       await vi.advanceTimersByTimeAsync(0);
       await f.worker.idle();
       const reason = code === 'PERMISSION_DENIED' ? 'permission_revoked' : 'needs_agent_setup';
-      expect(f.worker.status(TEAM)).toMatchObject({ state: 'blocked', reason });
+      expect(f.worker.status(TEAM)).toMatchObject({
+        state: 'blocked',
+        reason,
+        // Only a refused credential is the page's to renew; the rest is the worker's to wait out.
+        automaticSetup: code === 'AUTH_REQUIRED' ? 'eligible' : 'ready'
+      });
       expect(f.record).toHaveBeenCalledWith(
         'recovery_state',
-        expect.objectContaining({
-          team_id: TEAM,
-          stage: 'blocked',
-          reason,
-          error_code: code,
-          restitch_contract_version: 2,
-          request_id: expect.any(String)
-        })
+        expect.objectContaining({ team_id: TEAM, stage: 'blocked', reason, error_code: code })
       );
-      // A refused credential is offered for setup again at once and asked once an hour; the
-      // other verdicts wait for a person or a restart.
-      expect(f.worker.status(TEAM).automaticSetup).toBe(
-        code === 'AUTH_REQUIRED' ? 'eligible' : 'blocked'
-      );
-      await vi.advanceTimersByTimeAsync(3_600_000);
+      const first = f.fetcher.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(reask - 1_000);
       await f.worker.idle();
-      // 072: a verdict only a person or a restart lifts is reported to the server once.
-      const reported = code === 'INVALID_INPUT' || code === 'AGENT_UPDATE_REQUIRED';
-      expect(f.fetcher).toHaveBeenCalledTimes(code === 'AUTH_REQUIRED' || reported ? 2 : 1);
+      // 072: the two verdicts the server did not give about the person are reported to it once.
+      const reported = code === 'INVALID_INPUT' || code === 'AGENT_UPDATE_REQUIRED' ? 1 : 0;
+      expect(f.fetcher.mock.calls.length - first).toBeLessThanOrEqual(reported);
       await f.worker.shutdown();
       const restarted = new TeamRecoveryWorker(f.worker.options);
       workers.push(restarted);
       await restarted.load();
-      await vi.advanceTimersByTimeAsync(3_600_000);
-      await restarted.idle();
-      await expect(restarted.retry(TEAM)).rejects.toThrow('WRONG_STATE');
-      expect(restarted.status(TEAM)).toMatchObject({ state: 'blocked', reason });
-      // A revoked permission stays revoked; a "needs setup" verdict from an earlier run
-      // is asked once by the restarted agent and recorded again when it still holds.
-      expect(f.fetcher).toHaveBeenCalledTimes(
-        code === 'PERMISSION_DENIED' ? 1 : code === 'AUTH_REQUIRED' || reported ? 3 : 2
+      expect(restarted.status(TEAM).automaticSetup).toBe(
+        code === 'AUTH_REQUIRED' ? 'eligible' : 'ready'
       );
-      if (reported)
-        expect(JSON.parse(String(f.fetcher.mock.calls[1]![1]?.body))).toMatchObject({
-          action: 'probe',
-          localState: { stage: 'blocked', reason: 'needs_agent_setup', code }
-        });
+      refused = false;
+      await vi.advanceTimersByTimeAsync(2 * REJECTED_REASK_MS);
+      await restarted.idle();
+      expect(restarted.status(TEAM)).toMatchObject({ reason: null, automaticSetup: 'ready' });
+      expect(restarted.status(TEAM).state).not.toBe('blocked');
       expect(f.process.process).not.toHaveBeenCalled();
     }
   );
@@ -2118,6 +2288,171 @@ describe('background recovery worker', () => {
     await f.worker.idle();
     expect(f.worker.status(TEAM)).toMatchObject({ state: 'settled', reason: null });
     expect(f.process.process).not.toHaveBeenCalled();
+  });
+  it('keeps working on the old permission when its renewal breaks off half-way (CORE.md R4, #10, #25)', async () => {
+    const f = await fixture();
+    f.setSecrets({
+      ...f.getSecrets(),
+      expiresAt: new Date(Date.now() + RENEW_BEFORE_MS - 60_000).toISOString()
+    });
+    const actions: string[] = [];
+    f.fetcher.mockImplementation(async (_url, init) => {
+      const action = String(JSON.parse(String(init?.body)).action);
+      actions.push(action);
+      if (action === 'redeem') throw new TypeError('fetch failed');
+      return new Response(JSON.stringify({ ok: true, value: { allowed: true, job: null } }));
+    });
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    // Soon to run out: the page may renew it, and meanwhile it works.
+    expect(f.worker.status(TEAM)).toMatchObject({ enabled: true, automaticSetup: 'eligible' });
+    const setup = await f.worker.beginAutomatic(
+      TEAM,
+      'http://127.0.0.1:54321/functions/v1/team-recovery',
+      ACTOR
+    );
+    if (!('enrollmentId' in setup)) throw new Error('expected a renewal');
+    expect(setup.renewalDelegationId).toBe(DELEGATION);
+    await expect(f.worker.enroll(setup.enrollmentId, REQUEST)).rejects.toThrow();
+    expect(actions).toContain('redeem');
+    expect(actions).not.toContain('disconnect');
+    expect((await f.journal.load()).registrations).toEqual([
+      expect.objectContaining({ delegationId: DELEGATION })
+    ]);
+    const before = actions.filter(action => action === 'claim').length;
+    await vi.advanceTimersByTimeAsync(120_000);
+    await f.worker.idle();
+    expect(actions.filter(action => action === 'claim').length).toBeGreaterThan(before);
+    expect(actions).not.toContain('disconnect');
+  });
+  /** A credential soon to run out, and a server that answers `answer(action)`. */
+  async function soonRenewed(answer: (action: string, body: Record<string, unknown>) => unknown) {
+    const f = await fixture();
+    f.setSecrets({
+      ...f.getSecrets(),
+      expiresAt: new Date(Date.now() + RENEW_BEFORE_MS - 60_000).toISOString()
+    });
+    const actions: string[] = [];
+    f.fetcher.mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      actions.push(String(body.action));
+      const value = await answer(String(body.action), body);
+      return new Response(JSON.stringify({ ok: true, value: value ?? { job: null } }));
+    });
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    const setup = () =>
+      f.worker.beginAutomatic(TEAM, 'http://127.0.0.1:54321/functions/v1/team-recovery', ACTOR);
+    return { ...f, actions, setup };
+  }
+  const claims = (actions: string[]) => actions.filter(action => action === 'claim').length;
+
+  // The redeem withdraws the old credential at once: a job taken between the two was cut off, and
+  // its operation hung until the lease lapsed (review, 2026-12-23).
+  it('takes no new work on a credential that is being renewed', async () => {
+    const f = await soonRenewed(() => null);
+    const before = claims(f.actions);
+    expect(before).toBeGreaterThan(0);
+    const setup = await f.setup();
+    expect(setup).toMatchObject({ renewalDelegationId: DELEGATION });
+    await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.enrollmentMs - 1_000);
+    await f.worker.idle();
+    expect(claims(f.actions)).toBe(before);
+    // The page was closed: the hold ends by itself, and the old credential works on.
+    await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.claimMs + 2_000);
+    await f.worker.idle();
+    expect(claims(f.actions)).toBeGreaterThan(before);
+  });
+  it('starts no renewal over a request the old credential has in flight', async () => {
+    let answerClaim: (() => void) | null = null;
+    let hang = false;
+    const f = await soonRenewed(action =>
+      action === 'claim' && hang
+        ? new Promise(resolve => {
+            answerClaim = () => resolve({ job: null });
+          })
+        : null
+    );
+    hang = true;
+    await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.claimMs + 1_000);
+    // The tick reads and writes its journal on a real disk before it asks.
+    await vi.waitFor(() => expect(answerClaim).not.toBeNull(), { timeout: 5_000 });
+    // The page is told the space works, and starts nothing over the request.
+    await expect(f.setup()).resolves.toMatchObject({ enabled: true });
+    expect(f.actions).not.toContain('redeem');
+    hang = false;
+    answerClaim!();
+    await f.worker.idle();
+    await expect(f.setup()).resolves.toMatchObject({ renewalDelegationId: DELEGATION });
+  });
+  it('frees the places of setups an outage cut short once their tickets are too old', async () => {
+    const f = await fixture();
+    await f.journal.save({ registrations: [], checkpoints: [] });
+    await f.worker.load();
+    const endpoint = 'http://127.0.0.1:54321/functions/v1/team-recovery';
+    const space = (n: number) => `4${String(n).padStart(7, '0')}-0000-4000-8000-000000000001`;
+    const last = space(RECOVERY_MAX_SPACES + 1);
+    for (let n = 1; n <= RECOVERY_MAX_SPACES; n += 1)
+      await f.worker.beginAutomatic(space(n), endpoint, ACTOR);
+    await expect(f.worker.beginAutomatic(last, endpoint, ACTOR)).rejects.toThrow('WRONG_STATE');
+    await vi.advanceTimersByTimeAsync(17 * 60_000);
+    await expect(f.worker.beginAutomatic(last, endpoint, ACTOR)).resolves.toMatchObject({
+      enrollmentId: expect.any(String)
+    });
+    expect((await f.journal.load()).enrollments).toHaveLength(1);
+  });
+  it('waits as long as a gateway without a JSON answer asks', async () => {
+    const f = await fixture();
+    f.fetcher.mockImplementation(
+      async () =>
+        new Response('<html>busy</html>', { status: 503, headers: { 'retry-after': '90' } })
+    );
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    const asked = f.fetcher.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(85_000);
+    await f.worker.idle();
+    expect(f.fetcher).toHaveBeenCalledTimes(asked);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await f.worker.idle();
+    expect(f.fetcher.mock.calls.length).toBeGreaterThan(asked);
+  });
+  it('asks for the same refused set of variations more and more rarely, never stopping', async () => {
+    const f = await fixture('claiming', { catalogVariants: { nativeInstanceId: INSTALL } });
+    f.setSecrets({
+      ...f.getSecrets(),
+      claimExpiresAt: new Date(Date.now() + 3 * 3_600_000).toISOString()
+    });
+    let taken = 0;
+    f.fetcher.mockImplementation(async (_url, init) => {
+      const action = JSON.parse(String(init?.body)).action;
+      if (action === 'variant_claim') {
+        taken += 1;
+        return new Response(JSON.stringify({ ok: true, value: { setId: JOB } }));
+      }
+      if (action === 'variant_load')
+        return new Response(JSON.stringify({ ok: false, error: { code: 'NOT_FOUND' } }), {
+          status: 404
+        });
+      return new Response(JSON.stringify({ ok: true, value: { job: null } }));
+    });
+    const pass = async (ms: number) => {
+      for (let gone = 0; gone < ms; gone += 10_000) {
+        await vi.advanceTimersByTimeAsync(10_000);
+        await f.worker.idle();
+      }
+    };
+    await f.worker.load();
+    await pass(3_600_000);
+    // Twice a minute would be 120; doubling to ten minutes is about ten.
+    expect(taken).toBeGreaterThan(5);
+    expect(taken).toBeLessThan(16);
+    const hour = taken;
+    await pass(1_300_000);
+    expect(taken).toBeGreaterThan(hour);
   });
   it('lets the app update while a space is blocked, but not while work is claimed', async () => {
     const f = await fixture();
@@ -2673,8 +3008,8 @@ describe('a held job the server will not settle', () => {
   );
 });
 
-/** Six spaces a computer, and a space withdrawn when a person asks. */
-describe('setting a space up again on a full computer', () => {
+/** A computer of many spaces, and a space withdrawn when a person asks. */
+describe('setting a space up again on a computer of many spaces', () => {
   const ENDPOINT = 'http://127.0.0.1:54321/functions/v1/team-recovery';
   const space = (n: number) => `34000000-0000-4000-8000-0000000001${String(n).padStart(2, '0')}`;
   async function sixSpaces() {
@@ -2696,7 +3031,7 @@ describe('setting a space up again on a full computer', () => {
     return f;
   }
 
-  it('renews any of six spaces, one after another, and still refuses a seventh', async () => {
+  it('renews any of six spaces, one after another, and takes a seventh', async () => {
     const f = await sixSpaces();
     let installationId = '';
     // Every space of this computer is refused by the server: each asks for setup again.
@@ -2724,8 +3059,6 @@ describe('setting a space up again on a full computer', () => {
     await vi.advanceTimersByTimeAsync(0);
     await f.worker.idle();
     expect(f.worker.status(TEAM).automaticSetup).toBe('eligible');
-    await expect(f.worker.beginAutomatic(space(9), ENDPOINT, ACTOR)).rejects.toThrow('WRONG_STATE');
-    // The space being renewed is one of the six, not a seventh.
     const setup = await f.worker.beginAutomatic(TEAM, ENDPOINT, ACTOR);
     if (!('enrollmentId' in setup)) throw new Error('expected a renewal');
     expect(setup.renewalDelegationId).toBe(DELEGATION);
@@ -2733,11 +3066,12 @@ describe('setting a space up again on a full computer', () => {
     await expect(f.worker.enroll(setup.enrollmentId, REQUEST)).resolves.toMatchObject({
       enabled: true
     });
-    // Its own setup, confirmed a moment ago, is not a second place either: the next space
-    // of the six renews at once.
     const next = await f.worker.beginAutomatic(space(1), ENDPOINT, ACTOR);
     expect(next).toMatchObject({ renewalDelegationId: space(51) });
-    await expect(f.worker.beginAutomatic(space(9), ENDPOINT, ACTOR)).rejects.toThrow('WRONG_STATE');
+    // A seventh space used to be refused for good, and nobody was told.
+    await expect(f.worker.beginAutomatic(space(9), ENDPOINT, ACTOR)).resolves.toMatchObject({
+      enrollmentId: expect.any(String)
+    });
   });
 
   it('withdraws a space at once when asked, whatever pause the worker set itself', async () => {
@@ -2785,7 +3119,8 @@ describe('setting a space up again on a full computer', () => {
     await f.worker.idle();
     await f.worker.remove(TEAM);
     expect(actions).toEqual(['claim']);
-    expect(f.worker.status(TEAM).automaticSetup).toBe('retiring');
+    // The withdrawal waits; the next setup does not (CORE.md R4).
+    expect(f.worker.status(TEAM).automaticSetup).toBe('eligible');
     await vi.advanceTimersByTimeAsync(600_999);
     await f.worker.idle();
     expect(actions).toEqual(['claim']);
@@ -2794,6 +3129,118 @@ describe('setting a space up again on a full computer', () => {
     expect(actions).toEqual(['claim', 'disconnect']);
     expect((await f.journal.load()).registrations).toEqual([]);
   });
+});
+
+describe('nothing stops the space for good (CORE.md)', () => {
+  const endpoint = 'http://127.0.0.1:54321/functions/v1/team-recovery';
+  /** Timers are fake and the journal's disk is not: let each step's writes land before the next. */
+  const pass = async (worker: TeamRecoveryWorker, ms: number, steps = 10) => {
+    for (let step = 0; step < steps; step += 1) {
+      await vi.advanceTimersByTimeAsync(ms / steps);
+      await new Promise(resolve => setImmediate(resolve));
+      await worker.idle();
+    }
+  };
+
+  it('sets the space up again when a sign-out did not finish', async () => {
+    const f = await fixture();
+    await f.worker.load();
+    await f.worker.prepareActorChange(null);
+    await expect(f.worker.beginAutomatic(TEAM, endpoint, ACTOR)).rejects.toThrow();
+    // The person is still signed in a minute later: the sign-out failed half-way.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(f.worker.status(TEAM).automaticSetup).toBe('eligible');
+  });
+
+  it('never writes an empty journal over one it could not read', async () => {
+    const f = await fixture();
+    const before = await f.journal.load();
+    const read = vi.spyOn(f.journal, 'load').mockRejectedValue(new Error('AGENT_REQUIRED'));
+    const write = vi.spyOn(f.journal, 'save');
+    await f.worker.load().catch(() => undefined);
+    await expect(f.worker.remove(TEAM)).rejects.toThrow('AGENT_REQUIRED');
+    await f.worker.prepareActorChange(ACTOR);
+    await f.worker.shutdown();
+    expect(write).not.toHaveBeenCalled();
+    read.mockRestore();
+    expect((await f.journal.load()).registrations).toEqual(before.registrations);
+  });
+
+  it('withdraws the space of a person who signed out before the journal could be read', async () => {
+    const f = await fixture();
+    const read = vi.spyOn(f.journal, 'load').mockRejectedValue(new Error('AGENT_REQUIRED'));
+    await f.worker.load().catch(() => undefined);
+    await f.worker.prepareActorChange(null);
+    read.mockRestore();
+    f.fetcher.mockImplementation(
+      async () => new Response(JSON.stringify({ ok: true, value: { revoked: true } }))
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+    await happens(() => expect(f.fetcher).toHaveBeenCalled());
+    await f.worker.idle();
+    expect(f.fetcher.mock.calls.map(call => JSON.parse(String(call[1]?.body)).action)).toEqual([
+      'disconnect'
+    ]);
+    expect((await f.journal.load()).registrations).toEqual([]);
+  });
+
+  it('takes a new ticket once the old one was refused for longer than the server guards it', async () => {
+    const f = await fixture();
+    await f.journal.save({ registrations: [], checkpoints: [] });
+    await f.worker.load();
+    const first = await f.worker.beginAutomatic(TEAM, endpoint, ACTOR);
+    f.fetcher.mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ ok: false, error: { code: 'AUTH_REQUIRED' } }), {
+          status: 401
+        })
+    );
+    if (!('enrollmentId' in first)) throw new Error('no ticket');
+    await expect(f.worker.enroll(first.enrollmentId, REQUEST)).rejects.toThrow('AUTH_REQUIRED');
+    // Within the server's guard the same ticket is asked again: its reply may only be lost.
+    await vi.advanceTimersByTimeAsync(15 * 60_000);
+    expect(await f.worker.beginAutomatic(TEAM, endpoint, ACTOR)).toMatchObject({
+      ticketDigest: first.ticketDigest
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    const next = await f.worker.beginAutomatic(TEAM, endpoint, ACTOR);
+    expect(next).toMatchObject({ enrollmentId: expect.any(String) });
+    expect((next as typeof first).ticketDigest).not.toBe(first.ticketDigest);
+    expect((await f.journal.load()).enrollments).toHaveLength(1);
+  });
+
+  it.each(['running', 'blocked'] as const)(
+    'drops a held job it cannot read (%s) and goes on to the next one without running it',
+    async stage => {
+      const f = await fixture();
+      f.setSecrets({
+        ...f.getSecrets(),
+        active: { kept: 'by another build' },
+        claimExpiresAt: new Date(Date.now() + 3_600_000).toISOString()
+      });
+      const saved = await f.journal.load();
+      saved.checkpoints[0] = {
+        ...saved.checkpoints[0]!,
+        stage,
+        operationId: OP,
+        ...(stage === 'blocked'
+          ? { reason: 'retry_exhausted' as const, retryNotBefore: Date.now() + 1_000 }
+          : {})
+      };
+      await f.journal.save(saved);
+      f.fetcher.mockImplementation(
+        async () => new Response(JSON.stringify({ ok: true, value: { allowed: true, job: null } }))
+      );
+      await f.worker.load();
+      await pass(f.worker, 10 * 60_000, 20);
+      expect(f.getSecrets().active).toBeNull();
+      expect(f.process.process).not.toHaveBeenCalled();
+      expect(
+        f.fetcher.mock.calls.some(call => JSON.parse(String(call[1]?.body)).action === 'claim')
+      ).toBe(true);
+      expect(f.worker.status(TEAM)).toMatchObject({ automaticSetup: 'ready', reason: null });
+    }
+  );
 });
 
 describe('waiting for the Soty server', () => {

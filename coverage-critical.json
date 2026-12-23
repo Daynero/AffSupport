@@ -1,6 +1,17 @@
 {
   "note": "Derived, not typed. tests/run-state-coverage.test.ts walks the import graph from the run-state entry points and fails if a module it reaches is missing here. Floors are absolute: checked before, and independently of, the global ratchet, so a rising average can never excuse an uncovered state module.",
   "modules": {
+    "packages/shared/src/landing-editor/ask.ts": 50,
+    "packages/shared/src/landing-editor/edits.ts": 50,
+    "packages/shared/src/landing-editor/history.ts": 50,
+    "packages/shared/src/landing-editor/index.ts": 50,
+    "packages/shared/src/landing-editor/own.ts": 50,
+    "packages/shared/src/landing-editor/project.ts": 50,
+    "packages/shared/src/landing-editor/site.ts": 50,
+    "packages/shared/src/landing-editor/size.ts": 50,
+    "packages/shared/src/landing-editor/template.ts": 50,
+    "packages/shared/src/landing-editor/types.ts": 50,
+    "packages/shared/src/landing-editor/view.ts": 50,
     "packages/shared/src/team/catalog-content-change.ts": 79,
     "apps/agent/src/team-bridge/tail-copy.ts": 82,
     "packages/shared/src/reinsert-ask.ts": 99,
@@ -71,6 +82,7 @@
     "packages/shared/src/environment-runtime.ts": 37,
     "packages/shared/src/environment.ts": 49,
     "packages/shared/src/lifecycle.ts": 99,
+    "packages/shared/src/login-item.ts": 96,
     "packages/shared/src/release.ts": 69,
     "packages/shared/src/stitcher.ts": 90,
     "packages/shared/src/inserts.ts": 90,
@@ -158,7 +170,6 @@
     "packages/shared/src/native-activity.ts": 98,
     "apps/agent/src/files/path-grants.ts": 85,
     "apps/agent/src/compressor/end-video-tail.ts": 85,
-    "apps/agent/src/ffmpeg/decoder-support.ts": 70,
     "apps/agent/src/ffmpeg/managed-run.ts": 80,
     "apps/agent/src/files/tail-video-cache.ts": 88,
     "apps/agent/src/images/video-store.ts": 90,
@@ -173,7 +184,6 @@
     "apps/agent/src/team-bridge/transfer.ts": 90,
     "packages/shared/src/inserts-ask.ts": 95,
     "packages/shared/src/inserts-plan.ts": 95,
-    "packages/shared/src/soty-load.ts": 95,
     "packages/shared/src/team/space-read.ts": 95,
     "packages/shared/src/team/space-share-read.ts": 90
   }

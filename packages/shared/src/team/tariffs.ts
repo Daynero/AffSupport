@@ -110,6 +110,8 @@ export interface TeamTariff {
   daysLeft: number | null;
   isOwner: boolean;
   updaterPausedByTariff: boolean;
+  /** A paid tariff covers the space today, grace days included; absent on older servers. */
+  current?: boolean;
   recovery?: WorkspaceRecovery | null;
 }
 
@@ -449,6 +451,7 @@ export function parseTeamTariff(value: unknown): TeamTariff | null {
     daysLeft: integer(row.daysLeft),
     isOwner: flag(row.isOwner),
     updaterPausedByTariff: flag(row.updaterPausedByTariff),
+    ...(typeof row.current === 'boolean' ? { current: row.current } : {}),
     ...(row.recovery !== undefined ? { recovery: parseWorkspaceRecovery(row.recovery) } : {})
   };
 }
@@ -565,6 +568,29 @@ export function parseSpaceAccess(value: unknown): SpaceAccess | null {
     toast: parseToast(row.toast),
     showcase: parseShowcase(row.showcase)
   };
+}
+
+function teamPaid(team: SpaceAccessTeam, today: string | undefined): boolean {
+  const tariff = team.tariff;
+  if (typeof tariff.current === 'boolean') return tariff.current || tariff.state === 'internal';
+  if (['internal', 'active', 'expiring', 'grace'].includes(tariff.state)) return true;
+  // A database without `current`: under the legacy rule only the owner is told the dates.
+  return (
+    tariff.state === 'legacy' &&
+    Boolean(tariff.planCode && tariff.graceUntil && today) &&
+    tariff.graceUntil!.slice(0, 10) >= today!
+  );
+}
+
+/**
+ * A bought space (owner, 2026-12-23): a current tariff of a space, as its owner or a member, or
+ * one bought and not yet turned into a space. Who is shown чарунки, and whom a paid step that
+ * needs a space answers: the web and the functions ask this one rule.
+ */
+export function hasPurchasedSpace(access: SpaceAccess): boolean {
+  // `canCreate` is also the administrator.
+  if (access.pendingTariff || access.canCreate) return true;
+  return access.teams.some(team => teamPaid(team, access.tariffToday));
 }
 
 export function parseSpaceOwnerNudge(value: unknown): SpaceOwnerNudgeResult | null {

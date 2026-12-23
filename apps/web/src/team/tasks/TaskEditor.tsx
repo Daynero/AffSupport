@@ -733,10 +733,27 @@ export function TaskEditor({
         })),
     [persistedAttachments, teamId]
   );
+  /* Where a file picked a moment ago lives, until the task's own folders are read again. */
+  const [pickedFrom, setPickedFrom] = useState<ReadonlyMap<string, string | null>>(() => new Map());
+  const pathOfAttachment = (materialId: string): string | null =>
+    attachmentFolders.pathOf(materialId) ??
+    (pickedFrom.has(materialId)
+      ? folderPathLabel(
+          pickedFrom.get(materialId),
+          attachmentFolders.folders,
+          t('teamExplorerRootLabel')
+        )
+      : null);
   /* Paths only where they tell files apart: on a task whose files all share one folder the
-     same line under every tile says nothing. */
+     same line under every tile says nothing. A path not known yet is no second folder: counted
+     as one, every added file gave each tile a line for a second and took it back, and the whole
+     dialog grew and shrank (owner, 2026-12-22). */
   const pathsDiffer =
-    new Set(persistedAttachments.map(item => attachmentFolders.pathOf(item.materialId))).size > 1 ||
+    new Set(
+      persistedAttachments
+        .map(item => pathOfAttachment(item.materialId))
+        .filter(path => path !== null)
+    ).size > 1 ||
     new Set(persistedAttachments.map(item => item.name)).size < persistedAttachments.length;
 
   const loadMore = async () => {
@@ -777,6 +794,12 @@ export function TaskEditor({
     const optimistic = additions.map((material, index) =>
       draftAttachment(task.id, material, position + index + 1)
     );
+    setPickedFrom(current => {
+      const next = new Map(current);
+      for (const { id, parentFolderId } of additions)
+        if (parentFolderId !== undefined) next.set(id, parentFolderId);
+      return next;
+    });
     setPersistedAttachments(current => uniqueAttachments(current, optimistic));
     try {
       const result = await attachTaskMaterialsInChunks({
@@ -1038,6 +1061,13 @@ export function TaskEditor({
     setPersistedAttachments(current =>
       current.filter(item => item.materialId !== attachment.materialId)
     );
+    // The count leaves with the tile: a count left behind reads as "one more to load".
+    const count = (step: number) =>
+      setTask(current => ({
+        ...current,
+        attachmentCount: Math.max(0, current.attachmentCount + step)
+      }));
+    count(-1);
     let receipt: TaskCleanupReceipt | null = null;
     try {
       if (client.detachTaskMaterialSafely) {
@@ -1054,6 +1084,7 @@ export function TaskEditor({
     } catch (cause) {
       flow.fail(cause);
       setPersistedAttachments(current => uniqueAttachments(current, [attachment]));
+      count(1);
       push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
       return;
     } finally {
@@ -1068,6 +1099,7 @@ export function TaskEditor({
             current.map(item => (item.id === restored.id ? restored : item))
           );
           setPersistedAttachments(current => uniqueAttachments(current, [attachment]));
+          count(1);
           onChanged({ ...task, attachmentCount: persistedAttachments.length });
         } else
           await addAttachments([
@@ -1732,7 +1764,9 @@ export function TaskEditor({
                   ))}
                   {(holdAttachments ? [] : visibleAttachments).map(attachment => (
                     <TaskAttachmentTile
-                      key={attachment.id}
+                      // By the file, not the row: the draft becomes the attachment in place,
+                      // with its picture, instead of being taken down and loaded again.
+                      key={attachment.materialId}
                       teamId={teamId}
                       attachment={attachment}
                       client={client}
@@ -1795,9 +1829,7 @@ export function TaskEditor({
                       }
                       browseClient={client}
                       companionsRevision={companionsRevision}
-                      folderPath={
-                        pathsDiffer ? attachmentFolders.pathOf(attachment.materialId) : null
-                      }
+                      folderPath={pathsDiffer ? pathOfAttachment(attachment.materialId) : null}
                       restitching={restitch.states[attachment.materialId]?.kind === 'running'}
                     />
                   ))}
@@ -1848,20 +1880,28 @@ export function TaskEditor({
                     />
                   )}
                 </div>
-                {pendingDetaches > 0 && <p role="status">{t('teamTaskDetachPending')}</p>}
+                {/* The tile is gone and the toast says so. These steps are for a screen reader:
+                    drawn, each one made the dialog a line taller and shorter again. A kept file
+                    is the ordinary end and needs no words. */}
+                {pendingDetaches > 0 && (
+                  <p role="status" className="visually-hidden">
+                    {t('teamTaskDetachPending')}
+                  </p>
+                )}
                 {(cleanupReceipts.length > 0 || cleanupReadFailed) && (
                   <div role="status" aria-live="polite">
                     {cleanupReadFailed && <p>{t('teamBulkTrashUnknown')}</p>}
                     {cleanupReceipts
-                      .filter(item => item.state !== 'cancelled')
+                      .filter(item => item.state !== 'cancelled' && item.state !== 'retained')
                       .map(item => (
-                        <p key={item.id}>
+                        <p
+                          key={item.id}
+                          className={item.state === 'trashed' ? undefined : 'visually-hidden'}
+                        >
                           {t(
                             item.state === 'trashed'
                               ? 'teamTaskCleanupTrashed'
-                              : item.state === 'retained'
-                                ? 'teamTaskCleanupRetained'
-                                : 'teamTaskCleanupWaiting'
+                              : 'teamTaskCleanupWaiting'
                           )}
                         </p>
                       ))}

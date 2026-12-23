@@ -1335,9 +1335,10 @@ it('keeps a bounded folder traversal explicitly incomplete even before any image
   )[0]!.value;
   expect(pool).toMatchObject({ complete: false, truncated: true, eligibleObserved: 0 });
   expect(pool.candidates).toHaveLength(0);
-  // The 5001-row fixture runs ingestion triggers (~13s); the bounded query itself
-  // measures ~24ms. Allow setup headroom without changing any product deadline.
-}, 30000);
+  // The 5001-row fixture runs ingestion triggers: 13-26 s on a hosted runner alone, up to
+  // 66 s beside another shard. The bounded query itself measures ~24ms. Allow setup headroom
+  // without changing any product deadline.
+}, 150_000);
 
 it('does not initialize fresh accounting for an existing operation whose root is missing', async () => {
   const f = await manualFixture();

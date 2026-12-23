@@ -28,6 +28,11 @@
   grid-auto-rows: auto;
   align-items: stretch;
 }
+/* A card on its way is a short card's height, not a picture's. */
+.team-task-grid:not(.launch-grid) > .ui-skeleton--tile {
+  height: var(--task-card-height);
+  aspect-ratio: auto;
+}
 
 /* "+2": the rest of the accounts, folded. */
 .team-task-card .team-task-agent-chip.is-more {
@@ -1619,10 +1624,6 @@ button.team-task-label-chip:hover:not(:disabled),
   min-width: 0;
 }
 
-.launch-list-toolbar > .launch-list-new {
-  margin-inline-start: auto;
-}
-
 /* The selection takes the controls' place (070, phase 9ж), as it does in the explorer: the bar
    and the row share one grid cell, the row stays laid out under the bar — unseen and inert — so
    the cell keeps the row's height whatever the bar holds. A rectangle that selects a card moves
@@ -1955,6 +1956,12 @@ button.team-task-label-chip:hover:not(:disabled),
 }
 .team-task-picker-tile {
   cursor: pointer;
+}
+/* Folders, pictures and plain files are three runs, each from its own row: a line beside a
+   picture would be stretched to the picture's height. */
+.team-task-picker-tile.is-folder + .team-task-picker-tile:not(.is-folder),
+.team-task-picker-tile:not(.is-plain) + .team-task-picker-tile.is-plain {
+  grid-column-start: 1;
 }
 .team-task-picker-tile .team-explorer-tile-icon svg {
   width: 32px;

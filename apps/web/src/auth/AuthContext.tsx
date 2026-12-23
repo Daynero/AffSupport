@@ -88,7 +88,8 @@ export type AuthContextValue = AuthSnapshot & {
   adoptHandoffTicket: (ticket: string) => Promise<void>;
   signOut: () => Promise<void>;
   updateProfile: (patch: EditableProfilePatch) => Promise<Profile>;
-  refreshProfile: () => Promise<void>;
+  /** `quiet` keeps what is on screen while it asks, for a retry nobody pressed. */
+  refreshProfile: (options?: { quiet?: boolean }) => Promise<void>;
 };
 
 const initialSnapshot: AuthSnapshot = {
@@ -411,7 +412,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const probe = beginReadProbe();
       probe.step('request');
       let seen: ProfileReadSeen | null = null;
+      // The computer slept, or the tab is out of sight and its requests stand still: the
+      // deadline passed, and nothing about the server is known from it.
+      let slept = false;
+      const startedAt = Date.now();
       const timeout = window.setTimeout(() => {
+        slept = Date.now() - startedAt > 15_000 || document.visibilityState === 'hidden';
         seen = seeProfileRead(began);
         request.abort();
       }, 10_000);
@@ -430,10 +436,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!owns()) observation.superseded();
         else {
           failed = true;
-          observation.failed(
-            request.signal.aborted ? 'PROFILE_REFRESH_TIMEOUT' : 'PROFILE_REFRESH_FAILED',
-            request.signal.aborted ? seen : null
-          );
+          if (slept) observation.superseded();
+          else
+            observation.failed(
+              request.signal.aborted ? 'PROFILE_REFRESH_TIMEOUT' : 'PROFILE_REFRESH_FAILED',
+              request.signal.aborted ? seen : null
+            );
         }
         // Keep the last known profile usable. A later activation retries the read.
       } finally {
@@ -816,16 +824,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return data;
   }, []);
 
-  const refreshProfile = useCallback(async () => {
-    if (LOCAL_DEV_AUTH) return;
-    const current = snapshotRef.current;
-    if (!current.session) {
-      setSnapshot({ ...initialSnapshot, status: 'unauthenticated' });
-      return;
-    }
-    setSnapshot(value => ({ ...value, status: 'initializing', error: null }));
-    await establishIdentity(current.session);
-  }, [establishIdentity]);
+  const refreshProfile = useCallback(
+    async (options?: { quiet?: boolean }) => {
+      if (LOCAL_DEV_AUTH) return;
+      const current = snapshotRef.current;
+      if (!current.session) {
+        setSnapshot({ ...initialSnapshot, status: 'unauthenticated' });
+        return;
+      }
+      if (!options?.quiet)
+        setSnapshot(value => ({ ...value, status: 'initializing', error: null }));
+      await establishIdentity(current.session);
+    },
+    [establishIdentity]
+  );
 
   const loading = ['initializing', 'authenticating', 'signing-out'].includes(snapshot.status);
 

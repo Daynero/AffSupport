@@ -442,7 +442,6 @@ a {
 .output-control-row,
 .job-title-line,
 .job-actions,
-.panel-title-with-help,
 .batch-progress-heading {
   display: flex;
   align-items: center;
@@ -1870,14 +1869,6 @@ input.is-invalid {
   align-items: center;
 }
 
-.panel-title-with-help {
-  flex-wrap: wrap;
-}
-
-.panel-title-with-help h4 {
-  margin-right: auto;
-}
-
 .estimate-tag {
   min-height: 21px;
   padding: 0 7px;
@@ -2973,130 +2964,9 @@ input.is-invalid {
   background: var(--color-surface-3);
 }
 
-.public-topbar,
-.public-home-content,
-.public-footer {
-  position: relative;
-  z-index: var(--layer-raised);
-}
-
-.public-topbar a,
 .legal-topbar a {
   color: inherit;
   text-decoration: none;
-}
-
-.public-topbar .topbar-cluster {
-  margin-left: auto;
-}
-
-.login-topbar.public-topbar {
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 100%;
-  padding-inline: var(--shell-gutter);
-}
-
-.public-home-content {
-  position: relative;
-  display: grid;
-  grid-row: 2;
-  align-items: center;
-  width: min(80%, var(--shell-width));
-  margin: 0 auto;
-  padding: 32px 0;
-}
-
-.public-hero {
-  position: relative;
-  z-index: var(--layer-raised);
-  display: grid;
-  justify-items: center;
-  width: 100%;
-  max-width: none;
-  margin: 0 auto;
-  text-align: center;
-}
-
-/* The hero is one screen on a 1440x800 laptop and on a short browser window
-   alike: every size below follows the smaller of the window's width and height,
-   so a short window shrinks the hero instead of cropping the wordmark. */
-.public-hero-logo {
-  display: inline-flex;
-  align-items: center;
-  margin-bottom: var(--space-4);
-}
-
-.public-hero-brand {
-  display: grid;
-  justify-items: center;
-}
-
-.public-hero-logo .soty-wordmark-img {
-  height: clamp(48px, 10vh, 96px);
-}
-
-.public-eyebrow {
-  color: var(--color-accent);
-  font-size: var(--text-label);
-  font-weight: 750;
-  letter-spacing: 0.12em;
-}
-
-.public-hero h1 {
-  max-width: 100%;
-  margin-top: var(--space-5);
-  font-size: clamp(30px, min(4vw, 6.5vh), 56px);
-  line-height: 1.05;
-  letter-spacing: -0.045em;
-}
-
-.public-hero-copy {
-  max-width: 60ch;
-  margin-top: var(--space-4);
-  color: var(--color-text-muted);
-  font-size: clamp(16px, min(1.5vw, 2.6vh), 20px);
-  line-height: 1.55;
-}
-
-.public-home-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--space-3);
-  margin-top: var(--space-6);
-}
-
-.public-home-actions .soty-button {
-  min-height: 56px;
-  padding: 0 32px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-title);
-  text-decoration: none;
-}
-
-.public-footer {
-  grid-row: 3;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  width: min(calc(100% - 40px), var(--shell-width-narrow));
-  margin: 0 auto;
-  padding: 28px 0 36px;
-  border-top: 1px solid var(--color-border);
-  color: var(--color-text-muted);
-  font-size: var(--text-2xl);
-}
-
-.public-footer nav {
-  display: flex;
-  gap: var(--space-4);
-}
-
-.public-footer a {
-  color: var(--color-text);
 }
 
 .login-topbar,
@@ -3506,11 +3376,6 @@ input.is-invalid {
   justify-self: start;
 }
 
-.support-error {
-  color: var(--color-error);
-  font-size: var(--text-xl);
-}
-
 /* The support evidence bundle (031 T015): shown whole, read-only, before it can be copied. */
 .diagnostics-bundle-actions {
   display: flex;
@@ -3612,23 +3477,6 @@ input.is-invalid {
   color: var(--color-text);
   background: color-mix(in srgb, var(--color-accent-soft) 72%, var(--color-surface));
   box-shadow: 0 2px 8px color-mix(in srgb, var(--color-accent) 10%, transparent);
-}
-
-/* A platform with no build yet keeps its neighbours' height, so the grid of
-   choices does not step (070: the inventory's disabled button is shorter). */
-.platform-download-unavailable {
-  min-height: 58px;
-  border-style: dashed;
-}
-.platform-download-unavailable .ui-button-label {
-  display: grid;
-  justify-items: center;
-  gap: 0;
-}
-.platform-download-reason {
-  color: var(--color-text-muted);
-  font-size: var(--text-caption);
-  font-weight: var(--weight-body);
 }
 
 .platform-download-button:hover {
@@ -3784,12 +3632,6 @@ input.is-invalid {
   border-color: var(--color-accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 12%, transparent);
   outline: 0;
-}
-
-.dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-3);
 }
 
 .admin-heading {
@@ -4159,10 +4001,6 @@ input.is-invalid {
 }
 
 @media (max-width: 768px) {
-  .public-home-content {
-    padding: 24px 0;
-  }
-
   .login-card {
     margin-bottom: 40px;
     padding: 34px 26px 28px;
@@ -4203,35 +4041,6 @@ input.is-invalid {
     padding: 0 var(--app-header-padding-inline);
   }
 
-  .public-home-content,
-  .public-footer {
-    width: min(100% - 24px, 1120px);
-  }
-
-  .public-hero h1 {
-    font-size: clamp(28px, 7vw, 34px);
-  }
-
-  /* A fixed-height wordmark is wider than a phone; it takes the column's width there. */
-  .public-hero-logo .soty-wordmark-img {
-    width: 100%;
-    height: auto;
-  }
-
-  .public-home-actions,
-  .public-footer {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .public-home-actions .soty-button {
-    justify-content: center;
-    width: 100%;
-    min-height: 52px;
-    padding-inline: 24px;
-    font-size: var(--text-section);
-  }
-
   .login-card {
     width: calc(100vw - 24px);
     margin-bottom: 20px;
@@ -4269,11 +4078,6 @@ input.is-invalid {
 
   .activity-chart {
     min-width: 430px;
-  }
-
-  .dialog-actions {
-    align-items: stretch;
-    flex-direction: column-reverse;
   }
 
   .legal-content {
@@ -6773,31 +6577,6 @@ input.is-invalid {
 }
 
 /* Preparing a space's material: a sentence, a button, and a way to stop it. */
-/* A phone column is narrower than "Підготувати відео простору"; the button
-   wraps its label rather than pushing the panel wider than the card. */
-.team-restitch-prepare,
-.team-restitch-prepare-actions {
-  min-width: 0;
-}
-.team-restitch-prepare-actions > .soty-button {
-  min-width: 0;
-  white-space: normal;
-  text-align: center;
-}
-.team-restitch-prepare {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin-top: var(--space-4);
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--color-border);
-}
-.team-restitch-prepare-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
 .team-space-lobby-header > div,
 .team-space-settings-header > :first-child {
   min-width: 0;
@@ -6846,36 +6625,6 @@ input.is-invalid {
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
-}
-/* One line, always, above phone width. The status chips come and go — local operations
-   start and finish, an index runs, the updater counts down every second — and with both rows
-   allowed to wrap, each arrival pushed the utilities onto a second line: the header doubled
-   in height and the whole explorer jumped down and back up. Now the chips give way instead —
-   they shrink and end in an ellipsis (the full text is one press away) — while "Find" and
-   the space menu never shrink, and figures keep one width so a ticking timer cannot nudge
-   the row. */
-
-/* Live Drive-sync indicator. Uses semantic tokens so it adapts to the dark
-   theme, and an indeterminate bar because a breadth-first scan has no honest
-   percentage. */
-
-@keyframes sync-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@keyframes sync-indeterminate {
-  0% {
-    left: -40%;
-    width: 40%;
-  }
-  50% {
-    width: 55%;
-  }
-  100% {
-    left: 100%;
-    width: 40%;
-  }
 }
 /* Wider than every other dialog, because it holds the re-stitch editor — a
    workbench of toggles, ranges and image wells that was being asked to fit in
@@ -6985,14 +6734,12 @@ input.is-invalid {
   box-shadow: none;
 }
 
-.settings-section-heading,
 .settings-section .ui-card-heading {
   display: flex;
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
 }
-.settings-section-heading > svg,
 .settings-section .ui-card-icon {
   display: inline-flex;
   flex: none;
@@ -7000,7 +6747,6 @@ input.is-invalid {
 }
 /* The largest thing in its panel, which is what a heading is for: the labels
    below it are captions and read like captions. */
-.settings-section-heading h2,
 .settings-section .ui-card-title {
   min-width: 0;
   margin: 0;
@@ -7009,7 +6755,6 @@ input.is-invalid {
 }
 /* Where the compressor keeps its summary — the one line that says what this
    panel is currently set to. */
-.settings-section-aside,
 .settings-section .ui-card-aside {
   display: flex;
   flex-wrap: wrap;
@@ -7021,7 +6766,6 @@ input.is-invalid {
   font-size: var(--text-lg);
   font-weight: 650;
 }
-.settings-section-note,
 .settings-section .ui-card-description {
   max-width: 74ch;
   color: var(--color-text-muted);
@@ -7892,18 +7636,12 @@ button,
   gap: var(--space-2);
   align-items: center;
 }
-.team-material-inline-form,
 .team-text-editor,
 .team-process-dialog,
 .team-operation-status,
 .team-provenance {
   display: grid;
   gap: var(--space-3);
-}
-/* The rename form: the field takes the dialog's full width, the actions sit below it.
-   Its field is the design-system Input, so no legacy input rule applies to it. */
-.team-material-inline-form {
-  grid-template-columns: minmax(0, 1fr);
 }
 .team-operation-overlay label {
   display: grid;
@@ -8536,7 +8274,6 @@ body {
 }
 
 .team-task-space-heading,
-.team-task-card-heading,
 .team-task-card-footer,
 .team-task-attachment-caption,
 .team-task-attachments-heading {
@@ -9709,7 +9446,6 @@ body {
 /* Circular legacy controls must satisfy the global touch floor on both axes.
    Otherwise their fixed width and inherited minimum height produce an oval. */
 .landing-batch-chevron,
-.team-explorer-filter-clear,
 .team-explorer-tile-play {
   flex: 0 0 auto;
   width: var(--control-height-lg);
@@ -13309,9 +13045,6 @@ input[type='number'] {
 .team-updater-header h2 {
   margin: 0;
 }
-.team-updater-countdown {
-  font-variant-numeric: tabular-nums;
-}
 .team-updater-search {
   flex: 1 1 24rem;
   min-width: 0;
@@ -13328,43 +13061,9 @@ input[type='number'] {
   color: var(--color-text-muted);
   text-align: center;
 }
-.team-updater-filter-field {
-  display: grid;
-  gap: var(--space-1);
-  min-width: 0;
-}
-.team-updater-filter-field > span {
-  font-size: var(--text-sm);
-  color: var(--color-text-muted);
-}
-.team-updater-profile {
-  grid-column: 1 / -1;
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-3);
-  border-top: 1px solid var(--color-border);
-}
-.team-updater-profile-choices,
-.team-updater-profile-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-}
-@media (max-width: 640px) {
-  .team-updater-profile {
-    grid-area: 3 / 1 / 4 / -1;
-  }
-}
 .team-updater-row-actions {
   display: inline-flex;
   gap: var(--space-1);
-}
-/* A row's schedule (024): how often, and "now", side by side at the row's right. */
-@keyframes team-updater-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 .team-updater-interval-picker {
   display: inline-flex;
@@ -13991,15 +13690,6 @@ a.history-subject {
 }
 .product-catalog-unsaved.is-failed {
   color: var(--color-error-text);
-}
-/* Re-stitch · Stitch · Remove: a picture and its word in each segment, wrapping on a phone. */
-.team-restitch-operation {
-  flex-wrap: wrap;
-}
-.team-restitch-operation button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
 }
 
 /* Whether a catalog can be made at all (024, US23): one line per column of the sheet. */
@@ -15293,6 +14983,12 @@ a.history-subject {
   width: min(520px, 100%);
 }
 
+/* Three cards of one tab: the panel itself keeps them apart. */
+#admin-panel-access {
+  display: grid;
+  gap: var(--space-4);
+}
+
 .release-testers-form {
   display: flex;
   flex-wrap: wrap;
@@ -15303,6 +14999,25 @@ a.history-subject {
 
 .release-testers-form .ui-field {
   flex: 1 1 260px;
+}
+
+/* In one row the fields share their lines — label, control, error — so an error
+   under one of them moves neither the other nor the button. */
+@media (min-width: 768px) {
+  .update-policy-form {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    row-gap: 6px;
+  }
+
+  .update-policy-form .ui-field {
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+  }
+
+  .update-policy-form > button {
+    grid-area: 2 / 3;
+  }
 }
 
 /* Soty storage limits: everyone's usage, changed in the row. The columns carry

@@ -12,6 +12,8 @@ import { creditsCountKey, useI18n } from '../i18n';
 import { useBrowserRoute } from '../lib/navigation';
 import { parseTeamRoute } from '../team/routes';
 import { kyivTime, useCredits } from './store';
+import { useCellsVisible } from './useCellsVisible';
+import { ASSISTANT_UI_ENABLED } from '../lib/assistant-flag';
 
 export interface CreditsButtonProps {
   /** `compact` is the assistant window's chip: the number only. */
@@ -24,10 +26,12 @@ export function CreditsButton({ compact = false, offerAssistant = true }: Credit
   const { t, language } = useI18n();
   const signedIn = Boolean(useOptionalAuth()?.user);
   const credits = useCredits(signedIn);
+  const visible = useCellsVisible();
   const route = useBrowserRoute();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  if (!signedIn) return null;
+  // The balance is still read without the chip: paid buttons disable themselves by it.
+  if (!signedIn || !visible) return null;
   const status = credits.status;
   const here = parseTeamRoute(route);
   const inSpace = here?.kind === 'space';
@@ -91,7 +95,8 @@ export function CreditsButton({ compact = false, offerAssistant = true }: Credit
           ) : (
             <p className="credits-panel-line">{t('creditsUnavailable')}</p>
           )}
-          {offerAssistant &&
+          {ASSISTANT_UI_ENABLED &&
+            offerAssistant &&
             (inSpace ? (
               <Button
                 size="sm"
