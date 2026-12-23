@@ -68,16 +68,19 @@
 /* Otherwise an open landing makes the space exactly the window high: the page does not scroll, the
    editor takes what the space's header and tabs leave, and only its own parts scroll — so its bar
    is never under the tabs. Only while its tab is on screen: the other sections are as they were.
-   Not on a phone held sideways, where what is left would be too low to work in. */
+   Not on a phone held sideways, where what is left would be too low to work in. The editor says
+   that a landing is open and the space that its tab is shown (`useRootMark`): the page itself is
+   never asked with `:has()`. */
 @media (height >= 480px) {
-  .app-shell:has([data-section-panel='landing-editor']:not([hidden]) .landing-editor) {
+  :root[data-landing-open][data-landing-tab] .app-shell {
     display: flex;
     height: 100dvh;
     min-height: 0;
     flex-direction: column;
   }
 
-  .app-shell:has([data-section-panel='landing-editor']:not([hidden]) .landing-editor)
+  :root[data-landing-open][data-landing-tab]
+    .app-shell
     :is(
       .page-viewport,
       .team-space-page,
@@ -93,8 +96,7 @@
     flex-direction: column;
   }
 
-  .app-shell:has([data-section-panel='landing-editor']:not([hidden]) .landing-editor)
-    .team-space-page {
+  :root[data-landing-open][data-landing-tab] .app-shell .team-space-page {
     padding-bottom: var(--space-4);
   }
 }
