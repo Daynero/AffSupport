@@ -60,6 +60,7 @@ export function TaskLabelsEditor({
   available,
   canEdit,
   client,
+  onEdit,
   onLabelsChange,
   onLabelCreated
 }: {
@@ -71,6 +72,8 @@ export function TaskLabelsEditor({
   available: readonly TeamTaskLabel[];
   canEdit: boolean;
   client: TaskLabelsEditorClient;
+  /** Said as the write starts: `onLabelsChange` comes only when the server has answered. */
+  onEdit?: () => void;
   onLabelsChange: (labels: TeamTaskLabelRef[]) => void;
   /** So the space's dictionary picks up a tag made from in here. */
   onLabelCreated?: (label: TeamTaskLabel) => void;
@@ -88,6 +91,7 @@ export function TaskLabelsEditor({
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
     try {
+      onEdit?.();
       await action();
     } catch (cause) {
       push({ tone: 'error', text: teamErrorMessageFor(cause, t) });

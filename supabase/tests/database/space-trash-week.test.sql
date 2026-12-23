@@ -1,5 +1,9 @@
 begin;
 select plan(16);
+-- 20270221100000: what was overdue on the day of the repair gets seven more days. Here the repair is
+-- long past, so the clock works as on any other day.
+create or replace function private.space_trash_repaired_at() returns timestamptz
+  language sql stable set search_path = '' as $$ select now() - interval '400 days' $$;
 
 -- 20270101300000: the trash of an R2 space keeps things for seven days (Drive: untouched), and a
 -- deletion may skip the trash (service_delete_space_materials_for_good).
