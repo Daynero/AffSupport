@@ -6905,16 +6905,18 @@ go back before the column `extra_storage_gb` is dropped. `private.space_tariff_r
 `private.r2_space_ordinary_limit`: put `private.r2_space_limit` back in it before dropping that one.
 To stop new payments: `update private.billing_settings set enabled = false`. Money for invoices that
 exist is still processed, and a plan bought ahead still begins; do not drop anything while an invoice is `open`, `processing` or `review`.
-To go back while no invoice exists: unschedule the three jobs, drop the triggers and the new functions, re-run
-`admin_record_tariff_payment` from 20270201600000 and `space_capacity_bytes` from 20270201700000, drop
-`tariff_payments_billing_idx` and the two columns, re-create `tariff_payments_once_idx` without its
-`where`, restore the two checks, drop the seat columns, drop the tables. After a real payment leave everything in place: the
-rows are the record of money.
+Also re-creates `private.team_seat_limit` (body in 20261207110000) and `private.ai_daily_grant` (20270201700000),
+and edits `admin_update_space_tariff` in place (its plan check, 20261207110000).
 
-`20270225050000` adds the error code `HELPER_NOT_ADMIN` to `public.team_error_codes`; the row is harmless and stays.
-
-`20270225300000` adds two read-only views for analytics; `drop view public.analytics_billing_invoices,
-public.analytics_billing_journal` removes them and `analytics billing` then answers «unknown».
+To go back while there is no invoice, payment or journal row: the web and the edge first, then
+`supabase/rollback/20270225_billing.sql` with `psql -v ON_ERROR_STOP=1`, as the role that applied the migrations.
+It takes back all four migrations of 099 (20270225050000 with its error code, 100000, 200000 and 300000 with its two
+views) in one transaction, with every body named above, and their rows in `supabase_migrations.schema_migrations`.
+It refuses, and changes nothing, while there is a record of money, while two plans of one email wait for a space, or
+while a function that stays names something of 099. `tests/billing-rollback.test.ts` applies, rolls back and compares.
+Before applying 099 anywhere, save the bodies that database has of the eleven functions above: the file restores the
+line's, and that database may be ahead of the line. After a real payment leave everything in place: the rows are the
+record of money.
 
 ## 20270217100000 — «Change content»: find → replace everywhere; an undo keeps «refresh texts» off under a later change (091 wave 5b)
 

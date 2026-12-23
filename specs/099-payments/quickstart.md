@@ -19,7 +19,8 @@
    на `/billing` веде туди; там же — пізній сигнал, половина суми, відмова, повтор і повернення.
    Без неї — кроки 5–6 руками.
 5. Рахунок: `POST /functions/v1/billing` від імені людини —
-   `{requestId, expectedCents, teamId, kind, plan, period, method}`; `method` — `card` або `crypto`.
+   `{requestId, expectedCents, dueCents, seen, teamId, kind, plan, period, method}`; `method` — `card`
+   або `crypto`; `seen` і суми — з відповіді `billing_quote`, інакше буде `PRICE_CHANGED`.
 6. Подія: `POST /functions/v1/billing-webhook/sandbox` (для крипти — `/sandbox_crypto`) з підписом
    `signWebhook` із `supabase/functions/_shared/billing-provider.ts`; формат тіла — `readSandboxBody` там само.
 7. Дивитись: `npm run -s analytics:beta -- billing --period 24h --json`, далі
@@ -32,6 +33,11 @@
 Перевірити руками: та сама подія двічі; дві різні події одночасно (на локальному стенді одне
 з'єднання, гонку він не показує); повернення; оплату другого простору; скасований рахунок, гроші
 за який усе ж прийшли.
+
+## Повернути базу назад
+
+`supabase/rollback/20270225_billing.sql` — лише поки нема рахунків, оплат і журналу (файл відмовиться сам).
+На беті після проходу спершу прибрати тестові дані. Порядок — `supabase/migrations/ROLLBACK.md`, розділ 099.
 
 ## Вимкнути
 

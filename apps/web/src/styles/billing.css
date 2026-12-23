@@ -240,6 +240,12 @@
 
 /* --- The order ---------------------------------------------------------------------------- */
 
+/* The space is chosen in its row: a field at the end of it, not one across the card. */
+.billing-row dd:has(> .billing-space) {
+  flex: 0 1 240px;
+  min-width: 0;
+}
+
 .billing-order-main,
 .billing-order-side {
   gap: var(--space-5);
