@@ -160,6 +160,8 @@ export function SidePanel({
       ref={attach}
       className={['ui-side-panel', className].filter(Boolean).join(' ')}
       aria-label={label}
+      // Text pressed and drawn over here is being selected, not the board's cards.
+      data-no-marquee=""
       style={{ '--side-panel-width': `${size.width}px` } as CSSProperties}
     >
       <BeforeChange of={shows} run={swap} />
