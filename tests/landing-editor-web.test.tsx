@@ -1184,7 +1184,10 @@ describe('a landing of several pages', () => {
     });
     try {
       const first = await start();
+      // The limit is by the second: the clock stands still, so a slow machine floods it too.
+      const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now());
       for (let count = 0; count < 30; count += 1) first.type('b1', `Підміна ${count}`);
+      clock.mockRestore();
       expect(JSON.stringify(first.renders())).not.toContain('Підміна 29');
       fireEvent.click(undoButton());
       expect(undoButton()).toHaveProperty('disabled', true);
