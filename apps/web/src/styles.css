@@ -2964,130 +2964,9 @@ input.is-invalid {
   background: var(--color-surface-3);
 }
 
-.public-topbar,
-.public-home-content,
-.public-footer {
-  position: relative;
-  z-index: var(--layer-raised);
-}
-
-.public-topbar a,
 .legal-topbar a {
   color: inherit;
   text-decoration: none;
-}
-
-.public-topbar .topbar-cluster {
-  margin-left: auto;
-}
-
-.login-topbar.public-topbar {
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 100%;
-  padding-inline: var(--shell-gutter);
-}
-
-.public-home-content {
-  position: relative;
-  display: grid;
-  grid-row: 2;
-  align-items: center;
-  width: min(80%, var(--shell-width));
-  margin: 0 auto;
-  padding: 32px 0;
-}
-
-.public-hero {
-  position: relative;
-  z-index: var(--layer-raised);
-  display: grid;
-  justify-items: center;
-  width: 100%;
-  max-width: none;
-  margin: 0 auto;
-  text-align: center;
-}
-
-/* The hero is one screen on a 1440x800 laptop and on a short browser window
-   alike: every size below follows the smaller of the window's width and height,
-   so a short window shrinks the hero instead of cropping the wordmark. */
-.public-hero-logo {
-  display: inline-flex;
-  align-items: center;
-  margin-bottom: var(--space-4);
-}
-
-.public-hero-brand {
-  display: grid;
-  justify-items: center;
-}
-
-.public-hero-logo .soty-wordmark-img {
-  height: clamp(48px, 10vh, 96px);
-}
-
-.public-eyebrow {
-  color: var(--color-accent);
-  font-size: var(--text-label);
-  font-weight: 750;
-  letter-spacing: 0.12em;
-}
-
-.public-hero h1 {
-  max-width: 100%;
-  margin-top: var(--space-5);
-  font-size: clamp(30px, min(4vw, 6.5vh), 56px);
-  line-height: 1.05;
-  letter-spacing: -0.045em;
-}
-
-.public-hero-copy {
-  max-width: 60ch;
-  margin-top: var(--space-4);
-  color: var(--color-text-muted);
-  font-size: clamp(16px, min(1.5vw, 2.6vh), 20px);
-  line-height: 1.55;
-}
-
-.public-home-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--space-3);
-  margin-top: var(--space-6);
-}
-
-.public-home-actions .soty-button {
-  min-height: 56px;
-  padding: 0 32px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-title);
-  text-decoration: none;
-}
-
-.public-footer {
-  grid-row: 3;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  width: min(calc(100% - 40px), var(--shell-width-narrow));
-  margin: 0 auto;
-  padding: 28px 0 36px;
-  border-top: 1px solid var(--color-border);
-  color: var(--color-text-muted);
-  font-size: var(--text-2xl);
-}
-
-.public-footer nav {
-  display: flex;
-  gap: var(--space-4);
-}
-
-.public-footer a {
-  color: var(--color-text);
 }
 
 .login-topbar,
@@ -4122,10 +4001,6 @@ input.is-invalid {
 }
 
 @media (max-width: 768px) {
-  .public-home-content {
-    padding: 24px 0;
-  }
-
   .login-card {
     margin-bottom: 40px;
     padding: 34px 26px 28px;
@@ -4164,35 +4039,6 @@ input.is-invalid {
   .legal-topbar {
     min-height: var(--app-header-height);
     padding: 0 var(--app-header-padding-inline);
-  }
-
-  .public-home-content,
-  .public-footer {
-    width: min(100% - 24px, 1120px);
-  }
-
-  .public-hero h1 {
-    font-size: clamp(28px, 7vw, 34px);
-  }
-
-  /* A fixed-height wordmark is wider than a phone; it takes the column's width there. */
-  .public-hero-logo .soty-wordmark-img {
-    width: 100%;
-    height: auto;
-  }
-
-  .public-home-actions,
-  .public-footer {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .public-home-actions .soty-button {
-    justify-content: center;
-    width: 100%;
-    min-height: 52px;
-    padding-inline: 24px;
-    font-size: var(--text-section);
   }
 
   .login-card {
@@ -6780,36 +6626,6 @@ input.is-invalid {
   justify-content: flex-end;
   gap: var(--space-2);
 }
-/* One line, always, above phone width. The status chips come and go — local operations
-   start and finish, an index runs, the updater counts down every second — and with both rows
-   allowed to wrap, each arrival pushed the utilities onto a second line: the header doubled
-   in height and the whole explorer jumped down and back up. Now the chips give way instead —
-   they shrink and end in an ellipsis (the full text is one press away) — while "Find" and
-   the space menu never shrink, and figures keep one width so a ticking timer cannot nudge
-   the row. */
-
-/* Live Drive-sync indicator. Uses semantic tokens so it adapts to the dark
-   theme, and an indeterminate bar because a breadth-first scan has no honest
-   percentage. */
-
-@keyframes sync-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@keyframes sync-indeterminate {
-  0% {
-    left: -40%;
-    width: 40%;
-  }
-  50% {
-    width: 55%;
-  }
-  100% {
-    left: 100%;
-    width: 40%;
-  }
-}
 /* Wider than every other dialog, because it holds the re-stitch editor — a
    workbench of toggles, ranges and image wells that was being asked to fit in
    half of a 1240px box. */
@@ -6918,14 +6734,12 @@ input.is-invalid {
   box-shadow: none;
 }
 
-.settings-section-heading,
 .settings-section .ui-card-heading {
   display: flex;
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
 }
-.settings-section-heading > svg,
 .settings-section .ui-card-icon {
   display: inline-flex;
   flex: none;
@@ -6933,7 +6747,6 @@ input.is-invalid {
 }
 /* The largest thing in its panel, which is what a heading is for: the labels
    below it are captions and read like captions. */
-.settings-section-heading h2,
 .settings-section .ui-card-title {
   min-width: 0;
   margin: 0;
@@ -6942,7 +6755,6 @@ input.is-invalid {
 }
 /* Where the compressor keeps its summary — the one line that says what this
    panel is currently set to. */
-.settings-section-aside,
 .settings-section .ui-card-aside {
   display: flex;
   flex-wrap: wrap;
@@ -6954,7 +6766,6 @@ input.is-invalid {
   font-size: var(--text-lg);
   font-weight: 650;
 }
-.settings-section-note,
 .settings-section .ui-card-description {
   max-width: 74ch;
   color: var(--color-text-muted);
@@ -13253,12 +13064,6 @@ input[type='number'] {
 .team-updater-row-actions {
   display: inline-flex;
   gap: var(--space-1);
-}
-/* A row's schedule (024): how often, and "now", side by side at the row's right. */
-@keyframes team-updater-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 .team-updater-interval-picker {
   display: inline-flex;

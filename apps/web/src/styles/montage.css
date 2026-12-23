@@ -860,13 +860,6 @@
   margin-top: var(--space-1-5);
 }
 
-.montage-row-text {
-  overflow: hidden;
-  padding-inline: var(--space-2);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* ---- Export: what goes out, what is being made, what was made ----------------------- */
 
 .montage-export {

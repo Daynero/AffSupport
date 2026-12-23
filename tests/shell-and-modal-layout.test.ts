@@ -82,9 +82,7 @@ describe('page shell width', () => {
   it.each([
     ['.workspace', '--shell-width'],
     ['.home', '--shell-width'],
-    ['.public-home-content', '--shell-width'],
     ['.page-container', '--shell-width-narrow'],
-    ['.public-footer', '--shell-width-narrow'],
     // `.team-workspace-page` went with the rules nothing renders any more (070 T066).
     ['.team-space-page', '--shell-width-team']
   ])('sizes %s from var(%s)', (selector, token) => {
@@ -98,7 +96,6 @@ describe('page shell width', () => {
       /--shell-gutter:\s*max\(var\(--app-header-padding-inline\), calc\(\(100% - var\(--shell-width\)\) \/ 2\)\)/
     );
     expect(block('.topbar')).toMatch(/padding:\s*0 var\(--shell-gutter\)/);
-    expect(block('.login-topbar.public-topbar')).toMatch(/padding-inline:\s*var\(--shell-gutter\)/);
   });
 });
 
