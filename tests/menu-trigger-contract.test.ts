@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
@@ -32,7 +32,7 @@ describe('controls that open a menu', () => {
       for (const match of text.matchAll(/aria-expanded=/gu)) {
         const around = text.slice(Math.max(0, match.index - 400), match.index + 400);
         if (around.includes('aria-haspopup')) continue;
-        const file = relative(SOURCE, path);
+        const file = relative(SOURCE, path).split(sep).join('/');
         bare[file] = (bare[file] ?? 0) + 1;
       }
     }

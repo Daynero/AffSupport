@@ -1,4 +1,14 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react';
+import { SIDE_PANEL } from '../../lib/side-panel-flag';
+import { PANE_ARRIVAL_MS } from './usePaneArrival';
 
 /**
  * The details pane's switch (090, FR-021). A click selects; the pane that describes the
@@ -27,6 +37,11 @@ export function rememberDetails(open: boolean): void {
 export interface ExplorerDetailsControl {
   open: boolean;
   toggle: () => void;
+  /**
+   * A plain press on a file: the panel opens beside it. `presses` is the browser's own count, so
+   * a double click, which opens the file itself, takes the panel's turn away.
+   */
+  reveal?: (presses: number) => void;
 }
 
 /**
@@ -54,8 +69,24 @@ export const NO_DETAILS: ExplorerDetailsControl = { open: false, toggle: () => {
 
 /** The switch's state: remembered, and closed until somebody asks. */
 export function useDetailsState(): ExplorerDetailsControl {
-  const [open, setOpen] = useState(readRememberedDetails);
-  const toggle = useCallback(() => setOpen(current => !current), []);
-  useEffect(() => rememberDetails(open), [open]);
-  return useMemo(() => ({ open, toggle }), [open, toggle]);
+  // The side panel opens on a press, so a space never starts with one describing nothing.
+  const [open, setOpen] = useState(() => !SIDE_PANEL && readRememberedDetails());
+  const arrival = useRef<number | undefined>(undefined);
+  const toggle = useCallback(() => {
+    window.clearTimeout(arrival.current);
+    setOpen(current => !current);
+  }, []);
+  const reveal = useCallback((presses: number) => {
+    window.clearTimeout(arrival.current);
+    if (presses > 1) return;
+    arrival.current = window.setTimeout(() => setOpen(true), PANE_ARRIVAL_MS);
+  }, []);
+  useEffect(() => () => window.clearTimeout(arrival.current), []);
+  useEffect(() => {
+    if (!SIDE_PANEL) rememberDetails(open);
+  }, [open]);
+  return useMemo(
+    () => (SIDE_PANEL ? { open, toggle, reveal } : { open, toggle }),
+    [open, reveal, toggle]
+  );
 }

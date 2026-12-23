@@ -363,6 +363,20 @@ const FEATURE_UI_STABILITY_SHARED_ALLOWANCE = 3_000;
 // measured number and 303 B for a build's own spread. The line's own 274 B over the 053 base at
 // 473dbccc6 are not covered here. To be cut at the next re-baseline.
 const FEATURE_LINK_DROPS_SHARED_ALLOWANCE = 5_000;
+// 097, the landing editor, which only a build with VITE_LANDING_EDITOR=on carries. A build without
+// it has no chunk of the editor (about 33 KB, lazy), but every page still downloads its tool entry
+// and its words in the dictionaries. Measured in CI, two builds side by side, gzip: line
+// dbd553de6 against e3be83a4c, shared/existing 1 748 644 -> 1 751 437 = +2 793 B. Turning the
+// editor on in production will need the page's own allowance.
+const FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE = 3_000;
+// The side panel beside a list (files first), 2026-12-23: a build switch, on in the beta only.
+// MEASURED in CI, two builds side by side, gzip, without the switch: 373db0935 against 8aedc82d5,
+// shared/existing 1 751 135 -> 1 752 033 = +898 B: what the explorer's one pane and the splitter's
+// double click cost where the panel itself is not carried. Cut before asking, from +2 451: the
+// sheet, the width and the room hooks and three strings leave a build without the panel. The
+// orchestrator allowed up to 2 500 on 2026-12-23; this takes the measured number and 302 B for a
+// build's own spread. Turning the panel on in production will need its own number.
+const FEATURE_SIDE_PANEL_SHARED_ALLOWANCE = 1_200;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -578,6 +592,8 @@ describeRequiring(
         FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
         FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
         FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+        FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
+        FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -720,6 +736,8 @@ describeRequiring(
             FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
             FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
             FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+            FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
+            FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -781,6 +799,8 @@ describeRequiring(
             FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
             FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
             FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+            FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
+            FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -808,6 +828,8 @@ describeRequiring(
         FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
         FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
         FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+        FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
+        FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +

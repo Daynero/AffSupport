@@ -120,6 +120,9 @@ export type { HexGlyphName, HexGlyphProps, HexGlyphTone } from './HexGlyph';
 export { Splitter } from './Splitter';
 export type { SplitterProps } from './Splitter';
 
+/* `SidePanel` and `useSidePanelWidth` are taken from their own files: named here, they would ride
+   with the inventory onto pages that have no list to stand beside. */
+
 export { Breadcrumb, Link, Pagination, Tabs, Toolbar } from './Navigation';
 /* A row of actions that gives up words before room, measured rather than guessed (070 T034). */
 export { useCompactToolbar, useToolbarStages } from './useCompactToolbar';

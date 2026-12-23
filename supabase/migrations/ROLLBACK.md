@@ -6875,6 +6875,18 @@ unknown kind to the older ones. To go back: re-run the bodies of `private.catalo
 `create or replace function`. Leave the check as it is: `find` changes already in the journal must stay
 readable, and they can no longer be undone.
 
+## 20270210100000 — the paid steps of the landing editor (097)
+
+Forward-only. Adds two rows, `landing_analyze` and `landing_translate`, to `private.ai_features`. To go back,
+delete them only while no `private.ai_credit_ledger` or `private.ai_jobs` row names them (the foreign key
+refuses otherwise); leaving them is harmless.
+
+## 20270210200000 — the landing editor in product analytics (097)
+
+Adds `landing-editor` to the tools `public.analytics_properties_are_safe_v2` accepts. To go back, replace the
+function with the body it had before, from the newest earlier migration that writes it; events of the editor are
+then refused, and nothing else changes. Leaving it is harmless.
+
 ## 20270214100000 — a given-up creation holds a video no more; swaps settle within ten seconds (088)
 
 Re-creates `private.catalog_reinsert_targets(uuid, uuid)` (same signature and grants; `creating` now needs a live

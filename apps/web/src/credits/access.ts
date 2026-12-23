@@ -7,7 +7,7 @@
  * access reply it reads and plain functions (error copy) can ask it.
  */
 import { useSyncExternalStore } from 'react';
-import type { SpaceAccess, SpaceAccessTeam } from '@video-compressor/shared';
+import { hasPurchasedSpace, type SpaceAccess } from '@video-compressor/shared';
 
 type State = { owner: string | null; paid: boolean | null };
 
@@ -24,23 +24,8 @@ function emit(next: State) {
   for (const listener of listeners) listener();
 }
 
-function teamPaid(team: SpaceAccessTeam, today: string | undefined): boolean {
-  const tariff = team.tariff;
-  if (typeof tariff.current === 'boolean') return tariff.current || tariff.state === 'internal';
-  if (['internal', 'active', 'expiring', 'grace'].includes(tariff.state)) return true;
-  // A database without `current`: under the legacy rule only the owner is told the dates.
-  return (
-    tariff.state === 'legacy' &&
-    Boolean(tariff.planCode && tariff.graceUntil && today) &&
-    tariff.graceUntil!.slice(0, 10) >= today!
-  );
-}
-
-export function paidFromAccess(access: SpaceAccess): boolean {
-  // Bought and not yet turned into a space; `canCreate` is also the administrator.
-  if (access.pendingTariff || access.canCreate) return true;
-  return access.teams.some(team => teamPaid(team, access.tariffToday));
-}
+/** The rule itself is shared with the functions that answer only a bought space. */
+export const paidFromAccess = hasPurchasedSpace;
 
 export function setPaidOwner(owner: string | null): void {
   if (owner === state.owner) return;
