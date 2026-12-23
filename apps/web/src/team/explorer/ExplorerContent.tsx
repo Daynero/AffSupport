@@ -19,11 +19,16 @@ export type ExplorerContentProps = {
   onKeyDown: KeyboardEventHandler<HTMLDivElement>;
   selectedId: string | null;
   view: 'grid' | 'list' | string;
-  shared: Omit<GridProps, 'companionRows'>;
-  grid: Pick<GridProps, 'companionRows'>;
+  shared: Omit<GridProps, 'companionRows' | 'partialId'>;
+  grid: Pick<GridProps, 'companionRows' | 'partialId'>;
   list: Pick<
     ListProps,
-    'companionCounts' | 'openedCompanions' | 'onToggleCompanions' | 'sort' | 'onSortChange'
+    | 'companionCounts'
+    | 'partialId'
+    | 'openedCompanions'
+    | 'onToggleCompanions'
+    | 'sort'
+    | 'onSortChange'
   >;
   /** Uploads on their way into this folder, drawn above its rows (090, FR-024). */
   pending?: readonly PendingView[];

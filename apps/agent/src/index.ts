@@ -330,9 +330,23 @@ const screenImagePath = async (id: string): Promise<string | null> => {
     return null;
   }
 };
+/**
+ * 086: the video tail of the compressor and of the local stitcher. The reader and the refusal
+ * list are the agent's one pair, the same the re-stitch uses, so a broken video is learned once
+ * and a read block is kept once.
+ */
+const endVideoTails = createEndVideoTailFactory({
+  videoStore,
+  ...defaultTailVideos(),
+  drawPool: createTailPoolDraw({
+    backendOrigin: config.backendOrigin,
+    session: tailPoolSession
+  })
+});
 let stitcherSaveChain = Promise.resolve();
 const stitchQueue = new StitchQueue({
   imagePathFor: screenImagePath,
+  tailVideos: endVideoTails,
   onChange: () => stitcherEvents.broadcast({ type: 'stitcher:state', state: stitchQueue.state() }),
   settings: restoredStitcher.settings,
   jobs: restoredStitcher.jobs,
@@ -574,16 +588,7 @@ const queue = new JobQueue(
   undefined,
   undefined,
   videoStore,
-  // 086: the compressor's video tail. The reader and the refusal list are the agent's one pair,
-  // the same the re-stitch uses, so a broken video is learned once and a read block is kept once.
-  createEndVideoTailFactory({
-    videoStore,
-    ...defaultTailVideos(),
-    drawPool: createTailPoolDraw({
-      backendOrigin: config.backendOrigin,
-      session: tailPoolSession
-    })
-  })
+  endVideoTails
 );
 queue.attachPowerGovernor(powerGovernor);
 // 19.12: on the administrator's computer, the admin page asks this agent to make the shared

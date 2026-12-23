@@ -92,6 +92,7 @@ export function ContentGrid({
   expectedCount,
   onDropMaterials,
   companionRows,
+  partialId,
   ranks
 }: {
   client: ContentGridClient;
@@ -128,6 +129,8 @@ export function ContentGrid({
   /** An unconfirmed catalog is not an empty folder. */
   /** Each video's own files — its text, its catalogs — listed on its tile (024, US25). */
   companionRows?: ReadonlyMap<string, readonly TeamMaterialRow[]>;
+  /** The video whose files are not all read yet: its count is shown as a lower bound. */
+  partialId?: string | null;
   /** Files dropped on a folder here move into it; absent for a reader who may not move them. */
   onDropMaterials?: (folderDriveId: string, materialIds: string[]) => void;
   /** 059 — the videos' honey leagues; nothing is drawn until the first answer. */
@@ -222,7 +225,10 @@ export function ContentGrid({
       )}
       {/* Tiles stand in for tiles (058): rows here made the grid change shape twice. */}
       <Reveal
-        busy={page.loading && page.rows.length === 0}
+        busy={
+          (page.loading && page.rows.length === 0) ||
+          (rows.length === 0 && page.hasMore && !page.error)
+        }
         placeholder={
           placeholderCount(expectedCount, 8) > 0 && (
             <LoadingState
@@ -256,6 +262,7 @@ export function ContentGrid({
                 actions={actions}
                 canTag={canTag}
                 companions={companionRows?.get(row.id) ?? NO_COMPANIONS}
+                moreCompanions={row.id === partialId}
                 rank={
                   ranks?.known && carriesRank(row)
                     ? (ranks.ranks.get(row.id) ?? emptyRank(row.id))
@@ -296,6 +303,7 @@ export function ContentGrid({
       </Reveal>
       <MorePages
         hasMore={page.hasMore}
+        loaded={page.rows.length}
         loading={page.loading}
         onLoadMore={() => void page.loadMore()}
       />
@@ -321,6 +329,7 @@ function Tile({
   drag,
   dropTarget,
   companions = NO_COMPANIONS,
+  moreCompanions = false,
   companionSelected = false,
   rank = null,
   rankNow = 0
@@ -345,6 +354,7 @@ function Tile({
   canTag?: boolean;
   /** Its own files, listed from a badge on the picture (024, US25). */
   companions?: readonly TeamMaterialRow[];
+  moreCompanions?: boolean;
   /** 059 — a video's league, or null where none is drawn. */
   rank?: CreativeRank | null;
   rankNow?: number;
@@ -509,7 +519,13 @@ function Tile({
         )}
       </Button>
       {companions.length > 0 && (
-        <TileCompanions owner={row} rows={companions} onSelect={onSelect} onPreview={onPreview} />
+        <TileCompanions
+          owner={row}
+          rows={companions}
+          more={moreCompanions}
+          onSelect={onSelect}
+          onPreview={onPreview}
+        />
       )}
       {rankLeague && rank && (
         // Bottom right of the picture, always (070, phase 9е): top left it shared a corner with
@@ -603,18 +619,21 @@ function companionLabel(row: TeamMaterialRow): TranslationKey {
 function TileCompanions({
   owner,
   rows,
+  more,
   onSelect,
   onPreview
 }: {
   owner: TeamMaterialRow;
   rows: readonly TeamMaterialRow[];
+  more: boolean;
   onSelect: (id: string) => void;
   onPreview?: (material: TeamMaterialSummary) => void;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const badge = useRef<HTMLButtonElement>(null);
-  const label = t('teamExplorerCompanions', { count: rows.length });
+  const count = more ? `${rows.length}+` : rows.length;
+  const label = t('teamExplorerCompanions', { count });
 
   return (
     <>
@@ -640,7 +659,7 @@ function TileCompanions({
             setOpen(value => !value);
           }}
         >
-          {rows.length}
+          {count}
         </Button>
       </span>
       <Popover

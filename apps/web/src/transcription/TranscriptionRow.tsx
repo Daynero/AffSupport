@@ -19,8 +19,9 @@ import {
   type TranscriptionJob,
   type TranscriptionQualityMode
 } from '@video-compressor/shared';
+import { FileFailure, FileRow, FileRun } from '../components/FileRow';
 import { StatusBadge } from '../components/StatusBadge';
-import { Button, Checkbox, Progress } from '../components/ui/index';
+import { Button, IconButton } from '../components/ui/index';
 import { formatDuration } from '../format';
 import type { Language, Translate } from '../i18n';
 import type { TranscriptExportContent, TranscriptExportFormat } from './export';
@@ -29,7 +30,6 @@ import { LanguageCombobox } from './LanguageCombobox';
 import { LanguageDoubt } from './LanguageDoubt';
 import { isRtlLanguage } from './language';
 import { describeError } from './errors';
-import { Alert } from '../components/ui/index';
 
 /**
  * What a row can ask the page to do. One object, stable for the page's lifetime, keyed by
@@ -117,302 +117,226 @@ export const TranscriptionRow = memo(function TranscriptionRow({
     );
   }
 
-  return (
-    <article
-      className={`job-row transcription-row ${selected ? 'is-selected' : ''} ${
-        running ? 'is-processing' : ''
-      }`.trim()}
-      data-state={job.status}
-      onClick={event => {
-        if (job.status === 'analyzing') return;
-        const target = event.target as HTMLElement;
-        if (target.closest('button, a, input, label, [role="button"], [role="listbox"]')) return;
-        actions.select(
-          job.id,
-          index,
-          !selected,
-          (event.nativeEvent as MouseEvent).shiftKey === true
-        );
-      }}
+  const failed = job.status === 'failed' || job.status === 'interrupted';
+  const icon = { size: 18, strokeWidth: 1.75, 'aria-hidden': true } as const;
+  const small = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const;
+
+  const removeAction = (
+    <IconButton
+      color="error"
+      label={t('transcriptionRemove')}
+      disabled={!connected}
+      onClick={() => actions.remove(job.id)}
     >
-      {/* First in the source so the keyboard reaches View, Copy and Export before the row's
-          details; the grid puts the column back on the right. */}
-      <div
-        className="transcription-row-actions"
-        aria-label={t('fileActions', { name: job.fileName })}
-      >
-        {done && (
-          <>
-            {/* What is done with a finished transcript, loudest first —
-                loudest within the row, that is: the page's one primary action
-                is the toolbar's (FR-022). */}
-            <div className="transcription-row-actions-main">
+      <Trash2 {...icon} />
+    </IconButton>
+  );
+  const accurateRetry = job.quality === 'fast' && (
+    <Button
+      color="neutral"
+      variant="ghost"
+      size="sm"
+      disabled={!connected}
+      leading={<RefreshCw {...small} />}
+      onClick={() => actions.startWith(job.id, 'accurate')}
+    >
+      {t('transcriptionRetryAccurate')}
+    </Button>
+  );
+
+  const phase =
+    job.phase === 'extract'
+      ? t('transcriptionPhaseExtract')
+      : job.phase === 'recover'
+        ? t('transcriptionPhaseRecover')
+        : job.phase === 'save'
+          ? t('transcriptionPhaseSave')
+          : null;
+  const runNote =
+    job.status === 'queued'
+      ? t('statusQueued')
+      : job.paused
+        ? t('jobPaused')
+        : (phase ?? t('transcriptionProcessing'));
+
+  return (
+    <FileRow
+      tone={failed ? 'fail' : active ? 'run' : done ? 'done' : 'idle'}
+      name={job.fileName}
+      badge={
+        running && job.paused ? (
+          <span className="status-badge status-processing is-paused">
+            <Pause size={11} strokeWidth={2.2} aria-hidden="true" />
+            {t('jobPaused')}
+          </span>
+        ) : (
+          <StatusBadge status={job.status} t={t} context="transcription" />
+        )
+      }
+      meta={
+        // The language list and the doubt panel are portalled, but their presses still bubble
+        // through React to the row, and would pick the file.
+        <div className="file-row-note" onClick={event => event.stopPropagation()}>
+          <RowLanguage
+            job={job}
+            language={language}
+            connected={connected}
+            actions={actions}
+            t={t}
+          />
+          {meta.map((entry, position) => (
+            <span key={position}>{entry}</span>
+          ))}
+        </div>
+      }
+      selected={selected}
+      onSelected={
+        job.status === 'analyzing'
+          ? null
+          : (checked, shiftKey) => actions.select(job.id, index, checked, shiftKey)
+      }
+      selectLabel={t('fileSelection', { name: job.fileName })}
+      actionsLabel={t('fileActions', { name: job.fileName })}
+      middle={
+        active ? (
+          <FileRun
+            label={job.fileName}
+            value={job.status === 'queued' ? 0 : (job.progress ?? undefined)}
+            flowing={running && connected && !job.paused}
+            note={<span>{runNote}</span>}
+          />
+        ) : done ? (
+          <div className="file-row-outcome">
+            {job.preview && (
+              /* The press hands the viewer this element, which takes the focus back when the
+                 viewer closes. */
               <Button
                 color="neutral"
-                variant="outline"
+                variant="ghost"
+                block
+                className="transcription-row-snippet"
+                title={t('transcriptionView')}
+                aria-label={t('transcriptionOpenTranscript', { file: job.fileName })}
                 onClick={event => actions.view(job.id, event.currentTarget)}
               >
-                <Eye size={16} strokeWidth={1.75} aria-hidden="true" />
-                {t('transcriptionView')}
-              </Button>
-              <Button
-                color="neutral"
-                variant="outline"
-                disabled={silent}
-                onClick={() => void copy()}
-              >
-                <Copy size={16} strokeWidth={1.75} aria-hidden="true" />
-                {copied ? t('transcriptionCopied') : t('transcriptionCopy')}
-              </Button>
-              <ExportMenu
-                hasTimings={job.timed !== false}
-                disabled={silent}
-                onExport={(format, content) => actions.export(job.id, format, content)}
-                t={t}
-              />
-            </div>
-            {/* What is done with the file itself. Named rather than left as three bare
-                icons: nobody should have to hover a bin to find out it is a bin, and the
-                one destructive action is the one that most needs saying out loud. The
-                labels are dropped by CSS alone on a narrow card, never by a prop. */}
-            <div className="transcription-row-quiet-actions">
-              <Button
-                color="neutral"
-                variant="ghost"
-                disabled={!connected}
-                title={t('transcriptionRepeat')}
-                // The label goes with the width; the accessible name never does.
-                aria-label={t('transcriptionRepeat')}
-                // The same run again: its own quality, not whatever the panel says now.
-                onClick={() =>
-                  job.quality ? actions.startWith(job.id, job.quality) : actions.start(job.id)
-                }
-              >
-                <RefreshCw size={16} strokeWidth={1.75} aria-hidden="true" />
-                <span className="action-label">{t('transcriptionRepeatShort')}</span>
-              </Button>
-              {job.sourceKind === 'local' && (
-                <Button
-                  color="neutral"
-                  variant="ghost"
-                  disabled={!connected}
-                  title={t('showInFolder')}
-                  aria-label={t('showInFolder')}
-                  onClick={() => actions.reveal(job.id)}
+                <span
+                  dir={isRtlLanguage(job.detectedLanguage ?? job.requestedLanguage) ? 'rtl' : 'ltr'}
                 >
-                  <FolderOpen size={16} strokeWidth={1.75} aria-hidden="true" />
-                  <span className="action-label">{t('transcriptionRevealShort')}</span>
-                </Button>
-              )}
-              <Button
-                color="neutral"
-                variant="ghost"
-                className="is-destructive"
-                disabled={!connected}
-                title={t('transcriptionRemove')}
-                aria-label={t('transcriptionRemove')}
-                onClick={() => actions.remove(job.id)}
-              >
-                <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />
-                <span className="action-label">{t('transcriptionRemove')}</span>
+                  {job.preview}
+                </span>
               </Button>
-            </div>
-          </>
-        )}
-        {job.status === 'ready' && (
-          <div className="transcription-row-actions-main">
+            )}
+            {(silent || suspiciouslyShort) && (
+              <div className="transcription-row-hint" role="note">
+                <span>{t(silent ? 'transcriptionNoSpeech' : 'transcriptionShortHint')}</span>
+                {accurateRetry}
+              </div>
+            )}
+          </div>
+        ) : settledNotDone && job.error ? (
+          <div role="alert">
+            <FileFailure>{describeError(job.error, t)}</FileFailure>
+          </div>
+        ) : null
+      }
+      actions={
+        done ? (
+          <>
             <Button
               color="neutral"
               variant="outline"
-              disabled={!connected}
-              onClick={() => actions.start(job.id)}
+              size="sm"
+              disabled={silent}
+              leading={<Copy {...small} />}
+              onClick={() => void copy()}
             >
-              <Play size={16} strokeWidth={1.75} aria-hidden="true" />
-              {t('transcriptionStart')}
+              {copied ? t('transcriptionCopied') : t('transcriptionCopy')}
             </Button>
+            <IconButton
+              label={t('transcriptionView')}
+              onClick={event => actions.view(job.id, event.currentTarget)}
+            >
+              <Eye {...icon} />
+            </IconButton>
+            <ExportMenu
+              compact
+              hasTimings={job.timed !== false}
+              disabled={silent}
+              onExport={(format, content) => actions.export(job.id, format, content)}
+              t={t}
+            />
+            <IconButton
+              label={t('transcriptionRepeat')}
+              disabled={!connected}
+              // The same run again: its own quality, not whatever the panel says now.
+              onClick={() =>
+                job.quality ? actions.startWith(job.id, job.quality) : actions.start(job.id)
+              }
+            >
+              <RefreshCw {...icon} />
+            </IconButton>
+            {job.sourceKind === 'local' && (
+              <IconButton
+                label={t('showInFolder')}
+                disabled={!connected}
+                onClick={() => actions.reveal(job.id)}
+              >
+                <FolderOpen {...icon} />
+              </IconButton>
+            )}
+            {removeAction}
+          </>
+        ) : job.status === 'ready' ? (
+          <>
             <Button
               color="neutral"
-              variant="ghost"
-              className="is-destructive"
+              variant="outline"
+              size="sm"
               disabled={!connected}
-              title={t('transcriptionRemove')}
-              aria-label={t('transcriptionRemove')}
-              onClick={() => actions.remove(job.id)}
+              leading={<Play {...small} />}
+              onClick={() => actions.start(job.id)}
             >
-              <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span className="action-label">{t('transcriptionRemove')}</span>
+              {t('transcriptionStart')}
             </Button>
-          </div>
-        )}
-        {active && (
-          <div className="transcription-row-actions-main">
+            {removeAction}
+          </>
+        ) : active ? (
+          <>
             {running && (
-              <Button
-                color="neutral"
-                variant="outline"
+              <IconButton
+                label={t(job.paused ? 'jobResume' : 'jobPause')}
                 disabled={!connected}
                 onClick={() => actions.pause(job.id, !job.paused)}
               >
-                {job.paused ? (
-                  <Play size={16} strokeWidth={1.75} aria-hidden="true" />
-                ) : (
-                  <Pause size={16} strokeWidth={1.75} aria-hidden="true" />
-                )}
-                {t(job.paused ? 'jobResume' : 'jobPause')}
-              </Button>
+                {job.paused ? <Play {...icon} /> : <Pause {...icon} />}
+              </IconButton>
             )}
-            <Button
+            <IconButton
               color="error"
-              variant="soft"
+              label={t('batchStop')}
               disabled={!connected}
               onClick={() => actions.cancel(job.id)}
             >
-              <Ban size={16} strokeWidth={1.75} aria-hidden="true" />
-              {t('transcriptionCancel')}
-            </Button>
-          </div>
-        )}
-        {settledNotDone && (
-          <div className="transcription-row-actions-main">
+              <Ban {...icon} />
+            </IconButton>
+          </>
+        ) : settledNotDone ? (
+          <>
             <Button
               color="neutral"
               variant="outline"
+              size="sm"
               disabled={!connected}
+              leading={<RotateCcw {...small} />}
               onClick={() => actions.retry(job.id)}
             >
-              <RotateCcw size={16} strokeWidth={1.75} aria-hidden="true" />
               {t('transcriptionRetry')}
             </Button>
-            <Button
-              color="neutral"
-              variant="ghost"
-              className="is-destructive"
-              disabled={!connected}
-              title={t('transcriptionRemove')}
-              aria-label={t('transcriptionRemove')}
-              onClick={() => actions.remove(job.id)}
-            >
-              <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span className="action-label">{t('transcriptionRemove')}</span>
-            </Button>
-          </div>
-        )}
-      </div>
-
-      <div className="transcription-row-main">
-        <div className="job-row-header">
-          <Checkbox
-            checked={selected}
-            disabled={job.status === 'analyzing'}
-            aria-label={t('fileSelection', { name: job.fileName })}
-            label={<span className="sr-only">{t('fileSelection', { name: job.fileName })}</span>}
-            onChange={(next, { shiftKey }) => actions.select(job.id, index, next, shiftKey)}
-          />
-          <div className="transcription-row-title">
-            <h3 className="job-row-name" title={job.fileName}>
-              {job.fileName}
-            </h3>
-            <div className="transcription-row-meta">
-              <RowLanguage
-                job={job}
-                language={language}
-                connected={connected}
-                actions={actions}
-                t={t}
-              />
-              {meta.map((entry, position) => (
-                <span key={position}>{entry}</span>
-              ))}
-            </div>
-          </div>
-          {running && job.paused ? (
-            <span className="status-badge status-processing is-paused">
-              <Pause size={11} strokeWidth={2.2} aria-hidden="true" />
-              {t('jobPaused')}
-            </span>
-          ) : (
-            <StatusBadge status={job.status} t={t} context="transcription" />
-          )}
-        </div>
-
-        {done && job.preview && (
-          /* The inventory's button in the excerpt's own frame (070 T035); the press hands the
-             viewer this element, which takes the focus back when the viewer closes. */
-          <Button
-            color="neutral"
-            variant="ghost"
-            block
-            className="transcription-row-snippet"
-            title={t('transcriptionView')}
-            aria-label={t('transcriptionOpenTranscript', { file: job.fileName })}
-            onClick={event => actions.view(job.id, event.currentTarget)}
-          >
-            <span
-              dir={isRtlLanguage(job.detectedLanguage ?? job.requestedLanguage) ? 'rtl' : 'ltr'}
-            >
-              {job.preview}
-            </span>
-          </Button>
-        )}
-
-        {active && (
-          <div className="transcription-row-progress">
-            <Progress
-              value={job.status === 'queued' ? 0 : (job.progress ?? undefined)}
-              color={running && connected && !job.paused ? 'primary' : 'neutral'}
-              label={job.fileName}
-            />
-            <span className="transcription-row-progress-value">
-              {job.status === 'queued'
-                ? t('statusQueued')
-                : job.paused
-                  ? t('jobPaused')
-                  : job.progress !== null
-                    ? `${job.phase === 'extract' ? t('transcriptionPhaseExtract') : job.phase === 'recover' ? t('transcriptionPhaseRecover') : job.phase === 'save' ? t('transcriptionPhaseSave') : ''}${job.phase && job.phase !== 'transcribe' ? ' · ' : ''}${Math.round(job.progress)}%`
-                    : t('transcriptionProcessing')}
-            </span>
-          </div>
-        )}
-
-        {silent && (
-          <div className="transcription-row-hint" role="note">
-            <span>{t('transcriptionNoSpeech')}</span>
-            {job.quality === 'fast' && (
-              <Button
-                color="neutral"
-                variant="ghost"
-                disabled={!connected}
-                onClick={() => actions.startWith(job.id, 'accurate')}
-              >
-                <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
-                {t('transcriptionRetryAccurate')}
-              </Button>
-            )}
-          </div>
-        )}
-
-        {suspiciouslyShort && (
-          <div className="transcription-row-hint" role="note">
-            <span>{t('transcriptionShortHint')}</span>
-            <Button
-              color="neutral"
-              variant="ghost"
-              disabled={!connected}
-              onClick={() => actions.startWith(job.id, 'accurate')}
-            >
-              <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
-              {t('transcriptionRetryAccurate')}
-            </Button>
-          </div>
-        )}
-
-        {settledNotDone && job.error && (
-          <Alert className="transcription-row-error" color="error" variant="soft" live="alert">
-            {describeError(job.error, t)}
-          </Alert>
-        )}
-      </div>
-    </article>
+            {removeAction}
+          </>
+        ) : null
+      }
+    />
   );
 });
 

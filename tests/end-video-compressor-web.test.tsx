@@ -129,8 +129,8 @@ describe('the video mode', () => {
 
   it('names the block for what it ends on, under a neutral switch (086-02)', () => {
     mount(settings);
-    expect(screen.getByRole('region', { name: 'Final video' })).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Final image' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Final' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Final video' })).toBeNull();
     expect(screen.getByRole('radiogroup', { name: 'Final' })).toBeTruthy();
   });
 
@@ -168,7 +168,7 @@ describe('the video mode', () => {
 describe('dropping files on the final frame', () => {
   const file = (name: string, type: string) => new File(['x'], name, { type });
   const dropOnEnd = (files: File[]) => {
-    const panel = screen.getByRole('region', { name: 'Final image' });
+    const panel = screen.getByRole('region', { name: 'Final' });
     fireEvent.drop(panel, { dataTransfer: { files } });
   };
 
