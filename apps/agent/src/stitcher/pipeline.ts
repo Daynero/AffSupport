@@ -296,7 +296,8 @@ export const runStitchPipeline: StitchPipeline = async context => {
     imageId: string | null,
     name: 'intro' | 'outro'
   ) => {
-    if (!plannedScreen || !imageId) return { ok: true as const, path: null };
+    const wantsVideo = name === 'outro' && screens.endKind === 'video';
+    if (!plannedScreen || (!imageId && !wantsVideo)) return { ok: true as const, path: null };
     if (name === 'outro' && context.tailVideo) {
       const tail = await context.tailVideo({
         profile,
@@ -312,6 +313,9 @@ export const runStitchPipeline: StitchPipeline = async context => {
       if (tail.ok) return { ok: true as const, path: tail.path };
       if (tail.cancelled) return { ok: false as const, error: 'STITCH_CANCELLED' };
     }
+    // The plan promised a final part. Without a picture to hold instead, a file that simply
+    // stops at the body would be a different file from the one the person was shown.
+    if (!imageId) return { ok: false as const, error: 'STITCH_VIDEO_UNAVAILABLE' };
     const imagePath = await context.imagePathFor(imageId);
     if (!imagePath) return { ok: false as const, error: 'STITCH_IMAGE_UNAVAILABLE' };
     return buildScreenSegment({

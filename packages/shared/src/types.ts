@@ -1,7 +1,12 @@
 export { GLOBAL_CATALOG_IMAGE_ERROR_CODES } from './team/catalog-global-images.js';
 export * from './native-app-updates.js';
 export * from './login-item.js';
-export { STITCH_ERROR_CODES, type StitchErrorCode } from './stitch-errors.js';
+export {
+  STITCH_ERROR_CODES,
+  STITCH_FINAL_ERROR_CODES,
+  type StitchErrorCode,
+  type StitchFinalErrorCode
+} from './stitch-errors.js';
 export {
   SPACE_LIMIT_ERROR_CODES,
   SPACE_STORAGE_ERROR_CODES,
@@ -939,9 +944,16 @@ export const AGENT_CAPABILITIES = [
    * `options.tailVideos` on `/api/team/process` and in its background claims. The page sends
    * `tailVideo` with a variation request only where this is advertised.
    */
-  'restitch-tail-video-v1'
+  'restitch-tail-video-v1',
+  /**
+   * The local stitcher takes a final part of its own (`StitchFinalChoice`): a video instead of the
+   * picture, and a length of whole minutes, exact or drawn from a range. An older agent ignores the
+   * fields and holds a picture, so the page offers both only where this is advertised.
+   */
+  'stitcher-end-video-v1'
 ] as const;
 export type AgentCapability = (typeof AGENT_CAPABILITIES)[number];
+export const STITCHER_END_VIDEO_CAPABILITY = 'stitcher-end-video-v1' satisfies AgentCapability;
 
 /**
  * The closed set of things the agent's local diagnostics journal may speak about (031 FR-054).
