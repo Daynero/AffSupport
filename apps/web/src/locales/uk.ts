@@ -4036,7 +4036,7 @@ export const uk: Record<keyof typeof en, string> = {
   materialActionCopyLink: 'Копіювати посилання',
   materialActionCloseLink: 'Закрити посилання',
   materialActionCloseLinks: 'Закрити посилання',
-  materialActionCloseFolderLinks: 'Закрити посилання в папці',
+  materialActionCloseFolderLinks: 'Закрити всі посилання',
   materialActionShare: 'Поділитися',
   materialActionDownload: 'Скачати',
   materialActionDownloadWithMetadata: 'Скачати з метаданими',
@@ -4201,9 +4201,9 @@ export const uk: Record<keyof typeof en, string> = {
   materialReasonCatalogSettings: 'У просторі ще немає налаштувань каталогу',
   materialReasonRestitchUnconfigured: 'У просторі ще немає налаштувань перезашивки',
   materialReasonNoLinkForFormat:
-    'Для цього формату посилання немає. Завантажте файл і надішліть його',
+    'Для цього формату посилання немає. Скачайте файл і надішліть його',
   materialReasonNoLinkForSize:
-    'Для зображень понад 32 МБ посилання немає. Завантажте файл і надішліть його',
+    'Для зображень понад 32 МБ посилання немає. Скачайте файл і надішліть його',
   materialReasonNotReady: 'Ще готується',
   materialReasonTrashed: 'Цей файл у кошику',
   materialReasonMissing: 'Цього файлу вже немає',
