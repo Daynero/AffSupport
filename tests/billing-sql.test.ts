@@ -1789,9 +1789,10 @@ describe('the terms change', () => {
     it('a year that was cut to a month is not worth a year', async () => {
       const { user, team, id } = await given('solo', 12, 200);
       await edit(id, 'solo', 31);
-      const { creditCents } = await quote(user, team, 'lead');
-      expect(creditCents).toBeGreaterThan(1500);
-      expect(creditCents).toBeLessThan(1800);
+      const now = await quote(user, team, 'lead');
+      if (!now.ok) throw new Error(now.code);
+      expect(now.creditCents).toBeGreaterThan(1500);
+      expect(now.creditCents).toBeLessThan(1800);
     });
 
     it('the sum first, «+1 month» right after: the money is for the month that was added', async () => {
