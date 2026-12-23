@@ -922,6 +922,44 @@ describe('Creative Library task workflows', () => {
     await waitFor(() => expect(api.deleteTask).toHaveBeenCalledOnce());
     await waitFor(() => expect(screen.queryByLabelText(/Title/)).toBeNull());
   });
+
+  it('keeps a new task that was closed while its first file was on the way', async () => {
+    localStorage.setItem('wishly.active-team.v1', TEAM_ID);
+    const uploadFile = vi.fn(() => new Promise(() => undefined));
+    const api = Object.assign(client(), {
+      ensureTaskDropFolder: vi.fn(async () => ({
+        materialId: 'drop',
+        name: 'Task attachments'
+      })),
+      uploadFile
+    }) as unknown as TaskSpaceClient;
+    const team = {
+      id: TEAM_ID,
+      name: 'Creative team',
+      role: 'editor' as const,
+      permissions: DEFAULT_ROLE_PERMISSIONS.editor,
+      connectionState: 'connected' as const
+    };
+    render(
+      <TeamProvider initialTeams={[team]} realtime={false}>
+        <TaskSpace teamId={TEAM_ID} client={api} />
+      </TeamProvider>
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Create your first task' }));
+    const section = (await screen.findByRole('heading', { name: 'Files' })).closest('section')!;
+    fireEvent.drop(section, {
+      dataTransfer: {
+        types: ['Files'],
+        files: [new File(['x'], 'clip.mp4', { type: 'video/mp4' })],
+        items: []
+      }
+    });
+    await waitFor(() => expect(uploadFile).toHaveBeenCalledOnce());
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByLabelText(/Title/)).toBeNull());
+    expect(api.deleteTask).not.toHaveBeenCalled();
+  });
 });
 
 it('reuses the media browser in single Creative mode with Launch-specific words and no task attachment writes', async () => {

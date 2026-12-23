@@ -798,6 +798,9 @@ export function TaskSpace({
           client={client}
           labels={labels.labels}
           onClose={() => void closeEditor(openTask)}
+          onEdit={() => {
+            if (draft.current) draft.current = { ...draft.current, touched: true };
+          }}
           onChanged={() => {
             if (draft.current) draft.current = { ...draft.current, touched: true };
             void tasks.refetch();
