@@ -367,11 +367,7 @@ export function InvitationPanel({
                 variant="outline"
                 icon={false}
                 label={soloPlan ? undefined : t('tariffSeatsAsk')}
-                buy={
-                  tariff.isOwner
-                    ? { screen: soloPlan ? 'plans' : 'home', space: tariff.teamId }
-                    : null
-                }
+                buy={tariff.isOwner ? { screen: soloPlan ? 'plans' : 'home', space: teamId } : null}
                 buyLabel={soloPlan ? 'billingChangePlan' : 'billingAddMore'}
                 subject={t('tariffMessageSubject')}
                 message={

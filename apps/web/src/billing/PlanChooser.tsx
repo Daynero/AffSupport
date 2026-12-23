@@ -99,7 +99,6 @@ export function PlanChooser({
           }
         : null,
     // The draft is a new object on every render; its numbers are what matters.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [plan, draft?.buyers, draft?.helpers, draft?.storageGb, period]
   );
 
