@@ -182,10 +182,15 @@ describe('Soty design system', () => {
   });
 
   it('reserves tabular numbers for timers, progress and metrics', () => {
-    // `.batch-counts` went with the dead-rule pass (021, T150) — nothing had
-    // rendered it for some time; the batch heading is what counts on screen now.
-    for (const selector of ['.job-timer', '.job-progress-meta', '.batch-progress-heading > span']) {
-      const block = css.slice(css.indexOf(selector));
+    // The free tools' queue has its own sheet: the run line, the outcome and a file's sizes.
+    const bench = readFileSync('apps/web/src/styles/tool-bench.css', 'utf8');
+    for (const [sheet, selector] of [
+      [css, '.job-timer {'],
+      [bench, '.batch-outcome {'],
+      [bench, '.file-row-sizes {']
+    ] as const) {
+      expect(sheet).toContain(selector);
+      const block = sheet.slice(sheet.indexOf(selector));
       expect(block.slice(0, block.indexOf('}'))).toContain('font-variant-numeric: tabular-nums');
     }
   });

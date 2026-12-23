@@ -12,7 +12,7 @@
  * compressor's world (a resolved end-screen duration) is passed in already resolved.
  */
 
-import type { ImageFitMode, StitchErrorCode } from './types.js';
+import type { ImageFitMode, StitchErrorCode, StitchFinalErrorCode, VideoAsset } from './types.js';
 
 export type StitchOperation = 'stitch' | 'restitch' | 'unstitch';
 
@@ -102,6 +102,41 @@ export interface StitchScreens {
   endDurationSeconds: number;
   /** Held for one frame unless the user asked for longer; see D3 for why never one sample. */
   startDurationSeconds: number | null;
+  /** The final part is a video; `endImageId` is then what is held if no video can be used. */
+  endKind?: 'video';
+  /** The person's own video this run drew; null is one of Soty's shared pool. */
+  endVideo?: VideoAsset | null;
+}
+
+/**
+ * How the local stitcher ends a video, where that differs from the compressor's own settings.
+ *
+ * Every field absent (or null) is the behaviour before it existed: a picture, held for as long as
+ * the compressor's preset says. The compressor's own `endKind` is never followed: a person who
+ * compresses with a video end did not ask the stitcher for one.
+ */
+export interface StitchFinalChoice {
+  endKind?: 'image' | 'video';
+  /**
+   * Videos of `imageEmbedding.endVideos` to draw from, a fresh draw for every file. Null is every
+   * video switched on there; an empty list is Soty's shared pool.
+   */
+  endVideoIds?: string[] | null;
+  /**
+   * `[from, to]` in seconds: whole minutes, 1 to 60, in order; `[n, n]` is exactly that long.
+   * Null is the compressor's preset. Holds for a picture as well as for a video.
+   */
+  finalDurationRangeSeconds?: readonly [number, number] | null;
+}
+
+/** How a video end was made: from what, and what had to be passed over on the way. */
+export interface StitchTail {
+  /** `image`: no video could be used and the final picture was held instead. */
+  kind: 'video' | 'image';
+  /** Whose video it is; only with `kind: 'video'`. */
+  source?: 'own' | 'global';
+  /** Closed codes, in order (`VIDEO_UNAVAILABLE`, `TAIL_POOL_UNAVAILABLE`…); empty when none. */
+  failures: string[];
 }
 
 export interface StitchScreenSegmentPlan {
@@ -175,20 +210,27 @@ export interface StitchJob {
   outputPath: string | null;
   elapsedMs: number | null;
   error: string | null;
-  /** `error` normalised into `STITCH_ERROR_CODES` (033 FR-007); absent when it is not one. */
-  errorCode?: StitchErrorCode | null;
+  /**
+   * `error` normalised into `STITCH_ERROR_CODES` or `STITCH_FINAL_ERROR_CODES` (033 FR-007);
+   * absent when it is in neither.
+   */
+  errorCode?: StitchErrorCode | StitchFinalErrorCode | null;
+  /** What the run was started with, so a repeat ends the file the same way. */
+  final?: StitchFinalChoice;
+  /** Set once a run that asked for a video end has made its final part. */
+  tail?: StitchTail | null;
   verification: StitchVerification | null;
   createdAt: string;
 }
 
 /**
- * The stitcher's own settings are only about the file it writes.
+ * The stitcher's own settings are about the file it writes and the final part it chose.
  *
- * Everything about the screens — which photos, which fit mode, how long the final one is
- * held — is the compressor's `imageEmbedding` settings, read live. One library, one set of
- * controls, one place to change them; a second copy would drift within a week.
+ * Everything else about the screens — the library of photos and videos, which photos are on, the
+ * fit mode, the preset length — is the compressor's `imageEmbedding` settings, read live. One
+ * library, one place to change it; a second copy would drift within a week.
  */
-export interface StitchSettings {
+export interface StitchSettings extends StitchFinalChoice {
   destination: StitchDestination;
   outputSuffix: string;
 }
@@ -249,6 +291,34 @@ export function clampStitchEndDuration(value: unknown): number {
   return Math.min(
     STITCH_END_DURATION_MAX_SECONDS,
     Math.max(STITCH_END_DURATION_MIN_SECONDS, number)
+  );
+}
+
+/**
+ * A random final range as the server accepts it (`freeze_restitch_selection_defaults`): two whole
+ * minutes in seconds, 60–3600, in order. Anything else is no range at all.
+ */
+export function parseFinalDurationRange(value: unknown): readonly [number, number] | null {
+  if (!Array.isArray(value) || value.length !== 2) return null;
+  const [low, high] = value as unknown[];
+  const minute = (entry: unknown) =>
+    typeof entry === 'number' &&
+    Number.isInteger(entry) &&
+    entry >= 60 &&
+    entry <= 3600 &&
+    entry % 60 === 0;
+  if (!minute(low) || !minute(high) || (low as number) > (high as number)) return null;
+  return [low as number, high as number];
+}
+
+/** Any whole second of the range, both ends included, the way the server draws it. */
+export function drawFinalDurationSeconds(
+  range: readonly [number, number],
+  random: () => number = Math.random
+): number {
+  const [minimum, maximum] = range[0] <= range[1] ? range : [range[1], range[0]];
+  return (
+    minimum + Math.floor(Math.min(0.999999999, Math.max(0, random())) * (maximum - minimum + 1))
   );
 }
 
@@ -421,7 +491,7 @@ export function planStitch(
    * neither the time nor the size it used to.
    */
   const endScreen =
-    !removing && screens.endImageId
+    !removing && (screens.endImageId || screens.endKind === 'video')
       ? screenSegmentPlan(endSeconds, profile.frameRate, profile)
       : null;
   if (!removing && !startScreen && !endScreen) return { ok: false, error: 'no-screens' };
@@ -540,6 +610,47 @@ function parseDestination(value: unknown): StitchDestination | null {
   return null;
 }
 
+/** More videos than a library holds; it only keeps a request from being a list without end. */
+const MAX_END_VIDEO_IDS = 500;
+
+/**
+ * The final part a request or a settings change asks for; fields it does not name are not in the
+ * answer. Whether an id is in the library is the agent's to say — the library is not known here.
+ */
+export function parseStitchFinalChoice(
+  value: unknown
+):
+  | { ok: true; value: StitchFinalChoice }
+  | { ok: false; error: 'STITCH_SETTINGS_INVALID' | 'STITCH_DURATION_INVALID' } {
+  const invalid = { ok: false, error: 'STITCH_SETTINGS_INVALID' } as const;
+  if (!isRecord(value)) return invalid;
+  const choice: StitchFinalChoice = {};
+  if (value.endKind !== undefined) {
+    if (value.endKind !== 'image' && value.endKind !== 'video') return invalid;
+    choice.endKind = value.endKind;
+  }
+  if (value.endVideoIds !== undefined) {
+    const ids = value.endVideoIds;
+    if (ids === null) choice.endVideoIds = null;
+    else if (
+      Array.isArray(ids) &&
+      ids.length <= MAX_END_VIDEO_IDS &&
+      ids.every((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 64)
+    )
+      choice.endVideoIds = [...new Set(ids)];
+    else return invalid;
+  }
+  if (value.finalDurationRangeSeconds !== undefined) {
+    if (value.finalDurationRangeSeconds === null) choice.finalDurationRangeSeconds = null;
+    else {
+      const range = parseFinalDurationRange(value.finalDurationRangeSeconds);
+      if (!range) return { ok: false, error: 'STITCH_DURATION_INVALID' };
+      choice.finalDurationRangeSeconds = range;
+    }
+  }
+  return { ok: true, value: choice };
+}
+
 /**
  * Browser-writable settings, validated the way the compressor validates its own patch.
  *
@@ -562,5 +673,7 @@ export function parseStitchSettingsPatch(
       return { ok: false, error: 'STITCH_SETTINGS_INVALID' };
     patch.outputSuffix = value.outputSuffix;
   }
-  return { ok: true, value: patch };
+  const final = parseStitchFinalChoice(value);
+  if (!final.ok) return final;
+  return { ok: true, value: { ...patch, ...final.value } };
 }

@@ -63,30 +63,112 @@ export function parseTwoFactorSeed(input: string): ParsedSeed {
   return { ok: true, secret: normalised, label };
 }
 
+/** Why the one-off code field cannot turn what it was given into a code. */
+export type TwoFactorKeyError =
+  | 'EMPTY'
+  | 'NOT_A_KEY'
+  | 'A_CODE'
+  | 'TOO_SHORT'
+  | 'BROKEN_LINK'
+  | 'LINK_WITHOUT_KEY'
+  | 'MANY_ACCOUNTS'
+  | 'COUNTER_BASED'
+  | 'ALGORITHM'
+  | 'PARAMETERS';
+
+export interface TwoFactorKey {
+  secret: string;
+  digits: number;
+  periodSeconds: number;
+}
+
+export type ParsedTwoFactorKey =
+  { ok: true; key: TwoFactorKey } | { ok: false; error: TwoFactorKeyError };
+
 /**
- * The six digits for `secret` at `atMs`, leading zeros and all.
+ * Reads a key for a code that is shown now and stored nowhere.
+ *
+ * Unlike `parseTwoFactorSeed`, it honours the link's `digits` and `period` and
+ * refuses what it cannot compute: this answer is a code the person types at
+ * once, so a wrong one costs an attempt, while a refusal costs a sentence.
+ */
+export function parseTwoFactorKey(input: string): ParsedTwoFactorKey {
+  const raw = input.trim();
+  if (raw === '') return { ok: false, error: 'EMPTY' };
+  if (/^otpauth-migration:/iu.test(raw)) return { ok: false, error: 'MANY_ACCOUNTS' };
+
+  let candidate = raw;
+  let digits = TOTP_DIGITS;
+  let periodSeconds = TOTP_STEP_SECONDS;
+  if (/^otpauth:/iu.test(raw)) {
+    let link: URL;
+    try {
+      link = new URL(raw);
+    } catch {
+      return { ok: false, error: 'BROKEN_LINK' };
+    }
+    if (/^otpauth:\/\/hotp(?:[/?]|$)/iu.test(raw)) return { ok: false, error: 'COUNTER_BASED' };
+    const read = new Map(
+      [...link.searchParams].map(([name, value]) => [name.toLowerCase(), value])
+    );
+    candidate = read.get('secret') ?? '';
+    if (candidate.trim() === '') return { ok: false, error: 'LINK_WITHOUT_KEY' };
+    const algorithm = (read.get('algorithm') || 'SHA1').replace(/-/gu, '').toUpperCase();
+    if (algorithm !== 'SHA1') return { ok: false, error: 'ALGORITHM' };
+    digits = Number(read.get('digits') || TOTP_DIGITS);
+    periodSeconds = Number(read.get('period') || TOTP_STEP_SECONDS);
+    if (
+      ![6, 7, 8].includes(digits) ||
+      !Number.isInteger(periodSeconds) ||
+      periodSeconds < 10 ||
+      periodSeconds > 300
+    )
+      return { ok: false, error: 'PARAMETERS' };
+  } else if (/^[a-z][a-z0-9+.-]*:\/\//iu.test(raw)) {
+    return { ok: false, error: 'LINK_WITHOUT_KEY' };
+  }
+
+  // Services print keys in groups, split by spaces or by any of the dashes.
+  const secret = candidate.replace(/[\s=\-\u2010-\u2015]/gu, '').toUpperCase();
+  if (/^\d{6,8}$/u.test(secret)) return { ok: false, error: 'A_CODE' };
+  if (!/^[A-Z2-7]+$/u.test(secret)) return { ok: false, error: 'NOT_A_KEY' };
+  if (secret.length < MINIMUM_SEED_LENGTH) return { ok: false, error: 'TOO_SHORT' };
+  return { ok: true, key: { secret, digits, periodSeconds } };
+}
+
+/**
+ * The digits for `secret` at `atMs` — six per thirty seconds unless the key's
+ * own link says otherwise — leading zeros and all.
  *
  * `secret` must already have been through `parseTwoFactorSeed`. A malformed one
  * throws rather than returning plausible digits: a wrong code that looks right
  * costs a person a locked account, and there is no caller that should be
  * passing an unvalidated seed here.
  */
-export function generateTotp(secret: string, atMs: number = Date.now()): string {
+export function generateTotp(
+  secret: string,
+  atMs: number = Date.now(),
+  digits: number = TOTP_DIGITS,
+  periodSeconds: number = TOTP_STEP_SECONDS
+): string {
   const key = decodeBase32(normaliseSeed(secret));
   if (!key || key.length === 0) throw new Error('TOTP_SECRET_INVALID');
 
-  const counter = Math.floor(atMs / 1000 / TOTP_STEP_SECONDS);
+  const counter = Math.floor(atMs / 1000 / periodSeconds);
   const message = new Uint8Array(8);
   writeUint32BE(message, 0, Math.floor(counter / 0x1_0000_0000));
   writeUint32BE(message, 4, counter >>> 0);
 
   const digest = hmacSha1(key, message);
-  return truncate(digest);
+  return truncate(digest, digits);
 }
 
 /** When the step containing `atMs` runs out — always strictly after `atMs`. */
-export function totpStepEndsAt(atMs: number = Date.now()): number {
-  const step = TOTP_STEP_SECONDS * 1000;
+export function totpStepEndsAt(
+  atMs: number = Date.now(),
+  periodSeconds: number = TOTP_STEP_SECONDS
+): number {
+  const step = periodSeconds * 1000;
   return (Math.floor(atMs / step) + 1) * step;
 }
 
@@ -263,12 +345,12 @@ function hmacSha1(key: Uint8Array, message: Uint8Array): Uint8Array {
 }
 
 /** RFC 4226 dynamic truncation: the last nibble picks the four bytes to read. */
-function truncate(digest: Uint8Array): string {
+function truncate(digest: Uint8Array, digits: number): string {
   const offset = digest[digest.length - 1] & 0x0f;
   const binary =
     ((digest[offset] & 0x7f) << 24) |
     (digest[offset + 1] << 16) |
     (digest[offset + 2] << 8) |
     digest[offset + 3];
-  return String(binary % 10 ** TOTP_DIGITS).padStart(TOTP_DIGITS, '0');
+  return String(binary % 10 ** digits).padStart(digits, '0');
 }
