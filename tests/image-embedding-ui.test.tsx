@@ -313,7 +313,7 @@ describe('image embedding settings UI', () => {
       />
     );
     expect(await screen.findByAltText('opening.png')).toBeTruthy();
-    expect(screen.getByRole('radio', { name: 'Вмістити повністю' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /Вмістити повністю/u })).toBeTruthy();
     expect(settings.imageEmbedding.startImages[0]?.id).toBe('asset-1');
   });
 

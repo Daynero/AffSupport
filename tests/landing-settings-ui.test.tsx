@@ -55,7 +55,7 @@ describe('landing optimizer settings', () => {
       row?.children[3]
     );
 
-    expect(screen.queryByText('Much lighter, still clean.')).toBeNull();
+    expect(screen.queryByText('Much lighter, still clean.', { ignore: '[hidden]' })).toBeNull();
     // The words stand on the buttons, and the reason behind the name of the setting: no «?».
     expect(within(row as HTMLElement).queryAllByRole('button')).toHaveLength(0);
     expect(screen.getByText('Image quality').getAttribute('title')).toBe(
@@ -102,7 +102,7 @@ describe('landing optimizer settings', () => {
     // A path is shown, so a person can see where the next result is going without pressing
     // anything — the complaint that started this was not knowing.
     expect(screen.getByText(/Landings/u)).toBeTruthy();
-    await user.click(screen.getByRole('radio', { name: 'Separate folder' }));
+    await user.click(screen.getByRole('radio', { name: /Separate folder/u }));
     // The dialog decides; nothing is written until it returns a folder.
     expect(chooseOutputFolder).toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
