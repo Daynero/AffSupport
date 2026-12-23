@@ -1949,7 +1949,6 @@ export const uk: Record<keyof typeof en, string> = {
   addAnyway: 'Усе одно додати?',
   selectAll: 'Вибрати все',
   clearSelection: 'Зняти вибір',
-  clearSelectionCount: 'Зняти вибір ({count})',
   compressOne: 'Стиснути',
   errorUploadFailed: 'Не вдалося завантажити файл.',
   errorImportFailed: 'Не вдалося імпортувати файл.',
@@ -4510,7 +4509,6 @@ export const uk: Record<keyof typeof en, string> = {
   teamShareCopied: 'Посилання скопійовано',
   teamShareClipboardUnavailable:
     'Браузер заборонив копіювання. Виділіть і скопіюйте посилання з поля.',
-  teamShareFailed: 'Не вдалося створити посилання.',
   teamExplorerSearchOpen: 'Шукати файли',
   teamExplorerSearchClose: 'Закрити пошук',
   teamExplorerSearchPlaceholder: 'Пошук',

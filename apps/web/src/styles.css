@@ -698,7 +698,6 @@ a {
    ============================================================ */
 .settings-panel,
 .batch-toolbar,
-.batch-progress,
 .onboarding-panel,
 .blocking-message {
   border-radius: var(--radius-lg);
@@ -1523,12 +1522,6 @@ input.is-invalid {
   flex-wrap: wrap;
 }
 
-.batch-progress {
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-}
-
 /* ============================================================
    Video cards
    ============================================================ */
@@ -1825,11 +1818,6 @@ input.is-invalid {
 
 .content-appear {
   animation: fade-in var(--dur-section) var(--ease-enter);
-}
-
-.warning-text {
-  color: var(--color-warning) !important;
-  font-size: var(--text-xl);
 }
 
 /* ============================================================
@@ -10450,23 +10438,6 @@ input[type='number'] {
   }
 }
 
-/* Progress is a hairline strip under the row with its percentage at the end:
-   no card of its own — no border, no fill, no padding. */
-.batch-toolbar .batch-progress {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  width: 100%;
-  margin-top: 12px;
-  padding: 0;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-.batch-toolbar .batch-progress .ui-progress {
-  flex: 1;
-}
 .batch-toolbar .ui-progress {
   height: 3px;
   min-height: 0;

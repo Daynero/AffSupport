@@ -1961,7 +1961,6 @@ export const en = {
   addAnyway: 'Add anyway?',
   selectAll: 'Select all',
   clearSelection: 'Clear selection',
-  clearSelectionCount: 'Clear selection ({count})',
   compressOne: 'Compress',
   errorUploadFailed: 'The file could not be uploaded.',
   errorImportFailed: 'The file could not be imported.',
@@ -4535,7 +4534,6 @@ export const en = {
   teamShareCopied: 'Link copied',
   teamShareClipboardUnavailable:
     'Clipboard access was denied. Select and copy the link from the field.',
-  teamShareFailed: 'Could not create a share link.',
   teamExplorerSearchOpen: 'Search files',
   teamExplorerSearchClose: 'Close search',
   teamExplorerSearchPlaceholder: 'Search',
