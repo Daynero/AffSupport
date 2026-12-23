@@ -109,6 +109,12 @@ export interface AccountsClient {
   }): Promise<TeamAccountAgentSummary>;
 }
 
+/** What changes something: the reads go without a signal of their own. */
+type RetainedOperation = Exclude<
+  keyof AccountsClient,
+  'listAccounts' | 'getAccountTwoFactorCode' | 'getAccountTwoFactorSeed'
+>;
+
 type AgentWriteOperation =
   | 'updateAccountAgent'
   | 'addAgentRun'
@@ -208,13 +214,13 @@ export function useAccounts({
   const appliedSignals = useRef<
     {
       flowId: string;
-      operation: Exclude<keyof AccountsClient, 'listAccounts'>;
+      operation: RetainedOperation;
       day?: AccountSignal['day'];
     }[]
   >([]);
   const retained = useCallback(
     async <T>(
-      operation: Exclude<keyof AccountsClient, 'listAccounts'>,
+      operation: RetainedOperation,
       execute: () => Promise<T>,
       day?: AccountSignal['day']
     ): Promise<T> => {

@@ -7225,6 +7225,11 @@ Reads only, no data. A page that asks for it and does not find it says one gener
 
 ## 20270228120000 — keys stay on the server, a link takes "Download", erasing takes "Delete"
 
+Roll the web back first, the database second (and forward the other way round: the database, then
+the web). The new page reads `list_team_account_two_factor_accounts` together with the accounts:
+without it the Accounts page, the account picker in tasks and the account search in the palette
+fail for everybody.
+
 Reverse steps, inside one transaction. They hand every 2FA key of a space to all its members again.
 
 1. Run again the previous bodies (each as `create or replace`):
@@ -7233,7 +7238,7 @@ Reverse steps, inside one transaction. They hand every 2FA key of a space to all
    `public.delete_team_account_agent` from 20260905100000 with
    `perform private.account_workspace_lock(p_team, auth.uid());` first in the body (20261202142000),
    `public.delete_team_label` from 20260906220000.
-2. Drop what is new. A page that asks for these then shows no 2FA button and no removed tags:
+2. Drop what is new, once no page of the new web is served:
 
 ```sql
 drop function if exists public.list_team_account_two_factor_accounts(uuid);

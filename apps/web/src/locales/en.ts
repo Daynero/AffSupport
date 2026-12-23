@@ -2757,7 +2757,7 @@ export const en = {
   teamInvitationLinkClosed: 'This invitation no longer works. Ask for a new one.',
   teamInvitationSpaceExpired: 'The invitation to “{space}” has expired. Ask for a new one.',
   teamInvitationSpaceClosed: 'The invitation to “{space}” no longer works. Ask for a new one.',
-  teamInvitationNoSeat: 'The space has no free seats. Write to the person who invited you.',
+  teamInvitationNoSeat: 'Every seat in the space is taken. Write to the person who invited you.',
   teamInvitationLinkUnknown:
     'There is no such invitation for {email}. It may have been sent to another email.',
   teamInvitationAlreadyIn: 'You are already in “{space}”.',
@@ -4867,6 +4867,9 @@ export const en = {
   teamAgentTagsTitle: 'Ad account tags',
   teamAgentTagNamePlaceholder: '#2, #5, Visa…',
   teamAgentTagsEmpty: 'No tags yet.',
+  teamAgentTagDeleteBody: 'The ad accounts stay. The tag can be put back.',
+  teamAgentTagDeleteBodyUsed:
+    'The tag comes off {count}. The ad accounts themselves stay. It can be put back.',
   teamAccountsCopied: 'Copied — {count} ad accounts',
   teamAgentFree: 'Free',
   teamAgentBusy: 'Busy',

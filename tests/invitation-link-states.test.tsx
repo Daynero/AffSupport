@@ -205,7 +205,9 @@ describe('an opened invitation link', () => {
     );
     await user.click(await screen.findByRole('button', { name: 'Accept' }));
     expect(
-      await screen.findByText('The space has no free seats. Write to the person who invited you.')
+      await screen.findByText(
+        'Every seat in the space is taken. Write to the person who invited you.'
+      )
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Accept' })).toBeTruthy();
   });

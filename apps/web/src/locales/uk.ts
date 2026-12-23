@@ -4839,6 +4839,8 @@ export const uk: Record<keyof typeof en, string> = {
   teamAgentTagsTitle: 'Теги акаунтів (РК)',
   teamAgentTagNamePlaceholder: '#2, #5, Visa…',
   teamAgentTagsEmpty: 'Тегів ще немає.',
+  teamAgentTagDeleteBody: 'РК лишаться. Тег можна повернути.',
+  teamAgentTagDeleteBodyUsed: 'Його знімемо з {count}. Самі РК лишаться. Тег можна повернути.',
   teamAccountsCopied: 'Скопійовано — РК: {count}',
   teamAgentFree: 'Вільний',
   teamAgentBusy: 'Зайнятий',
