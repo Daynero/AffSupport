@@ -289,7 +289,18 @@ export function CatalogImageImport({
     void state.start(sources);
   };
   const empty = state.dictionary?.items.length === 0 && !state.loading && state.readError === null;
-  const invites = empty && enabled && !hasLegacySources;
+  /** Pictures kept on Drive can be brought in from the window: then «Add» stays the way in. */
+  const migrates =
+    enabled &&
+    !legacyHidden &&
+    state.capabilities?.mode === 'legacy' &&
+    legacySources !== undefined;
+  const migrateHint = t(r2Space ? 'catalogImagesMigrateSpaceHint' : 'catalogImagesMigrateHint');
+  const invites = empty && enabled && !hasLegacySources && !migrates && !state.inventory?.total;
+  /** Nothing is kept yet: nothing to manage either. */
+  const manages =
+    state.capabilities?.canManage === true &&
+    !(invites && state.storageError === null && !state.storage?.totalImages);
   const queue = (files: File[]) => {
     setSkipped(null);
     state.queueFiles(files);
@@ -397,6 +408,10 @@ export function CatalogImageImport({
           </Button>
         )}
       </>
+    ) : surface === 'status' && jobDone && enabled ? (
+      <Button variant="secondary" onClick={() => setSurface('upload')}>
+        {t('catalogImagesAdd')}
+      </Button>
     ) : undefined;
   const revocationLabel = t(
     revoking && 'publicationState' in revoking
@@ -411,7 +426,7 @@ export function CatalogImageImport({
         titleId="catalog-r2-images-title"
         title={t('catalogImagesTitle')}
         aside={
-          state.inventory && state.readError === null
+          state.inventory && state.readError === null && !(empty && !state.inventory.total)
             ? t('productCatalogImagesPool', { count: state.inventory.total })
             : undefined
         }
@@ -438,7 +453,7 @@ export function CatalogImageImport({
                       }
                       color={storageFull ? 'error' : 'secondary'}
                       label={t('catalogImagesStorageHeading')}
-                      valueText={storageUse}
+                      valueText={storageUse ?? undefined}
                     />
                   </>
                 ) : (
@@ -447,10 +462,13 @@ export function CatalogImageImport({
               </div>
             )}
             <div className="catalog-image-actions">
-              {state.capabilities?.canManage && (
-                <Button variant="secondary" onClick={openStorage}>
-                  <Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} />
-                  {t('catalogImagesManage')}
+              {manages && (
+                <Button
+                  variant="secondary"
+                  aria-label={t('catalogImagesManage')}
+                  onClick={openStorage}
+                >
+                  {t('catalogImagesManageShort')}
                 </Button>
               )}
               {/* An empty screen is itself the way in: one main action, not two. */}
@@ -463,7 +481,7 @@ export function CatalogImageImport({
                   {t('catalogImagesAdd')}
                 </Button>
               )}
-              <span ref={menuAnchor}>
+              <span ref={menuAnchor} className="catalog-image-menu">
                 <IconButton
                   label={t('catalogImagesActions')}
                   title=""
@@ -487,7 +505,7 @@ export function CatalogImageImport({
                       }
                     },
                     // A manager has the button beside this menu.
-                    ...(state.capabilities?.canManage
+                    ...(manages
                       ? []
                       : [
                           {
@@ -567,9 +585,6 @@ export function CatalogImageImport({
           {storageFull && (
             <div className="catalog-image-status" role="status">
               <span>{t('catalogImagesCapacityFull')}</span>
-              <Button variant="ghost" onClick={openStorage}>
-                {t('catalogImagesStorageHeading')}
-              </Button>
             </div>
           )}
           {state.library?.items.some(entry => entry.publicationState === 'purge_unknown') && (
@@ -755,7 +770,7 @@ export function CatalogImageImport({
           className="catalog-image-window"
           title={t(surfaceTitles[surface])}
           knowledgePlace={surface === 'upload' ? 'catalog-images' : undefined}
-          initialFocus={surface === 'upload' ? '.drop-zone button' : undefined}
+          initialFocus={surface === 'upload' ? '.catalog-image-send, .drop-zone button' : undefined}
           onClose={closeSurface}
           headerAction={
             <div className="catalog-image-window-actions">
@@ -844,24 +859,19 @@ export function CatalogImageImport({
                 {state.waitingUploads > 0 && (
                   <p role="status">{t('catalogImagesWaitingCapacity')}</p>
                 )}
-                {enabled &&
-                  !legacyHidden &&
-                  state.capabilities?.mode === 'legacy' &&
-                  legacySources && (
-                    <div className="catalog-image-migrate">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={state.busy}
-                        onClick={() => startUpload(legacySources)}
-                      >
-                        {t('catalogImagesMigrateExisting')}
-                      </Button>
-                      <HelpTip label={t('catalogImagesMigrateExisting')}>
-                        {t(r2Space ? 'catalogImagesMigrateSpaceHint' : 'catalogImagesMigrateHint')}
-                      </HelpTip>
-                    </div>
-                  )}
+                {migrates && (
+                  <div className="catalog-image-migrate">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={state.busy}
+                      onClick={() => startUpload(legacySources)}
+                    >
+                      {t('catalogImagesMigrateExisting')}
+                    </Button>
+                    <HelpTip label={migrateHint}>{migrateHint}</HelpTip>
+                  </div>
+                )}
               </>
             )}
             {surface === 'help' && (
@@ -914,8 +924,8 @@ export function CatalogImageImport({
                           })}
                         </p>
                         <p className="field-hint">
-                          {t('catalogImagesOwnerLimit')} · {state.storage.totalImages}/
-                          {state.storage.limitImages}
+                          {state.storage.totalImages}/{state.storage.limitImages} ·{' '}
+                          {t('catalogImagesOwnerLimit')}
                         </p>
                         {(state.storage.reservedBytes > 0 ||
                           state.storage.pendingDeletionBytes > 0 ||
@@ -957,7 +967,6 @@ export function CatalogImageImport({
                 )}
                 {state.capabilities?.canManage && (
                   <section aria-label={t('catalogImagesLibraryHeading')}>
-                    <p className="field-hint">{t('catalogImagesManagerHint')}</p>
                     {state.libraryError !== null && (
                       <p role="alert" className="team-inline-error">
                         {t('catalogImagesLibraryUnavailable')}
@@ -979,7 +988,7 @@ export function CatalogImageImport({
                         ) : !state.library.hasMore &&
                           state.library.items.length === state.library.total &&
                           state.libraryError === null ? (
-                          <p className="field-hint">
+                          <p className="sr-only" role="status">
                             {t('catalogImagesSearchComplete', {
                               count: state.library.items.length
                             })}

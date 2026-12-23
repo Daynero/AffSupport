@@ -15,7 +15,7 @@
 }
 .catalog-image-gallery {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(45%, 172px), 1fr));
   gap: var(--space-3);
   padding: 0;
   margin: 0;
@@ -321,6 +321,24 @@
   }
 }
 
+/* On a phone the menu stands beside the storage, and the two actions share the line below. */
+@media (width <= 640px) {
+  .catalog-image-toolbar .catalog-image-actions {
+    display: contents;
+  }
+  .catalog-image-toolbar .catalog-image-storage {
+    order: -2;
+    max-width: none;
+  }
+  .catalog-image-menu {
+    order: -1;
+    margin-left: auto;
+  }
+  .catalog-image-toolbar .catalog-image-actions > .ui-button {
+    flex: 1 0 auto;
+  }
+}
+
 /* --- The window --------------------------------------------------------------------------- */
 
 /* One size for all it shows: choosing, sending, the storage. The parts move, the window stays. */
@@ -347,7 +365,8 @@
 .catalog-image-window .catalog-image-dialog:focus {
   outline: none;
 }
-.catalog-image-window .add-files-section:has(> .drop-zone.is-spacious) {
+.catalog-image-window .add-files-section:has(> .drop-zone.is-spacious),
+.catalog-image-window .add-files-section > .drop-zone.is-spacious {
   flex: 1 0 auto;
 }
 .catalog-image-window .ui-modal-footer {
@@ -437,7 +456,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.catalog-image-picked .ui-button {
+.catalog-image-picked .ui-icon-button {
   position: absolute;
   top: var(--space-1);
   right: var(--space-1);

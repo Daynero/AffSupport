@@ -258,13 +258,12 @@ export const uk: Record<keyof typeof en, string> = {
   catalogTextScheduleLast: 'Останнє оновлення: {date}',
   catalogTextScheduleLastFailed: 'Останнє автооновлення не підтверджено. Перевірте стан.',
 
-  catalogImagesManagerHint:
-    'Виберіть зображення, щоб прибрати їх із добірки або видалити збережені копії.',
   catalogImagesLibraryIncomplete:
     'Список зображень неповний. Оновіть стан перед вибором усіх зображень.',
   catalogImagesStorageMeter: '{used} зайнято · {free} вільно · {limit} усього',
   catalogImagesOwnerLimit: 'Спільне сховище просторів власника.',
   catalogImagesManage: 'Керувати зображеннями',
+  catalogImagesManageShort: 'Керувати',
   catalogImagesSearch: 'Пошук',
   catalogImagesSearchStored: 'Пошук збережених зображень',
   catalogImagesSearchCoverage: 'Знайдено {found} серед {loaded} завантажених із {total} зображень',
@@ -397,7 +396,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesOpenPrompt: 'Відкрити промпт',
   catalogImagesRefresh: 'Оновити стан',
   catalogImagesRecentImports: 'Останні завантаження',
-  catalogImagesImportStatus: 'Стан завантаження картинок',
+  catalogImagesImportStatus: 'Завантаження картинок',
   catalogImagesJobCounts:
     'Готові: {ready}. Повторно використані: {reused}. Випадкові: {random}. Помилки: {failed}. Строк очікування минув: {expired}.',
   catalogImagesReselect:

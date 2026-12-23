@@ -264,13 +264,12 @@ export const en = {
   catalogTextScheduleLastFailed:
     'The last automatic update is not confirmed. Check the current state.',
 
-  catalogImagesManagerHint:
-    'Select images to remove them from the selection or delete stored copies.',
   catalogImagesLibraryIncomplete:
     'The image list is incomplete. Refresh before selecting all images.',
   catalogImagesStorageMeter: '{used} used · {free} free · {limit} total',
   catalogImagesOwnerLimit: 'Shared storage across the owner’s spaces.',
   catalogImagesManage: 'Manage images',
+  catalogImagesManageShort: 'Manage',
   catalogImagesSearch: 'Search',
   catalogImagesSearchStored: 'Search stored images',
   catalogImagesSearchCoverage: 'Found {found} among {loaded} loaded of {total} images',
