@@ -222,6 +222,8 @@
 .lv-btn {
   display: inline-flex;
   height: var(--lv-control-h);
+  /* The page's own floor for a button (44px) is taller than a frame of them. */
+  min-height: 0;
   min-width: var(--lv-control-h);
   flex: 0 0 auto;
   align-items: center;
