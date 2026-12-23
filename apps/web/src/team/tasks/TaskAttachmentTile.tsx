@@ -584,19 +584,22 @@ export function TaskAttachmentTile({
           <div>
             <strong title={attachment.name}>{attachment.name}</strong>
             {!isDraft && <MaterialTagChips teamId={teamId} materialId={attachment.materialId} />}
-            <small>
-              {attachment.kind === 'folder'
-                ? t('teamTaskAttachmentFolder')
-                : t(CATEGORY_LABEL[attachment.category ?? 'other'])}
-            </small>
+            {/* In the kind's own line, not one more: the tile grew by it and shrank a second
+                later, when the file was on the task. */}
+            {isDraft ? (
+              <small className="team-task-attachment-draft">
+                {t('teamTaskAttachmentAttaching')}
+              </small>
+            ) : (
+              <small>
+                {attachment.kind === 'folder'
+                  ? t('teamTaskAttachmentFolder')
+                  : t(CATEGORY_LABEL[attachment.category ?? 'other'])}
+              </small>
+            )}
             {folderPath && (
               <small className="team-task-attachment-path" title={folderPath}>
                 {folderPath}
-              </small>
-            )}
-            {isDraft && (
-              <small className="team-task-attachment-draft">
-                {t('teamTaskAttachmentAttaching')}
               </small>
             )}
             {/* Why this tile is not like the others, in words. It used to say

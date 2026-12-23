@@ -185,6 +185,7 @@ export function TranslateLauncher({
         label={t('textTranslationAnother')}
         size="sm"
         variant="ghost"
+        aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(value => !value)}
       >
@@ -197,6 +198,7 @@ export function TranslateLauncher({
         color="neutral"
         variant="outline"
         size="sm"
+        aria-haspopup="dialog"
         aria-expanded={open}
         leading={<Languages size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />}
         onClick={() => setOpen(value => !value)}

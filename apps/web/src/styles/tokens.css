@@ -589,6 +589,8 @@
   /* Launch cards reserve room for wrapping facts and asynchronous progress. */
   --launch-card-min-width: 280px;
   --launch-card-min-height: 256px;
+  /* A task card with its strip, one line of title, the scale and its foot: what a skeleton holds. */
+  --task-card-height: 156px;
 
   --control-height-xs: 24px;
   --control-height-sm: 30px;

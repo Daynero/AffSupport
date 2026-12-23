@@ -6887,6 +6887,14 @@ Adds `landing-editor` to the tools `public.analytics_properties_are_safe_v2` acc
 function with the body it had before, from the newest earlier migration that writes it; events of the editor are
 then refused, and nothing else changes. Leaving it is harmless.
 
+## 20270214100000 — a given-up creation holds a video no more; swaps settle within ten seconds (088)
+
+Re-creates `private.catalog_reinsert_targets(uuid, uuid)` (same signature and grants; `creating` now needs a live
+lease, a step within 24 hours or an unfinished video set) and reschedules `soty-catalog-video-swap-settle` and `soty-catalog-reinsert-settle`
+to every ten seconds, idle but for one run a minute while nothing is accepted. No data changes. To go back: re-run
+that function from 20270125100000 as `create or replace`, and `cron.schedule` both jobs with `* * * * *` and their
+old commands (20270120200000, 20270125100000).
+
 ## 20270218100000 — the tariff reply says whether a paid tariff is current
 
 Re-creates `private.team_tariff_json(uuid, uuid)` with one more key, `current`. A web without it

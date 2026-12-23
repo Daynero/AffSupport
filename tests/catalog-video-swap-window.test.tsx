@@ -371,7 +371,9 @@ describe('the window in «Swap video»', () => {
 
     open([inserts, target(OTHER)]);
     const replacing = await screen.findByRole('dialog', { name: 'Replace inserts' });
-    expect(replacing.querySelectorAll('.catalog-reinsert-queue-item')).toHaveLength(1);
+    // Only «TR 7» came in: its name is the heading, and one video is no queue beside it.
+    expect(replacing.querySelector('.catalog-reinsert-head h3')?.textContent).toBe('TR 7.mp4');
+    expect(replacing.querySelector('.catalog-reinsert-queue-item')).toBeNull();
     expect(within(replacing).getByRole('button', { name: 'Add a folder' })).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: 'Swap video' })).toBeNull();
   });

@@ -67,7 +67,7 @@ export function UpdatePolicyCard() {
       </div>
       {saved && (
         <form
-          className="release-testers-form"
+          className="release-testers-form update-policy-form"
           onSubmit={event => {
             event.preventDefault();
             if (ready) void save();
