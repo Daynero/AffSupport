@@ -8,7 +8,6 @@
  */
 
 import { mkdtemp, writeFile } from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import type { Writable } from 'node:stream';
 import {
@@ -26,10 +25,19 @@ import { removeWorkDirectory } from './work-dir.js';
 import {
   buildCaptionReaderArgs,
   buildInsertsFfmpegArgs,
+  buildJoinArgs,
+  buildPieceArgs,
+  graphFromFile,
+  insertPieces,
   laidFrameSpans,
+  pieceCaptionRefs,
+  pieceFiles,
+  PIECES_SCRIPT,
+  piecesScript,
   reinsertBand,
   reinsertFirstFrame,
   type InsertEncoder,
+  type InsertPiece,
   type InsertRenderOptions
 } from './render-args.js';
 import { pumpCaptionLayers, spawnCaptionReader } from './caption-pump.js';
@@ -147,22 +155,105 @@ function captionLayerWriter(
   options: InsertRenderOptions,
   command: string,
   cwd: string,
-  signal: AbortSignal
+  signal: AbortSignal,
+  piece?: InsertPiece
 ): ((stream: Writable) => Promise<void>) | null {
   const band = reinsertBand(options);
   const captions = options.reinsert?.captions;
   if (!band || !captions) return null;
   const layerer = createCaptionLayerer(band.width, captions);
   const spans = laidFrameSpans(options);
-  const first = reinsertFirstFrame(options);
+  const first = piece ? piece.first : reinsertFirstFrame(options);
+  const args = buildCaptionReaderArgs(options, piece);
   return stream =>
-    pumpCaptionLayers(spawnCaptionReader(command, buildCaptionReaderArgs(options), cwd), stream, {
+    pumpCaptionLayers(spawnCaptionReader(command, args, cwd), stream, {
       width: band.width,
       height: band.height,
       covered: n => spans.some(span => n + first >= span.first && n + first < span.last),
       layer: (strip, out) => void layerer.layer(strip, 3, out),
       signal
     });
+}
+
+/** One run of FFmpeg, of the one or the several that make a video. */
+interface EncodeStep {
+  args: string[];
+  /** What it lays, for the caption layer of a replaced video; null: it lays nothing. */
+  options: InsertRenderOptions | null;
+  piece?: InsertPiece;
+  /** Its part of the whole work: from this share of it, this much. */
+  from: number;
+  share: number;
+  /** The length its own clock runs to. */
+  totalMs: number;
+}
+
+/** The graph of the run going on, in its working folder. */
+const GRAPH_FILE = 'graph.txt';
+
+/** What laying the sound under the joined pieces is of the whole work: they are only copied. */
+const JOIN_SHARE = 0.03;
+
+/**
+ * The runs of FFmpeg a video takes: one, or a piece after another and the joining of them (see
+ * `insertPieces`). What the pieces read beside the clips is written into the working folder once.
+ */
+async function encodeSteps(
+  options: InsertRenderOptions,
+  totalMs: number,
+  cwd: string
+): Promise<(encoder: InsertEncoder) => EncodeStep[]> {
+  const pieces = insertPieces(options);
+  if (pieces.length === 1)
+    return encoder => [
+      { args: buildInsertsFfmpegArgs(options, encoder), options, from: 0, share: 1, totalMs }
+    ];
+  const parts = pieces.map(({ first, last, inserts }, index) => ({
+    piece: { first, last },
+    options: {
+      ...options,
+      inserts,
+      hook: index === 0 ? (options.hook ?? null) : null,
+      music: null,
+      captionsScript: options.captionsScript ? pieceFiles(index).captions : null
+    } satisfies InsertRenderOptions
+  }));
+  if (options.captionsScript)
+    for (const [index, { piece }] of parts.entries())
+      await writeFile(
+        path.join(cwd, pieceFiles(index).captions),
+        captionConcatScript(pieceCaptionRefs(options, piece)),
+        'utf8'
+      );
+  await writeFile(path.join(cwd, PIECES_SCRIPT), piecesScript(options, pieces), 'utf8');
+  const fps = options.frameRate > 0 ? options.frameRate : 30;
+  const all = Math.max(1, totalMs);
+  const at = (frame: number | null) =>
+    Math.min(1, (frame === null ? all : (frame * 1000) / fps) / all);
+  const join: EncodeStep = {
+    args: buildJoinArgs(
+      options,
+      parts.map(part => part.options)
+    ),
+    options: null,
+    from: 1 - JOIN_SHARE,
+    share: JOIN_SHARE,
+    totalMs
+  };
+  return encoder => [
+    ...parts.map(({ piece, options: own }, index) => {
+      const part = Math.max(0, at(piece.last) - at(piece.first));
+      return {
+        args: buildPieceArgs(own, piece, index, encoder),
+        options: own,
+        piece,
+        from: at(piece.first) * (1 - JOIN_SHARE),
+        share: part * (1 - JOIN_SHARE),
+        totalMs: Math.max(1, part * all)
+      };
+    }),
+    join
+  ];
 }
 
 export async function encodeInserts(
@@ -183,21 +274,18 @@ export async function encodeInserts(
     const quality = await fit(options, cwd, request.signal, request.command ?? ffmpegPath);
     if (quality !== null) fitted = { ...options, reinsert: { ...options.reinsert, quality } };
   }
-  const attempt = async (encoder: InsertEncoder, number: number) => {
-    request.signal?.throwIfAborted();
-    const started = Date.now();
-    const props = {
-      ...(request.operationId ? { operationId: request.operationId } : {}),
-      encoder,
-      attempt: number
-    };
-    diagnostics.record('team', 'inserts_encode', { ...props, stage: 'started' });
-    const command = request.command ?? ffmpegPath;
+  const stepsWith = await encodeSteps(fitted, request.totalMs, cwd);
+  const command = request.command ?? ffmpegPath;
+  const runStep = async (step: EncodeStep): Promise<ToolResult> => {
+    const { args, graph } = graphFromFile(step.args, GRAPH_FILE);
+    if (graph !== null) await writeFile(path.join(cwd, GRAPH_FILE), graph, 'utf8');
     const pumpStop = new AbortController();
-    const writer = captionLayerWriter(options, command, cwd, pumpStop.signal);
+    const writer = step.options
+      ? captionLayerWriter(step.options, command, cwd, pumpStop.signal, step.piece)
+      : null;
     let pumped: Promise<void> = Promise.resolve();
     let pumpFailure: string | null = null;
-    const ran = await run(command, buildInsertsFfmpegArgs(fitted, encoder), {
+    const ran = await run(command, args, {
       toolId: 'inserts',
       cwd,
       captureStdout: false,
@@ -214,22 +302,38 @@ export async function encodeInserts(
           }
         : {}),
       onLine: line => {
-        const fraction = progressFraction(line, request.totalMs);
+        const fraction = progressFraction(line, step.totalMs);
         // A failed hardware pass can already have reached the final timestamp.
-        const next = Math.min(fraction ?? 0, 0.99);
+        const next = Math.min(step.from + (fraction ?? 0) * step.share, 0.99);
         if (next <= progress) return;
         progress = next;
         request.onProgress?.(progress);
       }
     });
-    // Whatever ended the encoder, the reader ends with it, and is gone before the next attempt.
+    // Whatever ended the encoder, the reader ends with it, and is gone before the next run.
     pumpStop.abort();
     await pumped.catch(() => undefined);
     // The pump's own reason is told only when it is what stopped the encoder.
-    const result =
-      pumpFailure && ran.code !== 0 && !ran.cancelled
-        ? { ...ran, stderr: `${ran.stderr}\n[caption layer] ${pumpFailure}`.slice(-4_000) }
-        : ran;
+    return pumpFailure && ran.code !== 0 && !ran.cancelled
+      ? { ...ran, stderr: `${ran.stderr}\n[caption layer] ${pumpFailure}`.slice(-4_000) }
+      : ran;
+  };
+  const attempt = async (encoder: InsertEncoder, number: number) => {
+    request.signal?.throwIfAborted();
+    const started = Date.now();
+    const steps = stepsWith(encoder);
+    const props = {
+      ...(request.operationId ? { operationId: request.operationId } : {}),
+      encoder,
+      attempt: number,
+      ...(steps.length > 1 ? { pieces: steps.length - 1 } : {})
+    };
+    diagnostics.record('team', 'inserts_encode', { ...props, stage: 'started' });
+    let result = await runStep(steps[0]!);
+    for (const step of steps.slice(1)) {
+      if (!toolSucceeded(result) || request.signal?.aborted) break;
+      result = await runStep(step);
+    }
     const cancelled = result.cancelled || request.signal?.aborted;
     const reason = cancelled ? 'cancelled' : encodeFailure(result);
     const retry =
@@ -259,7 +363,9 @@ export async function renderInsertsVariation(
   request: RenderVariationRequest
 ): Promise<RenderVariationResult> {
   const started = Date.now();
-  const workDir = await mkdtemp(path.join(os.tmpdir(), 'soty-inserts-'));
+  // Beside the result: the pieces of a long video take as much room again, and the folder of the
+  // result is the one that was chosen for its room. Both are private folders of this run.
+  const workDir = await mkdtemp(path.join(path.dirname(request.outputPath), 'soty-inserts-'));
   try {
     const captionsScript = request.captions
       ? await writeCaptionStream(
@@ -281,7 +387,8 @@ export async function renderInsertsVariation(
       })),
       hook: hook ? { ...hook, path: path.resolve(hook.path) } : null,
       music: request.music ? { ...request.music, path: path.resolve(request.music.path) } : null,
-      captionsScript
+      captionsScript,
+      ...(request.captions ? { captionRefs: request.captions.segments } : {})
     };
     const result = await encodeInserts(options, request, workDir);
     return { ok: toolSucceeded(result), result, elapsedMs: Date.now() - started };
