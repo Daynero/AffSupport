@@ -7202,3 +7202,27 @@ drop index concurrently if exists private.space_catalog_variant_sets_preparing_i
 drop index concurrently if exists private.catalog_video_sets_cancel_requested_idx;
 drop index concurrently if exists private.process_upload_ownership_unpublished_idx;
 ```
+
+## 20270303100000 — a computer busy in one space is not silent in the person's others
+
+Stores nothing. Put the function back as 20261231934500 made it (its grants stay):
+
+```sql
+create or replace function private.catalog_executor_last_seen(
+  p_team uuid, p_actor uuid, p_installation uuid
+) returns timestamptz
+language sql stable security definer set search_path = '' as $$
+  select greatest(
+    (select max(greatest(coalesce(d.last_claim_at, '-infinity'), coalesce(d.last_probe_at, '-infinity'),
+                         coalesce(d.last_rotation_at, '-infinity'), d.created_at))
+       from private.team_recovery_delegations as d
+      where d.team_id = p_team and d.actor_id = p_actor and d.revoked_at is null
+        and (p_installation is null or d.installation_id = p_installation)),
+    (select max(v.heartbeat_at)
+       from private.catalog_video_sets as s
+       join private.catalog_video_variants as v on v.video_set_id = s.id and v.state = 'working'
+      where s.team_id = p_team and s.actor_id = p_actor
+        and s.state in ('accepted', 'preparing', 'unknown')
+        and (p_installation is null or s.executor_id = p_installation)))
+$$;
+```
