@@ -3,14 +3,7 @@ import type { SotyToolId } from '@video-compressor/shared';
 import type { AnalyticsTool } from '../analytics/events';
 import type { TranslationKey } from '../i18n';
 import { isInBuild, isProtected, type FeatureId } from './feature-flags';
-import {
-  AudioLines,
-  Combine,
-  Eye,
-  PenLine,
-  Shrink,
-  SlidersHorizontal
-} from 'lucide-react';
+import { AudioLines, Combine, Eye, PenLine, Shrink, SlidersHorizontal } from 'lucide-react';
 import { TOOL_TAB_PATHS } from './motion-registry';
 import { recoverableLazy } from './recoverable-lazy';
 
