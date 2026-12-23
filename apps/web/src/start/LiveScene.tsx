@@ -13,7 +13,7 @@ const HOLD = 3.5;
 /** How long a person's own choice stays after they leave the scene, in milliseconds. */
 const AWAY = 15_000;
 /** Below this stage width a scene draws its phone layout. */
-const PHONE_WIDTH = 560;
+const PHONE_WIDTH = 660;
 const SAID_FOR = 1_800;
 
 export type SceneProps = {
@@ -134,7 +134,7 @@ export function LiveScene({ scene, label }: { scene: Scene; label: string }) {
   return (
     <div
       ref={stage}
-      className={`sc${calm ? ' is-calm' : ''}`}
+      className={`sc${phone ? ' is-phone' : ''}`}
       role="group"
       aria-label={label}
       onPointerEnter={() => {
