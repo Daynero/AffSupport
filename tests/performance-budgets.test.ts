@@ -290,16 +290,6 @@ const FEATURE_090_LAZY_ALLOWANCE = 4_800;
 // for 093 above. The same rule the orchestrator approved for 093 on 2026-12-21.
 const FEATURE_094_LAZY_ALLOWANCE = 14_400;
 const FEATURE_094_FIRST_SCREEN_ALLOWANCE = 4_600;
-// 098 (the header's update button, its window and reminders), 2026-12-23. Measured on GitHub's
-// Linux runner, two builds of one job, gzip (line 0d3aa7778 -> d58c5558b, +12 481 B shared):
-//   lazy, ~10.7 kB — UpdateEngine 7 041 + css 702 (the button's looks, the window, the reminder),
-//     fetched only in a build or a browser with the `updateButton` flag on; AdminPage +381; the
-//     rest is shared chunks split anew around it
-//   not lazy, 1 766 B — the static closure of a space's route: UpdateCenter and the flag, and the
-//     window's words in both dictionaries
-// Margin 419 B. To be cut at the next re-baseline.
-const FEATURE_098_LAZY_ALLOWANCE = 11_100;
-const FEATURE_098_FIRST_SCREEN_ALLOWANCE = 1_800;
 // 093 (marketing polish: the open pages, tariffs, install, referral), 2026-12-21. Measured by its
 // author, two builds in a row in one tree, gzip (line 41d1d4533 -> b3f43a341, +21 732 B in all;
 // the table is fleur/marketing-polish/briefs/BUDGET-093.md):
@@ -550,8 +540,6 @@ describeRequiring(
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
-        FEATURE_098_LAZY_ALLOWANCE +
-        FEATURE_098_FIRST_SCREEN_ALLOWANCE +
         FEATURE_093_LAZY_ALLOWANCE +
         FEATURE_093_FIRST_SCREEN_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
@@ -691,8 +679,6 @@ describeRequiring(
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
-            FEATURE_098_LAZY_ALLOWANCE +
-            FEATURE_098_FIRST_SCREEN_ALLOWANCE +
             FEATURE_093_LAZY_ALLOWANCE +
             FEATURE_093_FIRST_SCREEN_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
@@ -751,8 +737,6 @@ describeRequiring(
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
-            FEATURE_098_LAZY_ALLOWANCE +
-            FEATURE_098_FIRST_SCREEN_ALLOWANCE +
             FEATURE_093_LAZY_ALLOWANCE +
             FEATURE_093_FIRST_SCREEN_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
@@ -777,8 +761,6 @@ describeRequiring(
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
-        FEATURE_098_LAZY_ALLOWANCE +
-        FEATURE_098_FIRST_SCREEN_ALLOWANCE +
         FEATURE_093_LAZY_ALLOWANCE +
         FEATURE_093_FIRST_SCREEN_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
