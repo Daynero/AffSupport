@@ -26,7 +26,8 @@ export function ArchivedAccountActions({
   row: ArchivedAccountItem;
   busy: boolean;
   onRestore: () => void;
-  onDelete: () => void;
+  /** Left out for whoever may not erase for good. */
+  onDelete?: () => void;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -54,12 +55,18 @@ export function ArchivedAccountActions({
             disabled: busy || !row.canRestore,
             onSelect: onRestore
           },
-          {
-            id: 'delete',
-            label: t(row.entityKind === 'agent' ? 'teamAgentDelete' : 'teamAccountDeleteConfirm'),
-            disabled: busy,
-            onSelect: onDelete
-          }
+          ...(onDelete
+            ? [
+                {
+                  id: 'delete',
+                  label: t(
+                    row.entityKind === 'agent' ? 'teamAgentDelete' : 'teamAccountDeleteConfirm'
+                  ),
+                  disabled: busy,
+                  onSelect: onDelete
+                }
+              ]
+            : [])
         ]}
       />
     </span>
@@ -68,12 +75,14 @@ export function ArchivedAccountActions({
 export function AccountArchiveDrawer({
   teamId,
   canEdit,
+  canDelete = false,
   onClose,
   onDelete,
   onRestore
 }: {
   teamId: string;
   canEdit: boolean;
+  canDelete?: boolean;
   onClose: () => void;
   onDelete: (kind: TeamAccountEntityKind, id: string) => Promise<void>;
   onRestore: () => Promise<void>;
@@ -303,10 +312,14 @@ export function AccountArchiveDrawer({
                   row={row}
                   busy={pending !== null}
                   onRestore={() => void restore(row.entityKind, row.id)}
-                  onDelete={() => {
-                    setError('');
-                    setConfirming(row);
-                  }}
+                  onDelete={
+                    canDelete
+                      ? () => {
+                          setError('');
+                          setConfirming(row);
+                        }
+                      : undefined
+                  }
                 />
               )}
             </div>
@@ -345,7 +358,7 @@ export function AccountArchiveDrawer({
           {error}
         </p>
       )}
-      {confirming && canEdit && (
+      {confirming && canDelete && (
         <ConfirmDialog
           nested
           initialFocus="cancel"

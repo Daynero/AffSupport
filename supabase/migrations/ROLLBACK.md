@@ -7222,3 +7222,28 @@ drop function if exists public.read_linked_invitation(uuid);
 ```
 
 Reads only, no data. A page that asks for it and does not find it says one general sentence.
+
+## 20270228120000 — keys stay on the server, a link takes "Download", erasing takes "Delete"
+
+Reverse steps, inside one transaction. They hand every 2FA key of a space to all its members again.
+
+1. Run again the previous bodies (each as `create or replace`):
+   `public.list_team_account_two_factor_seeds` from 20260929100000,
+   `public.space_share_link_get_or_create` from 20270105100000, `public.delete_team_account` and
+   `public.delete_team_account_agent` from 20260905100000 with
+   `perform private.account_workspace_lock(p_team, auth.uid());` first in the body (20261202142000),
+   `public.delete_team_label` from 20260906220000.
+2. Drop what is new. A page that asks for these then shows no 2FA button and no removed tags:
+
+```sql
+drop function if exists public.list_team_account_two_factor_accounts(uuid);
+drop function if exists public.get_team_account_two_factor_code(uuid, uuid);
+drop function if exists public.get_team_account_two_factor_seed(uuid, uuid);
+drop function if exists private.totp_code(text, timestamptz);
+drop function if exists public.list_removed_team_labels(uuid, text);
+drop function if exists public.restore_team_label(uuid, uuid);
+drop function if exists public.erase_removed_team_label(uuid, uuid);
+```
+
+Leave `private.removed_labels`: it is the only copy of the tags removed since. Stored keys and
+issued links are not touched either way.

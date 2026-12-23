@@ -1171,6 +1171,24 @@ button.team-task-label-chip:hover:not(:disabled),
   }
 }
 
+.team-task-labels-removed {
+  margin-top: var(--space-2);
+}
+
+.team-task-labels-removed-mark {
+  transition: transform var(--motion-base) var(--ease-out-curve);
+}
+
+.team-task-labels-removed [aria-expanded='true'] .team-task-labels-removed-mark {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .team-task-labels-removed-mark {
+    transition: none;
+  }
+}
+
 /* A list that is on screen but could not be refreshed: said once, quietly, in
    the muted voice — the tags themselves are still usable. */
 .team-task-labels-stale {

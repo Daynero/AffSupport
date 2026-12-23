@@ -11,8 +11,8 @@
  * and both row actions remain visible with comfortable targets.
  */
 
-import { useEffect, useId, useState, type FormEvent } from 'react';
-import { Bot, Pencil, Plus, Tag, Tags, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
+import { Bot, ChevronDown, Pencil, Plus, Tag, Tags, Trash2, Undo2 } from 'lucide-react';
 import {
   TEAM_TASK_LABEL_MAX,
   TEAM_TASK_LABEL_NAME_MAX,
@@ -22,16 +22,17 @@ import {
   type TeamTaskLabel,
   type TeamTaskLabelColor
 } from '@video-compressor/shared';
-import { Button, IconButton, Input, EmptyState } from '../../components/ui/index';
+import { Button, Collapse, IconButton, Input, EmptyState } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Modal } from '../../components/Modal';
 import { useToasts } from '../../components/toast';
 import { useI18n, type TranslationKey } from '../../i18n';
+import { teamApi } from '../../api/team';
 import { useTeam } from '../TeamContext';
 import { teamErrorMessageFor } from '../errors';
 import { agentCountKey, taskCountKey } from '../accounts/plural';
 import { TaskLabelChip, TaskLabelColorPicker } from './TaskLabelChip';
-import { useTaskLabels, type TaskLabelsClient } from './useTaskLabels';
+import { useTaskLabels, type RemovedTeamLabel, type TaskLabelsClient } from './useTaskLabels';
 import { refreshMaterialTagDictionary } from './materialTagStore';
 import { SettingsSection } from '../workspace/SettingsSection';
 import { SaveStateWord, useSaveState } from '../workspace/SaveStateWord';
@@ -105,6 +106,8 @@ export function TaskLabelsSection({
   const { push } = useToasts();
   const { can } = useTeam();
   const canEdit = can('edit');
+  const canErase = can('delete');
+  const source: TaskLabelsClient = client ?? teamApi;
   const labels = useTaskLabels({ teamId, revision, scope, client });
   const copy = SCOPES[scope];
   const countOf = (count: number) =>
@@ -124,6 +127,10 @@ export function TaskLabelsSection({
   const [editing, setEditing] = useState<Editing | null>(null);
   const [confirming, setConfirming] = useState<TeamTaskLabel | null>(null);
   const [busy, setBusy] = useState(false);
+  const [removed, setRemoved] = useState<RemovedTeamLabel[]>([]);
+  const [removedOpen, setRemovedOpen] = useState(false);
+  const [erasing, setErasing] = useState<RemovedTeamLabel | null>(null);
+  const removedId = useId();
   const titleId = useId();
   const confirmId = useId();
   const full = labels.labels.length >= TEAM_TASK_LABEL_MAX;
@@ -140,6 +147,58 @@ export function TaskLabelsSection({
     saveState.setState('failed');
     const key = nameErrorKey(cause);
     push({ tone: 'error', text: key ? t(key) : teamErrorMessageFor(cause, t) });
+  };
+
+  /* Only an extra: when it cannot be read there is simply nothing to restore from here. */
+  const readRemoved = useCallback(async () => {
+    if (!canEdit || !source.listRemovedTaskLabels) return;
+    try {
+      setRemoved(await source.listRemovedTaskLabels(teamId, scope));
+    } catch {
+      setRemoved([]);
+    }
+  }, [canEdit, scope, source, teamId]);
+  useEffect(() => {
+    void readRemoved();
+  }, [readRemoved, revision]);
+
+  const restore = async (label: Pick<TeamTaskLabel, 'id' | 'name'>) => {
+    setBusy(true);
+    try {
+      saveState.setState('saving');
+      await labels.restore(label.id);
+      written();
+      saveState.setState('saved');
+      setRemoved(current => current.filter(item => item.id !== label.id));
+      push({ tone: 'success', text: t('teamTaskTagRestored', { name: label.name }) });
+    } catch (cause) {
+      saveState.setState('failed');
+      const code = (cause as { code?: unknown } | null)?.code;
+      push({
+        tone: 'error',
+        text:
+          code === 'WRONG_STATE'
+            ? t('teamTaskTagsFull')
+            : t(nameErrorKey(cause) ?? 'teamErrorUnknown')
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const erase = async (label: RemovedTeamLabel) => {
+    setBusy(true);
+    try {
+      saveState.setState('saving');
+      await source.eraseTaskLabel?.({ teamId, labelId: label.id });
+      saveState.setState('saved');
+      setRemoved(current => current.filter(item => item.id !== label.id));
+      setErasing(null);
+    } catch (cause) {
+      fail(cause);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const create = async (event: FormEvent) => {
@@ -195,7 +254,14 @@ export function TaskLabelsSection({
       written();
       saveState.setState('saved');
       setConfirming(null);
-      push({ tone: 'info', text: t('teamTaskTagDeleted', { name: label.name }) });
+      push({
+        tone: 'info',
+        text: t('teamTaskTagDeleted', { name: label.name }),
+        action: source.restoreTaskLabel
+          ? { label: t('teamTaskTagRestore'), run: () => void restore(label) }
+          : undefined
+      });
+      void readRemoved();
     } catch (cause) {
       fail(cause);
     } finally {
@@ -369,6 +435,86 @@ export function TaskLabelsSection({
             )}
           </ul>
         </div>
+      )}
+
+      {canEdit && removed.length > 0 && (
+        <div className="team-task-labels-removed">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            aria-expanded={removedOpen}
+            aria-controls={removedId}
+            trailing={
+              <ChevronDown
+                className="team-task-labels-removed-mark"
+                size={ICON_SIZE}
+                strokeWidth={ICON_STROKE}
+                aria-hidden="true"
+              />
+            }
+            onClick={() => setRemovedOpen(value => !value)}
+          >
+            {t('teamTaskTagsRemoved', { count: removed.length })}
+          </Button>
+          <Collapse open={removedOpen}>
+            <ul id={removedId} className="team-task-labels-list">
+              {removed.map(label => (
+                <li key={label.id} className="team-task-labels-row">
+                  <span className="team-task-labels-tag" title={label.name}>
+                    <TaskLabelChip label={label} />
+                  </span>
+                  <span className="team-task-labels-count">{countOf(label.taskCount)}</span>
+                  <div className="team-task-labels-actions">
+                    <IconButton
+                      type="button"
+                      label={`${t('teamTaskTagRestore')}: ${label.name}`}
+                      className="team-task-labels-action"
+                      variant="soft"
+                      disabled={busy}
+                      onClick={() => void restore(label)}
+                    >
+                      <Undo2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                    </IconButton>
+                    {canErase && source.eraseTaskLabel && (
+                      <IconButton
+                        type="button"
+                        label={`${t('teamTaskTagErase')}: ${label.name}`}
+                        className="team-task-labels-action is-danger"
+                        color="error"
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => setErasing(label)}
+                      >
+                        <Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                      </IconButton>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Collapse>
+        </div>
+      )}
+
+      {erasing && (
+        <Modal labelledBy={confirmId} size="sm" onClose={() => setErasing(null)}>
+          <h3 id={confirmId}>{t('teamTaskTagEraseTitle', { name: erasing.name })}</h3>
+          <p>{t('teamTaskTagEraseBody')}</p>
+          <div className="team-dialog-actions">
+            <Button
+              type="button"
+              variant="danger"
+              loading={busy}
+              onClick={() => void erase(erasing)}
+            >
+              {t('teamTaskTagErase')}
+            </Button>
+            <Button type="button" variant="secondary" onClick={() => setErasing(null)}>
+              {t('teamCancel')}
+            </Button>
+          </div>
+        </Modal>
       )}
 
       {confirming && (

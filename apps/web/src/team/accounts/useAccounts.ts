@@ -59,6 +59,11 @@ export interface AccountsClient {
     accountId: string;
     seed: string | null;
   }): Promise<void>;
+  getAccountTwoFactorCode(input: {
+    teamId: string;
+    accountId: string;
+  }): Promise<{ code: string; expiresInMs: number }>;
+  getAccountTwoFactorSeed(input: { teamId: string; accountId: string }): Promise<string | null>;
   deleteAccount(input: { teamId: string; accountId: string }): Promise<true>;
   addAccountAgent(input: {
     teamId: string;
@@ -467,7 +472,7 @@ export function useAccounts({
       setAccounts(current =>
         replaceAccount(current, accountId, account => ({
           ...account,
-          twoFactorSeed: seed
+          hasTwoFactor: seed !== null
         }))
       );
     },

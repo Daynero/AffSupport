@@ -19,6 +19,7 @@ import { TaskCard } from '../apps/web/src/team/tasks/TaskCard';
 import { TaskEditor, type TaskEditorClient } from '../apps/web/src/team/tasks/TaskEditor';
 import { TaskSpace, type TaskSpaceClient } from '../apps/web/src/team/tasks/TaskSpace';
 import { TaskLabelsSection } from '../apps/web/src/team/labels/TaskLabelsSection';
+import type { TaskLabelsClient } from '../apps/web/src/team/labels/useTaskLabels';
 
 /**
  * Tags on tasks (018): the dictionary in space settings, the chips on a card,
@@ -94,6 +95,7 @@ function task(labels: TeamTaskLabelRef[] = [], overrides: Partial<TeamTaskSummar
 
 /** A client whose tag state lives in a closure, so writes round-trip. */
 function client(options: { labels?: TeamTaskLabel[]; onTask?: TeamTaskLabelRef[] } = {}) {
+  let removed: TeamTaskLabel[] = [];
   let available = options.labels ?? dictionary();
   let onTask = options.onTask ?? [];
   const current = () => task(onTask);
@@ -162,7 +164,18 @@ function client(options: { labels?: TeamTaskLabel[]; onTask?: TeamTaskLabelRef[]
       return available.find(label => label.id === labelId)!;
     }),
     deleteTaskLabel: vi.fn(async ({ labelId }) => {
+      removed = [...available.filter(label => label.id === labelId), ...removed];
       available = available.filter(label => label.id !== labelId);
+      return true as const;
+    }),
+    listRemovedTaskLabels: vi.fn(async () => removed),
+    restoreTaskLabel: vi.fn(async ({ labelId }) => {
+      available = [...available, ...removed.filter(label => label.id === labelId)];
+      removed = removed.filter(label => label.id !== labelId);
+      return true as const;
+    }),
+    eraseTaskLabel: vi.fn(async ({ labelId }) => {
+      removed = removed.filter(label => label.id !== labelId);
       return true as const;
     }),
     attachTaskLabel: vi.fn(async ({ labelId }) => {
@@ -179,7 +192,7 @@ function client(options: { labels?: TeamTaskLabel[]; onTask?: TeamTaskLabelRef[]
     TaskEditorClient & { dictionary: () => TeamTaskLabel[]; listTasks: ReturnType<typeof vi.fn> };
 }
 
-function wrap(ui: React.ReactElement, role: 'editor' | 'viewer' = 'editor') {
+function wrap(ui: React.ReactElement, role: 'admin' | 'editor' | 'viewer' = 'editor') {
   localStorage.setItem('wishly.active-team.v1', TEAM_ID);
   const team = {
     id: TEAM_ID,
@@ -275,6 +288,37 @@ describe('the dictionary in settings', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Delete the tag' }));
     await waitFor(() =>
       expect(api.deleteTaskLabel).toHaveBeenCalledWith({ teamId: TEAM_ID, labelId: HOT })
+    );
+  });
+
+  it('keeps a removed tag within reach, and erases it only for who may delete', async () => {
+    const user = userEvent.setup();
+    const api = client();
+    const remove = async () => {
+      await user.click(await screen.findByRole('button', { name: 'Delete the tag: Hot' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Delete the tag' }));
+    };
+    const editor = wrap(<TaskLabelsSection teamId={TEAM_ID} client={api} />);
+    await remove();
+    await user.click(await screen.findByRole('button', { name: 'Removed tags: 1' }));
+    expect(screen.queryByRole('button', { name: 'Delete for good: Hot' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Put back: Hot' }));
+    expect(await screen.findByRole('button', { name: 'Delete the tag: Hot' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Removed tags/ })).toBeNull();
+    editor.unmount();
+
+    wrap(<TaskLabelsSection teamId={TEAM_ID} client={api} />, 'admin');
+    await remove();
+    await user.click(await screen.findByRole('button', { name: 'Removed tags: 1' }));
+    await user.click(screen.getByRole('button', { name: 'Delete for good: Hot' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete for good' }));
+    await waitFor(() =>
+      expect((api as unknown as TaskLabelsClient).eraseTaskLabel).toHaveBeenCalledWith({
+        teamId: TEAM_ID,
+        labelId: HOT
+      })
     );
   });
 

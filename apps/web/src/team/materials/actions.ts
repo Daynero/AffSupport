@@ -360,6 +360,13 @@ const onR2 = (material: MaterialRef, context: ActionContext): boolean =>
   (context.storageBackend ?? (spaceOnR2(material.teamId) ? 'r2' : 'drive')) === 'r2';
 
 /**
+ * Whether the link hands over the contents to anyone holding it, and so asks for «Скачувати». The
+ * address of a folder on Soty's storage opens for members only; a catalog's is its public feed.
+ */
+const linkIsTheFile = (material: MaterialRef, context: ActionContext): boolean =>
+  !material.productCatalog?.link && (isFile(material) || !onR2(material, context));
+
+/**
  * The registry.
  *
  * Order within a group is the order on screen, everywhere. A surface renders
@@ -623,7 +630,10 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     // In an R2 space it copies Soty's own address of the file (owner, 2026-12-05: «мені потрібне
     // посилання»): it opens for the space's members, on the file in its preview.
     applies: material => !material.draft,
-    available: material => ready(material)
+    available: (material, context) =>
+      linkIsTheFile(material, context)
+        ? all(ready(material), may(context, 'download'))
+        : ready(material)
   },
   {
     id: 'share',
@@ -633,7 +643,7 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     icon: Share2,
     inlinePriority: null,
     applies: (material, context) => !material.draft && spaceHasFileLinks(material, context),
-    available: material => ready(material)
+    available: (material, context) => all(ready(material), may(context, 'download'))
   },
   {
     id: 'copyText',
