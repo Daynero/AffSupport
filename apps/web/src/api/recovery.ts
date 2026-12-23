@@ -27,6 +27,8 @@ export interface BackgroundRecoveryStatus {
   installationId: string;
   state: string;
   reason: string | null;
+  /** The native worker’s current refusal or server-imposed wait, when known. */
+  errorCode?: string;
   /** Missing on older native apps, which cannot safely coalesce automatic setup. */
   automaticSetup?: 'eligible' | 'pending' | 'ready' | 'blocked' | 'retiring';
 }
@@ -57,6 +59,9 @@ function status(value: unknown): BackgroundRecoveryStatus {
     installationId: value.installationId,
     state: value.state,
     reason: value.reason,
+    ...(typeof value.errorCode === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/u.test(value.errorCode)
+      ? { errorCode: value.errorCode }
+      : {}),
     ...(value.automaticSetup !== undefined
       ? { automaticSetup: value.automaticSetup as BackgroundRecoveryStatus['automaticSetup'] }
       : {})
@@ -324,8 +329,8 @@ export async function disableBackgroundRecovery(teamId: string) {
   return backgroundRecoveryStatus(teamId);
 }
 
-export async function retryBackgroundRecovery(teamId: string) {
-  await requestBody('/api/team/recovery/retry', { teamId });
+export async function retryBackgroundRecovery(teamId: string, flowId?: string) {
+  await requestBody('/api/team/recovery/retry', { teamId, ...(flowId ? { flowId } : {}) });
   notifyRecoveryChanged();
   return backgroundRecoveryStatus(teamId);
 }

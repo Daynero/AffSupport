@@ -60,22 +60,13 @@ interface RecoveryEnrollment {
   renewalDelegationId?: string;
   persistence?: Promise<void>;
 }
-/**
- * How soon the next claim follows a job that was just done.
- *
- * It used to be the idle pace (`claimMs`, 30 s), which is the right wait for an empty queue and
- * the wrong one for a full one: a Launch of five catalogs over one video is five jobs, and two
- * of its minutes went on nothing between them (the owner's own journal, 2026-12-06: 4–5 s of
- * FFmpeg per variation, 30.6 s from each `settled` to the next `accepted`). A queue that just
- * handed out work is asked again at once; the first empty answer returns to the idle pace.
- */
+/** The next job can be requested soon after work, once the server's claim spacing has passed. */
 export const CLAIM_AFTER_WORK_MS = 500;
-/**
- * …but never sooner after the claim before it than the server's own budget for one computer
- * (`installationClaimsPerMinute`) spaces them: a job that ends the instant it began must not
- * turn the short wait above into a loop of claims the server would have to refuse.
- */
-export const CLAIM_MIN_GAP_MS = Math.ceil(60_000 / RECOVERY_BUDGET.installationClaimsPerMinute);
+/** The server requires 30 seconds per delegation as well as 12 claims per installation/minute. */
+export const CLAIM_MIN_GAP_MS = Math.max(
+  RECOVERY_BUDGET.claimMs,
+  Math.ceil(60_000 / RECOVERY_BUDGET.installationClaimsPerMinute)
+);
 
 /** The wait before the next claim, `sinceClaimMs` after the claim whose job was just done. */
 export function claimDelayAfterWorkMs(sinceClaimMs: number): number {
@@ -85,7 +76,8 @@ export function claimDelayAfterWorkMs(sinceClaimMs: number): number {
 class RecoveryRequestError extends Error {
   constructor(
     code: string,
-    readonly retryAfterMs: number
+    readonly retryAfterMs: number,
+    readonly action?: string
   ) {
     super(code);
   }
@@ -403,8 +395,9 @@ export class TeamRecoveryWorker {
   /** Counts answers of the server and attempts of the worker; clocks may stand still in a suspend. */
   #backendAnswers = 0;
   #attempts = 0;
-  /** 072: when this process last probed each delegation (the server allows one a minute). */
-  #lastProbeAt = new Map<string, number>();
+  /** Probe spacing survives a restart and includes request latency and Retry-After. */
+  #probeNotBefore = new Map<string, number>();
+  #rateLimitActions = new Map<string, NonNullable<RecoveryCheckpoint['rateLimitAction']>>();
   /** 072: the blocked code the server holds for each delegation, as this computer reported it. */
   #reportedBlocks = new Map<string, string>();
   readonly #secrets: RecoverySecretStore;
@@ -456,6 +449,10 @@ export class TeamRecoveryWorker {
         this.#retryNotBefore.set(checkpoint.delegationId, checkpoint.retryNotBefore);
       if (checkpoint.serverRetryNotBefore !== undefined)
         this.#serverRetryNotBefore.set(checkpoint.delegationId, checkpoint.serverRetryNotBefore);
+      if (checkpoint.probeNotBefore !== undefined)
+        this.#probeNotBefore.set(checkpoint.delegationId, checkpoint.probeNotBefore);
+      if (checkpoint.rateLimitAction)
+        this.#rateLimitActions.set(checkpoint.delegationId, checkpoint.rateLimitAction);
       if (checkpoint.reportedBlock)
         this.#reportedBlocks.set(checkpoint.delegationId, checkpoint.reportedBlock);
     }
@@ -787,6 +784,15 @@ export class TeamRecoveryWorker {
         !registration.revoking &&
         !!registration.actorId &&
         (this.options.currentActorId() === null || this.#isCurrent(registration)),
+      ...(registration &&
+      this.#isCurrent(registration) &&
+      (this.#rateLimitActions.has(registration.delegationId) || checkpoint?.blockCode)
+        ? {
+            errorCode: this.#rateLimitActions.has(registration.delegationId)
+              ? 'RATE_LIMITED'
+              : checkpoint?.blockCode
+          }
+        : {}),
       installationId: registration?.installationId ?? this.#installation,
       state:
         registration && !this.#isCurrent(registration)
@@ -800,7 +806,7 @@ export class TeamRecoveryWorker {
           : (checkpoint?.reason ?? (this.#setupRequired ? 'needs_agent_setup' : null))
     };
   }
-  async retry(teamId: string) {
+  async retry(teamId: string, flowId?: string) {
     const registration = this.#registrations.find(r => r.teamId === teamId && this.#isCurrent(r));
     const checkpoint = this.#checkpoints.find(c => c.delegationId === registration?.delegationId);
     if (
@@ -813,6 +819,14 @@ export class TeamRecoveryWorker {
       this.#running.has(registration.delegationId)
     )
       throw new Error('WRONG_STATE');
+    this.options.record?.('recovery_state', {
+      team_id: teamId,
+      delegation_id: registration.delegationId,
+      request_id: checkpoint.requestId,
+      ...(flowId ? { flow_id: flowId } : {}),
+      stage: 'retry_requested',
+      reason: checkpoint.reason
+    });
     const secrets = await this.#readHandle(registration.account);
     if (!secrets) {
       // «Відновити» cannot resume a space whose handle is gone; it is set up again instead.
@@ -841,6 +855,14 @@ export class TeamRecoveryWorker {
       active ? 'running' : 'claiming'
     );
     this.#schedule(registration, 0);
+    this.options.record?.('recovery_state', {
+      team_id: teamId,
+      delegation_id: registration.delegationId,
+      request_id: checkpoint.requestId,
+      ...(flowId ? { flow_id: flowId } : {}),
+      stage: 'retry_accepted',
+      reason: 'explicit_retry'
+    });
     return { retrying: true };
   }
   async remove(teamId: string) {
@@ -1021,7 +1043,8 @@ export class TeamRecoveryWorker {
       this.#retryNotBefore.delete(r.delegationId);
       this.#serverRetryNotBefore.delete(r.delegationId);
       this.#failures.delete(r.delegationId);
-      this.#lastProbeAt.delete(r.delegationId);
+      this.#probeNotBefore.delete(r.delegationId);
+      this.#rateLimitActions.delete(r.delegationId);
       this.#reportedBlocks.delete(r.delegationId);
       this.#paused.delete(r.delegationId);
       this.#identityWaits.delete(r.delegationId);
@@ -1140,6 +1163,8 @@ export class TeamRecoveryWorker {
       delete value.retryAttempt;
       delete value.retrySince;
       delete value.reportedBlock;
+      delete value.probeNotBefore;
+      delete value.rateLimitAction;
       const failure = this.#failures.get(checkpoint.delegationId);
       const reported = this.#reportedBlocks.get(checkpoint.delegationId);
       return {
@@ -1154,7 +1179,13 @@ export class TeamRecoveryWorker {
           ? { serverRetryNotBefore: this.#serverRetryNotBefore.get(checkpoint.delegationId) }
           : {}),
         ...(failure ? { retryAttempt: failure.count, retrySince: failure.since } : {}),
-        ...(reported ? { reportedBlock: reported } : {})
+        ...(reported ? { reportedBlock: reported } : {}),
+        ...(this.#probeNotBefore.has(checkpoint.delegationId)
+          ? { probeNotBefore: this.#probeNotBefore.get(checkpoint.delegationId) }
+          : {}),
+        ...(this.#rateLimitActions.has(checkpoint.delegationId)
+          ? { rateLimitAction: this.#rateLimitActions.get(checkpoint.delegationId) }
+          : {})
       };
     });
     return this.options.journal.save({
@@ -1188,6 +1219,17 @@ export class TeamRecoveryWorker {
     reason: string | null = null,
     errorCode?: string
   ) {
+    // Explicit retry may waive the old blocked checkpoint and resume by a claim,
+    // without another probe. A settled result ends the earlier wait even in that case.
+    if (stage === 'settled' && this.#rateLimitActions.delete(r.delegationId)) {
+      this.options.record?.('recovery_state', {
+        team_id: r.teamId,
+        stage: 'resumed',
+        reason: 'rate_limit_work_settled',
+        request_id: requestId,
+        delegation_id: r.delegationId
+      });
+    }
     this.#checkpoints = this.#checkpoints.filter(c => c.delegationId !== r.delegationId);
     this.#checkpoints.push({
       delegationId: r.delegationId,
@@ -1247,14 +1289,48 @@ export class TeamRecoveryWorker {
         }
       : {};
   }
-  /** Every probe of this process goes through here, so reports keep the server's spacing. */
+  #probeDelay(r: RecoveryRegistration) {
+    return Math.max(0, (this.#probeNotBefore.get(r.delegationId) ?? 0) - this.#now());
+  }
+  #rateLimitResumed(
+    r: RecoveryRegistration,
+    action: NonNullable<RecoveryCheckpoint['rateLimitAction']>
+  ) {
+    if (this.#rateLimitActions.get(r.delegationId) !== action) return;
+    this.#rateLimitActions.delete(r.delegationId);
+    const checkpoint = this.#checkpoints.find(c => c.delegationId === r.delegationId);
+    this.options.record?.('recovery_state', {
+      team_id: r.teamId,
+      stage: 'resumed',
+      reason: `rate_limited_${action}`,
+      delegation_id: r.delegationId,
+      ...(checkpoint ? { request_id: checkpoint.requestId } : {})
+    });
+  }
+  /** All probes, including advisory reports, reserve the same server turn. */
   async #probe(r: RecoveryRegistration, refresh: string, body: { localState?: LocalState }) {
-    this.#lastProbeAt.set(r.delegationId, this.#now());
-    const value = await this.#call(r.endpoint, 'probe', refresh, body);
-    const state = body.localState;
-    if (state?.stage === 'blocked') this.#reportedBlocks.set(r.delegationId, state.code);
-    else if (state?.stage === 'clear') this.#reportedBlocks.delete(r.delegationId);
-    return value;
+    // Persist before sending: after a crash the server may still have accepted the probe.
+    this.#probeNotBefore.set(
+      r.delegationId,
+      this.#now() + PROBE_GAP_MS + RECOVERY_BUDGET.requestMs
+    );
+    await this.#save();
+    let retryAfter = 0;
+    try {
+      const value = await this.#call(r.endpoint, 'probe', refresh, body);
+      this.#rateLimitResumed(r, 'probe');
+      const state = body.localState;
+      if (state?.stage === 'blocked') this.#reportedBlocks.set(r.delegationId, state.code);
+      else if (state?.stage === 'clear') this.#reportedBlocks.delete(r.delegationId);
+      return value;
+    } catch (error) {
+      retryAfter = error instanceof RecoveryRequestError ? error.retryAfterMs : 0;
+      throw error;
+    } finally {
+      this.#probeNotBefore.set(r.delegationId, this.#now() + Math.max(PROBE_GAP_MS, retryAfter));
+      // The previous conservative reservation is durable even if this write fails.
+      await this.#save().catch(() => undefined);
+    }
   }
   /**
    * 072: tells the server why this computer's background work stopped (or that it works again).
@@ -1285,14 +1361,28 @@ export class TeamRecoveryWorker {
   }
   async #report(r: RecoveryRegistration, state: LocalState) {
     if (this.#closed || !this.#isCurrent(r)) return;
-    const last = this.#lastProbeAt.get(r.delegationId);
-    if (last !== undefined && this.#now() - last < PROBE_GAP_MS) return;
+    if (
+      this.#probeDelay(r) > 0 ||
+      (this.#serverRetryNotBefore.get(r.delegationId) ?? 0) > this.#now()
+    )
+      return;
     try {
       const secrets = await this.#readHandle(r.account);
-      if (!secrets || !this.#isCurrent(r)) return;
+      if (!secrets || !this.#isCurrent(r) || this.#probeDelay(r) > 0) return;
       await this.#probe(r, secrets.refresh, { localState: state });
-      await this.#save();
-    } catch {
+    } catch (error) {
+      // Advisory reports never consume a retry episode, even if their probe is refused.
+      if (error instanceof RecoveryRequestError && error.message === 'RATE_LIMITED') {
+        const checkpoint = this.#checkpoints.find(c => c.delegationId === r.delegationId);
+        this.options.record?.('recovery_state', {
+          team_id: r.teamId,
+          stage: 'waiting',
+          reason: 'rate_limited_report',
+          error_code: 'RATE_LIMITED',
+          delegation_id: r.delegationId,
+          ...(checkpoint ? { request_id: checkpoint.requestId } : {})
+        });
+      }
       /* Best effort: the next probe carries the state again. */
     }
   }
@@ -1398,7 +1488,7 @@ export class TeamRecoveryWorker {
       // No connection, a timeout, or a gateway page instead of an answer: Soty's own server
       // was not reached. It used to read DRIVE_UNAVAILABLE — «Google Drive не відповідає» for
       // a laptop that slept — and spend the retry budget (production 2026-11-26..12-03).
-      throw new RecoveryRequestError('BACKEND_UNREACHABLE', 0);
+      throw new RecoveryRequestError('BACKEND_UNREACHABLE', 0, action);
     }
     this.#backendAnswers += 1;
     if (!response.ok || !isRecord(value) || value.ok !== true || !isRecord(value.value)) {
@@ -1412,7 +1502,8 @@ export class TeamRecoveryWorker {
       const date = header && !seconds ? Date.parse(header) - this.#now() : 0;
       throw new RecoveryRequestError(
         code,
-        Math.max(0, seconds || (Number.isFinite(date) ? date : 0))
+        Math.max(0, seconds || (Number.isFinite(date) ? date : 0)),
+        action
       );
     }
     return value.value;
@@ -1429,6 +1520,7 @@ export class TeamRecoveryWorker {
     const value = await this.#call(r.endpoint, 'rotate', secrets.refresh, {
       rotationId: secrets.rotationId
     });
+    this.#rateLimitResumed(r, 'rotate');
     if (
       typeof value.refresh !== 'string' ||
       !TOKEN.test(value.refresh) ||
@@ -1630,7 +1722,14 @@ export class TeamRecoveryWorker {
         this.#expiredCredentials.add(r.delegationId);
         throw new Error('AUTH_REQUIRED');
       }
-      if (this.#paused.has(r.delegationId)) {
+      let saved = this.#checkpoints.find(c => c.delegationId === r.delegationId);
+      // A blocked checkpoint and a paused space share the same resume probe.
+      if (this.#paused.has(r.delegationId) && saved?.stage !== 'blocked') {
+        const gap = this.#probeDelay(r);
+        if (gap > 0) {
+          this.#schedule(r, gap);
+          return;
+        }
         this.#retryNotBefore.set(r.delegationId, this.#now() + RECOVERY_BUDGET.probeMs);
         await this.#save();
         const probe = await this.#probe(r, secrets.refresh, {});
@@ -1641,7 +1740,6 @@ export class TeamRecoveryWorker {
         }
         this.#paused.delete(r.delegationId);
       }
-      let saved = this.#checkpoints.find(c => c.delegationId === r.delegationId);
       if (saved?.stage === 'blocked') {
         const history = this.#episodes.get(r.delegationId);
         // checkpoint_unavailable is a transport or receipt uncertainty, not a
@@ -1683,8 +1781,7 @@ export class TeamRecoveryWorker {
           return;
         }
         // A report of this block may have spent the server's probe of this minute.
-        const lastProbe = this.#lastProbeAt.get(r.delegationId);
-        const gap = lastProbe === undefined ? 0 : lastProbe + PROBE_GAP_MS - this.#now();
+        const gap = this.#probeDelay(r);
         if (gap > 0) {
           this.#schedule(r, gap);
           return;
@@ -1697,6 +1794,7 @@ export class TeamRecoveryWorker {
           this.#schedule(r, RECOVERY_BUDGET.probeMs);
           return;
         }
+        this.#paused.delete(r.delegationId);
         const active = secrets.active ? activeClaim(secrets.active, r) : null;
         if (secrets.active && !active) throw new Error('INVALID_RESPONSE');
         this.#episodes.set(r.delegationId, [
@@ -1874,7 +1972,6 @@ export class TeamRecoveryWorker {
       if (saved?.stage !== 'claiming' && saved?.stage !== 'accepted') requestId = randomUUID();
       await this.#checkpoint(r, requestId, null, 'claiming');
       if (!(await this.#checkIdentity(r))) return;
-      const claimedAt = Date.now();
       const value =
         secrets.active ??
         (await this.#call(r.endpoint, 'claim', secrets.claim, {
@@ -1890,7 +1987,10 @@ export class TeamRecoveryWorker {
             ? { screenRefusals: await this.options.screenRefusals(r.teamId) }
             : {})
         }));
+      // The server may have recorded the claim any time before its answer.
+      const claimedAt = Date.now();
       if (!(await this.#checkIdentity(r))) return;
+      if (!secrets.active) this.#rateLimitResumed(r, 'claim');
       if (value.pending === true) {
         await this.#checkpoint(r, requestId, null, 'blocked', 'checkpoint_unavailable');
         // The server still works on a claim this computer stopped waiting for: it is about to
@@ -2041,6 +2141,53 @@ export class TeamRecoveryWorker {
       if (isLostHandle(error)) {
         await this.#handleLost(r, requestId);
         return;
+      }
+      if (
+        code === 'RATE_LIMITED' &&
+        error instanceof RecoveryRequestError &&
+        (error.action === 'probe' || error.action === 'claim' || error.action === 'rotate')
+      ) {
+        // These server admission limits have no implication for work already held.
+        // Wait for the rolling minute (or the server's longer Retry-After) without
+        // spending an episode or replacing an uncertain checkpoint.
+        const delay = Math.max(PROBE_GAP_MS, error.retryAfterMs);
+        const deadline = Math.max(
+          this.#retryNotBefore.get(r.delegationId) ?? 0,
+          this.#serverRetryNotBefore.get(r.delegationId) ?? 0,
+          this.#now() + delay
+        );
+        this.#retryNotBefore.set(r.delegationId, deadline);
+        this.#serverRetryNotBefore.set(r.delegationId, deadline);
+        this.#rateLimitActions.set(r.delegationId, error.action);
+        const episode = this.#failures.get(r.delegationId);
+        if (episode) episode.since += deadline - this.#now();
+        this.options.record?.('recovery_state', {
+          team_id: r.teamId,
+          stage: 'waiting',
+          reason: `rate_limited_${error.action}`,
+          error_code: 'RATE_LIMITED',
+          request_id: requestId,
+          delegation_id: r.delegationId
+        });
+        this.#schedule(r, deadline - this.#now());
+        // A first rotation can be refused before this registration has a claim checkpoint.
+        // Save the request and server deadline before a restart can forget the wait.
+        if (!this.#checkpoints.some(c => c.delegationId === r.delegationId))
+          await this.#checkpoint(r, requestId, null, 'claiming').catch(() => undefined);
+        else await this.#save().catch(() => undefined);
+        return;
+      }
+      if (code === 'RATE_LIMITED' && error instanceof RecoveryRequestError && error.action) {
+        // Other recovery actions may hold execution authority. Keep their existing
+        // reconciliation path, but retain which request received the refusal.
+        this.options.record?.('recovery_state', {
+          team_id: r.teamId,
+          stage: 'refused',
+          reason: `rate_limited_${error.action}`,
+          error_code: 'RATE_LIMITED',
+          request_id: requestId,
+          delegation_id: r.delegationId
+        });
       }
       if (code === 'BACKEND_UNREACHABLE') {
         // Soty's own server did not answer: this computer has no network, slept, or the

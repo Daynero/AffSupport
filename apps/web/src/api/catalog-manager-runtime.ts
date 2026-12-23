@@ -65,6 +65,8 @@ export interface CatalogVideoKept {
   reason: 'PUBLICATION_HELD' | 'COMPUTER_SILENT';
   /** When the silent computer was last seen; absent if it never was. */
   computerSeenAt?: string;
+  /** A current block reported by the identified executor. */
+  blockCode?: string;
 }
 
 const date = (value: unknown): string | null =>
@@ -91,7 +93,17 @@ function videoKeptFrom(value: unknown): CatalogVideoKept | null {
   const row = value as Record<string, unknown>;
   if (row.reason !== 'PUBLICATION_HELD' && row.reason !== 'COMPUTER_SILENT') return null;
   const seen = date(row.computerSeenAt);
-  return { reason: row.reason, ...(seen ? { computerSeenAt: seen } : {}) };
+  const blockCode =
+    row.reason === 'COMPUTER_SILENT' &&
+    typeof row.blockCode === 'string' &&
+    /^[A-Z][A-Z0-9_]{1,63}$/u.test(row.blockCode)
+      ? row.blockCode
+      : null;
+  return {
+    reason: row.reason,
+    ...(seen ? { computerSeenAt: seen } : {}),
+    ...(blockCode ? { blockCode } : {})
+  };
 }
 
 /** The snapshot's runtime keys; the server drops each one that is null. */

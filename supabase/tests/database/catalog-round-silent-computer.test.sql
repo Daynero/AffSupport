@@ -1,5 +1,5 @@
 begin;
-select plan(24);
+select plan(27);
 
 -- A round is not handed to a computer that has been silent for two hours, and its result says
 -- that the video stayed because the computer does not answer (20261231934500).
@@ -92,6 +92,14 @@ select ok(pg_temp.changes('gone')?'_computerSeenAt','the date stays too');
 select is(pg_temp.note('gone')->>'reason','COMPUTER_SILENT','the row is told why the video stayed');
 select is((pg_temp.note('gone')->>'computerSeenAt')::timestamptz,(pg_temp.changes('gone')->>'_computerSeenAt')::timestamptz,'and since when the computer is silent');
 select is(private.catalog_manager_runtime('c0934500-0000-4000-8000-000000000011',(select id from cat where name='gone'),null)->'video_kept'->>'reason','COMPUTER_SILENT','the snapshot row carries it');
+-- Accepted native reports identify the real reason while the same round is waiting.
+update private.team_recovery_delegations set agent_block_reason='retry_exhausted',agent_block_code='RATE_LIMITED',agent_block_at=clock_timestamp()
+ where id='c0934500-0000-4000-8000-000000000041';
+select is(pg_temp.note('gone')->>'blockCode','RATE_LIMITED','the row carries the reported block of its sole executor');
+select is(private.catalog_manager_runtime('c0934500-0000-4000-8000-000000000011',(select id from cat where name='gone'),null)->'video_kept'->>'blockCode','RATE_LIMITED','the runtime projection preserves the exact code');
+update private.team_recovery_delegations set agent_block_reason=null,agent_block_code=null,agent_block_at=null
+ where id='c0934500-0000-4000-8000-000000000041';
+select ok(not (pg_temp.note('gone')?'blockCode'),'clearing a block restores the historical silence note');
 select pg_temp.computer_seen(interval '0 seconds');
 select ok(pg_temp.note('gone') is null,'once the computer is back the row no longer says it is silent');
 select ok(not (private.catalog_manager_runtime('c0934500-0000-4000-8000-000000000011',(select id from cat where name='gone'),null)?'video_kept'),'and the snapshot row drops the key');

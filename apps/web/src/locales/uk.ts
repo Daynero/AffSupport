@@ -3503,6 +3503,7 @@ export const uk: Record<keyof typeof en, string> = {
     ' · Фонова робота на цьому комп’ютері зупинилась, тому відео не готується.',
   catalogBackgroundStalledRetried:
     ' · Soty не бере це завдання. Перезапустіть Soty: закрийте його через меню (Quit) і відкрийте знову.',
+  catalogVideoBackgroundBlocked: 'Відео не оновлено — фонова робота призупинена. {reason}',
   catalogVideoComputerSilentSince: 'Відео не оновлено — комп’ютер не відповідає з {date}.',
   catalogVideoComputerSilent: 'Відео не оновлено — комп’ютер не відповідає.',
   catalogRunNextVideoFailed: 'Не вдалося підготувати наступне відео · деталі',
@@ -5392,6 +5393,9 @@ export const uk: Record<keyof typeof en, string> = {
   tariffRecoveryCheckpoint:
     'Безпечного checkpoint немає. Перевірте результат перед новим запуском.',
   tariffRecoveryQueue: 'Реєстрація очікує на сервіс. Ваші дані збережено.',
+  backgroundRecoveryRateLimited:
+    'Фонова робота на цьому комп’ютері чекає через обмеження кількості запитів сервером. Soty спробує знову.',
+  backgroundRecoveryRetryPaused: 'Фонова робота на цьому комп’ютері призупинена.',
   tariffRecoveryRetry: 'Автоматичні повтори зупинено. Перевірте залежність і повторіть дію явно.',
   tariffRecoverySuperseded: 'Цю роботу замінили нові налаштування або відновлення.',
   tariffRecoveryUnknown: 'Відновлення не підтверджено. Перевірте операцію перед повтором.',

@@ -94,6 +94,11 @@ export function catalogWordTitle(
         const reason = catalogCodeMessage(word.code, t);
         return nextTry ? `${reason} · ${nextTry}` : reason;
       }
+      // The computer answered and said why it stopped: that beats «open Soty», which would not help.
+      if (row.videoKept?.blockCode)
+        return t('catalogVideoBackgroundBlocked', {
+          reason: catalogCodeMessage(row.videoKept.blockCode, t)
+        });
       return row.videoKept?.computerSeenAt
         ? `${t('catalogVideoComputerSilentSince', { date: when(row.videoKept.computerSeenAt) })} ${t('computerWaiting')}`
         : `${t('catalogVideoComputerSilent')} ${t('computerWaiting')}`;

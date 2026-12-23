@@ -3512,6 +3512,7 @@ export const en = {
     ' · Background work on this computer has stopped, so the video is not being prepared.',
   catalogBackgroundStalledRetried:
     ' · Soty is not taking this job. Restart Soty: quit it from the menu (Quit) and open it again.',
+  catalogVideoBackgroundBlocked: 'The video was not updated — background work is paused. {reason}',
   catalogVideoComputerSilentSince:
     'The video was not updated — the computer has not answered since {date}.',
   catalogVideoComputerSilent: 'The video was not updated — the computer does not answer.',
@@ -5418,6 +5419,9 @@ export const en = {
   tariffRecoveryCheckpoint:
     'This operation has no safe checkpoint. Check its result before starting it again.',
   tariffRecoveryQueue: 'Registration is waiting for the service. Your data is preserved.',
+  backgroundRecoveryRateLimited:
+    'Background work on this computer is waiting because the server has limited requests. Soty will try again.',
+  backgroundRecoveryRetryPaused: 'Background work on this computer is paused.',
   tariffRecoveryRetry: 'Automatic retries have stopped. Check the dependency and retry explicitly.',
   tariffRecoverySuperseded: 'Newer settings or recovery replaced this work.',
   tariffRecoveryUnknown: 'Recovery is not confirmed. Check the operation before retrying.',

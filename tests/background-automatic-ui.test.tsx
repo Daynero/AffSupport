@@ -16,9 +16,13 @@ const seam = vi.hoisted(() => ({
   agentVersion: '1.8.5' as string | null,
   platform: 'macos' as string
 }));
-const recovery = vi.hoisted(() => ({ disable: vi.fn(async () => ({})) }));
+const recovery = vi.hoisted(() => ({
+  disable: vi.fn(async () => ({})),
+  retry: vi.fn(async () => ({}))
+}));
 vi.mock('../apps/web/src/api/recovery.js', () => ({
-  disableBackgroundRecovery: recovery.disable
+  disableBackgroundRecovery: recovery.disable,
+  retryBackgroundRecovery: recovery.retry
 }));
 vi.mock('../apps/web/src/components/InstallerDownload.js', () => ({
   InstallerDownload: ({ children }: { children: React.ReactNode }) => (
@@ -43,6 +47,7 @@ afterEach(() => {
   seam.agentVersion = '1.8.5';
   seam.platform = 'macos';
   recovery.disable.mockClear();
+  recovery.retry.mockClear();
   forgetSelfHealAttempts();
   localStorage.clear();
   vi.useRealTimers();
@@ -98,6 +103,31 @@ const lost = {
   automaticSetup: 'blocked' as const
 };
 const ready = { ...lost, state: 'idle', reason: null, automaticSetup: 'ready' as const };
+
+it('offers the existing native retry for a parked worker and states the known rate limit', async () => {
+  const status = {
+    ...ready,
+    state: 'blocked',
+    reason: 'retry_exhausted',
+    errorCode: 'RATE_LIMITED'
+  };
+  const view = render(<BackgroundRecoveryNotice teamId="team" status={status} errorCode={null} />);
+  expect(screen.getByRole('status').textContent).toContain('server has limited requests');
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(recovery.retry).toHaveBeenCalledWith('team', expect.any(String)));
+  expect(recovery.disable).not.toHaveBeenCalled();
+  view.rerender(
+    <BackgroundRecoveryNotice
+      teamId="team"
+      status={{ ...ready, errorCode: 'RATE_LIMITED' }}
+      errorCode={null}
+    />
+  );
+  expect(screen.getByRole('status').textContent).toContain('server has limited requests');
+  expect(screen.queryByRole('button')).toBeNull();
+  view.rerender(<BackgroundRecoveryNotice teamId="team" status={ready} errorCode={null} />);
+  expect(screen.queryByRole('status')).toBeNull();
+});
 
 // Owner, 2026-12-06: the «lost permission» banner kept confusing people. The page repairs it by
 // itself first; a repair that holds leaves nothing on the screen.

@@ -8,6 +8,7 @@ import { Alert, Button } from '../../components/ui/index.js';
 import { useI18n } from '../../i18n.js';
 import { canRepairBackground } from '../workspace/useSpaceHealth.js';
 import { teamErrorMessageFor } from '../errors.js';
+import { BackgroundRecoveryRetryButton } from '../tariffs/BackgroundRecoverySettings.js';
 import { UpdateSotyAction, useAgentTooOldForSpace, useUpdateSotyText } from './updateSoty.js';
 
 /**
@@ -235,7 +236,33 @@ export function BackgroundRecoveryNotice({
     };
   }, [lost, autoRepair, teamId, repairCall, now, tick]);
 
+  const retryable =
+    status?.enabled &&
+    status.state === 'blocked' &&
+    (status.reason === 'retry_exhausted' || status.reason === 'checkpoint_unavailable');
+  const rateWaiting = status?.enabled && status.errorCode === 'RATE_LIMITED';
   const code = errorCode ?? (status?.automaticSetup === 'blocked' ? 'PERMISSION_DENIED' : null);
+  if (!errorCode && !stuckRetiring && (retryable || rateWaiting)) {
+    return (
+      <Alert
+        color={retryable ? 'warning' : 'info'}
+        variant="subtle"
+        action={
+          retryable && autoRepair ? (
+            <BackgroundRecoveryRetryButton teamId={teamId} onError={setRepairError} />
+          ) : undefined
+        }
+      >
+        <span>
+          {t(rateWaiting ? 'backgroundRecoveryRateLimited' : 'backgroundRecoveryRetryPaused')}
+          {!rateWaiting && status.errorCode
+            ? ` ${teamErrorMessageFor({ code: status.errorCode }, t)}`
+            : ''}
+          {repairError ? ` ${teamErrorMessageFor({ code: repairError }, t)}` : ''}
+        </span>
+      </Alert>
+    );
+  }
   if (!code && !stuckRetiring) return null;
 
   if (outdated || stuckRetiring)

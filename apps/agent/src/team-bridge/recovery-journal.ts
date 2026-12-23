@@ -17,6 +17,9 @@ export interface RecoveryCheckpoint {
   retryNotBefore?: number;
   /** Server floor; zero explicitly distinguishes a local-only cooldown from a legacy journal. */
   serverRetryNotBefore?: number;
+  /** Earliest safe probe, independent of the claim/retry budget. */
+  probeNotBefore?: number;
+  rateLimitAction?: 'probe' | 'claim' | 'rotate';
   retryAttempt?: number;
   retrySince?: number;
   /** 072: the code that parked this delegation, while `stage` is 'blocked'. */
@@ -69,6 +72,10 @@ export function parseRecoveryCheckpoint(value: unknown): RecoveryCheckpoint | nu
       (typeof value.serverRetryNotBefore !== 'number' ||
         !Number.isFinite(value.serverRetryNotBefore) ||
         value.serverRetryNotBefore < 0)) ||
+    (value.probeNotBefore !== undefined &&
+      (typeof value.probeNotBefore !== 'number' ||
+        !Number.isFinite(value.probeNotBefore) ||
+        value.probeNotBefore < 0)) ||
     (value.retryAttempt !== undefined &&
       (typeof value.retryAttempt !== 'number' ||
         !Number.isInteger(value.retryAttempt) ||
@@ -108,6 +115,12 @@ export function parseRecoveryCheckpoint(value: unknown): RecoveryCheckpoint | nu
     ...(typeof value.retryNotBefore === 'number' ? { retryNotBefore: value.retryNotBefore } : {}),
     ...(typeof value.serverRetryNotBefore === 'number'
       ? { serverRetryNotBefore: value.serverRetryNotBefore }
+      : {}),
+    ...(typeof value.probeNotBefore === 'number' ? { probeNotBefore: value.probeNotBefore } : {}),
+    ...(value.rateLimitAction === 'probe' ||
+    value.rateLimitAction === 'claim' ||
+    value.rateLimitAction === 'rotate'
+      ? { rateLimitAction: value.rateLimitAction }
       : {}),
     ...(blockCode ? { blockCode } : {}),
     ...(reportedBlock ? { reportedBlock } : {})

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Laptop } from 'lucide-react';
 import { useI18n } from '../../i18n';
+import { observeBackgroundRetry } from '../catalog-updater/backgroundSetupAnalytics';
 import { Button } from '../../components/ui/index';
 import { SettingsSection } from '../workspace/SettingsSection';
 import { useOptionalAgent } from '../../AgentContext';
@@ -13,6 +14,49 @@ import {
   disableBackgroundRecovery,
   type BackgroundRecoveryStatus
 } from '../../api/recovery';
+
+/** Used wherever the native worker reports a retryable checkpoint. */
+export function BackgroundRecoveryRetryButton({
+  teamId,
+  onRetried,
+  onError,
+  disabled = false
+}: {
+  teamId: string;
+  onRetried?: (status: BackgroundRecoveryStatus) => void;
+  onError?: (code: string | null) => void;
+  disabled?: boolean;
+}) {
+  const { t } = useI18n();
+  const [busy, setBusy] = useState(false);
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      loading={busy}
+      disabled={disabled || busy}
+      onClick={() => {
+        setBusy(true);
+        onError?.(null);
+        const flowId = crypto.randomUUID();
+        observeBackgroundRetry(flowId, 'started');
+        void retryBackgroundRecovery(teamId, flowId)
+          .then(status => {
+            onRetried?.(status);
+            observeBackgroundRetry(flowId, 'succeeded');
+          })
+          .catch(error => {
+            const code = teamErrorCodeOf(error) ?? 'NETWORK';
+            onError?.(code);
+            observeBackgroundRetry(flowId, 'failed', code);
+          })
+          .finally(() => setBusy(false));
+      }}
+    >
+      {t('tryAgain')}
+    </Button>
+  );
+}
 
 export function BackgroundRecoverySettings({ teamId }: { teamId: string }) {
   const agent = useOptionalAgent();
@@ -117,20 +161,12 @@ function BackgroundRecoveryPanel({
       {/* The agent's retry() accepts both (1.4.3): a paused worker used to offer
           no way out but switching background work off and on. */}
       {(status?.reason === 'retry_exhausted' || status?.reason === 'checkpoint_unavailable') && (
-        <Button
-          variant="soft"
-          loading={busy}
-          onClick={() => {
-            setBusy(true);
-            setFailure(null);
-            void retryBackgroundRecovery(teamId)
-              .then(setStatus)
-              .catch(() => setFailure('tariffBackgroundFailed'))
-              .finally(() => setBusy(false));
-          }}
-        >
-          {t('tryAgain')}
-        </Button>
+        <BackgroundRecoveryRetryButton
+          teamId={teamId}
+          disabled={busy}
+          onRetried={setStatus}
+          onError={code => setFailure(code ? 'tariffBackgroundFailed' : null)}
+        />
       )}
       {failure && <p role="alert">{t(failure)}</p>}
     </SettingsSection>

@@ -1272,6 +1272,29 @@ it('says in the row that the video was not updated because the computer does not
   expect(screen.getByRole('button', { name: /Needs attention/ }).textContent).toMatch(/1$/);
 });
 
+it('shows the server-reported background block instead of asking to open Soty', async () => {
+  const limited = row('1', 'limited.mp4', {
+    inUpdater: true,
+    videoKept: {
+      reason: 'COMPUTER_SILENT',
+      computerSeenAt: '2026-12-07T19:35:00Z',
+      blockCode: 'RATE_LIMITED'
+    },
+    profile: {
+      ...profileFor(row('1', '').catalogId),
+      restitch: true,
+      restitchStatus: 'preparing',
+      lastResult: 'partial'
+    }
+  });
+  renderDialog(client([limited], running));
+  const limitedRow = (await screen.findByLabelText('limited.mp4 catalog')).closest('tr')!;
+  expect(within(limitedRow).getByText(/background work is paused/).textContent).toContain(
+    'Too many requests'
+  );
+  expect(within(limitedRow).queryByText(/Open Soty on your computer/)).toBeNull();
+});
+
 it('shows catalog creation dates and filters inclusively by creation instead of last update', async () => {
   const now = new Date();
   const year = now.getFullYear();

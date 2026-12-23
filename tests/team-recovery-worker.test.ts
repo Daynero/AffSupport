@@ -597,6 +597,137 @@ describe('background recovery worker', () => {
     expect(f.process.process).not.toHaveBeenCalled();
   });
 
+  it('waits out a limited resume probe without spending a retry episode, even across restart', async () => {
+    const f = await fixture();
+    const saved = await f.journal.load();
+    saved.checkpoints[0] = {
+      ...saved.checkpoints[0]!,
+      stage: 'blocked',
+      reason: 'checkpoint_unavailable',
+      retryAttempt: 5,
+      retrySince: Date.now() - 120_000
+    };
+    await f.journal.save(saved);
+    f.fetcher.mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: false, error: { code: 'RATE_LIMITED' } }), {
+        status: 429,
+        headers: { 'retry-after': '90' }
+      })
+    );
+    f.fetcher.mockImplementation(
+      async (_url, init) =>
+        new Response(
+          JSON.stringify({
+            ok: true,
+            value:
+              JSON.parse(String(init?.body)).action === 'probe' ? { allowed: true } : { job: null }
+          })
+        )
+    );
+    // The one-shot response takes precedence over the default implementation.
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    expect(f.worker.status(TEAM).reason).toBe('checkpoint_unavailable');
+    expect((await f.journal.load()).checkpoints[0]).toMatchObject({ retryAttempt: 5 });
+    expect(f.record).toHaveBeenCalledWith(
+      'recovery_state',
+      expect.objectContaining({
+        stage: 'waiting',
+        reason: 'rate_limited_probe',
+        error_code: 'RATE_LIMITED',
+        delegation_id: DELEGATION,
+        request_id: REQUEST
+      })
+    );
+    await f.worker.shutdown();
+    const restarted = new TeamRecoveryWorker(f.worker.options);
+    workers.push(restarted);
+    await restarted.load();
+    await vi.advanceTimersByTimeAsync(89_999);
+    await restarted.idle();
+    expect(f.fetcher).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await restarted.idle();
+    expect(f.worker.options.record).toHaveBeenCalledWith(
+      'recovery_state',
+      expect.objectContaining({
+        stage: 'resumed',
+        reason: 'rate_limited_probe',
+        delegation_id: DELEGATION
+      })
+    );
+    expect(restarted.status(TEAM)).toMatchObject({ state: 'settled', reason: null });
+    expect(f.fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).action)).toEqual([
+      'probe',
+      'probe',
+      'claim'
+    ]);
+  });
+
+  it('uses one resume probe when a blocked checkpoint also waits for the space', async () => {
+    const f = await fixture();
+    const saved = await f.journal.load();
+    saved.checkpoints[0] = {
+      ...saved.checkpoints[0]!,
+      stage: 'blocked',
+      reason: 'checkpoint_unavailable'
+    };
+    await f.journal.save(saved);
+    f.fetcher.mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: false, error: { code: 'SPACE_BLOCKED' } }), { status: 403 })
+    );
+    f.fetcher.mockImplementation(
+      async (_url, init) =>
+        new Response(
+          JSON.stringify({
+            ok: true,
+            value:
+              JSON.parse(String(init?.body)).action === 'probe' ? { allowed: true } : { job: null }
+          })
+        )
+    );
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await f.worker.idle();
+    expect(f.fetcher).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    await f.worker.idle();
+    expect(f.fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).action)).toEqual([
+      'probe',
+      'probe',
+      'claim'
+    ]);
+    expect(f.worker.status(TEAM)).toMatchObject({ state: 'settled', reason: null });
+  });
+
+  it('does not park a rate-limited claim even when the hourly failure budget is spent', async () => {
+    const f = await fixture();
+    const saved = await f.journal.load();
+    saved.checkpoints[0] = {
+      ...saved.checkpoints[0]!,
+      retryEpisodes: Array.from({ length: RECOVERY_BUDGET.episodesPerHour }, () => Date.now())
+    };
+    await f.journal.save(saved);
+    f.fetcher.mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: false, error: { code: 'RATE_LIMITED' } }), { status: 429 })
+    );
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    expect(f.worker.status(TEAM)).toMatchObject({ state: 'claiming', reason: null });
+    expect(f.fetcher).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(61_000);
+    await f.worker.idle();
+    expect(f.worker.status(TEAM)).toMatchObject({ state: 'settled', reason: null });
+    expect(f.fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).action)).toEqual([
+      'claim',
+      'claim'
+    ]);
+  });
+
   it('keeps a next probe after hourly retry exhaustion without a native restart', async () => {
     const f = await fixture();
     const saved = await f.journal.load();
@@ -1216,13 +1347,7 @@ describe('background recovery worker', () => {
       delegation_id: expect.any(String)
     });
   });
-  /*
-   * A Launch of five catalogs over one video is five jobs. The 30 s between claims is the pace
-   * of an empty queue; kept after every job as well, it was two of the Launch's minutes spent
-   * on nothing (the owner's journal, 2026-12-06: 30.6 s from each `settled` to the next
-   * `accepted`, against 4–5 s of FFmpeg per variation).
-   */
-  it('asks for the next job as soon as one is done, and returns to the idle pace on an empty answer', async () => {
+  it('waits for the delegation claim window after work, then returns to the idle pace', async () => {
     const f = await fixture();
     let queued = 2;
     const claims: number[] = [];
@@ -1242,6 +1367,11 @@ describe('background recovery worker', () => {
         if (body.action === 'settle') settled.push(Date.now());
         return new Response(JSON.stringify({ ok: true, value: { pending: false } }));
       }
+      // Match service_team_recovery's per-delegation 30-second limit.
+      if (claims.length && Date.now() - claims.at(-1)! < RECOVERY_BUDGET.claimMs)
+        return new Response(JSON.stringify({ ok: false, error: { code: 'RATE_LIMITED' } }), {
+          status: 429
+        });
       claims.push(Date.now());
       const value = queued-- > 0 ? brokerClaim() : { job: null, operationCredential: null };
       return new Response(JSON.stringify({ ok: true, value }));
@@ -1254,19 +1384,18 @@ describe('background recovery worker', () => {
     finish[0]!();
     await f.worker.idle();
     expect(claims).toHaveLength(1);
-    await vi.advanceTimersByTimeAsync(CLAIM_AFTER_WORK_MS - 1);
+    await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.claimMs - 20_000 - 1);
     await f.worker.idle();
     expect(claims).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1);
     await happens(() => expect(finish).toHaveLength(2));
-    // The second job is asked for half a second after the first was reported done, not thirty.
+    // The work spent twenty seconds, so only the remaining ten seconds are needed.
     expect(settled).toHaveLength(1);
-    expect(claims[1]! - settled[0]!).toBeGreaterThanOrEqual(CLAIM_AFTER_WORK_MS);
-    expect(claims[1]! - settled[0]!).toBeLessThan(CLAIM_AFTER_WORK_MS + 1000);
+    expect(claims[1]! - settled[0]!).toBe(RECOVERY_BUDGET.claimMs - 20_000);
     await vi.advanceTimersByTimeAsync(20_000);
     finish[1]!();
     await f.worker.idle();
-    await vi.advanceTimersByTimeAsync(CLAIM_AFTER_WORK_MS);
+    await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.claimMs - 20_000);
     await f.worker.idle();
     // The queue is empty now: that answer is followed at the idle pace again.
     expect(claims).toHaveLength(3);
@@ -1309,7 +1438,7 @@ describe('background recovery worker', () => {
     );
     // The arithmetic itself: half a second after real work, the rest of the gap after none,
     // and never longer than the idle pace.
-    expect(claimDelayAfterWorkMs(20_000)).toBe(CLAIM_AFTER_WORK_MS);
+    expect(claimDelayAfterWorkMs(20_000)).toBe(CLAIM_MIN_GAP_MS - 20_000);
     expect(claimDelayAfterWorkMs(0)).toBe(CLAIM_MIN_GAP_MS);
     expect(claimDelayAfterWorkMs(CLAIM_MIN_GAP_MS - 100)).toBe(CLAIM_AFTER_WORK_MS);
     expect(claimDelayAfterWorkMs(-60_000)).toBe(CLAIM_MIN_GAP_MS);
