@@ -269,6 +269,10 @@ describe('the rest of the contract', () => {
     expect(
       parseCatalogContentAction({ kind: 'text', field: 'both', op: 'suffix', text: '!' })
     ).toEqual({ kind: 'text', field: 'both', op: 'suffix', text: '!' });
+    const everywhere = { kind: 'find', find: 'a', replace: '', in: ['price', 'link', 'link'] };
+    expect(parseCatalogContentAction(everywhere)).toEqual({ ...everywhere, in: ['link', 'price'] });
+    expect(parseCatalogContentAction({ ...everywhere, in: ['image'] })).toBeNull();
+    expect(parseCatalogContentAction({ ...everywhere, in: undefined })).toBeNull();
     const action = { kind: 'link', mode: 'find', find: 'a', replace: 'b' };
     expect(
       parseCatalogContentPreviewRequest({ ...scope, catalogIds: [CATALOG], action, seed: SEED })

@@ -74,6 +74,27 @@ export const CATALOG_CONTENT_COLUMNS: Readonly<Record<CatalogContentKind, readon
   ]
 };
 const LINK_COLUMNS = CATALOG_CONTENT_COLUMNS.link;
+/** The columns a changed field of the record reaches; a price and its sale are written together. */
+const FIELD_COLUMNS: Readonly<Record<string, readonly string[]>> = {
+  link: LINK_COLUMNS,
+  title: ['title'],
+  description: ['description'],
+  price: CATALOG_CONTENT_COLUMNS.price,
+  salePrice: CATALOG_CONTENT_COLUMNS.price,
+  saleWindow: CATALOG_CONTENT_COLUMNS.price
+};
+
+/**
+ * What a change writes to the feed: the columns of the fields it changed, no others. A cell typed
+ * by hand (081) lives in the feed alone, so a column the person did not ask about stays as it is.
+ * A database from before `changedFields` names the kind only: then all of the kind's columns.
+ */
+function columnsOf(plan: ChangePlan): readonly string[] {
+  const kind = CATALOG_CONTENT_COLUMNS[plan.outputKind];
+  if (!plan.changedFields) return kind;
+  const reached = new Set(plan.changedFields.flatMap(field => FIELD_COLUMNS[field] ?? []));
+  return kind.filter(key => reached.has(key));
+}
 /** Tries of a feed patch before a round is asked to rebuild it. */
 export const CATALOG_CONTENT_OUTPUT_TRIES = 10;
 
@@ -164,6 +185,8 @@ interface ChangePlan {
   attempts: number;
   leaseOwner: string | null;
   outputKind: CatalogContentKind;
+  /** The record's fields this change wrote (`link` for any link); null from an older database. */
+  changedFields: string[] | null;
   feedId: string;
   productCount: number;
   record: CatalogContentRecord;
@@ -201,6 +224,9 @@ function planOf(value: unknown): ChangePlan {
     attempts: value.attempts as number,
     leaseOwner: typeof value.leaseOwner === 'string' ? value.leaseOwner : null,
     outputKind: value.outputKind as CatalogContentKind,
+    changedFields: Array.isArray(value.changedFields)
+      ? value.changedFields.filter((field): field is string => typeof field === 'string')
+      : null,
     feedId: location.feedId,
     productCount: location.productCount,
     record,
@@ -260,14 +286,7 @@ export async function runCatalogContentOutput(
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), budgetMs);
     try {
-      const cells = catalogContentCells(
-        plan.record,
-        plan.productCount,
-        // A catalog without a link of its own keeps the link cells it has: there is none to write.
-        plan.outputKind === 'find' && plan.record.sourceLink === ''
-          ? CATALOG_CONTENT_COLUMNS.find.filter(key => !LINK_COLUMNS.includes(key))
-          : CATALOG_CONTENT_COLUMNS[plan.outputKind]
-      );
+      const cells = catalogContentCells(plan.record, plan.productCount, columnsOf(plan));
       await writeCatalogFeedCells(
         deps.feeds,
         { feedId: plan.feedId, productCount: plan.productCount },

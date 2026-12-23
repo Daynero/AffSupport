@@ -157,6 +157,7 @@ export const undoOpen = (item: { undoable: boolean; undoUntil: string | null }, 
 
 function skipOfReceipt(receipt: CatalogContentReceipt): CatalogContentSkip {
   if (receipt.reason && SKIPS.has(receipt.reason)) return receipt.reason;
+  if (receipt.code === 'NO_CHANGE') return 'nothing';
   return 'failed';
 }
 

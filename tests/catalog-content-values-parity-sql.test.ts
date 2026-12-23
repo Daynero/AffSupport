@@ -16,12 +16,15 @@ const SAMPLES = [
   'https://shop.test/p',
   'https://shop.test/p?a=1&b=2#f',
   'HTTPS://SHOP.TEST/P',
+  'Https://shop.test/p',
   'https://shop.test/p\tq',
   'https://shop.test/p q',
   'https://shop.test/p\nq',
   'https://shop.test/p\u0001q',
   'https://shop.test/p\u007fq',
   'https://shop.test/p\u001fq',
+  'https://shop.test/p\u0080q',
+  'https://shop.test/p\u009fq',
   'https://shop.test/p\u00a0q',
   'https://shop.test/p\u2028q',
   'http://shop.test/p',
@@ -40,7 +43,9 @@ const SAMPLES = [
 let db: TeamTestDb;
 
 beforeAll(async () => {
-  db = await createTeamTestDb({ throughMigration: '20270127100000_catalog_content_followup.sql' });
+  db = await createTeamTestDb({
+    throughMigration: '20270217100000_catalog_content_find_everywhere.sql'
+  });
 }, 300_000);
 afterAll(async () => {
   await db?.close();
@@ -62,6 +67,7 @@ it('refuses what the rules name, as the database does', async () => {
   for (const [value, code] of [
     ['http://shop.test/p', 'not_https'],
     ['javascript:alert(1)', 'not_https'],
+    ['Https://shop.test/p', 'not_https'],
     ['https://shop.test/p q', 'whitespace'],
     ['https://shop.test/p\tq', 'whitespace'],
     ['https://shop.test/p\u0001q', 'line_break'],
@@ -96,6 +102,11 @@ const TEXT_SAMPLES = [
   'a\u001fb',
   'a\u007fb',
   'a\u0085b',
+  'a\u0080b',
+  'a\u0090b',
+  'a\u009fb',
+  '🔥'.repeat(200),
+  '🔥'.repeat(201),
   'a\u2028b',
   '',
   ' ',

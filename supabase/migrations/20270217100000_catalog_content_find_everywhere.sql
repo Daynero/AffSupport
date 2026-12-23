@@ -9,6 +9,10 @@
 --    under the text — the next round redrew that text. Now what is owed passes to the earliest later
 --    change that stands, and the last undo of the chain restores it.
 -- 3. A receipt carries what was asked (`action`), so the history can say it after a reload.
+-- 4. A change to write names the fields it changed (`changedFields`), so the edge patches only their
+--    columns: a cell typed by hand elsewhere in the feed (081) stays.
+-- 5. A link's scheme is lower case, as the table's own check has it: «Https://…» passed this rule
+--    and broke on that check, which no repeat could mend.
 --
 -- Bodies are edited in place, on lines that each occur once; a moved body refuses the migration.
 
@@ -125,5 +129,21 @@ select pg_temp.swap_line('private.catalog_content_receipt(uuid)',
   $a$    'createdAt', e.created_at)$a$,
   $b$    'createdAt', e.created_at)
     || case when e.kind <> 'undo' then jsonb_build_object('action', e.params) else '{}'::jsonb end$b$);
+
+-- What the change wrote, by the record's own field names; an undo's `after` is what it gave back.
+select pg_temp.swap_line('private.catalog_content_plan(uuid)',
+  $a$    'record', private.catalog_content_projection(e.catalog_material_id, output),$a$,
+  $b$    'record', private.catalog_content_projection(e.catalog_material_id, output),
+    'changedFields', (
+      select coalesce(jsonb_agg(distinct field), '[]'::jsonb) from (
+        select 'link' field where e.after ?| array['sourceLink', 'creatives']
+        union all
+        select jsonb_object_keys(coalesce(e.after -> 'flat', '{}'::jsonb))
+        union all
+        select x ->> 1 from jsonb_array_elements(coalesce(e.after -> 'rows', '[]'::jsonb)) x
+      ) fields),$b$);
+
+select pg_temp.swap_line('private.catalog_content_link_ok(text)',
+  $a$p_value ~* '^https://'$a$, $b$p_value ~ '^https://'$b$);
 
 drop function pg_temp.swap_line(regprocedure, text, text);

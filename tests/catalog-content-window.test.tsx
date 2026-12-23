@@ -326,18 +326,55 @@ describe('catalog content window', () => {
     expect(screen.getByRole('dialog', { name: 'Content of 3 catalogs' })).toBeTruthy();
   });
 
-  it('finds and replaces as a substring, case as typed', async () => {
-    const { client } = setup([row(1)]);
-    fireEvent.click(screen.getByRole('radio', { name: 'Find → replace' }));
-    type('Find', 'utm=a');
-    type('Replace with', 'utm=b');
-    await settle(CONTENT_PREVIEW_DELAY_MS + 10);
-    expect(vi.mocked(client.preview).mock.calls[0]![0].action).toEqual({
-      kind: 'link',
-      mode: 'find',
-      find: 'utm=a',
-      replace: 'utm=b'
+  it('finds everywhere, says where, and leaves out a place switched off', async () => {
+    const { client } = setup([row(1)], {
+      preview: vi.fn(async () =>
+        previewOf([entry(1)], {
+          found: { link: 4, title: 2, description: 0, price: 0 },
+          examples: [
+            { catalogId: id(1), row: 0, field: 'title', before: 'Polo a', after: 'Polo b' }
+          ]
+        })
+      )
     });
+    fireEvent.click(screen.getByRole('tab', { name: 'Find → replace' }));
+    type('Find', 'a');
+    type('Replace with', 'b');
+    await settle(CONTENT_PREVIEW_DELAY_MS + 10);
+    const action = { kind: 'find', find: 'a', replace: 'b' };
+    expect(vi.mocked(client.preview).mock.calls[0]![0].action).toEqual({
+      ...action,
+      in: ['link', 'title', 'description', 'price']
+    });
+    await screen.findByText(/Will change/);
+    const places = within(screen.getByRole('list', { name: 'Where' })).getAllByRole('listitem');
+    expect(places.map(place => place.textContent)).toEqual([
+      'Link4',
+      'Title2',
+      'Description0',
+      'Price0'
+    ]);
+    fireEvent.click(within(places[0]!).getByRole('checkbox'));
+    await settle(CONTENT_PREVIEW_DELAY_MS + 10);
+    expect(vi.mocked(client.preview).mock.calls.at(-1)![0].action).toEqual({
+      ...action,
+      in: ['title', 'description', 'price']
+    });
+    expect(screen.getByRole('button', { name: 'Replace' })).toBeTruthy();
+  });
+
+  it('says so when it is found nowhere', async () => {
+    setup([row(1)], {
+      preview: vi.fn(async () =>
+        previewOf([entry(1, { state: 'nothing', changedRows: 0 })], {
+          found: { link: 0, title: 0, description: 0, price: 0 }
+        })
+      )
+    });
+    fireEvent.click(screen.getByRole('tab', { name: 'Find → replace' }));
+    type('Find', 'zzz');
+    await settle(CONTENT_PREVIEW_DELAY_MS + 10);
+    expect(await screen.findByText('No match')).toBeTruthy();
   });
 
   it('has a tab of the video only where the space can swap it', async () => {
@@ -368,12 +405,13 @@ describe('catalog content window', () => {
 });
 
 describe('the price and text tabs (wave 5b)', () => {
-  it('has the tabs in order: link, price, text', () => {
+  it('has the tabs in order: link, price, text, find', () => {
     setup([row(1)]);
     expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([
       'Link',
       'Price',
-      'Text'
+      'Text',
+      'Find → replace'
     ]);
   });
 
@@ -409,6 +447,26 @@ describe('the price and text tabs (wave 5b)', () => {
     await settle(CONTENT_PREVIEW_DELAY_MS + 10);
     expect(client.preview).not.toHaveBeenCalled();
     expect(screen.getByLabelText('Price to, $').getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText('Less than «from»')).toBeTruthy();
+  });
+
+  it('keeps a price as typed: «12,5» is a word under the field, never 125', async () => {
+    const { client } = setup([row(1)]);
+    fireEvent.click(screen.getByRole('tab', { name: 'Price' }));
+    type('Price to, $', '200');
+    for (const typed of ['12,5', '12.99']) {
+      type('Price from, $', typed);
+      await settle(CONTENT_PREVIEW_DELAY_MS + 10);
+      expect((screen.getByLabelText('Price from, $') as HTMLInputElement).value).toBe(typed);
+      expect(screen.getByText('Whole number only')).toBeTruthy();
+    }
+    expect(client.preview).not.toHaveBeenCalled();
+    type('Price from, $', '$10');
+    await settle(CONTENT_PREVIEW_DELAY_MS + 10);
+    expect(screen.queryByText('Whole number only')).toBeNull();
+    expect(vi.mocked(client.preview).mock.calls[0]![0].action).toMatchObject({
+      price: { from: 10, to: 200 }
+    });
   });
 
   it('takes a discount range and applies the price with the primary', async () => {
@@ -420,7 +478,7 @@ describe('the price and text tabs (wave 5b)', () => {
     type('Discount from, %', '10');
     type('Discount to, %', '20');
     await settle(CONTENT_PREVIEW_DELAY_MS + 10);
-    fireEvent.click(await screen.findByRole('button', { name: 'Replace in 2 catalogs' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Change in 2 catalogs' }));
     await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(vi.mocked(client.apply).mock.calls[0]![0].action).toEqual({
       kind: 'price',
@@ -429,18 +487,16 @@ describe('the price and text tabs (wave 5b)', () => {
     });
   });
 
-  it('previews find → replace, a prefix and a suffix of the text', async () => {
+  it('previews a prefix and a suffix of the text', async () => {
     const { client } = setup([row(1)]);
     fireEvent.click(screen.getByRole('tab', { name: 'Text' }));
-    type('Find', 'Soft');
-    type('Replace with', 'Warm');
+    type('Text', 'New ');
     await settle(CONTENT_PREVIEW_DELAY_MS + 10);
     expect(vi.mocked(client.preview).mock.calls[0]![0].action).toEqual({
       kind: 'text',
       field: 'title',
-      op: 'find',
-      find: 'Soft',
-      replace: 'Warm'
+      op: 'prefix',
+      text: 'New '
     });
     fireEvent.click(screen.getByRole('radio', { name: 'Description' }));
     fireEvent.click(screen.getByRole('radio', { name: 'At the end' }));
@@ -462,7 +518,7 @@ describe('the price and text tabs (wave 5b)', () => {
     type('Price from, $', '10');
     type('Price to, $', '20');
     await settle(CONTENT_PREVIEW_DELAY_MS + 10);
-    fireEvent.click(await screen.findByRole('button', { name: 'Replace' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Change' }));
     await vi.waitFor(() => expect(store.getSnapshot().batch?.stage).toBe('done'));
     expect(store.noteOf(store.getSnapshot().batch!.items[0]!.changeId)).toBe('$10–20');
   });

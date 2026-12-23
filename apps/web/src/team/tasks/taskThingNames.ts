@@ -10,11 +10,11 @@ import { thingPath, type TaskThingLink } from './taskLaunchLinks';
  *
  * Only readers the app already has are used: a folder's name comes from the space's folder tree
  * (one read), a file's from the listing of the folder its address names (one read a folder), a
- * project's from this browser's own Studio list. A thing that is not found is `missing`: it was
+ * project's from this browser's own Studio list, a catalog's from the space's catalogs. A thing that is not found is `missing`: it was
  * deleted, moved out of the folder the address names, or is not this person's to see.
  */
 
-export type ThingIcon = 'file' | 'folder' | 'project';
+export type ThingIcon = 'file' | 'folder' | 'project' | 'catalog';
 export type ThingChipName = { label: string; icon: ThingIcon } | 'missing';
 
 const names = new Map<string, ThingChipName>();
@@ -69,6 +69,14 @@ async function readProjects(teamId: string, links: TaskThingLink[]) {
   }
 }
 
+async function readCatalogs(teamId: string, links: TaskThingLink[]) {
+  const { rows } = await teamApi.listTeamProductCatalogSnapshot(teamId);
+  for (const link of links) {
+    const row = rows.find(entry => entry.catalogId === link.id);
+    names.set(thingKey(teamId, link), row ? { label: row.name, icon: 'catalog' } : 'missing');
+  }
+}
+
 async function flush() {
   flushing = null;
   const work = [...queue];
@@ -79,7 +87,8 @@ async function flush() {
     const reads: [TaskThingLink[], typeof readFolders][] = [
       [of('folder'), readFolders],
       [of('item'), readItems],
-      [of('project'), readProjects]
+      [of('project'), readProjects],
+      [of('catalog'), readCatalogs]
     ];
     for (const [group, read] of reads) {
       if (group.length === 0) continue;

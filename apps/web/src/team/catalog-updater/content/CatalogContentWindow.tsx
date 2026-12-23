@@ -10,6 +10,7 @@ import {
 import { Copy } from 'lucide-react';
 import {
   CATALOG_CONTENT_PREVIEW_LIMITS,
+  catalogContentLinkOf,
   catalogContentLinkProblem,
   CATALOG_CONTENT_PLACES,
   type CatalogContentAction,
@@ -198,7 +199,7 @@ export function CatalogContentWindow({
   const [findFields, setFindFields] = useState<FindFields>(EMPTY_FIND);
 
   // What the fields say: the action to preview, or the one word the field answers with.
-  const trimmed = value.trim();
+  const trimmed = catalogContentLinkOf(value.trim());
   let action: CatalogContentAction | null = null;
   let problem: CatalogContentProblemCode | null = null;
   let values: ValuesResult = { action: null, invalid: new Map() };
@@ -462,7 +463,10 @@ export function CatalogContentWindow({
                 nothing ? (
                   <strong>
                     {t(
-                      data.found && CATALOG_CONTENT_PLACES.every(place => !data.found![place])
+                      // A catalog left out was not searched: «no match» is said of one that was.
+                      data.found &&
+                        data.catalogs.some(entry => entry.state !== 'skipped') &&
+                        CATALOG_CONTENT_PLACES.every(place => !data.found![place])
                         ? 'catalogContentProblemNoMatch'
                         : 'catalogContentNothing'
                     )}

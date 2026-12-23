@@ -119,9 +119,13 @@ export function catalogContentLinkProblem(value: string): CatalogContentProblemC
   if (WHITESPACE.test(value)) return 'whitespace';
   if (CONTROL.test(value)) return 'line_break';
   if (value.length > CATALOG_CONTENT_LINK_MAX) return 'too_long';
-  if (!/^https:\/\/\S+$/iu.test(value)) return 'not_https';
+  if (!/^https:\/\/\S+$/u.test(value)) return 'not_https';
   return null;
 }
+
+/** A link as it is written: a phone's keyboard starts it «Https://», the record takes `https://`. */
+export const catalogContentLinkOf = (value: string): string =>
+  value.replace(/^https:\/\//iu, 'https://');
 
 /** One catalog as the server's context projects it (`private.catalog_content_projection`). */
 export interface CatalogContentRecord {
@@ -225,6 +229,8 @@ interface PlanPart {
   touched: Set<number>;
   examples: CatalogContentExample[];
   problems: CatalogContentProblem[];
+  /** Bytes of text before and after, for the journal's limit. */
+  size?: number;
 }
 
 function planLink(input: PlanInput, action: CatalogContentLinkAction): PlanPart {
@@ -236,7 +242,8 @@ function planLink(input: PlanInput, action: CatalogContentLinkAction): PlanPart 
   const creativeLinks = new Map<number, string | null>(creatives.map(c => [c.k, c.sourceLink]));
 
   if (action.mode === 'replace') {
-    const problem = catalogContentLinkProblem(action.value);
+    const value = catalogContentLinkOf(action.value);
+    const problem = catalogContentLinkProblem(value);
     if (problem)
       problems.push({
         catalogId,
@@ -250,15 +257,17 @@ function planLink(input: PlanInput, action: CatalogContentLinkAction): PlanPart 
     const own = new Set(creatives.map(c => c.sourceLink).filter((link): link is string => !!link));
     if (own.size > 1)
       problems.push({ catalogId, row: null, field: 'link', code: 'several_links', value: '' });
-    catalogLink = action.value;
+    catalogLink = value;
     for (const creative of creatives)
-      if (creative.sourceLink !== null) creativeLinks.set(creative.k, action.value);
+      if (creative.sourceLink !== null) creativeLinks.set(creative.k, value);
   } else {
     if (action.find.length === 0) {
       problems.push({ catalogId, row: null, field: 'link', code: 'empty', value: '' });
     } else {
       const swap = (link: string) =>
-        link.includes(action.find) ? link.split(action.find).join(action.replace) : link;
+        link.includes(action.find)
+          ? catalogContentLinkOf(link.split(action.find).join(action.replace))
+          : link;
       const check = (link: string, before: string) => {
         if (link === before) return;
         const problem = catalogContentLinkProblem(link);
@@ -314,8 +323,10 @@ function planLink(input: PlanInput, action: CatalogContentLinkAction): PlanPart 
 export const CATALOG_CONTENT_PRICE_MAX = 999_999;
 export const CATALOG_CONTENT_TITLE_MAX = 200;
 export const CATALOG_CONTENT_DESCRIPTION_MAX = 9999;
-/** The journal keeps `before` and `after` of one change under 8 MB: stay well below it. */
-export const CATALOG_CONTENT_CHANGE_CHARS_MAX = 3_000_000;
+/** The journal keeps `before` and `after` of one change under 8 MB (bytes): stay well below it. */
+export const CATALOG_CONTENT_CHANGE_BYTES_MAX = 6_000_000;
+const encoder = new TextEncoder();
+const bytes = (value: string) => encoder.encode(value).length;
 /** A catalog's problems kept in a plan (the count past it does not matter: any problem blocks it). */
 const PLAN_PROBLEMS_MAX = CATALOG_CONTENT_PROBLEMS_MAX;
 
@@ -610,7 +621,7 @@ function planTextPart(input: PlanInput, action: CatalogContentTextAction): PlanP
     examples.push({ catalogId, row, field, before, after });
   };
   const patch: CatalogContentPatch = {};
-  let chars = 0;
+  let size = 0;
 
   if (!usable) {
     // The round repeats the flat fields on every row.
@@ -623,7 +634,7 @@ function planTextPart(input: PlanInput, action: CatalogContentTextAction): PlanP
       const code = catalogContentTextProblem(field, now);
       if (code) problem(null, field, code, clip(now));
       flat[field] = now;
-      chars += was.length + now.length;
+      size += bytes(was) + bytes(now);
       show(0, field, was, now);
     }
     if (Object.keys(flat).length > 0) {
@@ -642,14 +653,14 @@ function planTextPart(input: PlanInput, action: CatalogContentTextAction): PlanP
         const code = catalogContentTextProblem(field, now);
         if (code) problem(index, field, code, clip(now));
         next[field] = now;
-        chars += was.length + now.length;
+        size += bytes(was) + bytes(now);
         show(index, field, was, now);
       }
       if (Object.keys(next).length === 0) return;
       touched.add(index);
       rows.push([index, next]);
     });
-    if (chars > CATALOG_CONTENT_CHANGE_CHARS_MAX) problem(null, fields[0]!, 'too_large', '');
+    if (size > CATALOG_CONTENT_CHANGE_BYTES_MAX) problem(null, fields[0]!, 'too_large', '');
     if (rows.length > 0) {
       patch.rows = rows;
       // The flat texts are the first row's while the round reads rows: keep them so.
@@ -666,7 +677,7 @@ function planTextPart(input: PlanInput, action: CatalogContentTextAction): PlanP
       if (Object.keys(flat).length > 0) patch.flat = flat;
     }
   }
-  return { patch, touched, examples, problems };
+  return { patch, touched, examples, problems, size };
 }
 
 /** A price as a person types or reads it: `25`, `$25`, `25,00`, `25.00 USD`; null: not a price. */
@@ -811,11 +822,20 @@ function planFind(
           replace: action.replace
         })
       );
-    else if (place === 'price') parts.push(price);
-    else parts.push(planTextPart(input, { ...action, kind: 'text', field: place, op: 'find' }));
+    else if (place === 'price') {
+      // «25» → «25,00» is the same price: found, and nothing to change.
+      if (catalogContentPriceOf(action.find) !== catalogContentPriceOf(action.replace))
+        parts.push(price);
+    } else parts.push(planTextPart(input, { ...action, kind: 'text', field: place, op: 'find' }));
   }
 
   const problems = parts.flatMap(part => part.problems).slice(0, PLAN_PROBLEMS_MAX);
+  // The names and the descriptions each fit the journal, together they do not.
+  if (
+    problems.length === 0 &&
+    parts.reduce((sum, part) => sum + (part.size ?? 0), 0) > CATALOG_CONTENT_CHANGE_BYTES_MAX
+  )
+    problems.push({ catalogId, row: null, field: 'description', code: 'too_large', value: '' });
   if (problems.length > 0) {
     const stopped = finishPlan(input, {}, 0, [], problems);
     return stopped.ok ? { ok: true, plan: { ...stopped.plan, found } } : stopped;
