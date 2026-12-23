@@ -1225,7 +1225,10 @@ it('a Drive space offers no video tail, an R2 space does (086)', () => {
   expect(screen.getByRole('radio', { name: 'Re-stitch with a video' })).toBeTruthy();
 });
 
-it('a video tail goes to the server beside restitchEnabled; a picture sends none (086)', async () => {
+it.each([
+  ['picture', 'image'],
+  ['video', 'video']
+])('an R2 space says which tail it wants: a %s (086)', async (label, tail) => {
   rememberSpaceBackend(TEAM, 'r2');
   api.submit.mockReturnValue(new Promise(() => undefined));
   renderCatalogs();
@@ -1233,12 +1236,12 @@ it('a video tail goes to the server beside restitchEnabled; a picture sends none
     target: { value: 'https://example.invalid/offer' }
   });
   fireEvent.click(screen.getByRole('button', { name: 'pick two videos' }));
-  fireEvent.click(screen.getByRole('radio', { name: 'Re-stitch with a video' }));
+  fireEvent.click(screen.getByRole('radio', { name: `Re-stitch with a ${label}` }));
   fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
   await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
   const rows = JSON.stringify(api.submit.mock.calls[0]);
   expect(rows).toContain('"restitchEnabled":true');
-  expect(rows).toContain('"restitchTail":"video"');
+  expect(rows).toContain(`"restitchTail":"${tail}"`);
 });
 
 it('finds a batch by the names it made, and says when its first read answered (096)', async () => {

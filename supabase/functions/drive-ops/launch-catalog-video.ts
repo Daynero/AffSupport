@@ -155,8 +155,11 @@ export async function prepareLaunchCatalogVideoAdmission(
       ...duration
     };
     // 086: a Launch that chose a video end freezes `endKind` into an R2 space's sets, as the
-    // dialog's request does (Drive ignores it). Absent is the space's own setting.
-    if (input.spaceStorage) settings = withRestitchTail(settings, config.catalog.restitchTail);
+    // dialog's request does (Drive ignores it). A Launch stores only 'video', and its page reads
+    // no tail as the picture, so absent is the picture here too, whatever the space's own end is.
+    // Needs 20270311100000: before it the acceptance refuses an end that is not the space's.
+    if (input.spaceStorage)
+      settings = withRestitchTail(settings, config.catalog.restitchTail ?? 'image');
   }
   const settingsDigest = settings ? await catalogVideoSettingsDigest(settings) : null;
   let acceptedExecutor = executorId;

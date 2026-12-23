@@ -788,7 +788,7 @@ export function CreateProductCatalogDialog({
           idempotencyKey: `product-catalog:${crypto.randomUUID()}`,
           catalogVideoProtocolVersion: 1,
           restitchEnabled: restitch,
-          ...(restitch && tail === 'video' ? { restitchTail: 'video' as const } : {}),
+          ...(restitch && isR2Space(teamId) ? { restitchTail: tail } : {}),
           ...(copyVideoToR2 ? { copyVideoToR2: true } : {}),
           ...(nameSnapshot ? { nameTemplate: nameSnapshot } : {}),
           ...(restitch ? { expectedExecutorId: recoveryInstallation() ?? undefined } : {}),

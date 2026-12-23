@@ -16,13 +16,12 @@ import { translate, type Language, type Translate } from '../apps/web/src/i18n';
  * catalog launch starting on the space's own end kind (FR-003).
  */
 
-const { readRestitchRow } = vi.hoisted(() => ({ readRestitchRow: vi.fn() }));
-vi.mock('../apps/web/src/team/workspace/restitch/restitch-row', () => ({ readRestitchRow }));
-
 const { ImageEmbeddingSection, formatVideoDuration, isSupportedVideoFile } =
   await import('../apps/web/src/components/ImageEmbeddingSection');
 const { withSpaceEndKind } = await import('../apps/web/src/team/launches/RestitchModeControl');
 const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
+const { teamApi } = await import('../apps/web/src/api/team');
+const readDefaults = vi.spyOn(teamApi, 'getRestitchDefaults');
 
 const t: Translate = (key, values) => translate('en' as Language, key, values);
 
@@ -41,7 +40,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  readRestitchRow.mockReset();
+  readDefaults.mockReset();
 });
 
 const video = (id: string, fileName: string, durationSeconds: number | null): VideoAsset => ({
@@ -228,7 +227,7 @@ describe('a new launch draft (FR-003)', () => {
   });
 
   it('starts the tail on a video when the space ends with one', async () => {
-    readRestitchRow.mockResolvedValue({ endKind: 'video' });
+    readDefaults.mockResolvedValue({ endKind: 'video' } as never);
     const next = await withSpaceEndKind(R2, draft({ restitchEnabled: true }) as never);
     expect((next as never as { catalog: { restitchTail?: string } }).catalog.restitchTail).toBe(
       'video'
@@ -236,18 +235,34 @@ describe('a new launch draft (FR-003)', () => {
   });
 
   it('leaves the draft alone for a picture space, a switched-off re-stitch or a tail already set', async () => {
-    // The end kind is read once per space, so the picture space is its own space.
     const PICTURE = '30000000-0000-4000-8000-0000000000b3';
     rememberSpaceBackend(PICTURE, 'r2');
-    readRestitchRow.mockResolvedValue({});
+    readDefaults.mockResolvedValue({} as never);
     const plain = draft({ restitchEnabled: true });
     expect(await withSpaceEndKind(PICTURE, plain as never)).toBe(plain);
-    readRestitchRow.mockResolvedValue({ endKind: 'video' });
+    readDefaults.mockResolvedValue({ endKind: 'video' } as never);
     const off = draft({ restitchEnabled: false });
     expect(await withSpaceEndKind(R2, off as never)).toBe(off);
     const set = draft({ restitchEnabled: true, restitchTail: 'video' });
     expect(await withSpaceEndKind(R2, set as never)).toBe(set);
     const onDrive = draft({ restitchEnabled: true });
     expect(await withSpaceEndKind(DRIVE, onDrive as never)).toBe(onDrive);
+  });
+
+  it('follows settings changed during the visit, and does not remember a failed read', async () => {
+    const SPACE = '30000000-0000-4000-8000-0000000000b4';
+    rememberSpaceBackend(SPACE, 'r2');
+    const fresh = () => draft({ restitchEnabled: true }) as never;
+    const tail = async () =>
+      ((await withSpaceEndKind(SPACE, fresh())) as { catalog: { restitchTail?: string } }).catalog
+        .restitchTail;
+    readDefaults.mockRejectedValueOnce(new Error('offline'));
+    expect(await tail()).toBeUndefined();
+    readDefaults.mockResolvedValue({ endKind: 'video' } as never);
+    expect(await tail()).toBe('video');
+    readDefaults.mockRejectedValueOnce(new Error('offline'));
+    expect(await tail()).toBe('video');
+    readDefaults.mockResolvedValue({} as never);
+    expect(await tail()).toBeUndefined();
   });
 });

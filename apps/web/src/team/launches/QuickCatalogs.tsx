@@ -746,7 +746,7 @@ export function QuickCatalogs({
           catalogImageContractVersion: 3,
           catalogVideoProtocolVersion: 1,
           restitchEnabled: makeVariants,
-          ...(makeVariants && tail === 'video' ? { restitchTail: 'video' as const } : {}),
+          ...(makeVariants && isR2Space(teamId) ? { restitchTail: tail } : {}),
           videoVariationCount: makeVariants ? Math.max(variationCount, creatives.length) : 1,
           videoPublication: publication,
           ...updateChoice.requestKey({

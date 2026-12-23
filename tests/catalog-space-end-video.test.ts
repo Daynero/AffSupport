@@ -212,4 +212,18 @@ describe('a Launch’s catalog', () => {
     expect(admitted.settings).not.toHaveProperty('endKind');
     expect(admitted.plan.preferences).not.toHaveProperty('restitchTail');
   });
+
+  it('makes the picture the Launch chose in a space whose own end is a video', async () => {
+    const own = rpc();
+    own.mockImplementation(async (name: string) =>
+      name === 'service_space_catalog_variant_defaults'
+        ? { data: { ...effective, endKind: 'video' }, error: null }
+        : { data: Date.now(), error: null }
+    );
+    const admitted = await prepareLaunchCatalogVideoAdmission(
+      { rpc: own },
+      { teamId: TEAM, actorId: ACTOR, config: catalog(false), spaceStorage: true }
+    );
+    expect(admitted.settings).not.toHaveProperty('endKind');
+  });
 });

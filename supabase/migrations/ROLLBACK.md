@@ -7188,3 +7188,30 @@ drop index concurrently if exists private.space_catalog_variant_sets_preparing_i
 drop index concurrently if exists private.catalog_video_sets_cancel_requested_idx;
 drop index concurrently if exists private.process_upload_ownership_unpublished_idx;
 ```
+
+## 20270311100000_launch_video_end_choice.sql
+
+Roll drive-ops back first: with the comparison below, a drive-ops that reads an absent
+`restitchTail` as a picture has its Launches refused in a space whose end is a video. After this a
+Launch with «Зашити відео» stops starting again in a space whose end is a picture, and a profile
+with a video end cannot be saved. Profiles already saved with `restitchTail` keep it; the next save
+of such a profile is refused until the key is taken out.
+
+```sql
+do $rollback$
+declare
+  d text;
+begin
+  d := pg_get_functiondef('public.service_accept_launch_catalog_video_generation(uuid,uuid,uuid,text,text,text,jsonb,jsonb,jsonb,jsonb)'::regprocedure);
+  if strpos(d, 'launch_video_end_allowed') = 0 then raise exception 'LAUNCH_VIDEO_END_NOT_APPLIED'; end if;
+  execute replace(d,
+    $s$(settings-'updatedAt'-'updatedBy'-'builtin'-'endKind') is distinct from (base-'updatedAt'-'updatedBy'-'builtin'-'endKind') or not private.launch_video_end_allowed(p_team,settings->'endKind',base->'endKind',p_config#>'{catalog,restitchTail}')$s$,
+    $r$(settings-'updatedAt'-'updatedBy'-'builtin') is distinct from (base-'updatedAt'-'updatedBy'-'builtin')$r$);
+  d := pg_get_functiondef('private.validate_launch_defaults_row()'::regprocedure);
+  execute replace(d,
+    $s$'videoPublication','restitchTail')) or (c ? 'restitchTail' and c->'restitchTail' is distinct from '"video"'::jsonb) or not private.launch_profile_catalog_video_valid(c)$s$,
+    $r$'videoPublication')) or not private.launch_profile_catalog_video_valid(c)$r$);
+end
+$rollback$;
+drop function private.launch_video_end_allowed(uuid, jsonb, jsonb, jsonb);
+```

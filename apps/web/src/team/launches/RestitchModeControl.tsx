@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { restitchEndKind, type LaunchCatalogConfig } from '@video-compressor/shared';
 import { isR2Space } from '../../api/space-storage';
+import { teamApi } from '../../api/team';
 import { SegmentedControl } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { registerPrivateCache } from '../private-cache-scope';
-import { readRestitchRow } from '../workspace/restitch/restitch-row';
 
 /**
  * What follows a catalog's video (086), as the one three-way choice that replaces the re-stitch
@@ -40,27 +40,28 @@ export function withRestitchMode<T extends Pick<LaunchCatalogConfig, 'restitchEn
   return { ...rest, ...restitchFieldsOf(mode) } as T;
 }
 
-// The space's own end kind, read once per space and visit; a failed read means the picture.
-let kinds = new Map<string, Promise<'image' | 'video'>>();
+// The end this person's re-stitching takes: their own settings, else the space's, as the server
+// reads them. Asked again every time, because the settings change during a visit; the last answer
+// is only what is shown until the next one comes, and a failed read is never remembered.
+let lastKinds = new Map<string, 'image' | 'video'>();
 registerPrivateCache(() => {
-  kinds = new Map();
+  lastKinds = new Map();
 });
 
-function spaceEndKind(teamId: string): Promise<'image' | 'video'> {
-  let known = kinds.get(teamId);
-  if (!known) {
-    known = readRestitchRow(teamId).then(
-      row => restitchEndKind(row),
-      () => 'image' as const
-    );
-    kinds.set(teamId, known);
+async function ownEndKind(teamId: string): Promise<'image' | 'video'> {
+  const kinds = lastKinds;
+  try {
+    const kind = restitchEndKind(await teamApi.getRestitchDefaults(teamId));
+    kinds.set(teamId, kind);
+    return kind;
+  } catch {
+    return kinds.get(teamId) ?? 'image';
   }
-  return known;
 }
 
 /**
- * A NEW draft whose re-stitch came on by default (FR-003): the tail follows the space's own end,
- * so a space set to a video starts its catalogs on a video. Resolves to the same object when
+ * A NEW draft whose re-stitch came on by default (FR-003): the tail follows the person's effective
+ * settings, so a space (or a member) set to a video starts its catalogs on a video. Resolves to the same object when
  * nothing applies; a saved draft is never passed here, and a tail already written is kept.
  */
 export async function withSpaceEndKind<T extends { catalog?: LaunchCatalogConfig | null }>(
@@ -69,18 +70,19 @@ export async function withSpaceEndKind<T extends { catalog?: LaunchCatalogConfig
 ): Promise<T> {
   const catalog = draft.catalog;
   if (!catalog?.restitchEnabled || catalog.restitchTail || !isR2Space(teamId)) return draft;
-  return (await spaceEndKind(teamId)) === 'video'
+  return (await ownEndKind(teamId)) === 'video'
     ? { ...draft, catalog: { ...catalog, restitchTail: 'video' as const } }
     : draft;
 }
 
-/** What a new re-stitch starts as: the video when the space's end is a video, else the picture. */
+/** What a new re-stitch starts as: the end the person's effective settings name. */
 export function useDefaultRestitchMode(teamId: string): 'image' | 'video' {
-  const [kind, setKind] = useState<'image' | 'video'>('image');
+  const [kind, setKind] = useState<'image' | 'video'>(() => lastKinds.get(teamId) ?? 'image');
   useEffect(() => {
     if (isR2Space(teamId) === false) return;
     let live = true;
-    void spaceEndKind(teamId).then(found => live && setKind(found));
+    setKind(lastKinds.get(teamId) ?? 'image');
+    void ownEndKind(teamId).then(found => live && setKind(found));
     return () => {
       live = false;
     };
