@@ -1244,12 +1244,51 @@ describe('scoped background delegation', () => {
     await expect(call('probe', H(3))).rejects.toThrow(/AUTH_REQUIRED/);
     expect(await family()).toEqual([{ previous: H(2), current: H(10), revoked: false }]);
   });
-  it('still revokes a retried rotation whose credentials were used or that is older than 30 minutes', async () => {
-    for (const evidence of [
-      'last_claim_at=clock_timestamp()',
-      'last_probe_at=clock_timestamp()',
-      "last_rotation_at=clock_timestamp()-interval '31 minutes'"
-    ]) {
+  it.each(['52 minutes', '9 days'])(
+    'rotates again for a computer that asks %s after its reply was lost',
+    async late => {
+      // Production 2026-12-22 (3afade60): last claim and probe older than the rotation, the same
+      // rotation asked again 52 minutes later — and the delegation was revoked for good.
+      await enroll();
+      await rotate();
+      await expireReplay();
+      await db.root(
+        `update private.team_recovery_delegations set last_rotation_at=clock_timestamp()-interval '${late}',
+          last_claim_at=clock_timestamp()-interval '${late}'-interval '9 hours',
+          last_probe_at=clock_timestamp()-interval '${late}'-interval '11 hours'`
+      );
+      expect(await retryRotation(30)).toMatchObject({ refresh: 'f'.repeat(43) });
+      expect(await family()).toEqual([{ previous: H(2), current: H(30), revoked: false }]);
+      // The handle whose reply was lost is dead, and the new claim works.
+      await expect(call('probe', H(3))).rejects.toThrow(/AUTH_REQUIRED/);
+      await expect(call('claim', H(31), { requestId: REQUEST })).resolves.toBeTruthy();
+      // Used now: the previous handle once more is a stolen one, however soon.
+      await expireReplay();
+      expect(await retryRotation(40)).toEqual({ error: 'AUTH_REQUIRED' });
+      expect((await family())[0]).toMatchObject({ revoked: true });
+    }
+  );
+  it('refuses a late retry under another rotation ID, or after the delegation ended', async () => {
+    const late = "last_rotation_at=clock_timestamp()-interval '52 minutes'";
+    await enroll();
+    await rotate();
+    await expireReplay();
+    await db.root(
+      `update private.team_recovery_delegations set ${late},rotation_id=gen_random_uuid()`
+    );
+    expect(await retryRotation(50)).toEqual({ error: 'AUTH_REQUIRED' });
+    expect((await family())[0]).toMatchObject({ current: H(3), revoked: true });
+    await enroll();
+    await rotate();
+    await expireReplay();
+    await db.root(
+      `update private.team_recovery_delegations set ${late},expires_at=clock_timestamp()-interval '1 second'`
+    );
+    await expect(retryRotation(52)).rejects.toThrow(/AUTH_REQUIRED/);
+    expect((await family())[0]).toMatchObject({ current: H(3) });
+  });
+  it('still revokes a retried rotation whose credentials were used', async () => {
+    for (const evidence of ['last_claim_at=clock_timestamp()', 'last_probe_at=clock_timestamp()']) {
       await enroll();
       await rotate();
       await expireReplay();
