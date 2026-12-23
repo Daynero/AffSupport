@@ -40,7 +40,7 @@ async function person() {
 }
 const space = owner =>
   value(
-    `with made as (insert into public.teams (name, owner_id) values ('Race', $1) returning id),
+    `with made as (insert into public.teams (name, owner_id, storage_backend) values ('Race', $1, 'r2') returning id),
           member as (insert into public.team_members (team_id, user_id, base_role)
                      select id, $1, 'admin' from made)
      select id as v from made`,
