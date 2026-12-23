@@ -42,6 +42,13 @@ vi.mock('../apps/web/src/team/assistant/AssistantWidget', () => {
   return { AssistantWidget: () => <div data-testid="assistant-widget" /> };
 });
 
+// The landing editor's page (097), stood in for: what is held here is its tab.
+vi.mock('../apps/web/src/landing-editor/LandingEditorPage', () => ({
+  default: ({ teamId }: { teamId: string }) => (
+    <input aria-label="open landing" defaultValue={teamId} />
+  )
+}));
+
 const STORAGE_KEY = 'wishly.active-team.v1';
 
 afterEach(() => {
@@ -50,6 +57,7 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
   assistantUi.on = false;
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 function renderEnteredSpace(client: ReturnType<typeof makeClient>, teamId: string) {
@@ -220,4 +228,33 @@ describe('content-first workspace shell', () => {
       timeout: 5_000
     });
   }, 20_000);
+
+  // Last in the file: it asks for the tasks chunk, which the test above has to be first to do.
+  it('has the landing editor as a tab only in a build with it, and keeps it open (097)', async () => {
+    const team = makeTeam();
+    const client = makeClient({
+      listTeams: vi.fn().mockResolvedValue([team]),
+      listMaterials: vi.fn().mockResolvedValue([])
+    });
+    const user = userEvent.setup();
+    renderEnteredSpace(client, team.id);
+    expect(await screen.findByRole('link', { name: /^Tasks/ })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Landing editor' })).toBeNull();
+    cleanup();
+
+    vi.stubEnv('VITE_LANDING_EDITOR', 'on');
+    renderEnteredSpace(client, team.id);
+    await user.click(await screen.findByRole('link', { name: 'Landing editor' }));
+    const open = await screen.findByRole('textbox', { name: 'open landing' });
+    expect(window.location.pathname).toBe(`/team/${team.id}/landing-editor`);
+    expect((open as HTMLInputElement).value).toBe(team.id);
+
+    await user.click(screen.getByRole('link', { name: /^Tasks/ }));
+    await waitFor(() =>
+      expect(open.closest<HTMLElement>('[data-section-panel]')!.hidden).toBe(true)
+    );
+    await user.click(screen.getByRole('link', { name: 'Landing editor' }));
+    // The same field, not a new one: what was open in it is still open.
+    expect(screen.getByRole('textbox', { name: 'open landing' })).toBe(open);
+  }, 15_000);
 });

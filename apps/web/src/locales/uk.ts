@@ -2853,6 +2853,10 @@ export const uk: Record<keyof typeof en, string> = {
   teamTranscriptQueued: 'У черзі · місце {position}',
   teamQueueMarkQueued: 'У черзі',
   teamQueueMarkRunning: 'В роботі',
+  teamQueueWaitUpdating: 'Soty оновлюється. Файли зробляться після цього.',
+  teamQueueWaitAgain: 'Soty закрилася — робимо файл ще раз.',
+  teamQueueCutOffFile: 'Не зроблено: {name}. Soty закрилася.',
+  teamQueueLinkLostFile: 'Невідомо, чи зроблено: {name}. Перевірте, чи є файл.',
   teamTranscriptIngesting: 'Транскрипт готовий, підставляємо текст…',
   teamTranscriptRedo: 'Перетранскрибувати',
   teamTranscriptReused: '{name}: це аудіо вже транскрибували — скопіювали готовий текст',
@@ -4646,6 +4650,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamExplorerUploadedWithSkipped: 'Завантажено {done}, пропущено {skipped}',
   teamExplorerUploadedPartial: 'Завантажено {done} з {total}',
   teamExplorerUploadNoneDone: 'Не вдалося завантажити: {count}. {reason}',
+  teamExplorerUploadUnread: '{line}. Не прочитано: {names}.',
   teamExplorerPendingQueued: 'В черзі',
   teamExplorerPendingPreparing: 'Обробляється',
   teamExplorerPendingSending: 'Вантажиться',
@@ -4997,6 +5002,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamTranscribeFailedFile:
     'З «{name}» не вдалося зробити транскрипт — можливо, у відео немає мови або й звуку.',
   teamErrorProcessCanceled: 'Роботу зупинено.',
+  teamErrorProcessInterrupted: 'Soty закрилася. Запустіть файл ще раз.',
   teamErrorDownloadStalled: 'Soty на комп’ютері не відповіла, тож скачування зупинено.',
   teamErrorAuthRequired: 'Увійдіть ще раз, щоб продовжити.',
   teamErrorPermissionDenied: 'У вас немає дозволу на цю дію.',
@@ -6674,7 +6680,21 @@ export const uk: Record<keyof typeof en, string> = {
   landingEditorResetAll: 'Скинути все',
   landingEditorResetAllTitle: 'Скинути всі зміни?',
   landingEditorResetAllBody:
-    'Тексти, файли, розміри й адреси стануть, як були. Переклади залишаться.',
+    'Тексти, файли, розміри й адреси стануть, як були, правки в перекладах теж. Переклади залишаться.',
+  landingEditorMore: 'Ще',
+  landingEditorStop: 'Зупинити',
+  landingEditorRenamed:
+    'Файли з незвичними назвами перейменовано, щоб вони записувалися на будь-який диск: {names}',
+  landingEditorHiddenFields:
+    'Приховані поля форми лишилися зі старим, їх редактор не чіпає: {fields}',
+  landingEditorDamaged:
+    'Збережений проєкт у теці «{name}» пошкоджений і не прочитався. Відкрито новий, стару теку не змінено.',
+  landingEditorPartial:
+    'Прочитано не все: частини текстів, картинок чи посилань у редакторі немає. У готовому лендінгу вони лишаться як були.',
+  landingEditorLost:
+    'Частина ваших правок не знайшла свого місця в лендінгу, тож тут і в готовому лендінгу їх немає. У проєкті вони збережені.',
+  landingEditorScriptsOff:
+    'Скрипти з інших сайтів у перегляді вимкнені. У скачаному лендінгу вони працюють.',
   landingEditorLink: 'Посилання',
   landingEditorAddress: 'Адреса посилання',
   landingEditorBadAddress: 'Таку адресу не можна поставити',
@@ -6691,5 +6711,5 @@ export const uk: Record<keyof typeof en, string> = {
   landingEditorAnotherFile: 'Уже інший файл',
   landingEditorSameFiles: 'Замінити ще й тут: {count}',
   landingEditorNextMatch: 'Наступний збіг',
-  landingEditorAllPages: 'На всіх сторінках: {count}'
+  landingEditorAllPages: 'Охоплює всі сторінки: {count}'
 };
