@@ -1,7 +1,7 @@
 import { syncUpdateStateFiles } from '../update/receipt.js';
 import type { ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { access, mkdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { access, copyFile, mkdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   LANDING_ASSET_LIFECYCLE,
@@ -25,7 +25,14 @@ import { activeGovernorOrNull } from '../power/spawn.js';
 import { fileSize } from '../files/paths.js';
 import { decideTransition } from '../queue/transitions.js';
 import { encodeImageToWebp } from './images.js';
-import { isRewritableFile, rewriteReferences, type RenameMap } from './references.js';
+import {
+  decodeLandingText,
+  isRewritableFile,
+  mayNameFiles,
+  namedFiles,
+  rewriteReferences,
+  type RenameMap
+} from './references.js';
 import { classifyAsset, detectLandingRoot, walkFiles } from './scan.js';
 import { optimizeVideo } from './video.js';
 import { stripFileMetadata } from './metadata.js';
@@ -763,27 +770,50 @@ class LandingJobOptimizer {
       }
     }
     if (renames.size) {
+      const walked = await walkFiles(root);
+      const onDisk = new Set(walked.map(file => file.relPath));
+      const rewritten = new Set<string>();
       let updated = 0;
-      for (const file of await walkFiles(root)) {
+      for (const file of walked) {
         throwIfAborted(signal);
         if (!isRewritableFile(file.relPath)) continue;
-        const text = await readText(file.absPath);
-        if (text === null) continue;
-        const result = rewriteReferences(text, file.relPath, renames);
+        const source = await readText(file.absPath);
+        if (!source?.encode) continue;
+        const result = rewriteReferences(source.text, file.relPath, renames, onDisk);
         if (result.count > 0) {
-          await writeFile(file.absPath, result.text, 'utf8');
+          await writeFile(file.absPath, source.encode(result.text));
           updated += result.count;
+          for (const from of result.rewritten) rewritten.add(from);
         }
       }
       this.job!.referencesUpdated = updated;
+
+      // A name another file now carries is that file's: never deleted, never copied over.
+      const targets = new Set([...renames.values()].map(name => name.toLowerCase()));
+      const moved = [...renames].filter(
+        ([from, target]) => from !== target && !targets.has(from.toLowerCase())
+      );
+      const names = moved.map(([from]) => from);
+      const stillNamed = new Set<string>();
+      for (const file of walked) {
+        throwIfAborted(signal);
+        if (!mayNameFiles(file.relPath)) continue;
+        const source = await readText(file.absPath);
+        if (!source) continue;
+        for (const from of namedFiles(source.text, file.relPath, names, onDisk))
+          stillNamed.add(from);
+      }
       /* Only after references point to the new assets do we drop the originals, and only
-         once the replacement is confirmed on disk. A renumber moved the file rather than
-         copying it, so `from` is usually gone already — `unlink` of a missing path is
-         exactly the no-op we want, and never the deletion of something still in use. */
-      for (const [from, target] of renames) {
-        if (from === target) continue;
-        if (await exists(path.join(root, target))) {
+         once the replacement is confirmed on disk. An original goes when something was
+         rewritten away from it and nothing names it any more. A renumber moved the file
+         rather than copying it, so a name still in use gets its copy back. */
+      for (const [from, target] of moved) {
+        if (!(await exists(path.join(root, target)))) continue;
+        const present = await exists(path.join(root, from));
+        if (present && rewritten.has(from) && !stillNamed.has(from)) {
           await unlink(path.join(root, from)).catch(() => {});
+        } else if (!present && stillNamed.has(from)) {
+          await copyFile(path.join(root, target), path.join(root, from));
         }
       }
     }
@@ -1398,9 +1428,9 @@ function throwIfAborted(signal: AbortSignal) {
   if (signal.aborted) throw signal.reason ?? new Error('PROCESS_CANCELED');
 }
 
-async function readText(absPath: string): Promise<string | null> {
+async function readText(absPath: string) {
   try {
-    return await readFile(absPath, 'utf8');
+    return decodeLandingText(await readFile(absPath));
   } catch {
     return null;
   }
