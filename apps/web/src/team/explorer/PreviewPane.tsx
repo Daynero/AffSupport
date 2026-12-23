@@ -16,6 +16,7 @@ import { useI18n } from '../../i18n';
 import { KIND_REASON, PREVIEWABLE_KINDS, kindLabelKey, previewSummary } from './rowKinds';
 import { KindIcon } from './KindIcon';
 import { useExplorer } from './ExplorerProvider';
+import { PaneCard } from './PaneCard';
 import { useThumbnailSession, type ThumbnailSessionClient } from './useThumbnailSession';
 import { PaneActions } from './PaneActions';
 import { VideoTextActions } from '../library/VideoTextActions';
@@ -27,6 +28,7 @@ import { MaterialTags } from '../labels/MaterialTags';
 import { useMaterialCompanions } from '../materials/useMaterialCompanions';
 import type { FolderPickerClient } from '../catalog/FolderPicker';
 import { EmptyState, FadeImage } from '../../components/ui/index';
+import { useInsideSidePanel } from '../../components/ui/SidePanel';
 import { MaterialNoteBlock } from '../materials/MaterialNote';
 import { displayedSize } from '../../format';
 import { MaterialCatalogFacts } from '../materials/MaterialCatalogFacts';
@@ -53,11 +55,11 @@ export interface PreviewPaneClient extends ThumbnailSessionClient {
 }
 
 /**
- * What the card waits for before it is shown in place of the one before it: its picture, and
- * the note — the two that arrive a moment after the name does.
+ * What the card waits for before it is shown in place of the one before it: its picture, the
+ * note and the tasks it is on — the three that arrive a moment after the name does.
  */
 const CARD_NOT_READY =
-  '.team-material-detail-visual [aria-busy="true"], .team-material-note-pending';
+  '.team-material-detail-visual [aria-busy="true"], .team-material-note-pending, .material-tasks[data-reading]';
 
 export function PreviewPane({
   row,
@@ -186,6 +188,11 @@ export function PreviewPane({
       leaveCopy(node, 'is-leaving');
     };
   }, []);
+  // In the side panel the panel itself is what leaves; the card is only its content.
+  const inside = useInsideSidePanel();
+  const stay = useCallback((node: HTMLElement | null) => {
+    card.current = node;
+  }, []);
   // Another file in a card that is already open (058): the picture went blank and came back,
   // and the note's row dropped out and returned, so the card flinched on every press. Now the
   // card as it was stays up until the next one has its picture, and dissolves into it — one
@@ -197,11 +204,11 @@ export function PreviewPane({
 
   if (!row) {
     return (
-      <aside className="team-explorer-pane is-empty" aria-label={t('teamExplorerPaneLabel')}>
+      <PaneCard className=" is-empty">
         {/* Nothing is chosen, which is not a failure and has no action: the
             pattern's smallest size, with the sentence and nothing else. */}
         <EmptyState size="sm" title={t('teamExplorerPreviewEmpty')} />
-      </aside>
+      </PaneCard>
     );
   }
 
@@ -213,7 +220,7 @@ export function PreviewPane({
     sotyAway && !onR2 && row.kind === 'video' && row.previewState === 'unavailable';
 
   return (
-    <aside ref={leaving} className="team-explorer-pane" aria-label={t('teamExplorerPaneLabel')}>
+    <PaneCard cardRef={inside ? stay : leaving}>
       <BeforeChange of={row.id} run={swap} />
       {onClose && <PaneClose onClose={onClose} />}
       <MaterialDetail
@@ -230,12 +237,18 @@ export function PreviewPane({
         companions={companions}
         catalogFacts={
           row.kind === 'folder' ? null : (
-            <MaterialCatalogFacts teamId={teamId} material={{ id: row.id, name: row.name }} />
+            <MaterialCatalogFacts
+              key={row.id}
+              teamId={teamId}
+              material={{ id: row.id, name: row.name }}
+            />
           )
         }
         inTasks={
           row.kind === 'folder' ? null : (
+            // Its own per file: the last file's tasks stood here, with links, until the answer came.
             <MaterialTasks
+              key={row.id}
               teamId={teamId}
               material={{ id: row.id, name: row.name }}
               revision={revision}
@@ -396,13 +409,15 @@ export function PreviewPane({
           )}
         </div>
       )}
-    </aside>
+    </PaneCard>
   );
 }
 
 /** The sheet's way down on a phone (070); beside a list it is not drawn — the list is there. */
 export function PaneClose({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
+  // The side panel has a close button of its own.
+  if (useInsideSidePanel()) return null;
   return (
     <IconButton
       className="team-explorer-pane-close"

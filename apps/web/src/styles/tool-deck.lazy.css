@@ -1,0 +1,3 @@
+/* The free tools' tabs and deck, in the soty layer like every other sheet, loaded with the
+   protected shell and never with the sign-in page. */
+@import './tool-deck.css' layer(soty);

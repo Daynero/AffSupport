@@ -208,6 +208,7 @@ describe('drop zone and list selection', () => {
   it('renders a keyboard-focusable multiple-file drop target', () => {
     const markup = renderToStaticMarkup(
       <DropZone
+        tool="compressor"
         disabled={false}
         importing={false}
         chooseFiles={() => {}}
@@ -433,12 +434,17 @@ describe('tooltip accessibility and responsive layout', () => {
   it('contains narrow-screen stacking rules and avoids forced horizontal layout', async () => {
     const css = await readFile(new URL('../apps/web/src/styles.css', import.meta.url), 'utf8');
     expect(css).toContain('@media (max-width: 768px)');
-    // `.media-grid` is what a job row actually renders; `.job-comparison` was
-    // the name of a layout that has not been on screen for some time, and the
-    // dead-rule pass (021, T150) took its CSS with it.
-    expect(css).toContain('.media-grid');
     expect(css).toContain('grid-template-columns: minmax(0, 1fr)');
     expect(css).not.toContain('overflow-x: scroll');
+    // The row every queue tool renders: under 1024 px its result and actions go below the name.
+    const row = await readFile(
+      new URL('../apps/web/src/styles/tool-bench.css', import.meta.url),
+      'utf8'
+    );
+    expect(row).toMatch(
+      /@media \(max-width: 1024px\) \{\s*\.file-row \{\s*grid-template-columns: 18px minmax\(0, 1fr\);/
+    );
+    expect(row).not.toContain('overflow-x: scroll');
   });
 });
 

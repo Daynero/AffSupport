@@ -59,6 +59,7 @@ function stubSection(name: keyof typeof mounts) {
 }
 
 vi.mock('../apps/web/src/team/tasks/TaskSpace', () => ({ TaskSpace: stubSection('tasks') }));
+vi.mock('../apps/web/src/team/launches/LaunchSpace', () => ({ LaunchSpace: () => null }));
 vi.mock('../apps/web/src/team/accounts/AccountSpace', () => ({
   AccountSpace: stubSection('accounts')
 }));
@@ -80,6 +81,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -253,6 +255,30 @@ it('discards mounted workspace content when authoritative view permission is rev
   expect(screen.getByRole('button', { name: /my spaces|моїх просторів/i })).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Restore view' }));
   expect(((await shown('tasks filter')) as HTMLInputElement).value).toBe('');
+});
+
+it('brings the launch open beside its board back with the tab, and forgets one that was closed', async () => {
+  vi.stubEnv('VITE_SIDE_PANEL', 'true');
+  const { team, user } = await enterSpace();
+  const go = (search: string) =>
+    act(() => {
+      window.history.pushState(null, '', `/team/${team.id}/launches${search}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+
+  go('?launch=launch-3');
+  await user.click(tab('Members'));
+  await shown('members filter');
+  const launches = screen.getByRole('link', { name: 'Launches' });
+  await user.click(launches);
+  await waitFor(() => expect(window.location.search).toBe('?launch=launch-3'));
+
+  go('');
+  await user.click(tab('Members'));
+  await shown('members filter');
+  await user.click(launches);
+  await waitFor(() => expect(window.location.pathname).toBe(`/team/${team.id}/launches`));
+  expect(window.location.search).toBe('');
 });
 
 describe('a tab press renders what it shows once', () => {
