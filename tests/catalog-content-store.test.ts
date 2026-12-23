@@ -145,7 +145,13 @@ describe('catalog content queue', () => {
     expect(apply).toHaveBeenCalledTimes(2);
     expect(apply.mock.calls[1]![0].changeId).toBe(apply.mock.calls[0]![0].changeId);
     expect(store.getSnapshot().batch?.items[0]?.phase).toBe('changed');
-    expect(onSettled).toHaveBeenCalledWith({ kind: 'apply', changed: 1, skipped: 0, codes: [] });
+    expect(onSettled).toHaveBeenCalledWith({
+      kind: 'apply',
+      content: 'link',
+      changed: 1,
+      skipped: 0,
+      codes: []
+    });
   });
 
   it('reads a catalog again once after SOURCE_CHANGED, then leaves it with «Changed»', async () => {
@@ -192,6 +198,7 @@ describe('catalog content queue', () => {
     expect(items[1]?.skip).toBe('updating');
     expect(onSettled).toHaveBeenCalledWith({
       kind: 'apply',
+      content: 'link',
       changed: 2,
       skipped: 1,
       codes: ['updating']
@@ -222,6 +229,7 @@ describe('catalog content queue', () => {
     expect(new Set(keys).size).toBe(3);
     expect(onSettled).toHaveBeenLastCalledWith({
       kind: 'undo',
+      content: 'link',
       changed: 2,
       skipped: 1,
       codes: ['SOURCE_CHANGED']
@@ -338,6 +346,54 @@ describe('catalog content queue', () => {
       'changed'
     ]);
   });
+
+  it('a catalog that had nothing to change says so, not «failed»', async () => {
+    const { store } = setup({
+      apply: vi.fn(async request =>
+        receipt(request, { state: 'skipped', code: 'NO_CHANGE', rows: 0, undoable: false })
+      )
+    });
+    store.start({ action: ACTION, catalogs: catalogs(1) });
+    await stage(store, 'done');
+    expect(store.getSnapshot().batch!.items[0]).toMatchObject({
+      phase: 'skipped',
+      skip: 'nothing'
+    });
+  });
+
+  it.each([
+    [{ kind: 'price', price: { from: 10, to: 20 }, discount: 'keep' }, 21, [20, 1]],
+    [{ kind: 'text', field: 'title', op: 'prefix', text: 'New ' }, 6, [5, 1]],
+    [{ kind: 'find', find: 'a', replace: 'b', in: ['title'] }, 6, [5, 1]],
+    [ACTION, 21, [21]]
+  ] as [CatalogContentAction, number, number[]][])(
+    'reads the skipped ones again in packs its kind may ask for: %o',
+    async (action, count, packs) => {
+      let busy = true;
+      const { client, store } = setup({
+        apply: vi.fn(async request =>
+          busy
+            ? receipt(request, { state: 'skipped', reason: 'queued', undoable: false })
+            : receipt(request)
+        ),
+        preview: vi.fn(async request => ({
+          ...preview(id(1), 'r2'),
+          catalogs: request.catalogIds.map(
+            (catalogId: string) => preview(catalogId, 'r2').catalogs[0]!
+          )
+        }))
+      });
+      store.start({ action, catalogs: catalogs(count) });
+      await stage(store, 'done');
+      busy = false;
+      expect(store.retrySkipped()).toBe(true);
+      await stage(store, 'done');
+      expect(
+        vi.mocked(client.preview).mock.calls.map(([request]) => request.catalogIds.length)
+      ).toEqual(packs);
+      expect(store.getSnapshot().batch!.items.every(item => item.phase === 'changed')).toBe(true);
+    }
+  );
 
   it('forgets everything when another person signs in', async () => {
     const { store } = setup();
