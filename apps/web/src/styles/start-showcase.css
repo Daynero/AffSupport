@@ -840,6 +840,30 @@
     font-size: var(--text-label);
   }
 
+  /* Three actions leave no room for both the name and the word, and names cut short all read
+     the same: the word stays for a screen reader, the eye gets a tick. */
+  .show-row:has(.show-acts > :nth-child(3)) .show-badge {
+    position: relative;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    overflow: hidden;
+    text-indent: 40px;
+    white-space: nowrap;
+  }
+
+  .show-row:has(.show-acts > :nth-child(3)) .show-badge::after {
+    position: absolute;
+    top: 4px;
+    left: 7px;
+    width: 5px;
+    height: 9px;
+    border: solid currentcolor;
+    border-width: 0 2px 2px 0;
+    content: '';
+    transform: rotate(45deg);
+  }
+
   .show-text,
   .show-text b {
     font-size: var(--text-caption);
