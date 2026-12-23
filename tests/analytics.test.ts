@@ -342,7 +342,8 @@ describe('privacy-minimized analytics', () => {
       'landing-preview',
       'transcription',
       'stitcher',
-      'two-factor'
+      'two-factor',
+      'landing-editor'
     ]) {
       expect(sanitizeAnalyticsProperties({ tool_identifier })).toEqual({ tool_identifier });
     }

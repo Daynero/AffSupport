@@ -48,6 +48,7 @@ const ROUTES = [
   '/transcription',
   '/landing-optimizer',
   '/landing-preview',
+  '/landing-editor',
   '/stitcher',
   '/2fa'
 ];

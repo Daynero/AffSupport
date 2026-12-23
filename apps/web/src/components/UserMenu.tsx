@@ -28,6 +28,7 @@ import { LazyReferralInfoDialog } from './LazyReferralInfoDialog';
 import { REFERRAL_UI_ENABLED } from '../lib/referral-flag';
 import { SupportDialog } from './SupportDialog';
 import { UserAvatar } from './UserAvatar';
+import { KNOWLEDGE_UI_ENABLED } from '../lib/knowledge-flag';
 
 /**
  * The account menu (024, US27).
@@ -162,15 +163,19 @@ export function UserMenu() {
       onSelect: openTechnicalSupport
     },
     /* 094 — the atlas of the product's places, one entry; its code arrives on the press. */
-    {
-      id: 'knowledge',
-      label: t('knowledgeAtlas'),
-      icon: icon(BookOpen),
-      onSelect: () =>
-        void import('../knowledge/KnowledgeRoot').then(root =>
-          root.openKnowledgeAtlas({ source: 'menu' })
-        )
-    },
+    ...(KNOWLEDGE_UI_ENABLED
+      ? [
+          {
+            id: 'knowledge',
+            label: t('knowledgeAtlas'),
+            icon: icon(BookOpen),
+            onSelect: () =>
+              void import('../knowledge/KnowledgeRoot').then(root =>
+                root.openKnowledgeAtlas({ source: 'menu' })
+              )
+          } satisfies MenuEntry
+        ]
+      : []),
     ...(isAdmin
       ? [
           {

@@ -47,6 +47,7 @@ export function variantText(variant: TextVariant): string | null {
 /**
  * The row of texts at the top of a viewer (063, FR-030): one marker travels to the chosen one,
  * a translation still running carries a small ring, an outdated one a dot that says why.
+ * Only a space's text can be translated from here; the transcriber's saved ones are just read.
  */
 export function TextVariantTabs({
   state,
@@ -110,12 +111,14 @@ export function TextVariantTabs({
         variant="pill"
         size="sm"
       />
-      <TranslateLauncher
-        state={state}
-        trigger="icon"
-        onOpenTranslation={language => onChange(`translation:${language}`)}
-        onStarted={language => onChange(`translation:${language}`)}
-      />
+      {scope === 'team_video' && (
+        <TranslateLauncher
+          state={state}
+          trigger="icon"
+          onOpenTranslation={language => onChange(`translation:${language}`)}
+          onStarted={language => onChange(`translation:${language}`)}
+        />
+      )}
     </div>
   );
 }

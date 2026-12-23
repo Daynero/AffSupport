@@ -63,6 +63,24 @@ const TICKETABLE_PREFIXES = [
   '/api/landing-preview/'
 ] as const;
 
+/**
+ * The landing editor (097) lists and exports under the same address, so it is named to the end:
+ * «Скачати», the browser's own download of one picture or video, and a page drawn small.
+ */
+const TICKETABLE_LANDING_FILE =
+  /^\/api\/landing-editor\/projects\/[a-f0-9]{32}\/(?:media\/[a-z]{1,3}\d{1,6}\/file|pages\/thumbnail)$/u;
+
+/** Pages whose answer carries the session token. */
+const TOKEN_PAGES = new Set(['/pair', '/pair/handshake', '/local', '/local/widget']);
+
+/**
+ * What the local copy may show in a frame: the same list as the hosted site's (`_headers`). It holds
+ * for where a frame goes later too, so somebody else's landing in the editor cannot take its frame,
+ * and what it has read, to another site.
+ */
+const LOCAL_FRAMES =
+  'frame-src http://127.0.0.1:* http://localhost:* https://docs.google.com https://www.youtube-nocookie.com';
+
 export interface ServerConfig {
   nativeStartupId?: string | null;
   installedReleasePath?: string | null;
@@ -384,7 +402,7 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
 
   await app.register(cors, {
     origin: (origin, callback) => callback(null, !origin || allowedOrigins.has(origin)),
-    methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['content-type', 'x-session-token', 'x-wishly-update-token']
   });
   await app.register(fastifyMultipart, {
@@ -458,6 +476,23 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
     const origin = request.headers.origin;
     if (admittedUnder(request, '/api/') && origin && !allowedOrigins.has(origin)) {
       return reply.code(403).send({ error: 'Origin is not allowed.' });
+    }
+    // These four answer with the session token. An isolated frame, which is where the landing
+    // editor (097) runs somebody else's scripts, says `Origin: null`; no page of Soty ever does.
+    if (origin === 'null' && TOKEN_PAGES.has(admissionPath(request))) {
+      return reply.code(403).send({ error: 'Origin is not allowed.' });
+    }
+    // A navigation carries no Origin, so a frame or a picture is told by what the browser says it is
+    // loading. Three of them only ever open as a page of their own; an older browser says nothing.
+    const dest = request.headers['sec-fetch-dest'];
+    if (dest !== undefined && TOKEN_PAGES.has(admissionPath(request))) {
+      const refused =
+        admissionPath(request) === '/pair/handshake'
+          ? dest === 'iframe' &&
+            request.headers.referer !== undefined &&
+            !allowedRequestOrigin(undefined, request.headers.referer, allowedOrigins)
+          : dest !== 'document';
+      if (refused) return reply.code(403).send({ error: 'Origin is not allowed.' });
     }
   });
   app.addHook('onSend', async (request, reply, payload) => {
@@ -608,6 +643,8 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
       capability =>
         (capability !== 'native-app-updates-v1' || deps.nativeUpdates?.available() === true) &&
         (capability !== 'directory-intake' || modules.some(module => module.id === 'files')) &&
+        (capability !== 'landing-editor-v1' ||
+          modules.some(module => module.id === 'landing-editor')) &&
         (capability !== 'space-part-relay' ||
           modules.some(module => module.id === 'team-workspace')) &&
         (capability !== 'team-background-recovery-actor-bound' ||
@@ -766,12 +803,12 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
     setHeaders: (response, filePath) => {
       // A page names hashed assets and must never be kept; the assets it names never change.
       // Every page, not only the application's: the widget's `widget.html` is one too.
+      const page = path.extname(filePath) === '.html';
       response.header(
         'Cache-Control',
-        path.extname(filePath) === '.html'
-          ? 'no-cache, no-store, must-revalidate'
-          : 'public, max-age=31536000, immutable'
+        page ? 'no-cache, no-store, must-revalidate' : 'public, max-age=31536000, immutable'
       );
+      if (page) response.header('Content-Security-Policy', LOCAL_FRAMES);
     }
   });
   // Without PUBLIC_SITE_ORIGIN a source run must pair against the Vite dev
@@ -829,7 +866,10 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
       if (typeof wanted !== 'string' || !wanted.startsWith('/api/') || wanted.includes('?')) {
         return reply.code(400).send({ error: 'INVALID_INPUT' });
       }
-      if (!TICKETABLE_PREFIXES.some(prefix => wanted.startsWith(prefix))) {
+      if (
+        !TICKETABLE_PREFIXES.some(prefix => wanted.startsWith(prefix)) &&
+        !TICKETABLE_LANDING_FILE.test(wanted)
+      ) {
         return reply.code(403).send({ error: 'PATH_NOT_TICKETABLE' });
       }
       if (method !== 'GET' && method !== 'HEAD') {

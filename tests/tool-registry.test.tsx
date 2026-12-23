@@ -58,7 +58,13 @@ vi.mock('../apps/web/src/analytics/service.js', () => ({
 import HomePage from '../apps/web/src/HomePage';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import type { TeamContextSnapshot } from '../apps/web/src/api/team';
-import { catalogueTools, routeKind, toolByPath, webTools } from '../apps/web/src/lib/tool-registry';
+import {
+  catalogueTools,
+  isOffered,
+  routeKind,
+  toolByPath,
+  webTools
+} from '../apps/web/src/lib/tool-registry';
 import { featureFlags } from '../apps/web/src/lib/feature-flags';
 import { translate } from '../apps/web/src/i18n';
 import { markAgentSeen } from '../apps/web/src/api/pairing-token';
@@ -112,6 +118,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe('web tool registry', () => {
@@ -125,7 +132,8 @@ describe('web tool registry', () => {
       { id: 'transcription', path: '/transcription' },
       { id: 'landingOptimizer', path: '/landing-optimizer' },
       { id: 'twoFactor', path: '/2fa' },
-      { id: 'landingPreview', path: '/landing-preview' }
+      { id: 'landingPreview', path: '/landing-preview' },
+      { id: 'landingEditor', path: '/landing-editor' }
     ]);
     // Every tool that needs the local app maps onto the shared agent contract.
     // A browser tool deliberately does not — see the last describe in this file.
@@ -177,9 +185,23 @@ describe('web tool registry', () => {
     }
   });
 
-  it('renders a home-page tile for every registered tool, and the tile is a link', () => {
+  it('has the landing editor only in a build that says so, whatever the browser holds', () => {
+    const editor = webTools.find(tool => tool.id === 'landingEditor')!;
+    // The old way in: an acknowledgement this browser could write for itself.
+    localStorage.setItem('wishly.feature-unlock.landingEditor', 'true');
     renderHome();
-    for (const tool of webTools) {
+    expect(isOffered(editor)).toBe(false);
+    expect(document.querySelector(`a[href="${editor.path}"]`)).toBeNull();
+    cleanup();
+    vi.stubEnv('VITE_LANDING_EDITOR', 'on');
+    renderHome();
+    expect(isOffered(editor)).toBe(true);
+    expect(document.querySelector(`a[href="${editor.path}"]`)).toBeTruthy();
+  });
+
+  it('renders a home-page tile for every offered tool, and the tile is a link', () => {
+    renderHome();
+    for (const tool of webTools.filter(isOffered)) {
       // The tile's title is the link, so its accessible name is the tool's name
       // and nothing else; the caption describes it rather than being part of it.
       const link = screen.getByRole('link', { name: translate('en', tool.labelKey) });
@@ -307,6 +329,12 @@ describe('a tool that runs in the browser', () => {
   function tileFor(labelKey: Parameters<typeof translate>[1]): HTMLElement {
     return screen.getByRole('link', { name: translate('en', labelKey) });
   }
+
+  // The landing editor is a browser tool only some builds carry; these cases ask about one
+  // that does.
+  beforeEach(() => {
+    vi.stubEnv('VITE_LANDING_EDITOR', 'on');
+  });
 
   it('has at least one, or these cases prove nothing', () => {
     expect(browserTools.length).toBeGreaterThan(0);

@@ -18,7 +18,9 @@ export const AI_CREDIT_FEATURES = [
   'transcript_translation',
   'launch_assistant',
   'video_inserts',
-  'reinsert_find'
+  'reinsert_find',
+  'landing_analyze',
+  'landing_translate'
 ] as const;
 export type AiCreditFeature = (typeof AI_CREDIT_FEATURES)[number];
 
