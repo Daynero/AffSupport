@@ -752,6 +752,10 @@ describe('one control for two players', () => {
       expect(stoodAt).toBeGreaterThan(10);
       expect(stoodAt - 10).toBeLessThan(COMPARE_JUMP_SECONDS);
       expect(after.paused).toBe(false);
+      // Held and far from the standing one, it still comes to its second, once.
+      before.currentTime = 12;
+      await waitFor(() => expect(before.currentTime).toBe(10));
+      expect(before.paused).toBe(true);
       // «After» begins: the two go on together.
       after.currentTime = stoodAt;
       await waitFor(() => expect(before.paused).toBe(false));

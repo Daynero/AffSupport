@@ -219,8 +219,10 @@ export function ReinsertCompare({
             if (!follower.paused) follower.pause();
           } else if (clockStuck && !followerStuck) {
             if (!follower.paused) follower.pause();
+            meet(clock, follower);
           } else if (followerStuck && !clockStuck) {
             if (!clock.paused) clock.pause();
+            meet(clock, follower);
           } else {
             if (clock.paused && !clock.ended) void clock.play()?.catch(() => undefined);
             meet(clock, follower);
