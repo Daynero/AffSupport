@@ -26,6 +26,10 @@ begin
   join public.space_objects object on object.id = material.space_object_id and object.team_id = material.team_id
   join private.catalog_video_r2_copies copy on copy.team_id = material.team_id and copy.source_version = object.content_id
   where material.id = p_material and material.team_id = p_team and copy.state not in ('deleted', 'failed')
+    -- Not one that is being erased, or whose object is gone and only the CDN was not told: brought
+    -- back, it would be an address that answers 404 for good. `resolve` plans a new one instead.
+    and (copy.state <> 'retiring' or (copy.last_error is null
+      and (copy.lease_until is null or copy.lease_until <= pg_catalog.clock_timestamp())))
   order by (copy.source_material_id = p_material) desc, copy.created_at desc limit 1
   for update of copy;
   if c.id is null then

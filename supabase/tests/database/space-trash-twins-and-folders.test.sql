@@ -1,5 +1,5 @@
 begin;
-select plan(27);
+select plan(30);
 
 -- 20270221104000: two files with the same content share one public video; it serves the second
 -- catalog after the first one and its file were deleted.
@@ -88,6 +88,22 @@ select is((select copy.source_material_id from private.catalog_video_r2_uses lin
  'the second catalog holds the copy the first file made');
 select ok(not exists(select 1 from private.catalog_reinsert_targets(pg_temp.team(),pg_temp.id('V1')) target where target.catalog_material_id=pg_temp.id('C2')),
  'and is not a catalog of the first file');
+savepoint twins;
+create function pg_temp.retiring_copy_is(p_lease interval, p_error text) returns text language plpgsql as $$
+declare v_state text;
+begin
+  delete from private.catalog_video_r2_uses where catalog_material_id=pg_temp.id('C2');
+  update private.catalog_video_r2_copies set state='retiring', retire_after=now()-interval '1 hour', retire_reason='catalog_deleted',
+    lease_until=clock_timestamp()+p_lease, last_error=p_error where team_id=pg_temp.team();
+  perform private.space_catalog_use_copy(pg_temp.id('C2'), pg_temp.team(), pg_temp.id('V2'), false);
+  select copy.state||' '||(select count(*) from private.catalog_video_r2_uses where catalog_material_id=pg_temp.id('C2')) into v_state
+    from private.catalog_video_r2_copies copy where copy.team_id=pg_temp.team();
+  return v_state;
+end $$;
+select is(pg_temp.retiring_copy_is(null,null),'ready 1','a copy that only waits to be erased comes back for a catalog');
+select is(pg_temp.retiring_copy_is(interval '90 seconds',null),'retiring 0','one that is being erased does not');
+select is(pg_temp.retiring_copy_is(null,'VIDEO_R2_CLEANUP_PARTIAL'),'retiring 0','nor one whose object is gone already');
+rollback to twins;
 select is(pg_temp.act('trash',array[pg_temp.id('C1')]),'ok','the first catalog in the trash');
 select lives_ok($$select public.service_purge_trashed_space_catalogs(pg_temp.owner(), pg_temp.team(), array[pg_temp.id('C1')])$$,'and deleted');
 select is(pg_temp.public_video('V1'),'ready','the public video goes on serving the second catalog');
