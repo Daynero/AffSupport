@@ -6860,3 +6860,17 @@ Adds the one-row table `public.app_update_settings` and the functions `public.ap
 (any signed-in page) and `public.admin_set_app_update_policy(text, integer)` (administrators).
 Nothing existing changes. To go back: drop the two functions, then the table. A page that finds no
 function reminds by its built-in defaults, so either order with the web is safe.
+
+## 20270217100000 — «Change content»: find → replace everywhere; an undo keeps «refresh texts» off under a later change (091 wave 5b)
+
+Edits eight functions of 20270126100000 / 20270127100000 in place (each on a line that occurs once; a moved
+body refuses the migration) and widens the `kind` check of `private.catalog_content_changes` with `find`.
+Nothing else: no table, column, grant or job. The previous edge and web read its answers as before (a receipt
+gains `action`, which they ignore). Deploy the migration before the edge (both `drive-ops` and `catalog-updater`:
+they share the file), the edge before the web: `find` is an
+unknown kind to the older ones. To go back: re-run the bodies of `private.catalog_content_receipt` and the two
+`service_begin_*` functions from 20270127100000, and of `private.catalog_content_projection`,
+`private.catalog_content_write`, `private.catalog_content_plan`, `private.catalog_content_link_ok` and
+`public.service_catalog_content_context` from 20270126100000, as
+`create or replace function`. Leave the check as it is: `find` changes already in the journal must stay
+readable, and they can no longer be undone.
