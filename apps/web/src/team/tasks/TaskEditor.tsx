@@ -240,6 +240,7 @@ export function TaskEditor({
   client = defaultClient,
   labels = [],
   onClose,
+  onEdit,
   onChanged,
   onTagsChange,
   onLabelsChange,
@@ -254,6 +255,8 @@ export function TaskEditor({
   /** The space's tag dictionary (018), for the picker. */
   labels?: readonly TeamTaskLabel[];
   onClose: () => void;
+  /** The person changed something: said at once, not when it is saved. */
+  onEdit?: () => void;
   onChanged: (task: TeamTaskSummary) => void;
   /** The tags changed (017) — written at once, unlike the staged form. */
   onTagsChange?: (tags: TeamTaskAgentTag[]) => void;
@@ -1176,6 +1179,7 @@ export function TaskEditor({
       const value = await client.getTask({ teamId, taskId: task.id });
       return value?.task ?? null;
     },
+    onEdit,
     onLost: () => push({ tone: 'error', text: t('teamTaskSaveFailed') }),
     onSaved: updated => {
       versionRef.current = updated.updatedAt;

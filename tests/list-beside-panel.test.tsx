@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ListBesidePanel } from '../apps/web/src/team/workspace/ListBesidePanel';
@@ -48,6 +49,7 @@ function Board({ first = 'b', close = vi.fn() }: { first?: string; close?: () =>
           Row {id}
         </article>
       ))}
+      {createPortal(<button>Menu item</button>, document.body)}
     </ListBesidePanel>
   );
 }
@@ -87,4 +89,10 @@ it('closes on Escape, gives the focus back to the row and takes the mark off', (
   expect(screen.queryByRole('complementary')).toBeNull();
   expect(document.activeElement).toBe(row('b'));
   expect(row('b').hasAttribute('aria-current')).toBe(false);
+});
+
+it('leaves the arrows of a menu or a question over the board to it', () => {
+  render(<Board />);
+  fireEvent.keyDown(screen.getByText('Menu item'), { key: 'ArrowDown' });
+  expect(screen.getByText('Head b')).toBeTruthy();
 });

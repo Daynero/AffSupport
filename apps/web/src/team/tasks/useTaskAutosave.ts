@@ -76,6 +76,7 @@ export function useTaskAutosave({
   write,
   read,
   onSaved,
+  onEdit,
   onLost
 }: {
   /** The one call that writes; it is given the version to expect. */
@@ -83,11 +84,15 @@ export function useTaskAutosave({
   /** Re-read the task, to show what the other person put there. */
   read: () => Promise<TeamTaskSummary | null>;
   onSaved: (task: TeamTaskSummary) => void;
+  /** Something was changed here, before any of it is on its way to the server. */
+  onEdit?: () => void;
   /** The last words were sent as the task was left, and did not get there. */
   onLost?: () => void;
 }): TaskAutosave {
   const lostRef = useRef(onLost);
   lostRef.current = onLost;
+  const editRef = useRef(onEdit);
+  editRef.current = onEdit;
   const [state, setState] = useState<AutosaveState>('idle');
   const [conflict, setConflict] = useState<TeamTaskSummary | null>(null);
   const refused = useRef<TeamTaskPatch | null>(null);
@@ -220,6 +225,7 @@ export function useTaskAutosave({
 
   const save = useCallback(
     (patch: TeamTaskPatch) => {
+      editRef.current?.();
       // Anything half-typed goes with it, so the two cannot arrive out of order.
       const held = pending.current;
       pending.current = null;
@@ -234,6 +240,7 @@ export function useTaskAutosave({
 
   const saveSoon = useCallback(
     (patch: TeamTaskPatch) => {
+      editRef.current?.();
       if (blocked.current) {
         refused.current = { ...refused.current, ...pending.current, ...patch };
         pending.current = null;

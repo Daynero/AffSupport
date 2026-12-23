@@ -111,6 +111,8 @@ export function ListBesidePanel({
     const step = { ArrowUp: -columns, ArrowDown: columns, ArrowLeft: -1, ArrowRight: 1 }[event.key];
     if (!step || (!tile && Math.abs(step) !== columns)) return;
     if (!(event.target instanceof Element) || event.target.closest(FIELDS)) return;
+    // A card's menu or a question over the board is not in it, though its keys pass through here.
+    if (!list.current?.contains(event.target)) return;
     if (!tile && !event.key.endsWith('Up') && !event.key.endsWith('Down')) return;
     const items = [...(list.current?.querySelectorAll<HTMLElement>(`[${item}]`) ?? [])];
     const at = items.findIndex(node => node.getAttribute(item) === open);

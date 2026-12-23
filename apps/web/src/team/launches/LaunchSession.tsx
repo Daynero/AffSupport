@@ -349,6 +349,14 @@ export function LaunchSession({
   const [pendingExit, setPendingExit] = useState<(() => void) | null>(null);
   /** Where the last navigation held back for a save leads. */
   const exitTo = useRef<{ path: string; replace?: boolean; animate?: boolean } | null>(null);
+  /** Leaves the way that was pressed last: to another address, or by closing. */
+  const followExit = useRef(() => {});
+  followExit.current = () => {
+    const to = exitTo.current;
+    exitTo.current = null;
+    if (to) navigateTo(to.path, to.replace, to.animate);
+    else onClose();
+  };
   const exitAction = useRef<(leave: () => void) => void>(() => {});
   const exitInFlight = useRef(false);
   /** The last save on the way out failed: the next close leaves anyway. */
@@ -717,6 +725,16 @@ export function LaunchSession({
         waitForUpload(() => navigateTo(path, replace, animate));
         return;
       }
+      // The save on the way out failed and said so: like the close button, the next press goes.
+      if (
+        import.meta.env.VITE_SIDE_PANEL &&
+        leavingSection &&
+        exitFailed.current &&
+        !autosaving &&
+        !exitInFlight.current &&
+        !workingRef.current
+      )
+        return;
       if (
         leavingSection &&
         (draft.isDirty() || manual.isDirty() || autosaving || exitInFlight.current)
@@ -726,11 +744,7 @@ export function LaunchSession({
         // A new launch taking its own address as it is saved is not a press.
         if (!(exitInFlight.current && !detail && event.detail.replace))
           exitTo.current = event.detail;
-        if (!exitInFlight.current)
-          setPendingExit(() => () => {
-            const { path, replace, animate } = exitTo.current!;
-            navigateTo(path, replace, animate);
-          });
+        if (!exitInFlight.current) setPendingExit(() => () => followExit.current());
         return;
       }
       if ((draft.isDirty() || manual.isDirty()) && !window.confirm(t('launchesUnsaved')))
@@ -1552,7 +1566,10 @@ export function LaunchSession({
     else if (!exitInFlight.current) setPendingExit(() => leave);
   };
   requestExitRef.current = requestExit;
-  const close = () => requestExit(onClose);
+  const close = () => {
+    exitTo.current = null;
+    requestExit(() => followExit.current());
+  };
   closeRequestRef.current = close;
   useEffect(() => {
     if (
@@ -1725,8 +1742,12 @@ export function LaunchSession({
   const settingsPart = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!inPanel) return;
-    if (shownTab === 'settings' && resultShown) settingsPart.current?.scrollIntoView?.();
-    else header.current?.closest('.ui-side-panel-body')?.scrollTo?.({ top: 0 });
+    // The panel's own scroll and no other: `scrollIntoView` would move the board as well.
+    const body = header.current?.closest('.ui-side-panel-body');
+    const part = shownTab === 'settings' && resultShown ? settingsPart.current : null;
+    const top =
+      part && body ? part.getBoundingClientRect().top - body.getBoundingClientRect().top : 0;
+    body?.scrollTo?.({ top: part ? body.scrollTop + top : 0 });
   }, [inPanel, shownTab, resultShown]);
   useEffect(() => {
     if (tabCorrected) onTab('settings', true);

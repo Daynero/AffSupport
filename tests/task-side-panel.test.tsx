@@ -230,3 +230,40 @@ it('takes an empty draft away when another card is pressed', async () => {
   await waitFor(() => expect(api.deleteTask).toHaveBeenCalledOnce());
   expect(JSON.stringify(api.deleteTask.mock.calls[0])).toContain('"new"');
 });
+
+it('keeps a new task that was named and left before the name was saved', async () => {
+  const api = client({
+    createTask: vi.fn(async () => task('new', { title: 'New task' })),
+    updateTask: vi.fn(() => new Promise(() => undefined))
+  });
+  board(api);
+  await screen.findByText('Task a');
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+  await waitFor(() => expect(title()).toBe('New task'));
+  fireEvent.change(document.querySelector('#team-task-title')!, { target: { value: 'Named' } });
+  fireEvent.click(card('b'));
+  await waitFor(() => expect(title()).toBe('Task b'));
+  expect(api.updateTask).toHaveBeenCalledOnce();
+  expect(api.deleteTask).not.toHaveBeenCalled();
+});
+
+it('takes the first empty draft away when another new task is made', async () => {
+  let made = 0;
+  const api = client({
+    createTask: vi.fn(async () => task(`new${++made}`)),
+    getTask: vi.fn(async ({ taskId }: { taskId: string }) => ({
+      task: task(taskId),
+      attachments: []
+    }))
+  });
+  board(api);
+  await screen.findByText('Task a');
+  // Found once: a search by role through the open editor takes jsdom seconds.
+  const add = screen.getByRole('button', { name: 'Add' });
+  fireEvent.click(add);
+  await waitFor(() => expect(title()).toBe('Task new1'));
+  fireEvent.click(add);
+  await waitFor(() => expect(title()).toBe('Task new2'));
+  await waitFor(() => expect(api.deleteTask).toHaveBeenCalledOnce());
+  expect(JSON.stringify(api.deleteTask.mock.calls[0])).toContain('"new1"');
+}, 15_000);

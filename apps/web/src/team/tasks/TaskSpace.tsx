@@ -384,6 +384,17 @@ export function TaskSpace({
     tasks.assignee.kind !== 'all' ||
     tasks.labelIds.length > 0;
 
+  /** An empty draft that was left for another task goes; one that would not go stays visible. */
+  const dropDraft = useCallback(
+    (taskId: string) => {
+      void client
+        .deleteTask({ teamId, taskId })
+        .catch(() => undefined)
+        .then(() => tasks.refetch());
+    },
+    [client, tasks, teamId]
+  );
+
   /**
    * Makes the task and opens it. The intermediate "name it first" dialog asked
    * for two of the fields the editor already has, on the way to the editor.
@@ -409,15 +420,17 @@ export function TaskSpace({
           });
           await tasks.refetch();
         }
+        const left = draft.current;
         draft.current = { id: created.id, touched: input.touched === true };
         setOpenTask(created);
+        if (left && !left.touched) dropDraft(left.id);
       } catch {
         setError(true);
       } finally {
         setBusy(false);
       }
     },
-    [client, setOpenTask, t, tasks, teamId]
+    [client, dropDraft, setOpenTask, t, tasks, teamId]
   );
 
   /** The board's quick-add: a title in, a task out, focus kept for the next. */
@@ -473,11 +486,7 @@ export function TaskSpace({
     }
     draft.current = null;
     setOpenTask(task);
-    if (left.touched) return;
-    void client
-      .deleteTask({ teamId, taskId: left.id })
-      .catch(() => undefined)
-      .then(() => tasks.refetch());
+    if (!left.touched) dropDraft(left.id);
   };
 
   /**
@@ -611,10 +620,17 @@ export function TaskSpace({
     [client, push, selected, t, tasks, teamId]
   );
 
+  const openId = openTask?.id;
   const removeConfirmed = useCallback(async () => {
     const removed = [...confirmingDelete];
     try {
-      for (const task of removed) await client.deleteTask({ teamId, taskId: task.id });
+      for (const task of removed) {
+        await client.deleteTask({ teamId, taskId: task.id });
+        // Beside its board the open task can be deleted from its own card.
+        if (task.id !== openId) continue;
+        draft.current = null;
+        setOpenTask(null);
+      }
       setSelectedIds(current => {
         const ids = new Set(current);
         for (const task of removed) ids.delete(task.id);
@@ -627,7 +643,7 @@ export function TaskSpace({
     } finally {
       setConfirmingDelete([]);
     }
-  }, [client, confirmingDelete, push, t, tasks, teamId]);
+  }, [client, confirmingDelete, openId, push, setOpenTask, t, tasks, teamId]);
 
   const bulkItems = useTaskActions({
     tasks: selected,
@@ -747,6 +763,7 @@ export function TaskSpace({
       client={client}
       labels={labels.labels}
       onClose={() => void closeEditor(openTask)}
+      onEdit={() => touched(openTask.id)}
       onChanged={() => {
         touched(openTask.id);
         void tasks.refetch();

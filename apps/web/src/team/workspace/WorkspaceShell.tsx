@@ -475,7 +475,8 @@ export function WorkspaceShell({
   // And for the launch open beside its board: a tab away and back leaves it open, as a task is.
   const [openLaunch, setOpenLaunch] = useState<string | null>(null);
   if (import.meta.env.VITE_SIDE_PANEL && section === 'launches') {
-    const shown = query?.launchId ?? null;
+    // A new one is saved as it is left and has its own card then: the empty form is not returned to.
+    const shown = query?.launchId === 'new' ? null : (query?.launchId ?? null);
     if (openLaunch !== shown) setOpenLaunch(shown);
   }
 

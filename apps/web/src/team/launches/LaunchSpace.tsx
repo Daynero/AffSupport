@@ -736,6 +736,9 @@ function LaunchSpaceContent({
           for (const item of target.items) next.delete(item.id);
           return next;
         });
+        // Beside its board the open launch can be archived from its own card.
+        if (import.meta.env.VITE_SIDE_PANEL && target.items.some(item => item.id === open))
+          backToList('launch');
         void refresh().catch(e => {
           if (scope.current.mounted) fail(e);
         });
