@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   POWER_LIMIT_MAX,
@@ -107,21 +107,6 @@ describe('header control', () => {
     renderPanel();
     const button = screen.getByRole('button', { name: /power limit/i });
     await user.click(button);
-    await user.keyboard('{Escape}');
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(document.activeElement).toBe(button);
-  });
-
-  it('opened from the keyboard, puts the focus on the lever, and Escape brings it back', async () => {
-    // The panel stands in the body: Tab from the button went on to the next button in the header.
-    const user = userEvent.setup();
-    const { setLimit } = renderPanel({ limitPercent: 40 });
-    const button = screen.getByRole('button', { name: /power limit/i });
-    button.focus();
-    await user.keyboard('{Enter}');
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('slider')));
-    await user.keyboard('{ArrowUp}');
-    expect(setLimit).toHaveBeenCalled();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(button);

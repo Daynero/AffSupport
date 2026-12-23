@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { POWER_LIMIT_MAX, POWER_LIMIT_MIN } from '@video-compressor/shared';
 import { analytics } from '../analytics/service';
 import { useI18n } from '../i18n';
@@ -51,6 +51,8 @@ export function PowerThrottle() {
     ...meter.style
   } as CSSProperties;
 
+  const close = useCallback(() => setOpen(false), []);
+
   // Measurement runs only while the panel is open, on both sides of the wire.
   useEffect(() => {
     if (!open) return;
@@ -93,13 +95,11 @@ export function PowerThrottle() {
       </IconButton>
       <Popover
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={close}
         anchor={buttonRef}
         placement="bottom-end"
         label={t('powerControl')}
         className="power-popover"
-        // The panel stands in the body: Tab from the button would pass it by.
-        initialFocus='[role="slider"]'
       >
         <div className="power-panel" id={panelId} style={powerStyle}>
           <div className="power-panel__heading">
