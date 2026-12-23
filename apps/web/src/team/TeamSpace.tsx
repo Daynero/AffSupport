@@ -34,6 +34,7 @@ import {
   useSpaceAccess,
   type SpaceAccessClient
 } from './tariffs/useSpaceAccess';
+import type { InvitationAnswerClient } from './lobby/invitation-answer';
 import { SpaceShowcase } from './tariffs/SpaceShowcase';
 import { PromoFlashNotice } from './tariffs/PromoFlashNotice';
 import { SpaceBlocked, type SpaceBlockedClient } from './tariffs/SpaceBlocked';
@@ -61,6 +62,7 @@ export type TeamSpaceClient = {
   listMyInvitations: () => Promise<TeamInvitationSummary[]>;
   acceptInvitation: (invitationId: string, token?: string) => Promise<unknown>;
   declineInvitation: (invitationId: string, token?: string) => Promise<unknown>;
+  readLinkedInvitation?: InvitationAnswerClient['readLinkedInvitation'];
 } & CreateSpaceWizardClient &
   WorkspaceShellClient &
   SpaceRemovalClient;
@@ -497,19 +499,13 @@ export function TeamSpace({
         email={authEmail}
         client={{
           joinWaitlist: (plan, channel) => tariffClient.joinWaitlist(plan, channel),
-          acceptInvitation: invitationId => client.acceptInvitation(invitationId)
+          acceptInvitation: invitationId => client.acceptInvitation(invitationId),
+          declineInvitation: invitationId => client.declineInvitation(invitationId),
+          readLinkedInvitation: client.readLinkedInvitation,
+          listTeams: () => client.listTeams()
         }}
-        onPlanGranted={() => spaceAccess.recheck()}
-        onAccepted={teamId => {
-          spaceAccess.recheck();
-          void client
-            .listTeams()
-            .then(replaceTeams)
-            .catch(() => undefined)
-            .finally(() =>
-              navigateTo(teamId ? buildTeamRoute({ spaceId: teamId }) : teamResolverRoute(), true)
-            );
-        }}
+        onPlanGranted={() => void spaceAccess.recheck()}
+        onAnswered={() => void spaceAccess.recheck()}
       />
     );
   }

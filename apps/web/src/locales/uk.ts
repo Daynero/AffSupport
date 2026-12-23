@@ -2742,6 +2742,9 @@ export const uk: Record<keyof typeof en, string> = {
   teamInvitationChangeAccount: 'Змінити обліковий запис',
   teamInvitationLinkExpired: 'Термін запрошення минув. Попросіть нове.',
   teamInvitationLinkClosed: 'Це запрошення вже не діє. Попросіть нове.',
+  teamInvitationSpaceExpired: 'Термін запрошення в «{space}» минув. Попросіть нове.',
+  teamInvitationSpaceClosed: 'Запрошення в «{space}» вже не діє. Попросіть нове.',
+  teamInvitationNoSeat: 'У просторі немає вільних місць. Напишіть тому, хто вас запросив.',
   teamInvitationLinkUnknown:
     'Для {email} такого запрошення немає. Можливо, його надіслано на іншу пошту.',
   teamInvitationAlreadyIn: 'Ви вже в просторі «{space}».',

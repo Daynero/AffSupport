@@ -28,7 +28,7 @@ it('defaults to Solo, switches exclusively and prepares the selected price witho
   };
   render(
     <ToastProvider>
-      <SpaceShowcase access={access} email={null} client={client} onAccepted={vi.fn()} />
+      <SpaceShowcase access={access} email={null} client={client} />
     </ToastProvider>
   );
   const radios = screen.getAllByRole('radio') as HTMLInputElement[];

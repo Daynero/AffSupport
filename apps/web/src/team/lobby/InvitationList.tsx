@@ -1,21 +1,20 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { LinkedInvitation, TeamContextSnapshot, TeamInvitationSummary } from '../../api/team';
-import { teamApi, TeamApiError } from '../../api/team';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { LinkedInvitation, TeamInvitationSummary } from '../../api/team';
+import { teamApi } from '../../api/team';
 import { askForAccountChoice } from '../../auth/account-choice';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import { Alert, Button, ErrorState, LoadingState, Reveal } from '../../components/ui/index';
-import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
-import { teamErrorMessage } from '../errors';
-import { useEnterJoinedSpace } from './enter-space';
+import { crossfadePart } from '../../lib/auto-crossfade';
+import {
+  invitationFate,
+  useInvitationAnswer,
+  type InvitationAnswerClient
+} from './invitation-answer';
 
-export interface InvitationListClient {
-  listMyInvitations: () => Promise<TeamInvitationSummary[]>;
-  acceptInvitation: (invitationId: string) => Promise<unknown>;
-  declineInvitation: (invitationId: string) => Promise<unknown>;
-  /** What an opened link means to this person, when it is not waiting in the list. */
-  readLinkedInvitation?: (invitationId: string) => Promise<LinkedInvitation>;
-  listTeams?: () => Promise<TeamContextSnapshot[]>;
+export interface InvitationListClient extends InvitationAnswerClient {
+  /** `fresh`: not an answer kept from before. */
+  listMyInvitations: (options?: { fresh?: boolean }) => Promise<TeamInvitationSummary[]>;
 }
 
 const defaultClient: InvitationListClient = teamApi;
@@ -26,8 +25,8 @@ function roleLabelKey(role: TeamInvitationSummary['initialRole']) {
   return 'teamRoleViewer' as const;
 }
 
-/** An older server cannot say which it is; the page then says what it does know. */
-type LinkState = LinkedInvitation | { state: 'unknown' };
+/** `failed`: the question got no answer, which says nothing about the invitation. */
+type LinkState = Omit<LinkedInvitation, 'state'> & { state: LinkedInvitation['state'] | 'failed' };
 
 /**
  * The invitations waiting for an answer, wherever they need to be shown.
@@ -57,15 +56,15 @@ export function InvitationList({
   headingId: string;
 }) {
   const { t } = useI18n();
-  const { push } = useToasts();
   const auth = useOptionalAuth();
-  const enter = useEnterJoinedSpace(client.listTeams);
+  const { busyId, answer, enter } = useInvitationAnswer(client);
   const [invitations, setInvitations] = useState<TeamInvitationSummary[]>([]);
   const [linked, setLinked] = useState<LinkState | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [attempt, setAttempt] = useState(0);
-  const [busyId, setBusyId] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const section = useRef<HTMLElement>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -76,19 +75,28 @@ export function InvitationList({
 
   useEffect(() => {
     let active = true;
+    const waiting = (fresh: boolean) => client.listMyInvitations({ fresh });
     const read = async () => {
-      const all = await client.listMyInvitations();
-      const pending = all.filter(invitation => invitation.state === 'pending');
+      let all = await waiting(attempt > 0);
+      const listed = () =>
+        all.some(item => item.id === linkedInvitationId && item.state === 'pending');
       let link: LinkState | null = null;
-      if (linkedInvitationId && !pending.some(item => item.id === linkedInvitationId)) {
-        const expired = all.some(
-          item => item.id === linkedInvitationId && item.state === 'expired'
-        );
-        link = await (client.readLinkedInvitation?.(linkedInvitationId) ?? Promise.reject()).catch(
-          (): LinkState => ({ state: expired ? 'expired' : 'unknown' })
-        );
+      if (linkedInvitationId && !listed()) {
+        try {
+          link = (await client.readLinkedInvitation?.(linkedInvitationId)) ?? { state: 'unknown' };
+          // Sent between the two reads: the list knows it by now.
+          if (link.state === 'pending') {
+            all = await waiting(true);
+            link = listed() ? null : { state: 'failed' };
+          }
+        } catch {
+          link = { state: 'failed' };
+        }
+        const past = all.find(item => item.id === linkedInvitationId && item.state === 'expired');
+        if (past && (link?.state === 'unknown' || link?.state === 'failed'))
+          link = { state: 'expired', teamId: past.teamId, teamName: past.teamName };
       }
-      return { pending, link };
+      return { pending: all.filter(item => item.state === 'pending'), link };
     };
     void read().then(
       ({ pending, link }) => {
@@ -106,48 +114,23 @@ export function InvitationList({
     };
   }, [attempt, client, linkedInvitationId]);
 
-  const respond = useCallback(
-    async (invitation: TeamInvitationSummary, action: 'accept' | 'decline') => {
-      setBusyId(invitation.id);
-      const answered = () => {
-        setInvitations(current => current.filter(item => item.id !== invitation.id));
-        onAnswered?.();
-      };
-      try {
-        if (action === 'accept') {
-          await client.acceptInvitation(invitation.id);
-          push({ tone: 'success', text: t('teamToastInvitationAccepted') });
-          // The row stays, busy, until the space is there to go into.
-          await enter(invitation.teamId);
-        } else {
-          await client.declineInvitation(invitation.id);
-          push({ tone: 'info', text: t('teamToastInvitationDeclined') });
-        }
-        answered();
-      } catch (cause) {
-        const code = cause instanceof TeamApiError ? cause.code : null;
-        if (action === 'accept' && code === 'ALREADY_MEMBER') {
-          await enter(invitation.teamId);
-          answered();
-          return;
-        }
-        push({
-          tone: 'error',
-          // A denied response usually means the invitation was addressed to a
-          // different account, which is worth saying plainly.
-          text:
-            code === 'PERMISSION_DENIED'
-              ? t('teamInvitationIdentityError')
-              : code === 'EXPIRED'
-                ? t('teamInvitationLinkExpired')
-                : teamErrorMessage(code, t)
-        });
-      } finally {
-        if (mounted.current) setBusyId(null);
-      }
-    },
-    [client, enter, onAnswered, push, t]
-  );
+  const readAgain = () => {
+    setStatus('loading');
+    setAttempt(value => value + 1);
+  };
+
+  const respond = async (invitation: TeamInvitationSummary, action: 'accept' | 'decline') => {
+    const { settled, fate } = await answer(invitation, action);
+    if (!settled || !mounted.current) return;
+    // The row goes, or the whole card with it, and what stood below moves up: the page dissolves
+    // into that instead of jumping to it.
+    crossfadePart(section.current?.closest<HTMLElement>('.page-container') ?? section.current, {
+      brief: true
+    });
+    setInvitations(current => current.filter(item => item.id !== invitation.id));
+    if (fate && invitation.id === linkedInvitationId) setLinked(fate);
+    onAnswered?.();
+  };
 
   const changeAccount = () => {
     if (!auth) return;
@@ -160,48 +143,52 @@ export function InvitationList({
   };
 
   const linkNotice = (): ReactNode => {
-    if (!linked || linked.state === 'pending') return null;
-    if (linked.state === 'member') {
-      const { teamId, teamName } = linked;
+    if (!linked) return null;
+    if (linked.state === 'failed')
       return (
-        <Alert
-          color="neutral"
-          variant="subtle"
-          live="status"
-          action={
-            <Button size="sm" variant="primary" onClick={() => void enter(teamId)}>
-              {t('teamInvitationOpenSpace')}
-            </Button>
-          }
-        >
-          {t('teamInvitationAlreadyIn', { space: teamName ?? t('teamInvitationUnknownSpace') })}
-        </Alert>
+        <ErrorState
+          message={t('teamInvitationLoadFailed')}
+          retryLabel={t('retry')}
+          onRetry={readAgain}
+        />
       );
-    }
-    const wrongAccount = linked.state === 'other_account' || linked.state === 'unknown';
+    // An old link beside a new invitation to the same space: there is nothing to ask for.
+    const { teamId, state } = linked;
+    if (
+      (state === 'expired' || state === 'closed') &&
+      teamId &&
+      invitations.some(item => item.teamId === teamId)
+    )
+      return null;
+    const wrongAccount = state === 'other_account' || state === 'unknown';
     return (
       <Alert
         color="neutral"
         variant="subtle"
         live="status"
         action={
-          wrongAccount && auth ? (
+          state === 'member' ? (
+            <Button
+              size="sm"
+              variant="primary"
+              loading={opening}
+              onClick={() => {
+                setOpening(true);
+                void enter(teamId).finally(() => {
+                  if (mounted.current) setOpening(false);
+                });
+              }}
+            >
+              {t('teamInvitationOpenSpace')}
+            </Button>
+          ) : wrongAccount && auth ? (
             <Button size="sm" variant="secondary" loading={leaving} onClick={changeAccount}>
               {t('teamInvitationChangeAccount')}
             </Button>
           ) : undefined
         }
       >
-        {linked.state === 'expired'
-          ? t('teamInvitationLinkExpired')
-          : linked.state === 'closed'
-            ? t('teamInvitationLinkClosed')
-            : t(
-                linked.state === 'other_account'
-                  ? 'teamInvitationOtherAccount'
-                  : 'teamInvitationLinkUnknown',
-                { email: auth?.user?.email ?? '' }
-              )}
+        {invitationFate({ ...linked, state }, t, auth?.user?.email ?? '')}
       </Alert>
     );
   };
@@ -210,9 +197,10 @@ export function InvitationList({
     return null;
 
   return (
-    <section className="team-invitation-inbox" aria-labelledby={headingId}>
+    <section ref={section} className="team-invitation-inbox" aria-labelledby={headingId}>
       <h3 id={headingId}>{t('teamInvitationInbox')}</h3>
       <Reveal
+        className="team-invitation-rows"
         busy={status === 'loading'}
         placeholder={<LoadingState count={1} label={t('teamInvitationInbox')} />}
       >
@@ -220,10 +208,7 @@ export function InvitationList({
           <ErrorState
             message={t('teamInvitationLoadFailed')}
             retryLabel={t('retry')}
-            onRetry={() => {
-              setStatus('loading');
-              setAttempt(value => value + 1);
-            }}
+            onRetry={readAgain}
           />
         )}
         {status === 'ready' && linkNotice()}

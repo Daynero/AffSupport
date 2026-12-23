@@ -190,11 +190,13 @@ function AccountSections({ profile, provider }: { profile: Profile; provider: st
     let listing: ReturnType<typeof teamApi.listMyInvitations> | null = null;
     return {
       // A failed read is not kept: the list offers to read again.
-      listMyInvitations: () =>
-        (listing ??= teamApi.listMyInvitations().catch((cause: unknown) => {
+      listMyInvitations: options => {
+        if (options?.fresh) listing = null;
+        return (listing ??= teamApi.listMyInvitations().catch((cause: unknown) => {
           listing = null;
           throw cause;
-        })),
+        }));
+      },
       acceptInvitation: id => teamApi.acceptInvitation(id),
       declineInvitation: id => teamApi.declineInvitation(id),
       readLinkedInvitation: id => teamApi.readLinkedInvitation(id),
@@ -226,23 +228,24 @@ function AccountSections({ profile, provider }: { profile: Profile; provider: st
 
   return (
     <>
-      {showInvitations && (
-        <Card
-          as="section"
-          role="section"
-          className="team-panel settings-section account-invitations"
-          aria-labelledby="invitation-inbox-heading"
-        >
-          <ToastProvider>
+      {/* Around the card, not in it: the last answer takes the card away, and its toast stays. */}
+      <ToastProvider>
+        {showInvitations && (
+          <Card
+            as="section"
+            role="section"
+            className="team-panel settings-section account-invitations"
+            aria-labelledby="invitation-inbox-heading"
+          >
             <InvitationList
               client={invitationClient}
               headingId="invitation-inbox-heading"
               linkedInvitationId={linkedInvitationId}
               onAnswered={() => setPending(count => (count === null ? count : count - 1))}
             />
-          </ToastProvider>
-        </Card>
-      )}
+          </Card>
+        )}
+      </ToastProvider>
       <ProfileSection profile={profile} provider={provider} />
       <AppearanceSection />
       <SpacesSection invitationsEmpty={pending === 0 && !linkedInvitationId} />

@@ -8,15 +8,44 @@
 --   * nobody changes their own rights;
 --   * nobody gives a role or a permission they do not hold — by a change, an invitation, sending an
 --     invitation again, or adding a registered person directly;
---   * nobody lowers or removes a person who holds more than they do;
+--   * nobody touches a person of a higher role, or withdraws an invitation to one. Within their
+--     own role they may lower and remove anybody, also somebody who holds a permission they lack;
 --   * the owner may do all of this to anyone, and nobody may do it to the owner.
 -- An invitation is worth what its inviter may still give when it is accepted, so one written
--- before this rule, or by someone lowered since, brings nobody in above that person.
+-- before this rule, or by someone lowered since, brings nobody in above that person. The ones
+-- already dead for that reason are revoked here, once: they would look alive in the list, hold a
+-- seat, and refuse a new invitation to the same address.
 --
 -- Signatures, grants and error codes are unchanged; the bodies are the current ones with the checks
 -- added. Reverse steps are in ROLLBACK.md.
 begin;
 
+-- May this person act on somebody of that role at all.
+create or replace function private.member_role_within(p_team uuid, p_actor uuid, p_role text)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  ranks constant jsonb := '{"viewer":1,"editor":2,"admin":3}'::jsonb;
+  actor_role text := private.team_role(p_team, p_actor);
+begin
+  if actor_role is null or ranks ->> p_role is null then return false; end if;
+  if actor_role = 'owner' then return true; end if;
+  return coalesce(
+      (private.effective_permissions(p_team, p_actor) ->> 'manage_members')::boolean, false
+    )
+    -- The role itself opens things no permission names (history, cleaning up after others).
+    and (ranks ->> p_role)::integer <= (ranks ->> actor_role)::integer;
+end;
+$$;
+
+revoke all on function private.member_role_within(uuid, uuid, text)
+from public, anon, authenticated, service_role;
+
+-- May this person give that role with those permissions.
 create or replace function private.member_authority_covers(
   p_team uuid,
   p_actor uuid,
@@ -30,16 +59,11 @@ security definer
 set search_path = ''
 as $$
 declare
-  ranks constant jsonb := '{"viewer":1,"editor":2,"admin":3}'::jsonb;
-  actor_role text := private.team_role(p_team, p_actor);
   held jsonb;
 begin
-  if actor_role is null or ranks ->> p_role is null then return false; end if;
-  if actor_role = 'owner' then return true; end if;
+  if not private.member_role_within(p_team, p_actor, p_role) then return false; end if;
+  if private.team_role(p_team, p_actor) = 'owner' then return true; end if;
   held := private.effective_permissions(p_team, p_actor);
-  if not coalesce((held ->> 'manage_members')::boolean, false) then return false; end if;
-  -- The role itself opens things no permission names (history, cleaning up after others).
-  if (ranks ->> p_role)::integer > (ranks ->> actor_role)::integer then return false; end if;
   return not exists (
     select 1
     from public.team_permissions as flag
@@ -52,6 +76,44 @@ end;
 $$;
 
 revoke all on function private.member_authority_covers(uuid, uuid, text, jsonb)
+from public, anon, authenticated, service_role;
+
+-- Does the change only take away. Taking away needs no more than the role: an admin without
+-- "Process" may still lower an editor who has it, but may not add anything to them, or two people
+-- who each lack something would complete each other.
+create or replace function private.membership_only_lowers(
+  p_team uuid,
+  p_member uuid,
+  p_role text,
+  p_overrides jsonb
+)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  ranks constant jsonb := '{"viewer":1,"editor":2,"admin":3}'::jsonb;
+  held jsonb := private.effective_permissions(p_team, p_member);
+  current_role_name text := private.team_role(p_team, p_member);
+begin
+  if held is null or ranks ->> p_role is null or ranks ->> current_role_name is null then
+    return false;
+  end if;
+  return (ranks ->> p_role)::integer <= (ranks ->> current_role_name)::integer
+    and not exists (
+      select 1
+      from public.team_permissions as flag
+      left join public.role_permissions as preset
+        on preset.role = p_role and preset.permission = flag.permission
+      where coalesce((p_overrides ->> flag.permission)::boolean, preset.allowed, false)
+        and not coalesce((held ->> flag.permission)::boolean, false)
+    );
+end;
+$$;
+
+revoke all on function private.membership_only_lowers(uuid, uuid, text, jsonb)
 from public, anon, authenticated, service_role;
 
 create or replace function public.update_membership(
@@ -81,7 +143,6 @@ declare
   resolved_role text;
   resolved_overrides jsonb;
   current_role_name text;
-  current_overrides jsonb;
 begin
   if not private.can(p_team, 'manage_members', actor) then
     raise exception 'PERMISSION_DENIED' using errcode = '42501';
@@ -101,9 +162,8 @@ begin
 
   select coalesce(p_base_role, member.base_role),
          coalesce(p_overrides, member.permission_overrides),
-         member.base_role,
-         member.permission_overrides
-    into resolved_role, resolved_overrides, current_role_name, current_overrides
+         member.base_role
+    into resolved_role, resolved_overrides, current_role_name
   from public.team_members as member
   where member.team_id = p_team
     and member.user_id = p_member
@@ -128,8 +188,11 @@ begin
     raise exception 'INVALID_INPUT' using errcode = '22023';
   end if;
   -- Read after the locks above, so a lowering that was in flight has already landed.
-  if not private.member_authority_covers(p_team, actor, current_role_name, current_overrides)
-     or not private.member_authority_covers(p_team, actor, resolved_role, resolved_overrides) then
+  if not private.member_role_within(p_team, actor, current_role_name)
+     or not (
+       private.member_authority_covers(p_team, actor, resolved_role, resolved_overrides)
+       or private.membership_only_lowers(p_team, p_member, resolved_role, resolved_overrides)
+     ) then
     raise exception 'PERMISSION_DENIED' using errcode = '42501';
   end if;
 
@@ -182,7 +245,6 @@ declare
   actor uuid := auth.uid();
   canonical_owner uuid;
   current_role_name text;
-  current_overrides jsonb;
 begin
   if not private.can(p_team, 'manage_members', actor) then
     raise exception 'PERMISSION_DENIED' using errcode = '42501';
@@ -200,8 +262,8 @@ begin
     raise exception 'OWNER_TRANSFER_REQUIRED' using errcode = '42501';
   end if;
 
-  select member.base_role, member.permission_overrides
-    into current_role_name, current_overrides
+  select member.base_role
+    into current_role_name
   from public.team_members as member
   where member.team_id = p_team
     and member.user_id = p_member
@@ -211,7 +273,7 @@ begin
     raise exception 'NOT_FOUND' using errcode = 'P0002';
   end if;
   if p_member is distinct from actor
-     and not private.member_authority_covers(p_team, actor, current_role_name, current_overrides) then
+     and not private.member_role_within(p_team, actor, current_role_name) then
     raise exception 'PERMISSION_DENIED' using errcode = '42501';
   end if;
 
@@ -382,6 +444,13 @@ begin
   if octet_length(p_token_hash) <> 32 then
     raise exception 'INVALID_INPUT' using errcode = '22023';
   end if;
+  -- The space first, as in accept_invitation: a lowering in flight has then landed or waits.
+  perform 1 from public.teams as team
+  where team.id = (
+    select invitation.team_id from public.team_invitations as invitation
+    where invitation.id = p_invitation
+  )
+  for update;
   select invitation.* into invitation_row
   from public.team_invitations as invitation
   where invitation.id = p_invitation
@@ -450,6 +519,14 @@ declare
   resolved_name text;
   resolved_connection_state text;
 begin
+  -- The space before the invitation, as a change of rights locks them; the other way round the
+  -- two could stop each other.
+  perform 1 from public.teams team
+  where team.id = (
+    select invitation.team_id from public.team_invitations invitation
+    where invitation.id = p_invitation
+  )
+  for update;
   select invitation.* into invitation_row
   from public.team_invitations invitation
   where invitation.id = p_invitation
@@ -457,6 +534,18 @@ begin
   if invitation_row.id is null then raise exception 'NOT_FOUND' using errcode = 'P0002'; end if;
   if not private.team_invitation_identity_matches(invitation_row, actor, p_plain_token) then
     raise exception 'PERMISSION_DENIED' using errcode = '42501';
+  end if;
+  -- Before the state: whoever is in already, by this very invitation when its answer was lost,
+  -- hears that and not that it has expired.
+  if exists (
+    select 1
+    from public.team_members member
+    join public.teams team on team.id = member.team_id and team.status = 'active'
+    where member.team_id = invitation_row.team_id
+      and member.user_id = actor
+      and member.status = 'active'
+  ) then
+    raise exception 'ALREADY_MEMBER' using errcode = '23505';
   end if;
   if invitation_row.state <> 'pending' or invitation_row.expires_at <= clock_timestamp() then
     if invitation_row.state = 'pending' then
@@ -483,14 +572,6 @@ begin
     invitation_row.team_id, invitation_row.inviter_id, invitation_row.initial_role
   ) then
     raise exception 'EXPIRED' using errcode='22023';
-  end if;
-  if exists (
-    select 1 from public.team_members member
-    where member.team_id = invitation_row.team_id
-      and member.user_id = actor
-      and member.status = 'active'
-  ) then
-    raise exception 'ALREADY_MEMBER' using errcode = '23505';
   end if;
   -- The accepted invitation already held its seat; only members are counted. Admins take none.
   if not exists (select 1 from public.admin_users as admin where admin.user_id = actor) then
@@ -647,6 +728,69 @@ begin
 end;
 $$;
 
+-- An account without a confirmed address answered NULL here, which "if not" reads as a match.
+create or replace function private.team_invitation_identity_matches(
+  p_invitation public.team_invitations,
+  p_actor uuid,
+  p_plain_token text
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(
+    private.team_profile_active(p_actor)
+    and (
+      p_invitation.target_user_id = p_actor
+      or p_invitation.target_email = private.team_confirmed_email(p_actor)
+    )
+    and (
+      p_plain_token is null
+      or p_invitation.accept_token_hash = extensions.digest(
+        convert_to(p_plain_token, 'UTF8'), 'sha256'
+      )
+    ),
+    false
+  );
+$$;
+
+create or replace function public.revoke_invitation(p_invitation uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  actor uuid := auth.uid();
+  invitation_team uuid;
+  invitation_role text;
+begin
+  select invitation.team_id, invitation.initial_role into invitation_team, invitation_role
+  from public.team_invitations as invitation
+  where invitation.id = p_invitation
+  for update;
+  if invitation_team is null then raise exception 'NOT_FOUND' using errcode = 'P0002'; end if;
+  if not private.can(invitation_team, 'manage_members', actor)
+     or not private.member_role_within(invitation_team, actor, invitation_role) then
+    raise exception 'PERMISSION_DENIED' using errcode = '42501';
+  end if;
+  update public.team_invitations
+  set state = 'revoked',
+      responded_at = clock_timestamp(),
+      accept_token_hash = extensions.digest(gen_random_uuid()::text, 'sha256')
+  where team_invitations.id = p_invitation
+    and state = 'pending';
+  if not found then raise exception 'WRONG_STATE' using errcode = '22023'; end if;
+  perform private.record_team_audit(
+    invitation_team, actor, 'invitation.revoked',
+    jsonb_build_object('invitation_id', p_invitation), 'succeeded', null
+  );
+  return true;
+end;
+$$;
+
 -- Lowering a person also revokes the invitations they could no longer write.
 
 create or replace function private.revoke_departed_inviter_links() returns trigger
@@ -659,5 +803,35 @@ begin
  return null;
 end;
 $$;
+
+-- So does handing the space over: the former owner's rights end with the space, after their own
+-- row was already written, so the trigger above still saw an owner.
+create or replace function private.revoke_former_owner_links() returns trigger
+language plpgsql security definer set search_path='' as $$
+begin
+ update public.team_invitations as invitation set state='revoked',responded_at=clock_timestamp()
+ where invitation.team_id=new.id and invitation.inviter_id=old.owner_id and invitation.state='pending'
+   and not private.member_authority_covers(new.id,old.owner_id,invitation.initial_role);
+ return null;
+end;
+$$;
+revoke all on function private.revoke_former_owner_links() from public,anon,authenticated,service_role;
+drop trigger if exists revoke_former_owner_links on public.teams;
+create trigger revoke_former_owner_links after update of owner_id on public.teams
+for each row when (old.owner_id is distinct from new.owner_id)
+execute function private.revoke_former_owner_links();
+
+-- The invitations written before the rule that their inviter could not write now. A suspended
+-- space or a blocked account has no rights for the time being, so theirs are left as they are.
+update public.team_invitations as invitation
+set state = 'revoked', responded_at = clock_timestamp()
+from public.teams as team
+where team.id = invitation.team_id
+  and team.status = 'active'
+  and invitation.state = 'pending'
+  and invitation.expires_at > clock_timestamp()
+  and private.team_workspace_allowed(team.id)
+  and private.team_profile_active(invitation.inviter_id)
+  and not private.member_authority_covers(team.id, invitation.inviter_id, invitation.initial_role);
 
 commit;

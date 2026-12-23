@@ -1188,9 +1188,12 @@ export interface TeamInvitationSummary {
   inviteUrl?: string;
 }
 
-/** What an opened invitation link means to the person who opened it. */
+/**
+ * What an opened invitation link means to the person who opened it. `unknown` is a server
+ * older than the question; a read that failed is an error, not an answer.
+ */
 export interface LinkedInvitation {
-  state: 'pending' | 'expired' | 'member' | 'closed' | 'other_account';
+  state: 'pending' | 'expired' | 'member' | 'closed' | 'other_account' | 'unknown';
   teamId?: string;
   teamName?: string;
 }
@@ -2901,6 +2904,8 @@ export const teamApi = {
         ...(token ? { p_plain_token: token } : {})
       })
     );
+    // It arrives as 23505, which throwRpc reads as a taken name.
+    if (error?.message.includes('ALREADY_MEMBER')) throw new TeamApiError('ALREADY_MEMBER', false);
     throwRpc(error);
     const team = mapTeamContext(data?.[0]);
     if (!team) throw new TeamApiError('INVALID_RESPONSE', false);
@@ -2911,6 +2916,7 @@ export const teamApi = {
     const { data, error } = await withFreshSession(() =>
       requireSupabaseClient().rpc('read_linked_invitation', { p_invitation: invitationId })
     );
+    if (error?.code === 'PGRST202' || error?.code === '42883') return { state: 'unknown' };
     throwRpc(error);
     const row = data?.[0];
     if (!row || !LINKED_INVITATION_STATES.includes(row.state)) {

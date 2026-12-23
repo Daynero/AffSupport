@@ -168,6 +168,21 @@ describe('giving to others', () => {
     await expect(remove(steward, admin)).rejects.toThrow('PERMISSION_DENIED');
     expect((await memberOf(admin)).base_role).toBe('admin');
   });
+  it('takes away from somebody who holds a permission the giver lacks, and adds nothing', async () => {
+    await setMember(admin, 'admin', { process: false });
+    await expect(update(admin, editor, 'editor', { delete: true })).rejects.toThrow(
+      'PERMISSION_DENIED'
+    );
+    await update(admin, editor, 'editor', { download: false });
+    expect((await memberOf(editor)).permission_overrides).toEqual({ download: false });
+    // What was taken away is an addition again while they hold more than the giver.
+    await expect(update(admin, editor, 'editor', {})).rejects.toThrow('PERMISSION_DENIED');
+    await update(admin, editor, 'viewer');
+    expect((await memberOf(editor)).base_role).toBe('viewer');
+    await setMember(editor, 'editor');
+    await remove(admin, editor);
+    expect(await memberOf(editor)).toBeUndefined();
+  });
   it('still manages everyone within reach', async () => {
     await update(steward, viewer, 'editor');
     expect((await memberOf(viewer)).base_role).toBe('editor');
@@ -240,6 +255,35 @@ describe('invitations', () => {
     await resend(owner);
     expect((await accept(guest, invitation))[0].role).toBe('admin');
   });
+  it('accepting twice says they are in, not that it has expired', async () => {
+    const invitation = await invite(admin, 'guest@authority.test', 'editor');
+    await accept(guest, invitation);
+    await expect(accept(guest, invitation)).rejects.toThrow('ALREADY_MEMBER');
+  });
+  it('cannot withdraw an invitation to a higher role', async () => {
+    const revoke = (actor: string, invitation: string) =>
+      h.asUser(actor, 'select public.revoke_invitation($1)', [invitation]);
+    const above = await invite(admin, 'guest@authority.test', 'admin');
+    const within = await invite(admin, 'outsider@authority.test', 'editor');
+    await expect(revoke(steward, above)).rejects.toThrow('PERMISSION_DENIED');
+    expect(await invitationState(above)).toBe('pending');
+    await revoke(steward, within);
+    expect(await invitationState(within)).toBe('revoked');
+  });
+  it('handing the space over revokes what the former owner may no longer give', async () => {
+    const transfer = (actor: string, to: string, role: string) =>
+      h.asUser(actor, 'select id from public.transfer_ownership($1,$2,$3)', [team, to, role]);
+    const invitation = await invite(owner, 'guest@authority.test', 'editor');
+    await transfer(owner, admin, 'admin');
+    try {
+      expect(await invitationState(invitation)).toBe('pending');
+      await transfer(admin, owner, 'admin');
+      await transfer(owner, admin, 'viewer');
+      expect(await invitationState(invitation)).toBe('revoked');
+    } finally {
+      await transfer(admin, owner, 'admin');
+    }
+  });
   it('adding a registered person directly follows the same rule', async () => {
     const add = (actor: string, role: string) =>
       h.asUser(null, 'select * from public.service_direct_add_registered_member($1,$2,$3,$4)', [
@@ -291,7 +335,29 @@ describe('an opened invitation link', () => {
     await accept(guest, invitation);
     expect(await read(guest, invitation)).toEqual({ state: 'member', ...space });
     await remove(admin, guest);
-    expect(await read(guest, invitation)).toEqual({ state: 'closed', ...nothing });
+    expect(await read(guest, invitation)).toEqual({ state: 'closed', ...space });
+  });
+  it('above what its inviter may give, it is closed before anybody presses accept', async () => {
+    const invitation = await invite(admin, 'guest@authority.test', 'admin');
+    await h.root('update public.team_invitations set inviter_id=$2 where id=$1', [
+      invitation,
+      steward
+    ]);
+    expect((await read(guest, invitation)).state).toBe('closed');
+  });
+  it('an account without a confirmed address can neither read, accept nor decline it', async () => {
+    const invitation = await invite(admin, 'guest@authority.test', 'editor');
+    await h.root('update auth.users set email_confirmed_at=null where id=$1', [outsider]);
+    try {
+      expect(await read(outsider, invitation)).toEqual({ state: 'other_account', ...nothing });
+      await expect(accept(outsider, invitation)).rejects.toThrow('PERMISSION_DENIED');
+      await expect(
+        h.asUser(outsider, 'select public.decline_invitation($1)', [invitation])
+      ).rejects.toThrow('PERMISSION_DENIED');
+    } finally {
+      await h.root('update auth.users set email_confirmed_at=now() where id=$1', [outsider]);
+    }
+    expect(await invitationState(invitation)).toBe('pending');
   });
   it('tells anybody else only that it is not theirs', async () => {
     const invitation = await invite(admin, 'guest@authority.test', 'editor');

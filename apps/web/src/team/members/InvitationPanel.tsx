@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Info, UserPlus } from 'lucide-react';
-import type { TeamBaseRole, TeamTariff } from '@video-compressor/shared';
+import {
+  PRODUCTION_SITE_ORIGIN,
+  type TeamBaseRole,
+  type TeamTariff
+} from '@video-compressor/shared';
 import { TeamApiError, type TeamInvitationSummary, type TeamMemberSummary } from '../../api/team';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { useToasts } from '../../components/toast';
@@ -14,6 +18,7 @@ import { useOptionalSpaceAccess } from '../tariffs/useSpaceAccess';
 import {
   Alert,
   Button,
+  Collapse,
   FormField,
   Input,
   Select,
@@ -25,8 +30,8 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Modal } from '../../components/Modal';
 import { SettingsSection } from '../workspace/SettingsSection';
 import { MemberRowMenu } from './MemberList';
-import { configuredSiteUrl } from '../../lib/config';
-import { withinReach } from './authority';
+import { configuredSiteUrl, siteChannel } from '../../lib/config';
+import { roleWithinReach, withinReach } from './authority';
 
 export interface InvitationPanelClient {
   listInvitations: (teamId: string) => Promise<TeamInvitationSummary[]>;
@@ -97,8 +102,10 @@ function normalizedInvitation(
   };
 }
 
+/** From `next` it leads to the main site, on the same data: `next` lets in only its testers. */
 function invitationLink(invitationId: string): string {
-  const url = new URL('/account', configuredSiteUrl());
+  const site = siteChannel() === 'next' ? PRODUCTION_SITE_ORIGIN : configuredSiteUrl();
+  const url = new URL('/account', site);
   url.searchParams.set('invitation', invitationId);
   return url.toString();
 }
@@ -133,19 +140,30 @@ export function InvitationPanel({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  /** Kept while it folds away, so there is something to fold. */
+  const [inviteLink, setInviteLink] = useState<{ id: string; email: string; url: string } | null>(
+    null
+  );
+  const [linkOpen, setLinkOpen] = useState(false);
+  const showLink = (link: { id: string; email: string; url: string }) => {
+    setInviteLink(link);
+    setLinkOpen(true);
+    setLinkCopied(false);
+  };
   /*
    * The link is what the person came for, and at 1440×800 it lands under the form, below the
    * fold: the press seemed to do nothing. It is brought into view as it appears.
    */
   const linkPanel = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!inviteUrl) return;
+  const revealLink = useCallback(() => {
     linkPanel.current?.scrollIntoView?.({
       block: 'nearest',
       behavior: prefersReducedMotion() ? 'auto' : 'smooth'
     });
-  }, [inviteUrl]);
+  }, []);
+  useEffect(() => {
+    if (linkOpen) revealLink();
+  }, [inviteLink, linkOpen, revealLink]);
   const [linkCopied, setLinkCopied] = useState(false);
   const directAdd = directAddMode === 'testing';
   const linkOnly = import.meta.env.VITE_APP_ENVIRONMENT === 'beta';
@@ -199,7 +217,12 @@ export function InvitationPanel({
     team?.teams.find(item => item.id === teamId)?.name ?? team?.activeTeam?.name ?? '';
   const myEmail = spaceAccess?.access?.showcase?.email || auth?.user?.email || '';
   const contact = spaceAccess?.access?.showcase?.contact;
-  const pendingIds = invitations.filter(item => item.state === 'pending').map(item => item.id);
+  /* An invitation to a higher role is not theirs to withdraw, as such a member is not to remove. */
+  const revocable = (item: TeamInvitationSummary) =>
+    item.state === 'pending' &&
+    Boolean(client.revokeInvitation) &&
+    roleWithinReach(authority, item.initialRole);
+  const pendingIds = invitations.filter(revocable).map(item => item.id);
 
   useEffect(() => {
     let active = true;
@@ -225,7 +248,7 @@ export function InvitationPanel({
     setSubmitting(true);
     setError(null);
     setSuccess(null);
-    setInviteUrl(null);
+    setLinkOpen(false);
     try {
       if (directAdd) {
         if (!client.directAddMember) {
@@ -244,8 +267,8 @@ export function InvitationPanel({
         // An environment that does not deliver invitation mail hands the link
         // back instead. Showing it is the difference between "delivery failed"
         // being a dead end and the invitation flow staying walkable.
-        setInviteUrl(created.inviteUrl ?? null);
-        setLinkCopied(false);
+        if (created.inviteUrl)
+          showLink({ id: created.id, email: created.targetEmail, url: created.inviteUrl });
       }
       setEmail('');
       loadTariff();
@@ -288,8 +311,7 @@ export function InvitationPanel({
       setInvitations(current => current.map(item => (item.id === invitationId ? updated : item)));
       // Where mail is not delivered the link comes back; show it, as a new invitation does.
       if (updated.inviteUrl) {
-        setInviteUrl(updated.inviteUrl);
-        setLinkCopied(false);
+        showLink({ id: updated.id, email: updated.targetEmail, url: updated.inviteUrl });
       }
       push({ tone: 'success', text: t('teamToastInvitationResent') });
       onChanged?.();
@@ -300,15 +322,14 @@ export function InvitationPanel({
 
   /* The link needs no secret: the server lets in only the address it was sent to, once signed in
      and confirmed. So it can be handed over again at any time, and sending again ends no link. */
-  const copyLink = async (invitationId: string) => {
-    const link = invitationLink(invitationId);
+  const copyLink = async ({ id, targetEmail }: TeamInvitationSummary) => {
+    const link = invitationLink(id);
     try {
       await navigator.clipboard.writeText(link);
       push({ tone: 'success', text: t('teamInvitationLinkCopied') });
     } catch {
       // No clipboard here: the link itself is shown, to be taken by hand.
-      setInviteUrl(link);
-      setLinkCopied(false);
+      showLink({ id, email: targetEmail, url: link });
     }
   };
 
@@ -319,6 +340,7 @@ export function InvitationPanel({
       setInvitations(current =>
         current.map(item => (item.id === invitationId ? { ...item, state: 'revoked' } : item))
       );
+      if (inviteLink?.id === invitationId) setLinkOpen(false);
       push({ tone: 'success', text: t('teamToastInvitationRevoked') });
       loadTariff();
       onChanged?.();
@@ -365,7 +387,7 @@ export function InvitationPanel({
           className="tariff-seats-full"
           action={
             <div className="flex flex-wrap gap-2">
-              {!soloPlan && pendingIds.length > 0 && client.revokeInvitation && (
+              {!soloPlan && pendingIds.length > 0 && (
                 <Button
                   size="sm"
                   variant="ghost"
@@ -477,30 +499,35 @@ export function InvitationPanel({
           {success}
         </p>
       )}
-      {inviteUrl && (
-        <div ref={linkPanel} className="team-invitation-link" role="status">
-          <strong>{t('teamInvitationLinkTitle')}</strong>
-          <Input
-            type="text"
-            readOnly
-            value={inviteUrl}
-            aria-label={t('teamInvitationLinkTitle')}
-            onFocus={event => event.currentTarget.select()}
-          />
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => {
-              void navigator.clipboard?.writeText(inviteUrl).then(
-                () => setLinkCopied(true),
-                () => setLinkCopied(false)
-              );
-            }}
-          >
-            {linkCopied ? t('teamInvitationLinkCopied') : t('teamInvitationLinkCopy')}
-          </Button>
-        </div>
-      )}
+      <div className="team-invitation-link-fold" onTransitionEnd={() => linkOpen && revealLink()}>
+        <Collapse open={linkOpen}>
+          {inviteLink && (
+            <div ref={linkPanel} className="team-invitation-link" role="status">
+              <strong>{t('teamInvitationLinkTitle')}</strong>
+              <span className="team-invitation-link-email">{inviteLink.email}</span>
+              <Input
+                type="text"
+                readOnly
+                value={inviteLink.url}
+                aria-label={t('teamInvitationLinkTitle')}
+                onFocus={event => event.currentTarget.select()}
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(inviteLink.url).then(
+                    () => setLinkCopied(true),
+                    () => setLinkCopied(false)
+                  );
+                }}
+              >
+                {linkCopied ? t('teamInvitationLinkCopied') : t('teamInvitationLinkCopy')}
+              </Button>
+            </div>
+          )}
+        </Collapse>
+      </div>
       <ul className="team-invitation-list" id={listId}>
         {invitations.map(invitation => {
           /* Where no mail is ever sent (beta), an invitation not mailed is not a failure. */
@@ -568,14 +595,14 @@ export function InvitationPanel({
                   size="sm"
                   variant="ghost"
                   aria-label={`${t('teamInvitationLinkCopy')}: ${invitation.targetEmail}`}
-                  onClick={() => void copyLink(invitation.id)}
+                  onClick={() => void copyLink(invitation)}
                 >
                   {t('teamInvitationLinkCopy')}
                 </Button>
               )}
               {canManage &&
                 invitation.state === 'pending' &&
-                (resendable || client.revokeInvitation) && (
+                (resendable || revocable(invitation)) && (
                   <MemberRowMenu
                     label={t('teamInvitationActionsFor', { email: invitation.targetEmail })}
                     items={[
@@ -588,7 +615,7 @@ export function InvitationPanel({
                             }
                           ]
                         : []),
-                      ...(client.revokeInvitation
+                      ...(revocable(invitation)
                         ? [
                             {
                               id: 'revoke',

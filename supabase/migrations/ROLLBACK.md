@@ -7194,19 +7194,25 @@ drop index concurrently if exists private.process_upload_ownership_unpublished_i
 Reverse steps, in this order, inside one transaction. They bring back the hole: anyone with
 "Manage members" can make themselves an admin.
 
-1. Run again the previous bodies of the seven functions, from the files that own them:
+1. Run again the previous bodies of the nine functions, from the files that own them:
    `public.update_membership` and `public.remove_member` from 20260801100000,
    `public.resend_invitation` from 20261130100000, `public.create_invitation`,
    `public.service_direct_add_registered_member` and `private.revoke_departed_inviter_links` from
-   20261207110000 (each as `create or replace`), `public.accept_invitation` from 20261228000000.
-2. Only then drop the rule they called:
+   20261207110000 (each as `create or replace`), `public.accept_invitation` from 20261228000000,
+   `private.team_invitation_identity_matches` and `public.revoke_invitation` from 20260801095000.
+2. Only then drop what is new, the rule they called last:
 
 ```sql
+drop trigger if exists revoke_former_owner_links on public.teams;
+drop function if exists private.revoke_former_owner_links();
+drop function if exists private.membership_only_lowers(uuid, uuid, text, jsonb);
 drop function if exists private.member_authority_covers(uuid, uuid, text, jsonb);
+drop function if exists private.member_role_within(uuid, uuid, text);
 ```
 
-No data is changed by the migration. Invitations it has since revoked, because the person who
-wrote them was lowered, stay revoked; send them again.
+The migration revokes, once, the pending invitations their inviter could not write under the rule.
+Those, and the ones revoked since because their inviter was lowered or handed the space over, stay
+revoked; send them again.
 
 ## 20270228110000 — what an invitation link means to the person who opened it
 

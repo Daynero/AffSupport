@@ -48,9 +48,7 @@ const client = (
   listMyInvitations: vi.fn().mockResolvedValue(list),
   acceptInvitation: vi.fn().mockResolvedValue(undefined),
   declineInvitation: vi.fn().mockResolvedValue(undefined),
-  readLinkedInvitation: link
-    ? vi.fn().mockResolvedValue(link)
-    : vi.fn().mockRejectedValue(new TeamApiError('INVALID_RESPONSE', false)),
+  readLinkedInvitation: vi.fn().mockResolvedValue(link ?? { state: 'unknown' }),
   listTeams: vi.fn().mockResolvedValue([]),
   ...extra
 });
@@ -137,6 +135,79 @@ describe('an opened invitation link', () => {
     cleanup();
     open(client([waiting({ state: 'expired' })]));
     expect(await screen.findByText(/has expired/)).toBeTruthy();
+  });
+
+  it('a question without an answer: offers to ask again, and blames nobody', async () => {
+    const user = userEvent.setup();
+    const readLinkedInvitation = vi
+      .fn()
+      .mockRejectedValueOnce(new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true))
+      .mockResolvedValue({ state: 'closed' });
+    open(client([], undefined, { readLinkedInvitation }));
+    expect(await screen.findByText('Could not load invitations.')).toBeTruthy();
+    expect(screen.queryByText(/There is no such invitation/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Repeat' }));
+    expect(await screen.findByText(/no longer works/)).toBeTruthy();
+  });
+
+  it('an old link beside a new invitation to the same space: only the new one', async () => {
+    const value = client([waiting({ id: '51000000-0000-4000-8000-000000000002' })], {
+      state: 'expired',
+      teamId: SPACE,
+      teamName: 'Media buyers'
+    });
+    open(value);
+    expect(await screen.findByRole('button', { name: 'Accept' })).toBeTruthy();
+    expect(value.readLinkedInvitation).toHaveBeenCalledOnce();
+    expect(screen.queryByText(/has expired/)).toBeNull();
+  });
+
+  it('accepted elsewhere meanwhile: goes into the space', async () => {
+    const user = userEvent.setup();
+    open(
+      client(
+        [waiting()],
+        { state: 'member', teamId: SPACE, teamName: 'Media buyers' },
+        {
+          acceptInvitation: vi.fn().mockRejectedValue(new TeamApiError('EXPIRED', false))
+        }
+      )
+    );
+    await user.click(await screen.findByRole('button', { name: 'Accept' }));
+    await waitFor(() => expect(location.pathname).toBe(`/team/${SPACE}`));
+  });
+
+  it('withdrawn meanwhile: the row goes, and the reason stays', async () => {
+    const user = userEvent.setup();
+    open(
+      client(
+        [waiting()],
+        { state: 'closed', teamId: SPACE, teamName: 'Media buyers' },
+        {
+          acceptInvitation: vi.fn().mockRejectedValue(new TeamApiError('EXPIRED', false))
+        }
+      )
+    );
+    await user.click(await screen.findByRole('button', { name: 'Accept' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull());
+    expect(
+      screen.getAllByText('The invitation to “Media buyers” no longer works. Ask for a new one.')
+        .length
+    ).toBeGreaterThan(0);
+  });
+
+  it('no free seat: says whom to write to, and keeps the invitation', async () => {
+    const user = userEvent.setup();
+    open(
+      client([waiting()], undefined, {
+        acceptInvitation: vi.fn().mockRejectedValue(new TeamApiError('SEATS_FULL', false))
+      })
+    );
+    await user.click(await screen.findByRole('button', { name: 'Accept' }));
+    expect(
+      await screen.findByText('The space has no free seats. Write to the person who invited you.')
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Accept' })).toBeTruthy();
   });
 
   it('a list that did not load: offers to read it again', async () => {

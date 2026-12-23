@@ -4,7 +4,8 @@
 -- sent to another address, past its date, already answered. This answers which one it is.
 --
 -- Somebody it was not sent to learns only that: no space, no address, no inviter. The id is
--- random, and accept_invitation already tells that caller the same.
+-- random, and accept_invitation already tells that caller the same. Its own person learns the
+-- space with every answer: the page then sees whether a newer invitation to it is waiting.
 begin;
 
 create or replace function public.read_linked_invitation(p_invitation uuid)
@@ -48,10 +49,18 @@ begin
   elsif invitation_row.state = 'expired'
      or (invitation_row.state = 'pending' and invitation_row.expires_at <= clock_timestamp()) then
     return query select 'expired'::text, invitation_row.team_id, active_team_name;
-  elsif invitation_row.state = 'pending' then
+  elsif invitation_row.state = 'pending'
+    -- Accepting asks the same of the inviter. A suspended space has no rights to ask about, and
+    -- accepting says so itself.
+    and (
+      not private.team_workspace_allowed(invitation_row.team_id)
+      or private.member_authority_covers(
+        invitation_row.team_id, invitation_row.inviter_id, invitation_row.initial_role
+      )
+    ) then
     return query select 'pending'::text, invitation_row.team_id, active_team_name;
   else
-    return query select 'closed'::text, null::uuid, null::text;
+    return query select 'closed'::text, invitation_row.team_id, active_team_name;
   end if;
 end;
 $$;

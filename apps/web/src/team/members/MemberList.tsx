@@ -36,7 +36,7 @@ import { MemberPermissionsDialog } from './MemberPermissionsDialog';
 import { OwnershipTransferDialog } from './OwnershipTransferDialog';
 import { SettingsSection } from '../workspace/SettingsSection';
 import { memberAttempt } from './diagnostics';
-import { withinReach } from './authority';
+import { roleWithinReach } from './authority';
 
 export interface MemberManagementClient {
   listMembers: (teamId: string, options?: { signal?: AbortSignal }) => Promise<TeamMemberSummary[]>;
@@ -210,13 +210,13 @@ export function MemberList({
                       member.effectivePermissions[flag] !== ROLE_PERMISSIONS[member.baseRole][flag]
                   ).length;
             const self = member.userId === auth?.user?.id;
-            /* Nobody changes their own rights, or those of someone who holds more: the server
+            /* Nobody changes their own rights, or those of someone of a higher role: the server
                refuses both, so the row offers neither. Leaving has its own line below. */
             const manageable =
               canManage &&
               !self &&
               member.role !== 'owner' &&
-              withinReach(activeTeam, member.baseRole, member.effectivePermissions);
+              roleWithinReach(activeTeam, member.baseRole);
             return (
               <li key={member.membershipId} data-member-id={member.userId}>
                 <div className="team-member-identity">
