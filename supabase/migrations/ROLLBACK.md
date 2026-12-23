@@ -6854,7 +6854,7 @@ canceled at once instead of waiting for the agent. No data or contract changes. 
 the function body from `20261206100000_team_recovery_delegation.sql` as `create or replace function`
 with the same `revoke`/`grant` lines. Operations already canceled stay canceled, as after a disconnect.
 
-## 20270211100000, 20270211200000 — payments core, switched off (097)
+## 20270211100000, 20270211200000 — payments core, switched off (099)
 
 Adds `private.billing_providers|settings|invoices|payments|journal`, `space_tariffs.extra_storage_gb`,
 `tariff_payments.billing_payment_id`, the source `paid`, the event kinds `paid` / `refunded`, the

@@ -1,4 +1,4 @@
--- 097 payments (2/3): the rules.
+-- 099 payments (2/3): the rules.
 --
 -- * The server names every price. A browser sends what the person chose and the sum they saw; a
 --   different sum is refused (PRICE_CHANGED), never adjusted.

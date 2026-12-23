@@ -1,4 +1,4 @@
--- 097 payments (1/3): invoices, provider payments, the journal. Everything is off.
+-- 099 payments (1/3): invoices, provider payments, the journal. Everything is off.
 --
 -- The core knows no provider. A provider is a row here and an adapter in the edge function; an
 -- adapter turns its own webhook into one of five words (pending, paid, failed, refunded,

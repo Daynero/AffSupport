@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db';
 
 /**
- * 097 — the money rules in the database: one payment is one plan, a refund takes back exactly
+ * 099 — the money rules in the database: one payment is one plan, a refund takes back exactly
  * what it paid for, and nobody buys for, reads or cancels another person's invoice.
  * The provider is the stand-in; its events come in the core's words, already verified.
  */
