@@ -76,12 +76,12 @@ jobs:
             verification-progress.log
           if-no-files-found: ignore
 
-  # The whole suite, in four jobs of two shards each, and the two overlap.
+  # The whole suite, in two jobs of four shards each, and three shards overlap.
   #
-  # One shard process uses one core of the runner's three, and most of its time is
-  # process starts and imports, so two at once cost little more than one. Four jobs
-  # and the macOS build are five hosted Macs, which is how many run at a time;
-  # coverage waits for the build, so it never takes a Mac from these.
+  # Two jobs, not four: a Mac is what GitHub is short of. On 21 and 23 December 2026 it gave
+  # about one every five minutes, and it cancels a job that waited fifteen. Two test jobs and
+  # the build get their Macs in that time; five did not, in two runs out of two. One shard
+  # process uses one core of the runner's three, so three overlap.
   #
   # Overlapping shards also do not stop at the first failure: one run names them all.
   #
@@ -90,12 +90,11 @@ jobs:
   test-macos:
     name: test-macos
     runs-on: macos-latest
-    # A shard is ten minutes, and a slow Mac takes twice that.
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shards: ['1,2', '3,4', '5,6', '7,8']
+        shards: ['1,2,3,4', '5,6,7,8']
     env:
       NODE_OPTIONS: --max-old-space-size=2048
     steps:
@@ -115,7 +114,7 @@ jobs:
       - run: node scripts/verify-all.mjs --form=fast --gates=suite
         env:
           SOTY_SUITE_SHARDS: ${{ matrix.shards }}
-          SOTY_SUITE_CONCURRENCY: 2
+          SOTY_SUITE_CONCURRENCY: 3
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -129,9 +128,9 @@ jobs:
 
   coverage-macos:
     name: coverage-macos
-    # After the build, not beside it: hosted Macs are five at a time, and the ones that
-    # decide a merge go first. Whatever the build said, coverage is still measured.
-    needs: build
+    # After the jobs that decide a merge, not beside them: they need the Macs first.
+    # Whatever those said, coverage is still measured.
+    needs: [build, test-macos]
     if: ${{ !cancelled() }}
     runs-on: macos-latest
     # Coverage needs the whole suite in one job: the suite's own 90 minutes, and setup.
@@ -162,7 +161,7 @@ jobs:
           if-no-files-found: ignore
 
   # The whole suite, in four jobs of two shards each, the way the release splits it;
-  # here the two overlap, as on macOS above.
+  # here the two overlap: shards share a runner, and one run names every failure.
   #
   # A shard takes twelve minutes on a slow hosted Windows, so eight in turn are
   # longer than the 90 minutes the suite may take, with nothing failing.

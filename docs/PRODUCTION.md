@@ -204,8 +204,8 @@ npm run verify:release   # повна: додає збірки, контракт
 для гілки `main`:
 
 - `static`
-- `test-linux` — три перевірки: `test-linux (1,2,3)`, `(4,5,6)`, `(7,8)`
-- `test-macos` — чотири: `test-macos (1,2)`, `(3,4)`, `(5,6)`, `(7,8)`
+- `test-linux` — вісім: від `test-linux (1)` до `test-linux (8)`
+- `test-macos` — дві: `test-macos (1,2,3,4)`, `(5,6,7,8)`
 - `test-windows` — чотири: `test-windows (1,2)`, `(3,4)`, `(5,6)`, `(7,8)`
 - `build` — дві: `build (macos-latest)` і `build (windows-latest)`
 
