@@ -834,12 +834,11 @@ export const en = {
   quickCatalogBatchDeleteBody:
     'The batch leaves the list, and catalogs not made yet will not be made. Catalogs already made stay in the catalog manager.',
   quickCatalogBatchDeleteBodyR2:
-    'The batch leaves the list together with every catalog it made. Their links stop working. This cannot be undone.',
+    'The batch leaves the list. The catalogs it made stay in the trash for 7 days — until then they can be brought back, with the same links.',
   quickCatalogRemoveRow: 'Delete catalog {number}',
   quickCatalogClose: 'Close',
   quickCatalogCopyAll: 'Copy all links',
   quickCatalogCopyAllFailed: 'Could not copy',
-  quickCatalogCancelAll: 'Cancel all (ready: {count})',
   quickCatalogRename: 'Rename {name}',
   quickCatalogFailed: 'Error',
   quickCatalogCanceled: 'Canceled',

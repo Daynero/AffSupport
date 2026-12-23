@@ -4,7 +4,8 @@ import { TeamApiError } from '../../api/team';
 
 /**
  * A cancelled batch is told to the server from the launches page itself, so closing the dialog
- * (or losing the network) cannot lose it. Apart from the dialog, which is loaded on demand.
+ * (or losing the network) cannot lose it. Apart from the dialog, which is loaded on demand. It
+ * stops only what is not made yet: the catalogs already made stay in the batch.
  */
 export const CANCEL_WAKE = 'soty:quick-catalog-cancel';
 export const cancelPrefix = (teamId: string, actorId: string) =>
@@ -26,7 +27,7 @@ export function useQuickCatalogCancellation(teamId: string, actorId: string | nu
         for (const key of keys) {
           if (disposed) break;
           try {
-            await quickCatalogApi.cancel(teamId, actorId, key.slice(prefix.length));
+            await quickCatalogApi.cancelUnfinished(teamId, actorId, key.slice(prefix.length));
             localStorage.removeItem(key);
           } catch (cause) {
             // A refusal (no permission, a finished attempt) is final: retrying it every two
