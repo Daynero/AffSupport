@@ -52,7 +52,6 @@ import { navigateTo } from '../../lib/navigation';
 import { useRestitchDelivery } from '../restitch/useRestitchDelivery';
 import { RestitchDeliveryNotices } from '../restitch/RestitchDeliveryNotices';
 import { TaskProgressScale } from './TaskProgressScale';
-import { useCoalescedWrite } from './useCoalescedWrite';
 import { useTaskAutosave } from './useTaskAutosave';
 import { TaskStatusControl } from './TaskStatusControl';
 import { TaskAgentTagsEditor, type TaskAgentTagsClient } from './TaskAgentTags';
@@ -201,6 +200,10 @@ function entryFile(entry: FileSystemFileEntry): Promise<File | null> {
 function canDrop(event: { dataTransfer: DataTransfer | null }): boolean {
   return Boolean(event.dataTransfer && Array.from(event.dataTransfer.types).includes('Files'));
 }
+
+/** What a write carries together with the version it was made over; the scale goes without one. */
+const GUARDED_FIELDS = ['title', 'note', 'status', 'assigneeId', 'dateOn'] as const;
+const isGuarded = (patch: TeamTaskPatch) => GUARDED_FIELDS.some(field => field in patch);
 
 function draftAttachment(
   taskId: string,
@@ -431,7 +434,7 @@ export function TaskEditor({
    * accused the person of losing edits they had not made. The upload itself
    * reports through its own tile and toast.
    */
-  const [error, setError] = useState<'read' | 'write' | null>(null);
+  const [error, setError] = useState<'read' | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [editorMenuOpen, setEditorMenuOpen] = useState(false);
   const editorMenuTrigger = useRef<HTMLButtonElement>(null);
@@ -1115,10 +1118,13 @@ export function TaskEditor({
 
   const autosave = useTaskAutosave({
     write: async patch => {
-      const response = await client.updateTask(teamId, task.id, {
-        ...patch,
-        expectedUpdatedAt: versionRef.current
-      });
+      // The scale alone is not held to a version: one field, last writer wins — a slider is not
+      // something two people argue over. In the queue with the rest, a failed one is kept.
+      const response = await client.updateTask(
+        teamId,
+        task.id,
+        isGuarded(patch) ? { ...patch, expectedUpdatedAt: versionRef.current } : patch
+      );
       // The update RPC returns only the physical row. Keep derived relations
       // from the latest state, including changes made while this write awaited.
       const current = taskRef.current;
@@ -1133,8 +1139,15 @@ export function TaskEditor({
       const value = await client.getTask({ teamId, taskId: task.id });
       return value?.task ?? null;
     },
-    onSaved: updated => {
+    onSaved: (updated, patch) => {
       versionRef.current = updated.updatedAt;
+      if (patch && !isGuarded(patch)) {
+        // The scale may have been moved again since, and stays where it is.
+        confirmedTask.current = updated;
+        setTask(updated);
+        onChanged(updated);
+        return;
+      }
       if (pendingConflictChoice.current) {
         setRefreshReceipt(pendingConflictChoice.current);
         pendingConflictChoice.current = null;
@@ -1199,31 +1212,6 @@ export function TaskEditor({
     setTask(current => ({ ...current, updatedAt: newer.updatedAt }));
     autosave.overwrite();
   };
-
-  /*
-   * Progress is saved the moment it is let go, like the status. It carries the
-   * scale it was set on, and is not held to the copy's `updatedAt`: one field,
-   * last writer wins — a slider is not something two people argue over.
-   */
-  const progressWriter = useCoalescedWrite<{ progressValue: number; progressMax: number }>({
-    write: async value => {
-      const response = await client.updateTask(teamId, task.id, value);
-      confirmedTask.current = response;
-      setTask(current => ({
-        ...response,
-        attachmentCount: current.attachmentCount,
-        agents: current.agents,
-        labels: current.labels
-      }));
-      onChanged({
-        ...response,
-        attachmentCount,
-        agents: taskRef.current.agents,
-        labels: taskRef.current.labels
-      });
-    },
-    onError: () => setError('write')
-  });
 
   const saveStatus = (next: TeamTaskSummary['status']) => {
     if (!canEdit || next === status) return;
@@ -1512,7 +1500,7 @@ export function TaskEditor({
                   label={t('teamTaskProgressScale')}
                   onChange={setProgressValue}
                   onCommit={next => {
-                    if (canEdit) progressWriter.send({ progressValue: next, progressMax });
+                    if (canEdit) autosave.save({ progressValue: next, progressMax });
                   }}
                 />
                 {/* Keep the name and its value at the end of the scale: the bar and
@@ -1572,8 +1560,8 @@ export function TaskEditor({
               </div>
               {error && (
                 <ErrorState
-                  message={t(error === 'read' ? 'teamTaskReadFailed' : 'teamTaskSaveFailed')}
-                  onRetry={error === 'read' ? () => void load({ hydrate: true }) : undefined}
+                  message={t('teamTaskReadFailed')}
+                  onRetry={() => void load({ hydrate: true })}
                 />
               )}
             </form>

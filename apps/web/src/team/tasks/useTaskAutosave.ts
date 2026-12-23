@@ -66,7 +66,8 @@ export function useTaskAutosave({
   write: (patch: TeamTaskPatch) => Promise<TeamTaskSummary>;
   /** Re-read the task, to show what the other person put there. */
   read: () => Promise<TeamTaskSummary | null>;
-  onSaved: (task: TeamTaskSummary) => void;
+  /** With what was written, or without it when the newer task was taken instead. */
+  onSaved: (task: TeamTaskSummary, patch?: TeamTaskPatch) => void;
 }): TaskAutosave {
   const [state, setState] = useState<AutosaveState>('idle');
   const [conflict, setConflict] = useState<TeamTaskSummary | null>(null);
@@ -97,7 +98,7 @@ export function useTaskAutosave({
         }
         refused.current = Object.keys(remaining).length ? remaining : null;
       }
-      savedRef.current(updated);
+      savedRef.current(updated, patch);
       if (!live.current) return;
       setState('saved');
       // "Saved" is a receipt, not a status: it says so and then gets out of

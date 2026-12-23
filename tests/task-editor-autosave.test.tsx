@@ -387,6 +387,41 @@ describe('the task editor saves itself', () => {
     }
   );
 
+  it('keeps a scale that failed to save, and sends it again when asked', async () => {
+    const scaled = task({ progressMax: 10, progressValue: 4 });
+    const updateTask = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('NETWORK_FAILED'))
+      .mockImplementation(async (_team: string, _id: string, patch: object) => ({
+        ...scaled,
+        ...patch
+      }));
+    const api = client({
+      updateTask,
+      getTask: vi.fn(async () => ({ task: scaled, attachments: [] }))
+    });
+    open(api, vi.fn(), scaled);
+    await screen.findByRole('heading', { name: 'Task details' });
+    fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowRight', code: 'ArrowRight' });
+    const failure = await screen.findByText('Could not save the latest task changes.');
+    // One field, last writer wins: it quotes no version.
+    expect(updateTask.mock.calls[0]?.[2]).toEqual({ progressValue: 5, progressMax: 10 });
+
+    // A word typed meanwhile does not take the message away: both are still unsent.
+    const title = document.querySelector('#team-task-title')!;
+    fireEvent.change(title, { target: { value: 'Named' } });
+    fireEvent.blur(title);
+    await act(async () => {
+      fireEvent.click(within(failure).getByRole('button', { name: 'Try again' }));
+    });
+    expect(updateTask).toHaveBeenCalledTimes(2);
+    expect(updateTask.mock.calls[1]?.[2]).toMatchObject({
+      title: 'Named',
+      progressValue: 5,
+      progressMax: 10
+    });
+  });
+
   it('retries local edits against the explicitly reviewed newer version when choosing Keep mine', async () => {
     const theirs = task({ title: 'Peer title', updatedAt: '2026-09-05T11:00:00.000Z' });
     const write = vi
