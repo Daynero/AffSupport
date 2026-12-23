@@ -150,3 +150,31 @@ it('rejects a confirmed override belonging to another task or space', async () =
   act(() => result.current.takeNewer({ ...task(), id: 'other-task', teamId: 'other-space' }));
   expect(saved).toHaveBeenCalledWith(task());
 });
+
+it('sends what is waiting when the tab closes, and asks first until the server has it', async () => {
+  let finish!: (value: TeamTaskSummary) => void;
+  const write = vi.fn(
+    () =>
+      new Promise<TeamTaskSummary>(resolve => {
+        finish = resolve;
+      })
+  );
+  const { result } = renderHook(() =>
+    useTaskAutosave({ write, read: async () => task(), onSaved: vi.fn() })
+  );
+  const leave = () => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  expect(leave()).toBe(false);
+  act(() => result.current.saveSoon({ note: 'Last words' }));
+  let asked = false;
+  act(() => {
+    asked = leave();
+  });
+  expect(asked).toBe(true);
+  expect(write).toHaveBeenCalledExactlyOnceWith({ note: 'Last words' });
+  await act(async () => finish(task()));
+  expect(leave()).toBe(false);
+});

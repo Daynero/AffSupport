@@ -39,7 +39,14 @@ export interface TaskLabelsClient {
     color: TeamTaskLabelColor;
   }): Promise<TeamTaskLabel>;
   deleteTaskLabel(input: { teamId: string; labelId: string }): Promise<true>;
+  /** Left out by a source with no way back; the panel then offers none. */
+  listRemovedTaskLabels?(teamId: string, scope?: TeamLabelScope): Promise<RemovedTeamLabel[]>;
+  restoreTaskLabel?(input: { teamId: string; labelId: string }): Promise<true>;
+  eraseTaskLabel?(input: { teamId: string; labelId: string }): Promise<true>;
 }
+
+/** A tag taken off the space, and how many things it was on. */
+export type RemovedTeamLabel = Pick<TeamTaskLabel, 'id' | 'name' | 'color' | 'taskCount'>;
 
 const defaultClient: TaskLabelsClient = teamApi;
 
@@ -224,5 +231,15 @@ export function useTaskLabels({
     [client, commit, refetch, teamId]
   );
 
-  return { labels, loading, error, refetch, create, update, remove };
+  const restore = useCallback(
+    async (labelId: string) => {
+      await client.restoreTaskLabel?.({ teamId, labelId });
+      // What it is on again is the server's to count.
+      invalidateSpaceReads(teamId, ['labels']);
+      await refetch();
+    },
+    [client, refetch, teamId]
+  );
+
+  return { labels, loading, error, refetch, create, update, remove, restore };
 }
