@@ -591,6 +591,9 @@
     min-width: 0;
     line-height: var(--leading-caption);
   }
+  .sf-notice-said > strong {
+    text-wrap: balance;
+  }
   .sf-notice-said > span {
     color: var(--mac-quiet);
   }
