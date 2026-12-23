@@ -63,14 +63,16 @@ export interface PreviewServer {
 export function previewPolicy(
   origin: string,
   ancestors: readonly string[],
-  hosts: readonly string[] = []
+  hosts: readonly string[] = [],
+  /** The only script that may run; without it, the landing's own run too. */
+  script?: string
 ): string {
   const shown = [origin, ...hosts].join(' ');
   // An isolated document has no origin for 'self' to mean, so the server is named in full.
   return [
     'sandbox allow-scripts',
     "default-src 'none'",
-    `script-src ${origin} 'unsafe-inline' 'unsafe-eval'`,
+    script ? `script-src ${script}` : `script-src ${origin} 'unsafe-inline' 'unsafe-eval'`,
     `style-src ${shown} 'unsafe-inline'`,
     `img-src ${shown} data: blob:`,
     `media-src ${shown} data: blob:`,
@@ -150,7 +152,11 @@ export function annotatePage(
     for (const { start, end, text } of playerCss(css.css))
       edits.push({ start: start + css.span.start, end: end + css.span.start, text });
   }
-  return applyEdits(html, edits);
+  // Such a page would leave the frame by itself, and there would be nothing to edit.
+  return applyEdits(html, edits).replace(
+    /(<meta\s(?:[^<>]{0,400}\s)?http-equiv\s*=\s*["']?)refresh\b/giu,
+    '$1x-refresh'
+  );
 }
 
 function sameSecret(given: string, secret: string): boolean {
@@ -222,6 +228,7 @@ export async function startPreview(sources: PreviewSources): Promise<PreviewServ
   const secret = randomBytes(24).toString('base64url');
   let origin = '';
   let policy = '';
+  let stillPolicy = '';
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
     response.setHeader('Content-Security-Policy', policy);
     response.setHeader('X-Content-Type-Options', 'nosniff');
@@ -239,8 +246,10 @@ export async function startPreview(sources: PreviewSources): Promise<PreviewServ
       return;
     }
     let parts: string[];
+    let still: boolean;
     try {
-      const { pathname } = new URL(request.url ?? '/', origin);
+      const { pathname, searchParams } = new URL(request.url ?? '/', origin);
+      still = searchParams.has('soty-still');
       parts = pathname.slice(1).split('/').map(decodeURIComponent);
     } catch {
       return notFound();
@@ -275,6 +284,7 @@ export async function startPreview(sources: PreviewSources): Promise<PreviewServ
       for (const [id, { file }] of landing.backgrounds)
         backgrounds[LandingFiles.key(`${prefix}p/${file}`)] = id;
       response.setHeader('Content-Type', MIME['.html']!);
+      if (still) response.setHeader('Content-Security-Policy', stillPolicy);
       response.end(annotatePage(page, prefix, backgrounds));
       return;
     }
@@ -308,6 +318,12 @@ export async function startPreview(sources: PreviewSources): Promise<PreviewServ
   });
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   policy = previewPolicy(origin, sources.frameAncestors, landing.hosts);
+  stillPolicy = previewPolicy(
+    origin,
+    sources.frameAncestors,
+    landing.hosts,
+    `${origin}/${secret}/bridge.js`
+  );
   return {
     url: `${origin}/${secret}/`,
     close: () =>

@@ -92,7 +92,8 @@ export function MediaTools({
 
   if (!roomy && !selected && !held && !busy) return frame || null;
 
-  const words = roomy && place.width >= WORDS_WIDTH;
+  // Text usually stands on a background: its buttons take as little of it as they can.
+  const words = roomy && place.width >= WORDS_WIDTH && media.kind !== 'background';
   const beside = {
     left: Math.max(
       0,

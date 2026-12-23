@@ -262,6 +262,11 @@ describe('the preview server', () => {
       for (const wide of ['https:', 'http:', '*']) expect(policy.get(name)).not.toContain(wide);
     expect(policy.get('script-src')).toEqual([preview.origin, "'unsafe-inline'", "'unsafe-eval'"]);
     expect(policy.get('webrtc')).toEqual(["'block'"]);
+    // A landing that leaves the frame by itself is shown again with none of its scripts.
+    const still = await ask(preview, `${preview.pathname}p/index.html?soty-still=1`);
+    expect(String(still.headers['content-security-policy'])).toContain(
+      `; script-src ${preview.href}bridge.js; `
+    );
     expect(headers['access-control-allow-origin']).toBe('null');
   });
 

@@ -47,7 +47,7 @@ async function within<T>(milliseconds: number, work: Promise<T>): Promise<T> {
 }
 
 export class LandingThumbnails {
-  private readonly renderer = new LandingPageRenderer();
+  private readonly renderer = new LandingPageRenderer({ sandbox: true });
   private ready: Promise<void> | null = null;
   private last: Promise<unknown> = Promise.resolve();
   private waiting = 0;

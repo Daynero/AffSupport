@@ -9,6 +9,8 @@ import {
   type FrameMode
 } from './frame';
 
+/** How long a page that has loaded may say nothing. */
+const SILENT_MS = 1_500;
 /** How long the frame must stand still before the buttons come back over it. */
 const STILL_MS = 160;
 /** A page that reloads itself in a loop is drawn again no more often than this. */
@@ -44,6 +46,8 @@ export interface PreviewHandle extends StageControl {
   ready: boolean;
   /** It did not open. */
   stuck: boolean;
+  /** For the frame's `load`. */
+  loaded: () => void;
   rects: readonly LandingRect[];
   /** Pictures on their way: the page scrolls, or a carousel turns. Their buttons hide. */
   moving: ReadonlySet<string>;
@@ -98,12 +102,17 @@ export function usePreview({
   const [link, setLink] = useState<LandingRect | null>(null);
   const [diff] = useState(() => new FrameDiff());
   const [stuck, setStuck] = useState(false);
+  /** The landing went to another address by itself, so its scripts are off. */
+  const [still, setStill] = useState(false);
   const { language } = content;
   const handlers = useRef({ onEdit, onEditing, onSelect, onGo, returnFocus, language });
   handlers.current = { onEdit, onEditing, onSelect, onGo, returnFocus, language };
   // Set only while the person's own focus is in the frame, so a script cannot edit by itself.
   const typing = useRef<{ blockId: string; language: string } | null>(null);
   const finished = useRef<() => void>(() => {});
+  /** The page in the frame has spoken since the frame loaded last. */
+  const spoken = useRef(false);
+  const silent = useRef(0);
 
   const setTyping = useCallback((blockId: string | null) => {
     if (blockId === (typing.current?.blockId ?? null)) return;
@@ -146,6 +155,8 @@ export function usePreview({
       const inFrame = document.activeElement === frame.current;
       if (message.type === 'ready') {
         window.clearTimeout(openTimer);
+        window.clearTimeout(silent.current);
+        spoken.current = true;
         setStuck(false);
         // The page loaded anew under the hands: nothing is typed in it.
         setTyping(null);
@@ -200,7 +211,8 @@ export function usePreview({
     return () => {
       window.removeEventListener('message', listen);
       cancelAnimationFrame(drawing);
-      for (const timer of [still, readyTimer, focusTimer, openTimer]) window.clearTimeout(timer);
+      for (const timer of [still, readyTimer, focusTimer, openTimer, silent.current])
+        window.clearTimeout(timer);
       setTyping(null);
     };
   }, [channel, diff, setTyping]);
@@ -233,9 +245,22 @@ export function usePreview({
   }, [diff]);
 
   const src = useMemo(
-    () => pageUrl(content.previewUrl, page, channel),
-    [content.previewUrl, page, channel]
+    () => pageUrl(content.previewUrl, page, channel, still),
+    [content.previewUrl, page, channel, still]
   );
   const ready = loads > 0;
-  return { frame, src, ready, stuck, rects, moving, link, send, editing, finish, redraw };
+  /**
+   * Something loaded in the frame. When it is not the landing, it went away by itself: many send
+   * their visitor on. It comes back without its scripts, and if that is no help the person is told.
+   */
+  const loaded = useCallback(() => {
+    window.clearTimeout(silent.current);
+    if (!spoken.current)
+      silent.current = window.setTimeout(
+        () => (still ? setStuck(true) : setStill(true)),
+        SILENT_MS
+      );
+    spoken.current = false;
+  }, [still]);
+  return { frame, src, ready, loaded, stuck, rects, moving, link, send, editing, finish, redraw };
 }

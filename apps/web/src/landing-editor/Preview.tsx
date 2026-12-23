@@ -239,11 +239,12 @@ export function Preview({
       <div className="landing-editor-frame" data-device={device} style={{ width }}>
         <iframe
           ref={preview.frame}
-          title={t('landingEditorFrame')}
+          aria-label={t('landingEditorFrame')}
           sandbox="allow-scripts"
           allow=""
           referrerPolicy="no-referrer"
           src={preview.src}
+          onLoad={preview.loaded}
           style={{
             width: natural,
             height: height ? height / scale : '100%',

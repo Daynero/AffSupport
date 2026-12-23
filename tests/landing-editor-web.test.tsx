@@ -152,7 +152,7 @@ function open(state = analysed(), onReload = vi.fn(), view = projectView(state))
       onReload={onReload}
     />
   );
-  const frame = screen.getByTitle(word('landingEditorFrame')) as HTMLIFrameElement;
+  const frame = screen.getByLabelText(word('landingEditorFrame')) as HTMLIFrameElement;
   const { channel, sent, say, renders, type } = stand(frame);
   const load = async () => {
     say({ type: 'ready' });
@@ -690,6 +690,24 @@ describe('paid steps', () => {
       name: new RegExp(word('landingEditorAnalyze'), 'u')
     });
     expect(button).toHaveProperty('disabled', true);
+  });
+
+  it('brings a landing that went away by itself back without its scripts, then says so', async () => {
+    const { frame, say } = open();
+    say({ type: 'ready' });
+    fireEvent.load(frame);
+    vi.useFakeTimers();
+    try {
+      fireEvent.load(frame);
+      act(() => void vi.advanceTimersByTime(5_000));
+      expect(new URL(frame.src).searchParams.has('soty-still')).toBe(true);
+      expect(screen.queryByText(word('landingEditorNoPage'))).toBeNull();
+      fireEvent.load(frame);
+      act(() => void vi.advanceTimersByTime(5_000));
+      expect(screen.getByText(word('landingEditorNoPage'))).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('names the price of a language in the menu, and opens the language once it is there', async () => {

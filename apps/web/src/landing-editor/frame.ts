@@ -16,8 +16,11 @@ import {
 
 const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/');
 
-export const pageUrl = (previewUrl: string, page: string, channel: string) =>
-  `${previewUrl}p/${encodePath(page)}?soty-channel=${encodeURIComponent(channel)}`;
+/** `still`: with none of the landing's own scripts. */
+export const pageUrl = (previewUrl: string, page: string, channel: string, still = false) =>
+  `${previewUrl}p/${encodePath(page)}?soty-channel=${encodeURIComponent(channel)}${
+    still ? '&soty-still=1' : ''
+  }`;
 /** A file of the landing itself. */
 export const sourceUrl = (previewUrl: string, file: string) => `${previewUrl}p/${encodePath(file)}`;
 /** A file a person brought in. */

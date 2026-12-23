@@ -411,6 +411,14 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     if (event.key === 'Escape') { event.preventDefault(); stop(false); }
   }, true);
   addEventListener('beforeinput', event => {
+    // A longer text would not be taken, so typing ends where taking does.
+    const more = event.dataTransfer?.getData('text/plain') ?? event.data ?? '';
+    if (editing && event.inputType.startsWith('insert') &&
+        editing.textContent.length + more.length > ${LANDING_MAX_BLOCK_CHARS} &&
+        getSelection().isCollapsed) {
+      event.preventDefault();
+      return;
+    }
     if (editing && /^(?:format|insertParagraph|insertLineBreak|insertFrom)/.test(event.inputType)) {
       event.preventDefault();
       const text = event.dataTransfer?.getData('text/plain') ?? event.data;
