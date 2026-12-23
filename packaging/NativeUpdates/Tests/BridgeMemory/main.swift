@@ -9,6 +9,7 @@ let path = CommandLine.arguments[1]
 let warmUp = 300
 let measured = 1500
 let token = "bridge-memory-probe"
+var kept: [UnsafeMutableRawPointer] = []
 
 func fail(_ reason: String) -> Never {
   print(reason)
@@ -74,7 +75,9 @@ func failOneAccept() {
   var taken: [Int32] = []
   while case let fd = dup(client), fd >= 0 { taken.append(fd) }
   guard errno == EMFILE, connectSocket(client) else { fail("NO_DESCRIPTOR_PRESSURE") }
-  usleep(500_000)
+  // The kernel drops the client it could not hand over: the failure has really happened.
+  var byte: UInt8 = 0
+  guard Darwin.recv(client, &byte, 1, 0) == 0 else { fail("ACCEPT_DID_NOT_FAIL") }
   taken.forEach { Darwin.close($0) }
   Darwin.close(client)
 }
@@ -96,6 +99,11 @@ Thread.detachNewThread {
   let before = heap()
   run(measured)
   let after = heap()
+  // Proof that the reading sees growth at all, in blocks the size of the leaked ones. Kept in a
+  // global: the optimiser drops an allocation nobody reads.
+  kept = (0..<256).map { _ in malloc(4096)! }
+  guard heap().bytes - after.bytes >= 256 * 4096 else { fail("HEAP_READING_IS_BLIND") }
+  kept.forEach { free($0) }
   failOneAccept()
   let survived = answered()
   let blocks = Double(after.blocks - before.blocks) / Double(measured)

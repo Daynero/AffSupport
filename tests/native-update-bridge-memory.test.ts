@@ -24,6 +24,20 @@ describe('native update bridge memory (wiring)', () => {
     expect(loop).toMatch(/while fd >= 0/u);
     expect(loop).toMatch(/autoreleasepool\s*\{[^}]*\bhandle\(client\)/u);
   });
+
+  it('gives the main-thread half of a request a pool too', async () => {
+    // Not measurable here: this macOS drains one per run loop block, older ones may not.
+    const source = await readFile(bridgeSource, 'utf8');
+    expect(source).toMatch(/CFRunLoopPerformBlock\([^{]*\{[^{}]*autoreleasepool\s*\{/u);
+  });
+
+  it("stops reading the agent's output at its end", async () => {
+    // Left in place, the handler ran 42,000 times a second under the start-failure alert.
+    const source = await readFile('packaging/Launcher.swift', 'utf8');
+    expect(source).toMatch(
+      /if data\.isEmpty \{[^}]*handle\.readabilityHandler = nil\s+return\s+\}/u
+    );
+  });
 });
 
 describeRequiring(requirePlatform('darwin'), 'native update bridge memory (measured)', () => {
