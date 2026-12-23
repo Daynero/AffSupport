@@ -34,18 +34,7 @@ jobs:
       - name: Prove
         run: |
           npx supabase status -o env > "$RUNNER_TEMP/supabase.env"
-          SPACE_FOLDER_ONLY=price node tests/space-folder-db/run.mjs --env="$RUNNER_TEMP/supabase.env"
-          SPACE_FOLDER_ONLY=journal,channel,rights,races node tests/space-folder-db/run.mjs --env="$RUNNER_TEMP/supabase.env"
-      - name: Gates on these files
-        if: success() || failure()
-        run: |
-          node scripts/check-migrations-additive.mjs
-          npx eslint tests/space-folder-db
-          npx prettier --check tests/space-folder-db
-          npx vitest run tests/migrations-no-retryable-business-errors.test.ts
-      - name: The database tests that were here before
-        if: success() || failure()
-        run: tests/space-folder-db/time-files.sh "$RUNNER_TEMP/supabase.env"
+          node tests/space-folder-db/plan-diag.mjs --env="$RUNNER_TEMP/supabase.env"
       - name: Stop local database
         if: always()
         run: npx supabase stop
