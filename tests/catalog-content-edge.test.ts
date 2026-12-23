@@ -519,7 +519,12 @@ describe('the routes', () => {
     // Typed by hand into the feed (081): no record knows it.
     const typed = rowsNow().map(line => [...line]);
     typed[5]![column('description')] = 'By hand';
-    await store.putFeed(catalogFeedKey(FEED), catalogFeedCsv(typed), 'round-1', signal);
+    await store.putFeed(
+      catalogFeedKey(FEED),
+      catalogFeedCsv(typed.map(line => line.map(v => ({ t: 'string' as const, v })))),
+      'round-1',
+      signal
+    );
     const link = rowsNow()[2]![column('link')];
     const write = (changedFields: string[] | undefined) =>
       handleCatalogContent(
@@ -797,8 +802,7 @@ describe('second review', () => {
         okEntry({ record: { ...record(OLD), sourceLink: null } })
       ])
     });
-    // Not «no_link»: the record is read as for any kind (source_link is NOT NULL in the table;
-    // a record without it is a broken answer, which 5b's price/text may revisit).
+    // Not «no_link»: its prices and texts are there to change.
     await expect(
       handleCatalogContent(
         'preview',
@@ -811,7 +815,7 @@ describe('second review', () => {
         ACTOR,
         { service: rpc as never, feeds: null }
       )
-    ).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+    ).resolves.toMatchObject({ catalogs: [{ catalogId: CATALOG, state: 'ready' }] });
   });
 
   it('a first attempt that landed between the reads is answered, not refused', async () => {

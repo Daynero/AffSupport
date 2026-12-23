@@ -499,7 +499,8 @@ function planPrice(
       nextSale = saleOf(price, (100 - drawPercent(index)) / 100);
       nextWindow = window;
     }
-    if (nextSale === null && oldSale !== null) nextWindow = null;
+    // No sale, no window: one drawn for a price with no room for a sale is not written.
+    if (nextSale === null) nextWindow = oldSale !== null ? null : oldWindow;
     if (nextSale !== oldSale) fields.salePrice = nextSale;
     if (nextWindow !== oldWindow) fields.saleWindow = nextWindow;
     if (Object.keys(fields).length === 0) return;
@@ -554,11 +555,7 @@ function planPrice(
 const DESCRIPTION_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
 
 /** Characters as the database counts them (`char_length`): an emoji is one, not two. */
-const characters = (value: string): number => {
-  let count = 0;
-  for (const _ of value) count += 1;
-  return count;
-};
+const characters = (value: string): number => Array.from(value).length;
 
 /** Why a title or a description cannot be written, or null: the sheet editor's rules. */
 export function catalogContentTextProblem(

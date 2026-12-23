@@ -916,12 +916,13 @@ describe('after the live check (20270127100000)', () => {
 });
 
 describe('find → replace, and undo under a later change (20270217100000)', () => {
+  const IMAGE = 'https://images.test/x.png';
   const rows = [
-    { title: 'Soft polo', description: 'Knit', price: 25, salePrice: 20 },
-    { title: 'Tee', description: 'A polo', price: 40, salePrice: null },
-    { title: 'Cap', description: 'Wool', price: 30, salePrice: null }
+    { title: 'Soft polo', description: 'Knit', price: 25, salePrice: 20, imageLink: IMAGE },
+    { title: 'Tee', description: 'A polo', price: 40, imageLink: IMAGE },
+    { title: 'Cap', description: 'Wool', price: 30, imageLink: IMAGE }
   ];
-  const snapshot = { title: 'Soft polo', description: 'Knit', price: 25, rows };
+  const snapshot = { title: 'Soft polo', description: 'Knit', price: 25, imageLink: IMAGE, rows };
   const refresh = async (id: string) =>
     (
       await db.root<{ refresh_texts: boolean }>(
@@ -953,7 +954,13 @@ describe('find → replace, and undo under a later change (20270217100000)', () 
   it('writes links and row values as one change, counts a row once, and gives all of it back', async () => {
     const id = await catalog({ snapshot, link: 'https://offer.test/?s=polo' });
     const [entry] = await context([id], 'find');
-    expect(entry!.record.rows[0]).toEqual({ ...rows[0], saleWindow: null });
+    expect(entry!.record.rows[0]).toEqual({
+      title: 'Soft polo',
+      description: 'Knit',
+      price: 25,
+      salePrice: 20,
+      saleWindow: null
+    });
     expect(entry!.record.flat).toEqual({ title: 'Soft polo', description: 'Knit', price: 25 });
     const action = { kind: 'find', find: 'polo', replace: 'shirt', in: ['link', 'title'] };
     const done = await change(

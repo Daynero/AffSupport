@@ -319,7 +319,7 @@ describe('a text change', () => {
   });
 
   it('refuses a change too large to keep in the journal', () => {
-    const big = rowsOf(2_500, { title: 'T', description: 'd'.repeat(500), price: 10 });
+    const big = rowsOf(2_500, { title: 'T', description: 'd'.repeat(1_200), price: 10 });
     const p = plan(big, text('description', { op: 'suffix', text: 'e'.repeat(300) }), 2_500);
     expect(p.problems.map(x => x.code)).toContain('too_large');
     expect(p.patch).toEqual({});
