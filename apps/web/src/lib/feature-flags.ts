@@ -18,7 +18,8 @@ export type FeatureId =
   | 'teamWorkspace'
   | 'videoStitcher'
   | 'twoFactorNotebook'
-  | 'studio';
+  | 'studio'
+  | 'landingEditor';
 
 type FeatureFlag = { protected: boolean };
 
@@ -45,7 +46,11 @@ export const featureFlags: Record<FeatureId, FeatureFlag> = {
   // The studio, a tab of a space, is still being finished: its auto inserts need an agent
   // with the `inserts` contract and the `inserts-plan` function with its migration, neither of
   // which is in production yet. Locked, the tab is not shown; its address asks first.
-  studio: { protected: true }
+  studio: { protected: true },
+  // The landing editor (097) needs an agent with `landing-editor-v1` and the `landing-text`
+  // function with its migrations, none of which is in production yet. Locked, its tile is not
+  // on the home screen; its address asks first.
+  landingEditor: { protected: true }
 };
 
 const STORAGE_PREFIX = 'wishly.feature-unlock.';

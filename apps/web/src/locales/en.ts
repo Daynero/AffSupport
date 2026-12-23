@@ -6700,6 +6700,7 @@ export const en = {
   landingEditorReload: 'Open the latest',
   landingEditorNotSaved: 'The changes were not saved',
   landingEditorMediaType: 'This file does not fit here',
+  landingEditorFileTooLarge: 'The file is too large',
   landingEditorMediaFailed: 'The file could not be replaced',
   landingEditorDownloadFailed: 'The file could not be downloaded',
   landingEditorExportFailed: 'The export failed',

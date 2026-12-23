@@ -2,8 +2,16 @@ import type { ComponentType } from 'react';
 import type { SotyToolId } from '@video-compressor/shared';
 import type { AnalyticsTool } from '../analytics/events';
 import type { TranslationKey } from '../i18n';
-import { isProtected, type FeatureId } from './feature-flags';
-import { AudioLines, Combine, Eye, KeyRound, Shrink, SlidersHorizontal } from 'lucide-react';
+import { isLocked, isProtected, type FeatureId } from './feature-flags';
+import {
+  AudioLines,
+  Combine,
+  Eye,
+  KeyRound,
+  PenLine,
+  Shrink,
+  SlidersHorizontal
+} from 'lucide-react';
 import { recoverableLazy } from './recoverable-lazy';
 
 /**
@@ -44,6 +52,10 @@ const twoFactor = recoverableLazy(
   () => import('../two-factor/TwoFactorPage'),
   module => module.default
 );
+const landingEditor = recoverableLazy(
+  () => import('../landing-editor/LandingEditorPage'),
+  module => module.default
+);
 
 // The single source of truth for the Soty web tools. Adding a tool here
 // registers its route (ProtectedSoty), its home-page tile (HomePage) and its
@@ -79,8 +91,13 @@ export const HOME_GROUPS: readonly WebToolGroup[] = ['video', 'landing', 'other'
  * `deploy:web` until an agent release publishes it. That gate is right for a
  * tool that needs the agent and exactly wrong for one that does not: it would
  * hold a browser-only page hostage to a release it has no stake in.
+ *
+ * The landing editor (097) is here for the same gate, though the local app does its work: it is
+ * finished behind its flag before any published agent knows it. Its page looks for the app and
+ * for `landing-editor-v1` itself; once a published manifest carries it, it can become an
+ * `'agent'` tool.
  */
-export type BrowserToolId = 'twoFactor';
+export type BrowserToolId = 'twoFactor' | 'landingEditor';
 
 /**
  * Where a tool actually runs.
@@ -108,6 +125,8 @@ type WebToolShared = {
   icon: ComponentType;
   /** Web-only acknowledgment gate; null when the tool has no flag. */
   featureFlag: FeatureId | null;
+  /** Not offered anywhere until this browser has unlocked its flag; its address asks first. */
+  hiddenWhileLocked?: true;
   status: WebToolStatus;
   /** Rendered inside the ProtectedSoty chunk; its code arrives on demand. */
   page: ComponentType;
@@ -255,6 +274,21 @@ export const webTools: readonly WebTool[] = [
     capability: 'landing-preview',
     page: landingPreview.Component,
     preload: landingPreview.preload
+  },
+  {
+    id: 'landingEditor',
+    runtime: 'browser',
+    analyticsId: 'landing-editor',
+    path: '/landing-editor',
+    labelKey: 'landingEditor',
+    captionKey: 'landingEditorCaption',
+    group: 'landing',
+    icon: PenLine,
+    featureFlag: 'landingEditor',
+    hiddenWhileLocked: true,
+    status: statusFor('landingEditor'),
+    page: landingEditor.Component,
+    preload: landingEditor.preload
   }
 ];
 
@@ -294,6 +328,11 @@ export function catalogueByGroup(): ReadonlyArray<{
     group,
     tools: catalogueTools.filter(tool => tool.group === group)
   })).filter(row => row.tools.length > 0);
+}
+
+/** Whether the tool is offered to this browser at all. */
+export function isOffered(tool: WebTool): boolean {
+  return !(tool.hiddenWhileLocked && tool.featureFlag && isLocked(tool.featureFlag));
 }
 
 export function toolByPath(path: string): WebTool | undefined {

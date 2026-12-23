@@ -43,7 +43,13 @@ export default function FeatureLockDialog({
         <p>{t('featureLockBody1')}</p>
         <p>{t('featureLockBody2')}</p>
         <p className="lock-note">
-          {t(feature === 'studio' ? 'studioProcessing' : 'featureLockLocal')}
+          {t(
+            feature === 'studio'
+              ? 'studioProcessing'
+              : feature === 'landingEditor'
+                ? 'landingEditorProcessing'
+                : 'featureLockLocal'
+          )}
         </p>
       </header>
 

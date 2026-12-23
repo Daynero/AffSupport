@@ -6674,6 +6674,7 @@ export const uk: Record<keyof typeof en, string> = {
   landingEditorReload: 'Відкрити свіжий',
   landingEditorNotSaved: 'Зміни не збереглися',
   landingEditorMediaType: 'Сюди такий файл не підходить',
+  landingEditorFileTooLarge: 'Файл завеликий',
   landingEditorMediaFailed: 'Не вдалося замінити файл',
   landingEditorDownloadFailed: 'Не вдалося скачати файл',
   landingEditorExportFailed: 'Не вдалося експортувати',

@@ -108,6 +108,7 @@ import { usePageEntrance } from './lib/navigation';
 import {
   catalogueByGroup,
   catalogueTools,
+  isOffered,
   type AgentWebTool,
   type WebTool,
   type WebToolGroup
@@ -329,7 +330,7 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
       .querySelector('meta[name="description"]')
       ?.setAttribute('content', 'A collection of local Soty tools for working with your files.');
     analytics.track('home_viewed', {});
-    for (const tool of catalogueTools) {
+    for (const tool of catalogueTools.filter(isOffered)) {
       analytics.track('tool_impression', { tool_identifier: tool.analyticsId });
     }
   }, []);
@@ -772,7 +773,7 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
                   <h3 className="home-section-title">{t(GROUP_LABEL[group])}</h3>
                 </div>
                 <ul className="home-stack">
-                  {tools.map(tool => {
+                  {tools.filter(isOffered).map(tool => {
                     const openable = tool.status !== 'coming-soon';
                     // Asked only of agent tools: a browser tool has no contract to
                     // be compatible with, and `toolAvailability` takes a `SotyToolId`.

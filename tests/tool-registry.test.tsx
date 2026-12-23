@@ -58,7 +58,13 @@ vi.mock('../apps/web/src/analytics/service.js', () => ({
 import HomePage from '../apps/web/src/HomePage';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import type { TeamContextSnapshot } from '../apps/web/src/api/team';
-import { catalogueTools, routeKind, toolByPath, webTools } from '../apps/web/src/lib/tool-registry';
+import {
+  catalogueTools,
+  isOffered,
+  routeKind,
+  toolByPath,
+  webTools
+} from '../apps/web/src/lib/tool-registry';
 import { featureFlags } from '../apps/web/src/lib/feature-flags';
 import { translate } from '../apps/web/src/i18n';
 import { markAgentSeen } from '../apps/web/src/api/pairing-token';
@@ -125,7 +131,8 @@ describe('web tool registry', () => {
       { id: 'transcription', path: '/transcription' },
       { id: 'landingOptimizer', path: '/landing-optimizer' },
       { id: 'twoFactor', path: '/2fa' },
-      { id: 'landingPreview', path: '/landing-preview' }
+      { id: 'landingPreview', path: '/landing-preview' },
+      { id: 'landingEditor', path: '/landing-editor' }
     ]);
     // Every tool that needs the local app maps onto the shared agent contract.
     // A browser tool deliberately does not — see the last describe in this file.
@@ -177,9 +184,19 @@ describe('web tool registry', () => {
     }
   });
 
-  it('renders a home-page tile for every registered tool, and the tile is a link', () => {
+  it('offers a tool hidden behind its lock only to a browser that unlocked it', () => {
+    const editor = webTools.find(tool => tool.id === 'landingEditor')!;
     renderHome();
-    for (const tool of webTools) {
+    expect(document.querySelector(`a[href="${editor.path}"]`)).toBeNull();
+    cleanup();
+    localStorage.setItem('wishly.feature-unlock.landingEditor', 'true');
+    renderHome();
+    expect(document.querySelector(`a[href="${editor.path}"]`)).toBeTruthy();
+  });
+
+  it('renders a home-page tile for every offered tool, and the tile is a link', () => {
+    renderHome();
+    for (const tool of webTools.filter(isOffered)) {
       // The tile's title is the link, so its accessible name is the tool's name
       // and nothing else; the caption describes it rather than being part of it.
       const link = screen.getByRole('link', { name: translate('en', tool.labelKey) });

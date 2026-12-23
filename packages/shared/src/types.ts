@@ -634,6 +634,9 @@ export const LANDING_ERROR_CODES = [
 ] as const;
 export type LandingErrorCode = (typeof LANDING_ERROR_CODES)[number];
 
+/** Why a step of the landing editor failed (097): the same closed list its API answers with. */
+export { LANDING_EDITOR_ERRORS as LANDING_EDITOR_ERROR_CODES } from './landing-editor/project.js';
+
 /** `value` when it is one of `codes`, otherwise null: how a store restores a persisted code. */
 export function knownErrorCode<Code extends string>(
   codes: readonly Code[],
@@ -911,6 +914,8 @@ export const AGENT_CAPABILITIES = [
   'finder-compression',
   'landing',
   'landing-preview',
+  /** The landing editor (097): `/api/landing-editor/`. An older agent asks to update Soty. */
+  'landing-editor-v1',
   'local-file-paths',
   'native-file-picker',
   'directory-intake',
