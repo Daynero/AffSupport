@@ -7161,3 +7161,31 @@ drop index concurrently if exists private.space_catalog_variant_sets_preparing_i
 drop index concurrently if exists private.catalog_video_sets_cancel_requested_idx;
 drop index concurrently if exists private.process_upload_ownership_unpublished_idx;
 ```
+
+## 20270222100000, 20270222110000 — a space as a folder: the journal, the right, the channel
+
+Additive: three triggers on `team_materials`, one on `team_members`, `teams` and `profiles`, five
+private tables, five `service_space_folder_*` functions, one policy on `realtime.messages`. Off for
+every space until `service_space_folder_enable(team, true)`.
+
+To switch it off for one space: `select public.service_space_folder_enable(team, false)`. Its
+computers are closed with `FOLDER_OFF` and the channel gets a new name in the same transaction. For all
+spaces: the same over `private.space_folder_flags where enabled`, one space per transaction.
+
+To take the cost and the risk off writers without a release (the journal then lies, so every stream
+must be retired before the triggers come back):
+
+```sql
+drop trigger space_folder_track_insert on public.team_materials;
+drop trigger space_folder_track_update on public.team_materials;
+drop trigger space_folder_track_delete on public.team_materials;
+drop trigger space_folder_member_rights on public.team_members;
+drop trigger space_folder_team_rights on public.teams;
+drop trigger space_folder_profile_rights on public.profiles;
+drop policy space_folder_listen on realtime.messages;
+```
+
+Then, when nothing calls the edge function, drop the `service_space_folder_*` functions, the
+`private.space_folder_*` functions and the tables `private.space_folder_streams`, `_commits`,
+`_entries`, `_mounts`, `_flags`. No other data depends on them: the tables hold a copy of the tree
+and the hashes of the tokens, nothing that a person made.
