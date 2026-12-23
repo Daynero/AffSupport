@@ -2,7 +2,7 @@ import type { ComponentType } from 'react';
 import type { SotyToolId } from '@video-compressor/shared';
 import type { AnalyticsTool } from '../analytics/events';
 import type { TranslationKey } from '../i18n';
-import { isLocked, isProtected, type FeatureId } from './feature-flags';
+import { isInBuild, isProtected, type FeatureId } from './feature-flags';
 import {
   AudioLines,
   Combine,
@@ -125,8 +125,6 @@ type WebToolShared = {
   icon: ComponentType;
   /** Web-only acknowledgment gate; null when the tool has no flag. */
   featureFlag: FeatureId | null;
-  /** Not offered anywhere until this browser has unlocked its flag; its address asks first. */
-  hiddenWhileLocked?: true;
   status: WebToolStatus;
   /** Rendered inside the ProtectedSoty chunk; its code arrives on demand. */
   page: ComponentType;
@@ -285,7 +283,6 @@ export const webTools: readonly WebTool[] = [
     group: 'landing',
     icon: PenLine,
     featureFlag: 'landingEditor',
-    hiddenWhileLocked: true,
     status: statusFor('landingEditor'),
     page: landingEditor.Component,
     preload: landingEditor.preload
@@ -330,9 +327,9 @@ export function catalogueByGroup(): ReadonlyArray<{
   })).filter(row => row.tools.length > 0);
 }
 
-/** Whether the tool is offered to this browser at all. */
+/** Whether this build carries the tool at all: no tile and no address otherwise. */
 export function isOffered(tool: WebTool): boolean {
-  return !(tool.hiddenWhileLocked && tool.featureFlag && isLocked(tool.featureFlag));
+  return !tool.featureFlag || isInBuild(tool.featureFlag);
 }
 
 export function toolByPath(path: string): WebTool | undefined {

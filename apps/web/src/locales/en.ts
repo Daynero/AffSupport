@@ -6641,8 +6641,6 @@ export const en = {
   // The landing editor (097).
   landingEditor: 'Landing editor',
   landingEditorCaption: 'Texts, pictures and translation of a finished landing.',
-  landingEditorProcessing:
-    'Texts and translation · Claude   /   Media and export · on your computer',
   landingEditorDropTitle: 'Drop a landing ZIP',
   landingEditorDropActive: 'Release to open the landing',
   landingEditorDropFormats: 'A ZIP archive or a folder',

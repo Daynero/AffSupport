@@ -21,7 +21,12 @@ export type FeatureId =
   | 'studio'
   | 'landingEditor';
 
-type FeatureFlag = { protected: boolean };
+type FeatureFlag = {
+  protected: boolean;
+  /** A feature only some builds carry. In a build that answers `false` it does not exist: no
+   * tile, no address, and nothing in the browser can switch it on. */
+  inBuild?: () => boolean;
+};
 
 export const featureFlags: Record<FeatureId, FeatureFlag> = {
   videoCompressor: { protected: false },
@@ -48,13 +53,17 @@ export const featureFlags: Record<FeatureId, FeatureFlag> = {
   // which is in production yet. Locked, the tab is not shown; its address asks first.
   studio: { protected: true },
   // The landing editor (097) needs an agent with `landing-editor-v1` and the `landing-text`
-  // function with its migrations, none of which is in production yet. Locked, its tile is not
-  // on the home screen; its address asks first.
-  landingEditor: { protected: true }
+  // function with its migrations, none of which is in production yet. So a build carries it
+  // only by saying so in its own environment, as the beta does.
+  landingEditor: { protected: false, inBuild: () => import.meta.env.VITE_LANDING_EDITOR === 'on' }
 };
 
 const STORAGE_PREFIX = 'wishly.feature-unlock.';
 const UNLOCK_EVENT = 'wishly-feature-unlock';
+
+export function isInBuild(feature: FeatureId): boolean {
+  return featureFlags[feature].inBuild?.() ?? true;
+}
 
 export function isProtected(feature: FeatureId): boolean {
   return featureFlags[feature].protected;

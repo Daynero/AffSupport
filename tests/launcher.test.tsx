@@ -30,7 +30,7 @@ describe('Soty product launcher', () => {
       { id: 'landingOptimizer', path: '/landing-optimizer', status: 'available' },
       { id: 'twoFactor', path: '/2fa', status: 'available' },
       { id: 'landingPreview', path: '/landing-preview', status: 'available' },
-      { id: 'landingEditor', path: '/landing-editor', status: 'in-development' }
+      { id: 'landingEditor', path: '/landing-editor', status: 'available' }
     ]);
   });
 

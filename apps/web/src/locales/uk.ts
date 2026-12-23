@@ -6616,7 +6616,6 @@ export const uk: Record<keyof typeof en, string> = {
   // The landing editor (097).
   landingEditor: 'Редактор лендінгів',
   landingEditorCaption: 'Тексти, картинки й переклад готового лендінгу.',
-  landingEditorProcessing: 'Тексти й переклад · Claude   /   Медіа й експорт · на комп’ютері',
   landingEditorDropTitle: 'Перетягніть ZIP лендінгу',
   landingEditorDropActive: 'Відпустіть, щоб відкрити лендінг',
   landingEditorDropFormats: 'ZIP-архів або папка',

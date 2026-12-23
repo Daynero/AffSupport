@@ -118,6 +118,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe('web tool registry', () => {
@@ -184,13 +185,17 @@ describe('web tool registry', () => {
     }
   });
 
-  it('offers a tool hidden behind its lock only to a browser that unlocked it', () => {
+  it('has the landing editor only in a build that says so, whatever the browser holds', () => {
     const editor = webTools.find(tool => tool.id === 'landingEditor')!;
-    renderHome();
-    expect(document.querySelector(`a[href="${editor.path}"]`)).toBeNull();
-    cleanup();
+    // The old way in: an acknowledgement this browser could write for itself.
     localStorage.setItem('wishly.feature-unlock.landingEditor', 'true');
     renderHome();
+    expect(isOffered(editor)).toBe(false);
+    expect(document.querySelector(`a[href="${editor.path}"]`)).toBeNull();
+    cleanup();
+    vi.stubEnv('VITE_LANDING_EDITOR', 'on');
+    renderHome();
+    expect(isOffered(editor)).toBe(true);
     expect(document.querySelector(`a[href="${editor.path}"]`)).toBeTruthy();
   });
 
@@ -324,6 +329,12 @@ describe('a tool that runs in the browser', () => {
   function tileFor(labelKey: Parameters<typeof translate>[1]): HTMLElement {
     return screen.getByRole('link', { name: translate('en', labelKey) });
   }
+
+  // The landing editor is a browser tool only some builds carry; these cases ask about one
+  // that does.
+  beforeEach(() => {
+    vi.stubEnv('VITE_LANDING_EDITOR', 'on');
+  });
 
   it('has at least one, or these cases prove nothing', () => {
     expect(browserTools.length).toBeGreaterThan(0);
