@@ -75,7 +75,7 @@ describe('the signature', () => {
 describe('the stand-in', () => {
   it('exists in beta with its own secret only', () => {
     const having = (values: Record<string, string>) =>
-      billingProviders(name => values[name]).has('sandbox');
+      ['sandbox', 'sandbox_crypto'].every(code => billingProviders(name => values[name]).has(code));
     expect(having({ SOTY_ENVIRONMENT: 'beta', BILLING_SANDBOX_SECRET: secret })).toBe(true);
     expect(having({ SOTY_ENVIRONMENT: 'production', BILLING_SANDBOX_SECRET: secret })).toBe(false);
     expect(having({ BILLING_SANDBOX_SECRET: secret })).toBe(false);
@@ -166,7 +166,8 @@ describe('starting a payment', () => {
     teamId: null,
     kind: 'plan',
     plan: 'solo',
-    period: 'month'
+    period: 'month',
+    method: 'card'
   };
   const open = {
     id: invoiceId,

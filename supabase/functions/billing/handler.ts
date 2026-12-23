@@ -17,6 +17,7 @@ export class BillingInputError extends Error {}
 
 const KINDS = ['plan', 'adjust', 'cells'];
 const PERIODS = ['month', 'year'];
+const METHODS = ['card', 'crypto'];
 
 type Fields = Record<string, unknown>;
 const record = (value: unknown): Fields | null =>
@@ -64,7 +65,8 @@ export async function startPayment(
       p_storage_gb: optionalInteger(body.storageGb),
       p_period: body.period == null ? null : choice(body.period, PERIODS),
       p_cells: optionalInteger(body.cells),
-      p_use_bonus: body.useBonus === true
+      p_use_bonus: body.useBonus === true,
+      p_method: choice(body.method, METHODS)
     })
   );
   if (created?.ok !== true) {

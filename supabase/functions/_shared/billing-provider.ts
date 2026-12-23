@@ -151,10 +151,12 @@ export async function verifyWebhook(
 // The stand-in. It moves no money; it exists so the whole path can be walked before a provider is
 // chosen, through the same signature check a real one goes through.
 
-export const SANDBOX_CODE = 'sandbox';
+/** The stand-ins: one for each way to pay. */
+export const SANDBOX_CODES = ['sandbox', 'sandbox_crypto'] as const;
 export const SANDBOX_SIGNATURE_HEADER = 'x-soty-sandbox-signature';
 
 export interface SandboxOptions {
+  code?: (typeof SANDBOX_CODES)[number];
   secret: string;
   siteUrl: string;
 }
@@ -196,13 +198,17 @@ function readSandboxBody(raw: Uint8Array): BillingEvent {
   };
 }
 
-export function sandboxProvider({ secret, siteUrl }: SandboxOptions): BillingProvider {
+export function sandboxProvider({
+  code = 'sandbox',
+  secret,
+  siteUrl
+}: SandboxOptions): BillingProvider {
   return {
-    code: SANDBOX_CODE,
+    code,
     openCheckout: input => {
       const url = new URL(siteUrl);
       url.searchParams.set('billing-sandbox', input.invoiceId);
-      return Promise.resolve({ ref: `sandbox-${input.invoiceId}`, url: url.toString() });
+      return Promise.resolve({ ref: `${code}-${input.invoiceId}`, url: url.toString() });
     },
     readEvent: async (raw, headers, nowMs) => {
       if (!(await verifyWebhook(secret, headers.get(SANDBOX_SIGNATURE_HEADER), raw, nowMs)))
@@ -224,10 +230,15 @@ export function billingProviders(
   const providers = new Map<string, BillingProvider>();
   const secret = env('BILLING_SANDBOX_SECRET');
   if (env('SOTY_ENVIRONMENT') === 'beta' && secret && secret.length >= MIN_SECRET_LENGTH) {
-    providers.set(
-      SANDBOX_CODE,
-      sandboxProvider({ secret, siteUrl: env('WISHLY_SITE_URL') ?? 'http://127.0.0.1:5175' })
-    );
+    for (const code of SANDBOX_CODES)
+      providers.set(
+        code,
+        sandboxProvider({
+          code,
+          secret,
+          siteUrl: env('WISHLY_SITE_URL') ?? 'http://127.0.0.1:5175'
+        })
+      );
   }
   return providers;
 }

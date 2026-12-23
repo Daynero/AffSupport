@@ -13,29 +13,38 @@
 
 create table private.billing_providers (
   code text primary key,
+  -- How the person pays. Card and crypto stand side by side (owner, 2026-12-23).
   kind text not null,
+  -- A stand-in that moves no money.
+  sandbox boolean not null default false,
   -- Whether new invoices may use it. A real provider's events for invoices that already exist
   -- are processed even when it is off: the money has moved.
   enabled boolean not null default false,
   -- The least one checkout can take.
   min_cents integer not null default 100,
   constraint billing_providers_code_check check (code ~ '^[a-z0-9_]{2,30}$'),
-  constraint billing_providers_kind_check check (kind in ('card', 'crypto', 'sandbox')),
+  constraint billing_providers_kind_check check (kind in ('card', 'crypto')),
   constraint billing_providers_min_check check (min_cents between 0 and 100000)
 );
 -- The stand-in used to test the core. The edge function refuses it outside beta as well.
-insert into private.billing_providers (code, kind, enabled, min_cents) values ('sandbox', 'sandbox', false, 100);
+insert into private.billing_providers (code, kind, sandbox, enabled, min_cents) values
+  ('sandbox', 'card', true, false, 100),
+  ('sandbox_crypto', 'crypto', true, false, 100);
+-- One provider at a time for each way to pay; both ways may be open together.
+create unique index billing_providers_kind_open_idx on private.billing_providers (kind) where enabled;
 
 create table private.billing_settings (
   id boolean primary key default true,
   enabled boolean not null default false,
-  provider text references private.billing_providers(code) on delete restrict,
   invoice_minutes integer not null default 60,
   invoices_per_day integer not null default 20,
   refund_days integer not null default 7,
+  -- Spaces one person may own by paying. Each has a subscription of its own (owner, 2026-12-23).
+  max_spaces integer not null default 2,
   constraint billing_settings_one_row check (id),
   constraint billing_settings_minutes_check check (invoice_minutes between 10 and 10080),
   constraint billing_settings_per_day_check check (invoices_per_day between 1 and 1000),
+  constraint billing_settings_spaces_check check (max_spaces between 1 and 50),
   constraint billing_settings_refund_check check (refund_days between 0 and 60)
 );
 insert into private.billing_settings (id) values (true);

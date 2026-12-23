@@ -384,8 +384,20 @@ begin
   storage_gb := 0;
   lost_days := 0;
   if p_team is null then
-    if exists (select 1 from public.teams as tm where tm.owner_id = p_user and tm.status = 'active') then
+    -- One subscription is one space (owner, 2026-12-23). No space named means the next one, so every
+    -- space there is must run on its own plan already: else the money is probably meant for it.
+    if exists (
+      select 1 from public.teams as tm
+      where tm.owner_id = p_user and tm.status = 'active' and not exists (
+        select 1 from public.space_tariffs as o
+        where o.team_id = tm.id and o.revoked_at is null and o.ends_on + 3 >= today)
+    ) then
       reason := 'CHOOSE_SPACE';
+      return;
+    end if;
+    if (select count(*) from public.teams as tm where tm.owner_id = p_user and tm.status = 'active')
+       >= (select s.max_spaces from private.billing_settings as s where s.id) then
+      reason := 'SPACE_LIMIT';
       return;
     end if;
   elsif not exists (
@@ -954,6 +966,7 @@ as $$
     'amountCents', p_invoice.amount_cents,
     'bonusCents', p_invoice.bonus_cents,
     'dueCents', p_invoice.amount_cents - p_invoice.bonus_cents,
+    'method', (select p.kind from private.billing_providers as p where p.code = p_invoice.provider),
     'status', p_invoice.status,
     'checkoutUrl', case when p_invoice.status in ('open', 'processing') then p_invoice.checkout_url end,
     'endsOn', case when p_invoice.status = 'paid' then p_invoice.period_to::text end,
@@ -994,14 +1007,14 @@ declare
   uid uuid := private.require_billing_person();
   is_open boolean;
 begin
-  select s.enabled and coalesce(p.enabled, false) into is_open
-  from private.billing_settings as s left join private.billing_providers as p on p.code = s.provider
-  where s.id;
+  select s.enabled and exists (select 1 from private.billing_providers as p where p.enabled) into is_open
+  from private.billing_settings as s where s.id;
   return jsonb_build_object(
     'enabled', coalesce(is_open, false),
-    'method', case when is_open then (
-      select p.kind from private.billing_settings as s join private.billing_providers as p on p.code = s.provider
-      where s.id) end,
+    -- What the person may choose from, and the least each one takes.
+    'methods', case when is_open then (
+      select jsonb_agg(jsonb_build_object('kind', p.kind, 'minCents', p.min_cents) order by p.kind)
+      from private.billing_providers as p where p.enabled) else '[]'::jsonb end,
     'bonusCents', case when is_open then floor(private.referral_available(uid) * 100)::integer else 0 end,
     'invoices', coalesce((
       select jsonb_agg(private.billing_invoice_json(i) order by i.created_at desc)
@@ -1104,7 +1117,8 @@ create function public.service_billing_create(
   p_storage_gb integer,
   p_period text,
   p_cells integer,
-  p_use_bonus boolean
+  p_use_bonus boolean,
+  p_method text
 )
 returns jsonb
 language plpgsql
@@ -1125,8 +1139,7 @@ begin
     raise exception 'PERMISSION_DENIED' using errcode = '42501';
   end if;
   select * into settings from private.billing_settings as s where s.id;
-  select * into provider from private.billing_providers as p where p.code = settings.provider;
-  if not settings.enabled or provider.code is null or not provider.enabled then
+  if not settings.enabled or not exists (select 1 from private.billing_providers as p where p.enabled) then
     return jsonb_build_object('ok', false, 'code', 'BILLING_OFF');
   end if;
 
@@ -1136,6 +1149,10 @@ begin
     -- The same press again. The answer is the first one's, whatever the second one asks for.
     return jsonb_build_object('ok', true, 'replay', true, 'provider', inv.provider,
                               'invoice', private.billing_invoice_json(inv));
+  end if;
+  select * into provider from private.billing_providers as p where p.kind = p_method and p.enabled;
+  if provider.code is null then
+    return jsonb_build_object('ok', false, 'code', 'METHOD_UNAVAILABLE');
   end if;
   if (select count(*) from private.billing_invoices as i
       where i.user_id = p_user and i.created_at > now() - interval '1 day') >= settings.invoices_per_day then
@@ -1279,7 +1296,7 @@ begin
   end if;
   select * into provider from private.billing_providers as p where p.code = p_provider;
   -- The stand-in moves no money, so unlike a real provider it stops with its switch.
-  if provider.code is null or (provider.kind = 'sandbox' and not provider.enabled) then
+  if provider.code is null or (provider.sandbox and not provider.enabled) then
     raise exception 'PERMISSION_DENIED' using errcode = '42501';
   end if;
 
@@ -1514,6 +1531,54 @@ begin
 end $cron$;
 
 -- ---------------------------------------------------------------------------------------------
+-- The second space. A paid subscription that waits for its space lets its owner create exactly that
+-- one, whatever the ordinary limit; once it is bound the limit is the ordinary one again.
+
+create or replace function private.r2_space_limit(p_user uuid) returns integer
+language sql stable security definer set search_path = '' as $$
+  select greatest(
+    coalesce((select p.max_spaces::integer from public.storage_r2_pilots p
+              where p.user_id = p_user and p.removed_at is null), 1),
+    case when exists (
+      select 1 from public.space_tariffs t
+      where t.owner_id = p_user and t.team_id is null and t.revoked_at is null
+        and t.source = 'paid' and t.ends_on >= private.kyiv_today())
+    then least(private.r2_spaces_owned(p_user) + 1,
+               (select s.max_spaces from private.billing_settings s where s.id)) end);
+$$;
+revoke all on function private.r2_space_limit(uuid) from public, anon, authenticated;
+
+-- A pilot's space is made without looking for a tariff; one they paid for still takes its space,
+-- or it would wait for ever and open one space after another.
+create function private.billing_bind_pilot_space()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  waiting uuid;
+begin
+  select t.id into waiting from public.space_tariffs as t
+  where t.owner_id = new.owner_id and t.team_id is null and t.revoked_at is null
+    and t.source = 'paid' and t.ends_on >= private.kyiv_today()
+  order by t.ends_on, t.created_at limit 1 for update;
+  if waiting is not null then
+    update public.space_tariffs as t
+       set team_id = new.id, bound_at = clock_timestamp(), updated_at = clock_timestamp()
+     where t.id = waiting;
+    insert into public.space_tariff_events (tariff_id, team_id, actor_id, kind, after)
+    values (waiting, new.id, new.owner_id, 'bound', jsonb_build_object('teamId', new.id));
+  end if;
+  return null;
+end;
+$$;
+revoke all on function private.billing_bind_pilot_space() from public, anon, authenticated;
+create trigger teams_bind_paid_pilot_space
+  after insert on public.teams for each row when (new.storage_pilot)
+  execute function private.billing_bind_pilot_space();
+
+-- ---------------------------------------------------------------------------------------------
 -- H. Bought storage.
 
 -- Bought storage belongs to the months it was paid for. A plan that stopped and is started again
@@ -1589,7 +1654,7 @@ grant execute on function public.admin_list_billing_invoices(boolean) to authent
 grant execute on function public.admin_retry_billing_invoice(uuid) to authenticated;
 grant execute on function public.admin_mark_billing_refunded(uuid) to authenticated;
 grant execute on function public.service_billing_create(
-  uuid, uuid, integer, uuid, text, text, integer, integer, text, integer, boolean) to service_role;
+  uuid, uuid, integer, uuid, text, text, integer, integer, text, integer, boolean, text) to service_role;
 grant execute on function public.service_billing_attach(uuid, uuid, text, text) to service_role;
 grant execute on function public.service_billing_apply_event(
   text, text, text, uuid, text, integer, text, timestamptz, text) to service_role;

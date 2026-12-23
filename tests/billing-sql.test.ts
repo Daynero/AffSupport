@@ -37,10 +37,11 @@ async function person(): Promise<string> {
   return id;
 }
 
-async function space(owner: string): Promise<string> {
+async function space(owner: string, storage?: 'r2'): Promise<string> {
   return (
     await harness.root<{ id: string }>(
-      `with created as (insert into public.teams (name, owner_id) values ('Billing', $1) returning id),
+      `with created as (insert into public.teams (name, owner_id${storage ? ', storage_backend' : ''})
+                         values ('Billing', $1${storage ? ", 'r2'" : ''}) returning id),
             member as (insert into public.team_members (team_id, user_id, base_role)
                        select id, $1, 'admin' from created)
        select id from created`,
@@ -59,13 +60,14 @@ interface Choice {
   period?: string | null;
   cells?: number | null;
   bonus?: boolean;
+  method?: string | null;
   request?: string;
 }
 async function create(user: string, c: Choice): Promise<Created> {
   seq += 1;
   return (
     await harness.root<{ r: Created }>(
-      `select public.service_billing_create($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) as r`,
+      `select public.service_billing_create($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) as r`,
       [
         user,
         c.request ?? uuid(500000 + seq),
@@ -77,7 +79,8 @@ async function create(user: string, c: Choice): Promise<Created> {
         c.storage ?? null,
         c.period === undefined ? 'month' : c.period,
         c.cells ?? null,
-        c.bonus ?? false
+        c.bonus ?? false,
+        c.method === undefined ? 'card' : c.method
       ]
     )
   )[0]!.r;
@@ -86,19 +89,26 @@ async function create(user: string, c: Choice): Promise<Created> {
 async function event(
   kind: string,
   invoice: string,
-  options: { id?: string; payment?: string | null; cents?: number | null; currency?: string } = {}
+  options: {
+    provider?: string;
+    id?: string;
+    payment?: string | null;
+    cents?: number | null;
+    currency?: string;
+  } = {}
 ): Promise<string> {
   seq += 1;
   return (
     await harness.root<{ r: { outcome: string } }>(
-      `select public.service_billing_apply_event('sandbox', $1, $2, $3, $4, $5, $6, now(), null) as r`,
+      `select public.service_billing_apply_event($7, $1, $2, $3, $4, $5, $6, now(), null) as r`,
       [
         options.id ?? `evt-${seq}`,
         kind,
         invoice,
         options.payment === undefined ? `pay-${invoice}` : options.payment,
         options.cents ?? null,
-        options.currency ?? 'USD'
+        options.currency ?? 'USD',
+        options.provider ?? 'sandbox'
       ]
     )
   )[0]!.r.outcome;
@@ -142,9 +152,9 @@ const failure = (work: Promise<unknown>) =>
     (error: Error) => error.message
   );
 
-async function paidPlan(plan = 'solo', cents = 2000) {
+async function paidPlan(plan = 'solo', cents = 2000, storage?: 'r2') {
   const user = await person();
-  const team = await space(user);
+  const team = await space(user, storage);
   const made = await create(user, { team, plan, cents });
   expect(made.ok, JSON.stringify(made)).toBe(true);
   expect(await event('paid', made.invoice!.id, { cents })).toBe('paid');
@@ -158,8 +168,8 @@ beforeAll(async () => {
     ok: false,
     code: 'BILLING_OFF'
   });
-  await harness.root(`update private.billing_providers set enabled = true where code = 'sandbox'`);
-  await harness.root(`update private.billing_settings set enabled = true, provider = 'sandbox'`);
+  await harness.root(`update private.billing_providers set enabled = true where sandbox`);
+  await harness.root(`update private.billing_settings set enabled = true`);
 }, 120_000);
 afterAll(() => harness.close());
 
@@ -524,5 +534,112 @@ describe('the share of whoever brought the buyer', () => {
     const made = await create(user, { team, plan: 'solo', cents: 2000, bonus: true });
     await harness.asUser(user, 'select public.billing_cancel($1)', [made.invoice!.id]);
     expect(await count('public.referral_requests where user_id = $1', [user])).toBe(0);
+  });
+});
+
+describe('one subscription is one space', () => {
+  const make = (user: string, name: string) =>
+    failure(
+      harness.root(`select public.service_create_r2_space_v2($1, $2, $3)`, [
+        user,
+        name,
+        `space-key-${user}-${name}`
+      ])
+    );
+  const plans = (user: string) =>
+    harness.root<{ plan_code: string; team: boolean; spaces: number }>(
+      `select plan_code, team_id is not null as team, count(*) over (partition by team_id)::int as spaces
+         from public.space_tariffs where owner_id = $1 and revoked_at is null order by created_at`,
+      [user]
+    );
+
+  it('a second space is bought apart, opens once, and there is no third', async () => {
+    const { user, team } = await paidPlan('solo', 2000, 'r2');
+    const before = await tariffOf(team);
+    const next = await create(user, { team: null, plan: 'solo', cents: 2000 });
+    await event('paid', next.invoice!.id, { cents: 2000 });
+    // The first space's plan is not longer for it: the money waits for its own space.
+    expect(await tariffOf(team)).toEqual(before);
+    expect((await plans(user)).map(row => row.team)).toEqual([true, false]);
+    expect(await make(user, 'Second')).toBe('no error');
+    expect((await plans(user)).map(row => [row.team, row.spaces])).toEqual([
+      [true, 1],
+      [true, 1]
+    ]);
+    expect(await make(user, 'Third')).toContain('SPACE_LIMIT_REACHED');
+    expect(await create(user, { team: null, plan: 'solo', cents: 2000 })).toMatchObject({
+      code: 'SPACE_LIMIT'
+    });
+  });
+
+  it('asks which space when one of them has no plan', async () => {
+    const user = await person();
+    await space(user);
+    expect(await create(user, { team: null, plan: 'solo', cents: 2000 })).toMatchObject({
+      code: 'CHOOSE_SPACE'
+    });
+  });
+
+  it('a pilot who paid gets the paid space bound too', async () => {
+    const { user } = await paidPlan('solo', 2000, 'r2');
+    await harness.root(
+      `insert into public.storage_r2_pilots (user_id, max_space_bytes, max_spaces) values ($1, 1000000000, 1)`,
+      [user]
+    );
+    const next = await create(user, { team: null, plan: 'solo', cents: 2000 });
+    await event('paid', next.invoice!.id, { cents: 2000 });
+    expect(await make(user, 'Pilot-second')).toBe('no error');
+    expect((await plans(user)).map(row => row.team)).toEqual([true, true]);
+    expect(await make(user, 'Pilot-third')).toContain('SPACE_LIMIT_REACHED');
+  });
+});
+
+describe('card and crypto side by side', () => {
+  it('each invoice belongs to the way it was started with', async () => {
+    const user = await person();
+    const team = await space(user);
+    const overview = (
+      await harness.asUser<{ r: { methods: unknown } }>(
+        user,
+        'select public.billing_overview() as r'
+      )
+    )[0]!.r;
+    expect(overview.methods).toEqual([
+      { kind: 'card', minCents: 100 },
+      { kind: 'crypto', minCents: 100 }
+    ]);
+    const made = await create(user, { team, plan: 'solo', cents: 2000, method: 'crypto' });
+    expect(made.invoice).toMatchObject({ method: 'crypto', status: 'open' });
+    const id = made.invoice!.id;
+    // The other provider's word about it is nobody's word.
+    expect(await event('paid', id, { cents: 2000 })).toBe('unknown_invoice');
+    expect(await event('paid', id, { cents: 2000, provider: 'sandbox_crypto' })).toBe('paid');
+  });
+
+  it('money sent the first way still counts after the person changed their mind', async () => {
+    const user = await person();
+    const team = await space(user);
+    const crypto = await create(user, { team, plan: 'solo', cents: 2000, method: 'crypto' });
+    const card = await create(user, { team, plan: 'solo', cents: 2000 });
+    expect((await invoiceRow(crypto.invoice!.id)).status).toBe('canceled');
+    await event('paid', card.invoice!.id, { cents: 2000 });
+    await event('paid', crypto.invoice!.id, { cents: 2000, provider: 'sandbox_crypto' });
+    expect((await tariffOf(team))!.days).toBeGreaterThanOrEqual((await monthDays(2)) - 1);
+  });
+
+  it('refuses a way that is closed, and a second provider of one way', async () => {
+    const user = await person();
+    const team = await space(user);
+    for (const method of [null, 'sandbox', 'cash'])
+      expect(await create(user, { team, plan: 'solo', cents: 2000, method })).toMatchObject({
+        code: 'METHOD_UNAVAILABLE'
+      });
+    expect(
+      await failure(
+        harness.root(
+          `insert into private.billing_providers (code, kind, enabled) values ('another', 'card', true)`
+        )
+      )
+    ).toContain('billing_providers_kind_open_idx');
   });
 });
