@@ -156,6 +156,22 @@ export function withSeedCreatives(
 }
 
 /**
+ * Who opens a quick launch over the screen it was asked from. The space puts itself here while it
+ * is up (QuickLaunchLayer); without it the quick form opens on the Launches page.
+ *
+ * It used to always go there: the task closed, the Launches page came up behind, and only then
+ * the form over it — three screens for one window (owner, 2026-12-22).
+ */
+let layer: { teamId: string; open: (seed: LaunchSeed) => void } | null = null;
+export function hostQuickLaunch(teamId: string, open: (seed: LaunchSeed) => void): () => void {
+  const mine = { teamId, open };
+  layer = mine;
+  return () => {
+    if (layer === mine) layer = null;
+  };
+}
+
+/**
  * Open a new launch on the Launches page with these files as its creatives, quick or full —
  * the selection bar's «Створити запуск» and a single file's «Швидкий/Детальний запуск».
  */
@@ -170,13 +186,19 @@ export function startLaunchWith(
     mode === 'quick' ? (launchReturnTarget(teamId, currentRoute()) ?? undefined) : undefined;
   // Started from a file of an open task: the catalog or the launch is the task's result (089).
   const taskId = launchOriginTask(teamId, currentRoute());
-  const key = stashLaunchSeed(teamId, {
+  const seed: LaunchSeed = {
     mode,
     kind,
-    materials: [...materials],
+    materials: materials.slice(0, CATALOG_VARIANT_COUNT_MAX),
     ...(returnTo ? { returnTo } : {}),
     ...(taskId ? { taskId } : {})
-  });
+  };
+  // Asked from a file in Explorer or in a task: the form opens right over it.
+  if (returnTo && layer?.teamId === teamId) {
+    layer.open(seed);
+    return;
+  }
+  const key = stashLaunchSeed(teamId, seed);
   navigateTo(
     buildTeamRoute({
       spaceId: teamId,

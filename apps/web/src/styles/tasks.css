@@ -1956,6 +1956,12 @@ button.team-task-label-chip:hover:not(:disabled),
 .team-task-picker-tile {
   cursor: pointer;
 }
+/* Folders, pictures and plain files are three runs, each from its own row: a line beside a
+   picture would be stretched to the picture's height. */
+.team-task-picker-tile.is-folder + .team-task-picker-tile:not(.is-folder),
+.team-task-picker-tile:not(.is-plain) + .team-task-picker-tile.is-plain {
+  grid-column-start: 1;
+}
 .team-task-picker-tile .team-explorer-tile-icon svg {
   width: 32px;
   height: 32px;

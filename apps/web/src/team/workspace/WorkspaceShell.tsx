@@ -66,6 +66,7 @@ import { UpdaterResumeNotice } from '../tariffs/UpdaterResumeNotice';
 import { useRestitchPreparer } from '../catalog-updater/useRestitchPreparer';
 import { MembersSection } from './MembersSection';
 import { SpaceHeader } from './SpaceHeader';
+import { hostQuickLaunch, type LaunchSeed } from '../launches/launchSeed';
 import { LibraryProcessingProvider } from '../library/LibraryProcessingProvider';
 import { AgentQueueProvider } from '../processing/AgentQueueProvider';
 import { AddToTaskProvider } from '../tasks/AddToTask';
@@ -159,6 +160,12 @@ const sheetChunk = recoverableLazy(
   () => import('../palette/PaletteHost'),
   module => module.ShortcutSheet
 );
+/* The quick launch over a file or a task: asked for by the first press on it. */
+const quickLaunchChunk = recoverableLazy(
+  () => import('../launches/QuickLaunchLayer'),
+  module => module.QuickLaunchLayer
+);
+const QuickLaunchLayer = quickLaunchChunk.Component;
 const PaletteHost = paletteChunk.Component;
 const ShortcutSheet = sheetChunk.Component;
 const TaskSpace = taskSection.Component;
@@ -664,6 +671,7 @@ export function WorkspaceShell({
         if (target !== 'studio' || !isLocked('studio')) void preload?.();
       }
       void paletteChunk.preload();
+      void quickLaunchChunk.preload();
       preloadProcessScopeDialog();
     }, SECTION_PRELOAD_DELAY_MS);
     return () => window.clearTimeout(idle);
@@ -788,6 +796,35 @@ export function WorkspaceShell({
         query: { studioTool: tool, studioProject: project, studioShelf: shelf }
       }),
     [teamId]
+  );
+
+  /*
+   * «Швидкий запуск» on a file opens over the screen it was pressed on. It belongs to that
+   * screen: gone from it (a link inside the form, «Назад»), the form is gone too.
+   */
+  const [quickLaunch, setQuickLaunch] = useState<{ n: number; seed: LaunchSeed | null }>();
+  const mayQuickLaunch = Boolean(user) && can('upload');
+  useEffect(() => {
+    if (!mayQuickLaunch) return;
+    return hostQuickLaunch(teamId, seed =>
+      setQuickLaunch(current => ({ n: (current?.n ?? 0) + 1, seed }))
+    );
+  }, [teamId, mayQuickLaunch]);
+  const closeQuickLaunch = useCallback(
+    () => setQuickLaunch(current => current && { ...current, seed: null }),
+    []
+  );
+  useEffect(
+    () => closeQuickLaunch,
+    [
+      teamId,
+      section,
+      query?.taskId,
+      query?.folderId,
+      query?.settings,
+      query?.updater,
+      closeQuickLaunch
+    ]
   );
 
   /** Back to a clean explorer: root, nothing selected, no search or filter. */
@@ -1905,6 +1942,19 @@ export function WorkspaceShell({
                   ) : (
                     <MaterialPreview teamId={teamId} material={previewing} onClose={closePreview} />
                   ))}
+                {quickLaunch && user && (
+                  <Suspense fallback={null}>
+                    <QuickLaunchLayer
+                      key={`${teamId}:${quickLaunch.n}`}
+                      teamId={teamId}
+                      actorId={user.id}
+                      seed={quickLaunch.seed}
+                      canRename={can('edit')}
+                      canNameSettings={can('manage_metadata')}
+                      onClose={closeQuickLaunch}
+                    />
+                  </Suspense>
+                )}
                 {/* 064: the assistant belongs to the whole space, in the corner of every section. */}
                 <Suspense fallback={null}>
                   <AssistantWidget

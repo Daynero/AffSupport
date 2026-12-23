@@ -103,16 +103,6 @@
 
 /* --- «Додати медіа» / «Обрати креативи» ------------------------------------------------ */
 
-/* A folder is one line: its name and the chevron. "Відкрити папку" under every folder said
-   what the chevron says, and made six folders fill the dialog; it stays for a screen reader. */
-.team-task-picker-row.is-folder .team-task-picker-item-copy small {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
 /* The chevron is a direction, not a check box: no ring, in the muted ink. */
 .team-task-picker-row.is-folder .team-task-picker-check {
   border-color: transparent;

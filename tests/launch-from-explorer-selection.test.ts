@@ -5,6 +5,7 @@
  */
 import { afterEach, expect, it } from 'vitest';
 import {
+  hostQuickLaunch,
   readLaunchSeed,
   stashLaunchSeed,
   startLaunchWith,
@@ -190,4 +191,39 @@ it('never follows a stored return address that is not this space’s Explorer', 
     );
     expect(readLaunchSeed(TEAM, 'return-key')?.returnTo).toBeUndefined();
   }
+});
+
+/*
+ * Owner, 2026-12-22: «Швидкий запуск» from a task closed the task, showed the Launches page and
+ * only then the form. While the space is up, the form opens over the screen it was asked from.
+ */
+it('opens a quick launch over the task it was asked from, without leaving it', () => {
+  const route = buildTeamRoute({
+    spaceId: TEAM,
+    section: 'tasks',
+    query: { ...emptyTeamRouteQuery(), taskId: '11111111-1111-4111-8111-111111111111' }
+  });
+  window.history.replaceState(null, '', route);
+  const opened: unknown[] = [];
+  const leave = hostQuickLaunch(TEAM, seed => opened.push(seed));
+  startLaunchWith(TEAM, 'quick', 'video', files(2));
+  expect(opened).toEqual([
+    {
+      mode: 'quick',
+      kind: 'video',
+      materials: files(2),
+      returnTo: route,
+      taskId: '11111111-1111-4111-8111-111111111111'
+    }
+  ]);
+  expect(window.location.pathname + window.location.search).toBe(route);
+  // The full launch is a page of its own, and so is a quick one once the space is gone.
+  startLaunchWith(TEAM, 'full', 'video', files(1));
+  expect(opened).toHaveLength(1);
+  expect(window.location.pathname).toContain('launches');
+  leave();
+  window.history.replaceState(null, '', route);
+  startLaunchWith(TEAM, 'quick', 'video', files(1));
+  expect(opened).toHaveLength(1);
+  expect(window.location.search).toContain('launchSeed=');
 });
