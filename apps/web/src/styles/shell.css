@@ -10,10 +10,7 @@
 .topbar-actions {
   gap: var(--space-2);
 }
-.topbar .connection-badge,
-.topbar .language-switch,
-.topbar .credits-chip,
-.topbar .reconnect-action > .ui-button {
+.topbar .language-switch {
   height: var(--control-height-md);
   min-height: var(--control-height-md);
   box-sizing: border-box;
@@ -25,101 +22,12 @@
   min-height: 0;
   align-self: stretch;
 }
-/* The two round buttons were the last 44 px in a 38 px row, and the credits
-   chip the one 32 px (070, phase 5): a circle a step taller than the chips
-   beside it read as the bar's loudest thing. They take the row's height here; outside the bar — sign-in, the
-   legal pages — the theme button keeps the touch-sized circle. */
-
-.topbar .ui-icon-button.power-toggle {
-  flex-basis: var(--control-height-md);
-  width: var(--control-height-md);
-  height: var(--control-height-md);
-  min-width: var(--control-height-md);
-  min-height: var(--control-height-md);
-  inline-size: var(--control-height-md);
-  block-size: var(--control-height-md);
-  min-inline-size: var(--control-height-md);
-  min-block-size: var(--control-height-md);
-}
-.topbar .connection-badge {
-  padding: 0 var(--space-3);
-  font-size: var(--text-caption);
-}
-/* The way back beside the chip reads at the chip's size (070, 9k): at the small button's
-   micro step «Перепідключити» was the one squinted-at word in the bar. */
-.topbar .reconnect-action > .ui-button {
-  font-size: var(--text-caption);
-}
-
-/* On a phone and a tablet the chip is its dot: the colour is the state, and the words stay
-   in the page (and the tooltip) for a reader that asks for them. At 768 the words were cut to
-   «Soty підключен» and the beta badge touched the credits chip (070, T077). */
-@media (max-width: 768px) {
-  .topbar .connection-badge {
-    justify-content: center;
-    min-width: var(--control-height-md);
-    max-width: none;
-    padding: 0;
-  }
-  .topbar .connection-badge-text {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  /* The badge as a button keeps an empty label slot beside the dot (077); with a gap the dot
-     stood off centre. */
-  .topbar .connection-badge-action {
-    gap: 0;
-  }
-}
-
 /* ---- The account button ------------------------------------------------ */
 
 .user-menu {
   position: relative;
   display: inline-flex;
 }
-.topbar .user-menu-trigger {
-  height: var(--control-height-md);
-  min-height: var(--control-height-md);
-  gap: var(--space-2);
-  padding: 0 var(--space-2) 0 var(--space-1);
-  border-radius: var(--radius-full);
-  font-size: var(--text-label);
-  font-weight: var(--weight-label);
-}
-.topbar .user-menu-trigger .avatar-small {
-  width: var(--control-height-sm);
-  height: var(--control-height-sm);
-  font-size: var(--text-micro);
-}
-.user-menu-trigger .ui-button-label {
-  max-width: 18ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.user-menu-trigger .ui-button-trailing {
-  color: var(--color-neutral-text-muted);
-}
-.user-menu-trigger[aria-expanded='true'] {
-  background: var(--color-neutral-surface-muted);
-}
-/* The face and the menu are what a narrow bar keeps; the name was the last
-   thing pushing the way out of the app off the screen. */
-@media (max-width: 1024px) {
-  .user-menu-trigger .ui-button-label,
-  .user-menu-trigger .ui-button-trailing {
-    display: none;
-  }
-  .topbar .user-menu-trigger {
-    padding: 0 var(--space-1);
-  }
-}
-
 /* ---- The menu ---------------------------------------------------------- */
 
 .user-menu-panel {

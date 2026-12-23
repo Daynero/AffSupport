@@ -481,36 +481,6 @@ a {
 
 /* Connection badge: green means connected, purple means working,
    semantic colors are reserved for their real meanings. */
-.connection-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 32px;
-  padding: 0 11.5px;
-  border-radius: var(--radius-full);
-  color: var(--color-text-muted);
-  background: var(--color-surface-muted);
-  font-size: var(--text-xl);
-  font-weight: 600;
-  white-space: nowrap;
-  transition:
-    color var(--dur-control) var(--ease-standard),
-    background var(--dur-control) var(--ease-standard);
-}
-
-/* The badge of a site opened without Soty is the way to what that means (077). */
-/* The badge as a button (077): the inventory's button in the badge's skin. Its hover answers
-   with the text colour alone; the plate stays the badge's. */
-.connection-badge-action {
-  border: 0;
-}
-
-.connection-badge-action:hover:not(:disabled) {
-  color: var(--color-text);
-  background: var(--color-surface-muted);
-}
-
-.connection-badge i,
 .status-badge i {
   width: 7px;
   height: 7px;
@@ -518,44 +488,6 @@ a {
   border-radius: 50%;
   background: currentColor;
   transition: background var(--dur-control) var(--ease-standard);
-}
-
-.topbar .connection-badge i {
-  width: 8px;
-  height: 8px;
-}
-
-.connection-connected {
-  color: var(--color-success);
-  background: var(--color-success-soft);
-}
-
-/* One short pulse when the connection is established, then rest. */
-.connection-connected i {
-  animation: connect-pulse var(--motion-slow) var(--ease-enter) 1;
-}
-
-.connection-pairing_required,
-.connection-checking,
-.connection-connecting {
-  color: var(--color-accent-hover);
-  background: var(--color-accent-soft);
-}
-
-/* A link that dropped is something to put right, and is said as a warning (077). A page
-   opened with no Soty at all is neither: `connection-not_installed_or_not_running` wears the
-   badge's own neutral plate — it was the error red, on a site that works without the app. */
-.connection-agent_update_required,
-.connection-web_update_required,
-.connection-disconnected {
-  color: var(--color-warning);
-  background: var(--color-warning-soft);
-}
-
-.connection-connection_blocked,
-.connection-entitlement_blocked {
-  color: var(--color-error);
-  background: var(--color-error-soft);
 }
 
 .workspace {
@@ -2324,12 +2256,6 @@ input.is-invalid {
     padding: var(--space-3);
   }
 
-  .connection-badge {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
   .settings-panel {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -2434,13 +2360,6 @@ input.is-invalid {
   .language-switch button {
     min-width: 32px;
     padding-inline: 6px;
-  }
-
-  .connection-badge {
-    width: 28px;
-    padding: 0;
-    justify-content: center;
-    font-size: 0;
   }
 
   .installation-help {
@@ -3630,10 +3549,6 @@ input.is-invalid {
   .login-card {
     margin-bottom: 40px;
     padding: 34px 26px 28px;
-  }
-
-  .connection-badge {
-    max-width: 130px;
   }
 
   .admin-split-grid {
@@ -8587,213 +8502,10 @@ body {
 
 /* ── Local Agent power throttle ─────────────────────────────────────────── */
 
-.power-throttle {
-  display: inline-flex;
-}
-/* The panel stands in the body, so it warms to the new level by itself. */
-.power-throttle,
+/* The button is a pill of the bar (`styles/status-pill.css`). The panel stands in the body, so it
+   warms to the new level by itself. */
 .power-panel {
   transition: --power-level-color var(--motion-base) var(--ease-standard);
-}
-
-/* Matches the theme toggle's footprint so the header cluster stays even. On the inventory's
-   `IconButton` (070 T038); the doubled class outranks its plate and hover. */
-.ui-icon-button.power-toggle {
-  position: relative;
-  flex: 0 0 var(--control-height-lg);
-  inline-size: var(--control-height-lg);
-  block-size: var(--control-height-lg);
-  min-inline-size: var(--control-height-lg);
-  min-block-size: var(--control-height-lg);
-  aspect-ratio: 1;
-  border: 1px solid var(--color-border);
-  border-radius: 50%;
-  color: var(--color-text-muted);
-  background: var(--color-surface-muted);
-  overflow: visible;
-  transition:
-    color var(--dur-control) var(--ease-standard),
-    background var(--dur-control) var(--ease-standard),
-    border-color var(--dur-control) var(--ease-standard);
-}
-
-.ui-icon-button.power-toggle:hover:not(:disabled) {
-  background: var(--color-surface-muted);
-  color: var(--color-text);
-  border-color: var(--color-border-strong, var(--color-border));
-}
-
-/* A reduced limit has to be legible without opening anything, or a setting made
-   weeks ago reads as "Soty has become slow". */
-.ui-icon-button.power-toggle[data-limited='true'] {
-  color: var(--power-level-color, var(--color-accent));
-  border-color: currentColor;
-}
-
-.power-toggle__badge {
-  position: absolute;
-  right: -2px;
-  bottom: -2px;
-  display: grid;
-  width: 17px;
-  height: 17px;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--power-level-color, var(--color-accent));
-  color: var(--color-white);
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  line-height: 1;
-  text-align: center;
-}
-
-/* ── The load meter inside the power button ───────────────────────────────
-   While the computer is busy the button shows how busy: bands that rise and fall
-   behind the figure, the bolt shrunk above it. `--load-heat` (0–1, set by the
-   component) runs the colour from Soty's calm violet into the warning colour, by
-   the same road the throttle's lever takes. Idle, every piece is collapsed and
-   transparent and the button is the bolt it always was — same footprint either
-   way, so the bar never shifts. Only transform and opacity move. */
-.power-throttle {
-  --load-color: color-mix(
-    in oklch,
-    var(--color-secondary-solid),
-    var(--color-warning-solid) calc(var(--load-heat, 0) * 100%)
-  );
-}
-
-.power-toggle__icon {
-  position: relative;
-  transition: transform var(--motion-base) var(--ease-out-curve);
-}
-
-.power-meter {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  gap: 2px;
-  overflow: hidden;
-  border-radius: var(--radius-full);
-  pointer-events: none;
-}
-
-.power-meter__band {
-  display: block;
-  width: 4px;
-  height: 100%;
-  transform: scaleY(var(--band-level, 0));
-  transform-origin: 50% 100%;
-  transition: transform var(--motion-progress) var(--ease-out-curve);
-}
-
-.power-meter__fill {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-  background: linear-gradient(
-    to top,
-    color-mix(in oklch, var(--load-color) 46%, transparent),
-    color-mix(in oklch, var(--load-color) 22%, transparent)
-  );
-  transform-origin: 50% 100%;
-}
-
-.power-toggle__load {
-  position: absolute;
-  inset-inline: 0;
-  top: 50%;
-  color: var(--color-text);
-  font-size: var(--text-micro);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-  line-height: 1;
-  text-align: center;
-  opacity: 0;
-  transform: translateY(2px);
-  transition:
-    opacity var(--motion-base) var(--ease-out-curve),
-    transform var(--motion-base) var(--ease-out-curve);
-  pointer-events: none;
-}
-
-.power-toggle__unit {
-  margin-inline-start: -0.04em;
-  opacity: 0.72;
-}
-
-.ui-icon-button.power-toggle[data-meter='on'] {
-  color: var(--load-color);
-  border-color: color-mix(in oklch, var(--load-color) 55%, var(--color-border));
-}
-
-.ui-icon-button.power-toggle[data-meter='on'] .power-toggle__icon {
-  transform: translateY(-7px) scale(0.5);
-}
-
-.ui-icon-button.power-toggle[data-meter='on'] .power-toggle__load {
-  opacity: 1;
-  transform: translateY(0);
-}
-
-/* The limit's own badge steps aside while the figure is up: two numbers in one
-   small circle read as neither. The limit is still named in the tooltip, and the
-   badge is back the moment the machine is idle. */
-.ui-icon-button.power-toggle[data-meter='on'] .power-toggle__badge {
-  opacity: 0;
-  transform: scale(0.6);
-}
-
-.power-toggle__badge {
-  transition:
-    opacity var(--motion-base) var(--ease-out-curve),
-    transform var(--motion-base) var(--ease-out-curve);
-}
-
-/* Breathing between readings: a small dip below the true height, never a rise
-   above it, each band on its own beat. */
-.ui-icon-button.power-toggle[data-meter='on'] .power-meter__fill {
-  animation: power-meter-breathe var(--motion-meter-breath) var(--ease-in-out-curve) infinite
-    alternate;
-}
-
-.power-meter__band:nth-child(2) .power-meter__fill {
-  animation-duration: calc(var(--motion-meter-breath) * 0.82);
-  animation-delay: calc(var(--motion-meter-breath) * -0.4);
-}
-
-.power-meter__band:nth-child(3) .power-meter__fill {
-  animation-duration: calc(var(--motion-meter-breath) * 1.18);
-  animation-delay: calc(var(--motion-meter-breath) * -0.7);
-}
-
-.power-meter__band:nth-child(4) .power-meter__fill {
-  animation-duration: calc(var(--motion-meter-breath) * 0.94);
-  animation-delay: calc(var(--motion-meter-breath) * -0.2);
-}
-
-@keyframes power-meter-breathe {
-  from {
-    transform: scaleY(1);
-  }
-  to {
-    transform: scaleY(0.86);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .power-meter__band,
-  .power-toggle__icon,
-  .power-toggle__load,
-  .power-toggle__badge {
-    transition: none;
-  }
-  .ui-icon-button.power-toggle[data-meter='on'] .power-meter__fill {
-    animation: none;
-  }
 }
 
 .ui-popover.power-popover {

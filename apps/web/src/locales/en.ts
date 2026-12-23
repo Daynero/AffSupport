@@ -1641,6 +1641,9 @@ export const en = {
   connectingAgent: 'Connecting to Soty…',
   lookingForAgent: 'Looking for Soty…',
   agentConnected: 'Soty connected',
+  sotyPillVersion: 'Soty {version}',
+  sotyPillConnected: 'Soty {version} is connected',
+  sotyPillUpdating: 'Soty is updating',
   agentDisconnected: 'Soty disconnected',
   // Deliberately not "Soty is not running": this page cannot tell that apart
   // from "Soty is running and the browser will not let me look", and it is the
