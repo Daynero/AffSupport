@@ -1494,7 +1494,12 @@ function build(): Record<string, CodeLocation> {
 
   // `investigate`'s stale-agent hypothesis: the user runs an older local app than others do.
   map['agent:stale_version'] = {
-    files: ['apps/web/src/components/ReleaseUpdateNotice.tsx', WEB_AGENT_CONTEXT, AGENT_QUEUE],
+    files: [
+      'apps/web/src/components/ReleaseUpdateNotice.tsx',
+      'apps/web/src/updates/UpdateEngine.tsx',
+      WEB_AGENT_CONTEXT,
+      AGENT_QUEUE
+    ],
     check: 'Whether the update prompt was shown and why the local app was not updated.'
   };
 
@@ -1505,6 +1510,8 @@ function build(): Record<string, CodeLocation> {
         'apps/agent/src/update/coordinator.ts',
         'packaging/NativeUpdates/Coordinator.swift',
         'apps/web/src/components/NativeAppUpdateNotice.tsx',
+        'apps/web/src/updates/native-update-reason.ts',
+        'apps/web/src/updates/UpdateEngine.tsx',
         WEB_FORWARDER
       ],
       check:

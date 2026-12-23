@@ -6854,6 +6854,13 @@ canceled at once instead of waiting for the agent. No data or contract changes. 
 the function body from `20261206100000_team_recovery_delegation.sql` as `create or replace function`
 with the same `revoke`/`grant` lines. Operations already canceled stay canceled, as after a disconnect.
 
+## 20270216100000 — how insistently pages remind to update Soty (098)
+
+Adds the one-row table `public.app_update_settings` and the functions `public.app_update_policy()`
+(any signed-in page) and `public.admin_set_app_update_policy(text, integer)` (administrators).
+Nothing existing changes. To go back: drop the two functions, then the table. A page that finds no
+function reminds by its built-in defaults, so either order with the web is safe.
+
 ## 20270217100000 — «Change content»: find → replace everywhere; an undo keeps «refresh texts» off under a later change (091 wave 5b)
 
 Edits eight functions of 20270126100000 / 20270127100000 in place (each on a line that occurs once; a moved
@@ -6867,6 +6874,20 @@ unknown kind to the older ones. To go back: re-run the bodies of `private.catalo
 `public.service_catalog_content_context` from 20270126100000, as
 `create or replace function`. Leave the check as it is: `find` changes already in the journal must stay
 readable, and they can no longer be undone.
+
+## 20270214100000 — a given-up creation holds a video no more; swaps settle within ten seconds (088)
+
+Re-creates `private.catalog_reinsert_targets(uuid, uuid)` (same signature and grants; `creating` now needs a live
+lease, a step within 24 hours or an unfinished video set) and reschedules `soty-catalog-video-swap-settle` and `soty-catalog-reinsert-settle`
+to every ten seconds, idle but for one run a minute while nothing is accepted. No data changes. To go back: re-run
+that function from 20270125100000 as `create or replace`, and `cron.schedule` both jobs with `* * * * *` and their
+old commands (20270120200000, 20270125100000).
+
+## 20270218100000 — the tariff reply says whether a paid tariff is current
+
+Re-creates `private.team_tariff_json(uuid, uuid)` with one more key, `current`. A web without it
+reads the state instead. To go back: re-run the function body from
+`20261206141000_tariff_time_seam.sql`.
 
 ## 20270220100000 — the cron-history cleaner reads the expired end of the key
 

@@ -67,6 +67,7 @@ export function SubBuilder({
         variant="secondary"
         disabled={disabled}
         aria-label={slot.toUpperCase()}
+        aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(v => !v)}
       >

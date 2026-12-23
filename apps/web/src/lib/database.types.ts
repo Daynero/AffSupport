@@ -245,6 +245,31 @@ export type GeneratedDatabase = {
         };
         Relationships: [];
       };
+      app_update_settings: {
+        Row: {
+          id: boolean;
+          remind_after_days: number;
+          remind_below: string | null;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          id?: boolean;
+          remind_after_days?: number;
+          remind_below?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          id?: boolean;
+          remind_after_days?: number;
+          remind_below?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [];
+      };
       geo_options: {
         Row: {
           code: string;
@@ -8337,6 +8362,10 @@ export type GeneratedDatabase = {
           role: string;
         }[];
       };
+      admin_set_app_update_policy: {
+        Args: { p_remind_after_days: number; p_remind_below: string };
+        Returns: Json;
+      };
       ai_allowance_status: { Args: { p_feature: string }; Returns: Json };
       ai_credits_status: { Args: Record<PropertyKey, never>; Returns: Json };
       admin_ai_budget_overview: { Args: Record<PropertyKey, never>; Returns: Json };
@@ -8346,6 +8375,7 @@ export type GeneratedDatabase = {
       admin_ai_set_assistant_enabled: { Args: { p_enabled: boolean }; Returns: Json };
       admin_ai_assistant_spaces: { Args: Record<PropertyKey, never>; Returns: Json };
       admin_ai_set_assistant_space: { Args: { p_team: string; p_enabled: boolean }; Returns: Json };
+      app_update_policy: { Args: Record<PropertyKey, never>; Returns: Json };
       assistant_open: { Args: { p_team: string }; Returns: Json };
       assistant_open_dialog: { Args: { p_team: string; p_dialog: string | null }; Returns: Json };
       assistant_new_dialog: { Args: { p_team: string }; Returns: Json };

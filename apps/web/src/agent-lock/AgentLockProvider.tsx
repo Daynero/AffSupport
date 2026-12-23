@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode
 } from 'react';
@@ -11,6 +12,7 @@ import type { SotyToolId } from '@video-compressor/shared';
 import { useAgentStatus } from '../AgentContext';
 import LocalAppDialog from '../components/LocalAppDialog';
 import { agentLocked, useAgentMode, type AgentMode } from '../lib/agent-mode';
+import { useUpdateCenter } from '../updates/UpdateCenter';
 
 /**
  * The one explanation for work the computer does (077).
@@ -30,6 +32,8 @@ export interface AgentLockSubject {
   subject?: string;
   /** Whose contract decides "update" rather than "install". The workspace's by default. */
   tool?: SotyToolId;
+  /** The `AppAbility` the act needs, where an app that is otherwise ready may lack it (098). */
+  ability?: string;
 }
 
 interface AgentLockContextValue {
@@ -39,15 +43,29 @@ interface AgentLockContextValue {
 const AgentLockContext = createContext<AgentLockContextValue | null>(null);
 
 export function AgentLockProvider({ children }: { children: ReactNode }) {
-  const { connection } = useAgentStatus();
+  const { connection, toolAvailability } = useAgentStatus();
+  const updates = useUpdateCenter();
   const [asked, setAsked] = useState<AgentLockSubject | null>(null);
-  const explain = useCallback((what?: AgentLockSubject) => setAsked(what ?? {}), []);
+  /** An old app is answered by the update's own window, when an update is the answer (098). */
+  const byUpdate = useRef((_what: AgentLockSubject): boolean => false);
+  useEffect(() => {
+    byUpdate.current = what => {
+      const old =
+        connection === 'agent_update_required' ||
+        toolAvailability(what.tool ?? 'teamWorkspace') === 'too_old';
+      if (!updates || !(old || what.ability)) return false;
+      return updates.explain({ subject: what.subject, ability: what.ability });
+    };
+  });
+  const explain = useCallback((what: AgentLockSubject = {}) => {
+    if (!byUpdate.current(what)) setAsked(what);
+  }, []);
   const value = useMemo(() => ({ explain }), [explain]);
   const tool = asked?.tool ?? 'teamWorkspace';
   const answered = useAgentMode(tool) === 'ready';
   useEffect(() => {
     if (answered) setAsked(null);
-  }, [answered]);
+  }, [answered, asked]);
   return (
     <AgentLockContext.Provider value={value}>
       {children}

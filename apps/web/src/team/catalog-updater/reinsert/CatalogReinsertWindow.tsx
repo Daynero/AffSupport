@@ -368,7 +368,9 @@ function InsertsWindow({
             )}
             <Button
               size="sm"
-              variant="ghost"
+              // With no folder yet it is the one thing to do here.
+              variant={folders.length === 0 && toMake.length > 0 ? 'solid' : 'ghost'}
+              color={folders.length === 0 && toMake.length > 0 ? 'primary' : undefined}
               leading={<Plus size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
               onClick={() => setPicking('folder')}
             >
@@ -385,50 +387,53 @@ function InsertsWindow({
               />
             )}
           </section>
-          <section className="catalog-reinsert-queue" aria-label={t('catalogReinsertQueue')}>
-            <ul>
-              {items.map(item => {
-                const state = reinsertStateOf(snapshot, item.videoId);
-                const job = snapshot.jobs.get(item.videoId);
-                const applied =
-                  snapshot.videos.get(item.videoId)?.candidate?.state === 'applied' && !job;
-                const failed =
-                  job?.phase === 'failed' ||
-                  snapshot.videos.get(item.videoId)?.candidate?.state === 'failed';
-                const held = blockerOf(snapshot.videos.get(item.videoId));
-                return (
-                  <li key={item.videoId}>
-                    <Button
-                      size="sm"
-                      variant={item.videoId === current?.videoId ? 'soft' : 'ghost'}
-                      color="neutral"
-                      block
-                      aria-current={item.videoId === current?.videoId ? 'true' : undefined}
-                      className="catalog-reinsert-queue-item"
-                      onClick={() => setChosen(item.videoId)}
-                    >
-                      {/* No hint: it opened over the next line, and the chosen video's whole
+          {/* One video is no queue: its name and its state are beside it already. */}
+          {items.length > 1 && (
+            <section className="catalog-reinsert-queue" aria-label={t('catalogReinsertQueue')}>
+              <ul>
+                {items.map(item => {
+                  const state = reinsertStateOf(snapshot, item.videoId);
+                  const job = snapshot.jobs.get(item.videoId);
+                  const applied =
+                    snapshot.videos.get(item.videoId)?.candidate?.state === 'applied' && !job;
+                  const failed =
+                    job?.phase === 'failed' ||
+                    snapshot.videos.get(item.videoId)?.candidate?.state === 'failed';
+                  const held = blockerOf(snapshot.videos.get(item.videoId));
+                  return (
+                    <li key={item.videoId}>
+                      <Button
+                        size="sm"
+                        variant={item.videoId === current?.videoId ? 'soft' : 'ghost'}
+                        color="neutral"
+                        block
+                        aria-current={item.videoId === current?.videoId ? 'true' : undefined}
+                        className="catalog-reinsert-queue-item"
+                        onClick={() => setChosen(item.videoId)}
+                      >
+                        {/* No hint: it opened over the next line, and the chosen video's whole
                           name is the right column's heading. */}
-                      <VideoName name={item.videoName} hint={false} />
-                      {job?.phase === 'waiting' ? (
-                        <Badge color="neutral">{t('catalogReinsertWaiting')}</Badge>
-                      ) : failed ? (
-                        <Badge color="error">{t('catalogReinsertFailed')}</Badge>
-                      ) : applied ? (
-                        <Badge color="success">{t('catalogReinsertReplaced')}</Badge>
-                      ) : state ? (
-                        <Badge color={state === 'review' ? 'secondary' : 'info'}>
-                          {t(STATE_WORDS[state])}
-                        </Badge>
-                      ) : held ? (
-                        <Badge color="warning">{t(REINSERT_BLOCKER_WORDS[held])}</Badge>
-                      ) : null}
-                    </Button>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
+                        <VideoName name={item.videoName} hint={false} />
+                        {job?.phase === 'waiting' ? (
+                          <Badge color="neutral">{t('catalogReinsertWaiting')}</Badge>
+                        ) : failed ? (
+                          <Badge color="error">{t('catalogReinsertFailed')}</Badge>
+                        ) : applied ? (
+                          <Badge color="success">{t('catalogReinsertReplaced')}</Badge>
+                        ) : state ? (
+                          <Badge color={state === 'review' ? 'secondary' : 'info'}>
+                            {t(STATE_WORDS[state])}
+                          </Badge>
+                        ) : held ? (
+                          <Badge color="warning">{t(REINSERT_BLOCKER_WORDS[held])}</Badge>
+                        ) : null}
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
         </aside>
         {current && (
           <VideoPane
@@ -567,9 +572,13 @@ function VideoPane({
           )}
           {catalogs.map(catalog => {
             const waits = heldBy(catalog.catalogId);
+            // The one catalog of a video has the video's own name: said twice, it is only noise.
+            if (catalogs.length === 1 && !waits) return null;
             return (
               <li key={catalog.catalogId}>
-                <CatalogName name={catalogName(catalog.catalogId) ?? '—'} />
+                {catalogs.length > 1 && (
+                  <CatalogName name={catalogName(catalog.catalogId) ?? '—'} />
+                )}
                 {waits && <Badge color="warning">{t(REINSERT_BLOCKER_WORDS[waits])}</Badge>}
               </li>
             );

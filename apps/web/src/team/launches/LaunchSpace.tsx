@@ -101,6 +101,10 @@ import {
 } from '../product-catalog/catalogPreferences';
 import { searchWithLayoutFallback } from '../../lib/layoutFallback';
 
+// The space opens the quick launch over a file or a task from here, so the launch code keeps one
+// way in and stays out of what every section shares (WorkspaceShell, `quickLaunchChunk`).
+export { QuickLaunchLayer } from './QuickLaunchLayer';
+
 function isOlderLaunchDetail(next: LaunchDetail, current: LaunchDetail | null): boolean {
   if (!current || current.id !== next.id) return false;
   return (
@@ -1291,12 +1295,16 @@ function LaunchSpaceContent({
         busy={busy}
         className="flex min-w-0 flex-col gap-4"
         placeholder={
-          <Skeleton
-            shape="tile"
-            count={8}
-            label={t('launchesBusy')}
-            className="team-task-grid launch-grid"
-          />
+          // The line over the cards is there from the start, so the cards land where these stand.
+          <div className="flex min-w-0 flex-col gap-4">
+            <div className="text-label text-ink-muted">{t('launchesBulkNewest')}</div>
+            <Skeleton
+              shape="tile"
+              count={8}
+              label={t('launchesBusy')}
+              className="team-task-grid launch-grid"
+            />
+          </div>
         }
       >
         <div className="flex flex-wrap items-center justify-between gap-2 text-label text-ink-muted">

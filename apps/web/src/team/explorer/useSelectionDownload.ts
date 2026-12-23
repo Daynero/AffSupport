@@ -77,7 +77,12 @@ async function downloadJobs(
   return [...jobs.values()];
 }
 
-export function useSelectionDownload({ onNeedsApp }: { onNeedsApp?: () => void }) {
+export function useSelectionDownload({
+  onNeedsApp
+}: {
+  /** `ability` names what an older app lacks, when that is what stands in the way. */
+  onNeedsApp?: (ability?: string) => void;
+}) {
   const { t } = useI18n();
   const { push, update, dismiss } = useToasts();
   const agent = useOptionalAgent();
@@ -147,7 +152,12 @@ export function useSelectionDownload({ onNeedsApp }: { onNeedsApp?: () => void }
           tone: 'info',
           text: t('teamSelectionDownloadFoldersSkipped', { count: folders }),
           ...(onNeedsApp
-            ? { action: { label: t('teamSelectionDownloadGetApp'), run: onNeedsApp } }
+            ? {
+                action: {
+                  label: t('teamSelectionDownloadGetApp'),
+                  run: () => onNeedsApp('folder-delivery')
+                }
+              }
             : {})
         });
       }
@@ -213,7 +223,12 @@ export function useSelectionDownload({ onNeedsApp }: { onNeedsApp?: () => void }
           .filter(Boolean)
           .join(' '),
         ...(needsApp > 0 && onNeedsApp
-          ? { action: { label: t('teamSelectionDownloadGetApp'), run: onNeedsApp } }
+          ? {
+              action: {
+                label: t('teamSelectionDownloadGetApp'),
+                run: () => onNeedsApp(metadata === 'original' ? undefined : 'clean-delivery')
+              }
+            }
           : {})
       });
     },

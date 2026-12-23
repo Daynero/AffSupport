@@ -15178,6 +15178,12 @@ a.history-subject {
   width: min(520px, 100%);
 }
 
+/* Three cards of one tab: the panel itself keeps them apart. */
+#admin-panel-access {
+  display: grid;
+  gap: var(--space-4);
+}
+
 .release-testers-form {
   display: flex;
   flex-wrap: wrap;
@@ -15188,6 +15194,25 @@ a.history-subject {
 
 .release-testers-form .ui-field {
   flex: 1 1 260px;
+}
+
+/* In one row the fields share their lines — label, control, error — so an error
+   under one of them moves neither the other nor the button. */
+@media (min-width: 768px) {
+  .update-policy-form {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    row-gap: 6px;
+  }
+
+  .update-policy-form .ui-field {
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+  }
+
+  .update-policy-form > button {
+    grid-area: 2 / 3;
+  }
 }
 
 /* Soty storage limits: everyone's usage, changed in the row. The columns carry
