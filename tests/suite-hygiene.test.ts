@@ -31,6 +31,8 @@ const SLEEP_IS_THE_POINT: Record<string, string> = {
   'catalog-sync.test.ts': 'a staggered delay that is the ordering assertion',
   'catalog-video-r2-permit.test.ts':
     'readbacks that hold the lane for a while — one at a time, in arrival order, is the assertion',
+  'explorer-companion-paging.test.tsx':
+    'the assertion is that no further page is asked for: there is nothing to wait for, only time to give',
   'launch-recovery.test.ts':
     'an execution that takes time, so that the peak of generations run at once is the assertion',
   'quick-catalog-admission.test.ts':

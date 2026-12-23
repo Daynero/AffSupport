@@ -293,13 +293,8 @@ function ExplorerBody({
     () => sortRows(page.rows, sort, ranks.ranks, kind => t(KIND_LABEL[kind])),
     [page.rows, sort, ranks.ranks, t]
   );
-  const { folded, held, openedCompanions, toggleCompanions } = useCompanionFold(
-    allRows,
-    view,
-    currentFolderId,
-    page,
-    query.kinds
-  );
+  const companions = useCompanionFold(allRows, view, currentFolderId, page, query.kinds);
+  const { folded, held, openedCompanions, toggleCompanions } = companions;
   const sortedRows = folded.rows;
   const rowIds = useMemo(() => sortedRows.map(row => row.id), [sortedRows]);
   captureAnchorRef.current = useVisibleRowAnchor(

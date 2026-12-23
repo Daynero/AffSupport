@@ -36,7 +36,7 @@ const row = (id: string, name: string, patch: Partial<TeamMaterialRow> = {}): Te
 
 const catalog = (id: string, name: string, of: string): TeamMaterialRow =>
   ({
-    ...row(id, name, { kind: 'document', category: 'document' }),
+    ...row(id, name, { kind: 'document', category: 'other' }),
     companionOf: of,
     companionKind: 'product_catalog'
   }) as TeamMaterialRow;
