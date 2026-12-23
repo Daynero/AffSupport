@@ -14,7 +14,12 @@ internal sealed class TrayApplication : ApplicationContext
   private const int MaxExistingInstanceAttempts = 20;
   private const int MaxHandoffAttempts = 48;
   private const int MaxPortWaitAttempts = 24;
-  private const int MaxReadinessAttempts = 60;
+  // 15 s was the whole budget, and a start at sign-in shares the disk with everything else
+  // Windows starts then, while Defender scans node.exe and every module it loads for the
+  // first time since boot. The host gave up, showed «could not start» and killed the agent
+  // that was a few seconds from ready — on exactly the start nobody was watching.
+  private const int MaxReadinessAttempts = 120;
+  private const int MaxReadinessAttemptsAtSignIn = 720;
   private const int MaxRuntimeRestarts = 2;
   // The agent exits with 76 when it has drained its work for a coordinated update handoff.
   // Every other unexpected exit gets the bounded crash-restart budget below, including
@@ -25,6 +30,10 @@ internal sealed class TrayApplication : ApplicationContext
   private readonly AgentHealthClient healthClient = new();
   private readonly string nativeToken = NativeToken.Generate();
   private readonly string resourceRoot = AppContext.BaseDirectory;
+  /// <summary>login, manual, update or install — see <see cref="StartReasonFrom"/>.</summary>
+  private readonly string startReason;
+  private readonly LoginItem loginItem;
+  private ToolStripMenuItem? loginItemMenuItem;
 
   private readonly System.Windows.Forms.Timer startupTimer;
   private readonly System.Windows.Forms.Timer handoffTimer;
@@ -46,8 +55,16 @@ internal sealed class TrayApplication : ApplicationContext
   private int readinessAttempts;
   private int runtimeRestartAttempts;
 
-  public TrayApplication()
+  public TrayApplication(string[] args)
   {
+    startReason = StartReasonFrom(args);
+    loginItem = new LoginItem(
+      FirstLaunch.SupportDirectory(HostConfig.SupportDirectoryName),
+      HostConfig.ApplicationName,
+      Environment.ProcessPath ?? Application.ExecutablePath,
+      // On for released builds; a beta or dev build on a developer's machine is not.
+      enabledByDefault: HostConfig.ReleaseChannel == "stable"
+    );
     notifyIcon = BuildTrayIcon();
 
     handoffTimer = new System.Windows.Forms.Timer { Interval = 250 };
@@ -79,6 +96,10 @@ internal sealed class TrayApplication : ApplicationContext
       Enabled = false
     };
     menu.Items.Add(versionItem);
+    loginItemMenuItem = new ToolStripMenuItem("Start Soty when I sign in") { CheckOnClick = false };
+    loginItemMenuItem.Click += (_, _) => ToggleLoginItem();
+    menu.Items.Add(loginItemMenuItem);
+    menu.Opening += (_, _) => RefreshLoginItemMenu();
     menu.Items.Add(new ToolStripSeparator());
     menu.Items.Add($"Quit {HostConfig.ApplicationName}", null, async (_, _) => await QuitRequestedAsync());
 
@@ -100,6 +121,7 @@ internal sealed class TrayApplication : ApplicationContext
       // Asked before the agent starts: its first start writes the very state that says
       // Soty has run here before.
       openSiteWhenReady = DecideFirstLaunch();
+      ReconcileLoginItem();
       portWaitAttempts = 0;
       await StartAgentWhenPortIsFreeAsync();
     }
@@ -265,6 +287,7 @@ internal sealed class TrayApplication : ApplicationContext
     if (AcquireInstanceLock())
     {
       handoffTimer.Stop();
+      ReconcileLoginItem();
       portWaitAttempts = 0;
       await StartAgentWhenPortIsFreeAsync();
     }
@@ -317,7 +340,7 @@ internal sealed class TrayApplication : ApplicationContext
       );
       return;
     }
-    var child = new AgentProcess(resourceRoot, nativeToken);
+    var child = new AgentProcess(resourceRoot, nativeToken, startReason);
     child.Exited += exitCode => uiContext?.Post(_ => OnAgentExited(exitCode), null);
     try
     {
@@ -448,7 +471,10 @@ internal sealed class TrayApplication : ApplicationContext
         $"Running: {AgentHealthClient.Describe(health)}; expected build {HostConfig.ExpectedBuildId}."
       );
     }
-    else if (readinessAttempts >= MaxReadinessAttempts)
+    else if (
+      readinessAttempts
+      >= (startReason == "login" ? MaxReadinessAttemptsAtSignIn : MaxReadinessAttempts)
+    )
     {
       readinessTimer.Stop();
       ShowFailure("The local agent did not become ready.", agent?.OutputTail ?? string.Empty);
@@ -467,6 +493,9 @@ internal sealed class TrayApplication : ApplicationContext
   private async Task CheckInstalledBuildAsync()
   {
     if (isTerminating || restartingIntoInstalledBuild) return;
+    // The same 3-second tick applies a choice made on the page and notices one made in
+    // Task Manager. Only the copy that owns the lock speaks for this computer.
+    if (ownsInstanceLock) PollLoginItem();
     var installed = await ReadInstalledReleaseAsync();
     if (!InstalledBuildDiffers(installed) || installed?.SourceRevision is null) return;
 
@@ -522,6 +551,80 @@ internal sealed class TrayApplication : ApplicationContext
       restartingIntoInstalledBuild = false;
       ShowFailure("The installed update could not be restarted.", error.Message);
     }
+  }
+
+  // MARK: Start at sign-in
+
+  /// <summary>
+  /// How this host was started. The Run value carries <c>--login</c>; the installer's own
+  /// start passes <c>--after-install</c>; a restart into a new build sets AGENT_UPDATE_HANDOFF.
+  /// Anything else is a person opening Soty.
+  /// </summary>
+  private static string StartReasonFrom(string[] args)
+  {
+    if (Environment.GetEnvironmentVariable("AGENT_UPDATE_HANDOFF") == "1") return "update";
+    if (args.Any(arg => string.Equals(arg, LoginItem.LoginArgument, StringComparison.OrdinalIgnoreCase)))
+      return "login";
+    if (args.Any(arg => string.Equals(arg, "--after-install", StringComparison.OrdinalIgnoreCase)))
+      return "install";
+    return "manual";
+  }
+
+  private void ReconcileLoginItem()
+  {
+    try
+    {
+      loginItem.ReconcileAtStart();
+    }
+    catch
+    {
+      // Never a reason for Soty not to start.
+    }
+  }
+
+  private void PollLoginItem()
+  {
+    try
+    {
+      loginItem.Poll();
+    }
+    catch
+    {
+      // The next tick tries again.
+    }
+  }
+
+  private void RefreshLoginItemMenu()
+  {
+    if (loginItemMenuItem is null) return;
+    loginItemMenuItem.Checked = loginItem.Status == "enabled";
+    loginItemMenuItem.Text =
+      loginItem.Status == "blocked"
+        ? "Start Soty when I sign in (off in Task Manager)"
+        : "Start Soty when I sign in";
+  }
+
+  private void ToggleLoginItem()
+  {
+    if (loginItem.Status == "blocked")
+    {
+      MessageBox.Show(
+        "Soty is turned off in Task Manager → Startup apps. Turn Soty on there, and it starts when you sign in.",
+        HostConfig.ApplicationName,
+        MessageBoxButtons.OK,
+        MessageBoxIcon.Information
+      );
+      return;
+    }
+    try
+    {
+      loginItem.SetFromTray(loginItem.Status != "enabled");
+    }
+    catch
+    {
+      // The menu shows the state Windows reports on its next opening.
+    }
+    RefreshLoginItemMenu();
   }
 
   // MARK: Tray actions

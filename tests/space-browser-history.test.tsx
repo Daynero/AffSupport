@@ -186,6 +186,34 @@ describe('useSpaceHistory', () => {
     expect(window.location.search).toBe('?folder=a');
   });
 
+  it('goes back from a person’s tasks to Members, the request replaced and not stacked', async () => {
+    const ID = '11000000-0000-4000-8000-000000000002';
+    window.history.replaceState(null, '', '/');
+    render(<Probe teamId="space-1" />);
+    act(() => navigateTo('/team/space-1/members', { motion: 'none' }));
+    const before = window.history.length;
+    act(() =>
+      navigateTo(
+        buildTeamRoute({ spaceId: 'space-1', section: 'tasks', query: { assignee: ID } }),
+        { motion: 'none' }
+      )
+    );
+    expect(window.location.search).toBe(`?assignee=${ID}`);
+    // The board answered the request: the address loses it by a replacement.
+    act(() =>
+      navigateTo(buildTeamRoute({ spaceId: 'space-1', section: 'tasks' }), {
+        replace: true,
+        motion: 'none'
+      })
+    );
+    expect(window.history.length).toBe(before + 1);
+    expect(window.location.pathname).toBe('/team/space-1/tasks');
+    const pop = popped();
+    act(() => seen!.goBack());
+    await act(() => pop);
+    expect(window.location.pathname).toBe('/team/space-1/members');
+  });
+
   it('forgets the entries after one a new entry is written over', async () => {
     window.history.replaceState(null, '', '/team/space-1');
     render(<Probe teamId="space-1" />);

@@ -1727,6 +1727,10 @@ export const en = {
   localAppBusyUpdateTitle: 'Update ready',
   localAppBusyUpdateBody:
     'Soty will finish the current tasks and update safely. New tasks are temporarily unavailable.',
+  releaseManualEyebrow: 'Action needed',
+  releaseManualTitle: 'Update Soty to {version} by hand',
+  releaseManualInstruction:
+    'This version cannot update itself. Close Soty in the tray by the clock → Quit, then install Soty from the site.',
   releaseNoticeEyebrow: 'New version',
   releaseNoticeTitle: 'Soty {version} is available',
   releaseNoticeMaintenance: 'Fixed some issues.',
@@ -2185,6 +2189,12 @@ export const en = {
   accountLocalAppUnknownHint:
     'The release channel did not answer. Soty checks again on its own when you come back to this tab.',
   accountLocalAppBetaHint: 'A beta build never asks the production release channel.',
+  accountStartAtSignIn: 'Start Soty when I sign in',
+  accountStartAtSignInBlockedWindows:
+    'Turned off in Task Manager → Startup apps. Turn Soty on there.',
+  accountStartAtSignInBlockedMac:
+    'Turned off in System Settings → General → Login Items. Turn Soty on there.',
+  accountStartAtSignInFailed: 'Could not change it. Try again.',
   accountLocalAppDownloadUpdate: 'Download the update',
   accountLocalAppDownload: 'Download the app',
   accountLocalAppLastSeen: 'Last seen version {version}',

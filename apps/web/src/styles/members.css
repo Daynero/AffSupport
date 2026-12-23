@@ -201,6 +201,14 @@
     flex-basis: 100%;
     order: 3;
   }
+  /* Only «…» in the row (the owner's, or anyone's for a reader): it stays beside the name —
+     a line of its own for one small button reads as an empty row. */
+  .team-member-list li:has(> .team-member-actions > :only-child) > .team-member-identity {
+    flex-basis: 0;
+  }
+  .team-member-list li:has(> .team-member-actions > :only-child) > .team-member-actions {
+    align-self: flex-start;
+  }
   .team-leave-row {
     flex-wrap: wrap;
   }

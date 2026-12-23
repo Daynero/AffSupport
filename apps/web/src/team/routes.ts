@@ -32,6 +32,9 @@ export type TeamSection = (typeof TEAM_SECTIONS)[number];
 /** The explorer is canonical and carries no path suffix: `/team/<id>` *is* it. */
 export const DEFAULT_SECTION: TeamSection = 'explorer';
 
+/** A person's id as the address carries it; anything else is not a person and is dropped. */
+const UUID_PARAM = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export type ExplorerView = 'grid' | 'list';
 
 /**
@@ -53,6 +56,8 @@ export interface TeamRouteQuery {
   /** The «Швидкий запуск» window is open over the launches (096): in the address, so «Назад»
    * closes it instead of leaving the space, and ⌘K can open it. */
   quick?: boolean;
+  /** Tasks only: a person whose tasks the board is asked to show once (from Members), then it leaves the address. */
+  assignee?: string;
   launchTab?: 'result' | 'settings' | null;
   revisionId?: string | null;
   /**
@@ -342,6 +347,9 @@ export function parseTeamRoute(route: string): TeamRoute | null {
     ...(params.has('launchSeed') ? { launchSeed: trimmedParam(params, 'launchSeed') } : {}),
     ...(params.has('launch') ? { launchId: trimmedParam(params, 'launch') } : {}),
     ...(params.get('quick') === '1' ? { quick: true } : {}),
+    ...(rawSection === 'tasks' && UUID_PARAM.test(params.get('assignee') ?? '')
+      ? { assignee: (params.get('assignee') as string).toLowerCase() }
+      : {}),
     ...(params.get('launchTab') === 'result'
       ? { launchTab: 'result' as const }
       : params.get('launchTab') === 'settings'
@@ -516,6 +524,7 @@ export function buildTeamRoute(input: TeamRouteInput): string {
   if (section === 'accounts' && query.agentId) params.set('agent', query.agentId);
   if (section === 'tasks') {
     if (query.taskId) params.set('task', query.taskId);
+    if (query.assignee && UUID_PARAM.test(query.assignee)) params.set('assignee', query.assignee);
     // One scope at a time: an agent is narrower than its account, so it wins.
     if (query.agentId) params.set('agent', query.agentId);
     else if (query.accountId) params.set('account', query.accountId);

@@ -1717,6 +1717,10 @@ export const uk: Record<keyof typeof en, string> = {
   localAppBusyUpdateTitle: 'Оновлення готове',
   localAppBusyUpdateBody:
     'Soty завершить поточні задачі й безпечно оновиться. Нові задачі тимчасово недоступні.',
+  releaseManualEyebrow: 'Потрібна ваша дія',
+  releaseManualTitle: 'Оновіть Soty вручну до {version}',
+  releaseManualInstruction:
+    'Ця версія не оновиться сама. Закрийте Soty в треї біля годинника → «Вийти», потім встановіть Soty з сайту.',
   releaseNoticeEyebrow: 'Нова версія',
   releaseNoticeTitle: 'Вийшла Soty {version}',
   releaseNoticeMaintenance: 'Виправлено деякі помилки.',
@@ -2179,6 +2183,12 @@ export const uk: Record<keyof typeof en, string> = {
   accountLocalAppUnknownHint:
     'Канал релізів не відповів. Soty перевірить ще раз самостійно, коли ви повернетесь на цю вкладку.',
   accountLocalAppBetaHint: 'Бета-збірка ніколи не звертається до продового каналу релізів.',
+  accountStartAtSignIn: 'Запускати Soty під час входу',
+  accountStartAtSignInBlockedWindows:
+    'Вимкнено в Диспетчері задач → Автозавантаження. Увімкніть Soty там.',
+  accountStartAtSignInBlockedMac:
+    'Вимкнено в Системних параметрах → Загальні → Обʼєкти входу. Увімкніть Soty там.',
+  accountStartAtSignInFailed: 'Не вдалося змінити. Спробуйте ще раз.',
   accountLocalAppDownloadUpdate: 'Завантажити оновлення',
   accountLocalAppDownload: 'Завантажити застосунок',
   accountLocalAppLastSeen: 'Востаннє бачили версію {version}',

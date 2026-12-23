@@ -247,3 +247,51 @@ describe('update notice on Windows', () => {
     );
   });
 });
+
+describe('a Windows Soty that cannot update itself (≤1.8.4)', () => {
+  function stuckWindows(version = '1.8.2') {
+    const manifest = releaseManifest('1.8.6', '120');
+    manifest.artifacts['windows-x64'] = {
+      url: 'https://github.com/Daynero/AffSupport/releases/download/v1.8.6/Soty-v1.8.6-Windows-x64.exe',
+      sha256: 'b'.repeat(64)
+    };
+    return {
+      ...agentValue(manifest),
+      agentVersion: version,
+      agentBuildId: `${version}+1`,
+      agentRuntime: { platform: 'windows', architecture: 'x64' }
+    };
+  }
+
+  it('tells the person to quit Soty in the tray and install from the site', () => {
+    const { container } = renderNotice(stuckWindows());
+    expect(screen.getByRole('heading', { name: 'Оновіть Soty вручну до 1.8.6' })).toBeTruthy();
+    expect(screen.getByText(/Закрийте Soty в треї біля годинника → «Вийти»/u)).toBeTruthy();
+    expect(container.querySelector('.release-update-notice.is-manual')).not.toBeNull();
+    expect(
+      screen.getByRole('link', { name: 'Завантажити оновлення' }).getAttribute('href')
+    ).toContain('Windows-x64.exe');
+  });
+
+  it('comes back in the next session after «Пізніше», unlike the ordinary notice', async () => {
+    renderNotice(stuckWindows('1.7.2'));
+    await userEvent.click(screen.getByRole('button', { name: 'Пізніше' }));
+    expect(screen.queryByRole('heading', { name: /Оновіть Soty вручну/u })).toBeNull();
+    expect(localStorage.getItem(DISMISSED_RELEASE_KEY)).toBeNull();
+    cleanup();
+    sessionStorage.clear();
+    renderNotice(stuckWindows('1.7.2'));
+    expect(screen.getByRole('heading', { name: /Оновіть Soty вручну/u })).toBeTruthy();
+  });
+
+  it('keeps the ordinary notice for a Windows Soty that updates itself, and for a Mac', () => {
+    renderNotice(stuckWindows('1.8.5'));
+    expect(screen.getByRole('heading', { name: 'Вийшла Soty 1.8.6' })).toBeTruthy();
+    cleanup();
+    renderNotice({
+      ...stuckWindows('1.8.2'),
+      agentRuntime: { platform: 'macos', architecture: 'arm64' }
+    });
+    expect(screen.queryByRole('heading', { name: /Оновіть Soty вручну/u })).toBeNull();
+  });
+});

@@ -1155,6 +1155,19 @@ export function WorkspaceShell({
       { replace: true, motion: 'none' }
     );
   });
+  // The person Members asked the board for is answered once; the address then loses the
+  // request by a replacement, so Back never lands on it again.
+  const onAssigneeApplied = useStable(() => {
+    if (section !== 'tasks' || !query?.assignee) return;
+    navigateTo(
+      buildTeamRoute({
+        spaceId: teamId,
+        section: 'tasks',
+        query: { ...query, assignee: undefined }
+      }),
+      { replace: true, motion: 'none' }
+    );
+  });
   const onAccountMissing = useStable(() => {
     if (section !== 'accounts') return;
     notFound('account');
@@ -1567,7 +1580,8 @@ export function WorkspaceShell({
                               stableOpenTask,
                               onTaskMissing,
                               scopeKey,
-                              stableTaskScope
+                              stableTaskScope,
+                              taskQuery?.assignee ?? null
                             ]}
                           >
                             <TaskSpace
@@ -1583,6 +1597,8 @@ export function WorkspaceShell({
                               onOpenMissing={onTaskMissing}
                               scope={taskScope}
                               onScopeChange={stableTaskScope}
+                              assignee={taskQuery?.assignee ?? null}
+                              onAssigneeApplied={onAssigneeApplied}
                             />
                           </Keep>
                         </Suspense>
