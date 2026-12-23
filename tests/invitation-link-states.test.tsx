@@ -50,7 +50,7 @@ const client = (
   declineInvitation: vi.fn().mockResolvedValue(undefined),
   readLinkedInvitation: link
     ? vi.fn().mockResolvedValue(link)
-    : vi.fn().mockRejectedValue(new TeamApiError('INTERNAL', false)),
+    : vi.fn().mockRejectedValue(new TeamApiError('INVALID_RESPONSE', false)),
   listTeams: vi.fn().mockResolvedValue([]),
   ...extra
 });
@@ -143,7 +143,7 @@ describe('an opened invitation link', () => {
     const user = userEvent.setup();
     const listMyInvitations = vi
       .fn()
-      .mockRejectedValueOnce(new TeamApiError('INTERNAL', true))
+      .mockRejectedValueOnce(new TeamApiError('INVALID_RESPONSE', true))
       .mockResolvedValue([waiting()]);
     open(client([], undefined, { listMyInvitations }));
     expect(await screen.findByText('Could not load invitations.')).toBeTruthy();
@@ -223,7 +223,7 @@ describe('a waiting invitation in the members page', () => {
     panel({ deliveryState: 'failed', deliveryErrorCode: 'DELIVERY_UNAVAILABLE' });
     expect(await screen.findByText('Pending')).toBeTruthy();
     expect(screen.queryByText('Delivery failed')).toBeNull();
-    await user.click(screen.getByRole('button', { name: /me@example\.test$/, expanded: false }));
+    await user.click(screen.getByRole('button', { name: 'More for me@example.test' }));
     expect((await screen.findAllByRole('menuitem')).map(item => item.textContent)).toEqual([
       'Revoke'
     ]);

@@ -280,7 +280,7 @@ describe('an opened invitation link', () => {
     const space = { team_id: team, team_name: 'Authority' };
     expect(await read(guest, invitation)).toEqual({ state: 'pending', ...space });
     await h.root(
-      "update public.team_invitations set expires_at=now()-interval '1 day' where id=$1",
+      "update public.team_invitations set created_at=now()-interval '2 days', expires_at=now()-interval '1 day' where id=$1",
       [invitation]
     );
     expect(await read(guest, invitation)).toEqual({ state: 'expired', ...space });
