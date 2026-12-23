@@ -205,7 +205,7 @@ describe('what the archive and the preview must agree on', () => {
     const { id } = landing.media[0]!;
     const boxes = { [id]: [360, 1280].map(v => ({ v, w: 200, h: 100, x: 180 })) };
     const rule = (replaced: boolean) =>
-      scaleCss(`.soty-size-${id.replace(/\D/gu, '')}`, 50, boxes[id]!, replaced);
+      scaleCss(`.media-scale-${id.replace(/\D/gu, '')}`, 50, boxes[id]!, replaced);
     expect(rule(true)).not.toBe(rule(false));
     const written = (file?: string) =>
       build(
@@ -289,16 +289,14 @@ describe('the script inside the preview', () => {
         // A click made by the landing's own script is not the person's. Both keys: with the other
         // system's one alone the browser follows the link in the frame itself.
         await frame.evaluate(() =>
-          document
-            .querySelector('a')!
-            .dispatchEvent(
-              new MouseEvent('click', {
-                metaKey: true,
-                ctrlKey: true,
-                bubbles: true,
-                cancelable: true
-              })
-            )
+          document.querySelector('a')!.dispatchEvent(
+            new MouseEvent('click', {
+              metaKey: true,
+              ctrlKey: true,
+              bubbles: true,
+              cancelable: true
+            })
+          )
         );
         await frame.locator('a').click({ modifiers: ['ControlOrMeta'] });
         await waitFor(async () => (await said('go')).length > 0, { describe: 'the way there' });

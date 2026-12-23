@@ -307,7 +307,8 @@
 
 .landing-editor-plate {
   display: flex;
-  max-width: 100%;
+  width: max-content;
+  flex: none;
   align-items: center;
   gap: var(--space-1);
   padding: var(--space-1);
@@ -331,6 +332,11 @@
   flex: none;
 }
 
+/* A picture narrower than the row: a shorter slider, and the row may stand out on both sides. */
+.landing-editor-tools[data-tight] .ui-slider {
+  width: 64px;
+}
+
 .landing-editor-size-value {
   min-width: 5ch;
   font-size: var(--text-md);
@@ -344,7 +350,7 @@
 }
 
 .landing-editor-link .landing-editor-plate {
-  width: max-content;
+  max-width: 100%;
 }
 
 .landing-editor-address {

@@ -344,7 +344,7 @@ describeRequiring(binaries, 'replacing media', () => {
     const html = made.get('index.html')!.toString();
     expect(html).toContain('src="img/a-2.png"');
     expect(html).toContain('srcset="img/a-2.png');
-    expect(html).toContain('class="soty-size-');
+    expect(html).toContain('class="media-scale-');
     expect(html.match(/<style>/gu)).toHaveLength(1);
     expect(made.get('img/a-2.png')).toEqual(png);
     expect(made.get('css/a.css')!.toString()).toBe('.hero{background:url("../img/bg-2.jpg")}\n');

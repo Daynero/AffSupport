@@ -10,6 +10,8 @@ const ICON = { size: 18, strokeWidth: ICON_STROKE, 'aria-hidden': true } as cons
 /** Room for the buttons that stand beside a small picture. */
 const BESIDE_WIDTH = 340;
 const BESIDE_HEIGHT = 48;
+/** «Reset» joins the row once something is changed, and its word needs room too. */
+const RESET_WIDTH = 120;
 
 const clock = (seconds: number) => {
   const whole = Math.round(seconds);
@@ -93,7 +95,8 @@ export function MediaTools({
   if (!roomy && !selected && !held && !busy) return frame || null;
 
   // Text usually stands on a background: its buttons take as little of it as they can.
-  const words = roomy && place.width >= WORDS_WIDTH && media.kind !== 'background';
+  const words =
+    roomy && place.width >= WORDS_WIDTH + (change ? RESET_WIDTH : 0) && media.kind !== 'background';
   const beside = {
     left: Math.max(
       0,
@@ -153,6 +156,7 @@ export function MediaTools({
                 ? 'bottom'
                 : 'top'
         }
+        data-tight={(roomy && place.width < BESIDE_WIDTH) || undefined}
         style={
           roomy
             ? { left: place.left, top: place.top, width: place.width, height: place.height }

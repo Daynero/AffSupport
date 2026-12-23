@@ -329,7 +329,7 @@ export function buildLanding(
   return { texts, added: places.added, replaced };
 }
 
-const sizeClass = (mediaId: string) => `soty-size-${mediaId.replace(/\D/gu, '')}`;
+const sizeClass = (mediaId: string) => `media-scale-${mediaId.replace(/\D/gu, '')}`;
 
 /** What the page says of its encoding has to be true of the file written now. */
 function charsetEdits({ html, charset, headStart }: ParsedPage, written: string): TextEdit[] {
