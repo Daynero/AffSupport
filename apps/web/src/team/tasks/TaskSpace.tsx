@@ -533,7 +533,8 @@ export function TaskSpace({
     openFromBoard(task);
     // From another section the board cannot move the address itself: this is a trip back to it.
     const route = buildTeamRoute({ spaceId: teamId, section: 'tasks', query: { taskId: task.id } });
-    if (controlled && parseTeamRoute(currentRoute())?.section !== 'tasks') navigateTo(route);
+    const at = parseTeamRoute(currentRoute());
+    if (controlled && !(at?.kind === 'space' && at.section === 'tasks')) navigateTo(route);
   };
 
   /**

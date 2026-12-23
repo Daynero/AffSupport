@@ -167,6 +167,18 @@ it('says so when the last words did not get there', async () => {
   expect(await screen.findByText(/could not|failed|couldn/i)).toBeTruthy();
 });
 
+it('shows the next task from its start, however far the last one was scrolled', async () => {
+  board(client());
+  await screen.findByText('Task a');
+  fireEvent.click(card('a'));
+  await waitFor(() => expect(title()).toBe('Task a'));
+  const body = document.querySelector<HTMLElement>('.ui-side-panel-body')!;
+  body.scrollTop = 300;
+  fireEvent.click(card('b'));
+  await waitFor(() => expect(title()).toBe('Task b'));
+  expect(body.scrollTop).toBe(0);
+});
+
 it('gives back what was typed when a task whose write failed is opened again', async () => {
   const updateTask = vi.fn().mockRejectedValue(new Error('offline'));
   const api = client({ updateTask });

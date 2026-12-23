@@ -121,8 +121,9 @@ function scopeOf(control: Element): HTMLElement | null {
  * Both trees are still the same shape here; `prune` comes after.
  */
 function copyState(from: HTMLElement, to: HTMLElement): Array<() => void> {
-  const source = from.querySelectorAll<HTMLElement>('*');
-  const target = to.querySelectorAll<HTMLElement>('*');
+  // The part itself may be what scrolls: left out, its copy was drawn from the top under it.
+  const source = [from, ...from.querySelectorAll<HTMLElement>('*')];
+  const target = [to, ...to.querySelectorAll<HTMLElement>('*')];
   const count = Math.min(source.length, target.length);
   const scrolls: Array<() => void> = [];
   for (let index = 0; index < count; index += 1) {

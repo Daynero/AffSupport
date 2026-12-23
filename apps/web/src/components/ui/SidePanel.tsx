@@ -97,7 +97,10 @@ export function SidePanel({
   const latest = useRef({ onClose, returnFocus, size });
   latest.current = { onClose, returnFocus, size };
   const swap = useCallback(() => {
-    crossfadePart(panel.current?.querySelector<HTMLElement>('.ui-side-panel-body'), { keep: true });
+    const body = panel.current?.querySelector<HTMLElement>('.ui-side-panel-body');
+    crossfadePart(body, { keep: true });
+    // Another item is read from its start: its name first, not where the last one was left.
+    if (body) body.scrollTop = 0;
   }, []);
 
   /* A width that is not under the hand — a double click, a key, a narrower window — flows: the
