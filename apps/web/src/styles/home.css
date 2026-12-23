@@ -452,6 +452,13 @@
   font-weight: var(--weight-label);
 }
 
+@media (width > 768px) {
+  /* The words stop where the bee begins: a paused space's reason is a sentence, not a role. */
+  .home-section--spaces .home-tile.has-artwork .home-tile-caption {
+    max-width: calc(100% - var(--space-6) * 12);
+  }
+}
+
 /* 077: the note is a lock — Soty on a computer runs this tool. The tile still opens. */
 .home-tile-note.is-locked {
   display: flex;
@@ -519,17 +526,11 @@
   }
 }
 
-/* From there to a laptop the scene keeps to the tile's end, so the words have
-   the whole of the left; the bee is a size smaller there, or its antennae reach
-   "All spaces" above the tile. */
+/* From there to a laptop the bee is a size smaller, or its antennae reach "All spaces"
+   above the tile. It keeps clear of the tile's end: that is where the action stands. */
 @media (width > 768px) and (width <= 1024px) {
   .home-tile-bee {
-    right: var(--space-3);
     height: 128%;
-  }
-
-  .home-tile-boxes {
-    right: calc(var(--space-6) * 2);
   }
 }
 
