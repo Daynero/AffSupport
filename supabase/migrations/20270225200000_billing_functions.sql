@@ -365,9 +365,11 @@ $$;
 
 -- The term each payment an administrator recorded was for. The windows of a grant and of an edit
 -- write the terms first and the money right after, so a payment belongs to the last change before
--- it; when that change is paid for already and days were added within a day after the payment, it was
--- recorded ahead of them («the sum», then «+1 month»). Otherwise it is one more payment for the same
--- term (a part of the sum). A change that was undone does not count, so a payment follows the change
+-- it; when that change is paid for already, or is older than a day (days given for free, say), and
+-- days were added within a day after the payment, it was recorded ahead of them («the sum», then
+-- «+1 month»). Otherwise it is one more payment for the same term (a part of the sum). The button
+-- adds one month, so for two it is pressed twice: extensions of one day with no payment of their own
+-- between them are one term. A change that was undone does not count, so a payment follows the change
 -- that was made again.
 --
 -- A change that keeps the plan and adds days is a term of those days; any other one (a new plan, a
@@ -404,21 +406,37 @@ as $$
               is distinct from
               (e.before ->> 'endsOn', e.before ->> 'planCode', e.before ->> 'extraSeats', e.before ->> 'revokedAt'))
   ), direct as (
-    select p.id, p.paid_on, p.created_at, c.id as change_id,
+    select p.id, p.paid_on, p.created_at, c.id as change_id, c.created_at as changed_at,
            row_number() over (partition by c.id order by p.created_at, p.id) as place
     from payments as p
     left join changes as c on c.created_at <= p.created_at and p.created_at < coalesce(c.next_at, 'infinity')
   )
-  select d.id, greatest(c.starts_on, d.paid_on), c.ends_on
+  select d.id, greatest(coalesce(ahead.starts_on, back.starts_on, c.starts_on), d.paid_on),
+         coalesce(ahead.ends_on, c.ends_on)
   from direct as d
+  left join changes as c on c.id = d.change_id
+  -- The extensions made after the payment, up to the first one that has a payment of its own.
   left join lateral (
-    select n.id from changes as n
-    where (d.change_id is null or d.place > 1) and n.adds_days
+    select min(n.starts_on) as starts_on, max(n.ends_on) as ends_on
+    from changes as n
+    where (d.change_id is null or d.place > 1 or d.changed_at < d.created_at - interval '1 day')
+      and n.adds_days
       and n.created_at > d.created_at and n.created_at <= d.created_at + interval '1 day'
-      and not exists (select 1 from direct as other where other.change_id = n.id)
-    order by n.created_at limit 1) as ahead on true
-  join changes as c on c.id = coalesce(ahead.id, d.change_id)
-  where c.ends_on > greatest(c.starts_on, d.paid_on);
+      and not exists (
+        select 1 from direct as other join changes as m on m.id = other.change_id
+        where m.created_at > d.created_at and m.created_at <= n.created_at)) as ahead on true
+  -- The extensions of the same day right before the one that is paid for.
+  left join lateral (
+    select min(n.starts_on) as starts_on
+    from changes as n
+    where c.adds_days and n.adds_days
+      and n.created_at <= c.created_at and n.created_at > c.created_at - interval '1 day'
+      and not exists (
+        select 1 from direct as other join changes as m on m.id = other.change_id
+        where other.id <> d.id and m.created_at >= n.created_at and m.created_at <= c.created_at)
+    ) as back on true
+  where coalesce(ahead.ends_on, c.ends_on)
+      > greatest(coalesce(ahead.starts_on, back.starts_on, c.starts_on), d.paid_on);
 $$;
 
 -- What of the plan is paid for and not used yet, by the money behind it: the invoices of the plan

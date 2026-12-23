@@ -1824,6 +1824,35 @@ describe('the terms change', () => {
       });
     });
 
+    it('the sum, then «+1 month», after a month given free: the money is not spent on the free days', async () => {
+      const { user, team, id, days } = await granted('solo', 1);
+      await passGiven(team, days - 2);
+      await record(id, 20);
+      await extend(id, 1);
+      expect(await quote(user, team, 'lead')).toMatchObject({ creditCents: 2000, lostDays: 2 });
+      await passGiven(team, 2);
+      expect(await quote(user, team, 'lead')).toMatchObject({ creditCents: 2000, lostDays: 0 });
+    });
+
+    it.each([
+      ['the sum and then «+1 month» twice', true],
+      ['«+1 month» twice and then the sum', false]
+    ])('%s: one sum stands for both months', async (_name, before) => {
+      const { user, team, id, days } = await given('solo', 1, 20);
+      await passGiven(team, days - 3);
+      if (before) await record(id, 40);
+      await extend(id, 1);
+      await extend(id, 1);
+      if (!before) await record(id, 40);
+      expect(await quote(user, team, 'lead')).toMatchObject({ lostDays: 0 });
+      const total = ((await plan(team)) as { days: number }).days;
+      await passGiven(team, 35);
+      expect(await quote(user, team, 'lead')).toMatchObject({
+        creditCents: Math.floor((4000 * (total - 35)) / (total - 3)),
+        lostDays: 0
+      });
+    });
+
     it('money that came later for days given free is whole on the day it came', async () => {
       const { user, team, id, days } = await granted('solo', 3);
       await passGiven(team, 40);
