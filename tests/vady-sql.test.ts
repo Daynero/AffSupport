@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createTeamTestDb, type TeamTestDb } from './support/team-db';
+import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db';
 
 /**
  * Vady, phase 1 (20261231920000–922000): the detector in the database. The migrations run as
@@ -1958,6 +1958,111 @@ describe('20261231923000–927000 the watchdog classes', () => {
       ]);
       expect(Array.isArray(blocked[0]!.evidence.blockers)).toBe(true);
       expect(blocked[0]!.evidence.last_claim_at).toBeNull();
+    });
+  });
+
+  describe('20270212230000 the recovery watchdog', () => {
+    const watched = id(9);
+    const noProgram = id(9);
+    const videos = id(9);
+    let stuck = '';
+    let silent = '';
+    let set = '';
+    const watch = async () =>
+      (await one<{ n: number }>('select private.recovery_watchdog() as n')).n;
+    const age = () =>
+      db.root(
+        "update private.vady_waiting set first_seen_at = first_seen_at - interval '11 minutes' where class = 'recovery.watchdog'"
+      );
+    const told = async (team: string) =>
+      (await rowsOf('vady_check_catalog_agent_work_waiting', team)).map(
+        row => `${row.cause_key} ${row.subject_key}`
+      );
+    const job = (catalogId: string, team: string) =>
+      insertRow('private.catalog_restitch_jobs', {
+        catalog_material_id: catalogId,
+        team_id: team,
+        state: 'queued',
+        next_attempt_at: ago('20 minutes')
+      });
+    const member = async (team: string) => {
+      await space(team);
+      await insertRow('public.team_members', {
+        team_id: team,
+        user_id: OWNER,
+        status: 'active'
+      });
+      await insertRow('public.team_catalog_updaters', { team_id: team, state: 'running' });
+    };
+    beforeAll(async () => {
+      await createUser(db, { id: OWNER, email: 'watchdog@vady.test' });
+      await replica(async () => {
+        for (const team of [watched, noProgram, videos]) await member(team);
+        stuck = await catalog(watched, { restitch: true });
+        await job(stuck, watched);
+        // Signed up again nowhere: the only trace is a withdrawn delegation that probed just now.
+        await agentOnline(watched, '1 minute', { revoked_at: raw('now()') });
+        silent = await catalog(noProgram, { restitch: true });
+        await job(silent, noProgram);
+        await agentOnline(videos, '1 minute');
+        set = id(96);
+        await insertRow('private.space_catalog_variant_sets', {
+          id: set,
+          team_id: videos,
+          actor_id: OWNER,
+          catalog_intent_id: raw('gen_random_uuid()'),
+          source_material_id: raw('gen_random_uuid()'),
+          source_content_id: 'b'.repeat(64),
+          settings: {},
+          settings_digest: 'c'.repeat(64),
+          variant_count: 1,
+          state: 'preparing',
+          created_at: ago('20 minutes')
+        });
+        await insertRow('private.space_catalog_variants', {
+          set_id: set,
+          ordinal: 0,
+          request_id: raw('gen_random_uuid()'),
+          team_id: videos,
+          attempt: 0,
+          updated_at: ago('20 minutes'),
+          silent_retry_at: raw("now() + interval '1 hour'")
+        });
+      });
+    });
+
+    it('first wakes and remembers, tells Vady ten minutes later, and forgets once work moves', async () => {
+      expect(await watch()).toBeGreaterThanOrEqual(2);
+      expect(await told(watched)).toEqual([]);
+      // The requeue pause of a computer that is back ends.
+      expect(
+        (
+          await one<{ p: string | null }>(
+            'select silent_retry_at as p from private.space_catalog_variants where set_id = $1',
+            [set]
+          )
+        ).p
+      ).toBeNull();
+      await age();
+      expect(await told(watched)).toEqual([`no_delegation catalog:${stuck}`]);
+      expect(await told(videos)).toEqual([`stalled_after_wake space:${videos}`]);
+      expect(await told(noProgram)).toEqual([]);
+      await replica(async () => {
+        await db.root(
+          "update private.catalog_restitch_jobs set state = 'leased', lease_owner = gen_random_uuid(), lease_token_hash = sha256('lease'), lease_expires_at = now() + interval '2 minutes' where catalog_material_id = $1",
+          [stuck]
+        );
+      });
+      expect(await told(watched)).toEqual([]);
+      await watch();
+      expect(
+        (
+          await one<{ n: number }>(
+            "select count(*)::int as n from private.vady_waiting where class = 'recovery.watchdog' and key = $1",
+            [watched]
+          )
+        ).n
+      ).toBe(0);
     });
   });
 

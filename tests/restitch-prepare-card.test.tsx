@@ -67,10 +67,8 @@ describe('the preparation card', () => {
     const { onStart } = renderCard();
     expect(screen.getByRole('heading', { name: 'Re-stitched videos in seconds' })).toBeTruthy();
     expect(screen.getByText('0 of 256 videos ready')).toBeTruthy();
-    // A video re-stitched anywhere counts without the button (071).
-    expect(
-      screen.getByText('Videos you have already re-stitched count on their own.')
-    ).toBeTruthy();
+    // The count and the button say it; no paragraph explains them (091).
+    expect(screen.queryByText(/count on their own/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Speed up the space' }));
     expect(onStart).toHaveBeenCalled();
   });

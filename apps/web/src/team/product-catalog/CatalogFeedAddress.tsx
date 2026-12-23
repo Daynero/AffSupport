@@ -1,4 +1,6 @@
 import { useId, type ReactNode } from 'react';
+import { noteCatalogUi } from '../catalog-updater/analytics';
+
 import { isR2Space } from '../../api/space-storage';
 import { Button, FormField, Input } from '../../components/ui/index';
 import { useToasts } from '../../components/toast';
@@ -70,8 +72,10 @@ export function CatalogDocumentLinks({
   const copy = async (done: TranslationKey) => {
     try {
       await navigator.clipboard.writeText(url);
+      noteCatalogUi('copy_link', { source: 'create' });
       push({ tone: 'success', text: t(done) });
     } catch {
+      noteCatalogUi('copy_link', { source: 'create' }, 'UNKNOWN');
       push({ tone: 'error', text: t('teamToastLinkCopyFailed') });
     }
   };

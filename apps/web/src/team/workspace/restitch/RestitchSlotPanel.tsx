@@ -100,7 +100,11 @@ export function RestitchSlotPanel({
     >
       {/* The name the strip uses, and the same switch it carries. */}
       <div className="team-restitch-slot-head">
-        <h3 id={`team-restitch-slot-${slot}`}>
+        <h3
+          id={`team-restitch-slot-${slot}`}
+          // A fact about the result, on the name of the part it is about.
+          title={slot === 'end' ? t('teamRestitchEndHint') : undefined}
+        >
           {t(slot === 'start' ? 'teamRestitchPartStart' : 'teamRestitchPartEnd')}
         </h3>
         {slot === 'start' ? (
@@ -127,11 +131,6 @@ export function RestitchSlotPanel({
           />
         )}
       </div>
-      <span className="team-restitch-hint">
-        {enabled
-          ? t(slot === 'start' ? 'teamRestitchStartHint' : 'teamRestitchEndHint')
-          : t(slot === 'start' ? 'teamRestitchStartOffHint' : 'teamRestitchEndOffHint')}
-      </span>
       <Collapse open={enabled}>
         <div className="team-restitch-slot-body">
           {pool && (

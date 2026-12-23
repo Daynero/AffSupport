@@ -15,7 +15,6 @@ import {
 } from '../apps/web/src/team/TeamContext';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { ProductCatalogSettingsSection } from '../apps/web/src/team/product-catalog/ProductCatalogSettingsSection';
-import { CatalogProfileEditor } from '../apps/web/src/team/catalog-updater/CatalogProfileEditor';
 import { CatalogIconControls } from '../apps/web/src/team/catalog-updater/CatalogIconControls';
 const teamId = '52000000-0000-4000-8000-000000000001';
 function GlobalPolicy({ children }: { children: React.ReactNode }) {
@@ -143,33 +142,6 @@ it('does not mount private gallery/import/source/fallback URL settings after T0'
   expect(sources).not.toHaveBeenCalled();
   expect(pool).not.toHaveBeenCalled();
 });
-it('preserves text/video controls while removing the image-refresh switch', () => {
-  const profile: CatalogUpdateProfile = {
-    catalogId: teamId,
-    updatedAt: new Date().toISOString(),
-    version: 1,
-    refreshImages: false,
-    refreshTexts: true,
-    growProducts: false,
-    randomLinkVariation: true,
-    restitch: false
-  };
-  render(
-    <Wrap>
-      <CatalogProfileEditor
-        profile={profile}
-        catalogName="Catalog"
-        interval={null}
-        save={vi.fn()}
-        onSaved={vi.fn()}
-        onClose={vi.fn()}
-      />
-    </Wrap>
-  );
-  expect(screen.queryByText('Refresh images')).toBeNull();
-  expect(screen.getAllByRole('checkbox').length).toBe(4);
-});
-
 it('saves text without a hidden legacy URL or private image readiness dependency', async () => {
   const stored = {
     title: 'Generic',

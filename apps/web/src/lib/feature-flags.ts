@@ -139,7 +139,7 @@ export const workspaceAnnouncementEnabled = true;
  * Unlike the acknowledgements above these gate nothing — they choose between two working
  * paths, and the old one stays intact until the flag is removed.
  */
-export type BehaviourFlag = 'explorerInlineSearch';
+export type BehaviourFlag = 'explorerInlineSearch' | 'updateButton';
 
 const BEHAVIOUR_PREFIX = 'soty.flag.';
 
@@ -147,7 +147,10 @@ const BEHAVIOUR_PREFIX = 'soty.flag.';
 const BEHAVIOUR_DEFAULTS: Record<BehaviourFlag, () => boolean> = {
   // 070 US3: the explorer's search is the toolbar field, its results take the list's place.
   explorerInlineSearch: () =>
-    import.meta.env.DEV === true || import.meta.env.VITE_APP_ENVIRONMENT === 'beta'
+    import.meta.env.DEV === true || import.meta.env.VITE_APP_ENVIRONMENT === 'beta',
+  // 098: the header's update button and its reminders. Off everywhere until the owner's word;
+  // a build that is to show it says so in its own environment, as the beta does.
+  updateButton: () => import.meta.env.VITE_UPDATE_BUTTON === 'on'
 };
 
 export function behaviourFlag(flag: BehaviourFlag): boolean {

@@ -209,7 +209,7 @@ describe('the space health in the header', () => {
       { storage: { kind: 'indexing', indexedFolders: 1, totalFolders: 4, files: 10 } },
       { batch: runningBatch }
     );
-    expect(screen.getByText('Background work · 2')).toBeTruthy();
+    expect(screen.getByText('In progress · 2')).toBeTruthy();
     expect(screen.queryByText(/Indexing/u)).toBeNull();
   });
 
@@ -218,16 +218,16 @@ describe('the space health in the header', () => {
       storage: { kind: 'indexing', indexedFolders: 1, totalFolders: 4, files: 10 },
       updater: updater({ activeCount: 2, failingCount: 1 })
     });
-    // One job, the storage's: the updater's run is not folded into «Background work».
+    // One job, the storage's: the updater's run is not folded into «In progress».
     expect(screen.getByText(/Indexing/u)).toBeTruthy();
-    expect(screen.queryByText(/Background work/u)).toBeNull();
+    expect(screen.queryByText(/In progress/u)).toBeNull();
     expect(view.container.querySelector('.team-updater-chip')).toBeNull();
   });
 
   it('lets one job speak for itself', () => {
     renderHealth({ storage: { kind: 'indexing', indexedFolders: 1, totalFolders: 4, files: 10 } });
     expect(screen.getByText(/Indexing/u)).toBeTruthy();
-    expect(screen.queryByText(/Background work/u)).toBeNull();
+    expect(screen.queryByText(/In progress/u)).toBeNull();
   });
 
   it('opens the storage detail from the panel row, through its address', () => {

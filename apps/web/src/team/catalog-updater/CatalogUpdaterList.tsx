@@ -1,6 +1,6 @@
 import type { CSSProperties, KeyboardEvent, RefObject } from 'react';
 import type { CatalogRegistryRow } from '../../api/team';
-import { Button } from '../../components/ui/index';
+import { Button, LoadingState } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { CatalogUpdaterRow, type CatalogRowContext } from './CatalogUpdaterRow';
 import { CatalogSelectAll } from './CatalogUpdaterToolbar';
@@ -80,7 +80,7 @@ export function CatalogUpdaterList({
   const toggleSlots = useCatalogToggleSlots(growSlot);
   return (
     <div className="team-updater-list">
-      {loading && !failed && <p className="team-updater-empty">{t('catalogUpdaterLoading')}</p>}
+      {loading && !failed && <LoadingState count={6} label={t('catalogUpdaterLoading')} />}
       {failed && loading && (
         <div className="team-inline-error" role="alert">
           {t('catalogUpdaterLoadFailed')}{' '}

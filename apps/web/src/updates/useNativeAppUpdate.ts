@@ -87,8 +87,9 @@ export function useNativeAppUpdate(enabled: boolean, connected: boolean, buildId
     return promise;
   }, [accept, connected, enabled]);
   const act = useCallback(
-    async (action: NativeUpdateAction, automaticDownload?: boolean) => {
-      if (!connected || !enabled || !current.current || busy.current) return;
+    /** False when the updater refused the command or its answer never came. */
+    async (action: NativeUpdateAction, automaticDownload?: boolean): Promise<boolean> => {
+      if (!connected || !enabled || !current.current || busy.current) return false;
       busy.current = true;
       const epoch = generation.current;
       // If a reply was lost, an explicit retry reuses its key. Native readback
@@ -116,16 +117,20 @@ export function useNativeAppUpdate(enabled: boolean, connected: boolean, buildId
           accept(next);
           command.current = null;
         }
+        return true;
       } catch (cause) {
         if (epoch === generation.current) {
           if (
             cause instanceof Error &&
-            /APP_UPDATE_(?:STALE_REVISION|CANDIDATE_CHANGED)/.test(cause.message)
+            /APP_UPDATE_(?:STALE_REVISION|CANDIDATE_CHANGED|BUSY)/.test(cause.message)
           )
             command.current = null;
           setError(true);
           await refresh();
+          return false;
         }
+        // The app went away with the answer: what became of it is read when it is back.
+        return true;
       } finally {
         if (epoch === generation.current) {
           busy.current = false;
@@ -198,5 +203,7 @@ export function useNativeAppUpdate(enabled: boolean, connected: boolean, buildId
       void act('ack-visible');
     }
   }, [act, buildId, connected, state]);
-  return { state, error, pending, act, refresh };
+  /** The newest answer, for a step that follows another before the page has drawn it. */
+  const peek = useCallback(() => current.current, []);
+  return { state, error, pending, act, refresh, peek };
 }

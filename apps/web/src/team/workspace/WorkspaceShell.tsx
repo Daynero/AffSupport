@@ -87,7 +87,7 @@ import { useStudioActivity } from '../../studio/activity';
 import { STUDIO_TOOLS, studioToolById } from '../../studio/tools';
 import { privateCacheActorEpoch, usePrivateCacheEpoch } from '../private-cache-scope.js';
 import { observeBackgroundSetup } from '../catalog-updater/backgroundSetupAnalytics.js';
-import { BackgroundRecoveryNotice } from '../catalog-updater/BackgroundRecoveryNotice.js';
+import { SotyUpdateNotice } from '../catalog-updater/SotyUpdateNotice.js';
 import { renderTeamLanding } from '../../api/client';
 import {
   buildTeamRoute,
@@ -1490,12 +1490,11 @@ export function WorkspaceShell({
                   {/* 034 — the term running out, and the updater the pause left off. */}
                   <TariffBanner teamId={teamId} />
                   <UpdaterResumeNotice teamId={teamId} onResumed={catalogUpdater.reload} />
-                  <BackgroundRecoveryNotice
+                  <SotyUpdateNotice
                     teamId={teamId}
                     status={restitchPreparer.backgroundStatus}
                     errorCode={restitchPreparer.setupErrorCode}
                     onR2={spaceOnR2(teamId, activeTeam)}
-                    autoRepair={auth?.status === 'authenticated' && !!user && can('process')}
                   />
 
                   {/* Real links, not toggles: middle-click, copy-link and Back all work,
