@@ -353,12 +353,12 @@ export default defineConfig(({ mode }) => ({
               priority: 1
             },
             /*
-             * Leaves the entry always loads, which import nothing: no circle to make. A dozen other
+             * Leaves the entry always loads, which import nothing of ours: no circle to make. A dozen other
              * chunks want two or three of them, and each paid an import and a preload for every one.
              */
             {
               name: 'first-leaves',
-              test: /(?:[\\/]src[\\/](?:api[\\/]recovery-installation|lib[\\/](?:before-change|browser|fetch-activity|motion-registry))|shared[\\/]dist[\\/](?:release|stitcher|team[\\/](?:catalog-publication|contract|launches[\\/]naming)))\.(?:tsx?|js)$/u,
+              test: /(?:[\\/]src[\\/](?:api[\\/]recovery-installation|lib[\\/](?:before-change|browser|feature-flags|fetch-activity|motion-registry))|shared[\\/]dist[\\/](?:release|stitcher|team[\\/](?:catalog-publication|contract|launches[\\/]naming)))\.(?:tsx?|js)$/u,
               includeDependenciesRecursively: false,
               priority: 1
             },
