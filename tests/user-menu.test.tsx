@@ -48,7 +48,6 @@ vi.mock('../apps/web/src/analytics/service.js', () => ({
 import { UserMenu } from '../apps/web/src/components/UserMenu';
 import { AgentContextOverride } from '../apps/web/src/AgentContext';
 import { OPEN_NATIVE_APP_UPDATE } from '../apps/web/src/updates/openNativeAppUpdate';
-import { translate } from '../apps/web/src/i18n';
 import { fakeAgentValue } from './support/fake-agent';
 import { primeCellsVisible } from '../apps/web/src/credits/access';
 
