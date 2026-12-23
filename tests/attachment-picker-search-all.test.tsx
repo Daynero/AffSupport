@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { TaskAttachmentPicker } from '../apps/web/src/team/tasks/TaskAttachmentPicker';
 
@@ -100,40 +100,60 @@ it('offers to ask again when the server did not answer, and the second answer is
   expect(screen.queryByRole('button', { name: /^(Спробувати знову|Try again)$/u })).toBeNull();
 });
 
-it('dissolves the open folder and its path into the answer, from where they stood', async () => {
-  // The folder's list went and the answer took its place in one frame.
-  Object.defineProperty(Element.prototype, 'animate', {
-    configurable: true,
-    value: vi.fn(() => ({ finished: new Promise(() => undefined), cancel: vi.fn() }))
-  });
-  // Copies are taken away by a clock of their own: seen as they come, not looked for after.
-  const left: HTMLElement[] = [];
-  const watch = new MutationObserver(records => {
-    for (const { addedNodes } of records)
-      for (const node of addedNodes)
-        if (node instanceof HTMLElement && node.dataset.autoGhost !== undefined) left.push(node);
-  });
-  watch.observe(document.body, { childList: true, subtree: true });
-  try {
-    const client = renderPicker([video(1)]);
-    client.listMaterials.mockResolvedValue([video(77)] as never);
-    fireEvent.click(screen.getByRole('button', { name: 'Open picker' }));
-    await screen.findByRole('button', { name: /TR_77\.mp4/u });
-    const results = document.querySelector<HTMLElement>('.modal-search-results')!;
-    results.scrollTop = 40;
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'tr' } });
-    await screen.findByRole('button', { name: /TR_1\.mp4/u }, { timeout: 3000 });
-    const copy = left.find(node => node.matches('.modal-search-results'))!;
-    expect(copy.textContent).toContain('TR_77.mp4');
-    expect(copy.scrollTop).toBe(40);
-    expect(copy.hasAttribute('inert')).toBe(true);
-    expect(left.some(node => node.matches('.team-task-picker-path.is-leaving'))).toBe(true);
-    // The list itself is the same node, already with the answer and at its top.
-    expect(document.querySelector('.modal-search-results:not([data-auto-ghost])')).toBe(results);
-    expect(results.textContent).toContain('TR_1.mp4');
-    expect(results.scrollTop).toBe(0);
-  } finally {
-    watch.disconnect();
-    Reflect.deleteProperty(Element.prototype, 'animate');
+it.each(['at once', 'late'])(
+  'dissolves the open folder and its path into an answer that comes %s',
+  async when => {
+    // The folder's list went and the answer took its place in one frame.
+    Object.defineProperty(Element.prototype, 'animate', {
+      configurable: true,
+      value: vi.fn(() => ({ finished: new Promise(() => undefined), cancel: vi.fn() }))
+    });
+    // Copies are taken away by a clock of their own: seen as they come, not looked for after.
+    const left: HTMLElement[] = [];
+    const watch = new MutationObserver(records => {
+      for (const { addedNodes } of records)
+        for (const node of addedNodes)
+          if (node instanceof HTMLElement && node.dataset.autoGhost !== undefined) left.push(node);
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    try {
+      const client = renderPicker([video(1)]);
+      client.listMaterials.mockResolvedValue([video(77)] as never);
+      fireEvent.click(screen.getByRole('button', { name: 'Open picker' }));
+      await screen.findByRole('button', { name: /TR_77\.mp4/u });
+      const results = document.querySelector<HTMLElement>('.modal-search-results')!;
+      results.scrollTop = 40;
+      let answer = () => {};
+      if (when === 'late')
+        client.searchCatalog.mockImplementationOnce(async () => {
+          await new Promise<void>(resolve => (answer = resolve));
+          return { items: [video(1)], total: 1 };
+        });
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'tr' } });
+      if (when === 'late') {
+        // The placeholder of a late answer took the folder's place in one frame too.
+        await waitFor(() => expect(client.searchCatalog).toHaveBeenCalled(), { timeout: 3000 });
+        await waitFor(() => expect(results.textContent).not.toContain('TR_77.mp4'), {
+          timeout: 3000
+        });
+        answer();
+      }
+      await screen.findByRole('button', { name: /TR_1\.mp4/u }, { timeout: 3000 });
+      // Not the first copy: the placeholders dissolved into the folder's list before it.
+      const copy = left.find(
+        node => node.matches('.modal-search-results') && node.textContent!.includes('TR_77.mp4')
+      )!;
+      expect(copy).toBeDefined();
+      expect(copy.scrollTop).toBe(40);
+      expect(copy.hasAttribute('inert')).toBe(true);
+      expect(left.some(node => node.matches('.team-task-picker-path.is-leaving'))).toBe(true);
+      // The list itself is the same node, already with the answer and at its top.
+      expect(document.querySelector('.modal-search-results:not([data-auto-ghost])')).toBe(results);
+      expect(results.textContent).toContain('TR_1.mp4');
+      expect(results.scrollTop).toBe(0);
+    } finally {
+      watch.disconnect();
+      Reflect.deleteProperty(Element.prototype, 'animate');
+    }
   }
-});
+);

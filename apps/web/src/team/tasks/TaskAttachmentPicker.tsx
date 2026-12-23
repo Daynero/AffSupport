@@ -422,9 +422,9 @@ export function TaskAttachmentPicker({
     if (arrived !== null && results.current) results.current.scrollTop = 0;
   }, [arrived]);
   // One list gives way to another by dissolving into it: a search's answer used to take the place
-  // of the open folder in one frame, and of its path above it.
+  // of the open folder in one frame, and of its path above it. So did the placeholder of a late one.
   const trail = useRef<HTMLDivElement>(null);
-  const answer = error ? 'error' : arrived;
+  const answer = placeholder ? 'late' : error ? 'error' : arrived;
   const dissolve = () => {
     if (answer === null || !results.current?.firstElementChild) return;
     crossfadePart(results.current, { brief: true });
@@ -445,9 +445,11 @@ export function TaskAttachmentPicker({
       return;
     }
     let active = true;
-    setSearching(true);
     setSearchFailed(false);
     const timer = window.setTimeout(() => {
+      // From here, not from the key: the pause alone outlasted the list's patience, and every
+      // search showed the placeholder between the folder and the answer.
+      setSearching(true);
       void searchEveryPage(searchCatalog, teamId, term, () => active)
         .then(response => {
           if (!active) return;
