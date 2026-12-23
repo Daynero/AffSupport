@@ -24,6 +24,8 @@ create table private.space_removals (
   erasing_at timestamptz,
   erased_at timestamptz,
   erased_rows bigint not null default 0 check (erased_rows >= 0),
+  -- The tables that would not let their rows go, with the code: what to look at if it never ends.
+  last_refusal text,
   check (purge_after > removed_at),
   check (restored_at is null or erasing_at is null),
   check (erased_at is null or erasing_at is not null)
@@ -117,6 +119,7 @@ declare
   removal private.space_removals;
   is_r2 boolean;
   tariff uuid;
+  seats integer;
 begin
   if not private.team_profile_active(actor) then
     raise exception 'AUTH_REQUIRED' using errcode = '28000';
@@ -147,16 +150,24 @@ begin
   -- Its own plan if that still waits, or any other that does, as a new space would take. Its own
   -- that ended meanwhile comes back too: the space then says so, as it would have here.
   if not exists (select 1 from public.space_tariffs as t where t.team_id = p_team and t.revoked_at is null) then
-    select t.id into tariff from public.space_tariffs as t
+    select t.id, plan.base_seats + t.extra_seats into tariff, seats
+      from public.space_tariffs as t join public.tariff_plans as plan on plan.code = t.plan_code
      where t.owner_id = actor and t.team_id is null and t.revoked_at is null
        and (t.id = removal.tariff_ref or t.ends_on >= private.kyiv_today())
-     order by t.ends_on >= private.kyiv_today() desc, t.id is not distinct from removal.tariff_ref desc,
-              t.ends_on, t.created_at
-     limit 1 for update;
+     order by t.ends_on >= private.kyiv_today() desc,
+              plan.base_seats + t.extra_seats >= private.team_seats_used(p_team) desc,
+              t.id is not distinct from removal.tariff_ref desc, t.ends_on, t.created_at
+     limit 1 for update of t;
   end if;
 
   update public.teams as team set status = 'active' where team.id = p_team;
   if tariff is not null then
+    -- Its owner was alone in it, so only invitations nobody answered can be too many for a smaller
+    -- plan. The space opens; those can be sent again.
+    if seats < private.team_seats_used(p_team) then
+      update public.team_invitations as i set state = 'revoked', responded_at = clock_timestamp(), updated_at = clock_timestamp()
+       where i.team_id = p_team and i.state = 'pending';
+    end if;
     update public.space_tariffs as t
        set team_id = p_team, bound_at = clock_timestamp(), updated_at = clock_timestamp()
      where t.id = tariff;

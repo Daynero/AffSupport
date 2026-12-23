@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(30);
+select plan(36);
 
 -- 20261224340000: every space has a way out. A member leaves; an owner with people in the space
 -- hands it over first; an owner alone deletes it. 20270309100000: for seven days nothing it held is
@@ -21,9 +21,9 @@ insert into public.team_members(team_id,user_id,base_role) values
  ('c0710000-0000-4000-8000-000000000011','c0710000-0000-4000-8000-000000000001','admin'),
  ('c0710000-0000-4000-8000-000000000012','c0710000-0000-4000-8000-000000000002','admin'),
  ('c0710000-0000-4000-8000-000000000012','c0710000-0000-4000-8000-000000000003','editor');
-insert into public.space_tariffs(id,owner_email,owner_id,team_id,plan_code,ends_on) values
+insert into public.space_tariffs(id,owner_email,owner_id,team_id,plan_code,extra_seats,ends_on) values
  ('c0710000-0000-4000-8000-000000000021','removal-solo@test.invalid','c0710000-0000-4000-8000-000000000001',
-  'c0710000-0000-4000-8000-000000000011','solo',current_date + 30);
+  'c0710000-0000-4000-8000-000000000011','solo',1,current_date + 30);
 insert into public.team_invitations(id,team_id,target_email,initial_role,inviter_id,accept_token_hash,expires_at) values
  ('c0710000-0000-4000-8000-000000000031','c0710000-0000-4000-8000-000000000011','invitee@test.invalid','editor',
   'c0710000-0000-4000-8000-000000000001',decode(repeat('ab',32),'hex'),now() + interval '7 days');
@@ -121,6 +121,29 @@ select is((select count(*)::int from public.list_removed_spaces()), 0, 'no longe
 reset role;
 select is((select team_id from public.space_tariffs where id = 'c0710000-0000-4000-8000-000000000021'),
   'c0710000-0000-4000-8000-000000000011'::uuid, 'with its tariff');
+select is((select state from public.team_invitations where id = 'c0710000-0000-4000-8000-000000000031'), 'pending',
+  'and with who was invited');
+
+-- Its plan went to another space meanwhile: that one keeps it, and a smaller plan opens this one.
+set local role authenticated;
+select ok((select ok from public.delete_space('c0710000-0000-4000-8000-000000000011')), 'it can be deleted again');
+reset role;
+insert into public.teams(id,name,owner_id) values
+ ('c0710000-0000-4000-8000-000000000013','Next','c0710000-0000-4000-8000-000000000001');
+insert into public.team_members(team_id,user_id,base_role) values
+ ('c0710000-0000-4000-8000-000000000013','c0710000-0000-4000-8000-000000000001','admin');
+update public.space_tariffs set team_id = 'c0710000-0000-4000-8000-000000000013' where id = 'c0710000-0000-4000-8000-000000000021';
+insert into public.space_tariffs(id,owner_email,owner_id,plan_code,ends_on) values
+ ('c0710000-0000-4000-8000-000000000022','removal-solo@test.invalid','c0710000-0000-4000-8000-000000000001','solo',current_date + 10);
+set local role authenticated;
+select ok((select ok from public.restore_space('c0710000-0000-4000-8000-000000000011')), 'its owner takes it back once more');
+reset role;
+select is((select team_id from public.space_tariffs where id = 'c0710000-0000-4000-8000-000000000021'),
+  'c0710000-0000-4000-8000-000000000013'::uuid, 'the plan stays where it is used');
+select is((select team_id from public.space_tariffs where id = 'c0710000-0000-4000-8000-000000000022'),
+  'c0710000-0000-4000-8000-000000000011'::uuid, 'the waiting one opens the space');
+select is((select state from public.team_invitations where id = 'c0710000-0000-4000-8000-000000000031'), 'revoked',
+  'and an invitation it has no seat for is withdrawn');
 
 select * from finish();
 rollback;

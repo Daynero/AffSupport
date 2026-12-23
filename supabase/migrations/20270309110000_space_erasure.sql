@@ -1,5 +1,5 @@
--- What a deleted space leaves after its seven days: nothing. Its rows go in portions, a few seconds
--- each minute, and the last step deletes the space itself. That delete is what has always queued
+-- What a deleted space leaves after its seven days: nothing. Its rows go in portions, ten seconds
+-- each minute at most, and the last step deletes the space itself. That delete is what has always queued
 -- the files: the `t/<space>/` prefix, the public videos, the pictures and the catalog tables. The
 -- sweepers that exist take them from there; there is no second one.
 --
@@ -69,7 +69,13 @@ as $$
       'private.restitch_tail_tickets', 'private.restitch_tail_copy_demand']) as x(name)
     where pg_catalog.to_regclass(x.name) is not null
   ), found(oid, predicate) as (
-    select named.oid, 't.team_id = $1' from named
+    select named.oid, 't.team_id = $1' from named where named.oid <> 'public.team_materials'::regclass
+    union all
+    -- What stands on a file goes before the file, what is in a trashed folder before the folder.
+    select 'public.team_materials'::regclass, x.predicate from (values
+      ('t.team_id = $1 and t.companion_of is not null'),
+      ('t.team_id = $1 and t.companion_of is null and not exists (select 1 from public.team_materials c '
+       'where c.folder_trash_root = t.id)')) as x(predicate)
     union all
     -- No `team_id` and no cascade: it would hold the row it points at for ever.
     select k.conrelid, pg_catalog.format('(%s) in (select %s from %s p where p.team_id = $1)',
@@ -113,11 +119,19 @@ as $$
 declare
   space_status text;
   item private.space_removals;
-  todo record;
+  targets regclass[];
+  predicates text[];
+  everything integer[];
+  waiting integer[] := '{}';
+  still integer[];
+  nth integer;
+  todo_table regclass;
   portion integer;
   gone integer;
   pass bigint;
+  since_all bigint;
   total bigint := 0;
+  refused text;
   credentials uuid[];
   credential uuid;
 begin
@@ -152,14 +166,35 @@ begin
     union all
     select o.pkce_verifier_secret_id from private.drive_oauth_transactions as o where o.team_id = p_team);
 
+  -- A result and what asked for it hold each other: only one statement lets both go.
+  begin
+    with asked as (delete from public.team_library_requirements as q where q.team_id = p_team),
+         tried as (delete from private.team_library_attempts as a where a.team_id = p_team)
+    delete from public.team_library_results as r where r.team_id = p_team;
+  exception when others then null; -- Met again below, table by table.
+  end;
+
   -- A portion that ran out of time last time is halved each time it does.
   select greatest(1, 100 >> least(f.attempts, 6)) into portion
     from private.settle_row_failures as f where f.scope = 'space_erase' and f.row_id = p_team;
   portion := coalesce(portion, 100);
 
+  select array_agg(t.target order by t.n), array_agg(t.predicate order by t.n), array_agg(t.n::integer order by t.n)
+    into targets, predicates, everything
+    from private.space_erasure_targets() with ordinality as t(target, predicate, n);
+
+  -- Every table, then again those that refused, while that helps; until a pass over every table
+  -- finds nothing, since a row's removal may write another.
   loop
+    if cardinality(waiting) = 0 then
+      waiting := everything;
+      since_all := 0;
+    end if;
     pass := 0;
-    for todo in select * from private.space_erasure_targets() loop
+    still := '{}';
+    refused := null;
+    foreach nth in array waiting loop
+      todo_table := targets[nth];
       loop
         if clock_timestamp() >= p_deadline then
           update private.space_removals as r set erased_rows = r.erased_rows + total where r.team_ref = p_team;
@@ -167,17 +202,12 @@ begin
         end if;
         begin
           execute pg_catalog.format(
-            'with doomed as materialized (select t.ctid as at from %1$s t where %2$s %3$s limit %4$s), '
-            'gone as (delete from %1$s t where t.ctid = any(array(select doomed.at from doomed)) returning t.*)%5$s '
+            'with doomed as materialized (select t.ctid as at from %1$s t where %2$s limit %3$s), '
+            'gone as (delete from %1$s t where t.ctid = any(array(select doomed.at from doomed)) returning t.*)%4$s '
             'select count(*) from gone',
-            todo.target, todo.predicate,
-            -- What stands on a file goes before the file, what is in a trashed folder before it.
-            case when todo.target = 'public.team_materials'::regclass then
-              'order by t.companion_kind is not distinct from ''product_catalog'' desc, '
-              't.companion_of is null, t.folder_trash_root is null' else '' end,
-            portion,
+            todo_table, predicates[nth], portion,
             -- Pictures of launches lie in the public bucket under names only their rows know.
-            case when todo.target = 'private.launch_creative_images'::regclass then
+            case when todo_table = 'private.launch_creative_images'::regclass then
               ', queued as (insert into private.catalog_image_purges (scope_id, bucket_kind, object_key, reason) '
               'select gone.team_id, ''public'', gone.object_key, ''team_deleted'' from gone '
               'where gone.state <> ''purged'' on conflict (bucket_kind, object_key) do nothing)' else '' end)
@@ -190,11 +220,16 @@ begin
             perform private.note_settle_row_failure('space_erase', p_team, sqlstate, sqlerrm);
             update private.space_removals as r set erased_rows = r.erased_rows + total where r.team_ref = p_team;
             return false;
-          when others then exit;
+          when others then
+            refused := pg_catalog.left(pg_catalog.concat_ws(', ', refused, todo_table::text || ' ' || sqlstate), 500);
+            still := still || nth;
+            exit;
         end;
       end loop;
     end loop;
-    exit when pass = 0;
+    since_all := since_all + pass;
+    waiting := still;
+    exit when pass = 0 and cardinality(still) > 0 or cardinality(still) = 0 and since_all = 0;
   end loop;
   update private.space_removals as r set erased_rows = r.erased_rows + total where r.team_ref = p_team;
 
@@ -217,10 +252,13 @@ begin
     if exists (select 1 from public.teams as team where team.id = p_team) then
       raise exception 'WRONG_STATE' using errcode = '55000';
     end if;
-    update private.space_removals as r set erased_at = clock_timestamp() where r.team_ref = p_team;
+    update private.space_removals as r set erased_at = clock_timestamp(), last_refusal = null
+     where r.team_ref = p_team;
     perform private.clear_settle_row_failure('space_erase', p_team);
   exception when query_canceled or others then
     perform private.note_settle_row_failure('space_erase', p_team, sqlstate, sqlerrm);
+    update private.space_removals as r set last_refusal = coalesce(refused, 'public.teams ' || sqlstate)
+     where r.team_ref = p_team;
     return false;
   end;
   return true;
@@ -235,7 +273,7 @@ set search_path = ''
 set lock_timeout = '2s'
 as $$
 declare
-  deadline timestamptz := clock_timestamp() + interval '5 seconds';
+  deadline timestamptz := clock_timestamp() + interval '10 seconds';
   space uuid;
   finished integer := 0;
 begin
