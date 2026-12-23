@@ -201,8 +201,7 @@ export function ProductCatalogMenuDialog({
   // 050: a catalog with its video in R2 is deleted for good, so it asks first.
   const videoR2 = useCatalogVideoR2Team(teamId, videoR2Client);
   const [confirmRemove, setConfirmRemove] = useState<ProductCatalogSummary | null>(null);
-  // A space on Soty storage deletes a catalog at once and for good (owner, 2026-12-05), so it
-  // is asked first, as a catalog with its video in R2 always was.
+  // A space on Soty storage asks first too, in the one delete window (20270221110000).
   const spaceR2 = isR2Space(teamId);
 
   const load = useCallback(async () => {

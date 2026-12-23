@@ -6,7 +6,8 @@
 import { useState } from 'react';
 import { AlertTriangle, CheckCircle2, Copy, Trash2, Wrench } from 'lucide-react';
 import type { AssistantCard } from '@video-compressor/shared';
-import { Button } from '../../components/ui/index.js';
+import { Button, Collapse } from '../../components/ui/index.js';
+import { leavingSentence, useDeletionEffect } from '../deletionEffect';
 import { ICON_STROKE } from '../../components/icons.js';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { spaceOnR2 } from '../storage/spaceSignals';
