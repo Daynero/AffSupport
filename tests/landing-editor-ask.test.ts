@@ -40,6 +40,7 @@ import {
 } from '../supabase/functions/landing-text/model';
 import {
   LANDING_MODEL,
+  landingTextCall,
   landingTextJob,
   parseLandingTextJob
 } from '../supabase/functions/landing-text/handler';
@@ -69,9 +70,9 @@ const blocks = [
 
 const found = {
   language: 'uk',
-  person: { n: 'Олена Коваль', g: 'Олени Коваль', d: 'Олені Коваль', a: '', i: '' },
-  short: { n: 'Олена', g: '', d: '', a: '', i: '' },
-  product: { n: 'Нормаліс', g: 'Нормалісу', d: '', a: 'Нормаліс', i: '' },
+  person: { n: 'Олена Коваль', g: 'Олени Коваль', d: 'Олені Коваль', a: '', i: '', v: '' },
+  short: { n: 'Олена', g: '', d: '', a: '', i: '', v: '' },
+  product: { n: 'Нормаліс', g: 'Нормалісу', d: '', a: 'Нормаліс', i: '', v: '' },
   price: '499 грн',
   oldPrice: '998 грн'
 };
@@ -82,7 +83,7 @@ function analysed(): LandingEditState {
 }
 
 const text = (id: string, words: string) => ({ id, text: words });
-const NO_FORMS = { n: '', g: '', d: '', a: '', i: '' };
+const NO_FORMS = { n: '', g: '', d: '', a: '', i: '', v: '' };
 
 describe('the question about names and prices', () => {
   it('sends plain words, each once, and nothing that has none', () => {
@@ -421,6 +422,122 @@ describe('forms of a new name', () => {
     );
     expect(other).toEqual({ uk: { person: { forms: { n: 'Марія Шевчук' }, short: {} } } });
     expect(readFormsAnswer(ask, { languages: languages.slice(0, 1) })).toBeNull();
+  });
+});
+
+describe('a name somebody is called by', () => {
+  const comments = [
+    block('b1', 'Ганна Коваль радить. Ганна знає'),
+    block('b2', 'Ірина: «Ганно, дякую!»'),
+    block('b3', 'ГАННО КОВАЛЬ, допоможіть')
+  ];
+  const answer = {
+    ...found,
+    person: { ...NO_FORMS, n: 'Ганна Коваль', v: 'Ганно Коваль' },
+    short: { ...NO_FORMS, n: 'Ганна', v: 'Ганно' },
+    product: NO_FORMS
+  };
+  const named = (all: LandingBlock[], reply: object) =>
+    applyAnalysis(emptyLandingState(), all, readAnalysis(landingAnalyzeAsk(all)!, reply)!);
+
+  it('changes with the rest of the names', () => {
+    const state = named(comments, answer);
+    expect(state.templates).toEqual({
+      b1: '{P} радить. {p} знає',
+      b2: 'Ірина: «{p.v}, дякую!»',
+      b3: '{P.v^}, допоможіть'
+    });
+    expect(landingPlainText(state.templates.b2!)).toBe('Ірина: «, дякую!»');
+    for (const one of comments) expect(blockChanged(state, one, 'uk')).toBe(false);
+    const { uk } = readFormsAnswer(landingFormsAsk(state, { person: 'Олена Шевчук' })!, {
+      languages: [
+        {
+          code: 'uk',
+          person: { ...NO_FORMS, n: 'Олена Шевчук', v: 'Олено Шевчук' },
+          short: { ...NO_FORMS, n: 'Олена', v: 'Олено' },
+          product: NO_FORMS
+        }
+      ]
+    })!;
+    const next = replaceEntity(
+      state,
+      'person',
+      'Олена Шевчук',
+      { uk: uk!.person!.forms },
+      { uk: uk!.person!.short }
+    );
+    expect(comments.map(one => blockText(next, one, 'uk'))).toEqual([
+      'Олена Шевчук радить. Олена знає',
+      'Ірина: «Олено, дякую!»',
+      'ОЛЕНО ШЕВЧУК, допоможіть'
+    ]);
+    // Forms without the vocative, as projects had them before: the nominative stands there.
+    const bare = replaceEntity(state, 'person', 'Олена Шевчук', { uk: { n: 'Олена Шевчук' } });
+    expect(blockText(bare, comments[1]!, 'uk')).toBe('Ірина: «Олена, дякую!»');
+    expect(readLandingState(JSON.parse(JSON.stringify(next)))).toEqual(next);
+    expect(readLandingState(JSON.parse(JSON.stringify(bare)))).toEqual(bare);
+  });
+
+  it('is told from the dative by how it stands', () => {
+    const all = [
+      block('b1', 'Андрію, дякую! Напишіть Андрію сьогодні'),
+      block('b2', 'Дякую, Андрію. Лист прийшов Андрію, а не Олегу')
+    ];
+    const reply = {
+      ...answer,
+      person: { ...NO_FORMS, n: 'Андрій', d: 'Андрію', v: 'Андрію' },
+      short: NO_FORMS
+    };
+    expect(named(all, reply).templates).toEqual({
+      b1: '{P.v}, дякую! Напишіть {P.d} сьогодні',
+      b2: 'Дякую, {P.v}. Лист прийшов {P.d}, а не Олегу'
+    });
+  });
+
+  it('stays the nominative when it is spelled like it', () => {
+    const all = [block('b1', 'Лікар Микита. Микита, дякую!')];
+    const same = { ...NO_FORMS, n: 'Микита', v: 'Микита' };
+    const reply = { ...answer, person: same, short: NO_FORMS };
+    expect(named(all, reply).templates).toEqual({ b1: 'Лікар {P}. {P}, дякую!' });
+  });
+
+  it('is found in a language with no other case, and in none that has no cases', () => {
+    const forms = (language: string, name: string, v: string) =>
+      readAnalysis(landingAnalyzeAsk([block('b1', `${name}. ${v}!`)])!, {
+        ...answer,
+        language,
+        person: { ...NO_FORMS, n: name, g: v, v },
+        short: NO_FORMS
+      })!.person!.forms;
+    expect(forms('bg', 'Иван', 'Иване')).toEqual({ n: 'Иван', v: 'Иване' });
+    expect(forms('en', 'Anna', 'Annie')).toEqual({ n: 'Anna' });
+    const state = { ...analysed(), languages: ['uk', 'bg', 'en'] };
+    const { user } = landingPrompt(landingFormsAsk(state, { person: 'Іван' })!);
+    expect(user.split('\n').slice(-3)).toEqual([
+      'Ukrainian (uk)',
+      'Bulgarian (bg) — only n and v',
+      'English (en) — only n'
+    ]);
+  });
+
+  it('may be the case a translation needs', () => {
+    expect(readTranslatedText('{p}, дякую!', '{p.v}, dziękuję!')).toBe('{p.v}, dziękuję!');
+    // A price has no case.
+    expect(readTranslatedText('за {price}', 'za {price.v}')).toBeNull();
+    const state = named(comments, answer);
+    const system = (to: string) =>
+      landingPrompt(landingTranslateAsks(state, comments, to)[0]!).system;
+    expect(system('pl')).toContain('v vocative');
+    expect(system('bg')).toContain('only the vocative');
+    expect(system('en')).not.toContain('{P.v}');
+  });
+
+  it('is known to the stand-in', async () => {
+    const reply = await createFakeClient('fake', 0).create(
+      landingTextCall(landingAnalyzeAsk(comments)!),
+      new AbortController().signal
+    );
+    expect(JSON.parse(reply.text!)).toMatchObject({ short: { n: 'Ганна', v: 'Ганно' } });
   });
 });
 

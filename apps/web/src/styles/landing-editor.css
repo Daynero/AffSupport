@@ -202,17 +202,65 @@
 
 /* The landing -------------------------------------------------------------- */
 
+/* After a remount nothing may be painted yet: the ground would stand empty. */
+.landing-editor-waiting {
+  position: absolute;
+  inset: 0;
+  display: none;
+  place-items: center;
+}
+
+.landing-editor-stages:not(:has(> .landing-editor-stage:not([data-opening], [data-away])))
+  > .landing-editor-waiting {
+  display: grid;
+  animation: ui-fade-in var(--motion-base) var(--ease-fade) var(--motion-slow) both;
+}
+
 .landing-editor-stage {
   position: absolute;
   inset: 0;
   overflow: hidden;
   background: color-mix(in oklab, var(--color-bg) 92%, var(--color-black));
   outline: none;
+  animation: ui-fade-in var(--motion-base) var(--ease-fade);
 }
 
-/* Kept in its frame, so it comes back scrolled as it was left. */
+/* The page on the stage comes in over the one that was there. */
+.landing-editor-stage:not([aria-hidden]) {
+  z-index: var(--layer-raised);
+}
+
+/* Nothing is painted in the frame yet: it would be a white sheet. */
+.landing-editor-stage[data-opening] {
+  opacity: 0;
+  animation: none;
+}
+
+/* Kept in its frame, so it comes back scrolled as it was left. It goes once it is covered. */
 .landing-editor-stage[data-away] {
   visibility: hidden;
+  animation: none;
+  transition: visibility var(--motion-base);
+}
+
+/* Another device: the frame travels to its new width in the browser's own pictures of it. */
+:root.is-theming .landing-editor-stage:not([aria-hidden], [data-opening]) > .landing-editor-frame {
+  view-transition-name: landing-frame;
+}
+
+::view-transition-group(landing-frame) {
+  overflow: clip;
+  animation-duration: var(--motion-base);
+  animation-timing-function: var(--ease-soft-out);
+}
+
+/* At its own scale all the way: a stretched page is not read as the same one. */
+::view-transition-old(landing-frame),
+::view-transition-new(landing-frame) {
+  height: 100%;
+  object-fit: none;
+  object-position: top;
+  animation-duration: var(--motion-base);
 }
 
 .landing-editor-frame {
@@ -260,6 +308,26 @@
 .landing-editor-layer {
   overflow: hidden;
   pointer-events: none;
+  transition: opacity var(--motion-fast) var(--ease-fade);
+}
+
+/* The places of the buttons are still those of the other width. */
+.landing-editor-layer[data-turning] {
+  visibility: hidden;
+  opacity: 0;
+  transition: none;
+}
+
+.landing-editor-media,
+.landing-editor-tools,
+.landing-editor-rest,
+.landing-editor-card .ui-icon-button svg {
+  animation: ui-fade-in var(--motion-fast) var(--ease-fade);
+}
+
+.landing-editor-layer.is-leaving,
+.landing-editor-rest.is-leaving {
+  animation: ui-fade-out var(--motion-fast) var(--ease-fade) both;
 }
 
 .landing-editor-media {
