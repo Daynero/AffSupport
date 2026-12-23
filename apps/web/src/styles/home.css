@@ -276,8 +276,7 @@
   gap: var(--space-3);
   padding: 0 var(--space-3);
   overflow: visible;
-  border: 1px solid var(--color-neutral-border-strong);
-  color: var(--color-neutral-text);
+  border: 1px solid var(--color-secondary-border);
 }
 
 .home-code-layer {
@@ -294,7 +293,7 @@
   height: 2px;
   background: var(--color-primary-solid);
   transform-origin: left;
-  animation: home-code-life linear both;
+  animation: home-code-life var(--home-code-period) linear both;
 }
 
 /* Wide enough to cover the plate from any corner of it. */
@@ -359,11 +358,19 @@
   background: var(--color-error-solid);
 }
 
+/* The last seconds are red: a code copied now may die before it is typed. */
 @keyframes home-code-life {
   from {
     transform: scaleX(1);
   }
+  83% {
+    background: var(--color-primary-solid);
+  }
+  85% {
+    background: var(--color-error-solid);
+  }
   to {
+    background: var(--color-error-solid);
     transform: scaleX(0);
   }
 }
@@ -389,6 +396,11 @@
 @media (prefers-reduced-motion: reduce) {
   .home-code-fill {
     animation: none;
+  }
+  /* What is left of the code is information: it stays, one step at a time instead of a glide. */
+  .home-code-life {
+    animation-duration: var(--home-code-period) !important;
+    animation-timing-function: steps(30, end);
   }
 }
 

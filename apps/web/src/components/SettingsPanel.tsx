@@ -34,7 +34,8 @@ import { Collapse, HelpTip, Input, RadioGroup, Slider, Switch } from './ui/index
 import {
   compressorDuration,
   finalDurationSummary,
-  ImageEmbeddingSection
+  ImageEmbeddingSection,
+  PictoWord
 } from './ImageEmbeddingSection';
 
 // The presets are exactly the pictos on the row. A value outside them (25 fps,
@@ -145,31 +146,18 @@ export function SettingsPanel({
                 {
                   value: 'optimal',
                   label: t('optimal'),
-                  icon: <Sparkles size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  title: t('optimalSummary'),
+                  word: t('optimal'),
+                  short: <PictoWord icon={Sparkles} word={t('optimal')} />
                 },
                 {
                   value: 'custom',
                   label: t('custom'),
-                  icon: (
-                    <SlidersHorizontal
-                      size={ICON_SIZE}
-                      strokeWidth={ICON_STROKE}
-                      aria-hidden="true"
-                    />
-                  )
+                  word: t('customWord'),
+                  short: <PictoWord icon={SlidersHorizontal} word={t('customWord')} />
                 }
               ]}
             />
-            {/* The picto pair says nothing on its own, so the chosen mode is
-              spelled out under it — the preset's numbers live in its tip. */}
-            <span
-              className="optimal-summary"
-              title={settings.mode === 'optimal' ? t('optimalSummary') : undefined}
-            >
-              {settings.mode === 'optimal'
-                ? `${t('optimal')} · ${t('optimalSummary')}`
-                : t('custom')}
-            </span>
           </div>
           <OutputSettings
             settings={settings}
@@ -187,9 +175,9 @@ export function SettingsPanel({
                 checked={settings.stripMetadata}
                 disabled={disabled}
                 onChange={next => updateSettings({ stripMetadata: next })}
-                label={<strong>{t('stripMetadata')}</strong>}
+                hint={t('stripMetadataTooltip')}
+                label={<strong title={t('stripMetadataTooltip')}>{t('stripMetadata')}</strong>}
               />
-              <HelpTip label={t('stripMetadataTooltip')}>{t('stripMetadataTooltip')}</HelpTip>
             </div>
             <div className="metadata-settings image-embedding-toggle">
               <Switch
@@ -197,9 +185,9 @@ export function SettingsPanel({
                 checked={settings.imageEmbedding.enabled}
                 disabled={disabled}
                 onChange={next => updateSettings({ imageEmbedding: { enabled: next } })}
-                label={<strong>{t('embedImages')}</strong>}
+                hint={t('embedImagesTooltip')}
+                label={<strong title={t('embedImagesTooltip')}>{t('embedImages')}</strong>}
               />
-              <HelpTip label={t('embedImagesTooltip')}>{t('embedImagesTooltip')}</HelpTip>
             </div>
           </div>
         </div>
@@ -680,7 +668,7 @@ function OutputSettings({
   return (
     <div className="output-settings">
       <div className="field-group">
-        <FieldLabel label={t('saveResults')} tooltip={t('saveTooltip')} />
+        <FieldLabel label={t('saveResults')} />
         <div className="output-control-row">
           <RadioGroup
             className="fit-mode-pictos"
@@ -699,12 +687,14 @@ function OutputSettings({
               {
                 value: 'next-to-originals',
                 label: t('nextToOriginals'),
-                icon: <Files size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                word: t('nextToOriginalsWord'),
+                short: <PictoWord icon={Files} word={t('nextToOriginalsWord')} />
               },
               {
                 value: 'chosen-folder',
                 label: t('chooseFolder'),
-                icon: <FolderOpen size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                word: t('chooseFolderWord'),
+                short: <PictoWord icon={FolderOpen} word={t('chooseFolderWord')} />
               }
             ]}
           />
@@ -722,11 +712,6 @@ function OutputSettings({
             onChange={event => updateSettings({ outputSuffix: event.target.value }, true)}
           />
         </div>
-        {/* The chosen destination sits under its icons, like every other picto
-            group, and the folder path goes one line lower still. */}
-        <span className="optimal-summary output-mode-summary">
-          {settings.outputMode === 'next-to-originals' ? t('nextToOriginals') : t('chooseFolder')}
-        </span>
         {settings.outputMode === 'chosen-folder' && (
           <span className="selected-folder" title={settings.outputFolder ?? t('noFolderSelected')}>
             {settings.outputFolder ? compactPath(settings.outputFolder) : t('noFolderSelected')}

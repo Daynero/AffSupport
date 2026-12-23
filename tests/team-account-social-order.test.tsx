@@ -42,7 +42,7 @@ function fixture(): Awaited<ReturnType<typeof accountsWorkspaceApi.overview>> {
       id,
       teamId: 'team',
       name: id,
-      twoFactorSeed: null,
+      hasTwoFactor: false,
       sortRank: rank,
       archivedAt: null,
       lifecycleVersion: '0',

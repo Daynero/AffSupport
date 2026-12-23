@@ -77,8 +77,13 @@
   outline-offset: 2px;
 }
 /* A fact with nothing behind it is as bright as the rest: it is not a button turned off. */
-.ui-button.ui-pill[data-still] {
+.ui-button.ui-pill[data-still],
+.ui-button.ui-pill[data-still]:hover {
   --press-scale: 1;
+  background: none;
+  /* The library dims `aria-disabled` and takes its pointer, and the hint with it. */
+  opacity: 1;
+  pointer-events: auto;
   cursor: default;
 }
 

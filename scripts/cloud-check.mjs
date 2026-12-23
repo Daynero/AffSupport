@@ -19,7 +19,13 @@ import { pathToFileURL } from 'node:url';
  * branch is not pushed, and nothing here can move another one.
  */
 
-const POLL_MS = 10_000;
+/** A run takes minutes to be picked up and more to finish; the limit is one for every session. */
+const POLL_MS = 90_000;
+const SPARING_POLL_MS = 5 * 60_000;
+/** Until the run shows up, which it does within seconds of the push. */
+const FIND_MS = 15_000;
+/** Below this share of the hourly limit the rest is left to the others. */
+const SPARE_SHARE = 0.2;
 const GIVE_UP_MS = 45 * 60_000;
 
 /** @param {string} command @param {string[]} args */
@@ -55,6 +61,42 @@ export function baseRef({ asked, upstream, branch }) {
   return upstream && upstream !== `origin/${branch}` ? upstream : null;
 }
 
+/**
+ * How long to wait before GitHub is asked again. One hourly limit serves every session on this
+ * account: asked every ten seconds by several of them, it ran out, and each check failed.
+ *
+ * @param {{ limit: number, remaining: number, reset: number } | null} quota `reset` in seconds
+ * @param {number} now milliseconds
+ * @returns {{ ms: number, exhausted: boolean }}
+ */
+export function pollDelay(quota, now) {
+  if (!quota) return { ms: POLL_MS, exhausted: false };
+  // A few seconds past the reset: the two clocks differ.
+  if (quota.remaining <= 0)
+    return { ms: Math.max(0, quota.reset * 1000 - now) + 5_000, exhausted: true };
+  const low = quota.remaining < quota.limit * SPARE_SHARE;
+  return { ms: low ? SPARING_POLL_MS : POLL_MS, exhausted: false };
+}
+
+/** What is left of the limit. Asking this is free; null when it cannot be told. */
+function readQuota() {
+  const answer = attempt('gh', ['api', 'rate_limit', '--jq', '.resources.core']);
+  return answer ? JSON.parse(answer) : null;
+}
+
+/** Waits for the reset when nothing is left. @returns {Promise<number>} how long, in ms */
+async function waitForQuota() {
+  const began = Date.now();
+  for (;;) {
+    const { ms, exhausted } = pollDelay(readQuota(), Date.now());
+    if (!exhausted) return Date.now() - began;
+    process.stdout.write(
+      `GitHub's hourly limit is used up; waiting ${Math.ceil(ms / 60_000)} min\n`
+    );
+    await sleep(ms);
+  }
+}
+
 /** @param {string} message @returns {never} */
 function fail(message) {
   process.stderr.write(`check:cloud: ${message}\n`);
@@ -81,17 +123,27 @@ async function main() {
   process.stdout.write(`${head.slice(0, 10)} against ${line} (${base.slice(0, 10)})\n`);
   call('git', ['push', '--quiet', '--no-verify', 'origin', `${head}:refs/heads/${ref}`]);
   const started = Date.now();
+  /** Time spent on an exhausted limit says nothing about the run. */
+  let paused = 0;
+  const waited = () => Date.now() - started - paused;
   /** @type {{ databaseId: number, url: string, status: string, conclusion: string } | null} */
   let run = null;
   let shown = false;
   let over = false;
   try {
-    while (Date.now() - started < GIVE_UP_MS) {
-      const listed = attempt('gh', [
-        ...['run', 'list', '--workflow', 'cloud-check.yml', '--branch', ref, '--limit', '1'],
-        ...['--json', 'databaseId,url,status,conclusion']
-      ]);
-      run = listed ? (JSON.parse(listed)[0] ?? null) : run;
+    while (waited() < GIVE_UP_MS) {
+      paused += await waitForQuota();
+      // A run that is known is asked for by its number: one request instead of three.
+      const answer = run
+        ? attempt('gh', [
+            ...['api', `repos/{owner}/{repo}/actions/runs/${run.databaseId}`],
+            ...['--jq', '{databaseId: .id, url: .html_url, status, conclusion}']
+          ])
+        : attempt('gh', [
+            ...['run', 'list', '--workflow', 'cloud-check.yml', '--branch', ref, '--limit', '1'],
+            ...['--json', 'databaseId,url,status,conclusion', '--jq', '.[0]']
+          ]);
+      if (answer) run = JSON.parse(answer);
       if (run && !shown) {
         process.stdout.write(`${run.url}\n`);
         shown = true;
@@ -101,8 +153,8 @@ async function main() {
         over = true;
         break;
       }
-      if (!run && Date.now() - started > 3 * 60_000) break;
-      await sleep(POLL_MS);
+      if (!run && waited() > 3 * 60_000) break;
+      await sleep(run ? pollDelay(readQuota(), Date.now()).ms : FIND_MS);
     }
   } finally {
     // Only the branch made above, and only when no run needs it any more.
@@ -113,6 +165,7 @@ async function main() {
 
   const temp = mkdtempSync(path.join(tmpdir(), 'cloud-check-'));
   try {
+    await waitForQuota();
     attempt('gh', ['run', 'download', String(run.databaseId), '--dir', temp]);
     const results = readdirSync(temp, { recursive: true, encoding: 'utf8' })
       .filter(file => /cloud-check-(?:types|tests-\d+)\.json$/u.test(file))

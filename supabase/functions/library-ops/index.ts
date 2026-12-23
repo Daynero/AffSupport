@@ -391,7 +391,8 @@ async function shareMaterial(input: {
       p_team: input.request.teamId,
       p_material: input.request.materialId,
       p_actor: input.actorId,
-      p_permission: 'view',
+      // The link opens the file for whoever holds it.
+      p_permission: 'download',
       p_allow_trashed: false
     })
   );

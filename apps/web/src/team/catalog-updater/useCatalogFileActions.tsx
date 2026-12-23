@@ -122,7 +122,8 @@ export function useCatalogFileActions({
     // 057: an R2 space has no Drive connection; Soty storage is always there.
     storageConnected: space?.connectionState === 'connected' || space?.storageBackend === 'r2',
     restitchConfigured: true,
-    catalogSettingsReady: true
+    catalogSettingsReady: true,
+    copiesCatalogAddress: true
   };
   const host = useMaterialActionHost({
     teamId,
