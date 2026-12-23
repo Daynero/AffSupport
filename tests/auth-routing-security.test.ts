@@ -100,11 +100,11 @@ describe('protected routing and safe OAuth returns', () => {
     );
     expect(root).toContain('<PublicHomePage />');
     expect(publicHome).toContain("t('publicHomeDescription')");
-    expect(publicHome).toContain("t('publicHomeEyebrow')");
     expect(publicHome).toContain("t('publicHomeTitle')");
-    expect(publicHome).toContain("'publicHomeSignIn'");
+    expect(publicHome).toContain("t('publicHomeSignIn')");
     // The home page is drawn inside the shared public shell, whose footer carries the legal links.
     expect(publicHome).toContain('<PublicShell page="home">');
+    expect(publicShell).toContain("t('publicHomeFooter')");
     expect(publicShell).toContain('href="/privacy"');
     expect(publicShell).toContain('href="/terms"');
   });

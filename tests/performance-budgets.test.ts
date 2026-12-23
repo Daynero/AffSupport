@@ -397,6 +397,17 @@ const FEATURE_SIDE_PANEL_SHARED_ALLOWANCE = 1_677;
 // Cut before asking, from 14 828 over: the styles and words of the old file cards, small chunks
 // joined. Allowed by the orchestrator on 2026-12-23. To be cut at the next re-baseline.
 const FEATURE_FREE_TOOLS_SHARED_ALLOWANCE = 14_260;
+// The start page (the accepted page a guest sees), 2026-12-23. Two builds of one job on GitHub's
+// Linux runner, gzip, the line b8f56b69d without this branch and with it: +37 589 B in all.
+//   lazy, ~36.9 kB — fetched only when its block comes on screen: SpaceScenes 10 341 + css 4 953,
+//     Showcase 8 517 + css 2 947, what the two share 2 662; and the public pages' own files, which
+//     a signed-in person does not open: PublicHomePage +5 547 + css 2 737, PricingPage +2 188,
+//     PublicFaq -1 866, the shell's css -544; the rest is code moving between shared files
+//   first screen, +675 B
+// The orchestrator's rule for this page: the worst measure plus 384 B, and never over 38 400.
+// After the review's fixes the same job measured +38 212 B (first screen +702 B). The number was not
+// raised with it: the 239 B over are held by the line's own room under the ceiling.
+const FEATURE_START_PAGE_SHARED_ALLOWANCE = 37_973;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -615,6 +626,7 @@ describeRequiring(
         FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
+        FEATURE_START_PAGE_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -760,6 +772,7 @@ describeRequiring(
             FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
+            FEATURE_START_PAGE_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -824,6 +837,7 @@ describeRequiring(
             FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
+            FEATURE_START_PAGE_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -854,6 +868,7 @@ describeRequiring(
         FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
+        FEATURE_START_PAGE_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -881,6 +896,21 @@ describeRequiring(
         measured.entry,
         `entry chunk grew from ${baseline.entry_gzip_bytes} to ${measured.entry} bytes`
       ).toBeLessThanOrEqual(ceiling);
+    });
+
+    it('keeps the demos of the start page out of reach of a person who is signed in', () => {
+      // Nothing but the guests' page leads to them: their files are exclusive to that lazy route.
+      const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8')) as Record<
+        string,
+        { file: string; css?: string[]; imports?: string[]; dynamicImports?: string[] }
+      >;
+      const guests = exclusiveLazyRouteAssets(manifest, 'src/PublicHomePage.tsx').files;
+      for (const demo of ['src/start/Showcase.tsx', 'src/start/SpaceScenes.tsx']) {
+        const chunk = manifest[demo];
+        expect(chunk, `${demo} is a chunk of its own`).toBeDefined();
+        expect(guests).toEqual(expect.arrayContaining([chunk!.file, ...(chunk!.css ?? [])]));
+        expect(manifest['src/PublicHomePage.tsx']?.imports ?? []).not.toContain(demo);
+      }
     });
 
     it("names the entry's static chunks in index.html, so the browser fetches them in parallel", () => {
