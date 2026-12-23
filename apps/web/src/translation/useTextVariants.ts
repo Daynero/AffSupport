@@ -29,6 +29,7 @@ export type VariantSource =
       /** The text as stored, copied verbatim; segments are its normalized lines. */
       rawText?: string;
     }
+  /** The transcriber's own text: translations saved earlier are read, none are made. */
   | {
       scope: 'personal';
       documentKey: string;
@@ -313,6 +314,10 @@ export function useTextVariants(
     void load
       .then(list => {
         if (!active) return;
+        if (source.scope === 'personal') {
+          setItems(list.filter(item => item.status === 'completed').map(toVariant));
+          return;
+        }
         setItems(list.map(toVariant));
         for (const item of list) {
           if (item.status === 'processing') {
@@ -330,7 +335,7 @@ export function useTextVariants(
       .finally(() => {
         if (active) setLoading(false);
       });
-    void refreshAllowance();
+    if (source.scope === 'team_video') void refreshAllowance();
     return () => {
       active = false;
     };
@@ -357,16 +362,12 @@ export function useTextVariants(
 
   const start = useCallback(
     async (targetLanguage: string): Promise<StartOutcome> => {
-      if (!source) return { ok: false, code: 'INVALID_INPUT' };
-      const request: TranslationSource =
-        source.scope === 'team_video'
-          ? { scope: 'team_video', teamId: source.teamId, videoId: source.videoId }
-          : {
-              scope: 'personal',
-              documentKey: source.documentKey,
-              sourceLanguage: source.language,
-              segments: [...source.segments]
-            };
+      if (source?.scope !== 'team_video') return { ok: false, code: 'INVALID_INPUT' };
+      const request: TranslationSource = {
+        scope: 'team_video',
+        teamId: source.teamId,
+        videoId: source.videoId
+      };
       trackTranslation({ action: 'requested', scope: source.scope, targetLanguage, units });
       try {
         const started = await client.start(

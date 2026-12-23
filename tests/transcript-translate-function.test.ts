@@ -346,6 +346,42 @@ describe('startTranslation', () => {
     expect(harness.background).toHaveBeenCalledTimes(1);
   });
 
+  it('refuses the free transcriber before anything is read, charged or run', async () => {
+    const harness = deps();
+    // What an older program or tab still sends: its own text, no space, the right price.
+    const command = parseTranslateCommand({
+      ...start,
+      source: {
+        scope: 'personal',
+        documentKey: 'job-1',
+        sourceLanguage: 'tr',
+        segments: ['Merhaba.', 'Bir tablet al.']
+      }
+    }) as Parameters<typeof startTranslation>[0];
+    await expect(startTranslation(command, harness.deps)).rejects.toMatchObject({
+      code: 'TRANSLATION_UNAVAILABLE',
+      status: 409,
+      retryable: false
+    });
+    expect(harness.caller).not.toHaveBeenCalled();
+    expect(harness.service).not.toHaveBeenCalled();
+    expect(harness.background).not.toHaveBeenCalled();
+    expect(harness.deps.client.calls).toEqual([]);
+  });
+
+  it('charges nothing for a space its caller may not open, such as an unpaid one', async () => {
+    const harness = deps({
+      callerRpc: vi.fn(async () => ({
+        data: null,
+        error: { message: 'PERMISSION_DENIED', code: '42501' }
+      }))
+    });
+    await expect(startTranslation(start, harness.deps)).rejects.toMatchObject({
+      code: 'PERMISSION_DENIED'
+    });
+    expect(harness.service).not.toHaveBeenCalled();
+  });
+
   it('does not run the model for a translation that already exists', async () => {
     const harness = deps({ begin: { id: TRANSLATION, status: 'completed', reused: true } });
     const result = await startTranslation(start, harness.deps);
