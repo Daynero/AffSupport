@@ -1,6 +1,6 @@
 // What a writer pays: 5 000 files to the trash and back, and 5 000 renamed, in one transaction. The numbers
 // are of a GitHub runner, so only the ratio between the modes says anything.
-import { connect, db, fact, folder, open, proof, space } from './lib.mjs';
+import { connect, db, fact, folder, open, proof, seqOf, space, swap } from './lib.mjs';
 import { perRowStamp } from './races.mjs';
 
 const FILES = 5000;
@@ -44,8 +44,8 @@ async function measure({ s, f }) {
     ]
   };
   try {
-    await db.query('vacuum analyze public.team_materials');
-    await db.query('vacuum analyze private.space_folder_entries');
+    // Every table: without statistics the deferred triggers that were here before take 7 s of their own.
+    await db.query('vacuum analyze');
     for (let round = 0; round < 3; round += 1) {
       for (const [step, [text, values]] of Object.entries(steps)) {
         const started = performance.now();
@@ -71,28 +71,41 @@ async function measure({ s, f }) {
   );
 }
 
-/** The slow statements inside one commit of 5 000 renames, with their real plans. */
-async function plans({ s, f }) {
+/**
+ * The commit of 5 000 renames in a connection that has lived long, as those of the web do: Postgres has
+ * stopped to plan for this very space and takes it for an average one. With the index that finds the
+ * neighbour for a name let go.
+ */
+async function longConnection({ s, f }) {
   const client = await connect('supabase_admin', { statementMs: 0 });
-  const seen = [];
-  client.on('notice', notice => seen.push(notice.message));
+  const plans = [];
+  client.on('notice', ({ message }) => plans.push(message));
+  const commits = [];
   try {
+    await client.query('vacuum analyze private.space_folder_entries');
+    await client.query('set plan_cache_mode = force_generic_plan');
     await client.query(`load 'auto_explain'`);
-    await client.query(`set auto_explain.log_min_duration = 200`);
-    await client.query(`set auto_explain.log_nested_statements = on`);
-    await client.query(`set auto_explain.log_analyze = on`);
-    await client.query('begin');
-    await client.query(
-      `update public.team_materials set name = 'y' || name where team_id = $1 and parent_folder_id = $2`,
-      [s.team, f]
-    );
-    seen.length = 0;
-    await client.query('set client_min_messages = log');
-    await client.query('commit');
+    for (let round = 0; round < 3; round += 1) {
+      await client.query('begin');
+      await client.query(
+        `update public.team_materials set name = 'x' || name where team_id = $1 and parent_folder_id = $2`,
+        [s.team, f]
+      );
+      await client.query(
+        `set auto_explain.log_nested_statements = on; set auto_explain.log_min_duration = 0;
+         set client_min_messages = log`
+      );
+      const before = performance.now();
+      await client.query('commit');
+      commits.push(Math.round(performance.now() - before));
+      await client.query('set auto_explain.log_min_duration = -1');
+    }
   } finally {
     await client.close();
   }
-  return seen.filter(text => text.includes('plan:'));
+  const search = plans.findLast(text => text.includes('for update skip locked')) ?? '';
+  const index = /Index Scan using (\w+) on space_folder_entries n\b/.exec(search)?.[1];
+  return { commits, index: index ?? 'not seen' };
 }
 
 const TRIGGERS = ['insert', 'update', 'delete'];
@@ -121,13 +134,50 @@ export async function priceProofs() {
         `${FILES} files, ms, a space with the folder${old ? ', a deferred trigger per row' : ''}`,
         opened
       );
-      if (!old && opened.rename.commit > 1000) {
-        for (const plan of await plans(big)) console.log(plan);
-      }
       const extra = Math.max(
         ...Object.keys(opened).map(step => opened[step].commit - closed[step].commit)
       );
-      return extra > 3000 ? `the commit takes ${extra} ms longer than without the folder` : null;
+      return extra > 2000 ? `the commit takes ${extra} ms longer than without the folder` : null;
     }
   });
+
+  await proof('PRICE-PLAN', 'the same commit in a connection that has lived long costs no more', {
+    old: {
+      functions: {
+        'private.space_folder_number(uuid,bigint)': swap(
+          'and n.alias_key is distinct from n.name_key\n',
+          'and n.alias_key is distinct from n.name_key and n.alias_key is not null\n'
+        )
+      }
+    },
+    check: async ({ old }) => {
+      const big = await bigFolder();
+      await open(big.s);
+      const { commits, index } = await longConnection(big);
+      fact(`${FILES} renames, a long-lived connection${old ? ', the old search' : ''}, ms`, {
+        commits,
+        index
+      });
+      const middle = [...commits].sort((a, b) => a - b)[1];
+      return middle > 2000 ? `the commit takes ${middle} ms, through ${index}` : null;
+    }
+  });
+
+  // A computer that comes back after 5 000 changes.
+  const { s, f } = await bigFolder();
+  await open(s);
+  let since = await seqOf(s);
+  await db.query(
+    `update public.team_materials set name = 'x' || name where team_id = $1 and parent_folder_id = $2`,
+    [s.team, f]
+  );
+  const pages = [];
+  for (let more = true; more;) {
+    const before = performance.now();
+    const answer = await db.one('select private.space_folder_changes($1, $2)', [s.team, since]);
+    pages.push(Math.round(performance.now() - before));
+    if (answer.kind !== 'ok') throw new Error(`The reading answered ${answer.kind}`);
+    ({ seq: since, more } = answer);
+  }
+  fact(`reading ${FILES} changes, ms for every 1 000`, pages);
 }

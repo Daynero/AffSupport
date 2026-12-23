@@ -433,6 +433,8 @@ begin
   -- already changed waits for this very stream row, and waiting for it here would close a ring. It
   -- asks for its plain name itself, in its own stamp (above). If that transaction rolls back, the
   -- neighbour stays `name 2` until the next change of either.
+  -- Do not add `alias_key is not null` to the search of a neighbour: it is always true here, and it lets a
+  -- generic plan take the index of the aliases, which reads the whole folder for every name let go.
   loop
     with freed as materialized (
       select distinct e.freed_parent_id as parent_id, e.freed_key as key from private.space_folder_entries e
@@ -441,7 +443,7 @@ begin
       select neighbour.material_id from freed cross join lateral (
         select n.material_id from private.space_folder_entries n
          where n.team_id = p_team and n.parent_id = freed.parent_id and n.name_key = freed.key
-           and n.state = 'active' and n.alias_key is distinct from n.name_key and n.alias_key is not null
+           and n.state = 'active' and n.alias_key is distinct from n.name_key
          order by n.born_at, n.material_id limit 1
          for update skip locked) neighbour
       where not exists (

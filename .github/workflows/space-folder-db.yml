@@ -43,7 +43,7 @@ jobs:
           npx prettier --check tests/space-folder-db
           npx vitest run tests/migrations-no-retryable-business-errors.test.ts
       - name: The database tests that were here before
-        if: false
+        if: success() || failure()
         run: tests/space-folder-db/existing-tests.sh "$RUNNER_TEMP/supabase.env"
       - name: Stop local database
         if: always()

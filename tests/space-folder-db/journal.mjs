@@ -8,6 +8,7 @@ import {
   folder,
   messagesIn,
   mirrors,
+  mount,
   move,
   open,
   proof,
@@ -258,7 +259,7 @@ export async function journalProofs() {
       check: async () => {
         const s = await space();
         const [first, second] = [await file(s, 'a.txt'), await file(s, 'b.txt')];
-        await open(s);
+        await mount(s, s.owner);
         const reader = await new Reader(s).start();
         const before = await seqOf(s);
         const client = await connect();
@@ -289,7 +290,7 @@ export async function journalProofs() {
     async () => {
       const s = await space();
       const [first, second] = [await file(s, 'a.txt'), await file(s, 'b.txt')];
-      await open(s);
+      await mount(s, s.owner);
       const reader = await new Reader(s).start();
       let last = await seqOf(s);
       const client = await connect();
