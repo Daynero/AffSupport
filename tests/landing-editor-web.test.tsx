@@ -165,6 +165,7 @@ function open(state = analysed(), onReload = vi.fn(), view = projectView(state))
   const onLeave = vi.fn();
   const { unmount } = render(
     <LandingEditor
+      teamId="space-1"
       view={view}
       flow="11111111-1111-4111-8111-111111111111"
       connected
@@ -374,6 +375,17 @@ describe('the keys of Undo and Redo', () => {
     expect(redo).toHaveProperty('disabled', true);
     expect(undoButton()).toHaveProperty('disabled', false);
   });
+
+  it('are another tab’s while the editor is not on screen', async () => {
+    const { frame, load, type } = open();
+    await load();
+    type('b3', 'Лише завтра');
+    const panel = frame.closest('.landing-editor')!.parentElement!;
+    panel.setAttribute('hidden', '');
+    fireEvent.keyDown(window, { key: 'z', code: 'KeyZ', ctrlKey: true });
+    panel.removeAttribute('hidden');
+    expect(undoButton()).toHaveProperty('disabled', false);
+  });
 });
 
 describe('saving that goes wrong', () => {
@@ -496,6 +508,19 @@ describe('typing that is not finished', () => {
     expect(window.location.pathname).not.toBe('/elsewhere');
     await waitFor(() => expect(window.location.pathname).toBe('/elsewhere'));
     expect(saves()).toHaveLength(1);
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('lets another tab of its space through, and stops on the way to another space', async () => {
+    const { load, type } = open();
+    await load();
+    type('b3', 'Лише завтра');
+    // The editor stays mounted under the other tab: there is nothing to ask and nothing to wait.
+    act(() => navigateTo('/team/space-1/tasks'));
+    expect(window.location.pathname).toBe('/team/space-1/tasks');
+    act(() => navigateTo('/team/space-2'));
+    expect(window.location.pathname).toBe('/team/space-1/tasks');
+    await waitFor(() => expect(window.location.pathname).toBe('/team/space-2'));
     window.history.replaceState(null, '', '/');
   });
 });
@@ -761,6 +786,7 @@ describe('what of the person’s work found no place', () => {
     render(
       <ToastProvider>
         <LandingEditor
+          teamId="space-1"
           view={{ ...projectView(analysed()), lost: true }}
           flow="11111111-1111-4111-8111-111111111111"
           connected
@@ -778,6 +804,7 @@ describe('Soty gone while a landing is open', () => {
   it('has the button to connect it again, where there is nothing to update', () => {
     render(
       <LandingEditor
+        teamId="space-1"
         view={projectView(analysed())}
         flow="11111111-1111-4111-8111-111111111111"
         connected={false}
@@ -794,7 +821,11 @@ describe('a reload of the page', () => {
   it('comes back to the landing that was open, until it is left', async () => {
     sessionStorage.setItem('soty.landingEditor.open', 'p1');
     mocks.openRecent.mockResolvedValue(projectView(analysed()));
-    render(<LandingEditorPage />);
+    render(
+      <ToastProvider>
+        <LandingEditorPage teamId="space-1" />
+      </ToastProvider>
+    );
     expect(await screen.findByLabelText(word('landingEditorFrame'))).toBeTruthy();
     expect(mocks.openRecent).toHaveBeenCalledWith('p1');
     // The preview has no scripts of other sites, and that is said.
@@ -815,7 +846,10 @@ describe('paid steps', () => {
     mocks.ask.mockResolvedValue({ analysis });
     fireEvent.click(button);
     expect(await screen.findByText(word('landingEditorPerson'))).toBeTruthy();
-    expect(mocks.ask.mock.calls[0]![0]).toMatchObject({ fn: 'landing-text', price });
+    const job = mocks.ask.mock.calls[0]![0] as { body: object };
+    expect(job).toMatchObject({ fn: 'landing-text', price, beside: { teamId: 'space-1' } });
+    // The space is no part of the job's key: the same question is not paid for again elsewhere.
+    expect(job.body).not.toHaveProperty('teamId');
   });
 
   it('does not ask when there is not enough to pay with', () => {

@@ -132,8 +132,7 @@ describe('web tool registry', () => {
       { id: 'transcription', path: '/transcription' },
       { id: 'landingOptimizer', path: '/landing-optimizer' },
       { id: 'twoFactor', path: '/2fa' },
-      { id: 'landingPreview', path: '/landing-preview' },
-      { id: 'landingEditor', path: '/landing-editor' }
+      { id: 'landingPreview', path: '/landing-preview' }
     ]);
     // Every tool that needs the local app maps onto the shared agent contract.
     // A browser tool deliberately does not — see the last describe in this file.
@@ -185,18 +184,12 @@ describe('web tool registry', () => {
     }
   });
 
-  it('has the landing editor only in a build that says so, whatever the browser holds', () => {
-    const editor = webTools.find(tool => tool.id === 'landingEditor')!;
-    // The old way in: an acknowledgement this browser could write for itself.
-    localStorage.setItem('wishly.feature-unlock.landingEditor', 'true');
-    renderHome();
-    expect(isOffered(editor)).toBe(false);
-    expect(document.querySelector(`a[href="${editor.path}"]`)).toBeNull();
-    cleanup();
+  it('has no tile and no tool address for the landing editor: it is a tab of a space', () => {
     vi.stubEnv('VITE_LANDING_EDITOR', 'on');
     renderHome();
-    expect(isOffered(editor)).toBe(true);
-    expect(document.querySelector(`a[href="${editor.path}"]`)).toBeTruthy();
+    expect(document.querySelector('a[href="/landing-editor"]')).toBeNull();
+    expect(toolByPath('/landing-editor')).toBeUndefined();
+    expect(routeKind('/landing-editor')).toBe('home');
   });
 
   it('renders a home-page tile for every offered tool, and the tile is a link', () => {
@@ -329,12 +322,6 @@ describe('a tool that runs in the browser', () => {
   function tileFor(labelKey: Parameters<typeof translate>[1]): HTMLElement {
     return screen.getByRole('link', { name: translate('en', labelKey) });
   }
-
-  // The landing editor is a browser tool only some builds carry; these cases ask about one
-  // that does.
-  beforeEach(() => {
-    vi.stubEnv('VITE_LANDING_EDITOR', 'on');
-  });
 
   it('has at least one, or these cases prove nothing', () => {
     expect(browserTools.length).toBeGreaterThan(0);

@@ -37,6 +37,7 @@ import { ReconnectAction } from '../components/ReconnectAction';
 import { Alert, Button, ConfirmDialog, Spinner } from '../components/ui/index';
 import type { TranslationKey } from '../i18n';
 import { repaint } from '../lib/repaint';
+import { parseTeamRoute } from '../team/routes';
 import {
   closeProject,
   downloadMedia,
@@ -85,6 +86,7 @@ const isTyping = (target: EventTarget | null) =>
 
 /** One opened landing: the bar, the landing itself and the panel of replacements (097). */
 export function LandingEditor({
+  teamId,
   view,
   flow,
   connected,
@@ -92,6 +94,8 @@ export function LandingEditor({
   onLeave,
   onReload
 }: {
+  /** The space whose tab this is. */
+  teamId: string;
   view: LandingProjectView;
   /** Ties every step of this visit together in diagnostics. */
   flow: string;
@@ -215,6 +219,7 @@ export function LandingEditor({
   const ai = useLandingAi(
     project,
     flow,
+    teamId,
     made => {
       if (lookedAt.current === looking.current && !stage.current?.editing()) setChosen(made);
     },
@@ -286,10 +291,12 @@ export function LandingEditor({
   };
   const steps = useRef({ takeBack, putBack });
   steps.current = { takeBack, putBack };
+  const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const key = historyKey(event);
-      if (!key || isTyping(event.target)) return;
+      // Under another tab of the space the landing stays open, and the keys are that tab's.
+      if (!key || isTyping(event.target) || root.current?.closest('[hidden]')) return;
       if (document.querySelector('[role="dialog"]')) return;
       event.preventDefault();
       if (key === 'redo') steps.current.putBack();
@@ -393,6 +400,11 @@ export function LandingEditor({
   };
   const working = () => ai.working() || uploads.current.size > 0;
   const guard = useLeaveGuard({
+    // Another tab of the same space keeps the editor as it is: nothing is left.
+    stays: path => {
+      const to = parseTeamRoute(path);
+      return to?.kind === 'space' && to.spaceId === teamId;
+    },
     unfinished: () => working() || project.dirty() || Boolean(stage.current?.editing()),
     finish: async () => {
       const saved = (await saveAll()) || !project.dirty();
@@ -440,7 +452,7 @@ export function LandingEditor({
   const empty = !media.length && blocks.filter(block => !block.attribute).length <= 1;
 
   return (
-    <div className="landing-editor">
+    <div className="landing-editor" ref={root}>
       <TopBar
         project={project}
         ai={ai}

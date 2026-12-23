@@ -68,8 +68,10 @@ export interface LandingPicturesAsk {
 export type LandingAsk =
   LandingAnalyzeAsk | LandingTranslateAsk | LandingFormsAsk | LandingPicturesAsk;
 
-/** What goes over the wire: the question, the paid job's key and the price the button showed. */
+/** What goes over the wire: the question, the space it is asked from, the paid job's key and
+ *  the price the button showed. */
 export type LandingTextRequest = LandingAsk & {
+  teamId: string;
   jobKey: string;
   expectedPrice: number;
   priceVersion: string;

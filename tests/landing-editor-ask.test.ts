@@ -720,15 +720,24 @@ describe('landing-text answered by the stand-in', () => {
   afterEach(() => vi.restoreAllMocks());
 
   const USER = '64900000-0000-4000-8000-000000000097';
+  const SPACE = '64900000-0000-4000-8000-000000000001';
+  const OTHER_SPACE = '64900000-0000-4000-8000-000000000002';
   const wire = (ask: LandingAsk, jobKey = 'landing-0001') => ({
     ...ask,
+    teamId: SPACE,
     jobKey,
     expectedPrice: landingAskPrice(ask),
     priceVersion: AI_PRICE_VERSION
   });
   /** What `get_my_space_access` answers a person who holds a space with a current tariff. */
   const bought = { mode: 'workspace', canCreate: false, teams: [], pendingTariff: null };
-  const spaceAccess = (reply: object | null) => async () => ({ data: reply, error: null });
+  /** The caller's two questions: what they have bought, and whether they belong to this space. */
+  const spaceAccess = (reply: object | null) => async (name: string, args: object) => {
+    if (name !== 'assert_team_member') return { data: reply, error: null };
+    return (args as { p_team: string }).p_team === SPACE
+      ? { data: true, error: null }
+      : { data: null, error: { code: '42501', message: 'PERMISSION_DENIED' } };
+  };
   const paying = spaceAccess({ ...bought, canCreate: true });
   function stand(
     mode: 'fake' | 'fake-refuse' | 'fake-down' = 'fake',
@@ -772,6 +781,27 @@ describe('landing-text answered by the stand-in', () => {
       code: 'MODEL_UNAVAILABLE'
     });
     expect(unknown.calls).toHaveLength(0);
+  });
+
+  it('refuses an ask without a space, or from one the caller is not in, before the money', async () => {
+    const one = stand();
+    const paid = vi.spyOn(one.money, 'rpc');
+    const body = wire(landingAnalyzeAsk(blocks)!);
+    for (const teamId of [undefined, '', 'space-1'])
+      expect(() => parseLandingTextJob({ ...body, teamId })).toThrow(TeamFunctionError);
+    expect(await failure(one.run({ ...body, teamId: OTHER_SPACE }))).toMatchObject({
+      code: 'PERMISSION_DENIED'
+    });
+    // No answer about the membership is no leave to ask either.
+    const silent = stand('fake', async (name: string) =>
+      name === 'assert_team_member'
+        ? { data: null, error: { code: '57014', message: 'canceling statement' } }
+        : { data: { ...bought, canCreate: true }, error: null }
+    );
+    expect(await failure(silent.run(body))).toMatchObject({ code: 'MODEL_UNAVAILABLE' });
+    expect(one.calls).toHaveLength(0);
+    expect(silent.calls).toHaveLength(0);
+    expect(paid).not.toHaveBeenCalled();
   });
 
   it('takes a landing from its names to another language and another person', async () => {

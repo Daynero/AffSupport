@@ -27,15 +27,22 @@ vi.mock('../apps/web/src/landing-editor/LandingEditor', async () => {
   };
 });
 
+import { ToastProvider } from '../apps/web/src/components/toast';
 import LandingEditorPage from '../apps/web/src/landing-editor/LandingEditorPage';
 
 afterEach(cleanup);
 
 describe('a failure in the landing editor', () => {
-  it('is shown to the person', async () => {
-    render(<LandingEditorPage />);
+  it('is shown by the toasts of the space the editor is a tab of', async () => {
+    const { container } = render(
+      <ToastProvider>
+        <LandingEditorPage teamId="space-1" />
+      </ToastProvider>
+    );
     fireEvent.click(screen.getByText('open'));
     fireEvent.click(await screen.findByText('fail'));
     expect(await screen.findByText('Said aloud')).toBeTruthy();
+    // The space brings the page's `<main>`; a second one inside it would be one too many.
+    expect(container.querySelector('main')).toBeNull();
   });
 });

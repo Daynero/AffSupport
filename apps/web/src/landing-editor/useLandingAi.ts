@@ -144,6 +144,8 @@ export const namePrice = (state: LandingEditState, key: NameKey, value: string) 
 export function useLandingAi(
   project: ProjectHandle,
   flow: string,
+  /** The space the editor is open in: the server refuses an ask without its member. */
+  teamId: string,
   /** The first part of a new language is there to be looked at. */
   onLanguage: (language: string) => void,
   /** A sentence for the person: what did not work out. */
@@ -182,7 +184,14 @@ export function useLandingAi(
       const price = landingAskPrice(question);
       if (price === null) throw new Error('INVALID_INPUT');
       const about = ['landing-editor', tell.current.person];
-      const job = { fn: 'landing-text', price, body: { ...question }, about };
+      // The space is beside the key: the same question from another space is not paid again.
+      const job = {
+        fn: 'landing-text',
+        price,
+        body: { ...question },
+        about,
+        beside: { teamId }
+      };
       const name = await paidJobKey(job);
       try {
         const answer = await askPaid(job, freshKey(name));
@@ -203,7 +212,7 @@ export function useLandingAi(
         void refreshCredits();
       }
     },
-    []
+    [teamId]
   );
 
   /** Closed before anything is awaited: a second press does nothing. */

@@ -8,7 +8,7 @@ import { analytics } from '../analytics/service';
 import { agentKnown } from '../api/client';
 import LocalAppDialog from '../components/LocalAppDialog';
 import { ReconnectAction } from '../components/ReconnectAction';
-import { ToastProvider, useOptionalToasts } from '../components/toast';
+import { useOptionalToasts } from '../components/toast';
 import { Button, EmptyState, RouteSkeleton } from '../components/ui/index';
 import { useI18n } from '../i18n';
 import { usePageEntrance } from '../lib/navigation';
@@ -42,21 +42,13 @@ function keepOpened(id: string | null): void {
 }
 
 /**
- * The landing editor (097).
+ * The landing editor (097), a tab of a space: its AI is paid for by the space it is opened in.
  *
- * It is not bound to an agent contract in the registry, so it looks for Soty on this computer
- * and for its `landing-editor-v1` by itself.
+ * It is not bound to an agent contract, so it looks for Soty on this computer and for its
+ * `landing-editor-v1` by itself. The frame around it is the space's: its `<main>`, its title and
+ * its toasts, where every failure of the editor is said.
  */
-export default function LandingEditorPage() {
-  // Every failure of the editor is said in a toast, so the page brings the place for them.
-  return (
-    <ToastProvider>
-      <Editor />
-    </ToastProvider>
-  );
-}
-
-function Editor() {
+export default function LandingEditorPage({ teamId }: { teamId: string }) {
   const { t } = useI18n();
   const { connection, connectedOnce, capabilities, releaseBlocked } = useAgent();
   const connected = connection === 'connected';
@@ -69,9 +61,6 @@ function Editor() {
   // Once it worked here, a dropped connection does not take the work off the screen.
   const [worked, setWorked] = useState(false);
 
-  useEffect(() => {
-    document.title = `${t('landingEditor')} — Soty`;
-  }, [t]);
   useEffect(() => {
     analytics.track('tool_opened', { tool_identifier: 'landing-editor' });
   }, []);
@@ -98,21 +87,19 @@ function Editor() {
   }, [connected, outdated]);
 
   const ready = connected && !outdated;
-  if (ready || worked) return <Workspace flow={flow} connected={ready} outdated={outdated} />;
-  if (checking && patient && !connectedOnce)
-    return (
-      <main className="page-container">
-        <RouteSkeleton variant="tool" />
-      </main>
-    );
+  if (ready || worked)
+    return <Workspace teamId={teamId} flow={flow} connected={ready} outdated={outdated} />;
+  if (checking && patient && !connectedOnce) return <RouteSkeleton variant="tool" />;
   return <NoAgent outdated={outdated} />;
 }
 
 function Workspace({
+  teamId,
   flow,
   connected,
   outdated
 }: {
+  teamId: string;
   flow: string;
   connected: boolean;
   /** Soty here cannot do this any more: an open landing stays, a new one is not opened. */
@@ -152,16 +139,12 @@ function Workspace({
     // Asked once for one landing; `show` is new with every render.
   }, [returning]);
   if (!view && outdated) return <NoAgent outdated />;
-  if (!view && returning !== null)
-    return (
-      <main className="page-container">
-        <RouteSkeleton variant="tool" />
-      </main>
-    );
+  if (!view && returning !== null) return <RouteSkeleton variant="tool" />;
   if (!view) return <StartScreen flow={flow} connected={connected} onOpen={show} />;
   return (
     <LandingEditor
       key={opened}
+      teamId={teamId}
       view={view}
       flow={flow}
       connected={connected}
@@ -206,7 +189,7 @@ function NoAgent({ outdated }: { outdated: boolean }) {
   const name = t('landingEditor');
   const caption = t('landingEditorCaption');
   return (
-    <main className={`page-container tool-setup-page${entering ? ' page-enter' : ''}`}>
+    <div className={`tool-setup-page${entering ? ' page-enter' : ''}`}>
       {outdated && installable ? (
         <EmptyState
           size="md"
@@ -234,6 +217,6 @@ function NoAgent({ outdated }: { outdated: boolean }) {
           secondary={installable && <ReconnectAction surface="landing_optimizer" size="md" />}
         />
       )}
-    </main>
+    </div>
   );
 }

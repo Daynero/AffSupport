@@ -5,7 +5,7 @@ import { Header } from './App';
 import { ProfileOnboarding } from './auth/AuthScreens';
 import HomePage from './HomePage';
 import FeatureLockDialog, { FeatureLockQuestion } from './components/FeatureLockDialog';
-import { useFeatureLock, type FeatureId } from './lib/feature-flags';
+import { isInBuild, useFeatureLock, type FeatureId } from './lib/feature-flags';
 import { isOffered, toolByPath, type WebTool } from './lib/tool-registry';
 import { useI18n } from './i18n';
 import { navigateTo, registerRoutePreparer } from './lib/navigation';
@@ -136,6 +136,10 @@ function ProtectedApplication({ path, route }: { path: string; route: string }) 
   const studioLocked = useFeatureLock('studio');
   const tool = toolByPath(path);
   if (tool) return <ToolRoute tool={tool} />;
+  // The landing editor lives in a space (097). Its old address leads there — the resolver picks
+  // the space as it does for `/team` — and home in a build that does not carry it.
+  if (path === '/landing-editor')
+    return isInBuild('landingEditor') ? <LeadsTo to="/team?to=landing-editor" /> : <RedirectHome />;
   if (path === '/account') return <AccountPage />;
   if (path === '/admin')
     return (
@@ -171,6 +175,12 @@ function ProtectedApplication({ path, route }: { path: string; route: string }) 
       </Suspense>
     );
   return <HomePage navigate={navigateTo} />;
+}
+
+/** An address that only points at another one. */
+function LeadsTo({ to }: { to: string }) {
+  useEffect(() => navigateTo(to, true), [to]);
+  return null;
 }
 
 function ToolRoute({ tool }: { tool: WebTool }) {

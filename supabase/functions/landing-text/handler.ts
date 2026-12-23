@@ -6,7 +6,7 @@ import {
   type LandingAsk,
   type LandingTextAnswers
 } from '../../../packages/shared/dist/landing-editor/ask.js';
-import { requireBoughtSpace } from '../_shared/bought-space.ts';
+import { requireBoughtSpace, requireSpaceMember } from '../_shared/bought-space.ts';
 import type { ClaudeModel, ClaudeRequest } from '../_shared/claude.ts';
 import { TeamFunctionError } from '../_shared/errors.ts';
 import { runPaidStep, type PaidStepDeps } from '../_shared/paid-step.ts';
@@ -44,9 +44,12 @@ const CALLS = {
 } as const;
 
 const JOB_KEY = /^[A-Za-z0-9_-]{8,100}$/u;
+const TEAM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 export interface LandingTextJob {
   ask: LandingAsk;
+  /** The space the editor is open in; the caller has to be its member. */
+  teamId: string;
   jobKey: string;
   /** The price the button showed; null when the client named none. */
   expectedPrice: number | null;
@@ -61,10 +64,12 @@ function invalid(): never {
 export function parseLandingTextJob(body: unknown): LandingTextJob {
   const ask = readLandingAsk(body);
   if (!ask) invalid();
-  const { jobKey, expectedPrice, priceVersion } = body as Record<string, unknown>;
+  const { teamId, jobKey, expectedPrice, priceVersion } = body as Record<string, unknown>;
+  if (typeof teamId !== 'string' || !TEAM_ID.test(teamId)) invalid();
   if (typeof jobKey !== 'string' || !JOB_KEY.test(jobKey)) invalid();
   return {
     ask,
+    teamId,
     jobKey,
     expectedPrice: Number.isInteger(expectedPrice) ? (expectedPrice as number) : null,
     priceVersion: typeof priceVersion === 'string' ? priceVersion : null
@@ -105,8 +110,10 @@ export async function landingTextJob(
   job: LandingTextJob,
   deps: PaidStepDeps
 ): Promise<LandingAnswer & { price: number; reused: boolean; credits: unknown }> {
-  // Only a bought space has the AI of the editor: nothing is reserved or asked without one.
+  // Only a bought space has the AI of the editor, and only from a space the caller belongs to:
+  // nothing is reserved or asked without both.
   await requireBoughtSpace(deps.callerRpc);
+  await requireSpaceMember(deps.callerRpc, job.teamId);
   const { ask } = job;
   const price = landingAskPrice(ask);
   if (price === null) invalid();

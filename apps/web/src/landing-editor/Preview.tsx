@@ -211,8 +211,10 @@ export function Preview({
       const found = mediaAt(places, items, event.clientX - at.left, event.clientY - at.top);
       return found && !busy.has(found.id) ? found : null;
     };
+    // Under another tab of the space the files dragged over the window are that tab's.
+    const unseen = () => Boolean(layer.current?.closest('[hidden]'));
     const dragOver = (event: DragEvent) => {
-      if (!carriesFiles(event.dataTransfer)) return;
+      if (unseen() || !carriesFiles(event.dataTransfer)) return;
       event.preventDefault();
       setHeld(true);
       const found = under(event);
@@ -222,7 +224,7 @@ export function Preview({
       timer = window.setTimeout(end, HELD_MS);
     };
     const drop = (event: DragEvent) => {
-      if (!carriesFiles(event.dataTransfer)) return;
+      if (unseen() || !carriesFiles(event.dataTransfer)) return;
       // Dropped past a picture it must not open in place of the editor.
       event.preventDefault();
       const found = under(event);
