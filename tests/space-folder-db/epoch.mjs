@@ -22,7 +22,7 @@ import {
   uuid
 } from './lib.mjs';
 import { Computer } from './client-model.mjs';
-import { problemOf, renameDirectly, sharedSpace, until } from './channel.mjs';
+import { problemOf, renameDirectly, sharedSpace, until, wake } from './channel.mjs';
 
 const newEpoch = () => db.query('select private.space_folder_new_epoch()');
 
@@ -153,9 +153,7 @@ export async function epochProofs() {
         const s = await sharedSpace();
         const computer = await new Computer(s, s.owner, { checkMs: null, ...rule }).start();
         try {
-          await renameDirectly(s.file, 'heard.txt');
-          if (!(await until(() => computer.lastSignal, 5000)))
-            throw new Error('the channel was not alive');
+          if (!(await wake(s, computer))) throw new Error('the channel was not alive');
           const putBack = await databaseCopy(s);
           const lost = await file(s, 'made after the copy.txt');
           await renameDirectly(s.file, 'renamed after the copy.txt');

@@ -68,8 +68,19 @@ async function withoutSignals(action, holdMs = 0) {
 
 export const problemOf = async (s, computer) => difference(await shownInSoty(s), computer.shown());
 
+/**
+ * Changes a file until this computer hears it. The local Realtime starts a tenant, its partitions and its
+ * reader of the log on the first join, so the first signals of a new database can be lost.
+ */
+export async function wake(s, computer) {
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    await renameDirectly(s.file, `warm ${attempt}.txt`);
+    if (await until(() => computer.lastSignal, 1000)) return true;
+  }
+  return false;
+}
+
 export async function channelProofs() {
-  // The local Realtime starts a tenant, its partitions and its reader of the log on the first join.
   await expectation(
     'B3-ALIVE',
     'a change reaches a computer through the private channel',
@@ -79,11 +90,7 @@ export async function channelProofs() {
       try {
         if (computer.joined.status !== 'SUBSCRIBED')
           return `join: ${JSON.stringify(computer.joined.statuses)}`;
-        for (let attempt = 0; attempt < 60; attempt += 1) {
-          await renameDirectly(s.file, `warm ${attempt}.txt`);
-          if (await until(() => computer.lastSignal, 1000)) break;
-        }
-        if (!computer.lastSignal) return 'no signal in 60 s';
+        if (!(await wake(s, computer))) return 'no signal in 60 s';
         const started = performance.now();
         const seen = computer.lastSignal;
         await renameDirectly(s.file, 'measured.txt');

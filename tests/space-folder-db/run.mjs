@@ -2,8 +2,9 @@
 //
 // Every proof runs twice with one check: with the old rule put back (it must break) and with the rule of
 // the migrations (it must hold). SPACE_FOLDER_SABOTAGE=all keeps the old rule in both runs, so a green
-// result with it would mean that the checks see nothing. SPACE_FOLDER_ONLY=<group>,… runs only those.
-import { appendFileSync } from 'node:fs';
+// result with it would mean that the checks see nothing. SPACE_FOLDER_ONLY=<group>,… runs only those;
+// SPACE_FOLDER_RESULT=<file> writes down which groups ran, for verdict.mjs.
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { closeAll, facts, results } from './lib.mjs';
 import { channelProofs } from './channel.mjs';
 import { epochProofs } from './epoch.mjs';
@@ -24,13 +25,29 @@ const groups = {
   races: raceProofs,
   price: priceProofs
 };
-const only = process.env.SPACE_FOLDER_ONLY?.split(',');
+// A name with a mistake in it, or an empty choice, would be a green run that proved nothing.
+const only = process.env.SPACE_FOLDER_ONLY?.split(',') ?? Object.keys(groups);
+const unknown = only.filter(name => !Object.hasOwn(groups, name));
+if (unknown.length) {
+  console.error(
+    `SPACE_FOLDER_ONLY: no group "${unknown.join('", "')}"; there are ${Object.keys(groups).join(', ')}`
+  );
+  process.exit(2);
+}
+const ran = [];
 for (const [name, group] of Object.entries(groups)) {
-  if (only && !only.includes(name)) continue;
+  if (!only.includes(name)) continue;
   console.log(`\n== ${name}`);
+  const before = results.length;
   await group();
+  ran.push({ name, claims: results.slice(before).map(result => result.id) });
 }
 await closeAll();
+const empty = ran.filter(group => !group.claims.length).map(group => group.name);
+if (!ran.length || empty.length) {
+  console.error(`No claim was judged${empty.length ? ` in ${empty.join(', ')}` : ''}`);
+  process.exit(2);
+}
 
 const failed = results.filter(result => !result.ok);
 console.log(`\n${results.length - failed.length} of ${results.length} claims hold`);
@@ -56,6 +73,12 @@ if (process.env.GITHUB_STEP_SUMMARY) {
           `- ${name}: ${cell(typeof value === 'string' ? value : JSON.stringify(value))}`
       )
     ].join('\n') + '\n'
+  );
+}
+if (process.env.SPACE_FOLDER_RESULT) {
+  writeFileSync(
+    process.env.SPACE_FOLDER_RESULT,
+    JSON.stringify({ groups: Object.keys(groups), ran, red: failed.map(result => result.id) })
   );
 }
 process.exit(failed.length ? 1 : 0);

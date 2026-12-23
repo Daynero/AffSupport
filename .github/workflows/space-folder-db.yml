@@ -14,10 +14,22 @@ permissions:
 concurrency:
   group: space-folder-db-${{ github.ref }}
   cancel-in-progress: true
+# Every job has a database of its own; `verdict` says whether together they are the whole.
 jobs:
   proofs:
+    name: proofs (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: rules
+            groups: journal,writers,epoch,rights,passes
+          - part: channel-and-races
+            groups: channel,races
+          - part: price
+            groups: price
     env:
       SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
     steps:
@@ -31,21 +43,83 @@ jobs:
         run: |
           npm run build -w @video-compressor/shared
           npx supabase start -x studio,imgproxy,logflare,vector,mailpit,edge-runtime,storage-api,postgres-meta
-      - name: Prove
-        run: |
           npx supabase status -o env > "$RUNNER_TEMP/supabase.env"
+      - name: Prove
+        env:
+          SPACE_FOLDER_ONLY: ${{ matrix.groups }}
+        run: |
+          export SPACE_FOLDER_RESULT="$RUNNER_TEMP/proofs-${{ matrix.part }}.json"
           node tests/space-folder-db/run.mjs --env="$RUNNER_TEMP/supabase.env"
       - name: Gates on these files
-        if: success() || failure()
+        if: (success() || failure()) && matrix.part == 'price'
         run: |
           node scripts/check-migrations-additive.mjs
           npx eslint tests/space-folder-db
           npx prettier --check tests/space-folder-db
           npx vitest run tests/migrations-no-retryable-business-errors.test.ts
-      # Twelve minutes, so once for a finished piece of work: a commit asks for it in its message.
-      - name: The database tests that were here before
-        if: (success() || failure()) && contains(github.event.head_commit.message, '[old database tests]')
-        run: tests/space-folder-db/existing-tests.sh "$RUNNER_TEMP/supabase.env"
+          # A group that does not exist and an empty choice must be errors, not a green run of nothing.
+          for choice in journal,no-such-group ''; do
+            code=0
+            SPACE_FOLDER_ONLY="$choice" node tests/space-folder-db/run.mjs --env="$RUNNER_TEMP/supabase.env" || code=$?
+            [ "$code" = 2 ] || { echo "SPACE_FOLDER_ONLY=\"$choice\" ended with $code, not 2"; exit 1; }
+          done
+      - uses: actions/upload-artifact@v6
+        if: success() || failure()
+        with:
+          name: proofs-${{ matrix.part }}
+          path: ${{ runner.temp }}/proofs-${{ matrix.part }}.json
+          retention-days: 7
       - name: Stop local database
         if: always()
         run: npx supabase stop
+  # Once for a finished piece of work: a commit asks for it in its message. Never after the proofs in one
+  # database: the spaces of 5 000 files they leave behind make one helper of these tests thirty times slower.
+  old-database-tests:
+    name: old database tests (${{ matrix.mode }})
+    if: contains(github.event.head_commit.message, '[old database tests]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [before, after, opened]
+    env:
+      SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Start local database
+        run: |
+          npm run build -w @video-compressor/shared
+          npx supabase start -x studio,imgproxy,logflare,vector,mailpit,edge-runtime,storage-api,postgres-meta
+          npx supabase status -o env > "$RUNNER_TEMP/supabase.env"
+      - name: The database tests that were here before
+        run: tests/space-folder-db/existing-tests.sh "$RUNNER_TEMP/supabase.env" ${{ matrix.mode }} "$RUNNER_TEMP/old-${{ matrix.mode }}.txt"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: old-${{ matrix.mode }}
+          path: ${{ runner.temp }}/old-${{ matrix.mode }}.txt
+          retention-days: 7
+      - name: Stop local database
+        if: always()
+        run: npx supabase stop
+  verdict:
+    needs: [proofs, old-database-tests]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v7
+        with:
+          path: results
+      - run: node tests/space-folder-db/verdict.mjs results ${{ contains(github.event.head_commit.message, '[old database tests]') && '--old' || '' }}
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
