@@ -1,10 +1,9 @@
-import {
-  billingPriceCents,
-  type BillingCatalog,
-  type BillingInvoice,
-  type BillingOverview,
-  type BillingSubscription
-} from '../../packages/shared/src/team/billing';
+import { billingPriceCents, type BillingCatalog } from '../../packages/shared/src/team/billing';
+import type {
+  BillingInvoice,
+  BillingOverview,
+  BillingSubscription
+} from '../../packages/shared/src/team/billing-replies';
 import type { BillingClient } from '../../apps/web/src/api/billing';
 
 /**
