@@ -1,0 +1,40 @@
+# The proofs of the space-as-a-folder journal (tests/space-folder-db) against a real Postgres and a real
+# Realtime. A branch workflow: it has no secrets, and the keys it uses are the ones the local Supabase
+# prints inside this job.
+name: space-folder-db
+on:
+  push:
+    branches: ['feat/space-folder-db']
+    paths:
+      - '.github/workflows/space-folder-db.yml'
+      - 'supabase/migrations/20270222*'
+      - 'tests/space-folder-db/**'
+permissions:
+  contents: read
+concurrency:
+  group: space-folder-db-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  proofs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Start local database
+        run: |
+          npm run build -w @video-compressor/shared
+          npx supabase start -x studio,imgproxy,logflare,vector,mailpit,edge-runtime,storage-api,postgres-meta
+      - name: Prove
+        run: |
+          npx supabase status -o env > "$RUNNER_TEMP/supabase.env"
+          node tests/space-folder-db/run.mjs --env="$RUNNER_TEMP/supabase.env"
+      - name: Stop local database
+        if: always()
+        run: npx supabase stop

@@ -1,0 +1,400 @@
+// What every proof uses: connections to the local Supabase of the job, a small space, the tree the web
+// shows against the tree the folder shows, and the runner that judges the old rule and the new one with
+// the same check.
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import pg from 'pg';
+
+const envFile = process.argv
+  .find(argument => argument.startsWith('--env='))
+  ?.slice('--env='.length);
+const env = Object.fromEntries(
+  (envFile ? readFileSync(envFile, 'utf8') : '')
+    .split('\n')
+    .map(line => line.match(/^([A-Z0-9_]+)="?(.*?)"?$/))
+    .filter(Boolean)
+    .map(match => [match[1], match[2]])
+);
+export const databaseUrl = env.DB_URL;
+export const apiUrl = env.API_URL;
+export const anonKey = env.ANON_KEY;
+export const serviceKey = env.SERVICE_ROLE_KEY;
+if (!databaseUrl || !/@(127\.0\.0\.1|localhost):/.test(databaseUrl)) {
+  throw new Error('These proofs run only against the local Supabase of their own job.');
+}
+
+export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+export const uuid = randomUUID;
+export const sha256 = text => createHash('sha256').update(text).digest('hex');
+export const newToken = () => {
+  const token = randomBytes(32).toString('hex');
+  return { token, hash: sha256(token) };
+};
+
+const opened = new Set();
+export async function connect(user = 'postgres') {
+  const url = new URL(databaseUrl);
+  url.username = user;
+  const client = new pg.Client({ connectionString: url.toString() });
+  client.on('error', () => {});
+  await client.connect();
+  opened.add(client);
+  client.rows = async (text, values) => (await client.query(text, values)).rows;
+  client.one = async (text, values) => {
+    const row = (await client.query(text, values)).rows[0];
+    return row === undefined ? undefined : Object.values(row)[0];
+  };
+  client.close = async () => {
+    opened.delete(client);
+    await client.end().catch(() => {});
+  };
+  return client;
+}
+export const closeAll = () => Promise.all([...opened].map(client => client.close()));
+
+export const db = await connect();
+
+// -- The runner --------------------------------------------------------------------------------
+
+export const results = [];
+export const facts = [];
+export const fact = (name, value) => {
+  facts.push({ name, value });
+  console.log(`   · ${name}: ${typeof value === 'string' ? value : JSON.stringify(value)}`);
+};
+const sabotage = (process.env.SPACE_FOLDER_SABOTAGE ?? '').split(',').filter(Boolean);
+
+const definition = signature => db.one('select pg_get_functiondef($1::regprocedure)', [signature]);
+
+/** A new body for a function, made from the live one: `edit(source)` must really change it. */
+export async function rewritten(signature, edit) {
+  const source = await definition(signature);
+  const next = edit(source);
+  if (next === source) throw new Error(`The old rule did not change ${signature}`);
+  return next;
+}
+export const swap = (from, to) => source => {
+  if (source.split(from).length !== 2) throw new Error(`Expected exactly one: ${from}`);
+  return source.replace(from, () => to);
+};
+
+/**
+ * One claim, judged twice by the same check. `check` returns null when the claim holds and a sentence
+ * saying what broke when it does not; anything it throws is an error of the proof itself and is red.
+ * With the old rule the check must report a break, with the new one it must not.
+ *
+ * `old` is either {functions: {signature: edit}, up, down}, applied to the database around the check, or
+ * {client: value}, handed to the check for rules that live in the client.
+ */
+export async function proof(id, claim, { old, check }) {
+  const started = Date.now();
+  const run = async withOld => {
+    if (!withOld) return check({ old: false, rule: undefined });
+    const saved = [];
+    for (const [signature, edit] of Object.entries(old.functions ?? {})) {
+      saved.push(await definition(signature));
+      await db.query(await rewritten(signature, edit));
+    }
+    if (old.up) await db.query(old.up);
+    try {
+      return await check({ old: true, rule: old.client });
+    } finally {
+      if (old.down) await db.query(old.down);
+      for (const source of saved) await db.query(source);
+    }
+  };
+  const result = { id, claim };
+  try {
+    result.old = await run(true);
+    // Sabotage: the old rule stays in place where the new one is judged. Every claim must go red.
+    result.new = await run(sabotage.includes('all') || sabotage.includes(id));
+    result.ok = result.old !== null && result.new === null;
+  } catch (error) {
+    result.ok = false;
+    result.error = error.stack ?? String(error);
+  }
+  results.push(result);
+  const seconds = ((Date.now() - started) / 1000).toFixed(1);
+  console.log(`${result.ok ? 'PASS' : 'FAIL'} ${id} — ${claim} (${seconds} s)`);
+  if (result.error) console.log(`   error: ${result.error}`);
+  else {
+    console.log(`   old rule: ${result.old ?? 'HELD, so this proof proves nothing'}`);
+    console.log(`   new rule: ${result.new === null ? 'holds' : `BROKE: ${result.new}`}`);
+  }
+}
+
+/** A claim with no old rule to compare with. */
+export async function expectation(id, claim, check) {
+  const result = { id, claim, old: undefined };
+  try {
+    result.new = await check();
+    result.ok = result.new === null;
+  } catch (error) {
+    result.ok = false;
+    result.error = error.stack ?? String(error);
+  }
+  results.push(result);
+  console.log(`${result.ok ? 'PASS' : 'FAIL'} ${id} — ${claim}`);
+  if (!result.ok) console.log(`   ${result.error ?? result.new}`);
+}
+
+// -- A space -----------------------------------------------------------------------------------
+
+export async function person(client = db) {
+  const id = uuid();
+  await client.query(
+    `insert into auth.users (id, aud, role, email, raw_app_meta_data, raw_user_meta_data)
+     values ($1, 'authenticated', 'authenticated', $2, '{}', '{}')`,
+    [id, `${id}@test.invalid`]
+  );
+  return id;
+}
+
+/** An R2 space on a paid tariff, its owner, its members by role, and nobody else's privileges. */
+export async function space({ members = {}, enabled = true, name = 'Proof' } = {}) {
+  const owner = await person();
+  const team = uuid();
+  const root = uuid();
+  await db.query(
+    `insert into public.teams (id, name, owner_id, storage_backend, storage_pilot) values ($1, $2, $3, 'r2', false)`,
+    [team, name, owner]
+  );
+  await db.query(
+    `insert into public.team_members (team_id, user_id, base_role) values ($1, $2, 'admin') on conflict do nothing`,
+    [team, owner]
+  );
+  await db.query(
+    `insert into public.space_tariffs (owner_email, owner_id, team_id, plan_code, extra_seats, ends_on)
+     values ($1, $2, $3, 'lead', 20, current_date + 30)`,
+    [`${owner}@test.invalid`, owner, team]
+  );
+  await db.query(
+    `insert into public.team_materials (id, team_id, name, kind) values ($1, $2, $3, 'folder')`,
+    [root, team, name]
+  );
+  await db.query('update public.teams set storage_root_material_id = $1 where id = $2', [
+    root,
+    team
+  ]);
+  const people = { owner };
+  for (const [key, { role, overrides = {} }] of Object.entries(members)) {
+    people[key] = await person();
+    await db.query(
+      `insert into public.team_members (team_id, user_id, base_role, permission_overrides) values ($1, $2, $3, $4)`,
+      [team, people[key], role, overrides]
+    );
+  }
+  if (enabled) await db.query('select public.service_space_folder_enable($1, true)', [team]);
+  return { team, root, owner, people };
+}
+
+export async function object(s, content = randomBytes(32).toString('hex'), client = db) {
+  const id = uuid();
+  await client.query(
+    `insert into public.space_objects (id, team_id, content_id, byte_size, content_type, r2_key)
+     values ($1, $2, $3, 1000, 'text/plain', $4)`,
+    [id, s.team, content, `t/${s.team}/o/${content}`]
+  );
+  return id;
+}
+
+export async function folder(s, name, parent = s.root, client = db) {
+  return client.one(
+    `insert into public.team_materials (team_id, parent_folder_id, name, kind) values ($1, $2, $3, 'folder') returning id`,
+    [s.team, parent, name]
+  );
+}
+
+export async function file(s, name, parent = s.root, client = db) {
+  return client.one('select private.space_insert_file($1, $2, $3, $4, $5)', [
+    s.team,
+    parent,
+    await object(s, undefined, client),
+    name,
+    { category: 'other' }
+  ]);
+}
+
+/** The functions the web itself calls. */
+export const web = (s, input, client = db) =>
+  client.one('select public.service_mutate_space_materials($1, $2, $3)', [s.owner, s.team, input]);
+export const trash = (s, id, client) => web(s, { action: 'trash', materialIds: [id] }, client);
+export const restore = (s, id, client) => web(s, { action: 'restore', materialIds: [id] }, client);
+export const rename = (s, id, name, client) =>
+  web(s, { action: 'rename', materialIds: [id], name }, client);
+export const move = (s, id, target, client) =>
+  web(s, { action: 'move', materialIds: [id], targetFolderId: target }, client);
+export const purge = async (s, id) => {
+  const answer = await db.one('select public.service_empty_space_trash($1, $2, $3)', [
+    s.owner,
+    s.team,
+    [id]
+  ]);
+  if (answer.deleted < 1) throw new Error(`Nothing was deleted: ${JSON.stringify(answer)}`);
+};
+export const replace = async (s, id, client = db) =>
+  client.query('select private.space_replace_material_object($1, $2, $3, $4, $5)', [
+    s.team,
+    id,
+    await object(s, undefined, client),
+    '',
+    { category: 'other' }
+  ]);
+
+export async function open(s, client = db) {
+  for (let attempt = 1; ; attempt += 1) {
+    const answer = await client.one('select private.space_folder_open($1)', [s.team]);
+    if (answer === 'open') return attempt;
+    if (attempt > 200) throw new Error('The space stayed busy');
+    await sleep(100);
+  }
+}
+
+// -- Two trees ---------------------------------------------------------------------------------
+
+/** What Soty shows: every live material but the root, by id. */
+export async function shownInSoty(s) {
+  const rows = await db.rows(
+    `select m.id, m.name, m.parent_folder_id as parent, o.content_id as content
+       from public.team_materials m left join public.space_objects o on o.id = m.space_object_id
+      where m.team_id = $1 and m.connection_id is null and m.lifecycle = 'active' and m.id <> $2
+        and (m.kind = 'folder' or m.space_object_id is not null or m.companion_kind = 'product_catalog')
+        and not private.is_housekeeping_name(m.name)`,
+    [s.team, s.root]
+  );
+  return new Map(
+    rows.map(row => [row.id, { name: row.name, parent: row.parent, content: row.content }])
+  );
+}
+
+/** What a computer shows: live rows whose every folder is live up to the root. */
+export function shownInFolder(root, items) {
+  const shown = new Map();
+  const live = id => {
+    for (let depth = 0; id !== root; depth += 1) {
+      const item = items.get(id);
+      if (!item || item.state !== 'active' || depth > 1000) return false;
+      id = item.parentId;
+    }
+    return true;
+  };
+  for (const [id, item] of items) {
+    if (live(id))
+      shown.set(id, { name: item.title, parent: item.parentId, content: item.contentV ?? null });
+  }
+  return shown;
+}
+
+export function difference(expected, actual) {
+  const problems = [];
+  for (const [id, row] of expected) {
+    const other = actual.get(id);
+    if (!other) problems.push(`"${row.name}" is in Soty and not in the folder`);
+    else if (JSON.stringify(row) !== JSON.stringify(other)) {
+      const keys = Object.keys(row).filter(key => row[key] !== other[key]);
+      problems.push(`"${row.name}" differs in the folder: ${keys.join(', ')}`);
+    }
+  }
+  for (const [id, row] of actual) {
+    if (!expected.has(id)) problems.push(`"${row.name}" is a ghost: in the folder and not in Soty`);
+  }
+  return problems.length ? problems.join('; ') : null;
+}
+
+/** The rows of the journal as a computer that read everything would hold them. */
+export async function wholeJournal(s) {
+  const rows = await db.rows(
+    'select private.space_folder_item(e) as item from private.space_folder_entries e where e.team_id = $1',
+    [s.team]
+  );
+  return new Map(
+    rows.map(({ item }) => [item.id, item]).filter(([, item]) => item.state !== 'gone')
+  );
+}
+
+/** A computer that only ever reads `/changes`: a cursor and the rows it has seen. */
+export class Reader {
+  constructor(s) {
+    this.s = s;
+    this.items = new Map();
+    this.cursor = null;
+  }
+  async start() {
+    this.items = await wholeJournal(this.s);
+    this.cursor = Number(
+      await db.one('select seq from private.space_folder_streams where team_id = $1', [this.s.team])
+    );
+    return this;
+  }
+  /** One reading, page after page. 410 rebuilds the mirror and says so. */
+  async read(client = db, limit = 1000) {
+    for (;;) {
+      const answer = await client.one('select private.space_folder_changes($1, $2, $3)', [
+        this.s.team,
+        this.cursor,
+        limit
+      ]);
+      if (answer.kind === 'expired') {
+        await this.start();
+        return 'expired';
+      }
+      if (answer.kind !== 'ok') return answer.kind;
+      this.apply(answer);
+      if (!answer.more) return 'ok';
+    }
+  }
+  apply(answer) {
+    for (const item of answer.items) {
+      if (item.state === 'gone') this.items.delete(item.id);
+      else this.items.set(item.id, item);
+    }
+    this.cursor = Number(answer.seq);
+  }
+}
+
+/** Both the journal itself and a computer that followed it must show what Soty shows. */
+export async function mirrors(s, reader) {
+  const soty = await shownInSoty(s);
+  const journal = difference(soty, shownInFolder(s.root, await wholeJournal(s)));
+  if (journal) return `journal: ${journal}`;
+  if (reader) {
+    await reader.read();
+    const followed = difference(soty, shownInFolder(s.root, reader.items));
+    if (followed) return `a computer that followed the changes: ${followed}`;
+  }
+  return null;
+}
+
+export const seqOf = async s =>
+  Number(await db.one('select seq from private.space_folder_streams where team_id = $1', [s.team]));
+export const channelOf = s =>
+  db.one('select channel from private.space_folder_streams where team_id = $1', [s.team]);
+
+/** Runs a query and answers {ms} or {ms, code}: a refusal of the database is a result here. */
+export async function timed(client, text, values) {
+  const started = performance.now();
+  try {
+    await client.query(text, values);
+    return { ms: Math.round(performance.now() - started) };
+  } catch (error) {
+    return {
+      ms: Math.round(performance.now() - started),
+      code: error.code,
+      message: error.message
+    };
+  }
+}
+
+/** Waits until this connection stands in a queue for a lock. */
+export async function waitsForLock(client) {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    if (
+      await db.one(`select wait_event_type = 'Lock' from pg_stat_activity where pid = $1`, [
+        client.processID
+      ])
+    )
+      return;
+    await sleep(25);
+  }
+  throw new Error('The connection never waited for a lock');
+}
