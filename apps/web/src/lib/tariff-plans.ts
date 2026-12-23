@@ -1,4 +1,4 @@
-import type { TranslationKey } from '../i18n';
+import type { Language, TranslationKey } from '../i18n';
 
 /**
  * The plan grid, in one place (093, FR-003).
@@ -203,4 +203,9 @@ export function teamPriceMonthUsd(people: number): number {
 export function teamPricePerPersonUsd(people: number): number {
   const totals = tariffTotals(TARIFF_PLANS.lead, people);
   return totals.priceMonthUsd / totals.seats;
+}
+
+/** «$1,5» in Ukrainian, «$1.5» in English: the number is written by the platform, per language. */
+export function formatUsd(language: Language, amount: number): string {
+  return `$${new Intl.NumberFormat(language === 'uk' ? 'uk-UA' : 'en-US', { maximumFractionDigits: 2 }).format(amount)}`;
 }
