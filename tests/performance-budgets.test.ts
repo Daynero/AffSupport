@@ -374,12 +374,14 @@ const FEATURE_LINK_DROPS_SHARED_ALLOWANCE = 7_671;
 // «Close links» (a file, a folder with all in it, a selection) and public links without metadata,
 // 2026-12-24. MEASURED on one Mac, two builds side by side, gzip: base 6e5c05905 against acf68f013,
 // all assets 1 887 880 -> 1 894 406 = +6 526 B. Make-up:
-//   lazy, fetched by an action: the window with its own words 2 779, the cleaner of files +830
-//     (memory and time no longer grow with the samples of a file: a safety fix)
-//   the marks of open links 990 and `link-analytics` 630 (243 of it left AddToTask), chunks of
-//     their own; `space-share-clean` 246: which files have no link
-//   first screen, about 500: the action, its reasons and the request in space-small, transport,
-//     space-reads and the dictionaries
+//   lazy, fetched by an action: the window with its own words 2 779
+//   with a space (the static closure of space-small, 542 751 -> 545 370 = +2 619): the marks of
+//     open links 990, the cleaner of files +830 (it was there before; memory and time no longer
+//     grow with the samples of a file, a safety fix), `space-share-clean` 246 (which files have no
+//     link), the action, its reasons and its request about 550
+//   the rest is spread over lazy pages; `link-analytics` 630 became a chunk of its own, 243 of it
+//     left AddToTask
+//   the site's entry +248
 // Allowed by the orchestrator on 2026-12-24: the measured number and 374 B for a build's own
 // spread. To be cut at the next re-baseline.
 const FEATURE_LINKS_CLOSE_SHARED_ALLOWANCE = 6_900;
