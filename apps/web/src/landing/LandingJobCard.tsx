@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  LANDING_ERROR_CODES,
   LANDING_MEDIA_PROGRESS_SHARE,
+  knownErrorCode,
   type LandingAsset,
+  type LandingErrorCode,
   type LandingJob,
   type LandingState
 } from '@video-compressor/shared';
@@ -9,21 +12,22 @@ import { landingPreviewPath } from '../api/client';
 import { useSubresourceUrl } from '../api/useSubresourceUrl';
 import { formatSize } from '../format';
 import type { Language, TranslationKey, Translate } from '../i18n';
-import { Card } from '../components/Card';
+import { FileFacts, FileFailure, FileRow, FileRun, FileSizes } from '../components/FileRow';
 /* The compressor's own set, at the compressor's own size: every action on a card wears
    the icon that action wears everywhere else in Soty. */
-import { Ban, ExternalLink, FolderOpen, Pause, Play, RefreshCw, Trash2 } from 'lucide-react';
+import {
+  Ban,
+  ChevronDown,
+  ExternalLink,
+  FolderOpen,
+  Pause,
+  Play,
+  RefreshCw,
+  Trash2
+} from 'lucide-react';
 import { SotyLoader } from '../components/SotyLoader';
 import { ImageCompareModal } from './ImageCompareModal';
-import {
-  Alert,
-  Button,
-  Checkbox,
-  Collapse,
-  IconButton,
-  Progress,
-  SegmentedControl
-} from '../components/ui/index';
+import { Button, Collapse, IconButton, Progress, SegmentedControl } from '../components/ui/index';
 
 export function LandingJobCard({
   job,
@@ -55,7 +59,7 @@ export function LandingJobCard({
   onRepeat?: () => void;
   /** Part of the toolbar's selection. Absent while the landing is running. */
   selected?: boolean;
-  onSelect?: (selected: boolean) => void;
+  onSelect?: (selected: boolean, shiftKey: boolean) => void;
   t: Translate;
 }) {
   const listId = useId();
@@ -138,231 +142,218 @@ export function LandingJobCard({
     setExpanded(next);
   };
 
-  return (
-    <Card
-      className={`landing-batch-card is-${job.status} ${expanded ? 'is-expanded' : ''}`}
-      aria-labelledby={`${listId}-title`}
-    >
-      <div className="landing-batch-header">
-        {onSelect && (
-          <Checkbox
-            className="landing-batch-select"
-            checked={selected === true}
-            aria-label={t('landingSelectOne', { name: job.name })}
-            // The name is beside it already; the box carries the label for a screen reader.
-            onChange={checked => onSelect(checked)}
-          />
-        )}
-        {/* The inventory's button around the card's identity (070 T037); the label slot steps
-            aside (`display: contents`) so the icon, the words and the chevron keep their grid. */}
-        <Button
-          color="neutral"
-          variant="ghost"
-          className="landing-batch-toggle"
-          disabled={!canExpand}
-          aria-label={
-            canExpand
-              ? `${t(expanded ? 'landingCollapseAssets' : 'landingExpandAssets')}: ${job.name}`
-              : undefined
-          }
-          aria-expanded={canExpand ? expanded : undefined}
-          aria-controls={canExpand ? listId : undefined}
-          onClick={toggleList}
-        >
-          <span className={`landing-source-icon is-${job.sourceKind}`} aria-hidden="true">
-            <SourceIcon kind={job.sourceKind} />
-          </span>
-          <span className="landing-batch-identity">
-            <span className="landing-batch-title-line">
-              <strong id={`${listId}-title`} title={job.name}>
-                {job.name || t('landingPreparing')}
-              </strong>
-              <LandingBatchStatus job={job} running={running} t={t} />
-            </span>
-            <span className="landing-batch-subtitle">
-              <span>
-                {t(job.sourceKind === 'zip' ? 'landingSourceZip' : 'landingSourceFolder')}
-              </span>
-              {totalAssets > 0 && <span aria-hidden="true">·</span>}
-              {totalAssets > 0 && (
-                <span>
-                  {running || completed || failed || cancelled
-                    ? t('landingProcessedCount', {
-                        done: completedAssets,
-                        total: totalAssets
-                      })
-                    : t('landingFilesCount', { count: totalAssets })}
-                </span>
-              )}
-            </span>
-            {currentAsset && (
-              <span className="landing-current-asset" title={currentAsset.relPath}>
-                {currentAsset.relPath}
-              </span>
-            )}
-          </span>
-          {canExpand && (
-            <span className="landing-batch-chevron" aria-hidden="true">
-              <ChevronIcon />
-            </span>
-          )}
-        </Button>
+  const busy = running || queued || job.status === 'preparing';
+  const name = job.name || t('landingPreparing');
+  const originalSize =
+    job.originalMediaSize || job.assets.reduce((sum, asset) => sum + asset.originalSize, 0);
+  const sizes = originalSize > 0 ? formatSize(originalSize, language) : null;
+  const small = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const;
+  const icon = { size: 18, strokeWidth: 1.75, 'aria-hidden': true } as const;
 
-        <div className="landing-batch-actions">
-          {/* Same button, same place, same words as a compression: a landing is the same kind
-              of long local work, and a person who has learned to hold one has learned both. */}
-          {/* One verb with its word — optimise, or open the result — and the rest by their
-              icon, each named for a reader and under the pointer (070, the tools pass): five
-              worded buttons made the card's header its widest and loudest part. */}
-          {running && onPause && (
-            <IconButton
-              variant="outline"
-              label={t(job.paused ? 'jobResume' : 'jobPause')}
-              disabled={!connected}
-              onClick={() => onPause(!job.paused)}
-            >
-              {job.paused ? (
-                <Play size={16} strokeWidth={1.75} aria-hidden="true" />
-              ) : (
-                <Pause size={16} strokeWidth={1.75} aria-hidden="true" />
-              )}
-            </IconButton>
-          )}
-          {running && onStop && (
-            <IconButton
-              color="error"
-              label={t('teamQueueStopNow')}
-              disabled={!connected}
-              onClick={onStop}
-            >
-              <Ban size={16} strokeWidth={1.75} aria-hidden="true" />
-            </IconButton>
-          )}
-          {/* Secondary inside a card: the page's one primary action is the
-              toolbar's, and a grid of cards each raising a filled button leaves
-              nothing leading anywhere (FR-022). */}
-          {ready && (
-            <Button
-              color="neutral"
-              variant="outline"
-              size="sm"
-              disabled={!connected || job.assets.length === 0}
-              leading={<Play size={16} strokeWidth={1.75} aria-hidden="true" />}
-              onClick={onStart}
-            >
-              {t('landingOptimizeButton')}
-            </Button>
-          )}
-          {completed && job.outputPath && (
-            <>
+  return (
+    <>
+      <FileRow
+        tone={failed ? 'fail' : busy ? 'run' : completed ? 'done' : 'idle'}
+        name={name}
+        badge={<LandingBatchStatus job={job} running={running} t={t} />}
+        meta={
+          <FileFacts
+            items={[
+              {
+                label: t('landingAssetsTitle'),
+                value: t(job.sourceKind === 'zip' ? 'landingSourceZip' : 'landingSourceFolder')
+              },
+              ...(totalAssets > 0
+                ? [
+                    {
+                      label: t('landingOverallProgress'),
+                      value:
+                        running || completed || failed || cancelled
+                          ? t('landingProcessedCount', {
+                              done: completedAssets,
+                              total: totalAssets
+                            })
+                          : t('landingFilesCount', { count: totalAssets })
+                    }
+                  ]
+                : [])
+            ]}
+          />
+        }
+        selected={selected === true}
+        onSelected={onSelect ?? null}
+        selectLabel={t('landingSelectOne', { name })}
+        actionsLabel={t('fileActions', { name })}
+        middle={
+          busy ? (
+            // The one place this row speaks while it works.
+            <div aria-live="polite">
+              <FileRun
+                label={t('landingOverallProgress')}
+                value={progress ?? undefined}
+                flowing={running && !job.paused}
+                note={
+                  <>
+                    <span>{job.paused ? t('jobPaused') : landingPhaseLabel(job, t)}</span>
+                    {currentAsset && (
+                      <span className="file-row-output" title={currentAsset.relPath}>
+                        {currentAsset.relPath}
+                      </span>
+                    )}
+                  </>
+                }
+              />
+            </div>
+          ) : failed ? (
+            <FileFailure>{t(landingFailureKey(job))}</FileFailure>
+          ) : completed ? (
+            <FileSizes
+              from={formatSize(job.originalMediaSize, language)}
+              to={formatSize(job.optimizedMediaSize, language)}
+              percent={job.savedBytes > 0 ? job.savedPercent : null}
+              percentLabel={t('landingSavedBytes', { size: formatSize(job.savedBytes, language) })}
+            />
+          ) : (
+            sizes && <FileSizes from={sizes} />
+          )
+        }
+        actions={
+          <>
+            {/* Same button, same place, same words as a compression: a landing is the same
+                kind of long local work. */}
+            {running && onPause && (
+              <IconButton
+                variant="outline"
+                label={t(job.paused ? 'jobResume' : 'jobPause')}
+                disabled={!connected}
+                onClick={() => onPause(!job.paused)}
+              >
+                {job.paused ? <Play {...small} /> : <Pause {...small} />}
+              </IconButton>
+            )}
+            {running && onStop && (
+              <IconButton
+                color="error"
+                label={t('teamQueueStopNow')}
+                disabled={!connected}
+                onClick={onStop}
+              >
+                <Ban {...small} />
+              </IconButton>
+            )}
+            {/* Secondary inside a row: the page's one primary action is the toolbar's. */}
+            {ready && (
               <Button
                 color="neutral"
                 variant="outline"
                 size="sm"
-                disabled={!connected}
-                leading={<ExternalLink size={16} strokeWidth={1.75} aria-hidden="true" />}
-                onClick={() => onReveal('open')}
+                disabled={!connected || job.assets.length === 0}
+                leading={<Play {...small} />}
+                onClick={onStart}
               >
-                {t('landingOpenResult')}
+                {t('landingOptimizeButton')}
               </Button>
-              <IconButton
-                label={t('landingShowResult')}
-                disabled={!connected}
-                onClick={() => onReveal('reveal')}
-              >
-                <FolderOpen size={18} strokeWidth={1.75} aria-hidden="true" />
+            )}
+            {completed && job.outputPath && (
+              <>
+                <Button
+                  color="neutral"
+                  variant="outline"
+                  size="sm"
+                  disabled={!connected}
+                  leading={<ExternalLink {...small} />}
+                  onClick={() => onReveal('open')}
+                >
+                  {t('landingOpenResult')}
+                </Button>
+                <IconButton
+                  label={t('landingShowResult')}
+                  disabled={!connected}
+                  onClick={() => onReveal('reveal')}
+                >
+                  <FolderOpen {...icon} />
+                </IconButton>
+              </>
+            )}
+            {/* Offered only while the landing it came from is still on the machine. */}
+            {(completed || failed || cancelled) && job.repeatable && onRepeat && (
+              <IconButton label={t('landingRepeat')} disabled={!connected} onClick={onRepeat}>
+                <RefreshCw {...icon} />
               </IconButton>
-            </>
-          )}
-          {/* The compressor offers a repeat on anything that has finished; so does this, when
-              the landing it came from is still on the machine. */}
-          {(completed || failed || cancelled) && onRepeat && (
-            <IconButton label={t('landingRepeat')} disabled={!connected} onClick={onRepeat}>
-              <RefreshCw size={18} strokeWidth={1.75} aria-hidden="true" />
-            </IconButton>
-          )}
-          {/* Including `preparing`. A landing whose upload died sat there with no action at
-              all, and the only way past it was restarting the local app. */}
-          {(ready || queued || job.status === 'preparing' || completed || failed || cancelled) && (
-            <IconButton
-              color="error"
-              label={t('landingRemove')}
-              disabled={!connected}
-              onClick={onReset}
-            >
-              <Trash2 size={18} strokeWidth={1.75} aria-hidden="true" />
-            </IconButton>
-          )}
-        </div>
-      </div>
-
-      {/* The one place this card speaks. It used to have three overlapping polite regions —
-          this bar, the file list, and the summary — so a screen reader read the whole card
-          aloud on every progress tick, continuously, for as long as the run took. */}
-      {(running || queued || job.status === 'preparing') && (
-        <div className="landing-batch-progress" aria-live="polite">
-          <div className="landing-progress-copy">
-            <span>{job.paused ? t('jobPaused') : landingPhaseLabel(job, t)}</span>
-            {progress !== null && <strong>{Math.round(progress)}%</strong>}
+            )}
+            {/* Including `preparing`: a landing whose upload died has no other way out. */}
+            {!running && (
+              <IconButton
+                color="error"
+                label={t('landingRemove')}
+                disabled={!connected}
+                onClick={onReset}
+              >
+                <Trash2 {...icon} />
+              </IconButton>
+            )}
+          </>
+        }
+      >
+        {(canExpand || completed) && (
+          <div className="landing-row-details">
+            {completed && <LandingSuccessSummary job={job} language={language} t={t} />}
+            {canExpand && (
+              <Button
+                color="neutral"
+                variant="ghost"
+                size="sm"
+                className="landing-files-toggle"
+                aria-label={`${t(expanded ? 'landingCollapseAssets' : 'landingExpandAssets')}: ${name}`}
+                aria-expanded={expanded}
+                aria-controls={listId}
+                leading={<ChevronDown {...small} />}
+                onClick={toggleList}
+              >
+                {t(expanded ? 'landingCollapseAssets' : 'landingExpandAssets')}
+              </Button>
+            )}
+            {canExpand && (
+              <Collapse open={expanded} className="landing-assets-collapse">
+                {listMounted && (
+                  <div
+                    id={listId}
+                    className="landing-assets-list"
+                    role="region"
+                    aria-label={t('landingAssetsTitle')}
+                  >
+                    <LandingAssetControls
+                      total={job.assets.length}
+                      sortable={job.status !== 'processing' && job.status !== 'queued'}
+                      sharedFolder={sharedFolder}
+                      skipped={job.assets.filter(item => item.status === 'skipped').length}
+                      filter={filter}
+                      sort={sort}
+                      onFilter={setFilter}
+                      onSort={setSort}
+                      t={t}
+                    />
+                    {listedAssets.map(asset => (
+                      <LandingAssetRow
+                        key={asset.id}
+                        jobId={job.id}
+                        asset={asset}
+                        current={asset.id === currentAsset?.id}
+                        hideFolder={sharedFolder !== null}
+                        language={language}
+                        onCompare={openComparison}
+                        t={t}
+                      />
+                    ))}
+                  </div>
+                )}
+              </Collapse>
+            )}
           </div>
-          <Progress
-            value={progress ?? undefined}
-            label={t('landingOverallProgress')}
-            flowing={running && !job.paused}
-          />
-        </div>
-      )}
+        )}
+      </FileRow>
 
-      {completed && <LandingSuccessSummary job={job} language={language} t={t} />}
-      {failed && (
-        <Alert
-          className="landing-batch-error"
-          color="error"
-          variant="soft"
-          live="alert"
-          title={t('landingResultFailedTitle')}
-        >
-          {job.error}
-        </Alert>
-      )}
-
-      {canExpand && (
-        <Collapse open={expanded} className="landing-assets-collapse">
-          {listMounted && (
-            <div
-              id={listId}
-              className="landing-assets-list"
-              role="region"
-              aria-label={t('landingAssetsTitle')}
-            >
-              <LandingAssetControls
-                total={job.assets.length}
-                sortable={job.status !== 'processing' && job.status !== 'queued'}
-                sharedFolder={sharedFolder}
-                skipped={job.assets.filter(item => item.status === 'skipped').length}
-                filter={filter}
-                sort={sort}
-                onFilter={setFilter}
-                onSort={setSort}
-                t={t}
-              />
-              {listedAssets.map(asset => (
-                <LandingAssetRow
-                  key={asset.id}
-                  jobId={job.id}
-                  asset={asset}
-                  current={asset.id === currentAsset?.id}
-                  hideFolder={sharedFolder !== null}
-                  language={language}
-                  onCompare={openComparison}
-                  t={t}
-                />
-              ))}
-            </div>
-          )}
-        </Collapse>
-      )}
-
+      {/* Outside the row: it contains its own painting, which would trap a fixed dialog. */}
       {comparisonAsset?.preview?.available && (
         <ImageCompareModal
           jobId={job.id}
@@ -373,8 +364,24 @@ export function LandingJobCard({
           t={t}
         />
       )}
-    </Card>
+    </>
   );
+}
+
+const FAILURE_KEYS: Record<LandingErrorCode, TranslationKey> = {
+  LANDING_WORKSPACE_LOST: 'landingErrorWorkspaceLost',
+  MEDIA_TOOL_UNAVAILABLE: 'errorToolUnavailable',
+  DISK_FULL: 'errorDiskFull',
+  DESTINATION_NOT_WRITABLE: 'landingErrorDestination',
+  LANDING_OPTIMIZE_FAILED: 'landingErrorOptimize',
+  LANDING_REWRITE_FAILED: 'landingErrorRewrite',
+  LANDING_PACKAGE_FAILED: 'landingErrorPackage'
+};
+
+/** Never the agent's own text. An older agent put the code itself in `error`. */
+function landingFailureKey(job: LandingJob): TranslationKey {
+  const code = knownErrorCode(LANDING_ERROR_CODES, job.errorCode ?? job.error);
+  return code ? FAILURE_KEYS[code] : 'landingErrorUnknown';
 }
 
 /**
@@ -525,18 +532,7 @@ function LandingSuccessSummary({
   t: Translate;
 }) {
   return (
-    <div className="landing-success-summary">
-      <div className="landing-size-result">
-        <span>{formatSize(job.originalMediaSize, language)}</span>
-        <span aria-hidden="true">→</span>
-        <strong>{formatSize(job.optimizedMediaSize, language)}</strong>
-        {job.savedBytes > 0 && (
-          <span className="landing-total-saving">
-            {t('landingSavedBytes', { size: formatSize(job.savedBytes, language) })} ·{' '}
-            {job.savedPercent}%
-          </span>
-        )}
-      </div>
+    <>
       <LandingHeaviest job={job} language={language} t={t} />
       <dl className="landing-success-metrics">
         <div>
@@ -565,7 +561,7 @@ function LandingSuccessSummary({
           <dd>{job.referencesUpdated}</dd>
         </div>
       </dl>
-    </div>
+    </>
   );
 }
 
@@ -964,21 +960,6 @@ function localizedNote(note: string, t: Translate): string {
   return readable.includes(' ') ? readable : `${t('noteFailedGeneric')} (${readable})`;
 }
 
-function SourceIcon({ kind }: { kind: LandingJob['sourceKind'] }) {
-  return kind === 'zip' ? (
-    <svg viewBox="0 0 32 32" focusable="false">
-      <path d="M8 4.5h10l6 6v17H8z" />
-      <path d="M18 4.5v6h6M14.5 5v3M14.5 10v3M14.5 15v3" />
-      <path d="M12.5 19.5h4v5h-4z" />
-    </svg>
-  ) : (
-    <svg viewBox="0 0 32 32" focusable="false">
-      <path d="M3.5 9.5h10l2.5 3h12.5v14h-25z" />
-      <path d="M3.5 9.5v-3h9l2.5 3" />
-    </svg>
-  );
-}
-
 function AssetIcon({ type }: { type: LandingAsset['type'] }) {
   return type === 'image' ? (
     <svg viewBox="0 0 28 28" focusable="false">
@@ -990,14 +971,6 @@ function AssetIcon({ type }: { type: LandingAsset['type'] }) {
     <svg viewBox="0 0 28 28" focusable="false">
       <rect x="4" y="6" width="15" height="16" rx="3" />
       <path d="m19 11 5-3v12l-5-3z" />
-    </svg>
-  );
-}
-
-function ChevronIcon() {
-  return (
-    <svg viewBox="0 0 20 20" focusable="false">
-      <path d="m6 8 4 4 4-4" />
     </svg>
   );
 }

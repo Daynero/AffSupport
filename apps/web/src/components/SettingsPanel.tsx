@@ -31,7 +31,11 @@ import { compactPath } from '../format';
 import { isValidIntegerInput } from '../queue-ui';
 import type { Translate } from '../i18n';
 import { Collapse, HelpTip, Input, RadioGroup, Slider, Switch } from './ui/index';
-import { ImageEmbeddingSection } from './ImageEmbeddingSection';
+import {
+  compressorDuration,
+  finalDurationSummary,
+  ImageEmbeddingSection
+} from './ImageEmbeddingSection';
 
 // The presets are exactly the pictos on the row. A value outside them (25 fps,
 // 1440p) opens the custom field with that value in it; a preset list wider
@@ -52,6 +56,7 @@ export function SettingsPanel({
   removeEndVideo,
   onEmbeddingValidityChange = () => {},
   explicitImageChoice = false,
+  durationRange = false,
   empty = true,
   t
 }: {
@@ -67,6 +72,7 @@ export function SettingsPanel({
   imageUrl?: (id: string) => string;
   onEmbeddingValidityChange?: (valid: boolean) => void;
   explicitImageChoice?: boolean;
+  durationRange?: boolean;
   /** Nothing in the queue yet: the settings are what the page has to show. */
   empty?: boolean;
   t: Translate;
@@ -110,6 +116,17 @@ export function SettingsPanel({
             </span>
             {/* Embedding is only worth a word when it is on. */}
             {settings.imageEmbedding.enabled && <span>{t('settingsSummaryEmbedding')}</span>}
+            {settings.imageEmbedding.enabled && settings.imageEmbedding.endEnabled !== false && (
+              <span>
+                <span className="settings-summary-key">{t('endKindLabel')}</span>
+                {finalDurationSummary(
+                  t,
+                  Boolean(uploadEndVideos && removeEndVideo) &&
+                    settings.imageEmbedding.endKind === 'video',
+                  compressorDuration(settings.imageEmbedding, durationRange, () => {}).value
+                )}
+              </span>
+            )}
           </>
         }
       />
@@ -207,6 +224,7 @@ export function SettingsPanel({
           videoTail={Boolean(uploadEndVideos && removeEndVideo)}
           uploadEndVideos={uploadEndVideos}
           removeEndVideo={removeEndVideo}
+          durationRange={durationRange}
           onValidityChange={onEmbeddingValidityChange}
           t={t}
         />

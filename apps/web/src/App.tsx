@@ -7,6 +7,7 @@ import { Ban, FolderOpen, Pause, Play, RefreshCw } from 'lucide-react';
 import {
   COMPRESSION_LIFECYCLE,
   imageSelectionSupported,
+  STITCHER_END_VIDEO_CAPABILITY,
   calculateQueueSummary,
   isSettled,
   type AgentSettingsPatch,
@@ -591,18 +592,19 @@ export default function CompressorPage() {
   const next = useMemo(
     () =>
       batchNext({
-        running: runningJob !== null,
+        // Between two files nothing is being encoded, yet the queue is still going.
+        running: activeCount > 0,
         selected,
         ready: state.jobs.filter(job => job.status === 'ready').map(job => job.id),
         repeatable: state.jobs
           .filter(job => job.status !== 'ready' && startable(job))
           .map(job => job.id),
         failed: state.jobs
-          .filter(job => job.status === 'failed' || job.status === 'interrupted')
+          .filter(job => ['failed', 'interrupted', 'cancelled'].includes(job.status))
           .map(job => job.id),
         done: counts.completed
       }),
-    [runningJob, selected, state.jobs, counts.completed]
+    [activeCount, selected, state.jobs, counts.completed]
   );
   const startCount = next.kind === 'start' || next.kind === 'repeat' ? next.ids.length : 0;
   const blocked = compressBlock({
@@ -619,6 +621,9 @@ export default function CompressorPage() {
   });
 
   const empty = state.jobs.length === 0;
+  const settingsUnfit =
+    state.settings.imageEmbedding.enabled &&
+    !(embeddingHasSource(state.settings.imageEmbedding) && embeddingFormValid);
   const folder = {
     label: t('openResultsFolder'),
     icon: <FolderOpen size={18} strokeWidth={1.75} aria-hidden="true" />,
@@ -627,7 +632,7 @@ export default function CompressorPage() {
   };
   // Whatever the queue needs next: hold it, run it, run it again, or go to what it made.
   const primary =
-    runningJob !== null
+    next.kind === 'running'
       ? {
           label: t(allPaused ? 'jobResume' : 'jobPause'),
           icon: allPaused ? (
@@ -635,8 +640,10 @@ export default function CompressorPage() {
           ) : (
             <Pause size={18} strokeWidth={1.75} aria-hidden="true" />
           ),
-          disabled: !connected,
-          run: () => void action(`/api/jobs/${runningJob.id}/pause`, 'POST', { paused: !allPaused })
+          disabled: !connected || !runningJob,
+          run: () =>
+            runningJob &&
+            void action(`/api/jobs/${runningJob.id}/pause`, 'POST', { paused: !allPaused })
         }
       : next.kind === 'start' || next.kind === 'repeat'
         ? {
@@ -712,7 +719,8 @@ export default function CompressorPage() {
         </section>
 
         <SettingsPanel
-          empty={empty}
+          // What stops the run is said inside the settings, so they stay open until it is put right.
+          empty={empty || settingsUnfit}
           explicitImageChoice={imageSelectionSupported(toolContracts)}
           settings={state.settings}
           disabled={!connected}
@@ -722,6 +730,7 @@ export default function CompressorPage() {
           removeImage={removeImage}
           uploadEndVideos={endVideoCapable ? setEndVideos : undefined}
           removeEndVideo={endVideoCapable ? removeEndVideo : undefined}
+          durationRange={capabilities.includes(STITCHER_END_VIDEO_CAPABILITY)}
           onEmbeddingValidityChange={setEmbeddingFormValid}
           t={t}
         />

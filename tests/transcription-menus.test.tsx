@@ -8,7 +8,6 @@ import type { Translate } from '../apps/web/src/i18n.js';
 import { useAnchoredLayer } from '../apps/web/src/components/ui/useAnchoredLayer.js';
 import { ExportMenu } from '../apps/web/src/transcription/ExportMenu.js';
 import { LanguageCombobox } from '../apps/web/src/transcription/LanguageCombobox.js';
-import { TranscriptionCopyMenu } from '../apps/web/src/transcription/TranscriptionCopyMenu.js';
 
 /** Keys back as words, with their values, so a test reads what a person would. */
 const t = ((key: string, values?: Record<string, string | number>) =>
@@ -168,58 +167,6 @@ describe('language combobox', () => {
     fireEvent.change(input, { target: { value: 'zzz' } });
     expect(screen.queryAllByRole('option')).toHaveLength(0);
     expect(listbox.textContent).toBe('Нічого не знайдено');
-  });
-});
-
-describe('batch copy menu', () => {
-  it('names the scope on the button and changes it from the popover', () => {
-    const onScopeChange = vi.fn();
-    const onContentChange = vi.fn();
-    const onCopy = vi.fn();
-    const view = render(
-      <TranscriptionCopyMenu
-        scope="finished"
-        content="transcript"
-        finishedCount={3}
-        selectedCount={1}
-        busy={false}
-        disabled={false}
-        onScopeChange={onScopeChange}
-        onContentChange={onContentChange}
-        onCopy={onCopy}
-        t={t}
-      />
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'transcriptionCopyFinished 3' }));
-    expect(onCopy).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'transcriptionCopyOptions' }));
-    const dialog = screen.getByRole('dialog');
-    const radios = Array.from(dialog.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
-    expect(radios.length).toBe(3);
-    // The scope group's other choice: the one not checked. The group is the
-    // first fieldset — the radios' `name` is the shared component's generated
-    // id now, which is an implementation detail rather than a handle.
-    const scopeGroup = dialog.querySelector('fieldset')!;
-    const otherScope = Array.from(
-      scopeGroup.querySelectorAll<HTMLInputElement>('input[type="radio"]')
-    ).find(radio => !radio.checked);
-    fireEvent.click(otherScope!);
-    expect(onScopeChange).toHaveBeenCalledWith('selected');
-    view.rerender(
-      <TranscriptionCopyMenu
-        scope="selected"
-        content="transcript"
-        finishedCount={3}
-        selectedCount={1}
-        busy={false}
-        disabled={false}
-        onScopeChange={onScopeChange}
-        onContentChange={onContentChange}
-        onCopy={onCopy}
-        t={t}
-      />
-    );
-    expect(screen.getByRole('button', { name: 'transcriptionCopySelected 1' })).toBeTruthy();
   });
 });
 

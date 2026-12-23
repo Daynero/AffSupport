@@ -20,6 +20,7 @@ const removeStitch = vi.hoisted(() => vi.fn());
 const cancelStitch = vi.hoisted(() => vi.fn());
 const fetchStitcherState = vi.hoisted(() => vi.fn());
 const request = vi.hoisted(() => vi.fn());
+const uploadScreenVideo = vi.hoisted(() => vi.fn());
 
 vi.mock('../apps/web/src/stitcher/api', () => ({
   inspectStitchSource,
@@ -42,7 +43,9 @@ vi.mock('../apps/web/src/stitcher/api', () => ({
   })),
   updateCompressorSettings: vi.fn(),
   uploadScreenImage: vi.fn(),
-  removeScreenImage: vi.fn()
+  removeScreenImage: vi.fn(),
+  uploadScreenVideo,
+  removeScreenVideo: vi.fn()
 }));
 vi.mock('../apps/web/src/api/client', () => ({
   request,
@@ -59,6 +62,7 @@ import {
   StitcherContextOverride,
   type StitcherStore
 } from '../apps/web/src/stitcher/StitcherContext';
+import type { AgentCapability } from '../packages/shared/src/types.js';
 import { agentContextStub } from './support/agent-stub.js';
 
 const { Stitcher } = await import('../apps/web/src/stitcher/StitcherPage');
@@ -153,10 +157,10 @@ function job(overrides: Partial<StitchJob>): StitchJob {
   };
 }
 
-function page(store: StitcherStore) {
+function page(store: StitcherStore, extra: AgentCapability[] = []) {
   return (
     <AgentContextOverride
-      value={agentContextStub({ capabilities: ['native-file-picker', 'stitcher'] })}
+      value={agentContextStub({ capabilities: ['native-file-picker', 'stitcher', ...extra] })}
     >
       <StitcherContextOverride value={store}>
         <Stitcher />
@@ -165,7 +169,8 @@ function page(store: StitcherStore) {
   );
 }
 
-const renderPage = (store = stitcherStore()) => render(page(store));
+const renderPage = (store = stitcherStore(), extra: AgentCapability[] = []) =>
+  render(page(store, extra));
 
 beforeEach(() => {
   localStorage.clear();
@@ -306,7 +311,8 @@ describe('the first thing the page asks for', () => {
     const view = renderPage(stitcherStore([job({}), going, waiting]));
     const bar = () => screen.getByRole('progressbar', { name: 'Overall batch progress' });
     await screen.findByRole('button', { name: 'Stop' });
-    expect(bar().getAttribute('aria-valuenow')).toBe('0');
+    // One file has no share of its own, so nothing is claimed until the first is over.
+    expect(bar().getAttribute('aria-valuenow')).toBeNull();
     view.rerender(
       page(stitcherStore([job({}), job({ id: 'job-2' }), { ...waiting, status: 'running' }]))
     );
@@ -387,9 +393,7 @@ describe('the runs list', () => {
 
   it('says that a video end became an image', async () => {
     renderPage(stitcherStore([job({ tail: { kind: 'image', failures: ['VIDEO_UNAVAILABLE'] } })]));
-    expect(
-      await screen.findByText('The video ending was not available, so the image was used.')
-    ).toBeTruthy();
+    expect(await screen.findByText('The video failed — a picture is shown instead')).toBeTruthy();
   });
 
   it('offers to stop a run that is still going, and nothing else', async () => {
@@ -421,5 +425,84 @@ describe('when the local app cannot open a file dialog', () => {
       </AgentContextOverride>
     );
     expect(await screen.findByText(/needs the Soty app running/i)).toBeTruthy();
+  });
+});
+
+describe('the final video and its length', () => {
+  const ready = () => job({ status: 'ready', outputPath: null, result: null, elapsedMs: null });
+  const withSettings = (patch: Partial<StitcherState['settings']>) => {
+    const store = stitcherStore([ready()]);
+    store.state!.settings = { ...store.state!.settings, ...patch };
+    return store;
+  };
+  const openSettings = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Stitching settings' }));
+    await screen.findByText('Frame fit');
+  };
+  const start = async () => {
+    fireEvent.click(screen.getByRole('checkbox', { name: 'creative.mp4' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Re-stitch (1)' }));
+    await waitFor(() => expect(startStitchJobs).toHaveBeenCalled());
+    return startStitchJobs.mock.calls[0];
+  };
+
+  it('says the end kind out loud, never borrowing the compressor’s', async () => {
+    renderPage(stitcherStore([ready()]), ['stitcher-end-video-v1']);
+    await screen.findByRole('button', { name: 'Stitching settings' });
+    expect(await start()).toEqual([
+      ['job-1'],
+      'restitch',
+      { endKind: 'image', finalDurationRangeSeconds: null }
+    ]);
+  });
+
+  it('sends a video end and its range in seconds, and says both while folded', async () => {
+    renderPage(withSettings({ endKind: 'video', finalDurationRangeSeconds: [40 * 60, 50 * 60] }), [
+      'stitcher-end-video-v1'
+    ]);
+    expect(await screen.findByText('video · 40–50 minutes')).toBeTruthy();
+    expect((await start())?.[2]).toEqual({
+      endKind: 'video',
+      finalDurationRangeSeconds: [2400, 3000]
+    });
+  });
+
+  it('saves an exact length as a range of one minute', async () => {
+    const store = withSettings({ finalDurationRangeSeconds: [40 * 60, 50 * 60] });
+    renderPage(store, ['stitcher-end-video-v1']);
+    await openSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'Exact' }));
+    expect(store.updateSettings).toHaveBeenCalledWith({
+      finalDurationRangeSeconds: [2700, 2700]
+    });
+  });
+
+  it('turns to video when one is dropped on a picture end', async () => {
+    uploadScreenVideo.mockResolvedValue({ settings: { imageEmbedding: EMBEDDING } });
+    const store = stitcherStore([ready()]);
+    renderPage(store, ['stitcher-end-video-v1']);
+    await openSettings();
+    const video = new File(['v'], 'tail.mp4', { type: 'video/mp4' });
+    fireEvent.drop(screen.getByRole('region', { name: 'Final' }), {
+      dataTransfer: { files: [video] }
+    });
+    await waitFor(() => expect(uploadScreenVideo).toHaveBeenCalledWith(video));
+    expect(store.updateSettings).toHaveBeenCalledWith({ endKind: 'video' });
+  });
+
+  it('offers an older agent the picture and the compressor’s preset only', async () => {
+    renderPage(withSettings({ endKind: 'video' }));
+    expect(await screen.findByText('picture · 40–50 minutes')).toBeTruthy();
+    await openSettings();
+    expect(screen.queryByRole('radio', { name: 'Video' })).toBeNull();
+    expect(await start()).toEqual([['job-1'], 'restitch']);
+  });
+
+  it('folds the pictures and length away when the stitching is removed', async () => {
+    renderPage(stitcherStore([ready()]), ['stitcher-end-video-v1']);
+    await openSettings();
+    fireEvent.click(screen.getByRole('radio', { name: 'Remove the stitching' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Final' })).toBeNull());
+    expect(screen.queryByText('picture · 40–50 minutes')).toBeNull();
   });
 });

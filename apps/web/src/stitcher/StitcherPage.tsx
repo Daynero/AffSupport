@@ -18,6 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ban, Eraser, Files, FolderOpen, Play, RefreshCw, Plus, Replace } from 'lucide-react';
 import type {
   AgentSettings,
+  ImageEmbeddingSettings,
   ImageEmbeddingSettingsPatch,
   ImageSlot,
   StitchDestination,
@@ -26,7 +27,7 @@ import type {
   StitchSettings,
   StitcherState
 } from '@video-compressor/shared';
-import { imageSelectionSupported } from '@video-compressor/shared';
+import { imageSelectionSupported, STITCHER_END_VIDEO_CAPABILITY } from '@video-compressor/shared';
 import { useAgent } from '../AgentContext';
 import { fileCountKey, useI18n, type Translate } from '../i18n';
 import { analytics } from '../analytics/service';
@@ -35,7 +36,15 @@ import { analyticsRunId, toolJobActivityEvents } from '../analytics/tools';
 import { stitchFailureError } from '../analytics/errors';
 import { compactPath } from '../format';
 import { DropZone } from '../components/DropZone';
-import { ImageEmbeddingSection } from '../components/ImageEmbeddingSection';
+import {
+  compressorDuration,
+  EmbeddingFitField,
+  finalDurationBounds,
+  finalDurationSummary,
+  ImageEmbeddingSection,
+  type FinalDurationBinding
+} from '../components/ImageEmbeddingSection';
+import { useEndVideoPoolSession } from '../lib/end-video-pool-session';
 import { BatchBar } from '../components/BatchBar';
 import { batchNext } from '../components/batch-next';
 import { useSettingsOpen } from '../components/useSettingsOpen';
@@ -52,6 +61,7 @@ import {
   fetchStitcherState,
   openStitchOutput,
   removeScreenImage,
+  removeScreenVideo,
   removeStitch,
   repeatStitch,
   resolveDroppedVideo,
@@ -60,9 +70,10 @@ import {
   selectStitchSources,
   startStitchJobs,
   updateCompressorSettings,
-  uploadScreenImage
+  uploadScreenImage,
+  uploadScreenVideo
 } from './api';
-import { Alert, HelpTip, Input, RadioGroup } from '../components/ui/index';
+import { Alert, Collapse, HelpTip, Input, RadioGroup } from '../components/ui/index';
 
 export default function StitcherPage() {
   return (
@@ -87,6 +98,8 @@ export function Stitcher() {
   const connected = connection === 'connected';
   const canPick = capabilities.includes('native-file-picker');
   const canDropPaths = capabilities.includes('local-file-paths');
+  const videoCapable = capabilities.includes(STITCHER_END_VIDEO_CAPABILITY);
+  useEndVideoPoolSession(videoCapable);
 
   const [operation, setOperation] = useState<StitchOperation>('restitch');
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -164,6 +177,14 @@ export function Stitcher() {
 
   const removeImage = async (slot: ImageSlot, id: string) => {
     setCompressor((await removeScreenImage(slot, id)).settings);
+  };
+
+  const uploadEndVideos = async (files: File[]) => {
+    for (const file of files) setCompressor((await uploadScreenVideo(file)).settings);
+  };
+
+  const removeEndVideo = async (id: string) => {
+    setCompressor((await removeScreenVideo(id)).settings);
   };
 
   /** Adds files to the list, selects what arrived, and says what was refused and why. */
@@ -250,7 +271,14 @@ export function Stitcher() {
     setBusy(true);
     setMessage(null);
     try {
-      const { state: next, failures } = await startStitchJobs(ids, operation);
+      // Explicitly, not from what was last saved: a save may still be travelling.
+      const { state: next, failures } =
+        videoCapable && settings
+          ? await startStitchJobs(ids, operation, {
+              endKind: settings.endKind ?? 'image',
+              finalDurationRangeSeconds: settings.finalDurationRangeSeconds ?? null
+            })
+          : await startStitchJobs(ids, operation);
       applyState(next);
       deselect(ids);
       if (failures.length) setMessage(planFailureMessage(failures[0]!.error, t));
@@ -299,7 +327,9 @@ export function Stitcher() {
     selected: picked,
     ready,
     repeatable: startable.filter(job => job.status !== 'ready').map(job => job.id),
-    failed: failed.map(job => job.id),
+    failed: jobs
+      .filter(job => job.status === 'failed' || job.status === 'cancelled')
+      .map(job => job.id),
     done: done.length
   });
   // Results lie beside their originals, so «the folder» is the one of the latest result.
@@ -423,6 +453,8 @@ export function Stitcher() {
           updateEmbedding={updateEmbedding}
           uploadImages={uploadImages}
           removeImage={removeImage}
+          uploadEndVideos={videoCapable ? uploadEndVideos : undefined}
+          removeEndVideo={videoCapable ? removeEndVideo : undefined}
           chooseFolder={() => void chooseFolder()}
           disabled={!connected}
           t={t}
@@ -519,9 +551,12 @@ function useRunProgress(jobs: readonly StitchJob[]) {
   if (joined) setRun(new Set([...run, ...active.map(job => job.id)]));
   else if (!active.length && run.size) setRun(new Set());
   if (!active.length) return null;
-  const total = jobs.filter(job => run.has(job.id)).length || active.length;
+  // A cancelled row is neither done nor to be done.
+  const total =
+    jobs.filter(job => run.has(job.id) && job.status !== 'cancelled').length || active.length;
   const done = total - active.length;
-  return { value: (done / total) * 100, paused: false, done, total };
+  // The agent gives no share of one file, so until the first is over there is nothing to measure.
+  return { value: done ? (done / total) * 100 : null, paused: false, done, total };
 }
 
 /* ── Settings ──────────────────────────────────────────────────────────────
@@ -539,6 +574,8 @@ function StitchSettingsPanel({
   updateEmbedding,
   uploadImages,
   removeImage,
+  uploadEndVideos,
+  removeEndVideo,
   chooseFolder,
   disabled,
   t
@@ -552,12 +589,35 @@ function StitchSettingsPanel({
   updateEmbedding: (patch: ImageEmbeddingSettingsPatch) => void;
   uploadImages: (slot: ImageSlot, files: File[]) => Promise<void>;
   removeImage: (slot: ImageSlot, id: string) => Promise<void>;
+  /** Both given means the agent takes a video end and a from–to length. */
+  uploadEndVideos?: (files: File[]) => Promise<void>;
+  removeEndVideo?: (id: string) => Promise<void>;
   chooseFolder: () => void;
   disabled: boolean;
   t: Translate;
 }) {
   const { toolContracts } = useAgent();
   const [open, toggleOpen] = useSettingsOpen('stitcher', empty);
+  const videoCapable = Boolean(uploadEndVideos && removeEndVideo);
+  const screens = operation !== 'unstitch';
+  // The pictures are the compressor's; what the end is and how long it lasts are this tool's.
+  const embedding: ImageEmbeddingSettings | null = compressor && {
+    ...compressor.imageEmbedding,
+    endKind: videoCapable ? settings.endKind : undefined
+  };
+  const update = (patch: ImageEmbeddingSettingsPatch) => {
+    const { endKind, ...rest } = patch;
+    if (endKind) void updateSettings({ endKind });
+    if (Object.keys(rest).length) updateEmbedding(rest);
+  };
+  const duration =
+    compressor &&
+    stitchDuration(
+      settings,
+      compressorDuration(compressor.imageEmbedding, videoCapable, updateEmbedding),
+      videoCapable,
+      updateSettings
+    );
 
   return (
     <section
@@ -577,6 +637,12 @@ function StitchSettingsPanel({
               <span className="settings-summary-key">{t('saveResults')}</span>
               {destinationLabel(settings.destination, t)}
             </span>
+            {screens && embedding && duration && embedding.endEnabled !== false && (
+              <span>
+                <span className="settings-summary-key">{t('endKindLabel')}</span>
+                {finalDurationSummary(t, embedding.endKind === 'video', duration.value)}
+              </span>
+            )}
           </>
         }
       />
@@ -677,24 +743,61 @@ function StitchSettingsPanel({
               </span>
             )}
           </div>
+
+          {screens && embedding && (
+            <EmbeddingFitField settings={embedding} disabled={disabled} update={update} t={t} />
+          )}
         </div>
 
-        {compressor && operation !== 'unstitch' && (
-          <ImageEmbeddingSection
-            explicitChoiceAllowed={imageSelectionSupported(toolContracts)}
-            settings={compressor.imageEmbedding}
-            disabled={disabled}
-            update={updateEmbedding}
-            uploadImages={uploadImages}
-            removeImage={removeImage}
-            onValidityChange={() => {}}
-            optional={false}
-            t={t}
-          />
+        {embedding && duration && (
+          <Collapse open={screens}>
+            <ImageEmbeddingSection
+              explicitChoiceAllowed={imageSelectionSupported(toolContracts)}
+              settings={embedding}
+              disabled={disabled}
+              update={update}
+              uploadImages={uploadImages}
+              removeImage={removeImage}
+              videoTail={videoCapable}
+              uploadEndVideos={uploadEndVideos}
+              removeEndVideo={removeEndVideo}
+              duration={duration}
+              onValidityChange={ignoreValidity}
+              optional={false}
+              fitElsewhere
+              t={t}
+            />
+          </Collapse>
         )}
       </div>
     </section>
   );
+}
+
+const ignoreValidity = () => {};
+
+/**
+ * The stitcher's own range where the agent takes one and one was chosen; otherwise the
+ * compressor's preset, which is what the agent then uses.
+ */
+function stitchDuration(
+  settings: StitchSettings,
+  preset: FinalDurationBinding,
+  ownRange: boolean,
+  save: (patch: Partial<StitchSettings>) => Promise<void>
+): FinalDurationBinding {
+  if (!ownRange) return preset;
+  const own = settings.finalDurationRangeSeconds;
+  return {
+    value: own
+      ? {
+          finalDurationMode: own[0] === own[1] ? 'custom' : 'random-centered',
+          customFinalDurationSeconds: Math.round((own[0] + own[1]) / 120) * 60,
+          finalDurationRangeSeconds: own
+        }
+      : preset.value,
+    onChange: next => void save({ finalDurationRangeSeconds: finalDurationBounds(next) })
+  };
 }
 
 /** A refusal from the add route, in the user's language. */
@@ -742,5 +845,6 @@ function messageFor(error: unknown, t: Translate): string {
   }
   if (code === 'STITCH_PATH_INVALID') return t('stitcherFailedPath');
   if (code === 'STITCH_VIDEO_UNKNOWN') return t('stitcherFailedEndVideo');
+  if (code === 'STITCH_DURATION_INVALID') return t('stitcherFailedDuration');
   return t('stitcherFailedTool');
 }

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AlertTriangle, Ban, Broom, Check, Files, Loader, Pause, Play, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Ban, Copy, CopyCheck, Download, Pause, Play, RotateCcw } from 'lucide-react';
 import type {
   TranscriptionDocument,
   TranscriptionJob,
@@ -38,11 +38,13 @@ import {
 import { Onboarding } from '../App';
 import { useAgent } from '../AgentContext';
 import { useAgentEventStream } from '../api/useAgentEventStream';
+import { BatchBar, type BatchAction } from '../components/BatchBar';
+import { batchNext } from '../components/batch-next';
 import { DropZone } from '../components/DropZone';
-
+import { useIntakeHeight } from '../components/useIntakeHeight';
 import { toggleSelection } from '../queue-ui';
 import { useToolOpened } from '../tools/tool-active';
-import { useI18n } from '../i18n';
+import { fileCountKey, useI18n } from '../i18n';
 import { describeError } from './errors';
 import { usePageEntrance } from '../lib/navigation';
 import { analytics } from '../analytics/service';
@@ -53,14 +55,7 @@ import {
   type ToolErrorStage
 } from '../analytics/errors';
 import { TranscriptTextModal } from './TranscriptTextModal';
-import {
-  formatTranscriptionBatch,
-  hasCopyContent,
-  type TranscriptionCopyContent,
-  type TranscriptionCopyEntry,
-  type TranscriptionCopyScope
-} from './copy';
-import { TranscriptionCopyMenu } from './TranscriptionCopyMenu';
+import { formatTranscriptionBatch, hasCopyContent, type TranscriptionCopyEntry } from './copy';
 import { TranscriptionRow, type TranscriptionRowActions } from './TranscriptionRow';
 import { TranscriptionSettingsPanel } from './TranscriptionSettingsPanel';
 import { ConfirmDownloadModal, ModelGate } from './ModelGate';
@@ -76,16 +71,7 @@ import {
   type TranscriptExportContent,
   type TranscriptExportFormat
 } from './export';
-import {
-  Alert,
-  Button,
-  Checkbox,
-  EmptyState,
-  IconButton,
-  Progress,
-  Spinner,
-  useCompactToolbar
-} from '../components/ui/index';
+import { Alert, Button, Spinner } from '../components/ui/index';
 import { ReconnectAction } from '../components/ReconnectAction';
 import { useToolStateRead } from '../lib/use-tool-state-read';
 
@@ -152,26 +138,11 @@ export default function TranscriptionPage() {
   const lastSelectedIndex = useRef<number | null>(null);
 
   const [confirmingDownload, setConfirmingDownload] = useState<false | 'run'>(false);
-  const [copyingAll, setCopyingAll] = useState(false);
-  const [copyScope, setCopyScope] = useState<TranscriptionCopyScope>('finished');
-  const [copyContent, setCopyContent] = useState<TranscriptionCopyContent>('transcript');
+  /** Which batch read is in flight; the documents are fetched one by one. */
+  const [reading, setReading] = useState<'all' | 'selected' | 'export' | null>(null);
   const toastId = useRef(0);
   const toastTimers = useRef(new Set<number>());
-  const { ref: toolbarRow, compactActions, compactChips } = useCompactToolbar();
-  // The toolbar pins itself under the intake zone by the zone's real height, not a guess.
-  const intakeRef = useRef<HTMLElement>(null);
-  const workspaceRef = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const zone = intakeRef.current;
-    const workspace = workspaceRef.current;
-    if (!zone || !workspace) return;
-    const apply = () => workspace.style.setProperty('--intake-h', `${zone.offsetHeight}px`);
-    apply();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(apply);
-    observer.observe(zone);
-    return () => observer.disconnect();
-  }, [connection, connectedOnce]);
+  const intakeRef = useIntakeHeight();
 
   useEffect(() => {
     const timers = toastTimers.current;
@@ -289,15 +260,9 @@ export default function TranscriptionPage() {
     () => visibleJobs.filter(job => job.status !== 'analyzing').map(job => job.id),
     [visibleJobs]
   );
-  const { startableSelected, removableSelected } = useMemo(
-    () => ({
-      startableSelected: jobs
-        .filter(job => selected.has(job.id) && startable(job))
-        .map(job => job.id),
-      removableSelected: jobs
-        .filter(job => selected.has(job.id) && job.status !== 'processing')
-        .map(job => job.id)
-    }),
+  const removableSelected = useMemo(
+    () =>
+      jobs.filter(job => selected.has(job.id) && job.status !== 'processing').map(job => job.id),
     [jobs, selected]
   );
   const runningJob = jobs.find(job => job.status === 'processing') ?? null;
@@ -306,22 +271,8 @@ export default function TranscriptionPage() {
     job => job.status === 'completed' && (job.characters ?? 0) > 0
   );
   const selectedCopyableJobs = copyableJobs.filter(job => selected.has(job.id));
-  const copyJobs = copyScope === 'selected' ? selectedCopyableJobs : copyableJobs;
   const previewJob = preview ? jobs.find(job => job.id === preview.jobId) : null;
-  const batchProgress = useMemo(() => {
-    const running = jobs.filter(job => job.status === 'processing' || job.status === 'queued');
-    if (!running.length) return null;
-    // Weighted by duration when it is known: a ten-minute file and a ten-second one are not
-    // the same share of the wait.
-    let total = 0;
-    let done = 0;
-    for (const job of running) {
-      const weight = job.durationSeconds ?? 60;
-      total += weight;
-      done += (weight * (job.status === 'processing' ? (job.progress ?? 0) : 0)) / 100;
-    }
-    return total > 0 ? Math.min(99, Math.round((done / total) * 100)) : null;
-  }, [jobs]);
+  const progress = useRunProgress(jobs);
 
   const jobIdsKey = jobs.map(job => job.id).join('|');
   useEffect(() => {
@@ -396,10 +347,23 @@ export default function TranscriptionPage() {
     },
     [applyState, handleError]
   );
+  /** Started rows leave the selection, or the yellow button would offer them again. */
+  const deselect = useCallback((ids: readonly string[]) => {
+    setSelected(current => {
+      const next = new Set([...current].filter(id => !ids.includes(id)));
+      return next.size === current.size ? current : next;
+    });
+  }, []);
   const startNow = useCallback(
-    (ids: string[], quality?: TranscriptionQualityMode) =>
-      run(() => (quality ? transcriptionStart(ids, quality) : transcriptionStart(ids))),
-    [run]
+    async (ids: string[], quality?: TranscriptionQualityMode) => {
+      try {
+        applyState(await (quality ? transcriptionStart(ids, quality) : transcriptionStart(ids)));
+        deselect(ids);
+      } catch (error) {
+        handleError(error);
+      }
+    },
+    [applyState, deselect, handleError]
   );
   /** Runs what was waiting on a download, if anything was. */
   const startPending = () => {
@@ -525,7 +489,12 @@ export default function TranscriptionPage() {
       startWith: (id, quality) => requestStartRef.current([id], quality),
       cancel: id => void run(() => transcriptionCancel(id)),
       pause: (id, paused) => void run(() => transcriptionPause(id, paused)),
-      retry: id => void run(() => transcriptionRetry(id)),
+      retry: id =>
+        void run(async () => {
+          const next = await transcriptionRetry(id);
+          deselect([id]);
+          return next;
+        }),
       remove: id => void run(() => transcriptionRemove(id)),
       reveal: id => void run(() => transcriptionReveal(id)),
       setLanguage: (id, code) => void run(() => transcriptionJobLanguage(id, code)),
@@ -533,7 +502,7 @@ export default function TranscriptionPage() {
       copy: copyTranscript,
       export: (id, format, content) => void exportTranscript(id, format, content)
     }),
-    [run, copyTranscript, exportTranscript]
+    [run, deselect, copyTranscript, exportTranscript]
   );
 
   const stopAll = async () => {
@@ -557,31 +526,49 @@ export default function TranscriptionPage() {
     forgetTranscriptDocuments();
   };
 
-  const copyBatch = async () => {
-    if (!copyJobs.length || copyingAll) return;
-    setCopyingAll(true);
+  /** The finished transcripts as one text: what copying and the .txt file both carry. */
+  const readBatch = async (targets: TranscriptionJob[]) => {
+    const documents = await loadTranscriptDocuments(targets);
+    const entries = documents.map((document, index) => copyEntry(document, targets[index]));
+    return {
+      total: entries.length,
+      included: entries.filter(entry => hasCopyContent(entry, 'transcript')).length,
+      text: formatTranscriptionBatch(entries, 'transcript', {
+        heading: number => t('transcriptionBatchHeading', { number }),
+        transcript: t('transcriptionCopyTranscriptLabel')
+      })
+    };
+  };
+  const takeBatch = async (kind: 'all' | 'selected' | 'export') => {
+    const targets = kind === 'selected' ? selectedCopyableJobs : copyableJobs;
+    if (!targets.length || reading) return;
+    setReading(kind);
     try {
-      const documents = await loadTranscriptDocuments(copyJobs);
-      const entries = documents.map((document, index) => copyEntry(document, copyJobs[index]));
-      const included = entries.filter(entry => hasCopyContent(entry, copyContent));
-      if (!included.length) {
+      const batch = await readBatch(targets);
+      if (!batch.included) {
         addToast(t('transcriptionCopyEmpty'), 'warning');
         return;
       }
-      await navigator.clipboard.writeText(
-        formatTranscriptionBatch(entries, copyContent, {
-          heading: number => t('transcriptionBatchHeading', { number }),
-          transcript: t('transcriptionCopyTranscriptLabel')
-        })
-      );
+      if (kind === 'export') {
+        downloadTranscriptExport({
+          name: `${t('transcriptionExportBatchName')}.txt`,
+          mimeType: 'text/plain;charset=utf-8',
+          text: batch.text
+        });
+        return;
+      }
+      await navigator.clipboard.writeText(batch.text);
       addToast(
-        t('transcriptionCopiedTranscripts', { count: included.length, total: entries.length }),
+        t('transcriptionCopiedTranscripts', { count: batch.included, total: batch.total }),
         'success'
       );
     } catch {
-      addToast(t('transcriptionCopyFailed'), 'error');
+      addToast(
+        t(kind === 'export' ? 'transcriptionExportFailed' : 'transcriptionCopyFailed'),
+        'error'
+      );
     } finally {
-      setCopyingAll(false);
+      setReading(null);
     }
   };
   const previewJobId = preview?.jobId ?? null;
@@ -613,12 +600,79 @@ export default function TranscriptionPage() {
     );
   }
 
+  // What did not get done, for whatever reason: the next step after it is to do it again.
+  const failedIds = jobs
+    .filter(job => ['failed', 'interrupted', 'cancelled'].includes(job.status))
+    .map(job => job.id);
+  const next = batchNext({
+    // Rows can join a queue that is already going, so only an explicit choice counts as «next».
+    running: stoppable && !readyJobs.some(job => selected.has(job.id)),
+    selected,
+    ready: readyJobs.map(job => job.id),
+    repeatable: jobs.filter(job => job.status !== 'ready' && startable(job)).map(job => job.id),
+    failed: failedIds,
+    done: counts.completed
+  });
+
+  const batchIcon = { size: 18, strokeWidth: 1.75, 'aria-hidden': true } as const;
+  const batchRead = (
+    kind: 'all' | 'selected' | 'export',
+    label: string,
+    icon: BatchAction['icon']
+  ): BatchAction => ({
+    label,
+    icon,
+    disabled: !connected || (reading !== null && reading !== kind),
+    loading: reading === kind,
+    run: () => void takeBatch(kind)
+  });
+  const copyAll = copyableJobs.length
+    ? batchRead(
+        'all',
+        t('transcriptionCopyAllCount', { count: copyableJobs.length }),
+        <Copy {...batchIcon} />
+      )
+    : null;
+  const exportAll = copyableJobs.length
+    ? batchRead('export', t('transcriptionExport'), <Download {...batchIcon} />)
+    : null;
+  const copySelected = selectedCopyableJobs.length
+    ? batchRead(
+        'selected',
+        t('transcriptionCopySelected', { count: selectedCopyableJobs.length }),
+        <CopyCheck {...batchIcon} />
+      )
+    : null;
+  const start = (ids: string[]): BatchAction => {
+    // «Retry» only where nothing but failures would run; a finished file is transcribed again.
+    const retry = next.kind === 'repeat' && ids.every(id => failedIds.includes(id));
+    return {
+      label: `${t(retry ? 'transcriptionRetry' : 'transcriptionStart')} (${ids.length})`,
+      icon: retry ? <RotateCcw {...batchIcon} /> : <Play {...batchIcon} />,
+      disabled: !connected || !binaryReady || model.downloading,
+      run: () => requestStart(ids)
+    };
+  };
+  // Between two files nobody is at work, and the button waits rather than goes.
+  const pause: BatchAction = {
+    label: t(runningJob?.paused ? 'jobResume' : 'jobPause'),
+    icon: runningJob?.paused ? <Play {...batchIcon} /> : <Pause {...batchIcon} />,
+    disabled: !connected || !runningJob,
+    run: () => runningJob && rowActions.pause(runningJob.id, !runningJob.paused)
+  };
+  const primary =
+    next.kind === 'running'
+      ? pause
+      : next.kind === 'start' || next.kind === 'repeat'
+        ? start(next.ids)
+        : next.kind === 'folder'
+          ? copyAll
+          : null;
+  const secondary = next.kind === 'folder' ? exportAll : copyAll;
+
   return (
     <>
-      <main
-        ref={workspaceRef}
-        className={`workspace transcription-workspace${entering ? ' page-enter' : ''}`}
-      >
+      <main className={`workspace transcription-workspace${entering ? ' page-enter' : ''}`}>
         {!connected && (
           <Alert
             className="blocking-message"
@@ -660,6 +714,7 @@ export default function TranscriptionPage() {
             onSkipped={message => addToast(message, 'warning')}
             disabled={!connected || importing || !binaryReady}
             importing={importing}
+            spacious={jobs.length === 0}
             chooseFiles={() => void chooseFiles()}
             addDroppedFiles={files => void addDroppedFiles(files)}
             addDroppedFilePaths={
@@ -696,209 +751,80 @@ export default function TranscriptionPage() {
         />
 
         {jobs.length > 0 && (
-          <section className="batch-toolbar" aria-label={t('transcriptionQueueTitle')}>
-            <div
-              className={`batch-toolbar-row ${compactActions ? 'is-compact' : ''} ${
-                compactChips ? 'is-compact-chips' : ''
-              }`.trim()}
-              ref={toolbarRow}
-            >
-              <div className="selection-actions">
-                <Checkbox
-                  className="select-all-box"
-                  checked={selectableIds.length > 0 && selected.size === selectableIds.length}
-                  disabled={!connected || selectableIds.length === 0}
-                  onChange={all => setSelected(all ? new Set(selectableIds) : new Set())}
-                  label={<strong>{t('selectAll')}</strong>}
-                />
+          <BatchBar
+            label={t('transcriptionQueueTitle')}
+            connected={connected}
+            ids={selectableIds}
+            selected={selected}
+            onSelected={ids => {
+              setSelected(ids);
+              lastSelectedIndex.current = null;
+            }}
+            total={{
+              count: jobs.length,
+              phrase: t(fileCountKey(language, jobs.length), { count: jobs.length })
+            }}
+            counts={{
+              active: counts.processing,
+              completed: counts.completed,
+              failed: counts.failed
+            }}
+            primary={primary}
+            secondary={secondary}
+            stop={
+              stoppable
+                ? {
+                    label: t('batchStop'),
+                    icon: <Ban {...batchIcon} />,
+                    disabled: !connected,
+                    run: () => void stopAll()
+                  }
+                : null
+            }
+            extra={
+              copySelected && (
                 <Button
                   color="neutral"
-                  variant="ghost"
-                  disabled={!connected || selected.size === 0}
-                  onClick={() => {
-                    setSelected(new Set());
-                    lastSelectedIndex.current = null;
-                  }}
+                  variant="outline"
+                  disabled={copySelected.disabled}
+                  loading={copySelected.loading}
+                  title={copySelected.label}
+                  aria-label={copySelected.label}
+                  onClick={copySelected.run}
                 >
-                  {selected.size > 0
-                    ? t('clearSelectionCount', { count: selected.size })
-                    : t('clearSelection')}
+                  {copySelected.icon}
+                  <span className="action-label">{copySelected.label}</span>
                 </Button>
-              </div>
-              {/* Not a live region: a summary re-read on every job transition talked over
-                  the row that had just changed. Each chip carries its own words. */}
-              <div className="batch-chips">
-                <Chip
-                  count={jobs.length}
-                  phrase={t('transcriptionFilesCount', { count: jobs.length })}
-                  icon={<Files size={12} strokeWidth={2} aria-hidden="true" />}
-                />
-                {/* A zero says nothing worth the room; the total is always shown. */}
-                {counts.processing > 0 && (
-                  <Chip
-                    className="is-processing"
-                    count={counts.processing}
-                    phrase={t('chipProcessing', { count: counts.processing })}
-                    icon={<Loader size={12} strokeWidth={2} aria-hidden="true" />}
-                  />
-                )}
-                {counts.completed > 0 && (
-                  <Chip
-                    className="is-done"
-                    count={counts.completed}
-                    phrase={t('chipCompleted', { count: counts.completed })}
-                    icon={<Check size={12} strokeWidth={2.2} aria-hidden="true" />}
-                  />
-                )}
-                {counts.failed > 0 && (
-                  <Chip
-                    className="is-failed"
-                    count={counts.failed}
-                    phrase={t('chipFailed', { count: counts.failed })}
-                    icon={<AlertTriangle size={12} strokeWidth={2} aria-hidden="true" />}
-                  />
-                )}
-              </div>
-              <div className="primary-actions">
-                {runningJob ? (
-                  <Button
-                    color="primary"
-                    variant="solid"
-                    className="is-primary-action"
-                    disabled={!connected}
-                    title={t(runningJob.paused ? 'jobResume' : 'jobPause')}
-                    aria-label={t(runningJob.paused ? 'jobResume' : 'jobPause')}
-                    onClick={() => rowActions.pause(runningJob.id, !runningJob.paused)}
-                  >
-                    {runningJob.paused ? (
-                      <Play size={18} strokeWidth={1.75} aria-hidden="true" />
-                    ) : (
-                      <Pause size={18} strokeWidth={1.75} aria-hidden="true" />
-                    )}
-                    <span className="action-label">
-                      {t(runningJob.paused ? 'jobResume' : 'jobPause')}
-                    </span>
-                  </Button>
-                ) : (selected.size ? startableSelected : readyJobs).length === 0 ? null : (
-                  /* Shown only when there is something it can start: a greyed primary in the
-                     most prominent slot for a whole session read as a broken button. A
-                     finished file is re-run from its own row. */
-                  <Button
-                    className="is-primary-action"
-                    color="primary"
-                    variant="solid"
-                    disabled={!connected || !binaryReady || model.downloading}
-                    title={
-                      selected.size ? t('transcriptionStartSelected') : t('transcriptionStartAll')
-                    }
-                    // The words fold away when the toolbar is narrow; the name must not — and
-                    // it is the visible label, count included, so the two never disagree.
-                    aria-label={
-                      selected.size
-                        ? `${t('transcriptionStartSelected')} (${startableSelected.length})`
-                        : t('transcriptionStartAll')
-                    }
-                    onClick={() =>
-                      requestStart(selected.size ? startableSelected : readyJobs.map(job => job.id))
-                    }
-                  >
-                    <Play size={18} strokeWidth={1.75} aria-hidden="true" />
-                    <span className="action-label">
-                      {selected.size
-                        ? `${t('transcriptionStartSelected')} (${startableSelected.length})`
-                        : t('transcriptionStartAll')}
-                    </span>
-                  </Button>
-                )}
-                {stoppable && (
-                  <Button
-                    color="error"
-                    variant="soft"
-                    disabled={!connected}
-                    title={t('stopAllHint')}
-                    aria-label={t('stopAll')}
-                    onClick={() => void stopAll()}
-                  >
-                    <Ban size={18} strokeWidth={1.75} aria-hidden="true" />
-                    <span className="action-label">{t('stopAll')}</span>
-                  </Button>
-                )}
-                <TranscriptionCopyMenu
-                  scope={copyScope}
-                  content={copyContent}
-                  finishedCount={copyableJobs.length}
-                  selectedCount={selectedCopyableJobs.length}
-                  busy={copyingAll}
-                  disabled={!connected || copyJobs.length === 0}
-                  onScopeChange={setCopyScope}
-                  onContentChange={setCopyContent}
-                  onCopy={() => void copyBatch()}
-                  t={t}
-                />
-                {/* Housekeeping as icons beside the bar's verbs, as in the compressor (070, the
-                    tools pass). */}
-                {selected.size > 0 && (
-                  <IconButton
-                    color="error"
-                    label={t('removeSelected')}
-                    disabled={!connected || removableSelected.length === 0}
-                    onClick={() => void removeSelected()}
-                  >
-                    <Trash2 size={18} strokeWidth={1.75} aria-hidden="true" />
-                  </IconButton>
-                )}
-                {finishedJobs.length > 0 && (
-                  <IconButton
-                    label={t('transcriptionClearFinished')}
-                    disabled={!connected}
-                    onClick={() => void clearFinished()}
-                  >
-                    <Broom size={18} strokeWidth={1.75} aria-hidden="true" />
-                  </IconButton>
-                )}
-              </div>
-            </div>
-            {batchProgress !== null && (
-              <div className="batch-progress-heading transcription-batch-progress">
-                <Progress
-                  value={batchProgress}
-                  color={connected && !runningJob?.paused ? 'primary' : 'neutral'}
-                  label={t('transcriptionQueueTitle')}
-                />
-                <span>{batchProgress}%</span>
-              </div>
-            )}
-          </section>
+              )
+            }
+            remove={{
+              disabled: removableSelected.length === 0,
+              run: () => void removeSelected()
+            }}
+            clear={{
+              label: t('transcriptionClearFinished'),
+              disabled: finishedJobs.length === 0,
+              run: () => void clearFinished()
+            }}
+            progress={progress}
+          />
         )}
 
         {/* Not a live region — see the compressor queue. A list that announces itself on
             every progress tick is a screen reader that cannot be interrupted. */}
         <section className="video-list transcription-list" data-file-list>
-          {jobs.length === 0 ? (
-            <EmptyState
-              className="soty-empty-state"
-              title={t('transcriptionEmpty')}
-              description={t('transcriptionEmptyBody')}
-              action={
-                <Button color="neutral" variant="outline" onClick={() => void chooseFiles()}>
-                  {t('chooseFiles')}
-                </Button>
-              }
+          {visibleJobs.map((job, index) => (
+            <TranscriptionRow
+              key={job.id}
+              job={job}
+              index={index}
+              language={language}
+              connected={connected}
+              selected={selected.has(job.id)}
+              actions={rowActions}
+              t={t}
             />
-          ) : (
-            visibleJobs.map((job, index) => (
-              <TranscriptionRow
-                key={job.id}
-                job={job}
-                index={index}
-                language={language}
-                connected={connected}
-                selected={selected.has(job.id)}
-                actions={rowActions}
-                t={t}
-              />
-            ))
-          )}
+          ))}
         </section>
         <p className="transcription-processed-locally">{t('transcriptionProcessedLocally')}</p>
         <p className="visually-hidden" role="status" aria-live="polite">
@@ -959,29 +885,36 @@ function reuseUnchangedJobs(
   return changed ? merged : (previous as TranscriptionJob[]);
 }
 
-function Chip({
-  count,
-  phrase,
-  icon,
-  className = ''
-}: {
-  count: number;
-  phrase: string;
-  /** What stands in for the word when the toolbar folds the words away. */
-  icon: ReactNode;
-  className?: string;
-}) {
-  // The phrases all lead with the number; the word is what follows it.
-  const word = phrase.replace(new RegExp(`^\\s*${count}\\s*`, 'u'), '');
-  return (
-    <span className={`batch-chip ${className}`.trim()} title={phrase}>
-      <span className="chip-icon">{icon}</span>
-      <b>{count}</b>
-      <span className="chip-word"> {word}</span>
-      {/* Read out even when the visible word has folded away. */}
-      <span className="sr-only"> {word}</span>
-    </span>
+/**
+ * How much of the current run is over, or null while nothing runs.
+ *
+ * The page remembers which files have been at work since the queue last stood still, so
+ * earlier results are not counted. Weighted by duration where it is known: a ten-minute file
+ * and a ten-second one are not the same share of the wait.
+ */
+function useRunProgress(jobs: readonly TranscriptionJob[]) {
+  const [run, setRun] = useState<ReadonlySet<string>>(new Set());
+  const active = jobs.filter(job => job.status === 'processing' || job.status === 'queued');
+  if (active.some(job => !run.has(job.id))) setRun(new Set([...run, ...active.map(job => job.id)]));
+  else if (!active.length && run.size) setRun(new Set());
+  if (!active.length) return null;
+  const members = jobs.filter(
+    job => (run.has(job.id) && job.status !== 'cancelled') || active.includes(job)
   );
+  let total = 0;
+  let done = 0;
+  for (const job of members) {
+    const weight = job.durationSeconds ?? 60;
+    total += weight;
+    if (job.status === 'processing') done += (weight * (job.progress ?? 0)) / 100;
+    else if (job.status !== 'queued') done += weight;
+  }
+  return {
+    value: total > 0 ? Math.min(99, (done / total) * 100) : 0,
+    paused: active.some(job => job.paused === true),
+    done: members.length - active.length,
+    total: members.length
+  };
 }
 
 function ToastRegion({ toasts }: { toasts: ToastMessage[] }) {

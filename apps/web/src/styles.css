@@ -962,20 +962,6 @@ a {
   gap: 6px;
 }
 
-.image-columns {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
-  min-width: 0;
-}
-/* Two galleries of thumbnails do not fit across a phone: below this they take
-   the width one at a time rather than each overflowing its half. */
-@media (max-width: 480px) {
-  .image-columns {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 .image-column {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1224,10 +1210,6 @@ a {
 
 .selected-image-action.is-delete:hover:not(:disabled) {
   color: var(--color-error);
-}
-
-.final-duration-field {
-  min-width: 0;
 }
 
 .embedding-fit-row {
@@ -2674,10 +2656,6 @@ input.is-invalid {
   }
 
   .custom-settings {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .image-columns {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -4235,7 +4213,6 @@ input.is-invalid {
 
 @media (prefers-reduced-motion: reduce) {
   .login-accent,
-  .transcription-copy-popover,
   .release-update-notice,
   .modal-backdrop,
   .modal,
@@ -4258,18 +4235,10 @@ input.is-invalid {
     animation: none !important;
   }
 
-  .landing-batch-card.is-completed::before {
-    display: none;
-  }
-
   /* The rest of this tool. One rule was covered and six were not, so a person who asked the
      system for less motion still got a card that flew in, a summary that slid, a highlight
      that pulsed, and every one of twenty-two rows animating as it finished. */
-  .landing-batch-card,
-  .landing-batch-card.is-completed,
-  .landing-success-summary,
   .landing-asset-item.is-optimized,
-  .landing-current-asset,
   .landing-compare-modal,
   .landing-compare-stage.is-nudging .landing-compare-before-layer,
   .landing-compare-stage.is-nudging .landing-compare-divider {
@@ -4344,305 +4313,6 @@ input.is-invalid {
   flex: none;
 }
 
-.landing-jobs-list {
-  display: grid;
-  gap: var(--space-3);
-}
-
-.landing-batch-card {
-  position: relative;
-  overflow: hidden;
-  padding: 0;
-  box-shadow: 0 5px 22px var(--tint-soft);
-  animation: landing-card-in var(--dur-layout) var(--ease-enter);
-  transition:
-    border-color var(--dur-control) var(--ease-standard),
-    box-shadow var(--dur-control) var(--ease-standard);
-}
-
-.landing-batch-card.is-processing {
-  border-color: color-mix(in srgb, var(--color-accent) 36%, var(--color-border));
-  box-shadow: 0 8px 28px color-mix(in srgb, var(--color-accent) 9%, transparent);
-}
-
-.landing-batch-card.is-queued {
-  border-color: color-mix(in srgb, var(--color-accent) 22%, var(--color-border));
-}
-
-.landing-batch-card.is-completed {
-  border-color: color-mix(in srgb, var(--color-success) 28%, var(--color-border));
-  animation: landing-complete-in var(--motion-slow) var(--ease-enter);
-}
-
-.landing-batch-card.is-completed::before {
-  position: absolute;
-  z-index: var(--layer-raised);
-  top: 0;
-  bottom: 0;
-  left: -25%;
-  width: 24%;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    color-mix(in srgb, var(--color-white) 72%, transparent),
-    transparent
-  );
-  content: '';
-  pointer-events: none;
-  animation: landing-success-sweep var(--motion-slow) var(--ease-enter) both;
-}
-
-.landing-batch-header {
-  position: relative;
-  z-index: var(--layer-raised);
-  display: grid;
-  /* The selection box first, then the landing, then what can be done to it — the order the
-     compressor's rows have had since they gained a selection. */
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-4);
-}
-
-.landing-batch-select {
-  gap: 0;
-}
-
-/* The inventory's ghost button around the card's identity (070 T037): the doubled class undoes
-   its plate, height and press, and the label slot steps aside so the icon, the words and the
-   chevron are the grid's own items. */
-.ui-button.landing-batch-toggle:hover:not(:disabled),
-.ui-button.landing-batch-toggle:active:not(:disabled) {
-  background: transparent;
-  transform: none;
-}
-
-.ui-button.landing-batch-toggle {
-  display: grid;
-  width: 100%;
-  justify-self: stretch;
-  height: auto;
-  min-width: 0;
-  min-height: 0;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 0;
-  border: 0;
-  color: inherit;
-  background: transparent;
-  font-size: inherit;
-  font-weight: inherit;
-  text-align: left;
-  white-space: normal;
-  transform: none;
-}
-
-.landing-batch-toggle .ui-button-label {
-  display: contents;
-}
-
-.ui-button.landing-batch-toggle:disabled {
-  opacity: 1;
-  cursor: default;
-}
-
-.landing-source-icon {
-  display: grid;
-  width: 48px;
-  height: 48px;
-  flex: 0 0 auto;
-  place-items: center;
-  border-radius: var(--radius-lg);
-  color: var(--color-accent-hover);
-  background: var(--color-accent-soft);
-  transition:
-    transform var(--dur-section) var(--ease-standard),
-    background var(--dur-section) var(--ease-standard);
-}
-
-.landing-batch-toggle:hover:not(:disabled) .landing-source-icon {
-  background: color-mix(in srgb, var(--color-accent-soft) 76%, var(--color-surface));
-  transform: translateY(-1px) scale(1.025);
-}
-
-.landing-batch-card.is-completed .landing-source-icon {
-  color: var(--color-success);
-  background: var(--color-success-soft);
-}
-
-.landing-source-icon svg {
-  width: 28px;
-  height: 28px;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.8;
-}
-
-.landing-batch-identity {
-  display: grid;
-  min-width: 0;
-  gap: 3px;
-}
-
-.landing-batch-title-line {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.landing-batch-title-line > strong {
-  max-width: min(520px, 55vw);
-  overflow: hidden;
-  font-size: var(--text-4xl);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.landing-batch-subtitle,
-.landing-current-asset {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 6px;
-  color: var(--color-text-muted);
-  font-size: var(--text-xl);
-  font-variant-numeric: tabular-nums;
-}
-
-.landing-current-asset {
-  display: block;
-  overflow: hidden;
-  color: var(--color-accent-hover);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  animation: fade-in var(--dur-control) var(--ease-enter);
-}
-
-.landing-batch-chevron {
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  color: var(--color-text-muted);
-  background: var(--color-surface-muted);
-  transition:
-    color var(--dur-control) var(--ease-standard),
-    transform var(--dur-section) var(--ease-standard);
-}
-
-.landing-batch-chevron svg {
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.8;
-}
-
-.landing-batch-card.is-expanded .landing-batch-chevron {
-  color: var(--color-accent-hover);
-  transform: rotate(180deg);
-}
-
-.landing-batch-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
-
-/*
- * The card's actions collapse the way the toolbar's do.
- *
- * Four buttons of prose in a header whose other column is a landing's name: at anything under
- * a wide window they took the room the name needed, and "Лендінг успішно оптимізовано" was
- * cut off mid-word behind "Відкрити результат". The toolbar has done this for as long as it
- * has existed; the card measures itself rather than the window, because a card in a narrow
- * column has the same problem a card in a narrow window does.
- */
-.landing-batch-header {
-  container-type: inline-size;
-}
-
-@container (max-width: 860px) {
-  .landing-batch-actions .action-label {
-    display: none;
-  }
-
-  .landing-batch-actions .soty-button {
-    width: 38px;
-    min-width: 38px;
-    flex: 0 0 auto;
-    padding: 0;
-    justify-content: center;
-  }
-}
-
-.landing-batch-progress {
-  position: relative;
-  z-index: var(--layer-raised);
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4) var(--space-4);
-  border-top: 1px solid var(--color-border);
-  background: linear-gradient(180deg, var(--color-surface-subtle), var(--color-surface));
-}
-
-.landing-progress-copy {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  color: var(--color-text-muted);
-  font-size: var(--text-xl);
-}
-
-.landing-progress-copy strong {
-  min-width: 40px;
-  color: var(--color-text);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.landing-success-summary {
-  position: relative;
-  z-index: var(--layer-raised);
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border-top: 1px solid color-mix(in srgb, var(--color-success) 18%, var(--color-border));
-  background: linear-gradient(135deg, var(--color-success-soft), var(--color-surface) 74%);
-  animation: landing-summary-in var(--dur-complete) var(--ease-enter) both;
-}
-
-.landing-size-result {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2);
-  color: var(--color-text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.landing-size-result > strong {
-  color: var(--color-text);
-  font-size: var(--text-6xl);
-}
-
-.landing-total-saving {
-  padding: 3px 8px;
-  border-radius: var(--radius-full);
-  color: var(--color-success);
-  background: color-mix(in srgb, var(--color-white) 72%, transparent);
-  font-size: var(--text-xl);
-  font-weight: 700;
-}
-
 .landing-success-metrics {
   display: flex;
   flex-wrap: wrap;
@@ -4682,18 +4352,14 @@ input.is-invalid {
   color: var(--color-error);
 }
 
-.landing-batch-error {
+.landing-row-details {
   display: grid;
-  gap: 4px;
-  padding: var(--space-3) var(--space-4);
-  border-top: 1px solid color-mix(in srgb, var(--color-error) 18%, var(--color-border));
-  color: var(--color-error);
-  background: var(--color-error-soft);
+  gap: var(--space-2);
+  justify-items: start;
 }
 
-.landing-batch-error span {
-  font-size: var(--text-xl);
-  overflow-wrap: anywhere;
+.landing-row-details > :is(.landing-assets-collapse, .landing-heaviest, dl) {
+  justify-self: stretch;
 }
 
 .landing-assets-collapse.is-open {
@@ -5366,14 +5032,6 @@ input.is-invalid {
   outline-offset: 3px;
 }
 
-/* The header keeps its three columns whether or not a job can be selected, so the title and
-   its icon do not slide sideways the moment a run starts and back when it ends. */
-.landing-batch-header:not(:has(.landing-batch-select))::before {
-  content: '';
-  display: block;
-  width: 20px;
-}
-
 /*
  * Legible on whatever is behind it.
  *
@@ -5458,39 +5116,6 @@ input.is-invalid {
   font-variant-numeric: tabular-nums;
 }
 
-@keyframes landing-card-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.995);
-  }
-}
-
-@keyframes landing-complete-in {
-  0% {
-    border-color: var(--color-border);
-    transform: scale(0.995);
-  }
-  55% {
-    box-shadow: 0 0 0 6px color-mix(in srgb, var(--color-success) 10%, transparent);
-  }
-}
-
-@keyframes landing-success-sweep {
-  from {
-    transform: translateX(0) skewX(-16deg);
-  }
-  to {
-    transform: translateX(620%) skewX(-16deg);
-  }
-}
-
-@keyframes landing-summary-in {
-  from {
-    opacity: 0;
-    transform: translateY(-5px);
-  }
-}
-
 @keyframes landing-asset-finished {
   0% {
     background: var(--color-accent-softer);
@@ -5508,24 +5133,6 @@ input.is-invalid {
 }
 
 @media (max-width: 768px) {
-  .landing-batch-header {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-3);
-  }
-
-  .landing-batch-actions {
-    justify-content: flex-start;
-    padding-left: 60px;
-  }
-
-  .landing-batch-actions .button-primary {
-    flex: 1;
-  }
-
-  .landing-batch-title-line > strong {
-    max-width: calc(100vw - 190px);
-  }
-
   .landing-success-metrics {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -5565,51 +5172,6 @@ input.is-invalid {
 }
 
 @media (max-width: 480px) {
-  .ui-button.landing-batch-toggle {
-    grid-template-columns: 44px minmax(0, 1fr) auto;
-    align-items: start;
-    gap: var(--space-2);
-  }
-
-  .landing-source-icon {
-    width: 42px;
-    height: 42px;
-  }
-
-  .landing-source-icon svg {
-    width: 24px;
-    height: 24px;
-  }
-
-  .landing-batch-actions {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    padding-left: 0;
-  }
-
-  .landing-batch-actions .soty-button {
-    width: 100%;
-  }
-
-  .landing-batch-title-line > strong {
-    max-width: calc(100vw - 190px);
-  }
-
-  .landing-batch-title-line .status-badge {
-    order: 2;
-    min-height: 21px;
-  }
-
-  .landing-batch-subtitle {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 0;
-  }
-
-  .landing-batch-subtitle > span[aria-hidden] {
-    display: none;
-  }
-
   .landing-success-metrics {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -5651,9 +5213,6 @@ input.is-invalid {
 /* Hardcoded light surfaces that tokens don't reach */
 :root[data-theme='dark'] .selected-image-action:hover:not(:disabled) {
   background: color-mix(in srgb, var(--purple-950) 90%, transparent);
-}
-:root[data-theme='dark'] .landing-total-saving {
-  background: color-mix(in srgb, var(--color-success) 20%, transparent);
 }
 :root[data-theme='dark'] .landing-success-metrics > div {
   background: color-mix(in srgb, var(--purple-950) 72%, transparent);
@@ -6012,61 +5571,6 @@ input.is-invalid {
 }
 .transcription-language-field {
   max-width: 420px;
-}
-
-.transcription-copy-menu {
-  position: relative;
-  display: flex;
-  align-items: stretch;
-}
-.transcription-copy-menu .transcription-copy-action {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-/* Placed by the component now (021): it is portalled to the body so the
-   toolbar cannot clip it, and it flips above the trigger when the window is
-   short. What is left here is what it looks like. */
-.transcription-copy-popover {
-  z-index: var(--layer-popover);
-  display: grid;
-  gap: var(--space-2);
-  width: 250px;
-  padding: var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-menu);
-  animation: pop-in var(--dur-pop) var(--ease-enter);
-  transform-origin: top right;
-  text-align: left;
-}
-.transcription-copy-popover fieldset {
-  display: grid;
-  gap: 5px;
-  padding: 0;
-  border: 0;
-}
-.transcription-copy-popover legend {
-  padding: 0 0 4px;
-  color: var(--color-text-muted);
-  font-size: var(--text-caption);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-.transcription-copy-popover label {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-label);
-  cursor: pointer;
-}
-.transcription-row-error {
-  margin-top: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
-  background: var(--color-error-soft);
-  color: var(--color-error);
-  font-size: var(--text-caption);
 }
 
 /* One-time model download gate */
@@ -8241,12 +7745,6 @@ body {
   height: 6px;
 }
 
-.landing-batch-actions .soty-button {
-  min-height: 44.2px;
-  padding-inline: var(--space-4);
-  font-size: inherit;
-}
-
 /* Team task workspace */
 /*
  * The editor, two columns wide and one column narrow (024).
@@ -9624,7 +9122,6 @@ body {
 
 /* Circular legacy controls must satisfy the global touch floor on both axes.
    Otherwise their fixed width and inherited minimum height produce an oval. */
-.landing-batch-chevron,
 .team-explorer-tile-play {
   flex: 0 0 auto;
   width: var(--control-height-lg);
@@ -11927,31 +11424,6 @@ input[type='number'] {
   font-weight: 600;
 }
 
-/* A fading hairline between the start and final image columns. */
-.image-columns > * + * {
-  position: relative;
-}
-.image-columns > * + *::before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: calc(var(--space-5) / -2);
-  width: 1px;
-  height: 82%;
-  transform: translateY(-50%);
-  background: linear-gradient(
-    to bottom,
-    transparent 0%,
-    color-mix(in oklab, var(--color-text) 22%, transparent) 50%,
-    transparent 100%
-  );
-}
-
-/* Both galleries occupy the same slab: their height comes from the taller of
-   the two, so a column with one image is not a stub beside a full one. */
-.image-columns {
-  align-items: stretch;
-}
 .image-column-body {
   align-content: start;
 }
@@ -11970,28 +11442,6 @@ input[type='number'] {
 /* Half the air under the last tile row inside the embedding panel. */
 .settings-panel .image-embedding-panel {
   padding-bottom: 6px;
-}
-
-/* A full-width hairline between the embedding settings row and the two image
-   columns, fading out at both ends like the vertical ones. */
-.settings-panel .image-columns {
-  position: relative;
-  padding-top: var(--space-3);
-}
-.settings-panel .image-columns::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 1px;
-  background: linear-gradient(
-    to right,
-    transparent 0%,
-    color-mix(in oklab, var(--color-text) 20%, transparent) 12%,
-    color-mix(in oklab, var(--color-text) 20%, transparent) 88%,
-    transparent 100%
-  );
 }
 
 /* Estimation progress: a short, quiet bar. */
@@ -12112,7 +11562,12 @@ input[type='number'] {
 /* Second stage: the status words drop away and only their numbers remain,
    each keeping its colour and its hover hint. */
 .batch-toolbar-row.is-compact-chips .chip-word {
-  display: none;
+  /* Still read out: a bare number says nothing. */
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 .batch-toolbar-row.is-compact-chips .batch-chips {
   gap: 14px;
@@ -12347,39 +11802,11 @@ input[type='number'] {
    theme used to darken them by hand here, which is what the role's text shade
    is for, and by hand they landed at 2.88:1 and 3.41:1. */
 
-/* Each gallery sits on its own light slab, the same one the settings rows
-   use — so the tiles read as a group rather than floating on the panel. */
-.settings-panel .image-columns > .image-column {
-  padding: var(--space-3);
-  border: 1px solid color-mix(in oklab, var(--color-accent) 26%, transparent);
-  border-radius: var(--radius-md);
-  background: color-mix(in oklab, var(--color-accent) 6%, var(--color-surface));
-}
-:root[data-theme='light'] .settings-panel .image-columns > .image-column,
-:root:not([data-theme='dark']) .settings-panel .image-columns > .image-column {
-  border-color: color-mix(in oklab, var(--color-accent) 20%, transparent);
-  background: var(--color-white);
-}
-/* The divider between the two galleries is redundant once each has a slab. */
-.image-columns > * + *::before {
-  display: none;
-}
-
 /* The error slot under a gallery reserves 16px even with nothing to say, and
    the slab added its own padding on top — leaving a visible gap under the last
    tile row. It collapses when empty and the slab keeps a thin margin. */
 .image-grid-error:empty {
   display: none;
-}
-.settings-panel .image-columns > .image-column {
-  padding-bottom: 8px;
-}
-
-/* The gallery fills its slab, so both columns end on the same line. */
-.settings-panel .image-columns > .image-column {
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
-  align-content: start;
 }
 .image-column-body {
   min-height: 0;
@@ -12402,13 +11829,6 @@ input[type='number'] {
   color: color-mix(in oklab, var(--color-text) 70%, transparent);
 }
 
-/* Dropping anywhere on a slot panel adds to that gallery, so the whole panel
-   answers the drag — not only the tile grid inside it. */
-.settings-panel .image-columns > .image-column.is-dragging {
-  border-color: color-mix(in oklab, var(--color-accent) 60%, transparent);
-  background: color-mix(in oklab, var(--color-accent) 14%, var(--color-surface));
-}
-
 /* ============================================================
    Video Stitcher (014)
    ============================================================
@@ -12416,12 +11836,6 @@ input[type='number'] {
    settings panel, the picto groups, the image tiles, the action bar and the
    job rows are the compressor's own classes, so the two tools stay one
    application rather than two that look alike. */
-
-/* The start slot has nothing to configure — its screen is one frame — so its
-   column sizes to its tiles instead of stretching to match the one beside it. */
-.stitcher-page .image-columns {
-  align-items: start;
-}
 
 .stitch-note {
   margin: var(--space-3) 0 0;

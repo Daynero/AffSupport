@@ -187,9 +187,7 @@ function Result({
           }))}
         />
       </div>
-      {job.tail?.kind === 'image' && (
-        <p className="file-row-warning">{t('tailVideoUnavailable')}</p>
-      )}
+      {job.tail?.kind === 'image' && <p className="file-row-warning">{t('stitcherTailImage')}</p>}
       <div className="file-row-note">
         {job.outputPath && (
           <span className="file-row-output" title={job.outputPath}>
@@ -243,6 +241,8 @@ const FAILURE_KEYS: Record<string, TranslationKey> = {
   STITCH_OUTPUT_UNWRITABLE: 'stitcherFailedUnwritable',
   STITCH_IMAGE_UNAVAILABLE: 'imageUnavailable',
   STITCH_VIDEO_UNAVAILABLE: 'stitcherFailedEndVideo',
+  STITCH_VIDEO_UNKNOWN: 'stitcherFailedEndVideo',
+  STITCH_DURATION_INVALID: 'stitcherFailedDuration',
   STITCH_PATH_INVALID: 'stitcherFailedPath',
   STITCH_INTERRUPTED: 'stitcherFailedInterrupted',
   STITCH_PLAN_VIDEO_CODEC: 'stitcherUnsupportedVideoCodec',
