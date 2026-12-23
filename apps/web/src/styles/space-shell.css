@@ -885,7 +885,12 @@
   display: grid;
   gap: var(--space-2);
   width: min(100%, 44rem);
+  margin-inline: auto;
   text-align: start;
+}
+/* Under a whole screen of its own: the plans, or the wizard. */
+.page-container > .removed-spaces {
+  margin-top: var(--space-6);
 }
 .removed-spaces h2 {
   margin: 0;
