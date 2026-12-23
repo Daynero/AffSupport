@@ -6,6 +6,7 @@
  * This module holds the answer and imports nothing of the app, so the api layer can feed it every
  * access reply it reads and plain functions (error copy) can ask it.
  */
+import { useSyncExternalStore } from 'react';
 import type { SpaceAccess, SpaceAccessTeam } from '@video-compressor/shared';
 
 type State = { owner: string | null; paid: boolean | null };
@@ -65,6 +66,11 @@ export const paidAccessState = () => state;
 export function subscribePaidAccess(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+/** The answer as it stands, for a place beside the header chip that already keeps it fresh. */
+export function useCellsKnown(): boolean {
+  return useSyncExternalStore(subscribePaidAccess, paidAccessState, paidAccessState).paid === true;
 }
 
 /** For tests: the answer as if it had been read. */

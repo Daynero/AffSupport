@@ -87,6 +87,7 @@ export default function ReferralSection({
 }) {
   const { t } = useI18n();
   const { push } = useToasts();
+  const cells = useCellsVisible();
   const [data, setData] = useState<MyReferrals | null>(null);
   const [failed, setFailed] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -167,6 +168,7 @@ export default function ReferralSection({
             title: t('referralRulesTitle'),
             content: (
               <ReferralRules
+                cells={cells}
                 percent={data.percent}
                 months={data.months}
                 holdDays={data.holdDays}
