@@ -408,27 +408,32 @@ export function TaskSpace({
     [tasks, touched]
   );
 
-  /** Nothing was given to it here, and its row on the board says the same: another member writes too. */
-  const isEmptyDraft = ({ id, touched: given, made }: NonNullable<typeof draft.current>) => {
-    if (given) return false;
-    // Among all of them: a filter that hides the draft says nothing about what is in it.
-    const row = tasks.allTasks.find(task => task.id === id);
-    if (!row) return true;
-    return (
-      row.attachmentCount === made.attachmentCount &&
-      row.agents.length === 0 &&
-      row.labels.length === 0 &&
-      DRAFT_FIELDS.every(field => row[field] === made[field])
-    );
-  };
-
-  /** An empty draft that was left for another task goes; one that would not go stays visible. */
+  /**
+   * A draft that was left empty goes; one that would not go stays visible. Empty is what its row
+   * says too, not only what was given to it here: another member writes as well. A row the board does not
+   * hold (a filter, a list still being read) is read first: somebody may have filled it since.
+   */
   const dropDraft = useCallback(
-    (taskId: string) => {
-      void client
-        .deleteTask({ teamId, taskId })
-        .catch(() => undefined)
-        .then(() => tasks.refetch());
+    async ({ id, touched: given, made }: NonNullable<typeof draft.current>) => {
+      if (given) return;
+      try {
+        const row =
+          tasks.allTasks.find(task => task.id === id) ??
+          (await client.getTask({ teamId, taskId: id }))?.task;
+        if (
+          !row ||
+          row.attachmentCount !== made.attachmentCount ||
+          row.agents.length > 0 ||
+          row.labels.length > 0 ||
+          DRAFT_FIELDS.some(field => row[field] !== made[field])
+        )
+          return;
+        await client.deleteTask({ teamId, taskId: id });
+      } catch {
+        // Leaving the empty draft visible is better than a message about a
+        // task the person never meant to make.
+      }
+      await tasks.refetch();
     },
     [client, tasks, teamId]
   );
@@ -461,7 +466,7 @@ export function TaskSpace({
         const left = draft.current;
         draft.current = { id: created.id, touched: input.touched === true, made: created };
         setOpenTask(created);
-        if (left && isEmptyDraft(left)) dropDraft(left.id);
+        if (left) void dropDraft(left);
       } catch {
         setError(true);
       } finally {
@@ -499,17 +504,9 @@ export function TaskSpace({
       setOpenTask(null);
       const pending = draft.current;
       draft.current = null;
-      if (!pending || pending.id !== task.id || !isEmptyDraft(pending)) return;
-      try {
-        await client.deleteTask({ teamId, taskId: task.id });
-        await tasks.refetch();
-      } catch {
-        // Leaving the empty draft visible is better than a message about a
-        // task the person never meant to make.
-        await tasks.refetch();
-      }
+      if (pending?.id === task.id) await dropDraft(pending);
     },
-    [client, setOpenTask, tasks, teamId]
+    [dropDraft, setOpenTask]
   );
 
   /**
@@ -525,7 +522,7 @@ export function TaskSpace({
     }
     draft.current = null;
     setOpenTask(task);
-    if (isEmptyDraft(left)) dropDraft(left.id);
+    void dropDraft(left);
   };
 
   /** Pressed long after the editor that offers it is gone, so it asks for the board as it is then. */

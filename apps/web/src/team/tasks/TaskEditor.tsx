@@ -1149,25 +1149,6 @@ export function TaskEditor({
     });
   };
 
-  const updateProgressMax = (raw: string) => {
-    setProgressMaxInput(raw);
-    if (!/^\d+$/u.test(raw)) return;
-    const normalized = Math.min(TASK_PROGRESS_MAX, Math.max(1, Number(raw)));
-    /*
-     * The value moves with the scale rather than being cut down to fit it: 90
-     * of 100 becomes 9 of 10, which is the same progress said in a different
-     * unit. Clamping instead reported the task as finished — 10 of 10 — for
-     * the sake of a change that was about the unit, not the work.
-     */
-    setProgressValue(current => {
-      const previous = Math.max(1, progressMax);
-      const scaled = Math.round((current / previous) * normalized);
-      return Math.min(normalized, Math.max(0, scaled));
-    });
-    setProgressMax(normalized);
-    if (String(normalized) !== raw) setProgressMaxInput(String(normalized));
-  };
-
   /**
    * Every field writes itself (024).
    *
@@ -1187,6 +1168,17 @@ export function TaskEditor({
   /* What the last write was made over. A read that lands behind a refused write must not pass
      for the version the text was typed over, or the text would go over somebody else's. */
   const sentOver = useRef<Pick<UnsentTaskEdit, 'base' | 'behind'>>(unsent ?? { base: initialTask });
+
+  const keepLost = (patch: TeamTaskPatch) => {
+    const { base, behind } = sentOver.current;
+    keepUnsentTaskEdit({ base, behind, patch });
+    push({
+      tone: 'error',
+      sticky: true,
+      text: t('teamTaskSaveLost', { name: patch.title ?? base.title }),
+      action: onReopen && { label: t('teamTaskOpenCreated'), run: onReopen }
+    });
+  };
 
   const autosave = useTaskAutosave({
     write: async patch => {
@@ -1219,16 +1211,7 @@ export function TaskEditor({
       return value?.task ?? null;
     },
     onEdit,
-    onLost: patch => {
-      const { base, behind } = sentOver.current;
-      keepUnsentTaskEdit({ base, behind, patch });
-      push({
-        tone: 'error',
-        sticky: true,
-        text: t('teamTaskSaveLost', { name: patch.title ?? base.title }),
-        action: onReopen && { label: t('teamTaskOpenCreated'), run: onReopen }
-      });
-    },
+    onLost: keepLost,
     onSaved: updated => {
       versionRef.current = updated.updatedAt;
       if (pendingConflictChoice.current) {
@@ -1263,16 +1246,11 @@ export function TaskEditor({
   }, [autosave.state, autosave.conflict]);
 
   const takeServerVersion = () => {
+    const reviewed = autosave.conflict;
+    if (!reviewed) return;
     pendingConflictChoice.current?.finish('cancelled');
     pendingConflictChoice.current = null;
     restoredOver.current = null;
-    const reviewed = autosave.conflict;
-    if (!reviewed) {
-      // A failed read cannot supply a version to accept. Cancel preserves RAM edits.
-      autosave.takeNewer();
-      setError('read');
-      return;
-    }
     const observed = confirmedTask.current;
     const newer =
       observed.id === reviewed.id &&
@@ -1314,7 +1292,10 @@ export function TaskEditor({
    */
   const progressWriter = useCoalescedWrite<{ progressValue: number; progressMax: number }>({
     write: async value => {
-      const response = await client.updateTask(teamId, task.id, value);
+      const response = await client.updateTask(teamId, task.id, value).catch((error: unknown) => {
+        if (left.current) keepLost(value);
+        throw error;
+      });
       confirmedTask.current = response;
       setTask(current => ({
         ...response,
@@ -1331,6 +1312,36 @@ export function TaskEditor({
     },
     onError: () => setError('write')
   });
+
+  /*
+   * The scale is changed once, when its number is finished (Enter, leaving the field, leaving the
+   * task): read digit by digit, 4 of 10 on the way to 100 went through 1 and came out as 100 of 100.
+   *
+   * The value moves with the scale rather than being cut down to fit it: 90 of 100 becomes 9 of
+   * 10, which is the same progress said in a different unit. Clamping instead reported the task as
+   * finished — 10 of 10 — for the sake of a change that was about the unit, not the work.
+   */
+  const commitProgressMax = () => {
+    const next = /^\d+$/u.test(progressMaxInput)
+      ? Math.min(TASK_PROGRESS_MAX, Math.max(1, Number(progressMaxInput)))
+      : progressMax;
+    setProgressMaxInput(String(next));
+    if (!canEdit || next === progressMax) return;
+    const value = Math.min(next, Math.round((progressValue / Math.max(1, progressMax)) * next));
+    setProgressMax(next);
+    setProgressValue(value);
+    progressWriter.send({ progressValue: value, progressMax: next });
+  };
+  const leave = useRef(commitProgressMax);
+  leave.current = commitProgressMax;
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+      leave.current();
+    };
+  }, []);
 
   const saveStatus = (next: TeamTaskSummary['status']) => {
     if (!canEdit || next === status) return;
@@ -1670,9 +1681,13 @@ export function TaskEditor({
                   max={TASK_PROGRESS_MAX}
                   value={progressMaxInput}
                   disabled={!canEdit}
-                  onChange={event => updateProgressMax(event.target.value)}
-                  onBlur={() => {
-                    if (!/^\d+$/u.test(progressMaxInput)) setProgressMaxInput(String(progressMax));
+                  onChange={event => {
+                    onEdit?.();
+                    setProgressMaxInput(event.target.value);
+                  }}
+                  onBlur={commitProgressMax}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter') commitProgressMax();
                   }}
                 />
               </span>
@@ -1708,6 +1723,7 @@ export function TaskEditor({
             <ErrorState
               message={t(error === 'read' ? 'teamTaskReadFailed' : 'teamTaskSaveFailed')}
               onRetry={error === 'read' ? () => void load({ hydrate: true }) : undefined}
+              retryLabel={t('teamTaskRetrySave')}
             />
           )}
         </form>
@@ -2002,19 +2018,30 @@ export function TaskEditor({
       )}
       {/* The one thing still worth a dialog: somebody else changed this task
           while you were changing it. Not a snap-back — the words you typed are
-          still here, and you choose which version stands. */}
+          still here, and you choose which version stands. It opens under somebody's typing, so
+          no stray key answers it: the focus is on its name, and Escape leaves the task with the
+          words kept. */}
       {autosave.state === 'conflict' && (
         <Modal
           nested
           labelledBy="team-task-conflict-title"
-          onClose={takeServerVersion}
-          closeLabel={t('teamCancel')}
+          onClose={requestClose}
+          closeOnBackdrop={false}
+          initialFocus="#team-task-conflict-title"
           size="sm"
         >
           <div className="team-task-conflict">
-            <h2 id="team-task-conflict-title">{t('teamTaskConflictTitle')}</h2>
+            <h2 id="team-task-conflict-title" tabIndex={-1}>
+              {t('teamTaskConflictTitle')}
+            </h2>
             <p>{t('teamTaskConflictDescription')}</p>
-            {!autosave.conflict && <p role="alert">{t('teamTaskReadFailed')}</p>}
+            {autosave.unread && (
+              <ErrorState
+                message={t('teamTaskReadFailed')}
+                onRetry={() => void autosave.review()}
+                retryLabel={t('teamTaskRetrySave')}
+              />
+            )}
             {autosave.conflict && (
               <p className="team-task-conflict-newer">
                 <strong>{autosave.conflict.title}</strong>
