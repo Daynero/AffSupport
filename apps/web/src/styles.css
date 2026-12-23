@@ -9461,7 +9461,6 @@ body {
 /* ── Local Agent power throttle ─────────────────────────────────────────── */
 
 .power-throttle {
-  position: relative;
   display: inline-flex;
 }
 /* The panel stands in the body, so it warms to the new level by itself. */
