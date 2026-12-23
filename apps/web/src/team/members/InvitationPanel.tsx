@@ -25,6 +25,7 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Modal } from '../../components/Modal';
 import { SettingsSection } from '../workspace/SettingsSection';
 import { MemberRowMenu } from './MemberList';
+import { seatItem, type SeatControls } from './seats';
 
 export interface InvitationPanelClient {
   listInvitations: (teamId: string) => Promise<TeamInvitationSummary[]>;
@@ -101,6 +102,7 @@ export function InvitationPanel({
   canManage,
   directAddMode = 'disabled',
   revision = 0,
+  seats = null,
   onChanged
 }: {
   teamId: string;
@@ -108,6 +110,8 @@ export function InvitationPanel({
   canManage: boolean;
   directAddMode?: 'disabled' | 'testing';
   revision?: number;
+  /** Buyers' and helpers' seats (099); null where the plan has one kind. */
+  seats?: SeatControls | null;
   onChanged?: () => void;
 }) {
   const { t, language } = useI18n();
@@ -312,7 +316,12 @@ export function InvitationPanel({
       {seated && tariff && (
         <p className="tariff-seat-counter text-caption text-ink-muted">
           <span>
-            {t('tariffSeatsCounter', { used: tariff.seatsUsed, total: tariff.seatsTotal })}
+            {seats
+              ? t('teamSeatsCounter', {
+                  buyers: `${seats.seats.buyers.used}/${seats.seats.buyers.total}`,
+                  helpers: `${seats.seats.helpers.used}/${seats.seats.helpers.total}`
+                })
+              : t('tariffSeatsCounter', { used: tariff.seatsUsed, total: tariff.seatsTotal })}
             {tariff.pendingInvites > 0 &&
               ` · ${t(
                 pluralForm(language, tariff.pendingInvites, {
@@ -516,6 +525,9 @@ export function InvitationPanel({
                         : invitation.deliveryState === 'failed'
                           ? t('teamInvitationFailed')
                           : t('teamInvitationPending')}
+              {invitation.state === 'pending' &&
+                seats?.seats.invitations[invitation.id] === 'helper' &&
+                ` · ${t('tariffPlanNameStudent')}`}
             </span>
             {/* A failed delivery shows its fix on the row (024), not behind "…". */}
             {canManage &&
@@ -538,6 +550,16 @@ export function InvitationPanel({
                 <MemberRowMenu
                   label={t('teamInvitationActionsFor', { email: invitation.targetEmail })}
                   items={[
+                    ...(seats && invitation.initialRole !== 'admin'
+                      ? [
+                          seatItem(
+                            seats,
+                            seats.seats.invitations[invitation.id] ?? 'buyer',
+                            { invitation: invitation.id },
+                            t
+                          )
+                        ]
+                      : []),
                     ...(client.resendInvitation
                       ? [
                           {

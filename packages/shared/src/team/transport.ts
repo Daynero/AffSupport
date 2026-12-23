@@ -254,6 +254,7 @@ export const TEAM_ERROR_CODES = [
   // legacy rule switch and a term in the past.
   'SEATS_FULL',
   'SEATS_IN_USE',
+  'HELPER_NOT_ADMIN',
   'SPACE_BLOCKED',
   'TARIFF_BOUND',
   'LEGACY_SPACES_REMAIN',

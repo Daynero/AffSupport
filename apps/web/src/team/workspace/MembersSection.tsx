@@ -4,6 +4,7 @@ import { useTeam } from '../TeamContext';
 import { InvitationPanel, type InvitationPanelClient } from '../members/InvitationPanel';
 import { MemberList, type MemberManagementClient } from '../members/MemberList';
 import { LeaveSpacePanel, type LeaveSpaceClient } from '../members/LeaveSpacePanel';
+import { useSeats } from '../members/seats';
 import { PermissionState } from '../../components/ui/index';
 
 export type MembersSectionClient = MemberManagementClient &
@@ -37,6 +38,7 @@ export function MembersSection({
   const revision = membersRevision ?? generalRevision;
   const [memberCount, setMemberCount] = useState<number | null>(null);
   const isOwner = activeTeam?.role === 'owner';
+  const seats = useSeats(teamId, revision, can('manage_members'));
   const changed = () => {
     notifyStateChanged();
   };
@@ -60,6 +62,7 @@ export function MembersSection({
             teamId={teamId}
             client={client}
             revision={revision}
+            seats={seats}
             onLoaded={members => setMemberCount(members.length)}
             onChanged={() => {
               changed();
@@ -82,6 +85,7 @@ export function MembersSection({
             canManage={can('manage_members')}
             directAddMode={directAddMode}
             revision={revision}
+            seats={seats}
             onChanged={changed}
           />
         </div>

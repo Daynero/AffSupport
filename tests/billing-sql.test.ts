@@ -1447,6 +1447,33 @@ describe('helpers', () => {
     ).rejects.toThrow('PERMISSION_DENIED');
   });
 
+  it('a helper made an administrator takes a free buyer’s seat, and only a free one', async () => {
+    const user = await person();
+    const team = await space(user, 'r2');
+    const order = { team, plan: 'lead', buyers: 2, helpers: 2 };
+    const { amountCents } = await create(user, { ...order, cents: 1 });
+    const made = await create(user, { ...order, cents: amountCents! });
+    expect(await event('paid', made.invoice!.id, { cents: amountCents! })).toBe('paid');
+    const [first, second] = [await join(team), await join(team)];
+    expect((await seats(user, team))!.members).toMatchObject({
+      [first]: 'buyer',
+      [second]: 'helper'
+    });
+    const promote = (id: string) =>
+      harness.root(
+        `update public.team_members set base_role = 'admin' where team_id = $1 and user_id = $2`,
+        [team, id]
+      );
+    await expect(promote(second)).rejects.toThrow('HELPER_NOT_ADMIN');
+    await harness.asUser(user, `select public.set_team_seat($1, 'helper', $2)`, [team, first]);
+    await promote(second);
+    expect(await seats(user, team)).toMatchObject({
+      buyers: { total: 2, used: 2 },
+      helpers: { total: 2, used: 1 },
+      members: { [first]: 'helper', [second]: 'buyer' }
+    });
+  });
+
   it('are added until the last day and taken back with the refund', async () => {
     const { user, team } = await helped();
     const pack = { team, kind: 'adjust', helpers: 5, period: null };

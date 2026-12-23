@@ -147,6 +147,11 @@ function describe(
       if (storage > 0) parts.push(t('adminTariffEventPaidStorage', { count: storage }));
       return parts.join(' · ');
     }
+    case 'switched':
+      return t('adminTariffEventSwitched', {
+        plan: historyPlan(after, language),
+        date: day(eventField(after, 'endsOn'))
+      });
     case 'refunded':
       return t('adminTariffEventRefunded', { date: day(eventField(after, 'endsOn')) });
     case 'owner_deleted':
@@ -161,6 +166,7 @@ const TONE: Partial<Record<AdminTariffEvent['kind'], 'success' | 'warning' | 'er
   extended: 'success',
   paid: 'success',
   refunded: 'warning',
+  switched: 'warning',
   ended_today: 'warning',
   ended_now: 'error',
   owner_deleted: 'error',

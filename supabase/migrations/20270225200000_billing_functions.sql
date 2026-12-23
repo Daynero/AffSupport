@@ -880,7 +880,8 @@ begin
           and lower(i.target_email::text) = lower(private.team_confirmed_email(new.user_id)::text)
         order by i.created_at desc limit 1),
         case when private.team_buyers(new.team_id) < buyers then 'buyer' else 'helper' end) end;
-    elsif is_admin and buyers is null then
+    elsif is_admin and (buyers is null or private.team_buyers(new.team_id) < buyers) then
+      -- A helper made an administrator takes a free buyer's seat.
       new.seat_kind := 'buyer';
     end if;
   end if;
