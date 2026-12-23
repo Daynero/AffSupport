@@ -11,11 +11,14 @@
  *  - Soty has the job — wait for its end, however long it takes;
  *  - Soty never got it — hand it over again under the same id. Soty refuses an id it is already
  *    working on, so there are never two jobs for one file;
- *  - Soty is about to update and takes nothing new — it is asked again under the same id;
+ *  - Soty is about to update and takes nothing new — it is asked again under the same id, or
+ *    the caller that waits for Soty is told at once and offers the job later;
  *  - Soty is away — a caller that can repeat the job waits until it is back, however long that
  *    takes: only the next Soty can say whether the job was cut off;
- *  - Soty restarted and lost it — the lost link is reported as the failure it is, and the caller
- *    closes the operation as for any other failure. Soty does not tell the space about a job
+ *  - Soty restarted and lost it — the space still has the operation open, so it made nothing: a
+ *    caller that can repeat the job is told it was cut off, with or without Soty's own record
+ *    of it (an older Soty keeps none). For any other the lost link is reported as the failure it
+ *    is, and the caller closes the operation. Soty does not tell the space about a job
  *    that failed on this computer, so nobody else would.
  *
  * Everything else Soty says is a real answer and passes straight through.
@@ -43,6 +46,8 @@ const LOOK_TIMEOUT_MS = 10_000;
  * a restart after it is a restart that took the job with it.
  */
 const AT_THE_DOOR_MS = 3_000;
+/** Soty refuses a job at once; a request still open after this was taken. */
+const ACCEPTED_AFTER_MS = 1_000;
 /**
  * How long the space may stay silent about a job Soty has finished. The file is there; calling
  * it failed would have the person make it a second time.
@@ -72,6 +77,8 @@ interface FollowOptions {
   waitMs?: number;
   /** Asked at every look that finds no Soty: true waits on, for as long as it is away. */
   whileAway?: () => boolean;
+  /** Told once Soty has clearly taken the job: a refusal would have come back by then. */
+  accepted?: () => void;
   look?: (operationId: string, signal?: AbortSignal) => Promise<AgentLook>;
 }
 
@@ -83,14 +90,18 @@ async function followRun<T>({
   operationId,
   send,
   verdict,
+  spaceKnows = false,
   signal,
   waitMs = OVER_LINK_WAIT_MS,
-  whileAway = () => false,
+  whileAway,
+  accepted,
   look = lookAtRun
 }: FollowOptions & {
   operationId: string;
   send: () => Promise<T>;
   verdict: (finishedLocally: boolean) => Promise<Verdict<T>>;
+  /** The verdict is the space's own: "open" there means that no result was made. */
+  spaceKnows?: boolean;
 }): Promise<T> {
   /** The first break: what the caller is told if the job turns out to be lost. */
   let lost: unknown = null;
@@ -106,14 +117,22 @@ async function followRun<T>({
     const sentAt = Date.now();
     /** Soty refused this id: it holds the job, even if it has not listed it yet. */
     let held = false;
+    const taken = accepted && setTimeout(accepted, ACCEPTED_AFTER_MS);
     try {
       return await send();
     } catch (error) {
       if (signal?.aborted) throw error;
       const updating = error instanceof Error && error.message === 'UPDATE_PENDING';
+      if (updating && whileAway) {
+        // The caller holds its queue for an update; nothing should stay open for hours meanwhile.
+        if (!lost) throw error;
+        doubtSince = null;
+      }
       if (isLinkBreak(error) || updating) lost ??= error;
       else if (lost && error instanceof Error && error.message === 'WRONG_STATE') held = true;
       else throw error;
+    } finally {
+      clearTimeout(taken);
     }
     const lasted = Date.now() - sentAt;
     if (doubtSince === null || lasted >= waitMs) doubtSince = Date.now();
@@ -158,7 +177,7 @@ async function followRun<T>({
       if (answer.kind === 'over') throw answer.error;
       if (cutOff && answer.kind === 'open') throw new Error(PROCESS_INTERRUPTED);
 
-      if (!agent && !finished && whileAway()) {
+      if (!agent && !finished && whileAway?.()) {
         doubtSince = null;
         continue;
       }
@@ -169,7 +188,8 @@ async function followRun<T>({
       if (!agent || answer.kind === 'unknown' || finished) continue;
       if (!restarted && !seen) break;
       if (restarted) {
-        if (seen || run || lasted >= AT_THE_DOOR_MS) throw lost;
+        if (seen || run || lasted >= AT_THE_DOOR_MS)
+          throw spaceKnows && whileAway ? new Error(PROCESS_INTERRUPTED) : lost;
         break;
       }
     }
@@ -193,6 +213,7 @@ export function runOverLink({
   const { operationId } = input;
   return followRun<TeamFileOperationResult>({
     ...input,
+    spaceKnows: true,
     verdict: async () => {
       let operation: TeamOperationSnapshot;
       try {

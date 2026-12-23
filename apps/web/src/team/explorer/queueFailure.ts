@@ -1,10 +1,18 @@
 import { TeamApiError } from '../../api/team';
+import { isLinkBreak } from '../../api/over-link';
+import { PROCESS_INTERRUPTED } from '@video-compressor/shared';
+import type { ToastInput } from '../../components/toast';
 import type { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 import type { AgentQueueItem } from './agentQueueParts';
 
 /** The app's stages after the work itself is done: the result is on its way to Drive. */
 const SAVING_STAGES = new Set(['uploading', 'finalizing']);
+
+/** Lost with Soty rather than refused by it: the same file may well come out the next time. */
+function lostWithSoty(cause: unknown): boolean {
+  return isLinkBreak(cause) || (cause instanceof Error && cause.message === PROCESS_INTERRUPTED);
+}
 
 /**
  * What the queue says about a file that did not come out, named for what it was trying to do:
@@ -18,6 +26,10 @@ export function queueFailureText(
   lastStage: string | undefined,
   t: ReturnType<typeof useI18n>['t']
 ): string {
+  if (lostWithSoty(cause))
+    return t(isLinkBreak(cause) ? 'teamQueueLinkLostFile' : 'teamQueueCutOffFile', {
+      name: item.name
+    });
   /* A trim that did not happen leaves the upload as it was, whatever the reason — most often
      a video with no stitching to cut — and that is what the person needs to know. */
   if (item.tool === 'restitch') return t('teamTrimFailedFile', { name: item.name });
@@ -37,4 +49,25 @@ export function queueFailureText(
   )
     return t('teamTranscribeStillRunning', { name: item.name });
   return teamErrorMessageFor(cause, t);
+}
+
+/**
+ * The words above as a toast. A file lost with Soty was lost while nobody was looking: that one
+ * stays until it is closed, and offers to do the file again.
+ */
+export function queueFailureToast(
+  item: AgentQueueItem,
+  cause: unknown,
+  lastStage: string | undefined,
+  t: ReturnType<typeof useI18n>['t'],
+  again: () => void
+): ToastInput {
+  return {
+    tone: 'error',
+    text: queueFailureText(item, cause, lastStage, t),
+    ...(lostWithSoty(cause) && {
+      sticky: true,
+      action: { label: t('teamQueueAgain'), run: again }
+    })
+  };
 }

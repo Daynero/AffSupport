@@ -402,6 +402,7 @@ describe('what the corner panel calls the run', () => {
       total: 1,
       paused: false,
       held: false,
+      wait: null,
       activeProgress: 10,
       finished: null,
       enqueue: vi.fn(),

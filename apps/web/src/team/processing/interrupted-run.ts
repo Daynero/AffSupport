@@ -23,6 +23,35 @@ function cutOff(cause: unknown): boolean {
   return cause instanceof Error && cause.message === PROCESS_INTERRUPTED;
 }
 
+/** How long a Soty that answered "canceled" is watched: one that is quitting is gone by then. */
+const QUITTING_MS = 6_000;
+
+/**
+ * A Soty that keeps no record of its runs says "canceled" both when the person stops one and when
+ * it quits itself. The page did not ask, the space has not closed the operation, and Soty is gone
+ * a moment later: that is Soty's own end, and nobody wished for it.
+ */
+export async function whoCanceled(
+  cause: unknown,
+  teamId: string,
+  operationId: string,
+  handedAt: number,
+  signal: AbortSignal
+): Promise<unknown> {
+  if (!(cause instanceof Error) || cause.message !== 'PROCESS_CANCELED' || signal.aborted)
+    return cause;
+  const space = await teamApi.getOperation(teamId, operationId).catch(() => null);
+  if (!space || ['canceled', 'failed', 'succeeded'].includes(space.state)) return cause;
+  for (const until = Date.now() + QUITTING_MS; ;) {
+    const soty = await lookAtRun(operationId, signal).catch(() => null);
+    if (signal.aborted) throw signal.reason;
+    if (!soty || (soty.startedAt !== null && soty.startedAt > handedAt))
+      return new Error(PROCESS_INTERRUPTED);
+    if (Date.now() >= until) return cause;
+    await agentLinkOr(OVER_LINK_LOOK_MS, signal);
+  }
+}
+
 /**
  * What a run in the space came to after Soty's end cut it off. The upload may have been taken a
  * moment before, so the space is asked by closing the run: the answer is its final state either

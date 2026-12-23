@@ -424,6 +424,112 @@ describe('the explorer’s queue', () => {
     expect(errors()).toHaveLength(0);
   });
 
+  it('says that it waits, but not for a break nobody would notice', async () => {
+    mocks.start.mockResolvedValue({ operationId: 'op-1' });
+    mocks.run.mockReturnValue(new Promise(() => {}));
+    const hook = setup();
+    act(() => hook.result.current.enqueue([job('a')]));
+    await advance(100);
+    const link = async (value: string, ms: number) => {
+      availability(value);
+      hook.rerender();
+      await advance(ms);
+      return hook.result.current.wait;
+    };
+    expect(await link('disconnected', 2_000)).toBeNull();
+    expect(await link('ready', 100)).toBeNull();
+    expect(await link('disconnected', 3_100)).toBe('away');
+    expect(await link('ready', 0)).toBeNull();
+  });
+
+  it('does not start the next file by itself when it was paused while it waited', async () => {
+    const hook = await loseLinkBetweenFiles();
+    act(() => hook.result.current.pause(true));
+    availability('ready');
+    hook.rerender();
+    await advance(60_000);
+    expect(mocks.start).toHaveBeenCalledTimes(1);
+    act(() => hook.result.current.pause(false));
+    await advance(3_000);
+    expect(hook.result.current.finished).toMatchObject({ id: 'b', ok: true });
+  });
+
+  it('holds the queue through an update of any length instead of failing file after file', async () => {
+    let runs = 0;
+    mocks.start.mockImplementation(async () => ({ operationId: `op-${(runs += 1)}` }));
+    mocks.run.mockRejectedValue(new Error('UPDATE_PENDING'));
+    mocks.cancel.mockResolvedValue(operation('canceled'));
+    const hook = setup();
+    act(() => hook.result.current.enqueue([job('a'), job('b')]));
+    await advance(4_000);
+    expect(hook.result.current.wait).toBe('updating');
+    await advance(30 * 60_000);
+    expect(errors()).toHaveLength(0);
+    expect(hook.result.current.queued.map(item => item.id)).toEqual(['a', 'b']);
+    // Nothing is left open in the space, and Soty is asked no more than once a minute.
+    expect(mocks.cancel).toHaveBeenCalledTimes(runs);
+    expect(runs).toBeLessThan(36);
+    mocks.run.mockReset().mockImplementation(async ({ operationId }) => made(operationId));
+    await advance(61_000);
+    expect(hook.result.current.finished).toMatchObject({ id: 'b', ok: true });
+    expect(hook.result.current.wait).toBeNull();
+    expect(errors()).toHaveLength(0);
+  });
+
+  it('can be stopped while Soty updates', async () => {
+    mocks.start.mockResolvedValue({ operationId: 'op-1' });
+    mocks.run.mockRejectedValue(new Error('UPDATE_PENDING'));
+    mocks.cancel.mockResolvedValue(operation('canceled'));
+    const hook = setup();
+    act(() => hook.result.current.enqueue([job('a'), job('b')]));
+    await advance(4_000);
+    await act(async () => hook.result.current.stopNow());
+    await advance(5 * 60_000);
+    expect(hook.result.current).toMatchObject({ active: null, queued: [], wait: null });
+    expect(mocks.start).toHaveBeenCalledTimes(1);
+    expect(errors()).toHaveLength(0);
+  });
+
+  it.each([
+    { said: 'PROCESS_CANCELED', space: 'running', quits: true, runs: 2 },
+    { said: 'PROCESS_CANCELED', space: 'running', quits: false, runs: 1 },
+    { said: 'PROCESS_CANCELED', space: 'canceled', quits: true, runs: 1 }
+  ])(
+    'tells an older Soty that quit from a stop somebody asked for: $space, quits $quits',
+    async ({ said, space, quits, runs }) => {
+      mocks.start
+        .mockResolvedValueOnce({ operationId: 'op-1' })
+        .mockResolvedValueOnce({ operationId: 'op-2' });
+      mocks.run.mockRejectedValueOnce(new Error(said)).mockResolvedValueOnce(made('op-2'));
+      mocks.read.mockResolvedValue(operation(space));
+      mocks.cancel.mockResolvedValue(operation('canceled'));
+      const hook = setup();
+      act(() => hook.result.current.enqueue([job('a')]));
+      if (quits) nextSoty(1_000);
+      await advance(15_000);
+      expect(mocks.start).toHaveBeenCalledTimes(runs);
+      expect(hook.result.current.active).toBeNull();
+      expect(errors()).toHaveLength(0);
+    }
+  );
+
+  it('repeats a run that a killed older Soty has no record of', async () => {
+    mocks.start
+      .mockResolvedValueOnce({ operationId: 'op-1' })
+      .mockResolvedValueOnce({ operationId: 'op-2' });
+    mocks.run
+      .mockImplementationOnce(() => new Promise((_, no) => setTimeout(() => no(broken()), 5_000)))
+      .mockResolvedValueOnce(made('op-2'));
+    mocks.cancel.mockResolvedValue(operation('canceled'));
+    const hook = setup();
+    act(() => hook.result.current.enqueue([job('a')]));
+    nextSoty(4_900);
+    await advance(20_000);
+    expect(mocks.run.mock.calls.map(([request]) => request.retryOf)).toEqual([null, 'op-1']);
+    expect(hook.result.current.finished).toMatchObject({ id: 'a', ok: true });
+    expect(errors()).toHaveLength(0);
+  });
+
   it('can be stopped while it waits', async () => {
     const hook = await loseLinkBetweenFiles();
     await act(async () => void (await hook.result.current.stopNow()));
@@ -520,7 +626,15 @@ describe('the explorer’s queue', () => {
     nextSoty(1_000);
     await advance(10_000);
     expect(mocks.start.mock.calls.map(([request]) => request.materialId)).toEqual(['a', 'a', 'b']);
-    expect(errors().map(([toast]) => toast.text)).toEqual(['teamErrorProcessInterrupted']);
+    expect(errors().map(([toast]) => toast)).toEqual([
+      expect.objectContaining({ text: 'teamQueueCutOffFile', sticky: true })
+    ]);
+    // "Run again" is a first run once more, not a repeat of the repeat.
+    mocks.start.mockResolvedValueOnce({ operationId: 'op-4' });
+    mocks.run.mockResolvedValueOnce(made('op-4'));
+    act(() => errors()[0]![0].action.run());
+    await advance(100);
+    expect(mocks.run.mock.calls.at(-1)![0]).toMatchObject({ operationId: 'op-4', retryOf: null });
     expect(hook.result.current.finished).toMatchObject({ id: 'b', ok: true });
   });
 

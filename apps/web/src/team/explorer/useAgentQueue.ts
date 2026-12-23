@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { teamApi } from '../../api/team';
 import { cancelUntilHeard } from './cancel-until-heard';
-import { queueFailureText } from './queueFailure';
+import { queueFailureToast } from './queueFailure';
 import {
   cancelTeamAgentProcess,
   cancelTeamDownload,
-  pauseTeamAgentProcess,
   startTeamAgentProcess,
   toolEventUrl
 } from '../../api/client';
@@ -19,8 +18,17 @@ import {
   repeatOf,
   settleCutOff,
   settleLocalCutOff,
+  whoCanceled,
   type CutOffRun
 } from '../processing/interrupted-run';
+import {
+  pauseForUpdate,
+  putBack,
+  refusedForUpdate,
+  useQueueWait,
+  type QueueWait
+} from './useQueueWait';
+import { useQueueHold } from './useQueueHold';
 import { useTeamOperation } from '../processing/useTeamOperation';
 import type { MaterialActionsClient } from '../catalog/useMaterialActions';
 import { rememberLocalFolder } from './compressPlan';
@@ -89,6 +97,8 @@ export interface AgentQueue {
   paused: boolean;
   /** Whether the local app actually suspended the file in flight. */
   held: boolean;
+  /** What holds the file in hand up, once it is worth saying. */
+  wait: QueueWait | null;
   pause: (paused: boolean) => void;
   /** Drop what is queued; `all` takes the running file with it. */
   clearQueued: (all: boolean) => void;
@@ -137,14 +147,16 @@ export function useAgentQueue({
   const [tStopped, setTStopped] = useState(0);
   const [tTotal, setTTotal] = useState(0);
   const [tFinished, setTFinished] = useState<AgentQueue['finished']>(null);
-  // The batch is held: nothing new starts, and the file already in flight is
-  // suspended too when the local app can do that (`tHeld`). Both are needed —
-  // a pause that leaves the machine at full load for the next twenty minutes
-  // is not the pause anyone pressed.
-  const [tPaused, setTPaused] = useState(false);
-  const [tHeld, setTHeld] = useState(false);
-  /** The operation this browser has already asked the local app to hold. */
-  const heldAsked = useRef<string | null>(null);
+  const {
+    paused: tPaused,
+    held: tHeld,
+    pausedRef,
+    pause: pauseQueue,
+    release
+  } = useQueueHold(tActive?.operationId ?? null);
+  /** Soty refused the file in hand because it is about to update. */
+  const [tUpdating, setTUpdating] = useState(false);
+  const refusals = useRef(0);
   // Stop can arrive before the cloud receipt (and therefore an operation id).
   // Keep that intent with this execution, rather than only clearing its queue.
   const activeRun = useRef<{
@@ -234,12 +246,26 @@ export function useAgentQueue({
     const linkBack = async () => {
       const away = () =>
         hadLink.current && agentRef.current?.teamWorkspaceAvailability === 'disconnected';
-      if (away()) await linkBeforeNext(() => mounted.current && away(), run.wait.signal);
+      if (refusals.current > 0) await pauseForUpdate(refusals.current, run.wait.signal);
+      // Paused while it waited: Soty's return does not start what the person is holding.
+      if (away() || refusals.current > 0)
+        await linkBeforeNext(
+          () => mounted.current && (away() || pausedRef.current),
+          run.wait.signal
+        );
       await anotherSoty(next.repeats, () => mounted.current, run.wait.signal);
       if (!mounted.current) throw new Error('PROCESS_CANCELED');
       handedAt = Date.now();
     };
-    const link = { signal: run.wait.signal, whileAway: waitsForSoty(mounted, downloadSignal) };
+    const accepted = () => {
+      refusals.current = 0;
+      setTUpdating(false);
+    };
+    const link = {
+      signal: run.wait.signal,
+      whileAway: waitsForSoty(mounted, downloadSignal),
+      accepted
+    };
     setTActive({ ...next, operationId: null });
     const beginLocally = () => {
       const localOperationId = (run.localOperationId = crypto.randomUUID());
@@ -269,6 +295,7 @@ export function useAgentQueue({
       });
       let outcome: TeamAnalyticsOutcome = 'success';
       let repeats: CutOffRun | null = null;
+      let refused = false;
       let stage: TeamAnalyticsStage = 'downloading';
       try {
         await linkBack();
@@ -432,7 +459,12 @@ export function useAgentQueue({
           operationId: result.operationId,
           ...link,
           send: () => startTeamAgentProcess(request)
-        }).catch(cause => settleCutOff(cause, teamId, result.operationId, run.wait.signal));
+        })
+          .catch(async cause => {
+            const { signal } = run.wait;
+            throw await whoCanceled(cause, teamId, result.operationId, handedAt, signal);
+          })
+          .catch(cause => settleCutOff(cause, teamId, result.operationId, run.wait.signal));
         stage = 'finalizing';
         /*
          * A transcript is named after its video, including the second time.
@@ -497,8 +529,17 @@ export function useAgentQueue({
       } catch (cause) {
         // Soty ended with the file in its hands: the file keeps its place and is done again.
         repeats = run.stopped ? null : repeatOf(cause, next, handedAt);
-        if (repeats) {
-          outcome = 'failure';
+        // About to update, it takes nothing new: the file waits for the next Soty at the head.
+        refused = !run.stopped && refusedForUpdate(cause);
+        if (repeats || refused) {
+          // Nothing failed: the same file is done by the next run, and that one is counted.
+          outcome = 'cancelled';
+          if (refused) {
+            refusals.current += 1;
+            setTUpdating(true);
+            const unused = started;
+            if (unused) await cancelUntilHeard(() => teamApi.cancelOperation(teamId, unused));
+          }
           return;
         }
         // A run somebody stopped on purpose is not a failure, and saying so in red is how a
@@ -526,10 +567,11 @@ export function useAgentQueue({
             code: cause instanceof Error ? cause.message : null,
             retryable: false
           });
-          push({
-            tone: 'error',
-            text: queueFailureText(next, cause, agentStage.current.get(started ?? ''), t)
-          });
+          push(
+            queueFailureToast(next, cause, agentStage.current.get(started ?? ''), t, () =>
+              enqueueRef.current([{ ...next, repeats: null }])
+            )
+          );
           setTFailed(current => current + 1);
         }
         // Tell the space the run is over. Without this a failed item stays
@@ -544,7 +586,9 @@ export function useAgentQueue({
           agentStage.current.delete(over);
         }
       } finally {
-        completeTeamWorkflow(workflow, { outcome, retryable: repeats !== null, stage });
+        const again = (repeats !== null || refused) && !run.stopped;
+        if (!refused) accepted();
+        completeTeamWorkflow(workflow, { outcome, retryable: again, stage });
         if (started)
           analytics.track(
             outcome === 'success'
@@ -560,9 +604,8 @@ export function useAgentQueue({
             }
           );
         if (activeRun.current === run) activeRun.current = null;
-        if (repeats) {
-          // "Stop after this one" may have taken it off the list; it is still the one to finish.
-          setTQueue(current => [{ ...next, repeats }, ...current.filter(job => job !== next)]);
+        if (again) {
+          setTQueue(current => putBack(current, next, repeats));
           setTActive(null);
         } else {
           setTFinished(current => ({
@@ -620,64 +663,8 @@ export function useAgentQueue({
     setTFailed(0);
     setTStopped(0);
     setTTotal(0);
-    setTPaused(false);
-    setTHeld(false);
-  }, [push, t, tActive, tDone, tFailed, tQueue.length, tStopped, tTotal]);
-
-  /**
-   * Holds the batch, and the running file with it where that is possible.
-   *
-   * The local app is asked separately from the queue on purpose: an older build,
-   * a transfer rather than an encode, or the moment between two children all
-   * answer "nothing held", and the panel then says the current file is finishing
-   * rather than claiming a quiet machine it cannot deliver.
-   */
-  const pauseQueue = useCallback(
-    (paused: boolean) => {
-      setTPaused(paused);
-      const operationId = tActive?.operationId ?? null;
-      heldAsked.current = paused ? operationId : null;
-      if (!operationId) {
-        setTHeld(false);
-        return;
-      }
-      void pauseTeamAgentProcess(operationId, paused)
-        .then(held => setTHeld(paused && held))
-        .catch(() => setTHeld(false));
-    },
-    [tActive?.operationId]
-  );
-
-  /*
-   * A hold the local app keeps only while this page keeps asking for it.
-   *
-   * A reload does not close the request the run is riding on — the socket stays
-   * open and the agent keeps working, which is why a refresh costs no work. The
-   * pause would survive that reload too, with nothing left to lift it, so the
-   * page says "still paused" every half minute and the agent lets go on its own
-   * if that stops arriving.
-   */
-  useEffect(() => {
-    const operationId = tActive?.operationId ?? null;
-    if (!tPaused || !tHeld || !operationId) return;
-    const timer = window.setInterval(() => {
-      void pauseTeamAgentProcess(operationId, true).catch(() => undefined);
-    }, 30_000);
-    return () => window.clearInterval(timer);
-  }, [tActive?.operationId, tHeld, tPaused]);
-
-  // Pause pressed in the second between "started" and "the operation has an
-  // id": there was nothing to hold then, so the hold is taken as soon as there
-  // is. Asked once per operation — an agent that cannot hold has answered, and
-  // repeating the question on every render would be a request per frame.
-  useEffect(() => {
-    const operationId = tActive?.operationId ?? null;
-    if (!tPaused || !operationId || tHeld || heldAsked.current === operationId) return;
-    heldAsked.current = operationId;
-    void pauseTeamAgentProcess(operationId, true)
-      .then(held => setTHeld(held))
-      .catch(() => undefined);
-  }, [tActive?.operationId, tHeld, tPaused]);
+    release();
+  }, [push, release, t, tActive, tDone, tFailed, tQueue.length, tStopped, tTotal]);
 
   /**
    * Abandons the file being worked on, and everything queued behind it.
@@ -702,6 +689,13 @@ export function useAgentQueue({
     await teamApi.cancelOperation(teamId, operationId).catch(() => undefined);
     await cancelTeamAgentProcess(operationId).catch(() => false);
   }, [pauseQueue, tActive?.localOperationId, tActive?.operationId, tPaused, teamId]);
+
+  const wait = useQueueWait({
+    busy: tActive !== null || tQueue.length > 0,
+    away: agentCtx?.teamWorkspaceAvailability === 'disconnected',
+    updating: tUpdating,
+    repeats: Boolean((tActive ?? tQueue[0])?.repeats)
+  });
 
   const activeOperation = useTeamOperation({
     teamId,
@@ -774,6 +768,7 @@ export function useAgentQueue({
       total: tTotal,
       paused: tPaused,
       held: tHeld,
+      wait,
       pause: pauseQueue,
       clearQueued,
       stopNow,
@@ -789,6 +784,7 @@ export function useAgentQueue({
       tTotal,
       tPaused,
       tHeld,
+      wait,
       pauseQueue,
       clearQueued,
       stopNow,
