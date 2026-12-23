@@ -69,7 +69,7 @@ function View({ t, phone, act }: SceneProps) {
               </button>
             ))}
           </div>
-          <span className="sc-dim sc-sm">{w('summaryFiles')}</span>
+          <span className="sc-dim sc-sm">{w('teamTaskAttachments')}</span>
           <div className="sc-col fl-drop">
             <div className={cx('sc-in', !attached && 'is-off')}>
               <FileLine name="brief.mp4" about={w('filesMaterial')} />

@@ -1,17 +1,8 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ComponentType,
-  type ReactNode
-} from 'react';
-import { Button, Skeleton } from '../components/ui/index';
-import { useI18n } from '../i18n';
+import { Suspense, useLayoutEffect, useRef, type ComponentType, type ReactNode } from 'react';
+import { Skeleton } from '../components/ui/index';
+import { ChunkFailedActions, recoverableLazy } from '../lib/recoverable-lazy';
 
 const ARRIVE = 300;
-/** How long a lost request waits before it is asked again, in milliseconds. */
-const AGAIN = 1_500;
 
 /**
  * What was fetched late fades into the place kept for it. Animated from here and not by a style
@@ -31,46 +22,28 @@ function Arrive({ children }: { children: ReactNode }) {
 }
 
 /**
- * A demo in a chunk of its own. Its shape stands in while it loads; a lost request is asked once
- * more by itself, and after that by the person.
+ * A demo in a chunk of its own. Its shape stands in while it loads; code that did not come leaves
+ * the same two ways out as everywhere: ask again, or reload the page.
  */
 export function livePart<Props extends object>(
   load: () => Promise<{ default: ComponentType<Props> }>
 ) {
-  let loaded: ComponentType<Props> | null = null;
-  return function LivePart(props: Props) {
-    const { t } = useI18n();
-    const [View, setView] = useState(() => loaded);
-    const [lost, setLost] = useState(false);
-    useEffect(() => {
-      if (loaded || lost) return;
-      let here = true;
-      void load()
-        .catch(() => new Promise(resolve => setTimeout(resolve, AGAIN)).then(load))
-        .then(
-          module => {
-            loaded = module.default;
-            if (here) setView(() => module.default);
-          },
-          () => here && setLost(true)
-        );
-      return () => {
-        here = false;
-      };
-    }, [lost]);
-    if (View)
-      return (
-        <Arrive>
-          <View {...props} />
-        </Arrive>
-      );
-    if (!lost) return <Skeleton className="home-wait" shape="block" count={6} />;
-    return (
+  const { Component } = recoverableLazy<{ default: ComponentType<Props> }, Props>(
+    load,
+    module => module.default,
+    (_, retry) => (
       <div className="home-wait is-lost">
-        <Button variant="outline" onClick={() => setLost(false)}>
-          {t('uploadsRetry')}
-        </Button>
+        <ChunkFailedActions onRetry={retry} />
       </div>
+    )
+  );
+  return function LivePart(props: Props) {
+    return (
+      <Suspense fallback={<Skeleton className="home-wait" shape="block" count={6} />}>
+        <Arrive>
+          <Component {...props} />
+        </Arrive>
+      </Suspense>
     );
   };
 }

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React, { act } from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** What of the start page was fetched, and who is looking. */
@@ -87,18 +87,26 @@ describe('who downloads the start page’s demos', () => {
 });
 
 describe('a demo whose code did not come', () => {
-  it('asks once more by itself, then leaves the next try to the person', async () => {
+  it('is asked for again at a new address: the browser keeps the first failure', async () => {
     const { livePart } = await import('../apps/web/src/start/Arrive');
-    const load = vi
-      .fn<() => Promise<{ default: () => React.ReactNode }>>()
-      .mockRejectedValueOnce(new Error('offline'))
-      .mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValue({ default: () => <p>came at last</p> });
-    const Part = livePart(load);
+    const { setChunkImporter } = await import('../apps/web/src/lib/recoverable-lazy');
+    const address = `${location.origin}/assets/Showcase-1a2b3c4d.js`;
+    const again = vi.fn(async () => ({ default: () => <p>came at last</p> }));
+    setChunkImporter(again);
+    const Part = livePart(() =>
+      Promise.reject(new TypeError(`Failed to fetch dynamically imported module: ${address}`))
+    );
     render(<Part />);
-    const again = await screen.findByRole('button', {}, { timeout: 4_000 });
-    expect(load).toHaveBeenCalledTimes(2);
-    act(() => again.click());
-    await waitFor(() => expect(screen.getByText('came at last')).toBeTruthy());
+    const [retry] = await screen.findAllByRole('button');
+    act(() => retry!.click());
+    await screen.findByText('came at last');
+    expect(again).toHaveBeenCalledWith(`${address}?retry=1`);
+  }, 30_000);
+
+  it('offers to reload the page when a new address would not help', async () => {
+    const { livePart } = await import('../apps/web/src/start/Arrive');
+    const Part = livePart(() => Promise.reject(new Error('offline')));
+    render(<Part />);
+    expect(await screen.findAllByRole('button')).toHaveLength(1);
   }, 30_000);
 });
