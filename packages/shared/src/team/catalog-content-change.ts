@@ -14,8 +14,13 @@ import { isLaunchUuid } from './launches.js';
  * here: that is the automatic wording of rows, 024.)
  */
 
-export type CatalogContentKind = 'link' | 'price' | 'text';
-export const CATALOG_CONTENT_KINDS: readonly CatalogContentKind[] = ['link', 'price', 'text'];
+export type CatalogContentKind = 'link' | 'price' | 'text' | 'find';
+export const CATALOG_CONTENT_KINDS: readonly CatalogContentKind[] = [
+  'link',
+  'price',
+  'text',
+  'find'
+];
 
 export type CatalogContentLinkAction =
   | { kind: 'link'; mode: 'replace'; value: string }
@@ -30,8 +35,26 @@ export type CatalogContentPriceAction = {
 export type CatalogContentTextAction = { kind: 'text'; field: 'title' | 'description' | 'both' } & (
   { op: 'find'; find: string; replace: string } | { op: 'prefix' | 'suffix'; text: string }
 );
+/** Where «find → replace» looks: everything a person reads in a catalog. */
+export const CATALOG_CONTENT_PLACES = ['link', 'title', 'description', 'price'] as const;
+export type CatalogContentPlace = (typeof CATALOG_CONTENT_PLACES)[number];
+/** Rows holding what was looked for, by place (a row counts once in each). */
+export type CatalogContentFound = Record<CatalogContentPlace, number>;
+/**
+ * «Find → replace» over the whole catalog. It looks in every place and says where it found; `in`
+ * names the places it changes. Links and texts match a piece, a price matches whole.
+ */
+export type CatalogContentFindAction = {
+  kind: 'find';
+  find: string;
+  replace: string;
+  in: CatalogContentPlace[];
+};
 export type CatalogContentAction =
-  CatalogContentLinkAction | CatalogContentPriceAction | CatalogContentTextAction;
+  | CatalogContentLinkAction
+  | CatalogContentPriceAction
+  | CatalogContentTextAction
+  | CatalogContentFindAction;
 
 export type CatalogContentField =
   'link' | 'title' | 'description' | 'price' | 'salePrice' | 'saleWindow';
@@ -70,7 +93,8 @@ export const CATALOG_CONTENT_TEXT_MAX = 2000;
 export const CATALOG_CONTENT_PREVIEW_LIMITS: Readonly<Record<CatalogContentKind, number>> = {
   link: 50,
   price: 20,
-  text: 5
+  text: 5,
+  find: 5
 };
 /** Catalogs one group action takes (the web applies them one by one). */
 export const CATALOG_CONTENT_GROUP_MAX = 50;
@@ -79,7 +103,7 @@ export const CATALOG_CONTENT_PROBLEMS_MAX = 50;
 const PROBLEM_VALUE_MAX = 200;
 
 // eslint-disable-next-line no-control-regex -- control characters are refused, not stored.
-const CONTROL = /[\u0000-\u001f\u007f]/u;
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/u;
 const WHITESPACE = /\s/u;
 const LINE_BREAK = /[\n\r\u0085\u2028\u2029]/u;
 
@@ -146,6 +170,8 @@ export interface CatalogContentPlan {
   problems: CatalogContentProblem[];
   /** Price and text switch «Назви, описи й ціни» off for the catalog (the round would redraw them). */
   disablesRefreshTexts: boolean;
+  /** `find` only: where it was found, in the places switched off too. */
+  found?: CatalogContentFound;
 }
 
 export type CatalogContentPlanResult =
@@ -164,12 +190,7 @@ const clip = (value: string) =>
  * Price and text are `planPrice` and `planText` below.
  */
 export function planCatalogContentChange(
-  input: {
-    catalogId: string;
-    productCount: number;
-    record: CatalogContentRecord;
-    refreshTexts: boolean;
-  },
+  input: PlanInput,
   action: CatalogContentAction,
   // The deterministic draw of a random price takes it; links need none.
   seed: string,
@@ -178,6 +199,35 @@ export function planCatalogContentChange(
 ): CatalogContentPlanResult {
   if (action.kind === 'price') return planPrice(input, action, seed, now);
   if (action.kind === 'text') return planText(input, action);
+  if (action.kind === 'find') return planFind(input, action, now);
+  const { touched, ...plan } = planLink(input, action);
+  return {
+    ok: true,
+    plan: {
+      ...plan,
+      rows: input.productCount,
+      changedRows: touched.size,
+      disablesRefreshTexts: false
+    }
+  };
+}
+
+interface PlanInput {
+  catalogId: string;
+  productCount: number;
+  record: CatalogContentRecord;
+  refreshTexts: boolean;
+}
+
+/** What one part of an action does: the rows it reaches are a set, so two parts add up once. */
+interface PlanPart {
+  patch: CatalogContentPatch;
+  touched: Set<number>;
+  examples: CatalogContentExample[];
+  problems: CatalogContentProblem[];
+}
+
+function planLink(input: PlanInput, action: CatalogContentLinkAction): PlanPart {
   const { catalogId, productCount, record } = input;
   const problems: CatalogContentProblem[] = [];
   const creatives = record.creatives ?? [];
@@ -240,31 +290,21 @@ export function planCatalogContentChange(
   const before = (row: number) =>
     rowLink(row, k => creatives.find(c => c.k === k)?.sourceLink ?? null, record.sourceLink);
   const after = (row: number) => rowLink(row, k => creativeLinks.get(k) ?? null, catalogLink);
-  let changedRows = 0;
+  const touched = new Set<number>();
   const examples: CatalogContentExample[] = [];
   const seen = new Set<string>();
   for (let row = 0; row < productCount; row += 1) {
     const was = before(row);
     const now = after(row);
     if (was === now) continue;
-    changedRows += 1;
+    touched.add(row);
     const pair = `${was}\n${now}`;
     if (examples.length < CATALOG_CONTENT_EXAMPLES_MAX && !seen.has(pair)) {
       seen.add(pair);
       examples.push({ catalogId, row, field: 'link', before: was, after: now });
     }
   }
-  return {
-    ok: true,
-    plan: {
-      patch,
-      rows: productCount,
-      changedRows,
-      examples,
-      problems,
-      disablesRefreshTexts: false
-    }
-  };
+  return { patch, touched, examples, problems };
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -290,6 +330,21 @@ function saleWindowFrom(now: number): string {
   const start = new Date(now - day).toISOString().slice(0, 10);
   const end = new Date(now + 30 * day).toISOString().slice(0, 10);
   return `${start}T00:00+00:00/${end}T23:59+00:00`;
+}
+
+/** The window's last day is behind `now` (or it is not a window): the sale shows no more. */
+function saleWindowOver(window: string, now: number): boolean {
+  const end = Date.parse(window.split('/')[1] ?? '');
+  return !(end > now);
+}
+
+/**
+ * A whole-dollar sale of `price`, rounded as the generator rounds, always under the price; null
+ * where no whole dollar fits (a price of 1): that row is sold without a sale.
+ */
+function saleOf(price: number, share: number): number | null {
+  const sale = Math.min(Math.round(price * share), price - 1);
+  return sale >= 1 ? sale : null;
 }
 
 const numberOrNull = (value: unknown): number | null =>
@@ -321,12 +376,7 @@ function finishPlan(
 }
 
 function planPrice(
-  input: {
-    catalogId: string;
-    productCount: number;
-    record: CatalogContentRecord;
-    refreshTexts: boolean;
-  },
+  input: PlanInput,
   action: CatalogContentPriceAction,
   seed: string,
   now: number
@@ -430,17 +480,15 @@ function planPrice(
       nextSale = null;
       nextWindow = null;
     } else if (sale === 'keep') {
-      if (oldSale !== null && oldPrice > 0) nextSale = Math.floor((price * oldSale) / oldPrice);
+      if (oldSale !== null && oldPrice > 0 && price !== oldPrice) {
+        nextSale = saleOf(price, oldSale / oldPrice);
+        if (oldWindow !== null && saleWindowOver(oldWindow, now)) nextWindow = window;
+      }
     } else {
-      const percent = drawPercent(index);
-      nextSale = Math.floor((price * (100 - percent)) / 100);
-      nextWindow = oldWindow ?? window;
+      nextSale = saleOf(price, (100 - drawPercent(index)) / 100);
+      nextWindow = window;
     }
-    // A sale is a whole dollar, at least one and under the price.
-    if (nextSale !== null && (nextSale < 1 || nextSale >= price)) {
-      problem(index, 'salePrice', 'sale_impossible', `${price}`);
-      return;
-    }
+    if (nextSale === null && oldSale !== null) nextWindow = null;
     if (nextSale !== oldSale) fields.salePrice = nextSale;
     if (nextWindow !== oldWindow) fields.saleWindow = nextWindow;
     if (Object.keys(fields).length === 0) return;
@@ -492,7 +540,14 @@ function planPrice(
 }
 
 // eslint-disable-next-line no-control-regex -- the database's own list (`catalog_sheet_value_ok`).
-const DESCRIPTION_CONTROL = /[\u0001-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
+const DESCRIPTION_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
+
+/** Characters as the database counts them (`char_length`): an emoji is one, not two. */
+const characters = (value: string): number => {
+  let count = 0;
+  for (const _ of value) count += 1;
+  return count;
+};
 
 /** Why a title or a description cannot be written, or null: the sheet editor's rules. */
 export function catalogContentTextProblem(
@@ -502,24 +557,24 @@ export function catalogContentTextProblem(
   if (field === 'title') {
     if (value.trim() === '') return 'empty';
     if (CONTROL.test(value) || LINE_BREAK.test(value)) return 'line_break';
-    return value.length > CATALOG_CONTENT_TITLE_MAX ? 'too_long' : null;
+    return characters(value) > CATALOG_CONTENT_TITLE_MAX ? 'too_long' : null;
   }
   if (value.trim() === '') return 'empty';
   if (DESCRIPTION_CONTROL.test(value)) return 'line_break';
-  return value.length > CATALOG_CONTENT_DESCRIPTION_MAX ? 'too_long' : null;
+  return characters(value) > CATALOG_CONTENT_DESCRIPTION_MAX ? 'too_long' : null;
 }
 
-function planText(
-  input: {
-    catalogId: string;
-    productCount: number;
-    record: CatalogContentRecord;
-    refreshTexts: boolean;
-  },
-  action: CatalogContentTextAction
-): CatalogContentPlanResult {
+function planText(input: PlanInput, action: CatalogContentTextAction): CatalogContentPlanResult {
+  const part = planTextPart(input, action);
+  return part.problems.length > 0
+    ? finishPlan(input, {}, 0, [], part.problems)
+    : finishPlan(input, part.patch, part.touched.size, part.examples, []);
+}
+
+function planTextPart(input: PlanInput, action: CatalogContentTextAction): PlanPart {
   const { catalogId, productCount, record } = input;
   const problems: CatalogContentProblem[] = [];
+  const touched = new Set<number>();
   const problem = (
     row: number | null,
     field: CatalogContentField,
@@ -533,7 +588,7 @@ function planText(
   // A literal search with nothing to look for, or text to add that is nothing, is a mistake.
   if (action.op === 'find' ? action.find.length === 0 : action.text.length === 0) {
     problem(null, fields[0]!, 'empty', '');
-    return finishPlan(input, {}, 0, [], problems);
+    return { patch: {}, touched, examples: [], problems };
   }
   const change = (value: string) =>
     action.op === 'find'
@@ -555,7 +610,6 @@ function planText(
     examples.push({ catalogId, row, field, before, after });
   };
   const patch: CatalogContentPatch = {};
-  let changedRows = 0;
   let chars = 0;
 
   if (!usable) {
@@ -572,9 +626,10 @@ function planText(
       chars += was.length + now.length;
       show(0, field, was, now);
     }
-    const touched = Object.keys(flat).length > 0;
-    if (touched) patch.flat = flat;
-    changedRows = touched ? productCount : 0;
+    if (Object.keys(flat).length > 0) {
+      patch.flat = flat;
+      for (let row = 0; row < productCount; row += 1) touched.add(row);
+    }
   } else {
     const rows: [number, RowPatch][] = [];
     (record.rows as Record<string, unknown>[]).forEach((row, index) => {
@@ -591,7 +646,7 @@ function planText(
         show(index, field, was, now);
       }
       if (Object.keys(next).length === 0) return;
-      changedRows += 1;
+      touched.add(index);
       rows.push([index, next]);
     });
     if (chars > CATALOG_CONTENT_CHANGE_CHARS_MAX) problem(null, fields[0]!, 'too_large', '');
@@ -611,8 +666,190 @@ function planText(
       if (Object.keys(flat).length > 0) patch.flat = flat;
     }
   }
-  if (problems.length > 0) return finishPlan(input, {}, 0, [], problems);
-  return finishPlan(input, patch, changedRows, examples, problems);
+  return { patch, touched, examples, problems };
+}
+
+/** A price as a person types or reads it: `25`, `$25`, `25,00`, `25.00 USD`; null: not a price. */
+export function catalogContentPriceOf(value: string): number | null {
+  const match = /^\$?\s*(\d{1,9})(?:[.,]00)?\s*(?:\$|usd)?$/iu.exec(value.trim());
+  return match ? Number(match[1]) : null;
+}
+
+/**
+ * The price part of «find → replace». A price or a sale price matches whole («5» is not found in
+ * 25), and only what matched changes — except a sale the new price would undercut, which keeps
+ * its share of the price.
+ */
+function planFindPrice(input: PlanInput, action: CatalogContentFindAction, now: number): PlanPart {
+  const { catalogId, productCount, record } = input;
+  const part: PlanPart = { patch: {}, touched: new Set(), examples: [], problems: [] };
+  const wanted = catalogContentPriceOf(action.find);
+  if (wanted === null) return part;
+  const value = catalogContentPriceOf(action.replace);
+  const next = value !== null && value >= 1 && value <= CATALOG_CONTENT_PRICE_MAX ? value : null;
+  const usable =
+    record.rowsUsable && Array.isArray(record.rows) && record.rows.length === productCount;
+  const show = (row: number, field: 'price' | 'salePrice') => {
+    if (next !== null && !part.examples.some(example => example.field === field))
+      part.examples.push({
+        catalogId,
+        row,
+        field,
+        before: catalogContentPriceText(wanted),
+        after: catalogContentPriceText(next)
+      });
+  };
+  if (!usable) {
+    if (numberOrNull(record.flat?.price) !== wanted) return part;
+    for (let row = 0; row < productCount; row += 1) part.touched.add(row);
+    if (next !== null) part.patch.flat = { price: next };
+    show(0, 'price');
+  } else {
+    const rows: [number, RowPatch][] = [];
+    (record.rows as Record<string, unknown>[]).forEach((row, index) => {
+      const oldPrice = numberOrNull(row.price) ?? 0;
+      const oldSale = numberOrNull(row.salePrice);
+      const priceHit = oldPrice === wanted;
+      const saleHit = oldSale === wanted;
+      if (!priceHit && !saleHit) return;
+      part.touched.add(index);
+      if (next === null) return;
+      const fields: RowPatch = {};
+      const price = priceHit ? next : oldPrice;
+      if (priceHit) {
+        fields.price = next;
+        show(index, 'price');
+      }
+      if (saleHit) {
+        // The person named this sale: one that is not under the price is theirs to correct.
+        if (next >= price && part.problems.length < PLAN_PROBLEMS_MAX)
+          part.problems.push({
+            catalogId,
+            row: index,
+            field: 'salePrice',
+            code: 'sale_impossible',
+            value: `${next}`
+          });
+        fields.salePrice = next;
+        show(index, 'salePrice');
+      } else if (oldSale !== null && oldSale >= price) {
+        fields.salePrice = saleOf(price, oldSale / oldPrice);
+        if (fields.salePrice === null) fields.saleWindow = null;
+      }
+      const oldWindow = stringOrNull(row.saleWindow);
+      if (fields.salePrice && oldWindow !== null && saleWindowOver(oldWindow, now))
+        fields.saleWindow = saleWindowFrom(now);
+      rows.push([index, fields]);
+    });
+    if (rows.length > 0) {
+      part.patch.rows = rows;
+      // The flat price is the first row's while the round reads rows: keep it so.
+      const first = numberOrNull((record.rows as Record<string, unknown>[])[0]?.price);
+      const firstPatch = rows[0]![0] === 0 ? rows[0]![1] : undefined;
+      if (typeof firstPatch?.price === 'number' && numberOrNull(record.flat?.price) === first)
+        part.patch.flat = { price: firstPatch.price };
+    }
+  }
+  if (part.touched.size > 0 && next === null)
+    part.problems.push({
+      catalogId,
+      row: null,
+      field: 'price',
+      code: 'price_range',
+      value: clip(action.replace)
+    });
+  return part;
+}
+
+function planFind(
+  input: PlanInput,
+  action: CatalogContentFindAction,
+  now: number
+): CatalogContentPlanResult {
+  const { catalogId, productCount } = input;
+  const nothing: CatalogContentFound = { link: 0, title: 0, description: 0, price: 0 };
+  if (action.find.length === 0) {
+    const problem = { catalogId, row: null, field: 'link', code: 'empty', value: '' } as const;
+    const empty = finishPlan(input, {}, 0, [], [problem]);
+    return empty.ok ? { ok: true, plan: { ...empty.plan, found: nothing } } : empty;
+  }
+  // Where it stands is counted by the text itself, not by what a replacement would change.
+  const holds = (value: unknown) => typeof value === 'string' && value.includes(action.find);
+  const { record } = input;
+  const usable =
+    record.rowsUsable && Array.isArray(record.rows) && record.rows.length === productCount;
+  const price = planFindPrice(input, action, now);
+  const count = (field: 'title' | 'description') =>
+    usable
+      ? (record.rows as Record<string, unknown>[]).filter(row => holds(row[field])).length
+      : holds(record.flat?.[field])
+        ? productCount
+        : 0;
+  let links = 0;
+  for (let row = 0; row < productCount; row += 1) {
+    const k = record.rowCreatives?.[row];
+    const own = k === undefined ? null : record.creatives?.find(c => c.k === k)?.sourceLink;
+    if (holds(own ?? record.sourceLink)) links += 1;
+  }
+  const found: CatalogContentFound = {
+    link: links,
+    title: count('title'),
+    description: count('description'),
+    price: price.touched.size
+  };
+
+  const same = action.find === action.replace;
+  const parts: PlanPart[] = [];
+  for (const place of CATALOG_CONTENT_PLACES) {
+    if (same || !action.in.includes(place)) continue;
+    if (place === 'link')
+      parts.push(
+        planLink(input, {
+          kind: 'link',
+          mode: 'find',
+          find: action.find,
+          replace: action.replace
+        })
+      );
+    else if (place === 'price') parts.push(price);
+    else parts.push(planTextPart(input, { ...action, kind: 'text', field: place, op: 'find' }));
+  }
+
+  const problems = parts.flatMap(part => part.problems).slice(0, PLAN_PROBLEMS_MAX);
+  if (problems.length > 0) {
+    const stopped = finishPlan(input, {}, 0, [], problems);
+    return stopped.ok ? { ok: true, plan: { ...stopped.plan, found } } : stopped;
+  }
+  const patch: CatalogContentPatch = {};
+  const rows = new Map<number, RowPatch>();
+  const touched = new Set<number>();
+  for (const part of parts) {
+    if (part.patch.sourceLink !== undefined) patch.sourceLink = part.patch.sourceLink;
+    if (part.patch.creatives) patch.creatives = part.patch.creatives;
+    if (part.patch.flat) patch.flat = { ...patch.flat, ...part.patch.flat };
+    for (const [row, fields] of part.patch.rows ?? [])
+      rows.set(row, { ...rows.get(row), ...fields });
+    for (const row of part.touched) touched.add(row);
+  }
+  if (rows.size > 0) patch.rows = [...rows].sort(([a], [b]) => a - b);
+  // One example of each place first, then the rest.
+  const examples = [
+    ...parts.flatMap(part => part.examples.slice(0, 1)),
+    ...parts.flatMap(part => part.examples.slice(1))
+  ].slice(0, CATALOG_CONTENT_EXAMPLES_MAX);
+  return {
+    ok: true,
+    plan: {
+      patch,
+      rows: productCount,
+      changedRows: touched.size,
+      examples,
+      problems,
+      // Only a row's own values are redrawn by a round; a link never is.
+      disablesRefreshTexts: input.refreshTexts && (patch.rows ?? patch.flat) !== undefined,
+      found
+    }
+  };
 }
 
 /**
@@ -697,12 +934,32 @@ export function parseCatalogContentAction(value: unknown): CatalogContentAction 
       return { kind: 'text', field: value.field, op: value.op, text: value.text };
     return null;
   }
+  if (value.kind === 'find') {
+    const places = value.in;
+    if (
+      !text(value.find, CATALOG_CONTENT_TEXT_MAX) ||
+      !text(value.replace, CATALOG_CONTENT_TEXT_MAX) ||
+      !Array.isArray(places) ||
+      !places.every(place => CATALOG_CONTENT_PLACES.includes(place as CatalogContentPlace))
+    )
+      return null;
+    return {
+      kind: 'find',
+      find: value.find,
+      replace: value.replace,
+      // One order and no repeats: the same choice is the same request.
+      in: CATALOG_CONTENT_PLACES.filter(place => places.includes(place))
+    };
+  }
   return null;
 }
 
 /** The context's record of one catalog, or null when it is not what the server writes. */
 export function parseCatalogContentRecord(value: unknown): CatalogContentRecord | null {
-  if (!isRecord(value) || typeof value.sourceLink !== 'string') return null;
+  // A catalog without a link of its own still has texts and prices to change.
+  if (!isRecord(value)) return null;
+  const sourceLink = value.sourceLink === null ? '' : value.sourceLink;
+  if (typeof sourceLink !== 'string') return null;
   let creatives: CatalogContentRecord['creatives'] = null;
   if (value.creatives !== null && value.creatives !== undefined) {
     if (!Array.isArray(value.creatives)) return null;
@@ -727,7 +984,7 @@ export function parseCatalogContentRecord(value: unknown): CatalogContentRecord 
     rowCreatives = value.rowCreatives as number[];
   }
   return {
-    sourceLink: value.sourceLink,
+    sourceLink,
     creatives,
     rowCreatives,
     rowsUsable: value.rowsUsable === true,
@@ -786,6 +1043,8 @@ export interface CatalogContentPreview {
   examples: CatalogContentExample[];
   problems: CatalogContentProblem[];
   problemCount: number;
+  /** `find` only: the rows it was found in, by place, over the catalogs read. */
+  found?: CatalogContentFound;
 }
 
 export type CatalogContentReceiptState =
@@ -801,6 +1060,8 @@ export interface CatalogContentReceipt {
   rows: number;
   undoUntil: string | null;
   undoable: boolean;
+  /** From the journal: what was asked, for the history's second line. */
+  action?: CatalogContentAction;
   /** From the journal (not on a skipped receipt): when it was made, and the change it gave back. */
   createdAt?: string;
   undoOf?: string | null;
@@ -924,7 +1185,7 @@ export function parseCatalogContentReceipt(value: unknown): CatalogContentReceip
     !uuid(value.changeId) ||
     !uuid(value.catalogId) ||
     !uuid(value.batchId) ||
-    !['link', 'price', 'text', 'undo'].includes(value.kind as string) ||
+    !['link', 'price', 'text', 'find', 'undo'].includes(value.kind as string) ||
     !RECEIPT_STATES.includes(value.state as CatalogContentReceiptState) ||
     !whole(value.rows, 0, 1_000_000) ||
     typeof value.undoable !== 'boolean' ||
@@ -937,6 +1198,8 @@ export function parseCatalogContentReceipt(value: unknown): CatalogContentReceip
       !CATALOG_CONTENT_UNDO_BLOCKED.includes(value.undoBlocked as CatalogContentUndoBlocked))
   )
     return null;
+  // One that this build cannot read leaves the line without its second part, not without a receipt.
+  const action = parseCatalogContentAction(value.action);
   return {
     changeId: value.changeId,
     catalogId: value.catalogId,
@@ -948,6 +1211,7 @@ export function parseCatalogContentReceipt(value: unknown): CatalogContentReceip
     rows: value.rows,
     undoUntil: (value.undoUntil as string | null) ?? null,
     undoable: value.undoable,
+    ...(action ? { action } : {}),
     ...(typeof value.createdAt === 'string' ? { createdAt: value.createdAt } : {}),
     ...(value.undoOf === null || uuid(value.undoOf)
       ? { undoOf: value.undoOf as string | null }
@@ -1047,7 +1311,14 @@ export function parseCatalogContentPreview(value: unknown): CatalogContentPrevie
       value: entry.value
     });
   }
+  const found = value.found;
+  if (
+    found !== undefined &&
+    (!isRecord(found) || !CATALOG_CONTENT_PLACES.every(place => whole(found[place], 0, 10_000_000)))
+  )
+    return null;
   return {
+    ...(found ? { found: found as CatalogContentFound } : {}),
     catalogs,
     totals: { catalogs: value.totals.catalogs, rows: value.totals.rows },
     examples,

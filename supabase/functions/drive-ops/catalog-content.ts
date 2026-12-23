@@ -2,6 +2,8 @@ import {
   CATALOG_CONTENT_EXAMPLES_MAX,
   CATALOG_CONTENT_PROBLEMS_MAX,
   CATALOG_CONTENT_BUSY_REASONS,
+  CATALOG_CONTENT_KINDS,
+  CATALOG_CONTENT_PLACES,
   parseCatalogContentApplyRequest,
   parseCatalogContentPreviewRequest,
   parseCatalogContentReceipt,
@@ -12,6 +14,7 @@ import {
   type CatalogContentAction,
   type CatalogContentBusyReason,
   type CatalogContentExample,
+  type CatalogContentFound,
   type CatalogContentKind,
   type CatalogContentPatch,
   type CatalogContentPreview,
@@ -59,8 +62,18 @@ export interface CatalogContentDeps {
 export const CATALOG_CONTENT_COLUMNS: Readonly<Record<CatalogContentKind, readonly string[]>> = {
   link: ['link', 'offer_disclaimer_url'],
   price: ['price', 'sale_price', 'sale_price_effective_date'],
-  text: ['title', 'description']
+  text: ['title', 'description'],
+  find: [
+    'link',
+    'offer_disclaimer_url',
+    'title',
+    'description',
+    'price',
+    'sale_price',
+    'sale_price_effective_date'
+  ]
 };
+const LINK_COLUMNS = CATALOG_CONTENT_COLUMNS.link;
 /** Tries of a feed patch before a round is asked to rebuild it. */
 export const CATALOG_CONTENT_OUTPUT_TRIES = 10;
 
@@ -175,7 +188,7 @@ function planOf(value: unknown): ChangePlan {
     !isLaunchUuid(value.catalogId) ||
     typeof value.state !== 'string' ||
     !Number.isSafeInteger(value.attempts) ||
-    !['link', 'price', 'text'].includes(value.outputKind as string)
+    !CATALOG_CONTENT_KINDS.includes(value.outputKind as CatalogContentKind)
   )
     throw new TeamFunctionError('INVALID_RESPONSE');
   const location = locationOf(value);
@@ -250,7 +263,10 @@ export async function runCatalogContentOutput(
       const cells = catalogContentCells(
         plan.record,
         plan.productCount,
-        CATALOG_CONTENT_COLUMNS[plan.outputKind]
+        // A catalog without a link of its own keeps the link cells it has: there is none to write.
+        plan.outputKind === 'find' && plan.record.sourceLink === ''
+          ? CATALOG_CONTENT_COLUMNS.find.filter(key => !LINK_COLUMNS.includes(key))
+          : CATALOG_CONTENT_COLUMNS[plan.outputKind]
       );
       await writeCatalogFeedCells(
         deps.feeds,
@@ -387,6 +403,7 @@ async function preview(raw: unknown, actorId: string, deps: CatalogContentDeps) 
   const examples: CatalogContentExample[] = [];
   const problems: CatalogContentProblem[] = [];
   let problemCount = 0;
+  const found: CatalogContentFound = { link: 0, title: 0, description: 0, price: 0 };
   const totals = { catalogs: 0, rows: 0 };
   for (const catalogId of request.catalogIds) {
     const entry = byId.get(catalogId);
@@ -404,6 +421,7 @@ async function preview(raw: unknown, actorId: string, deps: CatalogContentDeps) 
     }
     const plan = planFor(entry, request.action, request.seed);
     problemCount += plan.problems.length;
+    for (const place of CATALOG_CONTENT_PLACES) found[place] += plan.found?.[place] ?? 0;
     for (const problem of plan.problems)
       if (problems.length < CATALOG_CONTENT_PROBLEMS_MAX) problems.push(problem);
     const ready = plan.changedRows > 0 || plan.disablesRefreshTexts;
@@ -423,7 +441,14 @@ async function preview(raw: unknown, actorId: string, deps: CatalogContentDeps) 
       disablesRefreshTexts: clean && plan.disablesRefreshTexts
     });
   }
-  return { catalogs, totals, examples, problems, problemCount } satisfies CatalogContentPreview;
+  return {
+    catalogs,
+    totals,
+    examples,
+    problems,
+    problemCount,
+    ...(request.action.kind === 'find' ? { found } : {})
+  } satisfies CatalogContentPreview;
 }
 
 /** What `begin` / `undo-begin` answered: a change to write, or a word for the receipt. */

@@ -3350,6 +3350,13 @@ export const en = {
   catalogContentTextValue: 'Text',
   catalogContentDonePrice: 'Price changed',
   catalogContentDoneText: 'Text changed',
+  catalogContentDoneFind: 'Found and replaced',
+  catalogContentProblemTooLarge: 'Too much text',
+  catalogContentValueWhole: 'Whole number only',
+  catalogContentValueBounds: '{from}–{to}',
+  catalogContentValueOrder: 'Less than «from»',
+  catalogContentChange: 'Change',
+  catalogContentChangeMany: 'Change in {count} catalogs',
   catalogContentRefreshOff: 'Names, texts and prices: turns off',
   catalogVideoSwapUnfit: 'Not suitable',
   catalogReplaceVideoDescription:

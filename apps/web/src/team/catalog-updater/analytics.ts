@@ -79,9 +79,10 @@ export function beginCatalogUiFlow(
       | 'growProducts'
       | 'changeIds'
       | 'updateInterval'
-      /** 091 wave 5b: the kind of a content change (price or text; the link has none). */
+      /** 091 wave 5b: the kind of a content change (the link has none). */
       | 'contentPrice'
-      | 'contentText';
+      | 'contentText'
+      | 'contentFind';
   } = {},
   tracker: Tracker = analytics
 ) {

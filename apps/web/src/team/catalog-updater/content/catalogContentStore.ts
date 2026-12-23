@@ -119,6 +119,7 @@ function noteOfValues(action: CatalogContentAction): string {
           : ` · −${range(action.discount, '%')}`;
     return `$${range(action.price, '')}${sale}`;
   }
+  if (action.kind === 'find') return `${action.find} → ${action.replace}`;
   if (action.kind === 'text')
     return action.op === 'find'
       ? `${action.find} → ${action.replace}`
@@ -129,7 +130,7 @@ function noteOfValues(action: CatalogContentAction): string {
 }
 
 /** The value of an action as one line: the new link, or «was → became» for find and replace. */
-function noteOf(action: CatalogContentAction): string {
+export function catalogContentNote(action: CatalogContentAction): string {
   if (action.kind !== 'link') return noteOfValues(action);
   return action.mode === 'replace' ? action.value : `${action.find} → ${action.replace}`;
 }
@@ -240,7 +241,7 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
 
   async function applyOne(batch: CatalogContentBatch, item: CatalogContentItem, owner: number) {
     item.phase = 'applying';
-    notes.set(item.changeId, noteOf(batch.action));
+    notes.set(item.changeId, catalogContentNote(batch.action));
     touch();
     for (;;) {
       try {
@@ -486,8 +487,10 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
         // Each catalog is read again first: its old revision is the one that was refused.
         // A change whose answer was lost is not read again: the journal answers for its own key.
         const toRead = retried.filter(item => !item.uncertain);
-        for (let from = 0; from < toRead.length; from += CATALOG_CONTENT_PREVIEW_LIMITS.link) {
-          const chunk = toRead.slice(from, from + CATALOG_CONTENT_PREVIEW_LIMITS.link);
+        // One read takes as many catalogs as its kind may: a text has five where a link has fifty.
+        const size = CATALOG_CONTENT_PREVIEW_LIMITS[batch.action.kind];
+        for (let from = 0; from < toRead.length; from += size) {
+          const chunk = toRead.slice(from, from + size);
           let preview: CatalogContentPreview | null = null;
           try {
             preview = await repeating(
@@ -561,14 +564,21 @@ const known = new Set<string>(TEAM_ERROR_CODES);
 const closedCode = (code: string): CatalogUiFailure =>
   known.has(code) ? (code as TeamErrorCode) : 'CONFLICT';
 
+const CONTENT_SETTINGS = {
+  price: 'contentPrice',
+  text: 'contentText',
+  find: 'contentFind'
+} as const;
+/** The kind of a content change, as its flow names it: a link has none. */
+export const contentSetting = (kind: CatalogContentReceipt['kind']) =>
+  kind === 'link' || kind === 'undo' ? {} : { field: CONTENT_SETTINGS[kind] };
+
 /** The count of what a queue did, by the same flow as the rest of the manager; never a link or a name. */
 export function trackCatalogContentSettled(event: CatalogContentSettled) {
   const flow = beginCatalogUiFlow('content', {
     count: event.changed,
     hiddenCount: event.skipped,
-    ...(event.content !== 'link'
-      ? { field: event.content === 'price' ? 'contentPrice' : 'contentText' }
-      : {})
+    ...contentSetting(event.content)
   });
   flow.stage(event.kind === 'apply' ? 'save_requested' : 'undo_requested');
   if (event.changed > 0) flow.stage(event.kind === 'apply' ? 'save_confirmed' : 'undo_confirmed');

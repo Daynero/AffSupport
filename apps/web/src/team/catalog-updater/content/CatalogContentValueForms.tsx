@@ -1,18 +1,62 @@
-import type { KeyboardEvent } from 'react';
-import { FormField, Input, SegmentedControl } from '../../../components/ui/index';
+import { useId, type KeyboardEvent } from 'react';
+import { CATALOG_CONTENT_PLACES, type CatalogContentFound } from '@video-compressor/shared';
+import { Checkbox, FormField, Input, SegmentedControl } from '../../../components/ui/index';
 import { useI18n } from '../../../i18n';
-import type { ValuesResult, PriceFields, TextFields } from './catalogContentValues';
+import type {
+  FindFields,
+  PriceFields,
+  TextFields,
+  ValuesField,
+  ValuesResult
+} from './catalogContentValues';
+import { CATALOG_CONTENT_FIELD_WORDS } from './catalogContentWords';
 
-/** The fields of the «Price» and «Text» tabs (091, wave 5b); the window owns what they say. */
+/** The fields of the «Price», «Text» and «Find → replace» tabs (091, wave 5b); the window owns what they say. */
 
+type OnEnter = (event: KeyboardEvent<HTMLInputElement>) => void;
 interface FormProps<T> {
   fields: T;
   onChange: (next: T) => void;
   result: ValuesResult;
-  onEnter: (event: KeyboardEvent<HTMLInputElement>) => void;
+  onEnter: OnEnter;
 }
 
-const digits = (value: string) => value.replace(/[^\d]/gu, '').slice(0, 9);
+/** One field: its name above it, the word of what is wrong under it. */
+function ValueField({
+  name,
+  label,
+  value,
+  number = false,
+  result,
+  onChange,
+  onEnter
+}: {
+  name: ValuesField;
+  label: string;
+  value: string;
+  number?: boolean;
+  result: ValuesResult;
+  onChange: (value: string) => void;
+  onEnter: OnEnter;
+}) {
+  const { t } = useI18n();
+  const id = useId();
+  const word = result.invalid.get(name);
+  return (
+    <FormField label={label} htmlFor={id} error={word ? t(word.key, word.values) : undefined}>
+      <Input
+        id={id}
+        inputMode={number ? 'numeric' : undefined}
+        autoComplete="off"
+        spellCheck={false}
+        invalid={Boolean(word)}
+        value={value}
+        onChange={event => onChange(event.target.value)}
+        onKeyDown={onEnter}
+      />
+    </FormField>
+  );
+}
 
 export function CatalogContentPriceForm({
   fields,
@@ -21,18 +65,17 @@ export function CatalogContentPriceForm({
   onEnter
 }: FormProps<PriceFields>) {
   const { t } = useI18n();
-  const number = (key: 'from' | 'to' | 'saleFrom' | 'saleTo', label: string) => (
-    <FormField>
-      <Input
-        aria-label={label}
-        inputMode="numeric"
-        autoComplete="off"
-        invalid={result.invalid.has(key)}
-        value={fields[key]}
-        onChange={event => onChange({ ...fields, [key]: digits(event.target.value) })}
-        onKeyDown={onEnter}
-      />
-    </FormField>
+  // As typed: a comma that was dropped in silence made «12,5» a price of 125.
+  const number = (name: 'from' | 'to' | 'saleFrom' | 'saleTo', label: string) => (
+    <ValueField
+      number
+      name={name}
+      label={label}
+      value={fields[name]}
+      result={result}
+      onChange={value => onChange({ ...fields, [name]: value })}
+      onEnter={onEnter}
+    />
   );
   return (
     <>
@@ -68,8 +111,6 @@ export function CatalogContentTextForm({
   onEnter
 }: FormProps<TextFields>) {
   const { t } = useI18n();
-  const set = <K extends keyof TextFields>(key: K, value: TextFields[K]) =>
-    onChange({ ...fields, [key]: value });
   return (
     <>
       <SegmentedControl
@@ -81,56 +122,82 @@ export function CatalogContentTextForm({
           { value: 'description', label: t('catalogContentFieldDescription') },
           { value: 'both', label: t('catalogContentFieldBoth') }
         ]}
-        onChange={next => set('field', next as TextFields['field'])}
+        onChange={next => onChange({ ...fields, field: next as TextFields['field'] })}
       />
       <SegmentedControl
         size="sm"
         label={t('catalogContentTextOp')}
         value={fields.op}
         options={[
-          { value: 'find', label: t('catalogContentModeFind') },
           { value: 'prefix', label: t('catalogContentOpPrefix') },
           { value: 'suffix', label: t('catalogContentOpSuffix') }
         ]}
-        onChange={next => set('op', next as TextFields['op'])}
+        onChange={next => onChange({ ...fields, op: next as TextFields['op'] })}
       />
-      {fields.op === 'find' ? (
-        <div className="catalog-content-pair">
-          <FormField>
-            <Input
-              aria-label={t('catalogContentFind')}
-              autoComplete="off"
-              spellCheck={false}
-              invalid={result.invalid.has('find')}
-              value={fields.find}
-              onChange={event => set('find', event.target.value)}
-              onKeyDown={onEnter}
+      <ValueField
+        name="text"
+        label={t('catalogContentTextValue')}
+        value={fields.text}
+        result={result}
+        onChange={text => onChange({ ...fields, text })}
+        onEnter={onEnter}
+      />
+    </>
+  );
+}
+
+/**
+ * What to look for, what to put instead, and where: every place is searched and says how many rows
+ * hold it, a place switched off keeps its count and is not changed.
+ */
+export function CatalogContentFindForm({
+  fields,
+  onChange,
+  result,
+  onEnter,
+  found
+}: FormProps<FindFields> & { found: CatalogContentFound | null }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <div className="catalog-content-pair">
+        <ValueField
+          name="find"
+          label={t('catalogContentFind')}
+          value={fields.find}
+          result={result}
+          onChange={find => onChange({ ...fields, find })}
+          onEnter={onEnter}
+        />
+        <ValueField
+          name="replace"
+          label={t('catalogContentReplaceWith')}
+          value={fields.replace}
+          result={result}
+          onChange={replace => onChange({ ...fields, replace })}
+          onEnter={onEnter}
+        />
+      </div>
+      <ul className="catalog-content-list" aria-label={t('catalogContentTextField')}>
+        {CATALOG_CONTENT_PLACES.map(place => (
+          <li key={place}>
+            <Checkbox
+              size="sm"
+              label={t(CATALOG_CONTENT_FIELD_WORDS[place])}
+              checked={fields.in.includes(place)}
+              onChange={checked =>
+                onChange({
+                  ...fields,
+                  in: CATALOG_CONTENT_PLACES.filter(other =>
+                    other === place ? checked : fields.in.includes(other)
+                  )
+                })
+              }
             />
-          </FormField>
-          <FormField>
-            <Input
-              aria-label={t('catalogContentReplaceWith')}
-              autoComplete="off"
-              spellCheck={false}
-              value={fields.replace}
-              onChange={event => set('replace', event.target.value)}
-              onKeyDown={onEnter}
-            />
-          </FormField>
-        </div>
-      ) : (
-        <FormField>
-          <Input
-            aria-label={t('catalogContentTextValue')}
-            autoComplete="off"
-            spellCheck={false}
-            invalid={result.invalid.has('text')}
-            value={fields.text}
-            onChange={event => set('text', event.target.value)}
-            onKeyDown={onEnter}
-          />
-        </FormField>
-      )}
+            <span className="catalog-content-count">{found ? found[place] : '—'}</span>
+          </li>
+        ))}
+      </ul>
     </>
   );
 }

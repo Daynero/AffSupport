@@ -1,4 +1,8 @@
-import type { CatalogContentProblemCode } from '@video-compressor/shared';
+import type {
+  CatalogContentAction,
+  CatalogContentField,
+  CatalogContentProblemCode
+} from '@video-compressor/shared';
 import type { Language, TranslationKey } from '../../../i18n';
 import { catalogContentCountKey } from '../../../i18n';
 import type { CatalogContentSkip } from './catalogContentStore';
@@ -35,7 +39,25 @@ export const CATALOG_CONTENT_PROBLEM_WORDS: Record<CatalogContentProblemCode, Tr
   price_range: 'catalogContentWordNotPass',
   sale_impossible: 'catalogContentWordNotPass',
   several_links: 'catalogContentWordSeveral',
-  too_large: 'catalogContentWordNotPass'
+  too_large: 'catalogContentProblemTooLarge'
+};
+
+/** Where in a catalog a value stands. */
+export const CATALOG_CONTENT_FIELD_WORDS: Record<CatalogContentField, TranslationKey> = {
+  link: 'catalogContentTabLink',
+  title: 'catalogContentFieldTitle',
+  description: 'catalogContentFieldDescription',
+  price: 'catalogContentTabPrice',
+  salePrice: 'catalogContentDiscount',
+  saleWindow: 'catalogContentDiscount'
+};
+
+/** What a change that was made is called, in the result and in the history. */
+export const CATALOG_CONTENT_DONE_WORDS: Record<CatalogContentAction['kind'], TranslationKey> = {
+  link: 'catalogContentDoneLink',
+  price: 'catalogContentDonePrice',
+  text: 'catalogContentDoneText',
+  find: 'catalogContentDoneFind'
 };
 
 export const catalogsCountKey = (language: Language, count: number) =>

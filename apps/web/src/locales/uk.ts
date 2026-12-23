@@ -3342,6 +3342,13 @@ export const uk: Record<keyof typeof en, string> = {
   catalogContentTextValue: 'Текст',
   catalogContentDonePrice: 'Ціну змінено',
   catalogContentDoneText: 'Текст змінено',
+  catalogContentDoneFind: 'Замінено за пошуком',
+  catalogContentProblemTooLarge: 'Забагато тексту',
+  catalogContentValueWhole: 'Лише ціле число',
+  catalogContentValueBounds: '{from}–{to}',
+  catalogContentValueOrder: 'Менше за «від»',
+  catalogContentChange: 'Змінити',
+  catalogContentChangeMany: 'Змінити в {count} каталогах',
   catalogContentRefreshOff: 'Назви, описи й ціни: вимкнеться',
   catalogVideoSwapUnfit: 'Не підходить',
   catalogReplaceVideoDescription:
