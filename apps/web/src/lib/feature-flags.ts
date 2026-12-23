@@ -153,7 +153,7 @@ export const workspaceAnnouncementEnabled = true;
  * Unlike the acknowledgements above these gate nothing — they choose between two working
  * paths, and the old one stays intact until the flag is removed.
  */
-export type BehaviourFlag = 'explorerInlineSearch' | 'updateButton';
+export type BehaviourFlag = 'explorerInlineSearch' | 'updateButton' | 'whatsNew';
 
 const BEHAVIOUR_PREFIX = 'soty.flag.';
 
@@ -164,7 +164,9 @@ const BEHAVIOUR_DEFAULTS: Record<BehaviourFlag, () => boolean> = {
     import.meta.env.DEV === true || import.meta.env.VITE_APP_ENVIRONMENT === 'beta',
   // 098: the header's update button and its reminders. Off everywhere until the owner's word;
   // a build that is to show it says so in its own environment, as the beta does.
-  updateButton: () => import.meta.env.VITE_UPDATE_BUTTON === 'on'
+  updateButton: () => import.meta.env.VITE_UPDATE_BUTTON === 'on',
+  // «What's new»: off until the release's contents are settled; the beta's build says `on`.
+  whatsNew: () => import.meta.env.VITE_WHATS_NEW === 'on'
 };
 
 export function behaviourFlag(flag: BehaviourFlag): boolean {

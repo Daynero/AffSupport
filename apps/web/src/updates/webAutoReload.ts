@@ -15,6 +15,8 @@ export const RETRY_MS = 3_000;
 export const FAILED_CONFIRM_MS = 60_000;
 /** A reload nobody asked for waits for this long without a touch, unless the tab is hidden. */
 export const IDLE_MS = 30_000;
+/** A screen does not open under a hand that is moving: a press on its way would land on it. */
+const STILL_MS = 1_200;
 /** Longer than the gap between two chunks, shorter than the gap between two polls. */
 const WRITE_QUIET_MS = 1_000;
 
@@ -136,6 +138,16 @@ export function pageBusy(): boolean {
   return askBusy?.() ?? false;
 }
 
+let askHolds: (() => boolean) | null = null;
+
+/**
+ * Whether the page holds anything a whole screen must not cover: a dialog, typed text, work
+ * under way, an unsaved draft, or a hand on the mouse. A page nobody watches counts as held.
+ */
+export function pageHoldsWork(): boolean {
+  return askHolds?.() ?? true;
+}
+
 export interface WebReloadOptions {
   fetchImpl?: typeof fetch;
   reload?: () => void;
@@ -214,6 +226,11 @@ export function watchForUpdates({
     );
   };
   askBusy = busy;
+  const holds = () => {
+    const page = facts(false);
+    return page.hidden || page.idleMs < STILL_MS || !isSafeToReload(page, true);
+  };
+  askHolds = holds;
 
   const attempt = async () => {
     if (stopped || confirming || (!agentTarget && !webTarget) || Date.now() < retryAt) return;
@@ -328,6 +345,7 @@ export function watchForUpdates({
     stop() {
       stopped = true;
       if (askBusy === busy) askBusy = null;
+      if (askHolds === holds) askHolds = null;
       listeners.abort();
       window.clearInterval(timer);
     }

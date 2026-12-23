@@ -219,8 +219,15 @@ export function Pic({ name, fit }: { name: PicName; fit?: 'cover' }) {
 export const Pics = ({ name, count }: { name: PicName; count: number }) =>
   Array.from({ length: count }, (_, index) => <Pic key={index} name={name} />);
 
-/** Symbols behind `Pic`; stands once on a screen that shows news. */
-export function NewsPictures() {
-  return <div className="wn-defs" aria-hidden="true" dangerouslySetInnerHTML={{ __html: DEFS }} />;
+/**
+ * Symbols behind `Pic`. They stand in the body and stay: the picture of a closing dialog
+ * (`takeExitCopy`) drops every id of its own, and would lose them mid-way.
+ */
+export function standPictures() {
+  if (document.querySelector('.wn-defs')) return;
+  const defs = document.createElement('div');
+  defs.className = 'wn-defs';
+  defs.setAttribute('aria-hidden', 'true');
+  defs.innerHTML = STUDIO_PICS + NEWS_PICS;
+  document.body.append(defs);
 }
-const DEFS = STUDIO_PICS + NEWS_PICS;

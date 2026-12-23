@@ -21,6 +21,7 @@ import { teamApi } from './api/team';
 import { PowerProvider } from './lib/power';
 import { AutoReload } from './updates/AutoReload';
 import { UpdateCenter } from './updates/UpdateCenter';
+import { WhatsNewBoot } from './updates/whats-new/WhatsNewBoot';
 import { TeamProvider } from './team/TeamContext';
 import { parseTeamRoute } from './team/routes';
 import { useSpaceOffersReconnect } from './components/ReconnectAction';
@@ -123,6 +124,7 @@ function ApplicationShell({ path, route }: { path: string; route: string }) {
       <HintLayer />
       {/* 094: one read of the person's guide state, and the lazy guide it may open. */}
       <KnowledgeBoot />
+      <WhatsNewBoot />
       <Header connection={settledConnection ?? connection} t={t} reconnect={!spaceReconnects} />
       <div className="page-viewport">
         <ProtectedApplication path={path} route={route} />

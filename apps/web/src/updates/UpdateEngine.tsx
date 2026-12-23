@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  PRODUCT_VERSION,
   releaseArtifactName,
   type NativeUpdateAction,
   type ReleasePlatform
@@ -10,6 +11,7 @@ import { InstallerDownload } from '../components/InstallerDownload';
 import { useI18n } from '../i18n';
 import { siteChannel } from '../lib/config';
 import { currentBrowserPlatform, platformFromAgentCapabilities } from '../lib/platform';
+import { behaviourFlag } from '../lib/feature-flags';
 import { useReleaseTester } from '../lib/release-tester';
 import { getSupabaseClient } from '../lib/supabase';
 import { fetchUpdatePolicy } from '../lib/update-policy';
@@ -46,6 +48,7 @@ import { UpdateDialog, type AskedAct } from './UpdateDialog';
 import { useNativeAppUpdate } from './useNativeAppUpdate';
 import { windowsNeedsManualUpdate } from './windows-manual-update';
 import { pageBusy } from './webAutoReload';
+import { openWhatsNew } from './whats-new/open';
 
 export { UpdateButtonView } from './UpdateButtonView';
 
@@ -412,6 +415,12 @@ export default function UpdateEngine({ publish }: UpdateEngineProps) {
   }, [agentVersion, fetchedOn, missesCore, policy, reminds, show, since, status]);
 
   if (!open || !state) return null;
+  // The page knows the news of its own release and of no other.
+  const hasNews =
+    behaviourFlag('whatsNew') &&
+    (state.kind === 'available' || state.kind === 'latest') &&
+    !goingBack &&
+    state.version === PRODUCT_VERSION;
   return (
     <UpdateDialog
       state={state}
@@ -439,6 +448,14 @@ export default function UpdateEngine({ publish }: UpdateEngineProps) {
         analytics.track('update_dismissed', {});
         close();
       }}
+      onNews={
+        hasNews
+          ? () => {
+              close();
+              openWhatsNew('window');
+            }
+          : undefined
+      }
       onClose={close}
     />
   );
