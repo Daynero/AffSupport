@@ -1279,6 +1279,10 @@ it.each(['window', 'panel'])(
   'closes a launch that could not be set up, and reads the setup again (%s)',
   async place => {
     if (place === 'panel') vi.stubEnv('VITE_SIDE_PANEL', 'true');
+    // jsdom lays nothing out; the panel asks whether it is on the screen.
+    const laidOut = vi
+      .spyOn(Element.prototype, 'getClientRects')
+      .mockReturnValue([{}] as unknown as DOMRectList);
     const { TeamApiError } = await import('../apps/web/src/api/team');
     seams.edit = true;
     seams.defaults.mockRejectedValue(new TeamApiError('BACKEND_UNREACHABLE', false));
@@ -1297,6 +1301,7 @@ it.each(['window', 'panel'])(
       fireEvent.keyDown(holder, { key: 'Escape' });
       await waitFor(() => expect(open()).toBe(false));
     } finally {
+      laidOut.mockRestore();
       vi.unstubAllEnvs();
       window.history.replaceState({}, '', '/');
     }
