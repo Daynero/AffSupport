@@ -7180,3 +7180,11 @@ drop function if exists private.member_authority_covers(uuid, uuid, text, jsonb)
 
 No data is changed by the migration. Invitations it has since revoked, because the person who
 wrote them was lowered, stay revoked; send them again.
+
+## 20270228110000 — what an invitation link means to the person who opened it
+
+```sql
+drop function if exists public.read_linked_invitation(uuid);
+```
+
+Reads only, no data. A page that asks for it and does not find it says one general sentence.

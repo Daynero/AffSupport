@@ -1188,6 +1188,20 @@ export interface TeamInvitationSummary {
   inviteUrl?: string;
 }
 
+/** What an opened invitation link means to the person who opened it. */
+export interface LinkedInvitation {
+  state: 'pending' | 'expired' | 'member' | 'closed' | 'other_account';
+  teamId?: string;
+  teamName?: string;
+}
+const LINKED_INVITATION_STATES: readonly string[] = [
+  'pending',
+  'expired',
+  'member',
+  'closed',
+  'other_account'
+] satisfies LinkedInvitation['state'][];
+
 export type TeamPermissionOverrides = Partial<Record<TeamPermissionFlag, boolean>>;
 
 export interface TeamMemberSummary {
@@ -2891,6 +2905,22 @@ export const teamApi = {
     const team = mapTeamContext(data?.[0]);
     if (!team) throw new TeamApiError('INVALID_RESPONSE', false);
     return team;
+  },
+
+  async readLinkedInvitation(invitationId: string): Promise<LinkedInvitation> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('read_linked_invitation', { p_invitation: invitationId })
+    );
+    throwRpc(error);
+    const row = data?.[0];
+    if (!row || !LINKED_INVITATION_STATES.includes(row.state)) {
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    }
+    return {
+      state: row.state as LinkedInvitation['state'],
+      ...(row.team_id ? { teamId: row.team_id } : {}),
+      ...(row.team_name ? { teamName: row.team_name } : {})
+    };
   },
 
   async declineInvitation(invitationId: string, token?: string): Promise<void> {

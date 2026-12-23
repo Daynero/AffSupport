@@ -263,3 +263,45 @@ it('members cannot write the membership table past the functions', async () => {
   );
   expect(rows[0].writable).toBe(false);
 });
+
+describe('an opened invitation link', () => {
+  const read = async (user: string, invitation: string) =>
+    (
+      await h.asUser<{ state: string; team_id: string | null; team_name: string | null }>(
+        user,
+        'select * from public.read_linked_invitation($1)',
+        [invitation]
+      )
+    )[0];
+  const nothing = { team_id: null, team_name: null };
+
+  it('tells its own person what became of it', async () => {
+    const invitation = await invite(admin, 'guest@authority.test', 'editor');
+    const space = { team_id: team, team_name: 'Authority' };
+    expect(await read(guest, invitation)).toEqual({ state: 'pending', ...space });
+    await h.root(
+      "update public.team_invitations set expires_at=now()-interval '1 day' where id=$1",
+      [invitation]
+    );
+    expect(await read(guest, invitation)).toEqual({ state: 'expired', ...space });
+    await h.root(
+      "update public.team_invitations set expires_at=now()+interval '1 day' where id=$1",
+      [invitation]
+    );
+    await accept(guest, invitation);
+    expect(await read(guest, invitation)).toEqual({ state: 'member', ...space });
+    await remove(admin, guest);
+    expect(await read(guest, invitation)).toEqual({ state: 'closed', ...nothing });
+  });
+  it('tells anybody else only that it is not theirs', async () => {
+    const invitation = await invite(admin, 'guest@authority.test', 'editor');
+    expect(await read(outsider, invitation)).toEqual({ state: 'other_account', ...nothing });
+    expect(await read(outsider, id(999))).toEqual({ state: 'closed', ...nothing });
+  });
+  it('is not open to a visitor', async () => {
+    const rows = await h.root<{ open: boolean }>(
+      "select has_function_privilege('anon','public.read_linked_invitation(uuid)','execute') as open"
+    );
+    expect(rows[0].open).toBe(false);
+  });
+});

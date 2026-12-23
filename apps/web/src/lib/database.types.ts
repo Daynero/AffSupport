@@ -10189,6 +10189,14 @@ export type GeneratedDatabase = {
         };
         Returns: string;
       };
+      read_linked_invitation: {
+        Args: { p_invitation: string };
+        Returns: {
+          state: string;
+          team_id: string;
+          team_name: string;
+        }[];
+      };
       read_google_drive_credential: {
         Args: { p_credential: string };
         Returns: {

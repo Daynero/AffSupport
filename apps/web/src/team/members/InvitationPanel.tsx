@@ -25,6 +25,7 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Modal } from '../../components/Modal';
 import { SettingsSection } from '../workspace/SettingsSection';
 import { MemberRowMenu } from './MemberList';
+import { configuredSiteUrl } from '../../lib/config';
 import { withinReach } from './authority';
 
 export interface InvitationPanelClient {
@@ -94,6 +95,12 @@ function normalizedInvitation(
     deliveryErrorCode: null,
     ...value
   };
+}
+
+function invitationLink(invitationId: string): string {
+  const url = new URL('/account', configuredSiteUrl());
+  url.searchParams.set('invitation', invitationId);
+  return url.toString();
 }
 
 export function InvitationPanel({
@@ -291,6 +298,20 @@ export function InvitationPanel({
     }
   };
 
+  /* The link needs no secret: the server lets in only the address it was sent to, once signed in
+     and confirmed. So it can be handed over again at any time, and sending again ends no link. */
+  const copyLink = async (invitationId: string) => {
+    const link = invitationLink(invitationId);
+    try {
+      await navigator.clipboard.writeText(link);
+      push({ tone: 'success', text: t('teamInvitationLinkCopied') });
+    } catch {
+      // No clipboard here: the link itself is shown, to be taken by hand.
+      setInviteUrl(link);
+      setLinkCopied(false);
+    }
+  };
+
   const revoke = async (invitationId: string) => {
     if (!client.revokeInvitation) return;
     try {
@@ -481,87 +502,108 @@ export function InvitationPanel({
         </div>
       )}
       <ul className="team-invitation-list" id={listId}>
-        {invitations.map(invitation => (
-          <li key={invitation.id}>
-            {/* Email, its state in one word, and one menu (024, benchmarked on
+        {invitations.map(invitation => {
+          /* Where no mail is ever sent (beta), an invitation not mailed is not a failure. */
+          const delivery =
+            linkOnly && invitation.deliveryState === 'failed'
+              ? 'pending'
+              : invitation.deliveryState;
+          const resendable =
+            !linkOnly &&
+            Boolean(client.resendInvitation) &&
+            withinReach(authority, invitation.initialRole);
+          return (
+            <li key={invitation.id}>
+              {/* Email, its state in one word, and one menu (024, benchmarked on
                 Linear's member invitations): the row used to carry a coloured
                 badge and two bordered buttons, and the second wrapped onto a line
                 of its own. A revoked, accepted or expired invitation says so and
                 offers nothing (FR-063). */}
-            <span className="team-invitation-email">{invitation.targetEmail}</span>
-            <span
-              className={`team-delivery-state is-${
-                invitation.state === 'pending' ? invitation.deliveryState : invitation.state
-              } ui-color-${
-                invitation.state !== 'pending'
-                  ? 'neutral'
-                  : invitation.deliveryState === 'sent'
-                    ? 'success'
-                    : invitation.deliveryState === 'failed'
-                      ? 'error'
-                      : 'neutral'
-              }`}
-            >
-              {invitation.state === 'revoked'
-                ? t('teamInvitationRevoked')
-                : invitation.state === 'declined'
-                  ? t('teamInvitationDeclined')
-                  : invitation.state === 'accepted'
-                    ? t('teamInvitationAccepted')
-                    : invitation.state === 'expired'
-                      ? t('teamInvitationExpired')
-                      : invitation.deliveryState === 'sent'
-                        ? t('teamInvitationSent')
-                        : invitation.deliveryState === 'failed'
-                          ? t('teamInvitationFailed')
-                          : t('teamInvitationPending')}
-            </span>
-            {/* A failed delivery shows its fix on the row (024), not behind "…". */}
-            {canManage &&
-              invitation.state === 'pending' &&
-              invitation.deliveryState === 'failed' &&
-              client.resendInvitation &&
-              withinReach(authority, invitation.initialRole) && (
+              <span className="team-invitation-email">{invitation.targetEmail}</span>
+              <span
+                className={`team-delivery-state is-${
+                  invitation.state === 'pending' ? delivery : invitation.state
+                } ui-color-${
+                  invitation.state !== 'pending'
+                    ? 'neutral'
+                    : delivery === 'sent'
+                      ? 'success'
+                      : delivery === 'failed'
+                        ? 'error'
+                        : 'neutral'
+                }`}
+              >
+                {invitation.state === 'revoked'
+                  ? t('teamInvitationRevoked')
+                  : invitation.state === 'declined'
+                    ? t('teamInvitationDeclined')
+                    : invitation.state === 'accepted'
+                      ? t('teamInvitationAccepted')
+                      : invitation.state === 'expired'
+                        ? t('teamInvitationExpired')
+                        : delivery === 'sent'
+                          ? t('teamInvitationSent')
+                          : delivery === 'failed'
+                            ? t('teamInvitationFailed')
+                            : t('teamInvitationPending')}
+              </span>
+              {/* A failed delivery shows its fix on the row (024), not behind "…". */}
+              {canManage &&
+                invitation.state === 'pending' &&
+                delivery === 'failed' &&
+                resendable && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`${t('teamInvitationResend')}: ${invitation.targetEmail}`}
+                    onClick={() => void resend(invitation.id)}
+                  >
+                    {t('teamInvitationResendShort')}
+                  </Button>
+                )}
+              {canManage && invitation.state === 'pending' && (
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
-                  aria-label={`${t('teamInvitationResend')}: ${invitation.targetEmail}`}
-                  onClick={() => void resend(invitation.id)}
+                  aria-label={`${t('teamInvitationLinkCopy')}: ${invitation.targetEmail}`}
+                  onClick={() => void copyLink(invitation.id)}
                 >
-                  {t('teamInvitationResendShort')}
+                  {t('teamInvitationLinkCopy')}
                 </Button>
               )}
-            {canManage &&
-              invitation.state === 'pending' &&
-              (client.resendInvitation || client.revokeInvitation) && (
-                <MemberRowMenu
-                  label={t('teamInvitationActionsFor', { email: invitation.targetEmail })}
-                  items={[
-                    ...(client.resendInvitation && withinReach(authority, invitation.initialRole)
-                      ? [
-                          {
-                            id: 'resend',
-                            label: t('teamInvitationResend'),
-                            onSelect: () => void resend(invitation.id)
-                          }
-                        ]
-                      : []),
-                    ...(client.revokeInvitation
-                      ? [
-                          {
-                            id: 'revoke',
-                            label: t('teamInvitationRevoke'),
-                            destructive: true,
-                            onSelect: () => setConfirmingRevoke(invitation.id)
-                          }
-                        ]
-                      : [])
-                  ]}
-                />
-              )}
-          </li>
-        ))}
+              {canManage &&
+                invitation.state === 'pending' &&
+                (resendable || client.revokeInvitation) && (
+                  <MemberRowMenu
+                    label={t('teamInvitationActionsFor', { email: invitation.targetEmail })}
+                    items={[
+                      ...(resendable
+                        ? [
+                            {
+                              id: 'resend',
+                              label: t('teamInvitationResend'),
+                              onSelect: () => void resend(invitation.id)
+                            }
+                          ]
+                        : []),
+                      ...(client.revokeInvitation
+                        ? [
+                            {
+                              id: 'revoke',
+                              label: t('teamInvitationRevoke'),
+                              destructive: true,
+                              onSelect: () => setConfirmingRevoke(invitation.id)
+                            }
+                          ]
+                        : [])
+                    ]}
+                  />
+                )}
+            </li>
+          );
+        })}
       </ul>
       {confirmingRevoke && (
         <Modal labelledBy={revokeTitleId} size="sm" onClose={() => setConfirmingRevoke(null)}>

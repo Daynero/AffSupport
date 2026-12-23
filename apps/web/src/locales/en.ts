@@ -2749,6 +2749,16 @@ export const en = {
   teamInvitationDecline: 'Decline',
   teamInvitationEmpty: 'No invitations waiting for an answer.',
   teamInvitationIdentityError: 'This invitation belongs to a different confirmed email.',
+  teamInvitationOtherAccount:
+    'This invitation was sent to another email. You are signed in as {email}.',
+  teamInvitationChangeAccount: 'Change account',
+  teamInvitationLinkExpired: 'This invitation has expired. Ask for a new one.',
+  teamInvitationLinkClosed: 'This invitation no longer works. Ask for a new one.',
+  teamInvitationLinkUnknown:
+    'There is no such invitation for {email}. It may have been sent to another email.',
+  teamInvitationAlreadyIn: 'You are already in “{space}”.',
+  teamInvitationOpenSpace: 'Open',
+  teamInvitationLoadFailed: 'Could not load invitations.',
   teamCatalogTitle: 'Catalog',
   teamCatalogFiltersIdle: 'Filters',
   teamCatalogFiltersActive: 'Filters · {count} on',
