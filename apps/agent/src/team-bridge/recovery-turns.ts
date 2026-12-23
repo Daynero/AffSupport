@@ -1,6 +1,3 @@
-/** A turn kept for a delegation that came back this late is given to the queue again. */
-const TURN_GRACE_MS = 2_000;
-
 interface Turn {
   at: number;
 }
@@ -21,26 +18,35 @@ export class RequestTurns {
     readonly windowMs: number,
     readonly now: () => number
   ) {}
-  /** How long `id` still waits; zero: its turn is now. A promised turn is kept between calls. */
+  /**
+   * How long `id` still waits; zero: its turn is now. A promised turn is kept between calls,
+   * however late its space comes back for it (a slow credential store, a sleep): given to the
+   * queue again, it would go behind every other promise, and be late there too, forever. It is
+   * only counted once more when used, since the requests before it may have left later as well.
+   */
   wait(id: string): number {
     const now = this.#prune();
     const promised = this.#promised.get(id);
     if (promised) {
       if (promised.at > now) return promised.at - now;
-      if (now - promised.at <= TURN_GRACE_MS) return 0;
-      // The computer slept, or the space had something else to do. Every space holding such a
-      // turn would otherwise ask in the same moment.
-      this.forget(id);
+      const past = this.#turns.filter(turn => turn !== promised && turn.at <= now);
+      const blocking = past.at(-this.limit);
+      promised.at =
+        past.length >= this.limit && blocking ? Math.max(now, blocking.at + this.windowMs) : now;
+      if (!this.#turns.includes(promised)) this.#turns.push(promised);
+      this.#sort();
+      return promised.at - now;
     }
     const turn = { at: this.#next(now) };
     this.#turns.push(turn);
     this.#promised.set(id, turn);
     return turn.at - now;
   }
-  /** Whether a request nobody waited for (a report) can go now without delaying a space. */
-  free(): boolean {
+  /** Takes a turn for a request nobody waits for (a report), if that delays no space. */
+  takeFree(id: string): boolean {
     const now = this.#prune();
-    return this.#next(now) <= now;
+    if (!this.#promised.has(id) && this.#next(now) > now) return false;
+    return this.wait(id) === 0;
   }
   /** The request leaves now. The returned function is called with its answer. */
   sent(id: string): () => void {
@@ -49,7 +55,7 @@ export class RequestTurns {
     if (!this.#turns.includes(turn)) this.#turns.push(turn);
     const stamp = () => {
       turn.at = this.now();
-      this.#turns.sort((a, b) => a.at - b.at);
+      this.#sort();
     };
     stamp();
     // The server may have counted it at any moment before its answer.
@@ -58,13 +64,16 @@ export class RequestTurns {
   /** A request sent before this process started. */
   seed(at: number) {
     this.#turns.push({ at: Math.min(at, this.now()) });
-    this.#turns.sort((a, b) => a.at - b.at);
+    this.#sort();
   }
   /** Gives back a turn that was not used. */
   forget(id: string) {
     const turn = this.#promised.get(id);
     this.#promised.delete(id);
     this.#turns = this.#turns.filter(item => item !== turn);
+  }
+  #sort() {
+    this.#turns.sort((a, b) => a.at - b.at);
   }
   #next(now: number): number {
     const blocking = this.#turns.at(-this.limit);

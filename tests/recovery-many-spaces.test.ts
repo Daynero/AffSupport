@@ -48,7 +48,7 @@ describe('the queue of one computer’s requests', () => {
       turns.sent(name);
       clock.now += 1_000;
     }
-    expect(turns.free()).toBe(false);
+    expect(turns.takeFree('report')).toBe(false);
     expect(turns.wait('d')).toBe(57_000);
     expect(turns.wait('e')).toBe(58_000);
     clock.now += 10_000;
@@ -56,13 +56,36 @@ describe('the queue of one computer’s requests', () => {
     expect(turns.wait('d')).toBe(47_000);
     expect(turns.wait('f')).toBe(49_000);
   });
-  it('gives a turn missed in a sleep to the queue again, so a wake is not a burst', () => {
+  it('lets only as many as the limit go after a sleep, so a wake is not a burst', () => {
     const { clock, turns } = queue();
     const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
     for (const name of names) if (turns.wait(name) === 0) turns.sent(name);
     clock.now += 3_600_000;
     const go = names.filter(name => turns.wait(name) === 0);
     expect(go).toHaveLength(3);
+  });
+  it('keeps the place of a space that comes back late for its turn', () => {
+    const { clock, turns } = queue(1);
+    turns.wait('a');
+    turns.sent('a');
+    expect(turns.wait('b')).toBe(60_000);
+    expect(turns.wait('c')).toBe(120_000);
+    clock.now += 65_000;
+    expect(turns.wait('b')).toBe(0);
+  });
+  it('moves a turn when the request before it was counted later than promised', () => {
+    const { clock, turns } = queue(1);
+    turns.wait('a');
+    const answered = turns.sent('a');
+    expect(turns.wait('b')).toBe(60_000);
+    clock.now += 7_000;
+    answered();
+    clock.now += 53_000;
+    expect(turns.wait('b')).toBe(7_000);
+  });
+  it('gives a free turn to one report, not to every one that asks at once', () => {
+    const { turns } = queue(2);
+    expect(['a', 'b', 'c'].map(name => turns.takeFree(name))).toEqual([true, true, false]);
   });
   it('gives back the turn of a space that is gone', () => {
     const { turns } = queue(1);
@@ -90,6 +113,7 @@ function limitedServer(spaces: number) {
   const probes = new Map<number, number[]>();
   const refused: string[] = [];
   let paused = false;
+  let offline = false;
   let latency = 0;
   const over = (log: Map<number, number[]>, n: number, gap: number, limit: number) => {
     const now = Date.now();
@@ -107,6 +131,7 @@ function limitedServer(spaces: number) {
       if (code === 'RATE_LIMITED') refused.push(`${body.action}:${n}`);
       return new Response(JSON.stringify({ ok: false, error: { code } }), { status });
     };
+    if (offline) throw new TypeError('fetch failed');
     if (latency) await new Promise(resolve => setTimeout(resolve, latency));
     if (body.action === 'probe')
       return over(probes, n, 60_000, RECOVERY_BUDGET.installationProbesPerMinute)
@@ -126,6 +151,7 @@ function limitedServer(spaces: number) {
     probes,
     all: Array.from({ length: spaces }, (_, n) => n),
     setPaused: (value: boolean) => (paused = value),
+    setOffline: (value: boolean) => (offline = value),
     setLatency: (ms: number) => (latency = ms)
   };
 }
@@ -160,14 +186,26 @@ async function computer(spaces: number) {
       active: null
     });
   }
-  const start = async () => {
+  // Slow parts are played by the fake clock, so nothing may wait for a real disk between them.
+  const inMemory = async () => {
+    let kept = await journal.load();
+    const memory = new RecoveryJournal(root);
+    memory.load = async () => structuredClone(kept);
+    memory.save = async value => void (kept = structuredClone({ enrollments: [], ...value }));
+    return memory;
+  };
+  const start = async (readMs = 0) => {
+    const kept = readMs ? await inMemory() : new RecoveryJournal(root);
     const worker = new TeamRecoveryWorker({
       environment: 'beta',
       currentActorId: () => ACTOR,
-      journal: new RecoveryJournal(root),
+      journal: kept,
       process: { process: vi.fn(), cancel: vi.fn(() => true), busy: () => false },
       secrets: {
-        read: async account => structuredClone(vault.get(account) ?? null),
+        read: async account => {
+          if (readMs) await new Promise(resolve => setTimeout(resolve, readMs));
+          return structuredClone(vault.get(account) ?? null);
+        },
         write: async (account, value) => void vault.set(account, structuredClone(value)),
         delete: async account => void vault.delete(account)
       },
@@ -221,6 +259,53 @@ describe('a computer of many spaces', () => {
     for (const n of server.all)
       expect((server.claims.get(n) ?? []).some(at => at > back)).toBe(true);
   }, 30_000);
+  it.each([13, 20])(
+    'leaves none of %i spaces out when the credential store and the server are slow',
+    async spaces => {
+      const { server, start } = await computer(spaces);
+      server.setLatency(1_500);
+      const from = Date.now();
+      await start(2_500);
+      await vi.advanceTimersByTimeAsync(15 * 60_000);
+      expect(server.refused).toEqual([]);
+      for (const n of server.all)
+        expect(widestGap(server.claims.get(n) ?? [], from, Date.now())).toBeLessThanOrEqual(
+          180_000
+        );
+      server.setLatency(0);
+      server.setPaused(true);
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      server.setPaused(false);
+      const back = Date.now();
+      await vi.advanceTimersByTimeAsync(8 * 60_000);
+      expect(server.refused).toEqual([]);
+      for (const n of server.all)
+        expect((server.claims.get(n) ?? []).some(at => at > back)).toBe(true);
+    },
+    30_000
+  );
+  it('comes back from an outage without a refusal, though the lost claims are asked again', async () => {
+    const { server, start } = await computer(16);
+    const worker = await start();
+    await run(worker, 90_000);
+    server.setOffline(true);
+    await run(worker, 4 * 60_000);
+    server.setOffline(false);
+    const back = Date.now();
+    await run(worker, 4 * 60_000);
+    expect(server.refused).toEqual([]);
+    for (const n of server.all)
+      expect((server.claims.get(n) ?? []).some(at => at > back)).toBe(true);
+  }, 30_000);
+  it('goes on within a minute when the clock is set back three hours', async () => {
+    const { server, start } = await computer(1);
+    const worker = await start();
+    await run(worker, 2_000);
+    vi.setSystemTime(Date.now() - 3 * 3_600_000);
+    server.claims.clear();
+    await run(worker, 62_000);
+    expect(server.claims.get(0)?.length).toBeGreaterThan(0);
+  });
   it('goes on after a quick restart as soon as the server allows, without a refusal', async () => {
     const { server, start } = await computer(8);
     const first = await start();

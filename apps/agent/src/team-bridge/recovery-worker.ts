@@ -1539,16 +1539,17 @@ export class TeamRecoveryWorker {
   /**
    * How long this space waits before it asks for work: the server's 30 seconds since its last
    * claim (kept through a restart, which used to cost a refusal and a whole minute), then its
-   * turn among the computer's spaces. The same question asked again after a lost reply waits for
-   * neither: the server answers it from its receipt.
+   * turn among the computer's spaces. The same question asked again after a lost reply waits only
+   * for the turn: the server answers it from its receipt, but the lost one may never have
+   * reached it, and then this one is counted.
    */
   #claimWait(r: RecoveryRegistration, saved: RecoveryCheckpoint | undefined) {
     const last = this.#claims.get(r.delegationId);
-    if (last && saved?.stage === 'claiming' && saved.requestId === last.requestId) return 0;
-    const since = last ? Math.max(0, this.#now() - last.at) : CLAIM_MIN_GAP_MS;
-    return CLAIM_MIN_GAP_MS - since > 0
-      ? CLAIM_MIN_GAP_MS - since
-      : this.#claimTurns.wait(r.delegationId);
+    // The clock was set back: waiting for the old time could take hours, or never end.
+    if (last && last.at > this.#now()) last.at = this.#now();
+    const repeated = saved?.stage === 'claiming' && saved.requestId === last?.requestId;
+    const gap = last && !repeated ? last.at + CLAIM_MIN_GAP_MS - this.#now() : 0;
+    return gap > 0 ? gap : this.#claimTurns.wait(r.delegationId);
   }
   #rateLimitResumed(
     r: RecoveryRegistration,
@@ -1623,8 +1624,8 @@ export class TeamRecoveryWorker {
     if (this.#closed || !this.#isCurrent(r)) return;
     if (
       this.#probeDelay(r) > 0 ||
-      !this.#probeTurns.free() ||
-      (this.#serverRetryNotBefore.get(r.delegationId) ?? 0) > this.#now()
+      (this.#serverRetryNotBefore.get(r.delegationId) ?? 0) > this.#now() ||
+      !this.#probeTurns.takeFree(r.delegationId)
     )
       return;
     try {
@@ -2472,8 +2473,8 @@ export class TeamRecoveryWorker {
         return;
       }
       const code = error instanceof Error ? error.message : '';
-      // A claim the server refused in so many words left no receipt: asked again, it takes a
-      // turn like a new one. Only a lost reply is asked for again at once.
+      // Only a lost reply is asked for again without its thirty seconds; a claim the server
+      // answered with a refusal has its own pause.
       if (
         error instanceof RecoveryRequestError &&
         error.action === 'claim' &&
