@@ -472,6 +472,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var installedUpdatePending = false
   private var statusItem: NSStatusItem?
   private var lockFD: Int32 = -1
+  private var quitChosen = false
   private var isTerminating = false
   private var restartingIntoInstalledBuild = false
   private var restartPolicy = AgentRestartPolicy()
@@ -594,7 +595,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    if nativeUpdates?.permitsQuit == false { return .terminateCancel }
+    if nativeUpdates?.permitsQuit == false {
+      quitChosen = false
+      return .terminateCancel
+    }
+    if lockFD >= 0, quitChosen || quitAskedFromOutside() { markQuitByPerson() }
     isTerminating = true
     readinessTimer?.invalidate()
     handoffTimer?.invalidate()
@@ -608,6 +613,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       process.waitUntilExit()
     }
     return .terminateNow
+  }
+
+  /// «Quit» sent by another program, such as Activity Monitor. A log-out or a shutdown sends the
+  /// same event with a reason in it, and after those Soty goes on with its work.
+  private func quitAskedFromOutside() -> Bool {
+    guard let event = NSAppleEventManager.shared().currentAppleEvent,
+      event.eventClass == AEEventClass(kCoreEventClass),
+      event.eventID == AEEventID(kAEQuitApplication)
+    else { return false }
+    return event.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason)) == nil
+  }
+
+  /// Read by the next agent (crash-resume.ts): only after this does unfinished work stay waiting.
+  private func markQuitByPerson() {
+    let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    try? Data().write(
+      to: support.appendingPathComponent(effectiveSupportDirectoryName, isDirectory: true)
+        .appendingPathComponent("quit-by-person"))
   }
 
   private func initializeNativeUpdates() {
@@ -2096,7 +2119,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
-  @objc private func quit() { NSApp.terminate(nil) }
+  @objc private func quit() {
+    quitChosen = true
+    NSApp.terminate(nil)
+  }
 
   private func showFailure(_ message: String, details: String) {
     NSApp.activate(ignoringOtherApps: true)

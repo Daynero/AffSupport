@@ -770,7 +770,25 @@ internal sealed class TrayApplication : ApplicationContext
       );
       if (choice != DialogResult.Yes) return;
     }
+    if (ownsInstanceLock) MarkQuitByPerson();
     ExitHost();
+  }
+
+  /// <summary>
+  /// Read by the next agent (crash-resume.ts): only after this does unfinished work stay
+  /// waiting. Signing out or shutting Windows down is not it.
+  /// </summary>
+  private static void MarkQuitByPerson()
+  {
+    try
+    {
+      var directory = FirstLaunch.SupportDirectory(HostConfig.SupportDirectoryName);
+      File.WriteAllText(Path.Combine(directory, "quit-by-person"), "");
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+    {
+      // The work then goes on at the next start, which loses nothing.
+    }
   }
 
   private void ShowFailure(string message, string details)

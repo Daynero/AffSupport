@@ -3,7 +3,14 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { planCrashResume, settleCrashResume } from '../apps/agent/src/queue/crash-resume.js';
+import {
+  carryOutCrashResume,
+  emptyResumePlan,
+  noteUnfinishedWork,
+  planCrashResume,
+  QUIT_MARK_NAME,
+  settleCrashResume
+} from '../apps/agent/src/queue/crash-resume.js';
 import { describeRequiring, requirePlatform } from './support/requires.js';
 import { removeTemporaryDirectory } from './support/temp-dir.js';
 
@@ -17,9 +24,11 @@ afterEach(async () => {
 
 const file = (name: string) => path.join(root, `${name}.json`);
 const save = (name: string, jobs: unknown[]) => writeFile(file(name), JSON.stringify({ jobs }));
-const plan = (restarted = true) =>
+const plan = (restarted = true, hosted = true) =>
   planCrashResume({
     restarted,
+    hosted,
+    quitMark: path.join(root, QUIT_MARK_NAME),
     states: {
       compression: file('compression'),
       transcription: file('transcription'),
@@ -44,9 +53,93 @@ describe('work goes on after the agent stopped by itself', () => {
     });
   });
 
-  it('starts nothing when a person opened Soty', async () => {
+  it('starts nothing after an agent too old to leave the quit mark', async () => {
     await save('compression', [{ id: 'ran', status: 'processing' }]);
     expect((await plan(false)).compression).toEqual([]);
+  });
+
+  it('goes on after a power cut, and not after a person quit', async () => {
+    await plan(false);
+    await save('compression', [{ id: 'ran', status: 'processing' }]);
+    expect((await plan(false)).compression).toEqual(['ran']);
+    await writeFile(path.join(root, QUIT_MARK_NAME), '');
+    expect((await plan(false)).compression).toEqual([]);
+    // The mark speaks for one quit only.
+    await save('compression', [{ id: 'next', status: 'queued' }]);
+    expect((await plan(false)).compression).toEqual(['next']);
+  });
+
+  it('starts nothing where no host leaves the mark', async () => {
+    await plan(false);
+    await save('compression', [{ id: 'ran', status: 'processing' }]);
+    expect((await plan(false, false)).compression).toEqual([]);
+  });
+
+  it('remembers what an agent that leaves by itself was doing', async () => {
+    await noteUnfinishedWork({
+      memoryFile: file('memory'),
+      jobs: {
+        compression: [],
+        transcription: [{ id: 'speech', status: 'processing' }],
+        stitcher: []
+      },
+      released: [
+        { id: 'cut', running: true },
+        { id: 'waits', running: false }
+      ]
+    });
+    await save('transcription', [{ id: 'speech', status: 'cancelled' }]);
+    expect(await plan()).toEqual({
+      compression: ['cut', 'waits'],
+      transcription: ['speech'],
+      stitcher: []
+    });
+  });
+
+  it('waits until work is accepted, and one refused file does not hold back the rest', async () => {
+    let asked = 0;
+    const started: string[] = [];
+    const nothing = async () => 0;
+    const outcome = await carryOutCrashResume({
+      plan: { ...emptyResumePlan(), compression: ['bad', 'good'] },
+      memoryFile: file('memory'),
+      ready: () => ++asked > 3,
+      leaving: () => false,
+      sources: () => [],
+      start: {
+        compression: async ids => {
+          if (ids.includes('bad')) throw new Error('refused');
+          started.push(...ids);
+          return ids.length;
+        },
+        transcription: nothing,
+        stitcher: nothing
+      },
+      onError: () => {},
+      everyMs: 1
+    });
+    expect(asked).toBe(4);
+    expect(started).toEqual(['good']);
+    expect(outcome).toEqual({ refused: 1 });
+  });
+
+  it('keeps the plan on disk when the agent leaves before it could start', async () => {
+    await save('compression', [{ id: 'ran', status: 'processing' }]);
+    const start = async () => {
+      throw new Error('must not start');
+    };
+    const outcome = await carryOutCrashResume({
+      plan: await plan(),
+      memoryFile: file('memory'),
+      ready: () => false,
+      leaving: () => true,
+      sources: () => [],
+      start: { compression: start, transcription: start, stitcher: start },
+      onError: () => {}
+    });
+    expect(outcome).toBeNull();
+    await save('compression', []);
+    expect((await plan()).compression).toEqual(['ran']);
   });
 
   it('gives a file that was running when the agent died one more try, not a loop', async () => {
@@ -56,7 +149,7 @@ describe('work goes on after the agent stopped by itself', () => {
     ];
     await save('compression', jobs);
     expect((await plan()).compression).toEqual(['poison', 'waits']);
-    await settleCrashResume(file('memory'));
+    await settleCrashResume(file('memory'), 'compression');
     expect((await plan()).compression).toEqual(['waits']);
   });
 
@@ -83,6 +176,14 @@ describe('work goes on after the agent stopped by itself', () => {
 });
 
 describe('both hosts bring the agent back by the same rules', () => {
+  it('leaves the quit mark the agent looks for', async () => {
+    for (const host of [
+      'packaging/Launcher.swift',
+      'packaging/windows/SotyAgentHost/TrayApplication.cs'
+    ])
+      expect(await readFile(host, 'utf8')).toContain(`"${QUIT_MARK_NAME}"`);
+  });
+
   it('names the same pauses', async () => {
     const swift = await readFile('packaging/MenuBar/AgentRestart.swift', 'utf8');
     const windows = await readFile('packaging/windows/SotyAgentHost/AgentRestart.cs', 'utf8');

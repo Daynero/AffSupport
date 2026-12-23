@@ -14,7 +14,7 @@ import { ScreenCacheError } from './team-bridge/screen-cache.js';
 import { TeamRecoveryWorker } from './team-bridge/recovery-worker.js';
 import { RecoveryJournal } from './team-bridge/recovery-journal.js';
 import { createAgentInstance } from './server/instance.js';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {
@@ -49,7 +49,13 @@ import { LandingEditor } from './landing-editor/routes.js';
 import { LandingPreviewCatalog } from './landing-preview/catalog.js';
 import { MediaActionQueue } from './media-actions/queue.js';
 import { JobQueue } from './queue/queue.js';
-import { planCrashResume, settleCrashResume } from './queue/crash-resume.js';
+import {
+  carryOutCrashResume,
+  hasResumeWork,
+  noteUnfinishedWork,
+  planCrashResume,
+  QUIT_MARK_NAME
+} from './queue/crash-resume.js';
 import { defaultStatePath, loadState, saveState } from './queue/store.js';
 import {
   defaultTranscriptionStatePath,
@@ -272,6 +278,8 @@ const transcriptionEvents = new EventChannel<TranscriptionEvent>(allowedOrigins,
 const crashResumeFile = path.join(applicationSupportRoot(), 'crash-resume.json');
 const crashResumePlan = await planCrashResume({
   restarted: loginItem.startReason === 'restart',
+  hosted: process.env.PACKAGED_APP === '1',
+  quitMark: path.join(applicationSupportRoot(), QUIT_MARK_NAME),
   states: {
     compression: defaultStatePath(),
     transcription: defaultTranscriptionStatePath(),
@@ -440,7 +448,14 @@ function scheduleTranscriptionPersist() {
 let logError: (error: unknown, message: string) => void = (error, message) =>
   console.error(message, error);
 
-function requestRuntimeRestart(error: MediaToolUnavailableError) {
+/** Compressions a lost media engine took out of the queue, for the agent that comes next. */
+const releasedCompressions: { id: string; running: boolean }[] = [];
+
+function requestRuntimeRestart(
+  error: MediaToolUnavailableError,
+  released: readonly { id: string; running: boolean }[] = []
+) {
+  releasedCompressions.push(...released);
   logError(
     { tool: error.tool, causeCode: error.causeCode },
     'Bundled media runtime became unavailable'
@@ -468,7 +483,8 @@ async function refreshMediaTools() {
       ffmpeg,
       whisper: transcriptionTools.whisper
     });
-    if ((!ffmpeg || !ffprobe) && !queue.workActive() && !mediaActions.workActive()) {
+    // Any tool at work, not only the ones that need ffmpeg: the restart would cut it off.
+    if ((!ffmpeg || !ffprobe) && !modules.some(module => module.busy())) {
       const broken = ffmpeg ? ('ffprobe' as const) : ('ffmpeg' as const);
       const failure = (ffmpeg ? ffprobeProbe : ffmpegProbe).failure;
       // A binary that vanished — an update swapping the runtime out from under a
@@ -614,7 +630,9 @@ const tailCopyPreparer = new TailCopyPreparer({
 });
 // Files can be removed outside Soty while the app is closed. They are not an
 // error state to preserve: restore only cards whose sources still exist.
-await queue.removeMissingSources();
+// Not right after a crash: the drive that fell off may be on its way back, and the work on it
+// goes on once it is (carryOutCrashResume).
+if (!hasResumeWork(crashResumePlan)) await queue.removeMissingSources();
 // The governor is what notices the machine slept; the queue is what knows whether the
 // encode it had running is still there (FR-009a).
 // It broadcasts on its own when it finds something to interrupt.
@@ -1467,14 +1485,31 @@ if (config.installedReleasePath) {
  * launcher waiting on the exit code is not left guessing.
  */
 const CLOSE_DEADLINE_MS = 3000;
+/**
+ * And how long everything before it may: a tool that never lets go would leave a process that
+ * holds the port and takes no work, which no host restarts because it has not exited.
+ */
+const SHUTDOWN_DEADLINE_MS = 20_000;
 
 async function shutdown(code: number, reason: ShutdownReason) {
   if (shuttingDown) return;
   shuttingDown = true;
+  // An update that was not flushed must not be reported as handed over.
+  setTimeout(() => process.exit(reason === 'update' ? 1 : code), SHUTDOWN_DEADLINE_MS).unref();
   diagnosticsLog.record('shutdown', 'requested', { reason, code });
   if (mediaToolsTimer) clearInterval(mediaToolsTimer);
   if (installedReleaseTimer) clearInterval(installedReleaseTimer);
   try {
+    // First: stopping the queues below rewrites the very rows this is read from.
+    await noteUnfinishedWork({
+      memoryFile: crashResumeFile,
+      jobs: {
+        compression: queue.persisted().jobs,
+        transcription: transcriptionQueue.persisted().jobs,
+        stitcher: stitchQueue.state().jobs
+      },
+      released: releasedCompressions
+    });
     await shutdownNativePickers();
     await saveChain;
     if (transcriptionPersistTimer) await persistTranscriptionState();
@@ -1528,37 +1563,75 @@ try {
 
 /** Starts again what the previous agent was doing when it stopped by itself. */
 async function resumeAfterCrash(): Promise<void> {
-  const { compression, transcription, stitcher } = crashResumePlan;
-  if (!compression.length && !transcription.length && !stitcher.length) return;
-  await settleCrashResume(crashResumeFile);
-  if (shuttingDown) return;
-  let refused = 0;
-  const attempt = async (start: () => boolean | Promise<boolean>) => {
-    try {
-      if (!(await start())) refused += 1;
-    } catch (error) {
-      // The row stays in the list and can be started by hand, as before.
-      refused += 1;
-      logError(error, 'Could not resume work after a restart');
-    }
-  };
-  if (compression.length) await attempt(() => queue.start(compression));
-  for (const id of transcription) {
-    const job = transcriptionQueue.state().jobs.find(candidate => candidate.id === id);
-    if (job)
-      await attempt(() => transcriptionQueue.start([id], job.quality, job.requestedLanguage));
-  }
-  for (const id of stitcher) {
-    const job = stitchQueue.state().jobs.find(candidate => candidate.id === id);
-    if (job)
-      await attempt(() => runStitchAgain(stitchQueue, job, queue.state().settings.imageEmbedding));
-  }
-  diagnosticsLog.record('boot', 'work_resumed', {
-    compression: compression.length,
-    transcription: transcription.length,
-    stitcher: stitcher.length,
-    refused
+  if (!hasResumeWork(crashResumePlan)) return;
+  const transcriptionJob = (id: string) =>
+    transcriptionQueue.state().jobs.find(candidate => candidate.id === id);
+  const stitchJob = (id: string) => stitchQueue.state().jobs.find(candidate => candidate.id === id);
+  const present = (paths: (string | undefined)[]) =>
+    paths.filter((value): value is string => Boolean(value));
+  const outcome = await carryOutCrashResume({
+    plan: crashResumePlan,
+    memoryFile: crashResumeFile,
+    leaving: () => shuttingDown,
+    ready: () => {
+      const { ffmpeg, ffprobe } = queue.state().tools;
+      return ffmpeg && ffprobe && updateBarrier.accepting();
+    },
+    sources: (tool, ids) => {
+      if (tool === 'transcription') return present(ids.map(id => transcriptionJob(id)?.inputPath));
+      if (tool === 'stitcher') return present(ids.map(id => stitchJob(id)?.sourcePath));
+      const wanted = new Set(ids);
+      return queue
+        .state()
+        .jobs.filter(job => wanted.has(job.id))
+        .map(job => job.inputPath);
+    },
+    start: {
+      compression: ids => queue.resume(ids),
+      transcription: async ids => {
+        let started = 0;
+        for (const id of ids) {
+          const job = transcriptionJob(id);
+          if (job?.status === 'completed') continue;
+          if (job && (await transcriptionQueue.start([id], job.quality, job.requestedLanguage)))
+            started += 1;
+        }
+        return started;
+      },
+      stitcher: async ids => {
+        let started = 0;
+        for (const id of ids) {
+          const job = stitchJob(id);
+          // A run that replaces the original may have done so in its last moment. What is there
+          // now is then the result, and a second pass would put the screens in twice.
+          if (
+            job &&
+            job.status !== 'done' &&
+            (await sourceUnchanged(job.sourcePath, job.source.sizeBytes)) &&
+            runStitchAgain(stitchQueue, job, queue.state().settings.imageEmbedding)
+          )
+            started += 1;
+        }
+        return started;
+      }
+    },
+    onError: error => logError(error, 'Could not resume work after a restart')
   });
+  if (!outcome) return;
+  diagnosticsLog.record('boot', 'work_resumed', {
+    compression: crashResumePlan.compression.length,
+    transcription: crashResumePlan.transcription.length,
+    stitcher: crashResumePlan.stitcher.length,
+    refused: outcome.refused
+  });
+}
+
+/** Zero is a row from an older build, which has no size to compare with. */
+async function sourceUnchanged(file: string, sizeBytes: number): Promise<boolean> {
+  return stat(file).then(
+    ({ size }) => sizeBytes === 0 || size === sizeBytes,
+    () => false
+  );
 }
 
 /** `EADDRINUSE`, `EACCES` or `other`: a closed vocabulary for the journal, never the message. */
