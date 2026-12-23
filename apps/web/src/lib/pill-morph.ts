@@ -58,7 +58,10 @@ const ROOM = 0.5;
 /** The way of the part at `index`, or of the nearest part that has one: the next, then the last. */
 const beside = (ways: (number | null)[], index: number) =>
   ways.slice(index).find(way => way !== null) ??
-  ways.slice(0, index).findLast(way => way !== null) ??
+  ways
+    .slice(0, index)
+    .reverse()
+    .find(way => way !== null) ??
   0;
 
 const animated = () =>

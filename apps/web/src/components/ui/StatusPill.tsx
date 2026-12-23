@@ -32,13 +32,19 @@ export interface StatusPillProps extends Pick<
   [data: `data-${string}`]: string | undefined;
 }
 
+export interface PillPiece {
+  /** Null for the space between two words. */
+  key: string | null;
+  text: string;
+}
+
 /**
  * The words cut into parts that keep their identity from one face to the next: a word is itself,
  * a digit is itself in its place counted from the right, so 99 → 100 rolls and «Soty» stays.
  */
-export function pillPieces(text: string): { key: string | null; text: string }[] {
+export function pillPieces(text: string): PillPiece[] {
   const seen = new Map<string, number>();
-  return text.split(/(\s+)/).flatMap(part => {
+  return text.split(/(\s+)/).flatMap((part): PillPiece[] => {
     if (!part) return [];
     if (!part.trim()) return [{ key: null, text: part }];
     if (/^\d/.test(part))
