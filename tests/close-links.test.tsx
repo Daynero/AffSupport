@@ -104,11 +104,11 @@ describe('closing', () => {
     expect(await closing).toEqual(done(3));
 
     const refused = vi.fn(async () => {
-      throw new TeamApiError('FORBIDDEN', false);
+      throw new TeamApiError('PERMISSION_DENIED', false);
     });
     await expect(
       closeLinks(input([uuid(1)]), clientOf({ closeShareLinks: refused }))
-    ).rejects.toThrow('FORBIDDEN');
+    ).rejects.toThrow('PERMISSION_DENIED');
     expect(refused).toHaveBeenCalledTimes(1);
   });
 
@@ -255,7 +255,7 @@ describe('the question', () => {
     const closeShareLinks = vi
       .fn<CloseLinksClient['closeShareLinks']>()
       .mockResolvedValueOnce(done(10, 14))
-      .mockRejectedValueOnce(new TeamApiError('FORBIDDEN', false))
+      .mockRejectedValueOnce(new TeamApiError('PERMISSION_DENIED', false))
       .mockResolvedValue(done(24));
     const onClose = show(clientOf({ closeShareLinks }));
     await user.click(await confirm());

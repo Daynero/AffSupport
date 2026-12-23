@@ -345,12 +345,18 @@ describe('who may close', () => {
   });
 
   it('gives no table and no inner function to a member', async () => {
-    await expect(
-      db.asUser(OWNER, 'select token from public.space_share_links limit 1')
-    ).rejects.toThrow(/permission denied/u);
-    await expect(
-      db.asUser(OWNER, 'select * from private.space_share_tokens_in_ads($1)', [team])
-    ).rejects.toThrow(/permission denied/u);
+    // `asUser` only names the caller; the grants show under the role PostgREST takes.
+    await db.root('set role authenticated');
+    try {
+      await expect(db.root('select token from public.space_share_links limit 1')).rejects.toThrow(
+        /permission denied/u
+      );
+      await expect(
+        db.root('select * from private.space_share_tokens_in_ads($1)', [team])
+      ).rejects.toThrow(/permission denied/u);
+    } finally {
+      await db.root('reset role');
+    }
   });
 });
 
