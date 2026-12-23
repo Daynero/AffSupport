@@ -10,7 +10,11 @@ vi.mock('../apps/web/src/analytics/service', () => ({ analytics: { track } }));
 afterEach(cleanup);
 it('defaults to Solo, switches exclusively and prepares the selected price without sending', () => {
   localStorage.setItem('language', 'uk');
-  const client = { joinWaitlist: vi.fn().mockResolvedValue(true), acceptInvitation: vi.fn() };
+  const client = {
+    joinWaitlist: vi.fn().mockResolvedValue(true),
+    acceptInvitation: vi.fn(),
+    declineInvitation: vi.fn()
+  };
   const access: SpaceAccess = {
     mode: 'showcase',
     canCreate: false,
@@ -28,7 +32,7 @@ it('defaults to Solo, switches exclusively and prepares the selected price witho
   };
   render(
     <ToastProvider>
-      <SpaceShowcase access={access} email={null} client={client} onAccepted={vi.fn()} />
+      <SpaceShowcase access={access} email={null} client={client} />
     </ToastProvider>
   );
   const radios = screen.getAllByRole('radio') as HTMLInputElement[];

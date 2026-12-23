@@ -523,7 +523,7 @@ describe('the final video and its length', () => {
     const store = withSettings({ finalDurationRangeSeconds: [40 * 60, 50 * 60] });
     renderPage(store, ['stitcher-end-video-v1']);
     await openSettings();
-    fireEvent.click(screen.getByRole('button', { name: 'Exact' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Exact' }));
     expect(store.updateSettings).toHaveBeenCalledWith({
       finalDurationRangeSeconds: [2700, 2700]
     });
@@ -559,7 +559,7 @@ describe('the final video and its length', () => {
     vi.mocked(store.updateSettings).mockReturnValue(new Promise(() => undefined));
     renderPage(store, ['stitcher-end-video-v1']);
     await openSettings();
-    fireEvent.click(screen.getByRole('button', { name: 'Exact' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Exact' }));
     expect((await start())?.[2]).toMatchObject({ finalDurationRangeSeconds: [2700, 2700] });
   });
 
@@ -568,7 +568,7 @@ describe('the final video and its length', () => {
     vi.mocked(store.updateSettings).mockRejectedValue(new Error('CONNECTION_FAILED'));
     renderPage(store, ['stitcher-end-video-v1']);
     await openSettings();
-    fireEvent.click(screen.getByRole('button', { name: 'Exact' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Exact' }));
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect((await start())?.[2]).toMatchObject({ finalDurationRangeSeconds: [2400, 3000] });
   });

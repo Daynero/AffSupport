@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { OVERLAY_OPEN_EVENT, tooltipAnchorAllowed } from '../../lib/overlayTips';
+import { FOCUS_HINT, OVERLAY_OPEN_EVENT, tooltipAnchorAllowed } from '../../lib/overlayTips';
 import { HINT_DELAY_MS, hintWarm, noteHint } from './Feedback';
 
 /**
@@ -28,6 +28,10 @@ import { HINT_DELAY_MS, hintWarm, noteHint } from './Feedback';
  * A hint that only repeats what its element already shows in full is not drawn
  * — unless those words are cut off, which is the one case such a `title` is
  * there for.
+ *
+ * A setting's hint hangs on its name, which nothing can focus. Its control says
+ * the same words in `data-focus-hint` (`hint` on `Switch` and `RadioGroup`), and
+ * the layer draws them there for whoever arrives by keyboard.
  */
 
 const ATTRIBUTE = 'data-hint';
@@ -93,6 +97,8 @@ interface Placed {
   top: number;
   anchor: { top: number; bottom: number; centre: number };
 }
+
+const hintOf = (host: HTMLElement) => host.getAttribute(ATTRIBUTE) ?? host.getAttribute(FOCUS_HINT);
 
 /** The bubble's least distance to the window's side. */
 const SIDE = 12;
@@ -187,6 +193,38 @@ export function HintLayer() {
       pendingHost = host;
       pending = setTimeout(show, HINT_DELAY_MS);
     };
+    // A press focuses too, and a pointer has the name itself to rest on.
+    let byKey = false;
+    const onFocus = (event: FocusEvent) => {
+      const target = event.target;
+      if (!byKey || !(target instanceof HTMLElement)) return;
+      const host = target.closest<HTMLElement>(`[${FOCUS_HINT}]`);
+      // From one option of a group to the next: the hint is the group's, and stays.
+      if (!host || host === activeHost || !tooltipAnchorAllowed(host)) return;
+      clear();
+      activeHost = host;
+      activeText = hintOf(host) ?? '';
+      noteHint(true);
+      place(host, activeText);
+    };
+    const onBlur = (event: FocusEvent) => {
+      if (!activeHost?.hasAttribute(FOCUS_HINT)) return;
+      if (!(event.relatedTarget instanceof Node && activeHost.contains(event.relatedTarget)))
+        clear();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      byKey = true;
+      if (event.key === 'Escape') clear();
+    };
+    const onPress = () => {
+      byKey = false;
+      clear();
+    };
+    // Focus scrolls its control into view, so a focus hint goes along with it.
+    const onScroll = () => {
+      if (activeHost?.hasAttribute(FOCUS_HINT)) place(activeHost, activeText);
+      else clear();
+    };
     const onOut = (event: MouseEvent) => {
       const target = event.target;
       const host = target instanceof Element ? target.closest(`[${ATTRIBUTE}]`) : null;
@@ -200,7 +238,7 @@ export function HintLayer() {
     // where they were. The hint goes as soon as its element is background.
     const observer = new MutationObserver(() => {
       if (!activeHost) return;
-      const text = activeHost.getAttribute(ATTRIBUTE);
+      const text = hintOf(activeHost);
       if (!tooltipAnchorAllowed(activeHost) || !text) clear();
       else if (text !== activeText) {
         activeText = text;
@@ -211,13 +249,17 @@ export function HintLayer() {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['aria-modal', 'aria-hidden', 'role', ATTRIBUTE]
+      attributeFilter: ['aria-modal', 'aria-hidden', 'role', ATTRIBUTE, FOCUS_HINT]
     });
     window.addEventListener(OVERLAY_OPEN_EVENT, clear);
     document.addEventListener('mouseover', onOver);
     document.addEventListener('mouseout', onOut);
-    document.addEventListener('pointerdown', clear);
-    window.addEventListener('scroll', clear, true);
+    // Captured: a control may keep its own keys and focus from reaching the document.
+    document.addEventListener('focusin', onFocus, true);
+    document.addEventListener('focusout', onBlur, true);
+    document.addEventListener('keydown', onKey, true);
+    document.addEventListener('pointerdown', onPress, true);
+    window.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', clear);
     return () => {
       if (pending) clearTimeout(pending);
@@ -227,8 +269,11 @@ export function HintLayer() {
       window.removeEventListener(OVERLAY_OPEN_EVENT, clear);
       document.removeEventListener('mouseover', onOver);
       document.removeEventListener('mouseout', onOut);
-      document.removeEventListener('pointerdown', clear);
-      window.removeEventListener('scroll', clear, true);
+      document.removeEventListener('focusin', onFocus, true);
+      document.removeEventListener('focusout', onBlur, true);
+      document.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('pointerdown', onPress, true);
+      window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', clear);
     };
   }, []);

@@ -78,6 +78,9 @@
 .catalog-image-dialog p {
   margin: 0;
 }
+.catalog-image-dialog .drop-zone {
+  flex-wrap: wrap;
+}
 .catalog-image-dialog .product-catalog-sources {
   margin: 0;
 }

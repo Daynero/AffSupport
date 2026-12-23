@@ -149,6 +149,7 @@ function AccountSpaceContent({
   const { can, accountsRevision, revision: generalRevision } = useTeam();
   const revision = accountsRevision ?? generalRevision;
   const canEdit = can('edit');
+  const canDelete = can('delete');
   const assignmentScope = useRef({ teamId, canEdit, alive: true });
   assignmentScope.current = { teamId, canEdit, alive: true };
   useEffect(() => {
@@ -1555,6 +1556,7 @@ function AccountSpaceContent({
                     visibleAgents={account.agents}
                     canEdit={canEdit && !account.archivedAt}
                     canManageArchived={canEdit}
+                    canDelete={canDelete}
                     onRestore={
                       client
                         ? undefined
@@ -1585,6 +1587,12 @@ function AccountSpaceContent({
                       accounts.renameAccount(account.id, name).then(() => undefined)
                     }
                     onSetTwoFactor={seed => accounts.setAccountTwoFactor(account.id, seed)}
+                    onReadTwoFactorCode={() =>
+                      (client ?? teamApi).getAccountTwoFactorCode({ teamId, accountId: account.id })
+                    }
+                    onReadTwoFactorSeed={() =>
+                      (client ?? teamApi).getAccountTwoFactorSeed({ teamId, accountId: account.id })
+                    }
                     onDelete={async () => {
                       await accounts.deleteAccount(account.id);
                       finance.refresh();
@@ -1719,6 +1727,7 @@ function AccountSpaceContent({
         <AccountArchiveDrawer
           teamId={teamId}
           canEdit={canEdit}
+          canDelete={canDelete}
           onDelete={async (kind, id) => {
             const api = client ?? teamApi;
             if (kind === 'agent') await api.deleteAccountAgent({ teamId, agentRowId: id });
