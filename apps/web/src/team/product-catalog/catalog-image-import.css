@@ -10,6 +10,8 @@
   flex-wrap: wrap;
 }
 .catalog-image-actions {
+  flex-wrap: wrap;
+  max-width: 100%;
   margin-left: auto;
 }
 .catalog-image-gallery {
@@ -54,12 +56,14 @@
   white-space: nowrap;
   pointer-events: none;
 }
-.catalog-image-tile-menu {
+.catalog-image-tile-menu,
+.catalog-image-picked .ui-icon-button {
   position: absolute;
   top: var(--space-1);
   right: var(--space-1);
 }
-.catalog-image-tile-menu > .ui-icon-button {
+.catalog-image-tile-menu > .ui-icon-button,
+.catalog-image-picked .ui-icon-button {
   background: color-mix(in srgb, var(--grey-950) 78%, transparent);
 }
 .catalog-image-status {
@@ -76,13 +80,15 @@
 .catalog-image-status > .catalog-image-status-progress {
   flex-basis: 100%;
 }
-.catalog-image-dialog {
+.catalog-image-dialog,
+.catalog-image-content {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
   min-width: 0;
 }
-.catalog-image-dialog p {
+.catalog-image-dialog p,
+.catalog-image-content > p {
   margin: 0;
 }
 .catalog-image-progress-summary {
@@ -161,7 +167,8 @@
   border-radius: var(--radius-md);
   color: var(--color-text-muted);
 }
-.catalog-image-open:focus-visible {
+.catalog-image-open:focus-visible,
+.catalog-image-storage-line:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: var(--space-1);
 }
@@ -183,7 +190,8 @@
   background: none;
 }
 
-.catalog-image-search {
+.catalog-image-search,
+.catalog-image-manager-summary {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -208,10 +216,6 @@
   border-radius: var(--radius-md);
 }
 
-.catalog-image-actions {
-  flex-wrap: wrap;
-  max-width: 100%;
-}
 .catalog-image-selection-actions > button {
   max-width: 100%;
 }
@@ -222,11 +226,6 @@
   flex-wrap: wrap;
 }
 
-.catalog-image-manager-summary {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
 .catalog-image-confirm-summary {
   font-size: var(--text-body);
   color: var(--color-text-muted);
@@ -244,15 +243,6 @@
   font-weight: 600;
 }
 
-.catalog-image-content {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  min-width: 0;
-}
-.catalog-image-content > p {
-  margin: 0;
-}
 .catalog-image-dialog > section:not(.catalog-image-manager-summary) {
   display: flex;
   flex-direction: column;
@@ -308,15 +298,12 @@
 :is(.catalog-image-storage, .catalog-image-manager-summary) > .catalog-image-storage-line {
   min-height: 0;
 }
-.catalog-image-storage-line:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: var(--space-1);
-}
 .drop-host > .add-files-section {
   position: static;
   padding: 0;
 }
-.catalog-image-invitation .drop-zone.is-spacious {
+.catalog-image-invitation .drop-zone.is-spacious,
+.catalog-image-window .add-files-section > .drop-zone.is-spacious {
   min-height: 260px;
 }
 .catalog-image-tile {
@@ -326,11 +313,6 @@
 }
 .catalog-image-tile:hover {
   border-color: var(--color-border-strong);
-}
-@starting-style {
-  .catalog-image-tile {
-    opacity: 0;
-  }
 }
 
 /* On a phone the menu stands beside the storage, and the two actions share the line below. */
@@ -397,15 +379,16 @@
 .catalog-image-window .catalog-image-dialog:focus {
   outline: none;
 }
-.catalog-image-window .add-files-section > .drop-zone.is-spacious {
-  min-height: 260px;
-}
 /* What the window turns to arrives softly; the pictures, common to both, stay and move. */
-.catalog-image-window .catalog-image-dialog > :not(.is-leaving, .catalog-image-picked) {
+.catalog-image-window .catalog-image-dialog > :not(.is-leaving, .catalog-image-picked),
+.catalog-image-send,
+.catalog-image-picked-preview img {
   transition: opacity var(--motion-slow) var(--ease-fade);
 }
 @starting-style {
-  .catalog-image-window .catalog-image-dialog > :not(.is-leaving, .catalog-image-picked) {
+  .catalog-image-tile,
+  .catalog-image-window .catalog-image-dialog > :not(.is-leaving, .catalog-image-picked),
+  .catalog-image-send {
     opacity: 0;
   }
 }
@@ -426,14 +409,6 @@
     align-self: stretch;
     width: 100%;
     margin-right: 0;
-  }
-}
-.catalog-image-send {
-  transition: opacity var(--motion-slow) var(--ease-fade);
-}
-@starting-style {
-  .catalog-image-send {
-    opacity: 0;
   }
 }
 .catalog-image-skipped {
@@ -469,6 +444,7 @@
 .catalog-image-picked > li {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
   min-width: 0;
   transition:
@@ -503,18 +479,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.catalog-image-picked-preview img {
-  transition: opacity var(--motion-slow) var(--ease-fade);
-}
 /* On its way: the picture waits half-lit, and lights up when it is there. */
 .catalog-image-picked
   > :is([data-mark='waiting'], [data-mark='sending'], [data-mark='checking'])
   .catalog-image-picked-preview
   img {
   opacity: 0.45;
-}
-.catalog-image-picked > li {
-  grid-template-columns: minmax(0, 1fr);
 }
 .catalog-image-picked-preview,
 .catalog-image-picked-progress {
@@ -553,12 +523,6 @@
 .catalog-image-picked > [data-mark='failed'] .catalog-image-picked-mark {
   color: var(--color-error-on-solid);
   background: var(--color-error-solid);
-}
-.catalog-image-picked .ui-icon-button {
-  position: absolute;
-  top: var(--space-1);
-  right: var(--space-1);
-  background: color-mix(in srgb, var(--grey-950) 78%, transparent);
 }
 @media (prefers-reduced-motion: reduce) {
   .catalog-image-picked > li,

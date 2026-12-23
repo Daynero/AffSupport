@@ -295,9 +295,7 @@ export const en = {
     'Stopped at the first unconfirmed result. Check the current state before selecting images again.',
   catalogImagesLoadingLibrary: 'Loading images for search… {loaded} of {total}',
   catalogImagesSearchComplete: 'All {count} images are available for search.',
-  catalogImagesRemoveConfirm: 'Remove from selection',
   catalogImagesDeleteConfirm: 'Delete stored images',
-  catalogImagesCancelAction: 'Cancel',
 
   catalogImagesBackToUpload: 'Back to adding images',
   catalogImagesQuickFormats: 'JPEG, PNG or WebP · at least 500 × 500',
@@ -418,7 +416,6 @@ export const en = {
     'Imports existing image sources. Unsupported files appear as failures. Up to 100 source files or folders per import.',
   catalogImagesMigrateHint:
     'Copies the current Drive files and folders through the same image analysis. Existing catalogs keep working. Unsupported files are shown as failures; source files and their sharing permissions stay as they are. Up to 100 source files or folders per import.',
-  catalogImagesClose: 'Close',
   catalogImagesStageCollecting: 'Preparing file list',
   catalogImagesStageEnumerating: 'Reading folder',
   catalogImagesStageSealed: 'File list ready',

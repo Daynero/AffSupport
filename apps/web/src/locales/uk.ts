@@ -289,9 +289,7 @@ export const uk: Record<keyof typeof en, string> = {
     'Зупинено на першому непідтвердженому результаті. Звірте поточний стан перед новим вибором.',
   catalogImagesLoadingLibrary: 'Завантажуємо зображення для пошуку… {loaded} із {total}',
   catalogImagesSearchComplete: 'Усі {count} зображень доступні для пошуку.',
-  catalogImagesRemoveConfirm: 'Прибрати з добірки',
   catalogImagesDeleteConfirm: 'Видалити збережені зображення',
-  catalogImagesCancelAction: 'Скасувати',
 
   catalogImagesBackToUpload: 'Назад до додавання',
   catalogImagesQuickFormats: 'JPEG, PNG або WebP · від 500 × 500',
@@ -413,7 +411,6 @@ export const uk: Record<keyof typeof en, string> = {
     'Імпортує наявні джерела зображень. Непідтримувані файли позначаються як невдалі. До 100 файлів або папок за імпорт.',
   catalogImagesMigrateHint:
     'Копіює поточні файли й папки Drive через той самий аналіз зображень. Наявні каталоги працюють далі. Непідтримувані файли показуються як невдалі; оригінали та їхні дозволи на поширення зберігаються. До 100 файлів або папок джерел за імпорт.',
-  catalogImagesClose: 'Закрити',
   catalogImagesStageCollecting: 'Готуємо список файлів',
   catalogImagesStageEnumerating: 'Переглядаємо папку',
   catalogImagesStageSealed: 'Список готовий',

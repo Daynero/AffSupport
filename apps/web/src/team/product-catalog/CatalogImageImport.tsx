@@ -38,6 +38,7 @@ import {
   Tooltip,
   type FileTriggerHandle
 } from '../../components/ui/index';
+import { sizeUnits } from '../../format';
 import { fileCountKey, useI18n, type TranslationKey } from '../../i18n';
 import { WindowEdge } from '../../lib/window-edge';
 import { droppedFolders, skippedMessage, sortDropped, type DropKind } from '../../tools/drop-kinds';
@@ -92,8 +93,6 @@ const surfaceTitles: Record<Surface, TranslationKey> = {
   history: 'catalogImagesRecentImports',
   status: 'catalogImagesImportStatus'
 };
-/** Decimal steps: the storage's limit is 100 000 000 bytes and is called 100 MB. */
-const SIZE_UNITS = { uk: ['Б', 'КБ', 'МБ', 'ГБ'], en: ['B', 'KB', 'MB', 'GB'] };
 /** How many of the chosen pictures are drawn at a time. */
 const PICKED_PAGE = 24;
 
@@ -180,11 +179,12 @@ export function CatalogImageImport({
     if (!state.busy) void state.loadAllLibrary();
   };
   const menuAnchor = useRef<HTMLSpanElement>(null);
+  // Decimal steps: the storage's limit is 100 000 000 bytes and is called 100 MB.
   const sizeLabel = (bytes: number) => {
     const step = bytes >= 1_000_000_000 ? 3 : bytes >= 1_000_000 ? 2 : bytes >= 1000 ? 1 : 0;
     return `${new Intl.NumberFormat(language === 'uk' ? 'uk-UA' : 'en-GB', {
       maximumFractionDigits: 2
-    }).format(bytes / 1000 ** step)} ${SIZE_UNITS[language === 'uk' ? 'uk' : 'en'][step]}`;
+    }).format(bytes / 1000 ** step)} ${sizeUnits(language)[step]}`;
   };
   const storageUse =
     state.storage &&
@@ -945,12 +945,7 @@ export function CatalogImageImport({
                   <RefreshCw size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
                 </IconButton>
               )}
-              <IconButton
-                label={t('catalogImagesClose')}
-                title=""
-                variant="ghost"
-                onClick={closeSurface}
-              >
+              <IconButton label={t('teamClose')} title="" variant="ghost" onClick={closeSurface}>
                 <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
               </IconButton>
             </div>
@@ -1671,7 +1666,7 @@ export function CatalogImageImport({
             onFocus={event => event.currentTarget.select()}
           />
           <Button type="button" variant="secondary" onClick={() => setManualPrompt(false)}>
-            {t('catalogImagesClose')}
+            {t('teamClose')}
           </Button>
         </Modal>
       )}
@@ -1731,7 +1726,7 @@ export function CatalogImageImport({
             )}
             <div className="settings-section-actions">
               <Button variant="ghost" disabled={state.busy} onClick={() => setBulkConfirm(null)}>
-                {t('catalogImagesCancelAction')}
+                {t('cancel')}
               </Button>
               <Button
                 color={bulkConfirm.kind === 'revoke' ? 'error' : 'success'}
@@ -1749,7 +1744,7 @@ export function CatalogImageImport({
               >
                 {t(
                   bulkConfirm.kind === 'remove'
-                    ? 'catalogImagesRemoveConfirm'
+                    ? 'catalogImagesRemovePicture'
                     : 'catalogImagesDeleteConfirm'
                 )}
               </Button>
@@ -1764,7 +1759,7 @@ export function CatalogImageImport({
             <p className="field-hint">{t('catalogImagesCleanupCapacity')}</p>
             <div className="settings-section-actions">
               <Button type="button" variant="ghost" onClick={() => setRevoking(null)}>
-                {t('catalogImagesClose')}
+                {t('teamClose')}
               </Button>
               <Button
                 type="button"

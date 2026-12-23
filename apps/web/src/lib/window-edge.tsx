@@ -14,9 +14,7 @@ function windowOf(inside: HTMLElement | null): HTMLElement | null {
 
 /** How tall the window looks this moment: a move under way is measured where it is seen. */
 function heightOf(box: HTMLElement): number {
-  const matrix =
-    isRunning(box) && /matrix\(([^)]+)\)/u.exec(getComputedStyle(box, '::before').transform);
-  return box.offsetHeight * (matrix ? Number(matrix[1]!.split(',')[3]) : 1);
+  return box.offsetHeight * new DOMMatrix(getComputedStyle(box, '::before').transform).d;
 }
 
 /**
