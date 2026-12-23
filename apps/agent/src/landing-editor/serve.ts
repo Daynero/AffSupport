@@ -1,12 +1,13 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import { open, readFile, realpath } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { LANDING_BRIDGE_SOURCE } from './bridge.js';
-import type { CssBackgrounds } from './css.js';
-import { applyEdits, type ParsedPage, type TextEdit } from './parse.js';
+import { cssEdits, inlineCssEdits, playerCss } from './css.js';
+import { LandingFiles, type Landing } from './landing.js';
+import { applyEdits, attributeText, type ParsedPage, type TextEdit } from './parse.js';
+import { cssToUtf8, decodeText } from './text.js';
 
 /**
  * The preview of somebody else's landing (097).
@@ -17,7 +18,7 @@ import { applyEdits, type ParsedPage, type TextEdit } from './parse.js';
  * isolated as it is inside Soty.
  */
 
-const MIME: Record<string, string> = {
+export const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.htm': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -45,12 +46,10 @@ const MIME: Record<string, string> = {
 };
 
 export interface PreviewSources {
-  /** The landing's own files, never written to. */
-  sourceDir: string;
+  /** The landing as it came; its files are never written to. */
+  landing: Landing;
   /** Files a person put in place of the landing's. */
   mediaDir: string;
-  page: (name: string) => ParsedPage | undefined;
-  backgrounds: () => CssBackgrounds;
   /** Pages of Soty that may show the preview. */
   frameAncestors: readonly string[];
 }
@@ -92,6 +91,10 @@ export async function fileInside(root: string, relative: string): Promise<string
   return real === wanted ? wanted : null;
 }
 
+/** `/img/a.png` counts from the site's root, which in the frame is behind the secret. */
+const rootedIn = (prefix: string) => (address: string) =>
+  /^\s*\/(?!\/)/u.test(address) ? `${prefix}p${address.trim()}` : null;
+
 /** The page for the frame: the bridge first, then the ids it works by. Never used for export. */
 export function annotatePage(
   parsed: ParsedPage,
@@ -103,38 +106,42 @@ export function annotatePage(
   const { html } = parsed;
   const afterName = (start: number) =>
     start + (/^<[^\s/>]+/u.exec(html.slice(start, start + 80))?.[0].length ?? 1);
-  const data = JSON.stringify(backgrounds).replace(/</gu, '\\u003c');
-  insert(
-    parsed.headStart,
-    `<script src="${prefix}bridge.js"></script>` +
-      `<script type="application/json" data-soty-backgrounds>${data}</script>`
-  );
   for (const media of parsed.media)
     insert(afterName(media.tag.start), ` data-soty-media="${media.id}"`);
   for (const block of parsed.blocks) {
     if (block.attribute) continue;
     if (block.host) insert(afterName(block.host.start), ` data-soty-id="${block.id}"`);
     else {
-      // Before what stands at the same place, and after it at the end.
-      at.set(
-        block.span.start,
-        `<soty-run data-soty-id="${block.id}" style="display:contents">` +
-          (at.get(block.span.start) ?? '')
-      );
+      // After the end of a block that stops at the same place, before everything else there.
+      insert(block.span.start, `<soty-run data-soty-id="${block.id}" style="display:contents">`);
       insert(block.span.end, '</soty-run>');
     }
     for (const [n, { open, close }] of block.places)
       insert(afterName(open.start), ` data-soty-m="${n}"${close ? '' : ' data-soty-atom'}`);
   }
+  const data = JSON.stringify(backgrounds).replace(/</gu, '\\u003c');
+  at.set(
+    parsed.headStart,
+    `<script src="${prefix}bridge.js"></script>` +
+      `<script type="application/json" data-soty-backgrounds>${data}</script>` +
+      (at.get(parsed.headStart) ?? '')
+  );
   const edits: TextEdit[] = [...at].map(([offset, text]) => ({ start: offset, end: offset, text }));
-  // Addresses from the root would leave the secret path; only the frame's copy needs this.
-  for (const media of parsed.media)
-    for (const place of media.places)
-      if (place.kind !== 'srcset' && /^\/(?!\/)/u.test(place.value))
-        edits.push({
-          ...place.span,
-          text: `${place.attribute}="${(prefix + 'p' + place.value).replace(/"/gu, '&quot;')}"`
-        });
+  // Only the frame's copy needs this: in the export such an address stays as it was.
+  const rooted = rootedIn(prefix);
+  for (const { attribute, span, value, srcset } of parsed.rooted) {
+    const next = srcset
+      ? value.replace(/(^|,)(\s*)\/(?!\/)/gu, `$1$2${prefix}p/`)
+      : (rooted(value) ?? value);
+    edits.push({ ...span, text: attributeText(attribute, next) });
+  }
+  for (const css of parsed.css) {
+    edits.push(...inlineCssEdits(css, rooted, attributeText, true));
+    if (css.attribute) continue;
+    // A video put where a player was has to look the same here as in the export.
+    for (const { start, end, text } of playerCss(css.css))
+      edits.push({ start: start + css.span.start, end: end + css.span.start, text });
+  }
   return applyEdits(html, edits);
 }
 
@@ -144,7 +151,17 @@ function sameSecret(given: string, secret: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-const LOOPBACK = /^(?:127\.0\.0\.1|localhost)(?::\d+)?$/iu;
+/** The one address this server has; a second `Host` never comes from a browser. */
+function rightHost({ headers, rawHeaders }: IncomingMessage, origin: string): boolean {
+  const hosts = rawHeaders.filter((name, at) => at % 2 === 0 && name.toLowerCase() === 'host');
+  return hosts.length === 1 && `http://${headers.host}` === origin;
+}
+
+/** A name in `media/`: ours are plain, so anything with a path in it is nobody's file. */
+export const MEDIA_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/u;
+
+const mimeOf = (file: string) =>
+  MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
 
 async function sendFile(
   request: IncomingMessage,
@@ -179,7 +196,7 @@ async function sendFile(
       return;
     }
     await new Promise<void>((resolve, reject) => {
-      const stream = createReadStream(file, { start, end });
+      const stream = handle.createReadStream({ start, end, autoClose: false });
       stream.once('error', reject);
       response.once('close', () => {
         stream.destroy();
@@ -193,6 +210,7 @@ async function sendFile(
 }
 
 export async function startPreview(sources: PreviewSources): Promise<PreviewServer> {
+  const { landing, mediaDir } = sources;
   const secret = randomBytes(24).toString('base64url');
   let origin = '';
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
@@ -201,12 +219,13 @@ export async function startPreview(sources: PreviewSources): Promise<PreviewServ
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     const notFound = () => void response.writeHead(404).end();
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       response.writeHead(405).end();
       return;
     }
-    if (!LOOPBACK.test(request.headers.host ?? '')) {
+    if (!rightHost(request, origin)) {
       response.writeHead(403).end();
       return;
     }
@@ -228,24 +247,42 @@ export async function startPreview(sources: PreviewSources): Promise<PreviewServ
       response.end(LANDING_BRIDGE_SOURCE);
       return;
     }
-    if (!name || (area !== 'p' && area !== 'm')) return notFound();
-    const page = area === 'p' ? sources.page(name) : undefined;
+    if (area === 'm') {
+      const file = MEDIA_NAME.test(name) ? await fileInside(mediaDir, name) : null;
+      if (!file) return notFound();
+      response.setHeader('Content-Type', mimeOf(file));
+      return sendFile(request, response, file);
+    }
+    if (area !== 'p') return notFound();
+    const known =
+      landing.files.find(name) ??
+      landing.files.find(path.posix.join(name, 'index.html')) ??
+      landing.files.find(path.posix.join(name, 'index.htm'));
+    if (!known) return notFound();
     const prefix = `/${secret}/`;
+    const page = landing.pages.get(known);
     if (page) {
       const backgrounds: Record<string, string> = {};
-      for (const [id, { file }] of sources.backgrounds())
-        backgrounds[`${prefix}p/${file.split('/').map(encodeURIComponent).join('/')}`] = id;
+      for (const [id, { file }] of landing.backgrounds)
+        backgrounds[LandingFiles.key(`${prefix}p/${file}`)] = id;
       response.setHeader('Content-Type', MIME['.html']!);
       response.end(annotatePage(page, prefix, backgrounds));
       return;
     }
-    const file = await fileInside(area === 'p' ? sources.sourceDir : sources.mediaDir, name);
+    const file = await fileInside(landing.root, known);
     if (!file) return notFound();
-    const type = MIME[path.extname(file).toLowerCase()];
-    response.setHeader('Content-Type', type ?? 'application/octet-stream');
-    if (type?.startsWith('text/css')) {
-      const css = await readFile(file, 'utf8');
-      response.end(css.replace(/url\((\s*["']?)\/(?!\/)/giu, `url($1${prefix}p/`));
+    const type = mimeOf(file);
+    response.setHeader('Content-Type', type);
+    if (/^text\/(?:css|javascript|html)/u.test(type)) {
+      const { text } = decodeText(await readFile(file));
+      const css = type.startsWith('text/css');
+      response.end(
+        css
+          ? cssToUtf8(
+              applyEdits(text, [...cssEdits(text, rootedIn(prefix), true), ...playerCss(text)])
+            )
+          : text
+      );
       return;
     }
     await sendFile(request, response, file);

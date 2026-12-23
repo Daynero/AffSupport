@@ -3,6 +3,8 @@ import {
   LANDING_MAX_BLOCK_CHARS,
   LANDING_MAX_RECTS
 } from '@video-compressor/shared';
+import { PLAYER, PLAYER_STYLE } from './css.js';
+import { LAZY_SOURCES } from './parse.js';
 
 /**
  * The script that runs inside the preview frame, next to the landing's own scripts.
@@ -135,7 +137,8 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
   };
 
   const original = new WeakMap();
-  const KEEP = ['src', 'srcset', 'poster', 'data-src', 'data-srcset', 'style', 'controls', 'loop', 'autoplay', 'muted'];
+  const LAZY = [...${JSON.stringify(LAZY_SOURCES)}, 'data-srcset'];
+  const KEEP = ['src', 'srcset', 'poster', 'style', 'controls', 'loop', 'autoplay', 'muted', ...LAZY];
   const remember = node => {
     if (!original.has(node)) original.set(node, KEEP.map(name => [name, node.getAttribute(name)]));
   };
@@ -155,7 +158,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       if (!image || image === 'none') continue;
       for (const [, , address] of image.matchAll(/url\((["']?)(.*?)\1\)/g)) {
         let path = '';
-        try { path = new URL(address, document.baseURI).pathname; } catch { continue; }
+        try { path = decodeURIComponent(new URL(address, document.baseURI).pathname).normalize('NFC').toLowerCase(); } catch { continue; }
         const id = byAddress.get(path);
         if (!id) continue;
         if (!backgrounds.has(id)) backgrounds.set(id, new Set());
@@ -186,10 +189,10 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     for (const source of sources) {
       remember(source);
       restore(source);
-      if (change) for (const name of ['src', 'srcset']) source.removeAttribute(name);
+      if (change) for (const name of ['src', 'srcset', ...LAZY]) source.removeAttribute(name);
     }
     if (change) {
-      for (const name of ['srcset', 'data-src', 'data-srcset']) node.removeAttribute(name);
+      for (const name of ['srcset', ...LAZY]) node.removeAttribute(name);
       node.setAttribute('src', change.url);
       if (node.localName === 'video') {
         if (change.poster) node.setAttribute('poster', change.poster);
@@ -209,9 +212,12 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       next.playsInline = true;
       next.src = change.url;
       if (change.poster) next.poster = change.poster;
-      const box = node.getBoundingClientRect();
-      next.className = players.get(id).className;
-      next.style.cssText = 'width:' + box.width + 'px;max-width:100%;height:auto';
+      const player = players.get(id);
+      for (const name of ['id', 'width', 'height'])
+        if (player.hasAttribute(name)) next.setAttribute(name, player.getAttribute(name));
+      if (!player.hasAttribute('width')) next.setAttribute('width', '300');
+      next.className = (player.className + ' ${PLAYER}').trim();
+      next.style.cssText = (player.getAttribute('style') || '') + ';${PLAYER_STYLE}';
       next.setAttribute('data-soty-media', id);
       next.setAttribute('data-soty-stand', '');
     }

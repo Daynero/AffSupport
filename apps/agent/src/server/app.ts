@@ -60,8 +60,13 @@ const TICKETABLE_PREFIXES = [
   '/api/images/',
   '/api/transcription/jobs/',
   '/api/landing/jobs/',
-  '/api/landing-preview/'
+  '/api/landing-preview/',
+  // «Скачати»: the browser's own download of one picture or video.
+  '/api/landing-editor/projects/'
 ] as const;
+
+/** Pages whose answer carries the session token. */
+const TOKEN_PAGES = new Set(['/pair', '/pair/handshake', '/local', '/local/widget']);
 
 export interface ServerConfig {
   nativeStartupId?: string | null;
@@ -384,7 +389,7 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
 
   await app.register(cors, {
     origin: (origin, callback) => callback(null, !origin || allowedOrigins.has(origin)),
-    methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['content-type', 'x-session-token', 'x-wishly-update-token']
   });
   await app.register(fastifyMultipart, {
@@ -457,6 +462,11 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
 
     const origin = request.headers.origin;
     if (admittedUnder(request, '/api/') && origin && !allowedOrigins.has(origin)) {
+      return reply.code(403).send({ error: 'Origin is not allowed.' });
+    }
+    // These four answer with the session token. An isolated frame, which is where the landing
+    // editor (097) runs somebody else's scripts, says `Origin: null`; no page of Soty ever does.
+    if (origin === 'null' && TOKEN_PAGES.has(admissionPath(request))) {
       return reply.code(403).send({ error: 'Origin is not allowed.' });
     }
   });
@@ -608,6 +618,8 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
       capability =>
         (capability !== 'native-app-updates-v1' || deps.nativeUpdates?.available() === true) &&
         (capability !== 'directory-intake' || modules.some(module => module.id === 'files')) &&
+        (capability !== 'landing-editor-v1' ||
+          modules.some(module => module.id === 'landing-editor')) &&
         (capability !== 'space-part-relay' ||
           modules.some(module => module.id === 'team-workspace')) &&
         (capability !== 'team-background-recovery-actor-bound' ||

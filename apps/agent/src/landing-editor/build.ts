@@ -1,0 +1,262 @@
+import path from 'node:path';
+import {
+  LANDING_UNKNOWN_LANGUAGE,
+  scaleCss,
+  sourceLanguage,
+  type LandingBox,
+  type LandingEditState,
+  type LandingMediaFile
+} from '@video-compressor/shared';
+import { cssEdits, inlineCssEdits, PLAYER, PLAYER_STYLE, playerCss } from './css.js';
+import { baseFile, LandingFiles, type Landing } from './landing.js';
+import {
+  applyEdits,
+  attributeText,
+  writePage,
+  type ParsedMedia,
+  type ParsedPage,
+  type TextEdit
+} from './parse.js';
+import { MIME } from './serve.js';
+import { cssToUtf8, decodeText } from './text.js';
+
+/** The landing in one language, as the files that differ from the ones it came with. */
+
+export interface LandingBuild {
+  /** Text files to write over their originals, always in UTF-8. */
+  texts: Map<string, string>;
+  /** A new file of the landing → its name in the project's `media/`. */
+  added: Map<string, string>;
+  /** Files of the landing something else took the place of. */
+  replaced: Set<string>;
+}
+
+export interface LandingChanges {
+  state: LandingEditState;
+  boxes: Record<string, LandingBox[]>;
+  files: Record<string, LandingMediaFile>;
+}
+
+const TEXT_FILE = /\.(?:html?|css|m?js|cjs)$/iu;
+/** Characters the rewriting of names after compression stops at. */
+const UNSAFE = /[\s'"()<>,`]/u;
+
+const encodeName = (name: string) =>
+  encodeURIComponent(name).replace(/['()]/gu, char => `%${char.charCodeAt(0).toString(16)}`);
+const encodePath = (file: string) => file.split('/').map(encodeName).join('/');
+
+/**
+ * New files stand beside the ones they replace, under a name nothing has: the old file may be used
+ * by something nobody asked to change.
+ */
+class Places {
+  readonly added = new Map<string, string>();
+  private readonly known = new Map<string, string>();
+
+  constructor(private readonly files: LandingFiles) {}
+
+  put(file: string, folder: string, original: string | null): string {
+    const key = `${folder}\n${file}`;
+    const before = this.known.get(key);
+    if (before) return before;
+    const extension = path.posix.extname(file);
+    const stem = path.posix.basename(original ?? '', path.posix.extname(original ?? ''));
+    const plain = /^[\w-]{1,60}$/u.test(stem) ? stem : 'media';
+    for (let n = 2; ; n += 1) {
+      const name = path.posix.join(folder, `${plain}-${n}${extension}`);
+      if (this.files.find(name) || this.added.has(name)) continue;
+      this.added.set(name, file);
+      this.known.set(key, name);
+      return name;
+    }
+  }
+}
+
+/** The address of `target` as written in `from`; one from the site's root stays such. */
+function addressOf(target: string, from: string, before: string): string {
+  if (/^\s*\/(?!\/)/u.test(before)) return `/${encodePath(target)}`;
+  const folder = path.posix.dirname(from);
+  return encodePath(path.posix.relative(folder === '.' ? '' : folder, target));
+}
+
+const afterName = (html: string, start: number) =>
+  start + /^<[^\s/>]+/u.exec(html.slice(start, start + 80))![0].length;
+
+export function buildLanding(
+  landing: Landing,
+  { state, boxes, files }: LandingChanges,
+  language: string,
+  /** The files are going to be compressed: other names, and every text read as UTF-8. */
+  compress: boolean,
+  readBytes: (name: string) => Uint8Array
+): LandingBuild {
+  const places = new Places(landing.files);
+  const replaced = new Set<string>();
+  const texts = new Map<string, string>();
+  const foreign = language !== sourceLanguage(state) && language !== LANDING_UNKNOWN_LANGUAGE;
+  const fileFor = (id: string) => {
+    const file = state.media[id]?.file;
+    return file ? files[file] : undefined;
+  };
+
+  const backgrounds = new Map<string, string>();
+  for (const [id, { file }] of landing.backgrounds) {
+    const change = fileFor(id);
+    if (!change) continue;
+    backgrounds.set(file, places.put(change.file, path.posix.dirname(file), file));
+    replaced.add(file);
+  }
+  /** Another address for one in CSS: of the new picture, or the same one in safer letters. */
+  const inCss =
+    (from: string, base: string | null) =>
+    (address: string): string | null => {
+      const file = landing.files.resolve(from, address, base);
+      if (!file) return null;
+      const here = base === null ? from : (baseFile(from, base) ?? from);
+      const next = backgrounds.get(file);
+      if (next) return addressOf(next, here, address);
+      return compress && UNSAFE.test(address) ? addressOf(file, here, address) : null;
+    };
+
+  const changeMedia = (page: ParsedPage, media: ParsedMedia, here: string): TextEdit[] => {
+    const edits: TextEdit[] = [];
+    const change = fileFor(media.id);
+    const name = afterName(page.html, media.tag.start);
+    const put = (file: string) =>
+      places.put(
+        file,
+        path.posix.dirname(media.file ?? here),
+        media.file ?? path.posix.basename(page.page)
+      );
+    const scale = state.media[media.id]?.scale;
+    const sized = scale && scaleCss('x', scale, boxes[media.id] ?? []) ? sizeClass(media.id) : null;
+
+    if (change && media.kind === 'embed') {
+      const looks = new Map(media.looks.map(({ attribute, value }) => [attribute, value]));
+      looks.set('class', [looks.get('class'), PLAYER, sized].filter(Boolean).join(' '));
+      // An iframe nobody gave a width is 300 wide; a video would be as wide as its picture.
+      if (!looks.has('width')) looks.set('width', '300');
+      looks.set('style', [looks.get('style'), PLAYER_STYLE].filter(Boolean).join(';'));
+      const attributes = [...looks].map(([key, value]) => ` ${attributeText(key, value)}`).join('');
+      const src = attributeText('src', addressOf(put(change.file), here, ''));
+      const poster = change.poster
+        ? ` ${attributeText('poster', addressOf(put(change.poster), here, ''))}`
+        : '';
+      return [
+        {
+          ...media.element,
+          text: `<video ${src}${poster}${attributes} controls playsinline></video>`
+        }
+      ];
+    }
+    if (sized) {
+      const place = media.looks.find(one => one.attribute === 'class');
+      edits.push(
+        place
+          ? { ...place.span, text: attributeText('class', `${place.value} ${sized}`.trim()) }
+          : { start: name, end: name, text: ` class="${sized}"` }
+      );
+    }
+    if (!change) {
+      if (compress)
+        for (const { kind, attribute, span, value } of media.places) {
+          const plain = (kind === 'src' || kind === 'poster') && UNSAFE.test(value.trim());
+          const file = plain ? landing.files.resolve(page.page, value, page.base) : null;
+          if (file)
+            edits.push({ ...span, text: attributeText(attribute, addressOf(file, here, value)) });
+        }
+      return edits;
+    }
+    if (media.file) replaced.add(media.file);
+    const target = put(change.file);
+    const type = MIME[path.posix.extname(change.file)] ?? '';
+    for (const { kind, attribute, span, value } of media.places) {
+      let text = '';
+      if (kind === 'type') text = attributeText(attribute, type);
+      else if (kind !== 'poster') text = attributeText(attribute, addressOf(target, here, value));
+      else if (change.poster)
+        text = attributeText(attribute, addressOf(put(change.poster), here, value));
+      edits.push({ ...span, text });
+    }
+    // A picture or a video whose address a script writes: ours has to be there without it.
+    if (!media.places.some(({ kind }) => kind === 'src'))
+      edits.push({
+        start: name,
+        end: name,
+        text: ` ${attributeText('src', addressOf(target, here, ''))}`
+      });
+    return edits;
+  };
+
+  const players = [...landing.pages.values()].some(page =>
+    page.media.some(media => media.kind === 'embed' && fileFor(media.id))
+  );
+  const written = new Map<ParsedPage, TextEdit[]>();
+  for (const page of landing.pages.values()) {
+    const here = page.base === null ? page.page : (baseFile(page.page, page.base) ?? page.page);
+    const edits = page.media.flatMap(media => changeMedia(page, media, here));
+    for (const css of page.css) {
+      edits.push(...inlineCssEdits(css, inCss(page.page, page.base), attributeText));
+      if (players && !css.attribute)
+        for (const { start, end, text } of playerCss(css.css))
+          edits.push({ start: start + css.span.start, end: end + css.span.start, text });
+    }
+    const sizes = page.media
+      .map(({ id }) =>
+        scaleCss(`.${sizeClass(id)}`, state.media[id]?.scale ?? 100, boxes[id] ?? [])
+      )
+      .join('');
+    if (sizes)
+      edits.push({ start: page.headEnd, end: page.headEnd, text: `<style>${sizes}</style>` });
+    if (foreign && page.lang && page.lang.value !== language) {
+      const text = attributeText('lang', language);
+      edits.push({ ...page.lang.span, text: page.lang.value === null ? ` ${text}` : text });
+    }
+    written.set(page, edits);
+  }
+  const pageText = (page: ParsedPage, more: TextEdit[] = []) =>
+    writePage(page, state, language, [...more, ...written.get(page)!]);
+  const changed = new Set(
+    [...landing.pages.values()].filter(page => pageText(page) !== page.html).map(one => one.page)
+  );
+
+  for (const { file, css, utf8 } of landing.stylesheets.values()) {
+    const edits = cssEdits(css, inCss(file, null));
+    if (players) edits.push(...playerCss(css));
+    if (edits.length)
+      texts.set(file, utf8 ? applyEdits(css, edits) : cssToUtf8(applyEdits(css, edits)));
+  }
+
+  // One page in UTF-8 reads its scripts and styles as UTF-8 too, so all of them move together.
+  const legacyChanged =
+    [...changed].some(name => landing.legacyPages.has(name)) ||
+    [...texts.keys()].some(name => !landing.stylesheets.get(name)!.utf8);
+  const move = compress || legacyChanged;
+  for (const page of landing.pages.values()) {
+    const legacy = landing.legacyPages.has(page.page);
+    if (!changed.has(page.page) && !(move && legacy)) continue;
+    texts.set(page.page, pageText(page, charsetEdits(page, pageText(page))));
+  }
+  if (move)
+    for (const name of landing.files.names) {
+      if (!TEXT_FILE.test(name) || texts.has(name) || landing.pages.has(name)) continue;
+      const { text, utf8 } = decodeText(readBytes(name));
+      if (!utf8) texts.set(name, /\.css$/iu.test(name) ? cssToUtf8(text) : text);
+    }
+  return { texts, added: places.added, replaced };
+}
+
+const sizeClass = (mediaId: string) => `soty-size-${mediaId.replace(/\D/gu, '')}`;
+
+/** What the page says of its encoding has to be true of the file written now. */
+function charsetEdits({ html, charset, headStart }: ParsedPage, written: string): TextEdit[] {
+  if (charset) {
+    if (/^utf-?8$/iu.test(charset.label)) return [];
+    const value = charset.value
+      .replace(charset.label, 'utf-8')
+      .replace(new RegExp(charset.label, 'iu'), 'utf-8');
+    return [{ ...charset.span, text: attributeText(charset.attribute, value) }];
+  }
+  if (html.startsWith('\uFEFF') || /^[\0-\x7f]*$/u.test(written)) return [];
+  return [{ start: headStart, end: headStart, text: '<meta charset="utf-8">' }];
+}

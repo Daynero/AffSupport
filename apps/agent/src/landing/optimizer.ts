@@ -812,7 +812,7 @@ class LandingJobOptimizer {
 /** Owns independent workspaces and drains landing jobs through one resource-safe queue. */
 export class LandingOptimizer {
   private settingsSave = Promise.resolve();
-  private settings: LandingSettings = defaultLandingSettings();
+  private settings: LandingSettings;
   private workers: LandingJobOptimizer[] = [];
   private teamWorkers = new Set<LandingJobOptimizer>();
   private teamJobIds = new Set<string>();
@@ -827,8 +827,11 @@ export class LandingOptimizer {
 
   constructor(
     private tools: { ffmpeg: boolean; ffprobe: boolean },
-    private notifyRaw: Notify
+    private notifyRaw: Notify,
+    /** For a run that is not the person's own list: nothing is read from or saved to their file. */
+    initialSettings: LandingSettings = defaultLandingSettings()
   ) {
+    this.settings = { ...initialSettings };
     this.notify = ((event?: Parameters<Notify>[0]) => {
       this.revision += 1;
       this.notifyRaw(event);
