@@ -9,7 +9,7 @@ import {
 
 /**
  * The destinations a space has (011, FR-029): the explorer, tasks, launches, the video
- * studio, accounts (017) and members. Everything the old Files, Landings, Creatives, Settings
+ * studio, the landing editor (097), accounts (017) and members. Everything the old Files, Landings, Creatives, Settings
  * and Trash screens did is a view or a dialog of the explorer now; their old
  * addresses still resolve, as aliases, so a pasted link keeps meaning what it
  * meant.
@@ -20,6 +20,7 @@ export const TEAM_SECTIONS = [
   'launches',
   'studio',
   'uploads',
+  'landing-editor',
   'accounts',
   'members'
 ] as const;
@@ -160,6 +161,11 @@ export type TeamRoute =
        * Present only when asked, so every other resolver route reads as before.
        */
       create?: true;
+      /**
+       * `?to=landing-editor` (097, the editor's old address): the section to open in whichever
+       * space is entered. The resolver still picks the space as it always does.
+       */
+      section?: 'landing-editor';
     }
   | { kind: 'space'; spaceId: string; section: TeamSection; query: TeamRouteQuery };
 
@@ -322,6 +328,7 @@ export function parseTeamRoute(route: string): TeamRoute | null {
   const params = new URLSearchParams(search);
   if (segments.length === 1) {
     return {
+      ...(params.get('to') === 'landing-editor' ? { section: 'landing-editor' as const } : {}),
       kind: 'resolver',
       driveReturn: trimmedParam(params, 'drive'),
       showAll: params.get('all') === '1',

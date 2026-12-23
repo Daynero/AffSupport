@@ -43,8 +43,11 @@ function decodeAs(label: string, bytes: Uint8Array): string | null {
  * UTF-8 first, whatever the file says of itself: other text almost never happens to be valid
  * UTF-8, while a page saved again in a new editor often keeps the old `meta`. A letter cut in half
  * does not make the rest another encoding: it is shown broken, as a browser shows it.
+ *
+ * `page` is the encoding the landing's pages are in: a script or a stylesheet that says nothing of
+ * itself is read in it, as a browser reads it.
  */
-export function decodeText(bytes: Uint8Array): DecodedText {
+export function decodeText(bytes: Uint8Array, page?: string | null): DecodedText {
   if (bytes[0] === 0xff && bytes[1] === 0xfe)
     return { text: decodeAs('utf-16le', bytes) ?? '', utf8: false };
   if (bytes[0] === 0xfe && bytes[1] === 0xff)
@@ -55,7 +58,8 @@ export function decodeText(bytes: Uint8Array): DecodedText {
     const declared = declaredEncoding(bytes);
     const text = BROKEN_UTF8.decode(bytes);
     if ((declared && /^utf-?8$/iu.test(declared)) || mostlyUtf8(text)) return { text, utf8: true };
-    const other = declared && !/^utf-?(?:8|16)/iu.test(declared) ? decodeAs(declared, bytes) : null;
+    const said = declared && !/^utf-?(?:8|16)/iu.test(declared) ? declared : page;
+    const other = said ? decodeAs(said, bytes) : null;
     return {
       text: other ?? decodeAs('windows-1251', bytes) ?? Buffer.from(bytes).toString('latin1'),
       utf8: false

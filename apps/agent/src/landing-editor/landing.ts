@@ -3,6 +3,7 @@ import path from 'node:path';
 import {
   LANDING_MAX_MEDIA,
   type LandingBlock,
+  type LandingHiddenField,
   type LandingLink,
   type LandingMedia
 } from '@video-compressor/shared';
@@ -73,15 +74,20 @@ export interface Landing {
   pages: ReadonlyMap<string, ParsedPage>;
   /** Pages whose bytes are not UTF-8. */
   legacyPages: ReadonlySet<string>;
+  /** The encoding its pages say they are in, when that is not UTF; for files that say nothing. */
+  encoding: string | null;
   stylesheets: ReadonlyMap<string, Stylesheet>;
   backgrounds: CssBackgrounds;
   /** Pages that could not be read; they stay in the export as they are. */
   unread: string[];
+  /** Some of the landing is not offered for editing: a page was not read, or it has too much. */
+  partial: boolean;
   blocks: LandingBlock[];
   media: LandingMedia[];
   links: LandingLink[];
   /** Other sites the landing shows something from, as sources for the preview's policy. */
   hosts: string[];
+  hidden: LandingHiddenField[];
 }
 
 /** Where a link leads, by the same rule the page has for an address typed into it. */
@@ -119,9 +125,12 @@ function linkLeads(
 export function orderPages(names: Iterable<string>): string[] {
   const rank = (name: string) =>
     name.split('/').length * 2 - (/^index\.html?$/iu.test(path.posix.basename(name)) ? 1 : 0);
-  return [...names]
-    .filter(name => PAGE.test(name))
-    .sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
+  return (
+    [...names]
+      // A package's own pages are not the landing's; its files stay, some page may ask for them.
+      .filter(name => PAGE.test(name) && !/(?:^|\/)(?:node_modules|\.git)\//u.test(name))
+      .sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0))
+  );
 }
 
 export async function readLanding(root: string): Promise<Landing> {
@@ -130,6 +139,7 @@ export async function readLanding(root: string): Promise<Landing> {
   const counters: ParseCounters = { blocks: 0, media: 0, links: 0 };
   const pages = new Map<string, ParsedPage>();
   const legacyPages = new Set<string>();
+  let encoding: string | null = null;
   const stylesheets = new Map<string, Stylesheet>();
   const unread: string[] = [];
   const sources: CssSource[] = [];
@@ -151,6 +161,10 @@ export async function readLanding(root: string): Promise<Landing> {
       const parsed = parsePage(name, text, resolve, counters);
       pages.set(name, parsed);
       if (!utf8) legacyPages.add(name);
+      // A page saved again as UTF-8 often keeps the old `meta`: its own letters give that away.
+      const said = parsed.charset?.label;
+      if (said && !/^utf-?(?:8|16)/iu.test(said) && (!utf8 || !/[\u0080-\u{10ffff}]/u.test(text)))
+        encoding ??= said;
       for (const { css } of parsed.css)
         sources.push({ page: name, css, resolve: address => resolve(address, parsed.base) });
       for (const address of parsed.stylesheets) {
@@ -164,7 +178,7 @@ export async function readLanding(root: string): Promise<Landing> {
   }
   const first = pages.keys().next().value ?? '';
   for (const name of [...files.names].filter(one => /\.css$/iu.test(one)).sort()) {
-    const { text, utf8 } = decodeText(await bytes(name));
+    const { text, utf8 } = decodeText(await bytes(name), encoding);
     stylesheets.set(name, { file: name, css: text, utf8 });
   }
   // A stylesheet brought in by another one is on the same pages; two may bring in each other.
@@ -198,10 +212,13 @@ export async function readLanding(root: string): Promise<Landing> {
     files,
     pages,
     legacyPages,
+    encoding,
     stylesheets,
     backgrounds,
     unread,
+    partial: Boolean(counters.cut) || unread.length > 0,
     hosts,
+    hidden: parsed.flatMap(page => page.hidden),
     links: parsed.flatMap(page =>
       page.links.map(({ id, page: name, via, href }) => ({
         id,
