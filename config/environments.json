@@ -150,7 +150,15 @@
       "required": [],
       "secret": false,
       "format": "enum:on|off",
-      "note": "on puts the landing editor (097) in that build; unset means no tile and no address."
+      "note": "on puts the landing editor (097), a tab of a space, in that build; unset means no tab."
+    },
+    {
+      "name": "VITE_SIDE_PANEL",
+      "surface": "web",
+      "required": [],
+      "secret": false,
+      "format": "boolean",
+      "note": "Set by apps/web/vite.config.ts and never by hand: true in the beta build, where files, launches and tasks open in a panel beside the list; false elsewhere, which keeps the windows."
     },
     {
       "name": "VITE_ANALYTICS_ENABLED",

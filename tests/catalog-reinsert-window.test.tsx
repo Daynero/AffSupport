@@ -797,6 +797,105 @@ describe('one control for two players', () => {
     await waitFor(() => expect(document.querySelector('.catalog-reinsert-loading')).toBeNull());
   });
 
+  it('waits for the address and for the size under one spinner', async () => {
+    // One stood there at once for the address, went, and came again for the size.
+    const pair = (src: string | null) => (
+      <ReinsertCompare before={{ src, onFailed: vi.fn() }} after={{ src, onFailed: vi.fn() }} />
+    );
+    const spinners = () => document.querySelectorAll('.catalog-reinsert-loading').length;
+    const view = render(pair(null));
+    expect(document.querySelector('.catalog-reinsert-frame')!.childElementCount).toBe(1);
+    await waitFor(() => expect(spinners()).toBe(2));
+    view.rerender(pair('https://files.test/one.mp4'));
+    expect(spinners()).toBe(2);
+    for (const video of document.querySelectorAll('video')) sized(video, 900, 900);
+    await waitFor(() => expect(spinners()).toBe(0));
+  });
+
+  it('paints the frame once its shape is known, and the picture with its first frame', () => {
+    // A wide frame was drawn first and turned narrow; then the picture stood in it at once.
+    compare();
+    const fresh = document.querySelectorAll('video')[1];
+    const place = fresh!.closest<HTMLElement>('.catalog-reinsert-frame')!;
+    const shape = () =>
+      document
+        .querySelector<HTMLElement>('.catalog-reinsert-compare')!
+        .style.getPropertyValue('--reinsert-aspect');
+    expect(place.dataset.shaped).toBeUndefined();
+    Object.defineProperty(fresh!, 'videoWidth', { configurable: true, value: 1080 });
+    Object.defineProperty(fresh!, 'videoHeight', { configurable: true, value: 1080 });
+    fireEvent.loadedMetadata(fresh!);
+    expect(place.dataset.shaped).toBe('true');
+    expect(shape()).toBe('1');
+    expect(fresh!.dataset.shown).toBeUndefined();
+    fireEvent.loadedData(fresh!);
+    expect(fresh!.dataset.shown).toBe('true');
+    // The same player, where it stood: nothing was mounted again or wound back.
+    expect(document.querySelectorAll('video')[1]).toBe(fresh);
+    expect(fresh!.currentTime).toBe(0);
+  });
+
+  const sized = (video: Element, width: number, height: number) => {
+    Object.defineProperty(video, 'videoWidth', { configurable: true, value: width });
+    Object.defineProperty(video, 'videoHeight', { configurable: true, value: height });
+    fireEvent.loadedMetadata(video);
+  };
+  const aspect = () =>
+    document
+      .querySelector<HTMLElement>('.catalog-reinsert-compare')!
+      .style.getPropertyValue('--reinsert-aspect');
+  const frames = () => [...document.querySelectorAll<HTMLElement>('.catalog-reinsert-frame')];
+
+  it('takes the shape of «After», whichever of the two says its size first', () => {
+    for (const first of [0, 1]) {
+      const view = compare();
+      const videos = document.querySelectorAll('video');
+      const say = [() => sized(videos[0]!, 1600, 800), () => sized(videos[1]!, 900, 900)];
+      say[first]!();
+      // «Before» alone paints nothing: its shape would be changed under the reader's eyes.
+      expect(frames()[0]!.dataset.shaped).toBe(first === 1 ? 'true' : undefined);
+      say[1 - first]!();
+      expect(frames()[0]!.dataset.shaped).toBe('true');
+      expect(aspect()).toBe('1');
+      view.unmount();
+    }
+  });
+
+  it('takes the shape of «Before» when «After» cannot be played, and says so in its place', () => {
+    localStorage.setItem('language', 'en');
+    const onFailed = vi.fn();
+    const pair = (src: string) => (
+      <ReinsertCompare
+        before={{ src: 'https://files.test/before.mp4', onFailed: vi.fn() }}
+        after={{ src, onFailed }}
+      />
+    );
+    const view = render(pair('https://files.test/after.mp4'));
+    const [before, after] = document.querySelectorAll('video');
+    sized(before!, 1600, 800);
+    fireEvent.error(after!);
+    expect(onFailed).toHaveBeenCalledTimes(1);
+    expect(aspect()).toBe('2');
+    expect(frames()[1]!.textContent).toContain('Preview unavailable');
+    expect(frames()[0]!.textContent).not.toContain('Preview unavailable');
+    // Another address is another try, in the frame that is already there.
+    view.rerender(pair('https://files.test/after-again.mp4'));
+    expect(frames()[1]!.textContent).not.toContain('Preview unavailable');
+    expect(frames()[1]!.dataset.shaped).toBe('true');
+    sized(after!, 900, 900);
+    expect(aspect()).toBe('1');
+  });
+
+  it('shows the picture of a player that never reports its first frame', () => {
+    // Safari on iOS may send no `loadeddata` before «Play».
+    compare();
+    const [before, after] = document.querySelectorAll('video');
+    fireEvent.canPlay(before!);
+    fireEvent.playing(after!);
+    expect(before!.dataset.shown).toBe('true');
+    expect(after!.dataset.shown).toBe('true');
+  });
+
   it('the sound comes from one of them, switched by hand', async () => {
     compare();
     const { before, after } = players();

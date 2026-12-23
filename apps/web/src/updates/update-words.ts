@@ -8,9 +8,9 @@ import { translate, useI18n, type Language, type TranslationKey } from '../i18n'
  * these are read only once the button's own code is here.
  */
 const en = {
-  updateButtonLatest: 'Latest version',
   updateButtonVersion: 'Soty {version}',
   updateButtonUpdate: 'Update',
+  updateButtonUpdateTo: 'Update to {version}',
   updateButtonDownload: 'Download update',
   updateButtonBack: 'Return to {version}',
   updateButtonDownloading: 'Downloading',
@@ -21,8 +21,8 @@ const en = {
   updateButtonInstall: 'Install',
   updateButtonFailed: 'Update failed',
   updateButtonOffline: 'Soty is not running',
-  updateHintLatest: 'Latest version, Soty {version}',
-  updateHintUnverified: 'Soty {version}. Updates not checked',
+  updateHintLatest: 'Soty {version} is connected. Latest version',
+  updateHintUnverified: 'Soty {version} is connected. Updates not checked',
   updateHintBack: 'Return to Soty {version}',
   updateHintAvailable: 'A new version is out: Soty {version}',
   updateHintRestart: 'Restart Soty and update',
@@ -74,9 +74,9 @@ const en = {
 };
 
 const uk: Record<keyof typeof en, string> = {
-  updateButtonLatest: 'Остання версія',
   updateButtonVersion: 'Soty {version}',
   updateButtonUpdate: 'Оновити',
+  updateButtonUpdateTo: 'Оновити до {version}',
   updateButtonDownload: 'Скачати оновлення',
   updateButtonBack: 'Повернути {version}',
   updateButtonDownloading: 'Завантажується',
@@ -87,8 +87,8 @@ const uk: Record<keyof typeof en, string> = {
   updateButtonInstall: 'Встановити',
   updateButtonFailed: 'Не оновилось',
   updateButtonOffline: 'Soty не запущено',
-  updateHintLatest: 'Остання версія, Soty {version}',
-  updateHintUnverified: 'Soty {version}. Оновлення не перевірено',
+  updateHintLatest: 'Soty {version} підключено. Остання версія',
+  updateHintUnverified: 'Soty {version} підключено. Оновлення не перевірено',
   updateHintBack: 'Повернутися на Soty {version}',
   updateHintAvailable: 'Є нова версія Soty {version}',
   updateHintRestart: 'Перезапустити Soty й оновити',

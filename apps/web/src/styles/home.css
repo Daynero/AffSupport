@@ -173,13 +173,11 @@
   list-style: none;
 }
 
-/* The tools: one column per errand, side by side, so nothing is left empty and a tool keeps its
-   place for ever — the thing that lets somebody stop reading and start pointing. */
+/* The tools: one row per errand, three wide, so a tool keeps its place whatever the other row
+   holds. */
 .home-tools {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
-  align-items: start;
 }
 
 .home-stack {
@@ -191,17 +189,231 @@
 }
 
 @media (width > 768px) {
-  .home-tools {
+  .home-stack {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-4);
   }
 }
 
-/* Three columns from a laptop up, as the integration build had them (from 1100 px): at 1280
-   two columns left the third group, 2FA, alone under the fold beside an empty half-row. */
 @media (width > 1024px) {
-  .home-tools {
+  .home-stack {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* --- The 2FA line: a key in, the code that is good now out --------------------
+   Every state of the plate is one box: what changes inside it never moves the field
+   beside it or the tools below. */
+.home-code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+  border: 1px solid var(--color-neutral-border);
+  border-radius: var(--radius-md);
+  background: var(--color-neutral-surface-raised);
+}
+
+.home-code.is-over {
+  border-style: dashed;
+  border-color: var(--color-primary-solid);
+}
+
+.home-code-title {
+  flex: none;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-label);
+  white-space: nowrap;
+}
+
+.ui-input.home-code-field {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.home-code-clock {
+  flex: 1 0 100%;
+}
+
+.home-code-place {
+  flex: none;
+  width: 232px;
+  height: var(--control-height-lg);
+}
+
+.home-code-note,
+.ui-button.home-code-plate {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border-radius: var(--radius-sm);
+}
+
+.home-code-note {
+  display: grid;
+  place-items: center;
+  padding: 0 var(--space-2);
+  border: 1px dashed var(--color-neutral-border-strong);
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.home-code-note.is-error {
+  border-style: solid;
+  border-color: var(--color-error-border);
+  background: var(--color-error-soft);
+  color: var(--color-error-text);
+}
+
+.ui-button.home-code-plate {
+  position: relative;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-3);
+  overflow: visible;
+  border: 1px solid var(--color-secondary-border);
+}
+
+.home-code-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.home-code-life {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--color-primary-solid);
+  transform-origin: left;
+  animation: home-code-life var(--home-code-period) linear both;
+}
+
+/* Wide enough to cover the plate from any corner of it. */
+.home-code-fill {
+  position: absolute;
+  top: var(--home-code-y);
+  left: var(--home-code-x);
+  width: 520px;
+  height: 520px;
+  margin: -260px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-success-solid) 30%, transparent);
+  animation: home-code-fill var(--motion-catalog-success) var(--ease-out-curve) both;
+}
+
+.home-code-mark,
+.home-code-digits {
+  position: relative;
+}
+
+.home-code-digits {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--text-title);
+  font-weight: var(--weight-heading);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.home-code-plate.is-copied .home-code-mark {
+  color: var(--color-success-text);
+}
+
+.home-code-plate.is-refused .home-code-mark {
+  color: var(--color-error-text);
+}
+
+.home-code-plate.is-refused .home-code-fill {
+  background: var(--color-error-soft);
+}
+
+/* On the plate's top edge, over nothing: the digits stay readable under it. */
+.home-code-said {
+  position: absolute;
+  top: calc(var(--space-2) * -1);
+  right: var(--space-2);
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-full);
+  background: var(--color-success-solid);
+  color: var(--color-neutral-on-solid);
+  font-size: var(--text-micro);
+  font-weight: var(--weight-label);
+  line-height: var(--leading-caption);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.home-code-said:empty {
+  visibility: hidden;
+}
+
+.home-code-plate.is-refused .home-code-said {
+  background: var(--color-error-solid);
+}
+
+/* The last seconds are red: a code copied now may die before it is typed. */
+@keyframes home-code-life {
+  from {
+    transform: scaleX(1);
+  }
+  83% {
+    background: var(--color-primary-solid);
+  }
+  85% {
+    background: var(--color-error-solid);
+  }
+  to {
+    background: var(--color-error-solid);
+    transform: scaleX(0);
+  }
+}
+
+@keyframes home-code-fill {
+  from {
+    transform: scale(0);
+  }
+  35% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  to {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+/* Colour only: the plate turns green and back, and nothing travels across it. */
+@media (prefers-reduced-motion: reduce) {
+  .home-code-fill {
+    animation: none;
+  }
+  /* What is left of the code is information: it stays, one step at a time instead of a glide. */
+  .home-code-life {
+    animation-duration: var(--home-code-period) !important;
+    animation-timing-function: steps(30, end);
+  }
+}
+
+@media (width <= 768px) {
+  .home-code {
+    flex-wrap: wrap;
+    padding: var(--space-3);
+  }
+
+  .ui-input.home-code-field,
+  .home-code-place {
+    flex: 1 0 100%;
+    width: 100%;
   }
 }
 
@@ -400,11 +612,6 @@
 
 .home-section--landing .home-stack > li:nth-child(3) .home-tile-icon svg {
   color: var(--home-editor);
-  filter: drop-shadow(0 0 var(--space-2) color-mix(in srgb, currentColor 7%, transparent));
-}
-
-.home-section--other .home-tile-icon svg {
-  color: var(--home-two-factor);
   filter: drop-shadow(0 0 var(--space-2) color-mix(in srgb, currentColor 7%, transparent));
 }
 

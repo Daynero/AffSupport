@@ -28,9 +28,7 @@ describe('Soty product launcher', () => {
       { id: 'stitcher', path: '/stitcher', status: 'available' },
       { id: 'transcription', path: '/transcription', status: 'available' },
       { id: 'landingOptimizer', path: '/landing-optimizer', status: 'available' },
-      { id: 'twoFactor', path: '/2fa', status: 'available' },
-      { id: 'landingPreview', path: '/landing-preview', status: 'available' },
-      { id: 'landingEditor', path: '/landing-editor', status: 'available' }
+      { id: 'landingPreview', path: '/landing-preview', status: 'available' }
     ]);
   });
 
@@ -41,9 +39,7 @@ describe('Soty product launcher', () => {
       'stitcher',
       'transcription',
       'landing-optimizer',
-      'two-factor',
-      'landing-preview',
-      'landing-editor'
+      'landing-preview'
     ]);
     expect(webTools.find(tool => tool.id === 'landingOptimizer')?.capability).toBe('landing');
     expect(webTools.find(tool => tool.id === 'landingPreview')?.capability).toBe('landing-preview');
@@ -52,13 +48,12 @@ describe('Soty product launcher', () => {
   it('groups the tools by errand without reordering the registry', () => {
     // The declaration order above is untouched; the group is a field, and the
     // home screen draws one row per group in `HOME_GROUPS` order.
-    expect(HOME_GROUPS).toEqual(['video', 'landing', 'other']);
+    expect(HOME_GROUPS).toEqual(['video', 'landing']);
     expect(
       catalogueByGroup().map(row => ({ group: row.group, ids: row.tools.map(tool => tool.id) }))
     ).toEqual([
       { group: 'video', ids: ['compressor', 'stitcher', 'transcription'] },
-      { group: 'landing', ids: ['landingOptimizer', 'landingPreview', 'landingEditor'] },
-      { group: 'other', ids: ['twoFactor'] }
+      { group: 'landing', ids: ['landingOptimizer', 'landingPreview'] }
     ]);
   });
 
@@ -84,16 +79,11 @@ describe('Soty product launcher', () => {
   });
 
   it('localizes launcher content in EN and UA', () => {
-    // The home is a launcher now, not a hero: a short title on the content
-    // axis, and the tools in three rows named by the errand.
-    expect(translate('en', 'homeTitle')).toBe('Tools');
-    expect(translate('uk', 'homeTitle')).toBe('Інструменти');
+    // The home is a launcher now, not a hero: the tools in rows named by the errand.
     expect(translate('en', 'homeGroupVideo')).toBe('Video');
     expect(translate('uk', 'homeGroupVideo')).toBe('Відео');
     expect(translate('en', 'homeGroupLanding')).toBe('Landing pages');
     expect(translate('uk', 'homeGroupLanding')).toBe('Лендінги');
-    expect(translate('en', 'homeGroupOther')).toBe('Other');
-    expect(translate('uk', 'homeGroupOther')).toBe('Інше');
     expect(translate('uk', 'homeHowToStart')).toBe('Як запустити');
     expect(translate('en', 'comingSoon')).toBe('Coming soon');
     expect(translate('uk', 'comingSoon')).toBe('Незабаром');
@@ -135,9 +125,10 @@ describe('Soty product launcher', () => {
   });
 
   it('drains an older Agent without exposing a port error to the user', async () => {
-    const [launcher, agent] = await Promise.all([
+    const [launcher, agent, handoff] = await Promise.all([
       readFile('packaging/Launcher.swift', 'utf8'),
-      readFile('apps/agent/src/index.ts', 'utf8')
+      readFile('apps/agent/src/index.ts', 'utf8'),
+      readFile('apps/agent/src/update/handoff.ts', 'utf8')
     ]);
     expect(launcher).toContain('Soty will finish updating after the current task.');
     expect(launcher).toContain('Restart Soty now…');
@@ -153,6 +144,7 @@ describe('Soty product launcher', () => {
     expect(launcher).toContain('AGENT_LAUNCHER_PID');
     expect(agent).toContain('UPDATE_HANDOFF_EXIT_CODE = 76');
     expect(agent).toContain('modules.some(module => module.busy())');
-    expect(agent).toContain('requestUpdateDrain(targetBuildId)');
+    expect(agent).toContain('const requestUpdateDrain = createUpdateHandoff({');
+    expect(handoff).toContain('queue.requestUpdateDrain(targetBuildId)');
   });
 });

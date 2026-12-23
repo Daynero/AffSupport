@@ -112,9 +112,10 @@ describeRequiring(requirePath('apps/web/dist/assets', MANIFEST), 'the space-core
 });
 
 /**
- * The same rules for the two groups added after `space-core`: `space-small` (the space's mid-size
- * shared modules) and `app-entry` (the entry's own small modules). `space-small` must stay out of
- * what a visitor downloads before signing in; `app-entry` is the opposite, it must be in it.
+ * The same rules for the groups added after `space-core`: `space-small` (the space's mid-size
+ * shared modules) and `app-entry` (the entry's own small modules), and under each the leaves they
+ * and their neighbours read, `space-leaves` and `first-leaves`. The space's two must stay out of
+ * what a visitor downloads before signing in; the entry's two are the opposite, they must be in it.
  * Neither may be what an import on demand asks for, nor sit in a circle of static imports.
  */
 describeRequiring(
@@ -124,7 +125,9 @@ describeRequiring(
     const read = () => JSON.parse(readFileSync(MANIFEST, 'utf8')) as Record<string, Entry>;
     const groups = [
       { name: 'space-small', inEntry: false },
-      { name: 'app-entry', inEntry: true }
+      { name: 'space-leaves', inEntry: false },
+      { name: 'app-entry', inEntry: true },
+      { name: 'first-leaves', inEntry: true }
     ];
 
     for (const { name, inEntry } of groups) {

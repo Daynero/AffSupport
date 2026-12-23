@@ -4,11 +4,12 @@ import {
   OVERLAY_KINDS,
   SCREEN_KINDS,
   TOOL_PATHS,
+  TOOL_TAB_PATHS,
   motionBetween,
   screenOf
 } from '../apps/web/src/lib/motion-registry';
 import { NAV_SCREENS } from '../apps/web/src/analytics/events';
-import { webTools } from '../apps/web/src/lib/tool-registry';
+import { catalogueTools, isOffered, webTools } from '../apps/web/src/lib/tool-registry';
 import { TEAM_SECTIONS, buildTeamRoute, emptyTeamRouteQuery } from '../apps/web/src/team/routes';
 
 describe('transition registry (058, FR-001/FR-026)', () => {
@@ -21,12 +22,27 @@ describe('transition registry (058, FR-001/FR-026)', () => {
     expect([...TOOL_PATHS].sort()).toEqual(webTools.map(tool => tool.path).sort());
   });
 
+  it('gives every catalogue tool a tab, and swipes only between tabs', () => {
+    expect([...TOOL_TAB_PATHS].sort()).toEqual(
+      // The landing editor is a screen of its own, and only some builds carry it.
+      catalogueTools
+        .filter(isOffered)
+        .map(tool => tool.path)
+        .sort()
+    );
+    expect(motionBetween('/compressor', '/landing-preview?team=a')).toBe('swipe');
+    expect(motionBetween('/compressor', '/landing-editor')).toBe('page');
+    expect(motionBetween('/', '/stitcher')).toBe('page');
+    expect(motionBetween('/stitcher', '/stitcher')).toBe('none');
+  });
+
   it('maps every tool, every space section and every fixed page to a known screen', () => {
     for (const tool of webTools) expect(screenOf(tool.path)).toBe('tool');
     for (const section of TEAM_SECTIONS) {
       const route = buildTeamRoute({ spaceId: 'space-1', section, query: emptyTeamRouteQuery() });
-      // The studio is a screen of its own since 092 (migration 20270128700000).
-      expect(screenOf(route)).toBe(`team_${section}`);
+      // The studio is a screen of its own since 092 (migration 20270128700000). The landing
+      // editor has no name of its own: the database would refuse one no migration declares.
+      expect(screenOf(route)).toBe(section === 'landing-editor' ? 'other' : `team_${section}`);
     }
     expect(screenOf('/')).toBe('tools_home');
     expect(screenOf('/account')).toBe('account');

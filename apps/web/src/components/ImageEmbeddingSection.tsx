@@ -10,7 +10,7 @@ import {
 import {
   imageEmbeddingSelectionError,
   RESTITCH_TAIL_VIDEO_EXTENSIONS,
-  MAX_CUSTOM_FINAL_IMAGE_DURATION_SECONDS,
+  finalImageDurationRange,
   MAX_CUSTOM_START_IMAGE_DURATION_MS,
   MIN_CUSTOM_START_IMAGE_DURATION_MS,
   type ImageAsset,
@@ -23,30 +23,31 @@ import type { TranslationKey, Translate } from '../i18n';
 import { imageContentPath } from '../api/subresource-paths';
 import {
   Crop,
-  Dices,
-  Image as ImageIcon,
   Minimize2,
+  Pin,
   Plus,
   Timer,
   UnfoldVertical,
   Video,
-  X
+  X,
+  type LucideIcon
 } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from './icons';
 import { useSubresourceUrl } from '../api/useSubresourceUrl';
 import {
   Alert,
+  Button,
   Collapse,
   FileTrigger,
-  HelpTip,
   IconButton,
   Input,
   RadioGroup,
   SegmentedControl,
-  Select,
+  RestitchDurationControl,
   Spinner,
   Switch,
-  type FileTriggerHandle
+  type FileTriggerHandle,
+  type RestitchDurationValue
 } from './ui/index';
 
 const supportedExtensions = new Set(['.png', '.jpg', '.jpeg', '.webp']);
@@ -74,7 +75,9 @@ export function ImageEmbeddingSection({
    */
   optional = true,
   toggleElsewhere = false,
-  slotContent,
+  fitElsewhere = false,
+  durationRange = false,
+  duration,
   t
 }: {
   settings: ImageEmbeddingSettings;
@@ -91,22 +94,14 @@ export function ImageEmbeddingSection({
   optional?: boolean;
   /** The on/off switch is drawn by the caller, beside its other switches (the compressor). */
   toggleElsewhere?: boolean;
-  /**
-   * What a slot shows in place of its gallery (030). A space's settings draw from Drive
-   * pools, not from this machine's library, so the slot keeps its switch, its duration and
-   * its fit — the stitcher's own controls — and the pictures come from the node given here.
-   */
-  slotContent?: Partial<Record<ImageSlot, React.ReactNode>>;
+  /** The stitcher draws the fit choice in its own first row. */
+  fitElsewhere?: boolean;
+  /** The agent takes an arbitrary from–to range; without it a random length is a centre ±5. */
+  durationRange?: boolean;
+  /** The stitcher keeps its final length in its own settings. */
+  duration?: FinalDurationBinding;
   t: Translate;
 }) {
-  const [customTime, setCustomTime] = useState(() =>
-    formatMinutesInput(settings.customFinalDurationSeconds)
-  );
-  useEffect(() => {
-    setCustomTime(formatMinutesInput(settings.customFinalDurationSeconds));
-  }, [settings.customFinalDurationSeconds]);
-  const parsedCustomTime = parseMinutesInput(customTime);
-  const customTimeValid = parsedCustomTime !== null;
   const [customStartMs, setCustomStartMs] = useState(() => String(settings.customStartDurationMs));
   useEffect(() => {
     setCustomStartMs(String(settings.customStartDurationMs));
@@ -114,30 +109,56 @@ export function ImageEmbeddingSection({
   const parsedCustomStartMs = parseMillisecondsInput(customStartMs);
   const customStartMsValid = parsedCustomStartMs !== null;
   const endVideoMode = videoTail && settings.endKind === 'video';
-  // In the video mode an empty own list is not a fault: the shared pool fills in (FR-024), and a
-  // stale explicit picture choice is not consulted at all.
-  const finalDurationValid =
-    (!settings.endImages.length && !endVideoMode) ||
-    settings.finalDurationMode !== 'custom' ||
-    customTimeValid;
   const startDurationValid =
     !settings.startImages.length || settings.startDurationMode !== 'custom' || customStartMsValid;
+  // In the video mode a stale explicit picture choice is not consulted at all: the shared pool
+  // answers for an empty own list (FR-024).
   const selectionError = imageEmbeddingSelectionError(
     endVideoMode ? { ...settings, selectedEndImageId: null } : settings
   );
   useEffect(() => {
-    onValidityChange(
-      !settings.enabled || (finalDurationValid && startDurationValid && !selectionError)
-    );
-  }, [settings.enabled, finalDurationValid, startDurationValid, selectionError, onValidityChange]);
+    onValidityChange(!settings.enabled || (startDurationValid && !selectionError));
+  }, [settings.enabled, startDurationValid, selectionError, onValidityChange]);
+  const finalDuration = duration ?? compressorDuration(settings, durationRange, update);
+  const tail =
+    videoTail && uploadEndVideos && removeEndVideo
+      ? {
+          videos: settings.endVideos ?? [],
+          active: endVideoMode,
+          activate: () => update({ endKind: 'video' }),
+          upload: uploadEndVideos,
+          remove: removeEndVideo
+        }
+      : undefined;
+  const startEnabled = settings.startEnabled !== false;
+  const endEnabled = settings.endEnabled !== false;
 
   const disabledIds = new Set(settings.disabledImageIds ?? []);
   const toggleImage = (id: string) => {
     const next = disabledIds.has(id)
       ? (settings.disabledImageIds ?? []).filter(item => item !== id)
       : [...(settings.disabledImageIds ?? []), id];
-    update({ disabledImageIds: next });
+    // A picture taken out of the draw cannot stay the one that is always taken.
+    const pinned = disabledIds.has(id)
+      ? {}
+      : {
+          ...(settings.selectedStartImageId === id ? { selectedStartImageId: null } : {}),
+          ...(settings.selectedEndImageId === id ? { selectedEndImageId: null } : {})
+        };
+    update({ disabledImageIds: next, ...pinned });
   };
+  const pinTo = (slot: ImageSlot, id: string | null) =>
+    update(slot === 'start' ? { selectedStartImageId: id } : { selectedEndImageId: id });
+  const unpin = (slot: ImageSlot) => pinTo(slot, null);
+  const pinFor = (slot: ImageSlot): PinProps | undefined =>
+    explicitChoiceAllowed
+      ? {
+          id:
+            (slot === 'start' ? settings.selectedStartImageId : settings.selectedEndImageId) ??
+            null,
+          set: id => pinTo(slot, id)
+        }
+      : undefined;
 
   return (
     <div className="image-embedding-settings">
@@ -148,340 +169,167 @@ export function ImageEmbeddingSection({
             checked={settings.enabled}
             disabled={disabled}
             onChange={next => update({ enabled: next })}
-            label={<strong>{t('embedImages')}</strong>}
+            hint={t('embedImagesTooltip')}
+            label={<strong title={t('embedImagesTooltip')}>{t('embedImages')}</strong>}
           />
-          <HelpTip label={t('embedImagesTooltip')}>{t('embedImagesTooltip')}</HelpTip>
         </div>
       )}
 
       <Collapse open={settings.enabled || !optional}>
         <div className="image-embedding-panel">
-          <div className="embedding-settings-row">
-            {optional && (
-              <div className="field-group metadata-settings replace-existing-setting">
-                <Switch
-                  className="feature-switch"
-                  checked={settings.replaceExisting}
-                  disabled={disabled}
-                  onChange={next => update({ replaceExisting: next })}
-                  label={<strong>{t('replaceExistingImages')}</strong>}
-                />
-                <HelpTip label={t('replaceExistingImagesHint')}>
-                  {t('replaceExistingImagesHint')}
-                </HelpTip>
-              </div>
-            )}
-            <div className="field-group embedding-fit-row">
-              <FieldLabel label={t('frameFit')} tooltip={t('frameFitTooltip')} />
-              <RadioGroup
-                className="fit-mode-pictos"
-                variant="pictos"
-                label={t('frameFit')}
-                value={settings.fitMode}
-                disabled={disabled}
-                onChange={fitMode => update({ fitMode })}
-                options={[
-                  {
-                    value: 'cover',
-                    label: t('fitCover'),
-                    icon: <Crop size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                  },
-                  {
-                    value: 'contain',
-                    label: t('fitContain'),
-                    icon: (
-                      <Minimize2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                    )
-                  },
-                  {
-                    value: 'stretch',
-                    label: t('fitStretch'),
-                    icon: (
-                      <UnfoldVertical
-                        size={ICON_SIZE}
-                        strokeWidth={ICON_STROKE}
-                        aria-hidden="true"
-                      />
-                    )
-                  }
-                ]}
-              />
-              <span className="optimal-summary">
-                {t(
-                  settings.fitMode === 'cover'
-                    ? 'fitCover'
-                    : settings.fitMode === 'contain'
-                      ? 'fitContain'
-                      : 'fitStretch'
-                )}
-              </span>
-              {settings.fitMode === 'stretch' && (
-                <span className="field-hint">{t('fitStretchWarning')}</span>
+          {(optional || !fitElsewhere) && (
+            <div className="embedding-settings-row">
+              {optional && (
+                <div className="field-group metadata-settings replace-existing-setting">
+                  <Switch
+                    className="feature-switch"
+                    checked={settings.replaceExisting}
+                    disabled={disabled}
+                    onChange={next => update({ replaceExisting: next })}
+                    hint={t('replaceExistingImagesHint')}
+                    label={
+                      <strong title={t('replaceExistingImagesHint')}>
+                        {t('replaceExistingImages')}
+                      </strong>
+                    }
+                  />
+                </div>
+              )}
+              {!fitElsewhere && (
+                <EmbeddingFitField settings={settings} disabled={disabled} update={update} t={t} />
               )}
             </div>
-          </div>
-          <div className="image-columns">
+          )}
+          <div className="embedding-tail-row">
             <ImageColumn
               slot="start"
-              content={slotContent?.start}
-              title={t('startImageTitle')}
+              title={t('embeddingStartTitle')}
               description={t('startImageDescription')}
-              slotEnabled={settings.startEnabled !== false}
-              onToggleSlot={() => update({ startEnabled: settings.startEnabled === false })}
+              slotEnabled={startEnabled}
+              onToggleSlot={() => update({ startEnabled: !startEnabled })}
               assets={settings.startImages}
               disabled={disabled}
               uploadImages={uploadImages}
               removeImage={removeImage}
               disabledIds={disabledIds}
               onToggleImage={toggleImage}
+              pin={pinFor('start')}
+              heading={
+                <>
+                  <SegmentedControl
+                    label={t('startImageDuration')}
+                    size="sm"
+                    value={settings.startDurationMode === 'one-frame' ? 'one-frame' : 'custom'}
+                    disabled={disabled || !startEnabled}
+                    options={[
+                      { value: 'one-frame', label: t('startDurationOneFrame') },
+                      {
+                        value: 'custom',
+                        title: t('customDuration'),
+                        label: (
+                          <Timer size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                        )
+                      }
+                    ]}
+                    onChange={startDurationMode => update({ startDurationMode })}
+                  />
+                  {startEnabled && settings.startDurationMode === 'custom' && (
+                    <Input
+                      className="custom-duration-input"
+                      width="narrow"
+                      size="sm"
+                      suffix={t('millisecondsUnit')}
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="100"
+                      value={customStartMs}
+                      disabled={disabled}
+                      aria-label={t('customStartDurationInput')}
+                      invalid={Boolean(customStartMs) && !customStartMsValid}
+                      onChange={event => {
+                        const value = event.target.value;
+                        setCustomStartMs(value);
+                        const ms = parseMillisecondsInput(value);
+                        if (ms !== null) update({ customStartDurationMs: ms }, true);
+                      }}
+                    />
+                  )}
+                </>
+              }
               t={t}
             >
-              <div className="embedding-column-fields">
-                {!slotContent && explicitChoiceAllowed && (
-                  <>
-                    <Select
-                      aria-label={t('chooseStartImage')}
-                      value={settings.selectedStartImageId ?? 'random'}
-                      disabled={disabled}
-                      options={[
-                        { value: 'random', label: t('imageSelectionRandom') },
-                        ...settings.startImages
-                          .filter(asset => !disabledIds.has(asset.id))
-                          .map(asset => ({ value: asset.id, label: asset.fileName }))
-                      ]}
-                      onChange={id => update({ selectedStartImageId: id === 'random' ? null : id })}
-                    />
-                    {selectionError === 'start' && (
-                      <Alert color="warning" variant="soft" live="alert">
-                        {t('imageUnavailable')}
-                      </Alert>
-                    )}
-                  </>
-                )}
-
-                <div className="field-group start-duration-field">
-                  <div className="start-duration-row">
-                    <RadioGroup
-                      className="fit-mode-pictos"
-                      variant="pictos"
-                      label={t('startImageDuration')}
-                      value={settings.startDurationMode === 'one-frame' ? 'one-frame' : 'custom'}
-                      disabled={disabled}
-                      onChange={startDurationMode => update({ startDurationMode })}
-                      options={[
-                        {
-                          value: 'one-frame',
-                          label: t('startDurationOneFrame'),
-                          icon: (
-                            <ImageIcon
-                              size={ICON_SIZE}
-                              strokeWidth={ICON_STROKE}
-                              aria-hidden="true"
-                            />
-                          )
-                        },
-                        {
-                          value: 'custom',
-                          label: t('customDuration'),
-                          icon: (
-                            <Timer size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                          )
-                        }
-                      ]}
-                    />
-                    {settings.startDurationMode === 'custom' && (
-                      <>
-                        <Input
-                          className="custom-duration-input"
-                          width="narrow"
-                          size="sm"
-                          suffix={t('millisecondsUnit')}
-                          type="text"
-                          inputMode="numeric"
-                          placeholder="100"
-                          value={customStartMs}
-                          disabled={disabled}
-                          aria-label={t('customStartDurationInput')}
-                          invalid={Boolean(customStartMs) && !customStartMsValid}
-                          onChange={event => {
-                            const value = event.target.value;
-                            setCustomStartMs(value);
-                            const ms = parseMillisecondsInput(value);
-                            if (ms !== null) update({ customStartDurationMs: ms }, true);
-                          }}
-                        />
-                        <Collapse open={!customStartMsValid}>
-                          <span className="soty-field-error">
-                            {t('invalidCustomStartDuration')}
-                          </span>
-                        </Collapse>
-                      </>
-                    )}
-                  </div>
-                  <span className="optimal-summary">
-                    {`${t('duration')}: `}
-                    {settings.startDurationMode === 'one-frame'
-                      ? t('startDurationOneFrame')
-                      : `${settings.customStartDurationMs} ${t('millisecondsUnit')}`}
-                  </span>
-                </div>
-              </div>
+              <Collapse open={settings.startDurationMode === 'custom' && !customStartMsValid}>
+                <span className="soty-field-error">{t('invalidCustomStartDuration')}</span>
+              </Collapse>
+              {explicitChoiceAllowed && selectionError === 'start' && (
+                <PinGone onRandom={() => unpin('start')} disabled={disabled} t={t} />
+              )}
             </ImageColumn>
             <ImageColumn
               slot="end"
-              content={slotContent?.end}
-              title={endVideoMode ? t('endVideoTitle') : t('endImageTitle')}
+              title={t('endKindLabel')}
               description={t('endImageDescription')}
-              slotEnabled={settings.endEnabled !== false}
-              onToggleSlot={() => update({ endEnabled: settings.endEnabled === false })}
-              assets={settings.endImages}
-              videoTail={
-                videoTail && uploadEndVideos && removeEndVideo
-                  ? {
-                      videos: settings.endVideos ?? [],
-                      active: endVideoMode,
-                      upload: uploadEndVideos,
-                      remove: removeEndVideo
-                    }
-                  : undefined
+              slotEnabled={endEnabled}
+              onToggleSlot={() => update({ endEnabled: !endEnabled })}
+              heading={
+                tail && (
+                  <SegmentedControl
+                    label={t('endKindLabel')}
+                    size="sm"
+                    value={endVideoMode ? 'video' : 'image'}
+                    disabled={disabled || !endEnabled}
+                    options={[
+                      { value: 'image', label: t('endKindImage') },
+                      { value: 'video', label: t('endKindVideo') }
+                    ]}
+                    onChange={kind => update({ endKind: kind })}
+                  />
+                )
               }
+              assets={settings.endImages}
+              videoTail={tail}
               disabled={disabled}
               uploadImages={uploadImages}
               removeImage={removeImage}
               disabledIds={disabledIds}
               onToggleImage={toggleImage}
+              pin={pinFor('end')}
+              footer={endVideoMode && <p className="embedding-hint">{t('endVideoRule')}</p>}
               t={t}
             >
-              <div className="embedding-column-fields">
-                {videoTail && uploadEndVideos && removeEndVideo && !slotContent && (
-                  <SegmentedControl
-                    label={t('endKindLabel')}
-                    size="sm"
-                    value={endVideoMode ? 'video' : 'image'}
-                    disabled={disabled}
-                    options={[
-                      { value: 'image', label: t('endKindImage') },
-                      { value: 'video', label: t('endKindVideo') }
-                    ]}
-                    // 'image' is the default, so choosing it removes the key (old agents read none).
-                    onChange={kind => update({ endKind: kind })}
-                  />
-                )}
-                {!slotContent && explicitChoiceAllowed && !endVideoMode && (
-                  <>
-                    <Select
-                      aria-label={t('chooseEndImage')}
-                      value={settings.selectedEndImageId ?? 'random'}
-                      disabled={disabled}
-                      options={[
-                        { value: 'random', label: t('imageSelectionRandom') },
-                        ...settings.endImages
-                          .filter(asset => !disabledIds.has(asset.id))
-                          .map(asset => ({ value: asset.id, label: asset.fileName }))
-                      ]}
-                      onChange={id => update({ selectedEndImageId: id === 'random' ? null : id })}
-                    />
-                    {selectionError === 'end' && (
-                      <Alert color="warning" variant="soft" live="alert">
-                        {t('imageUnavailable')}
-                      </Alert>
-                    )}
-                  </>
-                )}
-
-                <div className="field-group final-duration-field">
-                  <div className="start-duration-row">
-                    <RadioGroup
-                      className="fit-mode-pictos"
-                      variant="pictos"
-                      label={t('finalImageDuration')}
-                      value={settings.finalDurationMode}
-                      disabled={disabled}
-                      onChange={finalDurationMode => update({ finalDurationMode })}
-                      options={[
-                        ...(
-                          [
-                            ['random-30-40', t('randomDuration30To40'), '30–40'],
-                            ['random-40-50', t('randomDuration40To50'), '40–50'],
-                            ['random-50-60', t('randomDuration50To60'), '50–60']
-                          ] as const
-                        ).map(([value, label, range]) => ({
-                          value,
-                          label,
-                          short: (
-                            <>
-                              <Dices size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                              <span>{range}</span>
-                            </>
-                          )
-                        })),
-                        {
-                          value: 'custom' as const,
-                          label: t('customDuration'),
-                          icon: (
-                            <Timer size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                          )
-                        }
-                      ]}
-                    />
-                    {settings.finalDurationMode === 'custom' && (
-                      <>
-                        <Input
-                          className="custom-duration-input"
-                          width="narrow"
-                          size="sm"
-                          suffix={t('minutesUnit')}
-                          type="text"
-                          inputMode="numeric"
-                          placeholder="54"
-                          value={customTime}
-                          disabled={disabled}
-                          aria-label={t('customDurationInput')}
-                          invalid={Boolean(customTime) && !customTimeValid}
-                          onChange={event => {
-                            const value = event.target.value;
-                            setCustomTime(value);
-                            const seconds = parseMinutesInput(value);
-                            if (seconds !== null)
-                              update({ customFinalDurationSeconds: seconds }, true);
-                          }}
-                        />
-                      </>
-                    )}
-                  </div>
-                  <Collapse open={!customTimeValid}>
-                    <span className="soty-field-error">{t('invalidCustomDuration')}</span>
-                  </Collapse>
-                  <span className="optimal-summary">
-                    {`${t('duration')}: `}
-                    {settings.finalDurationMode === 'custom'
-                      ? `${Math.round(settings.customFinalDurationSeconds / 60)} ${t('minutesUnit')}`
-                      : t(
-                          settings.finalDurationMode === 'random-30-40'
-                            ? 'randomDuration30To40'
-                            : settings.finalDurationMode === 'random-50-60'
-                              ? 'randomDuration50To60'
-                              : 'randomDuration40To50'
-                        )}
-                  </span>
-                </div>
-              </div>
+              {explicitChoiceAllowed && selectionError === 'end' && (
+                <PinGone onRandom={() => unpin('end')} disabled={disabled} t={t} />
+              )}
             </ImageColumn>
+            <section
+              className="image-column embedding-duration-group"
+              aria-label={t('finalDurationTitle')}
+            >
+              <div className="image-column-heading">
+                <h3>{t('finalDurationTitle')}</h3>
+              </div>
+              <Collapse open={endEnabled}>
+                <RestitchDurationControl
+                  value={finalDuration.value}
+                  fixedWindow={finalDuration.fixedWindow}
+                  disabled={disabled}
+                  labels={{
+                    duration: t('finalDurationTitle'),
+                    range: t('durationRandom'),
+                    exact: t('durationExact'),
+                    unit: t('minutesUnit')
+                  }}
+                  onChange={finalDuration.onChange}
+                />
+              </Collapse>
+            </section>
           </div>
 
-          {!slotContent &&
-            !endVideoMode &&
-            !settings.startImages.length &&
-            !settings.endImages.length && (
-              <Alert
-                className="embedding-empty-warning"
-                color="warning"
-                variant="soft"
-                live="alert"
-              >
-                {t('embeddingNeedsImage')}
-              </Alert>
-            )}
+          {!endVideoMode && !settings.startImages.length && !settings.endImages.length && (
+            <Alert className="embedding-empty-warning" color="warning" variant="soft" live="alert">
+              {t('embeddingNeedsImage')}
+            </Alert>
+          )}
         </div>
       </Collapse>
     </div>
@@ -502,15 +350,18 @@ function ImageColumn({
   disabledIds,
   onToggleImage,
   children,
-  content,
+  heading,
+  footer,
+  pin,
   t
 }: {
+  pin?: PinProps;
+  heading?: React.ReactNode;
+  footer?: React.ReactNode;
   videoTail?: VideoTailProps;
   slotEnabled: boolean;
   onToggleSlot: () => void;
   slot: ImageSlot;
-  /** Replaces the drop area when the pictures live elsewhere than this machine. */
-  content?: React.ReactNode;
   title: string;
   description: string;
   assets: ImageAsset[];
@@ -538,34 +389,65 @@ function ImageColumn({
           className="feature-switch slot-feature-switch"
           checked={slotEnabled}
           aria-label={title}
+          hint={description}
           onChange={onToggleSlot}
         />
-        <h3>{title}</h3>
-        <HelpTip label={description}>{description}</HelpTip>
+        <h3 title={description}>{title}</h3>
+        {heading}
       </div>
       <Collapse open={slotEnabled}>
         <div className="image-column-body">
           {children}
-          {content !== undefined ? (
-            content
-          ) : (
-            <ImageDropArea
-              slot={slot}
-              assets={assets}
-              videoTail={videoTail}
-              dropTarget={panel}
-              onDraggingChange={setDragging}
-              disabled={disabled}
-              uploadImages={uploadImages}
-              removeImage={removeImage}
-              disabledIds={disabledIds}
-              onToggleImage={onToggleImage}
-              t={t}
-            />
-          )}
+          <ImageDropArea
+            slot={slot}
+            assets={assets}
+            videoTail={videoTail}
+            dropTarget={panel}
+            onDraggingChange={setDragging}
+            disabled={disabled}
+            uploadImages={uploadImages}
+            removeImage={removeImage}
+            disabledIds={disabledIds}
+            onToggleImage={onToggleImage}
+            pin={pin}
+            t={t}
+          />
+          {footer}
         </div>
       </Collapse>
     </section>
+  );
+}
+
+/** One picture taken every time instead of a random one of the active. */
+interface PinProps {
+  id: string | null;
+  set: (id: string | null) => void;
+}
+
+/** The pinned picture is gone or switched off: nothing runs until the choice is random again. */
+function PinGone({
+  onRandom,
+  disabled,
+  t
+}: {
+  onRandom: () => void;
+  disabled: boolean;
+  t: Translate;
+}) {
+  return (
+    <Alert
+      color="warning"
+      variant="soft"
+      live="alert"
+      action={
+        <Button size="xs" variant="secondary" disabled={disabled} onClick={onRandom}>
+          {t('durationRandom')}
+        </Button>
+      }
+    >
+      {t('imageUnavailable')}
+    </Alert>
   );
 }
 
@@ -574,6 +456,8 @@ interface VideoTailProps {
   videos: VideoAsset[];
   /** The grid shows the videos instead of the pictures. */
   active: boolean;
+  /** A dropped video means the person wants a video end. */
+  activate: () => void;
   upload: (files: File[]) => Promise<void>;
   remove: (id: string) => Promise<void>;
 }
@@ -589,6 +473,7 @@ export function ImageDropArea({
   onToggleImage,
   dropTarget,
   onDraggingChange,
+  pin,
   t
 }: {
   slot: ImageSlot;
@@ -602,6 +487,7 @@ export function ImageDropArea({
   removeImage: (slot: ImageSlot, id: string) => Promise<void>;
   disabledIds?: ReadonlySet<string>;
   onToggleImage?: (id: string) => void;
+  pin?: PinProps;
   t: Translate;
 }) {
   const picker = useRef<FileTriggerHandle>(null);
@@ -637,14 +523,10 @@ export function ImageDropArea({
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorKey, setErrorKey] = useState<TranslationKey | null>(null);
-  useEffect(() => {
-    if (!errorKey) return;
-    const timeout = window.setTimeout(() => setErrorKey(null), 2000);
-    return () => window.clearTimeout(timeout);
-  }, [errorKey]);
 
   const choose = () => {
     if (disabled || busy) return;
+    setErrorKey(null);
     picker.current?.open();
   };
   const accept = async (files: File[]) => {
@@ -660,13 +542,24 @@ export function ImageDropArea({
     try {
       // A mixed set sorts itself: each kind goes to its own list.
       if (pictures.length) await uploadImages(slot, pictures);
-      if (videos.length && videoTail) await videoTail.upload(videos);
+      if (videos.length && videoTail) {
+        // The mode follows a video that arrived: a refused file must not take the picture away.
+        let active = videoTail.active;
+        for (const video of videos) {
+          await videoTail.upload([video]);
+          if (!active) videoTail.activate();
+          active = true;
+        }
+      }
     } catch (error) {
       setErrorKey(imageErrorKey(error));
     } finally {
       setBusy(false);
     }
   };
+  // What was wrong with a picture is not said under the videos, nor the other way round.
+  const videosShown = videoTail?.active;
+  useEffect(() => setErrorKey(null), [videosShown]);
   const acceptRef = useRef(accept);
   acceptRef.current = accept;
   useEffect(() => {
@@ -741,6 +634,8 @@ export function ImageDropArea({
       setBusy(false);
     }
   };
+  const active = assets.filter(asset => !disabledIds?.has(asset.id));
+  const pinned = active.find(asset => asset.id === pin?.id)?.id ?? null;
   return (
     <div
       className={`image-drop-wrapper ${dragging ? 'is-dragging' : ''}`}
@@ -834,7 +729,7 @@ export function ImageDropArea({
             <div
               className={`selected-image-tile ${
                 disabledIds?.has(asset.id) ? 'is-inactive' : 'is-active'
-              }`}
+              }${pinned && pinned !== asset.id ? ' is-passed-over' : ''}`}
               key={asset.id}
               title={disabledIds?.has(asset.id) ? t('imageInactiveHint') : t('imageActiveHint')}
               role={onToggleImage ? 'button' : undefined}
@@ -854,6 +749,20 @@ export function ImageDropArea({
             >
               <AssetThumbnail id={asset.id} fileName={asset.fileName} />
 
+              {pin && (pinned === asset.id || (active.length > 1 && active.includes(asset))) && (
+                <IconButton
+                  className="selected-image-action is-pin"
+                  label={`${t('imagePin')}: ${asset.fileName}`}
+                  aria-pressed={pinned === asset.id}
+                  disabled={disabled || busy}
+                  onClick={event => {
+                    event.stopPropagation();
+                    pin.set(pinned === asset.id ? null : asset.id);
+                  }}
+                >
+                  <Pin size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                </IconButton>
+              )}
               <IconButton
                 className="selected-image-action is-delete"
                 label={t('deleteImage')}
@@ -917,18 +826,6 @@ export function formatVideoDuration(seconds: number | null): string {
   return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
 }
 
-export function parseMinutesInput(value: string): number | null {
-  const trimmed = value.trim();
-  if (!/^\d+$/.test(trimmed)) return null;
-  const minutes = Number(trimmed);
-  const total = minutes * 60;
-  return minutes > 0 && total <= MAX_CUSTOM_FINAL_IMAGE_DURATION_SECONDS ? total : null;
-}
-
-export function formatMinutesInput(seconds: number) {
-  return String(Math.max(1, Math.round(seconds / 60)));
-}
-
 export function parseMillisecondsInput(value: string): number | null {
   const trimmed = value.trim();
   if (!/^\d+$/.test(trimmed)) return null;
@@ -945,7 +842,13 @@ function imageErrorKey(error: unknown): TranslationKey {
     IMAGE_UNSUPPORTED_FORMAT: 'unsupportedImageFormat',
     IMAGE_DAMAGED: 'damagedImage',
     IMAGE_TOO_LARGE: 'imageTooLarge',
-    VIDEO_TOO_LARGE: 'imageTooLarge',
+    VIDEO_TOO_LARGE: 'endVideoTooLarge',
+    VIDEO_UNSUPPORTED_FORMAT: 'endVideoUnsupported',
+    VIDEO_DAMAGED: 'endVideoUnsupported',
+    VIDEO_UNAVAILABLE: 'endVideoGone',
+    VIDEO_MISSING: 'endVideoGone',
+    VIDEO_IMPORT_FAILED: 'endVideoUploadFailed',
+    TOOL_UNAVAILABLE: 'errorToolUnavailable',
     IMAGE_UNAVAILABLE: 'imageUnavailable',
     IMAGE_IMPORT_FAILED: 'imageUploadFailed',
     CONNECTION_FAILED: 'connectionFailed'
@@ -953,12 +856,123 @@ function imageErrorKey(error: unknown): TranslationKey {
   return errors[code] ?? 'imageUploadFailed';
 }
 
-function FieldLabel({ label, tooltip }: { label: string; tooltip?: string }) {
+export interface FinalDurationBinding {
+  value: RestitchDurationValue;
+  onChange: (value: RestitchDurationValue) => void;
+  /** The agent keeps a random length as a centre alone: ten minutes that move as one piece. */
+  fixedWindow?: boolean;
+}
+
+/** The compressor's own final length; an older agent gets the centre of a range only. */
+export function compressorDuration(
+  settings: ImageEmbeddingSettings,
+  durationRange: boolean,
+  update: (patch: ImageEmbeddingSettingsPatch) => void
+): FinalDurationBinding {
+  return {
+    fixedWindow: !durationRange,
+    value: {
+      finalDurationMode: settings.finalDurationMode,
+      customFinalDurationSeconds: settings.customFinalDurationSeconds,
+      finalDurationRangeSeconds: durationRange
+        ? (settings.finalDurationRangeSeconds ?? undefined)
+        : undefined
+    },
+    onChange: next =>
+      update({
+        finalDurationMode: next.finalDurationMode,
+        customFinalDurationSeconds:
+          next.customFinalDurationSeconds ?? settings.customFinalDurationSeconds,
+        ...(durationRange
+          ? { finalDurationRangeSeconds: next.finalDurationRangeSeconds ?? null }
+          : {})
+      })
+  };
+}
+
+/** An older build allowed any number of minutes; the slider's scale ends at an hour. */
+export function onScale(value: RestitchDurationValue): RestitchDurationValue {
+  const seconds = value.customFinalDurationSeconds;
+  return seconds && seconds > 3600 ? { ...value, customFinalDurationSeconds: 3600 } : value;
+}
+
+/** The shortest and longest final part this choice can produce, in seconds. */
+export function finalDurationBounds(value: RestitchDurationValue): readonly [number, number] {
+  const { finalDurationMode: mode, customFinalDurationSeconds: custom } = value;
+  if (mode === 'custom') return [custom ?? 0, custom ?? 0];
+  if (mode === 'random-centered' && value.finalDurationRangeSeconds)
+    return value.finalDurationRangeSeconds;
+  return finalImageDurationRange(mode, custom ?? undefined);
+}
+
+/** «video · 40–50 min», for the folded settings header. */
+export function finalDurationSummary(t: Translate, video: boolean, value: RestitchDurationValue) {
+  const [from, to] = finalDurationBounds(value).map(seconds => Math.round(seconds / 60));
+  const minutes = from === to ? `${from}` : `${from}–${to}`;
+  const kind = t(video ? 'endKindVideo' : 'endKindImage').toLocaleLowerCase();
+  return `${kind} · ${minutes} ${t('minutesUnit')}`;
+}
+
+export function EmbeddingFitField({
+  settings,
+  disabled,
+  update,
+  t
+}: {
+  settings: ImageEmbeddingSettings;
+  disabled: boolean;
+  update: (patch: ImageEmbeddingSettingsPatch) => void;
+  t: Translate;
+}) {
   return (
-    <div className="field-label">
-      <span>{label}</span>
-      {tooltip && <HelpTip label={tooltip}>{tooltip}</HelpTip>}
+    <div className="field-group embedding-fit-row">
+      <div className="field-label">
+        <span title={t('frameFitTooltip')}>{t('frameFit')}</span>
+      </div>
+      <RadioGroup
+        className="fit-mode-pictos"
+        variant="pictos"
+        label={t('frameFit')}
+        hint={t('frameFitTooltip')}
+        value={settings.fitMode}
+        disabled={disabled}
+        onChange={fitMode => update({ fitMode })}
+        options={[
+          {
+            value: 'cover',
+            label: t('fitCover'),
+            word: t('fitCoverWord'),
+            short: <PictoWord icon={Crop} word={t('fitCoverWord')} />
+          },
+          {
+            value: 'contain',
+            label: t('fitContain'),
+            word: t('fitContainWord'),
+            short: <PictoWord icon={Minimize2} word={t('fitContainWord')} />
+          },
+          {
+            value: 'stretch',
+            label: t('fitStretch'),
+            title: t('fitStretchWarning'),
+            word: t('fitStretch'),
+            short: <PictoWord icon={UnfoldVertical} word={t('fitStretch')} />
+          }
+        ]}
+      />
+      {settings.fitMode === 'stretch' && (
+        <span className="field-hint">{t('fitStretchWarning')}</span>
+      )}
     </div>
+  );
+}
+
+/** An icon and its word on one plate: a choice of this row says what it is without a tip. */
+export function PictoWord({ icon: Icon, word }: { icon: LucideIcon; word: string }) {
+  return (
+    <>
+      <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+      <span>{word}</span>
+    </>
   );
 }
 

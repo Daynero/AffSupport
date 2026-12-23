@@ -40,10 +40,12 @@ export type ScreenKind = (typeof SCREEN_KINDS)[number];
  *   still shell.
  * - `section`: another section of the same space; only the space body
  *   crossfades, the space header and tabs stay put.
+ * - `swipe`: another of the free tools' tabs; the tools' own deck slides the
+ *   panes past each other, the shell and the tab strip stay put.
  * - `none`: an adjustment within the screen (a folder, a filter, an open
  *   task, a dialog written to the address); nothing page-wide moves.
  */
-export type MotionKind = 'page' | 'section' | 'none';
+export type MotionKind = 'page' | 'section' | 'swipe' | 'none';
 
 export type RouteSkeletonVariant =
   'tool' | 'settings' | 'lobby' | 'workspace' | 'list' | 'tiles' | 'board';
@@ -98,10 +100,26 @@ export const TOOL_PATHS = [
   '/stitcher',
   '/transcription',
   '/landing-optimizer',
-  '/2fa',
-  '/landing-preview',
-  '/landing-editor'
+  '/landing-preview'
 ] as const;
+
+/**
+ * The tools that share one strip of tabs, left to right. A test holds the list
+ * equal to the catalogue's order.
+ */
+export const TOOL_TAB_PATHS = [
+  '/compressor',
+  '/stitcher',
+  '/transcription',
+  '/landing-optimizer',
+  '/landing-preview'
+] as const;
+
+/** Where a tool's tab stands in the strip; -1 for anything without one. */
+export function toolTabIndex(route: string): number {
+  const pathname = route.split(/[?#]/u, 1)[0] ?? '';
+  return (TOOL_TAB_PATHS as readonly string[]).indexOf(pathname);
+}
 
 const TEAM_SECTION_SCREENS: Record<string, ScreenKind> = {
   explorer: 'team_explorer',
@@ -112,6 +130,9 @@ const TEAM_SECTION_SCREENS: Record<string, ScreenKind> = {
   tasks: 'team_tasks',
   launches: 'team_launches',
   uploads: 'team_uploads',
+  /* The landing editor's tab (097) has no screen name of its own: the database guard of
+     analytics would refuse it until a migration names it. */
+  'landing-editor': 'other',
   accounts: 'team_accounts',
   members: 'team_members',
   trash: 'team_trash',
@@ -188,5 +209,6 @@ export function motionBetween(from: string, to: string): MotionKind {
     return aTeam === bTeam ? 'none' : 'section';
   }
   if (a.pathname === b.pathname) return 'none';
+  if (toolTabIndex(a.pathname) !== -1 && toolTabIndex(b.pathname) !== -1) return 'swipe';
   return 'page';
 }

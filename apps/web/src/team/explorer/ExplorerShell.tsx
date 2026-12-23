@@ -296,11 +296,8 @@ function ExplorerBody({
     () => sortRows(page.rows, sort, ranks.ranks, kind => t(KIND_LABEL[kind])),
     [page.rows, sort, ranks.ranks, t]
   );
-  const { folded, openedCompanions, toggleCompanions } = useCompanionFold(
-    allRows,
-    view,
-    currentFolderId
-  );
+  const companions = useCompanionFold(allRows, view, currentFolderId, page, query);
+  const { folded, held, openedCompanions, toggleCompanions } = companions;
   const sortedRows = folded.rows;
   const rowIds = useMemo(() => sortedRows.map(row => row.id), [sortedRows]);
   captureAnchorRef.current = useVisibleRowAnchor(
@@ -322,6 +319,7 @@ function ExplorerBody({
     explorer,
     currentFolderId,
     page,
+    held,
     onPreview,
     onQueryChange,
     onNotFound
@@ -715,9 +713,10 @@ function ExplorerBody({
             pending={pending}
             browseClient={client}
             onStepItem={itemId => onQueryChange({ itemId })}
-            grid={{ companionRows: folded.children }}
+            grid={{ companionRows: folded.children, partialId: folded.partial }}
             list={{
               companionCounts: folded.counts,
+              partialId: folded.partial,
               openedCompanions,
               onToggleCompanions: toggleCompanions,
               sort,
@@ -733,7 +732,7 @@ function ExplorerBody({
         folderName={
           currentFolderId ? (nodeOf(currentFolderId)?.name ?? '') : t('teamExplorerRootLabel')
         }
-        folderCount={page.rows.length}
+        folderCount={page.total ?? page.rows.length}
         size={sidePanel.size}
         setHost={setPaneHost}
         list={() => mainRef.current?.querySelector<HTMLElement>('.team-explorer-content-keys')}

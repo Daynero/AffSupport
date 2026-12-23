@@ -1,0 +1,117 @@
+/* Files held over a free tool (tools/PageDrop.tsx): the page dims, the zone's frame turns to honey
+   and opens to the window's edges (`stretchFrame`), the honeycomb lights from the pointer, and one cell in the middle says what happens on
+   release. Opacity and transform only. */
+.page-drop {
+  --page-drop-tone: var(--honey-400);
+  position: fixed;
+  z-index: var(--layer-overlay);
+  inset: 0;
+  color: var(--page-drop-tone);
+  background: color-mix(in srgb, var(--grey-950) 78%, transparent);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity var(--motion-base) var(--ease-out-curve),
+    visibility 0s linear var(--motion-base);
+}
+.page-drop.is-on {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+.page-drop.is-refused {
+  --page-drop-tone: var(--red-400);
+}
+.page-drop canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.page-drop-frame {
+  position: absolute;
+  inset: var(--space-2);
+  border: 3px solid var(--page-drop-tone);
+  border-radius: var(--radius-xl);
+  transform-origin: 0 0;
+  box-shadow:
+    inset 0 0 70px color-mix(in srgb, var(--page-drop-tone) 38%, transparent),
+    0 0 24px color-mix(in srgb, var(--page-drop-tone) 30%, transparent);
+}
+.page-drop-middle {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  text-align: center;
+  transform: scale(0.94);
+  transition: transform var(--motion-base) var(--ease-out-curve);
+}
+.page-drop.is-on .page-drop-middle {
+  transform: none;
+}
+.page-drop-hex {
+  position: relative;
+  display: grid;
+  width: 190px;
+  height: 218px;
+  place-items: center;
+}
+.page-drop-hex > svg:first-child {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: var(--color-surface);
+  stroke: currentColor;
+  stroke-width: 4;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 22px color-mix(in srgb, var(--page-drop-tone) 55%, transparent));
+}
+.page-drop-hex > svg:last-child {
+  position: relative;
+  width: 76px;
+  height: 76px;
+  stroke-width: 1.5;
+}
+.page-drop-middle > strong,
+.page-drop-count {
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--grey-950) 90%, transparent);
+}
+.page-drop-middle > strong {
+  padding: var(--space-1-5) var(--space-4);
+  color: var(--color-text);
+  font-size: var(--text-display);
+  font-weight: var(--weight-heading);
+  line-height: var(--leading-heading);
+  text-wrap: balance;
+}
+.page-drop-count {
+  padding: var(--space-px) var(--space-3);
+  font-size: var(--text-body);
+  font-weight: var(--weight-label);
+}
+/* The released files, flying to the list; page-drop-motion.ts places and removes them. */
+.page-drop-cell {
+  position: fixed;
+  z-index: var(--layer-overlay);
+  top: -21px;
+  left: -18px;
+  width: 36px;
+  height: 41px;
+  background: var(--honey-400);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-drop-middle {
+    transform: none;
+    transition: none;
+  }
+}

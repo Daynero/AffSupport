@@ -1,16 +1,16 @@
 import { memo, useEffect, useId, useState } from 'react';
-import { SettingsPanelHeader } from '../components/SettingsPanelHeader';
+import { SettingsBody, SettingsPanelHeader } from '../components/SettingsPanelHeader';
 import { Target, Zap } from 'lucide-react';
 import {
   TRANSCRIPTION_LANGUAGE_CODES,
   type TranscriptionQualityMode,
   type TranscriptionSettings
 } from '@video-compressor/shared';
-import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import type { Language, Translate } from '../i18n';
 import { LanguageCombobox } from './LanguageCombobox';
 import { languageDisplayName } from './language';
-import { HelpTip, RadioGroup } from '../components/ui/index';
+import { PictoWord } from '../components/ImageEmbeddingSection';
+import { RadioGroup } from '../components/ui/index';
 
 const SETTINGS_OPEN_KEY = 'soty.transcription.settings-open.v1';
 
@@ -101,14 +101,13 @@ export const TranscriptionSettingsPanel = memo(function TranscriptionSettingsPan
           </>
         }
       />
-      <div id={bodyId} className="settings-body" hidden={!open}>
+      <SettingsBody id={bodyId} open={open}>
         <div className="transcription-settings-grid">
           <div className="field-group transcription-language-field">
             <div className="field-label">
-              <span id={languageFieldId}>{t('transcriptionLanguage')}</span>
-              <HelpTip label={t('transcriptionLanguageHintShort')}>
-                {t('transcriptionLanguageHint')}
-              </HelpTip>
+              <span id={languageFieldId} title={t('transcriptionLanguageHint')}>
+                {t('transcriptionLanguage')}
+              </span>
             </div>
             {/* Searchable speech language picker. */}
             <LanguageCombobox
@@ -117,6 +116,7 @@ export const TranscriptionSettingsPanel = memo(function TranscriptionSettingsPan
               language={language}
               label={t('transcriptionLanguage')}
               ariaLabelledBy={languageFieldId}
+              hint={t('transcriptionLanguageHint')}
               autoLabel={t('transcriptionLanguageAuto')}
               emptyLabel={t('transcriptionLanguageNoMatch')}
               disabled={disabled}
@@ -125,18 +125,16 @@ export const TranscriptionSettingsPanel = memo(function TranscriptionSettingsPan
           </div>
           <div className="field-group transcription-quality-field">
             <div className="field-label">
-              <span>{t('transcriptionQuality')}</span>
-              <HelpTip label={t('transcriptionQualityHintShort')}>
-                {t('transcriptionQualityHint')}
-              </HelpTip>
+              <span title={t('transcriptionQualityHint')}>{t('transcriptionQuality')}</span>
             </div>
-            {/* The compressor's picto pair: two marks in one bordered group, and the choice
-                spelled out under it. Which model each mode loads is the download band's
+            {/* The compressor's picto pair: a mark and its word in one bordered group, and what
+                the choice is for under it. Which model each mode loads is the download band's
                 business, not this line's. */}
             <RadioGroup
               className="fit-mode-pictos"
               variant="pictos"
               label={t('transcriptionQuality')}
+              hint={t('transcriptionQualityHint')}
               value={quality}
               disabled={disabled}
               onChange={onQuality}
@@ -144,27 +142,27 @@ export const TranscriptionSettingsPanel = memo(function TranscriptionSettingsPan
                 {
                   value: 'fast',
                   label: t('transcriptionQualityFast'),
-                  // The mark alone says nothing; its tip names the mode and what it is for.
-                  title: `${t('transcriptionQualityFast')} · ${t('transcriptionQualityFastBody')}`,
-                  icon: <Zap size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  title: t('transcriptionQualityFastBody'),
+                  word: t('transcriptionQualityFast'),
+                  short: <PictoWord icon={Zap} word={t('transcriptionQualityFast')} />
                 },
                 {
                   value: 'accurate',
                   label: t('transcriptionQualityAccurate'),
-                  title: `${t('transcriptionQualityAccurate')} · ${t('transcriptionQualityAccurateBody')}`,
-                  icon: <Target size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  title: t('transcriptionQualityAccurateBody'),
+                  word: t('transcriptionQualityAccurate'),
+                  short: <PictoWord icon={Target} word={t('transcriptionQualityAccurate')} />
                 }
               ]}
             />
             <p className="transcription-quality-note">
-              {qualityName} ·{' '}
               {quality === 'fast'
                 ? t('transcriptionQualityFastBody')
                 : t('transcriptionQualityAccurateBody')}
             </p>
           </div>
         </div>
-      </div>
+      </SettingsBody>
     </section>
   );
 });

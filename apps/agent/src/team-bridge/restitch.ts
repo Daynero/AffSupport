@@ -39,7 +39,8 @@ import {
   type TeamRestitchDefaults,
   RESTITCH_DETECTOR_VERSION,
   SPACE_STORAGE_LIMITS,
-  STITCH_ERROR_CODES
+  STITCH_ERROR_CODES,
+  drawFinalDurationSeconds
 } from '@video-compressor/shared';
 import { hevcRestitchSource } from '@video-compressor/shared';
 import { HevcCompatibility } from '../stitcher/hevc-normalize.js';
@@ -197,10 +198,7 @@ export function drawnFinalDurationSeconds(
 ): number | null {
   const range = defaults.finalDurationRangeSeconds;
   if (defaults.finalDurationMode !== 'random-centered' || !range) return null;
-  const [minimum, maximum] = range[0] <= range[1] ? range : [range[1], range[0]];
-  return (
-    minimum + Math.floor(Math.min(0.999999999, Math.max(0, random())) * (maximum - minimum + 1))
-  );
+  return drawFinalDurationSeconds(range, random);
 }
 
 /**
@@ -227,6 +225,10 @@ export function spaceScreens(
       // The space's lists are already the enabled set; a second exclusion list here would
       // silently subtract one member's local preferences from everyone else's space.
       disabledImageIds: [],
+      selectedStartImageId: null,
+      selectedEndImageId: null,
+      // The space's own range is drawn just below.
+      finalDurationRangeSeconds: null,
       startEnabled: wantsScreens && defaults.startEnabled !== false,
       endEnabled: wantsScreens && defaults.endEnabled !== false,
       fitMode: defaults.fitMode,

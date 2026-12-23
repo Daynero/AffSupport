@@ -1,0 +1,436 @@
+/* What the four queue tools share around their files: the wide-open zone of an empty page
+   and the second line of the batch bar. */
+
+/* An empty page is one card, as wide as the list that follows it: the zone, and the settings
+   as its lower part. */
+.workspace > .add-files-section:has(> .drop-zone.is-spacious) {
+  position: static;
+  margin-top: var(--space-6);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+.workspace
+  > .add-files-section:has(> .drop-zone.is-spacious):has(
+    + .settings-panel,
+    + .is-leaving + .settings-panel
+  ) {
+  border-bottom-color: transparent;
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.workspace > .add-files-section:not(.is-leaving):has(> .drop-zone.is-spacious) + .settings-panel,
+.workspace
+  > .add-files-section:not(.is-leaving):has(> .drop-zone.is-spacious)
+  + .is-leaving
+  + .settings-panel {
+  margin-top: calc(-1 * var(--space-3) - 1px);
+}
+.workspace > .add-files-section:not(.is-leaving):has(> .drop-zone.is-spacious) + .settings-panel,
+.workspace
+  > .add-files-section:not(.is-leaving):has(> .drop-zone.is-spacious)
+  + .is-leaving
+  + .settings-panel,
+.workspace
+  > .add-files-section.is-leaving:has(> .drop-zone.is-spacious)
+  + .settings-panel
+  + .settings-panel.is-leaving {
+  border-color: var(--color-border);
+  border-top-right-radius: 0;
+  border-top-left-radius: 0;
+  background: var(--color-surface);
+}
+.workspace > .settings-panel {
+  transition:
+    background-color var(--motion-slow) var(--ease-fade),
+    border-color var(--motion-slow) var(--ease-fade);
+}
+.workspace > .add-files-section .drop-zone.is-spacious {
+  flex-flow: column;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 136px;
+  text-align: center;
+}
+.workspace > .add-files-section .drop-zone.is-spacious > div {
+  display: grid;
+  flex: none;
+  justify-items: center;
+  gap: var(--space-px);
+}
+.workspace > .add-files-section .drop-zone.is-spacious .drop-icon svg {
+  width: var(--control-height-xs);
+  height: var(--control-height-xs);
+}
+.workspace > .add-files-section .drop-zone.is-spacious strong {
+  font-size: var(--text-title);
+  text-wrap: balance;
+}
+.workspace > .add-files-section .drop-zone.is-spacious > .drop-zone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+/* Over a list: one line, «Add more». */
+.workspace > .add-files-section .drop-zone:not(.is-spacious) {
+  min-height: var(--control-height-lg);
+  padding-block: var(--space-1);
+}
+@media (max-width: 640px) {
+  /* The card has named the formats; here they would double the line. */
+  .workspace > .add-files-section .drop-zone:not(.is-spacious) > div > span {
+    display: none;
+  }
+}
+
+.batch-run,
+.batch-outcome {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+}
+.batch-run {
+  padding: var(--space-1) 0 var(--space-1);
+  color: var(--color-text-muted);
+}
+.batch-run .ui-progress {
+  flex: 1;
+  min-width: 0;
+}
+/* The line reaches the bar's own edges; its padding is `.batch-toolbar`'s (tools.css). */
+.batch-outcome {
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 calc(-1 * var(--space-3)) calc(-1 * var(--space-2)) calc(-1 * var(--space-4));
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--color-border);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+  background: var(--color-success-soft);
+  font-weight: 600;
+  text-wrap: balance;
+}
+.batch-outcome svg {
+  flex: none;
+  width: var(--icon-size);
+  height: var(--icon-size);
+  color: var(--color-success);
+}
+.batch-outcome em {
+  color: var(--color-success);
+  font-style: normal;
+}
+.batch-outcome-note {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+.batch-outcome.is-failed {
+  background: var(--color-error-soft);
+}
+.batch-outcome.is-failed > svg {
+  color: var(--color-error);
+}
+
+/* On a phone the verbs have a line of their own: the next step keeps its word there. */
+@media (max-width: 640px) {
+  .batch-toolbar-row.is-compact .primary-actions > .batch-primary {
+    width: auto;
+    padding-inline: var(--space-4);
+  }
+  .batch-toolbar-row.is-compact .primary-actions > .batch-primary .action-label {
+    display: inline;
+  }
+}
+
+/* --- One file of a queue ------------------------------------------------------------------ */
+
+.video-list[data-file-list] {
+  gap: var(--space-1-5);
+}
+.file-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1.1fr) minmax(0, 1fr) 262px;
+  align-items: center;
+  gap: 0 14px;
+  min-width: 0;
+  min-height: 72px;
+  padding: 10px var(--space-3) 10px 20px;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  content-visibility: auto;
+  /* The content alone: the row's own padding and edges come on top, 72px in all. */
+  contain-intrinsic-size: auto 50px;
+  transition:
+    border-color var(--dur-control) var(--ease-standard),
+    background-color var(--dur-control) var(--ease-standard),
+    opacity var(--motion-slow) var(--ease-fade),
+    translate var(--motion-slow) var(--ease-out-curve);
+}
+.file-row::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 5px;
+  background: var(--color-border-strong);
+  transition: background-color var(--dur-control) var(--ease-standard);
+}
+.file-row.is-run::before {
+  background: var(--color-info-solid);
+}
+.file-row.is-done::before {
+  background: var(--color-success-solid);
+}
+.file-row.is-fail::before {
+  background: var(--color-error-solid);
+}
+.file-row.is-run {
+  border-color: var(--color-primary-border);
+}
+.file-row.is-fail {
+  background: color-mix(in oklab, var(--color-error-solid) 9%, var(--color-surface));
+}
+.file-row.is-selected {
+  border-color: var(--color-accent);
+}
+.file-row.is-fresh {
+  animation: job-fresh-glow 3s var(--ease-standard) both;
+}
+.file-row-lead,
+.file-row-middle {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+.file-row-title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-2);
+}
+.file-row-title h3 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--text-body);
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-row-title .status-badge {
+  flex: none;
+  min-height: var(--control-height-xs);
+  margin-left: 0;
+  font-size: var(--text-caption);
+}
+.file-row-facts,
+.file-row-note {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--space-3);
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+/* The dot before a value that starts a line falls outside and is cut off. */
+.file-row-facts {
+  overflow: hidden;
+}
+.file-row-facts > div:not(.sr-only) {
+  position: relative;
+}
+.file-row-facts > div:not(.sr-only) ~ div:not(.sr-only)::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: calc(var(--space-3) / -2);
+  width: 3px;
+  height: 3px;
+  border-radius: var(--radius-full);
+  background: currentColor;
+  opacity: 0.45;
+  transform: translate(-50%, -50%);
+}
+.file-row-facts dd {
+  margin: 0;
+  white-space: nowrap;
+}
+.file-row-outcome {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+.file-row-line {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--space-3);
+}
+.file-row-sizes {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1-5);
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.file-row-sizes i {
+  font-style: normal;
+}
+.file-row-sizes strong {
+  color: var(--color-text);
+  font-size: var(--text-body);
+  font-weight: 700;
+}
+.file-row-sizes.is-estimate strong {
+  font-weight: 600;
+}
+.file-row-sizes em {
+  color: var(--color-success-text);
+  font-style: normal;
+  font-weight: 650;
+}
+.file-row-sizes.is-estimate em {
+  color: inherit;
+}
+.file-row-sizes em.is-grown {
+  color: var(--color-warning-text);
+}
+.file-row-output {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-row-note:has(> .file-row-output) {
+  flex-wrap: nowrap;
+}
+.file-row-note .job-timer {
+  flex: none;
+  color: inherit;
+  font-size: inherit;
+}
+.file-row-warning {
+  margin: 0;
+  color: var(--color-warning-text);
+  font-size: var(--text-caption);
+}
+.file-row-failure {
+  margin: 0;
+  color: var(--color-error-text);
+  font-size: var(--text-label);
+  text-wrap: pretty;
+}
+.file-row-run {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+}
+.file-row-run-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.file-row-run-line .ui-progress {
+  flex: 1;
+  min-width: 0;
+}
+.file-row-run-line strong {
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+}
+.file-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+.file-row-below {
+  grid-column: 2 / -1;
+  min-width: 0;
+}
+
+/* A narrow window: what became of the file and what to do with it go under its name. */
+@media (max-width: 1024px) {
+  .file-row {
+    grid-template-columns: 18px minmax(0, 1fr);
+    row-gap: var(--space-2);
+  }
+  .file-row > .file-row-middle,
+  .file-row > .file-row-actions {
+    grid-column: 2;
+  }
+  .file-row > .file-row-middle:empty,
+  .file-row > .file-row-actions:empty {
+    display: none;
+  }
+  .file-row > .file-row-actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+}
+@media (max-width: 640px) {
+  .file-row {
+    padding-right: 10px;
+    column-gap: 10px;
+  }
+}
+/* --- What appears ------------------------------------------------------------------------- */
+
+/* A file, the bar over it, its result: each comes in where it will stay (tools/FileList.tsx moves
+   the rest aside). An element's first style, so a tick of progress starts nothing; and not when a
+   tab brings its whole page back (`data-still`, tools/ToolDeck.tsx): nothing there is new. */
+.batch-toolbar,
+.batch-run,
+.batch-outcome,
+.file-row-middle > * {
+  transition: opacity var(--motion-slow) var(--ease-fade);
+}
+@starting-style {
+  .tool-pane:not([data-still])
+    :is(.batch-toolbar, .batch-run, .batch-outcome, .file-row-middle > *) {
+    opacity: 0;
+  }
+  .tool-pane:not([data-still]) .file-row {
+    opacity: 0;
+    translate: 0 calc(-1 * var(--space-3));
+  }
+}
+.file-row.is-leaving {
+  transition: none;
+  /* Shorter than what arrives: two lists read through each other are a smear. */
+  animation: tool-part-leave var(--motion-fast) var(--ease-fade) both;
+}
+/* The old shape of the intake and of the settings closes into the new one (`morphPage`) and is
+   gone when it gets there. */
+.workspace > :is(.add-files-section, .settings-panel).is-leaving.is-leaving {
+  z-index: calc(var(--layer-header) + 2);
+  margin: 0;
+  animation: tool-part-leave var(--motion-slow) var(--ease-fade) both;
+}
+@keyframes tool-part-leave {
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .file-row,
+  .file-row::before {
+    transition: none;
+  }
+  .file-row.is-fresh {
+    animation: none;
+  }
+}

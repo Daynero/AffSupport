@@ -1,12 +1,15 @@
-import { lazy, Suspense, type ComponentType, useEffect, useState } from 'react';
+import { lazy, Suspense, type ComponentType, useEffect, useLayoutEffect, useState } from 'react';
 import { AgentProvider, useAgent, useAgentStatus } from './AgentContext';
 import { AgentLockProvider } from './agent-lock/AgentLockProvider';
 import { Header } from './App';
 import { ProfileOnboarding } from './auth/AuthScreens';
 import HomePage from './HomePage';
 import FeatureLockDialog, { FeatureLockQuestion } from './components/FeatureLockDialog';
-import { useFeatureLock, type FeatureId } from './lib/feature-flags';
+import { isInBuild, useFeatureLock, type FeatureId } from './lib/feature-flags';
 import { isOffered, toolByPath, type WebTool } from './lib/tool-registry';
+import { toolTabIndex } from './lib/motion-registry';
+import { ToolDeck } from './tools/ToolDeck';
+import { useToolActive } from './tools/tool-active';
 import { useI18n } from './i18n';
 import { navigateTo, registerRoutePreparer } from './lib/navigation';
 import { useInstallHandoff } from './lib/install-handoff';
@@ -23,7 +26,6 @@ import { AutoReload } from './updates/AutoReload';
 import { UpdateCenter } from './updates/UpdateCenter';
 import { TeamProvider } from './team/TeamContext';
 import { parseTeamRoute } from './team/routes';
-import { useSpaceOffersReconnect } from './components/ReconnectAction';
 import { useActiveHoliday } from './lib/holiday-gate';
 
 const teamSpace = recoverableLazy(
@@ -66,6 +68,13 @@ const HolidayLayer = lazy(() =>
   import('./holiday/HolidayLayer').catch(() => ({ default: () => null }))
 );
 
+/** Quiet and optional to this screen: a chunk that does not arrive is asked for by the next page. */
+const BackgroundReach = lazy(() =>
+  import('./team/catalog-updater/BackgroundReach').catch(() => ({ default: () => null }))
+);
+
+const listSpaces = (signal: AbortSignal) => teamApi.listTeams({ signal });
+
 function HolidayDecorations() {
   const active = useActiveHoliday();
   return active ? (
@@ -85,6 +94,9 @@ export default function ProtectedSoty({ path, route = path }: { path: string; ro
           <UpdateCenter>
             <AgentLockProvider>
               <TeamProvider client={teamApi}>
+                <Suspense fallback={null}>
+                  <BackgroundReach listSpaces={listSpaces} />
+                </Suspense>
                 <ApplicationShell path={path} route={route} />
               </TeamProvider>
             </AgentLockProvider>
@@ -115,15 +127,20 @@ function ApplicationShell({ path, route }: { path: string; route: string }) {
   useInstallHandoff(connection, path);
   // A space's header carries its own reconnect (070 T031); while it is on screen the bar
   // keeps the fact and drops its copy of the button, so the screen has one (070 T069).
-  const spaceReconnects = useSpaceOffersReconnect();
   // A space takes a wide screen, and the bar above it stands on the same axis.
   const inSpace = parseTeamRoute(route) !== null;
+  // The honeycomb is drawn outside this shell, so the body carries the word for it.
+  useLayoutEffect(() => {
+    if (!import.meta.env.VITE_SIDE_PANEL || !inSpace) return;
+    document.body.classList.add('is-space-ground');
+    return () => document.body.classList.remove('is-space-ground');
+  }, [inSpace]);
   return (
     <div className={inSpace ? 'app-shell is-space' : 'app-shell'}>
       <HintLayer />
       {/* 094: one read of the person's guide state, and the lazy guide it may open. */}
       <KnowledgeBoot />
-      <Header connection={settledConnection ?? connection} t={t} reconnect={!spaceReconnects} />
+      <Header connection={settledConnection ?? connection} t={t} />
       <div className="page-viewport">
         <ProtectedApplication path={path} route={route} />
       </div>
@@ -135,7 +152,13 @@ function ApplicationShell({ path, route }: { path: string; route: string }) {
 function ProtectedApplication({ path, route }: { path: string; route: string }) {
   const studioLocked = useFeatureLock('studio');
   const tool = toolByPath(path);
+  if (tool && toolTabIndex(path) !== -1)
+    return <ToolDeck path={path} render={opened => <ToolRoute tool={opened} />} />;
   if (tool) return <ToolRoute tool={tool} />;
+  // The landing editor lives in a space (097). Its old address leads there — the resolver picks
+  // the space as it does for `/team` — and home in a build that does not carry it.
+  if (path === '/landing-editor')
+    return isInBuild('landingEditor') ? <LeadsTo to="/team?to=landing-editor" /> : <RedirectHome />;
   if (path === '/account') return <AccountPage />;
   if (path === '/admin')
     return (
@@ -173,19 +196,35 @@ function ProtectedApplication({ path, route }: { path: string; route: string }) 
   return <HomePage navigate={navigateTo} />;
 }
 
+/** An address that only points at another one. */
+function LeadsTo({ to }: { to: string }) {
+  useEffect(() => navigateTo(to, true), [to]);
+  return null;
+}
+
 function ToolRoute({ tool }: { tool: WebTool }) {
   const { connection, capabilities, connectedOnce, releaseBlocked, toolAvailable } =
     useAgentStatus();
   // Web-only access gate — a protected tool must show the lock even on a
   // direct URL visit until this browser has acknowledged the warning.
   const locked = useToolLock(tool.featureFlag);
+  const active = useToolActive();
   // A tool this build does not carry is an address that leads home, like any unknown one.
   if (!isOffered(tool)) return <RedirectHome />;
-  if (locked && tool.featureFlag) return <FeatureLockScreen feature={tool.featureFlag} />;
+  if (locked && tool.featureFlag)
+    return active ? <FeatureLockScreen feature={tool.featureFlag} /> : null;
   // Nothing below this line applies to a tool that runs in the browser: there is
   // no capability to check, no version to be compatible with, and no setup
   // screen that would tell the truth.
   if (tool.runtime === 'browser') return <ToolPage tool={tool} />;
+  const served =
+    !releaseBlocked &&
+    !(tool.capability && connection === 'connected' && !capabilities.includes(tool.capability)) &&
+    ((connection === 'connected' && toolAvailable(tool.id)) ||
+      (connectedOnce && connection !== 'agent_update_required'));
+  // A tool behind another tab keeps its page and nothing else: a lock, a setup dialog or a
+  // trip home belongs to the tool on screen.
+  if (!active && !served) return null;
   // A connected agent without the capability cannot serve this tool at all — a build for
   // another platform, say — and there is nothing to set up: send the user home.
   if (tool.capability && connection === 'connected' && !capabilities.includes(tool.capability))

@@ -94,6 +94,37 @@ describe('a file’s note', () => {
     expect(screen.getByRole('textbox', { name: 'Note' })).toBeTruthy();
   });
 
+  it('keeps the words typed for one file while another is looked at', async () => {
+    const OTHER = '24000000-0000-4000-8000-000000000004';
+    const notes = client(null);
+    const card = (materialId: string) => (
+      <ToastProvider>
+        <MaterialNoteBlock teamId={TEAM} materialId={materialId} canEdit client={notes} />
+      </ToastProvider>
+    );
+    const { rerender } = render(card(FILE));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a note' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), {
+      target: { value: 'Half a thought' }
+    });
+
+    rerender(card(OTHER));
+    expect(await screen.findByRole('button', { name: 'Add a note' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Note' })).toBeNull();
+
+    rerender(card(FILE));
+    const field = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Note' });
+    expect(field.value).toBe('Half a thought');
+    // The list keeps the focus: the arrows go on to the next file.
+    expect(document.activeElement).not.toBe(field);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    rerender(card(OTHER));
+    rerender(card(FILE));
+    expect(screen.queryByRole('textbox', { name: 'Note' })).toBeNull();
+    expect(notes.setMaterialNote).not.toHaveBeenCalled();
+  });
+
   it('a save from the dialog shows in the card at once', async () => {
     const notes = client(null);
     render(

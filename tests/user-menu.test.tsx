@@ -29,7 +29,7 @@ vi.mock('../apps/web/src/lib/knowledge-flag', () => ({
 
 vi.mock('../apps/web/src/auth/AuthContext.js', () => ({
   useAuth: () => ({
-    user: { email: 'owner@example.test' },
+    user: { id: 'person-1', email: 'owner@example.test' },
     profile: {
       display_name: 'Owner',
       email: 'owner@example.test',

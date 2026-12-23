@@ -6,8 +6,10 @@
 
    It takes a column of its section and stays in the window while the list scrolls. The frame is
    the window's height from the first file to the last, so nothing in it jumps when another row is
-   pressed: only the body scrolls. The section says where the panel sticks (`--side-panel-top`)
-   and how wide the gap before it is (`--side-panel-gap`), which is where its edge is held.
+   pressed: only the body scrolls. The section says where the panel sticks (`--side-panel-top`),
+   how wide the gap before it is (`--side-panel-gap`), which is where its edge is held, and what
+   stands under the section at the end of the page (`--side-panel-end`): a taller panel is pushed
+   up there and its head goes under the bar.
    ============================================================ */
 .ui-side-panel {
   --side-panel-stick: var(--side-panel-top, calc(var(--topbar-h, 62px) + var(--space-3)));
@@ -19,8 +21,8 @@
   box-sizing: border-box;
   width: var(--side-panel-width);
   min-width: 0;
-  height: calc(100vh - var(--side-panel-stick) - var(--space-3));
-  height: calc(100dvh - var(--side-panel-stick) - var(--space-3));
+  height: calc(100vh - var(--side-panel-stick) - var(--side-panel-end, var(--space-3)));
+  height: calc(100dvh - var(--side-panel-stick) - var(--side-panel-end, var(--space-3)));
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
@@ -70,6 +72,12 @@
   .ui-side-panel {
     animation: ui-side-panel-in var(--motion-base) var(--ease-soft-out);
   }
+  .ui-side-panel.is-resized {
+    animation: ui-side-panel-open var(--motion-base) var(--ease-soft-out);
+  }
+  .ui-side-panel.is-resizing {
+    animation: ui-side-panel-fade var(--motion-base) var(--ease-fade) both;
+  }
   .ui-side-panel.is-leaving {
     animation: ui-side-panel-out var(--motion-fast) var(--ease-fade) both;
   }
@@ -78,6 +86,23 @@
   from {
     opacity: 0;
     transform: translateX(var(--space-6));
+  }
+}
+/* A width that grew opens from where its edge stood; the shadow is let out of the clip. */
+@keyframes ui-side-panel-open {
+  from {
+    clip-path: inset(
+      calc(-1 * var(--space-6)) calc(-1 * var(--space-6)) calc(-1 * var(--space-6))
+        var(--side-panel-grown, 0px)
+    );
+  }
+  to {
+    clip-path: inset(calc(-1 * var(--space-6)));
+  }
+}
+@keyframes ui-side-panel-fade {
+  to {
+    opacity: 0;
   }
 }
 @keyframes ui-side-panel-out {
@@ -120,6 +145,11 @@
 .team-explorer > .ui-side-panel {
   grid-column: 3;
   grid-row: 2;
+}
+/* A tile with one more line in it (a refused file, a badge) used to stretch its whole row, so every
+   change in how many stand in a row changed the height of the ones around it. */
+.team-explorer-grid {
+  align-items: start;
 }
 @media (width > 768px) {
   .team-explorer.has-side-panel .team-explorer-grid {
@@ -185,4 +215,108 @@
 }
 .ds-side-panel .ui-side-panel {
   height: calc(var(--control-height-lg) * 6);
+}
+
+/* Between Launches and Tasks the panel is one thing: it stays and flows to its new width while
+   the board under it is changed. */
+:root.wishly-section-transition .ui-side-panel:not(.auto-leaving) {
+  view-transition-name: wishly-side-panel;
+}
+
+/* Under a board stand the space's own padding, its border and the page's foot. */
+.team-beside {
+  --side-panel-end: calc(var(--space-5) + 1px + 4 * var(--space-4));
+}
+
+/* A window keeps its corner for the close button; the panel's is in its own head. The date joins the
+   facts in the row they wrap to instead of standing alone at the far end of it. */
+.ui-side-panel .team-task-title-row {
+  padding-right: 0;
+}
+.ui-side-panel .team-task-date-field {
+  margin-left: 0;
+}
+
+/* ============================================================
+   The ground of a space — a quiet honeycomb under the work, and the cards set into it.
+
+   The lit cells and the sparks are for the pages one passes through; behind a day's work the same
+   field keeps only its walls. The two colours are mixed from the brand's own purples; they become
+   roles in `tokens.css` together with the panel, when it is accepted.
+   ============================================================ */
+:root {
+  --space-ground: color-mix(in srgb, var(--purple-900) 25%, var(--purple-950));
+  --space-ground-line: color-mix(in srgb, var(--purple-800) 45%, var(--purple-900));
+}
+.soty-honeycomb {
+  background: var(--space-ground);
+}
+.soty-scene :is(.hc-base, .hc-pool, .soty-cells),
+.soty-honeycomb .soty-trace-layer {
+  transition:
+    opacity var(--motion-progress) var(--ease-standard),
+    visibility var(--motion-progress);
+}
+.soty-scene .hc-grid {
+  transition:
+    stroke var(--motion-progress) var(--ease-standard),
+    stroke-opacity var(--motion-progress) var(--ease-standard);
+}
+.is-space-ground .soty-honeycomb {
+  & :is(.hc-base, .hc-pool, .soty-cells),
+  & .soty-trace-layer {
+    opacity: 0;
+    visibility: hidden;
+  }
+  & .hc-grid {
+    stroke: var(--space-ground-line);
+    stroke-opacity: 1;
+  }
+}
+.app-shell.is-space :is(.team-task-card, .team-explorer-tile) {
+  background-color: var(--color-surface-subtle);
+}
+@media (width > 768px) {
+  .app-shell.is-space .ui-side-panel {
+    border-radius: var(--radius-xl);
+  }
+}
+
+/* A board with the side panel beside it (`ListBesidePanel`): Launches, Tasks. */
+.team-beside {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+.team-beside-list {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  min-width: 0;
+}
+@media (width > 768px) {
+  .team-beside.has-side-panel {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  /* The cards keep their size and the row holds fewer of them. */
+  .team-beside.has-side-panel .team-task-grid {
+    grid-template-columns: repeat(auto-fill, min(100%, var(--beside-tile)));
+  }
+}
+.team-beside-list [aria-current='true'] {
+  outline: var(--ring-offset-width) solid var(--color-accent);
+  outline-offset: 0;
+}
+
+/* Where the settings begin under the result: clear of the launch's own head. */
+.launch-settings-part {
+  scroll-margin-top: calc(var(--control-height-lg) * 2);
+}
+/* In the side panel the launch's own head stands under the panel's and covers its padding. */
+.ui-side-panel .launch-detail-header {
+  top: calc(0px - var(--space-4));
+  margin-top: calc(0px - var(--space-4));
+  padding-block: var(--space-2) var(--space-1);
+  background: var(--color-surface);
 }

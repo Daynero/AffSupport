@@ -10,6 +10,8 @@ const ICON = { size: 18, strokeWidth: ICON_STROKE, 'aria-hidden': true } as cons
 /** Time for the pointer to come from the link over to its button. */
 const LEAVE_MS = 400;
 const WIDTH = 360;
+/** The field of an address: a tracker's is long, and its start is what tells it apart. */
+const TYPING_WIDTH = 560;
 const HEIGHT = 48;
 
 /** The value, and for a moment what it was before it went; as long as `held`, no other. */
@@ -79,15 +81,21 @@ export function LinkTools({
       : address.href !== typed?.trim()
         ? t('landingEditorAddressBecomes', { address: address.href })
         : null;
+  /** The field goes away with its focus, and no blur or leave says so. */
+  const close = () => {
+    setTyped(null);
+    setOver(false);
+  };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (good === null) return;
-    setTyped(null);
+    close();
     if (good !== href) onAddress(good);
   };
   const below = rect.top + rect.height;
   // The line under the field has its place from the start.
   const tall = typed === null ? HEIGHT : 2 * HEIGHT;
+  const wide = typed === null ? WIDTH : Math.min(TYPING_WIDTH, stage.width);
   return (
     <div
       className="landing-editor-link"
@@ -95,9 +103,10 @@ export function LinkTools({
       aria-label={t('landingEditorLink')}
       // Beside the link, never over its words.
       style={{
-        left: Math.max(0, Math.min(rect.left, stage.width - WIDTH)),
+        left: Math.max(0, Math.min(rect.left, stage.width - wide)),
         top: below + tall <= stage.height ? below : Math.max(0, rect.top - tall),
-        maxWidth: WIDTH
+        width: typed === null ? undefined : wide,
+        maxWidth: wide
       }}
       onPointerEnter={() => setOver(true)}
       onPointerLeave={() => setOver(false)}
@@ -108,7 +117,7 @@ export function LinkTools({
         <form
           onSubmit={submit}
           onKeyDown={event => {
-            if (event.key === 'Escape') setTyped(null);
+            if (event.key === 'Escape') close();
           }}
         >
           <div className="landing-editor-plate">
@@ -121,6 +130,11 @@ export function LinkTools({
               placeholder={t('landingEditorAddress')}
               maxLength={2000}
               onChange={event => setTyped(event.target.value)}
+              // All of it chosen, for a paste; backwards, so its start stays in sight.
+              onFocus={({ target }) => {
+                target.setSelectionRange(0, target.value.length, 'backward');
+                target.scrollLeft = 0;
+              }}
             />
             <IconButton
               size="sm"
