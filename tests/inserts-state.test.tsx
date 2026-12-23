@@ -27,6 +27,7 @@ import {
   type ProjectBlueprint,
   type ProjectPatch
 } from '../apps/web/src/studio/project/useProject';
+import { reportAgentLinked } from '../apps/web/src/api/agent-link';
 import { MemoryStudioDatabase, replaceStudioDatabase } from '../apps/web/src/studio/store/db';
 
 const mocks = vi.hoisted(() => {
@@ -40,6 +41,7 @@ const mocks = vi.hoisted(() => {
     download: vi.fn(),
     startProcess: vi.fn(),
     agentProcess: vi.fn(),
+    operation: vi.fn(),
     local: vi.fn(),
     asked: vi.fn(),
     toast: vi.fn(),
@@ -76,6 +78,7 @@ vi.mock('../apps/web/src/api/team', () => ({
     requestDownload: (...args: unknown[]) => mocks.download(...args),
     spaceRoot: (...args: unknown[]) => mocks.spaceRoot(...args),
     startProcess: (...args: unknown[]) => mocks.startProcess(...args),
+    getOperation: (...args: unknown[]) => mocks.operation(...args),
     listFolderPage: vi.fn(),
     getMaterialNote: vi.fn()
   }
@@ -144,12 +147,14 @@ beforeEach(() => {
     mocks.download,
     mocks.startProcess,
     mocks.agentProcess,
+    mocks.operation,
     mocks.local,
     mocks.asked,
     mocks.toast
   ])
     mock.mockReset();
   mocks.asked.mockResolvedValue({ folder: null });
+  mocks.operation.mockResolvedValue({ state: 'running' });
 });
 afterEach(() => {
   cleanup();
@@ -158,6 +163,12 @@ afterEach(() => {
 });
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+/** Lets the request that was lost settle, then says Soty is back. */
+const linkBack = () =>
+  act(async () => {
+    await sleep(0);
+    reportAgentLinked();
+  });
 
 const placement = (slot: number): InsertPlacement => ({
   slotIndex: slot,
@@ -696,6 +707,20 @@ describe('useReading', () => {
     expect(mocks.analyze).toHaveBeenCalledTimes(1);
   });
 
+  it('goes on listening through a break in the link, and never calls it failed', async () => {
+    mocks.analyze.mockRejectedValueOnce(new Error('CONNECTION_FAILED')).mockResolvedValue(analysis);
+    mocks.folder.mockResolvedValue(loaded([fact('c1')]));
+    mocks.download.mockResolvedValue({ kind: 'agent', transferUrl: 'u', grant: 'g' });
+    const { result } = render({ setup: withFolders('a') });
+    await waitFor(() => expect(mocks.analyze).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    await act(() => sleep(0));
+    expect(result.current.voice).toBe('running');
+    await linkBack();
+    await waitFor(() => expect(result.current.voice).toBe('ready'), { timeout: 3000 });
+    // The same content is asked about: the app joins it to the listening that runs.
+    expect(mocks.analyze.mock.calls.map(([input]) => input.contentKey)).toEqual(['c1', 'c1']);
+  });
+
   it('shows a stopped first reading as stopped, and goes on with retry', async () => {
     mocks.folder.mockImplementation(() => new Promise(() => undefined));
     const { result } = render({ setup: { ...withFolders('a'), voice: null } });
@@ -925,10 +950,55 @@ describe('useMovieExport', () => {
     const { result } = harness();
     act(() => result.current.exporting.setTarget('local'));
     act(() => result.current.exporting.start([0]));
+    await waitFor(() => expect(mocks.local).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    // Back again, the agent knows the job: it is not sent a second time.
+    await linkBack();
     await waitFor(() => expect(result.current.ledger.job?.target).toBe('local'), { timeout: 3000 });
+    expect(mocks.local).toHaveBeenCalledTimes(1);
+    expect(mocks.asked).toHaveBeenLastCalledWith(mocks.local.mock.calls[0]![0]);
     expect(result.current.ledger.results.filter(entry => entry.result.state === 'failed')).toEqual(
       []
     );
+  });
+
+  it('sends the job again under the same id when the local agent never got it', async () => {
+    mocks.asked.mockImplementation(async (url: string) => {
+      if (url === '/api/inserts/folder') return { folder: null };
+      throw Object.assign(new Error('NOT_FOUND'), { status: 404 });
+    });
+    mocks.local
+      .mockRejectedValueOnce(new Error('CONNECTION_FAILED'))
+      .mockResolvedValue({ state: 'running' });
+    const { result } = harness();
+    act(() => result.current.exporting.setTarget('local'));
+    act(() => result.current.exporting.start([0]));
+    await waitFor(() => expect(mocks.local).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    await linkBack();
+    await waitFor(() => expect(result.current.ledger.job).not.toBeNull(), { timeout: 3000 });
+    const url = '/api/inserts/local/' + result.current.ledger.job!.id;
+    expect(mocks.local.mock.calls.map(([asked]) => asked)).toEqual([url, url]);
+  });
+
+  it('hands a job in the space over again under the same operation, and not one that ended', async () => {
+    mocks.agentProcess.mockRejectedValue(new Error('CONNECTION_FAILED'));
+    const { result } = harness();
+    act(() => result.current.exporting.start([0]));
+    await waitFor(() => expect(mocks.agentProcess).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    await linkBack();
+    await waitFor(() => expect(mocks.agentProcess).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    expect(mocks.agentProcess.mock.calls.map(([input]) => input.operationId)).toEqual([
+      'op-1',
+      'op-1'
+    ]);
+    // Made meanwhile, as the space says: a third request would make it once more.
+    mocks.operation.mockResolvedValue({ state: 'succeeded' });
+    await linkBack();
+    await act(() => sleep(50));
+    await linkBack();
+    expect(mocks.agentProcess).toHaveBeenCalledTimes(2);
+    expect(mocks.startProcess).toHaveBeenCalledTimes(1);
+    // The end of it is the observer's to tell.
+    expect(result.current.ledger.job?.id).toBe('op-1');
   });
 
   it('names the file it makes on this computer, and shows it there', async () => {

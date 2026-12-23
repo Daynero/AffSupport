@@ -23,6 +23,7 @@ import {
   uploadEndVideo as uploadEndVideoAsset,
   uploadFile
 } from './api/client';
+import { isLinkBreak, overLink } from './api/over-link';
 import { useEndVideoPoolSession } from './lib/end-video-pool-session';
 import { InstallerDownload } from './components/InstallerDownload';
 import { InstallStepsMac } from './components/InstallStepsMac';
@@ -162,6 +163,10 @@ export default function CompressorPage() {
   }, []);
   const settingsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSettings = useRef<AgentSettingsPatch>({});
+  /** One settings request at a time, so an older change sent late never lands over a newer one. */
+  const settingsSending = useRef(false);
+  /** Ends with the page: what waits for Soty to come back stops waiting. */
+  const lifetime = useRef<AbortController | null>(null);
   const previousJobs = useRef<Map<string, CompressionJob> | null>(null);
   const estimateStartedAt = useRef(new Map<string, number>());
   const connected = connection === 'connected';
@@ -259,12 +264,14 @@ export default function CompressorPage() {
     toastTimers.current.add(timer);
   };
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => {
+      controller.abort();
       if (settingsTimer.current) clearTimeout(settingsTimer.current);
-    },
-    []
-  );
+    };
+  }, []);
 
   useEffect(() => {
     if (connection !== 'connected') return;
@@ -350,32 +357,59 @@ export default function CompressorPage() {
     }
   };
 
-  const sendSettings = async (patch: AgentSettingsPatch) => {
+  /**
+   * Sends what is pending. A change a break in the link kept from Soty goes back under whatever
+   * was changed since, and is sent when Soty is back. A settings request sets values, so sending
+   * one twice changes nothing.
+   */
+  const sendSettings = async () => {
+    if (settingsSending.current) return;
+    settingsSending.current = true;
+    const signal = lifetime.current?.signal;
     try {
-      setState(await requestBody<QueueState>('/api/settings', patch));
-    } catch (error) {
-      handleError(error);
+      // What a timer still gathers is left to its timer, which calls here again.
+      while (Object.keys(pendingSettings.current).length && !settingsTimer.current) {
+        try {
+          const next = await overLink(
+            async () => {
+              const body = pendingSettings.current;
+              pendingSettings.current = {};
+              try {
+                return await requestBody<QueueState>('/api/settings', body);
+              } catch (error) {
+                if (isLinkBreak(error))
+                  pendingSettings.current = mergeSettingsPatches(body, pendingSettings.current);
+                throw error;
+              }
+            },
+            { signal }
+          );
+          setState(next);
+        } catch (error) {
+          if (signal?.aborted) return;
+          // Told to the person now: the change must not arrive by itself with a later one.
+          if (isLinkBreak(error)) pendingSettings.current = {};
+          handleError(error);
+        }
+      }
+    } finally {
+      settingsSending.current = false;
     }
   };
 
   const updateSettings = (patch: AgentSettingsPatch, debounce = false) => {
     if (patch.imageEmbedding?.enabled === true && !state.settings.imageEmbedding.enabled)
       analytics.track('image_embedding_enabled', { image_embedding: true });
-    if (!debounce) {
-      if (settingsTimer.current) clearTimeout(settingsTimer.current);
-      settingsTimer.current = null;
-      const body = mergeSettingsPatches(pendingSettings.current, patch);
-      pendingSettings.current = {};
-      void sendSettings(body);
-      return;
-    }
     pendingSettings.current = mergeSettingsPatches(pendingSettings.current, patch);
     if (settingsTimer.current) clearTimeout(settingsTimer.current);
+    settingsTimer.current = null;
+    if (!debounce) {
+      void sendSettings();
+      return;
+    }
     settingsTimer.current = setTimeout(() => {
-      const body = pendingSettings.current;
-      pendingSettings.current = {};
       settingsTimer.current = null;
-      void sendSettings(body);
+      void sendSettings();
     }, 350);
   };
 
@@ -412,13 +446,23 @@ export default function CompressorPage() {
   const addDroppedFiles = async (files: File[]) => {
     if (!files.length) return;
     setImporting(true);
+    const signal = lifetime.current?.signal;
     const known = new Set(state.jobs.map(job => job.id));
     try {
       let addedCount = 0;
       let addedBytes = 0;
       const freshIds: string[] = [];
       for (const file of files) {
-        const result = await uploadFile(file);
+        // A break in the link stops the drop at this file, not for good: Soty knows a file it
+        // has already, so the one it may have got is sent again and the rest follow it.
+        let tries = 0;
+        const result = await overLink(
+          () => {
+            tries += 1;
+            return uploadFile(file);
+          },
+          { signal }
+        );
         setState(result.state);
         selectNewJobs(known, result.state, setSelected);
         const added = result.state.jobs.filter(job => !known.has(job.id));
@@ -426,7 +470,15 @@ export default function CompressorPage() {
         addedBytes += added.reduce((total, job) => total + job.originalSize, 0);
         freshIds.push(...added.map(job => job.id));
         for (const job of result.state.jobs) known.add(job.id);
-        showSelectionWarnings(result.warnings, t, addToast);
+        // The first try arrived and only its answer was lost: that is no duplicate to report.
+        const arrived = tries > 1 && added.length > 0;
+        showSelectionWarnings(
+          arrived
+            ? result.warnings.filter(warning => warning.reason !== 'duplicate')
+            : result.warnings,
+          t,
+          addToast
+        );
       }
       if (addedCount)
         analytics.track('videos_added', {
@@ -436,6 +488,7 @@ export default function CompressorPage() {
       markFresh(freshIds);
       flashIntake(addedCount ? 'ok' : 'fail');
     } catch (error) {
+      if (signal?.aborted) return;
       flashIntake('fail', localizedError(error, t));
       handleError(error);
     } finally {

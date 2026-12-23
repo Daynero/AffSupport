@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -9,6 +9,7 @@ import {
   MAX_MEDIA_UPLOAD_BYTES,
   withinPathBounds
 } from '../apps/agent/src/server/upload-limits.js';
+import { FOLDER_UPLOAD_ABANDONED_MS } from '../apps/agent/src/landing/routes.js';
 import { runAttempt } from './support/adversarial.js';
 import { NARROW_LIMITS, uploadBudgetSuite } from './support/adversarial/upload-budgets.js';
 
@@ -77,6 +78,42 @@ describe('the legitimate upload still works', () => {
       await target.optimizer.reset();
       await target.begin();
       expect((await target.sendFile('next-session.txt', 'x')).statusCode).toBe(200);
+    } finally {
+      await target.stop();
+    }
+  });
+});
+
+describe('a folder upload whose page is gone', () => {
+  const beginAgain = '/api/landing/upload/folder/begin';
+
+  it('is closed by the next one, at the first try', async () => {
+    const target = await uploadBudgetSuite.start();
+    try {
+      const abandoned = await target.begin();
+      expect((await target.sendFile('a.txt', 'x')).statusCode).toBe(200);
+      target.clock.now += FOLDER_UPLOAD_ABANDONED_MS;
+      const inputDir = await target.begin();
+      expect(inputDir).not.toBe(abandoned);
+      await expect(access(abandoned)).rejects.toThrow();
+      expect((await target.sendFile('b.txt', 'x')).statusCode).toBe(200);
+    } finally {
+      await target.stop();
+    }
+  });
+
+  it('is not taken for one that another tab is still sending', async () => {
+    const target = await uploadBudgetSuite.start();
+    try {
+      const inputDir = await target.begin();
+      target.clock.now += FOLDER_UPLOAD_ABANDONED_MS - 1;
+      expect((await target.sendFile('a.txt', 'x')).statusCode).toBe(200);
+      target.clock.now += FOLDER_UPLOAD_ABANDONED_MS - 1;
+      const refused = await target.post(beginAgain, { name: 'other' });
+      expect(refused.statusCode).toBe(400);
+      // The refusal ends nothing: the tab that was sending goes on.
+      expect(target.optimizer.currentInputDir()).toBe(inputDir);
+      expect((await target.sendFile('b.txt', 'x')).statusCode).toBe(200);
     } finally {
       await target.stop();
     }

@@ -48,6 +48,7 @@ import { DropZone } from '../components/DropZone';
 import { ImageEmbeddingSection } from '../components/ImageEmbeddingSection';
 import { StatusBadge } from '../components/StatusBadge';
 import { ReconnectAction } from '../components/ReconnectAction';
+import { isLinkBreak, overLink } from '../api/over-link';
 import { toggleSelection } from '../queue-ui';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { StitcherProvider, useStitcher } from './StitcherContext';
@@ -80,6 +81,8 @@ import {
 } from '../components/ui/index';
 
 const SETTINGS_OPEN_KEY = 'wishly.stitcher.settings-open.v1';
+/** Soty's answers to a stop that came after the row had ended. */
+const STITCH_NOTHING_TO_STOP = new Set(['STITCH_JOB_FINISHED', 'STITCH_JOB_UNKNOWN']);
 
 export default function StitcherPage() {
   return (
@@ -117,6 +120,13 @@ export function Stitcher() {
   const settings: StitchSettings | null = state?.settings ?? null;
   const jobs = useMemo(() => state?.jobs ?? [], [state]);
   const previousAnalyticsJobs = useRef<StitchJob[] | null>(null);
+  /** Ends with the page: what waits for Soty to come back stops waiting. */
+  const lifetime = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     for (const event of toolJobActivityEvents(
@@ -194,8 +204,9 @@ export function Stitcher() {
       setMessage(null);
       try {
         const before = new Set((state?.jobs ?? []).map(job => job.id));
+        // Safe to send twice: a path that already has a row waiting to be started gets no other.
         const { state: next, refused } = await observeStitchInput('input_probe', flowId, () =>
-          addStitchFiles(paths)
+          overLink(() => addStitchFiles(paths), { signal: lifetime.current?.signal })
         );
         applyState(next);
         const added = next.jobs.filter(job => !before.has(job.id)).map(job => job.id);
@@ -221,6 +232,7 @@ export function Stitcher() {
    */
   const takeDropped = async (files: File[]) => {
     const flowId = crypto.randomUUID();
+    const signal = lifetime.current?.signal;
     setBusy(true);
     try {
       // One file the agent cannot place must not lose the rest of the drop: each is
@@ -230,10 +242,14 @@ export function Stitcher() {
       for (const file of files) {
         try {
           found.push(
-            ...(await observeStitchInput('drop_resolve', flowId, () => resolveDroppedVideo(file)))
+            ...(await observeStitchInput('drop_resolve', flowId, () =>
+              overLink(() => resolveDroppedVideo(file), { signal })
+            ))
           );
         } catch (error) {
           lost = error;
+          // Soty was waited for already; every next file would only wait as long again.
+          if (isLinkBreak(error) || signal?.aborted) break;
         }
       }
       if (found.length) await addFiles(found, flowId);
@@ -305,10 +321,21 @@ export function Stitcher() {
   const inFlight = jobs.filter(job => job.status === 'running' || job.status === 'queued').length;
 
   const stopAll = async () => {
+    const signal = lifetime.current?.signal;
+    let failed: unknown = null;
     for (const job of jobs.filter(one => one.status === 'running' || one.status === 'queued')) {
-      const { state: next } = await cancelStitch(job.id);
-      applyState(next);
+      try {
+        const { state: next } = await overLink(() => cancelStitch(job.id), { signal });
+        applyState(next);
+      } catch (error) {
+        // It ended by itself, or by the first of two requests: there is nothing left to stop.
+        if (error instanceof Error && STITCH_NOTHING_TO_STOP.has(error.message)) continue;
+        // One row that could not be stopped leaves the others to be stopped all the same.
+        failed ??= error;
+        if (isLinkBreak(error) || signal?.aborted) break;
+      }
     }
+    if (failed && !signal?.aborted) handleError(failed);
   };
 
   return (

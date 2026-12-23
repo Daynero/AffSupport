@@ -62,12 +62,14 @@ export async function overLink<T>(
   const waitMs = options.waitMs ?? OVER_LINK_WAIT_MS;
   let brokenAt: number | null = null;
   for (;;) {
+    const askedAt = Date.now();
     try {
       return await run();
     } catch (error) {
       if (!isLinkBreak(error) || options.signal?.aborted) throw error;
       const now = Date.now();
-      brokenAt ??= now;
+      // A request that lived this long had Soty at the other end: this is another break.
+      if (brokenAt === null || now - askedAt >= waitMs) brokenAt = now;
       if (now - brokenAt >= waitMs) throw error;
       await agentLinkOr(OVER_LINK_LOOK_MS, options.signal);
     }
