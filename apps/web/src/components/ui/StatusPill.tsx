@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, type ReactNode, type Ref } from 'react';
+import { LoaderCircle } from 'lucide-react';
 import { BeforeChange } from '../../lib/before-change';
 import { morphPills, rememberPills } from '../../lib/pill-morph';
+import { ICON_SIZE, ICON_STROKE } from '../icons';
 import { Button, type ButtonProps } from './Button';
 
 /**
@@ -31,6 +33,24 @@ export interface StatusPillProps extends Pick<
   ref?: Ref<HTMLButtonElement>;
   [data: `data-${string}`]: string | undefined;
 }
+
+/** The mark of a state at rest: the one dot, whose colour alone changes. */
+export const pillDot = (light: 'on' | 'off' | 'wait'): StatusPillProps['mark'] => ({
+  id: 'dot',
+  node: <i className="ui-pill-dot" data-light={light} aria-hidden="true" />
+});
+/** The mark of work whose end is not known. */
+export const pillSpinner: StatusPillProps['mark'] = {
+  id: 'spin',
+  node: (
+    <LoaderCircle
+      size={ICON_SIZE}
+      strokeWidth={ICON_STROKE}
+      className="ui-pill-spin"
+      aria-hidden="true"
+    />
+  )
+};
 
 export interface PillPiece {
   /** Null for the space between two words. */

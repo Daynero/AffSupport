@@ -25,7 +25,7 @@ export type { ButtonProps, IconButtonProps } from './Button';
 export { FileName } from './FileName';
 export type { FileNameProps } from './FileName';
 
-export { StatusPill } from './StatusPill';
+export { pillDot, pillSpinner, StatusPill } from './StatusPill';
 export type { PillTone, StatusPillProps } from './StatusPill';
 export { Badge, Chip } from './Badge';
 export type { BadgeProps, ChipProps } from './Badge';

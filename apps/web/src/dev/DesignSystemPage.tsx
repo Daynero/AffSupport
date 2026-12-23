@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react';
 import { Clapperboard, Link2, LockKeyhole } from 'lucide-react';
-import { sotyDot, sotySpinner } from '../components/SotyPill';
 import { SyncStatusPanel } from '../team/explorer/SyncStatusPanel';
 import type { FolderSyncStatus } from '../team/syncStatus';
 import { Button as HeroButton } from '@heroui/react/button';
@@ -42,6 +41,8 @@ import {
   Skeleton,
   Slider,
   Spinner,
+  pillDot,
+  pillSpinner,
   StatusPill,
   Splitter,
   Switch,
@@ -145,12 +146,12 @@ function PillMorphSample() {
   const text = PILL_STEPS[step % PILL_STEPS.length]!;
   return (
     <span className="topbar-actions" data-pill-row="">
-      <StatusPill mark={sotyDot('off')} label="Neighbour" onClick={() => {}}>
+      <StatusPill mark={pillDot('off')} label="Neighbour" onClick={() => {}}>
         {String(99 + step)}
       </StatusPill>
       <StatusPill
         tone={step % PILL_STEPS.length === 1 ? 'action' : 'calm'}
-        mark={step % PILL_STEPS.length === 2 ? sotySpinner : sotyDot('on')}
+        mark={step % PILL_STEPS.length === 2 ? pillSpinner : pillDot('on')}
         label={text}
         onClick={() => setStep(value => value + 1)}
       >
@@ -352,7 +353,7 @@ export default function DesignSystemPage() {
 
           <Section title="StatusPill — the header's one control">
             <Row title="tones">
-              <StatusPill mark={sotyDot('on')} label="Calm" onClick={() => {}}>
+              <StatusPill mark={pillDot('on')} label="Calm" onClick={() => {}}>
                 Soty 1.8.5
               </StatusPill>
               {(['attention', 'action', 'error'] as const).map(tone => (
@@ -366,10 +367,10 @@ export default function DesignSystemPage() {
                   {tone}
                 </StatusPill>
               ))}
-              <StatusPill mark={sotySpinner} label="A fact, not a button">
+              <StatusPill mark={pillSpinner} label="A fact, not a button">
                 Soty оновлюється
               </StatusPill>
-              <StatusPill mark={sotyDot('off')} label="Mark only" onClick={() => {}} />
+              <StatusPill mark={pillDot('off')} label="Mark only" onClick={() => {}} />
             </Row>
             <Row title="press it: the words and the row flow">
               <PillMorphSample />

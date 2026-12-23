@@ -1,7 +1,8 @@
 import type { CSSProperties } from 'react';
 import { AlertTriangle, Download, PackageOpen, PowerOff, RotateCw, Undo2 } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
-import { sotyDot, sotySpinner, type SotyFace } from '../components/SotyPill';
+import type { SotyFace } from '../components/SotyPill';
+import { pillDot, pillSpinner } from '../components/ui/index';
 import type { UpdateButtonState } from './update-button';
 import type { UpdateTranslate } from './update-words';
 
@@ -14,13 +15,13 @@ export function updateFace(state: UpdateButtonState, t: UpdateTranslate): SotyFa
   switch (state.kind) {
     case 'latest':
       return {
-        mark: sotyDot('on'),
+        mark: pillDot('on'),
         ...plain(t('updateButtonVersion', { version }), t('updateHintLatest', { version }))
       };
     // The app answers, so the dot is lit; that the newest version is unknown is for the hint.
     case 'unverified':
       return {
-        mark: sotyDot('on'),
+        mark: pillDot('on'),
         ...plain(t('updateButtonVersion', { version }), t('updateHintUnverified', { version }))
       };
     case 'available':
@@ -40,7 +41,7 @@ export function updateFace(state: UpdateButtonState, t: UpdateTranslate): SotyFa
       };
     case 'downloading':
       return state.fraction === null
-        ? { mark: sotySpinner, ...plain(t('updateButtonDownloading')) }
+        ? { mark: pillSpinner, ...plain(t('updateButtonDownloading')) }
         : {
             mark: {
               id: 'ring',
@@ -56,7 +57,7 @@ export function updateFace(state: UpdateButtonState, t: UpdateTranslate): SotyFa
           };
     case 'installing':
       return {
-        mark: sotySpinner,
+        mark: pillSpinner,
         ...plain(t(state.waiting ? 'updateButtonWaiting' : 'updateButtonInstalling'))
       };
     case 'ready':

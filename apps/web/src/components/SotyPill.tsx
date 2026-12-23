@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { LoaderCircle, RefreshCw, RotateCw, TriangleAlert, Unplug } from 'lucide-react';
+import { RefreshCw, RotateCw, TriangleAlert, Unplug } from 'lucide-react';
 import { useOptionalAgentStatus } from '../AgentContext';
 import { useAgentLock } from '../agent-lock/AgentLockProvider';
 import { agentLocalUrl } from '../api/client';
@@ -8,22 +8,12 @@ import { useI18n, type Translate } from '../i18n';
 import { useUpdateCenter } from '../updates/UpdateCenter';
 import { ICON_SIZE, ICON_STROKE } from './icons';
 import { linkReasonText } from './ReconnectAction';
-import { StatusPill, type StatusPillProps } from './ui/index';
+import { pillDot, pillSpinner, StatusPill, type StatusPillProps } from './ui/index';
 
 /** One thing the pill can say: its colour, its mark and its words. */
 export type SotyFace = Pick<StatusPillProps, 'tone' | 'mark' | 'label' | 'hint'> & { text: string };
 
 const ICON = { size: ICON_SIZE, strokeWidth: ICON_STROKE, 'aria-hidden': true } as const;
-
-/** The mark of a state at rest: the one dot, whose colour alone changes. */
-export const sotyDot = (light: 'on' | 'off' | 'wait'): StatusPillProps['mark'] => ({
-  id: 'dot',
-  node: <i className="ui-pill-dot" data-light={light} aria-hidden="true" />
-});
-export const sotySpinner: StatusPillProps['mark'] = {
-  id: 'spin',
-  node: <LoaderCircle {...ICON} className="ui-pill-spin" />
-};
 
 /** What the link itself has to say, when the app's update has nothing more important. */
 export function linkFace(
@@ -37,7 +27,7 @@ export function linkFace(
 ): SotyFace {
   const reconnect = (words: string, tone: SotyFace['tone']): SotyFace => ({
     tone,
-    mark: trying ? sotySpinner : { id: 'reconnect', node: <RotateCw {...ICON} /> },
+    mark: trying ? pillSpinner : { id: 'reconnect', node: <RotateCw {...ICON} /> },
     text: trying ? t('linkReconnecting') : words,
     label: trying ? t('linkReconnecting') : `${words}. ${t('linkReconnect')}`,
     hint: `${reason ? linkReasonText(reason, t) : words}. ${t('linkReconnect')}`
@@ -48,23 +38,23 @@ export function linkFace(
       const text = t(state === 'checking' ? 'connectingAgent' : 'lookingForAgent');
       // The version seen last keeps the pill the size it is about to be.
       return version
-        ? { mark: sotyDot('wait'), text: t('sotyPillVersion', { version }), label: text }
-        : { mark: sotySpinner, text, label: text };
+        ? { mark: pillDot('wait'), text: t('sotyPillVersion', { version }), label: text }
+        : { mark: pillSpinner, text, label: text };
     }
     case 'connected':
       return {
-        mark: sotyDot('on'),
+        mark: pillDot('on'),
         text: version ? t('sotyPillVersion', { version }) : t('agentConnected'),
         label: version ? t('sotyPillConnected', { version }) : t('agentConnected')
       };
     // Not a fault to report (077): the site works without the app, and says which way it is.
     case 'not_installed_or_not_running':
-      return { mark: sotyDot('off'), text: t('agentChipNone'), label: t('agentChipNoneLabel') };
+      return { mark: pillDot('off'), text: t('agentChipNone'), label: t('agentChipNoneLabel') };
     case 'pairing_required':
       return reconnect(t('agentReady'), 'calm');
     case 'disconnected':
       return reason === 'update_in_progress'
-        ? { mark: sotySpinner, text: t('sotyPillUpdating'), label: t('linkReasonUpdating') }
+        ? { mark: pillSpinner, text: t('sotyPillUpdating'), label: t('linkReasonUpdating') }
         : reconnect(t('agentDisconnected'), 'attention');
     case 'entitlement_blocked':
       return reconnect(t('entitlementBlocked'), 'error');
