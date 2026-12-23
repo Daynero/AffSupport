@@ -27,3 +27,24 @@ export function copyText(value: string): Promise<boolean> {
     return Promise.resolve(false);
   }
 }
+
+/**
+ * The same for a value the server still has to give: the clipboard gets the promise inside the
+ * click and keeps its permission. Where it takes no promise, the value is written once it is here.
+ */
+export async function copyPromised(value: Promise<string>): Promise<boolean> {
+  try {
+    if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          'text/plain': value.then(text => new Blob([text], { type: 'text/plain' }))
+        })
+      ]);
+    } else {
+      await navigator.clipboard.writeText(await value);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}

@@ -81,23 +81,19 @@ export const accountsWorkspaceApi = {
         )
       )
     );
-    const seedRows = await rpc('list_team_account_two_factor_seeds', { p_team: teamId }, options);
-    if (!Array.isArray(seedRows)) throw new TeamApiError('INVALID_RESPONSE', false);
-    const seeds = new Map<string, string>();
-    for (const row of seedRows) {
-      if (
-        !financeRecord(row) ||
-        typeof row.account_id !== 'string' ||
-        typeof row.secret !== 'string'
-      )
+    const keyRows = await rpc('list_team_account_two_factor_accounts', { p_team: teamId }, options);
+    if (!Array.isArray(keyRows)) throw new TeamApiError('INVALID_RESPONSE', false);
+    const withKey = new Set<string>();
+    for (const row of keyRows) {
+      if (!financeRecord(row) || typeof row.account_id !== 'string')
         throw new TeamApiError('INVALID_RESPONSE', false);
-      seeds.set(row.account_id, row.secret);
+      withKey.add(row.account_id);
     }
     return {
       ...result,
       accounts: result.accounts.map(account => ({
         ...account,
-        twoFactorSeed: seeds.get(account.id) ?? null
+        hasTwoFactor: withKey.has(account.id)
       }))
     };
   },
