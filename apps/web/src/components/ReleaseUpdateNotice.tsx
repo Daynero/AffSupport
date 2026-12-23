@@ -4,35 +4,15 @@ import { useAgent } from '../AgentContext';
 import { analytics } from '../analytics/service';
 import { useI18n } from '../i18n';
 import { installedReleaseStatus, localizedReleaseSummary } from '../release-manifest';
-import { compareProductVersions } from '@video-compressor/shared';
 import { InstallerDownload } from './InstallerDownload';
 import { siteChannel } from '../lib/config';
 import { useReleaseTester } from '../lib/release-tester';
 import { Button, IconButton } from './ui/index';
 import { X } from 'lucide-react';
+import { windowsNeedsManualUpdate } from '../updates/windows-manual-update';
 
 const DISMISSED_RELEASE_KEY = 'wishly.release-notice.dismissed.v1';
 const DISMISSED_MANUAL_KEY = 'soty.release-notice.manual-dismissed.v1';
-
-/**
- * The first Windows build whose own update installs over a running Soty. Installers up to
- * 1.8.1 stop with «Setup was unable to automatically close all applications» while node.exe
- * still runs from the install folder (fixed 08.12; the fix reaches a computer only with the
- * next installer it runs), and about seven Windows computers stayed on 1.7.2–1.8.2 since.
- */
-export const WINDOWS_SELF_UPDATING_VERSION = '1.8.5';
-
-/** A Windows Soty that cannot update itself and needs the person to quit it first. */
-export function windowsNeedsManualUpdate(
-  platform: string | null | undefined,
-  version: string | null | undefined
-): boolean {
-  return (
-    platform === 'windows' &&
-    Boolean(version) &&
-    compareProductVersions(version!, WINDOWS_SELF_UPDATING_VERSION) === -1
-  );
-}
 
 export default function ReleaseUpdateNotice() {
   const agent = useAgent();

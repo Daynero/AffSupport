@@ -23,6 +23,7 @@ import { ToastProvider } from '../components/toast';
 import { PromoCodesPanel } from './admin/PromoCodesPanel';
 import { TariffsPanel } from './admin/TariffsPanel';
 import { ReleaseTestersCard } from './admin/ReleaseTestersCard';
+import { UpdatePolicyCard } from './admin/UpdatePolicyCard';
 import { StorageR2PilotsCard } from './admin/StorageR2PilotsCard';
 import { AiBudgetPanel } from './admin/AiBudgetPanel';
 import { ImagePoolPanel } from './admin/ImagePoolPanel';
@@ -402,6 +403,7 @@ export default function AdminPage() {
         // below a slow analytics load and the owner could not find it).
         <div role="tabpanel" id="admin-panel-access" aria-labelledby="tab-access">
           <ReleaseTestersCard />
+          <UpdatePolicyCard />
           <StorageR2PilotsCard />
         </div>
       ) : (

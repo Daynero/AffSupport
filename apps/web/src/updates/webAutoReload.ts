@@ -31,7 +31,8 @@ const WORK = [
   '.team-background-chip'
 ].join();
 /** The windows the update was asked from: they do not hold back the reload that was asked for. */
-const UPDATE_SURFACES = '.native-update-dialog,.native-update-notice,.local-app-modal';
+const UPDATE_SURFACES =
+  '.native-update-dialog,.native-update-notice,.update-dialog,.local-app-modal';
 const UNTYPED = /^(checkbox|radio|range|button|submit|reset|color|image|hidden)$/u;
 
 export interface PageFacts {
@@ -127,6 +128,14 @@ export function noteUpdateRequested(value = true): void {
   updateRequested = value;
 }
 
+/** The mounted watcher's answer: it alone hears the page's typing and dragging. */
+let askBusy: (() => boolean) | null = null;
+
+/** Whether a window opening by itself would interrupt the person right now (098). */
+export function pageBusy(): boolean {
+  return askBusy?.() ?? false;
+}
+
 export interface WebReloadOptions {
   fetchImpl?: typeof fetch;
   reload?: () => void;
@@ -143,6 +152,7 @@ export function watchForUpdates({
   let webTarget: string | null = null;
   let touchedAt = Date.now();
   let draggedAt = 0;
+  let typedAt = Number.NEGATIVE_INFINITY;
   let pressed = false;
   let checkedAt = Date.now();
   let retryAt = 0;
@@ -186,6 +196,24 @@ export function watchForUpdates({
       idleMs: Date.now() - touchedAt
     };
   };
+
+  // Softer than a reload, which loses text: a filter filled an hour ago holds nothing back, the
+  // field the person stands in does. An empty field that took the focus by itself does not.
+  const busy = () => {
+    const page = facts(false);
+    if (page.dialog || page.dragging || page.working) return true;
+    if (Date.now() - typedAt < IDLE_MS) return true;
+    const field = document.activeElement;
+    if (field instanceof HTMLInputElement)
+      return !UNTYPED.test(field.type) && Boolean(field.value.trim());
+    if (field instanceof HTMLTextAreaElement) return Boolean(field.value.trim());
+    return (
+      field instanceof HTMLElement &&
+      field.isContentEditable === true &&
+      Boolean(field.textContent?.trim())
+    );
+  };
+  askBusy = busy;
 
   const attempt = async () => {
     if (stopped || confirming || (!agentTarget && !webTarget) || Date.now() < retryAt) return;
@@ -271,6 +299,7 @@ export function watchForUpdates({
     // A picked option is a choice already made, not text someone is in the middle of.
     if (element instanceof HTMLSelectElement) return;
     typed.add(element);
+    typedAt = Date.now();
   });
   document.addEventListener(
     'visibilitychange',
@@ -298,6 +327,7 @@ export function watchForUpdates({
     },
     stop() {
       stopped = true;
+      if (askBusy === busy) askBusy = null;
       listeners.abort();
       window.clearInterval(timer);
     }

@@ -161,6 +161,8 @@ export interface AgentContextValue {
   capabilities: string[];
   toolContracts: ToolContracts;
   releaseManifest: ReleaseManifestState;
+  /** Reads the signed channel again now; resolves once it answered or did not. */
+  refreshRelease?: () => Promise<void>;
   /** True when the signed manifest says this installed version is unsupported. */
   releaseBlocked: boolean;
   toolAvailable: (tool: SotyToolId) => boolean;
@@ -1002,6 +1004,8 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     [establish, linkLoss]
   );
 
+  const readRelease = useRef<() => Promise<void>>(async () => {});
+  const refreshRelease = useCallback(() => readRelease.current(), []);
   useEffect(() => {
     let active = true;
     let loading = false;
@@ -1037,6 +1041,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     const refreshWhenVisible = () => {
       if (document.visibilityState === 'visible') void refresh();
     };
+    readRelease.current = () => refresh({ force: true });
     // The first load is forced: the floor exists to damp repeated triggers,
     // not to delay the initial fetch.
     void refresh({ force: true });
@@ -1086,6 +1091,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       capabilities,
       toolContracts,
       releaseManifest,
+      refreshRelease,
       /**
        * A version the signed manifest says is no longer supported.
        *
@@ -1147,6 +1153,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     capabilities,
     toolContracts,
     releaseManifest,
+    refreshRelease,
     establish
   ]);
 
