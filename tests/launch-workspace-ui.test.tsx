@@ -1222,6 +1222,7 @@ it('keeps the current result when a restored historical material is unavailable'
 });
 
 it('does not drop unsaved settings on a second press elsewhere, and names both ways on', async () => {
+  vi.stubEnv('VITE_SIDE_PANEL', 'true');
   const { TeamApiError } = await import('../apps/web/src/api/team');
   const { navigateTo } = await import('../apps/web/src/lib/navigation');
   const { buildTeamRoute } = await import('../apps/web/src/team/routes');
@@ -1254,6 +1255,7 @@ it('does not drop unsaved settings on a second press elsewhere, and names both w
     fireEvent.click(screen.getByRole('button', { name: 'Leave without saving' }));
     await waitFor(() => expect(at()).toBe(there));
   } finally {
+    vi.unstubAllEnvs();
     window.history.replaceState({}, '', '/');
   }
 });

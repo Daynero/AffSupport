@@ -28,7 +28,6 @@ import { TeamProvider } from './team/TeamContext';
 import { parseTeamRoute } from './team/routes';
 import { useSpaceOffersReconnect } from './components/ReconnectAction';
 import { useActiveHoliday } from './lib/holiday-gate';
-import { SIDE_PANEL } from './lib/side-panel-flag';
 
 const teamSpace = recoverableLazy(
   () => import('./team/TeamSpace'),
@@ -124,7 +123,7 @@ function ApplicationShell({ path, route }: { path: string; route: string }) {
   const inSpace = parseTeamRoute(route) !== null;
   // The honeycomb is drawn outside this shell, so the body carries the word for it.
   useLayoutEffect(() => {
-    if (!SIDE_PANEL || !inSpace) return;
+    if (!import.meta.env.VITE_SIDE_PANEL || !inSpace) return;
     document.body.classList.add('is-space-ground');
     return () => document.body.classList.remove('is-space-ground');
   }, [inSpace]);

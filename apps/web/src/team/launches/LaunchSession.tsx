@@ -1541,12 +1541,15 @@ export function LaunchSession({
   exitAction.current = saveAndLeave;
   // The press that was held back came from the list: what holds it is brought into view.
   // An autosave that goes on failing holds it just the same, and tries again by itself.
+  // A window over the list has no list to press in, and a build without the panel no such notice.
   const exitNamed =
-    exitHeld ||
-    (pendingExit !== null && autosaving && error !== null && error === autosaveError.current);
+    import.meta.env.VITE_SIDE_PANEL &&
+    (exitHeld ||
+      (pendingExit !== null && autosaving && error !== null && error === autosaveError.current));
   const exitNotice = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (exitNamed) exitNotice.current?.scrollIntoView?.({ block: 'nearest' });
+    if (import.meta.env.VITE_SIDE_PANEL && exitNamed)
+      exitNotice.current?.scrollIntoView?.({ block: 'nearest' });
   }, [exitNamed]);
   /**
    * Every way out — the close button, a click beside the dialog, Escape — keeps the
@@ -1751,7 +1754,7 @@ export function LaunchSession({
   const resultShown = shownTab === 'result' || (inPanel && (resultAvailable || resultSeen));
   const settingsPart = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (!inPanel) return;
+    if (!import.meta.env.VITE_SIDE_PANEL || !inPanel) return;
     // The panel's own scroll and no other: `scrollIntoView` would move the board as well.
     const body = header.current?.closest('.ui-side-panel-body');
     const part = shownTab === 'settings' && resultShown ? settingsPart.current : null;
@@ -2059,7 +2062,7 @@ export function LaunchSession({
           {t('retry')}
         </Button>
       )}
-      {exitNamed && (
+      {import.meta.env.VITE_SIDE_PANEL && exitNamed && (
         <div ref={exitNotice}>
           <Alert
             color="error"
@@ -2363,7 +2366,9 @@ export function LaunchSession({
       ) : null}
       {(!resultShown || inPanel) && (
         <>
-          {inPanel && <div ref={settingsPart} className="launch-settings-part" />}
+          {import.meta.env.VITE_SIDE_PANEL && inPanel && (
+            <div ref={settingsPart} className="launch-settings-part" />
+          )}
           {refusedCode && !detail?.generation && !displayedRevision && (
             <Alert color="error" title={t('launchesRefusedTitle')}>
               {teamErrorMessageFor({ code: refusedCode }, t)}
