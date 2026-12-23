@@ -101,13 +101,19 @@ describe('the workspace palette', () => {
   });
 
   it('offers the atlas only when the guides are on', async () => {
+    const user = userEvent.setup();
+    // Surfaces are listed on asking.
     palette();
+    await user.type(screen.getByRole('combobox'), 'keyboard');
     expect(await screen.findByRole('option', { name: /Keyboard shortcuts/ })).toBeTruthy();
+    await user.clear(screen.getByRole('combobox'));
+    await user.type(screen.getByRole('combobox'), 'atlas');
     expect(screen.queryByRole('option', { name: /Atlas/ })).toBeNull();
     cleanup();
 
     guides.on = true;
     palette();
+    await user.type(screen.getByRole('combobox'), 'atlas');
     expect(await screen.findByRole('option', { name: /Atlas/ })).toBeTruthy();
   });
 

@@ -114,6 +114,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   document.body.innerHTML = '';
+  guides.on = true;
   window.history.replaceState(null, '', '/');
 });
 
@@ -142,12 +143,13 @@ describe('the guides hidden', () => {
     window.history.replaceState(null, '', '/team/s1/launches?knowledge=launches');
     render(<KnowledgeBoot />);
     await act(async () => {
-      await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 50)));
+      // Two frames: a boot that was on would have asked for its read after the first.
+      await new Promise(resolve => requestAnimationFrame(() => resolve(null)));
+      await new Promise(resolve => requestAnimationFrame(() => resolve(null)));
     });
     expect(raw.read).not.toHaveBeenCalled();
     expect(api.state).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: /^Відеопідказка/ })).toBeNull();
-    guides.on = true;
   });
 });
 

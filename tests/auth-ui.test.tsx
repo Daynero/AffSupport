@@ -96,6 +96,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  guides.on = false;
   vi.restoreAllMocks();
 });
 

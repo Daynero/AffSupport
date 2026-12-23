@@ -142,7 +142,10 @@ beforeEach(async () => {
   }));
   await refreshCredits();
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  assistantUi.on = false;
+});
 
 function assistant() {
   render(<AssistantWidget teamId="team" canEdit />);
@@ -683,7 +686,6 @@ describe('the credits button', () => {
     render(<CreditsButton />);
     await user.click(await screen.findByRole('button', { name: /credits/u }));
     expect(within(await screen.findByRole('dialog')).getByText(/assistant/iu)).toBeTruthy();
-    assistantUi.on = false;
   });
 
   it('shows the whole balance and splits it into daily and bonus, without a price list', async () => {
