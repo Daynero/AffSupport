@@ -414,10 +414,9 @@ export function useTasks({
     read
   });
 
-  // Live sync: refetch whenever any team member creates, edits, or (de)attaches
-  // a task. The team_tasks / team_task_attachments tables are published over
-  // Supabase Realtime (RLS-scoped to team viewers), so peers see changes without
-  // reopening the workspace. A ref keeps the subscription stable across filter
+  // Live sync: refetch whenever any team member creates, edits, deletes or attaches
+  // to a task. Both tables heard below are published over Supabase Realtime
+  // (RLS-scoped to team viewers), so peers see changes without reopening the workspace. A ref keeps the subscription stable across filter
   // changes while always refetching with the current filters.
   const refetchRef = useRef(refetch);
   useEffect(() => {
@@ -480,9 +479,17 @@ export function useTasks({
 
     const channel: RealtimeChannel = supabase
       .channel(realtimeTopic(`team-tasks:${teamId}`))
+      // One signal of the space moves with every write to tasks, their agents and tags, and the
+      // tag dictionary. It is what tells of a deletion: a delete of the row itself carries only
+      // the key, which a filter by space never lets through.
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'team_tasks', filter: `team_id=eq.${teamId}` },
+        {
+          event: '*',
+          schema: 'public',
+          table: 'team_account_workspace_signals',
+          filter: `team_id=eq.${teamId}`
+        },
         scheduleRefetch
       )
       .on(
@@ -493,41 +500,6 @@ export function useTasks({
           table: 'team_task_attachments',
           filter: `team_id=eq.${teamId}`
         },
-        scheduleRefetch
-      )
-      // The tags a card shows (017) — and whether each tagged agent is free —
-      // live in two more tables. A teammate marking a run must turn the dot
-      // on the card without a reload.
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'team_task_agents', filter: `team_id=eq.${teamId}` },
-        scheduleRefetch
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'team_account_agents',
-          filter: `team_id=eq.${teamId}`
-        },
-        scheduleRefetch
-      )
-      // The tags a card shows (018) and the dictionary they read their name
-      // and colour from: a rename by one person must reach everyone's board.
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'team_task_label_links',
-          filter: `team_id=eq.${teamId}`
-        },
-        scheduleRefetch
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'team_labels', filter: `team_id=eq.${teamId}` },
         scheduleRefetch
       )
       .subscribe(status => {
