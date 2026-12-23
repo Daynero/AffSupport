@@ -49,8 +49,8 @@
 
 /* The window --------------------------------------------------------------- */
 
-/* Inside the space's `--topbar-h` is the app's header and the tabs: what is left is the window's,
-   so the tabs stay in reach. Isolated, so nothing of it lies over them on a scroll. */
+/* In a low window the space's tabs are what stays in reach, and the page scrolls to the editor.
+   Isolated, so nothing of it lies over them. */
 .landing-editor {
   position: relative;
   isolation: isolate;
@@ -63,6 +63,40 @@
   border-radius: var(--radius-lg);
   color: var(--color-text);
   background: var(--color-bg);
+}
+
+/* Otherwise an open landing makes the space exactly the window high: the page does not scroll, the
+   editor takes what the space's header and tabs leave, and only its own parts scroll — so its bar
+   is never under the tabs. Only while its tab is on screen: the other sections are as they were.
+   Not on a phone held sideways, where what is left would be too low to work in. */
+@media (height >= 480px) {
+  .app-shell:has([data-section-panel='landing-editor']:not([hidden]) .landing-editor) {
+    display: flex;
+    height: 100dvh;
+    min-height: 0;
+    flex-direction: column;
+  }
+
+  .app-shell:has([data-section-panel='landing-editor']:not([hidden]) .landing-editor)
+    :is(
+      .page-viewport,
+      .team-space-page,
+      .team-space-shell,
+      .team-space-shell-body,
+      [data-section-panel='landing-editor'],
+      .landing-editor
+    ) {
+    display: flex;
+    height: auto;
+    min-height: 0;
+    flex: 1 1 0;
+    flex-direction: column;
+  }
+
+  .app-shell:has([data-section-panel='landing-editor']:not([hidden]) .landing-editor)
+    .team-space-page {
+    padding-bottom: var(--space-4);
+  }
 }
 
 .landing-editor-bar {
