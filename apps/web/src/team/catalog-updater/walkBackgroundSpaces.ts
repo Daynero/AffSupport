@@ -80,10 +80,10 @@ export async function reachBackgroundSpaces(scope: ReachScope, pauses: ReachPaus
       for (const teamId of scope.spaceIds) {
         if (!live()) return false;
         // One that does not answer may hold a place, and never keeps the others from theirs.
-        const known = await status(teamId).catch(() => null);
+        // After two in a row nobody else is asked: the rest are taken to hold one as well.
+        const known = silent < 2 ? await status(teamId).catch(() => null) : null;
         if (!known || holdsPlace(known)) taken += 1;
         silent = known ? 0 : silent + 1;
-        if (silent >= 2) return false;
       }
       places.free =
         (scope.manySpaces ? REACH_MANY_SPACES : REACH_FEW_SPACES) - REACH_SPARE_PLACES - taken;

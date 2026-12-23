@@ -162,6 +162,15 @@ it('leaves an older Soty two places for the spaces the person opens next', async
   expect(setUp().slice(REACH_FEW_SPACES - REACH_SPARE_PLACES)).toEqual(['space-3']);
 });
 
+it('takes silent spaces for held places, and stops asking after two', async () => {
+  const quiet = ['c', 'd', 'e', 'f'];
+  answers = { a: never };
+  for (const id of quiet) answers[id] = new Error('TIMEOUT');
+  await walk(['a', ...quiet], { manySpaces: false });
+  expect(setUp()).toEqual([]);
+  expect(calls.status).not.toHaveBeenCalledWith('e');
+});
+
 it('sets up what it can after a new sign-in, however many spaces there are', async () => {
   const spaces = Array.from({ length: 9 }, (_, n) => `space-${n}`);
   answers = Object.fromEntries(spaces.map(id => [id, never]));
