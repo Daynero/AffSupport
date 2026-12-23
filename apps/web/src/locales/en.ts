@@ -266,12 +266,8 @@ export const en = {
 
   catalogImagesManagerHint:
     'Select images to remove them from the selection or delete stored copies.',
-  catalogImagesCapacityUnconfirmed: 'Capacity not confirmed',
   catalogImagesLibraryIncomplete:
     'The image list is incomplete. Refresh before selecting all images.',
-  catalogImagesUsed: 'Used: {size}',
-  catalogImagesFree: 'Free: {size}',
-  catalogImagesOwnerAside: "Owner's storage: {used} used, {free} free",
   catalogImagesStorageMeter: '{used} used · {free} free · {limit} total',
   catalogImagesOwnerLimit: 'Shared storage across the owner’s spaces.',
   catalogImagesManage: 'Manage images',
@@ -311,7 +307,6 @@ export const en = {
   catalogImagesAdd: 'Add images',
   catalogImagesActions: 'Image actions',
   catalogImagesHelpTitle: 'Prepare images',
-  catalogImagesGalleryHint: 'Images for your catalogs',
   catalogImagesGalleryEmpty: 'No images yet',
   catalogImagesGalleryEmptyWithDrive:
     'Images uploaded to Soty appear here. Catalogs keep using the pictures from the Google Drive sources above.',
@@ -369,8 +364,6 @@ export const en = {
   catalogImagesSharedPoolNote:
     'Catalogs in this space take images from the shared Soty pool, so there is nothing to upload here.',
   catalogImagesLegacySources: 'Existing Google Drive sources',
-  catalogImagesPublicNotice:
-    'Uploaded images will be publicly accessible through catalog links. Only add images you have the right to publish.',
   catalogImagesLoading: 'Loading picture status…',
   catalogImagesSetupRequired:
     'Image uploads are not enabled for this space yet. Existing pictures and catalogs remain available.',
@@ -380,7 +373,8 @@ export const en = {
   catalogImagesChooseFiles: 'Choose files',
   catalogImagesChooseDrive: 'Choose a Google Drive folder',
   catalogImagesChooseSpaceFolder: 'Choose a folder of this space',
-  catalogImagesAnalyzeUpload: 'Analyze and upload',
+  catalogImagesUpload: 'Upload',
+  catalogImagesStorageUse: '{used} of {limit} used',
   catalogImagesContinueUpload: 'Continue upload',
   catalogImagesUploadingFiles: 'Uploading files',
   catalogImagesReadyProgress: 'Ready: {ready} of {total}',
@@ -394,8 +388,6 @@ export const en = {
   catalogImagesSelectedFolder: 'Selected folder: {name}',
   catalogImagesQueued: 'Queued: {count}',
   catalogImagesShowMore: 'Show more',
-  catalogImagesTransferBytes:
-    'Transferred {loaded} of {total} bytes. Pictures still need verification after transfer.',
   catalogImagesHelpClothing:
     'Use clothing on a white background: Soty’s product names, descriptions and categories are prepared for clothing. Correctly named pictures are matched to products by garment and color.',
   catalogImagesHelpRandom:

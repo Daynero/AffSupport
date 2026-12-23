@@ -62,13 +62,6 @@
   flex: 1;
   min-width: min(100%, 160px);
 }
-.catalog-image-empty {
-  display: flex;
-  align-items: center;
-  flex-direction: column;
-  padding: var(--space-6);
-  gap: var(--space-3);
-}
 .catalog-image-dialog {
   display: flex;
   flex-direction: column;
@@ -78,18 +71,6 @@
 .catalog-image-dialog p {
   margin: 0;
 }
-.catalog-image-dialog .drop-zone {
-  flex-wrap: wrap;
-}
-.catalog-image-dialog .product-catalog-sources {
-  margin: 0;
-}
-
-.catalog-image-dialog-close {
-  display: flex;
-  justify-content: flex-end;
-}
-
 .catalog-image-progress-summary {
   display: flex;
   flex-direction: column;
@@ -194,28 +175,6 @@
   }
 }
 
-.catalog-image-storage-summary {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-4);
-  background: var(--color-neutral-surface-subtle);
-  border-radius: var(--radius-md);
-}
-.catalog-image-storage-summary p {
-  margin: 0;
-}
-.catalog-image-storage-numbers {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-.catalog-image-aside {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-}
 .catalog-image-search {
   display: flex;
   flex-direction: column;
@@ -299,4 +258,195 @@
 .catalog-image-dialog .settings-section-actions {
   margin: 0;
   gap: var(--space-3);
+}
+
+/* --- The screen --------------------------------------------------------------------------- */
+
+/* The space's pictures stand on the page's own calm surface, not on the settings' violet slab. */
+.settings-section.product-catalog-pool:has(> .catalog-image-content) {
+  border-color: var(--color-border);
+  background: var(--color-surface);
+}
+.settings-section.product-catalog-pool:has(> .catalog-image-content) .ui-card-heading {
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+.settings-section.product-catalog-pool:has(> .catalog-image-content) .ui-card-title {
+  font-size: var(--text-title);
+}
+.settings-section.product-catalog-pool:has(> .catalog-image-content) .ui-card-aside {
+  font-size: var(--text-label);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.catalog-image-storage {
+  display: grid;
+  flex: 1 1 200px;
+  align-content: center;
+  gap: var(--space-1);
+  max-width: 280px;
+  min-height: var(--control-height-md);
+}
+.catalog-image-storage p {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}
+.catalog-image-storage-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+}
+.drop-host > .add-files-section {
+  position: static;
+  padding: 0;
+}
+.catalog-image-invitation .drop-zone.is-spacious {
+  min-height: 260px;
+}
+.catalog-image-tile {
+  transition:
+    opacity var(--motion-slow) var(--ease-fade),
+    border-color var(--dur-control) var(--ease-standard);
+}
+.catalog-image-tile:hover {
+  border-color: var(--color-border-strong);
+}
+@starting-style {
+  .catalog-image-tile {
+    opacity: 0;
+  }
+}
+
+/* --- The window --------------------------------------------------------------------------- */
+
+/* One size for all it shows: choosing, sending, the storage. The parts move, the window stays. */
+.catalog-image-window {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: min(600px, 100dvh - var(--space-6) * 2);
+  overflow: hidden;
+}
+.catalog-image-window > .ui-modal-body {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.catalog-image-window-actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+}
+.catalog-image-window .catalog-image-dialog {
+  position: relative;
+  flex: 1 0 auto;
+}
+.catalog-image-window .catalog-image-dialog:focus {
+  outline: none;
+}
+.catalog-image-window .add-files-section:has(> .drop-zone.is-spacious) {
+  flex: 1 0 auto;
+}
+.catalog-image-window .ui-modal-footer {
+  align-items: center;
+  min-height: var(--control-height-md);
+}
+.catalog-image-help-link {
+  margin-right: auto;
+}
+.catalog-image-send {
+  transition: opacity var(--motion-slow) var(--ease-fade);
+}
+@starting-style {
+  .catalog-image-send {
+    opacity: 0;
+  }
+}
+.catalog-image-skipped {
+  color: var(--color-warning-text);
+  font-size: var(--text-label);
+}
+.catalog-image-folder,
+.catalog-image-migrate {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.catalog-image-help {
+  display: grid;
+  gap: var(--space-3);
+}
+.catalog-image-history {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+}
+
+/* --- The chosen pictures ------------------------------------------------------------------- */
+
+.catalog-image-picked {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.catalog-image-picked > li {
+  position: relative;
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  transition:
+    opacity var(--motion-slow) var(--ease-fade),
+    translate var(--motion-slow) var(--ease-out-curve);
+}
+@starting-style {
+  .catalog-image-picked > li {
+    opacity: 0;
+    translate: 0 calc(-1 * var(--space-3));
+  }
+}
+.catalog-image-picked.is-leaving,
+.catalog-image-picked > li.is-leaving {
+  transition: none;
+  animation: tool-part-leave var(--motion-fast) var(--ease-fade) both;
+}
+.catalog-image-picked-preview {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+}
+.catalog-image-picked-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.catalog-image-picked-name {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.catalog-image-picked .ui-button {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  background: color-mix(in srgb, var(--grey-950) 78%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .catalog-image-picked > li,
+  .catalog-image-tile,
+  .catalog-image-send {
+    transition: none;
+  }
 }

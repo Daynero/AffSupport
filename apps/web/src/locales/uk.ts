@@ -260,12 +260,8 @@ export const uk: Record<keyof typeof en, string> = {
 
   catalogImagesManagerHint:
     'Виберіть зображення, щоб прибрати їх із добірки або видалити збережені копії.',
-  catalogImagesCapacityUnconfirmed: 'Місткість не підтверджено',
   catalogImagesLibraryIncomplete:
     'Список зображень неповний. Оновіть стан перед вибором усіх зображень.',
-  catalogImagesUsed: 'Зайнято: {size}',
-  catalogImagesFree: 'Вільно: {size}',
-  catalogImagesOwnerAside: 'Сховище власника: зайнято {used}, вільно {free}',
   catalogImagesStorageMeter: '{used} зайнято · {free} вільно · {limit} усього',
   catalogImagesOwnerLimit: 'Спільне сховище просторів власника.',
   catalogImagesManage: 'Керувати зображеннями',
@@ -305,7 +301,6 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesAdd: 'Додати зображення',
   catalogImagesActions: 'Дії із зображеннями',
   catalogImagesHelpTitle: 'Підготувати зображення',
-  catalogImagesGalleryHint: 'Зображення для ваших каталогів',
   catalogImagesGalleryEmpty: 'Зображень поки немає',
   catalogImagesGalleryEmptyWithDrive:
     'Тут з’являться зображення, завантажені в Soty. Каталоги й далі беруть картинки з джерел Google Drive вище.',
@@ -323,7 +318,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesOptimizationNotice:
     'Перед публікацією оптимізуємо фото без втрат якості та зміни розмірів. Зберігаємо JPEG/PNG; WebP перетворюємо на PNG. Уже стиснений файл може не зменшитися.',
   catalogImagesFormatHint:
-    'Від 500 × 500; результат до 8 MB. JPEG і WebP — до 4 мегапікселів, PNG — до 16. WebP до 8 MB, інші джерела — до 50 MB.',
+    'Від 500 × 500; результат до 8 МБ. JPEG і WebP — до 4 мегапікселів, PNG — до 16. WebP до 8 МБ, інші джерела — до 50 МБ.',
   catalogImagesErrorDimensions:
     'Перевірте розмір: від 500 × 500, JPEG/WebP до 4 мегапікселів, PNG до 16. Якщо розмір підходить, кодування може бути надто складним — збережіть копію у PNG.',
   catalogImagesStorageHeading: 'Сховище картинок',
@@ -363,8 +358,6 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesSharedPoolNote:
     'Каталоги цього простору беруть зображення зі спільного пулу Soty, тож завантажувати тут нічого не потрібно.',
   catalogImagesLegacySources: 'Наявні джерела Google Drive',
-  catalogImagesPublicNotice:
-    'Завантажені картинки будуть публічно доступні за посиланнями для каталогів. Додавайте лише те, що можете публікувати.',
   catalogImagesLoading: 'Завантажуємо стан картинок…',
   catalogImagesSetupRequired:
     'Завантаження зображень ще не підключене для цього простору. Чинні картинки й каталоги залишаються доступними.',
@@ -375,7 +368,8 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesChooseFiles: 'Обрати файли',
   catalogImagesChooseDrive: 'Обрати папку Google Drive',
   catalogImagesChooseSpaceFolder: 'Обрати папку простору',
-  catalogImagesAnalyzeUpload: 'Проаналізувати й завантажити',
+  catalogImagesUpload: 'Завантажити',
+  catalogImagesStorageUse: 'Зайнято {used} із {limit}',
   catalogImagesContinueUpload: 'Продовжити завантаження',
   catalogImagesUploadingFiles: 'Завантажуємо файли',
   catalogImagesReadyProgress: 'Готово: {ready} із {total}',
@@ -389,8 +383,6 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesSelectedFolder: 'Обрана папка: {name}',
   catalogImagesQueued: 'У черзі: {count}',
   catalogImagesShowMore: 'Показати ще',
-  catalogImagesTransferBytes:
-    'Передано {loaded} з {total} байтів. Після передачі картинки ще перевіряються.',
   catalogImagesHelpClothing:
     'Використовуйте одяг на білому тлі: назви, описи й категорії товарів у Soty підготовлені саме для одягу. Правильно названі картинки поєднуються з товарами за типом і кольором.',
   catalogImagesHelpRandom:
@@ -451,7 +443,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesErrorFormat:
     'Потрібна придатна статична картинка PNG, JPEG або WebP із правильною орієнтацією.',
   catalogImagesErrorTooLarge:
-    'PNG: до 50 MB і 16 мегапікселів. JPEG: до 50 MB і 4 мегапікселів. WebP: до 8 MB і 4 мегапікселів. Опублікований результат — до 8 MB.',
+    'PNG: до 50 МБ і 16 мегапікселів. JPEG: до 50 МБ і 4 мегапікселів. WebP: до 8 МБ і 4 мегапікселів. Опублікований результат — до 8 МБ.',
   catalogImagesErrorQuota:
     'Перевищено ліміт завантаження або сховища акаунта власника. Зменште набір або видаліть збережені картинки й дочекайтеся підтвердженого очищення перед додаванням нових копій.',
   catalogImagesErrorConflict:
