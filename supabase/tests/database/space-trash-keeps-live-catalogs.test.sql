@@ -78,6 +78,9 @@ insert into seen select 'cat', jsonb_build_object('id', pg_temp.catalog(1, pg_te
 select public.service_space_catalog_video_link(pg_temp.team(), pg_temp.owner(), pg_temp.id('second')) is not null as linked \gset
 select private.space_catalog_use_copy(pg_temp.id('cat'), pg_temp.team(), pg_temp.id('second'), true);
 update private.catalog_video_r2_copies set state='ready', ready_at=now() where team_id=pg_temp.team();
+-- The repair is older than the ages below, or the clock would give every file its seven more days.
+create or replace function private.space_trash_repaired_at() returns timestamptz
+  language sql stable set search_path = '' as $$ select now() - interval '30 days' $$;
 savepoint built;
 
 -- 1. Who stands on what --------------------------------------------------------------------------
