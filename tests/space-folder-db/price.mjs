@@ -44,8 +44,8 @@ async function measure({ s, f }) {
     ]
   };
   try {
-    // Every table: without statistics the deferred triggers that were here before take 7 s of their own.
-    await db.query('vacuum analyze');
+    await db.query('vacuum analyze public.team_materials');
+    await db.query('vacuum analyze private.space_folder_entries');
     for (let round = 0; round < 3; round += 1) {
       for (const [step, [text, values]] of Object.entries(steps)) {
         const started = performance.now();

@@ -313,7 +313,10 @@ export async function raceProofs() {
     {
       old: {
         functions: {
-          'private.space_folder_number(uuid,bigint)': swap('for update skip locked;', 'for update;')
+          'private.space_folder_number(uuid,bigint)': swap(
+            'for update skip locked) neighbour',
+            'for update) neighbour'
+          )
         }
       },
       check: async () => {
