@@ -645,7 +645,13 @@ export const launchApi = {
       const state =
         r.state === null ? null : LAUNCH_GENERATION_STATES.find(state => state === r.state);
       if (state === undefined) throw new TeamApiError('INVALID_RESPONSE', false);
-      return { id: r.id, revisionNo: r.revisionNo, createdAt: r.createdAt, kind: r.kind, state };
+      return {
+        id: r.id,
+        revisionNo: r.revisionNo,
+        createdAt: r.createdAt,
+        kind: r.kind as 'manual' | 'generated',
+        state
+      };
     });
   },
   /** Keeps the saved draft in the history before a restore writes over it. */

@@ -30,20 +30,22 @@ create trigger task_cleanup_reference_fence
 
 create function public.keep_launch_draft(p_team uuid, p_launch uuid)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare l public.team_launches%rowtype;
+declare l public.team_launches%rowtype; settings jsonb;
 begin
   perform private.launch_access(p_team, 'edit');
   select * into l from public.team_launches
    where id = p_launch and team_id = p_team and archived_at is null for update;
   if not found then raise exception 'NOT_FOUND' using errcode = 'P0002'; end if;
-  if l.draft_config = '{}'::jsonb or exists (
+  -- A restore leaves the notes alone, so a draft that differs in notes only is the same settings.
+  settings := l.draft_config - 'notes';
+  if settings = '{}'::jsonb or exists (
     select 1 from public.team_launch_revisions r
-     where r.team_id = p_team and r.launch_id = p_launch and r.config = l.draft_config
+     where r.team_id = p_team and r.launch_id = p_launch and r.config - 'notes' = settings
   ) then
     return jsonb_build_object('kept', false);
   end if;
   delete from private.launch_draft_snapshots s
-   where s.launch_id = p_launch and s.config = l.draft_config;
+   where s.launch_id = p_launch and s.config - 'notes' = settings;
   insert into private.launch_draft_snapshots (team_id, launch_id, config)
   values (p_team, p_launch, l.draft_config);
   delete from private.launch_draft_snapshots s

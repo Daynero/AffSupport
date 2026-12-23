@@ -31,6 +31,9 @@ import { addPickedCreatives, draftCreatives } from '../apps/web/src/team/launche
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  // A queued answer one test did not use must not reach the next.
+  seams.folder.mockReset();
+  seams.upload.mockReset();
 });
 
 const failed = vi.fn();

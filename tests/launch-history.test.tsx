@@ -93,7 +93,7 @@ it('labels failed attempts and only allows restoring their configuration, with n
   const buttons = screen.getAllByRole('button');
   expect(buttons[0]).toHaveProperty('disabled', true);
   fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
-  expect(p.onRestore).toHaveBeenCalledWith('old');
+  expect(p.onRestore).toHaveBeenCalledWith(expect.objectContaining({ id: 'old' }));
   expect(p.onView).not.toHaveBeenCalled();
 });
 it('keeps the saved optimistic version when a historical configuration is restored in the same update', () => {
@@ -230,7 +230,7 @@ it('explains an empty history without offering restore actions', () => {
 it('names what a restore changes before it is pressed, and offers nothing when nothing would', () => {
   const p = { ...props(), unsaved: false };
   const view = render(<LaunchHistory {...p} rows={[]} />);
-  expect(screen.getByText('Will change: Max budget, Creative.')).toBeTruthy();
+  expect(screen.getByText('Will change: Maximum budget per campaign, Creative.')).toBeTruthy();
   expect(screen.getByText('The current settings stay in History.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Discard and restore' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
@@ -266,8 +266,8 @@ it('names each changed setting once and leaves notes out', () => {
       catalog: { ...now.catalog, productCount: 7, restitchEnabled: !now.catalog.restitchEnabled }
     })
   ).toEqual([
-    'launchesMaxBudget',
     'launchesCreative',
+    'launchesMaxBudget',
     'launchesCatalogProductCount',
     'launchesRestitch'
   ]);

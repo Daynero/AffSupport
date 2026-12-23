@@ -69,6 +69,9 @@ it('keeps no copy of settings a version already holds', async () => {
   );
   await draft({ age: 30 });
   expect(await keep()).toBe(false);
+  // A restore does not touch notes, so they do not make other settings of these.
+  await draft({ age: 30, notes: [{ id: 'n' }] });
+  expect(await keep()).toBe(false);
   expect((await list()).map(row => row.config.age)).toEqual([21, 22]);
 });
 
@@ -86,9 +89,15 @@ it('keeps the newest twenty', async () => {
 it('answers neither a stranger nor a direct read', async () => {
   await expect(keep(STRANGER)).rejects.toThrow(/PERMISSION_DENIED/u);
   await expect(list(STRANGER)).rejects.toThrow(/PERMISSION_DENIED/u);
-  await expect(db.asUser(ACTOR, 'select 1 from private.launch_draft_snapshots')).rejects.toThrow(
-    /permission denied/u
-  );
+  // The harness never leaves the superuser, so the grants are read, not tried.
+  expect(
+    await db.root(
+      `select has_table_privilege('authenticated','private.launch_draft_snapshots','select,insert,update,delete') "table",
+         has_function_privilege('anon','public.keep_launch_draft(uuid,uuid)','execute') keep,
+         has_function_privilege('anon','public.list_launch_draft_snapshots(uuid,uuid)','execute') list,
+         has_function_privilege('authenticated','public.keep_launch_draft(uuid,uuid)','execute') member`
+    )
+  ).toEqual([{ table: false, keep: false, list: false, member: true }]);
 });
 
 it('goes with its launch', async () => {

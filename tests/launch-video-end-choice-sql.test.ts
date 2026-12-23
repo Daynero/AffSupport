@@ -58,6 +58,9 @@ const saveProfile = (catalog: Record<string, unknown>) =>
 beforeAll(async () => {
   db = await createTeamTestDb({ throughMigration: BEFORE });
   const fixture = readFileSync(FIXTURE, 'utf8').split('-- 1. One re-stitched video')[0]!;
+  // Supabase's own columns, which the harness leaves out of its auth.users.
+  await db.db.exec(`alter table auth.users add column if not exists aud text,
+    add column if not exists role text, add column if not exists raw_app_meta_data jsonb`);
   await db.db.exec(fixture.replace(/^begin;\nselect plan\(\d+\);/u, ''));
   await db.db.exec(`
     insert into public.team_restitch_defaults(team_id,configured,updated_by) values (pg_temp.team(),true,pg_temp.owner())

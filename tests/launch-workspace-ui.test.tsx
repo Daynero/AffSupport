@@ -1124,7 +1124,7 @@ it('stages an old date and budget in the draft while keeping the current result 
     fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
   });
   // The person's own «Age 50» is among what the old version would take away.
-  expect(screen.getByText(/^Will change: .*Max budget/u)).toBeTruthy();
+  expect(screen.getByText(/^Will change: .*Maximum budget per campaign/u)).toBeTruthy();
   const cancelRestore = screen
     .getAllByRole('button', { name: 'Cancel' })
     .find(button => !(button as HTMLButtonElement).disabled);
