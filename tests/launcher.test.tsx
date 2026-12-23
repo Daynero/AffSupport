@@ -129,9 +129,10 @@ describe('Soty product launcher', () => {
   });
 
   it('drains an older Agent without exposing a port error to the user', async () => {
-    const [launcher, agent] = await Promise.all([
+    const [launcher, agent, handoff] = await Promise.all([
       readFile('packaging/Launcher.swift', 'utf8'),
-      readFile('apps/agent/src/index.ts', 'utf8')
+      readFile('apps/agent/src/index.ts', 'utf8'),
+      readFile('apps/agent/src/update/handoff.ts', 'utf8')
     ]);
     expect(launcher).toContain('Soty will finish updating after the current task.');
     expect(launcher).toContain('Restart Soty now…');
@@ -147,6 +148,7 @@ describe('Soty product launcher', () => {
     expect(launcher).toContain('AGENT_LAUNCHER_PID');
     expect(agent).toContain('UPDATE_HANDOFF_EXIT_CODE = 76');
     expect(agent).toContain('modules.some(module => module.busy())');
-    expect(agent).toContain('requestUpdateDrain(targetBuildId)');
+    expect(agent).toContain('const requestUpdateDrain = createUpdateHandoff({');
+    expect(handoff).toContain('queue.requestUpdateDrain(targetBuildId)');
   });
 });
