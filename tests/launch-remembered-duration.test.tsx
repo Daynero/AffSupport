@@ -74,7 +74,7 @@ it('starts from the automatic 30–40 until the user chooses', () => {
 it('remembers an exact time the user sets and starts the next form from it', () => {
   const first = renderCatalogs();
   openDuration();
-  fireEvent.click(screen.getByRole('button', { name: 'Exact' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Exact' }));
   const saved = JSON.parse(localStorage.getItem(key)!);
   expect(saved.finalDurationMode).toBe('custom');
   expect(saved.customFinalDurationSeconds).toBe(35 * 60);

@@ -273,6 +273,9 @@ describe('the shape of the protection', () => {
     expect(rows.map(row => row.proname)).toEqual([
       'create_two_factor_entry',
       'delete_two_factor_entry',
+      'get_team_account_two_factor_code',
+      'get_team_account_two_factor_seed',
+      'list_team_account_two_factor_accounts',
       'list_team_account_two_factor_seeds',
       'list_two_factor_entries',
       'set_team_account_two_factor_seed',

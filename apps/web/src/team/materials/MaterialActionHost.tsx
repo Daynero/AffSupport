@@ -24,6 +24,7 @@ import { buildTeamRoute, emptyTeamRouteQuery } from '../routes';
 import { teamApi } from '../../api/team';
 import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
+import { copyPromised } from '../../two-factor/clipboard';
 import { copyCatalogAddress } from '../product-catalog/copyCatalogAddress';
 import { FolderPicker, type FolderPickerClient } from '../catalog/FolderPicker';
 import { useMaterialActions, type MaterialActionsClient } from '../catalog/useMaterialActions';
@@ -267,20 +268,8 @@ export function useMaterialActionHost({
    */
   const copyShareLink = async () => {
     const address = spaceStorageApi.shareLink(teamId, material.id).then(result => result.url);
-    try {
-      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
-        await navigator.clipboard.write([
-          new ClipboardItem({
-            'text/plain': address.then(url => new Blob([url], { type: 'text/plain' }))
-          })
-        ]);
-      } else {
-        await navigator.clipboard.writeText(await address);
-      }
-      push({ tone: 'success', text: t('materialShareLinkCopied') });
-    } catch {
-      push({ tone: 'error', text: t('quickCatalogCopyAllFailed') });
-    }
+    if (await copyPromised(address)) push({ tone: 'success', text: t('materialShareLinkCopied') });
+    else push({ tone: 'error', text: t('quickCatalogCopyAllFailed') });
   };
 
   /** A catalog's address, as the person means «the link»: what they paste into Meta. */

@@ -19,23 +19,15 @@
   gap: var(--space-4) var(--space-5);
   align-items: start;
 }
-/* The choice, said under the marks that made it — the compressor's caption, one line. */
+/* What the chosen mode is for, under the words that name it. */
+.transcription-quality-note::first-letter {
+  text-transform: uppercase;
+}
 .transcription-quality-note {
   margin: 6px 0 0;
   color: var(--color-text-muted);
   font-size: var(--text-caption);
   line-height: 1.45;
-}
-/* A field label's hint is a footnote beside a word, not a control in its own right: the
-   app's touch-sized circle dwarfed the label it belonged to. */
-.transcription-settings-panel .field-label .tooltip-button {
-  width: 24px;
-  height: 24px;
-  min-width: 24px;
-  min-height: 24px;
-  flex: 0 0 24px;
-  font-size: var(--text-caption);
-  font-weight: 700;
 }
 @media (max-width: 768px) {
   .transcription-settings-grid {

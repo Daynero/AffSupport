@@ -64,11 +64,8 @@ describe('compression settings UI', () => {
       />
     );
     expect(markup).toContain('settings-primary-row');
-    // The mode is a pair of pictos, so the chosen one is spelled out under
-    // them with the preset's numbers; the same numbers are the row's tip.
-    expect(markup).toMatch(
-      /<span class="optimal-summary" title="Original FPS · original resolution · CRF 26">Optimal · Original FPS · original resolution · CRF 26<\/span>/
-    );
+    // Each choice of the row carries its word; the preset's numbers are its tip, which the
+    // button takes once it is on the page (image-embedding-ui looks at it there).
     expect(picto(markup, 'Optimal', true)).toBe(true);
     // Custom settings stay mounted for smooth expand/collapse, but they are
     // hidden from assistive tech and their controls are disabled.

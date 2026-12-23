@@ -448,7 +448,7 @@ describe('creating a catalog', () => {
     renderDialog(client);
     const user = userEvent.setup();
     await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
-    await user.click(await screen.findByRole('button', { name: 'Exact' }));
+    await user.click(await screen.findByRole('radio', { name: 'Exact' }));
     const minutes = screen.getByRole('slider', { name: 'Duration, minutes' });
     fireEvent.keyDown(minutes, { key: 'Home' });
     fireEvent.keyDown(minutes, { key: 'ArrowLeft' });
@@ -637,7 +637,7 @@ describe('creating a catalog', () => {
     const user = userEvent.setup();
     renderDialog(client);
     await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
-    await user.click(await screen.findByRole('button', { name: 'Exact' }));
+    await user.click(await screen.findByRole('radio', { name: 'Exact' }));
     fireEvent.keyDown(screen.getByRole('slider'), { key: 'Home' });
     fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowRight' });
     await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
@@ -677,7 +677,7 @@ describe('creating a catalog', () => {
     expect(
       (await screen.findAllByRole('slider')).map(n => n.getAttribute('aria-valuenow'))
     ).toEqual(['35', '45']);
-    expect(screen.getByRole('button', { name: 'Exact' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Exact' })).toBeTruthy();
   });
 
   it('keeps following space defaults until the user actually changes duration', async () => {

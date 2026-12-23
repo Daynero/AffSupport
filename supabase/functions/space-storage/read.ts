@@ -167,7 +167,7 @@ export async function issueShareLink(
     await requireSpaceRequest(deps.rpc, {
       teamId: command.teamId,
       actorId: deps.actorId,
-      permission: 'view'
+      permission: 'download'
     });
     if (!deps.config) throw new TeamFunctionError('STORAGE_UNAVAILABLE');
     const token = await deps.userRpc('space_share_link_get_or_create', {

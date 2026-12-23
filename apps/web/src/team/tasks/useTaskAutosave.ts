@@ -59,6 +59,10 @@ export interface TaskAutosave {
   state: AutosaveState;
   /** The task as the server has it, when a write was refused as stale. */
   conflict: TeamTaskSummary | null;
+  /** That task could not be read, so there is nothing to choose between until `review` reads it. */
+  unread: boolean;
+  /** Read the newer task again. */
+  review: () => Promise<void>;
   /** Send the refused write anyway, over the newer version. */
   overwrite: () => void;
   /** Drop the refused write and take the server's task. */
@@ -83,7 +87,8 @@ export function useTaskAutosave({
   write: (patch: TeamTaskPatch) => Promise<TeamTaskSummary>;
   /** Re-read the task, to show what the other person put there. */
   read: () => Promise<TeamTaskSummary | null>;
-  onSaved: (task: TeamTaskSummary) => void;
+  /** With what was written, or without it when the newer task was taken instead. */
+  onSaved: (task: TeamTaskSummary, patch?: TeamTaskPatch) => void;
   /** Something was changed here, before any of it is on its way to the server. */
   onEdit?: () => void;
   /** The task was left, and this did not get to the server. */
@@ -95,6 +100,7 @@ export function useTaskAutosave({
   editRef.current = onEdit;
   const [state, setState] = useState<AutosaveState>('idle');
   const [conflict, setConflict] = useState<TeamTaskSummary | null>(null);
+  const [unread, setUnread] = useState(false);
   const refused = useRef<TeamTaskPatch | null>(null);
   const pending = useRef<TeamTaskPatch | null>(null);
   const timer = useRef<number | null>(null);
@@ -115,6 +121,15 @@ export function useTaskAutosave({
   const savedRef = useRef(onSaved);
   savedRef.current = onSaved;
 
+  const review = useCallback(async () => {
+    const epoch = ++readEpoch.current;
+    setUnread(false);
+    const newer = await readRef.current().catch(() => null);
+    if (!live.current || readEpoch.current !== epoch || !blocked.current) return;
+    setConflict(newer);
+    setUnread(!newer);
+  }, []);
+
   const writer = useCoalescedWrite<TeamTaskPatch>({
     merge: (held, next) => ({ ...held, ...next }),
     write: async patch => {
@@ -132,7 +147,7 @@ export function useTaskAutosave({
         }
         refused.current = Object.keys(remaining).length ? remaining : null;
       }
-      savedRef.current(updated);
+      savedRef.current(updated, patch);
       retries.current = 0;
       if (!live.current) return;
       setState('saved');
@@ -142,7 +157,7 @@ export function useTaskAutosave({
       savedFor.current = window.setTimeout(() => setState('idle'), 2_500);
     },
     onError: async error => {
-      const epoch = ++readEpoch.current;
+      readEpoch.current += 1;
       refused.current = { ...refused.current, ...pending.current };
       pending.current = null;
       if (timer.current !== null) window.clearTimeout(timer.current);
@@ -165,8 +180,7 @@ export function useTaskAutosave({
       }
       blocked.current = true;
       setState('conflict');
-      const newer = await readRef.current().catch(() => null);
-      if (live.current && readEpoch.current === epoch && blocked.current) setConflict(newer);
+      await review();
     }
   });
 
@@ -224,6 +238,9 @@ export function useTaskAutosave({
     if (patch) send(patch);
   }, [send]);
 
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
+
   const save = useCallback(
     (patch: TeamTaskPatch) => {
       editRef.current?.();
@@ -265,7 +282,20 @@ export function useTaskAutosave({
   const { send: queue, savingRef: writing } = writer;
   useEffect(() => {
     live.current = true;
+    // A tab that is hidden or closed does not wait for the typing pause, and one that is closed
+    // over words the server has not taken asks first.
+    const hidden = () => {
+      if (document.visibilityState === 'hidden') flushRef.current();
+    };
+    const leaving = (event: Event) => {
+      flushRef.current();
+      if (refused.current) event.preventDefault();
+    };
+    document.addEventListener('visibilitychange', hidden);
+    window.addEventListener('beforeunload', leaving);
     return () => {
+      document.removeEventListener('visibilitychange', hidden);
+      window.removeEventListener('beforeunload', leaving);
       live.current = false;
       readEpoch.current += 1;
       if (timer.current !== null) window.clearTimeout(timer.current);
@@ -323,5 +353,16 @@ export function useTaskAutosave({
     [conflict]
   );
 
-  return { save, saveSoon, flush, forget, state, conflict, overwrite, takeNewer };
+  return {
+    save,
+    saveSoon,
+    flush,
+    forget,
+    state,
+    conflict,
+    unread,
+    review,
+    overwrite,
+    takeNewer
+  };
 }
