@@ -84,7 +84,7 @@ export interface LandingMediaChange {
 }
 
 /** Everything Undo goes back over. */
-export interface LandingState {
+export interface LandingEditState {
   /** The landing's own language; null until it is known. */
   language: string | null;
   /** The original language first, then translations in the order they were made. */
@@ -106,7 +106,7 @@ function emptyEntity(): LandingEntity {
   return { found: null, value: '', forms: {} };
 }
 
-export function emptyLandingState(): LandingState {
+export function emptyLandingState(): LandingEditState {
   return {
     language: null,
     languages: [],

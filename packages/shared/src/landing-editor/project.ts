@@ -14,7 +14,7 @@ import {
   type LandingForms,
   type LandingMedia,
   type LandingMediaChange,
-  type LandingState
+  type LandingEditState
 } from './types.js';
 import { isLandingId } from './view.js';
 
@@ -33,12 +33,12 @@ export interface LandingProjectView {
   media: LandingMedia[];
   /** Original boxes of the media by id; empty until the page has measured them. */
   boxes: Record<string, LandingBox[]>;
-  state: LandingState;
+  state: LandingEditState;
 }
 
 export interface LandingSaveRequest {
   revision: number;
-  state: LandingState;
+  state: LandingEditState;
   boxes?: Record<string, LandingBox[]>;
 }
 
@@ -146,7 +146,7 @@ function readMediaChange(value: unknown): LandingMediaChange | null {
 }
 
 /** Reads a state from a request or a project file; null when any part of it does not fit. */
-export function readLandingState(value: unknown): LandingState | null {
+export function readLandingState(value: unknown): LandingEditState | null {
   const source = dict(value, 20);
   if (!source) return null;
   const { language, languages } = source;

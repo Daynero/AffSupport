@@ -33,7 +33,7 @@ import {
   undo,
   type LandingBlock,
   type LandingMark,
-  type LandingState
+  type LandingEditState
 } from '@video-compressor/shared';
 
 const bold: LandingMark = { n: 1, tag: 'b', atom: false };
@@ -63,8 +63,8 @@ const analysis = {
   oldPrice: null
 };
 
-const analysed = (): LandingState => applyAnalysis(emptyLandingState(), blocks, analysis);
-const read = (state: LandingState, index: number, language = 'uk') =>
+const analysed = (): LandingEditState => applyAnalysis(emptyLandingState(), blocks, analysis);
+const read = (state: LandingEditState, index: number, language = 'uk') =>
   blockText(state, blocks[index]!, language);
 
 describe('templates', () => {
@@ -291,7 +291,7 @@ describe('what comes from outside', () => {
       forms: {}
     });
     state = changeMedia(state, 'm1', { file: 'a.webp', scale: 120 });
-    const saved = JSON.parse(JSON.stringify(state)) as LandingState;
+    const saved = JSON.parse(JSON.stringify(state)) as LandingEditState;
     expect(readLandingState(saved)).toEqual(state);
     for (const file of ['../a.webp', '/etc/passwd', 'a/b.webp', '.env'])
       expect(readLandingState({ ...saved, media: { m1: { file } } })).toBeNull();

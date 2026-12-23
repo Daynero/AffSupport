@@ -1,6 +1,6 @@
 import { blockLanguage, blockNodes, blockTemplate, editBlock, fillTokens } from './edits.js';
 import { printTemplate, type LandingNode } from './template.js';
-import type { LandingBlock, LandingState } from './types.js';
+import type { LandingBlock, LandingEditState } from './types.js';
 
 /** «Знайти своє»: any word of the landing, found with its endings and replaced everywhere. */
 
@@ -29,7 +29,7 @@ function replaceIn(nodes: readonly LandingNode[], pattern: RegExp, by: string): 
   });
 }
 
-function filled(state: LandingState, block: LandingBlock, language: string): LandingNode[] {
+function filled(state: LandingEditState, block: LandingBlock, language: string): LandingNode[] {
   return fillTokens(
     blockNodes(state, block, language),
     state.entities,
@@ -47,7 +47,7 @@ function countIn(nodes: readonly LandingNode[], pattern: RegExp): number {
 }
 
 export function countOwn(
-  state: LandingState,
+  state: LandingEditState,
   blocks: readonly LandingBlock[],
   language: string,
   query: string
@@ -59,12 +59,12 @@ export function countOwn(
 
 /** Written as ordinary edits of this language, so one Undo takes the whole replacement back. */
 export function replaceOwn(
-  state: LandingState,
+  state: LandingEditState,
   blocks: readonly LandingBlock[],
   language: string,
   query: string,
   by: string
-): LandingState {
+): LandingEditState {
   const pattern = ownPattern(query);
   if (!pattern) return state;
   let next = state;

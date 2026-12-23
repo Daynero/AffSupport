@@ -13,7 +13,7 @@ import {
   type LandingBlock,
   type LandingMark,
   type LandingMedia,
-  type LandingState
+  type LandingEditState
 } from '@video-compressor/shared';
 
 /**
@@ -423,7 +423,7 @@ export function attributeText(name: string, value: string): string {
  */
 export function writePage(
   parsed: ParsedPage,
-  state: LandingState,
+  state: LandingEditState,
   language: string,
   inner: readonly TextEdit[]
 ): string {

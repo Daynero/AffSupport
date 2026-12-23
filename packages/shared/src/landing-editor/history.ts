@@ -1,23 +1,23 @@
-import type { LandingState } from './types.js';
+import type { LandingEditState } from './types.js';
 
 /** Undo and Redo: snapshots of the edits. Files stay on disk, so a snapshot only names them. */
 export interface LandingHistory {
-  past: LandingState[];
-  present: LandingState;
-  future: LandingState[];
+  past: LandingEditState[];
+  present: LandingEditState;
+  future: LandingEditState[];
   /** Changes with the same group become one step: a drag, or a run of arrow presses. */
   group: string | null;
 }
 
 const MAX_STEPS = 200;
 
-export function startHistory(present: LandingState): LandingHistory {
+export function startHistory(present: LandingEditState): LandingHistory {
   return { past: [], present, future: [], group: null };
 }
 
 export function commit(
   history: LandingHistory,
-  next: LandingState,
+  next: LandingEditState,
   group: string | null = null
 ): LandingHistory {
   if (next === history.present) return history;

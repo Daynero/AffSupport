@@ -7,7 +7,7 @@ import {
   LANDING_MAX_MEDIA,
   type LandingBlock,
   type LandingEntityKey,
-  type LandingState
+  type LandingEditState
 } from './types.js';
 
 /**
@@ -36,7 +36,7 @@ function splitOwn(text: string, pattern: RegExp | null): LandingPiece[] {
 
 /** One block ready to show, names and prices filled in and named for the highlight. */
 export function blockPieces(
-  state: LandingState,
+  state: LandingEditState,
   block: LandingBlock,
   language: string,
   query = ''
