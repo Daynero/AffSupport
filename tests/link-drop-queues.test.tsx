@@ -18,6 +18,7 @@ import {
   type AgentLook
 } from '../apps/web/src/team/processing/agent-run';
 import { TeamApiError, type TeamOperationSnapshot } from '../apps/web/src/api/team';
+import { reportAgentLinked } from '../apps/web/src/api/agent-link';
 
 /**
  * Soty restarts, or one request is lost, while a file is being processed. The job goes on in
@@ -40,6 +41,9 @@ const mocks = vi.hoisted(() => ({
   cancelAgent: vi.fn(),
   diagnostics: vi.fn(),
   push: vi.fn(),
+  update: vi.fn(),
+  /** What the app's event stream is read with; a test speaks through it. */
+  events: null as null | ((event: unknown) => void),
   t: (key: string) => key
 }));
 vi.mock('../apps/web/src/analytics/service', () => ({
@@ -72,9 +76,12 @@ vi.mock('../apps/web/src/api/client', async importOriginal => {
   };
 });
 vi.mock('../apps/web/src/api/useAgentEventStream', () => ({
-  useAgentEventStream: () => undefined
+  useAgentEventStream: (input: { onMessage: (event: unknown) => void }) =>
+    void (mocks.events = input.onMessage)
 }));
-vi.mock('../apps/web/src/components/toast', () => ({ useToasts: () => ({ push: mocks.push }) }));
+vi.mock('../apps/web/src/components/toast', () => ({
+  useToasts: () => ({ push: mocks.push, update: mocks.update })
+}));
 vi.mock('../apps/web/src/i18n', () => ({ useI18n: () => ({ language: 'en', t: mocks.t }) }));
 vi.mock('../apps/web/src/AgentContext', () => ({ useOptionalAgent: () => mocks.agent }));
 vi.mock('../apps/web/src/team/processing/useTeamOperation', () => ({
@@ -495,6 +502,57 @@ describe('the explorer’s queue', () => {
     expect(errors()).toHaveLength(0);
   });
 
+  it('goes on as soon as the updated Soty is there, not a pause later', async () => {
+    mocks.start.mockResolvedValue({ operationId: 'op' });
+    mocks.run.mockRejectedValue(new Error('UPDATE_PENDING'));
+    mocks.cancel.mockResolvedValue(operation('canceled'));
+    const hook = setup();
+    act(() => hook.result.current.enqueue([job('a')]));
+    // Refused at 0, 5, 15, 35 and 75 seconds: the next pause is a minute.
+    await live(80_000);
+    expect(mocks.run).toHaveBeenCalledTimes(5);
+    mocks.run.mockReset().mockImplementation(async ({ operationId }) => made(operationId));
+    act(() => reportAgentLinked());
+    await live(3_000);
+    expect(hook.result.current.finished).toMatchObject({ id: 'a', ok: true });
+    expect(hook.result.current.wait).toBeNull();
+  });
+
+  it('counts a file stopped while the space hears of the refusal as stopped, not as made', async () => {
+    mocks.start.mockResolvedValue({ operationId: 'op-1' });
+    mocks.run.mockRejectedValue(new Error('UPDATE_PENDING'));
+    mocks.cancel.mockImplementation(
+      () => new Promise(resolve => setTimeout(() => resolve(operation('canceled')), 2_000))
+    );
+    const hook = setup();
+    act(() => hook.result.current.enqueue([job('a')]));
+    await live(1_000, 500);
+    act(() => void hook.result.current.stopNow());
+    await live(10_000);
+    expect(hook.result.current).toMatchObject({ active: null, queued: [], wait: null });
+    expect(mocks.push).not.toHaveBeenCalled();
+    // The next batch does not serve the pause of the one before.
+    mocks.run.mockReset().mockImplementation(async ({ operationId }) => made(operationId));
+    act(() => hook.result.current.enqueue([job('b')]));
+    await live(2_000);
+    expect(hook.result.current.finished).toMatchObject({ id: 'b', ok: true });
+  });
+
+  it('stops blaming the update when Soty has been away for minutes', async () => {
+    mocks.start.mockResolvedValue({ operationId: 'op-1' });
+    mocks.run.mockRejectedValue(new Error('UPDATE_PENDING'));
+    mocks.cancel.mockResolvedValue(operation('canceled'));
+    const hook = setup();
+    act(() => hook.result.current.enqueue([job('a')]));
+    await live(4_000);
+    availability('disconnected');
+    hook.rerender();
+    await live(60_000);
+    expect(hook.result.current.wait).toBe('updating');
+    await live(3 * 60_000);
+    expect(hook.result.current.wait).toBe('away');
+  });
+
   it.each([
     { said: 'PROCESS_CANCELED', space: 'running', quits: true, runs: 2 },
     { said: 'PROCESS_CANCELED', space: 'running', quits: false, runs: 1 },
@@ -663,7 +721,8 @@ describe('the explorer’s queue', () => {
     act(() => hook.result.current.enqueue([job('a')]));
     await advance(3 * 60_000);
     expect(mocks.start).toHaveBeenCalledTimes(1);
-    expect(errors()).toHaveLength(1);
+    // Nobody knows whether it was made, and the person is told just that.
+    expect(errors().map(([toast]) => toast.text)).toEqual(['teamQueueLinkLostFile']);
     expect(hook.result.current.active).toBeNull();
   });
 
@@ -703,6 +762,72 @@ describe('the explorer’s queue', () => {
     expect(mocks.cancel).not.toHaveBeenCalled();
     expect(errors()).toHaveLength(0);
     expect(hook.result.current.finished).toMatchObject({ id: 'a', ok: true });
+  });
+
+  it.each([
+    { underWay: true, quits: true, asked: ['a', 'a', 'b'] },
+    { underWay: true, quits: false, asked: ['a'] },
+    { underWay: false, quits: false, asked: ['a'] }
+  ])(
+    'keeps the rest of a batch when an older Soty quits, not when the person cancels: under way $underWay, quits $quits',
+    async ({ underWay, quits, asked }) => {
+      mocks.request.mockResolvedValue({ kind: 'agent', transferUrl: 'url', grant: {} });
+      let end!: (cause: Error) => void;
+      mocks.download
+        .mockReturnValueOnce(new Promise((_, no) => (end = no)))
+        .mockResolvedValue({ saved: true, fileName: 'a.mp4', sizeBytes: 1, destination: '/f' });
+      const hook = setup();
+      const batch = { destination: null };
+      act(() =>
+        hook.result.current.enqueue(
+          ['a', 'b'].map(id => ({
+            ...job(id),
+            tool: 'download' as const,
+            deliver: { batch, metadata: 'clean' as const }
+          }))
+        )
+      );
+      await advance(1_000);
+      const { operationId } = mocks.download.mock.calls[0]![0];
+      if (underWay)
+        act(() =>
+          mocks.events!({
+            type: 'team:operations',
+            operations: [{ operationId, state: 'running', stage: 'downloading', progress: 5 }]
+          })
+        );
+      end(new Error('DOWNLOAD_CANCELED'));
+      if (quits) nextSoty(1_000);
+      await live(20_000);
+      expect(mocks.request.mock.calls.map(call => call[1])).toEqual(asked);
+      expect(hook.result.current.queued).toHaveLength(0);
+      expect(errors()).toHaveLength(0);
+    }
+  );
+
+  it('waits for Soty when a lost file is asked for again, and offers it only in its space', async () => {
+    mocks.start.mockResolvedValue({ operationId: 'op-1' });
+    mocks.run.mockRejectedValue(interrupted());
+    mocks.cancel.mockResolvedValue(operation('canceled'));
+    mocks.push.mockReturnValue(7);
+    const hook = setup();
+    act(() => hook.result.current.enqueue([job('a')]));
+    nextSoty(1_000);
+    await live(10_000);
+    expect(errors()).toHaveLength(1);
+    availability('disconnected');
+    hook.rerender();
+    act(() => errors()[0]![0].action.run());
+    await live(60_000);
+    expect(hook.result.current.active?.id).toBe('a');
+    expect(errors()).toHaveLength(1);
+    mocks.run.mockReset().mockImplementation(async ({ operationId }) => made(operationId));
+    availability('ready');
+    hook.rerender();
+    await live(5_000);
+    expect(hook.result.current.finished).toMatchObject({ id: 'a', ok: true });
+    hook.unmount();
+    expect(mocks.update).toHaveBeenCalledWith(7, { action: undefined });
   });
 
   it('does a file once more when the killed Soty was started again only much later', async () => {

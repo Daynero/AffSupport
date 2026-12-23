@@ -45,6 +45,34 @@ describe('one update workload barrier', () => {
     f.barrier.releaseRejectedCommit('a', epoch);
     expect(f.barrier.accepting()).toBe(true);
   });
+  it('hands over after work longer than its own limit, refusing new work all the while', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+      const f = fixture();
+      f.setBusy(true);
+      const epoch = f.barrier.acquire('a');
+      let handedOver = false;
+      const done = f.barrier.drainHoweverLong('a', epoch).then(() => (handedOver = true));
+      await vi.advanceTimersByTimeAsync(95 * 60_000);
+      expect(handedOver).toBe(false);
+      expect(f.barrier.accepting()).toBe(false);
+      f.setBusy(false);
+      await vi.advanceTimersByTimeAsync(2_000);
+      await done;
+      expect(f.flush).toHaveBeenCalledOnce();
+      expect(() => f.barrier.release('a', epoch)).toThrow('APP_UPDATE_WRONG_STATE');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('lets work go on when the last write before a handoff fails', async () => {
+    const f = fixture();
+    f.flush.mockRejectedValueOnce(new Error('ENOSPC'));
+    const epoch = f.barrier.acquire('a');
+    await expect(f.barrier.drainHoweverLong('a', epoch)).rejects.toThrow('APP_UPDATE_FLUSH_FAILED');
+    f.barrier.release('a', epoch);
+    expect(f.barrier.accepting()).toBe(true);
+  });
   it('never hands off a failed durable write', async () => {
     const f = fixture();
     f.flush.mockRejectedValueOnce(new Error('ENOSPC'));

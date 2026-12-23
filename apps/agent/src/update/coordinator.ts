@@ -105,6 +105,23 @@ export class AgentUpdateCoordinator {
       });
     }
   }
+  /**
+   * `drain` for a handoff nobody will ask for again: work longer than its limit is waited for,
+   * with the hold kept. Giving up there left Soty refusing every new task until it was restarted.
+   */
+  async drainHoweverLong(attempt: string, epoch: string): Promise<void> {
+    for (;;) {
+      try {
+        await this.drain(attempt, epoch, new AbortController().signal);
+        return this.commit(attempt, epoch);
+      } catch (error) {
+        if (!(error instanceof AppUpdateError) || error.code !== 'APP_UPDATE_BUSY') throw error;
+      }
+      await new Promise<void>(resolve => {
+        setTimeout(resolve, 1_000).unref();
+      });
+    }
+  }
   registerAdmission(app: FastifyInstance): void {
     const releases = new WeakMap<FastifyRequest, () => void>();
     const release = (request: FastifyRequest) => {

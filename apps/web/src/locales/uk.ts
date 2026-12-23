@@ -2860,7 +2860,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamQueueWaitUpdating: 'Soty оновлюється. Після оновлення файли зробляться самі.',
   teamQueueWaitAgain: 'Soty закрилася посеред файлу — робимо його ще раз.',
   teamQueueCutOffFile: 'Не зроблено: {name}. Soty закрилася посеред роботи.',
-  teamQueueLinkLostFile: 'Не зроблено: {name}. Зв’язок із Soty не повернувся.',
+  teamQueueLinkLostFile: 'Невідомо, чи зроблено: {name}. Зв’язок обірвався — перевірте, чи є файл.',
   teamTranscriptIngesting: 'Транскрипт готовий, підставляємо текст…',
   teamTranscriptRedo: 'Перетранскрибувати',
   teamTranscriptReused: '{name}: це аудіо вже транскрибували — скопіювали готовий текст',

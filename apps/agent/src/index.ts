@@ -1385,23 +1385,28 @@ await teamRecoveryWorker
  * canonical module list reports that all current work has settled. This lets a
  * replacement launcher take over without interrupting a user's active task.
  */
+let drainAgainAt = 0;
 function requestUpdateDrain(targetBuildId: string) {
-  if (shuttingDown || !updateBarrier.accepting()) return;
+  if (shuttingDown || !updateBarrier.accepting() || performance.now() < drainAgainAt) return;
   queue.requestUpdateDrain(targetBuildId);
   const attempt = randomUUID();
   const epoch = updateBarrier.acquire(attempt);
   void updateBarrier
-    .drain(attempt, epoch, new AbortController().signal)
-    .then(async () => {
-      updateBarrier.commit(attempt, epoch);
-      await shutdown(UPDATE_HANDOFF_EXIT_CODE, 'update');
-    })
+    .drainHoweverLong(attempt, epoch)
+    .then(() => shutdown(UPDATE_HANDOFF_EXIT_CODE, 'update'))
     .catch(() => {
       diagnosticsLog.record('update', 'native_update_stage', {
         stage: 'failed',
         error_code: 'APP_UPDATE_FLUSH_FAILED'
       });
-      // Legacy queue remains visibly pending. A failed flush never becomes exit 76.
+      // Legacy queue remains visibly pending. A failed flush never becomes exit 76: Soty goes on
+      // working, and the newer build on the disk is noticed again after a pause.
+      drainAgainAt = performance.now() + 60_000;
+      try {
+        updateBarrier.release(attempt, epoch);
+      } catch {
+        /* Committed: the shutdown under way owns the hold. */
+      }
     });
 }
 

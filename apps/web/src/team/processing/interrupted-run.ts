@@ -29,19 +29,22 @@ const QUITTING_MS = 6_000;
 /**
  * A Soty that keeps no record of its runs says "canceled" both when the person stops one and when
  * it quits itself. The page did not ask, the space has not closed the operation, and Soty is gone
- * a moment later: that is Soty's own end, and nobody wished for it.
+ * a moment later: that is Soty's own end, and nobody wished for it. A file saved to this computer
+ * (`teamId` null) has no operation in the space, and only Soty is watched.
  */
 export async function whoCanceled(
   cause: unknown,
-  teamId: string,
+  teamId: string | null,
   operationId: string,
   handedAt: number,
   signal: AbortSignal
 ): Promise<unknown> {
-  if (!(cause instanceof Error) || cause.message !== 'PROCESS_CANCELED' || signal.aborted)
-    return cause;
-  const space = await teamApi.getOperation(teamId, operationId).catch(() => null);
-  if (!space || ['canceled', 'failed', 'succeeded'].includes(space.state)) return cause;
+  const canceled = cause instanceof Error && /^(?:PROCESS|DOWNLOAD)_CANCELED$/u.test(cause.message);
+  if (!canceled || signal.aborted) return cause;
+  if (teamId) {
+    const space = await teamApi.getOperation(teamId, operationId).catch(() => null);
+    if (!space || ['canceled', 'failed', 'succeeded'].includes(space.state)) return cause;
+  }
   for (const until = Date.now() + QUITTING_MS; ;) {
     const soty = await lookAtRun(operationId, signal).catch(() => null);
     if (signal.aborted) throw signal.reason;
@@ -55,7 +58,8 @@ export async function whoCanceled(
 /**
  * What a run in the space came to after Soty's end cut it off. The upload may have been taken a
  * moment before, so the space is asked by closing the run: the answer is its final state either
- * way. Without an answer the file is not repeated — nobody can say it was not made.
+ * way. Without an answer the file is not repeated — nobody can say it was not made, and that is
+ * what the person is told: a lost link, not a lost file.
  */
 export async function settleCutOff(
   cause: unknown,
@@ -79,7 +83,7 @@ export async function settleCutOff(
       };
     if (closed?.state === 'canceled' || closed?.state === 'failed')
       throw new RunCutOff(operationId);
-    if (Date.now() >= until) throw cause;
+    if (Date.now() >= until) throw new Error('CONNECTION_FAILED');
     await agentLinkOr(OVER_LINK_LOOK_MS, signal);
   }
 }

@@ -12,6 +12,9 @@ export type QueueWait = 'away' | 'updating' | 'again';
 /** A break shorter than this is over before anybody could read about it. */
 export const QUEUE_WAIT_SHOWN_AFTER_MS = 3_000;
 
+/** An update puts the next Soty in place within a minute or so; longer than this, nobody will. */
+const UPDATE_AWAY_MS = 3 * 60_000;
+
 export function useQueueWait({
   busy,
   away,
@@ -31,7 +34,14 @@ export function useQueueWait({
     const timer = setTimeout(() => setLong(true), QUEUE_WAIT_SHOWN_AFTER_MS);
     return () => clearTimeout(timer);
   }, [waiting]);
-  if (waiting && long) return updating ? 'updating' : 'away';
+  const [gone, setGone] = useState(false);
+  useEffect(() => {
+    setGone(false);
+    if (!busy || !away) return;
+    const timer = setTimeout(() => setGone(true), UPDATE_AWAY_MS);
+    return () => clearTimeout(timer);
+  }, [busy, away]);
+  if (waiting && long) return updating && !gone ? 'updating' : 'away';
   return repeats ? 'again' : null;
 }
 

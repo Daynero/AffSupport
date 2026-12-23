@@ -1,8 +1,9 @@
+import { useCallback, useEffect, useRef } from 'react';
 import { TeamApiError } from '../../api/team';
 import { isLinkBreak } from '../../api/over-link';
 import { PROCESS_INTERRUPTED } from '@video-compressor/shared';
-import type { ToastInput } from '../../components/toast';
-import type { useI18n } from '../../i18n';
+import { useToasts, type ToastInput } from '../../components/toast';
+import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 import type { AgentQueueItem } from './agentQueueParts';
 
@@ -55,7 +56,7 @@ export function queueFailureText(
  * The words above as a toast. A file lost with Soty was lost while nobody was looking: that one
  * stays until it is closed, and offers to do the file again.
  */
-export function queueFailureToast(
+function queueFailureToast(
   item: AgentQueueItem,
   cause: unknown,
   lastStage: string | undefined,
@@ -70,4 +71,30 @@ export function queueFailureToast(
       action: { label: t('catalogVideosRunAgain'), run: again }
     })
   };
+}
+
+/**
+ * Tells of each file that did not come out. The queue ends with its space, so the offer to do a
+ * file again is taken back then: the words stay, a button that starts nothing does not.
+ */
+export function useQueueFailures(again: (item: AgentQueueItem) => void) {
+  const { push, update } = useToasts();
+  const { t } = useI18n();
+  const offers = useRef<number[]>([]);
+  const latest = useRef(again);
+  latest.current = again;
+  useEffect(
+    () => () => {
+      for (const id of offers.current) update(id, { action: undefined });
+    },
+    [update]
+  );
+  return useCallback(
+    (item: AgentQueueItem, cause: unknown, lastStage: string | undefined) => {
+      const toast = queueFailureToast(item, cause, lastStage, t, () => latest.current(item));
+      const id = push(toast);
+      if (toast.action) offers.current.push(id);
+    },
+    [push, t]
+  );
 }

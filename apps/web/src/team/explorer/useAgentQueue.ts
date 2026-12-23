@@ -1,14 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { teamApi } from '../../api/team';
 import { cancelUntilHeard } from './cancel-until-heard';
-import { queueFailureToast } from './queueFailure';
+import { useQueueFailures } from './queueFailure';
 import {
   cancelTeamAgentProcess,
   cancelTeamDownload,
-  startTeamAgentProcess,
-  toolEventUrl
+  startTeamAgentProcess
 } from '../../api/client';
-import { useAgentEventStream } from '../../api/useAgentEventStream';
 import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { useOptionalAgent } from '../../AgentContext';
@@ -29,6 +27,7 @@ import {
   type QueueWait
 } from './useQueueWait';
 import { useQueueHold } from './useQueueHold';
+import { useLocalRunProgress } from './useLocalRunProgress';
 import { useTeamOperation } from '../processing/useTeamOperation';
 import type { MaterialActionsClient } from '../catalog/useMaterialActions';
 import { rememberLocalFolder } from './compressPlan';
@@ -55,8 +54,6 @@ import {
   takeOriginalsPlace,
   waitsForSoty,
   watchStall,
-  localCompressProgress,
-  localDownloadProgress,
   queueDoneMessages,
   type AgentQueueItem
 } from './agentQueueParts';
@@ -111,11 +108,6 @@ export interface AgentQueue {
    * offering «Transcribe» for a video whose transcript had been made a minute before).
    */
   finished: { id: string; tool: AgentQueueItem['tool']; ok: boolean; seq: number } | null;
-}
-
-interface TeamOperationsEvent {
-  type: 'team:operations';
-  operations: Array<{ operationId: string; stage: string; progress: number }>;
 }
 
 type ActiveAgentQueueItem = AgentQueueItem & {
@@ -191,6 +183,8 @@ export function useAgentQueue({
   });
   /** When the app last said anything about the download being run (a clock reading). */
   const downloadSignal = useRef(0);
+  /** The local run the app was seen working on: its folder has been chosen by then. */
+  const downloadUnderWay = useRef<string | null>(null);
   const queueRef = useRef(tQueue);
   queueRef.current = tQueue;
 
@@ -225,6 +219,12 @@ export function useAgentQueue({
       }))
     );
 
+  // The batch had Soty before, so a file done again waits for it like the files of a batch do.
+  const sayFailed = useQueueFailures(item => {
+    hadLink.current = true;
+    enqueueRef.current([{ ...item, repeats: null }]);
+  });
+
   // Takes the next queued video whenever nothing is running.
   useEffect(() => {
     if (tActive || tQueue.length === 0 || tPaused) return;
@@ -243,10 +243,15 @@ export function useAgentQueue({
     /* Taken as the active file even while Soty is away, so there is something to stop; nothing
        is opened for it until the link is back, and the files behind it keep their turn. */
     let handedAt = 0;
+    let rested = false;
     const linkBack = async () => {
       const away = () =>
         hadLink.current && agentRef.current?.teamWorkspaceAvailability === 'disconnected';
-      if (refusals.current > 0) await pauseForUpdate(refusals.current, run.wait.signal);
+      // Once for a run, which asks for the link twice: before it starts and before it is handed over.
+      if (refusals.current > 0 && !rested) {
+        rested = true;
+        await pauseForUpdate(refusals.current, run.wait.signal);
+      }
       // Paused while it waited: Soty's return does not start what the person is holding.
       if (away() || refusals.current > 0)
         await linkBeforeNext(
@@ -272,6 +277,15 @@ export function useAgentQueue({
       setTActive(current => (current?.id === next.id ? { ...current, localOperationId } : current));
       return localOperationId;
     };
+    /* "Canceled" from a picker is the person's word. Once the work is under way it may be Soty's
+       own end, and the rest of the batch must not go with it. */
+    const settleLocal = async (cause: unknown, id: string) =>
+      settleLocalCutOff(
+        downloadUnderWay.current === id
+          ? await whoCanceled(cause, null, id, handedAt, run.wait.signal)
+          : cause,
+        id
+      );
     const dropRest = (same: (job: AgentQueueItem) => boolean) => {
       const dropped = queueRef.current.slice(1).filter(same).length;
       setTQueue(current => current.filter((job, index) => index === 0 || !same(job)));
@@ -328,7 +342,7 @@ export function useAgentQueue({
                   retryOf: next.repeats?.operationId ?? null
                 },
                 link
-              ).catch(cause => settleLocalCutOff(cause, localOperationId)),
+              ).catch(cause => settleLocal(cause, localOperationId)),
               watch.stalled
             ]);
           } catch (cause) {
@@ -364,7 +378,7 @@ export function useAgentQueue({
               retryOf: next.repeats?.operationId ?? null
             },
             link
-          ).catch(cause => settleLocalCutOff(cause, localOperationId));
+          ).catch(cause => settleLocal(cause, localOperationId));
           batch.revealed = true;
           if (saved.destination) {
             batch.folder = saved.destination;
@@ -567,11 +581,7 @@ export function useAgentQueue({
             code: cause instanceof Error ? cause.message : null,
             retryable: false
           });
-          push(
-            queueFailureToast(next, cause, agentStage.current.get(started ?? ''), t, () =>
-              enqueueRef.current([{ ...next, repeats: null }])
-            )
-          );
+          sayFailed(next, cause, agentStage.current.get(started ?? ''));
           setTFailed(current => current + 1);
         }
         // Tell the space the run is over. Without this a failed item stays
@@ -587,7 +597,9 @@ export function useAgentQueue({
         }
       } finally {
         const again = (repeats !== null || refused) && !run.stopped;
-        if (!refused) accepted();
+        if (!refused || !again) accepted();
+        // Stopped while the space was being told of the refusal: not made, and not counted as made.
+        if (refused && !again) setTStopped(current => current + 1);
         completeTeamWorkflow(workflow, { outcome, retryable: again, stage });
         if (started)
           analytics.track(
@@ -628,6 +640,7 @@ export function useAgentQueue({
     agentCtx?.teamWorkspaceAvailability,
     changed,
     push,
+    sayFailed,
     t,
     tActive,
     tPaused,
@@ -706,27 +719,13 @@ export function useAgentQueue({
     if (tActive?.operationId && activeStage)
       agentStage.current.set(tActive.operationId, activeStage);
   }, [activeStage, tActive?.operationId]);
-  // A local run (B5) has no operation in the space; its progress comes straight from the app.
   const localOperationId = tActive?.localOperationId ?? null;
-  const [localProgress, setLocalProgress] = useState(0);
-  useEffect(() => setLocalProgress(0), [localOperationId]);
-  useAgentEventStream<TeamOperationsEvent>({
-    url: localOperationId ? toolEventUrl('team') : null,
-    channel: 'team',
+  const localProgress = useLocalRunProgress({
+    operationId: localOperationId,
+    download: tActive?.tool === 'download',
     multiplexed: Boolean(agentCtx?.capabilities?.includes('event-stream')),
-    enabled: Boolean(localOperationId),
-    onMessage: event => {
-      if (event.type !== 'team:operations' || !localOperationId) return;
-      const local = event.operations.find(item => item.operationId === localOperationId);
-      if (!local) return;
-      downloadSignal.current = Date.now();
-      const next =
-        tActive?.tool === 'download'
-          ? localDownloadProgress(local.stage, local.progress)
-          : localCompressProgress(local.stage, local.progress);
-      // Forwards only: a late event from an earlier stage must not pull the bar back.
-      setLocalProgress(current => Math.max(current, next));
-    }
+    signal: downloadSignal,
+    underWay: downloadUnderWay
   });
   const activeProgress = localOperationId
     ? localProgress
