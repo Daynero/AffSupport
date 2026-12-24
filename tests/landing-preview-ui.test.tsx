@@ -237,6 +237,9 @@ describe('landing preview viewer', () => {
     fireEvent.scroll(canvas);
     await userEvent.click(screen.getByRole('button', { name: 'Grid' }));
     expect(canvas.scrollTop).toBe(640);
+    // The tiles have their height before their pictures, or that place would not exist yet.
+    const css = readFileSync('apps/web/src/styles/landing-viewer.css', 'utf8');
+    expect(css).toMatch(/\.ui-button\.lv-tile \{[^}]*grid-template-columns: minmax\(0, 1fr\)/);
   });
 
   it('keeps the page on the stage until the next one can be painted, then crossfades', async () => {
@@ -279,12 +282,13 @@ describe('landing preview viewer', () => {
       expect(old.getAttribute('aria-hidden')).toBe('true');
 
       for (const page of document.querySelectorAll('.lv-page.is-leaving')) {
-        fireEvent(
-          page,
-          Object.assign(new Event('animationend', { bubbles: true }), {
-            animationName: 'ui-fade-out'
-          })
-        );
+        // jsdom has no AnimationEvent, and React then listens under the prefixed name.
+        for (const type of ['animationend', 'webkitAnimationEnd']) {
+          fireEvent(
+            page,
+            Object.assign(new Event(type, { bubbles: true }), { animationName: 'ui-fade-out' })
+          );
+        }
       }
       expect(document.querySelectorAll('.lv-page')).toHaveLength(1);
       expect(screen.getByRole('img', { name: 'Summer offer' })).toBeTruthy();

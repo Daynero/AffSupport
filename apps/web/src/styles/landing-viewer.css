@@ -739,7 +739,7 @@
 
 /* A picture that is long in coming: the page being left dims, but not on an ordinary step. */
 .lv-pages.is-waiting {
-  opacity: 0.45;
+  opacity: 0.65;
   transition-delay: var(--motion-slow);
 }
 
@@ -924,6 +924,9 @@
 /* The inventory's ghost button in the tile's frame (070 T037); its label slot steps aside. */
 .ui-button.lv-tile {
   display: grid;
+  /* The picture's place is as wide as the tile before the picture is there. Centred by the
+     button, it was as wide as its spinner: the grid grew under the reader and lost its place. */
+  grid-template-columns: minmax(0, 1fr);
   height: auto;
   min-height: 0;
   gap: 8px;
