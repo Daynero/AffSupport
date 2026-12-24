@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// One space as a folder: every question of the system is answered here, and the extension only translates it.
 ///
@@ -92,6 +93,8 @@ final class SpaceFolder {
   let world: World
   private let tidied: URL
   private let uploads = Gate(2)
+  /// The keys of what is being sent. Only the extension sends files, and it is one process.
+  private let sending = OSAllocatedUnfairLock(initialState: Set<String>())
   private let settling = Gate(1)
   /// Of this process.
   private var hasSettled = false
@@ -282,9 +285,14 @@ final class SpaceFolder {
     var base = edit.base
     if edit.file != nil, try mirror.isLive(edit.id) {
       let reply = try await modify(edit, progress: progress)
-      guard case .item(let row, let isOther) = reply, row.id == edit.id else { return reply }
-      // The content of somebody else is not what the person threw away.
-      if !isOther { base = row.contentV }
+      switch reply {
+      case .item(let row, let isOther) where row.id == edit.id:
+        // The content of somebody else is not what the person threw away.
+        if !isOther { base = row.contentV }
+      // The space does not take it, and the trash of this Mac has it: that is no reason to keep the file for all.
+      case .trouble(.room), .trouble(.refused): break
+      default: return reply
+      }
     }
     return try await remove(edit.id, named: edit.home.name, .trash, base: base)
   }
@@ -849,7 +857,11 @@ final class SpaceFolder {
     if cargo == nil {
       end = try await courier.send(intent)
     } else {
-      end = try await uploads.pass { try await self.courier.send(intent, cargo: cargo, progress: progress) }
+      end = try await uploads.pass {
+        self.sending.withLock { _ = $0.insert(intent.key) }
+        defer { self.sending.withLock { _ = $0.remove(intent.key) } }
+        return try await self.courier.send(intent, cargo: cargo, room: self.makeRoom, progress: progress)
+      }
     }
     switch end {
     case .done(let change):
@@ -872,6 +884,17 @@ final class SpaceFolder {
       throw Trouble.refused(refusal?.code)
     case .stopped(let refusal): throw refusal ?? Refusal.unauthorized
     }
+  }
+
+  /// The server keeps room for a new file for a day after its last part, and the system never asks again about one that
+  /// was deleted on its way. One that is being sent may only have another name in the folder by now.
+  private func makeRoom() async throws -> Bool {
+    let busy = sending.withLock { $0 }
+    var gone: [String] = []
+    for file in try await goneOnTheirWay() where !busy.contains(Outbox.creation(file)) {
+      if let upload = try outbox.upload(of: Outbox.creation(file)) { gone.append(upload) }
+    }
+    return try await courier.letGo(gone)
   }
 
   /// The order matters: first what lies on the disk, then that it is done, and then the news. Whichever of them is

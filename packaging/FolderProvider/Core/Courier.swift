@@ -68,10 +68,13 @@ final class Courier {
   /// Throws when the call was cancelled, when the file has changed since it was counted, and for
   /// `Journal.OtherHistory`. A cancelled call lets nothing go: the system also cancels what it will ask for again,
   /// and the parts that have come wait for it.
+  /// `room` lets go what holds room for nothing, and says whether there was any.
   func send(
-    _ intent: Outbox.Intent, cargo: Cargo? = nil, progress: @escaping (Int64) -> Void = { _ in }
+    _ intent: Outbox.Intent, cargo: Cargo? = nil, room: (() async throws -> Bool)? = nil,
+    progress: @escaping (Int64) -> Void = { _ in }
   ) async throws -> End {
     var intent = intent
+    var room = room
     var tries = 0
     var moves = 0
     while true {
@@ -102,6 +105,11 @@ final class Courier {
         if Task.isCancelled { throw CancellationError() }
         if error is Journal.OtherHistory || error is ContentId.Failure { throw error }
         let refusal = error as? Refusal
+        if refusal?.code == "QUOTA", let make = room {
+          room = nil
+          if (try? await make()) == true { continue }
+          try Task.checkCancellation()
+        }
         switch try outbox.failed(intent.key, error, now: clock()) {
         case .again(let date):
           tries += 1
@@ -122,9 +130,12 @@ final class Courier {
   }
 
   /// The server keeps room for an upload for a day. One whose wish is no more is let go, and asked about again
-  /// until the server has heard it.
-  func letGo() async throws {
-    for upload in try outbox.abandoned() {
+  /// until the server has heard it. `more`: those of files that are gone. Their wish stays, in case the server has the
+  /// file already and its answer was lost, and asks for another upload if the file comes back.
+  @discardableResult
+  func letGo(_ more: [String] = []) async throws -> Bool {
+    let all = try outbox.abandoned() + more
+    for upload in all {
       do {
         try await client.abort(upload)
       } catch let refusal as Refusal where [.sendAnew, .askUploadAgain].contains(refusal.verdict.step) {
@@ -132,6 +143,7 @@ final class Courier {
       }
       try outbox.forget(upload: upload)
     }
+    return !all.isEmpty
   }
 
   // ----------------------------------------------------------------------------------------------
@@ -245,6 +257,11 @@ extension Outbox {
   func abandoned() throws -> [String] {
     try database.rows("select id from uploads where op not in (select op from intents) order by id") { $0.text(0) }
       .compactMap { $0 }
+  }
+  /// The upload the server keeps for an intent.
+  func upload(of key: String) throws -> String? {
+    try database.rows("select id from uploads where op = (select op from intents where key = ?)", key) { $0.text(0) }
+      .first ?? nil
   }
   func forget(uploadOf op: String) throws { try database.run("delete from uploads where op = ?", op) }
   func forget(upload: String) throws { try database.run("delete from uploads where id = ?", upload) }

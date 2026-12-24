@@ -89,6 +89,17 @@ extension SpaceFolder {
     return all
   }
 
+  /// The new files that are not in the folder any more, though the space has never had them.
+  func goneOnTheirWay() async throws -> [String] {
+    var places: [String: URL?] = [:]
+    var gone: [String] = []
+    for file in try outbox.uploads(now: world.clock()) {
+      guard let parent = file.parent else { continue }
+      if try await isGone(file.item, in: parent, named: file.name, &places) { gone.append(file.item) }
+    }
+    return gone
+  }
+
   /// Only what is certain: a file that cannot be seen at the moment may lie there all the same. `places`: every folder
   /// is looked for once.
   private func isGone(

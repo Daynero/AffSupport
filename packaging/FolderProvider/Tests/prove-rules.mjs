@@ -66,6 +66,7 @@ async function complaint(rule, index) {
     // `cp` keeps the times of the files to the nanosecond, and the compiler goes by them.
     await run('cp', ['-Rp', path.join(work, 'all'), folder], work, 60_000);
     const file = path.join(folder, rule.file.includes('/') ? '' : 'Core', rule.file);
+    if (!rule.tests.length) return 'names no test';
     let text = readFileSync(file, 'utf8');
     for (const { find, replace } of rule.edits) {
       const pieces = text.split(find);

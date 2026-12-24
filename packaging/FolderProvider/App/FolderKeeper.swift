@@ -57,6 +57,8 @@ actor FolderKeeper {
     var missing: [String] = []
     /// Since when the system does not know the folder.
     var lostAt: Date?
+    /// Every file was offered to the system again, though a full disk may not have let us write it down.
+    var isOffered = false
     var leaveAt = Date.distantPast
     /// When to ask the server what is new.
     var askAt: Date? = .distantPast
@@ -489,8 +491,12 @@ actor FolderKeeper {
       if let ground = await mac.place(domain, nil) { await mac.show(ground) }
       await mac.askForNotices()
     }
-    // The system asks about every file then, and reads every one that is here: not for each new Soty.
-    if record.form != world.form, (try? await mac.offerAgain(domain)) != nil {
+    // The system asks about every file then, and reads every one that is here: not for each new Soty. In a folder that
+    // is switched off it does nothing, and does not say so.
+    if record.form != world.form, record.isEnabled, live[domain]?.isOffered == false,
+      (try? await mac.offerAgain(domain)) != nil
+    {
+      live[domain]?.isOffered = true
       try? edit(domain) { $0.form = self.world.form }
     }
 

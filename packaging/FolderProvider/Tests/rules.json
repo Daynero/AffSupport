@@ -1940,8 +1940,8 @@
     "file": "Courier.swift",
     "edits": [
       {
-        "find": "    for upload in try outbox.abandoned() {\n",
-        "replace": "    for upload in try outbox.abandoned() {\n      try outbox.forget(upload: upload)\n"
+        "find": "    for upload in all {\n",
+        "replace": "    for upload in all {\n      try outbox.forget(upload: upload)\n"
       }
     ],
     "tests": ["an upload nobody wants any more is let go"]
@@ -1978,6 +1978,75 @@
       }
     ],
     "tests": ["the gate lets two in and does not lose a place"]
+  },
+  {
+    "rule": "Without room, what holds it for nothing is let go",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "if (try? await make()) == true { continue }",
+        "replace": "_ = try? await make()"
+      }
+    ],
+    "tests": [
+      "a file that was deleted on its way holds no room for the next one",
+      "the content that was saved again does not wait for the room of the old one"
+    ]
+  },
+  {
+    "rule": "Room is made once and not for ever",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "          room = nil\n          if (try",
+        "replace": "          if (try"
+      }
+    ],
+    "tests": ["no room is asked about twice at most"]
+  },
+  {
+    "rule": "Room is asked for again only when some was made",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "    return !all.isEmpty\n",
+        "replace": "    return true\n"
+      }
+    ],
+    "tests": ["a file that still lies in the folder keeps its room"]
+  },
+  {
+    "rule": "The room of a file that was deleted on its way is let go",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "return try await courier.letGo(gone)",
+        "replace": "return try await courier.letGo()"
+      }
+    ],
+    "tests": ["a file that was deleted on its way holds no room for the next one"]
+  },
+  {
+    "rule": "A file that is being sent keeps its upload under another name",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": " where !busy.contains(Outbox.creation(file)) {",
+        "replace": " {"
+      }
+    ],
+    "tests": ["a file that is renamed while it is sent is sent to its end"]
+  },
+  {
+    "rule": "Only a file that is gone gives its room",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": "if try await isGone(file.item, in: parent, named: file.name, &places) { gone.append(file.item) }",
+        "replace": "gone.append(file.item)"
+      }
+    ],
+    "tests": ["a file that still lies in the folder keeps its room"]
   },
   {
     "rule": "After the trash the old row brings the file back",
@@ -3293,8 +3362,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "let isOther) = reply, row.id == edit.id else { return reply }",
-        "replace": "let isOther) = reply else {\n        return try await remove(edit.id, named: edit.home.name, .trash, base: base)\n      }"
+        "find": "      default: return reply\n      }\n    }\n    return try await remove(edit.id",
+        "replace": "      default: break\n      }\n    }\n    return try await remove(edit.id"
       }
     ],
     "tests": ["a file is not thrown away before its last content has left"]
@@ -7383,6 +7452,28 @@
     "tests": ["a file that was thrown away before its folder stays in the trash of this Mac"]
   },
   {
+    "rule": "Refused content does not keep a file out of the trash",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "case .trouble(.room), .trouble(.refused): break",
+        "replace": "case .trouble(.refused(\"NONE\")): break"
+      }
+    ],
+    "tests": ["a file whose content the space refuses goes to the trash all the same"]
+  },
+  {
+    "rule": "A file that is still written waits before it goes to the trash",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "case .trouble(.room), .trouble(.refused): break",
+        "replace": "case .trouble(.room), .trouble(.refused), .trouble(.unfinished): break"
+      }
+    ],
+    "tests": ["a file that is still written is not thrown away before it is finished"]
+  },
+  {
     "rule": "A file of a deleted folder has not come back",
     "file": "Vanishing.swift",
     "edits": [
@@ -7425,6 +7516,28 @@
       }
     ],
     "tests": ["the files of a folder that was taken out of a deleted one stay in the window"]
+  },
+  {
+    "rule": "A folder that is switched off is not taken for one that was offered",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": " record.isEnabled, live[domain]?.isOffered == false,",
+        "replace": " live[domain]?.isOffered == false,"
+      }
+    ],
+    "tests": ["a folder that is switched off is offered again when it is on"]
+  },
+  {
+    "rule": "What could not be written down is still remembered until the end",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "      live[domain]?.isOffered = true\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a full disk does not have the files offered again and again"]
   },
   {
     "rule": "A window of fixed words has a second line",

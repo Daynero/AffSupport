@@ -573,6 +573,37 @@ private func livingTests() {
     await home.settle()
     try same(offers(), 1)
   }
+  test("a folder that is switched off is offered again when it is on") { place in
+    let home = Home(place, [row("a")])
+    try await home.turnOn()
+    home.mac.set(domain, isEnabled: false)
+    home.open(form: Face.form + 1)
+    await home.settle()
+    try same(home.mac.count("offer \(domain)"), 0)
+    home.mac.set(domain, isEnabled: true)
+    await home.settle()
+    try same(home.mac.count("offer \(domain)"), 1)
+  }
+  test("a full disk does not have the files offered again and again") { place in
+    let home = Home(place, [row("a")])
+    try await home.turnOn()
+    let record = home.shelf().appendingPathComponent("app.json")
+    func isFixed(_ isFixed: Bool) throws {
+      try FileManager.default.setAttributes([.immutable: isFixed], ofItemAtPath: record.path)
+    }
+    defer { try? isFixed(false) }
+    try isFixed(true)
+    home.open(form: Face.form + 1)
+    await home.settle()
+    await home.later(10)
+    await home.settle()
+    try same(home.mac.count("offer \(domain)"), 1)
+    // The next start does what this one could not write down.
+    try isFixed(false)
+    home.open(form: Face.form + 1)
+    await home.settle()
+    try same(home.mac.count("offer \(domain)"), 2)
+  }
   test("what is decided while the server is being asked stays decided") { place in
     let home = Home(place, [row("a")])
     try await home.turnOn()

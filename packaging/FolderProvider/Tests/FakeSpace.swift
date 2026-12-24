@@ -45,6 +45,8 @@ final class FakeSpace: Transport {
   var tasks: [String: [String]] = [:]
   /// There is no room for what comes back from the trash.
   var isFull = false
+  /// So much room is left for what is being sent. What has come does not take any here.
+  var room: Int64?
   var clock: () -> Date = { start }
   /// What each request to the trash has named, in the order they came.
   private(set) var trashed: [[String]] = []
@@ -172,6 +174,8 @@ final class FakeSpace: Transport {
     }
     guard isFolder(body["parent"]) else { return .refused(404, "PARENT_GONE") }
     let upload = Upload(id: "u\(uploads.count + 1)", op: op, body: bytes)
+    let kept = uploads.values.filter { !$0.isOver && ops[$0.op] == nil }.map(\.size).reduce(0, +)
+    if let room, kept + upload.size > room { return .refused(409, "QUOTA", ["need": 5, "free": 0]) }
     uploads[upload.id] = upload
     return plan(upload)
   }
