@@ -58,3 +58,24 @@ it('starts empty from a store it cannot read, and holds the words where nothing 
   expect(here.noteDraft('team', 'file')?.text).toBe('kept');
   full.mockRestore();
 });
+
+it('never takes words an earlier build kept for typed over what is there now', async () => {
+  const base = { id: 'task', title: 'Theirs', updatedAt: 'old' } as TeamTaskSummary;
+  const keep = (name: string, key: string, value: unknown) =>
+    sessionStorage.setItem(`soty.tab-drafts.${name}.v1`, JSON.stringify([[key, value]]));
+  // A newer task had been read by then: `base` says what it held, not what was typed over.
+  keep('task-edits', 'alice:task', { patch: { title: 'Mine' }, base, behind: true });
+  keep('material-notes', JSON.stringify(['alice', 'team', 'file']), 'half a sen');
+
+  const now = await page('alice');
+  const edit = now.unsentTaskEdit('task')!;
+  expect(edit.patch).toEqual({ title: 'Mine' });
+  expect(now.unsentEditIsStale(edit, base)).toBe(true);
+  expect(now.unsentEditIsStale(edit, { ...base, title: 'Mine' })).toBe(false);
+  expect(now.noteDraft('team', 'file')).toEqual({ text: 'half a sen', over: '' });
+
+  // Once taken over they are held the new way only.
+  const later = await page('alice');
+  expect(later.noteDraft('team', 'file')).toEqual({ text: 'half a sen', over: '' });
+  expect(sessionStorage.getItem('soty.tab-drafts.material-notes.v1')).toBeNull();
+});

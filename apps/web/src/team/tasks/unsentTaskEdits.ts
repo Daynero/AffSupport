@@ -23,8 +23,14 @@ export function keepUnsentTaskEdit(edit: UnsentTaskEdit): void {
   unsent.set(key, { ...edit, patch: { ...unsent.get(key)?.patch, ...edit.patch } });
 }
 
-export const unsentTaskEdit = (taskId: string): UnsentTaskEdit | undefined =>
-  unsent.get(keyOf(taskId));
+export function unsentTaskEdit(taskId: string): UnsentTaskEdit | undefined {
+  const edit = unsent.get(keyOf(taskId));
+  // Kept by an earlier build over a newer task than its version says: what the words were typed
+  // over is not known, so it is nothing a task can say, and the two are put side by side.
+  if (!edit || !('behind' in edit)) return edit;
+  const unknown = Object.fromEntries(Object.keys(edit.patch).map(field => [field, '\0']));
+  return { patch: edit.patch, base: { ...edit.base, ...unknown } };
+}
 
 export const dropUnsentTaskEdit = (taskId: string): void => void unsent.delete(keyOf(taskId));
 

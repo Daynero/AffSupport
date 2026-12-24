@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MATERIAL_NOTE_MAX, normalizeMaterialMetadataPatch } from '@video-compressor/shared';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { MaterialNoteBlock, MaterialNoteDialog } from '../apps/web/src/team/materials/MaterialNote';
-import { resetMaterialNotes } from '../apps/web/src/team/materials/materialNotes';
+import { keepNoteDraft, resetMaterialNotes } from '../apps/web/src/team/materials/materialNotes';
 
 /**
  * A note on a file (024): shown in the details card, edited in place or from a menu, and kept in
@@ -172,6 +172,21 @@ describe('a file’s note', () => {
     expect(await screen.findByText('Note removed')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Take their version' }));
     expect(await screen.findByRole('button', { name: 'Add a note' })).toBeTruthy();
+    expect(notes.setMaterialNote).not.toHaveBeenCalled();
+  });
+
+  it('asks about words that do not say what they were typed over', async () => {
+    keepNoteDraft(TEAM, FILE, { text: 'Mine', over: '' });
+    const notes = client('Theirs');
+    render(
+      <ToastProvider>
+        <MaterialNoteBlock teamId={TEAM} materialId={FILE} canEdit client={notes} />
+      </ToastProvider>
+    );
+    expect(await screen.findByText('Somebody else changed this note')).toBeTruthy();
+    expect(field().value).toBe('Mine');
+    fireEvent.click(screen.getByRole('button', { name: 'Take their version' }));
+    expect(await screen.findByText('Theirs')).toBeTruthy();
     expect(notes.setMaterialNote).not.toHaveBeenCalled();
   });
 

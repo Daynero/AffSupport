@@ -7,7 +7,11 @@ import { ToastProvider } from '../apps/web/src/components/toast';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { TaskSpace } from '../apps/web/src/team/tasks/TaskSpace';
 import { unsentEditIsStale } from '../apps/web/src/team/tasks/unsentTaskEdits';
-import { dropUnsentTaskEdit } from '../apps/web/src/team/tasks/unsentTaskEdits';
+import {
+  dropUnsentTaskEdit,
+  keepUnsentTaskEdit,
+  type UnsentTaskEdit
+} from '../apps/web/src/team/tasks/unsentTaskEdits';
 
 /** A task opened beside the board instead of over it (`VITE_SIDE_PANEL`). */
 
@@ -225,6 +229,25 @@ it('keeps what was typed when the task is left with two versions side by side', 
   expect(await screen.findByText('Changes to “Mine” were not saved.')).toBeTruthy();
   // Left, not decided: nothing went over the other person's version.
   expect(updateTask).toHaveBeenCalledOnce();
+});
+
+it('asks about words an earlier build kept over a task it no longer knew', async () => {
+  const theirs = task('a', { title: 'Theirs', updatedAt: '2026-12-05T11:00:00.000Z' });
+  const updateTask = vi.fn().mockRejectedValue({ code: 'SOURCE_CHANGED' });
+  const api = client({
+    updateTask,
+    listTasks: vi.fn(async () => [theirs, task('b')]),
+    getTask: vi.fn(async () => ({ task: theirs, attachments: [] }))
+  });
+  board(api);
+  await screen.findByText('Theirs');
+  const old = { base: { ...theirs, updatedAt: task('a').updatedAt }, patch: { title: 'Mine' } };
+  keepUnsentTaskEdit({ ...old, behind: true } as UnsentTaskEdit);
+  fireEvent.click(card('a'));
+  expect(await screen.findByRole('button', { name: /mine/i })).toBeTruthy();
+  // Refused by the server, and not sent again over the newer task without an answer.
+  expect(updateTask).toHaveBeenCalledOnce();
+  expect(updateTask.mock.calls[0]?.[2]).toMatchObject({ expectedUpdatedAt: old.base.updatedAt });
 });
 
 it('does not put restored text over what somebody else wrote since', () => {

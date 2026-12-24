@@ -48,6 +48,12 @@ export interface NoteDraft {
   over: string;
 }
 const drafts = tabDrafts<NoteDraft>('note-drafts');
+// An earlier build kept the words alone: over any note there is now they are asked about.
+const wordsAlone = tabDrafts<string>('material-notes');
+for (const [key, text] of [...wordsAlone]) {
+  if (!drafts.has(key)) drafts.set(key, { text, over: '' });
+  wordsAlone.delete(key);
+}
 const draftKey = (teamId: string, materialId: string) =>
   JSON.stringify([privateCacheActor(), teamId, materialId]);
 export const noteDraft = (teamId: string, materialId: string): NoteDraft | undefined =>
