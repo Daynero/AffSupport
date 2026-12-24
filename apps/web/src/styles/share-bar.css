@@ -116,6 +116,12 @@
   font-size: var(--text-title);
 }
 
+@media (max-width: 768px) {
+  .ui-share-bar-lg > .ui-share-bar-note {
+    font-size: var(--text-section);
+  }
+}
+
 .ui-share-bar-tone-stopped > .ui-share-bar-note {
   color: var(--color-primary-text);
   font-size: var(--text-body);

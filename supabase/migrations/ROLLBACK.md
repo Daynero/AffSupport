@@ -7104,7 +7104,8 @@ record of money.
 
 ## 20270325100000 — what the owner's screen of auto-expansion needs, still switched off (099)
 
-Edits functions of 20270324* in place (each piece occurs once, or it refuses) and adds `private.expansion_lifts`.
+Edits functions of 20270324* in place (each piece occurs once, or it refuses) and adds
+`private.expansion_lifts`, `expansion_invoice`, `expansion_let_paid`, `expansion_over_limit`.
 Widens seven checks and adds the storage price point 2 000 000 GB; `team_buyers_max` 500 → 9000. No table or job.
 To stop it: `update private.billing_settings set expansion_enabled = false`. It is taken back only together with
 20270324*, by `supabase/rollback/20270324_team_expansion.sql`, which refuses while a plan or an invoice is past the

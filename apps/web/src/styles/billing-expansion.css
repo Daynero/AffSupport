@@ -546,6 +546,15 @@
   margin-top: var(--space-3);
 }
 
+.expansion-foot-says {
+  flex: 1;
+  min-width: 0;
+}
+
+.expansion-foot > .ui-collapse {
+  flex: none;
+}
+
 .expansion-ok {
   color: var(--color-success-text);
   font-weight: var(--weight-label);
@@ -906,6 +915,10 @@
 
   .expansion-foot {
     gap: 0;
+  }
+
+  .expansion-foot-says {
+    flex: none;
   }
 
   .expansion-foot-actions {
