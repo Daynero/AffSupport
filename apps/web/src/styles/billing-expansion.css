@@ -926,6 +926,10 @@
     padding-top: var(--space-3);
   }
 
+  .expansion-foot-actions > .ui-button {
+    width: 100%;
+  }
+
   .expansion-dash {
     padding: 18px var(--space-1) 10px;
   }
