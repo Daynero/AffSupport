@@ -57,6 +57,12 @@ final class FolderSystem: NSObject, FolderMac {
     try? await manager(domain).signalErrorResolved(NSFileProviderError(code))
   }
   func offerAgain(_ domain: String) async throws { try await manager(domain).reimportItems(below: .rootContainer) }
+  func handOver(_ domain: String, _ item: String) async throws -> Bool {
+    do {
+      try await manager(domain).requestModification(of: .contents, forItemWithIdentifier: .init(item))
+      return true
+    } catch CocoaError.ubiquitousFileUnavailable { return false }
+  }
 
   // Files ----------------------------------------------------------------------------------------
 

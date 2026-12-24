@@ -87,6 +87,11 @@ final class FakeMac: FolderMac {
   func signal(_ domain: String) async { note("signal \(domain)") }
   func resolved(_ domain: String, _ trouble: MacTrouble) async { note("resolved \(trouble)") }
   func offerAgain(_ domain: String) async throws { note("offer \(domain)") }
+  func handOver(_ domain: String, _ item: String) async throws -> Bool {
+    if isSilent { throw Broken(description: "silent") }
+    note("hand over \(item)")
+    return isHere(folder(domain).appendingPathComponent(item))
+  }
 
   func unsent(_ domain: String) async throws -> [MacFile] {
     try locked {

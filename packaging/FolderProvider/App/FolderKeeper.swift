@@ -43,7 +43,9 @@ actor FolderKeeper {
     /// Deleted here, and the server has not heard of it.
     var vanished: Set<String> = []
     /// Put back a moment ago: the system still names them among those on their way.
-    var back: (ids: Set<String>, at: Date)?
+    var back: [String: Date] = [:]
+    /// The system was asked to hand these over once more.
+    var owed: Set<String> = []
     /// When these two were looked at, and what the queue was then.
     var newAt = Date.distantPast
     var newOf: Queue?
@@ -445,8 +447,11 @@ actor FolderKeeper {
       live[domain]?.new = new.filter { $0.parent != nil && !known.contains($0.item) && !$0.isForgotten }
         .map { .init(id: $0.item, name: $0.name, parent: $0.parent) }
       // What was written before the deletion may be on its way all the same.
-      let back = one.vanished.subtracting(vanished).subtracting(new.map(\.item))
-      if !back.isEmpty { live[domain]?.back = (back, now) }
+      let going = Set(new.map(\.item))
+      var back = one.back
+      for id in one.vanished.subtracting(vanished) { back[id] = now }
+      back = back.filter { !going.contains($0.key) && now.timeIntervalSince($0.value) < Self.late }
+      live[domain]?.back = back
       live[domain]?.vanished = vanished
       live[domain]?.newAt = now
       live[domain]?.newOf = queue
@@ -507,6 +512,7 @@ actor FolderKeeper {
 
     let isBusy = state.waiting > 0 || !state.problems.isEmpty || !one.unsent.isEmpty || !one.new.isEmpty
     await askUnsent(domain, isBusy: isBusy)
+    await remind(domain, core)
     if record.isWaiting { await leaveIfSent(domain) }
     await tell(domain, core, state)
     if now.timeIntervalSince(one.watchedAt) >= Self.again {
@@ -520,6 +526,18 @@ actor FolderKeeper {
     if record.isEnabled, now.timeIntervalSince(one.countedAt) >= Self.counting {
       live[domain]?.countedAt = now
       run("count", domain) { await self.count(domain, core) }
+    }
+  }
+
+  /// The system believes that it has sent them. Once is enough: it writes the wish down.
+  private func remind(_ domain: String, _ core: SpaceFolder) async {
+    guard let owed = try? core.owed(), let asked = live[domain]?.owed else { return }
+    live[domain]?.owed.formIntersection(owed)
+    for id in owed.subtracting(asked) {
+      guard let isHere = try? await mac.handOver(domain, id) else { continue }
+      live[domain]?.owed.insert(id)
+      // There is nothing left to send.
+      if !isHere { try? core.outbox.catchesUp(id) }
     }
   }
 
@@ -992,7 +1010,7 @@ actor FolderKeeper {
     // What is deleted here is not on its way up, and what was put back lies in the space as it was. A deletion that
     // waits for the server is in `state.waiting`.
     var still = one.vanished
-    if let back = one.back, now.timeIntervalSince(back.at) < Self.late { still.formUnion(back.ids) }
+    still.formUnion(one.back.filter { now.timeIntervalSince($0.value) < Self.late }.keys)
     let others = (one.unsent + one.new).filter { !troubled.contains($0.id) && !still.contains($0.id) }
     // The system tells how far all of it is, and so it is known of one file only.
     // At its two ends it is that of the files before.
@@ -1087,7 +1105,7 @@ actor FolderKeeper {
 extension Outbox {
   /// The files that something is still to be sent about.
   func touched() throws -> [String] {
-    try unfinished().map(\.item)
+    try unfinished().map(\.item) + behind()
       + database.rows("select item from intents where item is not null") { $0.text(0) }.compactMap { $0 }
   }
 }

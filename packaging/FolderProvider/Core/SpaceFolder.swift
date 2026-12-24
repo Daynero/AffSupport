@@ -238,7 +238,11 @@ final class SpaceFolder {
           row = theirs
         }
       }
-      if let refused { throw refused }
+      if let refused {
+        // The system would take the place for what was refused, and find that it is as it should be.
+        guard edit.file == nil else { throw refused }
+        _ = try self.explain(refused, at: row.id, row.name)
+      }
       return .item(row, fetch: fetch)
     }
   }
@@ -309,6 +313,12 @@ final class SpaceFolder {
     default: return false
     }
   }
+  /// It came back without the system asking about it, out of the trash of Soty for one, and what was written last is
+  /// here only. The system has to hand it over once more.
+  func owed() throws -> Set<String> {
+    let behind = try outbox.behind()
+    return behind.isEmpty ? [] : Set(try behind.filter(mirror.isLive)).subtracting(try leaving())
+  }
 
   private func write(
     _ row: SpaceItem, _ file: URL, savedAt: Date, in parent: String, _ progress: @escaping (Int64) -> Void
@@ -350,16 +360,15 @@ final class SpaceFolder {
     _ id: String, named name: String, _ how: Removal, base: String?, fromTrash: Bool = false
   ) async throws -> Reply {
     try await answer(id, name) {
+      // With all that was written into it.
+      if fromTrash || how == .erase { try self.outbox.catchesUp(id) }
       if fromTrash {
         // In Soty it has its seven days. Were it brought back there meanwhile, the journal brings it here again.
         try self.outbox.unbin(id)
         return .removed
       }
-      // Out of the trash of this Mac too, should it have been there, and with all that was written into it.
-      if how == .erase {
-        try self.outbox.unbin(id)
-        try self.outbox.catchesUp(id)
-      }
+      // Out of the trash of this Mac too, should it have been there.
+      if how == .erase { try self.outbox.unbin(id) }
       _ = try await self.epoch()
       guard let row = try self.mirror.item(id) else {
         try self.outbox.forget(vanished: id)
@@ -869,6 +878,12 @@ final class SpaceFolder {
   private func deliver(
     _ intent: Outbox.Intent, _ cargo: Cargo? = nil, _ progress: @escaping (Int64) -> Void = { _ in }
   ) async throws -> SpaceChange {
+    var intent = intent
+    // Its error has ended with its folder, and that is back. Nobody knows any more what was wrong.
+    if intent.isTold, try problem(of: intent) == nil {
+      try outbox.retry(key: intent.key)
+      intent = try outbox.intent(intent.key) ?? intent
+    }
     let end: Courier.End
     if cargo == nil {
       end = try await courier.send(intent)
@@ -886,10 +901,7 @@ final class SpaceFolder {
     case .later: throw Trouble.unreachable
     case .told(let heard, _):
       // It is not asked again before its time, and what was wrong then is still on the board.
-      let known = try board.state().problems.first {
-        intent.key == Outbox.creation($0.item) || intent.item == $0.item
-      }
-      let code = heard ?? known?.code
+      let code = try heard ?? problem(of: intent)?.code
       throw code == "QUOTA" || code == "TOO_LARGE" ? Trouble.room : .refused(code)
     case .closed(.noSuchItem, _):
       try await journal.catchUp()
@@ -899,6 +911,12 @@ final class SpaceFolder {
       if step == .needRoom { throw Trouble.room }
       throw Trouble.refused(refusal?.code)
     case .stopped(let refusal): throw refusal ?? Refusal.unauthorized
+    }
+  }
+
+  private func problem(of intent: Outbox.Intent) throws -> Board.Problem? {
+    try board.state().problems.first {
+      intent.item == $0.item || [$0.item, "lost:\($0.item)"].map(Outbox.creation).contains(intent.key)
     }
   }
 

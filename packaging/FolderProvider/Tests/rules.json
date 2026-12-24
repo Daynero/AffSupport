@@ -2462,8 +2462,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "      let code = heard ?? known?.code\n",
-        "replace": "      let code = known == nil ? nil : heard\n"
+        "find": "let code = try heard ?? problem(of: intent)?.code\n",
+        "replace": "let code = heard\n"
       }
     ],
     "tests": ["without room the file says so until there is some"]
@@ -6848,7 +6848,7 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": "if !back.isEmpty { live[domain]?.back = (back, now) }",
+        "find": "for id in one.vanished.subtracting(vanished) { back[id] = now }",
         "replace": ""
       }
     ],
@@ -7152,8 +7152,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "        try self.outbox.unbin(id)\n        try self.outbox.catchesUp(id)\n",
-        "replace": "        try self.outbox.catchesUp(id)\n"
+        "find": "      if how == .erase { try self.outbox.unbin(id) }\n",
+        "replace": ""
       }
     ],
     "tests": [
@@ -7397,8 +7397,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "      if let refused { throw refused }\n",
-        "replace": "      _ = refused\n"
+        "find": "guard edit.file == nil else { throw refused }",
+        "replace": "guard edit.file == nil else { return .item(row, fetch: fetch) }"
       }
     ],
     "tests": ["a file leaves a deleted folder though its content is refused"]
@@ -7657,7 +7657,7 @@
     "edits": [
       {
         "find": "row.state == .active && outbox.isBehind(row.id)",
-        "replace": "row.state == .gone"
+        "replace": "row.id.isEmpty"
       }
     ],
     "tests": ["a file that comes back by itself still owes what the space refused"]
@@ -7689,8 +7689,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "        try self.outbox.catchesUp(id)\n",
-        "replace": ""
+        "find": "if fromTrash || how == .erase { try self.outbox.catchesUp(id) }",
+        "replace": "if fromTrash { try self.outbox.catchesUp(id) }"
       }
     ],
     "tests": ["what is erased for good is owed to nobody"]
@@ -7744,8 +7744,8 @@
     "file": "Unsent.swift",
     "edits": [
       {
-        "find": "    if try open.isEmpty || mirror.root == nil { return [] }\n",
-        "replace": ""
+        "find": "guard let upload = open[file.key] else { continue }",
+        "replace": "let upload = open[file.key] ?? \"\""
       }
     ],
     "tests": ["in a full space nobody looks for the files that hold no room"]
@@ -7777,10 +7777,162 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": ".subtracting(new.map(\\.item))",
+        "find": "!going.contains($0.key) && now",
+        "replace": "now"
+      }
+    ],
+    "tests": [
+      "what was written into a file that is put back is on its way at once",
+      "what is written into a file after it was put back is on its way at once too"
+    ]
+  },
+  {
+    "rule": "What goes out of the trash of the Mac is not owed",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if fromTrash || how == .erase { try self.outbox.catchesUp(id) }",
+        "replace": "if !fromTrash, how == .erase { try self.outbox.catchesUp(id) }"
+      }
+    ],
+    "tests": ["what is erased for good is owed to nobody"]
+  },
+  {
+    "rule": "Refused content is no error at the place of a file that is put back",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "guard edit.file == nil else { throw refused }",
+        "replace": "throw refused"
+      }
+    ],
+    "tests": ["what the space refused before the deletion is sent when the file is put back"]
+  },
+  {
+    "rule": "The person sees what was refused of a file that is put back",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        _ = try self.explain(refused, at: row.id, row.name)\n",
         "replace": ""
       }
     ],
-    "tests": ["what was written into a file that is put back is on its way at once"]
+    "tests": ["what the space refused before the deletion is sent when the file is put back"]
+  },
+  {
+    "rule": "What came back in Soty is owed",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "Set(try behind.filter(mirror.isLive)).subtracting(try leaving())",
+        "replace": "[]"
+      }
+    ],
+    "tests": [
+      "a file that was brought back in Soty still owes what the space refused",
+      "what the space refused before the deletion is sent when the file is put back"
+    ]
+  },
+  {
+    "rule": "What is leaving is not owed",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": ".subtracting(try leaving())",
+        "replace": ""
+      }
+    ],
+    "tests": ["what the space refused before the deletion is sent when the file is put back"]
+  },
+  {
+    "rule": "What lies in the trash is not owed",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "try behind.filter(mirror.isLive)",
+        "replace": "behind"
+      }
+    ],
+    "tests": [
+      "what the space refused before the deletion is sent when the file is put back",
+      "a file that was brought back in Soty still owes what the space refused"
+    ]
+  },
+  {
+    "rule": "An error that nobody knows any more is asked about anew",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "intent.isTold, try problem(of: intent) == nil",
+        "replace": "intent.key.isEmpty"
+      }
+    ],
+    "tests": ["a new file that was refused is asked for anew when its folder is put back"]
+  },
+  {
+    "rule": "An error that is known is not asked about anew",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "intent.isTold, try problem(of: intent) == nil",
+        "replace": "intent.isTold"
+      }
+    ],
+    "tests": ["a new file that was refused is asked for anew when its folder is put back"]
+  },
+  {
+    "rule": "The system is asked to hand over what is owed",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "    await remind(domain, core)\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["the system is asked once to hand over what the space has refused"]
+  },
+  {
+    "rule": "It is asked once",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "      live[domain]?.owed.insert(id)\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["the system is asked once to hand over what the space has refused"]
+  },
+  {
+    "rule": "What is refused another time is asked for another time",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "    live[domain]?.owed.formIntersection(owed)\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["the system is asked once to hand over what the space has refused"]
+  },
+  {
+    "rule": "What is not on this disk is not owed",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "      if !isHere { try? core.outbox.catchesUp(id) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["the system is asked once to hand over what the space has refused"]
+  },
+  {
+    "rule": "What the space has refused is saved when the folder goes",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "try unfinished().map(\\.item) + behind()",
+        "replace": "try unfinished().map(\\.item)"
+      }
+    ],
+    "tests": ["a file that was brought back in Soty still owes what the space refused"]
   }
 ]

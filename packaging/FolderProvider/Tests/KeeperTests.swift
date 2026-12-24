@@ -742,6 +742,48 @@ private func livingTests() {
     await home.later(FolderKeeper.looking)
     try same(try await home.folder().files.map(\.id), ["f0"])
   }
+  test("what is written into a file after it was put back is on its way at once too") { place in
+    let home = Home(place, files(3))
+    try await home.turnOn()
+    let shelf = home.shelf()
+    let mirror = try Mirror(folder: shelf)
+    let deletions = try Deletions(folder: shelf.appendingPathComponent("deletions"), mirror: mirror)
+    try deletions.add(["f0", "f1"].map { Vanished(id: $0, seen: 1, baseContentV: nil) }, now: home.clock.now)
+    home.mac.pending[domain] = ["f0", "f1", "f2"].map { .init(id: $0, name: $0) }
+    await home.later(FolderKeeper.looking)
+    try deletions.returned(["f0"])
+    // Another number of files that wait, and so the queue is looked at before its time.
+    func write(_ id: String) throws {
+      _ = try Outbox(folder: shelf).newVersion(
+        of: mirror.item(id)!, in: "root", content: try place.content("new"), savedAt: "2027-01-15T10:00:00",
+        epoch: epoch, now: home.clock.now)
+    }
+    try write("f2")
+    await home.later(1)
+    try same(try await home.folder().files.map(\.id), ["f2"])
+    try deletions.returned(["f1"])
+    try write("f0")
+    await home.later(1)
+    try same(try await home.folder().files.map(\.id).sorted(), ["f0", "f2"], "f1 lies there as it was")
+  }
+  test("the system is asked once to hand over what the space has refused") { place in
+    let home = Home(place, files(3))
+    try await home.turnOn()
+    let outbox = try Outbox(folder: home.shelf())
+    for id in ["f0", "f1"] { try outbox.fallsBehind(id) }
+    home.mac.distant = ["f1"]
+    await home.later(1)
+    await home.later(FolderKeeper.looking)
+    try same(home.mac.count("hand over f0"), 1)
+    try same(home.mac.count("hand over f1"), 1)
+    try same(try outbox.behind(), ["f0"], "of the other there is nothing left to send")
+    // Sent, and refused another time.
+    try outbox.catchesUp("f0")
+    await home.later(1)
+    try outbox.fallsBehind("f0")
+    await home.later(1)
+    try same(home.mac.count("hand over f0"), 2)
+  }
   test("what a question is about leaves the window at once") { place in
     let home = Home(place, [row("d", "folder")] + files(60, in: "d"))
     try await home.turnOn()

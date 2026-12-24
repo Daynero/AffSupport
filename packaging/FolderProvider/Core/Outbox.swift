@@ -225,8 +225,11 @@ final class Outbox {
   func retry(_ item: String? = nil) throws {
     let keys = item.map { [Self.creation($0), "content:\($0)", "update:\($0)", "restore:\($0)"] }
     for key in try keys ?? database.rows("select key from intents where told = 1", read: { $0.text(0) ?? "" }) {
-      try database.run("update intents set next_at = 0, told = 0, refusals = 0, waits = 0 where key = ?", key)
+      try retry(key: key)
     }
+  }
+  func retry(key: String) throws {
+    try database.run("update intents set next_at = 0, told = 0, refusals = 0, waits = 0 where key = ?", key)
   }
 
   func close(_ key: String) throws { try database.run("delete from intents where key = ?", key) }
@@ -313,6 +316,7 @@ final class Outbox {
   func isBehind(_ item: String) throws -> Bool {
     try !database.rows("select 1 from behind where item = ?", item) { _ in }.isEmpty
   }
+  func behind() throws -> [String] { try database.rows("select item from behind") { $0.text(0) }.compactMap { $0 } }
   func catchesUp(_ item: String) throws { try database.run("delete from behind where item = ?", item) }
 }
 

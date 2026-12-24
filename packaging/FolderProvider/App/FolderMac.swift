@@ -13,6 +13,8 @@ protocol FolderMac: AnyObject {
   func resolved(_ domain: String, _ trouble: MacTrouble) async
   /// Everything is offered to the extension once more.
   func offerAgain(_ domain: String) async throws
+  /// The content of a file is given to the extension once more. False: it is not on this disk.
+  func handOver(_ domain: String, _ item: String) async throws -> Bool
 
   /// What the system has not handed over yet.
   func unsent(_ domain: String) async throws -> [MacFile]
