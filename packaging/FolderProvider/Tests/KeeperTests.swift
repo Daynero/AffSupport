@@ -704,6 +704,21 @@ private func livingTests() {
     await home.later(60)
     try same(try await home.folder().files.map(\.id), ["f0"])
   }
+  test("the files of a folder that was taken out of a deleted one stay in the window") { place in
+    let home = Home(place, [row("d", "folder"), row("e", "folder"), row("s", in: "d", "folder"), row("f", in: "s")])
+    try await home.turnOn()
+    home.mac.pending[domain] = [
+      .init(id: "f", name: "f", parent: "s"), .init(id: "s", name: "s", parent: "e", isFolder: true)
+    ]
+    let shelf = home.shelf()
+    let deletions = try Deletions(folder: shelf.appendingPathComponent("deletions"), mirror: Mirror(folder: shelf))
+    try deletions.add([Vanished(id: "d", seen: 1, baseContentV: nil)], now: home.clock.now)
+    try home.board().change {
+      $0.questions = [.init(group: "q", files: 1, gone: 0, until: nil, folder: "d", catalogs: 0)]
+    }
+    await home.later(60)
+    try same(try await home.folder().files.map(\.id), ["f"])
+  }
   test("one file shows how far it is, and not that of the files before it") { place in
     let home = Home(place, [row("a")])
     try await home.turnOn()

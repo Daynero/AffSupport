@@ -192,14 +192,21 @@ final class SpaceFolder {
       }
 
       var fetch = false
+      // The file has to leave its folder in the space too, whatever is wrong with its content: that folder may be on
+      // its way to the trash, and would take the file along.
+      var refused: Error?
       if let file = edit.file, row.kind == .file {
         if let base = edit.base, try self.outbox.base(of: row.id) != base {
           try self.outbox.setBase(of: row.id, to: nil)
         }
         let parent = edit.parent ?? (edit.home.parent.isEmpty ? row.parentId ?? "" : edit.home.parent)
-        let reply = try await self.write(row, file, savedAt: edit.savedAt, in: parent, progress)
-        guard case .item(let now, let other) = reply, now.id == row.id else { return reply }
-        (row, fetch) = (now, other)
+        do {
+          let reply = try await self.write(row, file, savedAt: edit.savedAt, in: parent, progress)
+          guard case .item(let now, let other) = reply, now.id == row.id else { return reply }
+          (row, fetch) = (now, other)
+        } catch let error where edit.parent != nil && Self.isAboutContent(error) {
+          refused = error
+        }
       }
 
       // A catalogue goes with its video and not by itself.
@@ -223,7 +230,20 @@ final class SpaceFolder {
           row = theirs
         }
       }
+      if let refused { throw refused }
       return .item(row, fetch: fetch)
+    }
+  }
+  /// Nothing is wrong with the file but what is in it, and the server is there.
+  private static func isAboutContent(_ error: Error) -> Bool {
+    switch error {
+    case is ContentId.Failure: return true
+    case let trouble as Trouble:
+      switch trouble {
+      case .room, .refused, .unfinished: return true
+      case .unreachable, .signIn, .waits: return false
+      }
+    default: return false
     }
   }
 
@@ -325,6 +345,10 @@ final class SpaceFolder {
       }
       if try row.state == .trashed || !self.mirror.isLive(id) {
         try self.outbox.forget(vanished: id)
+        // It went by itself, and its folder after it: the space knows only of the folder.
+        if how == .trash, row.state == .active, let thrown = try self.outbox.inBin(id) {
+          return .item(thrown, fetch: false)
+        }
         if how == .erase || row.state == .active { return .removed }
         try self.outbox.bin(row, as: name)
         return .item(row, fetch: false)
@@ -390,6 +414,8 @@ final class SpaceFolder {
         try self.stillOpen(file, file.isForgotten(at: now))
         later(file.next)
       }
+      /// The groups that wait for a file.
+      var held: Set<String> = []
       /// `looked`: the system has just said of these that they are not here. nil: nothing is sent.
       func decide(_ looked: Set<String>?, now: Date) async throws -> Bool {
         var isToSend = false
@@ -423,6 +449,12 @@ final class SpaceFolder {
               settled.isNews = true
             }
           case .send:
+            // Before the look, which may take minutes, and once more after it.
+            if try await self.hasTakenOut(of: group) {
+              held.insert(group)
+              later(self.world.clock().addingTimeInterval(60))
+              continue
+            }
             guard let looked else {
               isToSend = true
               continue
@@ -436,10 +468,6 @@ final class SpaceFolder {
               later(now)
               continue
             }
-            if try await self.hasTakenOut(of: group) {
-              later(self.world.clock().addingTimeInterval(60))
-              continue
-            }
             if let date = try await self.throwAway(group, request) { later(date) } else { settled.isNews = true }
           }
         }
@@ -451,7 +479,7 @@ final class SpaceFolder {
         let wanted = try self.outbox.wantedBack()
         if try await decide(nil, now: now) || !wanted.isEmpty {
           try await self.journal.catchUp()
-          let looked = try await self.takeBackWhatWouldGo(now)
+          let looked = try await self.takeBackWhatWouldGo(now, but: held)
           _ = try await decide(looked, now: self.world.clock())
           if let date = try await self.bringBack(wanted) { later(date) } else if !wanted.isEmpty { settled.isNews = true }
           try self.show(.good)
@@ -578,7 +606,7 @@ final class SpaceFolder {
       for (id, files) in one.files ?? [:] {
         if try mirror.item(id)?.state == .trashed { left += files }
       }
-      for id in try outbox.binned() where try mirror.isLive(id) { try outbox.unbin(id) }
+      try outbox.unbin(backIn: mirror)
       let until = one.at + Self.trash
       try board.change { state in
         state.left.removeAll { $0.group == one.group }
@@ -659,10 +687,10 @@ final class SpaceFolder {
 
   /// The last look before the server hears of it. The file may lie here under a name or in a folder that the server
   /// has not taken yet, or that the system has not heard of.
-  private func takeBackWhatWouldGo(_ now: Date) async throws -> Set<String> {
+  private func takeBackWhatWouldGo(_ now: Date, but held: Set<String>) async throws -> Set<String> {
     let entries = try deletions.entries()
     var going: [String] = []
-    for (group, stage) in try deletions.stages(now: now) {
+    for (group, stage) in try deletions.stages(now: now) where !held.contains(group) {
       if case .send = stage { going += entries[group] ?? [] }
     }
     // What was found may be deleted again before the look is over, and then nobody has looked for it since.
@@ -694,7 +722,8 @@ final class SpaceFolder {
     let named = Set(try deletions.entries()[group] ?? [])
     let inside = try mirror.inside(named).subtracting(named)
     if inside.isEmpty { return false }
-    for id in try outbox.changing().union(board.state().problems.map(\.item)) where inside.contains(id) {
+    let touched = try outbox.changing().union(outbox.unfinished().map(\.item)).union(board.state().problems.map(\.item))
+    for id in touched where inside.contains(id) {
       if await isInPlace(id) { return true }
     }
     return false
@@ -1024,7 +1053,9 @@ final class SpaceFolder {
     let stages = try deletions.stages(now: now)
     let entries = try deletions.entries()
     var questions: [Board.Question] = []
-    var waiting = try outbox.waiting(now: now, but: leaving())
+    var waiting = try outbox.waiting(now: now)
+    // Said after every answer, and what is leaving may be thousands of files.
+    if waiting > 0 { waiting = try outbox.waiting(now: now, but: leaving(outbox.moved())) }
     for (group, stage) in stages.sorted(by: { $0.key < $1.key }) {
       let ids = entries[group] ?? []
       switch stage {
@@ -1036,7 +1067,8 @@ final class SpaceFolder {
             group: group, files: files, gone: gone,
             until: gone > 0 ? before.map { $0.at + Self.trash }.min() : nil, folder: folder?.name,
             catalogs: try mirror.catalogs(leavingWith: ids)))
-      case .send where connection != .good: waiting += ids.count
+      // It has not gone yet, whatever it waits for: the server, the look, or a file that was taken out of it.
+      case .send: waiting += ids.count
       case .putBack(_, let gone) where connection != .good: waiting += gone.count
       default: break
       }

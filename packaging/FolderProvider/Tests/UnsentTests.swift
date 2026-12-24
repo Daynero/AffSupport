@@ -175,6 +175,26 @@ private func countTests() {
     let places = ["f0": "e", "f1": "d", "f2": "e"]
     try same(try await desk.folder.unsent(pending: pending, in: places).map(\.item), ["f0"])
   }
+  test("all that lies in a folder that was taken out of a deleted one is counted") { place in
+    let folders = [("s", "d"), ("t", "s"), ("x", "s"), ("a", "d"), ("b", "d")].map { row($0.0, in: $0.1, "folder") }
+    let inside = [("f0", "s"), ("f1", "t"), ("f2", "x"), ("f3", "a"), ("f4", "d")].map { row($0.0, in: $0.1) }
+    let desk = try await Desk(place, [row("d", "folder"), row("e", "folder")] + folders + inside)
+    try await desk.remove(["d", "x"])
+    let pending = Dictionary(uniqueKeysWithValues: (0..<5).map { ("f\($0)", start) })
+    // The last two lie in each other while the system is told of a move.
+    let places = ["s": "e", "a": "b", "b": "a"]
+    try same(try await desk.folder.unsent(pending: pending, in: places).map(\.item), ["f0", "f1"])
+  }
+  test("the move of a file out of a deleted folder is on its way while the question stands") { place in
+    let desk = try await Desk(place, [row("d", "folder"), row("e", "folder")] + files(60, in: "d") + files(60, prefix: "g"))
+    desk.space.lose = cut
+    _ = try await desk.edit("f0", parent: "e", home: "d")
+    _ = try await desk.edit("f1", name: "f1 2", home: "d")
+    try await desk.remove(["d"], .erase)
+    try await desk.settle()
+    try same(try desk.question().files, 60)
+    try same(try desk.folder.board.state().waiting, 1)
+  }
   test("a new file is counted while the old one of its name waits for an answer") { place in
     let desk = try await Desk(place, files(70))
     try await desk.remove((0..<60).map { "f\($0)" })

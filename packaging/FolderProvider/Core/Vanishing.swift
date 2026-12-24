@@ -208,7 +208,7 @@ extension Outbox {
   /// it be erased one day, the system has to hear it. What was thrown away just now lies there, though the space has not
   /// heard of it yet.
   func unbin(backIn mirror: Mirror) throws {
-    for item in try binned() where try mirror.item(item)?.state == .active && !isLeaving(item) { try unbin(item) }
+    for item in try binned() where try mirror.isLive(item) && !isLeaving(item) { try unbin(item) }
   }
   private func isLeaving(_ item: String) throws -> Bool {
     try !database.rows("select 1 from vanished where item = ? and reason is null", item) { _ in }.isEmpty
@@ -276,5 +276,13 @@ extension Outbox {
         "select distinct item from intents where item is not null and route not in (?, ?)", Route.trash.rawValue,
         Route.restore.rawValue
       ) { $0.text(0) }.compactMap { $0 })
+  }
+  /// The folder in which each of them lies here.
+  func moved() throws -> [String: String] {
+    let all = try database.rows(
+      "select item, json_extract(cast(body as text), '$.parent') from intents where item is not null and route = ?",
+      Route.update.rawValue
+    ) { row in row.text(0).flatMap { item in row.text(1).map { (item, $0) } } }
+    return Dictionary(all.compactMap { $0 }) { one, _ in one }
   }
 }

@@ -36,6 +36,8 @@ actor FolderKeeper {
     var state = Board.State()
     var listed: (cursor: Int, files: Int)?
     var unsent: [MacFile] = []
+    /// The folder of each of them and of the folders that wait too, as the system has it.
+    var places: [String: String] = [:]
     /// New files on their way up: the system does not name one that has never been sent.
     var new: [MacFile] = []
     /// Deleted here, and the server has not heard of it.
@@ -412,10 +414,6 @@ actor FolderKeeper {
     if connection == live[domain]?.record.connection { return }
     try? edit(domain) { ($0.connection, $0.since) = (connection, self.now.timeIntervalSince1970) }
   }
-  /// The folder of each, as the system has it.
-  private static func places(_ files: [MacFile]) -> [String: String] {
-    Dictionary(files.compactMap { file in file.parent.map { (file.id, $0) } }) { one, _ in one }
-  }
   private func askUnsent(_ domain: String, isBusy: Bool) async {
     guard let one = live[domain], isBusy || now.timeIntervalSince(one.unsentAt) >= Self.looking else { return }
     if let unsent = try? await mac.unsent(domain) {
@@ -428,13 +426,15 @@ actor FolderKeeper {
       }
       let known = live[domain]?.pending ?? [:]
       live[domain]?.unsent = files
+      live[domain]?.places = Dictionary(
+        unsent.filter { !$0.isComing }.compactMap { file in file.parent.map { (file.id, $0) } }) { one, _ in one }
       live[domain]?.pending = Dictionary(files.map { ($0.id, known[$0.id] ?? now) }) { one, _ in one }
     }
     // Every file of the queue is looked at for it: when their number has changed, and no more often than the rest.
     let asked = one.state.questions.map(\.files)
     let queue = Queue(waiting: try? one.core?.outbox.waiting(now: now), asked: asked)
     let isDue = now.timeIntervalSince(one.newAt) >= Self.looking || one.newOf != queue
-    if isDue, let core = one.core, let vanished = try? core.leaving(Self.places(live[domain]?.unsent ?? [])),
+    if isDue, let core = one.core, let vanished = try? core.leaving(live[domain]?.places ?? [:]),
       let rows = try? core.board.state().problems, let new = try? await core.uploading(but: vanished, rows)
     {
       let known = Set(live[domain]?.unsent.map(\.id) ?? [])
@@ -929,7 +929,7 @@ actor FolderKeeper {
   /// One notice for all the files that do not leave, and it goes when they have left.
   private func watch(_ domain: String, _ core: SpaceFolder) async {
     guard let one = live[domain], let pending = one.pending,
-      let files = try? await core.unsent(pending: pending, in: Self.places(one.unsent)),
+      let files = try? await core.unsent(pending: pending, in: one.places),
       let record = live[domain]?.record, record.leaving == nil
     else { return }
     live[domain]?.queued = files.filter { $0.code == nil }.count

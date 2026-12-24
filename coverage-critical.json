@@ -83,6 +83,7 @@
     "packages/shared/src/environment.ts": 49,
     "packages/shared/src/lifecycle.ts": 99,
     "packages/shared/src/login-item.ts": 96,
+    "packages/shared/src/space-folder.ts": 95,
     "packages/shared/src/media-file-names.ts": 95,
     "packages/shared/src/team/space-share-refusal.ts": 95,
     "packages/shared/src/release.ts": 69,

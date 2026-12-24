@@ -69,7 +69,7 @@ func windowTests() {
   test("what the system is told of a file changes together with its form") { _ in
     let told = ["catalogs", "isCatalog", "isFolder", "isHeld", "isInBin", "isKept", "mayGo", "warning", "warningMore"]
     try same(try face().facts.keys.sorted(), told, "raise Face.form with it")
-    try same(Face.form, 1)
+    try same(Face.form, 2)
   }
   let ukrainian = Phrases("uk")
   let ways = ["Trash", "Delete", "MoveOut"]
@@ -80,7 +80,7 @@ func windowTests() {
 
   test("who may not delete hears that before anything happens") { _ in
     for way in ways {
-      let no = Window(title: "no_right", more: "", go: nil)
+      let no = Window(title: "no_right", more: "who_may", go: nil)
       try same(try window(way, try face(mayGo: false)), no, way)
       try same(try window(way, try face(), try face("folder", mayGo: false)), no, "\(way) of two")
     }
@@ -93,7 +93,7 @@ func windowTests() {
         Window(title: "Відео потрібне каталогу „Реклама 2. Нова“", more: "Каталог видаляють у Soty", go: nil), way)
       try same(
         try window(way, try face("catalog", isHeld: true, ukrainian.catalog)),
-        Window(title: "Каталог видаляють у Soty", more: "", go: nil), way)
+        Window(title: "Каталог лишиться", more: "Видаляють його в Soty", go: nil), way)
     }
   }
 
@@ -108,15 +108,37 @@ func windowTests() {
 
   test("of several files with a catalogue among them the rest goes") { _ in
     for held in [try video("А"), try folder(1, "А")] {
-      try same(try window("Trash", try face(), held), Window(title: "some_stay", more: "", go: "delete_rest"))
-      try same(try window("MoveOut", try face(), held), Window(title: "some_stay", more: "some_go", go: "take_out"))
+      try same(try window("Trash", try face(), held), Window(title: "some_stay", more: "rest_goes", go: "delete_rest"))
+      try same(try window("MoveOut", try face(), held), Window(title: "some_stay", more: "rest_goes", go: "take_out"))
     }
   }
 
   test("what is taken out of the folder is gone for everybody, and the window says so") { _ in
-    try same(try window("MoveOut", try face()), Window(title: "file_goes", more: "", go: "take_out"))
-    try same(try window("MoveOut", try face("folder")), Window(title: "folder_goes", more: "", go: "take_out"))
-    try same(try window("MoveOut", try face(), try face("folder")), Window(title: "some_go", more: "", go: "take_out"))
+    try same(try window("MoveOut", try face()), Window(title: "file_goes", more: "for_all", go: "take_out"))
+    try same(try window("MoveOut", try face("folder")), Window(title: "folder_goes", more: "for_all", go: "take_out"))
+    try same(try window("MoveOut", try face(), try face("folder")), Window(title: "some_go", more: "for_all", go: "take_out"))
+  }
+
+  // Seen on macOS 27: without a second line the Finder shows a window of its own words, and none of our buttons.
+  test("every window has two lines") { _ in
+    func alerts(_ value: Any) -> [Fields] {
+      if let list = value as? [Any] { return list.flatMap(alerts) }
+      guard let fields = value as? Fields else { return [] }
+      return (fields["Alert"] as? Fields).map { [$0] } ?? fields.values.flatMap(alerts)
+    }
+    let all = alerts(try extensionSettings()["NSFileProviderUserInteractions"] ?? [])
+    try same(all.count, 9)
+    for alert in all {
+      let more = alert["LocalizedSubTitle"]
+      try check(more is Fields || (more as? String)?.isEmpty == false, "\(alert["LocalizedTitle"] ?? "")")
+    }
+    for phrases in [ukrainian, Phrases("en")] {
+      let folders = [phrases.folder(1, first: ["A"]), phrases.folder(3, first: ["A", "B"])]
+      for warning in [phrases.held(by: ["A"]), phrases.held(by: ["A", "B"]), phrases.catalog] + folders {
+        let facts = try face(isHeld: true, warning).facts
+        for line in ["warning", "warningMore"] { try check((facts[line] as? String)?.isEmpty == false, warning) }
+      }
+    }
   }
 
   test("there is no window before what can be undone") { _ in
@@ -151,7 +173,7 @@ func windowTests() {
       if let text = value as? String, texts.contains(key) { wanted.insert(text) }
     }
     collect(try extensionSettings())
-    try same(wanted.count, 15)
+    try same(wanted.count, 18)
     for language in ["en", "uk"] {
       let file = URL(fileURLWithPath: "Extension/\(language).lproj/Localizable.strings")
       let table = try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil) as? [String: String]

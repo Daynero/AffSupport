@@ -124,7 +124,7 @@ private func appTests() {
   test("the windows of the Finder say what the design says") { _ in
     try same(ukrainian.held(by: ["А"]), "Відео потрібне каталогу „А“. Каталог видаляють у Soty")
     try same(ukrainian.held(by: ["А", "Б", "В"]), "Відео потрібне каталогам „А“, „Б“ і ще 1. Каталоги видаляють у Soty")
-    try same(ukrainian.catalog, "Каталог видаляють у Soty")
+    try same(ukrainian.catalog, "Каталог лишиться. Видаляють його в Soty")
     try same(
       ukrainian.folder(10, first: ["А", "Б"]), "У теці 10 каталогів: „А“, „Б“ і ще 8. Вони та їхні відео лишаться")
     try same(ukrainian.folder(1, first: ["А"]), "У теці каталог „А“. Він і його відео лишаться")
@@ -294,6 +294,41 @@ private func faceTests() {
     desk.space.change("f5", ["name": "another"])
     try await desk.hear()
     try same(try desk.folder.outbox.binned(), [])
+  }
+  test("the trash of this Mac has only what lies in it, however the deletion ends") { _ in
+    for end in ["the person", "the server", "⌘Z", "a new process"] {
+      let desk = try await Desk(try Place(), files(60))
+      let gone = (0..<(end == "the person" ? 20 : 1)).map { "f\($0)" }
+      desk.space.mayDelete = end != "the server"
+      try await desk.remove(gone)
+      if end == "a new process" { try await desk.open() }
+      if end == "⌘Z" { _ = try await desk.edit("f0", parent: "root") }
+      try same(try desk.folder.outbox.binned(), gone.sorted(), end)
+      try await desk.settle()
+      if end == "the person" {
+        try same(try desk.folder.outbox.binned(), gone.sorted(), "it lies there while the question stands")
+        try await desk.answer(.putBack)
+      }
+      desk.space.change("f50", ["name": "other"])
+      try await desk.hear()
+      let isGone = end == "a new process"
+      try same(try desk.folder.outbox.binned(), isGone ? ["f0"] : [], end)
+      try same(desk.space.state("f0"), isGone ? "trashed" : "active", end)
+    }
+  }
+  test("a file that was thrown away before its folder stays in the trash of this Mac") { place in
+    let desk = try await Desk(place, [row("d", "folder"), row("f", in: "d"), row("h", in: "d")] + files(9))
+    try await desk.remove(["f", "d"])
+    try await desk.settle()
+    try same(desk.space.trashed, [["d"]], "the space hears only of the folder")
+    desk.space.change("f5", ["name": "other"])
+    try await desk.hear()
+    guard case .item(let row, _) = try await desk.folder.remove("f", named: "f", .trash, base: nil) else {
+      throw Broken(description: "the system would take it out of the trash")
+    }
+    try same(row.state, .trashed)
+    try same(try desk.folder.outbox.binned(), ["d", "f"])
+    try same(try await desk.remove(["h"]), [.removed], "it has gone with the folder")
   }
   test("a folder in the trash of this Mac has everything in it still") { place in
     let rows = [row("d", "folder"), row("f", in: "d"), row("g", in: "d"), row("h", in: "d")]

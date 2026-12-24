@@ -931,7 +931,7 @@ private func vanishTests() {
     try same(try desk.folder.mirror.item("a")?.parentId, "b")
     try same(try desk.folder.mirror.item("b")?.parentId, "a")
     try await desk.settle()
-    try same(desk.live["a"], nil)
+    try same(desk.sought.sorted(), ["a", "b"])
   }
   test("a file that was taken out of a deleted folder does not go with it") { place in
     let desk = try await Desk(place, [row("d", "folder"), row("e", "folder")] + files(2, in: "d") + files(9, prefix: "g"))
@@ -959,6 +959,44 @@ private func vanishTests() {
     try await desk.settle()
     try same(desk.space.trashed, [["d"]])
     try same(desk.space.state("f0"), "active")
+  }
+  test("a file leaves a deleted folder though its content is refused") { _ in
+    for why in ["QUOTA", "UNKNOWN", "it is still written"] {
+      let rows = [row("d", "folder"), row("e", "folder")] + files(2, in: "d") + files(9, prefix: "g")
+      let desk = try await Desk(try Place(), rows)
+      let isWritten = why == "it is still written"
+      if !isWritten { desk.space.instead["/uploads"] = [.refused(409, why)] }
+      desk.live["f0"] = try desk.lies("f0", "new", changed: isWritten ? start : start.addingTimeInterval(-60))
+      let reply = try await desk.edit("f0", parent: "e", file: desk.live["f0"], base: "v1", home: "d")
+      let wanted = ["QUOTA": SpaceFolder.Trouble.room, "UNKNOWN": .refused("UNKNOWN")][why] ?? .unfinished
+      try same(reply, .trouble(wanted), "the person still hears of it")
+      try same(desk.space.rows["f0"]?["parentId"] as? String, "e", why)
+      try await desk.remove(["d"], .erase)
+      try await desk.settle()
+      try same(desk.space.trashed, [["d"]], why)
+      try same(desk.space.state("f0"), "active", why)
+    }
+  }
+  test("a folder waits for a file that is still written and was taken out of it, and nothing else does") { place in
+    let rows = [row("d", "folder"), row("e", "folder")] + files(2, in: "d") + files(9, prefix: "g")
+    let desk = try await Desk(place, rows)
+    let file = try desk.lies("f0", "new", changed: start)
+    desk.live["f0"] = file
+    try same(try await desk.edit("f0", file: file, base: "v1", home: "d"), .trouble(.unfinished))
+    // The system tells of the new folder of the file only when it asks about it again.
+    try await desk.remove(["d"], .erase)
+    try await desk.settle()
+    try same(try desk.folder.board.state().waiting, 1, "the window does not say that all is done")
+    try await desk.remove(["g0"], .erase)
+    try await desk.settle()
+    try same(desk.space.trashed, [["g0"]])
+    try check(!desk.sought.contains("d"), "the long look is for what can go")
+    _ = try await desk.edit("f0", parent: "e", file: file, base: "v1", home: "d")
+    desk.clock.sleep(60)
+    try await desk.settle()
+    try same(desk.space.trashed, [["g0"], ["d"]])
+    try same(desk.space.state("f0"), "active")
+    try same(try desk.folder.board.state().waiting, 0)
   }
   test("a folder that is back in its place is found with its files without a connection") { place in
     let desk = try await Desk(place, [row("d", "folder")] + files(60, in: "d"))
@@ -1170,6 +1208,18 @@ private func vanishTests() {
     try same(try desk.folder.board.event(.launched), nil)
     try same(try desk.folder.board.state(), Board.State())
     try check(try !desk.folder.outbox.wantBack(party: group), "it is over")
+  }
+  test("«put back» leaves what was thrown away just now in the trash of this Mac") { place in
+    let desk = try await Desk(place, files(9))
+    desk.space.launches = ["Launch": ["f0"]]
+    try await desk.throwAway("f0")
+    let group = try desk.folder.board.event(.launched)?.entries.first?.group ?? ""
+    try await desk.remove(["f5"])
+    try check(try desk.folder.outbox.wantBack(party: group))
+    try same(try desk.folder.outbox.binned(), ["f0", "f5"])
+    _ = try await desk.folder.settle()
+    try check(desk.isLive(["f0", "f5"]))
+    try same(try desk.folder.outbox.binned(), ["f5"])
   }
   test("what the notice of a launch cannot bring back is named with its day") { place in
     let desk = try await Desk(place, files(70))

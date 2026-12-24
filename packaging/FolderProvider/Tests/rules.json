@@ -2492,8 +2492,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "          try await self.journal.catchUp()\n          let looked = try await self.takeBackWhatWouldGo(now)\n",
-        "replace": "          let looked = try await self.takeBackWhatWouldGo(now)\n"
+        "find": "          try await self.journal.catchUp()\n          let looked = try await self.takeBackWhatWouldGo(now, but: held)\n",
+        "replace": "          let looked = try await self.takeBackWhatWouldGo(now, but: held)\n"
       }
     ],
     "tests": ["in another history of the space nothing is sent"]
@@ -2856,10 +2856,7 @@
         "replace": ""
       }
     ],
-    "tests": [
-      "a few files go in one request, and the system hears it when it asks again",
-      "the trash of this Mac has what was thrown away here"
-    ]
+    "tests": ["the trash of this Mac has what was thrown away here"]
   },
   {
     "rule": "A refused deletion comes back",
@@ -3156,7 +3153,7 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "      for id in try outbox.binned() where try mirror.isLive(id) { try outbox.unbin(id) }\n",
+        "find": "      try outbox.unbin(backIn: mirror)\n",
         "replace": ""
       }
     ],
@@ -3205,7 +3202,7 @@
     "file": "Vanishing.swift",
     "edits": [
       {
-        "find": "for item in try binned() where try mirror.item(item)?.state == .active && !isLeaving(item) { try unbin(item) }",
+        "find": "for item in try binned() where try mirror.isLive(item) && !isLeaving(item) { try unbin(item) }",
         "replace": "for item in try binned() { try unbin(item) }"
       }
     ],
@@ -6438,7 +6435,7 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": "let vanished = try? core.leaving(Self.places(live[domain]?.unsent ?? [])),",
+        "find": "let vanished = try? core.leaving(live[domain]?.places ?? [:]),",
         "replace": "let vanished = try? Set(core.deletions.entries().values.flatMap { $0 }),"
       }
     ],
@@ -6947,10 +6944,6 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "    for start in stride(from: 0, to: ids.count, by: Self.looks) {\n",
-        "replace": "    var all = Set<String>()\n    for start in stride(from: 0, to: ids.count, by: Self.looks) {\n"
-      },
-      {
         "find": "let back = await withTaskGroup",
         "replace": "let some = await withTaskGroup"
       },
@@ -7030,7 +7023,8 @@
       }
     ],
     "tests": [
-      "what was thrown away here stays in the trash of this Mac before the system asks again"
+      "what was thrown away here stays in the trash of this Mac before the system asks again",
+      "«put back» leaves what was thrown away just now in the trash of this Mac"
     ]
   },
   {
@@ -7042,7 +7036,10 @@
         "replace": "where item = ?\", item) { _ in }"
       }
     ],
-    "tests": ["what lies in its place again is not in the trash of this Mac"]
+    "tests": [
+      "what lies in its place again is not in the trash of this Mac",
+      "the trash of this Mac has only what lies in it, however the deletion ends"
+    ]
   },
   {
     "rule": "Out of the trash of the Mac is out of its list",
@@ -7093,7 +7090,7 @@
       },
       {
         "find": "      folders.updateValue(nil, forKey: id)\n",
-        "replace": "      depth += 1\n      if depth > 999 { fatalError(\"no end\") }\n"
+        "replace": "      depth += 1\n      if depth > 999 { throw Trouble.unreachable }\n"
       }
     ],
     "tests": ["two deleted folders that lie in each other here are looked for once"]
@@ -7193,7 +7190,7 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "waiting(now: now, but: leaving())",
+        "find": "waiting(now: now, but: leaving(outbox.moved()))",
         "replace": "waiting(now: now)"
       }
     ],
@@ -7226,8 +7223,8 @@
     "file": "Unsent.swift",
     "edits": [
       {
-        "find": "places[id].map(all.contains) ?? true",
-        "replace": "places[id] == nil || true"
+        "find": "all.contains(folder) && leaves(folder)",
+        "replace": "leaves(folder) || !folder.isEmpty"
       }
     ],
     "tests": ["a file that was taken out of a deleted folder is counted"]
@@ -7237,8 +7234,8 @@
     "file": "Unsent.swift",
     "edits": [
       {
-        "find": "named.contains(id) || places",
-        "replace": "places"
+        "find": "Dictionary(uniqueKeysWithValues: named.map { ($0, true) })",
+        "replace": "[String: Bool]()"
       }
     ],
     "tests": ["a file that was taken out of a deleted folder is counted"]
@@ -7248,7 +7245,7 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": "core.leaving(Self.places(live[domain]?.unsent ?? []))",
+        "find": "core.leaving(live[domain]?.places ?? [:])",
         "replace": "core.leaving()"
       }
     ],
@@ -7259,7 +7256,7 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": ", in: Self.places(one.unsent))",
+        "find": ", in: one.places)",
         "replace": ")"
       }
     ],
@@ -7277,5 +7274,178 @@
       }
     ],
     "tests": ["one file shows how far it is, and not that of the files before it"]
+  },
+  {
+    "rule": "A file moves though its content is refused",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "where edit.parent != nil && Self.isAboutContent(error)",
+        "replace": "where edit.parent == \"\""
+      }
+    ],
+    "tests": ["a file leaves a deleted folder though its content is refused"]
+  },
+  {
+    "rule": "Whoever moves a file with a refused content hears of the refusal",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      if let refused { throw refused }\n",
+        "replace": "      _ = refused\n"
+      }
+    ],
+    "tests": ["a file leaves a deleted folder though its content is refused"]
+  },
+  {
+    "rule": "A file moves though it is still written",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "case .room, .refused, .unfinished: return true",
+        "replace": "case .room, .refused: return true\n      case .unfinished: return false"
+      }
+    ],
+    "tests": ["a file leaves a deleted folder though its content is refused"]
+  },
+  {
+    "rule": "A folder waits for a file that is still written",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": ".union(outbox.unfinished().map(\\.item))",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "a folder waits for a file that is still written and was taken out of it, and nothing else does"
+    ]
+  },
+  {
+    "rule": "Before the long look it is known what has to wait",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if try await self.hasTakenOut(of: group) {",
+        "replace": "if looked != nil, try await self.hasTakenOut(of: group) {"
+      }
+    ],
+    "tests": [
+      "a folder waits for a file that is still written and was taken out of it, and nothing else does"
+    ]
+  },
+  {
+    "rule": "Nobody looks for a folder that has to wait",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": " where !held.contains(group) {",
+        "replace": " {"
+      }
+    ],
+    "tests": [
+      "a folder waits for a file that is still written and was taken out of it, and nothing else does"
+    ]
+  },
+  {
+    "rule": "A deletion that has not gone is counted, whatever it waits for",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      case .send: waiting += ids.count\n",
+        "replace": "      case .send where connection != .good: waiting += ids.count\n"
+      }
+    ],
+    "tests": [
+      "a folder waits for a file that is still written and was taken out of it, and nothing else does"
+    ]
+  },
+  {
+    "rule": "The number has the move of a file out of a deleted folder",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "leaving(outbox.moved())",
+        "replace": "leaving()"
+      }
+    ],
+    "tests": ["the move of a file out of a deleted folder is on its way while the question stands"]
+  },
+  {
+    "rule": "Thrown away before its folder, a file stays in the trash of this Mac",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if how == .trash, row.state == .active, let thrown",
+        "replace": "if how == .trash, row.state != .active, let thrown"
+      }
+    ],
+    "tests": ["a file that was thrown away before its folder stays in the trash of this Mac"]
+  },
+  {
+    "rule": "A file of a deleted folder has not come back",
+    "file": "Vanishing.swift",
+    "edits": [
+      {
+        "find": "where try mirror.isLive(item) && !isLeaving",
+        "replace": "where try mirror.item(item)?.state == .active && !isLeaving"
+      }
+    ],
+    "tests": ["a file that was thrown away before its folder stays in the trash of this Mac"]
+  },
+  {
+    "rule": "What lies in a folder goes where the folder goes",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": " && leaves(folder)",
+        "replace": ""
+      }
+    ],
+    "tests": ["all that lies in a folder that was taken out of a deleted one is counted"]
+  },
+  {
+    "rule": "Two folders that lie in each other leave together",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": "      known[id] = true\n",
+        "replace": "      known[id] = false\n"
+      }
+    ],
+    "tests": ["all that lies in a folder that was taken out of a deleted one is counted"]
+  },
+  {
+    "rule": "The window knows the folders that were taken out",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "unsent.filter { !$0.isComing }.compactMap",
+        "replace": "files.compactMap"
+      }
+    ],
+    "tests": ["the files of a folder that was taken out of a deleted one stay in the window"]
+  },
+  {
+    "rule": "A window of fixed words has a second line",
+    "file": "Extension/Info.plist",
+    "edits": [
+      {
+        "find": "<string>who_may</string>",
+        "replace": "<string></string>"
+      }
+    ],
+    "tests": ["every window has two lines"]
+  },
+  {
+    "rule": "The window of a catalogue has a second line",
+    "file": "Phrases.swift",
+    "edits": [
+      {
+        "find": "\"Каталог лишиться. Видаляють його в Soty\"",
+        "replace": "\"Каталог видаляють у Soty\""
+      }
+    ],
+    "tests": ["every window has two lines"]
   }
 ]

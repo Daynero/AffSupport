@@ -44,11 +44,23 @@ extension SpaceFolder {
   }
 
   /// All that is being deleted, or waits for the answer of the person. `places`: the folder in which the system has a
-  /// file. One that was taken out of its folder before that was deleted stays, though the space has not heard of it.
+  /// file or a folder. What was taken out of a folder before that was deleted stays with all that lies in it, though
+  /// the space has not heard of it.
   func leaving(_ places: [String: String] = [:]) throws -> Set<String> {
     let named = Set(try deletions.entries().values.flatMap { $0 })
     let all = try mirror.inside(named)
-    return all.filter { id in named.contains(id) || places[id].map(all.contains) ?? true }
+    if !places.keys.contains(where: all.contains) { return all }
+    var known = Dictionary(uniqueKeysWithValues: named.map { ($0, true) })
+    func leaves(_ id: String) throws -> Bool {
+      if let known = known[id] { return known }
+      // Two folders that lie in each other have an end.
+      known[id] = true
+      let folder = try places[id] ?? mirror.item(id)?.parentId ?? ""
+      let isLeaving = try all.contains(folder) && leaves(folder)
+      known[id] = isLeaving
+      return isLeaving
+    }
+    return try all.filter(leaves)
   }
 
   /// The queue without what was refused (`rows`) and what does not lie in the folder any more.

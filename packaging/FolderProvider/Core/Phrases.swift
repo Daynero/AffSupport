@@ -19,7 +19,9 @@ struct Phrases {
       : "Catalogues \(names) need this video. Catalogues are deleted in Soty"
   }
 
-  var catalog: String { isUkrainian ? "Каталог видаляють у Soty" : "Catalogues are deleted in Soty" }
+  var catalog: String {
+    isUkrainian ? "Каталог лишиться. Видаляють його в Soty" : "The catalogue stays. It is deleted in Soty"
+  }
 
   /// Before a folder with catalogues is deleted: how many there are, and the first two by name.
   func folder(_ count: Int, first: [String]) -> String {

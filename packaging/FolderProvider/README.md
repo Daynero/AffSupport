@@ -227,7 +227,7 @@ who have forbidden notices.
 | `replaced` | `inUse`, `names`: the catalogues                    | «Каталог „А“ лишився на старому відео» · «Нове поруч: „Реклама 2.mp4“»                     | «Підмінити в каталозі»  |
 |            | the same with `offline: true`                       | «Поки не було зв'язку, ти замінив відео. Каталог „А“ лишився на старому» · «Нове поруч: …» | «Підмінити в каталозі»  |
 | `returned` | `inUse`, `names`                                    | «Відео потрібне каталогу „А“»                                                              | «Відкрити»              |
-|            | `catalog`                                           | «Каталог видаляють у Soty»                                                                 | «Відкрити»              |
+|            | `catalog`                                           | «Каталог лишиться. Видаляють його в Soty»                                                  | «Відкрити»              |
 |            | `noRight`                                           | no right to delete here                                                                    | none                    |
 |            | `changed`: somebody has changed it meanwhile        | the file has come back with the new version                                                | «Показати у Finder»     |
 |            | `kept`, and every code the app does not know        | the file has come back                                                                     | «Показати у Finder»     |

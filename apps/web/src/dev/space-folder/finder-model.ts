@@ -395,7 +395,8 @@ function askForCatalogs(entries: readonly Entry[], ids: readonly string[]): Ask 
   // Of several chosen things the system says only that there are several: no number, no names.
   if (ids.length > 1) return { text: 'Каталоги та їхні відео лишаться', answers, ids };
   const only = inside.find(entry => entry.id === ids[0]);
-  if (only?.kind === 'catalog') return { text: 'Каталог видаляють у Soty', answers: FINE, ids };
+  if (only?.kind === 'catalog')
+    return { text: 'Каталог лишиться. Видаляють його в Soty', answers: FINE, ids };
   if (only?.heldBy)
     return {
       text: `Відео потрібне каталогу ${quoted(only.heldBy)}. Каталог видаляють у Soty`,
@@ -466,7 +467,7 @@ export function askBeforeTakeOut(
   const what = !only ? 'Вибране' : only.kind === 'folder' ? 'Тека' : 'Файл';
   return (
     askBeforeTrash(entries, ids, mayDelete) ?? {
-      text: `${what} зникне з простору для всіх`,
+      text: `${what} зникне з простору. Для всіх, не лише на цьому Mac`,
       answers: [{ id: 'take-out', label: 'Витягти', quiet: true }, CANCEL],
       ids
     }
