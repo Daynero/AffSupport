@@ -987,7 +987,7 @@ end;
 $$;
 
 -- 20270225200000
-drop function private.record_tariff_payment(uuid, numeric, date, text, uuid, uuid, integer, date);
+drop function private.record_tariff_payment(uuid, numeric, date, text, uuid, uuid, integer, date, date);
 create or replace function private.record_tariff_payment(
   p_tariff uuid,
   p_amount numeric,
@@ -1107,7 +1107,7 @@ $$;
 revoke all on function private.record_tariff_payment(uuid, numeric, date, text, uuid, uuid) from public, anon, authenticated;
 
 -- 20270225200000
-drop function public.admin_record_tariff_payment(uuid, numeric, date, text, integer);
+drop function public.admin_record_tariff_payment(uuid, numeric, date, text, date, date);
 create or replace function public.admin_record_tariff_payment(
   p_tariff uuid,
   p_amount numeric,
@@ -1364,26 +1364,6 @@ drop view public.analytics_referral_requests, public.analytics_referral_totals;
 drop trigger referral_codes_claim_name on public.referral_codes;
 drop trigger promo_codes_claim_name on public.promo_codes;
 drop trigger promo_codes_close_student on public.promo_codes;
-drop trigger space_tariff_events_follow_terms on public.space_tariff_events;
-do $lock$
-declare
-  place record;
-  d text;
-begin
-  for place in
-    select * from (values
-      ('public.admin_mutate_space_tariff(uuid,uuid,timestamptz,text,jsonb)'::regprocedure,
-       ' perform private.lock_tariff_payer(p_id);' || chr(10)),
-      ('public.admin_undo_space_tariff_event(uuid)'::regprocedure,
-       '  perform private.lock_tariff_payer(event.tariff_id);' || chr(10))) as v(fn, locks)
-  loop
-    d := pg_get_functiondef(place.fn);
-    if array_length(string_to_array(d, place.locks), 1) <> 2 then
-      raise exception '% is not the body this rollback knows', place.fn;
-    end if;
-    execute replace(d, place.locks, '');
-  end loop;
-end $lock$;
 drop table private.referral_shares, private.referral_notices, private.ai_credit_bonus_uses, private.referral_public_codes,
   private.referral_partners, private.code_names;
 drop index private.ai_credit_bonuses_expiry_idx, private.ai_credit_bonuses_partner_once_idx,
@@ -1406,13 +1386,8 @@ drop function private.referral_moved_term(uuid, uuid, date);
 drop function private.referral_terms(uuid);
 drop function private.plan_paid_since(uuid, uuid);
 drop function private.referral_lay_parts(uuid);
-drop function private.lock_tariff_payer(uuid);
-drop function private.referral_plan_changes(uuid, timestamptz);
-drop function private.referral_change_term(uuid, timestamptz);
-drop function private.referral_hand_terms(uuid);
-drop function private.referral_tell_term(uuid);
-drop function private.referral_take_extension(uuid);
-drop function private.referral_follow_terms();
+drop function private.tariff_payment_days(uuid, date, boolean);
+drop function public.admin_tariff_payment_days(uuid, date, boolean);
 drop function private.referral_code_owner(text);
 drop function private.referral_code_refusal(uuid, text);
 drop function private.referral_bind_paid(uuid);
@@ -1443,6 +1418,7 @@ drop function private.invoke_referral_notices();
 alter table public.referral_accruals drop column part, drop column parts, drop column cut_at,
   drop column paid_from;
 create unique index referral_accruals_payment_idx on public.referral_accruals (payment_id);
+alter table public.tariff_payments drop column covers_from, drop column covers_until;
 alter table public.referral_attributions drop column source;
 alter table private.billing_invoices drop column referral_code;
 alter table public.referral_requests drop column number, drop column fee_usd, drop column sent_usd, drop column tx_hash;

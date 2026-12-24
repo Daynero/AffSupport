@@ -429,6 +429,7 @@ begin
   return new;
 end;
 $$;
+revoke all on function private.close_student_code() from public, anon, authenticated;
 create trigger promo_codes_close_student before update of referrer_id on public.promo_codes
   for each row when (old.referrer_id is not null and new.referrer_id is null)
   execute function private.close_student_code();
