@@ -689,6 +689,14 @@ each deleted space can come back, whether its rows are being erased, how many we
 refused with which code. `due` or `erasing` a day after `purge_after`, or a `last_error`, means the
 erasing is stuck. The files follow it in `npm run analytics -- space-storage [team-id]`.
 
+### Support bot
+
+`npm run analytics -- support-bot` reads `public.analytics_support_*`: whether the Telegram bot is on,
+what the model cost this month, the figures of the last 14 days, and up to 100 conversations without
+a name or a word of them. `findings` lists a countdown the bot missed, a message that waits to be sent
+for over ten minutes, a person who waits for support for over a day, and a spent month. `undelivered`
+counts messages Telegram refused or never confirmed; those are not sent again.
+
 ### Weekly catalog text replacement
 
 `npm run analytics -- catalog-texts <team-id|run-id> --period 30d --json`

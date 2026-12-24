@@ -6,6 +6,7 @@ import { getCatalogTextScheduleDiagnosis } from './catalog-texts.js';
 import { getCatalogImageDiagnosis, getCatalogImageUserDiagnosis } from './catalog-images.js';
 import { getCatalogVideoR2Diagnosis } from './catalog-video-r2.js';
 import { getSpaceRemovals } from './space-removals.js';
+import { getSupportBot } from './support-bot.js';
 import { getSpaceStorageDiagnosis } from './space-storage.js';
 import { getTailVideos, formatTailVideos } from './tail-videos.js';
 import { getBilling, formatBilling } from './billing.js';
@@ -161,6 +162,7 @@ Commands:
   global-images [--image UUID] [--at-least N] [--sort id|uses] [--cleanup]  Global image status
   catalog-images <team-id|import-id>  Image publication stages, random/matched outcomes and blind spots
   catalog-video-r2 <team-id|catalog-id|copy-id>  Catalog video copies to R2: stages, proof limits, reasons, cleanup
+  support-bot              Telegram support bot: on or off, money, days, who waits, what did not arrive
   space-removals [team-id] Deleted spaces: the seven days, the erasing of their rows, what refuses to go
   space-storage [team-id]  R2 spaces (057): ledger, purge delay, reconciliation, orphans, derivative queue
   tail-videos         Re-stitch tail videos (086): the shared pool and what tails were made from
@@ -598,6 +600,10 @@ export async function executeCommand(
         limit: args.limit,
         cursor: args.cursor
       });
+      return done(data, JSON.stringify(data, null, 2));
+    }
+    case 'support-bot': {
+      const data = await getSupportBot();
       return done(data, JSON.stringify(data, null, 2));
     }
     case 'space-removals': {
