@@ -195,6 +195,36 @@ const upload = (w, user, gb, on = control, content = hex()) =>
     ],
     on
   );
+/* A file that was paid for, sent whole and not yet written down as the space's. */
+const sent = async () => {
+  const w = await growing();
+  const content = hex();
+  await rows('delete from private.billing_expansion_needs where team_id <> $1', [w.team]);
+  await upload(w, w.user, 99);
+  await upload(w, w.user, 99);
+  await upload(w, w.user, 20, control, content);
+  await event('paid', await dueOrder(w), control);
+  const { uploadId } = await upload(w, w.user, 20, control, content);
+  await rows('select public.service_attach_space_upload($1, $2, $3)', [
+    uploadId,
+    w.user,
+    `r2-${uploadId}`
+  ]);
+  await rows('select public.service_mark_space_upload_completing($1, $2, $3, $4, $5)', [
+    uploadId,
+    w.team,
+    w.user,
+    content,
+    `${'e'.repeat(32)}-1`
+  ]);
+  return { ...w, uploadId };
+};
+const complete = (w, on) =>
+  value(
+    `select public.service_complete_space_upload($1, $2, $3, '{"category":"video","classificationSource":"mime","fileExtension":"mp4"}') as v`,
+    [w.uploadId, w.team, w.user],
+    on
+  );
 const SETTINGS = 'select public.set_team_expansion($1, $2, $3, $4, true, true, false) as v';
 const settings = (w, on, enabled, budget) =>
   asUser(w.user, SETTINGS, [w.team, w.revision, enabled, budget], on);
@@ -640,6 +670,24 @@ const PAIRS = {
       return { ...w, bill: await dueOrder(w) };
     },
     (w, on) => event('paid', w.bill, on),
+    job('expansion_sweep')
+  ),
+  'a paid file comes in while the owner pays for the next one': team(
+    async () => {
+      const w = await sent();
+      await upload(w, w.mate, 20);
+      return { ...w, bill: await dueOrder(w) };
+    },
+    complete,
+    (w, on) => event('paid', w.bill, on)
+  ),
+  'a paid file comes in during the sweep': team(
+    async () => {
+      const w = await sent();
+      await upload(w, w.mate, 20);
+      return w;
+    },
+    complete,
     job('expansion_sweep')
   )
 };
