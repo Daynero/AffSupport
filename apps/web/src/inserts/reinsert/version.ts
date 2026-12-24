@@ -56,7 +56,8 @@ import {
 } from '../reinsertVersion';
 import { libraryClient } from '../useRecipe';
 import { filledDocs, reinsertPlaces } from './fill';
-import { findInserts, reinsertFindJob } from './find';
+import { agreedJob, findInserts, reinsertFindJob } from './find';
+import { forgetPaid } from './foundMemory';
 
 /** How often the run in the space is asked about: the editor's observer asks as often. */
 export const RUN_POLL_MS = 6_000;
@@ -174,11 +175,16 @@ export async function makeVersion(input: ReinsertVersionInput): Promise<Reinsert
       const job = reinsertFindJob(teamId, video.id, asking);
       // The person agreed to the price on the button. If the app measured another length and the
       // price moved with it, nothing is charged, as in the editor (`useFinding`).
-      if (input.expectedPrice !== undefined && job.price !== input.expectedPrice)
-        throw new ReinsertVersionError('price_changed', null, job.price);
-      const answer = await askPaid(job, salts.get(salted) ?? '').catch((caught: unknown) => {
+      const agreed = agreedJob(job, input.expectedPrice);
+      if (!agreed) throw new ReinsertVersionError('price_changed', null, job.price);
+      const answer = await askPaid(agreed, salts.get(salted) ?? '').catch((caught: unknown) => {
         void refreshCredits();
         const details = (caught as { details?: Record<string, unknown> } | null)?.details;
+        // The button said «paid for», the server says it is not: the price is shown now.
+        if (agreed.price === 0 && teamErrorCodeOf(caught) === 'PRICE_CHANGED') {
+          forgetPaid(teamId, video.id);
+          throw new ReinsertVersionError('price_changed', null, job.price);
+        }
         if (paidFailure(teamErrorCodeOf(caught), details).freshKey)
           salts.set(salted, crypto.randomUUID());
         if (caught && typeof caught === 'object') paidCauses.add(caught);

@@ -20,8 +20,8 @@ import type { ReinsertAsking } from './api';
 import { FindingStopped, findingFailure, reinsertLabelsOf } from './finding';
 import type { FindModel } from './model';
 import type { ProjectFound } from './project';
-import { findInserts, reinsertFindJob } from './reinsert/find';
-import { useFoundKnown } from './reinsert/foundMemory';
+import { agreedJob, findInserts, reinsertFindJob } from './reinsert/find';
+import { forgetPaid, useFoundKnown } from './reinsert/foundMemory';
 
 export interface FindingOptions {
   teamId: string;
@@ -93,24 +93,32 @@ export function useFinding(options: FindingOptions): FindModel {
       new Promise<ReturnType<typeof reinsertLabelsOf>>((resolve, reject) => {
         const asked = asking.frames.map(frame => frame.n);
         const job = reinsertFindJob(press.teamId, file.id, asking);
-        const charged = job.price;
         // The person agreed to the price on the button. If the app measured another length and
         // the price moved with it, nothing is charged: the button shows the true price and the
         // next press agrees to it.
         // The price of the press, not of the screen now: a button that showed no price (a kept
         // search that turned out to be of another content) must not pay the one drawn since.
-        if (charged !== press.price) {
+        const agreed = agreedJob(job, press.price);
+        const moved = () => {
           setMeasured({ videoId: file.id, durationMs: asking.durationMs });
           setError(live.current.t('reinsertPriceMoved'));
+        };
+        if (!agreed) {
+          moved();
           reject(new FindingStopped());
           return;
         }
         const started = live.current.pay.run({
-          ...job,
+          ...agreed,
           read: answer => reinsertLabelsOf(answer, asked),
           stands,
           done: resolve,
-          failed: () => reject(new FindingStopped())
+          failed: () => reject(new FindingStopped()),
+          // «Paid for» was not true: nothing was charged, and the button shows the price.
+          repriced: () => {
+            forgetPaid(press.teamId, file.id);
+            moved();
+          }
         });
         if (!started) reject(new FindingStopped());
       });

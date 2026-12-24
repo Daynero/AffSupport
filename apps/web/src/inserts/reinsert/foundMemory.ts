@@ -7,10 +7,14 @@
  * same video in the Studio — is answered from here: no reading, no request, nothing to pay, and
  * the button says so by showing no price.
  *
+ * A search may also be paid for and not end: the answer came, and then the disk was full or the
+ * app was closed. That is kept as well, the moment the answer is there: the next press reads the
+ * video again and is given the same answer for nothing, so its button shows no price either.
+ *
  * The memory is this browser's and may be gone or stale; the server keeps the paid answer too.
  * So nothing here is trusted with money: a button that showed no price sends the price 0 with
- * the press, and a search that then has to ask the server is stopped before it is charged
- * (`price_changed` in `version.ts`, the moved price in `useFinding`).
+ * the press, and the server refuses what was not paid for before it charges anything
+ * (`agreedJob` in `find.ts`); the button then shows the price.
  */
 
 import { useSyncExternalStore } from 'react';
@@ -22,6 +26,9 @@ import {
 import { privateCacheActor } from '../../team/private-cache-scope';
 
 const KEY = 'soty.reinsert.found.v1';
+const PAID_KEY = 'soty.reinsert.paid.v1';
+/** The paid answers remembered: a line each, so more of them than of the searches. */
+export const PAID_MEMORY_MAX = 100;
 /** The videos remembered; the one asked about longest ago goes first. */
 export const FOUND_MEMORY_MAX = 12;
 /** A search with more written down than this is not kept: the storage is shared with the app. */
@@ -37,7 +44,11 @@ interface Entry {
   found: FoundInserts;
 }
 
+/** A search whose answer was paid for: [person, space, video, content, prompt]. */
+type Paid = readonly [string, string, string, string, string];
+
 let entries: Entry[] | null = null;
+let paid: Paid[] | null = null;
 let version = 0;
 const listeners = new Set<() => void>();
 
@@ -89,6 +100,58 @@ function store(next: Entry[]): void {
   for (const listener of listeners) listener();
 }
 
+function loadPaid(): Paid[] {
+  if (paid) return paid;
+  paid = [];
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(PAID_KEY) ?? '[]');
+    if (Array.isArray(raw))
+      paid = raw.filter(
+        (row): row is Paid =>
+          Array.isArray(row) &&
+          row.length === 5 &&
+          row.every(part => typeof part === 'string') &&
+          row[4] === String(REINSERT_PROMPT_VERSION)
+      );
+  } catch {
+    /* no storage, or not ours: nothing is remembered */
+  }
+  return paid;
+}
+
+function storePaid(next: Paid[]): void {
+  paid = next.slice(-PAID_MEMORY_MAX);
+  version += 1;
+  try {
+    if (paid.length) localStorage.setItem(PAID_KEY, JSON.stringify(paid));
+    else localStorage.removeItem(PAID_KEY);
+  } catch {
+    /* no storage: the memory lasts as long as the page */
+  }
+  for (const listener of listeners) listener();
+}
+
+const paidFor = (row: Paid, actor: string, teamId: string, videoId: string) =>
+  row[0] === actor && row[1] === teamId && row[2] === videoId;
+
+/** The shots of this content were answered: asking about them again costs nothing. */
+export function rememberPaid(teamId: string, videoId: string, contentId: string): void {
+  const actor = privateCacheActor();
+  if (!actor) return;
+  const rest = loadPaid().filter(row => !paidFor(row, actor, teamId, videoId));
+  storePaid([...rest, [actor, teamId, videoId, contentId, String(REINSERT_PROMPT_VERSION)]]);
+}
+
+/** What is kept as paid for of the video is not true: of another content, or the server says so. */
+export function forgetPaid(teamId: string, videoId: string, exceptContentId?: string): void {
+  const actor = privateCacheActor();
+  if (!actor) return;
+  const rest = loadPaid().filter(
+    row => !paidFor(row, actor, teamId, videoId) || row[3] === exceptContentId
+  );
+  if (rest.length !== loadPaid().length) storePaid(rest);
+}
+
 const same = (entry: Entry, actor: string, teamId: string, videoId: string) =>
   entry.actor === actor && entry.team === teamId && entry.video === videoId;
 
@@ -138,10 +201,14 @@ export function forgetFound(teamId: string, videoId: string): void {
   if (rest.length !== load().length) store(rest);
 }
 
-/** A search of the video is kept here: the button shows no price until a press says otherwise. */
+/** A search of the video is kept here, or its answer was paid for: the button shows no price. */
 export function foundKnown(teamId: string, videoId: string): boolean {
   const actor = privateCacheActor();
-  return actor !== null && load().some(item => same(item, actor, teamId, videoId));
+  return (
+    actor !== null &&
+    (load().some(item => same(item, actor, teamId, videoId)) ||
+      loadPaid().some(row => paidFor(row, actor, teamId, videoId)))
+  );
 }
 
 const subscribe = (listener: () => void) => {
@@ -162,6 +229,7 @@ export function useFoundKnown(): (teamId: string, videoId: string) => boolean {
 /** Tests: the memory is read from the storage again. */
 export function resetFoundMemory(): void {
   entries = null;
+  paid = null;
   version += 1;
   for (const listener of listeners) listener();
 }
