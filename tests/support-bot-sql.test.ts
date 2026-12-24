@@ -27,11 +27,19 @@ const WORDS = JSON.stringify({
   uk: {
     greeting: 'ВІТАННЯ',
     ack: 'ОТРИМАЛИ',
+    flood: 'ЗАБАГАТО',
     limit: 'ЛІМІТ',
     limit_later: 'ЛІМІТ ДО {opens}',
     wait_later: 'ЧЕКАЙТЕ ДО {opens}'
   },
-  en: { greeting: 'HELLO', ack: 'GOT IT', limit: 'LIMIT', limit_later: 'L', wait_later: 'W' }
+  en: {
+    greeting: 'HELLO',
+    ack: 'GOT IT',
+    flood: 'TOO MANY',
+    limit: 'LIMIT',
+    limit_later: 'L',
+    wait_later: 'W'
+  }
 });
 const receive = (
   at: string,
@@ -104,6 +112,7 @@ interface Item {
   kind: string;
   body: string;
   thread_id: number | null;
+  tries: number;
 }
 const nextItem = (at: string) => call<Item | null>('private.support_outbox_claim(null, $1)', [at]);
 const done = (id: number, outcome: string, at: string, retryAfter = 0) =>
@@ -515,6 +524,46 @@ describe('nobody is left without a word', () => {
     expect(toPerson(await sendAll(winter('23:01:00')))).toEqual(['ЧЕКАЙТЕ ДО 10:00']);
   });
 
+  it('hears of the morning even when an earlier question waits, and again the next evening', async () => {
+    const at = winter('12:00:00');
+    await receive(at);
+    await sendAll(at);
+    expect(await humanReply(plus(at, 60))).toBe('queued');
+    await receive(winter('19:50:00'), 'без відповіді');
+    await sendAll(winter('19:50:00'));
+    await receive(winter('21:00:00'), 'нове');
+    expect(toPerson(await sendAll(winter('21:00:00')))).toEqual(['ЧЕКАЙТЕ ДО 10:00']);
+    // Still the same evening.
+    await receive(winter('03:00:00', '2027-01-13'), 'і вночі');
+    expect(toPerson(await sendAll(winter('03:00:00', '2027-01-13')))).toEqual([]);
+    await receive(winter('20:00:00', '2027-01-13'), 'наступного вечора');
+    expect(toPerson(await sendAll(winter('20:00:00', '2027-01-13')))).toEqual(['ЧЕКАЙТЕ ДО 10:00']);
+  });
+
+  it('taken and closed without a word, the question goes to the bot too', async () => {
+    const at = winter('12:00:00');
+    const { conversation: id } = await receive(at);
+    await sendAll(at);
+    await desk(id, 'take', plus(at, 60));
+    expect(await desk(id, 'close', plus(at, 90))).toBe('to_bot');
+    await answer((await claim(plus(at, 91)))!, plus(at, 92));
+    expect(toPerson(await sendAll(plus(at, 92)))).toEqual(['ВІДПОВІДЬ']);
+  });
+
+  it('promised a person and closed without one: is asked, support is told, «Ні» calls again', async () => {
+    const at = winter('12:00:00');
+    const { conversation: id } = await receive(at, 'Поверніть гроші', { sensitive: 'money' });
+    await answer((await claim(plus(at, 300)))!, plus(at, 301), 'money', 'ПЕРЕДАВ');
+    await sendAll(plus(at, 301));
+    expect(await desk(id, 'close', plus(at, 400))).toBe('closed');
+    const items = await sendAll(plus(at, 400));
+    expect(toPerson(items)).toEqual(['ДОПОМОГЛИ?']);
+    expect(items.filter(item => item.target === 'group').map(item => item.body)).toEqual([
+      expect.stringContaining('хоча людина чекала')
+    ]);
+    expect(await press('not_helped', plus(at, 500))).toBe('called');
+  });
+
   it('closed before anybody answered, the question goes to the bot', async () => {
     const at = winter('12:00:00');
     const { conversation: id } = await receive(at);
@@ -566,8 +615,12 @@ describe('nobody is left without a word', () => {
     ]);
     await answer((await claim(plus(at, 300)))!, plus(at, 301));
     await sendAll(plus(at, 301));
-    // Answered: a note in the topic is only a note.
-    expect(await note(plus(at, 7200))).toBe('quiet');
+    // The bot has answered: support may be correcting it, so an hour later it is told again.
+    expect(await note(plus(at, 3000))).toBe('quiet');
+    expect(await note(plus(at, 7200))).toBe('told');
+    const { id } = await conversation();
+    await desk(id as string, 'close', plus(at, 7300));
+    expect(await note(plus(at, 14400))).toBe('quiet');
   });
 });
 
@@ -667,8 +720,14 @@ describe('sending', () => {
     await sendAll(at);
     await receive(plus(at, 10), 'ще');
     const item = await nextItem(plus(at, 10));
+    expect(item?.tries).toBe(1);
     await done(item!.id, 'thread_gone', plus(at, 10));
-    expect((await nextItem(plus(at, 10)))?.thread_id).toBeNull();
+    const again = await nextItem(plus(at, 10));
+    expect(again).toMatchObject({ id: item!.id, thread_id: null, tries: 2 });
+    // A group that says so every time is asked with pauses, not seventy times in a row.
+    await done(item!.id, 'thread_gone', plus(at, 10));
+    expect(await nextItem(plus(at, 24))).toBeNull();
+    expect((await nextItem(plus(at, 25)))?.tries).toBe(3);
   });
 
   it('ends the conversation with somebody who stopped the bot', async () => {
@@ -711,6 +770,13 @@ describe('limits, the switch and what is kept', () => {
     expect((await receive(winter('00:00:01', '2027-01-13'))).outcome).toBe('soon');
   });
 
+  it('money past the limit is called money', async () => {
+    const later = await spendTheDay(winter('12:00:00'));
+    await receive(later, 'Поверніть гроші', { sensitive: 'money' });
+    expect((await sendAll(later)).map(item => item.body)).toContain('Потрібна людина: гроші.');
+    expect(await conversation()).toMatchObject({ needs_human: 'money' });
+  });
+
   it('counts a question once, however many pieces it came in', async () => {
     const at = winter('12:00:00');
     await receive(at, 'рядок');
@@ -733,13 +799,14 @@ describe('limits, the switch and what is kept', () => {
     expect(await conversation()).toMatchObject({ closed_at: null, needs_human: 'limit' });
   });
 
-  it('cuts only a flood, and tells support where it cut', async () => {
+  it('cuts only a flood, and tells support and the person where it cut', async () => {
     const at = winter('12:00:00');
     for (let n = 0; n < 100; n += 1) await receive(plus(at, n / 10), `п${n}`);
     expect((await receive(plus(at, 11), 'зайве')).outcome).toBe('flood');
     const items = await sendAll(plus(at, 12));
     expect(items.filter(item => item.kind === 'copy')).toHaveLength(100);
     expect(items.filter(item => item.body.includes('Решту сьогодні не показую'))).toHaveLength(1);
+    expect(toPerson(items).filter(body => body === 'ЗАБАГАТО')).toHaveLength(1);
   });
 
   it('keeps no word longer than a month, even for somebody who never stops coming back', async () => {

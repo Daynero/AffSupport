@@ -186,7 +186,10 @@ describe('words that go to a person without a model', () => {
     ['Перекинь мій тариф на іншу пошту', 'access'],
     ['Покличте людину', 'asked'],
     ['позовите оператора', 'asked'],
-    ['I want to talk to a human', 'asked']
+    ['I want to talk to a human', 'asked'],
+    ['Покличте людину, не можу зайти в простір', 'asked'],
+    ['покличте когось, я не потрапляю в команду', 'asked'],
+    ['Зник звук і пропали всі файли в папці', 'files']
   ])('«%s» is %s', (text, reason) => expect(sensitiveOf(text)).toBe(reason));
 
   it.each([
@@ -240,6 +243,8 @@ describe('the answer of the model', () => {
     ['an address from nowhere', 'Відкрийте https://evil.example.com і натисніть «Стиснути».'],
     ['a bare address', 'Напишіть на t.me/soty_help.'],
     ['a short link', 'Скачайте тут: bit.ly/soty-new'],
+    ['a bare domain', 'Перейдіть на evil.shop'],
+    ['a domain like ours', 'Перейдіть на soty-help.gg.'],
     ['an e-mail', 'Напишіть нам на support@soty.pp.ua'],
     ['a name in Telegram', 'Напишіть оператору @soty_help_official'],
     ['nothing at all', ' '],
@@ -255,6 +260,7 @@ describe('the answer of the model', () => {
     'Ми повернемо вам гроші.',
     'Гроші повернуть завтра.',
     'Продовжимо вам тариф безкоштовно.',
+    'Завтра все виправимо, обіцяю.',
     'Надішліть ваш пароль.',
     'Напишіть код із повідомлення.',
     'Це коштує одну чарунку.',
@@ -479,6 +485,21 @@ describe('the webhook', () => {
     expect(deps.rpc.deskNote).toHaveBeenCalledTimes(3);
   });
 
+  it('hears an administrator who stays anonymous', async () => {
+    const { deps } = await depsOf();
+    const from = { id: 1087968824, is_bot: true, first_name: 'Group' };
+    await post(deps, { update_id: 1, message: support({ from }) });
+    expect(deps.rpc.humanReply).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes a sentence for English whatever the language of Telegram', async () => {
+    const { deps } = await depsOf();
+    await post(deps, { update_id: 1, message: person({ text: 'How do I compress a video?' }) });
+    expect(deps.rpc.receive).toHaveBeenLastCalledWith(expect.objectContaining({ lang: 'en' }));
+    await post(deps, { update_id: 2, message: person({ text: 'video.mkv' }) });
+    expect(deps.rpc.receive).toHaveBeenLastCalledWith(expect.objectContaining({ lang: null }));
+  });
+
   it('does not take «mkv» for English, or a sticker for a question', async () => {
     const { deps } = await depsOf();
     await post(deps, { update_id: 1, message: person({ text: 'mkv' }) });
@@ -604,6 +625,7 @@ describe('sending', () => {
     from_chat_id: null,
     from_message_id: null,
     silent: false,
+    tries: 1,
     ...over
   });
   const queue = (...items: OutboxItem[]) =>
@@ -635,6 +657,44 @@ describe('sending', () => {
     expect(deps.rpc.outboxDone).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'sent' }));
   });
 
+  describe('a 400 nobody expected', () => {
+    const odd = (method: string) => new TelegramError(method, 400, 'Bad Request: MEDIA_EMPTY');
+    const copy = (tries: number) =>
+      item({ kind: 'copy', from_chat_id: 700, from_message_id: 5, tries });
+
+    it('is tried again, and then the message is given up so that the rest can go', async () => {
+      for (const [tries, outcome] of [
+        [3, 'retry'],
+        [4, 'sent']
+      ] as const) {
+        const { deps, transport } = await depsOf({ rpc: queue(copy(tries)) });
+        transport.failures.copy = [odd('copyMessage')];
+        await drain(deps);
+        expect(deps.rpc.outboxDone).toHaveBeenCalledWith(expect.objectContaining({ outcome }));
+      }
+    });
+
+    it('is the group’s fault when a plain line does not go either: everything waits', async () => {
+      const { deps, transport } = await depsOf({ rpc: queue(copy(4)) });
+      transport.failures.copy = [odd('copyMessage')];
+      transport.failures.send = [odd('sendMessage')];
+      await drain(deps);
+      expect(deps.rpc.outboxDone).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: 'retry' })
+      );
+    });
+
+    it('may be about the name, so the topic is made without it', async () => {
+      const names = [];
+      for (const tries of [3, 4]) {
+        const { deps, transport } = await depsOf({ rpc: queue(item({ thread_id: null, tries })) });
+        await drain(deps);
+        names.push(transport.calls[0]?.input.name);
+      }
+      expect(names).toEqual(['Оля', 'Без імені']);
+    });
+  });
+
   it('a removal of a topic that is already gone is done', async () => {
     const { deps, transport } = await depsOf({ rpc: queue(item({ kind: 'drop_topic' })) });
     transport.failures.deleteTopic = [
@@ -656,6 +716,8 @@ describe('sending', () => {
     [403, 'Forbidden: bot was kicked', 'group', 'retry'],
     [400, 'Bad Request: message thread not found', 'group', 'thread_gone'],
     [400, 'Bad Request: TOPIC_DELETED', 'group', 'thread_gone'],
+    [400, 'Bad Request: TOPIC_ID_INVALID', 'group', 'thread_gone'],
+    [400, 'Bad Request: TOPIC_TITLE_INVALID', 'group', 'retry'],
     [400, 'Bad Request: message is too long', 'group', 'refused'],
     [400, "Bad Request: message can't be copied", 'group', 'refused'],
     [400, 'Bad Request: not enough rights to create a topic', 'group', 'retry'],

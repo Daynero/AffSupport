@@ -34,10 +34,12 @@ describe('support-bot', () => {
           null, null, '2027-01-12T09:00:00Z');
       insert into private.support_outbox (conversation_id, target, kind, body, error, created_at)
         values ('22222222-2222-4222-8222-222222222222', 'user', 'text', 'таємниця',
-          'SUPPORT_TELEGRAM_sendMessage 502', '2027-01-13T11:30:00Z');`);
+          'SUPPORT_TELEGRAM_sendMessage 502', '2027-01-13T11:30:00Z');
+      insert into private.support_counters (day, name, n) values ('2027-01-13', 'topics_left', 2);`);
     const value = await getSupportBot(AS_OF);
     expect(value.state).toMatchObject({ enabled: true, work_hours: '10:00-20:00 Kyiv' });
-    expect(value.findings).toHaveLength(4);
+    expect(value.findings).toHaveLength(5);
+    expect(value.findings.join('\n')).toMatch(/2027-01-13: 2 topics with old words/u);
     expect(value.findings.join('\n')).toMatch(
       /11111111.*should have answered at 2027-01-13T11:05/u
     );
