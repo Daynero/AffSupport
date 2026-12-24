@@ -635,6 +635,21 @@ private func roomTests() {
     try same(try await home.folder().storage.whole, false)
     try same(home.mac.did.filter { $0.hasPrefix("evict") }, [], "what is here stays here")
   }
+  test("no room is made of files that the space may have lost") { _ in
+    let ways: [(action: FolderAsk.Action, limit: String?)] = [(.freeUp, nil), (.limit, "10")]
+    for (action, limit) in ways {
+      let home = Home(try Place(), [row("a").merging(["size": 1]) { $1 }])
+      try await home.turnOn()
+      home.mac.here[domain] = [.init(id: "a", name: "a", size: 12_000_000_000)]
+      home.mac.beforeRemoval = { home.mac.here[$0] = [] }
+      // It was brought back from a copy, and nobody on this Mac has heard it.
+      home.space.epoch = otherEpoch
+      try same(await home.ask(action) { $0.limit = limit }, FolderReply())
+      await home.settle(8)
+      try same(home.mac.did.filter { $0.hasPrefix("evict") }, [], action.rawValue)
+      try same(home.mac.count("remove \(domain)"), 1, action.rawValue)
+    }
+  }
   test("a limit lets the oldest go, and room is made of everything that is not kept") { place in
     let home = Home(place, ["a", "b", "c", "d"].map { row($0).merging(["size": 1]) { $1 } })
     try await home.turnOn()

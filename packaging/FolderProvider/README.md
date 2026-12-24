@@ -28,7 +28,8 @@ in `app.json`. The record is on the disk before anything is done about it, so an
    an address inside `site` is opened, for anybody can write such a file.
 8. **Keep on this computer.** What is to be kept and is not here is asked for, two files at a time, not on a low battery
    and not beyond the room there is. Over the limit of room the files go that nobody has opened longest. A file that was
-   open while the room was being made stays until the limit or «Звільнити» comes to it again.
+   open while the room was being made stays until the limit or «Звільнити» comes to it again. The server is asked first:
+   of a space that was brought back from a copy nothing goes.
 9. **After an update** that shows the files in another way, and only then, everything is offered to the system once more:
    it reads every file that is here for it. `Face.form` counts these ways, and whoever changes `Extension/Item.swift` or
    the facts of `Face` raises it.

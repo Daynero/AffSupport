@@ -5292,6 +5292,39 @@
     ]
   },
   {
+    "rule": "«Звільнити» asks whether the space still has the files",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "    guard await core.mayMakeRoom() else { return }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["no room is made of files that the space may have lost"]
+  },
+  {
+    "rule": "The limit of room asks whether the space still has the files",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": ", await core.mayMakeRoom() {",
+        "replace": " {"
+      }
+    ],
+    "tests": ["no room is made of files that the space may have lost"]
+  },
+  {
+    "rule": "Room is not made on the word of an old list",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    _ = try? await refresh()\n    guard let state",
+        "replace": "    guard let state"
+      }
+    ],
+    "tests": ["no room is made of files that the space may have lost"]
+  },
+  {
     "rule": "Room is made to nine tenths",
     "file": "App/FolderRoom.swift",
     "edits": [

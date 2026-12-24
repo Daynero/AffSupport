@@ -228,7 +228,7 @@ final class FolderProvider: NSObject, NSFileProviderReplicatedExtension, NSFileP
         case .release?:
           let files = try connection.folder.keep(ids, false)
           try? await connection.manager.signalEnumerator(for: .workingSet)
-          try await self.release(files, connection.manager)
+          if await connection.folder.mayMakeRoom() { try await self.release(files, connection.manager) }
         case .open?:
           if let id = ids.first, let row = try connection.folder.mirror.item(id) {
             try connection.folder.board.open(row.address(connection.settings.site), now: Date())

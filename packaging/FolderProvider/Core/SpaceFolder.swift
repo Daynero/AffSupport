@@ -625,6 +625,14 @@ final class SpaceFolder {
     }
   }
 
+  /// What makes room here must still be in the space, and that may have been brought back from a copy since it was last
+  /// asked. Without a connection the list is all there is.
+  func mayMakeRoom() async -> Bool {
+    _ = try? await refresh()
+    guard let state = try? board.state() else { return false }
+    return state.connection != .otherHistory
+  }
+
   static let tidying: TimeInterval = 3600
   /// Once an hour, however often the extension is started: what is no longer wanted. The system is to ask again after
   /// it, for there may be room now.

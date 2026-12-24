@@ -665,6 +665,7 @@ actor FolderKeeper {
 
   /// File by file: asked about a folder, the system stops at the first one that has to stay.
   private func freeUp(_ domain: String, _ core: SpaceFolder) async {
+    guard await core.mayMakeRoom() else { return }
     for file in (try? await mac.onDisk(domain)) ?? [] where (try? core.isKept(file.id)) == false {
       guard live[domain]?.record.leaving == nil else { return }
       _ = await mac.evict(domain, file.id)
@@ -677,7 +678,7 @@ actor FolderKeeper {
       return
     }
     var used = here.reduce(0) { $0 + $1.size }
-    if let limit = record.limit, used > FolderRoom.bytes(limit) {
+    if let limit = record.limit, used > FolderRoom.bytes(limit), await core.mayMakeRoom() {
       var files: [FolderRoom.File] = []
       for file in here {
         var opened: Date?
