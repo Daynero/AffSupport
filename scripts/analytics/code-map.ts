@@ -706,6 +706,11 @@ export const JOURNAL_CODES: Readonly<Record<string, JournalSpec>> = {
     check:
       'The person flipped «Запускати Soty під час входу» on the page: enabled is the choice, confirmed whether the host applied it within 6 s, status what the system says (blocked + task-manager = Task Manager → Startup apps; requires-approval = System Settings → Login Items). boot:started carries startReason (login, manual, update, install, restart or unknown) and loginItem for every run; the native side is LoginItem in the Windows host and the macOS launcher.'
   },
+  'team:space_folder_asked': {
+    files: ['apps/agent/src/space-folder/service.ts', AGENT_INDEX],
+    check:
+      'The page (or a sign-in: signed-in) asked the macOS launcher something about a space as a folder: action, and outcome ok or the SPACE_FOLDER_* code of the answer. SPACE_FOLDER_NO_ANSWER = the launcher did not take the question within 6 s and the page may ask again. What the folder did afterwards is in its state, not here: uploads and refusals are on the server, by installation.'
+  },
   'boot:work_resumed': {
     files: ['apps/agent/src/queue/crash-resume.ts', AGENT_INDEX],
     check:

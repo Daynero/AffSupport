@@ -28,6 +28,11 @@ compile-time checking); what changes is that an agent advertises a subset.
 | `landing-preview`         | Bundled browser can render previews             | yes   | yes     |
 | `transcription`           | Transcription and translation available         | yes   | yes     |
 | `team-workspace`          | Team workspace bridge available                 | yes   | yes     |
+| `space-folder-v1`         | A space as a folder in the file manager         | (1)   | **no**  |
+
+(1) Only in a packaged program whose launcher says so with `AGENT_SPACE_FOLDER=1`: the File Provider
+extension is in the package, and both are signed for the shared folder. A development or beta package
+without a Team ID, an older launcher and an unpackaged agent have no such capability.
 
 `native-file-picker` is new; it exposes the already-existing
 `PlatformCapabilities.nativeFilePicker`, which is `true` on win32 today.

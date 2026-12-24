@@ -27,6 +27,8 @@ import type { PowerGovernor } from '../power/governor.js';
 import { registerPowerRoutes, type PowerSamplerHandle } from '../power/routes.js';
 import { registerLoginItemRoutes } from '../login-item/routes.js';
 import type { LoginItemService } from '../login-item/service.js';
+import { registerSpaceFolderRoutes } from '../space-folder/routes.js';
+import type { SpaceFolderService } from '../space-folder/service.js';
 import type { ToolContext, ToolModule } from './tools.js';
 import { failureCode } from './failure-codes.js';
 import { DEFAULT_UPLOAD_BYTES } from './upload-limits.js';
@@ -149,6 +151,7 @@ export interface ServerDeps {
    * the routes are then not registered and a client sees the same 404 an older agent gives.
    */
   loginItem?: LoginItemService;
+  spaceFolder?: SpaceFolderService;
   /** Directory with the built web bundle served as the local fallback UI. */
   webRoot: string;
   /**
@@ -786,6 +789,12 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
   if (deps.loginItem)
     registerLoginItemRoutes(app, {
       service: deps.loginItem,
+      onError: (error, message) => app.log.error(error, message)
+    });
+  if (deps.spaceFolder)
+    registerSpaceFolderRoutes(app, {
+      service: deps.spaceFolder,
+      channelHub: deps.channelHub,
       onError: (error, message) => app.log.error(error, message)
     });
 
