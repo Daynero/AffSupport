@@ -6,7 +6,7 @@ import { teamErrorMessageFor } from '../errors';
 import { catalogCodeMessage } from '../catalogFixActions';
 import { catalogRowProgress, catalogStageText } from './CatalogProgressRow';
 import { roundReportsStage } from './CatalogRowStage';
-import { needsVideo } from './catalogRowActivity';
+import { catalogRoundHeld, needsVideo } from './catalogRowActivity';
 import type { CatalogRowWord, CatalogWord } from './catalogRowWord';
 
 const WORD_KEYS: Record<CatalogWord, TranslationKey> = {
@@ -75,11 +75,10 @@ export function catalogWordTitle(
       /* One state at a time: a round nobody holds is waiting for its next try, and the stage it
          last reported is where it stopped, not what happens now. Videos still being made are work
          whoever holds the round. */
-      const held =
-        row.roundWorkerLive === true ||
-        (Boolean(row.progressAttemptId) && row.progressAttemptId === row.activeAttemptId);
-      if (nextTry && !held && word.word !== 'restitching')
-        return [nextTry, unknown].filter(Boolean).join(' · ');
+      if (word.retryAt && !catalogRoundHeld(row) && word.word !== 'restitching')
+        return [t('catalogNextTryAlone', { time: shortWhen(word.retryAt) }), unknown]
+          .filter(Boolean)
+          .join(' · ');
       // The stage the round is at, as the row used to write it under the name; the profile's own
       // wording only stands in until the round has reported one.
       const live = catalogRowProgress(row);

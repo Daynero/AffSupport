@@ -69,7 +69,7 @@ import { useToasts } from '../../components/toast';
 import { uploadTeamFile } from '../catalog/material-actions-client';
 import { classifyMaterial } from '@video-compressor/shared';
 import { teamErrorMessageFor } from '../errors';
-import { PermissionState, Skeleton } from '../../components/ui/index';
+import { Alert, PermissionState, Skeleton } from '../../components/ui/index';
 import { TaskNoteEditor } from './TaskNoteEditor';
 import { TaskWork, type TaskWorkClient } from './TaskWork';
 import { LabeledSkeleton } from '../../components/LabeledSkeleton';
@@ -398,8 +398,13 @@ export function TaskEditor({
   const relationRevision = useRef({ agents: 0, labels: 0 });
   const readRevision = useRef(0);
   // Left before the server took it: it comes back into the fields, and is sent again.
-  const [unsent] = useState(() => (canEdit ? unsentTaskEdit(initialTask.id) : undefined));
-  const [seed] = useState(() => ({ ...initialTask, ...unsent?.patch }));
+  // Without the right to edit, only the words come back: to be read and copied, not sent.
+  const [unsent] = useState(() => unsentTaskEdit(initialTask.id));
+  const [seed] = useState(() => {
+    if (canEdit) return { ...initialTask, ...unsent?.patch };
+    const { title = initialTask.title, note = initialTask.note } = unsent?.patch ?? {};
+    return { ...initialTask, title, note };
+  });
   const [title, setTitle] = useState(seed.title);
   const opensInTitle = useRef(initialTask.title === t('teamTaskUntitled'));
   const [note, setNote] = useState(seed.note ?? '');
@@ -1275,11 +1280,11 @@ export function TaskEditor({
   const resend = useRef(unsent);
   useEffect(() => {
     const edit = resend.current;
+    if (!edit || !canEdit) return;
     resend.current = undefined;
-    if (!edit) return;
     dropUnsentTaskEdit(edit.base.id);
     autosave.save(edit.patch);
-  }, [autosave]);
+  }, [autosave, canEdit]);
 
   useEffect(() => {
     const attempt = pendingConflictChoice.current;
@@ -1380,6 +1385,23 @@ export function TaskEditor({
     document.getElementById('team-task-title')?.focus({ preventScroll: true });
   }, []);
 
+  /* The right to edit was taken with words still on screen that the server does not have. */
+  const saved = confirmedTask.current;
+  const unsavedText = canEdit
+    ? []
+    : [
+        title.trim() !== saved.title.trim() ? title : null,
+        note.trim() !== (saved.note ?? '').trim() ? note : null
+      ].filter((text): text is string => Boolean(text?.trim()));
+  const copyUnsaved = async () => {
+    try {
+      await navigator.clipboard.writeText(unsavedText.join('\n\n'));
+      push({ tone: 'success', text: t('teamTaskUnsavedCopied') });
+    } catch {
+      push({ tone: 'error', text: t('teamTaskUnsavedCopyFailed') });
+    }
+  };
+
   const frame = (
     <div className="team-task-editor-frame">
       <div className="team-task-editor">
@@ -1395,6 +1417,19 @@ export function TaskEditor({
             fields stay — reading them is the point — and the boundary is
             said once, at the top, in the product's own words (FR-004). */}
           {!canEdit && <PermissionState message={t('teamTaskReadOnly')} />}
+          {unsavedText.length > 0 && autosave.state !== 'saving' && (
+            <Alert
+              color="warning"
+              live="alert"
+              action={
+                <Button type="button" size="sm" variant="ghost" onClick={() => void copyUnsaved()}>
+                  {t('teamTaskUnsavedCopy')}
+                </Button>
+              }
+            >
+              {t('teamTaskUnsavedNoRight')}
+            </Alert>
+          )}
           {/* The title and the editor's own receipt and menu share a line (024):
               a row above the title held one "…" and pushed the task down a line
               on a laptop screen. */}

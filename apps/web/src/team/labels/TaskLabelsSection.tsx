@@ -22,7 +22,14 @@ import {
   type TeamTaskLabel,
   type TeamTaskLabelColor
 } from '@video-compressor/shared';
-import { Button, Collapse, IconButton, Input, EmptyState } from '../../components/ui/index';
+import {
+  Button,
+  Collapse,
+  IconButton,
+  Input,
+  EmptyState,
+  PermissionState
+} from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Modal } from '../../components/Modal';
 import { useToasts } from '../../components/toast';
@@ -109,6 +116,10 @@ export function TaskLabelsSection({
   const { can } = useTeam();
   const canEdit = can('edit');
   const canErase = can('delete');
+  /* Lost while the form is on screen: it stays, with what was typed, and only cannot add. */
+  const [couldEdit, setCouldEdit] = useState(canEdit);
+  if (canEdit && !couldEdit) setCouldEdit(true);
+  const editLost = couldEdit && !canEdit;
   const source: TaskLabelsClient = client ?? teamApi;
   const labels = useTaskLabels({ teamId, revision, scope, client });
   const copy = SCOPES[scope];
@@ -225,6 +236,7 @@ export function TaskLabelsSection({
 
   const create = async (event: FormEvent) => {
     event.preventDefault();
+    if (!canEdit) return;
     const clean = normalizeTeamTaskLabelName(name);
     if (!clean) {
       push({ tone: 'error', text: t('teamTaskTagNameInvalid') });
@@ -309,7 +321,7 @@ export function TaskLabelsSection({
         </>
       }
     >
-      {canEdit && (
+      {(canEdit || editLost) && (
         <form className="team-task-labels-create" onSubmit={event => void create(event)}>
           <label className="team-task-labels-name">
             <span>{t('teamTaskTagName')}</span>
@@ -335,12 +347,13 @@ export function TaskLabelsSection({
             variant="soft"
             label={t('teamTaskTagAdd')}
             loading={busy}
-            disabled={full}
+            disabled={full || !canEdit}
           >
             <Plus size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
           </IconButton>
         </form>
       )}
+      {editLost && <PermissionState message={t('teamTaskTagAddNoRight')} />}
       {/* Said where it becomes true, not as a warning nobody near the limit
           needs to read. */}
       {full && (

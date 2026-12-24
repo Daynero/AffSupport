@@ -24,7 +24,8 @@ import {
   Select,
   Tooltip,
   IconButton,
-  Popover
+  Popover,
+  PermissionState
 } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Modal } from '../../components/Modal';
@@ -177,6 +178,10 @@ export function InvitationPanel({
   const authority = team?.teams.find(item => item.id === teamId);
   const inviteRoles = INVITE_ROLES.filter(value => withinReach(authority, value));
   const role = inviteRoles.includes(chosenRole) ? chosenRole : (inviteRoles[0] ?? 'viewer');
+  /* Lost while the form is on screen: it stays, with what was typed, and only cannot be sent. */
+  const [couldManage, setCouldManage] = useState(canManage);
+  if (canManage && !couldManage) setCouldManage(true);
+  const lost = couldManage && !canManage;
   const [tariffSnapshot, setTariffSnapshot] = useState<{
     teamId: string;
     client: InvitationPanelClient;
@@ -226,6 +231,13 @@ export function InvitationPanel({
 
   useEffect(() => {
     let active = true;
+    // Who was invited is not theirs to read any more.
+    if (lost) {
+      setInvitations([]);
+      setLinkOpen(false);
+      setConfirmingRevoke(null);
+      return;
+    }
     void client
       .listInvitations(teamId)
       .then(value => {
@@ -237,7 +249,7 @@ export function InvitationPanel({
     return () => {
       active = false;
     };
-  }, [client, revision, t, teamId]);
+  }, [client, lost, revision, t, teamId]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -357,7 +369,7 @@ export function InvitationPanel({
       className="team-invitations"
     >
       {directAdd && canManage && <p className="team-test-mode-note">{t('teamDirectAddNote')}</p>}
-      {seated && tariff && (
+      {!lost && seated && tariff && (
         <p className="tariff-seat-counter text-caption text-ink-muted">
           <span>
             {t('tariffSeatsCounter', { used: tariff.seatsUsed, total: tariff.seatsTotal })}
@@ -421,7 +433,7 @@ export function InvitationPanel({
             : t('tariffSeatsFull', { total: tariff.seatsTotal })}
         </Alert>
       )}
-      {canManage && inviteRoles.length > 0 && !(seated && (soloPlan || seatsFull)) && (
+      {(lost || (canManage && inviteRoles.length > 0 && !(seated && (soloPlan || seatsFull)))) && (
         <form className="team-invite-form" onSubmit={event => void submit(event)}>
           <FormField
             label={directAdd ? t('teamDirectAddEmail') : t('teamInviteEmail')}
@@ -440,9 +452,12 @@ export function InvitationPanel({
           <FormField label={<span id={roleId}>{t('teamInviteRole')}</span>}>
             <Select
               aria-labelledby={roleId}
-              value={role}
-              disabled={submitting}
-              options={inviteRoles.map(value => ({ value, label: t(ROLE_LABEL[value]) }))}
+              value={lost ? chosenRole : role}
+              disabled={submitting || lost}
+              options={(lost ? [chosenRole] : inviteRoles).map(value => ({
+                value,
+                label: t(ROLE_LABEL[value])
+              }))}
               onChange={next => setRole(next as TeamBaseRole)}
             />
           </FormField>
@@ -480,7 +495,12 @@ export function InvitationPanel({
               <p>{t(ROLE_DESCRIPTION[role])}</p>
             </Popover>
           </div>
-          <Button type="submit" variant="primary" loading={submitting} disabled={!email.trim()}>
+          <Button
+            type="submit"
+            variant="primary"
+            loading={submitting}
+            disabled={lost || !email.trim()}
+          >
             {directAdd
               ? t('teamDirectAddSubmit')
               : linkOnly
@@ -489,6 +509,7 @@ export function InvitationPanel({
           </Button>
         </form>
       )}
+      {lost && <PermissionState message={t('teamInviteNoRight')} />}
       {error && (
         <p className="team-inline-error" role="alert">
           {error}

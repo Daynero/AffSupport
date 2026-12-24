@@ -321,7 +321,7 @@ describe('the sentence behind the word says one thing at a time', () => {
   const later = new Date(NOW + 60_000).toISOString();
 
   it('a round waiting for its next try does not also say it is writing', () => {
-    expect(said({ roundNextAttemptAt: later })).toBe('catalogNextTryAt');
+    expect(said({ roundNextAttemptAt: later })).toBe('catalogNextTryAlone');
   });
 
   it('a round a worker holds names its stage and no next try', () => {

@@ -3,7 +3,9 @@
 -- A removed tag is not in team_labels but in private.removed_labels (20270228120000), with the
 -- ids of what it was on. The copy knew only of the dictionary, so «Removed tags» was empty in the
 -- copy. It is carried by the finalize step: only then does every task, account and file it was on
--- have its new id. What was not copied leaves the list; the tag gets a new id of its own.
+-- have its new id. What was not copied leaves the list; the tag gets a new id of its own. A tag
+-- removed only after the labels step is already live in the copy, and is not listed there too:
+-- restoring it could only refuse the name.
 --
 -- private.space_copy_finalize is 20261226860000's with 20261231999400's material tags, unchanged
 -- but for the removed tags.
@@ -58,7 +60,8 @@ begin
     ),
     removed.removed_by, removed.removed_at
   from private.removed_labels as removed
-  where removed.team_id = r.source_team_id;
+  where removed.team_id = r.source_team_id
+    and private.space_copy_new_id(r.id, 'label', removed.label_id) is null;
   get diagnostics v_removed = row_count;
   return jsonb_build_object('archived_agents', v_agents, 'accounts_restored', v_accounts,
     'team_material_label_links', v_labelled, 'removed_labels', v_removed);

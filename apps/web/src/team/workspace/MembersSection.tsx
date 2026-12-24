@@ -37,6 +37,11 @@ export function MembersSection({
   const revision = membersRevision ?? generalRevision;
   const [memberCount, setMemberCount] = useState<number | null>(null);
   const isOwner = activeTeam?.role === 'owner';
+  const manage = can('manage_members');
+  /* A right lost while the page is open leaves the invitation form where it stands, with what was
+     typed into it. */
+  const [managedTeam, setManagedTeam] = useState<string | null>(null);
+  if (manage && managedTeam !== teamId) setManagedTeam(teamId);
   const changed = () => {
     notifyStateChanged();
   };
@@ -54,32 +59,39 @@ export function MembersSection({
           invitation card on the right. 070 stacked them full width, which turned a
           short list into a wide table with air between its columns and the form
           into a band under it. They stack again only where two do not fit. */}
-      {can('manage_members') ? (
+      {manage || managedTeam === teamId ? (
         <div className="team-space-settings-grid team-members-grid">
-          <MemberList
-            teamId={teamId}
-            client={client}
-            revision={revision}
-            onLoaded={members => setMemberCount(members.length)}
-            onChanged={() => {
-              changed();
-              void refreshTeams();
-            }}
-            footer={({ candidates, transferOwnership }) => (
-              <LeaveSpacePanel
-                teamId={teamId}
-                client={client}
-                isOwner={isOwner}
-                alone={memberCount === 1}
-                onTransferOwnership={candidates.length > 0 ? transferOwnership : undefined}
-              />
-            )}
-          />
+          {manage ? (
+            <MemberList
+              teamId={teamId}
+              client={client}
+              revision={revision}
+              onLoaded={members => setMemberCount(members.length)}
+              onChanged={() => {
+                changed();
+                void refreshTeams();
+              }}
+              footer={({ candidates, transferOwnership }) => (
+                <LeaveSpacePanel
+                  teamId={teamId}
+                  client={client}
+                  isOwner={isOwner}
+                  alone={memberCount === 1}
+                  onTransferOwnership={candidates.length > 0 ? transferOwnership : undefined}
+                />
+              )}
+            />
+          ) : (
+            <div className="team-members-stack">
+              <PermissionState message={t('teamMembersRestricted')} />
+              <LeaveSpacePanel teamId={teamId} client={client} isOwner={isOwner} alone={false} />
+            </div>
+          )}
           <InvitationPanel
             key={`invitations:${teamId}`}
             teamId={teamId}
             client={client}
-            canManage={can('manage_members')}
+            canManage={manage}
             directAddMode={directAddMode}
             revision={revision}
             onChanged={changed}

@@ -9,7 +9,8 @@ import {
   lastSuccess,
   needsVideo,
   videoKept,
-  videoWaitsForComputer
+  videoWaitsForComputer,
+  catalogRoundHeld
 } from './catalogRowActivity';
 
 /**
@@ -66,6 +67,11 @@ const CONFIRMING_MS = 120_000;
 
 const VIDEO_STAGES = new Set(['waiting_video', 'restitching']);
 const VIDEO_STATES = new Set(['accepted', 'preparing', 'unknown']);
+
+/** Nobody holds the round and its next try has a time: the row waits, it is not being updated. */
+function roundWaitsForRetry(row: CatalogRegistryItem, retryAt: unknown): boolean {
+  return Boolean(retryAt) && !catalogRoundHeld(row);
+}
 
 export function catalogRowWord(
   row: CatalogRegistryRow,
@@ -161,7 +167,11 @@ export function catalogRowWord(
       activity.stop === 'round' &&
       (!row.updateStage || row.updateStage === 'preparing') &&
       !catalogRestitchCount(row);
-    if (waitingTurn || (opts.queued && activity.motion === 'waiting'))
+    if (
+      roundWaitsForRetry(row, activity.retryAt) ||
+      waitingTurn ||
+      (opts.queued && activity.motion === 'waiting')
+    )
       return { word: 'queued', tone: 'neutral', action: 'stop', retryAt: activity.retryAt };
     return { word: 'updating', tone: 'accent', action: 'stop', retryAt: activity.retryAt };
   }

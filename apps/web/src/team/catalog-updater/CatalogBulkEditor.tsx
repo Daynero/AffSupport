@@ -109,7 +109,10 @@ export function CatalogBulkEditor({
   /** What the last save changed and can still be given back: the manager keeps it after closing. */
   onReceipts?: (receipts: CatalogBulkUndoReceipt[]) => void;
 }) {
-  const activeTeamId = useOptionalTeam()?.activeTeamId;
+  const team = useOptionalTeam();
+  const activeTeamId = team?.activeTeamId;
+  // The window stays when the right to change catalogs goes; only its save stops.
+  const mayRun = team?.can?.('process') !== false;
   const spaceR2 = Boolean(activeTeamId && isR2Space(activeTeamId));
   const [pending, setPending] = useState(false);
   const [undoActivity, setUndoActivity] = useState({ pending: false, uncertain: false });
@@ -540,6 +543,7 @@ export function CatalogBulkEditor({
     )
   ];
   const canSave =
+    mayRun &&
     keys.length > 0 &&
     affected > 0 &&
     !invalidVideoCount &&
@@ -588,7 +592,7 @@ export function CatalogBulkEditor({
           </Button>
           <Button
             color="primary"
-            disabled={!canSave && unknownIds.current.size === 0}
+            disabled={!mayRun || (!canSave && unknownIds.current.size === 0)}
             loading={pending}
             onClick={() => void apply()}
           >

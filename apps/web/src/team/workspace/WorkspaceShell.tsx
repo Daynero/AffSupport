@@ -25,7 +25,7 @@ import { screenOf, type MotionKind, type ScreenKind } from '../../lib/motion-reg
 import { recoverableLazy } from '../../lib/recoverable-lazy';
 import { useRootMark } from '../../lib/root-mark';
 import type { PaletteOpenedBy } from '../palette/PaletteHost';
-import { HistoryDialog } from './HistoryDialog';
+import { SpaceHistory } from './HistoryDialog';
 import {
   LazyProcessScopeDialog as ProcessScopeDialog,
   preloadProcessScopeDialog
@@ -1901,7 +1901,12 @@ export function WorkspaceShell({
                 )}
 
                 {query?.history && (
-                  <HistoryDialog
+                  <SpaceHistory
+                    allowed={
+                      activeTeam?.id === teamId
+                        ? activeTeam.role === 'owner' || activeTeam.role === 'admin'
+                        : null
+                    }
                     teamId={teamId}
                     client={client}
                     onClose={() => moveTo(explorerRoute({ history: false }))}

@@ -46,6 +46,7 @@ export function InvitationList({
   linkedInvitationId = null,
   onAnswered,
   hideWhenEmpty = false,
+  showFailure = false,
   headingId
 }: {
   client?: InvitationListClient;
@@ -53,6 +54,8 @@ export function InvitationList({
   onAnswered?: () => void;
   /** Hide the whole block when there is nothing to answer (lobby). */
   hideWhenEmpty?: boolean;
+  /** Where the person came to answer one: a read that failed is said, not hidden. */
+  showFailure?: boolean;
   headingId: string;
 }) {
   const { t } = useI18n();
@@ -198,7 +201,13 @@ export function InvitationList({
     );
   };
 
-  if (hideWhenEmpty && !linkedInvitationId && (status !== 'ready' || invitations.length === 0))
+  if (
+    hideWhenEmpty &&
+    !linkedInvitationId &&
+    (status === 'loading' ||
+      (status === 'failed' && !showFailure) ||
+      (status === 'ready' && invitations.length === 0))
+  )
     return <span ref={anchor} hidden />;
 
   return (

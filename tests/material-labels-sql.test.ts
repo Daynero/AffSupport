@@ -582,7 +582,40 @@ describe('material tags in an R2 space and through a space copy', () => {
     await setLabels(harness, source.teamId, [folder, file], [mark]);
     const retired = await createLabel(harness, source.teamId, 'Retired');
     await setLabels(harness, source.teamId, [folder, file], [retired]);
-    await harness.asUser(OWNER, 'select public.delete_team_label($1,$2)', [source.teamId, retired]);
+    const remove = (label: string) =>
+      harness.asUser(OWNER, 'select public.delete_team_label($1,$2)', [source.teamId, label]);
+    await remove(retired);
+    // The same on a task and on an agent.
+    const [task] = await harness.asUser<{ id: string }>(
+      OWNER,
+      'select id from public.create_team_task($1,$2)',
+      [source.teamId, 'Launch']
+    );
+    const [account] = await harness.asUser<{ id: string }>(
+      OWNER,
+      'select id from public.create_team_account($1,$2)',
+      [source.teamId, 'Account']
+    );
+    const [agent] = await harness.asUser<{ id: string }>(
+      OWNER,
+      "select (public.add_team_account_agent($1,$2,$3)->>'id') as id",
+      [source.teamId, account!.id, '2002']
+    );
+    const onTask = await createLabel(harness, source.teamId, 'Done', 'task');
+    const onAgent = await createLabel(harness, source.teamId, 'Paid', 'agent');
+    await harness.asUser(OWNER, 'select public.attach_team_task_label($1,$2,$3)', [
+      source.teamId,
+      task!.id,
+      onTask
+    ]);
+    await harness.asUser(OWNER, 'select public.attach_team_agent_label($1,$2,$3)', [
+      source.teamId,
+      agent!.id,
+      onAgent
+    ]);
+    await remove(onTask);
+    await remove(onAgent);
+    const late = await createLabel(harness, source.teamId, 'Late', 'task');
 
     const run = await value<{ runId: string; targetTeamId: string }>(
       "public.service_space_copy_begin($1,$2,'Copy','space-copy-labels-0001')",
@@ -595,6 +628,8 @@ describe('material tags in an R2 space and through a space copy', () => {
       ]);
     for (const name of ['members', 'labels', 'folders', 'accounts', 'tasks', 'launch_setup'])
       await domain(name);
+    // Removed once the dictionary is already across: it stays a live tag in the copy, only.
+    await remove(late);
     const [owed] = await value<Array<Record<string, string>>>(
       'public.service_space_copy_files($1, null, 10)',
       [run.runId]
@@ -630,8 +665,30 @@ describe('material tags in an R2 space and through a space copy', () => {
     expect(verify.target.team_material_label_links).toBe(2);
 
     // The removed tag travels too, and comes back on the copies of what it was on.
-    expect(final.counts.removed_labels).toBe(1);
-    expect(verify.target.removed_labels).toBe(verify.source.removed_labels);
+    expect(final.counts.removed_labels).toBe(3);
+    expect(verify.source.removed_labels).toBe(4);
+    expect(verify.target.removed_labels).toBe(3);
+    for (const [scope, name, links] of [
+      ['task', 'Done', 'team_task_label_links'],
+      ['agent', 'Paid', 'team_agent_labels']
+    ] as const) {
+      const list = await harness.asUser<{ id: string; name: string; usage_count: number }>(
+        OWNER,
+        'select id, name, usage_count from public.list_removed_team_labels($1,$2)',
+        [run.targetTeamId, scope]
+      );
+      expect(list.map(row => [row.name, Number(row.usage_count)])).toEqual([[name, 1]]);
+      await harness.asUser(OWNER, 'select public.restore_team_label($1,$2)', [
+        run.targetTeamId,
+        list[0]!.id
+      ]);
+      expect(
+        await harness.root(`select 1 from public.${links} where team_id = $1 and label_id = $2`, [
+          run.targetTeamId,
+          list[0]!.id
+        ])
+      ).toHaveLength(1);
+    }
     const removed = await harness.asUser<{ id: string; name: string; usage_count: number }>(
       OWNER,
       "select id, name, usage_count from public.list_removed_team_labels($1,'material')",

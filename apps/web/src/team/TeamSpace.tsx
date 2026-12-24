@@ -534,6 +534,7 @@ export function TeamSpace({
             client={client}
             onAnswered={() => void spaceAccess.recheck()}
             hideWhenEmpty
+            showFailure
           />
         </div>
         {shown.map(team => (
@@ -774,8 +775,9 @@ export function MembershipLostNotice() {
  */
 export function RightsNarrowedNotice() {
   const { t } = useI18n();
-  const { push } = useToasts();
+  const { push, dismiss } = useToasts();
   const { activeTeam } = useTeam();
+  const shown = useRef<number | null>(null);
   const seen = useRef<Pick<TeamContextSnapshot, 'id' | 'permissions'> | null>(null);
 
   useEffect(() => {
@@ -787,8 +789,16 @@ export function RightsNarrowedNotice() {
     const narrowed = Object.entries(before.permissions).some(
       ([flag, held]) => held && !activeTeam.permissions[flag as keyof typeof before.permissions]
     );
-    if (narrowed) push({ tone: 'info', text: t('teamRightsNarrowed'), sticky: true });
-  }, [activeTeam, push, t]);
+    const widened = Object.entries(before.permissions).every(
+      ([flag, held]) => held || !activeTeam.permissions[flag as keyof typeof before.permissions]
+    );
+    if (!narrowed && widened) return;
+    // One notice at a time, and none left standing once the rights came back.
+    if (shown.current !== null) dismiss(shown.current);
+    shown.current = narrowed
+      ? push({ tone: 'info', text: t('teamRightsNarrowed'), sticky: true })
+      : null;
+  }, [activeTeam, push, dismiss, t]);
 
   return null;
 }
