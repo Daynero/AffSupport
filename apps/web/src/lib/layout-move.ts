@@ -17,9 +17,6 @@
  *
  *   rememberPlaces(scope, selector)   before the change (not yet committed)
  *   moveFromPlaces(scope)             after it, before the frame is painted
- *
- * The one size that is carried is a frame's: an empty box drawn behind a row, with nothing in
- * it to smear (`seenWidth` before the change, `moveEdgeFrom` after it).
  */
 
 /** Past this many a list is mostly off screen, and only what is near the window is measured. */
@@ -29,7 +26,7 @@ const OFFSCREEN_MARGIN = 160;
 /** A stale memory — the change never came — is not played against a later one. */
 const MEMORY_MS = 1_000;
 /** Less than this is not a move. */
-const MIN_SHIFT = 0.5;
+export const MIN_SHIFT = 0.5;
 
 interface Places {
   at: number;
@@ -39,7 +36,7 @@ interface Places {
 const remembered = new WeakMap<HTMLElement, Places>();
 const moving = new WeakMap<HTMLElement, Animation>();
 
-function still(): boolean {
+export function still(): boolean {
   if (typeof document === 'undefined' || document.visibilityState === 'hidden') return true;
   if (typeof Element.prototype.animate !== 'function') return true;
   if (
@@ -60,11 +57,11 @@ function near(rect: DOMRect): boolean {
   return rect.bottom > -OFFSCREEN_MARGIN && rect.top < window.innerHeight + OFFSCREEN_MARGIN;
 }
 
-function token(name: string): string {
+export function token(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
-function milliseconds(raw: string, fallback: number): number {
+export function milliseconds(raw: string, fallback: number): number {
   const value = Number.parseFloat(raw);
   if (!Number.isFinite(value)) return fallback;
   return raw.endsWith('ms') ? value : value * 1000;
@@ -141,76 +138,4 @@ export function moveFromPlaces(scope: HTMLElement | null | undefined): number {
     moved += 1;
   }
   return moved;
-}
-
-interface Edge {
-  animation: Animation;
-  /** How much of the frame is cut off at its end: at the start of the run, and at its end. */
-  from: number;
-  to: number;
-  end(): void;
-}
-const edges = new WeakMap<HTMLElement, Edge>();
-
-/** How wide a frame is on screen now, on its way to another width or not. */
-export function seenWidth(frame: HTMLElement | null | undefined): number {
-  if (!frame) return 0;
-  const { width } = frame.getBoundingClientRect();
-  const edge = edges.get(frame);
-  if (!edge) return width;
-  const gone = edge.animation.effect?.getComputedTiming().progress ?? 1;
-  return width - edge.from - (edge.to - edge.from) * gone;
-}
-
-/** Stops a frame at the width it is seen at now: the copy made of it is drawn as it was. */
-export function holdEdge(frame: HTMLElement | null | undefined): void {
-  if (!frame || !edges.has(frame)) return;
-  const seen = seenWidth(frame);
-  edges.get(frame)!.end();
-  frame.style.insetInlineEnd = `${frame.getBoundingClientRect().width - seen}px`;
-}
-
-/**
- * A frame that has just become wider or narrower: its end travels from where it was seen, at the
- * pace of `moveFromPlaces`. It is cut (`clip-path`) and not stretched or laid out anew, so its
- * corners are the same round all the way. The frame is an empty box placed by its insets, its
- * edge the box's own ground and its surface a `::before` a line smaller: a border would be cut
- * off with the end.
- */
-export function moveEdgeFrom(frame: HTMLElement | null | undefined, was: number): boolean {
-  if (!frame) return false;
-  edges.get(frame)?.end();
-  const shift = was - frame.getBoundingClientRect().width;
-  if (!(was > 0) || Math.abs(shift) < MIN_SHIFT || still()) return false;
-  // A frame that narrows is drawn as wide as it was, and what is past its new end is cut away.
-  const over = Math.max(0, shift);
-  const from = over - shift;
-  if (over) frame.style.insetInlineEnd = `${-over}px`;
-  const options = {
-    duration: milliseconds(token('--motion-base'), 220),
-    easing: token('--ease-soft-out') || 'ease-out'
-  };
-  const run = (pseudoElement?: string) => {
-    const round = getComputedStyle(frame, pseudoElement).borderTopLeftRadius || '0px';
-    const cut = (end: number) => ({ clipPath: `inset(0px ${end}px 0px 0px round ${round})` });
-    return frame.animate([cut(from), cut(over)], {
-      ...options,
-      ...(pseudoElement ? { pseudoElement } : {})
-    });
-  };
-  const runs = [run(), run('::before')];
-  const edge: Edge = {
-    animation: runs[0]!,
-    from,
-    to: over,
-    end: () => {
-      if (edges.get(frame) !== edge) return;
-      edges.delete(frame);
-      frame.style.insetInlineEnd = '';
-      for (const animation of runs) animation.cancel();
-    }
-  };
-  edges.set(frame, edge);
-  runs[0]!.finished.then(edge.end, edge.end);
-  return true;
 }
