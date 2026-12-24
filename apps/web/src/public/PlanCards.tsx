@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
 import { Badge, InputNumber, SegmentedControl, uiClasses } from '../components/ui/index';
-import { useI18n, type Language, type TranslationKey } from '../i18n';
+import { useI18n, type TranslationKey } from '../i18n';
 import { internalLink } from '../lib/navigation';
 import { loginUrl } from '../lib/redirects';
 import {
@@ -10,6 +10,7 @@ import {
   TARIFF_PLANS,
   YEAR_MONTHS_CHARGED,
   cellsExample,
+  formatUsd,
   publicTariffPlans,
   tariffTotals,
   yearlyUsd,
@@ -17,8 +18,6 @@ import {
 } from '../lib/tariff-plans';
 import { ReferralBanner } from '../components/ReferralBanner';
 import { PricingCode } from './PricingCode';
-import { billingPlan } from '@video-compressor/shared';
-import { planFromUsd, useBillingCatalog } from '../lib/billing-open';
 import { useReferralUi } from '../lib/referral-flag';
 
 /** Where a person who already has a session goes to ask for a plan: the lobby of their spaces. */
@@ -34,58 +33,7 @@ const PLAN_FOR: Partial<Record<TariffPlanSpec['code'], TranslationKey>> = {
 
 type Billing = 'month' | 'year';
 
-/** «$1,5» in Ukrainian, «$1.5» in English: the number is written by the platform, per language. */
-function formatUsd(language: Language, amount: number): string {
-  return `$${new Intl.NumberFormat(language === 'uk' ? 'uk-UA' : 'en-US', { maximumFractionDigits: 2 }).format(amount)}`;
-}
-
 const perSeat = (plan: TariffPlanSpec) => plan.seatsIncluded > 1;
-
-/** Three short cards for the home page: name, price, storage, cells. */
-export function PlanCardsCompact() {
-  const { t, language } = useI18n();
-  const catalog = useBillingCatalog();
-  const usd = (amount: number) => formatUsd(language, amount);
-  return (
-    <ul className="public-plans">
-      {publicTariffPlans().map(plan => {
-        const sold = catalog && billingPlan(catalog, plan.code);
-        const storageGb = sold?.storageGb ?? plan.storageGbPerSeat;
-        const cells = sold?.cells ?? plan.cellsPerSeat;
-        return (
-          <li
-            key={plan.code}
-            className={`public-plan-compact${plan.code === 'solo' ? ' is-featured' : ''}`}
-          >
-            <div className="public-plan-head">
-              <h3>{t(plan.nameKey)}</h3>
-              {plan.recommended && (
-                <Badge color="primary" variant="soft">
-                  {t('publicPlanRecommended')}
-                </Badge>
-              )}
-            </div>
-            <p className="public-plan-price">
-              {catalog && perSeat(plan) && <small>{t('tariffShowcaseFrom')} </small>}
-              {usd(planFromUsd(catalog, plan.code) ?? plan.priceMonthUsd)}{' '}
-              <small>{t('publicPricePerMonth')}</small>
-            </p>
-            <p>
-              {t(perSeat(plan) ? 'publicPlanStorageEach' : 'publicPlanStorage', {
-                n: storageGb
-              })}
-            </p>
-            <p>
-              {t(perSeat(plan) ? 'publicPlanCellsEach' : 'publicPlanCells', {
-                n: cells
-              })}
-            </p>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
 
 /** The pricing page's three plans, with a counter of people on the team plan. */
 export function PlanCardsFull() {

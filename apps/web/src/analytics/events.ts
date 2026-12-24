@@ -198,6 +198,12 @@ export const analyticsEventNames = [
   'knowledge_video_completed',
   'knowledge_almanac_opened',
   'knowledge_guides_toggled',
+  // «What's new»: `source_kind` = update (opened by itself), menu or window; the item a person
+  // went to try in `feature_identifier` (an id of updates/whats-new/news.ts); the time the
+  // screen stood in `duration_ms`.
+  'whats_new_shown',
+  'whats_new_tried',
+  'whats_new_closed',
   ...TEAM_ANALYTICS_EVENT_NAMES
 ] as const;
 

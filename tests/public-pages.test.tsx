@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { planFromUsd, setBillingOpenForTests } from '../apps/web/src/lib/billing-open';
 import {
   CELLS_EXAMPLE,
   TARIFF_ADDONS,
@@ -14,6 +15,7 @@ import { en } from '../apps/web/src/locales/en';
 import { uk } from '../apps/web/src/locales/uk';
 import { insertsJobPrice, translationPrice } from '../packages/shared/src/team/ai-credits';
 import { TRANSLATION_UNITS_PER_MINUTE } from '../packages/shared/src/team/transcript-translation';
+import { BILLING_CATALOG } from './fixtures/billing';
 
 vi.mock('../apps/web/src/auth/AuthContext', () => ({ useAuth: () => ({ session: null }) }));
 vi.mock('../apps/web/src/components/LanguageSwitch', () => ({ LanguageSwitch: () => null }));
@@ -50,26 +52,94 @@ describe('the open pages', () => {
     // The first import in the file loads the whole public page graph cold.
   }, 20_000);
 
-  it('says «beta» beside the Studio for as long as the Studio opens behind its gate', async () => {
+  it('shows the five tools and the five parts of a space behind tabs a keyboard can walk', async () => {
     const { default: Home } = await import('../apps/web/src/PublicHomePage');
-    const { isProtected } = await import('../apps/web/src/lib/feature-flags');
     const { container } = render(<Home />);
-    const cards = [...container.querySelectorAll('.public-card h3')];
-    const marked = cards.filter(card => /бета|beta/iu.test(card.textContent ?? ''));
-    // One switch for both: the day the gate is lifted, the mark leaves the page by itself.
-    expect(marked.length).toBe(isProtected('studio') ? 1 : 0);
+    const rows = [...container.querySelectorAll('.swap-tabs')];
+    expect(rows.map(row => row.querySelectorAll('button').length)).toEqual([5, 5]);
+    const [first, second] = [...container.querySelectorAll('.home-demo .swap-tabs button')];
+    expect(first?.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.keyDown(first as Element, { key: 'ArrowRight' });
+    expect(second?.getAttribute('aria-pressed')).toBe('true');
+    expect(document.activeElement).toBe(second);
+    // The first tab has nothing to its left: the key changes nothing.
+    fireEvent.click(first as Element);
+    fireEvent.keyDown(first as Element, { key: 'ArrowLeft' });
+    expect(first?.getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('marks a picture that failed to load as missing, so its frame can be hidden', async () => {
+  it('links to its own parts, and every part is there', async () => {
     const { default: Home } = await import('../apps/web/src/PublicHomePage');
     const { container } = render(<Home />);
-    const shots = container.querySelectorAll('figure.public-shot');
-    expect(shots.length).toBeGreaterThan(0);
-    for (const shot of shots) {
-      expect(shot.classList.contains('is-missing')).toBe(false);
-      fireEvent.error(shot.querySelector('img') as HTMLImageElement);
-      expect(shot.classList.contains('is-missing')).toBe(true);
+    const parts = new Set(
+      [...container.querySelectorAll('a[href^="/#"]')].map(link =>
+        (link.getAttribute('href') ?? '').slice(2)
+      )
+    );
+    expect(parts).toEqual(new Set(['tools', 'space', 'plans']));
+    for (const id of parts) expect(container.querySelector(`#${id}`)).toBeTruthy();
+  });
+
+  it('offers the start after the steps and after the questions, on a phone as a link to copy', async () => {
+    const { default: Home } = await import('../apps/web/src/PublicHomePage');
+    const { container } = render(<Home />);
+    for (const place of ['.home-steps ~ .home-cta', '.home-last > .home-cta']) {
+      const [wide, narrow] = [...container.querySelectorAll(place)];
+      expect(wide?.querySelector('a')?.getAttribute('href'), place).toBe('/login');
+      expect(narrow?.className, place).toContain('home-narrow');
+      expect(narrow?.querySelector('button'), place).not.toBeNull();
     }
+  });
+
+  it('prints the plans of the home page from tariff-plans.ts', async () => {
+    const { default: Home } = await import('../apps/web/src/PublicHomePage');
+    const { container } = render(<Home />);
+    const prices = [...container.querySelectorAll('.home-price')].map(node => node.textContent);
+    const plans = publicTariffPlans();
+    expect(prices).toHaveLength(plans.length);
+    plans.forEach((plan, index) => expect(prices[index]).toContain(`$${plan.priceMonthUsd} `));
+  });
+
+  it('sells the plans of the home page from the list a person pays by, once paying is open', async () => {
+    const { default: Home } = await import('../apps/web/src/PublicHomePage');
+    const cells = (code: string) => (code === 'lead' ? 777 : 555);
+    const catalog = {
+      ...BILLING_CATALOG,
+      plans: BILLING_CATALOG.plans.map(plan => ({
+        ...plan,
+        cents: plan.cents + 100,
+        cells: cells(plan.code),
+        buyersMin: plan.perBuyer ? 3 : 1
+      }))
+    };
+    act(() => setBillingOpenForTests({ enabled: true, catalog }));
+    try {
+      const { container } = render(<Home />);
+      const cards = [...container.querySelectorAll('.home-plan')].map(card => card.textContent);
+      publicTariffPlans().forEach((plan, index) => {
+        const price = planFromUsd(catalog, plan.code) ?? 0;
+        expect(price, plan.code).toBeGreaterThan(plan.priceMonthUsd);
+        expect(cards[index]).toContain(`$${price} `);
+        expect(cards[index]).toContain(String(cells(plan.code)));
+      });
+      expect(container.querySelector('#accordion-getPaid')).not.toBeNull();
+      expect(container.querySelector('#accordion-get')).toBeNull();
+    } finally {
+      act(() => setBillingOpenForTests(null));
+    }
+  });
+
+  it('opens and closes an answer in place', async () => {
+    const { default: Home } = await import('../apps/web/src/PublicHomePage');
+    const { container } = render(<Home />);
+    const questions = [...container.querySelectorAll('.public-faq .ui-accordion-trigger')];
+    expect(questions).toHaveLength(6);
+    const panel = container.querySelector('#accordion-pay') as HTMLElement;
+    expect(panel.hidden).toBe(true);
+    fireEvent.click(questions[0] as Element);
+    expect(panel.hidden).toBe(false);
+    fireEvent.click(questions[0] as Element);
+    expect(panel.hidden).toBe(true);
   });
 
   it('numbers the install steps as an ordered list', async () => {
@@ -229,11 +299,6 @@ describe('the open pages', () => {
     // A guest is sent to sign in, and comes back to the account.
     const cta = dialog.querySelector('a[href^="/login"]') as HTMLAnchorElement;
     expect(decodeURIComponent(cta.getAttribute('href') ?? '')).toContain('/account');
-  });
-
-  it('says the Studio places the person’s own inserts, not that it makes them', () => {
-    expect(uk.publicFeatureStudioText).toContain('Ваші вставки');
-    expect(en.publicFeatureStudioText).toContain('Your own inserts');
   });
 
   it('lists the add-on packs from the module', async () => {

@@ -5,7 +5,7 @@ import { RouteSkeleton } from '../components/ui/index';
 import { useI18n } from '../i18n';
 import { useBillingCatalog } from '../lib/billing-open';
 import { PlanCardsFull, PricingExtras } from './PlanCards';
-import { PRICING_FAQ, PRICING_FAQ_PAID, PublicFaq } from './PublicFaq';
+import { PublicFaq, sharedFaq } from './PublicFaq';
 import { PricingCode } from './PricingCode';
 import { PublicShell } from './PublicShell';
 
@@ -49,7 +49,14 @@ export default function PricingPage() {
           </div>
         </>
       )}
-      <PublicFaq entries={catalog ? PRICING_FAQ_PAID : PRICING_FAQ} />
+      <PublicFaq
+        entries={sharedFaq(
+          t,
+          catalog
+            ? ['plan', 'cells', 'getPaid', 'ends', 'changePaid', 'members']
+            : ['plan', 'cells', 'get', 'ends', 'change', 'members']
+        )}
+      />
     </PublicShell>
   );
 }

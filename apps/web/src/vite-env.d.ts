@@ -23,6 +23,8 @@ interface ImportMetaEnv {
   readonly VITE_APP_ENVIRONMENT?: string;
   /** `on` shows the header's update button (098) in this build; unset leaves the notices. */
   readonly VITE_UPDATE_BUTTON?: string;
+  /** `on` shows the release's news once after an update, and in the account menu. */
+  readonly VITE_WHATS_NEW?: string;
   /** `on` puts the landing editor (097) in this build; unset leaves it out entirely. */
   readonly VITE_LANDING_EDITOR?: string;
   /** Paddle's public client-side token (099): `test_…` or `live_…`. */

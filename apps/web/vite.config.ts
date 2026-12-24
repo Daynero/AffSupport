@@ -1,14 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { build, defineConfig, type Plugin } from 'vite';
+import { build, defineConfig, runnerImport, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import optimizeLocales from '@react-aria/optimize-locales-plugin';
 import { compactLocalesPlugin } from '../../scripts/lib/compact-locales.mjs';
 import { PRODUCTION_SITE_ORIGIN } from '../../packages/shared/src/release';
 import { supportEmail } from './src/lib/support';
-import { staticPublicPages } from './src/static-public-pages';
 
 function currentRevision() {
   if (process.env.VITE_WEB_REVISION) return process.env.VITE_WEB_REVISION;
@@ -40,13 +39,18 @@ function staticPublicPagesPlugin(): Plugin {
     configResolved(config) {
       outDir = path.resolve(config.root, config.build.outDir);
     },
-    closeBundle() {
+    async closeBundle() {
       const indexPath = path.join(outDir, 'index.html');
       // A build that failed earlier wrote no index.html. Reading it anyway replaced the real
       // error on the screen with «ENOENT dist/index.html» from this plugin; now it stays silent.
       if (!existsSync(indexPath)) return;
       const index = readFileSync(indexPath, 'utf8');
-      for (const page of staticPublicPages(index, supportEmail)) {
+      // Loaded here and not imported above: the pages read the dictionaries, and what this file
+      // imports restarts the development server on every edit.
+      const { module } = await runnerImport<typeof import('./src/static-public-pages')>(
+        path.join(import.meta.dirname, 'src/static-public-pages.ts')
+      );
+      for (const page of module.staticPublicPages(index, supportEmail)) {
         writeFileSync(path.join(outDir, page.fileName), page.html);
       }
     }
@@ -365,12 +369,12 @@ export default defineConfig(({ mode }) => ({
               priority: 1
             },
             /*
-             * Leaves the entry always loads, which import nothing: no circle to make. A dozen other
-             * chunks want two or three of them, and each paid an import and a preload for every one.
+             * Leaves the entry always loads, which import nothing of ours: no circle to make. A dozen
+             * other chunks want two or three of them, and each paid an import and a preload for every one.
              */
             {
               name: 'first-leaves',
-              test: /(?:[\\/]src[\\/](?:api[\\/]recovery-installation|lib[\\/](?:before-change|browser|fetch-activity|motion-registry))|shared[\\/]dist[\\/](?:release|stitcher|team[\\/](?:catalog-publication|contract|launches[\\/]naming)))\.(?:tsx?|js)$/u,
+              test: /(?:[\\/]src[\\/](?:api[\\/]recovery-installation|lib[\\/](?:before-change|browser|feature-flags|fetch-activity|motion-registry))|shared[\\/]dist[\\/](?:release|stitcher|team[\\/](?:catalog-publication|contract|launches[\\/]naming)))\.(?:tsx?|js)$/u,
               includeDependenciesRecursively: false,
               priority: 1
             },
@@ -383,6 +387,18 @@ export default defineConfig(({ mode }) => ({
             {
               name: 'space-leaves',
               test: /(?:[\\/]src[\\/](?:credits[\\/]access|team[\\/]private-cache-scope)|shared[\\/]dist[\\/]team[\\/](?:catalog-search|launches[\\/]defaults|recovery|tariffs))\.(?:ts|js)$/u,
+              includeDependenciesRecursively: false,
+              priority: 1
+            },
+            /*
+             * What the signed-in page keeps awake for updates and news, one chunk: the reload
+             * watcher, who may take a candidate and the press that opens the news. The first screen
+             * loads all three; the update window and the news want different pairs of them, and each
+             * pair became a file of a few hundred bytes. Nothing they import imports them back.
+             */
+            {
+              name: 'page-watch',
+              test: /[\\/]src[\\/](?:lib[\\/]release-tester|updates[\\/](?:webAutoReload|whats-new[\\/]open))\.ts$/u,
               includeDependenciesRecursively: false,
               priority: 1
             },

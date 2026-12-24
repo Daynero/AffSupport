@@ -236,6 +236,21 @@ describe('auto crossfade (058)', () => {
     expect(left.some(copy => copy.querySelector('.ui-skeleton'))).toBe(false);
   });
 
+  it('stops its clock when the page it copied is gone, and asks the window for nothing', () => {
+    // A test's window closed 16 ms after the page did, and the copy still tried to fade:
+    // «getComputedStyle is not defined», thrown by a timer, failed a run whose tests all passed.
+    const page = render(<Board />);
+    fireEvent.click(screen.getByText('Free'));
+    expect(ghost()).not.toBeNull();
+    expect(vi.getTimerCount()).toBe(1);
+
+    page.unmount();
+    vi.stubGlobal('getComputedStyle', undefined);
+    expect(() => vi.advanceTimersByTime(1_000)).not.toThrow();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(animations).toHaveLength(0);
+  });
+
   it('leaves a plain action and a link alone', () => {
     render(<Board />);
     fireEvent.click(screen.getByText('Save'));

@@ -7,6 +7,7 @@ import { useI18n, type TranslationKey } from '../i18n';
 import { internalLink } from '../lib/navigation';
 import { useRootMark } from '../lib/root-mark';
 import { supportEmail } from '../lib/support';
+import { sectionLink } from './section-link';
 // The sheet lives in the soty layer through its wrapper; imported here it ships with the
 // open pages' chunk and not with the entry stylesheet.
 import '../styles/public-landing.lazy.css';
@@ -48,8 +49,19 @@ export function PublicShell({ page, children }: { page: PublicPage; children: Re
     </a>
   );
 
+  /** A part of the home page: a glide when it is open, a move to it from the other pages. */
+  const part = (id: string, label: TranslationKey, className?: string) => (
+    <a
+      className={className}
+      href={`/#${id}`}
+      onClick={event => (page === 'home' ? sectionLink(event, id) : internalLink(event, `/#${id}`))}
+    >
+      {t(label)}
+    </a>
+  );
+
   return (
-    <div className="public-site">
+    <div className={`public-site${page === 'home' ? ' is-home' : ''}`}>
       <header className="public-nav">
         <div className="public-nav-brand">
           <a
@@ -64,8 +76,11 @@ export function PublicShell({ page, children }: { page: PublicPage; children: Re
           <EnvironmentBadge placement="bar" />
         </div>
         <nav className="public-nav-links" aria-label={t('publicNavLabel')}>
-          {link('/#features', 'publicNavFeatures')}
-          {link('/pricing', 'publicNavPricing', page === 'pricing')}
+          {part('tools', 'publicNavTools', 'public-nav-link')}
+          {part('space', 'publicNavSpace', 'public-nav-link')}
+          {page === 'home'
+            ? part('plans', 'publicNavPricing', 'public-nav-link')
+            : link('/pricing', 'publicNavPricing', page === 'pricing')}
           {link('/install', 'publicNavInstall', page === 'install')}
         </nav>
         <div className="public-nav-tools">
@@ -85,9 +100,13 @@ export function PublicShell({ page, children }: { page: PublicPage; children: Re
       <footer className="public-foot">
         <span>{t('publicHomeFooter')}</span>
         <nav aria-label={t('publicFooterLabel')}>
-          <a href="/pricing" onClick={event => internalLink(event, '/pricing')}>
-            {t('publicNavPricing')}
-          </a>
+          {page === 'home' ? (
+            part('plans', 'publicNavPricing')
+          ) : (
+            <a href="/pricing" onClick={event => internalLink(event, '/pricing')}>
+              {t('publicNavPricing')}
+            </a>
+          )}
           <a href="/install" onClick={event => internalLink(event, '/install')}>
             {t('publicNavInstall')}
           </a>
