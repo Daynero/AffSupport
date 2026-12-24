@@ -1,6 +1,6 @@
 import { withReadDeadline } from '../readCoordinator';
-import { useEffect, useState } from 'react';
-import { teamApi } from '../../api/team';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { TeamApiError, teamApi } from '../../api/team';
 import {
   privateCacheActor,
   privateCacheEpoch,
@@ -42,21 +42,56 @@ function put(key: string, entry: Entry) {
   listeners.get(key)?.forEach(listener => listener());
 }
 /** Words typed into a note and not saved yet: another file may be chosen before they are. */
-const drafts = tabDrafts<string>('material-notes');
+export interface NoteDraft {
+  text: string;
+  /** The note as it was when these words were begun. */
+  over: string;
+}
+const drafts = tabDrafts<NoteDraft>('note-drafts');
+// An earlier build kept the words alone: over any note there is now they are asked about, and a
+// note that was emptied is over one nobody could have written.
+const wordsAlone = tabDrafts<string>('material-notes');
+for (const [key, text] of [...wordsAlone]) {
+  if (!drafts.has(key)) drafts.set(key, { text, over: text ? '' : '\0' });
+  wordsAlone.delete(key);
+}
 const draftKey = (teamId: string, materialId: string) =>
   JSON.stringify([privateCacheActor(), teamId, materialId]);
-export const noteDraft = (teamId: string, materialId: string): string | undefined =>
+export const noteDraft = (teamId: string, materialId: string): NoteDraft | undefined =>
   drafts.get(draftKey(teamId, materialId));
-export function keepNoteDraft(teamId: string, materialId: string, text: string | null): void {
-  if (text === null) drafts.delete(draftKey(teamId, materialId));
-  else drafts.set(draftKey(teamId, materialId), text);
+export function keepNoteDraft(teamId: string, materialId: string, draft: NoteDraft | null): void {
+  if (draft) drafts.set(draftKey(teamId, materialId), draft);
+  else drafts.delete(draftKey(teamId, materialId));
+  editors.forEach((_, listener) => listener());
 }
+/** The open editors, each with the note it is of. */
+const editors = new Map<() => void, string>();
+export const hasOtherEditor = (teamId: string, materialId: string): boolean =>
+  [...editors.values()].filter(key => key === draftKey(teamId, materialId)).length > 1;
+/** One text for every editor of the same note: what is typed in one is seen in the other. */
+export function useNoteDraft(teamId: string, materialId: string): NoteDraft | undefined {
+  const key = draftKey(teamId, materialId);
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      editors.set(listener, key);
+      return () => void editors.delete(listener);
+    },
+    [key]
+  );
+  return useSyncExternalStore(subscribe, () => drafts.get(key));
+}
+export const sameNote = (one: string | null, other: string | null): boolean =>
+  (one ?? '').trim() === (other ?? '').trim();
+/** Somebody else has written the note since; what they wrote is in the shared entry by then. */
+export const NOTE_CHANGED = new TeamApiError('SOURCE_CHANGED', false);
 
 export function saveMaterialNote(
   teamId: string,
   materialId: string,
   note: string,
-  client: MaterialNoteClient = teamApi
+  client: MaterialNoteClient = teamApi,
+  /** The note these words were written over. The server holds a note to no version, so it is read. */
+  over?: string
 ): Promise<string | null> {
   const key = keyOf(teamId, materialId, client);
   const epoch = privateCacheEpoch(),
@@ -69,7 +104,18 @@ export function saveMaterialNote(
   const promise = Promise.resolve()
     .then(async () => {
       if (precedingWrite) await precedingWrite.catch(() => {});
-      if (epoch !== privateCacheEpoch() || current !== generation) throw privateCacheSuperseded();
+      const own = () => {
+        if (epoch !== privateCacheEpoch() || current !== generation) throw privateCacheSuperseded();
+      };
+      own();
+      if (over !== undefined) {
+        const now = await client.getMaterialNote(teamId, materialId);
+        own();
+        if (!sameNote(now, over) && !sameNote(now, note)) {
+          if (writes.get(key)?.version === version) put(key, { state: 'ready', note: now });
+          throw NOTE_CHANGED;
+        }
+      }
       return client.setMaterialNote(teamId, materialId, note);
     })
     .then(saved => {
