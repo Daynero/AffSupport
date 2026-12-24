@@ -178,6 +178,14 @@ const invoices = (t: { owner: Person }) =>
 
 beforeAll(async () => {
   harness = await createTeamTestDb();
+  // Taking an invitation back stores a real digest, and the table wants its 32 bytes; the harness
+  // stand-in gives 16.
+  await harness.db.exec(`
+    create or replace function extensions.digest(text, text) returns bytea language sql immutable
+    as $$ select sha256(convert_to($1, 'UTF8')) $$;
+    create or replace function extensions.digest(bytea, text) returns bytea language sql immutable
+    as $$ select sha256($1) $$;
+  `);
   await harness.root(`update private.billing_providers set enabled = true where sandbox`);
   await harness.root(
     `update private.billing_settings set enabled = true, expansion_enabled = true`
@@ -294,6 +302,39 @@ describe('team auto-expansion: seats', () => {
     expect((await view(t)).heldMonthCents).toBe(three);
   });
 
+  it('names one price in both places: a month in the settings, the rest of the term in the shop', async () => {
+    const t = await team(8, 5, 50);
+    await harness.root(`update public.space_tariffs set ends_on = ends_on - 9 where team_id = $1`, [
+      t.id
+    ]);
+    await settings(t, (await month(8, 5, 50)) + 100_000);
+    const days = await one<number>(
+      `select ends_on - (now() at time zone 'utc')::date as r from public.space_tariffs where team_id = $1`,
+      [t.id]
+    );
+    const { next } = await view(t);
+    const shop = async (buyers: number, helpers: number, gb: number) =>
+      (
+        await harness.asUser<{ r: { amountCents: number } }>(
+          t.owner.id,
+          `select public.billing_quote($1, 'adjust', null, $2, $3, $4) as r`,
+          [t.id, buyers, helpers, gb]
+        )
+      )[0]!.r.amountCents;
+    const rest = (cents: number) => Math.max(100, Math.ceil((cents * days) / 30));
+    const now = await month(8, 5, 50);
+    const steps: [number, [number, number, number]][] = [
+      [next.buyerCents, [9, 5, 50]],
+      [next.helperCents, [8, 6, 50]],
+      [next.storageCents, [8, 5, 60]]
+    ];
+    for (const [monthly, order] of steps) {
+      expect(monthly).toBeGreaterThan(0);
+      expect(monthly).toBe((await month(...order)) - now);
+      expect(await shop(...order)).toBe(rest(monthly));
+    }
+  });
+
   it('costs nothing when an invitation is taken back or runs out', async () => {
     const t = await full();
     await settings(t, await month(3, 0));
@@ -303,7 +344,7 @@ describe('team auto-expansion: seats', () => {
     expect([v.heldMonthCents, v.due, v.needs]).toEqual([v.monthCents, null, []]);
     const again = await invite(t);
     await harness.root(
-      `update public.team_invitations set expires_at = now() - interval '1 minute' where id = $1`,
+      `update public.team_invitations set created_at = now() - interval '2 days', expires_at = now() - interval '1 minute' where id = $1`,
       [again.id]
     );
     expect((await view(t)).needs).toEqual([]);
@@ -313,13 +354,15 @@ describe('team auto-expansion: seats', () => {
 
   it('asks the budget again when a lapsed invitation is sent anew', async () => {
     const t = await full();
-    await settings(t, await month(3, 0));
+    await settings(t, await month(4, 0));
     const lapsed = await invite(t);
+    const other = await invite(t);
     await harness.root(
-      `update public.team_invitations set expires_at = now() - interval '1 minute' where id = $1`,
+      `update public.team_invitations set created_at = now() - interval '2 days', expires_at = now() - interval '1 minute' where id = $1`,
       [lapsed.id]
     );
-    const other = await invite(t);
+    // Room for one seat now, and the other invitation holds it.
+    await settings(t, await month(3, 0));
     const resend = () =>
       harness.asUser(t.owner.id, 'select * from public.resend_invitation($1, $2::text::bytea)', [
         lapsed.id,

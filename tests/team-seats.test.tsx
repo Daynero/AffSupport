@@ -18,7 +18,9 @@ const seats = (buyers: number, held: SeatKind): TeamSeats => ({
   buyers: { total: 1, used: buyers },
   helpers: { total: 3, used: held === 'helper' ? 1 : 0 },
   members: { [ANNA]: held },
-  invitations: {}
+  invitations: {},
+  expands: false,
+  awaiting: []
 });
 
 function Row({ client, manages = true }: { client: SeatsClient; manages?: boolean }) {

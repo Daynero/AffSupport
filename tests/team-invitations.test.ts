@@ -107,6 +107,71 @@ describe('team invitation delivery', () => {
     });
   });
 
+  describe('a seat named in the invitation', () => {
+    const teamId = '20000000-0000-4000-8000-000000000001';
+    const send = async (seatKind: 'buyer' | 'helper' | undefined, refusal: string | null) => {
+      const calls: { name: string; parameters: Record<string, unknown> }[] = [];
+      const deliver = vi.fn().mockResolvedValue({ state: 'sent' });
+      const outcome = await executeInvitationCommand(
+        {
+          action: 'create',
+          teamId,
+          email: 'member@example.test',
+          initialRole: 'editor',
+          idempotencyKey: 'invite-attempt-02',
+          ...(seatKind ? { seatKind } : {})
+        },
+        {
+          createToken: () => 'opaque-invitation-token-00000002',
+          rpc: async (name, parameters) => {
+            calls.push({ name, parameters });
+            if (refusal && name.startsWith('create_'))
+              return { ok: false, error: { code: refusal, message: refusal } } as never;
+            return {
+              ok: true,
+              value: {
+                id: '30000000-0000-4000-8000-000000000002',
+                teamName: 'Media buyers',
+                inviterName: 'Owner',
+                targetEmail: 'member@example.test'
+              }
+            };
+          },
+          deliver,
+          siteUrl: 'https://soty.pp.ua'
+        }
+      ).then(
+        () => null,
+        (error: unknown) => error
+      );
+      return { calls, deliver, outcome };
+    };
+
+    it('goes to the call that takes a seat, and only when it is named', async () => {
+      const named = await send('helper', null);
+      expect(named.calls[0]).toMatchObject({
+        name: 'create_seat_invitation',
+        parameters: { p_team: teamId, p_seat_kind: 'helper' }
+      });
+      const plain = await send(undefined, null);
+      expect(plain.calls[0]!.name).toBe('create_invitation');
+      expect(plain.calls[0]!.parameters).not.toHaveProperty('p_seat_kind');
+    });
+
+    it('asks the owner when the budget has no room, and still refuses the sender', async () => {
+      const { calls, deliver, outcome } = await send('buyer', 'SEATS_BUDGET');
+      expect(calls.map(call => call.name)).toEqual(['create_seat_invitation', 'ask_team_seat']);
+      expect(calls[1]!.parameters).toEqual({ p_team: teamId, p_kind: 'buyer' });
+      expect(outcome).toMatchObject({ code: 'SEATS_BUDGET' });
+      expect(deliver).not.toHaveBeenCalled();
+    });
+
+    it('asks nobody about any other refusal, nor about an invitation with no seat named', async () => {
+      expect((await send('buyer', 'SEATS_FULL')).calls).toHaveLength(1);
+      expect((await send(undefined, 'SEATS_BUDGET')).calls).toHaveLength(1);
+    });
+  });
+
   it('rotates resend tokens and revokes without attempting delivery', async () => {
     const createToken = vi
       .fn()

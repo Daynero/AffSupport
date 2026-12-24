@@ -3,6 +3,7 @@ import { TeamFunctionError } from '../_shared/errors.ts';
 import { buildInvitationEmail, type InvitationDeliveryResult } from './email.ts';
 
 type BaseRole = 'admin' | 'editor' | 'viewer';
+type SeatKind = 'buyer' | 'helper';
 
 export type InvitationCommand =
   | {
@@ -11,6 +12,8 @@ export type InvitationCommand =
       email: string;
       initialRole: BaseRole;
       idempotencyKey: string;
+      /** Named only where the team may ask its owner for more seats. */
+      seatKind?: SeatKind;
     }
   | {
       action: 'direct-add';
@@ -228,16 +231,27 @@ export async function executeInvitationCommand(
   const tokenHash = await sha256Hex(token);
   const rpcResult =
     command.action === 'create'
-      ? await dependencies.rpc('create_invitation', {
+      ? await dependencies.rpc(command.seatKind ? 'create_seat_invitation' : 'create_invitation', {
           p_team: command.teamId,
           p_email: command.email,
           p_initial_role: command.initialRole,
-          p_token_hash: tokenHash
+          p_token_hash: tokenHash,
+          ...(command.seatKind ? { p_seat_kind: command.seatKind } : {})
         })
       : await dependencies.rpc('resend_invitation', {
           p_invitation: command.invitationId,
           p_token_hash: tokenHash
         });
+  if (
+    command.action === 'create' &&
+    command.seatKind &&
+    !rpcResult.ok &&
+    rpcResult.error.code === 'SEATS_BUDGET'
+  ) {
+    // The refused invitation took its own trace with it, so the owner is asked in a second call. The
+    // answer to the sender is the refusal either way.
+    await dependencies.rpc('ask_team_seat', { p_team: command.teamId, p_kind: command.seatKind });
+  }
   const snapshot = deliverySnapshot(unwrap(rpcResult));
   return deliverAndRecord(snapshot, token, dependencies);
 }

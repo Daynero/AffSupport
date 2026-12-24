@@ -1967,7 +1967,9 @@ describe('helpers', () => {
       buyers: { total: 1, used: 1 },
       helpers: { total: 3, used: 1 },
       members: { [user]: 'buyer', [helper]: 'helper' },
-      invitations: {}
+      invitations: {},
+      expands: false,
+      awaiting: []
     });
     expect(await grant(helper)).toBe(15);
     expect(await grant(user)).toBe(60);

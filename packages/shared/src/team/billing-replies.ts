@@ -136,6 +136,10 @@ export interface TeamSeats {
   helpers: { total: number; used: number };
   members: Record<string, SeatKind>;
   invitations: Record<string, SeatKind>;
+  /** The team may ask its owner for more seats, so a full plan does not end an invitation. */
+  expands: boolean;
+  /** Invitations and members whose seat waits for the owner's payment, the oldest first. */
+  awaiting: string[];
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
@@ -309,5 +313,14 @@ export function parseTeamSeats(value: unknown): TeamSeats | null {
   const buyers = side(value.buyers);
   const helpers = side(value.helpers);
   if (!buyers || !helpers) return null;
-  return { buyers, helpers, members: kinds(value.members), invitations: kinds(value.invitations) };
+  return {
+    buyers,
+    helpers,
+    members: kinds(value.members),
+    invitations: kinds(value.invitations),
+    expands: value.expands === true,
+    awaiting: Array.isArray(value.awaiting)
+      ? value.awaiting.filter((id): id is string => typeof id === 'string')
+      : []
+  };
 }
