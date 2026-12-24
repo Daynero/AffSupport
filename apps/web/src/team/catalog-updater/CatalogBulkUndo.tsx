@@ -296,7 +296,12 @@ export function CatalogBulkUndo({
     .map(receipt => `${receipt.name}: ${resultText(results[keyFor(receipt)]!)}`)
     .join(' · ');
   return (
-    <div className={inline ? 'flex min-w-0 items-center gap-2' : 'grid gap-2'}>
+    <div
+      // Only a long reason may give way: a button that shrinks runs under the strip's cross.
+      className={
+        inline ? `flex items-center gap-2${failed ? ' min-w-0' : ' shrink-0'}` : 'grid gap-2'
+      }
+    >
       {candidates.length > 0 && (
         <Button
           type="button"
