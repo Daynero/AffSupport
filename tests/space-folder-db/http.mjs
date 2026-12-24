@@ -197,6 +197,49 @@ export async function httpProofs() {
         const problem = difference(await shownInSoty(s), shownInFolder(s.root, mirror));
         if (problem) return `the folder is not the space: ${problem}`;
 
+        // -- The program changes something itself ----------------------------------------------
+        const change = (path, body) => ask('POST', path, { headers: program(), body });
+        const making = { op: uuid(), parent: s.root, name: 'Made on this computer' };
+        secrets.add(making.name);
+        const made = expect('/folders', await change('/folders', making), 200, {
+          prev: cursor,
+          complete: true
+        });
+        expect('/folders again', await change('/folders', making), 200, {
+          seq: made.seq,
+          repeat: true
+        });
+        expect('/folders of another op', await change('/folders', { ...making, op: uuid() }), 200, {
+          existing: true
+        });
+        apply(made);
+        const some = [...mirror.values()].find(item => item.kind === 'file');
+        const moving = {
+          op: uuid(),
+          id: some.id,
+          name: 'Відео 1.txt',
+          parent: made.item.id,
+          baseMetaV: some.metaV
+        };
+        secrets.add(moving.name);
+        const moved = expect('/items/update', await change('/items/update', moving), 200, {
+          prev: cursor,
+          complete: true
+        });
+        apply(moved);
+        const own = difference(await shownInSoty(s), shownInFolder(s.root, mirror));
+        if (own) return `after its own changes the folder is not the space: ${own}`;
+        for (const [what, body, status, error] of [
+          ['an old version', { ...moving, op: uuid(), name: 'x' }, 409, 'VERSION_CHANGED'],
+          ['a used key', { ...moving, name: 'x' }, 409, 'OP_REUSED'],
+          ['into itself', { op: uuid(), id: made.item.id, parent: made.item.id }, 409, 'CYCLE'],
+          ['nowhere', { op: uuid(), id: some.id, parent: uuid() }, 404, 'PARENT_GONE'],
+          ['nothing', { op: uuid(), id: uuid(), name: 'x' }, 404, 'GONE'],
+          ['no name', { op: uuid(), id: some.id, name: '..' }, 400, 'BAD_NAME'],
+          ['no key', { id: some.id, name: 'x' }, 400, 'OP_REQUIRED']
+        ])
+          expect(`/items/update, ${what}`, await change('/items/update', body), status, { error });
+
         // -- Refusals that must not be mixed up ------------------------------------------------
         const [elsewhere, other] = [uuid(), newToken().token];
         expect('a cursor of another epoch', await read(cursor, elsewhere), 410, {

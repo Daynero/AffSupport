@@ -2,8 +2,10 @@
 // are of a GitHub runner, so only the ratio between the modes says anything.
 import {
   connect,
+  createFolder,
   db,
   epochOf,
+  expectation,
   fact,
   folder,
   listPage,
@@ -12,7 +14,8 @@ import {
   proof,
   readList,
   seqOf,
-  space
+  space,
+  updateItem
 } from './lib.mjs';
 import { perRowStamp } from './races.mjs';
 
@@ -231,4 +234,28 @@ export async function priceProofs() {
     return answer;
   });
   fact(`the first list of ${FILES} files, ms for every page`, { times, rows: list.pages });
+
+  await expectation(
+    'PRICE-REQUEST',
+    `a request of a computer beside ${FILES} files does not look at them one by one`,
+    async () => {
+      const one = [...list.items.values()].find(item => item.kind === 'file');
+      const place = (await createFolder(computer, 'Place')).item.id;
+      const times = {};
+      for (const [what, run] of Object.entries({
+        'a new folder': () => createFolder(computer, 'New', { parent: f }),
+        'the same folder again': () => createFolder(computer, 'New', { parent: f }),
+        'a file renamed': () => updateItem(computer, one.id, { name: 'renamed.txt' }),
+        'the folder moved': () => updateItem(computer, f, { parent: place })
+      })) {
+        const started = performance.now();
+        const answer = await run();
+        times[what] = Math.round(performance.now() - started);
+        if (answer.kind !== 'ok') return `${what}: ${JSON.stringify(answer)}`;
+      }
+      fact(`one request beside ${FILES} files, ms`, times);
+      const slow = Object.entries(times).filter(([, ms]) => ms > 1500);
+      return slow.length ? `too slow: ${JSON.stringify(slow)}` : null;
+    }
+  );
 }

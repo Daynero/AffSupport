@@ -34,6 +34,8 @@ jobs:
             groups: channel,races
           - part: list-and-upkeep
             groups: list,renewal,upkeep
+          - part: items
+            groups: items
           - part: price
             groups: price
           # The only one that needs the runtime of the edge functions.

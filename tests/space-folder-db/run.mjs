@@ -9,6 +9,7 @@ import { closeAll, facts, results } from './lib.mjs';
 import { channelProofs } from './channel.mjs';
 import { epochProofs } from './epoch.mjs';
 import { httpProofs } from './http.mjs';
+import { itemProofs } from './items.mjs';
 import { journalProofs } from './journal.mjs';
 import { listProofs } from './list.mjs';
 import { passProofs } from './passes.mjs';
@@ -29,6 +30,7 @@ const groups = {
   list: listProofs,
   renewal: renewalProofs,
   upkeep: upkeepProofs,
+  items: itemProofs,
   races: raceProofs,
   price: priceProofs,
   http: httpProofs

@@ -59,12 +59,16 @@ const post = (path: string, body?: unknown, headers: Record<string, string> = pr
     body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body)
   });
 const opening = { team: TEAM, installation: 'installation-1', hostHash: HOST, tokenHash: NEXT };
+const OP = '00000000-0000-4000-8000-0000000000a1';
+const making = { op: OP, parent: TEAM, name: 'New folder' };
 const asked = { token: TOKEN, epoch: EPOCH, seq: 7, channelHash: sha256(CHANNEL) };
 
 /** Every request of the program that can be asked with a pass. */
 const REQUESTS: [string, () => Request][] = [
   ['/snapshot', () => get('/snapshot')],
   ['/changes', () => get(`/changes?epoch=${EPOCH}&since=7`)],
+  ['/folders', () => post('/folders', making)],
+  ['/items/update', () => post('/items/update', { op: OP, id: FILE, name: 'b.txt' })],
   ['/token/renew', () => post('/token/renew', { tokenHash: NEXT })],
   ['/unmount', () => post('/unmount')]
 ];
@@ -83,6 +87,17 @@ describe('space-folder: the answers of the database in HTTP', () => {
     [{ kind: 'refused', reason: 'FOLDER_OFF' }, 403, { error: 'FOLDER_OFF' }],
     [{ kind: 'refused', reason: 'SPACE_BLOCKED' }, 409, { error: 'SPACE_BLOCKED' }],
     [{ kind: 'refused', reason: 'TOKEN_USED' }, 409, { error: 'TOKEN_USED' }],
+    [{ kind: 'refused', reason: 'BAD_NAME' }, 400, { error: 'BAD_NAME' }],
+    [{ kind: 'refused', reason: 'TOO_DEEP' }, 400, { error: 'TOO_DEEP' }],
+    [{ kind: 'refused', reason: 'GONE' }, 404, { error: 'GONE' }],
+    [{ kind: 'refused', reason: 'PARENT_GONE' }, 404, { error: 'PARENT_GONE' }],
+    [{ kind: 'refused', reason: 'CYCLE' }, 409, { error: 'CYCLE' }],
+    [{ kind: 'refused', reason: 'OP_REUSED' }, 409, { error: 'OP_REUSED' }],
+    [
+      { kind: 'refused', reason: 'VERSION_CHANGED', item: { id: FILE, metaV: 3 } },
+      409,
+      { error: 'VERSION_CHANGED', item: { id: FILE, metaV: 3 } }
+    ],
     [{ kind: 'expired', epoch: EPOCH, seq: 9 }, 410, { error: 'CURSOR_EXPIRED', epoch: EPOCH }],
     [{ kind: 'busy' }, 429, { error: 'BUSY' }]
   ])('%j is %i', (answer, status, body) => {
@@ -143,6 +158,21 @@ describe('space-folder: requests of the program', () => {
         'service_space_folder_changes',
         { ...pass, p_epoch: EPOCH, p_since: 7, p_missed: false }
       ],
+      '/folders': [
+        'service_space_folder_create',
+        { ...pass, p_op: OP, p_parent: TEAM, p_name: 'New folder' }
+      ],
+      '/items/update': [
+        'service_space_folder_update',
+        {
+          ...pass,
+          p_op: OP,
+          p_id: FILE,
+          p_name: 'b.txt',
+          p_parent: null,
+          p_base_meta_v: null
+        }
+      ],
       '/token/renew': ['service_space_folder_renew', { ...pass, p_new_token_hash: NEXT }],
       '/unmount': ['service_space_folder_unmount', pass]
     };
@@ -159,6 +189,43 @@ describe('space-folder: requests of the program', () => {
     await ask(get(`/changes?epoch=${EPOCH}&since=0&missed=true`));
     expect(rpc.mock.calls[0]![1]).toMatchObject({ p_after: FILE, p_cursor: 12 });
     expect(rpc.mock.calls[1]![1]).toMatchObject({ p_since: 0, p_missed: true });
+  });
+
+  it('takes null in a change for a field that is not there', async () => {
+    const { rpc, ask } = setup({ kind: 'ok' });
+    const change = { op: OP, id: FILE, name: null, parent: TEAM, baseMetaV: 4, trash: null };
+    expect((await ask(post('/items/update', change))).status).toBe(200);
+    expect(rpc.mock.calls[0]![1]).toMatchObject({
+      p_name: null,
+      p_parent: TEAM,
+      p_base_meta_v: 4
+    });
+  });
+
+  it.each([
+    ['/folders', { ...making, op: undefined }, 'OP_REQUIRED'],
+    ['/folders', { ...making, op: 'short' }, 'OP_REQUIRED'],
+    ['/items/update', { id: FILE, name: 'b.txt' }, 'OP_REQUIRED'],
+    ['/items/update', { op: 7, id: FILE, name: 'b.txt' }, 'OP_REQUIRED'],
+    ['/folders', { ...making, name: undefined }, 'BAD_NAME'],
+    ['/folders', { ...making, name: 'a/b' }, 'BAD_NAME'],
+    ['/folders', { ...making, name: 'a\u0000b' }, 'BAD_NAME'],
+    ['/folders', { ...making, name: 'a'.repeat(4097) }, 'BAD_NAME'],
+    ['/items/update', { op: OP, id: FILE, name: '' }, 'BAD_NAME'],
+    ['/items/update', { op: OP, id: FILE, name: 'half \ud83d of a pair' }, 'BAD_NAME'],
+    ['/items/update', { op: OP, id: FILE, name: 5 }, 'BAD_NAME']
+  ])('%s with %j is a 400 %s, and the database is not asked', async (path, body, error) => {
+    const { rpc, ask } = setup({ kind: 'ok' });
+    const response = await ask(post(path, body));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('keeps a name of more than one language and an emoji as it is', async () => {
+    const { rpc, ask } = setup({ kind: 'ok' });
+    await ask(post('/folders', { ...making, name: 'Відео 日本 👩‍👩‍👧' }));
+    expect(rpc.mock.calls[0]![1]).toMatchObject({ p_name: 'Відео 日本 👩‍👩‍👧' });
   });
 
   it.each([
@@ -188,6 +255,14 @@ describe('space-folder: requests of the program', () => {
     [() => get(`/changes?epoch=${EPOCH}&since=-1`), 'since'],
     [() => get(`/changes?epoch=${EPOCH}&since=1e3`), 'since'],
     [() => get(`/changes?epoch=${EPOCH}&since=9999999999999999`), 'since'],
+    [() => post('/folders', { ...making, parent: undefined }), 'parent'],
+    [() => post('/folders', { ...making, parent: 'root' }), 'parent'],
+    [() => post('/items/update', { op: OP, name: 'b.txt' }), 'id'],
+    [() => post('/items/update', { op: OP, id: FILE, parent: 'root' }), 'parent'],
+    [() => post('/items/update', { op: OP, id: FILE, baseMetaV: '4' }), 'baseMetaV'],
+    // The trash is not here yet, and to say "done" would be a lie.
+    [() => post('/items/update', { op: OP, id: FILE, trash: true }), 'trash'],
+    [() => post('/items/update', { op: OP, id: FILE, trash: false }), 'trash'],
     [() => post('/token/renew', {}), 'tokenHash'],
     [() => post('/token/renew', { tokenHash: 'not a hash' }), 'tokenHash'],
     [() => post('/check', {}), 'spaces'],
@@ -208,11 +283,14 @@ describe('space-folder: requests of the program', () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it.each(['/mount', '/check', '/token/renew'])('%s without JSON is a 400', async path => {
-    const response = await setup({ kind: 'ok' }).ask(post(path, '{broken'));
-    expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({ error: 'BAD_JSON' });
-  });
+  it.each(['/mount', '/check', '/folders', '/items/update', '/token/renew'])(
+    '%s without JSON is a 400',
+    async path => {
+      const response = await setup({ kind: 'ok' }).ask(post(path, '{broken'));
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: 'BAD_JSON' });
+    }
+  );
 
   it('knows its own paths and methods only', async () => {
     const { rpc, ask } = setup({ kind: 'ok' });
@@ -430,6 +508,15 @@ describe('space-folder: secrets', () => {
     } finally {
       for (const spy of console_) spy.mockRestore();
     }
+  });
+
+  it('the name of a file is in the answer and in no log', async () => {
+    const item = { id: FILE, name: 'salary of somebody.xlsx' };
+    const { log, ask } = setup({ kind: 'refused', reason: 'VERSION_CHANGED', item });
+    const response = await ask(post('/items/update', { op: OP, id: FILE, name: item.name }));
+    expect(await response.json()).toEqual({ error: 'VERSION_CHANGED', item });
+    expect(log).toHaveBeenCalled();
+    expect(JSON.stringify(log.mock.calls)).not.toContain('salary');
   });
 
   it('a failure of the database is a 500 and leaves its code in the log', async () => {

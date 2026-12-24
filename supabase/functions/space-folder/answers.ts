@@ -21,12 +21,19 @@ export const refusal = (
   headers?: Record<string, string>
 ): Reply => ({ status, body: { error, ...details }, headers });
 
-/** The pass is good and the answer is still no: about the person, the space, or the token they sent. */
+/** The pass is good and the answer is still no: about the person, the space, the token, or the change. */
 const REFUSED = new Map([
   ['RIGHT_LOST', 403],
   ['FOLDER_OFF', 403],
   ['SPACE_BLOCKED', 409],
-  ['TOKEN_USED', 409]
+  ['TOKEN_USED', 409],
+  ['BAD_NAME', 400],
+  ['TOO_DEEP', 400],
+  ['GONE', 404],
+  ['PARENT_GONE', 404],
+  ['CYCLE', 409],
+  ['OP_REUSED', 409],
+  ['VERSION_CHANGED', 409]
 ]);
 
 export const INTERNAL = refusal(500, 'INTERNAL');
@@ -35,7 +42,7 @@ export const BUSY = refusal(429, 'BUSY', {}, { 'retry-after': '1' });
 
 export function replyTo(answer: unknown): Reply {
   if (!isRecord(answer)) return INTERNAL;
-  const { kind, reason, epoch } = answer;
+  const { kind, reason, epoch, item } = answer;
   if (kind === 'ok') {
     const body = { ...answer };
     delete body.kind;
@@ -46,7 +53,7 @@ export function replyTo(answer: unknown): Reply {
     return refusal(403, 'MOUNT_CLOSED', { reason });
   if (kind === 'refused' && typeof reason === 'string') {
     const status = REFUSED.get(reason);
-    return status ? refusal(status, reason) : INTERNAL;
+    return status ? refusal(status, reason, item ? { item } : {}) : INTERNAL;
   }
   if (kind === 'expired' && typeof epoch === 'string')
     return refusal(410, 'CURSOR_EXPIRED', { epoch });

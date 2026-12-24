@@ -11,8 +11,13 @@
  *   GET  /snapshot     ?after&cursor → a page of the list
  *   GET  /changes      ?epoch&since[&missed=true] → the changes and the name of the channel
  *   POST /check        {spaces: [{token, epoch, seq, channelHash}]} → 204, or the spaces that need something
+ *   POST /folders      {op, parent, name} → the new folder, or `existing: true` and the one that is there
+ *   POST /items/update {op, id, name?, parent?, baseMetaV?} → the row renamed, moved, or both
  *   POST /token/renew  {tokenHash} → the new term of the pass
  *   POST /unmount      → the computer has left
+ *
+ * A request that changes something brings `op`, made once for one intent of the person. The same one again
+ * is answered with `repeat: true` and changes nothing. Whatever is null in a body is not there.
  *
  * A token, its hash and the name of a channel open a space, so none of them goes into a log or an error.
  */
@@ -55,6 +60,9 @@ const TOKEN = /^[\w-]{43,128}$/u;
 const HASH = /^[0-9a-f]{64}$/u;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
 const INSTALLATION = /^[\w.:-]{8,128}$/u;
+const OP = INSTALLATION;
+/** What a database can keep at all: no control characters, no half of a pair. The rest it judges itself. */
+const NAME = /^[^\p{Cc}\p{Cs}/]{1,4096}$/u;
 
 function text(value: unknown, form: RegExp, field: string): string {
   if (typeof value !== 'string' || !form.test(value)) throw badField(field);
@@ -64,6 +72,19 @@ function count(value: unknown, field: string): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw badField(field);
   return value;
 }
+function newName(value: unknown): string {
+  if (typeof value !== 'string' || !NAME.test(value)) throw new Refused(refusal(400, 'BAD_NAME'));
+  return value;
+}
+/** The key of an intent. Without one a lost answer would end in a second change. */
+function intent(value: unknown): string {
+  if (typeof value !== 'string' || !OP.test(value)) throw new Refused(refusal(400, 'OP_REQUIRED'));
+  return value;
+}
+/** A field that may be left out. */
+const optional = <T>(value: unknown, read: (value: unknown) => T): T | null =>
+  value === undefined || value === null ? null : read(value);
+
 /** A number of the journal in a query: digits only, because `Number` reads '' and '1e3' too. */
 function digits(value: string | null, field: string): number {
   if (value === null || !/^\d{1,16}$/u.test(value)) throw badField(field);
@@ -171,6 +192,36 @@ const check: Route = async (request, _url, deps) => {
   return { status: 200, body: { spaces: told } };
 };
 
+const createFolder: Route = async (request, _url, deps) => {
+  const args = await pass(request);
+  const body = await jsonBody(request);
+  return replyTo(
+    await deps.rpc('service_space_folder_create', {
+      ...args,
+      p_op: intent(body.op),
+      p_parent: text(body.parent, UUID, 'parent'),
+      p_name: newName(body.name)
+    })
+  );
+};
+
+const updateItem: Route = async (request, _url, deps) => {
+  const args = await pass(request);
+  const body = await jsonBody(request);
+  // Not here yet. A program that asked for it must not hear that all went well.
+  if (optional(body.trash, value => value) !== null) throw badField('trash');
+  return replyTo(
+    await deps.rpc('service_space_folder_update', {
+      ...args,
+      p_op: intent(body.op),
+      p_id: text(body.id, UUID, 'id'),
+      p_name: optional(body.name, newName),
+      p_parent: optional(body.parent, value => text(value, UUID, 'parent')),
+      p_base_meta_v: optional(body.baseMetaV, value => count(value, 'baseMetaV'))
+    })
+  );
+};
+
 const renew: Route = async (request, _url, deps) => {
   const args = await pass(request);
   const { tokenHash } = await jsonBody(request);
@@ -195,6 +246,8 @@ const ROUTES = new Map<string, { method: 'GET' | 'POST'; answer: Route }>([
   ['/snapshot', { method: 'GET', answer: snapshot }],
   ['/changes', { method: 'GET', answer: changes }],
   ['/check', { method: 'POST', answer: check }],
+  ['/folders', { method: 'POST', answer: createFolder }],
+  ['/items/update', { method: 'POST', answer: updateItem }],
   ['/token/renew', { method: 'POST', answer: renew }],
   ['/unmount', { method: 'POST', answer: unmount }]
 ]);

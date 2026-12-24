@@ -154,13 +154,34 @@ create index space_folder_entries_name_idx on private.space_folder_entries (name
 create index space_folder_entries_gone_idx on private.space_folder_entries (team_id, changed_at)
   where state = 'gone';
 
+-- The requests of the computers that changed something, for the ones whose answer was lost: the same `op`
+-- again must not change anything a second time. Only the numbers of the change are kept and no names: what
+-- the repeat hears is read from the journal, because an old name would go back onto the disk.
+create table private.space_folder_ops (
+  team_id uuid not null,
+  device text not null,
+  op text not null,
+  -- Of the whole request without its `op`: another request under the same one is a fault of the program.
+  request_hash text not null check (request_hash ~ '^[0-9a-f]{64}$'),
+  material_id uuid not null,
+  from_seq bigint not null,
+  to_seq bigint not null,
+  created_at timestamptz not null default now(),
+  primary key (team_id, device, op),
+  constraint space_folder_ops_seq_check check (to_seq > from_seq)
+);
+create index space_folder_ops_age_idx on private.space_folder_ops (team_id, created_at);
+
 alter table private.space_folder_streams enable row level security;
 alter table private.space_folder_streams force row level security;
 alter table private.space_folder_commits enable row level security;
 alter table private.space_folder_commits force row level security;
 alter table private.space_folder_entries enable row level security;
 alter table private.space_folder_entries force row level security;
-revoke all on table private.space_folder_streams, private.space_folder_commits, private.space_folder_entries
+alter table private.space_folder_ops enable row level security;
+alter table private.space_folder_ops force row level security;
+revoke all on table private.space_folder_streams, private.space_folder_commits, private.space_folder_entries,
+  private.space_folder_ops
   from public, anon, authenticated, service_role;
 
 -- 3. Who may open a stream while others write --------------------------------------------------
@@ -553,6 +574,7 @@ begin
     if not exists (select 1 from public.teams t where t.id = p_team) then
       -- Its computers stay, closed: one that wakes up later must hear why, or it would keep the files.
       delete from private.space_folder_entries e where e.team_id = p_team;
+      delete from private.space_folder_ops o where o.team_id = p_team;
       delete from private.space_folder_flags f where f.team_id = p_team;
       delete from private.space_folder_streams x where x.team_id = p_team;
       return;
@@ -682,6 +704,7 @@ begin
    where s.team_id = p_team and s.opened_at is not null and s.mounts = 0;
   if not found then return 'kept'; end if;
   delete from private.space_folder_entries e where e.team_id = p_team;
+  delete from private.space_folder_ops o where o.team_id = p_team;
   return 'retired';
 end;
 $$;

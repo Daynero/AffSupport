@@ -7307,10 +7307,10 @@ drop function if exists public.erase_removed_team_label(uuid, uuid);
 Leave `private.removed_labels`: it is the only copy of the tags removed since. Stored keys and
 issued links are not touched either way.
 
-## 20270320100000, 20270320110000, 20270320120000 — a space as a folder
+## 20270320100000, 20270320110000, 20270320120000, 20270320130000 — a space as a folder
 
-Additive: three triggers on `team_materials`, one on `team_members`, `teams` and `profiles`, five
-private tables, seven `service_space_folder_*` functions, one policy on `realtime.messages`, one `cron`
+Additive: three triggers on `team_materials`, one on `team_members`, `teams` and `profiles`, six
+private tables, nine `service_space_folder_*` functions, one policy on `realtime.messages`, one `cron`
 job. Off for every space until `service_space_folder_enable(team, true)`.
 
 To switch it off for one space: `select public.service_space_folder_enable(team, false)`. Its
@@ -7337,9 +7337,20 @@ only grow.
 select cron.unschedule('soty-space-folder-cleaning');
 ```
 
+To let the computers read and change nothing, without a release:
+
+```sql
+revoke execute on function public.service_space_folder_create(text, text, text, uuid, text) from service_role;
+revoke execute on function
+  public.service_space_folder_update(text, text, text, uuid, text, uuid, bigint) from service_role;
+```
+
+They then hear `500`, keep what a person did and ask again; a grant brings it back. What was changed from
+a folder is an ordinary change of the space, and nothing has to be undone.
+
 Then, when nothing calls the edge function, drop the `service_space_folder_*` functions, the
 `private.space_folder_*` functions and the tables `private.space_folder_streams`, `_commits`,
-`_entries`, `_mounts`, `_flags`. No other data depends on them: the tables hold a copy of the tree
+`_entries`, `_ops`, `_mounts`, `_flags`. No other data depends on them: the tables hold a copy of the tree
 and the hashes of the tokens and of the hardware numbers, nothing that a person made.
 
 ### After the database was restored from a copy

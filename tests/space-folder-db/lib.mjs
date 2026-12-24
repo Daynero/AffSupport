@@ -451,7 +451,8 @@ export async function databaseCopy(s) {
     'public.team_materials',
     'private.space_folder_streams',
     'private.space_folder_entries',
-    'private.space_folder_mounts'
+    'private.space_folder_mounts',
+    'private.space_folder_ops'
   ]) {
     const kept = `space_folder_copy_${tables.length}`;
     const columns = await admin.one(
@@ -560,6 +561,37 @@ export const listPage = (
     after,
     cursor,
     limit
+  ]);
+
+/** `/folders` of that computer. */
+export const createFolder = (
+  mounted,
+  name,
+  { parent = mounted.rootId, op = uuid() } = {},
+  client = db
+) =>
+  client.one('select public.service_space_folder_create($1, $2, $3, $4, $5)', [
+    mounted.hash,
+    mounted.host,
+    op,
+    parent,
+    name
+  ]);
+/** `/items/update` of that computer; `base` is the version of the row that the person saw. */
+export const updateItem = (
+  mounted,
+  id,
+  { name = null, parent = null, base = null, op = uuid() } = {},
+  client = db
+) =>
+  client.one('select public.service_space_folder_update($1, $2, $3, $4, $5, $6, $7)', [
+    mounted.hash,
+    mounted.host,
+    op,
+    id,
+    name,
+    parent,
+    base
   ]);
 
 /**
