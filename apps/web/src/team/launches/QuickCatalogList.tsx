@@ -273,7 +273,7 @@ export function QuickCatalogList({
                     )}
                   </span>
                 </span>
-                <span className="flex shrink-0 flex-col items-end gap-1 text-caption">
+                <span className="quick-catalog-batch-state flex shrink-0 flex-col items-end gap-1 text-caption">
                   <span className={item.failed ? 'text-error-text' : 'text-ink-muted'}>
                     {item.failed
                       ? t('quickCatalogBatchReadyFailed', {
