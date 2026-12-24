@@ -67,6 +67,8 @@ export class FakeProgram {
   acts = true;
   /** It has said nothing yet. */
   silent = false;
+  /** Holds back the answer to `connect`, not what it does: the board may be ahead of the answer. */
+  answersAfter: Promise<void> | null = null;
   private readonly listeners = new Set<(event: unknown) => void>();
 
   asked(action: SpaceFolderCommand['action']) {
@@ -101,7 +103,11 @@ export class FakeProgram {
 
   async request(route: string, body: unknown): Promise<unknown> {
     if (route === SPACE_FOLDER_ROUTES.prepare) return this.prepare(body);
-    if (route === SPACE_FOLDER_ROUTES.connect) return this.connect(body);
+    if (route === SPACE_FOLDER_ROUTES.connect) {
+      const answer = this.connect(body);
+      if (this.answersAfter) await this.answersAfter;
+      return answer;
+    }
     if (route === SPACE_FOLDER_ROUTES.command) return this.command(body);
     throw new Error(`NOT_A_ROUTE ${route}`);
   }

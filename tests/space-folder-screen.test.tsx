@@ -438,6 +438,19 @@ describe('«Відкрити як папку»', () => {
     expect(screen.getByText(text).closest('[inert]')).toBeTruthy();
   });
 
+  it('stays ended when the program refuses before it answers the request', async () => {
+    let answer = () => {};
+    program().answersAfter = new Promise<void>(resolve => (answer = resolve));
+    program().takes = 'system';
+    enter();
+    await settle();
+    await choose(t('teamSpaceFolderOpen'));
+    expect(await screen.findByText(t('teamSpaceFolderFailed'))).toBeTruthy();
+    answer();
+    await settle();
+    expect(screen.getByRole('button', { name: t('teamSpaceFolderOpen') })).toBeTruthy();
+  });
+
   it('makes another secret once when the server has seen the first', async () => {
     server().refuses.push({ code: 'TOKEN_USED', status: 409 });
     enter();
