@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LaunchSummary } from '@video-compressor/shared';
-import { creativesCarried } from './creativeDelivery.js';
 import { useLaunchCopy } from './useLaunchCopy.js';
 export function launchSelectionRange(
   ids: readonly string[],
@@ -34,7 +33,7 @@ export function useLaunchListSelection({
   onChanged,
   onError,
   onCopied,
-  onUnsettled
+  settled
 }: {
   teamId: string;
   items: LaunchSummary[];
@@ -46,8 +45,8 @@ export function useLaunchListSelection({
   onChanged: () => void;
   onError: (error: unknown) => void;
   onCopied: () => void;
-  /** A chosen launch is still taking its files. */
-  onUnsettled: () => void;
+  /** false, and said: one of these launches is still taking its files. */
+  settled: (ids: string[]) => boolean;
 }) {
   const anchor = useRef<string | null>(null);
   const [clipboard, setClipboard] = useState<Array<{ id: string; version: string }>>([]);
@@ -93,7 +92,7 @@ export function useLaunchListSelection({
     const rows = items.filter(i => selected.has(i.id)).map(({ id, version }) => ({ id, version }));
     if (!rows.length) return;
     // As in the open launch: the files on their way belong to it, not to its copy.
-    if (rows.some(row => creativesCarried(teamId, row.id))) return onUnsettled();
+    if (!settled(rows.map(row => row.id))) return;
     if (!pasting.current && !copy.hasUnresolvedRequest) pending.current = null;
     setClipboard(rows);
     onCopied();

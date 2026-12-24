@@ -849,7 +849,11 @@ function LaunchSpaceContent({
     onChanged: refreshOrFail,
     onError: fail,
     onCopied: () => toasts?.push({ tone: 'success', text: t('launchesBulkSelectedCopied') }),
-    onUnsettled: () => toasts?.push({ tone: 'info', text: t('launchesCopySavedNotice') })
+    settled: ids => {
+      const settled = !ids.some(id => creativesCarried(teamId, id));
+      if (!settled) toasts?.push({ tone: 'info', text: t('launchesCopySavedNotice') });
+      return settled;
+    }
   });
   const eligible = items.filter(i => selectedIds.has(i.id) && batchEligible(i));
   // A creative still on its way belongs to the launch: generating waits for it.
