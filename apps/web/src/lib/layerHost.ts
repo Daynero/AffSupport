@@ -10,16 +10,14 @@ import { useSyncExternalStore } from 'react';
 
 let host: HTMLElement | null = null;
 
-/** Elements that draw no children: a layer put inside a video is not seen either. */
-const DRAWS_NO_CHILDREN = new Set(['VIDEO', 'IMG', 'IFRAME', 'CANVAS', 'OBJECT', 'EMBED']);
-
-/** The element on the full screen, where a layer has to be inside it to be seen. */
-function fullScreen(): Element | null {
+/**
+ * The element on the full screen, where a layer has to be inside it to be seen. Not the whole
+ * document, and not a bare video or frame: those draw no children.
+ */
+const fullScreen = (): Element | null => {
   const full = document.fullscreenElement;
-  if (!full || full === document.documentElement || DRAWS_NO_CHILDREN.has(full.tagName))
-    return null;
-  return full;
-}
+  return full?.matches('body :not(video, iframe)') ? full : null;
+};
 
 function home(layers: HTMLElement): Element {
   const full = fullScreen();
