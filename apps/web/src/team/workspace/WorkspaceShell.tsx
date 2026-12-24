@@ -36,7 +36,8 @@ import {
   SHEET_KEYS,
   isSheetQuestion,
   matches,
-  sectionSequence
+  sectionSequence,
+  type SpaceSurfaceKey
 } from '../palette/keys';
 import { ChevronRight } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
@@ -94,6 +95,7 @@ import { renderTeamLanding } from '../../api/client';
 import {
   buildTeamRoute,
   emptyTeamRouteQuery,
+  LANDING_TOOL,
   parseTeamRoute,
   type TeamRouteQuery,
   type TeamSection
@@ -200,7 +202,6 @@ const SECTION_PRELOAD: Partial<Record<TeamSection, () => Promise<unknown> | void
   launches: launchSection.preload,
   studio: studioSection.preload,
   uploads: uploadSection.preload,
-  'landing-editor': landingEditorSection.preload,
   accounts: accountSection.preload
 };
 
@@ -295,7 +296,6 @@ const CONTENT_TABS: { section: TeamSection; label: TranslationKey }[] = [
   { section: 'launches', label: 'launchesTitle' },
   { section: 'studio', label: 'studioTitle' },
   { section: 'uploads', label: 'uploadsTitle' },
-  { section: 'landing-editor', label: 'landingEditor' },
   { section: 'accounts', label: 'teamSectionAccounts' },
   { section: 'members', label: 'teamSectionMembers' }
 ];
@@ -345,7 +345,7 @@ export function WorkspaceShell({
   teamId,
   client,
   directAddMode = 'disabled',
-  section: addressed = 'explorer',
+  section = 'explorer',
   query
 }: {
   teamId: string;
@@ -356,11 +356,6 @@ export function WorkspaceShell({
   /** View state carried by the address (search, filters, open task, folder). */
   query?: TeamRouteQuery;
 }) {
-  // A build without the landing editor has no such section: its address shows the files.
-  const section: TeamSection =
-    addressed === 'landing-editor' && import.meta.env.VITE_LANDING_EDITOR !== 'on'
-      ? 'explorer'
-      : addressed;
   const { t } = useI18n();
   const auth = useOptionalAuth();
   const user = auth?.user;
@@ -534,7 +529,12 @@ export function WorkspaceShell({
   });
   const studioLocked = useFeatureLock('studio');
   // A project is named by its tool as well: a tool with no project is the home.
-  const addressedTool = studioToolById(query?.studioTool)?.id ?? null;
+  // The landing editor lives in the Studio (097), and asks nothing before it opens.
+  const landings = import.meta.env.VITE_LANDING_EDITOR === 'on';
+  const addressedTool =
+    landings && query?.studioTool === LANDING_TOOL
+      ? LANDING_TOOL
+      : (studioToolById(query?.studioTool)?.id ?? null);
   const addressedProject = addressedTool ? (query?.studioProject ?? null) : null;
   const addressedShelf = addressedTool ? null : (query?.studioShelf ?? null);
   const [studioOpen, setStudioOpen] = useState({
@@ -702,7 +702,7 @@ export function WorkspaceShell({
       for (const [target, preload] of Object.entries(SECTION_PRELOAD)) {
         // Not the uploads (an owner's pilot) or the landing editor (heavy, seldom opened): each
         // is fetched when its tab is pressed.
-        if (target === 'uploads' || target === 'landing-editor') continue;
+        if (target === 'uploads') continue;
         if (target !== 'studio' || !isLocked('studio')) void preload?.();
       }
       void paletteChunk.preload();
@@ -735,7 +735,7 @@ export function WorkspaceShell({
     // Nor the uploads (087, an owner's pilot) or the landing editor (097, which looks for the
     // local app as it opens): built when they are opened.
     const queue = CONTENT_TABS.map(tab => tab.section).filter(
-      target => target !== 'studio' && target !== 'uploads' && target !== 'landing-editor'
+      target => target !== 'studio' && target !== 'uploads'
     );
     const next = () => {
       if (cancelled) return;
@@ -794,7 +794,7 @@ export function WorkspaceShell({
                   accountId: tasksQuery.accountId ?? null
                 }
               : target === 'studio'
-                ? studioActivity.projectId
+                ? studioActivity.projectId && shownTool !== LANDING_TOOL
                   ? {
                       studioTool: studioActivity.tool,
                       studioProject: studioActivity.projectId
@@ -824,7 +824,7 @@ export function WorkspaceShell({
   // (askToUnlock): going on opens it, «Не зараз» stays where the reader is.
   const goToSection = (next: TeamSection) => {
     const open = () => openSection(next, sectionRoute(next));
-    if (next === 'studio' && studioLocked) askToUnlock('studio', open);
+    if (next === 'studio' && studioLocked && !landings) askToUnlock('studio', open);
     else open();
   };
   const studioRoute = useCallback(
@@ -983,7 +983,7 @@ export function WorkspaceShell({
   /** The trash, opened over a section other than Files, stands in for it. */
   const trashOver = Boolean(query?.trash) && section !== 'explorer';
   // The editor's sheet gives its tab the window's height only while the tab is shown (097).
-  useRootMark('landingTab', section === 'landing-editor' && !trashOver);
+  useRootMark('landingTab', section === 'studio' && shownTool === LANDING_TOOL && !trashOver);
 
   /*
    * The tab says where you are (024). The workspace never set a title, so the
@@ -1095,16 +1095,25 @@ export function WorkspaceShell({
   const findFromHeader = useStable(() => openPalette('button'));
   const sectionKeysRef = useRef({
     go: goToSection,
-    open: (_surface: 'catalogs' | 'settings') => {},
+    open: (_surface: SpaceSurfaceKey) => {},
     blocked: false,
     uploads: false
   });
   sectionKeysRef.current = {
     go: goToSection,
-    open: surface =>
-      moveTo(explorerRoute(surface === 'settings' ? { settings: true } : { updater: true })),
+    open: surface => {
+      if (surface !== 'landing-editor')
+        return moveTo(
+          explorerRoute(surface === 'settings' ? { settings: true } : { updater: true })
+        );
+      if (import.meta.env.VITE_LANDING_EDITOR !== 'on') return;
+      // Within the Studio it is a move among its screens, from elsewhere the tab's own.
+      if (section === 'studio') navigateTo(studioRoute(LANDING_TOOL));
+      else openSection('studio', studioRoute(LANDING_TOOL));
+    },
     uploads: uploadsShown,
-    blocked: section === 'studio' && Boolean(shownTool && shownProject)
+    blocked:
+      section === 'studio' && shownTool !== LANDING_TOOL && Boolean(shownTool && shownProject)
   };
   /* What the palette needs from the shell, each with one identity (useStable). */
   const paletteSectionHref = useStable(sectionRoute);
@@ -1561,10 +1570,7 @@ export function WorkspaceShell({
                         goToSection(tab.id);
                       }}
                       items={CONTENT_TABS.filter(
-                        tab =>
-                          (tab.section !== 'uploads' || uploadsShown) &&
-                          (import.meta.env.VITE_LANDING_EDITOR === 'on' ||
-                            tab.section !== 'landing-editor')
+                        tab => tab.section !== 'uploads' || uploadsShown
                       ).map(tab => ({
                         id: tab.section,
                         label: t(tab.label),
@@ -1701,7 +1707,7 @@ export function WorkspaceShell({
                         </Suspense>
                       </div>
                     )}
-                    {visited.has('studio') && !studioLocked && (
+                    {visited.has('studio') && (landings || !studioLocked) && (
                       <div hidden={section !== 'studio' || trashOver} data-section-panel="studio">
                         <Suspense fallback={<RouteSkeleton variant="tiles" label={t('loading')} />}>
                           <Keep
@@ -1727,6 +1733,7 @@ export function WorkspaceShell({
                               seed={shownSeed}
                               shown={section === 'studio' && !trashOver}
                               routeFor={studioRoute}
+                              Landing={landings ? LandingEditorSection : null}
                             />
                           </Keep>
                         </Suspense>
@@ -1751,24 +1758,6 @@ export function WorkspaceShell({
                         )}
                       </div>
                     )}
-                    {import.meta.env.VITE_LANDING_EDITOR === 'on' &&
-                      visited.has('landing-editor') && (
-                        <div
-                          hidden={section !== 'landing-editor' || trashOver}
-                          data-section-panel="landing-editor"
-                        >
-                          <Suspense
-                            fallback={<RouteSkeleton variant="tool" label={t('loading')} />}
-                          >
-                            <Keep deps={[teamId]}>
-                              <LandingEditorSection
-                                key={`landing-editor:${teamId}`}
-                                teamId={teamId}
-                              />
-                            </Keep>
-                          </Suspense>
-                        </div>
-                      )}
                     {visited.has('accounts') && (
                       <div
                         hidden={section !== 'accounts' || trashOver}

@@ -28,17 +28,20 @@ function renderSpace(client: ReturnType<typeof makeClient>) {
 }
 
 describe('team space lobby', () => {
-  it('opens the editor’s old address on its tab, in the space the entry picks (097)', async () => {
+  it('opens the editor’s old address in the Studio of the space the entry picks (097)', async () => {
+    vi.stubEnv('VITE_LANDING_EDITOR', 'on');
     history.replaceState(null, '', '/team?to=landing-editor');
     const client = makeClient({
       listTeams: vi.fn().mockResolvedValue([makeTeam()]),
       listMaterials: vi.fn().mockResolvedValue([])
     });
     renderSpace(client);
-    await waitFor(() => expect(location.pathname).toBe(`/team/${makeTeam().id}/landing-editor`));
+    await waitFor(() => expect(location.pathname).toBe(`/team/${makeTeam().id}/studio/landing`));
+    vi.unstubAllEnvs();
   });
 
-  it('asks which space first where nothing answers it, and then opens that tab (097)', async () => {
+  it('asks which space first where nothing answers it, and then opens the editor (097)', async () => {
+    vi.stubEnv('VITE_LANDING_EDITOR', 'on');
     history.replaceState(null, '', '/team?to=landing-editor');
     const other = makeTeam({ id: '20000000-0000-4000-8000-000000000002', name: 'DreamTeam' });
     const client = makeClient({
@@ -48,7 +51,8 @@ describe('team space lobby', () => {
     const user = userEvent.setup();
     renderSpace(client);
     await user.click(await screen.findByRole('button', { name: /DreamTeam/ }));
-    await waitFor(() => expect(location.pathname).toBe(`/team/${other.id}/landing-editor`));
+    await waitFor(() => expect(location.pathname).toBe(`/team/${other.id}/studio/landing`));
+    vi.unstubAllEnvs();
   });
 
   it('keeps missing-root recovery limited to the owner', () => {

@@ -25,7 +25,7 @@ import { PowerProvider } from './lib/power';
 import { AutoReload } from './updates/AutoReload';
 import { UpdateCenter } from './updates/UpdateCenter';
 import { TeamProvider } from './team/TeamContext';
-import { parseTeamRoute } from './team/routes';
+import { buildTeamRoute, LANDING_TOOL, parseTeamRoute } from './team/routes';
 import { useActiveHoliday } from './lib/holiday-gate';
 
 const teamSpace = recoverableLazy(
@@ -192,8 +192,21 @@ function ProtectedApplication({ path, route }: { path: string; route: string }) 
   const teamRoute = parseTeamRoute(route);
   // A space's studio is still being finished: its tab is not shown until this browser
   // has said it knows (WorkspaceShell), and its address asks first, as a locked tool's does.
-  if (teamRoute?.kind === 'space' && teamRoute.section === 'studio' && studioLocked)
+  // The landing editor lives in the Studio and is not behind its question: nor is the home
+  // that leads to it.
+  const openToAll =
+    isInBuild('landingEditor') &&
+    teamRoute?.kind === 'space' &&
+    (teamRoute.query.studioTool === undefined || teamRoute.query.studioTool === LANDING_TOOL);
+  if (teamRoute?.kind === 'space' && teamRoute.section === 'studio' && studioLocked && !openToAll)
     return <FeatureLockScreen feature="studio" />;
+  // The editor's old address in a space: the bar is left with the one it has now.
+  if (
+    isInBuild('landingEditor') &&
+    teamRoute?.kind === 'space' &&
+    /^\/team\/[^/]+\/landing-editor\/?$/u.test(path)
+  )
+    return <LeadsTo to={buildTeamRoute(teamRoute)} />;
   if (teamRoute)
     return (
       <Suspense

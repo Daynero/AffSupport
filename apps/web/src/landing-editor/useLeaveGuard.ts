@@ -11,10 +11,13 @@ export type LeaveQuestion = 'working' | 'unsaved';
 export function useLeaveGuard({
   unfinished,
   finish,
-  stays
+  stays,
+  left
 }: {
   /** An address that keeps the editor on the page: going there loses nothing. */
   stays?: (path: string) => boolean;
+  /** Soty's own move is taking the editor off the screen, with nothing left to ask. */
+  left?: () => void;
   /** Something would be lost, or stopped, by leaving this moment. */
   unfinished: () => boolean;
   /** Saves what can be saved; null when nothing is left to ask about. */
@@ -37,8 +40,8 @@ export function useLeaveGuard({
       else go();
     });
   };
-  const latest = useRef({ unfinished, leave, stays });
-  latest.current = { unfinished, leave, stays };
+  const latest = useRef({ unfinished, leave, stays, left });
+  latest.current = { unfinished, leave, stays, left };
 
   useEffect(() => {
     live.current = true;
@@ -54,9 +57,11 @@ export function useLeaveGuard({
         replace: boolean;
         animate: boolean;
       };
-      if (latest.current.stays?.(path) || !latest.current.unfinished()) return;
+      if (latest.current.stays?.(path)) return;
+      if (!latest.current.unfinished()) return latest.current.left?.();
       event.preventDefault();
       latest.current.leave(() => {
+        latest.current.left?.();
         passing.current = true;
         navigateTo(path, replace, animate);
         passing.current = false;

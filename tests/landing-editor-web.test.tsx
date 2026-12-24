@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   picture: vi.fn(),
   jpeg: vi.fn(),
   ask: vi.fn(),
+  closeProject: vi.fn(),
   available: 1000
 }));
 
@@ -41,7 +42,10 @@ vi.mock('../apps/web/src/landing-editor/api', async importOriginal => ({
   readPicture: (...args: unknown[]) => mocks.picture(...args),
   readThumbnail: async () => null,
   recentProjects: async () => [],
-  closeProject: async () => ({ ok: true })
+  closeProject: async (id: string) => {
+    mocks.closeProject(id);
+    return { ok: true };
+  }
 }));
 // Only the page around the editor asks for the local app.
 vi.mock('../apps/web/src/AgentContext', () => ({
@@ -817,13 +821,13 @@ describe('Soty gone while a landing is open', () => {
   });
 });
 
-describe('a reload of the page', () => {
-  it('comes back to the landing that was open, until it is left', async () => {
-    sessionStorage.setItem('soty.landingEditor.open', 'p1');
+describe('the address of an open landing', () => {
+  it('opens the landing it names, and leaving it leads to the home', async () => {
     mocks.openRecent.mockResolvedValue(projectView(analysed()));
+    const onLeave = vi.fn();
     render(
       <ToastProvider>
-        <LandingEditorPage teamId="space-1" />
+        <LandingEditorPage teamId="space-1" project="p1" onOpen={vi.fn()} onLeave={onLeave} />
       </ToastProvider>
     );
     expect(await screen.findByLabelText(word('landingEditorFrame'))).toBeTruthy();
@@ -831,7 +835,19 @@ describe('a reload of the page', () => {
     // The preview has no scripts of other sites, and that is said.
     expect(await screen.findByText(word('landingEditorScriptsOff'))).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: word('landingEditorLeave') }));
-    await waitFor(() => expect(sessionStorage.getItem('soty.landingEditor.open')).toBeNull());
+    await waitFor(() => expect(onLeave).toHaveBeenCalledWith('home'));
+  });
+
+  it('closes the landing when Soty’s own move takes it away, not when it stays', async () => {
+    open();
+    const { navigateTo } = await import('../apps/web/src/lib/navigation');
+    mocks.closeProject.mockClear();
+    // Another tab of the space and the landing's own address keep it.
+    act(() => navigateTo('/team/space-1/tasks'));
+    act(() => navigateTo('/team/space-1/studio/landing/p1'));
+    expect(mocks.closeProject).not.toHaveBeenCalled();
+    act(() => navigateTo('/team/space-1/studio'));
+    expect(mocks.closeProject).toHaveBeenCalledWith('p1');
   });
 });
 

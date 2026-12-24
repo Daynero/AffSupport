@@ -37,7 +37,7 @@ import { ReconnectAction } from '../components/ReconnectAction';
 import { Alert, Button, ConfirmDialog, Spinner } from '../components/ui/index';
 import type { TranslationKey } from '../i18n';
 import { repaint } from '../lib/repaint';
-import { parseTeamRoute } from '../team/routes';
+import { LANDING_TOOL, parseTeamRoute } from '../team/routes';
 import {
   closeProject,
   downloadMedia,
@@ -396,18 +396,30 @@ export function LandingEditor({
     }
   };
 
-  const goAway = () => {
+  const working = () => ai.working() || uploads.current.size > 0;
+  const close = () => {
     // An answer or a file on its way is still to be written.
     if (!exporting.running && !working()) void closeProject(view.id).catch(() => {});
-    onLeave();
   };
-  const working = () => ai.working() || uploads.current.size > 0;
+  /** The way out was taken here: its own move to the address is not asked about again. */
+  const leaving = useRef(false);
+  const goAway = () => {
+    close();
+    leaving.current = true;
+    onLeave();
+    leaving.current = false;
+  };
   const guard = useLeaveGuard({
-    // Another tab of the same space keeps the editor as it is: nothing is left.
+    // Another tab of the same space keeps the editor as it is: nothing is left. The Studio's
+    // home, its start and its other projects take the landing off the screen.
     stays: path => {
+      if (leaving.current) return true;
       const to = parseTeamRoute(path);
-      return to?.kind === 'space' && to.spaceId === teamId;
+      if (to?.kind !== 'space' || to.spaceId !== teamId) return false;
+      if (to.section !== 'studio') return true;
+      return to.query.studioTool === LANDING_TOOL && to.query.studioProject === view.id;
     },
+    left: close,
     unfinished: () => working() || project.dirty() || Boolean(stage.current?.editing()),
     finish: async () => {
       const saved = (await saveAll()) || !project.dirty();
