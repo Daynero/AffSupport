@@ -6,7 +6,8 @@ import type { AddressInfo } from 'node:net';
 import { LANDING_BRIDGE_SOURCE } from './bridge.js';
 import { cssEdits, inlineCssEdits, playerCss } from './css.js';
 import { LandingFiles, type Landing } from './landing.js';
-import { applyEdits, attributeText, type ParsedPage, type TextEdit } from './parse.js';
+import { applyEdits, attributeText, parsePage, type ParsedPage, type TextEdit } from './parse.js';
+import type { LandingBuild } from './build.js';
 import { cssToUtf8, decodeText } from './text.js';
 
 /**
@@ -52,6 +53,8 @@ export interface PreviewSources {
   mediaDir: string;
   /** Pages of Soty that may show the preview. */
   frameAncestors: readonly string[];
+  /** The saved edits, shown as the finished landing would be: for the card's picture only. */
+  changes?: LandingBuild;
 }
 
 export interface PreviewServer {
@@ -259,25 +262,33 @@ export async function startPreview(sources: PreviewSources): Promise<PreviewServ
     // Nobody else does: a site that got hold of the address still cannot read an answer.
     response.setHeader('Access-Control-Allow-Origin', 'null');
     const name = rest.join('/');
+    const sendMedia = async (mediaName: string) => {
+      const file = MEDIA_NAME.test(mediaName) ? await fileInside(mediaDir, mediaName) : null;
+      if (!file) return notFound();
+      response.setHeader('Content-Type', mimeOf(file));
+      return sendFile(request, response, file);
+    };
     if (area === 'bridge.js' && !rest.length) {
       response.setHeader('Content-Type', MIME['.js']!);
       response.end(LANDING_BRIDGE_SOURCE);
       return;
     }
-    if (area === 'm') {
-      const file = MEDIA_NAME.test(name) ? await fileInside(mediaDir, name) : null;
-      if (!file) return notFound();
-      response.setHeader('Content-Type', mimeOf(file));
-      return sendFile(request, response, file);
-    }
+    if (area === 'm') return sendMedia(name);
     if (area !== 'p') return notFound();
+    const added = sources.changes?.added.get(name);
+    if (added !== undefined) return sendMedia(added);
     const known =
       landing.files.find(name) ??
       landing.files.find(path.posix.join(name, 'index.html')) ??
       landing.files.find(path.posix.join(name, 'index.htm'));
     if (!known) return notFound();
     const prefix = `/${secret}/`;
-    const page = landing.pages.get(known);
+    const changed = sources.changes?.texts.get(known);
+    const original = landing.pages.get(known);
+    const page =
+      original && changed !== undefined
+        ? parsePage(known, changed, (address, base) => landing.files.resolve(known, address, base))
+        : original;
     if (page) {
       const backgrounds: Record<string, string> = {};
       for (const [id, { file }] of landing.backgrounds)
@@ -292,7 +303,7 @@ export async function startPreview(sources: PreviewSources): Promise<PreviewServ
     const type = mimeOf(file);
     response.setHeader('Content-Type', type);
     if (/^text\/(?:css|javascript|html)/u.test(type)) {
-      const { text } = decodeText(await readFile(file), landing.encoding);
+      const text = changed ?? decodeText(await readFile(file), landing.encoding).text;
       const css = type.startsWith('text/css');
       response.end(
         css
