@@ -23,6 +23,8 @@ import {
 
 export const GB = 1_000_000_000;
 
+const withProblem = (files: SpaceFolder['files']) => files.filter(file => file.problem).length;
+
 export function aFolder(of: SpaceFolderPrepare, about: Partial<SpaceFolder> = {}): SpaceFolder {
   return {
     team: of.team,
@@ -34,6 +36,7 @@ export function aFolder(of: SpaceFolderPrepare, about: Partial<SpaceFolder> = {}
     connection: 'good',
     since: Date.now(),
     unsent: 0,
+    problems: withProblem(about.files ?? []),
     files: [],
     storage: {
       used: 12 * GB,
@@ -92,7 +95,10 @@ export class FakeProgram {
 
   /** The folder is otherwise now, and the page is told. */
   goes(about: Partial<SpaceFolder>) {
-    this.folders = this.folders.map((folder, at) => (at ? folder : { ...folder, ...about }));
+    const counted = about.files ? { problems: withProblem(about.files) } : {};
+    this.folders = this.folders.map((folder, at) =>
+      at ? folder : { ...folder, ...counted, ...about }
+    );
     this.speak();
   }
 

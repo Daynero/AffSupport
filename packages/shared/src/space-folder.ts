@@ -247,6 +247,8 @@ export interface SpaceFolder {
   since: number;
   /** Everything that is not in the space yet, the files with a problem among them. */
   unsent: number;
+  /** Every file with a problem, also those past the end of `files`. */
+  problems: number;
   /** Those with a problem first, then by their turn; at most `SPACE_FOLDER_FILES`. */
   files: SpaceFolderFile[];
   storage: SpaceFolderStorage;
@@ -276,8 +278,12 @@ export interface SpaceFolderBoard {
 /* ── Commands ───────────────────────────────────────────────────────────── */
 
 export type SpaceFolderAct =
-  /** In the Finder: the folder, or one file in it (`files[].id`). */
+  /**
+   * In the Finder: the folder, or one file in it. `file` is one that is not sent yet (`files[].id`);
+   * `item` is one of the space (`item` or `newItem` of a notice). Never both.
+   */
   | { action: 'show'; file?: string }
+  | { action: 'show'; item: string }
   | { action: 'show-aside' }
   | { action: 'retry'; file: string }
   /** `shown` is the number the person saw. When it is another one by now, nothing is decided. */
@@ -360,6 +366,10 @@ function parseAct(input: Fields): SpaceFolderAct | null {
   const { action } = input;
   switch (action) {
     case 'show':
+      if (input.item !== undefined)
+        return matches(input.item, UUID) && input.file === undefined
+          ? { action, item: input.item }
+          : null;
       if (input.file === undefined) return { action };
       return matches(input.file, KEY) ? { action, file: input.file } : null;
     case 'retry':
@@ -461,6 +471,11 @@ function parseFolder(input: Fields): SpaceFolder | null {
     return null;
   if (!isCount(listed) || !isCount(since) || !isCount(unsent)) return null;
   const files = each(input.files, parseFile).slice(0, SPACE_FOLDER_FILES);
+  // The rows are there to be counted, so the number is never less than what they show.
+  const problems = Math.max(
+    isCount(input.problems) ? input.problems : 0,
+    files.filter(file => file.problem).length
+  );
   return {
     team,
     person,
@@ -471,7 +486,8 @@ function parseFolder(input: Fields): SpaceFolder | null {
     connection,
     since,
     // A list longer than its own number would say «Усе надіслано» above a file that is not sent.
-    unsent: Math.max(unsent, files.length),
+    unsent: Math.max(unsent, files.length, problems),
+    problems,
     files,
     storage,
     power: input.power === true,
