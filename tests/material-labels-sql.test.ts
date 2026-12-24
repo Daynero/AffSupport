@@ -580,6 +580,9 @@ describe('material tags in an R2 space and through a space copy', () => {
     });
     const mark = await createLabel(harness, source.teamId, 'Rare');
     await setLabels(harness, source.teamId, [folder, file], [mark]);
+    const retired = await createLabel(harness, source.teamId, 'Retired');
+    await setLabels(harness, source.teamId, [folder, file], [retired]);
+    await harness.asUser(OWNER, 'select public.delete_team_label($1,$2)', [source.teamId, retired]);
 
     const run = await value<{ runId: string; targetTeamId: string }>(
       "public.service_space_copy_begin($1,$2,'Copy','space-copy-labels-0001')",
@@ -625,5 +628,22 @@ describe('material tags in an R2 space and through a space copy', () => {
     }>('public.service_space_copy_verify($1)', [run.runId]);
     expect(verify.source.team_material_label_links).toBe(2);
     expect(verify.target.team_material_label_links).toBe(2);
+
+    // The removed tag travels too, and comes back on the copies of what it was on.
+    expect(final.counts.removed_labels).toBe(1);
+    expect(verify.target.removed_labels).toBe(verify.source.removed_labels);
+    const removed = await harness.asUser<{ id: string; name: string; usage_count: number }>(
+      OWNER,
+      "select id, name, usage_count from public.list_removed_team_labels($1,'material')",
+      [run.targetTeamId]
+    );
+    expect(removed).toEqual([expect.objectContaining({ name: 'Retired' })]);
+    expect(Number(removed[0]!.usage_count)).toBe(2);
+    expect(removed[0]!.id).not.toBe(retired);
+    await harness.asUser(OWNER, 'select public.restore_team_label($1,$2)', [
+      run.targetTeamId,
+      removed[0]!.id
+    ]);
+    expect((await labelNames(harness, copied)).sort()).toEqual(['Rare', 'Retired']);
   });
 });

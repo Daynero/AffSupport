@@ -1,5 +1,11 @@
 # Rollback notes
 
+## 20270322130000 — a space copy keeps the removed tags
+
+Run `private.space_copy_finalize` again from 20261226860000 with the material-tag piece of
+20261231999400, and take the `removed_labels` line out of `private.space_copy_counts`. Rows already
+copied into `private.removed_labels` are ordinary removed tags and can stay.
+
 ## 20270221120000 — a canceled quick catalog waits in the trash
 
 Replaces `service_clean_canceled_quick_r2_catalogs` (it erases nothing now) and
