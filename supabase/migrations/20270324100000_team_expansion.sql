@@ -1015,8 +1015,9 @@ declare
   moved integer := 0;
 begin
   for space in
-    select distinct n.team_id from private.billing_expansion_needs as n
-    where n.state in ('waiting', 'refused', 'ready') limit 200
+    -- In no order on purpose: teams that wait for weeks must not keep the others out of the 200.
+    select n.team_id from private.billing_expansion_needs as n
+    where n.state in ('waiting', 'refused', 'ready') group by n.team_id order by random() limit 200
   loop
     begin
       moved := moved + private.expansion_settle(space.team_id) + private.expansion_trim(space.team_id);

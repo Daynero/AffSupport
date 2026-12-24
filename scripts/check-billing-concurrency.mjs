@@ -92,8 +92,9 @@ async function asUser(user, sql, args, on) {
     on
   );
   await on.query('set local role authenticated');
-  await rows(sql, args, on);
+  const answer = await rows(sql, args, on);
   await on.query('reset role');
+  return answer;
 }
 /** The person's plan as it is `days` later: every day written down moves back. */
 const pass = (team, days) =>
@@ -147,6 +148,155 @@ const withPlan = async plan => {
   return { ...who, first: await paid({ ...who, plan }) };
 };
 const job = name => (_, on) => rows(`select private.${name}()`, [], on);
+
+/* A team whose owner lets it grow (team auto-expansion). */
+
+const GB = 1_000_000_000;
+const hex = () => randomUUID().replaceAll('-', '').repeat(2);
+/** A person's own call before a race: a transaction of its own. */
+async function call(user, sql, args) {
+  await rows('begin');
+  try {
+    const answer = await asUser(user, sql, args, control);
+    await rows('commit');
+    return answer[0];
+  } catch (error) {
+    await rows('rollback');
+    throw error;
+  }
+}
+const seated = async (team, kind) => {
+  const user = await person();
+  await rows(
+    `insert into public.team_members (team_id, user_id, base_role) values ($1, $2, 'editor')`,
+    [team, user]
+  );
+  await rows(`update public.team_members set seat_kind = $3 where team_id = $1 and user_id = $2`, [
+    team,
+    user,
+    kind
+  ]);
+  return user;
+};
+const upload = (w, user, gb, on = control, content = hex()) =>
+  value(
+    'select public.service_admit_space_upload($1, $2::jsonb) as v',
+    [
+      user,
+      JSON.stringify({
+        teamId: w.team,
+        contentId: content,
+        name: `${content.slice(-6)}.mp4`,
+        contentType: 'video/mp4',
+        bytes: String(gb * GB),
+        ingress: 'explorer',
+        idempotencyKey: hex()
+      })
+    ],
+    on
+  );
+const SETTINGS = 'select public.set_team_expansion($1, $2, $3, $4, true, true, false) as v';
+const settings = (w, on, enabled, budget) =>
+  asUser(w.user, SETTINGS, [w.team, w.revision, enabled, budget], on);
+/** `gb` of room in all, three buyers' seats of which two are taken, and the month's limit over it. */
+const growing = async ({ gb = 200, over = 100_000, on = true } = {}) => {
+  const user = await person();
+  const team = await space(user);
+  const perSeat = await value(
+    `select storage_gb_per_seat as v from public.tariff_plans where code = 'lead'`
+  );
+  const w = { user, team, on };
+  const first = await paid({
+    ...w,
+    plan: 'lead',
+    buyers: 3,
+    helpers: 0,
+    storage: gb - 3 * perSeat
+  });
+  await rows(
+    `with root as (insert into public.team_materials (team_id, name, kind) values ($1, 'Root', 'folder') returning id)
+     update public.teams set storage_root_material_id = (select id from root) where id = $1`,
+    [team]
+  );
+  const mate = await seated(team, 'buyer');
+  if (on) await call(user, SETTINGS, [team, 0, true, first.cents + over]);
+  const revision = on
+    ? await value('select revision as v from private.billing_expansion_spaces where team_id = $1', [
+        team
+      ])
+    : 0;
+  return { ...w, first, mate, revision, month: first.cents };
+};
+const invited = async (w, kind = 'buyer') => {
+  const who = await person();
+  const email = await value('select email as v from auth.users where id = $1', [who]);
+  const made = w.on
+    ? await call(
+        w.user,
+        `select id as v from public.create_seat_invitation($1, $2, 'editor', $3::text::bytea, $4)`,
+        [w.team, email, `\\x${hex()}`, kind]
+      )
+    : await call(
+        w.user,
+        `select id as v from public.create_invitation($1, $2, 'editor', $3::text::bytea)`,
+        [w.team, email, `\\x${hex()}`]
+      );
+  return { id: made.v, who };
+};
+const invite = async (w, on, email) =>
+  asUser(
+    w.user,
+    `select id from public.create_seat_invitation($1, $2, 'editor', $3::text::bytea, 'buyer')`,
+    [w.team, email, `\\x${hex()}`],
+    on
+  );
+const accept = (i, on) => asUser(i.who, 'select * from public.accept_invitation($1)', [i.id], on);
+const knock = (i, on = control) =>
+  on === control
+    ? call(i.who, 'select public.knock_team_seat($1) as v', [i.id])
+    : asUser(i.who, 'select public.knock_team_seat($1) as v', [i.id], on);
+/** The invoice for what the owner's screen offers now. */
+const dueOrder = async w => {
+  const { v } = await call(w.user, 'select public.team_expansion($1) as v', [w.team]);
+  if (!v.due || v.due.reason) throw new Error(`nothing is due: ${JSON.stringify(v)}`);
+  const { buyers, helpers, storageGb } = v.due;
+  return order({ user: w.user, team: w.team, kind: 'adjust', buyers, helpers, storage: storageGb });
+};
+const stranger = async () => {
+  const id = await person();
+  return value('select email as v from auth.users where id = $1', [id]);
+};
+
+/** What money left behind, and what the team has: places, room, and what waits for the owner. */
+const teamTrace = async w => {
+  const left = await value(
+    `with t as (select t.* from public.space_tariffs as t where t.team_id = $1 and t.revoked_at is null
+                 order by t.ends_on desc limit 1),
+          s as (select c.* from t, private.expansion_seats(t) as c)
+     select jsonb_build_object(
+       'seats', (select to_jsonb(s) from s),
+       'broken', (select s.buyers_used > s.buyers or s.buyers_used + s.helpers_used > s.buyers + s.helpers from s)
+         or private.space_used_bytes($1) + private.space_reserved_bytes($1) > private.space_capacity_bytes($1),
+       'members', (select jsonb_agg(m order by m::text) from (
+          select m.seat_kind, count(*) from public.team_members as m
+           where m.team_id = $1 and m.status = 'active' group by 1) as m),
+       'invitations', (select jsonb_agg(i order by i::text) from (
+          select i.state, private.expansion_unpaid(i.id) as unpaid from public.team_invitations as i where i.team_id = $1) as i),
+       'uploads', (select jsonb_agg(u order by u::text) from (
+          select u.state, u.declared_bytes from public.space_uploads as u where u.team_id = $1) as u),
+       'free', private.space_free_bytes($1),
+       'needs', (select jsonb_agg(n order by n::text) from (
+          select n.resource, n.state, n.reason, n.seat_kind, n.bytes, n.due, n.held
+            from private.billing_expansion_needs as n where n.team_id = $1) as n),
+       'due', (select to_jsonb(d) from t, private.expansion_target(t, 'due') as d),
+       'asked', (select to_jsonb(a) from t, private.expansion_target(t, 'asked') as a),
+       'auto', (select jsonb_build_array(e.enabled, e.budget_cents, e.auto_buyers, e.auto_helpers, e.auto_storage_gb)
+                  from private.billing_expansion_spaces as e where e.team_id = $1))::text as v`,
+    [w.team]
+  );
+  return `${left} ${await trace(w.user)}`;
+};
+const team = (before, ...acts) => ({ before, acts, trace: teamTrace });
 
 /** Two acts and what stands before them. */
 const PAIRS = {
@@ -284,7 +434,189 @@ const PAIRS = {
   'a return while the unfinished are finished': {
     before: () => withPlan('solo').then(who => ({ ...who, one: who.first })),
     acts: [(w, on) => event('refunded', w.one, on), job('billing_finish')]
-  }
+  },
+
+  'two uploads take the last gigabytes, no expansion': team(
+    () => growing({ on: false }),
+    (w, on) => upload(w, w.user, 104, on),
+    (w, on) => upload(w, w.mate, 105, on)
+  ),
+  'two uploads take the last gigabytes': team(
+    async () => {
+      const w = await growing();
+      await upload(w, w.user, 100);
+      return w;
+    },
+    (w, on) => upload(w, w.user, 60, on),
+    (w, on) => upload(w, w.mate, 70, on)
+  ),
+  'two uploads ask, the limit holds one': team(
+    async () => {
+      const w = await growing({ over: 500 });
+      await upload(w, w.user, 99);
+      await upload(w, w.mate, 99);
+      return w;
+    },
+    (w, on) => upload(w, w.user, 40, on),
+    (w, on) => upload(w, w.mate, 41, on)
+  ),
+  'one file from two people': team(
+    async () => {
+      const w = await growing();
+      await upload(w, w.user, 99);
+      await upload(w, w.mate, 99);
+      return { ...w, content: hex() };
+    },
+    (w, on) => upload(w, w.user, 40, on, w.content),
+    (w, on) => upload(w, w.mate, 40, on, w.content)
+  ),
+  'two people take the last seat, no expansion': team(
+    async () => {
+      const w = await growing({ on: false });
+      const a = await invited(w);
+      return { ...w, a, email: await stranger() };
+    },
+    (w, on) => accept(w.a, on),
+    (w, on) =>
+      asUser(
+        w.user,
+        `select id from public.create_invitation($1, $2, 'editor', $3::text::bytea)`,
+        [w.team, w.email, `\\x${hex()}`],
+        on
+      )
+  ),
+  'two invitations take the last seat': team(
+    async () => ({ ...(await growing()), one: await stranger(), two: await stranger() }),
+    (w, on) => invite(w, on, w.one),
+    (w, on) => invite(w, on, w.two)
+  ),
+  'two people come, one seat is paid': team(
+    async () => {
+      const w = await growing();
+      return { ...w, a: await invited(w), b: await invited(w) };
+    },
+    (w, on) => accept(w.a, on),
+    (w, on) => accept(w.b, on)
+  ),
+  'the unpaid one knocks while the other takes their invitation back': team(
+    async () => {
+      const w = await growing();
+      return { ...w, a: await invited(w), b: await invited(w) };
+    },
+    (w, on) => knock(w.b, on),
+    (w, on) => asUser(w.user, 'select public.revoke_invitation($1)', [w.a.id], on)
+  ),
+  'the owner pays while one more file asks': team(
+    async () => {
+      const w = await growing();
+      await upload(w, w.user, 99);
+      await upload(w, w.user, 99);
+      await upload(w, w.user, 20);
+      return { ...w, bill: await dueOrder(w) };
+    },
+    (w, on) => event('paid', w.bill, on),
+    (w, on) => upload(w, w.mate, 15, on)
+  ),
+  'the owner pays while one more person is invited': team(
+    async () => {
+      const w = await growing();
+      const [, b] = [await invited(w), await invited(w)];
+      await knock(b);
+      return { ...w, b, bill: await dueOrder(w), email: await stranger() };
+    },
+    (w, on) => event('paid', w.bill, on),
+    (w, on) => invite(w, on, w.email)
+  ),
+  'the owner pays while the person comes in': team(
+    async () => {
+      const w = await growing();
+      const [, b] = [await invited(w), await invited(w)];
+      await knock(b);
+      return { ...w, b, bill: await dueOrder(w) };
+    },
+    (w, on) => event('paid', w.bill, on),
+    (w, on) => accept(w.b, on)
+  ),
+  'the owner pays while the invitation is taken back': team(
+    async () => {
+      const w = await growing();
+      const [, b] = [await invited(w), await invited(w)];
+      await knock(b);
+      return { ...w, b, bill: await dueOrder(w) };
+    },
+    (w, on) => event('paid', w.bill, on),
+    (w, on) => asUser(w.user, 'select public.revoke_invitation($1)', [w.b.id], on)
+  ),
+  'one payment for needs is told twice': team(
+    async () => {
+      const w = await growing();
+      await upload(w, w.user, 99);
+      await upload(w, w.user, 99);
+      await upload(w, w.user, 20);
+      return { ...w, bill: await dueOrder(w), event: randomUUID() };
+    },
+    (w, on) => event('paid', w.bill, on, w.event),
+    (w, on) => event('paid', w.bill, on, w.event)
+  ),
+  'the payment comes while expansion is switched off': team(
+    async () => {
+      const w = await growing();
+      await upload(w, w.user, 99);
+      await upload(w, w.user, 99);
+      await upload(w, w.user, 20);
+      return { ...w, bill: await dueOrder(w) };
+    },
+    (w, on) => event('paid', w.bill, on),
+    (w, on) => settings(w, on, false, 0)
+  ),
+  'the limit goes down while a file asks': team(
+    async () => {
+      const w = await growing();
+      await upload(w, w.user, 99);
+      await upload(w, w.user, 99);
+      return w;
+    },
+    (w, on) => settings(w, on, true, w.month),
+    (w, on) => upload(w, w.mate, 20, on)
+  ),
+  'two tabs save the limit': team(
+    growing,
+    (w, on) => settings(w, on, true, w.month + 1000),
+    (w, on) => settings(w, on, true, w.month + 2000)
+  ),
+  "a buyer's limit is set while their helper uploads": team(
+    async () => {
+      const w = await growing();
+      const helper = await seated(w.team, 'helper');
+      await call(w.user, 'select public.set_expansion_group($1, $2, $3)', [w.team, helper, w.mate]);
+      return { ...w, helper };
+    },
+    (w, on) =>
+      asUser(w.user, 'select public.set_expansion_limit($1, $2, 30)', [w.team, w.mate], on),
+    (w, on) => upload(w, w.helper, 40, on)
+  ),
+  'the plan is returned while a file asks': team(
+    async () => {
+      const w = await growing();
+      await upload(w, w.user, 99);
+      await upload(w, w.user, 99);
+      return w;
+    },
+    (w, on) => event('refunded', w.first, on),
+    (w, on) => upload(w, w.mate, 20, on)
+  ),
+  'the sweep while the owner pays': team(
+    async () => {
+      const w = await growing();
+      await rows('delete from private.billing_expansion_needs where team_id <> $1', [w.team]);
+      await upload(w, w.user, 99);
+      await upload(w, w.user, 99);
+      await upload(w, w.user, 20);
+      return { ...w, bill: await dueOrder(w) };
+    },
+    (w, on) => event('paid', w.bill, on),
+    job('expansion_sweep')
+  )
 };
 
 const failed = [];
@@ -304,19 +636,20 @@ async function apart(pair, order) {
   const who = await pair.before();
   for (const index of order)
     if (!(await act(control, pair.acts[index], who))) await control.query('commit');
-  return trace(who.user);
+  return leaves(pair, who);
 }
+const leaves = (pair, who) => (pair.trace ? pair.trace(who) : trace(who.user));
 const done = async (on, refused) => refused ?? (await on.query('commit'), null);
 
 for (const client of clients) await client.connect();
 try {
   await rows(`update private.billing_providers set enabled = true where sandbox`);
-  await rows(`update private.billing_settings set enabled = true`);
+  await rows(`update private.billing_settings set enabled = true, expansion_enabled = true`);
   for (const [name, pair] of Object.entries(PAIRS)) {
     try {
       const fair = new Set([await apart(pair, [0, 1]), await apart(pair, [1, 0])]);
       const tell = (how, result) => {
-        if (fair.has(result)) return;
+        if (fair.has(result) && !result.includes('"broken": true')) return;
         failed.push(name);
         console.error(
           `FAIL ${name} (${how})\n  got  ${result}\n  fair ${[...fair].join('\n       ')}`
@@ -340,14 +673,14 @@ try {
         }
         await done(left, held);
         await other;
-        tell(first ? 'second held' : 'first held', await trace(who.user));
+        tell(first ? 'second held' : 'first held', await leaves(pair, who));
       }
       for (let race = 0; race < RACES; race += 1) {
         const who = await pair.before();
         await Promise.all(
           [left, right].map((on, index) => act(on, pair.acts[index], who).then(no => done(on, no)))
         );
-        tell(`race ${race + 1}`, await trace(who.user));
+        tell(`race ${race + 1}`, await leaves(pair, who));
       }
       console.log(
         `${failed.includes(name) ? 'FAIL' : 'ok  '} ${name}: ${fair.size} fair, waited ${waited}/2`
