@@ -7,7 +7,11 @@ import type { User } from '@supabase/supabase-js';
 
 const rpc = vi.hoisted(() => vi.fn());
 const track = vi.hoisted(() => vi.fn());
-vi.mock('../apps/web/src/analytics/service', () => ({ analytics: { track } }));
+vi.mock('../apps/web/src/analytics/service', () => ({
+  analytics: { track },
+  startTeamOnboardingFlow: () => ({}),
+  completeTeamOnboardingFlow: () => undefined
+}));
 
 vi.mock('../apps/web/src/lib/supabase', () => ({
   withFreshSession: <T,>(run: () => PromiseLike<T>) => run(),
