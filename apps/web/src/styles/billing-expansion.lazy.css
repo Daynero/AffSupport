@@ -1,2 +1,4 @@
 /* A plan that grows by itself, in the soty layer; loaded with its lazy chunk. */
+@import './open-slider.css' layer(soty);
+@import './share-bar.css' layer(soty);
 @import './billing-expansion.css' layer(soty);

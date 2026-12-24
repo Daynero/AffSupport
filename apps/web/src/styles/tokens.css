@@ -291,6 +291,9 @@
   --text-label: 0.9344rem;
   --text-caption: 0.8413rem;
   --text-micro: 0.6875rem;
+  /* A sum that is the subject of its screen: the price of a team's month, and what it may reach. */
+  --text-figure: 3.25rem;
+  --text-figure-small: 2.75rem;
 
   --weight-body: 400;
   --weight-label: 600;

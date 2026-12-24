@@ -1,8 +1,8 @@
 /**
  * The component inventory (021).
  *
- * Forty-five named components, thirty-three of them mapped onto Nuxt UI's
- * catalogue and twelve product-specific. Screens import from here. The pre-021
+ * Forty-seven named components, thirty-three of them mapped onto Nuxt UI's
+ * catalogue and fourteen product-specific. Screens import from here. The pre-021
  * shim that stood beside it, `components/ui.tsx`, was deleted by 070 T065, so
  * `components/ui` and `components/ui/index` now name the same module.
  *
@@ -228,3 +228,8 @@ export type {
   StorageMeterProps,
   StorageMeterSegment
 } from './StorageMeter';
+/* A slider whose scale grows under the finger, and what one person takes beside an even part (099). */
+export { OpenSlider } from './OpenSlider';
+export type { OpenSliderProps } from './OpenSlider';
+export { ShareBar } from './ShareBar';
+export type { ShareBarProps } from './ShareBar';

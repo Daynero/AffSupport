@@ -14,7 +14,6 @@ import { Alert, Badge, Button, Card, Skeleton, type UiColor } from '../component
 import { useI18n, type TranslationKey } from '../i18n';
 import { quietImport } from '../lib/quiet-import';
 import { formatTariffDay } from '../team/tariffs/format';
-import type { ExpansionRenewal } from './expansion/replies';
 import {
   addedText,
   counted,
@@ -29,7 +28,7 @@ import type { BillingRoute } from './route';
 import { renewal, Row } from './Row';
 
 type ExpansionCards = typeof import('./expansion/Expansion').default;
-const nothing: ExpansionCards = () => null;
+const nothing: ExpansionCards = ({ fallback }) => fallback;
 /** Growing by itself: a chunk of its own; where it does not load, the plan is shown without it. */
 const Expansion = lazy(() =>
   quietImport(() => import('./expansion/Expansion')).catch(() => ({ default: nothing }))
@@ -147,31 +146,61 @@ export function SpaceScreen({
   const known = billingPlan(overview.catalog, plan.planCode);
   const ending = plan.daysLeft <= ENDING_DAYS && !plan.next;
   const cells = (known?.cells ?? 0) * plan.buyers + overview.catalog.helper.cells * plan.helpers;
-  // What was added by itself and stands unused is left out of the next month, where the owner said so.
-  const [fewer, setFewer] = useState<ExpansionRenewal | null>(null);
-  const monthCents = fewer ? fewer.monthCents : plan.monthCents;
+  // A «Команда» that grows by itself has a card of its own, with the renewal and the end in it.
+  const [grows, setGrows] = useState(false);
   const extend = known && !plan.next && (
     <Button
       color="primary"
-      onClick={() =>
-        onGo({
-          screen: 'order',
-          space: id,
-          order: fewer
-            ? {
-                ...renewal(plan),
-                buyers: fewer.buyers,
-                helpers: fewer.helpers,
-                storageGb: fewer.storageGb
-              }
-            : renewal(plan)
-        })
-      }
+      onClick={() => onGo({ screen: 'order', space: id, order: renewal(plan) })}
     >
-      {(ending || fewer) && monthCents !== null
-        ? t('billingExtendFor', { sum: money(language, monthCents) })
+      {ending && plan.monthCents !== null
+        ? t('billingExtendFor', { sum: money(language, plan.monthCents) })
         : t('billingExtend')}
     </Button>
+  );
+  const daily = <Row name={t('billingCellsDaily')}>{cells}</Row>;
+  const bonus = overview.bonusCents > 0 && (
+    <Row name={t('billingBonus')}>{money(language, overview.bonusCents)}</Row>
+  );
+  const card = (
+    <Card as="section">
+      <div className="billing-head">
+        <div>
+          <h2 className="billing-subtitle">{termsText(language, plan)}</h2>
+          <p className="billing-quiet">
+            {t('billingUntil', { date: formatTariffDay(plan.endsOn, language) })}
+            {plan.active && plan.daysLeft > 0
+              ? ` · ${t('billingLeft', { days: counted(language, 'day', plan.daysLeft) })}`
+              : ''}
+            {plan.next
+              ? ` · ${t('billingThen', {
+                  plan: termsText(language, plan.next),
+                  date: formatTariffDay(plan.next.startsOn, language)
+                })}`
+              : ''}
+          </p>
+        </div>
+        <div className="billing-actions">
+          <Button
+            variant="outline"
+            color="neutral"
+            onClick={() => onGo({ screen: 'plans', space: id })}
+          >
+            {t('billingChangePlan')}
+          </Button>
+          {!ending && extend}
+        </div>
+      </div>
+      <dl className="billing-rows">
+        {(space?.storage ?? true) && (
+          <Row name={t('billingStorage')}>
+            {storageText(language, billingStorageTotal(overview.catalog, plan))}
+          </Row>
+        )}
+        {daily}
+        {bonus}
+      </dl>
+    </Card>
   );
   return (
     <>
@@ -205,7 +234,7 @@ export function SpaceScreen({
           )
         )}
       </div>
-      {ending && (
+      {ending && !grows && (
         <Alert color={plan.active ? 'warning' : 'error'} action={extend || undefined}>
           {plan.active
             ? t('billingEndsOn', { date: formatTariffDay(plan.endsOn, language) })
@@ -214,50 +243,20 @@ export function SpaceScreen({
               })}
         </Alert>
       )}
-      <Card as="section">
-        <div className="billing-head">
-          <div>
-            <h2 className="billing-subtitle">{termsText(language, plan)}</h2>
-            <p className="billing-quiet">
-              {t('billingUntil', { date: formatTariffDay(plan.endsOn, language) })}
-              {plan.active && plan.daysLeft > 0
-                ? ` · ${t('billingLeft', { days: counted(language, 'day', plan.daysLeft) })}`
-                : ''}
-              {plan.next
-                ? ` · ${t('billingThen', {
-                    plan: termsText(language, plan.next),
-                    date: formatTariffDay(plan.next.startsOn, language)
-                  })}`
-                : ''}
-            </p>
-          </div>
-          <div className="billing-actions">
-            <Button
-              variant="outline"
-              color="neutral"
-              onClick={() => onGo({ screen: 'plans', space: id })}
-            >
-              {t('billingChangePlan')}
-            </Button>
-            {!ending && extend}
-          </div>
-        </div>
-        <dl className="billing-rows">
-          {(space?.storage ?? true) && (
-            <Row name={t('billingStorage')}>
-              {storageText(language, billingStorageTotal(overview.catalog, plan))}
-            </Row>
-          )}
-          <Row name={t('billingCellsDaily')}>{cells}</Row>
-          {overview.bonusCents > 0 && (
-            <Row name={t('billingBonus')}>{money(language, overview.bonusCents)}</Row>
-          )}
-        </dl>
-      </Card>
-      {space && plan.active && plan.planCode === 'lead' && (
-        <Suspense fallback={null}>
-          <Expansion key={space.id} space={space.id} plan={plan} onGo={onGo} onRenewal={setFewer} />
+      {space && plan.active && plan.planCode === 'lead' ? (
+        <Suspense fallback={card}>
+          <Expansion
+            key={space.id}
+            space={space.id}
+            plan={plan}
+            catalog={overview.catalog}
+            fallback={card}
+            onGo={onGo}
+            onShown={setGrows}
+          />
         </Suspense>
+      ) : (
+        card
       )}
       {plan.active && known?.addons && (
         <div className="billing-add">
@@ -272,6 +271,8 @@ export function SpaceScreen({
           <Card as="section">
             <h2 className="billing-subtitle">{t('billingAddCells')}</h2>
             <dl className="billing-rows">
+              {grows && daily}
+              {grows && bonus}
               {overview.catalog.cellPacks.map(([amount, cents]) => (
                 <Row key={amount} name={counted(language, 'cell', amount)} strong>
                   <Button

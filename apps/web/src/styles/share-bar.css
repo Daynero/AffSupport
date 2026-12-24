@@ -1,0 +1,199 @@
+/*
+ * What one person takes beside an even part of the whole (099). Every layer is as wide as the bar
+ * and is slid out from its left end: its round right end goes along, and nothing is laid out.
+ */
+.ui-share-bar {
+  position: relative;
+  display: block;
+  height: 34px;
+  min-width: 0;
+}
+
+.ui-share-bar-sm {
+  height: 10px;
+}
+
+.ui-share-bar-body {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  transition: transform var(--motion-tab) var(--ease-tab);
+}
+
+.ui-share-bar-md > .ui-share-bar-body {
+  transform: scaleY(0.53);
+}
+
+.ui-share-bar-body > i {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-sm);
+  transform: translateX(calc(var(--share-at) - 100%));
+  transition:
+    transform var(--motion-spring) var(--ease-tab),
+    opacity var(--motion-slow) var(--ease-fade);
+}
+
+.ui-share-bar-share {
+  background: var(--color-success-soft);
+  box-shadow: inset 0 0 0 1px var(--color-success-border);
+}
+
+.ui-share-bar-used {
+  background: var(--purple-400);
+}
+
+.ui-share-bar-used.is-cut {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.ui-share-bar-sm .ui-share-bar-used {
+  opacity: 0.75;
+}
+
+.ui-share-bar-tone-quiet .ui-share-bar-used {
+  background: var(--task-tag-slate);
+  opacity: 0.6;
+}
+
+.ui-share-bar-over {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--color-error-solid) 0 7px,
+    color-mix(in srgb, var(--color-error-solid) 72%, var(--color-neutral-bg)) 7px 14px
+  );
+  opacity: 0.6;
+}
+
+:is(.ui-share-bar-tone-over, .ui-share-bar-tone-stopped) > .ui-share-bar-body > .ui-share-bar-over {
+  opacity: 1;
+}
+
+.ui-share-bar-body > .ui-share-bar-waiting {
+  border: 2px dashed var(--color-primary-solid);
+  background: var(--color-primary-soft);
+  opacity: 0;
+}
+
+.ui-share-bar-body > .ui-share-bar-waiting.is-on {
+  opacity: 1;
+}
+
+/* As wide as the bar and with no height of its own: what it carries stands at its left end. */
+.ui-share-bar-carrier {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(var(--share-at));
+  transition:
+    transform var(--motion-spring) var(--ease-tab),
+    opacity var(--motion-base) var(--ease-fade);
+}
+
+.ui-share-bar-carrier.is-on,
+.ui-share-bar-grip {
+  opacity: 1;
+}
+
+.ui-share-bar-note {
+  display: flex;
+  align-items: center;
+  padding-inline-start: 10px;
+  color: var(--color-error-text);
+  white-space: nowrap;
+}
+
+.ui-share-bar-note > b {
+  font-weight: var(--weight-label);
+}
+
+.ui-share-bar-lg > .ui-share-bar-note {
+  font-size: var(--text-title);
+}
+
+.ui-share-bar-tone-stopped > .ui-share-bar-note {
+  color: var(--color-primary-text);
+  font-size: var(--text-body);
+}
+
+.ui-share-bar-limit > i {
+  position: absolute;
+  inset: -6px auto -6px -1px;
+  width: 3px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary-solid);
+}
+
+/* The hand is on it: no lag behind the pointer. */
+.ui-share-bar-grip {
+  transition: none;
+}
+
+.ui-share-bar-grip > i {
+  position: absolute;
+  inset: 50% auto auto -9px;
+  display: grid;
+  width: 18px;
+  height: 46px;
+  margin-top: -23px;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  background: var(--color-primary-solid);
+  box-shadow: 0 0 0 4px var(--color-neutral-surface);
+  font-style: normal;
+  animation: share-bar-grip var(--motion-spring) var(--ease-spring);
+}
+
+.ui-share-bar-grip > i::after {
+  width: 6px;
+  height: 16px;
+  border-inline: 2px solid var(--color-primary-on-solid);
+  content: '';
+}
+
+.ui-share-bar-grip > i > span {
+  position: absolute;
+  inset: auto auto 52px 50%;
+  padding: 2px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--color-primary-solid);
+  color: var(--color-primary-on-solid);
+  font-size: var(--text-label);
+  font-weight: var(--weight-heading);
+  font-variant-numeric: tabular-nums;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+@keyframes share-bar-grip {
+  from {
+    opacity: 0;
+    transform: translateX(60px);
+  }
+}
+
+.ui-share-bar > input {
+  position: absolute;
+  inset: -14px 0;
+  width: 100%;
+  height: calc(100% + 28px);
+  margin: 0;
+  cursor: ew-resize;
+  opacity: 0;
+}
+
+.ui-share-bar:has(> input:focus-visible) .ui-share-bar-grip > i {
+  outline: 2px solid var(--purple-300);
+  outline-offset: 5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-share-bar span,
+  .ui-share-bar i {
+    animation: none !important;
+    transition: none !important;
+  }
+}

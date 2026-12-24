@@ -247,6 +247,9 @@ export function useQuote(
   return quote;
 }
 
+/** The list goes on to sizes a team only grows to by itself: here they would be one step wide. */
+const PICKED_GB = 10_000;
+
 function PlanCard({
   catalog,
   plan,
@@ -276,7 +279,7 @@ function PlanCard({
   const usd = (cents: number) => money(language, cents);
   const cells = plan.cells * draft.buyers + catalog.helper.cells * draft.helpers;
   const storage = billingStorageTotal(catalog, terms);
-  const points = [0, ...catalog.storage.map(([gb]) => gb)];
+  const points = [0, ...catalog.storage.map(([gb]) => gb).filter(gb => gb <= PICKED_GB)];
   // A plan bought by hand may hold a size between two points of the list.
   const point = points.reduce(
     (best, gb, index) =>

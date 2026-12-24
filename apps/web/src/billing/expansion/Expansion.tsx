@@ -1,77 +1,120 @@
 import '../../styles/billing-expansion.lazy.css';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { BillingSubscription } from '@video-compressor/shared';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import type { BillingCatalog, BillingSubscription } from '@video-compressor/shared';
 import { analytics } from '../../analytics/service';
 import { TeamApiError } from '../../api/team';
-import { Alert, Button, Card, Switch } from '../../components/ui/index';
+import { Alert } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
-import { money } from '../format';
+import { crossfadeLayout } from '../../lib/navigation';
 import type { BillingRoute } from '../route';
 import { renewal as renewalOrder } from '../Row';
 import { expansionApi, type ExpansionClient, type ExpansionSettings } from './api';
-import { Decisions } from './Decisions';
-import { Journal } from './Journal';
-import { Overview } from './Overview';
-import { People } from './People';
-import type { ExpansionOrder, ExpansionPeople, ExpansionRenewal, TeamExpansion } from './replies';
-import { Settings } from './Settings';
-import { fewerText, useExpansionWords } from './words';
+import { Asks, type Came } from './Asks';
+import { Dashboard } from './Dashboard';
+import { History } from './History';
+import type {
+  ExpansionNeed,
+  ExpansionOrder,
+  ExpansionPeople,
+  ExpansionRenewal,
+  TeamExpansion
+} from './replies';
+import { TeamCard } from './TeamCard';
+import { useExpansionWords } from './words';
+
+/** How long «Олена в команді» stands before it folds. */
+const CAME_MS = 2_600;
+
+/** What was on its way to be paid for when the owner left for the invoice; until they are back. */
+const paidFor = new Map<string, { after: number; needs: ExpansionNeed[] }>();
+
+/** Those of the paid-for that did come in: their needs are closed, and by a payment. */
+function whoCame(space: string, view: TeamExpansion): Came | null {
+  const was = paidFor.get(space);
+  if (!was) return null;
+  const paid = view.log.some(
+    entry => entry.id > was.after && entry.kind === 'granted' && entry.outcome === 'paid'
+  );
+  if (!paid) return null;
+  paidFor.delete(space);
+  const open = new Set(view.needs.filter(need => need.state !== 'ready').map(need => need.id));
+  const came = was.needs.filter(need => !open.has(need.id) && need.who !== null);
+  return came.length === 0
+    ? null
+    : {
+        seats: came.filter(need => need.resource === 'seat').map(need => need.who!),
+        uploads: came
+          .filter(need => need.resource === 'storage')
+          .map(need => ({ who: need.who!, bytes: need.bytes }))
+      };
+}
 
 /**
- * A «Команда» that grows by itself: what waits for the owner, how much of the budget is taken, who
- * takes the storage. A chunk of the plan's screen; where the server says it is not for this space,
- * and where it could not be asked, the screen is as it was without it.
+ * A «Команда» that grows by itself: who waits for the owner, the plan with the slider it grows to,
+ * who takes the storage. It stands where the plan's card stood; where the server says it is not for
+ * this space, and where it could not be asked, that card stays (`fallback`).
  */
 export default function Expansion({
   space,
   plan,
+  catalog,
+  fallback = null,
   onGo,
-  onRenewal,
+  onShown,
   client = expansionApi
 }: {
   space: string;
   plan: BillingSubscription;
+  catalog: BillingCatalog;
+  fallback?: ReactNode;
   onGo: (route: BillingRoute) => void;
-  /** The renewal without what stands unused, for the screen's own button. */
-  onRenewal: (renewal: ExpansionRenewal | null) => void;
+  /** This screen has taken the place of the plan's card. */
+  onShown?: (shown: boolean) => void;
   client?: ExpansionClient;
 }) {
-  const { t, language } = useI18n();
+  const { t } = useI18n();
   const w = useExpansionWords();
   const [view, setView] = useState<TeamExpansion | null>(null);
   const [people, setPeople] = useState<ExpansionPeople | null>(null);
   const [renewal, setRenewal] = useState<ExpansionRenewal | null>(null);
-  const [setting, setSetting] = useState(false);
+  const [trimmed, setTrimmed] = useState(false);
+  const [came, setCame] = useState<Came | null>(null);
+  const [own, setOwn] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [trouble, setTrouble] = useState<'conflict' | 'failed' | null>(null);
   /** The last question asked: an answer to an earlier one is dropped, and so is one after leaving. */
   const turn = useRef(0);
   /** Two presses in one frame are one. */
   const held = useRef(false);
+  const stands = useRef(false);
 
-  /** What hangs on the main reply; undefined where it could not be read and what is shown stays. */
-  const rest = useCallback(
-    (next: TeamExpansion | null) =>
-      Promise.all([
-        next?.enabled ? client.people(space).catch(() => undefined) : null,
-        next?.shrink ? client.renewal(space).catch(() => undefined) : null
-      ]),
-    [client, space]
-  );
   const load = useCallback(async () => {
     turn.current += 1;
     const mine = turn.current;
     try {
       const next = await client.read(space);
-      const [groups, fewer] = await rest(next);
+      // Undefined where it could not be read and what is shown stays.
+      const [groups, fewer] = await Promise.all([
+        next ? client.people(space).catch(() => undefined) : null,
+        next ? client.renewal(space).catch(() => undefined) : null
+      ]);
       if (mine !== turn.current) return;
-      setView(next);
-      if (groups !== undefined) setPeople(groups);
-      if (fewer !== undefined) setRenewal(fewer);
+      const show = () => {
+        setView(next);
+        if (groups !== undefined) setPeople(groups);
+        if (fewer !== undefined) setRenewal(fewer);
+        const arrived = next && whoCame(space, next);
+        if (arrived) setCame(arrived);
+        onShown?.(next !== null);
+      };
+      // The first time it takes another card's place: one becomes the other.
+      if (next && !stands.current) crossfadeLayout(show);
+      else show();
+      stands.current = next !== null;
     } catch {
       // Nothing was shown and nothing is; what was shown stays.
     }
-  }, [client, rest, space]);
+  }, [client, onShown, space]);
 
   useEffect(() => {
     void load();
@@ -83,12 +126,14 @@ export default function Expansion({
     return () => {
       turn.current += 1;
       document.removeEventListener('visibilitychange', look);
+      onShown?.(false);
     };
-  }, [load]);
+  }, [load, onShown]);
   useEffect(() => {
-    onRenewal(renewal);
-    return () => onRenewal(null);
-  }, [onRenewal, renewal]);
+    if (!came) return;
+    const timer = setTimeout(() => setCame(null), CAME_MS);
+    return () => clearTimeout(timer);
+  }, [came]);
 
   /** One change at a time. True once the server has taken it and this screen is still open. */
   const change = async (work: () => Promise<() => void>): Promise<boolean> => {
@@ -118,7 +163,7 @@ export default function Expansion({
     return done;
   };
 
-  if (!view) return null;
+  if (!view) return fallback;
 
   const save = async (next: Partial<ExpansionSettings>) => {
     const { enabled, budgetCents, seats, storage, shrink } = view;
@@ -139,126 +184,103 @@ export default function Expansion({
       });
     return saved;
   };
-  const pay = ({ buyers, helpers, storageGb }: ExpansionOrder) =>
+  const pay = (order: ExpansionOrder, needs: ExpansionNeed[]) => {
+    paidFor.set(space, { after: Math.max(0, ...view.log.map(entry => entry.id)), needs });
+    const { buyers, helpers, storageGb } = order;
     onGo({ screen: 'order', space, order: { kind: 'adjust', buyers, helpers, storageGb } });
-  const regroup = (work: () => Promise<ExpansionPeople>) =>
-    void change(async () => {
-      const groups = await work();
+  };
+  /** The order pressed is the order paid for, whatever the reply has made of the rest. */
+  const raiseAndPay = async (order: ExpansionOrder, needs: ExpansionNeed[]) => {
+    if (order.over && order.budgetCents !== null) {
+      if (!(await save({ budgetCents: order.budgetCents }))) return;
+      // A seat asked for ahead of its invitation is only let through.
+      if (!order.amountCents) return void load();
+    }
+    if (order.amountCents) pay(order, needs);
+  };
+  const limit = async (buyer: string, gb: number | null) => {
+    const saved = await change(async () => {
+      const groups = await client.limit(space, buyer, gb);
       return () => setPeople(groups);
-    }).then(saved => {
-      // A need that was over a group's limit may be over it no more.
-      if (saved) void load();
     });
-  const said = trouble && (trouble === 'conflict' ? w('conflict') : t('billingRefusedOther'));
+    // A need that was over the limit may be over it no more.
+    if (saved) void load();
+    return saved;
+  };
+  const { next } = plan;
+  const fewer = trimmed ? renewal : null;
 
   return (
-    <div className="expansion content-appear">
-      {said && !setting && (
+    <div className="expansion">
+      {trouble && (
         <Alert color="warning" live="alert">
-          {said}
+          {trouble === 'conflict' ? w('conflict') : t('billingRefusedOther')}
         </Alert>
       )}
-      <Decisions
-        space={space}
+      <Asks
         view={view}
+        catalog={catalog}
         busy={busy}
-        onPay={pay}
-        onRaise={async order => {
-          // The order pressed is the order paid for, whatever the reply has made of the rest.
-          if (order.budgetCents !== null && (await save({ budgetCents: order.budgetCents })))
-            // A seat asked for ahead of its invitation is only let through.
-            if (order.amountCents) pay(order);
+        came={came}
+        hidden={own}
+        onPay={(order, needs) => void raiseAndPay(order, needs)}
+        onLift={lift => {
+          void limit(lift.id, lift.toGb).then(saved => {
+            if (saved && lift.order) void raiseAndPay(lift.order, view.needs);
+          });
         }}
       />
-      <Card as="section">
-        <div className="billing-head">
-          <h2 className="billing-subtitle">{w('title')}</h2>
-          <div className="billing-actions expansion-actions">
-            {view.enabled && (
-              <Button
-                variant="ghost"
-                color="neutral"
-                disabled={busy}
-                onClick={() => {
-                  setTrouble(null);
-                  setSetting(true);
-                }}
-              >
-                {w('settings')}
-              </Button>
-            )}
-            <Switch
-              aria-label={w('title')}
-              checked={view.enabled}
-              disabled={busy}
-              onChange={on => {
-                setTrouble(null);
-                // Nothing grows without a budget: it is turned on where the budget is set.
-                if (on) setSetting(true);
-                else void save({ enabled: false });
-              }}
-            />
-          </div>
-        </div>
-        {view.enabled && <Overview view={view} />}
-      </Card>
-      {renewal && (
-        <Card as="section">
-          <div className="billing-head">
-            <div>
-              <h2 className="billing-subtitle">{w('renewal')}</h2>
-              <p className="billing-quiet">
-                {[
-                  fewerText(language, {
-                    buyers: renewal.fewerBuyers,
-                    helpers: renewal.fewerHelpers,
-                    storageGb: renewal.fewerStorageGb
-                  }),
-                  w('change', {
-                    before: money(language, renewal.beforeCents),
-                    after: money(language, renewal.monthCents)
-                  })
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </p>
-            </div>
-            <Button
-              variant="outline"
-              color="neutral"
-              onClick={() => onGo({ screen: 'order', space, order: renewalOrder(plan) })}
-            >
-              {w('renewAsIs')}
-            </Button>
-          </div>
-        </Card>
-      )}
-      {view.enabled && people && people.groups.length > 0 && (
-        <People
-          people={people}
-          busy={busy}
-          onLimit={(buyer, gb) => regroup(() => client.limit(space, buyer, gb))}
-          onGroup={(helper, buyer) => regroup(() => client.group(space, helper, buyer))}
-        />
-      )}
-      <Journal log={view.log} />
-      {setting && (
-        <Settings
+      <TeamCard
+        view={view}
+        plan={plan}
+        catalog={catalog}
+        renewal={renewal}
+        trimmed={fewer !== null}
+        busy={busy}
+        onTrim={setTrimmed}
+        onChange={() => onGo({ screen: 'plans', space })}
+        onRenew={
+          next
+            ? null
+            : () =>
+                onGo({
+                  screen: 'order',
+                  space,
+                  order: fewer
+                    ? {
+                        ...renewalOrder(plan),
+                        buyers: fewer.buyers,
+                        helpers: fewer.helpers,
+                        storageGb: fewer.storageGb
+                      }
+                    : renewalOrder(plan)
+                })
+        }
+        onSave={async budgetCents => {
+          const saved = await save(
+            budgetCents === null
+              ? { enabled: false }
+              : { enabled: true, budgetCents, seats: true, storage: true }
+          );
+          // Who waits, and what they would cost, follows the budget.
+          if (saved) void load();
+          return saved;
+        }}
+      />
+      {people && people.groups.length > 0 && (
+        <Dashboard
           view={view}
+          people={people}
+          buyers={view.buyers.total - (fewer?.fewerBuyers ?? 0)}
           busy={busy}
-          trouble={said}
-          onClose={() => {
-            setTrouble(null);
-            setSetting(false);
-          }}
-          onSave={async settings => {
-            if (!(await save(settings))) return;
-            setSetting(false);
-            // The people and the renewal follow the settings.
-            void load();
+          onLimit={async (buyer, gb) => {
+            const saved = await limit(buyer, gb);
+            if (saved) setOwn(was => new Set(was).add(buyer));
+            return saved;
           }}
         />
       )}
+      <History log={view.log} />
     </div>
   );
 }

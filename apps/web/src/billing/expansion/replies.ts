@@ -60,6 +60,21 @@ export interface SeatCount {
   held: number;
 }
 
+/** A buyer whose files their limit stopped, and what letting them in takes. */
+export interface ExpansionLift {
+  id: string;
+  name: string | null;
+  limitGb: number;
+  bytes: number;
+  files: number;
+  /** The limit these files fit into. */
+  toGb: number;
+  /** The space has room for them as it is. */
+  room: boolean;
+  /** Everything that waits, these files among it. */
+  order: ExpansionOrder | null;
+}
+
 export interface TeamExpansion {
   enabled: boolean;
   budgetCents: number;
@@ -69,6 +84,8 @@ export interface TeamExpansion {
   shrink: boolean;
   revision: number;
   endsOn: string;
+  /** Paid by the year: a month costs less than the price list says. */
+  yearly: boolean;
   monthCents: number | null;
   /** The same month with what is reserved inside the budget. */
   heldMonthCents: number | null;
@@ -84,6 +101,7 @@ export interface TeamExpansion {
   /** The same with what only the owner can let through. */
   asked: ExpansionOrder | null;
   needs: ExpansionNeed[];
+  lifts: ExpansionLift[];
   log: ExpansionEntry[];
 }
 
@@ -199,6 +217,21 @@ function parseNeed(value: Row): ExpansionNeed | null {
   };
 }
 
+function parseLift(value: Row): ExpansionLift | null {
+  const waiting = size(value.bytes);
+  if (!text(value.id) || !count(value.limitGb) || !count(value.toGb) || !waiting) return null;
+  return {
+    id: value.id,
+    name: textOrNull(value.name),
+    limitGb: value.limitGb,
+    bytes: waiting,
+    files: countOrNull(value.files) ?? 1,
+    toGb: value.toGb,
+    room: value.room === true,
+    order: parseOrder(value.order)
+  };
+}
+
 function parseEntry(value: Row): ExpansionEntry | null {
   if (!whole(value.id) || !text(value.at) || !text(value.kind) || !text(value.outcome)) return null;
   return {
@@ -249,6 +282,7 @@ export function parseTeamExpansion(value: unknown): TeamExpansion | null {
     shrink: value.shrink === true,
     revision: value.revision,
     endsOn: value.endsOn,
+    yearly: value.yearly === true,
     monthCents: countOrNull(value.monthCents),
     heldMonthCents: countOrNull(value.heldMonthCents),
     next: {
@@ -263,6 +297,7 @@ export function parseTeamExpansion(value: unknown): TeamExpansion | null {
     due: parseOrder(value.due),
     asked: parseOrder(value.asked),
     needs: some(value.needs, parseNeed),
+    lifts: some(value.lifts, parseLift),
     log: some(value.log, parseEntry)
   };
 }

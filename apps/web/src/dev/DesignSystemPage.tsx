@@ -32,6 +32,8 @@ import {
   Popover,
   Progress,
   StageProgress,
+  OpenSlider,
+  ShareBar,
   StorageMeter,
   RadioGroup,
   SegmentedControl,
@@ -76,6 +78,7 @@ import { WIDGET_DONE, WIDGET_FINISHING, WIDGET_LIST, WIDGET_PREVIEWS } from '../
    application's cascade, which every reader downloads; this dev-only page brings them along. */
 import '../styles/hex-glyph.css';
 import '../styles/widget.css';
+import '../styles/billing-expansion.lazy.css';
 
 /**
  * The inventory, on one page (021, T030).
@@ -790,6 +793,12 @@ export default function DesignSystemPage() {
           <Row title="storage meter">
             <StorageMeterDemo />
           </Row>
+          <Row title="open slider">
+            <OpenSliderDemo />
+          </Row>
+          <Row title="share bar">
+            <ShareBarDemo />
+          </Row>
           <Row title="activity widget">
             <ActivityWidgetDemo />
           </Row>
@@ -939,6 +948,54 @@ function ActivityWidgetDemo() {
           <ActivityWidget snapshot={state.snapshot} mode={state.mode} t={t} onAction={() => {}} />
         </figure>
       ))}
+    </div>
+  );
+}
+
+function OpenSliderDemo() {
+  const [value, setValue] = useState(350);
+  return (
+    <div className="w-full">
+      <OpenSlider
+        aria-label="Budget"
+        min={210}
+        top={100_000}
+        value={value}
+        onChange={setValue}
+        flag={{ at: 288, label: 'Olena · $288' }}
+        minLabel="$210 now"
+        markLabel={mark => `$${mark.toLocaleString('en-US')}`}
+        valueText={`$${value}`}
+      />
+    </div>
+  );
+}
+
+function ShareBarDemo() {
+  const [limit, setLimit] = useState(150);
+  const text = `${limit} GB`;
+  return (
+    <div className="flex w-full flex-col gap-10">
+      <ShareBar scale={260} used={21} share={40} />
+      <ShareBar scale={260} used={134} share={40} tone="over" size="lg" note="+94 GB" />
+      <ShareBar
+        scale={260}
+        used={148}
+        share={40}
+        waiting={58}
+        limit={150}
+        tone="stopped"
+        size="lg"
+        note="+58 GB"
+      />
+      <ShareBar
+        scale={260}
+        used={134}
+        share={40}
+        size="lg"
+        editing={{ value: limit, text, onChange: setLimit, 'aria-label': 'Limit' }}
+      />
+      <ShareBar scale={260} used={24} tone="quiet" />
     </div>
   );
 }
