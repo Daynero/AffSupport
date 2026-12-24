@@ -346,7 +346,12 @@ const FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE = 2_470;
 // MEASURED in CI, gzip, both trees in one job: 2b903ea30 -> 71eff78ac, +944 B; over the ratchets by
 // 384 B of shared code and 620 B of the total. The orchestrator (t10k) allowed 850 B on 2026-12-24:
 // the 620 that are over and 230 for a build's own spread.
-const FEATURE_SMALL_FIXES_24_ALLOWANCE = 850;
+// The same day, defects 5 and 6: the landing viewer's stage holds the page on it until the next one
+// can be painted, crossfades, and the grid keeps its place. All of it is in the viewer's own lazy
+// chunk (LandingPreviewPage: +674 B of script, +97 B of styles), none in the first screen. MEASURED
+// in CI at 261a250fc: over the ratchets by 354 B of shared code and 618 B of the total. t10k allowed
+// 850 B more: the 618 and 232 for the spread.
+const FEATURE_SMALL_FIXES_24_ALLOWANCE = 850 + 850;
 // Holiday themes (seasonal decorations, switchable), 2026-12-21, measured by their author on the
 // line (8b3dd626e -> 7808e6035), gzip:
 //   lazy, fetched only when the theme is on and the date is inside its window:
