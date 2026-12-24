@@ -10,7 +10,7 @@ import {
 } from '../../api/team';
 import { taskDeleteTitleKey, useI18n } from '../../i18n';
 import { crossfadeLayout } from '../../lib/navigation';
-import { Empty, Input, PermissionState, Reveal, Switch } from '../../components/ui/index';
+import { Collapse, Empty, Input, PermissionState, Reveal, Switch } from '../../components/ui/index';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import { useVisibleSerialRead } from '../catalog/useVisibleSerialRead';
 import { useTeam } from '../TeamContext';
@@ -890,7 +890,9 @@ export function TaskSpace({
           </form>
         )}
       </div>
-      {addLost && <PermissionState message={t('teamTaskQuickAddNoRight')} />}
+      <Collapse open={addLost}>
+        <PermissionState message={t('teamTaskQuickAddNoRight')} />
+      </Collapse>
       <TaskFilterBar
         query={tasks.query}
         onQueryChange={tasks.setQuery}

@@ -4239,9 +4239,10 @@ export const en = {
   teamRealtimeDisabled: 'Live updates off',
   teamRealtimeConnecting: 'No live updates yet',
   teamRealtimeReconnecting: 'Reconnecting',
+  quickCatalogsClosedNoRight:
+    'Quick catalogs closed: your rights changed, and you can no longer create catalogs here.',
   teamMembershipLost: 'You were removed from this space, so it is no longer open.',
-  teamRightsNarrowed:
-    'Your rights in this space changed: some actions are no longer available. What you typed is still here.',
+  teamRightsNarrowed: 'Your rights in this space changed: some actions are no longer available.',
   teamInvitationFromAs: 'From {inviter} · joining as {role}',
   teamInvitationUnknownSpace: 'A space',
   teamInvitationUnknownInviter: 'a member of the space',

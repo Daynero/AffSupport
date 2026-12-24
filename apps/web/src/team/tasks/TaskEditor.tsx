@@ -69,7 +69,7 @@ import { useToasts } from '../../components/toast';
 import { uploadTeamFile } from '../catalog/material-actions-client';
 import { classifyMaterial } from '@video-compressor/shared';
 import { teamErrorMessageFor } from '../errors';
-import { Alert, PermissionState, Skeleton } from '../../components/ui/index';
+import { Alert, Collapse, PermissionState, Skeleton } from '../../components/ui/index';
 import { TaskNoteEditor } from './TaskNoteEditor';
 import { TaskWork, type TaskWorkClient } from './TaskWork';
 import { LabeledSkeleton } from '../../components/LabeledSkeleton';
@@ -1417,7 +1417,7 @@ export function TaskEditor({
             fields stay — reading them is the point — and the boundary is
             said once, at the top, in the product's own words (FR-004). */}
           {!canEdit && <PermissionState message={t('teamTaskReadOnly')} />}
-          {unsavedText.length > 0 && autosave.state !== 'saving' && (
+          <Collapse open={unsavedText.length > 0 && autosave.state !== 'saving'}>
             <Alert
               color="warning"
               live="alert"
@@ -1429,7 +1429,7 @@ export function TaskEditor({
             >
               {t('teamTaskUnsavedNoRight')}
             </Alert>
-          )}
+          </Collapse>
           {/* The title and the editor's own receipt and menu share a line (024):
               a row above the title held one "…" and pushed the task down a line
               on a laptop screen. */}

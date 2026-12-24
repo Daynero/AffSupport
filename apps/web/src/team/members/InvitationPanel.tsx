@@ -509,7 +509,9 @@ export function InvitationPanel({
           </Button>
         </form>
       )}
-      {lost && <PermissionState message={t('teamInviteNoRight')} />}
+      <Collapse open={lost}>
+        <PermissionState message={t('teamInviteNoRight')} />
+      </Collapse>
       {error && (
         <p className="team-inline-error" role="alert">
           {error}

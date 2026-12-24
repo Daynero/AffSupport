@@ -4214,9 +4214,10 @@ export const uk: Record<keyof typeof en, string> = {
   teamRealtimeDisabled: 'Живі оновлення вимкнено',
   teamRealtimeConnecting: 'Живих оновлень ще немає',
   teamRealtimeReconnecting: 'Перепідключаємось',
+  quickCatalogsClosedNoRight:
+    'Швидкі каталоги закрито: ваші права змінили, і створювати тут каталоги ви вже не можете.',
   teamMembershipLost: 'Вас видалили з цього простору, тому він більше не відкритий.',
-  teamRightsNarrowed:
-    'Ваші права в цьому просторі змінили: частина дій тепер недоступна. Введене на екрані лишилося.',
+  teamRightsNarrowed: 'Ваші права в цьому просторі змінили: частина дій тепер недоступна.',
   teamInvitationFromAs: 'Від {inviter} · роль: {role}',
   teamInvitationUnknownSpace: 'Простір',
   teamInvitationUnknownInviter: 'учасника простору',

@@ -62,6 +62,16 @@ export function privateCacheSpaceEpoch(teamId: string): number {
 export function registerPrivateCache(clear: () => void): void {
   clearers.add(clear);
 }
+/** For what a row fills once and is not told to fill again: it goes with the account only, not
+ * with a change of this person's rights — the rows that stay on screen still rely on it. */
+export function registerActorCache(clear: () => void): void {
+  let seen = actorEpoch;
+  clearers.add(() => {
+    if (seen === actorEpoch) return;
+    seen = actorEpoch;
+    clear();
+  });
+}
 export function privateClientId(client: object): number {
   let id = identities.get(client);
   if (id === undefined) {

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { crossfadePart } from '../../lib/auto-crossfade';
 import { useI18n } from '../../i18n';
 import { useTeam } from '../TeamContext';
 import { InvitationPanel, type InvitationPanelClient } from '../members/InvitationPanel';
@@ -42,11 +43,20 @@ export function MembersSection({
      typed into it. */
   const [managedTeam, setManagedTeam] = useState<string | null>(null);
   if (manage && managedTeam !== teamId) setManagedTeam(teamId);
+  // The list gives way to a sentence, or back: the two trade places through a fade. Taken while
+  // the page still shows the old one.
+  const section = useRef<HTMLElement>(null);
+  const couldManage = useRef(manage);
+  if (couldManage.current !== manage) {
+    couldManage.current = manage;
+    crossfadePart(section.current);
+  }
   const changed = () => {
     notifyStateChanged();
   };
   return (
     <section
+      ref={section}
       className="team-space-settings team-members-section"
       aria-labelledby="team-members-title"
     >

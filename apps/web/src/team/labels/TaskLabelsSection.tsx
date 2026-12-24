@@ -353,7 +353,9 @@ export function TaskLabelsSection({
           </IconButton>
         </form>
       )}
-      {editLost && <PermissionState message={t('teamTaskTagAddNoRight')} />}
+      <Collapse open={editLost}>
+        <PermissionState message={t('teamTaskTagAddNoRight')} />
+      </Collapse>
       {/* Said where it becomes true, not as a warning nobody near the limit
           needs to read. */}
       {full && (
