@@ -127,7 +127,7 @@ final class SpaceFolder {
       if new.mayExist, new.kind == .folder || new.file == nil || unwanted == .catalog {
         // The system has lost its state and offers what it finds. A folder is known by its name. A file without its
         // content came from the space or is nothing, and so is the file of a catalogue.
-        let twin = try self.mirror.child(of: new.parent, named: ItemName.forServer(new.name))
+        let twin = try self.mirror.child(of: new.parent, onDisk: new.name)
         if let twin, (twin.kind == .folder) == (new.kind == .folder) { return .item(twin, fetch: false) }
         if new.kind == .file { return .removed }
       }
@@ -192,7 +192,7 @@ final class SpaceFolder {
 
       // A catalogue goes with its video and not by itself.
       let parent = row.kind == .catalog ? nil : edit.parent
-      let name = edit.name.map(ItemName.forServer)
+      let name = edit.name.map { ItemName.forServer(row.kind == .catalog ? CatalogFile.inSoty($0) : $0) }
       if parent != nil && parent != row.parentId || name != nil && name != row.name {
         let place = (parent: parent ?? row.parentId ?? "", name: name ?? row.name)
         try self.outbox.takesPlace(row.id, in: place.parent, named: place.name, now: self.world.clock())
@@ -977,8 +977,14 @@ extension SpaceItem {
 }
 
 /// «Назва.sotycatalog»: the address of the catalogue in Soty and nothing else. Nothing is downloaded for it.
+///
+/// The space knows it as «Назва». The ending is only on this disk, where the system chooses the program by it.
 enum CatalogFile {
   static let ending = ".sotycatalog"
+  static func onDisk(_ name: String) -> String { name + ending }
+  static func inSoty(_ name: String) -> String {
+    name.lowercased().hasSuffix(ending) ? String(name.dropLast(ending.count)) : name
+  }
   /// `site` is the space in Soty, `https://…/team/<space>`. The query is that of `catalogManagerRoute`.
   static func address(_ id: String, site: URL?) -> String {
     guard let site else { return "" }

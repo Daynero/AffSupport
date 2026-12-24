@@ -222,6 +222,14 @@ final class Mirror {
     ).first ?? nil
   }
 
+  /// The same for a name as it lies on this disk, where the file of a catalogue has its ending.
+  func child(of folder: String, onDisk name: String) throws -> SpaceItem? {
+    let name = ItemName.forServer(name)
+    let sheet = CatalogFile.inSoty(name)
+    if sheet != name, let row = try child(of: folder, named: sheet), row.kind == .catalog { return row }
+    return try child(of: folder, named: name)
+  }
+
   /// What has changed since the system last asked, with the number to ask from next time. Not past the cursor: a row
   /// can come before its neighbours, and the system would step over them.
   func changes(after seq: Int, limit: Int) throws -> [SpaceRow] {

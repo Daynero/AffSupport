@@ -58,7 +58,7 @@ func asideTests() {
     }
     let mirror = try place.mirror([
       try synced("same.txt", "one"), try synced("edited.txt", "two"), row("sub", "folder"),
-      try synced("deep.txt", "three", in: "sub"), row("sheet", "catalog", name: "Таблиця.sotycatalog"),
+      try synced("deep.txt", "three", in: "sub"), row("sheet", "catalog", name: "Таблиця"),
       try synced("far.txt", "away"), try synced("sly.txt", "four")
     ])
     for (name, text) in [

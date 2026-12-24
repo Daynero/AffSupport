@@ -34,7 +34,7 @@ struct FolderAside {
       let file = place.appendingPathComponent(name)
       guard let what = Self.kind(file), isHere(file) else { continue }
       var row: SpaceItem?
-      if let id { row = try mirror?.child(of: id, named: ItemName.forServer(name)) }
+      if let id { row = try mirror?.child(of: id, onDisk: name) }
       if what == .folder {
         try walk(file, row?.kind == .folder ? row?.id : nil, path + [name], &found)
       } else if try isUnsent(file, row) {

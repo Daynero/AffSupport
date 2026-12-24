@@ -170,7 +170,7 @@ private func newTests() {
   }
   test("what the system offers after it has forgotten everything is not taken twice") { place in
     let rows = [
-      row("d", "folder", name: "Films"), row("c", "catalog", name: "C.sotycatalog"),
+      row("d", "folder", name: "Films"), row("c", "catalog", name: "C"),
       row("f", in: "d", name: "a.mp4", contentV: try place.content("same").id)
     ]
     let desk = try await Desk(place, rows)
@@ -790,6 +790,13 @@ private func vanishTests() {
     let told = try desk.folder.board.event(.returned)?.entries
     try same(told?.map(\.item), ["v"])
     try same(told?.map(\.reason), [.changed])
+  }
+  test("a catalogue has its ending on the disk only") { place in
+    let desk = try await Desk(place, [row("c", "catalog", name: "Sheet 1.5")])
+    try same(try shown(try await desk.edit("c", name: "Sheet 1.5.sotycatalog")).name, "Sheet 1.5")
+    try same(desk.space.count("/items/update"), 0, "the system gave back the old name")
+    try same(try shown(try await desk.edit("c", name: "Sheet 2.sotycatalog")).name, "Sheet 2")
+    try same(try shown(try await desk.edit("c", name: "Sheet 3")).name, "Sheet 3", "the person took the ending away")
   }
   test("a catalogue is never thrown away from the folder") { place in
     let desk = try await Desk(place, [row("c", "catalog", name: "C")])

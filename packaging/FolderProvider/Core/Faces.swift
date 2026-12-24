@@ -20,6 +20,11 @@ struct Face: Equatable {
   let warning: String?
   /// Its name in the trash of this Mac; nil when it is not there.
   let nameInBin: String?
+  /// What the system is told.
+  var filename: String {
+    let name = nameInBin ?? item.name
+    return item.kind == .catalog ? CatalogFile.onDisk(name) : name
+  }
   /// Whether its content is to stay on this computer, by its own choice or by that of a folder it lies in; nil:
   /// nobody has chosen.
   let keep: Bool?

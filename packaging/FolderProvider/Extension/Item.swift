@@ -16,13 +16,13 @@ final class Item: NSObject, NSFileProviderItem, NSFileProviderItemDecorating {
     guard let parent = row.parentId, parent != root else { return .rootContainer }
     return .init(parent)
   }
-  var filename: String { face.nameInBin ?? row.name }
+  var filename: String { face.filename }
   var itemVersion: NSFileProviderItemVersion {
     .init(contentVersion: Data(face.contentVersion.utf8), metadataVersion: Data(face.version.utf8))
   }
 
   var contentType: UTType {
-    let ending = (row.name as NSString).pathExtension
+    let ending = (filename as NSString).pathExtension
     switch row.kind {
     case .folder:
       // The project of a montage program is a folder too. «Звіт 12.05» is not a type of its own.

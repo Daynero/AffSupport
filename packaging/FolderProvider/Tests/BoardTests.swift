@@ -223,6 +223,7 @@ private func faceTests() {
     let catalog = try await face("c")
     try check(catalog.isHeld)
     try same(catalog.warning, english.catalog)
+    try same([catalog, video].map(\.filename), ["A.sotycatalog", video.item.name], "the program is chosen by the ending")
     let folder = try await face("d")
     try check(!folder.isHeld)
     try same(folder.catalogs, 1)
