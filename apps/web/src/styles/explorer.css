@@ -77,7 +77,9 @@
 /* What the row holds besides itself: on the name's line, so the row keeps its height when the
    words arrive. */
 .team-trash-list .team-trash-row-along {
-  min-width: 0;
+  /* What the name leaves: the name is whole while it fits, and a long one still leaves room here. */
+  flex: 1 1 0;
+  min-width: 30%;
   overflow: hidden;
   color: var(--color-text-muted);
   font-size: var(--text-caption);
