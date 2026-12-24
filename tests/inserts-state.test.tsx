@@ -763,6 +763,15 @@ describe('useFreeChanges', () => {
       expect(result.current.montage.doc.placements.length).toBeGreaterThan(1);
     });
 
+    it('wait for the themes of the clips, which the answer names', () => {
+      const { result } = harness([laid()], null, { answer, at: 1 });
+      act(() => result.current.free.known({ ...read(), unsettled: true }));
+      act(() => result.current.free.recipeEdited(every(6), every(10)));
+      expect(result.current.montage.doc.placements).toEqual([placement(1)]);
+      act(() => result.current.free.known(read()));
+      expect(result.current.montage.doc.placements.length).toBeGreaterThan(1);
+    });
+
     it('leave a montage whose answer was not kept as it is', () => {
       const { result } = harness([laid()]);
       act(() => result.current.free.known(read()));

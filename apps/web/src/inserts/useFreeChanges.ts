@@ -57,6 +57,8 @@ export interface FreeContext {
   clips: readonly ClipFacts[];
   /** The same clips in the folders they were read from: a fill without words has no use of themes. */
   read: readonly ClipFacts[];
+  /** The themes of the clips are still being read: what the answer names cannot be found yet. */
+  unsettled?: boolean;
   hooks: Pool;
   music: Pool;
 }
@@ -232,7 +234,7 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
           return music ? { ...doc, music } : doc;
         });
       }
-      if (asked.rhythm && composition && known.words && known.clips.length) {
+      if (asked.rhythm && composition && known.words && known.clips.length && !known.unsettled) {
         asked.rhythm = false;
         const inserts = insertsOf(
           {

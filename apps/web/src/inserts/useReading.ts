@@ -558,8 +558,8 @@ export function useReading(options: ReadingOptions): ReadingHandle {
             totalMs,
             words,
             facts: key => media.facts(key),
-            // Not laid before their themes are known: the plan names those.
-            clips: sights.loading ? [] : library.clips,
+            clips: library.clips,
+            unsettled: sights.loading,
             read: clips.value?.clips ?? [],
             hooks: { folderId: hooksFolder, clips: library.hooks },
             music: { folderId: musicFolder, clips: library.music }
