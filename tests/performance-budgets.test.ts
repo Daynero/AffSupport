@@ -341,9 +341,12 @@ const FEATURE_099_FIRST_SCREEN_ALLOWANCE = 4_700;
 //     switch on; the rest is the seat and the limit in the invitation window, the dictionaries and
 //     the row both pages of the tariff share
 //   not lazy, 497 B (733 886 -> 734 383): the refusals a file or a person now meets, with their
-//     words, and the second try after the owner has paid
-const FEATURE_099_GROW_LAZY_ALLOWANCE = 9_920;
-const FEATURE_099_GROW_FIRST_SCREEN_ALLOWANCE = 550;
+//     words, and the second try after the owner has paid. Tried out of the first screen: the second
+//     try in a chunk of its own is 23 B more, not less; the words would save 150 B at most, but 210
+//     places ask for them at once, and a chunk that did not load would take them away in the very
+//     moment something failed. The orchestrator took 500 B on 2026-12-24.
+const FEATURE_099_GROW_LAZY_ALLOWANCE = 9_970;
+const FEATURE_099_GROW_FIRST_SCREEN_ALLOWANCE = 500;
 // Holiday themes (seasonal decorations, switchable), 2026-12-21, measured by their author on the
 // line (8b3dd626e -> 7808e6035), gzip:
 //   lazy, fetched only when the theme is on and the date is inside its window:
