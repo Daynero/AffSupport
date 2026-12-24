@@ -547,6 +547,44 @@ begin
 end;
 $$;
 
+-- What waits was inside the budget when it was asked for. A lower budget, or somebody else's file in
+-- the room it counted on, may have changed that: then the newest files go to the owner's decision.
+-- An invitation stays: it was sent, and the payment itself asks the budget again.
+-- Not a part of the settling: a seat being asked for right now must not push a file out.
+create function private.expansion_trim(p_team uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  n private.billing_expansion_needs%rowtype;
+  tariff public.space_tariffs%rowtype;
+  target record;
+  moved integer := 0;
+begin
+  if not private.expansion_active(p_team, 'storage')
+     or not exists (select 1 from private.billing_expansion_needs as x
+                    where x.team_id = p_team and x.state = 'waiting' and x.resource = 'storage') then
+    return 0;
+  end if;
+  perform 1 from public.teams as tm where tm.id = p_team for no key update;
+  tariff := private.expansion_tariff(p_team);
+  loop
+    select * into target from private.expansion_target(tariff, 'held');
+    exit when target.reason is null or target.storage_gb = tariff.extra_storage_gb;
+    update private.billing_expansion_needs as x set state = 'refused', reason = target.reason
+     where x.id = (select l.id from private.expansion_live(p_team, 'held') as l
+                   where l.resource = 'storage' order by l.created_at desc, l.id desc limit 1)
+    returning * into n;
+    exit when n.id is null;
+    perform private.expansion_note(p_team, 'refused', target.reason, n, target.before_cents, target.after_cents);
+    moved := moved + 1;
+  end loop;
+  return moved;
+end;
+$$;
+
 -- Somebody needs a seat of a kind. The space is locked by the caller. Null when a paid one took
 -- them, `waiting` when it is inside the budget, else why not — then nothing is held.
 create function private.expansion_admit_seat(
@@ -954,6 +992,7 @@ begin
          set auto_buyers = 0, auto_helpers = 0, auto_storage_gb = 0 where e.team_id = new.team_id;
     end if;
     perform private.expansion_settle(new.team_id, grown_buyers > 0 or grown_helpers > 0 or grown_gb > 0);
+    perform private.expansion_trim(new.team_id);
   exception when others then
     raise warning 'expansion_plan_changed %: %', new.id, sqlerrm;
   end;
@@ -980,7 +1019,7 @@ begin
     where n.state in ('waiting', 'refused', 'ready') limit 200
   loop
     begin
-      moved := moved + private.expansion_settle(space.team_id);
+      moved := moved + private.expansion_settle(space.team_id) + private.expansion_trim(space.team_id);
     exception when others then
       raise warning 'expansion_sweep %: %', space.team_id, sqlerrm;
     end;
@@ -1165,6 +1204,7 @@ begin
     perform private.expansion_note(p_team, 'canceled', 'off', n);
   end loop;
   perform private.expansion_settle(p_team);
+  perform private.expansion_trim(p_team);
   return public.team_expansion(p_team);
 end;
 $$;

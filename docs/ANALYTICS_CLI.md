@@ -689,6 +689,15 @@ each deleted space can come back, whether its rows are being erased, how many we
 refused with which code. `due` or `erasing` a day after `purge_after`, or a `last_error`, means the
 erasing is stuck. The files follow it in `npm run analytics -- space-storage [team-id]`.
 
+### Team auto-expansion (099)
+
+`npm run analytics -- billing --json` → `data.expansion`: `steps` of the period as `resource kind:outcome`
+(`storage reserved:budget`, `seat due:came`, `storage refused:over_budget`, `storage refused:group_limit`,
+`… granted:paid`, `… granted:free`, `storage used:uploading`, `… canceled:unused` — paid for, and the file never
+came), and `waiting` — what waits now; `overdue` above zero means the five-minute job `soty-expansion` does not run.
+`billing <id> --json` with an invoice, a need, an operation or a flow id gives its `story`. `due` that stands for days
+is an owner who did not pay: why, nothing records. `data.expansion = null` is an absent projection, never zero.
+
 ### Weekly catalog text replacement
 
 `npm run analytics -- catalog-texts <team-id|run-id> --period 30d --json`

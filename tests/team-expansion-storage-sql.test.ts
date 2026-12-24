@@ -1,20 +1,27 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  GB,
+  admit,
+  capacity,
+  finish,
   freshHex,
   harness,
   invoices,
+  member,
   month,
   one,
   paid,
-  pay,
+  payDue,
   person,
-  seatOf,
   settings,
+  sized,
+  store,
   team,
   useExpansionDb,
   uuid,
   view,
-  type Person
+  type Person,
+  type Team
 } from './support/team-expansion';
 
 /**
@@ -25,16 +32,6 @@ import {
 
 useExpansionDb();
 
-const GB = 1_000_000_000;
-type Team = { id: string; owner: Person };
-interface Answer {
-  kind: 'session' | 'exists' | 'quota';
-  uploadId?: string;
-  materialId?: string;
-  needBytes?: string;
-  freeBytes?: string;
-  expansion?: string;
-}
 interface People {
   days: number;
   sharedBytes: string;
@@ -50,88 +47,9 @@ interface People {
   }[];
 }
 
-const capacity = (t: Team) =>
-  one<string>('select private.space_capacity_bytes($1)::text as r', [t.id]).then(Number);
 const used = (t: Team) =>
   one<string>('select private.space_used_bytes($1)::text as r', [t.id]).then(Number);
 
-/** A team whose space holds exactly `gb`. */
-async function sized(gb: number) {
-  const perSeat = await one<number>(
-    `select storage_gb_per_seat as r from public.tariff_plans where code = 'lead'`
-  );
-  const buyers = 3;
-  const t = await team(buyers, 0, gb - perSeat * buyers);
-  const root = await one<string>(
-    `insert into public.team_materials (team_id, name, kind) values ($1, 'Root', 'folder') returning id as r`,
-    [t.id]
-  );
-  await harness.root('update public.teams set storage_root_material_id = $2 where id = $1', [
-    t.id,
-    root
-  ]);
-  expect(await capacity(t)).toBe(gb * GB);
-  return t;
-}
-async function member(t: Team, kind: 'buyer' | 'helper') {
-  const who = await person();
-  await harness.root(
-    `insert into public.team_members (team_id, user_id, base_role) values ($1, $2, 'editor')`,
-    [t.id, who.id]
-  );
-  // The trigger gives a new member the free buyer's seat whatever the insert says.
-  await harness.root(
-    `update public.team_members set seat_kind = $3 where team_id = $1 and user_id = $2`,
-    [t.id, who.id, kind]
-  );
-  expect(await seatOf(t, who)).toBe(kind);
-  return who;
-}
-
-const admit = (t: Team, who: Person, gb: number, content: string, key = freshHex()) =>
-  one<Answer>('select public.service_admit_space_upload($1, $2::jsonb) as r', [
-    who.id,
-    JSON.stringify({
-      teamId: t.id,
-      contentId: content,
-      name: `${content.slice(-6)}.mp4`,
-      contentType: 'video/mp4',
-      bytes: String(Math.round(gb * GB)),
-      ingress: 'explorer',
-      idempotencyKey: key
-    })
-  ]);
-async function finish(t: Team, who: Person, uploadId: string, content: string) {
-  await one('select public.service_attach_space_upload($1, $2, $3) as r', [
-    uploadId,
-    who.id,
-    `r2-${uploadId}`
-  ]);
-  await one('select public.service_mark_space_upload_completing($1, $2, $3, $4, $5) as r', [
-    uploadId,
-    t.id,
-    who.id,
-    content,
-    `${'e'.repeat(32)}-1`
-  ]);
-  return (
-    await one<{ id: string }>(
-      'select public.service_complete_space_upload($1, $2, $3, $4::jsonb) as r',
-      [
-        uploadId,
-        t.id,
-        who.id,
-        JSON.stringify({ category: 'video', classificationSource: 'mime', fileExtension: 'mp4' })
-      ]
-    )
-  ).id;
-}
-/** A file stored for real; returns its material. */
-async function store(t: Team, who: Person, gb: number, content = freshHex()) {
-  const answer = await admit(t, who, gb, content);
-  expect(answer.kind, JSON.stringify(answer)).toBe('session');
-  return finish(t, who, answer.uploadId!, content);
-}
 const remove = (material: string) =>
   harness.root('delete from public.team_materials where id = $1', [material]);
 
@@ -166,15 +84,6 @@ const group = (t: Team, helper: Person, buyer: Person | null) =>
     helper.id,
     buyer?.id ?? null
   ]);
-/** Pays for what the owner's screen offers now. */
-async function payDue(t: Team) {
-  const due = (await view(t)).due!;
-  expect(due.reason).toBeNull();
-  const invoice = await pay(t.owner.id, t.id, 'adjust', due, due.amountCents);
-  expect(await paid(invoice, due.amountCents)).toBe('paid');
-  return { due, invoice };
-}
-
 const RICH = 100_000;
 
 describe('team auto-expansion: gigabytes', () => {
@@ -316,6 +225,42 @@ describe('team auto-expansion: gigabytes', () => {
     expect(await needs(t)).toMatchObject([{ state: 'waiting', reason: null }]);
     expect((await admit(t, t.owner, 10, content)).expansion).toBe('waiting');
     expect(await capacity(t)).toBe(150 * GB);
+  });
+
+  it('hands the newest file to the owner when the budget no longer holds everything', async () => {
+    const t = await sized(150);
+    const other = await member(t, 'buyer');
+    const extra =
+      150 -
+      3 *
+        (await one<number>(
+          `select storage_gb_per_seat as r from public.tariff_plans where code = 'lead'`
+        ));
+    await store(t, t.owner, 100);
+    await settings(t, await month(3, 0, extra + 60));
+    const [first, second] = [freshHex(), freshHex()];
+    // 50 GB are free, and neither fits: together they are 57 GB short.
+    await admit(t, t.owner, 55, first);
+    await admit(t, other, 52, second);
+    expect((await view(t)).due).toMatchObject({ addStorageGb: 60, over: null });
+    // Somebody else's file fits, and takes the room they counted on.
+    await store(t, other, 10);
+    await one('select private.expansion_sweep() as r');
+    expect(await needs(t)).toMatchObject([
+      { state: 'waiting', reason: null },
+      { state: 'refused', reason: 'over_budget' }
+    ]);
+    expect(await view(t)).toMatchObject({
+      due: { addStorageGb: 20, over: null },
+      asked: { addStorageGb: 70 }
+    });
+    // A lower budget lets nothing through; it takes nothing that is paid.
+    await settings(t, 100);
+    expect((await needs(t)).map(n => n.state)).toEqual(['refused', 'refused']);
+    expect((await view(t)).due).toBeNull();
+    expect(await capacity(t)).toBe(150 * GB);
+    await settings(t, RICH);
+    expect((await needs(t)).map(n => n.state)).toEqual(['waiting', 'waiting']);
   });
 
   it('counts the gigabytes a paid seat brings before buying storage', async () => {

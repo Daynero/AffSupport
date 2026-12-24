@@ -7087,6 +7087,25 @@ Before applying 099 anywhere, save the bodies that database has of the eleven fu
 line's, and that database may be ahead of the line. After a real payment leave everything in place: the rows are the
 record of money.
 
+## 20270324050000, 100000, 200000, 300000 — a team's auto-expansion, switched off (099)
+
+Adds `private.billing_expansion_spaces|needs|log|groups|limits`, `billing_settings.expansion_enabled` (false),
+the `private.expansion_*` functions, `team_expansion`, `set_team_expansion`, `team_expansion_people`,
+`team_expansion_renewal`, `set_expansion_group`, `set_expansion_limit`, `create_seat_invitation`, `ask_team_seat`,
+`knock_team_seat`, triggers on `space_tariffs` and `team_invitations`, the job `soty-expansion`, the letter kind
+`expansion`, two analytics views and two error codes. Re-creates `private.team_pending_invites`,
+`private.assert_team_seat_free` (bodies in 20261130100000), `private.team_buyers`, `private.team_seat_kind_assign`,
+`team_seats`, `set_team_seat` (20270225200000) and `private.space_free_bytes` (20261226280000); edits
+`service_admit_space_upload` and `private.tariff_notice_still_due` in place.
+To stop it: `update private.billing_settings set expansion_enabled = false`. Paid seats and gigabytes stay; an
+invitation nobody paid a seat for goes on waiting. Deploy the edge function `tariff-notices` before switching it on:
+the older one does not know the letter.
+
+To go back: the web and the edge first, then `supabase/rollback/20270324_team_expansion.sql` with
+`psql -v ON_ERROR_STOP=1`, BEFORE `20270225_billing.sql`. It refuses while an invitation waits for its seat to be paid
+for, and when one of the two functions edited in place was changed since. Settings and the journal of decisions go;
+plans, seats, invoices and files stay. `tests/billing-rollback.test.ts` applies, rolls back and compares.
+
 ## 20270217100000 — «Change content»: find → replace everywhere; an undo keeps «refresh texts» off under a later change (091 wave 5b)
 
 Edits eight functions of 20270126100000 / 20270127100000 in place (each on a line that occurs once; a moved

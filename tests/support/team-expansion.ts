@@ -39,6 +39,7 @@ export interface Order {
   monthCents: number;
   amountCents: number;
   reason: string | null;
+  over: string | null;
 }
 export interface View {
   available: boolean;
@@ -127,14 +128,21 @@ export const view = async (t: { id: string; owner: Person }, as = t.owner.id) =>
 export async function settings(
   t: { id: string; owner: Person },
   budget: number,
-  o: { on?: boolean; seats?: boolean; storage?: boolean; revision?: number; as?: string } = {}
+  o: {
+    on?: boolean;
+    seats?: boolean;
+    storage?: boolean;
+    shrink?: boolean;
+    revision?: number;
+    as?: string;
+  } = {}
 ) {
   const revision = o.revision ?? (await view(t)).revision;
   return (
     await harness.asUser<{ r: View }>(
       o.as ?? t.owner.id,
-      'select public.set_team_expansion($1, $2, $3, $4, $5, $6, false) as r',
-      [t.id, revision, o.on ?? true, budget, o.seats ?? true, o.storage ?? true]
+      'select public.set_team_expansion($1, $2, $3, $4, $5, $6, $7) as r',
+      [t.id, revision, o.on ?? true, budget, o.seats ?? true, o.storage ?? true, o.shrink ?? false]
     )
   )[0]!.r;
 }
@@ -175,6 +183,109 @@ export const invoices = (t: { owner: Person }) =>
   one<number>('select count(*)::int as r from private.billing_invoices where user_id = $1', [
     t.owner.id
   ]);
+
+/* Gigabytes. */
+
+export const GB = 1_000_000_000;
+export type Team = { id: string; owner: Person };
+export interface Answer {
+  kind: 'session' | 'exists' | 'quota';
+  uploadId?: string;
+  materialId?: string;
+  needBytes?: string;
+  freeBytes?: string;
+  expansion?: string;
+}
+
+export const capacity = (t: Team) =>
+  one<string>('select private.space_capacity_bytes($1)::text as r', [t.id]).then(Number);
+
+/** A team whose space holds exactly `gb`. */
+export async function sized(gb: number) {
+  const perSeat = await one<number>(
+    `select storage_gb_per_seat as r from public.tariff_plans where code = 'lead'`
+  );
+  const buyers = 3;
+  const t = await team(buyers, 0, gb - perSeat * buyers);
+  const root = await one<string>(
+    `insert into public.team_materials (team_id, name, kind) values ($1, 'Root', 'folder') returning id as r`,
+    [t.id]
+  );
+  await harness.root('update public.teams set storage_root_material_id = $2 where id = $1', [
+    t.id,
+    root
+  ]);
+  expect(await capacity(t)).toBe(gb * GB);
+  return t;
+}
+export async function member(t: Team, kind: 'buyer' | 'helper') {
+  const who = await person();
+  await harness.root(
+    `insert into public.team_members (team_id, user_id, base_role) values ($1, $2, 'editor')`,
+    [t.id, who.id]
+  );
+  // The trigger gives a new member the free buyer's seat whatever the insert says.
+  await harness.root(
+    `update public.team_members set seat_kind = $3 where team_id = $1 and user_id = $2`,
+    [t.id, who.id, kind]
+  );
+  expect(await seatOf(t, who)).toBe(kind);
+  return who;
+}
+
+export const admit = (t: Team, who: Person, gb: number, content: string, key = freshHex()) =>
+  one<Answer>('select public.service_admit_space_upload($1, $2::jsonb) as r', [
+    who.id,
+    JSON.stringify({
+      teamId: t.id,
+      contentId: content,
+      name: `${content.slice(-6)}.mp4`,
+      contentType: 'video/mp4',
+      bytes: String(Math.round(gb * GB)),
+      ingress: 'explorer',
+      idempotencyKey: key
+    })
+  ]);
+export async function finish(t: Team, who: Person, uploadId: string, content: string) {
+  await one('select public.service_attach_space_upload($1, $2, $3) as r', [
+    uploadId,
+    who.id,
+    `r2-${uploadId}`
+  ]);
+  await one('select public.service_mark_space_upload_completing($1, $2, $3, $4, $5) as r', [
+    uploadId,
+    t.id,
+    who.id,
+    content,
+    `${'e'.repeat(32)}-1`
+  ]);
+  return (
+    await one<{ id: string }>(
+      'select public.service_complete_space_upload($1, $2, $3, $4::jsonb) as r',
+      [
+        uploadId,
+        t.id,
+        who.id,
+        JSON.stringify({ category: 'video', classificationSource: 'mime', fileExtension: 'mp4' })
+      ]
+    )
+  ).id;
+}
+/** A file stored for real; returns its material. */
+export async function store(t: Team, who: Person, gb: number, content = freshHex()) {
+  const answer = await admit(t, who, gb, content);
+  expect(answer.kind, JSON.stringify(answer)).toBe('session');
+  return finish(t, who, answer.uploadId!, content);
+}
+
+/** Pays for what the owner's screen offers now. */
+export async function payDue(t: Team) {
+  const due = (await view(t)).due!;
+  expect(due.reason).toBeNull();
+  const invoice = await pay(t.owner.id, t.id, 'adjust', due, due.amountCents);
+  expect(await paid(invoice, due.amountCents)).toBe('paid');
+  return { due, invoice };
+}
 
 /** The database of a test file, with paying and expansion open before every test. */
 export function useExpansionDb() {

@@ -33,7 +33,8 @@ as $$
     and private.expansion_active(p_team, 'limits')
     and exists (select 1 from private.expansion_live(p_team, 'asked') as n
                 join public.teams as tm on tm.id = n.team_id
-                where n.actor_id is distinct from tm.owner_id);
+                -- Not about the owner's own file; an invitation is due because the person came.
+                where n.invitation_id is not null or n.actor_id is distinct from tm.owner_id);
 $$;
 
 do $due$
