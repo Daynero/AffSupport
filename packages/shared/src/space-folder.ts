@@ -48,14 +48,21 @@ export interface SpaceFolderPrepare {
   fresh?: boolean;
 }
 
-/** Goes to `/mount` as it is. The same answer until the folder is connected. */
+/**
+ * Goes to `/mount` as it is. The new secret lies beside the pass that works and touches nothing. The
+ * same answer until the folder is connected; without `connect` the secret is erased after an hour.
+ */
 export interface SpaceFolderPass {
   installation: string;
   hostHash: string;
   tokenHash: string;
 }
 
-/** The server has said yes. Also after `signIn`: the folder and its queue stay as they are. */
+/**
+ * The server has said yes. Also after `sign-in`: the folder and its queue stay as they are. When
+ * somebody else has this space as a folder here, theirs is taken away now, and not at `prepare`: the
+ * server could still have refused.
+ */
 export interface SpaceFolderConnect {
   team: string;
   person: string;
