@@ -113,6 +113,16 @@ async function team(buyers = 2, helpers = 0, gb = 0) {
   return { id, owner };
 }
 
+/** The smallest plan there is, with every buyer's seat taken. */
+async function full(helpers = 0) {
+  const t = await team(2, helpers);
+  await harness.root(
+    `insert into public.team_members (team_id, user_id, base_role) values ($1, $2, 'editor')`,
+    [t.id, (await person()).id]
+  );
+  return t;
+}
+
 const view = async (t: { id: string; owner: Person }, as = t.owner.id) =>
   (await harness.asUser<{ r: View }>(as, 'select public.team_expansion($1) as r', [t.id]))[0]!.r;
 async function settings(
@@ -140,12 +150,12 @@ async function invite(
   const rows = kind
     ? await harness.asUser<{ id: string }>(
         t.owner.id,
-        `select id from public.create_seat_invitation($1, $2, 'editor', $3::bytea, $4)`,
+        `select id from public.create_seat_invitation($1, $2, 'editor', $3::text::bytea, $4)`,
         [t.id, target.email, hash, kind]
       )
     : await harness.asUser<{ id: string }>(
         t.owner.id,
-        `select id from public.create_invitation($1, $2, 'editor', $3::bytea)`,
+        `select id from public.create_invitation($1, $2, 'editor', $3::text::bytea)`,
         [t.id, target.email, hash]
       );
   return { id: rows[0]!.id, who: target };
@@ -212,24 +222,24 @@ describe('team auto-expansion: seats', () => {
   });
 
   it('holds a seat for an invitation, takes the money when the person comes and gives the seat once', async () => {
-    const t = await team(1, 0);
-    const before = await month(1, 0);
-    const after = await month(2, 0);
+    const t = await full();
+    const before = await month(2, 0);
+    const after = await month(3, 0);
     await settings(t, after);
     const i = await invite(t);
     let v = await view(t);
     expect([v.monthCents, v.heldMonthCents, v.due, v.asked]).toEqual([before, after, null, null]);
-    expect(v.buyers).toEqual({ total: 1, used: 1, held: 1 });
+    expect(v.buyers).toEqual({ total: 2, used: 2, held: 1 });
     expect(await invoices(t)).toBe(1);
     // An unpaid invitation does not stand in the way of a renewal.
-    expect(await one<number>('select private.team_seats_used($1) as r', [t.id])).toBe(1);
+    expect(await one<number>('select private.team_seats_used($1) as r', [t.id])).toBe(2);
 
     expect(await failure(accept(i))).toContain('SEAT_AWAITS_PAYMENT');
     expect(await knock(i)).toBe('waiting');
     expect(await knock(i)).toBe('waiting');
     v = await view(t);
     expect(v.due).toMatchObject({
-      buyers: 2,
+      buyers: 3,
       helpers: 0,
       addBuyers: 1,
       monthCents: after,
@@ -246,7 +256,7 @@ describe('team auto-expansion: seats', () => {
       due: null,
       needs: [],
       monthCents: after,
-      buyers: { total: 2, used: 2, held: 0 }
+      buyers: { total: 3, used: 3, held: 0 }
     });
     await accept(i);
     expect(await seatOf(t, i.who)).toBe('buyer');
@@ -255,9 +265,9 @@ describe('team auto-expansion: seats', () => {
   });
 
   it('lets through a price equal to the budget and refuses one cent more', async () => {
-    const t = await team(1, 0);
-    const two = await month(2, 0);
-    const three = await month(3, 0);
+    const t = await full();
+    const two = await month(3, 0);
+    const three = await month(4, 0);
     await settings(t, two);
     await invite(t);
     // The first reservation counts against the second one.
@@ -285,8 +295,8 @@ describe('team auto-expansion: seats', () => {
   });
 
   it('costs nothing when an invitation is taken back or runs out', async () => {
-    const t = await team(1, 0);
-    await settings(t, await month(2, 0));
+    const t = await full();
+    await settings(t, await month(3, 0));
     const i = await invite(t);
     await harness.asUser(t.owner.id, 'select public.revoke_invitation($1)', [i.id]);
     const v = await view(t);
@@ -302,8 +312,8 @@ describe('team auto-expansion: seats', () => {
   });
 
   it('asks the budget again when a lapsed invitation is sent anew', async () => {
-    const t = await team(1, 0);
-    await settings(t, await month(2, 0));
+    const t = await full();
+    await settings(t, await month(3, 0));
     const lapsed = await invite(t);
     await harness.root(
       `update public.team_invitations set expires_at = now() - interval '1 minute' where id = $1`,
@@ -311,7 +321,7 @@ describe('team auto-expansion: seats', () => {
     );
     const other = await invite(t);
     const resend = () =>
-      harness.asUser(t.owner.id, 'select * from public.resend_invitation($1, $2::bytea)', [
+      harness.asUser(t.owner.id, 'select * from public.resend_invitation($1, $2::text::bytea)', [
         lapsed.id,
         `\\x${token((seq += 1))}`
       ]);
@@ -323,8 +333,8 @@ describe('team auto-expansion: seats', () => {
   });
 
   it('never makes a buyer a helper, and turns a helper into a buyer once that is paid', async () => {
-    const t = await team(1, 1);
-    await settings(t, await month(3, 1));
+    const t = await full(1);
+    await settings(t, await month(4, 1));
     const helper = await invite(t, 'helper');
     await accept(helper);
     expect(await seatOf(t, helper.who)).toBe('helper');
@@ -371,8 +381,8 @@ describe('team auto-expansion: seats', () => {
   });
 
   it('does not sell twice: money for a sum counted before another purchase goes back', async () => {
-    const t = await team(1, 0);
-    await settings(t, await month(3, 0));
+    const t = await full();
+    await settings(t, await month(4, 0));
     const i = await invite(t);
     await knock(i);
     const old = (await view(t)).due!;
@@ -384,7 +394,7 @@ describe('team auto-expansion: seats', () => {
     const now = await pay(t.owner.id, t.id, 'adjust', both, both.amountCents);
     expect(await paid(now, both.amountCents)).toBe('paid');
     await paid(late, old.amountCents);
-    expect((await view(t)).buyers.total).toBe(3);
+    expect((await view(t)).buyers.total).toBe(4);
     expect(
       await one<string>('select attention as r from private.billing_invoices where id = $1', [late])
     ).toBe('TERMS_CHANGED');
@@ -407,14 +417,14 @@ describe('team auto-expansion: seats', () => {
   });
 
   it('stops asking when it is turned off and keeps what is paid', async () => {
-    const t = await team(1, 0);
-    await settings(t, await month(3, 0));
+    const t = await full();
+    await settings(t, await month(4, 0));
     const i = await invite(t);
-    const v = await settings(t, await month(3, 0), { on: false });
+    const v = await settings(t, await month(4, 0), { on: false });
     expect(v.enabled).toBe(false);
     expect(await failure(invite(t))).toContain('SEATS_FULL');
     expect(await failure(accept(i))).toMatch(/SEAT_AWAITS_PAYMENT|SEATS_FULL/);
-    expect((await view(t)).buyers.total).toBe(1);
+    expect((await view(t)).buyers.total).toBe(2);
   });
 
   it('counts the room of a plan exactly as the space does', async () => {
