@@ -240,6 +240,7 @@ describe('landing preview viewer', () => {
     // The tiles have their height before their pictures, or that place would not exist yet.
     const css = readFileSync('apps/web/src/styles/landing-viewer.css', 'utf8');
     expect(css).toMatch(/\.ui-button\.lv-tile \{[^}]*grid-template-columns: minmax\(0, 1fr\)/);
+    expect(css).toMatch(/\.lv-tile-thumb \{[^}]*width: 100%/);
   });
 
   it('keeps the page on the stage until the next one can be painted, then crossfades', async () => {

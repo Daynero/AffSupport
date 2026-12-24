@@ -963,6 +963,7 @@
 .lv-tile-thumb {
   position: relative;
   display: grid;
+  width: 100%;
   overflow: hidden;
   aspect-ratio: 4 / 3;
   place-items: center;
