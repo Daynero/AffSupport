@@ -752,7 +752,7 @@ export type SpaceStorageView =
   /** `people`: the owner may open the list of who takes how much. */
   | { scope: 'space'; summary: SpaceStorageSummary; people: boolean };
 
-const oneOf = <T extends string>(value: unknown, known: readonly T[]): value is T | null =>
+const nullOr = <T extends string>(value: unknown, known: readonly T[]): value is T | null =>
   value === null || known.includes(value as T);
 
 /** `get_space_storage_view`. */
@@ -775,8 +775,8 @@ export function parseSpaceStorageView(value: unknown): SpaceParsed<SpaceStorageV
     segments === null ||
     limitRoomBytes === undefined ||
     !(overPercent === null || (count(overPercent) && overPercent >= 20 && overPercent <= 300)) ||
-    !oneOf(limit, ['near', 'reached'] as const) ||
-    !oneOf(teamRoom, ['low', 'full'] as const)
+    !nullOr(limit, ['near', 'reached'] as const) ||
+    !nullOr(teamRoom, ['low', 'full'] as const)
   )
     return fail;
   return okValue({
