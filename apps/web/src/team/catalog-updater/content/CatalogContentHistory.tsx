@@ -178,11 +178,13 @@ export function CatalogContentHistory({
             {t('catalogReinsertChanged')} · {when(inserts.at)}
           </span>
           {inserts.undone ? (
-            <span className="catalog-content-count">{t('catalogContentReverted')}</span>
+            <span className="catalog-content-count catalog-content-word">
+              {t('catalogContentReverted')}
+            </span>
           ) : (
             <>
               {insertsWord && insertsWord !== 'working' && (
-                <span className="catalog-content-count">{t(insertsWord)}</span>
+                <span className="catalog-content-count catalog-content-word">{t(insertsWord)}</span>
               )}
               <Button
                 size="sm"

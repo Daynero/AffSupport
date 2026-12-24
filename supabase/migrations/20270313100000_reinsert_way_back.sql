@@ -22,17 +22,17 @@
 begin;
 
 alter table private.catalog_reinsert_candidates
-  add column undo_of uuid references private.catalog_reinsert_candidates(id) on delete cascade;
+  add column if not exists undo_of uuid references private.catalog_reinsert_candidates(id) on delete cascade;
 -- An undo names the run of the candidate it undoes: the file that run made holds the old version.
-alter table private.catalog_reinsert_candidates drop constraint catalog_reinsert_candidates_operation_id_key;
-create unique index catalog_reinsert_candidates_run
+alter table private.catalog_reinsert_candidates drop constraint if exists catalog_reinsert_candidates_operation_id_key;
+create unique index if not exists catalog_reinsert_candidates_run
   on private.catalog_reinsert_candidates (operation_id) where undo_of is null;
-create index catalog_reinsert_candidates_operation on private.catalog_reinsert_candidates (operation_id);
-create unique index catalog_reinsert_candidates_undo
+create index if not exists catalog_reinsert_candidates_operation on private.catalog_reinsert_candidates (operation_id);
+create unique index if not exists catalog_reinsert_candidates_undo
   on private.catalog_reinsert_candidates (undo_of) where undo_of is not null;
-create index catalog_reinsert_candidates_open
+create index if not exists catalog_reinsert_candidates_open
   on private.catalog_reinsert_candidates (created_at) where state = 'open';
-create index catalog_reinsert_candidates_closed
+create index if not exists catalog_reinsert_candidates_closed
   on private.catalog_reinsert_candidates (closed_at) where state in ('declined', 'superseded') and result_material_id is null;
 
 -- A run somebody may still finish. Six hours is far past the longest render of a finished video.
@@ -54,7 +54,8 @@ end;
 $$;
 
 -- What «Back as it was» would undo: the video's latest replacement, unless it was undone already,
--- while the old version waits in the trash and the video has the content it was given.
+-- while the old version waits in the trash and the video has the content it was given. The old
+-- version is an mp4, as the accept asks of what it puts in.
 create function private.catalog_reinsert_undo_of(p_team uuid, p_video uuid) returns jsonb
 language sql stable security definer set search_path = '' as $$
   select jsonb_build_object('candidateId', last.id, 'acceptedAt', last.accepted_at)
@@ -65,7 +66,8 @@ language sql stable security definer set search_path = '' as $$
     join public.team_materials x on x.id = last.video_material_id and x.lifecycle = 'active'
     join public.space_objects now_in on now_in.id = x.space_object_id and now_in.content_id = last.accepted_content_id
     join public.team_materials y on y.id = last.result_material_id and y.lifecycle = 'trashed' and y.folder_trash_root is null
-    join public.space_objects old_in on old_in.id = y.space_object_id and old_in.state = 'committed'
+     and y.mime_type = 'video/mp4'
+    join public.space_objects old_in on old_in.id = y.space_object_id and old_in.state = 'committed' and old_in.content_type = 'video/mp4'
      and old_in.content_id = last.previous_content_id
    where last.undo_of is null
      and not exists (select 1 from private.catalog_reinsert_candidates open
