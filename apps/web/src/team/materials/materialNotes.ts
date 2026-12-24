@@ -1,5 +1,5 @@
 import { withReadDeadline } from '../readCoordinator';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { TeamApiError, teamApi } from '../../api/team';
 import {
   privateCacheActor,
@@ -62,6 +62,23 @@ export const noteDraft = (teamId: string, materialId: string): NoteDraft | undef
 export function keepNoteDraft(teamId: string, materialId: string, draft: NoteDraft | null): void {
   if (draft) drafts.set(draftKey(teamId, materialId), draft);
   else drafts.delete(draftKey(teamId, materialId));
+  editors.forEach((_, listener) => listener());
+}
+/** The open editors, each with the note it is of. */
+const editors = new Map<() => void, string>();
+export const hasOtherEditor = (teamId: string, materialId: string): boolean =>
+  [...editors.values()].filter(key => key === draftKey(teamId, materialId)).length > 1;
+/** One text for every editor of the same note: what is typed in one is seen in the other. */
+export function useNoteDraft(teamId: string, materialId: string): NoteDraft | undefined {
+  const key = draftKey(teamId, materialId);
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      editors.set(listener, key);
+      return () => void editors.delete(listener);
+    },
+    [key]
+  );
+  return useSyncExternalStore(subscribe, () => drafts.get(key));
 }
 export const sameNote = (one: string | null, other: string | null): boolean =>
   (one ?? '').trim() === (other ?? '').trim();

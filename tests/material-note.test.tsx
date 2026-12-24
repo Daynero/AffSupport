@@ -256,6 +256,48 @@ describe('a file’s note', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Take their version' }));
   });
 
+  it('shows one text in two open editors, and neither takes the words of the other away', async () => {
+    const notes = client('Old');
+    const both = (dialog: boolean) => (
+      <ToastProvider>
+        <MaterialNoteBlock teamId={TEAM} materialId={FILE} canEdit client={notes} />
+        {dialog && (
+          <MaterialNoteDialog
+            teamId={TEAM}
+            materialId={FILE}
+            name="IN 40.mp4"
+            canEdit
+            client={notes}
+            onClose={() => undefined}
+          />
+        )}
+      </ToastProvider>
+    );
+    const { rerender } = render(both(false));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit the note' }));
+    const card = field();
+    rerender(both(true));
+    const dialog = await waitFor(() => {
+      const found = document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea');
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    fireEvent.change(dialog, { target: { value: 'From the dialog ' } });
+    expect(card.value).toBe('From the dialog ');
+    // Given up in the dialog, the words stay in the card, and typing goes on there after them.
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(card.value).toBe('From the dialog ');
+    rerender(both(false));
+    fireEvent.change(card, { target: { value: 'From the dialog and the card' } });
+    expect(noteDraft(TEAM, FILE)).toEqual({ text: 'From the dialog and the card', over: 'Old' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(notes.setMaterialNote).toHaveBeenCalledWith(TEAM, FILE, 'From the dialog and the card')
+    );
+    expect(await screen.findByRole('button', { name: 'Edit the note' })).toBeTruthy();
+    expect(noteDraft(TEAM, FILE)).toBeUndefined();
+  });
+
   it('a save from the dialog shows in the card at once', async () => {
     const notes = client(null);
     render(

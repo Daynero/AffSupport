@@ -8,11 +8,13 @@ import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 import {
   NOTE_CHANGED,
+  hasOtherEditor,
   keepNoteDraft,
   noteDraft,
   sameNote,
   saveMaterialNote,
   useMaterialNote,
+  useNoteDraft,
   type MaterialNoteClient
 } from './materialNotes';
 
@@ -47,17 +49,17 @@ export function MaterialNoteEditor({
   // Left unsaved before: the words are back in the field, which then does not take the focus
   // from the list the file was chosen in.
   const [restored] = useState(() => noteDraft(teamId, materialId));
-  const [draft, setDraft] = useState(restored?.text ?? initial);
-  const [over, setOver] = useState(restored?.over ?? initial);
   const [busy, setBusy] = useState(false);
   // Somebody else wrote the note meanwhile: neither text goes over the other unasked. Where
   // nothing is typed here, or it says the same, the newer note is simply taken.
-  const moved = !busy && !sameNote(initial, over);
-  const conflict = moved && !sameNote(draft, over) && !sameNote(draft, initial);
-  if (moved && !conflict) {
-    setOver(initial);
-    setDraft(initial);
-  }
+  const held = useNoteDraft(teamId, materialId);
+  const { text: draft, over } =
+    held &&
+    (sameNote(initial, held.over) ||
+      !(sameNote(held.text, held.over) || sameNote(held.text, initial)))
+      ? held
+      : { text: initial, over: initial };
+  const conflict = !busy && !sameNote(initial, over);
   const tooLong = draft.trim().length > MATERIAL_NOTE_MAX;
   const unchanged = sameNote(draft, initial);
 
@@ -76,12 +78,14 @@ export function MaterialNoteEditor({
     };
   }, []);
   /** Saved or given up: these words are not held any more, and only their own editor is closed.
-      What was typed since, or in another editor of the same note, is still held. */
+      What was typed since is still held. */
   const finish = () => {
     if (sameNote(noteDraft(teamId, materialId)?.text ?? null, draft))
       keepNoteDraft(teamId, materialId, null);
     if (shown.current) onDone();
   };
+  /** Open in another editor too, the words stay there: only this one is closed. */
+  const cancel = () => (!conflict && hasOtherEditor(teamId, materialId) ? onDone() : finish());
 
   const save = async (over: string) => {
     if (busy || tooLong) return;
@@ -108,7 +112,7 @@ export function MaterialNoteEditor({
       onSubmit={event => {
         event.preventDefault();
         // «Keep mine»: over the note that is shown beside it.
-        if (conflict) setOver(initial);
+        if (conflict) keepNoteDraft(teamId, materialId, { text: draft, over: initial });
         void save(conflict ? initial : over);
       }}
     >
@@ -123,8 +127,7 @@ export function MaterialNoteEditor({
         placeholder={t('materialNotePlaceholder')}
         onChange={event => {
           const text = event.target.value;
-          setDraft(text);
-          const nothing = sameNote(text, initial) || sameNote(text, over);
+          const nothing = text === initial || (conflict && sameNote(text, over));
           keepNoteDraft(teamId, materialId, nothing ? null : { text, over });
         }}
         onKeyDown={event => {
@@ -135,7 +138,7 @@ export function MaterialNoteEditor({
           if (event.key === 'Escape') {
             event.preventDefault();
             event.stopPropagation();
-            finish();
+            cancel();
           }
         }}
       />
@@ -156,7 +159,7 @@ export function MaterialNoteEditor({
           color="neutral"
           variant="ghost"
           disabled={busy}
-          onClick={finish}
+          onClick={cancel}
         >
           {t(conflict ? 'teamTaskConflictTakeNewer' : 'teamCancel')}
         </Button>
