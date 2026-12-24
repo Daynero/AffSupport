@@ -52,9 +52,9 @@ function SignOutQuestion({ person, answer }: Ask) {
   const [leaving, setLeaving] = useState(false);
   const flow = useRef<FolderFlow | null>(null);
 
-  /** `program`: there is one here that may have something to take away. */
+  /** `program`: there is one here that may have something to take away. `spent`: on hearing it, in vain. */
   const leave = useCallback(
-    async (program: boolean) => {
+    async (program: boolean, spent = 0) => {
       setLeaving(true);
       const out =
         program &&
@@ -62,10 +62,10 @@ function SignOutQuestion({ person, answer }: Ask) {
           () => flow.current?.complete('gone'),
           (error: unknown) => flow.current?.fail(codeOf(error))
         );
-      const ended = Promise.race([out, pause(FIRST_MS)])
+      const ended = Promise.race([out, pause(FIRST_MS - spent)])
         .then(endOnServer)
         .catch(() => false);
-      await Promise.race<unknown>([ended.then(yes => yes || out), pause(TAKE_MS)]);
+      await Promise.race([ended.then<unknown>(yes => yes || out), pause(TAKE_MS - spent)]);
       answer(true);
     },
     [answer, person]
@@ -79,7 +79,7 @@ function SignOutQuestion({ person, answer }: Ask) {
   useEffect(() => {
     if (heard || leaving) return;
     if (!here) return void leave(false);
-    const timer = window.setTimeout(() => void leave(true), HEAR_MS);
+    const timer = window.setTimeout(() => void leave(true, HEAR_MS), HEAR_MS);
     return () => window.clearTimeout(timer);
   }, [heard, here, leave, leaving]);
   useEffect(() => {

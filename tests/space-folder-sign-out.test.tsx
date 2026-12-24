@@ -153,7 +153,7 @@ describe('signing out with a folder on this Mac', () => {
     const said = signOut();
     await act(() => vi.advanceTimersByTimeAsync(1_900));
     expect(said.go).toBeNull();
-    await act(() => vi.advanceTimersByTimeAsync(4_200));
+    await act(() => vi.advanceTimersByTimeAsync(2_200));
     expect(said.go).toBe(true);
   });
 
@@ -242,7 +242,7 @@ describe('the server ends the folders of whoever signs out', () => {
     vi.spyOn(played.program, 'request').mockImplementation(never);
     guard();
     const said = signOut();
-    await act(() => vi.advanceTimersByTimeAsync(3_900));
+    await act(() => vi.advanceTimersByTimeAsync(1_900));
     expect(played.server.signOuts).toEqual([]);
     expect(said.go).toBeNull();
     await act(() => vi.advanceTimersByTimeAsync(200));
@@ -250,13 +250,16 @@ describe('the server ends the folders of whoever signs out', () => {
     expect(said.go).toBe(true);
   });
 
-  it('holds a person no longer than four seconds', async () => {
+  it.each([false, true])('holds a person four seconds at most, silent: %s', async silent => {
     vi.useFakeTimers();
     remember();
     played.program.folders = [mine()];
+    played.program.silent = silent;
     played.server.answersAfter = never();
     guard();
     const said = signOut();
+    // What the program says is drawn when this ends, and only then does the time begin.
+    await act(() => vi.advanceTimersByTimeAsync(0));
     await act(() => vi.advanceTimersByTimeAsync(3_900));
     expect(played.server.signOuts).toEqual([COMPUTER]);
     expect(said.go).toBeNull();

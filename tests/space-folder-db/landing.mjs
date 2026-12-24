@@ -125,7 +125,7 @@ async function underWriters({ files, file, table }) {
 
 export async function landingProofs() {
   if (!process.env.SPACE_FOLDER_MIGRATIONS)
-    throw new Error('The group landing needs a database without the folder: SPACE_FOLDER_MIGRATIONS');
+    throw new Error('The group landing needs the folder of migrations: SPACE_FOLDER_MIGRATIONS');
 
   await proof(
     'LANDING-JOURNAL',
