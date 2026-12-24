@@ -534,6 +534,85 @@ describe('a batch that went out', () => {
   });
 });
 
+describe('what the first round left', () => {
+  const half = (key: string) => {
+    const answer = states(key, 'failed', 'failed');
+    return {
+      ...answer,
+      rows: answer.rows.map((row, index) => ({ ...row, retry: index === 0 }))
+    };
+  };
+
+  it('a row the server may still make stays with its batch; the rest comes back once', async () => {
+    api.read.mockImplementation(async (_team, key: string) => half(key));
+    write({ sent: [sentTable([kept('one'), kept('two')], { accepted: true })] });
+    const first = open();
+    await waitFor(() => expect(linksOf(stored().parked)).toEqual(['https://two.example']));
+    expect(stored().sent).toHaveLength(1);
+    expect(takenRows(stored())(kept('one'))).toBe(true);
+    first.unmount();
+    open();
+    await waitFor(() => expect(api.read.mock.calls.length).toBeGreaterThan(1));
+    await act(async () => undefined);
+    expect([...stored().rows, ...stored().parked].map(row => row.sourceLink)).toEqual([
+      'https://two.example'
+    ]);
+  });
+
+  it('the eleventh batch does not push the first one out', () => {
+    let draft = { ...EMPTY, rows: [] as Kept[] };
+    for (let index = 0; index < 12; index++)
+      draft = sendTable({ ...draft, rows: [kept(`r${index}`)] }, `k${index}`, [
+        kept(`r${index}`)
+      ]) as typeof draft;
+    expect(draft.sent).toHaveLength(12);
+    write(draft);
+    expect(stored().sent).toHaveLength(12);
+  });
+
+  it('with no room in the browser says so, and still sends the table', async () => {
+    api.submit.mockImplementation(async (_team, _actor, key: string) => receipt(key));
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    try {
+      open();
+      fireEvent.change(link(1), { target: { value: 'https://one.example' } });
+      expect(await screen.findByText(/The browser is out of space/u)).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
+      await waitFor(() => expect(api.submit).toHaveBeenCalledTimes(1));
+    } finally {
+      full.mockRestore();
+    }
+  });
+
+  it('keeps the task a row was opened from', () => {
+    write({ rows: [{ ...kept('one'), taskId: OTHER }] });
+    expect(stored().rows[0]).toMatchObject({ taskId: OTHER });
+    const { unmount } = open();
+    fireEvent.change(link(1), { target: { value: 'https://new.example' } });
+    unmount();
+    expect(stored().rows[0]).toMatchObject({ sourceLink: 'https://new.example', taskId: OTHER });
+  });
+
+  it('a cancel not yet delivered goes before the next table', async () => {
+    const order: string[] = [];
+    api.cancelUnfinished.mockImplementation(async (_team, _actor, key: string) => {
+      order.push('cancel');
+      return fence(key);
+    });
+    api.submit.mockImplementation(async (_team, _actor, key: string) => {
+      order.push('submit');
+      return receipt(key);
+    });
+    localStorage.setItem(`soty.quick-catalog-cancel.${TEAM}.${ACTOR}.${OTHER}`, String(Date.now()));
+    open();
+    fillOne();
+    await waitFor(() => expect(order).toEqual(['cancel', 'submit']));
+  });
+});
+
 describe('the kept draft', () => {
   const draft = { ...EMPTY, rows: [kept('one'), kept('two')] };
 

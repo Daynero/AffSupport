@@ -19,7 +19,7 @@ import {
   type CatalogCreationVideoDraft
 } from './CatalogCreationVideoFields';
 import { resolveCatalogPublicationDraft } from './catalogPublicationDraft';
-import { privateCacheActor, privateCacheEpoch } from '../private-cache-scope';
+import { privateCacheActor, privateCacheSpaceEpoch } from '../private-cache-scope';
 import {
   catalogCancelCode,
   type CatalogCreatedVideoProgress,
@@ -740,10 +740,10 @@ export function CreateProductCatalogDialog({
     setTouched({ link: true, count: true });
     if (!linkCheck.ok || !countCheck.ok || !canConfirm || phase.kind !== 'form') return;
     const run = ++observationRun.current;
-    const submitOwner = { actor: privateCacheActor(), epoch: privateCacheEpoch() };
+    const submitOwner = { actor: privateCacheActor(), epoch: privateCacheSpaceEpoch(teamId) };
     const submitOwns = () =>
       submitOwner.actor === privateCacheActor() &&
-      submitOwner.epoch === privateCacheEpoch() &&
+      submitOwner.epoch === privateCacheSpaceEpoch(teamId) &&
       observationRun.current === run;
     setRestitchOperationId(null);
     setPhase({ kind: 'busy', step: restitch ? 'restitch' : 'catalog' });
@@ -760,7 +760,7 @@ export function CreateProductCatalogDialog({
         const owner = submitOwner;
         const owns = () =>
           owner.actor === privateCacheActor() &&
-          owner.epoch === privateCacheEpoch() &&
+          owner.epoch === privateCacheSpaceEpoch(teamId) &&
           observationRun.current === run;
         let publication: Parameters<
           typeof teamApi.createProductCatalogVideo
@@ -977,7 +977,7 @@ export function CreateProductCatalogDialog({
       !key ||
       !originalOwner ||
       originalOwner.actor !== privateCacheActor() ||
-      originalOwner.epoch !== privateCacheEpoch()
+      originalOwner.epoch !== privateCacheSpaceEpoch(teamId)
     )
       return;
     if (videoCommandBusy.current) {
@@ -995,11 +995,11 @@ export function CreateProductCatalogDialog({
     videoReadAbort.current = cancel ? null : reading;
     const run = observationRun.current,
       actor = privateCacheActor(),
-      epoch = privateCacheEpoch();
+      epoch = privateCacheSpaceEpoch(teamId);
     const owns = () =>
       run === observationRun.current &&
       actor === privateCacheActor() &&
-      epoch === privateCacheEpoch();
+      epoch === privateCacheSpaceEpoch(teamId);
     try {
       videoFlow.current ??= beginCatalogUiFlow('video_create', { parentFlowId: key.split(':')[1] });
       videoFlow.current.stage(cancel ? 'command_cancel_requested' : 'readback_requested');
@@ -1175,7 +1175,7 @@ export function CreateProductCatalogDialog({
       const key = localStorage.getItem(videoStorageKey);
       if (key && /^product-catalog:[0-9a-f-]{36}$/iu.test(key)) {
         videoKey.current = key;
-        videoOwner.current = { actor: privateCacheActor(), epoch: privateCacheEpoch() };
+        videoOwner.current = { actor: privateCacheActor(), epoch: privateCacheSpaceEpoch(teamId) };
         setVideoUnknown(true);
         setResumedCreation(true);
         const form = readPendingCreationForm(videoStorageKey, key);

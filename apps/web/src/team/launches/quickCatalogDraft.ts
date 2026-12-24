@@ -30,6 +30,8 @@ export interface QuickCatalogDraftRow {
   creatives: LaunchCreative[];
   /** When the videos were to appear, if not at once: a returned row must not publish now. */
   schedule?: QuickCatalogSchedule;
+  /** The task whose file it was started from: the batch it goes out with is that task's work. */
+  taskId?: string;
 }
 export type QuickCatalogSchedule = Extract<CatalogVideoPublicationRequest, { mode: 'scheduled' }>;
 export interface QuickCatalogSentTable {
@@ -41,6 +43,11 @@ export interface QuickCatalogSentTable {
   at: number;
   /** Ordinals the person took out of the batch: nobody wants them back. */
   out?: number[];
+  /**
+   * Ordinals already given back to the form, while another row of the batch can still be taken up
+   * by the server («Retry»). A row is in one place at a time: with the batch or with the form.
+   */
+  back?: number[];
 }
 export interface QuickCatalogDraft {
   rows: QuickCatalogDraftRow[];
@@ -52,9 +59,12 @@ export interface QuickCatalogDraft {
 const VERSION = 2;
 /** A month-old table points at videos and schedules nobody remembers. */
 const KEPT_MS = 30 * 24 * 60 * 60 * 1000;
-/** What the browser is asked to hold at most: twenty full tables. */
+/**
+ * What one list is asked to hold at most: twenty full tables. The tables under way have no limit
+ * of their own: each leaves when the server has settled it, and the eleventh used to push the
+ * oldest out without a word, with the rows it could not make.
+ */
 const ROWS_KEPT = 2_000;
-const SENT_KEPT = 10;
 const DONE_KEPT = 1_000;
 
 /** The draft changed in this tab, outside the window (`storage` speaks only of other tabs). */
@@ -105,14 +115,20 @@ function parseRows(value: unknown): QuickCatalogDraftRow[] {
         sourceLink: row.sourceLink,
         kind: row.kind === 'video' || row.kind === 'image' ? row.kind : null,
         creatives,
-        ...(schedule ? { schedule } : {})
+        ...(schedule ? { schedule } : {}),
+        ...(typeof row.taskId === 'string' && row.taskId ? { taskId: row.taskId } : {})
       }
     ];
   });
 }
 
+const parseOrdinals = (value: unknown) =>
+  (Array.isArray(value) ? value : []).filter((ordinal): ordinal is number =>
+    Number.isInteger(ordinal)
+  );
+
 function parseSent(value: unknown): QuickCatalogSentTable[] {
-  return (Array.isArray(value) ? value : []).slice(0, SENT_KEPT).flatMap(table => {
+  return (Array.isArray(value) ? value : []).flatMap(table => {
     if (!isObject(table) || typeof table.key !== 'string') return [];
     const rows = parseRows(table.rows);
     return rows.length
@@ -122,9 +138,8 @@ function parseSent(value: unknown): QuickCatalogSentTable[] {
             rows,
             accepted: table.accepted === true,
             at: typeof table.at === 'number' ? table.at : 0,
-            ...(Array.isArray(table.out)
-              ? { out: table.out.filter((ordinal): ordinal is number => Number.isInteger(ordinal)) }
-              : {})
+            ...(Array.isArray(table.out) ? { out: parseOrdinals(table.out) } : {}),
+            ...(Array.isArray(table.back) ? { back: parseOrdinals(table.back) } : {})
           }
         ]
       : [];
@@ -180,7 +195,7 @@ export function changeQuickCatalogDraft(
           at: Date.now(),
           rows: draft.rows,
           parked: draft.parked,
-          sent: draft.sent.slice(0, SENT_KEPT),
+          sent: draft.sent,
           done: draft.done.slice(-DONE_KEPT)
         })
       );
@@ -205,9 +220,18 @@ function markOf(row: QuickCatalogDraftRow): string {
   return `${row.id}:${hash}`;
 }
 
+/** The rows a table still answers for, with their ordinals: without those given back. */
+const heldBy = (table: QuickCatalogSentTable) =>
+  table.rows
+    .map((row, index) => ({ row, ordinal: index + 1 }))
+    .filter(({ ordinal }) => !table.back?.includes(ordinal));
+
 /** Whether a row on some form has already gone out, from this tab or another. */
 export function takenRows(draft: QuickCatalogDraft): (row: QuickCatalogDraftRow) => boolean {
-  const marks = new Set([...draft.done, ...draft.sent.flatMap(table => table.rows.map(markOf))]);
+  const marks = new Set([
+    ...draft.done,
+    ...draft.sent.flatMap(table => heldBy(table).map(({ row }) => markOf(row)))
+  ]);
   return row => marks.has(markOf(row));
 }
 
@@ -249,6 +273,16 @@ export function sendTable(
   };
 }
 
+/**
+ * The browser had no room for the table under way. Its rows leave the form all the same, for less
+ * room than they took: left there, the next opening offered them again and they were made twice.
+ */
+export const sendTableBriefly = (
+  draft: QuickCatalogDraft,
+  key: string,
+  rows: QuickCatalogDraftRow[]
+): QuickCatalogDraft => endSentTable(sendTable(draft, key, rows), key, () => false);
+
 /** The server has the batch, it was sent once more, or a row was taken out of it. */
 export function noteSentTable(
   draft: QuickCatalogDraft,
@@ -266,33 +300,61 @@ export function noteSentTable(
 
 /**
  * A table is under way no more. The rows `wanted` names (by ordinal) are the person's again,
- * on the form or beside it; the rest are made and marked so.
+ * on the form or beside it; the rest are made and marked so. While the server can still take up
+ * one of its rows (`kept`), the table stays for the sake of that one: given to the form as well,
+ * the row was sent anew and then retried, and the person got the same catalog twice.
  */
 export function endSentTable(
   draft: QuickCatalogDraft,
   key: string,
   wanted: (ordinal: number) => boolean,
-  to: 'rows' | 'parked' = 'parked'
+  to: 'rows' | 'parked' = 'parked',
+  kept: (ordinal: number) => boolean = () => false
 ): QuickCatalogDraft {
   const table = draft.sent.find(candidate => candidate.key === key);
   if (!table) return draft;
-  const back = table.rows.filter((_, index) => wanted(index + 1));
+  const held = heldBy(table);
+  const stays = held.some(({ ordinal }) => kept(ordinal));
+  const goesBack = held.filter(({ ordinal }) => wanted(ordinal) && !kept(ordinal));
+  if (stays && !goesBack.length) return draft;
+  const back = goesBack.map(({ row }) => row);
   const ids = new Set(back.map(row => row.id));
+  const list = [...back, ...draft[to].filter(row => !ids.has(row.id))];
+  if (stays) {
+    const given = [...(table.back ?? []), ...goesBack.map(({ ordinal }) => ordinal)];
+    return {
+      ...draft,
+      [to]: list,
+      sent: draft.sent.map(candidate =>
+        candidate === table ? { ...table, back: given } : candidate
+      )
+    };
+  }
   return {
     ...draft,
-    [to]: [...back, ...draft[to].filter(row => !ids.has(row.id))],
+    [to]: list,
     sent: draft.sent.filter(candidate => candidate !== table),
-    done: [...draft.done, ...table.rows.filter(row => !ids.has(row.id)).map(markOf)]
+    done: [
+      ...draft.done,
+      ...held.filter(({ row }) => !ids.has(row.id)).map(({ row }) => markOf(row))
+    ]
   };
 }
 
 interface BatchAnswer {
   canceled: boolean;
-  rows: readonly { ordinal: number; state: string }[];
+  rows: readonly { ordinal: number; state: string; retry?: boolean }[];
 }
 /** Nothing of the batch is being made any more. */
 export const batchSettled = (batch: BatchAnswer) =>
   batch.canceled || batch.rows.every(row => ['ready', 'failed', 'canceled'].includes(row.state));
+
+/** Rows the server stopped and can still take up: «Retry» stands at them, in the batch. */
+export const retryableRows =
+  (batch: BatchAnswer) =>
+  (ordinal: number): boolean =>
+    !batch.canceled &&
+    batch.rows.some(row => row.ordinal === ordinal && row.state === 'failed' && row.retry === true);
 
 /** Which rows of a settled batch have no catalog and were not given up by the person. */
 export function unmadeRows(
@@ -329,13 +391,21 @@ export function releaseSentTable(
       : takenBack.filter((_, index) =>
           batch.rows.some(row => row.ordinal === index + 1 && row.state === 'ready')
         );
-    released = Boolean(table) || made.length > 0;
+    released = made.length > 0;
     if (made.length) {
       const next = { ...draft, done: [...draft.done, ...made.map(markOf)] };
       const stays = (row: QuickCatalogDraftRow) => !takenRows(next)(row);
       return { ...next, rows: draft.rows.filter(stays), parked: draft.parked.filter(stays) };
     }
-    return endSentTable(draft, key, unmadeRows(batch, table?.out));
+    const next = endSentTable(
+      draft,
+      key,
+      unmadeRows(batch, table?.out),
+      'parked',
+      retryableRows(batch)
+    );
+    released ||= next !== draft;
+    return next;
   });
   if (released) window.dispatchEvent(new Event(DRAFT_CHANGED));
 }

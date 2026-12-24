@@ -23,7 +23,7 @@ import { useOptionalTeam } from '../TeamContext';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { teamErrorMessageFor } from '../errors';
 import { launchAction } from './analytics';
-import { cancelPrefix } from './quickCatalogCancel';
+import { cancellationAsked } from './quickCatalogCancel';
 import { changeQuickCatalogDraft, endSentTable } from './quickCatalogDraft';
 import { batchDurationMs, formatBatchDuration } from './QuickCatalogTimer';
 import { localDateValue, type TaskDateFilter } from '../tasks/useTasks';
@@ -82,8 +82,7 @@ export function QuickCatalogList({
   // A cancel from the window stops only what is not made: a batch with ready catalogs stays.
   const canceled = (item: QuickCatalogAttemptSummary) =>
     leaving.current.has(item.id) ||
-    (item.ready === 0 &&
-      localStorage.getItem(cancelPrefix(teamId, actorId) + item.attemptKey) !== null);
+    (item.ready === 0 && cancellationAsked(teamId, actorId, item.attemptKey));
   // Deleting a batch takes its ready catalogs with it in an R2 space, which needs the right to
   // delete; the server refuses it otherwise.
   const canDelete = useOptionalTeam()?.can('delete') !== false;

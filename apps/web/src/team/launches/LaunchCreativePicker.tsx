@@ -31,7 +31,7 @@ import {
 } from '../../components/ui/index.js';
 import { creativeSelectKey, useI18n } from '../../i18n.js';
 import { useCreativePictures } from './creativePictures.js';
-import { privateCacheEpoch, usePrivateCacheEpoch } from '../private-cache-scope.js';
+import { privateCacheSpaceEpoch, usePrivateCacheSpaceEpoch } from '../private-cache-scope.js';
 import { useOptionalToasts } from '../../components/toast.js';
 import {
   LaunchCreativeLabelField,
@@ -106,7 +106,7 @@ export function LaunchCreativePicker({
   const kind: LaunchCreativeKind | null =
     config.creativeKind ??
     (creatives.length > 0 ? (sources?.materialType ?? (catalogMode ? 'video' : null)) : null);
-  const epoch = usePrivateCacheEpoch();
+  const epoch = usePrivateCacheSpaceEpoch(teamId);
   const scope = `${epoch}:${teamId}:${config.materialId ?? ''}:${config.method}:${disabled}`;
   const authority = useRef({ scope, revision: 0 });
   if (authority.current.scope !== scope) {
@@ -139,7 +139,7 @@ export function LaunchCreativePicker({
     mounted.current &&
     !disabled &&
     revision === authority.current.revision &&
-    actorEpoch === privateCacheEpoch();
+    actorEpoch === privateCacheSpaceEpoch(teamId);
 
   /** Every picked file must be of one kind, and of the kind already chosen. */
   const admissible = (

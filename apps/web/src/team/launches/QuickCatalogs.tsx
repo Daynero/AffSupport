@@ -59,7 +59,7 @@ import { withSeedCreatives, type LaunchSeed } from './launchSeed';
 import { creativesPatch } from './launchCreatives';
 import { QuickCatalogTimer } from './QuickCatalogTimer';
 import { useGenerateShortcut } from './useGenerateShortcut';
-import { askCancellation, cancelPrefix } from './quickCatalogCancel';
+import { askCancellation, cancellationAsked, settleCancellations } from './quickCatalogCancel';
 import { useOptionalTeam } from '../TeamContext';
 import { useOptionalToasts } from '../../components/toast';
 import { DeleteItemsDialog } from '../DeleteItemsDialog';
@@ -95,7 +95,9 @@ import {
   quickCatalogDraftKey,
   readQuickCatalogDraft,
   releaseSentTable,
+  retryableRows,
   sendTable,
+  sendTableBriefly,
   takenRows,
   unmadeRows,
   type QuickCatalogDraft,
@@ -109,7 +111,7 @@ import {
 } from '../product-catalog/CatalogUpdateChoice';
 import { withoutUpdateProfile } from '../product-catalog/catalogUpdateRules';
 
-type Row = { id: string; sourceLink: string; config: LaunchDraft };
+type Row = { id: string; sourceLink: string; config: LaunchDraft; taskId?: string };
 
 const blank = (productCount: number): Row => ({
   id: crypto.randomUUID(),
@@ -135,6 +137,7 @@ export function splitRowsByCreative(rows: readonly Row[]): Row[] {
     const creatives = draftCreatives(row.config);
     if (creatives.length < 2) return [row];
     return creatives.map(creative => ({
+      ...row,
       id: crypto.randomUUID(),
       sourceLink: row.sourceLink,
       config: {
@@ -208,7 +211,7 @@ export function spreadLinks(
   }
   const added = links
     .slice(taken, taken + Math.max(0, max - next.length))
-    .map(sourceLink => ({ id: crypto.randomUUID(), sourceLink, config: source.config }));
+    .map(sourceLink => ({ ...source, id: crypto.randomUUID(), sourceLink }));
   next.splice(end, 0, ...added);
   return next;
 }
@@ -219,7 +222,8 @@ const keepRow = (row: Row, publication: CatalogVideoPublicationRequest): QuickCa
   sourceLink: row.sourceLink,
   kind: row.config.creativeKind ?? null,
   creatives: draftCreatives(row.config),
-  ...(publication.mode === 'scheduled' ? { schedule: publication } : {})
+  ...(publication.mode === 'scheduled' ? { schedule: publication } : {}),
+  ...(row.taskId ? { taskId: row.taskId } : {})
 });
 const keptRow = (kept: QuickCatalogDraftRow, productCount: number): Row => {
   const row = blank(productCount);
@@ -229,7 +233,8 @@ const keptRow = (kept: QuickCatalogDraftRow, productCount: number): Row => {
     sourceLink: kept.sourceLink,
     config: kept.creatives.length
       ? { ...row.config, ...creativesPatch(row.config, kept.creatives, kept.kind) }
-      : row.config
+      : row.config,
+    ...(kept.taskId ? { taskId: kept.taskId } : {})
   };
 };
 
@@ -237,6 +242,11 @@ const idsOf = (...tables: (readonly { id: string }[])[]) =>
   new Set(tables.flatMap(table => table.map(row => row.id)));
 const scheduleOf = (rows: readonly QuickCatalogDraftRow[]) =>
   rows.find(row => row.schedule)?.schedule;
+
+/** The tasks these rows were started from. */
+const tasksOf = (rows: readonly { taskId?: string }[]) => [
+  ...new Set(rows.flatMap(row => row.taskId ?? []))
+];
 
 const filled = (row: Row) => Boolean(row.sourceLink.trim() || draftCreatives(row.config).length);
 /** What keeps a started row from generating; a fully empty row is simply skipped. */
@@ -476,7 +486,13 @@ export function QuickCatalogs({
       const first = blank(productCount);
       return {
         ...stored,
-        rows: [{ ...first, config: withSeedCreatives(first.config, seed.materials, seed.kind) }],
+        rows: [
+          {
+            ...first,
+            config: withSeedCreatives(first.config, seed.materials, seed.kind),
+            ...(seed.taskId ? { taskId: seed.taskId } : {})
+          }
+        ],
         parked: [...draft.rows, ...draft.parked],
         schedule: undefined,
         rowsSentAs: null
@@ -600,13 +616,16 @@ export function QuickCatalogs({
   const known = useRef<ReadonlySet<string>>(opened.known);
   const changeDraft = (change: (stored: QuickCatalogDraft) => QuickCatalogDraft) =>
     changeQuickCatalogDraft(teamId, actorId, change);
+  /** The browser has no room for the draft: closing the window would lose the table. */
+  const [unkept, setUnkept] = useState(false);
   const keepDraft = () => {
     if (draftDue.current === null) return;
     window.clearTimeout(draftDue.current);
     draftDue.current = null;
     const own = latestDraft.current;
-    if (changeDraft(stored => keepWindow(stored, own, known.current)))
-      known.current = idsOf(own.rows, own.parked);
+    const written = changeDraft(stored => keepWindow(stored, own, known.current));
+    if (written) known.current = idsOf(own.rows, own.parked);
+    setUnkept(!written);
   };
   /** Rows of this form went out from another tab, and are here no more. */
   const [sentElsewhere, setSentElsewhere] = useState(false);
@@ -627,6 +646,11 @@ export function QuickCatalogs({
       !taken(row) && !(settled && known.current.has(row.id) && !there.has(row.id));
     const arrived = stored.parked.filter(row => !mine.has(row.id) && !known.current.has(row.id));
     if (lost.size) {
+      // The person may be typing in a row that leaves: the caret goes to one that stays.
+      const typing = [...inputs.current].some(
+        ([id, input]) => lost.has(id) && input.closest('li')?.contains(document.activeElement)
+      );
+      if (typing) window.requestAnimationFrame(() => inputs.current.values().next().value?.focus());
       setRows(current => {
         const left = current.filter(row => !lost.has(row.id));
         return left.length ? left : [blank(productCount)];
@@ -681,11 +705,7 @@ export function QuickCatalogs({
     const timers = new Set<number>();
     const settle = async (key: string) => {
       const table = readQuickCatalogDraft(teamId, actorId).sent.find(sent => sent.key === key);
-      if (
-        !table ||
-        currentAttempt.current === key ||
-        localStorage.getItem(cancelPrefix(teamId, actorId) + key) !== null
-      )
+      if (!table || currentAttempt.current === key || cancellationAsked(teamId, actorId, key))
         return;
       const fresh = table.accepted ? 0 : table.at + SENT_FRESH_MS - Date.now();
       if (fresh > 0) {
@@ -699,12 +719,21 @@ export function QuickCatalogs({
       // No answer, or no access: asked again at the next opening.
       const found = await quickCatalogApi.read(teamId, key).catch(() => undefined);
       if (found === undefined || currentAttempt.current === key) return;
+      // It got there though its window never heard: its task has not been told either.
+      if (found && !table.accepted) linkTasks(key, tasksOf(table.rows));
       if (found === null) askCancellation(teamId, actorId, key);
-      else if (batchSettled(found)) releaseSentTable(teamId, actorId, key, found);
-      else changeDraft(stored => noteSentTable(stored, key, { accepted: true }));
+      else {
+        if (batchSettled(found)) releaseSentTable(teamId, actorId, key, found);
+        changeDraft(stored => noteSentTable(stored, key, { accepted: true }));
+      }
     };
-    for (const table of opened.sent) void settle(table.key);
+    // One at a time: there may be many of them, and none is urgent.
+    let closed = false;
+    void (async () => {
+      for (const table of opened.sent) if (!closed) await settle(table.key);
+    })();
     return () => {
+      closed = true;
       for (const timer of timers) window.clearTimeout(timer);
     };
   }, []);
@@ -727,6 +756,11 @@ export function QuickCatalogs({
   const toasts = useOptionalToasts();
   const [receipt, setReceipt] = useState<QuickCatalogReceipt | null>(null);
   const [error, setError] = useState<unknown>();
+  /**
+   * What an action of the person's own ended with. Apart from `error`, which a good read of the
+   * batch clears: read every second and a half, it took the answer to «Retry» away with it.
+   */
+  const [actionError, setActionError] = useState<unknown>();
   /** The server has no attempt under the remembered key: it never arrived. */
   const [missing, setMissing] = useState(false);
   /** The server would not say: no access. Whether it has the batch is not known. */
@@ -835,8 +869,29 @@ export function QuickCatalogs({
     createFlow.current?.cancel();
     createFlow.current = beginCatalogUiFlow('create');
   };
+  /**
+   * Started from a task's file: the batch is that task's result, and the task is now in progress
+   * (089). A link that fails costs the task a line, never the batch. The server keeps one link
+   * however often it is told.
+   */
+  const linked = useRef(new Set<string>());
+  function linkTasks(key: string, tasks: readonly string[]) {
+    if (linked.current.has(key)) return;
+    linked.current.add(key);
+    for (const taskId of tasks)
+      void teamApi
+        .linkTaskWork(teamId, taskId, { attemptKey: key })
+        .catch(() => teamApi.linkTaskWork(teamId, taskId, { attemptKey: key }))
+        .catch(() => undefined);
+  }
   /** The server holds the batch, by the send's own answer or by a read that came first. */
   const countConfirmed = (key: string, count: number) => {
+    if (!linked.current.has(key)) {
+      // After a reload the batch is known only by its table on disk.
+      const table = readQuickCatalogDraft(teamId, actorId).sent.find(sent => sent.key === key);
+      if (frozen.current?.key === key) linkTasks(key, frozen.current.tasks);
+      else if (table && !table.accepted) linkTasks(key, tasksOf(table.rows));
+    }
     changeDraft(stored => noteSentTable(stored, key, { accepted: true }));
     setUndelivered(0);
     if (sentFlow.current?.key !== key) return;
@@ -869,6 +924,8 @@ export function QuickCatalogs({
     rows: Record<string, unknown>[];
     nameDate: string;
     nameTemplate: readonly unknown[] | null;
+    /** Whose work the batch is, once the server has it. */
+    tasks: readonly string[];
     /** Sent at least once without an answer: the server may have it. */
     unanswered?: boolean;
   } | null>(null);
@@ -923,10 +980,13 @@ export function QuickCatalogs({
     teamId,
     sets: variantSets,
     // A variation made: read the batch now rather than at the next poll.
-    onMade: () => setReadNudge(value => value + 1),
+    onMade: () => {
+      setActionError(undefined);
+      setReadNudge(value => value + 1);
+    },
     onStopped: code => {
       if (code === 'NOT_FOUND' || code === 'PERMISSION_DENIED') setVariantsRefused(attempt);
-      if (!QUIET_VARIANT_STOPS.has(code)) setError({ code });
+      if (!QUIET_VARIANT_STOPS.has(code)) setActionError({ code });
     }
   });
   // This page's own passes have found no Soty on this computer for five seconds, or lost it
@@ -1082,18 +1142,18 @@ export function QuickCatalogs({
         key: sendingKey,
         rows: requestRows,
         nameDate: today,
-        nameTemplate: readPersonalCatalogTemplate(catalogPreferenceKey('name', actorId, teamId))
+        nameTemplate: readPersonalCatalogTemplate(catalogPreferenceKey('name', actorId, teamId)),
+        tasks: tasksOf([...nonempty, ...(seed ? [seed] : [])])
       };
       // On disk before the request leaves: a tab closed in between still has the table.
       setRowsSentAs(sendingKey);
       dropPendingDraft();
-      changeDraft(stored =>
-        sendTable(
-          keepWindow(stored, latestDraft.current, known.current),
-          sendingKey,
-          nonempty.map(keep)
-        )
-      );
+      const table = nonempty.map(keep);
+      const goOut = (how: typeof sendTable) =>
+        changeDraft(stored =>
+          how(keepWindow(stored, latestDraft.current, known.current), sendingKey, table)
+        );
+      if (!goOut(sendTable)) goOut(sendTableBriefly);
       known.current = idsOf(latestDraft.current.parked);
       setSentNames({
         key: frozen.current.key,
@@ -1105,7 +1165,10 @@ export function QuickCatalogs({
     setBusy(true);
     // Sent again by itself, the reason stays until there is an answer: it blinked every try.
     if (unanswered) changeDraft(stored => noteSentTable(stored, key, { at: Date.now() }));
-    else setError(undefined);
+    else {
+      setError(undefined);
+      setActionError(undefined);
+    }
     if (sentFlow.current?.key !== key) {
       const flow = createFlow.current ?? beginCatalogUiFlow('create');
       createFlow.current = null;
@@ -1113,8 +1176,15 @@ export function QuickCatalogs({
       flow.sent(submitted.length, updateChoice.summary());
     }
     try {
-      localStorage.setItem(storageKey, key);
+      try {
+        localStorage.setItem(storageKey, key);
+      } catch {
+        // No room to remember it: the batch goes out all the same and is found in the list. Taken
+        // for a send with no answer, it was «sent again» for ever and never left the browser.
+      }
       setAttempt(key);
+      const canceling = settleCancellations(teamId, actorId);
+      if (canceling) await canceling;
       const send = (sent: readonly Record<string, unknown>[]) =>
         quickCatalogApi.submit(teamId, actorId, key, sent, nameTemplate, nameDate);
       const confirmed = await send(submitted).catch(async cause => {
@@ -1130,15 +1200,6 @@ export function QuickCatalogs({
         setError(undefined);
       }
       countConfirmed(key, submitted.length);
-      // Started from a task's file: the batch is that task's result, and the task is now in
-      // progress (089). A link that fails costs the task a line, never the batch.
-      if (seed?.taskId) {
-        const taskId = seed.taskId;
-        void teamApi
-          .linkTaskWork(teamId, taskId, { attemptKey: key })
-          .catch(() => teamApi.linkTaskWork(teamId, taskId, { attemptKey: key }))
-          .catch(() => undefined);
-      }
     } catch (cause) {
       const refused = isFinalRefusal(cause);
       // Refused at the first send, nothing was admitted. After one that never answered the
@@ -1237,7 +1298,8 @@ export function QuickCatalogs({
     setError(undefined);
     // What was not made is the table again; a ready catalog or a row taken out is not made twice.
     if (attempt && rowsSentAs === attempt) {
-      if (receipt || missing || !sent?.accepted) takeBack(attempt, unmade);
+      if (receipt || missing || !sent?.accepted)
+        takeBack(attempt, ordinal => unmade(ordinal) && !sent?.back?.includes(ordinal));
       // The server has the batch and this window has not read it yet: the answer to the cancel
       // says what was made, and the rest comes back beside the form.
       else setRows([blank(productCount)]);
@@ -1250,12 +1312,12 @@ export function QuickCatalogs({
   async function retryRow(ordinal: number) {
     if (!attempt) return;
     const key = attempt;
-    setError(undefined);
+    setActionError(undefined);
     try {
       const result = await quickCatalogApi.retryRow(teamId, actorId, key, ordinal);
       if (currentAttempt.current === key) setReceipt(result);
     } catch (cause) {
-      if (currentAttempt.current === key) setError(cause);
+      if (currentAttempt.current === key) setActionError(cause);
     }
   }
 
@@ -1263,6 +1325,7 @@ export function QuickCatalogs({
   async function cancelRow(ordinal: number) {
     if (!attempt) return;
     const key = attempt;
+    setActionError(undefined);
     setCanceledRows(current => new Set(current).add(ordinal));
     stopVariantRuns(
       teamId,
@@ -1296,13 +1359,14 @@ export function QuickCatalogs({
         next.delete(ordinal);
         return next;
       });
-      setError(cause);
+      setActionError(cause);
     }
   }
 
   /** The words the folding error keeps while it closes. */
-  const errorShown = useRef(error);
-  if (error !== undefined) errorShown.current = error;
+  const problem = error ?? actionError;
+  const errorShown = useRef(problem);
+  if (problem !== undefined) errorShown.current = problem;
   /** The count the folding line keeps while it closes. */
   const parkedShown = useRef(parked.length);
   if (parked.length) parkedShown.current = parked.length;
@@ -1316,6 +1380,7 @@ export function QuickCatalogs({
     if (localStorage.getItem(storageKey) === currentAttempt.current)
       localStorage.removeItem(storageKey);
     setCanceledRows(new Set());
+    setActionError(undefined);
     setUndelivered(0);
     setRowsSentAs(null);
     frozen.current = null;
@@ -1340,7 +1405,9 @@ export function QuickCatalogs({
           attempt,
           receipt?.canceled
             ? unmadeRows(receipt, stored.sent.find(table => table.key === attempt)?.out)
-            : unmade
+            : unmade,
+          'parked',
+          receipt ? retryableRows(receipt) : undefined
         )
       );
       syncDraft();
@@ -1466,7 +1533,7 @@ export function QuickCatalogs({
     const key = attempt;
     const ask = trashAsk;
     setTrashing(true);
-    setError(undefined);
+    setActionError(undefined);
     try {
       const result = await teamApi.trashMaterial({
         teamId,
@@ -1515,7 +1582,7 @@ export function QuickCatalogs({
       }
       await rereadBatch(key);
     } catch (cause) {
-      if (currentAttempt.current === key) setError(cause);
+      if (currentAttempt.current === key) setActionError(cause);
     } finally {
       setTrashing(false);
       setTrashAsk(null);
@@ -1525,7 +1592,7 @@ export function QuickCatalogs({
   async function saveName() {
     if (!attempt || !rename || !rename.name.trim() || renaming) return;
     setRenaming(true);
-    setError(undefined);
+    setActionError(undefined);
     try {
       requireCompletedFileOperation(
         await teamApi.renameMaterial({
@@ -1540,7 +1607,7 @@ export function QuickCatalogs({
       if (currentAttempt.current === attempt && refreshed) setReceipt(refreshed);
       setRename(null);
     } catch (cause) {
-      if (currentAttempt.current === attempt) setError(cause);
+      if (currentAttempt.current === attempt) setActionError(cause);
     } finally {
       setRenaming(false);
     }
@@ -1655,7 +1722,7 @@ export function QuickCatalogs({
       <div className="flex flex-col gap-3">
         {updateChoice.notice}
         {/* A fold keeps its gap inside, so a closed one takes no room in the column. */}
-        <Collapse open={error !== undefined} className="-mb-3">
+        <Collapse open={problem !== undefined} className="-mb-3">
           {errorShown.current !== undefined && (
             <div className="pb-3">
               <Alert color="error" live="alert">
@@ -2013,6 +2080,13 @@ export function QuickCatalogs({
           </>
         ) : (
           <>
+            <Collapse open={unkept} className="-mb-3">
+              <div className="pb-3">
+                <Alert color="warning" live="status">
+                  {t('quickCatalogDraftNotKept')}
+                </Alert>
+              </div>
+            </Collapse>
             <Collapse open={sentElsewhere} className="-mb-3">
               <div className="pb-3">
                 <Alert color="info" live="status">
