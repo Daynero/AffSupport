@@ -412,6 +412,7 @@
   }
 }
 .catalog-image-skipped {
+  overflow-wrap: anywhere;
   color: var(--color-warning-text);
   font-size: var(--text-label);
 }

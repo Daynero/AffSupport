@@ -55,8 +55,11 @@ export function PageDrop({
 }: {
   tool: DropTool | DropKind;
   disabled: boolean;
-  /** Handles the drop, in its event. False when nothing in it fits the tool. */
-  take: (data: DataTransfer) => boolean;
+  /**
+   * Handles the drop, in its event. False when nothing in it fits the tool; undefined when
+   * nothing was taken and the tool has said why in words of its own.
+   */
+  take: (data: DataTransfer) => boolean | undefined;
 }) {
   const { t, language } = useI18n();
   const active = useToolActive();
@@ -137,7 +140,9 @@ export function PageDrop({
       if (taken || live.current.disabled || dialogOpen(anchor.current) || !event.dataTransfer)
         return;
       pointer.current = { x: event.clientX, y: event.clientY };
-      if (live.current.take(event.dataTransfer)) {
+      const took = live.current.take(event.dataTransfer);
+      if (took === undefined) return;
+      if (took) {
         if (prefersReducedMotion()) return;
         const page = anchor.current?.closest(`main, .lv-viewer, ${DIALOG}`) ?? null;
         flyTo(page?.querySelector('[data-file-list]') ?? page, pointer.current);

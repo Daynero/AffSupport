@@ -1930,6 +1930,8 @@ export const uk: Record<keyof typeof en, string> = {
   pageDropPreview: 'Відпустіть, щоб переглянути',
   pageDropPreviewRefusal: 'Потрібна папка з лендінгами',
   pageDropCatalogImages: 'Відпустіть, щоб додати',
+  catalogImagesSkippedEmpty: 'Без вмісту: {names}',
+  catalogImagesSkippedLarge: 'Понад {size}: {names}',
   pageDropCatalogImagesRefusal: 'Потрібні зображення: JPEG, PNG або WebP',
   pageDropSkipped: 'Пропущено: {count}. {reason}',
   dropTitle: 'Перетягніть відео сюди або виберіть файли',

@@ -1941,10 +1941,60 @@ describe('what a person has chosen or is sending is not lost', () => {
     expect((screen.getByRole('checkbox', all) as HTMLInputElement).checked).toBe(true);
   });
 
+  const large = (name: string) =>
+    Object.defineProperty(picture(name), 'size', { value: 50_000_001 });
+
+  it.each(['dropped', 'picked'])(
+    'leaves out what does not fit and takes the rest, %s',
+    async way => {
+      mount(withPictures());
+      await openUpload();
+      const files = [picture(), picture('nothing.png', ''), large('poster.png')];
+      if (way === 'dropped') drop(screen.getByRole('button', { name: ZONE }), ...files);
+      else fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files } });
+      expect(await queued(1)).toBeTruthy();
+      expect(
+        screen.getByText('Skipped: 2. Empty: nothing.png. Over 50 MB: poster.png')
+      ).toBeTruthy();
+      expect(alerts()).toHaveLength(0);
+    }
+  );
+
+  it('opens the window with the reason when everything was left out, and flies nothing in', async () => {
+    const client = withPictures();
+    mount(client);
+    await screen.findByRole('button', { name: 'Add images' });
+    const files = ['a', 'b', 'c', 'd'].map(name => large(`${name}.png`));
+    drop(window, ...files);
+    expect(await screen.findByText('Skipped: 4. Over 50 MB: a.png, b.png, c.png +1')).toBeTruthy();
+    expect(screen.getByRole('button', { name: ZONE })).toBeTruthy();
+    expect(document.querySelector('.catalog-image-picked')).toBeNull();
+    expect(document.querySelector('.page-drop.is-refused')).toBeNull();
+    expect(document.querySelector('.page-drop-cell')).toBeNull();
+  });
+
+  it('gives the focus to «Resume» when the window opened from it closes', async () => {
+    mount(withPictures());
+    await openUpload();
+    drop(screen.getByRole('button', { name: ZONE }), picture());
+    await queued(1);
+    closeSurface();
+    const resume = async () =>
+      within((await screen.findByText('Images chosen: 1')).parentElement!).getByRole('button');
+    const first = await resume();
+    first.focus();
+    fireEvent.click(first);
+    await queued(1);
+    closeSurface();
+    const again = await resume();
+    await waitFor(() => expect(document.activeElement).toBe(again));
+  });
+
   it('does not leave a refused choice on the screen once its window is closed', async () => {
     mount(withPictures());
     await openUpload();
-    drop(screen.getByRole('button', { name: ZONE }), picture('IMG_1.png', ''));
+    const many = Array.from({ length: 1001 }, (_, at) => picture(`IMG_${at}.png`));
+    drop(screen.getByRole('button', { name: ZONE }), ...many);
     await waitFor(() => expect(alerts().length).toBeGreaterThan(0));
     closeSurface();
     await waitFor(() => expect(alerts()).toHaveLength(0));

@@ -444,6 +444,7 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
   };
   const forgetChoiceError = () =>
     setError((previous: unknown) => (previous === choiceError.current ? null : previous));
+  /** Files the screen has already sorted: one that does not fit never gets here. */
   const queueFiles = (incoming: readonly File[]) => {
     if (busy || incoming.length === 0) return;
     const all = [...files, ...incoming.map(file => ({ key: crypto.randomUUID(), file }))];
@@ -452,14 +453,6 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
       all.reduce((sum, item) => sum + item.file.size, 0) > CATALOG_IMAGE_LIMITS.maxJobBytes
     ) {
       refuseChoice('IMAGE_QUOTA_EXCEEDED');
-      return;
-    }
-    if (incoming.some(file => file.size === 0 || file.size > CATALOG_IMAGE_LIMITS.maxBytes)) {
-      refuseChoice('IMAGE_TOO_LARGE');
-      return;
-    }
-    if (incoming.some(file => !/\.(?:png|jpe?g|webp)$/iu.test(file.name))) {
-      refuseChoice('IMAGE_UNSUPPORTED_FORMAT');
       return;
     }
     setFolder(null);

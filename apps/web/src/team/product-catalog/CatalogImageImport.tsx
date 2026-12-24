@@ -12,11 +12,12 @@ import {
   Upload,
   X
 } from 'lucide-react';
-import type {
-  CatalogImageEntryState,
-  CatalogImageImportState,
-  CatalogImageDictionaryEntry,
-  CatalogImageLibraryEntry
+import {
+  CATALOG_IMAGE_LIMITS,
+  type CatalogImageEntryState,
+  type CatalogImageImportState,
+  type CatalogImageDictionaryEntry,
+  type CatalogImageLibraryEntry
 } from '@video-compressor/shared';
 import type { CatalogImageClient } from '../../api/team-catalog-images';
 import { DropZone, droppedFiles } from '../../components/DropZone';
@@ -41,7 +42,7 @@ import {
 import { sizeUnits } from '../../format';
 import { fileCountKey, useI18n, type TranslationKey } from '../../i18n';
 import { WindowEdge } from '../../lib/window-edge';
-import { droppedFolders, skippedMessage, sortDropped, type DropKind } from '../../tools/drop-kinds';
+import { droppedFolders, sortDropped, type DropKind } from '../../tools/drop-kinds';
 import { PageDrop } from '../../tools/PageDrop';
 import { FolderPicker, type FolderPickerClient } from '../catalog/FolderPicker';
 import { teamErrorMessageFor } from '../errors';
@@ -61,6 +62,13 @@ const PICTURES: DropKind = {
   name: /\.(png|jpe?g|webp)$/iu,
   count: fileCountKey
 };
+
+/** The names of the files a reason is about: the first few, and how many more. */
+const someNames = (files: readonly File[]) =>
+  files
+    .slice(0, 3)
+    .map(file => file.name)
+    .join(', ') + (files.length > 3 ? ` +${files.length - 3}` : '');
 
 const stageKeys: Record<CatalogImageEntryState | CatalogImageImportState, TranslationKey> = {
   collecting: 'catalogImagesStageCollecting',
@@ -145,6 +153,7 @@ export function CatalogImageImport({
   const [skipped, setSkipped] = useState<string | null>(null);
   const picker = useRef<FileTriggerHandle>(null);
   const windowBody = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const [shownEntries, setShownEntries] = useState(10);
   const [fileDetailsOpen, setFileDetailsOpen] = useState<boolean | null>(null);
   const [surface, setSurface] = useState<Surface | null>(null);
@@ -154,6 +163,12 @@ export function CatalogImageImport({
     // must not fall out of the window with it.
     if (lastSurface.current && surface && lastSurface.current !== surface)
       windowBody.current?.focus({ preventScroll: true });
+    // The window closed and what had opened it is gone: on to the line that says what goes on.
+    if (lastSurface.current && !surface && document.activeElement === document.body)
+      ['.catalog-image-status', '.catalog-image-actions']
+        .map(place => content.current?.querySelector<HTMLElement>(`${place} button:enabled`))
+        .find(Boolean)
+        ?.focus({ preventScroll: true });
     lastSurface.current = surface;
   }, [surface]);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -411,18 +426,39 @@ export function CatalogImageImport({
   const manages =
     state.capabilities?.canManage === true &&
     !(invites && state.storageError === null && !state.storage?.totalImages);
-  const queue = (files: File[]) => {
-    setSkipped(null);
-    state.queueFiles(files);
+  /**
+   * Dropped or picked, by one rule: a file that does not fit is left out and said with its
+   * reason, and the rest is taken. True when anything was.
+   */
+  const queue = (files: File[], folders: ReadonlySet<string> = new Set()) => {
+    const pictures = sortDropped(PICTURES, files, folders).files;
+    const empty = pictures.filter(file => !file.size);
+    const large = pictures.filter(file => file.size > CATALOG_IMAGE_LIMITS.maxBytes);
+    const fit = pictures.filter(file => !empty.includes(file) && !large.includes(file));
+    const reasons = [
+      empty.length && t('catalogImagesSkippedEmpty', { names: someNames(empty) }),
+      large.length &&
+        t('catalogImagesSkippedLarge', {
+          size: sizeLabel(CATALOG_IMAGE_LIMITS.maxBytes),
+          names: someNames(large)
+        }),
+      pictures.length < files.length && t(PICTURES.refusal)
+    ].filter(Boolean);
+    setSkipped(
+      reasons.length > 0
+        ? t('pageDropSkipped', { count: files.length - fit.length, reason: reasons.join('. ') })
+        : null
+    );
+    state.forgetChoiceError();
+    state.queueFiles(fit);
     setSurface('upload');
+    return fit.length > 0;
   };
-  /** Files let go over a screen that already has pictures: the same way in as the zone. */
+  /** The zone's drop and the screen's. All of another kind: the page says so itself. */
   const takeDropped = (data: DataTransfer) => {
-    const fit = sortDropped(PICTURES, droppedFiles(data.files), droppedFolders(data));
-    if (!fit.any) return false;
-    queue(fit.files);
-    if (fit.skipped) setSkipped(skippedMessage(PICTURES, fit.skipped, t));
-    return true;
+    const files = droppedFiles(data.files);
+    const folders = droppedFolders(data);
+    return sortDropped(PICTURES, files, folders).any && (queue(files, folders) || undefined);
   };
   /** Chosen and not sent yet: kept when its window closes, so the screen has to say so. */
   const chosen = state.folder !== null || state.files.length > 0;
@@ -447,8 +483,7 @@ export function CatalogImageImport({
       formats={t('catalogImagesQuickFormats')}
       chooseLabel={t('catalogImagesChooseFiles')}
       chooseFiles={() => picker.current?.open()}
-      addDroppedFiles={queue}
-      onSkipped={setSkipped}
+      takeDrop={takeDropped}
       secondaryAction={
         // A folder goes instead of files: with files chosen it would take them away.
         folderClient && state.files.length === 0
@@ -576,7 +611,7 @@ export function CatalogImageImport({
         }
         className="product-catalog-pool"
       >
-        <div className="catalog-image-content">
+        <div ref={content} className="catalog-image-content">
           <div className="catalog-image-toolbar">
             {(state.storage || state.storageError === null) && (
               <div className="catalog-image-storage">
