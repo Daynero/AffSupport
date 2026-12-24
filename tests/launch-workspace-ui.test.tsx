@@ -369,6 +369,12 @@ function resetSeams() {
 beforeAll(async () => {
   await import('../apps/web/src/team/launches/LaunchSession');
 }, 120_000);
+/** A form shows its values before its buttons are ready; a press on a disabled one is lost. */
+const pressWhenReady = async (name: string) => {
+  const button = await screen.findByRole('button', { name });
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(button);
+};
 beforeEach(resetSeams);
 afterEach(() => {
   cleanup();
@@ -1512,7 +1518,7 @@ it('requires reviewing newer defaults and preserves the Launch draft before anot
   ).toBe(
     'For new launches in this workspace when the offer has no saved settings. Other offer profiles stay unchanged.'
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Save as general defaults' }));
+  await pressWhenReady('Save as general defaults');
   await screen.findByRole('button', { name: 'Review current defaults' });
   expect(
     (screen.getByRole('button', { name: 'Save as general defaults' }) as HTMLButtonElement).disabled
@@ -1521,7 +1527,7 @@ it('requires reviewing newer defaults and preserves the Launch draft before anot
   await screen.findByText('Workspace defaults changed');
   expect(screen.getByText('SYNTHETIC_OWN_DRAFT')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Reviewed; keep my Launch draft' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Save as general defaults' }));
+  await pressWhenReady('Save as general defaults');
   await waitFor(() => expect(seams.setDefaults).toHaveBeenCalledTimes(2));
   expect(seams.setDefaults.mock.calls[1][1]).toBe('9');
   expect(seams.setDefaults.mock.calls[1][3].originalUrl).toBe('SYNTHETIC_OWN_DRAFT');
@@ -2154,6 +2160,7 @@ it('reviews a conflict in the selected offer rather than the workspace profile',
   expect(screen.getByText('10 · 25 · 30')).toBeTruthy();
   expect(seams.defaults).toHaveBeenLastCalledWith(TEAM, current.draft.offerId);
   fireEvent.click(screen.getByRole('button', { name: 'Reviewed; keep my Launch draft' }));
+  await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(save);
   await screen.findByText('Offer settings saved');
   expect(seams.setDefaults.mock.calls[1][1]).toBe('17');
@@ -2172,7 +2179,7 @@ it('initializes a new launch from a legacy general budget without inventing a mi
   seams.setDefaults.mockResolvedValue({ version: '3' });
   render(<LaunchSpace teamId={TEAM} query={{ ...query, launchId: 'new' }} />);
   await screen.findByText('Max budget: 6');
-  fireEvent.click(screen.getByRole('button', { name: 'Save as general defaults' }));
+  await pressWhenReady('Save as general defaults');
   await screen.findByText('General settings saved');
   expect(seams.setDefaults.mock.calls[0][3].minBudget).toBeUndefined();
   expect(seams.setDefaults.mock.calls[0][3].campaignCount).toBe(3);
