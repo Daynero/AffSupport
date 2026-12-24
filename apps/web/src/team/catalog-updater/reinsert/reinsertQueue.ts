@@ -76,6 +76,8 @@ export interface ReinsertJob extends ReinsertAsk {
   /** «Make again»: the candidate this one takes the place of, and another choice of clips. */
   replaces: string | null;
   seed: string | null;
+  /** Asked for once more: `replaces` may have been closed since, and is looked up first. */
+  again?: boolean;
   folders: readonly InsertsRoot[];
   /**
    * The run of a «Make again» an earlier page started and this one only waits for: the app goes
@@ -320,6 +322,7 @@ export class ReinsertQueue {
         error: null,
         replaces: job?.replaces ?? null,
         seed: job?.seed ?? null,
+        again: true,
         folders
       });
     }
@@ -391,7 +394,7 @@ export class ReinsertQueue {
   retry(videoId: string, expectedPrice?: number): void {
     const job = this.jobs.get(videoId);
     if (job?.phase !== 'failed') return;
-    const again: ReinsertJob = { ...job, phase: 'waiting', stage: null, error: null };
+    const again: ReinsertJob = { ...job, phase: 'waiting', stage: null, error: null, again: true };
     if (expectedPrice === undefined) delete again.expectedPrice;
     else again.expectedPrice = expectedPrice;
     this.jobs.set(videoId, again);
@@ -401,8 +404,9 @@ export class ReinsertQueue {
 
   private async next(): Promise<void> {
     if (this.running) return;
-    const job = [...this.jobs.values()].find(entry => entry.phase === 'waiting');
-    if (!job) return;
+    const asked = [...this.jobs.values()].find(entry => entry.phase === 'waiting');
+    if (!asked) return;
+    let job: ReinsertJob = asked;
     const controller = new AbortController();
     this.running = { videoId: job.videoId, controller };
     this.update(job.videoId, { phase: 'making', stage: null });
@@ -416,15 +420,32 @@ export class ReinsertQueue {
     let registering: Promise<string> | null = null;
     let refused: unknown = null;
     const register = (operationId: string) =>
-      (registering ??= this.register(job, operationId).catch((error: unknown) => {
-        refused = error;
-        controller.abort();
-        throw error;
-      }));
+      (registering ??= this.register(job, operationId, controller.signal).catch(
+        (error: unknown) => {
+          // Stopped by the person: that is the end of it, not a refusal.
+          if (!controller.signal.aborted) refused = error;
+          controller.abort();
+          throw error;
+        }
+      ));
     let made: { materialId: string } | null = null;
     /** The run of a «Make again», written down while it is open (`resume`). */
     const noted: { operationId: string | null } = { operationId: null };
     try {
+      if (job.again && job.replaces) {
+        // Its own version may be declined by now, here or in another tab: the server would refuse
+        // to replace it only after the whole video is made.
+        const [now] = await catalogReinsertApi.read(this.teamId, [job.videoId]);
+        controller.signal.throwIfAborted();
+        const candidate = now?.candidate;
+        if (
+          candidate?.id !== job.replaces ||
+          !['ready', 'failed', 'making'].includes(candidate.state)
+        ) {
+          job = { ...job, replaces: null };
+          this.update(job.videoId, { replaces: null });
+        }
+      }
       // The new file goes into the video's own folder.
       const [video] = await spaceStorageApi.readMaterials(this.teamId, [job.videoId]);
       const destination = video?.parentMaterialId ?? spaceRootOf(this.teamId);
@@ -480,10 +501,7 @@ export class ReinsertQueue {
         });
       } else if (controller.signal.aborted || isAbort(error)) {
         this.jobs.delete(job.videoId);
-        // A file with no candidate of its own is nobody's; the other goes with its candidate.
-        if (made && !registering)
-          void teamApi.trashMaterials(this.teamId, [made.materialId]).catch(() => undefined);
-        this.putAway(job.videoId, registering);
+        this.putAway(job.videoId, registering, made?.materialId ?? null, noted.operationId);
       } else this.update(job.videoId, { phase: 'failed', stage: null, error });
       this.changed();
     } finally {
@@ -498,14 +516,28 @@ export class ReinsertQueue {
    * A stopped run that was registered already leaves a candidate behind: it is closed, or the
    * video would read as a version that failed. Not waited for: the server lets another try in.
    */
-  private putAway(videoId: string, registering: Promise<string> | null): void {
-    if (!registering) return;
-    void registering
+  private putAway(
+    videoId: string,
+    registering: Promise<string> | null,
+    file: string | null,
+    operationId: string | null | undefined
+  ): void {
+    // A file with no candidate of its own is nobody's; the other goes with its candidate.
+    const alone = async () => {
+      // Stopped as the file was being saved: only the run knows of it.
+      const left =
+        file ??
+        (operationId
+          ? (await teamApi.getOperation(this.teamId, operationId)).resultMaterialId
+          : null);
+      if (left) await teamApi.trashMaterials(this.teamId, [left]);
+    };
+    void (registering ?? Promise.reject(new Error('NOT_REGISTERED')))
       .then(async candidateId => {
         if (this.ended) return;
         await catalogReinsertApi.decline(this.teamId, candidateId).catch(() => undefined);
         await this.read([videoId]);
-      })
+      }, alone)
       .catch(() => undefined);
   }
 
@@ -590,7 +622,11 @@ export class ReinsertQueue {
    * Registers a run's version. The call is the same for the same run, so a lost answer or a
    * failure of the network is asked again; a refusal of the space is final.
    */
-  private async register(job: ReinsertJob, operationId: string): Promise<string> {
+  private async register(
+    job: ReinsertJob,
+    operationId: string,
+    signal?: AbortSignal
+  ): Promise<string> {
     for (let attempt = 1; ; attempt += 1) {
       try {
         const { candidateId } = await catalogReinsertApi.register({
@@ -605,6 +641,7 @@ export class ReinsertQueue {
         const final = error instanceof TeamApiError && !error.retryable;
         if (final || attempt >= REINSERT_REGISTER_TRIES) throw error;
         await new Promise(resolve => setTimeout(resolve, REINSERT_RETRY_MS * 2 ** (attempt - 1)));
+        signal?.throwIfAborted();
       }
     }
   }
@@ -874,6 +911,20 @@ export class ReinsertQueue {
         this.swaps.set(job.catalogId, { ...job, phase: 'replaced' });
       } else if (job.phase === 'replacing' && state === 'lapsed')
         this.swaps.set(job.catalogId, { ...job, phase: 'failed' });
+      // Taken back in another tab: the catalog is under its old video, and no longer under the new.
+      else if (
+        job.phase === 'replacing' &&
+        !shown?.swap &&
+        videos.some(read => read.videoMaterialId === job.replacement.materialId) &&
+        videos.some(
+          read =>
+            read.videoMaterialId === job.videoId &&
+            read.catalogs.some(catalog => catalog.catalogId === job.catalogId)
+        )
+      ) {
+        clearPreviewUrlCache();
+        this.swaps.delete(job.catalogId);
+      }
       // What the server says of the catalog now replaces a refusal given before it.
       else if (job.phase === 'blocked' && videos.some(read => read.videoMaterialId === job.videoId))
         this.swaps.delete(job.catalogId);

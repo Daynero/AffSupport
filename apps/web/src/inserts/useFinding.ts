@@ -120,7 +120,11 @@ export function useFinding(options: FindingOptions): FindModel {
             measure();
           }
         });
-        if (!started) reject(new FindingStopped());
+        if (!started) {
+          // An answer asked for before a stop is still on its way.
+          setError(live.current.t('aiBusy'));
+          reject(new FindingStopped());
+        }
       });
 
     void (async () => {

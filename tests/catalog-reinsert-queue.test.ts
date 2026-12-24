@@ -861,6 +861,25 @@ describe('the ways back', () => {
     expect(queue.snapshot().videos.get(VIDEO_A)?.candidate?.state).toBe('ready');
   });
 
+  it('a «Make again» tried once more replaces its version only while that version still stands', async () => {
+    const read = vi
+      .spyOn(catalogReinsertApi, 'read')
+      .mockResolvedValue([video(VIDEO_A, { state: 'ready' })]);
+    await queue.refresh([VIDEO_A]);
+    make.mockRejectedValueOnce(new Error('offline'));
+    const register = vi
+      .spyOn(catalogReinsertApi, 'register')
+      .mockResolvedValue({ candidateId: CANDIDATE });
+    queue.remake(ask(VIDEO_A), folders);
+    await vi.waitFor(() => expect(queue.snapshot().jobs.get(VIDEO_A)?.phase).toBe('failed'));
+    // Declined meanwhile in another tab.
+    read.mockResolvedValue([video(VIDEO_A, null)]);
+    make.mockResolvedValue(made(RUN));
+    queue.retry(VIDEO_A);
+    await vi.waitFor(() => expect(register).toHaveBeenCalledTimes(1));
+    expect(register.mock.calls[0]![0].replaces ?? null).toBeNull();
+  });
+
   it('a decision is under way until the server’s state is read, not until its answer', async () => {
     const after = deferred<CatalogReinsertVideo[]>();
     const read = vi

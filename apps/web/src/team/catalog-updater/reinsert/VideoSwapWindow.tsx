@@ -196,7 +196,17 @@ export function VideoSwapWindow({
             cancelable={
               queue.cancelableSwap(current.catalogId, current.replacement.materialId) !== null
             }
-            back={back.has(current.catalogId)}
+            back={
+              !back.has(current.catalogId)
+                ? null
+                : // The way back is a swap of its own while a table still links the new video.
+                  snapshot.videos
+                      .get(current.videoId)
+                      ?.catalogs.find(catalog => catalog.catalogId === current.catalogId)?.swap
+                      ?.state === 'accepted'
+                  ? 'going'
+                  : 'done'
+            }
             canceling={snapshot.deciding.has(current.catalogId)}
             cancelBlocker={snapshot.blocked.get(current.catalogId)?.[0]?.blocker ?? null}
             cancelError={snapshot.decisionErrors.get(current.catalogId)}
@@ -246,7 +256,7 @@ function SwapPane({
   standing: SwapStanding;
   /** The swap under way can be taken back; it was; it is being; and why the last try did not. */
   cancelable: boolean;
-  back: boolean;
+  back: 'going' | 'done' | null;
   canceling: boolean;
   cancelBlocker: CatalogReinsertBlocker | null;
   cancelError: unknown;
@@ -282,7 +292,7 @@ function SwapPane({
       )}
       {/* Another state is another foot: it comes in, the players above stay. */}
       <div
-        key={underWay ? 'under-way' : (phase ?? (back ? 'back' : 'open'))}
+        key={underWay ? 'under-way' : (phase ?? back ?? 'open')}
         ref={footLeaves}
         className="catalog-reinsert-foot"
       >
@@ -316,6 +326,10 @@ function SwapPane({
           </>
         ) : phase === 'replaced' ? (
           <Badge color="success">{t('catalogReinsertReplaced')}</Badge>
+        ) : phase === null && back === 'going' ? (
+          <Badge color="info">
+            <Spinner /> {t('catalogReinsertReturning')}
+          </Badge>
         ) : phase === null && back ? (
           <Badge color="success">{t('catalogContentReverted')}</Badge>
         ) : (

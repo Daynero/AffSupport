@@ -69,6 +69,9 @@ import { useMediaAddress } from './useMediaAddress';
 import { VideoSwapWindow, type VideoSwapTarget } from './VideoSwapWindow';
 import './catalog-reinsert.css';
 
+/** A lost answer about the lengths of the videos is asked for again after this. */
+const FACTS_RETRY_MS = 5_000;
+
 /** One video asked of the window, with the catalog it was asked from. */
 export interface CatalogReinsertTarget {
   videoId: string;
@@ -250,14 +253,23 @@ function InsertsWindow({
   useEffect(() => {
     if (!ids) return;
     const controller = new AbortController();
-    void spaceStorageApi.clipFacts(teamId, ids.split(','), controller.signal).then(
-      answer => {
-        if (controller.signal.aborted || !answer) return;
-        setFacts(new Map(answer.map(fact => [fact.id, fact])));
-      },
-      () => undefined
-    );
-    return () => controller.abort();
+    let later: ReturnType<typeof setTimeout> | undefined;
+    const ask = () =>
+      void spaceStorageApi.clipFacts(teamId, ids.split(','), controller.signal).then(
+        answer => {
+          if (controller.signal.aborted || !answer) return;
+          setFacts(new Map(answer.map(fact => [fact.id, fact])));
+        },
+        () => {
+          // Without the lengths there is no button: a lost answer is asked for again.
+          if (!controller.signal.aborted) later = setTimeout(ask, FACTS_RETRY_MS);
+        }
+      );
+    ask();
+    return () => {
+      controller.abort();
+      clearTimeout(later);
+    };
   }, [teamId, ids, traded]);
   /** The video has another content from now on: its kept search and its length are of the old one. */
   const contentTraded = (videoId: string) => {
@@ -276,9 +288,11 @@ function InsertsWindow({
   const [replacedHere, setReplacedHere] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(() => {
     const fresh: string[] = [];
+    const undone: string[] = [];
     for (const item of items) {
       const candidate = snapshot.videos.get(item.videoId)?.candidate;
-      // One taken back is offered again: the video is as it was before it was paid for.
+      // One taken back, here or in another tab, is offered again: the video is as it was before.
+      if (candidate?.undone && replacedHere.has(item.videoId)) undone.push(item.videoId);
       if (!candidate || candidate.undone) continue;
       const replaced =
         candidate.state === 'accepted' ||
@@ -286,7 +300,8 @@ function InsertsWindow({
       if (candidate.state !== 'applied') watched.current.add(candidate.id);
       if (replaced && !replacedHere.has(item.videoId)) fresh.push(item.videoId);
     }
-    if (fresh.length) setReplacedHere(known => new Set([...known, ...fresh]));
+    if (fresh.length || undone.length)
+      setReplacedHere(known => new Set([...known, ...fresh].filter(id => !undone.includes(id))));
   }, [items, snapshot.videos, replacedHere]);
 
   /**
@@ -439,7 +454,13 @@ function InsertsWindow({
                         ) : failed ? (
                           <Badge color="error">{t('catalogReinsertFailed')}</Badge>
                         ) : applied ? (
-                          <Badge color="success">{t('catalogReinsertReplaced')}</Badge>
+                          <Badge color="success">
+                            {t(
+                              snapshot.videos.get(item.videoId)?.candidate?.undone
+                                ? 'catalogContentReverted'
+                                : 'catalogReinsertReplaced'
+                            )}
+                          </Badge>
                         ) : state ? (
                           <Badge color={state === 'review' ? 'secondary' : 'info'}>
                             {t(STATE_WORDS[state])}
@@ -611,7 +632,11 @@ function VideoPane({
         : 'undone'
       : (candidate?.state ?? 'none');
   // Why a press would be refused stands beside the button; over the players only without one.
-  const heldBeside = (review || canUndo) && held !== null;
+  // A replacement on its way holds its catalogs itself, and the server takes that off: only what a
+  // press was answered counts there.
+  const beside =
+    canUndo && candidate?.state === 'accepted' ? (blocked?.[0]?.blocker ?? null) : held;
+  const heldBeside = (review || canUndo) && beside !== null;
 
   let failure: string | null = null;
   if (job?.phase === 'failed') {
@@ -660,7 +685,7 @@ function VideoPane({
         )}
         {heldBeside && (
           <span className="catalog-reinsert-word">
-            <Badge color="warning">{t(REINSERT_BLOCKER_WORDS[held])}</Badge>
+            <Badge color="warning">{t(REINSERT_BLOCKER_WORDS[beside])}</Badge>
           </span>
         )}
         {job?.phase === 'waiting' ? (
