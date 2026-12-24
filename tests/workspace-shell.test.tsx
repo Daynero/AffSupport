@@ -43,6 +43,8 @@ vi.mock('../apps/web/src/team/assistant/AssistantWidget', () => {
 });
 
 // The landing editor's page (097), stood in for: what is held here is its tab.
+// The home asks Soty for the last landings; this file renders the shell without the agent.
+vi.mock('../apps/web/src/studio/landings', () => ({ useRecentLandings: () => [] }));
 vi.mock('../apps/web/src/landing-editor/LandingEditorPage', () => ({
   default: ({ teamId }: { teamId: string }) => (
     <input aria-label="open landing" defaultValue={teamId} />

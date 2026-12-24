@@ -7,7 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
-  type ComponentType,
+  type ComponentProps,
   type ReactNode
 } from 'react';
 import { flushSync } from 'react-dom';
@@ -87,6 +87,7 @@ import { WorkspaceOperationsProvider } from '../explorer/WorkspaceOperationsProv
 import { useOptionalAuth } from '../../auth/AuthContext';
 import { askToUnlock, isLocked, useFeatureLock } from '../../lib/feature-flags';
 import { useStudioActivity } from '../../studio/activity';
+import type { LandingEditorSlot } from '../../studio/StudioSection';
 import { STUDIO_TOOLS, studioToolById } from '../../studio/tools';
 import { privateCacheActorEpoch, usePrivateCacheEpoch } from '../private-cache-scope.js';
 import { observeBackgroundSetup } from '../catalog-updater/backgroundSetupAnalytics.js';
@@ -153,8 +154,8 @@ const uploadSection = recoverableLazy(
 /* The landing editor (097), a tab of a space. A build without VITE_LANDING_EDITOR=on does not
    carry its code at all: the literal comparisons here are what lets the bundler drop it. */
 const landingEditorSection = recoverableLazy<
-  { default: ComponentType<{ teamId: string }> },
-  { teamId: string }
+  { default: LandingEditorSlot },
+  ComponentProps<LandingEditorSlot>
 >(
   () =>
     import.meta.env.VITE_LANDING_EDITOR === 'on'
