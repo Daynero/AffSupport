@@ -69,7 +69,7 @@ const VIDEO_STAGES = new Set(['waiting_video', 'restitching']);
 const VIDEO_STATES = new Set(['accepted', 'preparing', 'unknown']);
 
 /** Nobody holds the round and its next try has a time: the row waits, it is not being updated. */
-function roundWaitsForRetry(row: CatalogRegistryItem, retryAt: unknown): boolean {
+function roundWaitsForRetry(row: CatalogRegistryRow, retryAt: unknown): boolean {
   return Boolean(retryAt) && !catalogRoundHeld(row);
 }
 
