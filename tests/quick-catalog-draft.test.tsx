@@ -428,6 +428,21 @@ describe('a batch that went out', () => {
     expect(marker(OTHER, R2_TEAM)).toBeNull();
   });
 
+  it('canceled, does not bring back a row the person had taken out', async () => {
+    api.read.mockReturnValue(new Promise(() => undefined));
+    // What the server really says of a canceled batch: no rows at all.
+    api.cancel.mockImplementation(async (_team, _actor, key: string) => ({
+      ...states(key),
+      canceled: true
+    }));
+    write({ sent: [sentTable([kept('one'), kept('two')], { accepted: true, out: [1] })] }, R2_TEAM);
+    localStorage.setItem(`soty.quick-catalogs.${R2_TEAM}.${ACTOR}`, OTHER);
+    render(<Cancellation team={R2_TEAM} />);
+    open({ teamId: R2_TEAM });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(linksOf(stored(R2_TEAM).parked)).toEqual(['https://two.example']));
+  });
+
   it('refused after a send that never answered, is looked for before it is offered again', async () => {
     api.submit.mockRejectedValueOnce(new TeamApiError('BACKEND_UNREACHABLE', true));
     api.submit.mockRejectedValue(new TeamApiError('PERMISSION_DENIED', false));

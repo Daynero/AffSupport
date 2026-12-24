@@ -301,7 +301,9 @@ export function unmadeRows(
 ): (ordinal: number) => boolean {
   return ordinal => {
     const row = batch.rows.find(candidate => candidate.ordinal === ordinal);
-    if (!row) return true;
+    // The server answers a canceled batch without its rows: only this side knows which the person
+    // had taken out.
+    if (!row) return !out.includes(ordinal);
     if (row.state === 'ready') return false;
     return row.state === 'failed' || (batch.canceled && !out.includes(ordinal));
   };
