@@ -76,6 +76,8 @@ struct FolderWords {
       "\(files(count)) не надіслано, вони на цьому Mac",
       "\(files(count)) not sent; \(count == 1 ? "it is" : "they are") on this Mac")
   }
+  /// While the folder works. Which ones and why stands in its window.
+  func unsent(_ count: Int) -> String { say("\(files(count)) не надіслано", "\(files(count)) not sent") }
   func laidAside(_ count: Int) -> String {
     "\(copied) " + say("\(files(count)) відкладено на цьому Mac", "\(files(count)) put aside on this Mac")
   }
@@ -110,10 +112,26 @@ struct FolderWords {
       case .replaced:
         return (title, say("Каталоги лишились на старих відео. Нові лежать поруч", "The catalogues stay on the old videos. The new ones lie beside them"))
       case .returned: return (title, say("Повернулися на місце", "Are back in their place"))
-      case .launched: return (title, say("Були в запусках", "Were in launches"))
+      case .launched:
+        guard entries.contains(where: { $0.tasks != nil }) else {
+          return (title, say("Були в запусках", "Were in launches"))
+        }
+        let isInLaunches = entries.contains { $0.reason != .launched([]) }
+        return (
+          title,
+          isInLaunches
+            ? say("Були в запусках та завданнях", "Were in launches and tasks")
+            : say("Були в завданнях", "Were in tasks")
+        )
       }
     }
     return (title, text(last, event.kind))
+  }
+  /// запусках „А“, „Б“ і ще 8, and the word alone when none of them has a name.
+  private func used(_ names: [String], _ one: String, _ many: String) -> String {
+    let named = names.filter { !$0.isEmpty }
+    if !named.isEmpty { return "\(names.count == 1 ? one : many) \(phrases.list(named, of: names.count))" }
+    return names.count > 1 ? many : say(one, "a \(one)")
   }
   private func text(_ entry: Board.Entry, _ kind: Board.Kind) -> String {
     switch entry.reason {
@@ -125,10 +143,14 @@ struct FolderWords {
       return stays + (entry.newName.map { say(". Нове поруч: „\($0)“", ". The new one is beside it: “\($0)”") } ?? "")
     case .inUse(let names) where !names.isEmpty: return phrases.held(by: names)
     case .catalog: return phrases.catalog
-    case .launched(let names):
-      return names.count == 1
-        ? say("Файл був у запуску \(phrases.list(names, of: 1))", "The file was in launch \(phrases.list(names, of: 1))")
-        : say("Файл був у запусках \(phrases.list(names, of: names.count))", "The file was in launches \(phrases.list(names, of: names.count))")
+    case .launched(let launches):
+      let tasks = entry.tasks ?? []
+      var places: [String] = []
+      if !launches.isEmpty || tasks.isEmpty {
+        places.append(used(launches, say("запуску", "launch"), say("запусках", "launches")))
+      }
+      if !tasks.isEmpty { places.append(used(tasks, say("завданні", "task"), say("завданнях", "tasks"))) }
+      return say("Файл був у ", "The file was in ") + places.joined(separator: say(" та ", " and "))
     case .noRight:
       return say("Тут немає права видаляти. Файл повернувся", "You may not delete here. The file is back")
     case .changed:

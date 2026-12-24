@@ -38,6 +38,8 @@ protocol FolderMac: AnyObject {
   /// The system asks the person once, whether Soty may show notices.
   func askForNotices() async
   func tell(_ notice: MacNotice) async
+  /// It is no longer true.
+  func withdraw(_ notice: String) async
 }
 
 enum MacTrouble: Equatable { case signIn, held, room }
@@ -55,6 +57,8 @@ struct MacFile: Equatable {
   var isFolder = false
   /// On its way up.
   var fraction: Double?
+  /// On its way down, and nothing of it is only here.
+  var isComing = false
 }
 /// A new one with the same `id` takes the place of the old.
 struct MacNotice: Equatable {

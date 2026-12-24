@@ -12,6 +12,7 @@ final class FakeMac: FolderMac {
   private var known: [MacDomain] = []
   private var said: [String] = []
   private var told: [MacNotice] = []
+  private var center: [String: MacNotice] = [:]
 
   /// Has the person pressed the button in the Finder, by the time the folder is there.
   var isLetIn = true
@@ -22,6 +23,8 @@ final class FakeMac: FolderMac {
   /// Where the system lays what it had not handed over.
   var kept: URL?
   var pending: [String: [MacFile]] = [:]
+  /// The system does not say what is pending.
+  var isSilent = false
   var here: [String: [MacFile]] = [:]
   var dates: [String: Date] = [:]
   /// These are open.
@@ -40,6 +43,8 @@ final class FakeMac: FolderMac {
   var did: [String] { locked { said } }
   func count(_ text: String) -> Int { did.filter { $0 == text }.count }
   var notices: [MacNotice] { locked { told } }
+  /// What the person sees in the notices of the Mac now, by its id.
+  var standing: [String: MacNotice] { locked { center } }
   func folder(_ domain: String) -> URL { ground.appendingPathComponent(domain) }
   func isKnown(_ domain: String) -> Bool { locked { known.contains { $0.id == domain } } }
   func set(_ domain: String, isEnabled: Bool) {
@@ -81,7 +86,12 @@ final class FakeMac: FolderMac {
   func resolved(_ domain: String, _ trouble: MacTrouble) async { note("resolved \(trouble)") }
   func offerAgain(_ domain: String) async throws { note("offer \(domain)") }
 
-  func unsent(_ domain: String) async throws -> [MacFile] { locked { pending[domain] ?? [] } }
+  func unsent(_ domain: String) async throws -> [MacFile] {
+    try locked {
+      if isSilent { throw Broken(description: "silent") }
+      return pending[domain] ?? []
+    }
+  }
   func onDisk(_ domain: String) async throws -> [MacFile] { locked { here[domain] ?? [] } }
   func place(_ domain: String, _ item: String?) async -> URL? {
     locked { isKnown(domain) ? item.map { folder(domain).appendingPathComponent($0) } ?? folder(domain) : nil }
@@ -108,7 +118,13 @@ final class FakeMac: FolderMac {
   func show(_ file: URL) async { note("show \(file.lastPathComponent)") }
   func open(_ address: URL) async { note("open \(address.absoluteString)") }
   func askForNotices() async { note("notices") }
-  func tell(_ notice: MacNotice) async { locked { told.append(notice) } }
+  func tell(_ notice: MacNotice) async {
+    locked {
+      told.append(notice)
+      center[notice.id] = notice
+    }
+  }
+  func withdraw(_ notice: String) async { locked { center[notice] = nil } }
 }
 
 final class FakeWire: FolderWire {

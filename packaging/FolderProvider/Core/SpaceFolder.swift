@@ -15,6 +15,12 @@ final class SpaceFolder {
     /// Whose file lies there; nil when nobody can say.
     var holder: (URL) async -> String? = { _ in nil }
   }
+  /// The id of the space itself, for a `World` that is made before the folder is: the system has a name of its own
+  /// for it.
+  final class Ground {
+    weak var folder: SpaceFolder?
+    var id: String? { try? folder?.mirror.root }
+  }
 
   enum Trouble: Error, Equatable {
     /// No connection, or the server is not well. It goes on by itself.
@@ -83,7 +89,7 @@ final class SpaceFolder {
   private let client: SpaceFolderClient
   private let journal: Journal
   private let courier: Courier
-  private let world: World
+  let world: World
   private let tidied: URL
   private let uploads = Gate(2)
   private let settling = Gate(1)
@@ -104,10 +110,10 @@ final class SpaceFolder {
   // New --------------------------------------------------------------------------------------------
 
   func create(_ new: Newcomer, progress: @escaping (Int64) -> Void = { _ in }) async throws -> Reply {
-    try await answer(new.template, new.name) {
+    try await answer(new.template, new.name, in: new.parent) {
       let unwanted = Unwanted(new.name, isLink: new.kind == .link, isFolder: new.kind == .folder)
       if let unwanted, !(new.mayExist && unwanted == .catalog) {
-        if unwanted == .program { try self.trouble(at: new.template, new.name, "PROGRAM") }
+        if unwanted == .program { try self.trouble(at: new.template, new.name, "PROGRAM", in: new.parent) }
         return .excluded
       }
       let epoch = try await self.epoch()
@@ -446,7 +452,7 @@ final class SpaceFolder {
       case .done(let change):
         refused = change.refused ?? []
         try await journal.absorb(change)
-        try tellOfLaunches(change.usedIn ?? [], party)
+        try tellOfUses(change.usedIn ?? [], party)
         try outbox.close(intent.key)
       case .closed(.askPerson, let refusal?):
         // The number of the server is about the files of this minute.
@@ -487,14 +493,27 @@ final class SpaceFolder {
     while places.count < Mirror.deepest, let next = try mirror.item(places.last!)?.parentId { places.append(next) }
     return places
   }
-  private func tellOfLaunches(_ uses: [Use], _ party: Deletions.Gone) throws {
-    var names: [String: [String]] = [:]
-    for use in uses where use.kind == "launch" { for item in use.items { names[item, default: []].append(use.name) } }
+  /// One entry for a file, also when both a launch and a task had it.
+  private func tellOfUses(_ uses: [Use], _ party: Deletions.Gone) throws {
+    var used: [String: (launches: [String], tasks: [String])] = [:]
+    for use in uses {
+      for item in use.items {
+        switch use.kind {
+        case "launch": used[item, default: ([], [])].launches.append(use.name ?? "")
+        case "task": used[item, default: ([], [])].tasks.append(use.name ?? "")
+        default: break
+        }
+      }
+    }
     // The notice may come after the process has ended, and its button is about all that went with the file.
-    if !names.isEmpty { try outbox.remember(party) }
-    for (item, launches) in names.sorted(by: { $0.key < $1.key }) {
+    if !used.isEmpty { try outbox.remember(party) }
+    for (item, names) in used.sorted(by: { $0.key < $1.key }) {
       guard let row = try mirror.item(item) else { continue }
-      try board.add(.launched, .init(item: item, name: row.name, reason: .launched(launches), group: party.group))
+      try board.add(
+        .launched,
+        .init(
+          item: item, name: row.name, reason: .launched(names.launches), group: party.group,
+          tasks: names.tasks.isEmpty ? nil : names.tasks))
     }
   }
 
@@ -644,9 +663,7 @@ final class SpaceFolder {
     }
     try Durable.replace(tidied, with: Data("\(now)".utf8))
     try outbox.retry()
-    let yesterday = now - 86_400
-    // Its file may be gone from the folder, and then nobody asks about it again.
-    try board.change { state in state.problems.removeAll { $0.at < yesterday } }
+    try await forgetGone()
     // Without a connection there is another hour for both.
     do {
       try await client.renewIfDue(now: world.clock())
@@ -764,7 +781,9 @@ final class SpaceFolder {
       let isSaid = state.problems.contains { $0.item == file.item && $0.code == "STILL_OPEN" }
       if isSaid == isOpen { return }
       state.problems.removeAll { $0.item == file.item }
-      if isOpen { state.problems.append(.init(item: file.item, name: name, code: "STILL_OPEN", at: now)) }
+      if isOpen {
+        state.problems.append(.init(item: file.item, name: name, code: "STILL_OPEN", at: now, parent: file.parent))
+      }
     }
   }
   /// The file as it lies in the folder now.
@@ -788,8 +807,8 @@ final class SpaceFolder {
   /// Every answer goes through here: what can be thrown becomes what the system understands, and the app sees it.
   /// `lost`: what is to be done when the space has no such file any more.
   private func answer(
-    _ item: String, _ name: String, lost: () async throws -> Reply = { throw Ending.gone },
-    _ body: () async throws -> Reply
+    _ item: String, _ name: String, in parent: String? = nil,
+    lost: () async throws -> Reply = { throw Ending.gone }, _ body: () async throws -> Reply
   ) async throws -> Reply {
     do {
       let reply: Reply
@@ -797,27 +816,27 @@ final class SpaceFolder {
       try show(nil)
       switch reply {
       case .trouble, .excluded: break
-      default: try board.change { state in state.problems.removeAll { $0.item == item } }
+      default: try board.change { state in state.problems.removeAll { $0.isOf(item, in: parent, named: name) } }
       }
       return reply
     } catch {
-      return try explain(error, at: item, name)
+      return try explain(error, at: item, name, in: parent)
     }
   }
 
   /// Throws only what says that nobody waits for an answer any more.
-  func explain(_ error: Error, at item: String, _ name: String) throws -> Reply {
+  func explain(_ error: Error, at item: String, _ name: String, in parent: String? = nil) throws -> Reply {
     switch error {
     case Ending.gone: return .noSuchItem
     // The system sees that itself, and brings the new one.
     case ContentId.Failure.fileChanged: return .trouble(.unreachable)
     case ContentId.Failure.size:
-      try trouble(at: item, name, "TOO_LARGE")
+      try trouble(at: item, name, "TOO_LARGE", in: parent)
       return .trouble(.room)
     case let trouble as Trouble:
       switch trouble {
-      case .refused(let code): try self.trouble(at: item, name, code ?? "UNKNOWN")
-      case .room: try self.trouble(at: item, name, "QUOTA")
+      case .refused(let code): try self.trouble(at: item, name, code ?? "UNKNOWN", in: parent)
+      case .room: try self.trouble(at: item, name, "QUOTA", in: parent)
       case .unreachable: try show(.offline)
       default: break
       }
@@ -828,11 +847,14 @@ final class SpaceFolder {
     }
   }
 
-  private func trouble(at item: String, _ name: String, _ code: String) throws {
+  /// `parent`: of a new file.
+  private func trouble(at item: String, _ name: String, _ code: String, in parent: String? = nil) throws {
     let now = world.clock().timeIntervalSince1970
     try board.change { state in
-      state.problems.removeAll { $0.item == item }
-      state.problems.append(.init(item: item, name: name, code: code, at: now))
+      let old = state.problems.first { $0.isOf(item, in: parent, named: name) }
+      state.problems.removeAll { $0.isOf(item, in: parent, named: name) }
+      state.problems.append(
+        .init(item: item, name: name, code: code, at: now, parent: parent, since: old.map { $0.since ?? $0.at }))
     }
     // The file that was to be told about with this one is told about alone.
     for key in [item, Outbox.creation(item)] {

@@ -2316,7 +2316,7 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "        if unwanted == .program { try self.trouble(at: new.template, new.name, \"PROGRAM\") }\n",
+        "find": "        if unwanted == .program { try self.trouble(at: new.template, new.name, \"PROGRAM\", in: new.parent) }\n",
         "replace": ""
       }
     ],
@@ -2404,7 +2404,7 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "      default: try board.change { state in state.problems.removeAll { $0.item == item } }\n",
+        "find": "      default: try board.change { state in state.problems.removeAll { $0.isOf(item, in: parent, named: name) } }\n",
         "replace": "      default: break\n"
       }
     ],
@@ -2415,8 +2415,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "    try outbox.retry()\n    let yesterday",
-        "replace": "    let yesterday"
+        "find": "    try outbox.retry()\n    try await forgetGone()\n",
+        "replace": "    try await forgetGone()\n"
       }
     ],
     "tests": ["without room the file says so until there is some"]
@@ -3001,7 +3001,7 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "        try tellOfLaunches(change.usedIn ?? [], party)\n",
+        "find": "        try tellOfUses(change.usedIn ?? [], party)\n",
         "replace": ""
       }
     ],
@@ -3012,8 +3012,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "reason: .launched(launches), group: party.group)",
-        "replace": "reason: .launched(launches))"
+        "find": "reason: .launched(names.launches), group: party.group,",
+        "replace": "reason: .launched(names.launches),"
       }
     ],
     "tests": [
@@ -3026,7 +3026,7 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "    if !names.isEmpty { try outbox.remember(party) }\n",
+        "find": "    if !used.isEmpty { try outbox.remember(party) }\n",
         "replace": ""
       }
     ],
@@ -5146,6 +5146,56 @@
     "tests": ["a folder that waits goes when everything is sent, and stays when it is told to"]
   },
   {
+    "rule": "A file that is coming down is not counted as one that is not sent",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "unsent.filter { !$0.isFolder && !$0.isComing }",
+        "replace": "unsent.filter { !$0.isFolder }"
+      }
+    ],
+    "tests": ["a file on its way down is not one that is not sent"]
+  },
+  {
+    "rule": "A folder that waits stays while its connection is not good",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "guard self.state(domain).connection == .good, let record = live[domain]?.record, record.connection == .good else {",
+        "replace": "guard let record = live[domain]?.record else {"
+      }
+    ],
+    "tests": [
+      "a folder that is to go when all is sent does not go while it stands, nor in the minute after it"
+    ]
+  },
+  {
+    "rule": "A folder that waits asks again until its connection is good",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "      if live[domain]?.askAt == nil { live[domain]?.askAt = now.addingTimeInterval(Self.again) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "a folder that is to go when all is sent does not go while it stands, nor in the minute after it"
+    ]
+  },
+  {
+    "rule": "A folder that waits gives the system a minute after the connection is back",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "    if (0..<Self.again).contains(now.timeIntervalSince1970 - record.since) { return }\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "a folder that is to go when all is sent does not go while it stands, nor in the minute after it"
+    ]
+  },
+  {
     "rule": "A folder that waits stays while a file has a problem",
     "file": "App/FolderKeeper.swift",
     "edits": [
@@ -5408,7 +5458,7 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": "unsent.filter { !$0.isFolder }",
+        "find": "unsent.filter { !$0.isFolder && !$0.isComing }",
         "replace": "unsent"
       }
     ],
@@ -5816,5 +5866,749 @@
       }
     ],
     "tests": ["the Finder actions of Soty know its own folders"]
+  },
+  {
+    "rule": "A file that is not sent for a day keeps its row",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    try await forgetGone()\n",
+        "replace": "    let yesterday = now - 86_400\n    try board.change { state in state.problems.removeAll { $0.at < yesterday } }\n"
+      }
+    ],
+    "tests": ["the row at a file stays until the file is sent, however long that takes"]
+  },
+  {
+    "rule": "The row of a file that is not in the folder any more ends within the hour",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    try await forgetGone()\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "the row of a new file goes with the file, and not when its folder cannot be seen",
+      "the row of a new file goes with the folder it lay in",
+      "the row of a changed file stays while the space or the folder has the file"
+    ]
+  },
+  {
+    "rule": "The row says since when the file is not sent",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "since: old.map { $0.since ?? $0.at }))",
+        "replace": "since: nil))"
+      }
+    ],
+    "tests": [
+      "the row at a file stays until the file is sent, however long that takes",
+      "a file that the system offers under another number keeps its one row"
+    ]
+  },
+  {
+    "rule": "The row of a new file knows its folder",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "try await answer(new.template, new.name, in: new.parent) {",
+        "replace": "try await answer(new.template, new.name) {"
+      }
+    ],
+    "tests": [
+      "the row of a new file goes with the file, and not when its folder cannot be seen",
+      "the row of a new file goes with the folder it lay in",
+      "a file that the system offers under another number keeps its one row"
+    ]
+  },
+  {
+    "rule": "One file under two numbers has one row",
+    "file": "Board.swift",
+    "edits": [
+      {
+        "find": "        || parent != nil && self.parent == parent && ItemName.forServer(self.name) == ItemName.forServer(name)\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a file that the system offers under another number keeps its one row"]
+  },
+  {
+    "rule": "Two files of one name in two folders are two files",
+    "file": "Board.swift",
+    "edits": [
+      {
+        "find": "parent != nil && self.parent == parent && ",
+        "replace": "parent != nil && "
+      }
+    ],
+    "tests": ["a file that the system offers under another number keeps its one row"]
+  },
+  {
+    "rule": "A folder that is not there says nothing about its files",
+    "file": "Stillness.swift",
+    "edits": [
+      {
+        "find": "    guard lstat(folder.path, &state) == 0 else { return false }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["the row of a new file goes with the file, and not when its folder cannot be seen"]
+  },
+  {
+    "rule": "A folder that may not be looked into says nothing about its files",
+    "file": "Stillness.swift",
+    "edits": [
+      {
+        "find": "&state) != 0 && errno == ENOENT",
+        "replace": "&state) != 0"
+      }
+    ],
+    "tests": ["the row of a new file goes with the file, and not when its folder cannot be seen"]
+  },
+  {
+    "rule": "A folder that the system does not name says nothing about its files",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": "guard let folder else { return try !mirror.isLive(parent) }",
+        "replace": "guard let folder else { return true }"
+      }
+    ],
+    "tests": [
+      "the row of a new file goes with the file, and not when its folder cannot be seen",
+      "the row of a new file goes with the folder it lay in"
+    ]
+  },
+  {
+    "rule": "The row of a new file ends with the folder it lay in",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": "guard let folder else { return try !mirror.isLive(parent) }",
+        "replace": "guard let folder else { return false }"
+      }
+    ],
+    "tests": ["the row of a new file goes with the folder it lay in"]
+  },
+  {
+    "rule": "The row of a file that the space has stays",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": "      if try mirror.isLive(item) { return false }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["the row of a changed file stays while the space or the folder has the file"]
+  },
+  {
+    "rule": "While the system names no file at all no row ends",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": "      guard await world.place(root) != nil else { return false }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["the row of a changed file stays while the space or the folder has the file"]
+  },
+  {
+    "rule": "The row of a file that the space has lost stays while it lies here",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": "return await world.place(item) == nil",
+        "replace": "return true"
+      }
+    ],
+    "tests": ["the row of a changed file stays while the space or the folder has the file"]
+  },
+  {
+    "rule": "A refused deletion is not counted as a file that was not sent",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": "try board.state().problems.filter { !leaving.contains($0.item) }",
+        "replace": "try board.state().problems"
+      }
+    ],
+    "tests": ["a deletion that was refused is not a file that was not sent"]
+  },
+  {
+    "rule": "A changed file that is being deleted is not counted",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": "for file in try outbox.uploads() where !leaving.contains(file.item) {",
+        "replace": "for file in try outbox.uploads() {"
+      }
+    ],
+    "tests": ["what has come, what is gone and what is being deleted is not counted"]
+  },
+  {
+    "rule": "A refused file is counted by its row and not by its turn too",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": "      if rows.contains(where: { $0.isOf(file.item, in: file.parent, named: file.name) }) { continue }\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "a file that is not sent is known by its row, by its turn or by the system, and counted once"
+    ]
+  },
+  {
+    "rule": "A file that waits under two numbers is counted once",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": "        if !taken.insert(\"\\(parent)/\\(file.name)\").inserted { continue }\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "a file that is not sent is known by its row, by its turn or by the system, and counted once"
+    ]
+  },
+  {
+    "rule": "A file that has come under another number is not counted",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": "        if let twin = try mirror.child(of: parent, named: file.name), !leaving.contains(twin.id) { continue }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["what has come, what is gone and what is being deleted is not counted"]
+  },
+  {
+    "rule": "The old file of the same name does not hide the new one",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": "named: file.name), !leaving.contains(twin.id) { continue }",
+        "replace": "named: file.name), !twin.id.isEmpty { continue }"
+      }
+    ],
+    "tests": ["a new file is counted while the old one of its name waits for an answer"]
+  },
+  {
+    "rule": "A new file that was deleted before it was sent is not counted",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": "        if try await isGone(file.item, in: parent, named: file.name, &places) { continue }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["what has come, what is gone and what is being deleted is not counted"]
+  },
+  {
+    "rule": "A changed file that the space has lost is not counted",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": "} else if try !mirror.isLive(file.item) {",
+        "replace": "} else if file.item.isEmpty {"
+      }
+    ],
+    "tests": ["what has come, what is gone and what is being deleted is not counted"]
+  },
+  {
+    "rule": "A file of the system's list that is known already is not counted twice",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": "where !known.contains(item) && !leaving.contains(item) {",
+        "replace": "where !leaving.contains(item) {"
+      }
+    ],
+    "tests": [
+      "a file that is not sent is known by its row, by its turn or by the system, and counted once"
+    ]
+  },
+  {
+    "rule": "A deletion on its way in the system's list is not a file that was not sent",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": "where !known.contains(item) && !leaving.contains(item) {",
+        "replace": "where !known.contains(item) {"
+      }
+    ],
+    "tests": ["what has come, what is gone and what is being deleted is not counted"]
+  },
+  {
+    "rule": "Only a file that was tried in vain is put off",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": "row.int(4) > 0)",
+        "replace": "row.int(4) >= 0)"
+      }
+    ],
+    "tests": ["a file that is on its way for the first time is not put off"]
+  },
+  {
+    "rule": "An open file is not worth a notice",
+    "file": "App/FolderUnsent.swift",
+    "edits": [
+      {
+        "find": "files.filter { $0.code != \"STILL_OPEN\" }",
+        "replace": "files.filter { $0.code != \"\" }"
+      }
+    ],
+    "tests": ["what only the person can end is told after half an hour, and all of it at once"]
+  },
+  {
+    "rule": "Half an hour goes by before a refused file is told about",
+    "file": "App/FolderUnsent.swift",
+    "edits": [
+      {
+        "find": "static let person: TimeInterval = 1800",
+        "replace": "static let person: TimeInterval = 1740"
+      }
+    ],
+    "tests": [
+      "what only the person can end is told after half an hour, and all of it at once",
+      "each connection has its patience, and it counts from the later of the two",
+      "files that are not sent are told about in one notice, and a restart does not say it again"
+    ]
+  },
+  {
+    "rule": "An hour goes by before a missing network is told about",
+    "file": "App/FolderUnsent.swift",
+    "edits": [
+      {
+        "find": "static let network: TimeInterval = 3600",
+        "replace": "static let network: TimeInterval = 3540"
+      }
+    ],
+    "tests": [
+      "each connection has its patience, and it counts from the later of the two",
+      "a network that is gone is told about after an hour, and its end takes the notice away"
+    ]
+  },
+  {
+    "rule": "A plan that is over is told about at once",
+    "file": "App/FolderUnsent.swift",
+    "edits": [
+      {
+        "find": "case .hold: return 0",
+        "replace": "case .hold: return person"
+      }
+    ],
+    "tests": ["each connection has its patience, and it counts from the later of the two"]
+  },
+  {
+    "rule": "A network that has just gone does not count the age of the file",
+    "file": "App/FolderUnsent.swift",
+    "edits": [
+      {
+        "find": "if let patience, min(time, now.timeIntervalSince(since)) >= patience",
+        "replace": "if let patience, time >= patience"
+      }
+    ],
+    "tests": ["each connection has its patience, and it counts from the later of the two"]
+  },
+  {
+    "rule": "A file that has just come does not count the age of the trouble",
+    "file": "App/FolderUnsent.swift",
+    "edits": [
+      {
+        "find": "if let patience, min(time, now.timeIntervalSince(since)) >= patience",
+        "replace": "if let patience, now.timeIntervalSince(since) >= patience"
+      }
+    ],
+    "tests": ["each connection has its patience, and it counts from the later of the two"]
+  },
+  {
+    "rule": "A big file on its way is not told about",
+    "file": "App/FolderUnsent.swift",
+    "edits": [
+      {
+        "find": "return file.isPutOff && time >= day",
+        "replace": "return time >= day"
+      }
+    ],
+    "tests": ["a file on its way is told about only when it was put off for a day"]
+  },
+  {
+    "rule": "A file that was put off has a day",
+    "file": "App/FolderUnsent.swift",
+    "edits": [
+      {
+        "find": "return file.isPutOff && time >= day",
+        "replace": "return file.isPutOff"
+      }
+    ],
+    "tests": ["a file on its way is told about only when it was put off for a day"]
+  },
+  {
+    "rule": "One notice counts all the files with the same way out",
+    "file": "App/FolderUnsent.swift",
+    "edits": [
+      {
+        "find": "files.filter { $0.code != nil || patience != nil || stands($0) }",
+        "replace": "files.filter(stands)"
+      }
+    ],
+    "tests": [
+      "what only the person can end is told after half an hour, and all of it at once",
+      "each connection has its patience, and it counts from the later of the two"
+    ]
+  },
+  {
+    "rule": "A file that is on its way is not counted in the notice",
+    "file": "App/FolderUnsent.swift",
+    "edits": [
+      {
+        "find": "files.filter { $0.code != nil || patience != nil || stands($0) }",
+        "replace": "files"
+      }
+    ],
+    "tests": [
+      "what only the person can end is told after half an hour, and all of it at once",
+      "a file on its way is told about only when it was put off for a day"
+    ]
+  },
+  {
+    "rule": "There is no notice about no files",
+    "file": "App/FolderUnsent.swift",
+    "edits": [
+      {
+        "find": "    if items.isEmpty { return false }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["the same files are told about once a day, and a new one after an hour"]
+  },
+  {
+    "rule": "An hour goes by between two notices",
+    "file": "App/FolderUnsent.swift",
+    "edits": [
+      {
+        "find": "    if (0..<pause).contains(time) { return false }\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "the same files are told about once a day, and a new one after an hour",
+      "a new file that is not sent is told about before the day is over, the same ones after it"
+    ]
+  },
+  {
+    "rule": "The same files are told about again after a day",
+    "file": "App/FolderUnsent.swift",
+    "edits": [
+      {
+        "find": "return !(0..<day).contains(time) || !Set(items)",
+        "replace": "return !Set(items)"
+      }
+    ],
+    "tests": [
+      "the same files are told about once a day, and a new one after an hour",
+      "a new file that is not sent is told about before the day is over, the same ones after it"
+    ]
+  },
+  {
+    "rule": "A new file does not wait for the day to be over",
+    "file": "App/FolderUnsent.swift",
+    "edits": [
+      {
+        "find": "return !(0..<day).contains(time) || !Set(items).isSubset(of: told.items)",
+        "replace": "return !(0..<day).contains(time)"
+      }
+    ],
+    "tests": [
+      "the same files are told about once a day, and a new one after an hour",
+      "a new file that is not sent is told about before the day is over, the same ones after it"
+    ]
+  },
+  {
+    "rule": "Files that are not sent are told about while the folder works",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "run(\"watch\", domain) { await self.watch(domain, core) }",
+        "replace": "run(\"watch\", domain) {}"
+      }
+    ],
+    "tests": [
+      "files that are not sent are told about in one notice, and a restart does not say it again",
+      "a network that is gone is told about after an hour, and its end takes the notice away",
+      "after a start and after a sleep nothing is said for ten minutes"
+    ]
+  },
+  {
+    "rule": "What was told is not told again, also not after a restart",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "guard FolderUnsent.isNews(items, after: told, now: now), let site",
+        "replace": "guard !items.isEmpty, let site"
+      }
+    ],
+    "tests": [
+      "files that are not sent are told about in one notice, and a restart does not say it again",
+      "a new file that is not sent is told about before the day is over, the same ones after it"
+    ]
+  },
+  {
+    "rule": "The notice goes when the files are sent",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "      told = nil\n      await mac.withdraw(Self.unsent(domain))\n",
+        "replace": "      told = nil\n"
+      }
+    ],
+    "tests": [
+      "the notice goes when the files are sent, and the next trouble is told about again",
+      "the notice goes when the new file it was about is deleted",
+      "a network that is gone is told about after an hour, and its end takes the notice away"
+    ]
+  },
+  {
+    "rule": "The notice stays while one of its files is here",
+    "file": "App/FolderUnsent.swift",
+    "edits": [
+      {
+        "find": "Set(items).isDisjoint(with: files.map(\\.item))",
+        "replace": "!Set(items).isSubset(of: files.map(\\.item))"
+      }
+    ],
+    "tests": ["the notice goes when the files are sent, and the next trouble is told about again"]
+  },
+  {
+    "rule": "What is over is told about anew when it comes again",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "(try? edit(domain, { $0.unsent = nil })) != nil",
+        "replace": "(try? edit(domain, { _ in })) != nil"
+      }
+    ],
+    "tests": ["the notice goes when the files are sent, and the next trouble is told about again"]
+  },
+  {
+    "rule": "The row of a deleted file ends when the files are counted",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": "    try await forgetGone()\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["the notice goes when the new file it was about is deleted"]
+  },
+  {
+    "rule": "The app finds the ground of the space by its id",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "await mac.place(domain, $0 == ground.id ? nil : $0)",
+        "replace": "await mac.place(domain, $0)"
+      }
+    ],
+    "tests": ["the notice goes when the new file it was about is deleted"]
+  },
+  {
+    "rule": "A file of the system's list keeps the time it was seen first",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "known[$0.id] ?? now",
+        "replace": "now"
+      }
+    ],
+    "tests": [
+      "a network that is gone is told about after an hour, and its end takes the notice away"
+    ]
+  },
+  {
+    "rule": "The network has ten minutes to come back after a start",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "    if now < calm { return }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["after a start and after a sleep nothing is said for ten minutes"]
+  },
+  {
+    "rule": "The network has ten minutes to come back after a sleep",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "    calmUntil = now.addingTimeInterval(Self.calm)\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["after a start and after a sleep nothing is said for ten minutes"]
+  },
+  {
+    "rule": "A folder that stands counts also what the queue has let go",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "max(state.waiting, one.queued)",
+        "replace": "state.waiting"
+      }
+    ],
+    "tests": ["a folder that stands keeps its number after the queue has let the files go"]
+  },
+  {
+    "rule": "A folder that works does not count by an old number",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "let waiting = record.connection == .good ? state.waiting : max(state.waiting, one.queued)",
+        "replace": "let waiting = max(state.waiting, one.queued)"
+      }
+    ],
+    "tests": ["a folder that stands keeps its number after the queue has let the files go"]
+  },
+  {
+    "rule": "The notice goes with the folder",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "    try? cupboard.erase(domain)\n    await mac.withdraw(Self.unsent(domain))\n",
+        "replace": "    try? cupboard.erase(domain)\n"
+      }
+    ],
+    "tests": ["a folder that is taken away takes its notice with it"]
+  },
+  {
+    "rule": "Tasks that used a deleted file are named",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "case \"task\": used[item, default: ([], [])].tasks.append(use.name ?? \"\")",
+        "replace": "case \"task\": break"
+      }
+    ],
+    "tests": [
+      "a deleted file that a task has used is told about, once with its launches",
+      "«put back» works for a file of a task, and one without a name does not spoil the answer"
+    ]
+  },
+  {
+    "rule": "A file that no task had says nothing about tasks",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "tasks: names.tasks.isEmpty ? nil : names.tasks))",
+        "replace": "tasks: names.tasks))"
+      }
+    ],
+    "tests": [
+      "«put back» works for a file of a task, and one without a name does not spoil the answer"
+    ]
+  },
+  {
+    "rule": "A launch without a name does not spoil the answer of the server",
+    "file": "Protocol.swift",
+    "edits": [
+      {
+        "find": "  /// A launch without an offer has none.\n  let name: String?\n",
+        "replace": "  let name: String\n"
+      }
+    ],
+    "tests": [
+      "«put back» works for a file of a task, and one without a name does not spoil the answer"
+    ]
+  },
+  {
+    "rule": "The notice names the tasks too",
+    "file": "App/FolderWords.swift",
+    "edits": [
+      {
+        "find": "      if !tasks.isEmpty { places.append(used(tasks,",
+        "replace": "      if tasks.count > 9 { places.append(used(tasks,"
+      }
+    ],
+    "tests": ["the notice says where the file was in use, and stays clear without a name"]
+  },
+  {
+    "rule": "A place without a name is not put in quotes",
+    "file": "App/FolderWords.swift",
+    "edits": [
+      {
+        "find": "let named = names.filter { !$0.isEmpty }",
+        "replace": "let named = names"
+      }
+    ],
+    "tests": ["the notice says where the file was in use, and stays clear without a name"]
+  },
+  {
+    "rule": "A file that was only in a task was in no launch",
+    "file": "App/FolderWords.swift",
+    "edits": [
+      {
+        "find": "if !launches.isEmpty || tasks.isEmpty {",
+        "replace": "if launches.count >= 0 {"
+      }
+    ],
+    "tests": ["the notice says where the file was in use, and stays clear without a name"]
+  },
+  {
+    "rule": "One notice about several files knows tasks from launches",
+    "file": "App/FolderWords.swift",
+    "edits": [
+      {
+        "find": "guard entries.contains(where: { $0.tasks != nil }) else {",
+        "replace": "guard entries.isEmpty else {"
+      }
+    ],
+    "tests": ["one notice about several files says whether launches or tasks had them"]
+  },
+  {
+    "rule": "Several files that only tasks had were in no launch",
+    "file": "App/FolderWords.swift",
+    "edits": [
+      {
+        "find": "let isInLaunches = entries.contains { $0.reason != .launched([]) }",
+        "replace": "let isInLaunches = !entries.isEmpty"
+      }
+    ],
+    "tests": ["one notice about several files says whether launches or tasks had them"]
+  },
+  {
+    "rule": "The page hears of the tasks",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "names = (some + (entry.tasks ?? [])).filter",
+        "replace": "names = some.filter"
+      }
+    ],
+    "tests": ["the page hears the names of the tasks beside those of the launches"]
+  },
+  {
+    "rule": "The page hears no empty name",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "(some + (entry.tasks ?? [])).filter { !$0.isEmpty }",
+        "replace": "some + (entry.tasks ?? [])"
+      }
+    ],
+    "tests": ["the page hears the names of the tasks beside those of the launches"]
+  },
+  {
+    "rule": "Without the list of the system nothing is taken for sent",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "guard let pending = live[domain]?.pending, let files",
+        "replace": "let pending = live[domain]?.pending ?? [:]\n    guard let files"
+      }
+    ],
+    "tests": ["a list that the system does not give is not a sign that all is sent"]
   }
 ]

@@ -159,7 +159,8 @@ struct Use: Decodable, Equatable {
   /// `launch` or `task`.
   let kind: String
   let id: String
-  let name: String
+  /// A launch without an offer has none.
+  let name: String?
   /// Of those that were named in the request.
   let items: [String]
 }

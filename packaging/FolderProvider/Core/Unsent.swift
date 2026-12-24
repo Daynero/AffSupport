@@ -1,0 +1,108 @@
+import Foundation
+
+/// A file the space does not have as it lies here.
+struct Unsent: Equatable {
+  let item: String
+  /// That of its row in the window; nil when nobody has refused it and it waits for its turn.
+  let code: String?
+  /// When it was refused first, or when its turn began.
+  let since: Date
+  /// It was tried, or not even asked about, and nothing has gone since.
+  var isPutOff = false
+}
+
+extension SpaceFolder {
+  /// The row at a file ends when the file has been sent, however long that takes. Only a file that is not in the
+  /// folder any more has nobody to ask about it again, and its row ends here.
+  func forgetGone() async throws {
+    var places: [String: URL?] = [:]
+    var gone: [Board.Problem] = []
+    for row in try board.state().problems {
+      if try await isGone(row.item, in: row.parent, named: row.name, &places) { gone.append(row) }
+    }
+    if gone.isEmpty { return }
+    // One that was refused once more in this moment is another row.
+    try board.change { state in state.problems.removeAll { gone.contains($0) } }
+  }
+
+  /// All that is known here. `pending`: the list of the system with the time each file was first seen in it. It has
+  /// no file that has never been sent, and the queue has none that the system has not asked about yet.
+  func unsent(pending: [String: Date]) async throws -> [Unsent] {
+    try await forgetGone()
+    // A deletion that was refused has a row too, and its file is in the space.
+    let leaving = Set(try deletions.entries().values.flatMap { $0 })
+    let rows = try board.state().problems.filter { !leaving.contains($0.item) }
+    var all = rows.map { Unsent(item: $0.item, code: $0.code, since: Date(timeIntervalSince1970: $0.since ?? $0.at)) }
+    var places: [String: URL?] = [:]
+    var taken: Set<String> = []
+    for file in try outbox.uploads() where !leaving.contains(file.item) {
+      if rows.contains(where: { $0.isOf(file.item, in: file.parent, named: file.name) }) { continue }
+      if let parent = file.parent {
+        // One file under two numbers.
+        if !taken.insert("\(parent)/\(file.name)").inserted { continue }
+        // It has come under another number.
+        if let twin = try mirror.child(of: parent, named: file.name), !leaving.contains(twin.id) { continue }
+        if try await isGone(file.item, in: parent, named: file.name, &places) { continue }
+      } else if try !mirror.isLive(file.item) {
+        continue
+      }
+      all.append(.init(item: file.item, code: nil, since: file.since, isPutOff: file.isPutOff))
+    }
+    let known = Set(all.map(\.item))
+    for (item, since) in pending.sorted(by: { $0.key < $1.key }) where !known.contains(item) && !leaving.contains(item) {
+      all.append(.init(item: item, code: nil, since: since, isPutOff: true))
+    }
+    return all
+  }
+
+  /// Only what is certain: a file that cannot be seen at the moment may lie there all the same. `places`: every folder
+  /// is looked for once.
+  private func isGone(
+    _ item: String, in parent: String?, named name: String, _ places: inout [String: URL?]
+  ) async throws -> Bool {
+    // Before there is a list nobody knows anything.
+    guard let root = try mirror.root else { return false }
+    guard let parent else {
+      // What the space has goes with its deletion.
+      if try mirror.isLive(item) { return false }
+      guard await world.place(root) != nil else { return false }
+      return await world.place(item) == nil
+    }
+    let folder: URL?
+    if let known = places[parent] {
+      folder = known
+    } else {
+      folder = await world.place(parent)
+      places.updateValue(folder, forKey: parent)
+    }
+    guard let folder else { return try !mirror.isLive(parent) }
+    return Stillness.isGone(ItemName.forServer(name), from: folder)
+  }
+}
+
+extension Outbox {
+  struct Upload: Equatable {
+    let item: String
+    /// Of a new file, which has no id to be found by.
+    let parent: String?
+    let name: String
+    let since: Date
+    let isPutOff: Bool
+  }
+  /// The files whose content the server does not have yet, also those that it has refused.
+  func uploads() throws -> [Upload] {
+    try database.rows(
+      "select key, item, body, made_at, refusals + waits from intents where route = ? order by made_at, key",
+      Route.upload.rawValue
+    ) { row -> Upload? in
+      guard let key = row.text(0) else { return nil }
+      let (since, isPutOff) = (Date(timeIntervalSince1970: row.double(3)), row.int(4) > 0)
+      if let item = row.text(1) { return Upload(item: item, parent: nil, name: "", since: since, isPutOff: isPutOff) }
+      let asked = try row.data(2).flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+      guard let parent = asked?["parent"] as? String, let name = asked?["name"] as? String else { return nil }
+      return Upload(
+        item: String(key.dropFirst(Self.creation("").count)), parent: parent, name: name, since: since,
+        isPutOff: isPutOff)
+    }.compactMap { $0 }
+  }
+}
