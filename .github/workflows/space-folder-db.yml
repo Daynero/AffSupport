@@ -7,7 +7,8 @@ on:
     branches: ['feat/space-folder-db']
     paths:
       - '.github/workflows/space-folder-db.yml'
-      - 'supabase/migrations/2027032*'
+      # All of them: a migration that comes with the line can break the folder too.
+      - 'supabase/migrations/**'
       - 'supabase/functions/space-folder/**'
       - 'supabase/config.toml'
       - 'tests/space-folder-db/**'

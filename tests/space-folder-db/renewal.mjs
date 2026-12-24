@@ -5,6 +5,7 @@ import {
   connect,
   db,
   file,
+  listPage,
   mount,
   mountOnly,
   mountState,
@@ -12,6 +13,7 @@ import {
   newToken,
   openMounts,
   proof,
+  rename,
   renew,
   seqOf,
   space,
@@ -103,6 +105,54 @@ export async function renewalProofs() {
       return others(await told(computer), 'closed UNMOUNTED');
     }
   });
+
+  await proof(
+    'RENEW-SLEPT',
+    'the answer is lost and the computer sleeps for an hour: its new token opens the folder, no sign-in',
+    {
+      // The ten minutes end the pass and not only the old token.
+      old: {
+        functions: {
+          [STANDING]: swap(
+            'when m.token_hash <> p_token_hash and m.old_token_until <= now() then',
+            'when m.old_token_until <= now() then'
+          )
+        }
+      },
+      check: async () => {
+        const s = await space();
+        const id = await file(s, 'a.txt');
+        const computer = await mount(s, s.owner);
+        await setTerm(computer, '20 days');
+        // The new token is on the disk before it is sent, so the lost answer takes nothing with it.
+        const kept = newToken();
+        const lost = await renew(computer, kept);
+        await db.query(
+          `update private.space_folder_mounts set old_token_until = old_token_until - interval '1 hour',
+             expires_at = expires_at - interval '1 hour' where id = $1`,
+          [computer.mountId]
+        );
+        await rename(s, id, 'while it slept.txt');
+
+        const old = said(await changes(computer));
+        if (old !== 'unknown') return `the old token after an hour: ${old}`;
+        const awake = holding(computer, kept);
+        const read = await changes(awake);
+        if (read.kind !== 'ok') return `the new token after an hour: ${said(read)}`;
+        if (read.items[0]?.name !== 'while it slept.txt')
+          return 'it did not get what it had missed';
+        const page = await listPage(awake);
+        if (page.kind !== 'ok') return `the list with the new token: ${said(page)}`;
+        // It never saw the new term. The same request says it, and does not start another one.
+        const again = await renew(awake, kept);
+        if (Date.parse(again.expiresAt) !== Date.parse(lost.expiresAt) - 3_600_000)
+          return `the renewal asked again: ${JSON.stringify(again)}`;
+        return (await openMounts(s)) === 1 && (await mountState(computer)) === 'active'
+          ? null
+          : 'it is not the same one computer any more';
+      }
+    }
+  );
 
   await proof('RENEW-ONCE', 'a token that was given up cannot take the pass from the new one', {
     old: { functions: { [RENEW]: swap('m.token_hash <> p_token_hash or exists', 'exists') } },
