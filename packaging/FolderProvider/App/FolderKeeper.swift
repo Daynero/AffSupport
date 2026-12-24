@@ -651,7 +651,7 @@ actor FolderKeeper {
         // One that is not let in cannot be read. The system itself lays aside what it has not handed over, and of a
         // space that was brought back from a copy everything: what was handed over may be nowhere but here.
         let isByMac = !mine.isEnabled && isSetBack(record)
-        if let kept = try await mac.remove(domain, keepsAll: isByMac) {
+        if let kept = try await mac.remove(domain, keepsAll: isByMac), Self.isThere(kept) {
           try? note(record, kept: kept, isByMac: isByMac)
           if FolderAside.count(in: leaving.aside) == 0 {
             await say(record, isByMac ? words.allKeptBySystem : words.keptBySystem, kept)
@@ -682,6 +682,14 @@ actor FolderKeeper {
           .init(id: "\(domain).leaving", title: record.name, body: words.noRoomAside, click: .address(Self.window(site))))
       }
     }
+  }
+  /// macOS names a place even when it has had nothing to lay there. One it does not let Soty look at may hold files.
+  private static func isThere(_ place: URL) -> Bool {
+    do {
+      return try place.checkResourceIsReachable()
+    } catch CocoaError.fileReadNoSuchFile {
+      return false
+    } catch { return true }
   }
   private func say(_ record: FolderRecord, _ text: String, _ folder: URL) async {
     await mac.tell(

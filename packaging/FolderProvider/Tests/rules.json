@@ -1990,7 +1990,8 @@
     ],
     "tests": [
       "a file that was deleted on its way holds no room for the next one",
-      "the content that was saved again does not wait for the room of the old one"
+      "the content that was saved again does not wait for the room of the old one",
+      "no room is asked about twice at most"
     ]
   },
   {
@@ -5162,6 +5163,28 @@
       "what the system has laid aside by itself is told about",
       "a folder that is off in the settings, of a space that went back to a copy, is kept whole by the system"
     ]
+  },
+  {
+    "rule": "A copy that macOS only names is not told about",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": ", Self.isThere(kept) {",
+        "replace": " {"
+      }
+    ],
+    "tests": ["a place that the system names and has laid nothing at is not told about"]
+  },
+  {
+    "rule": "A copy that Soty may not look at is told about",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "      return false\n    } catch { return true }\n",
+        "replace": "      return false\n    } catch { return false }\n"
+      }
+    ],
+    "tests": ["a place that Soty may not look at is told about, for there may be files"]
   },
   {
     "rule": "Of a space of another history macOS keeps what was sent too",

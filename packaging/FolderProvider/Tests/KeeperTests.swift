@@ -358,15 +358,44 @@ private func leavingTests() {
     let home = Home(place)
     try await home.turnOn()
     home.mac.set(domain, isEnabled: false)
-    home.mac.kept = place.file("Kept")
+    let kept = place.file("Kept")
+    home.mac.kept = kept
+    try FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
     _ = await home.ask(.signOut, anna, nil)
     await home.settle()
     let notice = home.mac.notices.first { $0.id == "\(domain).leaving" }
-    try same(notice?.click, .folder(place.file("Kept")))
+    try same(notice?.click, .folder(kept))
     try same(notice?.body, FolderWords("uk").keptBySystem)
-    try check(home.note()?.contains(place.file("Kept").path) == true)
+    try check(home.note()?.contains(kept.path) == true)
     try same(home.mac.isKnown(domain), false)
-    try check(!FileManager.default.fileExists(atPath: place.file("Kept").path), "what was sent is in the space")
+    try same(try FileManager.default.contentsOfDirectory(atPath: kept.path), [], "what was sent")
+  }
+  test("a place that the system names and has laid nothing at is not told about") { _ in
+    for isOn in [true, false] {
+      let home = Home(try Place())
+      try await home.turnOn()
+      if !isOn { home.mac.set(domain, isEnabled: false) }
+      home.mac.kept = home.place.file("Kept")
+      _ = await home.ask(.signOut, anna, nil)
+      await home.settle()
+      try same(home.mac.isKnown(domain), false)
+      try same(home.mac.notices.first { $0.id == "\(domain).leaving" }, nil, "on: \(isOn)")
+      try same(home.note(), nil, "on: \(isOn)")
+    }
+  }
+  test("a place that Soty may not look at is told about, for there may be files") { place in
+    let home = Home(place)
+    try await home.turnOn()
+    let closed = place.file("Closed")
+    try FileManager.default.createDirectory(at: closed, withIntermediateDirectories: true)
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: closed.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: closed.path) }
+    let kept = closed.appendingPathComponent("Kept")
+    home.mac.kept = kept
+    _ = await home.ask(.signOut, anna, nil)
+    await home.settle()
+    try same(home.mac.notices.first { $0.id == "\(domain).leaving" }?.click, .folder(kept))
+    try check(home.note()?.contains(kept.path) == true, home.note() ?? "no note")
   }
   test("a folder that is off in the settings, of a space that went back to a copy, is kept whole by the system") { _ in
     let home = try await sent()
