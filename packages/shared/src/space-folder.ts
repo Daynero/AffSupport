@@ -39,6 +39,50 @@ export const SPACE_FOLDER_ERRORS = [
 ] as const;
 export type SpaceFolderError = (typeof SPACE_FOLDER_ERRORS)[number];
 
+/**
+ * Every code a page may write into its diagnostics about the folder; any other goes as `UNKNOWN`. The
+ * refusals of the server, the ways an answer is lost, and what a file did not go up for.
+ */
+export const SPACE_FOLDER_DIAGNOSTIC_CODES = [
+  ...SPACE_FOLDER_ERRORS,
+  // `/mount`
+  'UNAUTHORIZED',
+  'RIGHT_LOST',
+  'FOLDER_OFF',
+  'SPACE_BLOCKED',
+  'TOKEN_USED',
+  'BUSY',
+  'BAD_FIELD',
+  // The way there, and an answer that is not one.
+  'NO_ANSWER',
+  'CONNECTION_FAILED',
+  'TIMEOUT',
+  'INVALID_RESPONSE',
+  'PERSON_CHANGED',
+  // `failed.why` of the program, and no word from it at all.
+  'ADD_SYSTEM',
+  'ADD_SERVER',
+  'ADD_NO_ROOM',
+  'ADD_UNKNOWN',
+  'ADD_SILENT',
+  // Of a file.
+  'QUOTA',
+  'TOO_LARGE',
+  'BAD_NAME',
+  'TOO_DEEP',
+  'PROGRAM',
+  'GONE',
+  'STILL_OPEN',
+  'CHECKSUM',
+  'STORAGE_UNAVAILABLE',
+  'PARENT_GONE',
+  'CYCLE',
+  'REFUSED',
+  'INTERNAL',
+  'UNKNOWN'
+] as const;
+export type SpaceFolderDiagnosticCode = (typeof SPACE_FOLDER_DIAGNOSTIC_CODES)[number];
+
 /* ── Turning on ─────────────────────────────────────────────────────────── */
 
 export interface SpaceFolderPrepare {
@@ -101,6 +145,8 @@ export type SpaceFolderPhase = (typeof SPACE_FOLDER_PHASES)[number];
 export const SPACE_FOLDER_CONNECTIONS = ['good', 'offline', 'sign-in', 'hold', 'update'] as const;
 export type SpaceFolderConnection = (typeof SPACE_FOLDER_CONNECTIONS)[number];
 
+/** Gigabytes as the Finder counts them, and every size a page shows beside a limit is in the same. */
+export const SPACE_FOLDER_GIGABYTE = 1_000_000_000;
 /** Gigabytes; `auto` leaves it to the system. */
 export const SPACE_FOLDER_LIMITS = ['auto', '10', '50', '100', '200'] as const;
 export type SpaceFolderLimit = (typeof SPACE_FOLDER_LIMITS)[number];
