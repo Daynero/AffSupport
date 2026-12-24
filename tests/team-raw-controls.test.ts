@@ -174,6 +174,17 @@ const OUTSIDE_TEAM_ALLOWED: Record<string, { count: number; reason: string }> = 
     count: 1,
     reason: 'hundreds of lines of captions'
   },
+  // A whole row that opens or picks what it shows: a person, a date, an amount and a state in the
+  // columns of the list, or a code and its count. The inventory `Button` puts everything in one
+  // label with its own height, so the columns of the rows would not line up.
+  'apps/web/src/pages/admin/ReferralsAdmin.tsx': {
+    count: 2,
+    reason: 'a row of the requests and a row of the partners, each with four columns'
+  },
+  'apps/web/src/referral/Codes.tsx': {
+    count: 2,
+    reason: 'the heading that folds the earlier codes, and an earlier code as a row to pick'
+  },
   // The live demos on the open start page (src/start). They are drawings of the tools and of the
   // space, smaller than the real controls, redrawn on every frame of their story and copied as
   // plain DOM when a tab changes: a copy of a React Aria control would repeat its ids. They also
