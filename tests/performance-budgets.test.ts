@@ -320,18 +320,19 @@ const FEATURE_093_LAZY_ALLOWANCE = 12_800;
 const FEATURE_093_FIRST_SCREEN_ALLOWANCE = 9_100;
 // «Відкрити як папку» (a space as a folder of a Mac), 2026-12-24. Allowed the same day by the
 // coordinator of this work; the 416 B the base had to spare under the ceiling stay to it. MEASURED in CI (run
-// 51543737907, job «web budget» of space-folder-db.yml), this branch at 48097fa75 against f14b0f3cb of
-// the line it grew from, gzip: +25 876 B in all, 2 004 009 -> 2 029 885. Make-up:
-//   lazy, 24 043 B:
-//     SpaceFolderEntry 2 920, on a Mac only, after the first screen: it asks the server;
-//     SpaceFolderLayer 19 932 with css 3 228 and the words of both languages, fetched only where a
-//     program serves folders; SignOutGuard 1 188, the same
-//   not lazy, 1 833 B: code 1 706 (the lazy seams, the address, the room in the header, what a
-//     program must be able to do for an act, the gate of signing out), space-shell.css 100,
-//     locale-uk 27. It was 3 303 before the words, the contract and the menu's rows left it.
+// 51588445155), this branch against 072ef87d3 of the line it grew from, gzip: +25 476 B in all,
+// 2 030 274 -> 2 055 750. Make-up:
+//   lazy, 24 155 B:
+//     SpaceFolderEntry 2 913, on a Mac only, after the first screen: it asks the server;
+//     SpaceFolderLayer 19 981 with css 3 228 and the words of both languages, fetched only where a
+//     program serves folders; SignOutGuard 1 209, the same
+//   not lazy, 1 321 B: code 1 170 (the lazy seams, the address, the room in the header, the gate of
+//     signing out; 387 of it are four icons of the window that ride in the shared `icons` chunk),
+//     space-shell.css 99, locale-uk 30, locale-en 22. It was 1 961 in the same run before
+//     `vite.config.ts` kept four shared modules from becoming chunks of their own.
 // tests/space-folder-db/web-size.mjs prints this table in every run of the job.
 const FEATURE_SPACE_FOLDER_LAZY_ALLOWANCE = 24_300;
-const FEATURE_SPACE_FOLDER_FIRST_SCREEN_ALLOWANCE = 2_000;
+const FEATURE_SPACE_FOLDER_FIRST_SCREEN_ALLOWANCE = 1_370;
 
 // 099 «payments in the product» (2026-12-23), behind a switch on the server that is off. Two builds
 // of one job on GitHub's Linux runner, gzip, the line 4a45eb2c1 without this branch and with it:
