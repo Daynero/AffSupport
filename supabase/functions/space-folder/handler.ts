@@ -13,106 +13,51 @@
  *   POST /check        {spaces: [{token, epoch, seq, channelHash}]} → 204, or the spaces that need something
  *   POST /folders      {op, parent, name} → the new folder, or `existing: true` and the one that is there
  *   POST /items/update {op, id, name?, parent?, baseMetaV?} → the row renamed, moved, or both
+ *   POST /uploads      {op, parent, name, size, contentId, savedAt, contentType?, itemId?, baseContentV?,
+ *                      mayAlreadyExist?} → `done: true` with the change, or the plan of the parts
+ *   POST /uploads/parts    {id, parts: [{n, md5}]} → an address for each of them
+ *   POST /uploads/complete {id, parent?} → the change, with `conflict` when it went beside the file
+ *   POST /uploads/abort    {id}
+ *   POST /download     {id, contentV?} → the row and an address for ten minutes
  *   POST /token/renew  {tokenHash} → the new term of the pass
  *   POST /unmount      → the computer has left
  *
  * A request that changes something brings `op`, made once for one intent of the person. The same one again
  * is answered with `repeat: true` and changes nothing. Whatever is null in a body is not there.
  *
- * A token, its hash and the name of a channel open a space, so none of them goes into a log or an error.
+ * A token, its hash, the name of a channel and an address of R2 open a space, so none of them goes into a
+ * log or an error.
  */
-import { isRecord, parseJsonBody } from '../_shared/validation.ts';
-import { INTERNAL, refusal, replyTo, UNAUTHORIZED, type Reply } from './answers.ts';
+import { TeamFunctionError } from '../_shared/errors.ts';
+import { isRecord } from '../_shared/validation.ts';
+import { INTERNAL, refusal, replyTo, storageReply, UNAUTHORIZED, type Reply } from './answers.ts';
+import {
+  badField,
+  count,
+  digits,
+  HASH,
+  hostHash,
+  INSTALLATION,
+  intent,
+  jsonBody,
+  newName,
+  optional,
+  pass,
+  Refused,
+  sha256,
+  SpaceFolderDatabaseError,
+  text,
+  TOKEN,
+  UUID,
+  type Route,
+  type SpaceFolderDeps
+} from './request.ts';
+import { abortUpload, completeUpload, download, signParts, startUpload } from './transfer.ts';
 
-export const HOST_HASH_HEADER = 'x-soty-host-hash';
 /** One computer asks about all its spaces at once. */
 export const MAX_CHECKED_SPACES = 100;
 /** `busy` is somebody else opening the same space; it is over in a moment. */
 export const BUSY_REPEATS = 5;
-
-export interface SpaceFolderDeps {
-  rpc: (name: string, args: Record<string, unknown>) => Promise<unknown>;
-  /** The person of the session in this request; null when there is none. */
-  person: (request: Request) => Promise<string | null>;
-  /** The CORS headers for the page that asks; null when it is not a page of Soty. */
-  cors: (request: Request) => Record<string, string> | null;
-  pause: (ms: number) => Promise<unknown>;
-  log: (entry: Record<string, unknown>) => void;
-}
-
-/** The database did not answer. Its message can hold what must not be logged, so only the code is kept. */
-export class SpaceFolderDatabaseError extends Error {
-  constructor(readonly code: string | undefined) {
-    super('SPACE_FOLDER_DATABASE');
-    this.name = 'SpaceFolderDatabaseError';
-  }
-}
-
-/** A request that is refused before the database is asked. */
-class Refused extends Error {
-  constructor(readonly reply: Reply) {
-    super('REFUSED');
-  }
-}
-const badField = (field: string) => new Refused(refusal(400, 'BAD_FIELD', { field }));
-
-const TOKEN = /^[\w-]{43,128}$/u;
-const HASH = /^[0-9a-f]{64}$/u;
-const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
-const INSTALLATION = /^[\w.:-]{8,128}$/u;
-const OP = INSTALLATION;
-/** What a database can keep at all: no control characters, no half of a pair. The rest it judges itself. */
-const NAME = /^[^\p{Cc}\p{Cs}/]{1,4096}$/u;
-
-function text(value: unknown, form: RegExp, field: string): string {
-  if (typeof value !== 'string' || !form.test(value)) throw badField(field);
-  return value;
-}
-function count(value: unknown, field: string): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw badField(field);
-  return value;
-}
-function newName(value: unknown): string {
-  if (typeof value !== 'string' || !NAME.test(value)) throw new Refused(refusal(400, 'BAD_NAME'));
-  return value;
-}
-/** The key of an intent. Without one a lost answer would end in a second change. */
-function intent(value: unknown): string {
-  if (typeof value !== 'string' || !OP.test(value)) throw new Refused(refusal(400, 'OP_REQUIRED'));
-  return value;
-}
-/** A field that may be left out. */
-const optional = <T>(value: unknown, read: (value: unknown) => T): T | null =>
-  value === undefined || value === null ? null : read(value);
-
-/** A number of the journal in a query: digits only, because `Number` reads '' and '1e3' too. */
-function digits(value: string | null, field: string): number {
-  if (value === null || !/^\d{1,16}$/u.test(value)) throw badField(field);
-  return count(Number(value), field);
-}
-
-async function sha256(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
-  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-}
-
-async function jsonBody(request: Request): Promise<Record<string, unknown>> {
-  const body = await parseJsonBody(request);
-  if (!body.ok) throw new Refused(refusal(400, 'BAD_JSON'));
-  return body.value;
-}
-
-const hostHash = (request: Request) =>
-  text(request.headers.get(HOST_HASH_HEADER), HASH, HOST_HASH_HEADER);
-
-/** The two halves of a pass, as the database wants them. */
-async function pass(request: Request) {
-  const token = /^Bearer (\S+)$/u.exec(request.headers.get('authorization') ?? '')?.[1];
-  if (!token || !TOKEN.test(token)) throw new Refused(UNAUTHORIZED);
-  return { p_token_hash: await sha256(token), p_host_hash: hostHash(request) };
-}
-
-type Route = (request: Request, url: URL, deps: SpaceFolderDeps) => Promise<Reply>;
 
 const mount: Route = async (request, _url, deps) => {
   const person = await deps.person(request);
@@ -248,6 +193,11 @@ const ROUTES = new Map<string, { method: 'GET' | 'POST'; answer: Route }>([
   ['/check', { method: 'POST', answer: check }],
   ['/folders', { method: 'POST', answer: createFolder }],
   ['/items/update', { method: 'POST', answer: updateItem }],
+  ['/uploads', { method: 'POST', answer: startUpload }],
+  ['/uploads/parts', { method: 'POST', answer: signParts }],
+  ['/uploads/complete', { method: 'POST', answer: completeUpload }],
+  ['/uploads/abort', { method: 'POST', answer: abortUpload }],
+  ['/download', { method: 'POST', answer: download }],
   ['/token/renew', { method: 'POST', answer: renew }],
   ['/unmount', { method: 'POST', answer: unmount }]
 ]);
@@ -290,11 +240,14 @@ export async function handleSpaceFolder(
   } catch (error) {
     if (error instanceof Refused) reply = error.reply;
     else {
-      reply = INTERNAL;
+      reply = error instanceof TeamFunctionError ? storageReply(error) : INTERNAL;
       deps.log({
         route: name,
         failure: error instanceof Error ? error.name : typeof error,
-        code: error instanceof SpaceFolderDatabaseError ? error.code : undefined
+        code:
+          error instanceof SpaceFolderDatabaseError || error instanceof TeamFunctionError
+            ? error.code
+            : undefined
       });
     }
   }

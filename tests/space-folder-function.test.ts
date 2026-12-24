@@ -1,15 +1,25 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
+import {
+  importSpaceReadGrantKey,
+  verifySpaceReadGrant
+} from '../packages/shared/src/team/space-read-grant';
+import { spaceContentId } from '../packages/shared/src/team/space-storage';
+import { TeamFunctionError } from '../supabase/functions/_shared/errors';
 import { replyTo } from '../supabase/functions/space-folder/answers';
 import {
   BUSY_REPEATS,
   handleSpaceFolder,
-  HOST_HASH_HEADER,
-  MAX_CHECKED_SPACES,
-  SpaceFolderDatabaseError,
-  type SpaceFolderDeps
+  MAX_CHECKED_SPACES
 } from '../supabase/functions/space-folder/handler';
+import {
+  HOST_HASH_HEADER,
+  SpaceFolderDatabaseError,
+  type SpaceFolderBucket,
+  type SpaceFolderDeps
+} from '../supabase/functions/space-folder/request';
+import { FakeR2 } from './space-folder-db/fake-r2.mjs';
 
 /**
  * The edge function `space-folder` against a fake database. The rules themselves are proven in
@@ -27,6 +37,27 @@ const TEAM = '00000000-0000-4000-8000-000000000011';
 const EPOCH = '00000000-0000-4000-8000-0000000000e1';
 const FILE = '00000000-0000-4000-8000-0000000000f1';
 const PAGE = 'https://soty.example';
+const UPLOAD = '00000000-0000-4000-8000-0000000000b1';
+const MIB = 1024 * 1024;
+const md5 = (text: string) => createHash('md5').update(text).digest('hex');
+/** A file of 40 MiB: two whole parts and a rest. */
+const PARTS = [16, 16, 8].map((size, index) => ({
+  n: index + 1,
+  md5: md5(`part ${index + 1}`),
+  bytes: size * MIB
+}));
+const made = await spaceContentId(
+  40 * MIB,
+  PARTS.map(part => part.md5)
+);
+if (!made.ok) throw new Error(made.reason);
+const CONTENT = made.contentId;
+const KEY = `t/${TEAM}/o/${CONTENT}`;
+const GRANT_KEY = await importSpaceReadGrantKey(new Uint8Array(32).fill(7));
+
+const failure = (code: 'NOT_FOUND' | 'RATE_LIMITED' | 'STORAGE_UNAVAILABLE', retryable = false) =>
+  new TeamFunctionError(code, { retryable });
+const newR2 = () => new FakeR2(failure);
 
 type Answer = unknown | ((name: string, args: Record<string, unknown>) => unknown);
 
@@ -43,6 +74,13 @@ function setup(answer: Answer, overrides: Partial<SpaceFolderDeps> = {}) {
       request.headers.get('origin') === PAGE ? { 'access-control-allow-origin': PAGE } : null,
     pause,
     log,
+    bucket: () => newR2() as unknown as SpaceFolderBucket,
+    grants: async () => ({
+      environment: 'dev',
+      keyVersion: 1,
+      key: GRANT_KEY,
+      filesOrigin: 'https://files.example'
+    }),
     ...overrides
   };
   return { rpc, log, pause, ask: (request: Request) => handleSpaceFolder(request, deps) };
@@ -63,12 +101,28 @@ const OP = '00000000-0000-4000-8000-0000000000a1';
 const making = { op: OP, parent: TEAM, name: 'New folder' };
 const asked = { token: TOKEN, epoch: EPOCH, seq: 7, channelHash: sha256(CHANNEL) };
 
+const uploading = {
+  op: OP,
+  parent: TEAM,
+  name: 'Plan.TXT',
+  size: 40 * MIB,
+  contentId: CONTENT,
+  contentType: 'Text/Plain; charset=utf-8',
+  savedAt: '2026-12-23T15:04:05'
+};
+const signing = { id: UPLOAD, parts: PARTS.map(part => ({ n: part.n, md5: part.md5 })) };
+
 /** Every request of the program that can be asked with a pass. */
 const REQUESTS: [string, () => Request][] = [
   ['/snapshot', () => get('/snapshot')],
   ['/changes', () => get(`/changes?epoch=${EPOCH}&since=7`)],
   ['/folders', () => post('/folders', making)],
   ['/items/update', () => post('/items/update', { op: OP, id: FILE, name: 'b.txt' })],
+  ['/uploads', () => post('/uploads', uploading)],
+  ['/uploads/parts', () => post('/uploads/parts', signing)],
+  ['/uploads/complete', () => post('/uploads/complete', { id: UPLOAD })],
+  ['/uploads/abort', () => post('/uploads/abort', { id: UPLOAD })],
+  ['/download', () => post('/download', { id: FILE, contentV: CONTENT })],
   ['/token/renew', () => post('/token/renew', { tokenHash: NEXT })],
   ['/unmount', () => post('/unmount')]
 ];
@@ -98,6 +152,22 @@ describe('space-folder: the answers of the database in HTTP', () => {
       409,
       { error: 'VERSION_CHANGED', item: { id: FILE, metaV: 3 } }
     ],
+    [{ kind: 'refused', reason: 'BAD_UPLOAD' }, 400, { error: 'BAD_UPLOAD' }],
+    [
+      { kind: 'refused', reason: 'QUOTA', need: 9, free: 0, team: TEAM },
+      409,
+      { error: 'QUOTA', need: 9, free: 0 }
+    ],
+    [{ kind: 'refused', reason: 'TOO_LARGE', max: 5 }, 409, { error: 'TOO_LARGE', max: 5 }],
+    [
+      { kind: 'refused', reason: 'PARTS_MISSING', have: [] },
+      409,
+      { error: 'PARTS_MISSING', have: [] }
+    ],
+    [{ kind: 'refused', reason: 'UPLOAD_DONE' }, 409, { error: 'UPLOAD_DONE' }],
+    [{ kind: 'refused', reason: 'UPLOAD_EXPIRED' }, 409, { error: 'UPLOAD_EXPIRED' }],
+    [{ kind: 'refused', reason: 'UPLOAD_GONE' }, 404, { error: 'UPLOAD_GONE' }],
+    [{ kind: 'refused', reason: 'CHECKSUM' }, 422, { error: 'CHECKSUM' }],
     [{ kind: 'expired', epoch: EPOCH, seq: 9 }, 410, { error: 'CURSOR_EXPIRED', epoch: EPOCH }],
     [{ kind: 'busy' }, 429, { error: 'BUSY' }]
   ])('%j is %i', (answer, status, body) => {
@@ -173,13 +243,39 @@ describe('space-folder: requests of the program', () => {
           p_base_meta_v: null
         }
       ],
+      '/uploads': [
+        'service_space_folder_upload',
+        {
+          ...pass,
+          p_op: OP,
+          p_parent: TEAM,
+          p_name: 'Plan.TXT',
+          p_bytes: 40 * MIB,
+          p_content_v: CONTENT,
+          p_content_type: 'text/plain',
+          p_saved_at: '2026-12-23T15:04:05',
+          p_file: { category: 'transcript', classificationSource: 'mime', fileExtension: 'txt' },
+          p_item: null,
+          p_base_v: null,
+          p_may_exist: false
+        }
+      ],
+      '/uploads/abort': ['service_space_folder_upload_drop', { ...pass, p_id: UPLOAD }],
       '/token/renew': ['service_space_folder_renew', { ...pass, p_new_token_hash: NEXT }],
       '/unmount': ['service_space_folder_unmount', pass]
     };
     for (const [route, request] of REQUESTS) {
+      if (!expected[route]) continue;
       const { rpc, ask } = setup({ kind: 'ok' });
       expect((await ask(request())).status, route).toBe(200);
       expect(rpc.mock.calls, route).toEqual([expected[route]]);
+    }
+    // The others need an answer with more in it; whatever they ask, they ask it with the same pass.
+    for (const [route, request] of REQUESTS) {
+      const { rpc, ask } = setup({ kind: 'unknown' });
+      expect((await ask(request())).status, route).toBe(401);
+      expect(rpc.mock.calls, route).toHaveLength(1);
+      expect(rpc.mock.calls[0]![1], route).toMatchObject(pass);
     }
   });
 
@@ -213,7 +309,9 @@ describe('space-folder: requests of the program', () => {
     ['/folders', { ...making, name: 'a'.repeat(4097) }, 'BAD_NAME'],
     ['/items/update', { op: OP, id: FILE, name: '' }, 'BAD_NAME'],
     ['/items/update', { op: OP, id: FILE, name: 'half \ud83d of a pair' }, 'BAD_NAME'],
-    ['/items/update', { op: OP, id: FILE, name: 5 }, 'BAD_NAME']
+    ['/items/update', { op: OP, id: FILE, name: 5 }, 'BAD_NAME'],
+    ['/uploads', { ...uploading, op: null }, 'OP_REQUIRED'],
+    ['/uploads', { ...uploading, name: 'a/b' }, 'BAD_NAME']
   ])('%s with %j is a 400 %s, and the database is not asked', async (path, body, error) => {
     const { rpc, ask } = setup({ kind: 'ok' });
     const response = await ask(post(path, body));
@@ -263,6 +361,31 @@ describe('space-folder: requests of the program', () => {
     // The trash is not here yet, and to say "done" would be a lie.
     [() => post('/items/update', { op: OP, id: FILE, trash: true }), 'trash'],
     [() => post('/items/update', { op: OP, id: FILE, trash: false }), 'trash'],
+    [() => post('/uploads', { ...uploading, parent: null }), 'parent'],
+    [() => post('/uploads', { ...uploading, size: -1 }), 'size'],
+    [() => post('/uploads', { ...uploading, size: '40' }), 'size'],
+    [() => post('/uploads', { ...uploading, contentId: CONTENT.slice(1) }), 'contentId'],
+    [() => post('/uploads', { ...uploading, savedAt: undefined }), 'savedAt'],
+    [() => post('/uploads', { ...uploading, savedAt: '2026-12-23T15:04:05Z' }), 'savedAt'],
+    [() => post('/uploads', { ...uploading, savedAt: '2026-02-30T15:04:05' }), 'savedAt'],
+    [() => post('/uploads', { ...uploading, savedAt: '2026-12-23T25:04:05' }), 'savedAt'],
+    [() => post('/uploads', { ...uploading, itemId: 'x' }), 'itemId'],
+    [() => post('/uploads', { ...uploading, baseContentV: 'x' }), 'baseContentV'],
+    [() => post('/uploads', { ...uploading, mayAlreadyExist: 'true' }), 'mayAlreadyExist'],
+    [() => post('/uploads/parts', { ...signing, id: undefined }), 'id'],
+    [() => post('/uploads/parts', { id: UPLOAD }), 'parts'],
+    [() => post('/uploads/parts', { id: UPLOAD, parts: [] }), 'parts'],
+    [
+      () => post('/uploads/parts', { id: UPLOAD, parts: Array(101).fill(signing.parts[0]) }),
+      'parts'
+    ],
+    [() => post('/uploads/parts', { id: UPLOAD, parts: [null] }), 'parts'],
+    [() => post('/uploads/parts', { id: UPLOAD, parts: [{ n: 1 }] }), 'md5'],
+    [() => post('/uploads/complete', {}), 'id'],
+    [() => post('/uploads/complete', { id: UPLOAD, parent: 'root' }), 'parent'],
+    [() => post('/uploads/abort', { id: 7 }), 'id'],
+    [() => post('/download', {}), 'id'],
+    [() => post('/download', { id: FILE, contentV: 'x' }), 'contentV'],
     [() => post('/token/renew', {}), 'tokenHash'],
     [() => post('/token/renew', { tokenHash: 'not a hash' }), 'tokenHash'],
     [() => post('/check', {}), 'spaces'],
@@ -283,14 +406,22 @@ describe('space-folder: requests of the program', () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it.each(['/mount', '/check', '/folders', '/items/update', '/token/renew'])(
-    '%s without JSON is a 400',
-    async path => {
-      const response = await setup({ kind: 'ok' }).ask(post(path, '{broken'));
-      expect(response.status).toBe(400);
-      expect(await response.json()).toEqual({ error: 'BAD_JSON' });
-    }
-  );
+  it.each([
+    '/mount',
+    '/check',
+    '/folders',
+    '/items/update',
+    '/uploads',
+    '/uploads/parts',
+    '/uploads/complete',
+    '/uploads/abort',
+    '/download',
+    '/token/renew'
+  ])('%s without JSON is a 400', async path => {
+    const response = await setup({ kind: 'ok' }).ask(post(path, '{broken'));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'BAD_JSON' });
+  });
 
   it('knows its own paths and methods only', async () => {
     const { rpc, ask } = setup({ kind: 'ok' });
@@ -303,6 +434,8 @@ describe('space-folder: requests of the program', () => {
       [get('/mount'), 'POST'],
       [post('/snapshot'), 'GET'],
       [post('/changes'), 'GET'],
+      [get('/uploads'), 'POST'],
+      [get('/download'), 'POST'],
       [get('/unmount'), 'POST']
     ] as const) {
       const response = await ask(request);
@@ -312,6 +445,293 @@ describe('space-folder: requests of the program', () => {
     }
     expect(rpc).not.toHaveBeenCalled();
   });
+});
+
+describe('space-folder: the bytes of a file', () => {
+  /** The database as far as one upload sees it. Its own rules are proven in tests/space-folder-db. */
+  function upload({ answers = {} }: { answers?: Record<string, unknown> } = {}) {
+    const r2 = newR2();
+    const row = { r2: null as string | null, have: 0 };
+    const session = (kind = 'session', more = {}) => ({
+      kind,
+      uploadId: UPLOAD,
+      partBytes: 16 * MIB,
+      partCount: PARTS.length,
+      expiresAt: '2026-12-25T00:00:00+00:00',
+      r2UploadId: row.r2,
+      objectKey: KEY,
+      declaredContentId: CONTENT,
+      declaredBytes: String(40 * MIB),
+      name: 'Plan.TXT',
+      contentType: 'text/plain',
+      ...more
+    });
+    const file = { id: FILE, contentV: CONTENT };
+    const world = setup(
+      (name: string, args: Record<string, unknown>) => {
+        if (Object.hasOwn(answers, name)) {
+          const answer = answers[name];
+          return typeof answer === 'function' ? answer(session, args) : answer;
+        }
+        switch (name) {
+          case 'service_space_folder_upload':
+            return session();
+          case 'service_space_folder_upload_session':
+            if (args.p_r2_upload && (args.p_r2_before ?? null) === row.r2)
+              row.r2 = String(args.p_r2_upload);
+            row.have = Math.max(row.have, Number(args.p_have ?? 0));
+            return session();
+          case 'service_space_folder_upload_finish':
+            return { kind: 'ok', done: true, item: file };
+          case 'service_space_folder_upload_drop':
+            return session('close');
+          default:
+            return null;
+        }
+      },
+      { bucket: () => r2 as unknown as SpaceFolderBucket }
+    );
+    const ask = async (path: string, body: unknown) => {
+      const response = await world.ask(post(path, body));
+      return { status: response.status, body: await response.json() };
+    };
+    /** Sends these parts as the program does, straight to R2. */
+    const send = async (parts = PARTS) => {
+      const wanted = parts.map(part => ({ n: part.n, md5: part.md5 }));
+      const { body } = await ask('/uploads/parts', { id: UPLOAD, parts: wanted });
+      for (const { n, url: address } of body.parts)
+        expect(
+          r2.put(
+            address,
+            parts.find(part => part.n === n)!
+          )
+        ).toBe(200);
+    };
+    const asked = () => world.rpc.mock.calls.map(([name]) => name);
+    return { ...world, r2, row, session, file, ask, send, asked };
+  }
+
+  it('goes from the plan to the file', async () => {
+    const { r2, row, file, ask, send, rpc } = upload();
+    const plan = {
+      id: UPLOAD,
+      partSize: 16 * MIB,
+      partCount: 3,
+      have: [],
+      expiresAt: '2026-12-25T00:00:00+00:00'
+    };
+    expect(await ask('/uploads', uploading)).toEqual({ status: 200, body: plan });
+    await send(PARTS.slice(0, 1));
+    expect((await ask('/uploads', uploading)).body).toEqual({ ...plan, have: [1] });
+    expect(row.have).toBe(1);
+    expect(await ask('/uploads/complete', { id: UPLOAD })).toEqual({
+      status: 409,
+      body: { error: 'PARTS_MISSING', have: [1] }
+    });
+    await send(PARTS.slice(1));
+    expect(await ask('/uploads/complete', { id: UPLOAD, parent: TEAM })).toEqual({
+      status: 200,
+      body: { done: true, item: file }
+    });
+    expect(rpc.mock.lastCall).toEqual([
+      'service_space_folder_upload_finish',
+      {
+        p_token_hash: sha256(TOKEN),
+        p_host_hash: HOST,
+        p_id: UPLOAD,
+        p_file: { category: 'transcript', classificationSource: 'mime', fileExtension: 'txt' },
+        p_parent: TEAM,
+        p_md5: null
+      }
+    ]);
+    expect(r2.made).toBe(1);
+    expect([...r2.objects.keys()]).toEqual([KEY]);
+  });
+
+  it('asks for no byte when the space has the content already', async () => {
+    const done = { kind: 'ok', done: true, item: { id: FILE } };
+    const { r2, ask } = upload({ answers: { service_space_folder_upload: done } });
+    expect(await ask('/uploads', uploading)).toEqual({
+      status: 200,
+      body: { done: true, item: { id: FILE } }
+    });
+    expect(r2.made).toBe(0);
+  });
+
+  it('signs a part with its own MD5, and no part that the plan has not', async () => {
+    const { r2, ask } = upload();
+    await ask('/uploads', uploading);
+    const { body } = await ask('/uploads/parts', signing);
+    expect(body.parts.map((part: { n: number }) => part.n)).toEqual([1, 2, 3]);
+    expect(r2.put(body.parts[0].url, { md5: PARTS[1]!.md5, bytes: 1 })).toBe(400);
+    for (const n of [0, 4])
+      expect(
+        await ask('/uploads/parts', { id: UPLOAD, parts: [{ n, md5: PARTS[0]!.md5 }] })
+      ).toEqual({ status: 400, body: { error: 'BAD_FIELD', field: 'parts' } });
+  });
+
+  it('a file that was changed while it was sent is a 422, and its parts are thrown away', async () => {
+    const { r2, row, ask, send, asked } = upload();
+    await ask('/uploads', uploading);
+    const [first] = r2.uploads.keys();
+    await send([PARTS[0]!, { ...PARTS[1]!, md5: md5('changed') }, PARTS[2]!]);
+    expect(await ask('/uploads/complete', { id: UPLOAD })).toEqual({
+      status: 422,
+      body: { error: 'CHECKSUM' }
+    });
+    expect(r2.uploads.has(first!)).toBe(false);
+    expect([...r2.uploads.keys()]).toEqual([row.r2]);
+    expect(r2.objects.size).toBe(0);
+    expect(asked()).not.toContain('service_space_folder_upload_finish');
+  });
+
+  it('writes the row when R2 has put the file together and the answer was lost', async () => {
+    const { r2, ask, send } = upload();
+    await ask('/uploads', uploading);
+    await send();
+    const complete = r2.completeMultipart.bind(r2);
+    r2.completeMultipart = async (key: string, id: string, parts: never) => {
+      await complete(key, id, parts);
+      throw failure('STORAGE_UNAVAILABLE', true);
+    };
+    expect((await ask('/uploads/complete', { id: UPLOAD })).status).toBe(503);
+    expect((await ask('/uploads/complete', { id: UPLOAD })).status).toBe(200);
+    // And the plan of the same request has nothing left to send.
+    expect((await ask('/uploads', uploading)).body.have).toEqual([1, 2, 3]);
+    expect((await ask('/uploads/parts', signing)).body.parts).toEqual([]);
+    expect(r2.made).toBe(1);
+  });
+
+  it('says again how it ended when it had ended before', async () => {
+    const { ask, asked } = upload({
+      answers: {
+        service_space_folder_upload_session: { kind: 'refused', reason: 'UPLOAD_DONE' }
+      }
+    });
+    expect((await ask('/uploads/complete', { id: UPLOAD })).body).toMatchObject({ done: true });
+    expect(asked().at(-1)).toBe('service_space_folder_upload_finish');
+    expect(await ask('/uploads/parts', signing)).toEqual({
+      status: 409,
+      body: { error: 'UPLOAD_DONE' }
+    });
+  });
+
+  it('lets go of the parts and of the room before it says that an upload is over', async () => {
+    const { r2, row, ask, send, rpc } = upload({
+      answers: {
+        service_space_folder_upload_finish: (session: (kind: string, more: object) => unknown) =>
+          session('close', { reason: 'UPLOAD_EXPIRED' })
+      }
+    });
+    await ask('/uploads', uploading);
+    await send(PARTS.slice(0, 2));
+    // The clock ran out between two requests, and R2 has a whole object by then.
+    r2.objects.set(KEY, { bytes: 40 * MIB, etag: 'x', contentType: null });
+    r2.uploads.clear();
+    r2.uploads.set(row.r2!, { key: 'elsewhere', parts: new Map() });
+    expect(await ask('/uploads/complete', { id: UPLOAD })).toEqual({
+      status: 409,
+      body: { error: 'UPLOAD_EXPIRED' }
+    });
+    expect(rpc.mock.lastCall).toEqual([
+      'service_settle_space_uncertain_upload',
+      { p_upload: UPLOAD, p_closed: true }
+    ]);
+  });
+
+  it('keeps the room while R2 has not let go of the parts, and the answer is the same', async () => {
+    const { r2, row, ask, asked, log } = upload();
+    await ask('/uploads', uploading);
+    r2.abortMultipart = async () => {
+      throw failure('STORAGE_UNAVAILABLE', true);
+    };
+    expect(await ask('/uploads/abort', { id: UPLOAD })).toEqual({ status: 200, body: {} });
+    expect(asked()).not.toContain('service_settle_space_uncertain_upload');
+    expect(log).toHaveBeenCalledWith({ tidy: 'upload', code: 'STORAGE_UNAVAILABLE' });
+    expect(JSON.stringify(log.mock.calls)).not.toContain(row.r2);
+  });
+
+  it.each([
+    [failure('RATE_LIMITED', true), 429, 'BUSY'],
+    [failure('STORAGE_UNAVAILABLE', true), 503, 'STORAGE_UNAVAILABLE'],
+    [failure('STORAGE_UNAVAILABLE'), 500, 'INTERNAL'],
+    [failure('NOT_FOUND'), 500, 'INTERNAL']
+  ])('R2 fails with %s: %i %s', async (error, status, code) => {
+    const { r2, ask } = upload();
+    r2.createMultipart = async () => {
+      throw error;
+    };
+    expect(await ask('/uploads', uploading)).toEqual({ status, body: { error: code } });
+  });
+
+  it('keeps no room in a space when there is nowhere to put the bytes', async () => {
+    const { rpc, ask } = setup({ kind: 'ok' }, { bucket: () => null });
+    for (const [route, request] of REQUESTS.filter(([route]) => route.startsWith('/uploads'))) {
+      const response = await ask(request());
+      expect(response.status, route).toBe(503);
+      expect(Number(response.headers.get('retry-after'))).toBeGreaterThan(0);
+      expect(await response.json()).toEqual({ error: 'STORAGE_UNAVAILABLE' });
+    }
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('does not pass an answer it cannot read on as a plan', async () => {
+    for (const broken of [{ declaredBytes: 'many' }, { objectKey: null }, { partCount: '3' }]) {
+      const { ask } = upload({
+        answers: {
+          service_space_folder_upload: (session: (kind: string, more: object) => unknown) =>
+            session('session', broken)
+        }
+      });
+      expect(await ask('/uploads', uploading)).toEqual({
+        status: 500,
+        body: { error: 'INTERNAL' }
+      });
+    }
+  });
+
+  const given = {
+    kind: 'ok',
+    item: { id: FILE, contentV: CONTENT },
+    grant: { team: TEAM, person: PERSON, accessEpoch: '4' }
+  };
+
+  it('gives an address of one file to one person for ten minutes', async () => {
+    const { rpc, ask } = setup(given);
+    const response = await ask(post('/download', { id: FILE }));
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(Object.keys(body).sort()).toEqual(['expiresAt', 'item', 'url']);
+    const address = new URL(body.url);
+    expect(address.origin + address.pathname).toBe(`https://files.example/${KEY}`);
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    const verdict = await verifySpaceReadGrant(address.searchParams.get('g')!, {
+      environment: 'dev',
+      keys: new Map([[1, GRANT_KEY]]),
+      teamId: TEAM,
+      nowSeconds,
+      currentEpoch: 4n
+    });
+    expect(verdict).toMatchObject({ ok: true, claims: { userId: PERSON } });
+    expect(Math.abs(Date.parse(body.expiresAt) / 1000 - nowSeconds - 600)).toBeLessThanOrEqual(2);
+    expect(rpc.mock.calls[0]![1]).toMatchObject({ p_id: FILE, p_content_v: null });
+  });
+
+  it('gives no address where nothing can sign it', async () => {
+    const { ask } = setup(given, { grants: async () => null });
+    const response = await ask(post('/download', { id: FILE }));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'STORAGE_UNAVAILABLE' });
+  });
+
+  it.each([{ grant: null }, { grant: { team: TEAM } }, { item: { id: FILE, contentV: null } }])(
+    'an answer without the file or the person is a 500 (%j)',
+    async broken => {
+      const response = await setup({ ...given, ...broken }).ask(post('/download', { id: FILE }));
+      expect(response.status).toBe(500);
+      expect(await response.json()).toEqual({ error: 'INTERNAL' });
+    }
+  );
 });
 
 describe('space-folder: the rare check', () => {

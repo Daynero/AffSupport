@@ -1,3 +1,4 @@
+import type { TeamFunctionError } from '../_shared/errors.ts';
 import { isRecord } from '../_shared/validation.ts';
 
 /**
@@ -33,16 +34,35 @@ const REFUSED = new Map([
   ['PARENT_GONE', 404],
   ['CYCLE', 409],
   ['OP_REUSED', 409],
-  ['VERSION_CHANGED', 409]
+  ['VERSION_CHANGED', 409],
+  ['BAD_UPLOAD', 400],
+  ['QUOTA', 409],
+  ['TOO_LARGE', 409],
+  ['PARTS_MISSING', 409],
+  ['UPLOAD_DONE', 409],
+  ['UPLOAD_EXPIRED', 409],
+  ['UPLOAD_GONE', 404],
+  ['CHECKSUM', 422]
 ]);
+/** What a refusal may say beside its code. */
+const DETAILS = ['item', 'need', 'free', 'max', 'have'];
 
 export const INTERNAL = refusal(500, 'INTERNAL');
 export const UNAUTHORIZED = refusal(401, 'UNAUTHORIZED');
 export const BUSY = refusal(429, 'BUSY', {}, { 'retry-after': '1' });
+export const NO_STORAGE = refusal(503, 'STORAGE_UNAVAILABLE', {}, { 'retry-after': '5' });
+
+/** R2 did not do it. What it will never do is a 500, which the program counts; the rest passes by itself. */
+export const storageReply = (error: TeamFunctionError): Reply =>
+  error.code === 'RATE_LIMITED'
+    ? BUSY
+    : error.code === 'STORAGE_UNAVAILABLE' && error.retryable
+      ? NO_STORAGE
+      : INTERNAL;
 
 export function replyTo(answer: unknown): Reply {
   if (!isRecord(answer)) return INTERNAL;
-  const { kind, reason, epoch, item } = answer;
+  const { kind, reason, epoch } = answer;
   if (kind === 'ok') {
     const body = { ...answer };
     delete body.kind;
@@ -53,7 +73,9 @@ export function replyTo(answer: unknown): Reply {
     return refusal(403, 'MOUNT_CLOSED', { reason });
   if (kind === 'refused' && typeof reason === 'string') {
     const status = REFUSED.get(reason);
-    return status ? refusal(status, reason, item ? { item } : {}) : INTERNAL;
+    if (!status) return INTERNAL;
+    const details = DETAILS.filter(name => answer[name] !== undefined && answer[name] !== null);
+    return refusal(status, reason, Object.fromEntries(details.map(name => [name, answer[name]])));
   }
   if (kind === 'expired' && typeof epoch === 'string')
     return refusal(410, 'CURSOR_EXPIRED', { epoch });

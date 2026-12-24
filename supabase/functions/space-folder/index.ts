@@ -1,8 +1,12 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { AwsClient } from 'npm:aws4fetch@1.0.20';
 import { authorizeCaller } from '../_shared/auth.ts';
 import { corsHeadersForRequest } from '../_shared/cors.ts';
 import { TeamFunctionError } from '../_shared/errors.ts';
-import { handleSpaceFolder, SpaceFolderDatabaseError } from './handler.ts';
+import { readSpaceR2Config, SpaceR2 } from '../_shared/r2-space.ts';
+import { readSpaceReadGrantConfig } from '../space-storage/read.ts';
+import { handleSpaceFolder } from './handler.ts';
+import { SpaceFolderDatabaseError } from './request.ts';
 
 /** The entry only: the routes and their rules are in `handler.ts`. */
 
@@ -22,6 +26,16 @@ function serviceClient() {
   });
 }
 
+const env = (name: string) => Deno.env.get(name);
+
+function spaceBucket(): SpaceR2 | null {
+  const config = readSpaceR2Config(env);
+  if (!config) return null;
+  const { accessKeyId, secretAccessKey } = config;
+  const signer = new AwsClient({ accessKeyId, secretAccessKey, service: 's3', region: 'auto' });
+  return new SpaceR2(config, signer, (input, init) => fetch(input, init));
+}
+
 Deno.serve(request =>
   handleSpaceFolder(request, {
     rpc: async (name, args) => {
@@ -38,6 +52,8 @@ Deno.serve(request =>
       }
     },
     cors: asked => corsHeadersForRequest(asked),
+    bucket: spaceBucket,
+    grants: () => readSpaceReadGrantConfig(env),
     pause: ms => new Promise(resolve => setTimeout(resolve, ms)),
     log: entry => console.log(JSON.stringify({ function: 'space-folder', ...entry }))
   })
