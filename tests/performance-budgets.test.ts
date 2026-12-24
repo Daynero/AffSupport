@@ -382,9 +382,10 @@ const FEATURE_LINK_DROPS_SHARED_ALLOWANCE = 7_671;
 //   the rest is spread over lazy pages; `link-analytics` 630 became a chunk of its own, 243 of it
 //     left AddToTask
 //   the site's entry +248
-// Allowed by the orchestrator on 2026-12-24: the measured number and 374 B for a build's own
-// spread. To be cut at the next re-baseline.
-const FEATURE_LINKS_CLOSE_SHARED_ALLOWANCE = 6_900;
+// Allowed by the orchestrator on 2026-12-24: 6 900. Cut the same day, over the line 6d38d915d, to
+// what is over the limit without it, 6 208 B, and 392 B for a build's own spread. To be cut at the
+// next re-baseline.
+const FEATURE_LINKS_CLOSE_SHARED_ALLOWANCE = 6_600;
 // 097, the landing editor, which only a build with VITE_LANDING_EDITOR=on carries. A build without
 // it has no chunk of the editor (about 33 KB, lazy), but every page still downloads its tool entry
 // and its words in the dictionaries. Measured in CI, two builds side by side, gzip: line
