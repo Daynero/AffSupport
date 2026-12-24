@@ -72,7 +72,8 @@ export function useStorageHealth(input: {
     lastLoadedAt,
     reload: refresh
   } = useScopedRefresh({
-    scope: JSON.stringify([teamId, accessRevision, activeTeam?.permissions]),
+    scope: JSON.stringify([teamId, activeTeam?.permissions?.view]),
+    refreshKey: JSON.stringify([accessRevision, activeTeam?.permissions]),
     source: client,
     enabled: enabled && Boolean(client.getStorageHealth),
     revision,

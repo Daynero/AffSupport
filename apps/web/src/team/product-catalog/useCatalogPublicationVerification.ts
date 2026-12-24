@@ -2,7 +2,11 @@ import { teamErrorCodeOf } from '../errors';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CatalogPublicationSnapshot } from '@video-compressor/shared';
 import { teamApi } from '../../api/team';
-import { privateCacheActor, privateCacheEpoch, usePrivateCacheEpoch } from '../private-cache-scope';
+import {
+  privateCacheActor,
+  privateCacheSpaceEpoch,
+  usePrivateCacheSpaceEpoch
+} from '../private-cache-scope';
 import { withReadDeadline } from '../readCoordinator';
 import { withCatalogCommandDeadline } from '../catalog-updater/catalogCommandCoordinator';
 import { beginCatalogUiFlow } from '../catalog-updater/analytics';
@@ -14,7 +18,7 @@ export function useCatalogPublicationVerification(input: {
   confirmed(value: CatalogPublicationSnapshot): void;
   failed(cause: unknown): void;
 }) {
-  const epoch = usePrivateCacheEpoch(),
+  const epoch = usePrivateCacheSpaceEpoch(input.teamId),
     actor = privateCacheActor();
   const scope = useMemo(
     () => ({ teamId: input.teamId, catalogId: input.catalogId, epoch, actor }),
@@ -36,7 +40,7 @@ export function useCatalogPublicationVerification(input: {
     () =>
       current.current === scope &&
       mounted.current === scope &&
-      privateCacheEpoch() === scope.epoch &&
+      privateCacheSpaceEpoch(scope.teamId) === scope.epoch &&
       privateCacheActor() === scope.actor &&
       scope.actor !== null,
     [scope]

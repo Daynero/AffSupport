@@ -4,7 +4,6 @@ type EnsureEntitlement = typeof import('./entitlement').ensureAgentEntitlement;
 import {
   privateCacheActor,
   privateCacheActorEpoch,
-  privateCacheEpoch,
   registerPrivateCache
 } from '../team/private-cache-scope';
 import {
@@ -22,12 +21,19 @@ const coordinator = createCatalogForegroundCoordinator({
   local: async (path, body, signal) =>
     (await import('./client')).requestBody(path, body, 'POST', signal),
   actor: privateCacheActor,
-  epoch: privateCacheEpoch,
+  // The account's, as in catalogForegroundScope below: somebody else joining a space is no
+  // reason to drop a creation half way.
+  epoch: privateCacheActorEpoch,
   enabled: () => true
 });
 
 const admissionPreparations = new Map<string, Promise<CatalogForegroundExecutor | undefined>>();
-registerPrivateCache(() => admissionPreparations.clear());
+let preparedFor = privateCacheActorEpoch();
+registerPrivateCache(() => {
+  if (preparedFor === privateCacheActorEpoch()) return;
+  preparedFor = privateCacheActorEpoch();
+  admissionPreparations.clear();
+});
 export const catalogForeground = {
   attach: coordinator.attach,
   admit<T>(
@@ -37,7 +43,7 @@ export const catalogForeground = {
     prepared?: CatalogForegroundExecutor
   ) {
     const current = catalogForegroundScope(signal);
-    const key = JSON.stringify([privateCacheActor(), privateCacheEpoch(), binding]);
+    const key = JSON.stringify([privateCacheActor(), privateCacheActorEpoch(), binding]);
     let preparation = admissionPreparations.get(key);
     if (!preparation) {
       if (admissionPreparations.size >= 128) throw Error('PROCESS_RESULT_UNCERTAIN');

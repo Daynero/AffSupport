@@ -180,6 +180,7 @@ export function failureCode(/** @type {unknown} */ error) {
 const EQUAL = [
   'team_members_all',
   'team_labels',
+  'removed_labels',
   'team_tasks',
   'team_task_label_links',
   'team_task_agents',

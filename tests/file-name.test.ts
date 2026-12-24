@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { cutHeadLines, lineCount, splitNameLong } from '../apps/web/src/lib/fileName';
 
@@ -34,5 +35,18 @@ describe('a name that may take two lines', () => {
     // As much of the head as there is room for: one more character would need a third line.
     expect(lineCount(head.slice(0, cut.length) + '…' + tail, 12, chars)).toBeGreaterThan(2);
     expect(tail.endsWith('cut_v2.mp4')).toBe(true);
+  });
+});
+
+describe('a name on one line', () => {
+  // FileName builds `file-name-head` and `file-name-tail` itself: a clean-up once took the rules
+  // for dead, and every name in the product lost the space it was cut on.
+  it.each([
+    ['file-name', 'components.css'],
+    ['widget-name', 'widget.css']
+  ])('keeps the spaces of both halves of %s', (name, sheet) => {
+    const css = readFileSync(`apps/web/src/styles/${sheet}`, 'utf8');
+    for (const half of ['head', 'tail'])
+      expect(css).toMatch(new RegExp(`\\.${name}-${half} \\{[^}]*white-space: pre;`));
   });
 });

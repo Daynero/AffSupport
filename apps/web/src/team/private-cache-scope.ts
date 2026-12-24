@@ -48,9 +48,9 @@ export const privateCacheEpoch = () => epoch;
  * same-person access refresh (realtime membership signal, teams re-read): a
  * long request owned by one actor keeps going while that actor stays signed in. */
 export const privateCacheActorEpoch = () => actorEpoch;
-/** For a form of one space: moves when the account changes, or when what this person may do in
- * that very space changes (or the space is gone) — not when somebody else joins, leaves or gets
- * another role, which only makes the lists be read again. */
+/** For a form of one space: moves when the account changes or the space is gone from this person
+ * (the provider puts into `spaces` only what makes it another window) — not when rights inside it
+ * change or somebody else joins or leaves, which only makes the lists be read again. */
 export function privateCacheSpaceEpoch(teamId: string): number {
   let known = spaceEpochs.get(teamId);
   if (!known) {
@@ -61,6 +61,16 @@ export function privateCacheSpaceEpoch(teamId: string): number {
 }
 export function registerPrivateCache(clear: () => void): void {
   clearers.add(clear);
+}
+/** For what a row fills once and is not told to fill again: it goes with the account only, not
+ * with a change of this person's rights — the rows that stay on screen still rely on it. */
+export function registerActorCache(clear: () => void): void {
+  let seen = actorEpoch;
+  clearers.add(() => {
+    if (seen === actorEpoch) return;
+    seen = actorEpoch;
+    clear();
+  });
 }
 export function privateClientId(client: object): number {
   let id = identities.get(client);

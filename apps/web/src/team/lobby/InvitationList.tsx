@@ -46,6 +46,7 @@ export function InvitationList({
   linkedInvitationId = null,
   onAnswered,
   hideWhenEmpty = false,
+  showFailure = false,
   headingId
 }: {
   client?: InvitationListClient;
@@ -53,6 +54,8 @@ export function InvitationList({
   onAnswered?: () => void;
   /** Hide the whole block when there is nothing to answer (lobby). */
   hideWhenEmpty?: boolean;
+  /** Where the person came to answer one: a read that failed is said, not hidden. */
+  showFailure?: boolean;
   headingId: string;
 }) {
   const { t } = useI18n();
@@ -65,6 +68,8 @@ export function InvitationList({
   const [leaving, setLeaving] = useState(false);
   const [opening, setOpening] = useState(false);
   const section = useRef<HTMLElement>(null);
+  /* Where the block will stand while there is nothing to draw yet. */
+  const anchor = useRef<HTMLSpanElement>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -101,6 +106,9 @@ export function InvitationList({
     void read().then(
       ({ pending, link }) => {
         if (!active) return;
+        // Arriving above what is already read: the page dissolves into it rather than jumping down.
+        if (pending.length > 0)
+          crossfadePart(anchor.current?.closest<HTMLElement>('.page-container'));
         setInvitations(pending);
         setLinked(link);
         setStatus('ready');
@@ -193,8 +201,14 @@ export function InvitationList({
     );
   };
 
-  if (hideWhenEmpty && !linkedInvitationId && (status !== 'ready' || invitations.length === 0))
-    return null;
+  if (
+    hideWhenEmpty &&
+    !linkedInvitationId &&
+    (status === 'loading' ||
+      (status === 'failed' && !showFailure) ||
+      (status === 'ready' && invitations.length === 0))
+  )
+    return <span ref={anchor} hidden />;
 
   return (
     <section ref={section} className="team-invitation-inbox" aria-labelledby={headingId}>

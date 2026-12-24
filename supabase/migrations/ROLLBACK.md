@@ -1,5 +1,24 @@
 # Rollback notes
 
+## 20270322130000 — a space copy keeps the removed tags
+
+Run `private.space_copy_finalize` again from 20261226860000 with the material-tag piece of
+20261231999400, and take the `removed_labels` line out of `private.space_copy_counts`. Rows already
+copied into `private.removed_labels` are ordinary removed tags and can stay.
+
+## 20270321100000 — what payment brings back in an R2 space
+
+Turn the four pieces its `$patch$` block lists back, each `new` text to its `old`, in the live bodies
+(`pg_get_functiondef` and `replace`) of `private.dispatch_workspace_recovery`,
+`service_settle_quick_catalog_row`, `private.wake_space_quick_catalogs` and
+`cancel_quick_catalog_unfinished`, then `drop table private.space_openings;` (it holds only when each
+space was last opened). The migration changes no row itself; the minute's sweep then
+completes the preview, archive and clean-up items of R2 spaces that stood `waiting_drive`, and they
+stay completed. Undone, such items of the next pause wait for a Drive for good again.
+
+20270305130000 applied again replaces `private.wake_space_quick_catalogs` whole and drops the piece that
+writes `private.space_openings`: apply 20270321100000 again after it.
+
 ## 20270313100000 — the way back from «Replace inserts» and «Swap video»
 
 Adds `private.catalog_reinsert_candidates.undo_of` with its indexes, two service functions (undo,
@@ -7386,6 +7405,24 @@ launches, their versions and their current settings are not touched.
 drop function public.keep_launch_draft(uuid, uuid);
 drop function public.list_launch_draft_snapshots(uuid, uuid);
 drop table private.launch_draft_snapshots;
+```
+
+## 20270311130000_a_new_catalog_finds_its_intent_by_index.sql
+
+Stores nothing; nothing calls it by name. Put the function back as 20261207172000 made it (its grants
+stay). After this a new catalog again reads every intent of its space, and a space with hundreds of
+catalogs cannot make one within the 8 s a call may take.
+
+```sql
+create or replace function private.seed_new_catalog_profile_variant_count()returns trigger language plpgsql security definer set search_path='' as $$
+declare accepted integer;
+begin
+ if new.video_variant_count=1 then
+  select(i.request_payload->>'videoVariationCount')::integer into accepted from private.catalog_generation_intents i join public.team_product_catalogs c on c.material_id=new.catalog_material_id and c.team_id=new.team_id where i.team_id=new.team_id and i.state='registered'and i.request_payload->>'catalogVideoProtocolVersion'='1'and coalesce(i.checkpoint->>'materialId',i.result#>>'{catalog,materialId}')=new.catalog_material_id::text and(i.request_payload->>'videoVariationCount')::integer between 1 and c.product_count order by i.updated_at desc limit 1;
+  if accepted is not null then new.video_variant_count:=accepted;end if;
+ end if;
+ return new;
+end;$$;
 ```
 
 ## 20270301100000 — a paid AI job charges only for the units not paid for yet
