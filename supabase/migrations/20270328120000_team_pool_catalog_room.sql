@@ -66,6 +66,12 @@ as $$
     from private.catalog_generation_intents as i
     join people as p on p.user_id = i.actor_id
     where i.team_id = p_team and i.state not in ('registered', 'canceled') and i.updated_at > now() - interval '1 day'
+      -- A canceled launch leaves its creation open for up to an hour: nothing more is made for it.
+      and not exists (
+        select 1 from public.team_launch_generations as g
+        where g.team_id = p_team and g.state in ('cancel_requested', 'canceled_with_cleanup_pending', 'canceled')
+          and g.id = case when private.creation_origin(i.team_id, i.actor_id, i.request_key) = 'launch'
+            then substring(i.request_key from 8 for 36)::uuid end)
   ), sets as (
     select s.catalog_intent_id as intent_id, sum(case private.space_catalog_variant_state(v)
         when 'failed' then 0
@@ -78,7 +84,7 @@ as $$
     join private.space_catalog_variant_sets as s on s.catalog_intent_id = started.id and s.team_id = p_team
       and s.state <> 'canceled'
     join public.space_objects as source on source.team_id = p_team and source.content_id = s.source_content_id
-      and source.kind = 'original'
+      and source.kind = 'original' and source.state <> 'purged'
     join private.space_catalog_variants as v on v.set_id = s.id
     left join public.team_materials as output on output.id = v.output_material_id
     left join public.space_objects as made on made.id = output.space_object_id

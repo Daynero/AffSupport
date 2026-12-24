@@ -142,6 +142,70 @@ it('counts a variation that is made by its file and by the copy still to come', 
   expect(await promised()).toBe(5 + 8);
 });
 
+it('a launch that is canceled lets its place go at once', async () => {
+  const t = await p.team(2);
+  await p.member(t, 'buyer');
+  const video = await p.store(t, t.owner, 4);
+  const launch = await p.one<string>(
+    'insert into public.team_launches (team_id, created_by) values ($1, $2) returning id as r',
+    [t.id, t.owner]
+  );
+  const revision = await p.one<string>(
+    `insert into public.team_launch_revisions (team_id, launch_id, revision_no, result_kind, config,
+       sources, original_url, generated_url, sub_values, created_by)
+     values ($1, $2, 1, 'generated', '{}', '{}', 'https://offer.test/', 'https://offer.test/', '{}', $3)
+     returning id as r`,
+    [t.id, launch, t.owner]
+  );
+  const generation = await p.one<string>(
+    `insert into public.team_launch_generations (team_id, launch_id, revision_id, actor_id, request_key,
+       request_digest, input_version)
+     values ($1, $2, $3, $4, $5, 'digest', 'v1') returning id as r`,
+    [t.id, launch, revision, t.owner, `key-${p.hex()}`]
+  );
+  await start(t, t.owner, video, restitched(3), `launch:${generation}:catalog`);
+  expect((await refusal(start(t, t.owner, video, restitched(3)))).free).toBe(2);
+  await db.root(
+    "update public.team_launch_generations set state = 'cancel_requested' where id = $1",
+    [generation]
+  );
+  await start(t, t.owner, video, restitched(3));
+});
+
+it('a video deleted for good and brought again is counted once', async () => {
+  const t = await p.team(2);
+  await p.member(t, 'buyer');
+  const content = p.hex();
+  const gone = await p.store(t, t.owner, 4, content);
+  await p.trash(t, gone);
+  await p.empty(t, gone);
+  await db.root(
+    "update public.space_objects set state = 'purged', purged_at = now() where team_id = $1 and content_id = $2",
+    [t.id, content]
+  );
+  const video = await p.store(t, t.owner, 4, content);
+  const intent = await start(t, t.owner, video, restitched(1));
+  await p.one(
+    `select public.service_admit_space_catalog_variants($1, $2, $3, gen_random_uuid(), $4,
+       array[gen_random_uuid()], '{}', $5) as r`,
+    [t.id, t.owner, intent, video, p.hex()]
+  );
+  expect(
+    await p.one<number>(
+      'select count(*)::int as r from public.space_objects where team_id = $1 and content_id = $2',
+      [t.id, content]
+    )
+  ).toBe(2);
+  expect(
+    Number(
+      await p.one<string>('select private.catalog_promised($1, $2, true)::text as r', [
+        t.id,
+        t.owner
+      ])
+    ) / GB
+  ).toBe(8);
+});
+
 it('a video used as it is needs one public copy, and none when the space has it', async () => {
   const t = await p.team(2);
   await p.member(t, 'buyer');
