@@ -124,6 +124,8 @@ struct FolderBoard: Encodable, Equatable {
     let connection: String
     let since: Int
     let unsent: Int
+    /// All of them, and `files` has the first fifty.
+    let problems: Int
     let files: [File]
     let storage: Storage
     let power: Bool

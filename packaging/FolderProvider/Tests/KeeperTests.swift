@@ -397,6 +397,27 @@ private func livingTests() {
     try same(await home.ask(.dismiss) { ($0.kind, $0.number) = ("gossip", 1) }, FolderReply(error: .invalid))
     try same(await home.ask(.showAside), FolderReply(error: .notFound))
   }
+  test("all the files with a problem are counted, and fifty are named") { place in
+    let home = Home(place)
+    try await home.turnOn()
+    try home.board().change { state in
+      state.problems = (0..<60).map { .init(item: "p\($0)", name: "\($0).mp4", code: "QUOTA", at: 0) }
+    }
+    await home.settle()
+    let folder = try await home.folder()
+    try same([folder.problems, folder.unsent, folder.files.count], [60, 60, 50])
+  }
+  test("a file of a notice is shown while it is in the folder, and nothing else is shown for it") { place in
+    let home = Home(place, [row("a"), row("bin", "folder", state: "trashed"), row("b", in: "bin")])
+    try await home.turnOn()
+    let before = home.mac.did.filter { $0.hasPrefix("show") }.count
+    try same(await home.ask(.show) { $0.item = "a" }, FolderReply())
+    try same(home.mac.count("show a"), 1)
+    for item in ["bin", "b", "nobody"] {
+      try same(await home.ask(.show) { $0.item = item }, FolderReply(error: .notFound), item)
+    }
+    try same(home.mac.did.filter { $0.hasPrefix("show") }.count, before + 1)
+  }
   test("a space that went on without a signal is asked about after ten seconds, and it is counted") { place in
     let home = Home(place, [row("a")])
     try await home.turnOn()

@@ -32,6 +32,12 @@
       "file": "own-1"
     },
     {
+      "action": "show",
+      "team": "11111111-0000-4000-8000-000000000001",
+      "person": "aaaaaaaa-0000-4000-8000-000000000001",
+      "item": "cccccccc-0000-4000-8000-000000000001"
+    },
+    {
       "action": "show-aside",
       "team": "11111111-0000-4000-8000-000000000001",
       "person": "aaaaaaaa-0000-4000-8000-000000000001"
@@ -137,6 +143,7 @@
         "connection": "good",
         "since": 1800000000000,
         "unsent": 3,
+        "problems": 1,
         "files": [
           {
             "id": "own-1",
@@ -221,6 +228,7 @@
         "connection": "offline",
         "since": 1800000000000,
         "unsent": 0,
+        "problems": 0,
         "files": [],
         "storage": {
           "used": 0,

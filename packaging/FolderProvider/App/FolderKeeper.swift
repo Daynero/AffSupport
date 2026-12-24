@@ -181,6 +181,13 @@ actor FolderKeeper {
     guard let core = self.core(domain) else { throw FolderReply.Refused.failed }
     switch ask.action {
     case .show:
+      if let item = ask.item {
+        // A notice lives longer than its file, and the button beside a name opens nothing but that file.
+        guard try core.mirror.isLive(item), let place = await mac.place(domain, item) else {
+          throw FolderReply.Refused.notFound
+        }
+        return await mac.show(place)
+      }
       var place: URL?
       if let file = ask.file { place = await mac.place(domain, file) }
       if place == nil { place = await mac.place(domain, nil) }
@@ -832,8 +839,8 @@ actor FolderKeeper {
     return .init(
       team: record.team, person: record.person, name: record.name, phase: record.phase, listed: one.listed?.files ?? 0,
       total: one.listed?.files, connection: connection, since: ms(record.since),
-      unsent: troubled.count + max(others.count, state.waiting), files: Array(files.prefix(FolderBoard.files)),
-      storage: storage, power: !one.missing.isEmpty && mac.isSparing(),
+      unsent: troubled.count + max(others.count, state.waiting), problems: troubled.count,
+      files: Array(files.prefix(FolderBoard.files)), storage: storage, power: !one.missing.isEmpty && mac.isSparing(),
       questions: state.questions.map {
         .init(group: $0.group, files: $0.files, until: $0.until.map(ms), folder: $0.folder, catalogs: $0.catalogs)
       },

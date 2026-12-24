@@ -4939,6 +4939,22 @@
     "tests": ["what is decided while the server is being asked stays decided"]
   },
   {
+    "rule": "The files with a problem are counted all, not only those that are named",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      { "find": "problems: troubled.count,", "replace": "problems: min(troubled.count, 50)," }
+    ],
+    "tests": ["all the files with a problem are counted, and fifty are named"]
+  },
+  {
+    "rule": "A file that is not in the folder any more is not shown",
+    "file": "App/FolderKeeper.swift",
+    "edits": [{ "find": "try core.mirror.isLive(item), ", "replace": "" }],
+    "tests": [
+      "a file of a notice is shown while it is in the folder, and nothing else is shown for it"
+    ]
+  },
+  {
     "rule": "A file of a catalogue opens nothing but a space that has its folder here",
     "file": "App/FolderKeeper.swift",
     "edits": [

@@ -17,7 +17,7 @@ private let fullBoard: FolderBoard = {
     folders: [
       .init(
         team: studio, person: anna, name: "Студія", phase: .on, listed: 12, total: 12, connection: "good", since: since,
-        unsent: 3,
+        unsent: 3, problems: 1,
         files: [
           .init(id: "own-1", name: "a.mp4", fraction: nil, problem: "QUOTA"),
           .init(id: "own-2", name: "b.mp4", fraction: 0.5, problem: nil)
@@ -44,7 +44,7 @@ private let fullBoard: FolderBoard = {
         ]),
       .init(
         team: archive, person: anna, name: "Архів", phase: .connecting, listed: 0, total: nil, connection: "offline",
-        since: since, unsent: 0, files: [], storage: .init(), power: false, questions: [], notices: [])
+        since: since, unsent: 0, problems: 0, files: [], storage: .init(), power: false, questions: [], notices: [])
     ],
     aside: [.init(team: archive, person: anna, files: 4)],
     failed: .init(team: archive, person: anna, why: .noRoom))
@@ -182,7 +182,7 @@ func asideTests() {
       try same(taken.count, 1, "\(ask)")
       try same(fields(try JSONEncoder().encode(taken[0])) as NSDictionary, whole as NSDictionary)
     }
-    try same((said["asks"] as? [Fields])?.count, 17)
+    try same((said["asks"] as? [Fields])?.count, 18)
     let ask = FolderAsk(id: "one", at: 0, action: .stay, person: anna)
     let pass = FolderReply.Hashes(
       installation: "dddddddd-0000-4000-8000-000000000001", hostHash: host, tokenHash: String(repeating: "b", count: 64))
