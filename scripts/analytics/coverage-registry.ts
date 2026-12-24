@@ -94,7 +94,7 @@ export interface CapabilitySignal {
     | 'member_remove'
     | 'member_access_refresh'
     | `catalog_manager_${'list' | 'filter' | 'profile' | 'bulk' | 'template' | 'run' | 'retry' | 'stop' | 'restitch_claim' | 'publication' | 'video_create' | 'replace_video' | 'content' | 'search' | 'copy_link' | 'menu' | 'card' | 'history' | 'create'}`
-    | `material_link_${'get_link' | 'share' | 'confirm' | 'readback' | 'clipboard'}`;
+    | `material_link_${'get_link' | 'share' | 'confirm' | 'readback' | 'clipboard' | 'close'}`;
 }
 
 export interface Capability {
@@ -571,7 +571,7 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
       note: 'Actor-bound operations distinguish analysis, plan reuse, restoration and both export targets. Inspect attempt_id for the observed stages. A saved receipt is separate from an explicit result open. Beta disables delivery.'
     })
   ),
-  ...(['get_link', 'share', 'confirm', 'readback', 'clipboard'] as const).map(action => ({
+  ...(['get_link', 'share', 'confirm', 'readback', 'clipboard', 'close'] as const).map(action => ({
     id: `team.material_link_${action}`,
     tool: 'team' as const,
     title: `File link · ${action}`,
@@ -607,7 +607,7 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
       'A consumed write permit without a valid acknowledgement does not prove that a provider POST ran.',
       'Beta disables event delivery; a manual walkthrough is fallback evidence, not a production telemetry proof.'
     ],
-    note: 'Typed material-link flows distinguish URL availability, visibility, explicit/remembered consent, permission observation, preference persistence and clipboard outcome. Get-link never creates permission or saves consent. Permission uncertainty retains its immutable request and a per-file hold; Check is read-only. A URL-visible stage does not prove public access or clipboard success. The restricted analytics_material_share_intents projection adds server evidence without provider IDs, URLs or content. Its current state is not reconstructed history. UI producer-to-ingestion-to-SELECT-only diagnosis is verified separately from manual provider acceptance.'
+    note: 'Typed material-link flows distinguish URL availability, visibility, explicit/remembered consent, permission observation, preference persistence and clipboard outcome. Close is one press on a file, a folder or a selection: links_closed when the server closed all it was asked to, links_partly_closed on a failure after some were. Get-link never creates permission or saves consent. Permission uncertainty retains its immutable request and a per-file hold; Check is read-only. A URL-visible stage does not prove public access or clipboard success. The restricted analytics_material_share_intents projection adds server evidence without provider IDs, URLs or content. Its current state is not reconstructed history. UI producer-to-ingestion-to-SELECT-only diagnosis is verified separately from manual provider acceptance.'
   })),
   {
     id: 'team.material_sharing',
@@ -825,6 +825,24 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     note: 'Phase 1 (20261231920000–922000). pg_cron runs private.vady_run_checks every 5 minutes: each enabled class is one SQL check returning the subjects wrong now; a finding is class + cause, deduplicated by fingerprint, with subjects, a journal (private.vady_events) and a record of every pass (private.vady_runs). A failing check is the finding vady.check_broken; a silent detector is vady.detector_stale, written by a separate job. `npm run analytics -- vady [--approved] [--status s] [--id uuid]` reads public.analytics_vady_* (findings, subjects, journal kinds without chat or token data, runs, classes) and reports `unsupported`, never an empty list, before those views exist. Statuses change only through private.vady_set_status; the CLI never writes. Telegram delivery, the written report and the admin tab are later phases: until then notify_reason shows who is still to be told.'
   },
   {
+    id: 'team.space_removal',
+    tool: 'team',
+    title: 'Team · a deleted space, its seven days and its erasing',
+    stages: ['waiting', 'due', 'erasing', 'erased', 'restored'],
+    stageEvents: {},
+    start: [],
+    terminal: [],
+    platforms: BOTH,
+    producerStatus: 'emitted',
+    source: 'authoritative_table',
+    unobservable: [
+      'Opening the window or letting go of the button before the five seconds are over leaves no row: only a deletion that happened is known.',
+      'A space deleted before 20270309100000 has no row and is never erased on its own.',
+      'Erased rows do not prove the files left R2; the tombstone in space-storage and the purge queues do.'
+    ],
+    note: 'private.space_removals holds one content-free row per deleted space: when, until when, brought back, erasing begun, erased, how many rows went and which table refused with which code. The journal of attempts is private.settle_row_failures, scope space_erase. `npm run analytics -- space-removals [team-id]` reads public.analytics_space_removals and reports `unsupported`, never an empty list, before it exists. The space itself keeps team.deleted and team.restored in its own history until it is erased.'
+  },
+  {
     id: 'team.space_storage',
     tool: 'team',
     title: 'Team · Soty space storage on R2',
@@ -855,7 +873,7 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
       'Bytes a member already downloaded, or a copy in their browser cache, cannot be observed or revoked.',
       'Agent R2 source ranges retry peer disconnects without moving the confirmed byte offset. Only the bounded transfer failure or existing operation terminal is available to diagnostics; individual socket retries and an abrupt process exit are not remote terminal evidence.'
     ],
-    note: '057 M1. private.space_storage_journal holds one content-free row per stage: operation, attempt, closed stage, outcome and code, exact bytes, space, ingress and client kind with version. Names, paths, bucket keys, URLs and grants are refused by the writer. The space-storage edge function journals the create stage (T015); the space-storage-sweeper journals purge (each deleted object, a deleted space emptied) and reconcile (missing objects as NOT_FOUND) from the database (T059); the other stages land with their routes, so the capability stays pending until then. The `space-storage` command reads public.analytics_space_storage (T061): ledger, purge delay, last reconciliation, orphans, derivative queue and the server side of commit → signal, unsupported (not zero) before that projection exists.'
+    note: '057 M1. private.space_storage_journal holds one content-free row per stage: operation, attempt, closed stage, outcome and code, exact bytes, space, ingress and client kind with version. Names, paths, bucket keys, URLs and grants are refused by the writer. The space-storage edge function journals the create stage (T015); the space-storage-sweeper journals purge (each deleted object, a deleted space emptied) and reconcile (missing objects as NOT_FOUND) from the database (T059); the other stages land with their routes, so the capability stays pending until then. The `space-storage` command reads public.analytics_space_storage (T061): ledger, purge delay, last reconciliation, orphans, derivative queue and the server side of commit → signal, unsupported (not zero) before that projection exists. Without a space it also answers `public_links` from public.analytics_space_share_files: how many files of public links still wait for their check or clean copy, why, and how much the copies take.'
   },
   {
     id: 'team.catalog_video_r2',

@@ -57,7 +57,8 @@ const FIELDS = new Set([
   'ingress',
   'client'
 ]);
-const KNOWN_CODES = new Set<string>([...TEAM_ERROR_CODES, 'UNKNOWN']);
+/** `PREPARING`: a public link was asked for before its file was ready; no failure. */
+const KNOWN_CODES = new Set<string>([...TEAM_ERROR_CODES, 'UNKNOWN', 'PREPARING']);
 const VERSION = /^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,6}(?:\+[0-9]{1,6})?$/u;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

@@ -10,6 +10,11 @@
   margin-inline: auto;
 }
 
+/* A closed space may stand over the plans, the wizard or the list of spaces. */
+.tariff-blocked:not(:last-child) {
+  margin-block-end: var(--space-6);
+}
+
 /* Invitations over the paused spaces: the same panel as the cards under them. Empty until there is
    one to answer, and then it takes no room of its own. */
 .tariff-invitations:not(:has(.team-invitation-inbox)) {

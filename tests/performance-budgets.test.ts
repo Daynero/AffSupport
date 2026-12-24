@@ -371,6 +371,23 @@ const FEATURE_UI_STABILITY_SHARED_ALLOWANCE = 3_000;
 // first. Both parts: 4 697 + 2 590 = 7 287 B. Allowed by the orchestrator on 2026-12-23: that and
 // 384 B for a build's own spread.
 const FEATURE_LINK_DROPS_SHARED_ALLOWANCE = 7_671;
+// «Close links» (a file, a folder with all in it, a selection) and public links without metadata,
+// 2026-12-24. MEASURED on one Mac, two builds side by side, gzip: base 6e5c05905 against acf68f013,
+// all assets 1 887 880 -> 1 894 406 = +6 526 B. Make-up:
+//   lazy, fetched by an action: the window with its own words 2 779
+//   with a space (the static closure of space-small, 542 751 -> 545 370 = +2 619): the marks of
+//     open links 990, the cleaner of files +830 (it was there before; memory and time no longer
+//     grow with the samples of a file, a safety fix), `space-share-clean` 246 (which files have no
+//     link), the action, its reasons and its request about 550
+//   the rest is spread over lazy pages; `link-analytics` 630 became a chunk of its own, 243 of it
+//     left AddToTask
+//   the site's entry +248
+// Allowed by the orchestrator on 2026-12-24: 6 900. Cut the same day, over the line 6d38d915d, to
+// what is over the limit without it, 6 208 B, and 392 B for a build's own spread. To be cut at the
+// next re-baseline.
+// Measured again on the merge with space-delete and catalogs-tail (8df208ff2): total 2 000 466 B,
+// 38 B over the ratchet. Raised by 100: space-delete's own allowance grew by 247 beneath it.
+const FEATURE_LINKS_CLOSE_SHARED_ALLOWANCE = 6_700;
 // 097, the landing editor, which only a build with VITE_LANDING_EDITOR=on carries. A build without
 // it has no chunk of the editor (about 33 KB, lazy), but every page still downloads its tool entry
 // and its words in the dictionaries. Measured in CI, two builds side by side, gzip: line
@@ -514,6 +531,15 @@ const FEATURE_SMALL_GAPS = 1_900;
 // orchestrator's rule (150 B, 384 B where shared code is).
 const FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE = 1_740;
 const FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE = 330;
+// space-delete, 2026-12-24: the spaces deleted within the last seven days and "bring back" under the
+// lobby, the showcase and the wizard; a space that came back with no plan says so. No new dependency.
+// MEASURED in CI, gzip: de74ef500 against 6d38d915d, total 1 988 194 -> 1 989 694 = +1 500 B, first
+// screen +1 258 B; over the ratchets by 1 403 B of shared code and 1 389 B of the total. The
+// orchestrator (t10k) allowed up to 1 850 B on 2026-12-24: here what is over and 150 B for a build's
+// own spread. The window fetched on demand was weighed too: -184 B on the first screen, +1 486 B in all.
+// Merged after catalogs-tail: total 1 993 891 B on 5ce5c26ef, 63 B over, where the same web read
+// 1 993 813 on 689538a4b: a build's own spread. Raised to 1 800, under the 1 850 allowed.
+const FEATURE_SPACE_DELETE = 1_800;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -729,6 +755,7 @@ describeRequiring(
         FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
         FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
         FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+        FEATURE_LINKS_CLOSE_SHARED_ALLOWANCE +
         FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE +
@@ -745,6 +772,7 @@ describeRequiring(
         FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
         FEATURE_SMALL_GAPS +
         FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
+        FEATURE_SPACE_DELETE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -897,6 +925,7 @@ describeRequiring(
             FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
             FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
             FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+            FEATURE_LINKS_CLOSE_SHARED_ALLOWANCE +
             FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE +
@@ -913,6 +942,7 @@ describeRequiring(
             FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
             FEATURE_SMALL_GAPS +
             FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
+            FEATURE_SPACE_DELETE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -974,6 +1004,7 @@ describeRequiring(
             FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
             FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
             FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+            FEATURE_LINKS_CLOSE_SHARED_ALLOWANCE +
             FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE +
@@ -990,6 +1021,7 @@ describeRequiring(
             FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
             FEATURE_SMALL_GAPS +
             FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
+            FEATURE_SPACE_DELETE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -1017,6 +1049,7 @@ describeRequiring(
         FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
         FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
         FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+        FEATURE_LINKS_CLOSE_SHARED_ALLOWANCE +
         FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE +
@@ -1033,6 +1066,7 @@ describeRequiring(
         FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
         FEATURE_SMALL_GAPS +
         FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
+        FEATURE_SPACE_DELETE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +

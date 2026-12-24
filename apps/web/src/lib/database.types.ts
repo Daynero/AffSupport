@@ -8399,6 +8399,15 @@ export type GeneratedDatabase = {
         }[];
       };
       get_catalog_publication_time: { Args: Record<PropertyKey, never>; Returns: Json };
+      list_removed_spaces: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          id: string;
+          name: string;
+          purge_after: string;
+          removed_at: string;
+        }[];
+      };
       list_removed_team_labels: {
         Args: { p_scope?: string; p_team: string };
         Returns: {
@@ -8407,6 +8416,13 @@ export type GeneratedDatabase = {
           name: string;
           removed_at: string;
           usage_count: number;
+        }[];
+      };
+      restore_space: {
+        Args: { p_team: string };
+        Returns: {
+          ok: boolean;
+          workspace_open: boolean;
         }[];
       };
       restore_team_label: {

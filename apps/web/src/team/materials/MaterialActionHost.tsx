@@ -21,7 +21,7 @@ import { isR2Space, spaceStorageApi } from '../../api/space-storage';
 import { LazyDeleteItemsDialog } from '../LazyDeleteItemsDialog';
 import type { DeletionTold } from '../deletionAnswer';
 import { buildTeamRoute, emptyTeamRouteQuery } from '../routes';
-import { teamApi } from '../../api/team';
+import { TeamApiError, teamApi } from '../../api/team';
 import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
 import { copyPromised } from '../../two-factor/clipboard';
@@ -31,10 +31,15 @@ import { useMaterialActions, type MaterialActionsClient } from '../catalog/useMa
 import type { ActionHandlers } from './useMaterialActionList';
 import type { MaterialRef } from './actions';
 import { MaterialNoteDialog, MaterialNotePopover } from './MaterialNote';
+import { refreshOpenLinks, useOpenLinks } from './openLinks';
 import { selectBaseName, useRenameDraft } from './useRenameDraft';
 
 const MaterialTagMenu = lazy(() =>
   import('../labels/MaterialTagMenu').then(module => ({ default: module.MaterialTagMenu }))
+);
+
+const CloseLinksDialog = lazy(() =>
+  import('./CloseLinksDialog').then(module => ({ default: module.CloseLinksDialog }))
 );
 
 /**
@@ -114,8 +119,11 @@ export function useMaterialActionHost({
   popoverAnchor
 }: MaterialActionHostInput): MaterialActionHostResult {
   const { t } = useI18n();
-  const { push } = useToasts();
+  const { push, dismiss } = useToasts();
   const [prompt, setPrompt] = useState<'rename' | 'move' | 'note' | 'tags' | null>(null);
+  const [closingLinks, setClosingLinks] = useState(false);
+  // «Закрити посилання» is offered by what the server says of this file or folder.
+  useOpenLinks(teamId, material.id);
   const anchored = useRef<HTMLElement | null>(null);
   const uploadInput = useRef<FileTriggerHandle>(null);
   const link = useMaterialLink({
@@ -268,8 +276,34 @@ export function useMaterialActionHost({
    */
   const copyShareLink = async () => {
     const address = spaceStorageApi.shareLink(teamId, material.id).then(result => result.url);
-    if (await copyPromised(address)) push({ tone: 'success', text: t('materialShareLinkCopied') });
-    else push({ tone: 'error', text: t('quickCatalogCopyAllFailed') });
+    // A file with metadata gets its clean copy first; most are ready before this is worth saying.
+    let waiting: number | null = null;
+    const slow = window.setTimeout(() => {
+      waiting = push({
+        tone: 'info',
+        text: t('materialShareLinkPreparing'),
+        progress: 'indeterminate',
+        sticky: true
+      });
+    }, 1_000);
+    const copied = await copyPromised(address);
+    // Only the server saw the bytes: a WebM named .mp4 has no link either.
+    const refused =
+      !copied &&
+      (await address.then(
+        () => false,
+        (cause: unknown) => cause instanceof TeamApiError && cause.code === 'UNSUPPORTED_MEDIA'
+      ));
+    window.clearTimeout(slow);
+    if (waiting !== null) dismiss(waiting);
+    if (copied) push({ tone: 'success', text: t('materialShareLinkCopied') });
+    else
+      push({
+        tone: 'error',
+        text: t(refused ? 'materialReasonNoLinkForFormat' : 'quickCatalogCopyAllFailed')
+      });
+    // The link is open once the server gave it, whatever became of the clipboard.
+    refreshOpenLinks(teamId);
   };
 
   /** A catalog's address, as the person means «the link»: what they paste into Meta. */
@@ -287,6 +321,7 @@ export function useMaterialActionHost({
           : link.open('get_link')),
     copyText: () => void copyText(),
     share: () => void link.open('share'),
+    closeLink: () => setClosingLinks(true),
     download: () => void actions.download(),
     downloadWithMetadata: () => void actions.downloadWithMetadata(),
     rename: () => {
@@ -476,6 +511,15 @@ export function useMaterialActionHost({
             void trashNow(permanent, told);
           }}
         />
+      )}
+      {closingLinks && (
+        <Suspense fallback={null}>
+          <CloseLinksDialog
+            teamId={teamId}
+            materials={[material]}
+            onClose={() => setClosingLinks(false)}
+          />
+        </Suspense>
       )}
       {confirmR2Trash && (
         <ConfirmDialog

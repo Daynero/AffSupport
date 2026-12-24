@@ -18,6 +18,7 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { teamErrorMessageFor } from '../errors';
 import { useTeam } from '../TeamContext';
 import { MaterialActionMenu } from '../materials/MaterialActionMenu';
+import { refreshOpenLinks } from '../materials/openLinks';
 import { useMaterialActionHost } from '../materials/MaterialActionHost';
 import {
   useMaterialActionList,
@@ -239,7 +240,11 @@ export function RowActions({
         list={list}
         label={t('materialActionsFor', { name: row.name })}
         contextTarget=".team-explorer-row, .team-explorer-tile"
-        onOpenChange={setMenuOpen}
+        onOpenChange={open => {
+          setMenuOpen(open);
+          // Another member may have opened or closed a link since the row was drawn.
+          if (open) refreshOpenLinks(teamId, { olderThanMs: 10_000 });
+        }}
       />
       {host.dialogs}
     </>

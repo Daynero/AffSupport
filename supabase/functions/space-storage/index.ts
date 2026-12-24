@@ -201,7 +201,7 @@ async function localSpaceRead(request: Request, prefix: string): Promise<Respons
   });
   localShare ??= localShareResolver(async token => {
     const { data, error } = await (serviceClient() as unknown as RpcCapable).rpc(
-      'service_space_share_resolve',
+      'service_space_share_open',
       { p_token: token }
     );
     if (error) throw new Error('Share lookup failed');

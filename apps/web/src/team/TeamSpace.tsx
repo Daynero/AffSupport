@@ -16,6 +16,7 @@ import { configuredTeamDirectAddMode } from '../lib/config';
 import { readRememberedSpaceId, useTeam } from './TeamContext';
 import { readDriveAuthorization, type DriveAuthorizationTarget } from './drive/authorizationReturn';
 import { SpaceLobby } from './lobby/SpaceLobby';
+import { RemovedSpaceList, type RemovedSpaceClient } from './lobby/RemovedSpaceList';
 import { InvitationList } from './lobby/InvitationList';
 import { SpaceRemovalDialog, type SpaceRemovalClient } from './lobby/SpaceRemovalDialog';
 import {
@@ -41,7 +42,7 @@ import { PromoFlashNotice } from './tariffs/PromoFlashNotice';
 import { SpaceBlocked, type SpaceBlockedClient } from './tariffs/SpaceBlocked';
 import { TariffToastNotice } from './tariffs/TariffBanner';
 import { formatTariffDay, planName } from './tariffs/format';
-import type { TariffContactChannel } from '@video-compressor/shared';
+import type { SpaceAccessTeam, TariffContactChannel } from '@video-compressor/shared';
 
 const workspaceShell = recoverableLazy(
   () => import('./workspace/WorkspaceShell'),
@@ -66,7 +67,8 @@ export type TeamSpaceClient = {
   readLinkedInvitation?: InvitationAnswerClient['readLinkedInvitation'];
 } & CreateSpaceWizardClient &
   WorkspaceShellClient &
-  SpaceRemovalClient;
+  SpaceRemovalClient &
+  RemovedSpaceClient;
 
 /** What the address, the loaded spaces, and the local cache add up to. */
 export type TeamEntry =
@@ -490,25 +492,86 @@ export function TeamSpace({
     );
   }
 
+  const onRestored = (teamId: string, open: boolean) => {
+    void Promise.all([refreshTeams(), spaceAccess.recheck()]).then(() => {
+      // The lobby lists only what is open. A space whose plan went elsewhere says at its own
+      // address what it needs.
+      if (!open) navigateTo(buildTeamRoute({ spaceId: teamId }));
+    });
+  };
+  /*
+   * A space of this person's that no plan opens: its plan opens another one. Nothing else lists it,
+   * so it stands wherever a waiting plan would otherwise ask for a new space.
+   */
+  const planWaits = Boolean(access?.pendingTariff);
+  const blockedSpace = (team: SpaceAccessTeam) => (
+    <SpaceBlocked
+      key={team.teamId}
+      team={team}
+      contact={access?.showcase?.contact}
+      email={contactEmail}
+      onOpen={
+        planWaits
+          ? async () => {
+              // Read anew after a failure too: the space may have opened though the answer got lost.
+              const { open } = await client
+                .restoreSpace(team.teamId)
+                .finally(() => Promise.all([refreshTeams(), spaceAccess.recheck()]));
+              if (open) navigateTo(buildTeamRoute({ spaceId: team.teamId }));
+              return open;
+            }
+          : undefined
+      }
+      client={tariffClient}
+    />
+  );
+  const planless = blockedTeams.filter(
+    team =>
+      team.role === 'owner' &&
+      team.tariff.state === 'none' &&
+      !teams.some(known => known.id === team.teamId)
+  );
+  const planlessHere = planless.filter(team => team.teamId === routedSpaceId).map(blockedSpace);
+  const planlessWaiting = planWaits ? planless.map(blockedSpace) : [];
+  // Whoever deleted their only space lands on one of the screens below instead of the lobby, and the
+  // week to bring it back runs there too.
+  const removedSpaces = (
+    <RemovedSpaceList
+      client={client}
+      spaces={teams.map(team => team.id).join()}
+      onRestored={onRestored}
+    />
+  );
+
   if (showsShowcase && !workspaceAnnouncementEnabled) {
-    return wrap(<SpaceComingSoon />);
+    return wrap(
+      <>
+        {planlessHere}
+        <SpaceComingSoon />
+        {removedSpaces}
+      </>
+    );
   }
 
   if (showsShowcase) {
     return wrap(
-      <SpaceShowcase
-        access={access ?? fallbackSpaceAccess(false)}
-        email={authEmail}
-        client={{
-          joinWaitlist: (plan, channel) => tariffClient.joinWaitlist(plan, channel),
-          acceptInvitation: invitationId => client.acceptInvitation(invitationId),
-          declineInvitation: invitationId => client.declineInvitation(invitationId),
-          readLinkedInvitation: client.readLinkedInvitation,
-          listTeams: () => client.listTeams()
-        }}
-        onPlanGranted={() => void spaceAccess.recheck()}
-        onAnswered={() => void spaceAccess.recheck()}
-      />
+      <>
+        {planlessHere}
+        <SpaceShowcase
+          access={access ?? fallbackSpaceAccess(false)}
+          email={authEmail}
+          client={{
+            joinWaitlist: (plan, channel) => tariffClient.joinWaitlist(plan, channel),
+            acceptInvitation: invitationId => client.acceptInvitation(invitationId),
+            declineInvitation: invitationId => client.declineInvitation(invitationId),
+            readLinkedInvitation: client.readLinkedInvitation,
+            listTeams: () => client.listTeams()
+          }}
+          onPlanGranted={() => void spaceAccess.recheck()}
+          onAnswered={() => void spaceAccess.recheck()}
+        />
+        {removedSpaces}
+      </>
     );
   }
 
@@ -537,15 +600,8 @@ export function TeamSpace({
             showFailure
           />
         </div>
-        {shown.map(team => (
-          <SpaceBlocked
-            key={team.teamId}
-            team={team}
-            contact={access?.showcase?.contact}
-            email={contactEmail}
-            client={tariffClient}
-          />
-        ))}
+        {shown.map(blockedSpace)}
+        {removedSpaces}
       </div>
     );
   }
@@ -570,29 +626,33 @@ export function TeamSpace({
   const createAsked = (route.kind === 'resolver' && route.create === true) || createForTariff;
   if (flow.mode !== 'browse' || createAsked) {
     return wrap(
-      <CreateSpaceWizard
-        client={client}
-        heading={wizardHeading}
-        resumeTeamId={flow.mode === 'resume' ? flow.teamId : null}
-        onCancel={() => {
-          setFlow({ mode: 'browse' });
-          // Cancelling goes back to wherever the wizard was opened from — a
-          // space, usually — rather than to a lobby nobody asked for. Reached
-          // with no history behind it (a pasted link), there is nowhere to go
-          // back to, and the lobby is the honest answer.
-          if (!createAsked) return;
-          // A tariff with no space yet has nothing behind the wizard but home.
-          if (createForTariff) navigateTo('/', true);
-          else if (window.history.length > 1) window.history.back();
-          else navigateTo(teamResolverRoute({ showAll: true }), true);
-        }}
-        onCreated={teamId => {
-          setFlow({ mode: 'browse' });
-          // `replace` when the wizard had its own address, so Back from the new
-          // space does not walk into a wizard for a space that now exists.
-          navigateTo(buildTeamRoute({ spaceId: teamId }), createAsked);
-        }}
-      />
+      <>
+        {createForTariff && flow.mode === 'browse' && planlessWaiting}
+        <CreateSpaceWizard
+          client={client}
+          heading={wizardHeading}
+          resumeTeamId={flow.mode === 'resume' ? flow.teamId : null}
+          onCancel={() => {
+            setFlow({ mode: 'browse' });
+            // Cancelling goes back to wherever the wizard was opened from — a
+            // space, usually — rather than to a lobby nobody asked for. Reached
+            // with no history behind it (a pasted link), there is nowhere to go
+            // back to, and the lobby is the honest answer.
+            if (!createAsked) return;
+            // A tariff with no space yet has nothing behind the wizard but home.
+            if (createForTariff) navigateTo('/', true);
+            else if (window.history.length > 1) window.history.back();
+            else navigateTo(teamResolverRoute({ showAll: true }), true);
+          }}
+          onCreated={teamId => {
+            setFlow({ mode: 'browse' });
+            // `replace` when the wizard had its own address, so Back from the new
+            // space does not walk into a wizard for a space that now exists.
+            navigateTo(buildTeamRoute({ spaceId: teamId }), createAsked);
+          }}
+        />
+        {createForTariff && flow.mode === 'browse' && removedSpaces}
+      </>
     );
   }
 
@@ -707,6 +767,7 @@ export function TeamSpace({
 
   return wrap(
     <>
+      {planlessWaiting}
       <SpaceLobby
         teams={teams}
         loading={loading}
@@ -722,19 +783,26 @@ export function TeamSpace({
         onResume={teamId => setFlow({ mode: 'resume', teamId })}
         onCreate={() => setFlow({ mode: 'create' })}
         onRemove={setRemoving}
+        onRestored={onRestored}
         invitationClient={client}
+        removedClient={client}
       />
       {removing && (
         <SpaceRemovalDialog
           space={removing}
           client={client}
-          onClose={() => setRemoving(null)}
+          onClose={() => {
+            setRemoving(null);
+            // The answer to a deletion may have got lost: the list read anew tells.
+            void refreshTeams();
+          }}
           onRemoved={() => {
             setRemoving(null);
             // Off the list at once: the server already said so, and a refetch racing the
             // resolver could send the person back into the space they just left.
             replaceTeams(teams.filter(team => team.id !== removing.id));
-            void refreshTeams();
+            // Its plan waits now, and may open another space of theirs.
+            void Promise.all([refreshTeams(), spaceAccess.recheck()]);
           }}
           onTransferred={() => {
             setRemoving(null);

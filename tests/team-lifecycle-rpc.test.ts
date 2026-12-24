@@ -154,42 +154,13 @@ describe('leave_team', () => {
 });
 
 describe('delete_draft_team', () => {
-  it('deletes a space that never had a drive connection, with its memberships', async () => {
-    const teamId = await makeSpace('draft-delete');
-    const rows = await harness.asUser<{ ok: boolean }>(
-      OWNER,
-      'select * from public.delete_draft_team($1)',
-      [teamId]
+  it('is closed: a space goes only through its week in the bin', async () => {
+    const roles = await harness.root<{ role: string; allowed: boolean }>(
+      `select role, has_function_privilege(role, 'public.delete_draft_team(uuid)', 'execute') as allowed
+         from unnest(array['anon', 'authenticated', 'service_role']) as role`
     );
-    expect(rows[0]?.ok).toBe(true);
-
-    const teams = await harness.root(`select id from public.teams where id = $1`, [teamId]);
-    expect(teams).toHaveLength(0);
-    const members = await harness.root(`select id from public.team_members where team_id = $1`, [
-      teamId
-    ]);
-    expect(members).toHaveLength(0);
-  });
-
-  it('refuses a space that has ever had a connection, even a detached one', async () => {
-    const teamId = await makeSpace('draft-connected');
-    await connectDrive(teamId, 'detached');
-    await expect(
-      harness.asUser(OWNER, 'select * from public.delete_draft_team($1)', [teamId])
-    ).rejects.toThrow(/TEAM_NOT_DRAFT/);
-
-    const teams = await harness.root(`select id from public.teams where id = $1`, [teamId]);
-    expect(teams).toHaveLength(1);
-  });
-
-  it('refuses a non-owner member and hides the space from a stranger', async () => {
-    const teamId = await makeSpace('draft-permissions');
-    await expect(
-      harness.asUser(MEMBER, 'select * from public.delete_draft_team($1)', [teamId])
-    ).rejects.toThrow(/PERMISSION_DENIED/);
-    await expect(
-      harness.asUser(STRANGER, 'select * from public.delete_draft_team($1)', [teamId])
-    ).rejects.toThrow(/NOT_FOUND/);
+    expect(roles.filter(row => row.allowed)).toEqual([]);
+    expect(roles).toHaveLength(3);
   });
 });
 

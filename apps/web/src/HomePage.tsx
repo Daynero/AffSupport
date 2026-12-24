@@ -523,6 +523,7 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
         ? t('tariffBlockedMemberBody', { owner: team.ownerName })
         : t('tariffBlockedMemberBodyNoOwner');
     }
+    if (team.tariff.state === 'none') return t('tariffNoPlanBody');
     const date = formatTariffDay(team.tariff.endsOn, language, team.tariff.tariffToday);
     return date ? t('homePausedOwner', { date }) : t('homePausedOwnerNoDate');
   };

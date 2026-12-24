@@ -120,6 +120,39 @@ Adds the trigger `space_task_upload_kept` on `public.team_materials` and replace
 `drop function private.space_task_upload_kept();` and re-run the body from 20261226180000. Files
 moved or renamed meanwhile stay out of the clean-up: their `private.task_owned_uploads` rows are gone.
 
+## 20270309120000 — a draft space is deleted like any other
+
+Takes `execute` on `public.delete_draft_team(uuid)` from everyone; nothing calls it. Undo:
+`grant execute on function public.delete_draft_team(uuid) to authenticated, service_role;` — it then
+erases a space without connected storage at once, past the week of 20270309100000.
+
+## 20270309110000 — a deleted space is erased after its week
+
+Adds `private.space_keyless_tables`, `private.space_erasure_targets`, `private.erase_space_rows`,
+`private.erase_removed_space`, `private.erase_next_portion`, the procedure `private.run_space_erasure` and the job `soty-space-erasure`; replaces the body of
+`private.guard_restitch_selection_deletion`. Undo, the job first:
+`select cron.unschedule('soty-space-erasure');`, drop the view `public.analytics_space_removals`, the
+procedure and the five functions, re-run the guard's body from 20261207159000. A space already erased
+cannot be brought back; one half erased (`erasing_at` set, `erased_at` null) stays archived and incomplete.
+
+## 20270309100000 — a deleted space waits a week
+
+Adds `private.space_removals`, `private.space_removal_term`, `private.take_waiting_tariff`,
+`public.restore_space` and `public.list_removed_spaces`; replaces the body of `public.delete_space` and patches
+`public.get_space_removal_preview`, `public.service_expire_space_trash` and
+`private.space_storage_sweeper_has_work`, `private.catalog_text_schedule_due` and
+`public.service_claim_catalog_text_schedule`. The web of before goes back first: the one that came with
+this asks a server that names no day nothing, so an owner could not delete a space at all. Undo after
+20270309110000: re-run the six bodies as they
+stood before, drop the two public functions, `take_waiting_tariff` and `space_removal_term` (left
+behind, it stops the migration from being applied again), then the table. Dropping the table forgets
+which spaces were waiting: they stay archived, like those deleted before it.
+
+`private.space_tariff_reference_lost` and `space_tariffs_unbound_email_idx` are those of
+20270225200000: leave them if payments are out. Otherwise the body is in 20261206141000 and the index
+in 20261130100000; the old index refuses while one person has two plans waiting, so give each of them
+a space first.
+
 ## 20270221105000 — a trashed folder leaves empty
 
 Replaces the body of `private.space_trash_delete_until`. Undo: re-run it from 20270221100000.
@@ -7521,6 +7554,87 @@ drop function if exists public.erase_removed_team_label(uuid, uuid);
 
 Leave `private.removed_labels`: it is the only copy of the tags removed since. Stored keys and
 issued links are not touched either way.
+
+## 20270310100000 — closing public links
+
+Additive. Drop the functions; a page that asks for them then
+shows no mark and says one general sentence on "Close link":
+
+```sql
+drop function if exists public.space_share_links_close(uuid, uuid[], uuid, boolean);
+drop function if exists public.space_share_links_count(uuid, uuid[]);
+drop function if exists public.space_share_links_open(uuid, uuid[]);
+drop function if exists private.space_share_links_caller(uuid, uuid[]);
+drop function if exists private.space_share_tokens_in_ads(uuid);
+drop function if exists private.space_share_links_held(uuid, uuid[]);
+```
+
+Leave the columns `revoked_by` and `close_request`, their indexes and every `revoked_at`: a link a
+person closed has to stay closed. Never set `revoked_at` back to null: it would open addresses that
+people were told are dead.
+
+## 20270314100000 — public links give a ready clean copy
+
+Forward: the database, then `space-storage-sweeper`, then the website, then `space-storage`, then
+wait until `npm run analytics -- space-storage` shows `public_links.queued` = 0, and only then the
+files host (Worker). The website goes before `space-storage` because the former one takes the answer
+`preparing` for a failure; a tab that stayed open says so until it is reloaded. Back: the Worker
+first, then `space-storage` and the website, then the first statements below; the sweeper only when
+no copy is left, and the rest of the database last. The former sweeper does not know the address of
+a clean copy and refuses to delete it (`INVALID_INPUT`, seen on the beta). The former Worker asks
+`service_space_share_resolve`, which is still there, and cleans on the way out by itself.
+
+First stop the new work, and let the copies go while the new `service_claim_space_object_purges`
+still stands: the former one takes a copy of a living file for wanted and keeps it.
+
+```sql
+select cron.unschedule('soty-space-share-copies');
+drop trigger if exists space_share_link_issued on public.space_share_links;
+drop trigger if exists space_share_links_closed on public.space_share_links;
+drop trigger if exists space_share_links_gone on public.space_share_links;
+drop trigger if exists space_share_content_changed on public.team_materials;
+drop trigger if exists space_share_content_gone on public.team_materials;
+drop trigger if exists space_share_file_restored on public.team_materials;
+update public.space_share_links set previous_object_id = null where previous_object_id is not null;
+delete from private.space_share_files;
+with gone as (
+  update public.space_objects set state = 'purge_pending'
+  where variant = 'clean' and state <> 'purged' returning id, team_id, r2_key)
+insert into public.space_object_purges (object_id, team_id, r2_key, due_at, reason, attempts)
+select id, team_id, r2_key, now(), 'orphan', 1 from gone
+on conflict (object_id) do update set state = 'due', due_at = now(), next_attempt_at = now(), attempts = 1;
+```
+
+`attempts = 1` says that a deletion has begun, so nothing takes the copy back. When this
+is 0, put the former sweeper back and go on:
+
+```sql
+select count(*) from public.space_objects where variant = 'clean' and state <> 'purged';
+```
+
+Then:
+
+```sql
+drop view if exists public.analytics_space_share_files;
+drop function if exists public.service_space_share_open(text);
+drop function if exists public.service_claim_space_share_file();
+drop function if exists public.service_space_share_file_progress(uuid, uuid, text, boolean);
+drop function if exists public.service_finish_space_share_file(uuid, uuid, text, bigint, text);
+```
+
+Then run again the bodies of `public.service_claim_space_object_purges` and
+`private.invoke_space_storage_sweeper` from 20261226380000 as `create or replace`, and drop
+`private.space_share_tick()`, `private.space_share_link_issued()`,
+`private.space_share_links_closed()`, `private.space_share_content_changed()`,
+`private.space_share_file_restored()`,
+`private.space_share_settled(uuid)`, `private.space_share_release(uuid[])`,
+`private.space_share_ask(uuid, integer)`, `private.space_share_wake()`,
+`private.space_share_has_work()`, `private.space_share_pause(integer)`,
+`private.space_share_copy(uuid)`, `private.space_share_held(uuid)`.
+
+Keep the variant `clean` in the check and the column `previous_object_id`: rows use them. The private
+tables `space_share_files` and `space_share_unranked` may stay or go; before the migration is run
+again they have to go, for it creates them.
 
 ## 20270305130000 — a quick batch waits for its space
 

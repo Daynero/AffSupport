@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { User } from '@supabase/supabase-js';
 
 const rpc = vi.hoisted(() => vi.fn());
 const track = vi.hoisted(() => vi.fn());
-vi.mock('../apps/web/src/analytics/service', () => ({ analytics: { track } }));
+vi.mock('../apps/web/src/analytics/service', () => ({
+  analytics: { track },
+  startTeamOnboardingFlow: () => ({}),
+  completeTeamOnboardingFlow: () => undefined
+}));
 
 vi.mock('../apps/web/src/lib/supabase', () => ({
   withFreshSession: <T,>(run: () => PromiseLike<T>) => run(),
@@ -16,6 +21,7 @@ vi.mock('../apps/web/src/lib/supabase', () => ({
 
 import { AuthContextOverride, type AuthContextValue } from '../apps/web/src/auth/AuthContext';
 import { adminAuthStub } from './support/auth-stub.js';
+import { teamApi, TeamApiError } from '../apps/web/src/api/team';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { TeamSpace } from '../apps/web/src/team/TeamSpace';
 import { makeClient, makeTeam } from './team-space-fixtures';
@@ -31,6 +37,7 @@ const outsideUserContext: AuthContextValue = adminAuthStub({ user, isAdmin: fals
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  history.replaceState(null, '', '/');
   rpc.mockReset();
   track.mockReset();
 });
@@ -140,5 +147,239 @@ describe('team workspace access (034 — the showcase replaces the waiting-list 
 
     await waitFor(() => expect(accessCalls()).toBe(1));
     expect(screen.queryByText('Checking your access…')).toBeNull();
+  });
+});
+
+describe('a deleted space can be brought back from wherever its owner lands', () => {
+  const removed = {
+    id: '20000000-0000-4000-8000-000000000009',
+    name: 'Old buyers',
+    purgeAfter: '2026-12-31T12:00:00Z'
+  };
+  const pendingTariff = {
+    planCode: 'solo',
+    planNameUk: 'Соло',
+    planNameEn: 'Solo',
+    endsOn: '2027-01-31'
+  };
+
+  function show(client: ReturnType<typeof makeClient>) {
+    return render(
+      <AuthContextOverride value={outsideUserContext}>
+        <TeamProvider client={client} realtime={false}>
+          <TeamSpace client={client} directAddMode="disabled" />
+        </TeamProvider>
+      </AuthContextOverride>
+    );
+  }
+  const calls = (name: string) => rpc.mock.calls.filter(call => call[0] === name).length;
+
+  it.each([
+    ['the list of spaces', '/team?all=1', workspaceAccess],
+    ['the plans, with no plan left', '/team', showcaseAccess],
+    [
+      'the wizard a free plan opens',
+      '/team',
+      { ...workspaceAccess, canCreate: true, pendingTariff }
+    ]
+  ])('%s', async (_where, address, access) => {
+    history.replaceState(null, '', address);
+    rpc.mockImplementation(answer(access));
+    const client = makeClient({
+      listTeams: vi.fn().mockResolvedValue([]),
+      listRemovedSpaces: vi.fn().mockResolvedValue([removed]),
+      restoreSpace: vi
+        .fn()
+        .mockRejectedValueOnce(new TeamApiError('SPACE_LIMIT_REACHED', false))
+        .mockResolvedValue({ open: true })
+    });
+    const user = userEvent.setup();
+    show(client);
+    const list = await screen.findByRole('region', { name: 'Deleted spaces' });
+    expect(list.textContent).toContain('Old buyers');
+    expect(list.textContent).toContain('Gone for good on December 31');
+    const back = within(list).getByRole('button', { name: 'Bring back' });
+    // A refusal is said, and the space stays where it can be brought back.
+    await user.click(back);
+    expect(await screen.findByText(/delete another one on Soty storage first/)).toBeTruthy();
+    const reads = vi.mocked(client.listTeams).mock.calls.length;
+    const asked = calls('get_my_space_access');
+    await user.click(back);
+    expect(client.restoreSpace).toHaveBeenLastCalledWith(removed.id);
+    await waitFor(() => expect(screen.queryByText('Old buyers')).toBeNull());
+    // Both the list and what this person may open are read anew.
+    await waitFor(() => {
+      expect(vi.mocked(client.listTeams).mock.calls.length).toBeGreaterThan(reads);
+      expect(calls('get_my_space_access')).toBeGreaterThan(asked);
+    });
+  });
+
+  it('opens the address of a space that came back with no plan', async () => {
+    history.replaceState(null, '', '/team?all=1');
+    rpc.mockImplementation(answer(workspaceAccess));
+    const client = makeClient({
+      listTeams: vi.fn().mockResolvedValue([]),
+      listRemovedSpaces: vi.fn().mockResolvedValue([removed]),
+      restoreSpace: vi.fn().mockResolvedValue({ open: false })
+    });
+    show(client);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Bring back' }));
+    await waitFor(() => expect(location.pathname).toContain(removed.id));
+    expect(await screen.findByText('“Old buyers” is back. It needs a plan to open.')).toBeTruthy();
+  });
+
+  it('asks again when the answer got lost, and believes the second one', async () => {
+    history.replaceState(null, '', '/team?all=1');
+    rpc.mockImplementation(answer(workspaceAccess));
+    const client = makeClient({
+      listTeams: vi.fn().mockResolvedValue([]),
+      listRemovedSpaces: vi.fn().mockResolvedValueOnce([removed]).mockResolvedValue([]),
+      restoreSpace: vi
+        .fn()
+        .mockRejectedValueOnce(new TeamApiError('DRIVE_UNAVAILABLE', true))
+        .mockResolvedValue({ open: false })
+    });
+    show(client);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Bring back' }));
+    expect(await screen.findByText('“Old buyers” is back. It needs a plan to open.')).toBeTruthy();
+    expect(client.restoreSpace).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(location.pathname).toContain(removed.id));
+  });
+
+  it('reads from the server whether the space opened', async () => {
+    const reply = (data: unknown) => rpc.mockResolvedValueOnce({ data, error: null });
+    reply([{ ok: true, workspace_open: false }]);
+    expect(await teamApi.restoreSpace(removed.id)).toEqual({ open: false });
+    reply([{ ok: true, workspace_open: true }]);
+    expect(await teamApi.restoreSpace(removed.id)).toEqual({ open: true });
+    reply([]);
+    await expect(teamApi.restoreSpace(removed.id)).rejects.toMatchObject({
+      code: 'INVALID_RESPONSE'
+    });
+  });
+
+  describe('a space of theirs that no plan opens', () => {
+    const closed = {
+      teamId: removed.id,
+      name: removed.name,
+      role: 'owner',
+      accessState: 'blocked',
+      ownerName: 'Me',
+      tariff: { state: 'none', isOwner: true, endsOn: null }
+    };
+
+    it('says at its address that it has no plan, not that one ended', async () => {
+      history.replaceState(null, '', `/team/${removed.id}`);
+      rpc.mockImplementation(answer({ ...showcaseAccess, teams: [closed] }));
+      show(makeClient({ listTeams: vi.fn().mockResolvedValue([]) }));
+      expect(await screen.findByRole('heading', { name: '“Old buyers” has no plan' })).toBeTruthy();
+      expect(screen.getByText(/One plan opens one space/)).toBeTruthy();
+      expect(screen.queryByText(/The plan ended/)).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Open with your plan' })).toBeNull();
+      // The plans stay below it.
+      expect(screen.getAllByRole('radio')).toHaveLength(2);
+    });
+
+    it('is offered above the wizard, and opens with the plan that waits', async () => {
+      history.replaceState(null, '', '/team');
+      rpc.mockImplementation(
+        answer({ ...workspaceAccess, canCreate: true, pendingTariff, teams: [closed] })
+      );
+      const client = makeClient({
+        listTeams: vi.fn().mockResolvedValue([]),
+        restoreSpace: vi
+          .fn()
+          .mockResolvedValueOnce({ open: false })
+          .mockResolvedValue({ open: true })
+      });
+      const user = userEvent.setup();
+      show(client);
+      const open = await screen.findByRole('button', { name: 'Open with your plan' });
+      expect(screen.getByText(/Your plan waits for a space/)).toBeTruthy();
+      await user.click(open);
+      expect(await screen.findByText(/did not open with this plan/)).toBeTruthy();
+      expect(location.pathname).not.toContain(removed.id);
+      const asked = calls('get_my_space_access');
+      await user.click(await screen.findByRole('button', { name: 'Open with your plan' }));
+      expect(client.restoreSpace).toHaveBeenLastCalledWith(removed.id);
+      await waitFor(() => expect(location.pathname).toContain(removed.id));
+      expect(calls('get_my_space_access')).toBeGreaterThan(asked);
+    });
+
+    it('is offered once the space that held the plan is deleted', async () => {
+      history.replaceState(null, '', '/team?all=1');
+      const other = makeTeam({ name: 'New buyers', connectionState: 'pending' });
+      let deleted = false;
+      rpc.mockImplementation((name: string) =>
+        answer({
+          ...workspaceAccess,
+          teams: [closed],
+          pendingTariff: deleted ? pendingTariff : null
+        })(name)
+      );
+      const client = makeClient({
+        listTeams: vi.fn(async () => (deleted ? [] : [other])),
+        getSpaceRemovalPreview: vi.fn().mockResolvedValue({
+          role: 'owner',
+          otherMembers: 0,
+          pendingInvitations: 0,
+          files: 1,
+          catalogs: 0,
+          tasks: 0,
+          launches: 0,
+          accounts: 0,
+          storedVideos: 0,
+          storedPictures: 0,
+          sharedLinks: 0,
+          tariff: true,
+          driveFolder: null,
+          purgeAfter: removed.purgeAfter
+        }),
+        deleteSpace: vi.fn(async (): Promise<true> => (deleted = true))
+      });
+      const user = userEvent.setup();
+      show(client);
+      await user.click(await screen.findByRole('button', { name: 'Space actions' }));
+      expect(screen.queryByRole('button', { name: 'Open with your plan' })).toBeNull();
+      await user.click(await screen.findByRole('menuitem', { name: 'Delete space…' }));
+      const hold = await screen.findByRole('button', { name: 'Delete space' });
+      hold.focus();
+      vi.useFakeTimers();
+      fireEvent.keyDown(hold, { key: ' ', code: 'Space' });
+      await act(() => vi.advanceTimersByTimeAsync(5000));
+      vi.useRealTimers();
+      expect(await screen.findByRole('button', { name: 'Open with your plan' })).toBeTruthy();
+    });
+  });
+
+  it('believes the list when the answer to bringing back got lost', async () => {
+    history.replaceState(null, '', '/team?all=1');
+    rpc.mockImplementation(answer(workspaceAccess));
+    const client = makeClient({
+      listTeams: vi.fn().mockResolvedValue([]),
+      listRemovedSpaces: vi.fn().mockResolvedValueOnce([removed]).mockResolvedValue([]),
+      restoreSpace: vi.fn().mockRejectedValue(new TeamApiError('DRIVE_UNAVAILABLE', true))
+    });
+    show(client);
+    const back = await screen.findByRole('button', { name: 'Bring back' });
+    const reads = vi.mocked(client.listTeams).mock.calls.length;
+    await userEvent.setup().click(back);
+    await waitFor(() => expect(screen.queryByText('Old buyers')).toBeNull());
+    await waitFor(() =>
+      expect(vi.mocked(client.listTeams).mock.calls.length).toBeGreaterThan(reads)
+    );
+  });
+
+  it('says nothing when the question gets no answer', async () => {
+    history.replaceState(null, '', '/team?all=1');
+    rpc.mockImplementation(answer(workspaceAccess));
+    const client = makeClient({
+      listTeams: vi.fn().mockResolvedValue([]),
+      listRemovedSpaces: vi.fn().mockRejectedValue(new TeamApiError('DRIVE_UNAVAILABLE', true))
+    });
+    show(client);
+    await waitFor(() => expect(client.listRemovedSpaces).toHaveBeenCalled());
+    expect(screen.queryByText('Deleted spaces')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

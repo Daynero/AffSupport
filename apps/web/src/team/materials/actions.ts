@@ -1,5 +1,6 @@
 import { studioAvailable } from '../../studio/availability';
 import { spaceOnR2 } from '../storage/spaceSignals';
+import { closableLinksOf } from './openLinks';
 import { browserDownloadVerdict, type DownloadMetadata } from './download-material';
 import type { LucideIcon } from 'lucide-react';
 import {
@@ -18,6 +19,7 @@ import {
   Info,
   Layers,
   Link2,
+  Link2Off,
   ListChecks,
   PencilLine,
   RefreshCw,
@@ -36,7 +38,7 @@ import {
   Unlink,
   Upload
 } from 'lucide-react';
-import { isMetadataBearingFileName } from '@video-compressor/shared';
+import { isMetadataBearingFileName, shareLinkRefusal } from '@video-compressor/shared';
 import type { MaterialKind, TeamPermissionFlag, TeamPermissions } from '@video-compressor/shared';
 import type { Availability as LinkAvailability } from '../../AgentContext';
 import type { TranslationKey } from '../../i18n';
@@ -79,6 +81,7 @@ export const MATERIAL_ACTION_IDS = [
   // get
   'copyLink',
   'share',
+  'closeLink',
   'download',
   'downloadWithMetadata',
   'downloadRestitched',
@@ -173,6 +176,11 @@ export interface MaterialRef {
   hasLineage?: boolean;
   /** A draft attachment exists only in the open task until it is saved. */
   draft?: boolean;
+  /**
+   * Links of this file, or of what the folder holds, that this member may close. Left out by
+   * every surface: the registry reads what the server said. Present so a test can say it.
+   */
+  closableLinks?: number;
   companions?: MaterialCompanions;
 }
 
@@ -225,6 +233,9 @@ export const UNAVAILABLE_REASONS = [
   'STORAGE_DISCONNECTED',
   'CATALOG_SETTINGS_MISSING',
   'RESTITCH_UNCONFIGURED',
+  /** The file's public address gives it without metadata, and this file cannot be cleaned there. */
+  'NO_LINK_FOR_FORMAT',
+  'NO_LINK_FOR_SIZE',
   'NOT_READY',
   'TRASHED',
   'MISSING'
@@ -263,6 +274,8 @@ export interface MaterialAction {
   /** Position within the group. Stable, so the list reads the same everywhere. */
   order: number;
   labelKey: TranslationKey;
+  /** What a folder's row says, where the act is about what lies in it. */
+  folderLabelKey?: TranslationKey;
   icon: LucideIcon;
   destructive?: boolean;
   /**
@@ -370,6 +383,14 @@ const onR2 = (material: MaterialRef, context: ActionContext): boolean =>
  */
 const linkIsTheFile = (material: MaterialRef, context: ActionContext): boolean =>
   isFile(material) || !onR2(material, context);
+
+/** Whether the files host can give this file by a public address (`space-share-clean.ts`). */
+const linkCanServe = (material: MaterialRef, context: ActionContext): Availability => {
+  if (!isFile(material) || !onR2(material, context)) return OK;
+  const refusal = shareLinkRefusal(material.name, material.sizeBytes);
+  if (refusal === null) return OK;
+  return no(refusal === 'size' ? 'NO_LINK_FOR_SIZE' : 'NO_LINK_FOR_FORMAT');
+};
 
 /**
  * The registry.
@@ -637,7 +658,7 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     applies: material => !material.draft,
     available: (material, context) =>
       linkIsTheFile(material, context) && !context.copiesCatalogAddress
-        ? all(ready(material), may(context, 'download'))
+        ? all(ready(material), may(context, 'download'), linkCanServe(material, context))
         : ready(material)
   },
   {
@@ -651,9 +672,24 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     available: (material, context) => all(ready(material), may(context, 'download'))
   },
   {
-    id: 'copyText',
+    // Only where there is something to close; the server says whose links this member may close.
+    id: 'closeLink',
     group: 'get',
     order: 6,
+    labelKey: 'materialActionCloseLink',
+    folderLabelKey: 'materialActionCloseFolderLinks',
+    icon: Link2Off,
+    inlinePriority: null,
+    applies: (material, context) =>
+      !material.draft &&
+      onR2(material, context) &&
+      (material.closableLinks ?? closableLinksOf(material.teamId, material.id)) > 0,
+    available: () => OK
+  },
+  {
+    id: 'copyText',
+    group: 'get',
+    order: 7,
     labelKey: 'materialActionCopyText',
     icon: ClipboardType,
     inlinePriority: null,

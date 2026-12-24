@@ -682,6 +682,13 @@ ratio й object requests лишаються `unsupported_by_producer`, доки 
 Для сценарного бюджету використовуйте калькулятор у
 `specs/045-catalog-r2-images/cost-model.py`; це оцінка, не фактичний рахунок.
 
+### Deleted spaces
+
+`npm run analytics -- space-removals [team-id]` reads `public.analytics_space_removals`: until when
+each deleted space can come back, whether its rows are being erased, how many went, and which table
+refused with which code. `due` or `erasing` a day after `purge_after`, or a `last_error`, means the
+erasing is stuck. The files follow it in `npm run analytics -- space-storage [team-id]`.
+
 ### Weekly catalog text replacement
 
 `npm run analytics -- catalog-texts <team-id|run-id> --period 30d --json`
