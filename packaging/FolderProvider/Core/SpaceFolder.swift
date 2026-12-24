@@ -314,9 +314,13 @@ final class SpaceFolder {
         try self.outbox.unbin(id)
         return .removed
       }
+      // Out of the trash of this Mac too, should it have been there.
+      if how == .erase { try self.outbox.unbin(id) }
       _ = try await self.epoch()
       guard let row = try self.mirror.item(id) else {
         try self.outbox.forget(vanished: id)
+        // Soty has erased it meanwhile. In the trash of this Mac it stays until the person empties that.
+        if how == .trash, let thrown = try self.outbox.inBin(id) { return .item(thrown, fetch: false) }
         return .removed
       }
       if try row.state == .trashed || !self.mirror.isLive(id) {
@@ -335,6 +339,13 @@ final class SpaceFolder {
       }
       let now = self.world.clock()
       try self.outbox.vanishes(row, now: now)
+      if how == .trash {
+        // There it lies already. The space may take the deletion before the system asks again, and a file that is
+        // «gone» in between leaves the trash of this Mac as well: ⌘Z would have nothing to bring back.
+        var thrown = row
+        thrown.state = .trashed
+        try self.outbox.bin(thrown, as: name)
+      }
       let version = try row.kind == .file ? self.outbox.base(of: id) ?? base : nil
       try self.deletions.add([Vanished(id: id, seen: try self.mirror.told, baseContentV: version)], now: now)
       try self.wakes(now.addingTimeInterval(Deletions.quiet))

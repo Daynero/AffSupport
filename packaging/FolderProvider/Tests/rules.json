@@ -3205,7 +3205,7 @@
     "file": "Vanishing.swift",
     "edits": [
       {
-        "find": "for item in try binned() where try mirror.item(item)?.state == .active { try unbin(item) }",
+        "find": "for item in try binned() where try mirror.item(item)?.state == .active && !isLeaving(item) { try unbin(item) }",
         "replace": "for item in try binned() { try unbin(item) }"
       }
     ],
@@ -6993,5 +6993,81 @@
       }
     ],
     "tests": ["what a question is about leaves the window at once"]
+  },
+  {
+    "rule": "What was thrown away here lies in the trash of this Mac at once",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        try self.outbox.bin(thrown, as: name)\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "what was thrown away here stays in the trash of this Mac before the system asks again"
+    ]
+  },
+  {
+    "rule": "The row in the trash of this Mac is one of the trash",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        thrown.state = .trashed\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "what was thrown away here stays in the trash of this Mac before the system asks again"
+    ]
+  },
+  {
+    "rule": "What is leaving stays in the trash of this Mac",
+    "file": "Vanishing.swift",
+    "edits": [
+      {
+        "find": " && !isLeaving(item) {",
+        "replace": " {"
+      }
+    ],
+    "tests": [
+      "what was thrown away here stays in the trash of this Mac before the system asks again"
+    ]
+  },
+  {
+    "rule": "What has come back is not leaving",
+    "file": "Vanishing.swift",
+    "edits": [
+      {
+        "find": "where item = ? and reason is null\", item) { _ in }",
+        "replace": "where item = ?\", item) { _ in }"
+      }
+    ],
+    "tests": ["what lies in its place again is not in the trash of this Mac"]
+  },
+  {
+    "rule": "Out of the trash of the Mac is out of its list",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      if how == .erase { try self.outbox.unbin(id) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "what was thrown away here stays in the trash of this Mac before the system asks again"
+    ]
+  },
+  {
+    "rule": "Erased in Soty before the system asks again, it stays in the trash of this Mac",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        if how == .trash, let thrown = try self.outbox.inBin(id) { return .item(thrown, fetch: false) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "what was thrown away here stays in the trash of this Mac before the system asks again"
+    ]
   }
 ]

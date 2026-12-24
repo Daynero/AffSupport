@@ -205,9 +205,13 @@ extension Outbox {
   }
   func unbin(_ item: String) throws { try database.run("delete from bin where item = ?", item) }
   /// What was brought back in Soty, on another computer or in the browser, does not lie in this trash any more. Should
-  /// it be erased one day, the system has to hear it.
+  /// it be erased one day, the system has to hear it. What was thrown away just now lies there, though the space has not
+  /// heard of it yet.
   func unbin(backIn mirror: Mirror) throws {
-    for item in try binned() where try mirror.item(item)?.state == .active { try unbin(item) }
+    for item in try binned() where try mirror.item(item)?.state == .active && !isLeaving(item) { try unbin(item) }
+  }
+  private func isLeaving(_ item: String) throws -> Bool {
+    try !database.rows("select 1 from vanished where item = ? and reason is null", item) { _ in }.isEmpty
   }
   /// Its name in the trash; nil when it is not there.
   func nameInBin(_ item: String) throws -> String? {
