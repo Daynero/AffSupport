@@ -369,6 +369,12 @@ function resetSeams() {
 beforeAll(async () => {
   await import('../apps/web/src/team/launches/LaunchSession');
 }, 120_000);
+/** A form shows its values before its buttons are ready; a press on a disabled one is lost. */
+const pressWhenReady = async (name: string) => {
+  const button = await screen.findByRole('button', { name });
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(button);
+};
 beforeEach(resetSeams);
 afterEach(() => {
   cleanup();
@@ -1582,7 +1588,7 @@ it('requires reviewing newer defaults and preserves the Launch draft before anot
   ).toBe(
     'For new launches in this workspace when the offer has no saved settings. Other offer profiles stay unchanged.'
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Save as general defaults' }));
+  await pressWhenReady('Save as general defaults');
   await screen.findByRole('button', { name: 'Review current defaults' });
   expect(
     (screen.getByRole('button', { name: 'Save as general defaults' }) as HTMLButtonElement).disabled
@@ -1591,7 +1597,7 @@ it('requires reviewing newer defaults and preserves the Launch draft before anot
   await screen.findByText('Workspace defaults changed');
   expect(screen.getByText('SYNTHETIC_OWN_DRAFT')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Reviewed; keep my Launch draft' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Save as general defaults' }));
+  await pressWhenReady('Save as general defaults');
   await waitFor(() => expect(seams.setDefaults).toHaveBeenCalledTimes(2));
   expect(seams.setDefaults.mock.calls[1][1]).toBe('9');
   expect(seams.setDefaults.mock.calls[1][3].originalUrl).toBe('SYNTHETIC_OWN_DRAFT');
@@ -1617,6 +1623,41 @@ it('keeps an existing draft unchanged when workspace defaults are refreshed', as
   expect(screen.getByText('Age: 45')).toBeTruthy();
   expect(screen.getByText('Max budget: 30')).toBeTruthy();
   expect(seams.save).not.toHaveBeenCalled();
+});
+
+it('lets a second press out of the window while an autosave goes on failing', async () => {
+  const { TeamApiError } = await import('../apps/web/src/api/team');
+  seams.edit = true;
+  seams.selection.mockResolvedValue(launchSources);
+  const original = detail('SYNTHETIC_OFFLINE_URL');
+  seams.accounts = [
+    {
+      id: launchSources.accountId,
+      name: launchSources.social,
+      agents: [{ id: original.draft.agentRowId, agentId: launchSources.agentId }]
+    }
+  ];
+  seams.offers = [{ id: original.draft.offerId, value: launchSources.offer }];
+  seams.buyers = [{ id: original.draft.buyerId, value: launchSources.buyer }];
+  seams.detail.mockResolvedValue(original);
+  seams.save.mockRejectedValue(new TeamApiError('BACKEND_UNREACHABLE', true));
+  const here = window.location.pathname + window.location.search;
+  window.history.replaceState({}, '', `/?launch=${LAUNCH}`);
+  try {
+    render(<LaunchSpace teamId={TEAM} query={query} />);
+    const age = await screen.findByRole('button', { name: 'Age 50' });
+    await waitFor(() => expect(age).toHaveProperty('disabled', false));
+    fireEvent.click(age);
+    await waitFor(() => expect(seams.save).toHaveBeenCalled(), { timeout: 5000 });
+    await screen.findAllByRole('alert');
+    // The first press waits for the save that tries again by itself.
+    await act(async () => clickLaunchClose());
+    expect(window.location.search).toContain('launch=');
+    await act(async () => clickLaunchClose());
+    await waitFor(() => expect(window.location.search).not.toContain('launch='));
+  } finally {
+    window.history.replaceState({}, '', here);
+  }
 });
 
 it('rebases local settings onto a newer version and closes, with no conflict to resolve', async () => {
@@ -2189,6 +2230,7 @@ it('reviews a conflict in the selected offer rather than the workspace profile',
   expect(screen.getByText('10 · 25 · 30')).toBeTruthy();
   expect(seams.defaults).toHaveBeenLastCalledWith(TEAM, current.draft.offerId);
   fireEvent.click(screen.getByRole('button', { name: 'Reviewed; keep my Launch draft' }));
+  await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(save);
   await screen.findByText('Offer settings saved');
   expect(seams.setDefaults.mock.calls[1][1]).toBe('17');
@@ -2207,7 +2249,7 @@ it('initializes a new launch from a legacy general budget without inventing a mi
   seams.setDefaults.mockResolvedValue({ version: '3' });
   render(<LaunchSpace teamId={TEAM} query={{ ...query, launchId: 'new' }} />);
   await screen.findByText('Max budget: 6');
-  fireEvent.click(screen.getByRole('button', { name: 'Save as general defaults' }));
+  await pressWhenReady('Save as general defaults');
   await screen.findByText('General settings saved');
   expect(seams.setDefaults.mock.calls[0][3].minBudget).toBeUndefined();
   expect(seams.setDefaults.mock.calls[0][3].campaignCount).toBe(3);
@@ -3445,6 +3487,41 @@ it('writes the creative once the launch being generated takes changes again', as
   }
   expect(await screen.findByText('Creatives added to the launch: 1')).toBeTruthy();
   expect(savedCreatives()).toHaveLength(2);
+});
+
+it('carries on a creative the launch could not take while it was generated, when the window closes', async () => {
+  const { resolve, at, view } = await dropIntoLaunch();
+  view.rerender(at({ launchId: undefined }));
+  const idle = await seams.detail();
+  seams.detail.mockImplementation(async () => ({
+    ...idle,
+    generation: {
+      id: 'active-generation',
+      requestKey: 'request',
+      inputVersion: '1',
+      state: 'running',
+      stage: 'catalog_creating',
+      stateVersion: '1',
+      progress: null,
+      errorCode: null,
+      childOperationIds: []
+    }
+  }));
+  view.rerender(at({}));
+  await screen.findByRole('region', { name: 'Generation progress' });
+  // The open window takes the file, and its launch takes no changes yet.
+  await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+  window.history.replaceState({}, '', '/');
+  clickLaunchClose();
+  // One press leaves, and what is held does not call the person back.
+  await waitFor(() => expect(window.location.pathname).toContain('/launches'));
+  window.history.replaceState({}, '', '/');
+  expect(seams.saveWorkingCopy).not.toHaveBeenCalled();
+  expect(savedCreatives()).toEqual([]);
+  seams.detail.mockImplementation(async () => idle);
+  view.rerender(at({ launchId: undefined }));
+  expect(await screen.findByText('Creatives added to the launch: 1')).toBeTruthy();
+  expect(savedCreatives().filter(config => config.includes(NEW_CREATIVE))).toHaveLength(1);
 });
 
 it('says what came of an upload in another section of the space', async () => {

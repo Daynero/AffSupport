@@ -7398,6 +7398,24 @@ drop function public.list_launch_draft_snapshots(uuid, uuid);
 drop table private.launch_draft_snapshots;
 ```
 
+## 20270311130000_a_new_catalog_finds_its_intent_by_index.sql
+
+Stores nothing; nothing calls it by name. Put the function back as 20261207172000 made it (its grants
+stay). After this a new catalog again reads every intent of its space, and a space with hundreds of
+catalogs cannot make one within the 8 s a call may take.
+
+```sql
+create or replace function private.seed_new_catalog_profile_variant_count()returns trigger language plpgsql security definer set search_path='' as $$
+declare accepted integer;
+begin
+ if new.video_variant_count=1 then
+  select(i.request_payload->>'videoVariationCount')::integer into accepted from private.catalog_generation_intents i join public.team_product_catalogs c on c.material_id=new.catalog_material_id and c.team_id=new.team_id where i.team_id=new.team_id and i.state='registered'and i.request_payload->>'catalogVideoProtocolVersion'='1'and coalesce(i.checkpoint->>'materialId',i.result#>>'{catalog,materialId}')=new.catalog_material_id::text and(i.request_payload->>'videoVariationCount')::integer between 1 and c.product_count order by i.updated_at desc limit 1;
+  if accepted is not null then new.video_variant_count:=accepted;end if;
+ end if;
+ return new;
+end;$$;
+```
+
 ## 20270301100000 — a paid AI job charges only for the units not paid for yet
 
 Adds the columns `subject` and `units` (both empty in every existing row), the check `ai_jobs_units_check`
