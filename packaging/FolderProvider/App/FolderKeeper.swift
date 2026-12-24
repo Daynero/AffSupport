@@ -27,6 +27,7 @@ actor FolderKeeper {
   /// After a start and after a sleep: the network comes back, and what stood until then may be about to leave.
   static let calm: TimeInterval = 600
 
+  private struct Queue: Equatable { let waiting: Int?, isGood: Bool }
   private struct Live {
     var record: FolderRecord
     /// What is written down about it cannot be read, and `record` is what is known without it.
@@ -39,6 +40,9 @@ actor FolderKeeper {
     var new: [MacFile] = []
     /// Deleted here, and the server has not heard of it.
     var vanished: Set<String> = []
+    /// When these two were looked at, and what the queue was then.
+    var newAt = Date.distantPast
+    var newOf: Queue?
     var unsentAt = Date.distantPast
     /// When each of these was seen first; nil until the system has given its list once.
     var pending: [String: Date]?
@@ -285,7 +289,9 @@ actor FolderKeeper {
     listen()
     if live.isEmpty { checkAt = nil } else { check() }
     mac.stayAwake(
-      live.values.contains { !$0.unsent.isEmpty && $0.state.connection == .good && $0.record.leaving == nil })
+      live.values.contains {
+        !($0.unsent.isEmpty && $0.new.isEmpty) && $0.state.connection == .good && $0.record.leaving == nil
+      })
   }
 
   /// The computer has slept, and nothing it knows about the connection is true.
@@ -420,14 +426,19 @@ actor FolderKeeper {
       live[domain]?.unsent = files
       live[domain]?.pending = Dictionary(files.map { ($0.id, known[$0.id] ?? now) }) { one, _ in one }
     }
-    if let core = one.core, let vanished = try? Set(core.deletions.vanished().keys),
+    // Every file of the queue is looked at for it: when their number has changed, and no more often than the rest.
+    let isGood = one.record.connection == .good
+    let queue = Queue(waiting: try? one.core?.outbox.waiting(now: now), isGood: isGood)
+    let isDue = now.timeIntervalSince(one.newAt) >= Self.looking || one.newOf != queue
+    if isDue, let core = one.core, let vanished = try? Set(core.deletions.entries().values.flatMap { $0 }),
       let rows = try? core.board.state().problems, let new = try? await core.uploading(but: vanished, rows)
     {
       let known = Set(live[domain]?.unsent.map(\.id) ?? [])
-      let isGood = one.record.connection == .good
       live[domain]?.new = new.filter { $0.parent != nil && !known.contains($0.item) && !(isGood && $0.isForgotten) }
         .map { .init(id: $0.item, name: $0.name, parent: $0.parent) }
       live[domain]?.vanished = vanished
+      live[domain]?.newAt = now
+      live[domain]?.newOf = queue
     }
     live[domain]?.unsentAt = now
   }
@@ -966,7 +977,7 @@ actor FolderKeeper {
     let asked = state.questions.isEmpty ? [] : one.vanished
     let others = (one.unsent + one.new).filter { !troubled.contains($0.id) && !asked.contains($0.id) }
     // The system tells how far all of it is, and so it is known of one file only.
-    let sent = others.count == 1 ? mac.sent(record.domain) : nil
+    let sent = others.count == 1 && troubled.isEmpty ? mac.sent(record.domain) : nil
     var files = state.problems.map { FolderBoard.File(id: $0.item, name: $0.name, fraction: nil, problem: $0.code) }
     for one in others {
       let fraction = (one.fraction ?? sent).map { min(1, max(0, $0)) }

@@ -45,7 +45,7 @@ struct FolderAside {
   private func isUnsent(_ file: URL, _ row: SpaceItem?) throws -> Bool {
     guard let row, row.kind != .folder else { return true }
     // A file of its own can have the name of a catalogue and its ending.
-    if row.kind == .catalog { return !CatalogFile.isOne(file, of: row.id) }
+    if row.kind == .catalog { return CatalogFile.id(in: file) != row.id }
     let base = try outbox?.base(of: row.id)
     let isSuspect = suspects?.contains(row.id) ?? true
     if !isSuspect, base == row.contentV, Stillness.Look(file)?.size == row.size { return false }

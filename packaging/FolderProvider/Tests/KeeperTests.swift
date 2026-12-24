@@ -647,6 +647,7 @@ private func livingTests() {
     await home.later(60)
     let folder = try await home.folder()
     try same(folder.files, [.init(id: "t1", name: "a.mp4", fraction: 0.25, problem: nil)])
+    try check(home.mac.count("awake") > 0, "the Mac does not fall asleep over it")
     try same(folder.unsent, 1)
     try home.outbox().done(Outbox.creation("t1"), item: nil, now: home.clock.now)
     try home.board().change { $0.waiting = 0 }

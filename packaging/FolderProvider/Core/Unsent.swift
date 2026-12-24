@@ -48,9 +48,14 @@ extension SpaceFolder {
     var all: [Outbox.Upload] = []
     var places: [String: URL?] = [:]
     var taken: Set<String> = []
+    // As `Board.Problem.isOf`, once for all: thousands can be refused together.
+    func key(_ parent: String, _ name: String) -> String { "\(parent)/\(ItemName.forServer(name))" }
+    let refused = Set(rows.map(\.item))
+    let refusedNames = Set(rows.compactMap { row in row.parent.map { key($0, row.name) } })
     for file in try outbox.uploads(now: world.clock()) where !leaving.contains(file.item) {
-      if rows.contains(where: { $0.isOf(file.item, in: file.parent, named: file.name) }) { continue }
+      if refused.contains(file.item) { continue }
       if let parent = file.parent {
+        if refusedNames.contains(key(parent, file.name)) { continue }
         // One file under two numbers.
         if !taken.insert("\(parent)/\(file.name)").inserted { continue }
         // It has come under another number.

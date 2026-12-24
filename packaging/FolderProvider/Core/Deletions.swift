@@ -201,13 +201,6 @@ final class Deletions {
   func entries() throws -> [String: [String]] {
     try locked { groups.filter { !$0.value.isPast }.mapValues(\.ids) }
   }
-  /// The same with the number the person can have seen then, the smaller one of two.
-  func vanished() throws -> [String: Int] {
-    try locked {
-      let all = groups.values.filter { !$0.isPast }.flatMap(\.vanished)
-      return Dictionary(all.map { ($0.id, $0.seen) }, uniquingKeysWith: min)
-    }
-  }
   /// What the question names beside its own entries.
   func gone(before id: String) throws -> [Gone] { try locked { groups[id]?.gone ?? [] } }
 

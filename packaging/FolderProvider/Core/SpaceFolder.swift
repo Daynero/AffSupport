@@ -132,8 +132,8 @@ final class SpaceFolder {
         if new.kind == .file { return .removed }
       }
       // An older Soty laid the catalogue here without its ending.
-      if new.mayExist, let file = new.file, let twin = try self.mirror.child(of: new.parent, onDisk: new.name),
-        twin.kind == .catalog, CatalogFile.isOne(file, of: twin.id)
+      if new.mayExist, let file = new.file, let id = CatalogFile.id(in: file), let twin = try self.mirror.item(id),
+        twin.kind == .catalog, twin.parentId == new.parent, try self.mirror.isLive(id)
       {
         return .item(twin, fetch: false)
       }
@@ -168,12 +168,7 @@ final class SpaceFolder {
     ) {
       _ = try await self.epoch()
       guard var row = try await self.known(edit.id) else { throw Ending.gone }
-      var isPutBack = edit.parent != nil
-      // Into the same folder under another name: the system tells only of the name.
-      if !isPutBack, edit.name != nil, try self.deletions.vanished()[row.id] != nil {
-        isPutBack = await self.isInPlace(row.id)
-      }
-      if isPutBack {
+      if edit.parent != nil {
         // ⌘Z, and the server may not have heard of the deletion at all.
         try self.deletions.returned([row.id])
         try self.outbox.undone(row.id)
@@ -425,6 +420,7 @@ final class SpaceFolder {
         let wanted = try self.outbox.wantedBack()
         if try await decide(send: false) || !wanted.isEmpty {
           try await self.journal.catchUp()
+          try await self.takeBackWhatWouldGo(now)
           _ = try await decide(send: true)
           if let date = try await self.bringBack(wanted) { later(date) } else if !wanted.isEmpty { settled.isNews = true }
           try self.show(.good)
@@ -588,28 +584,49 @@ final class SpaceFolder {
 
   /// ⌘Z before the server has heard anything: for the system nothing has happened then, and it says nothing.
   /// The system names the place of a file at once, and looks for one that is not there for most of a second: after
-  /// 200 files the question came 2 min 24 s late (measured). So their folders are looked into first.
+  /// 200 files the question came 2 min 24 s late (measured). So their folders are looked into first, and what is not
+  /// under its name there is asked about by `takeBackWhatWouldGo`.
   private func takeBackWhatIsInPlace() async throws {
-    var back = Set<String>()
     var folders: [String: URL?] = [:]
-    let vanished = try deletions.vanished()
-    for (id, seen) in vanished {
-      // Under a name that Soty has changed since, it would not be found.
-      if let row = try mirror.item(id), let parent = row.parentId, row.seq <= seen {
+    var there: [String] = []
+    for id in try deletions.entries().values.flatMap({ $0 }) {
+      if let row = try mirror.item(id), let parent = row.parentId {
         if folders[parent] == nil { folders.updateValue(await world.place(parent), forKey: parent) }
-        if let folder = folders[parent] ?? nil {
-          if Stillness.isGone(row.name, from: folder) { continue }
-        } else if vanished[parent] != nil {
-          // It went with its folder.
-          continue
-        }
+        let name = row.kind == .catalog ? CatalogFile.onDisk(row.name) : row.name
+        guard let folder = folders[parent] ?? nil, !Stillness.isGone(name, from: folder) else { continue }
       }
-      if await isInPlace(id) { back.insert(id) }
+      there.append(id)
+    }
+    try await takeBack(there)
+  }
+
+  /// The last look before the server hears of it. The file may lie here under a name or in a folder that the server
+  /// has not taken yet, or that the system has not heard of.
+  private func takeBackWhatWouldGo(_ now: Date) async throws {
+    let entries = try deletions.entries()
+    var going: [String] = []
+    for (group, stage) in try deletions.stages(now: now) {
+      if case .send = stage { going += entries[group] ?? [] }
+    }
+    try await takeBack(going)
+  }
+
+  private func takeBack(_ ids: [String]) async throws {
+    var back = Set<String>()
+    for start in stride(from: 0, to: ids.count, by: Self.looks) {
+      await withTaskGroup(of: String?.self) { group in
+        for id in ids[start..<min(start + Self.looks, ids.count)] {
+          group.addTask { await self.isInPlace(id) ? id : nil }
+        }
+        for await id in group { if let id { back.insert(id) } }
+      }
     }
     if back.isEmpty { return }
     try deletions.returned(back)
     for id in back { try outbox.forget(vanished: id) }
   }
+  /// So many files are looked for at once.
+  private static let looks = 16
 
   private func isInPlace(_ id: String) async -> Bool {
     guard let place = await world.place(id), !place.pathComponents.contains(".Trash"), Stillness.Look(place) != nil
@@ -1018,11 +1035,13 @@ enum CatalogFile {
     return "\(site.absoluteString)?updater=1&catalog=\(id)"
   }
   static func content(_ id: String, site: URL?) -> Data { Data((address(id, site: site) + "\n").utf8) }
-  /// Whatever the address of Soty was when it was laid here.
-  static func isOne(_ file: URL, of id: String) -> Bool {
+  /// Of the catalogue whose address the file has, whatever that of Soty was when it was laid here.
+  static func id(in file: URL) -> String? {
     guard let reader = try? FileHandle(forReadingFrom: file), let content = try? reader.read(upToCount: 2_048),
       let line = String(bytes: content, encoding: .utf8)
-    else { return false }
-    return line.hasSuffix("?updater=1&catalog=\(id)\n")
+    else { return nil }
+    let parts = line.components(separatedBy: "?updater=1&catalog=")
+    guard parts.count == 2, parts[1].hasSuffix("\n") else { return nil }
+    return String(parts[1].dropLast())
   }
 }

@@ -15,6 +15,7 @@ final class Desk {
   var holders: [String: String] = [:]
   /// What the system was asked the place of.
   private(set) var sought: [String] = []
+  private let seeking = NSLock()
   /// Happens while the core sleeps.
   var meanwhile: () async throws -> Void = {}
   /// Nobody has asked for anything yet.
@@ -40,7 +41,7 @@ final class Desk {
         try await self.meanwhile()
       },
       place: { [unowned self] id in
-        self.sought.append(id)
+        self.seeking.withLock { self.sought.append(id) }
         return self.live[id]
       },
       isHere: { [unowned self] file in !self.distant.contains(file.lastPathComponent) && Stillness.isHere(file) },
@@ -192,6 +193,9 @@ private func newTests() {
     let old = try desk.file("https://soty.test/team/1?updater=1&catalog=c\n")
     try same(try shown(try await desk.add("C", old, mayExist: true)).id, "c")
     try same(desk.space.count("/uploads"), 0)
+    desk.space.change("c", ["name": "D", "metaV": 2])
+    try await desk.hear()
+    try same(try shown(try await desk.add("C", old, mayExist: true)).id, "c", "Soty has renamed it since")
     let own = try shown(try await desk.add("C", desk.file("mine"), mayExist: true))
     try check(own.id != "c", "a file of its own under the same name is sent")
     try same(desk.space.count("/uploads"), 1)
@@ -864,6 +868,16 @@ private func vanishTests() {
     desk.live["f0"] = try desk.lies("f0", "x")
     try await desk.settle()
     try same(desk.space.count("/items/trash"), 0)
+  }
+  test("a file whose new name the server has not taken is not deleted when it is put back") { place in
+    let desk = try await Desk(place, files(9))
+    desk.space.lose = { _, asked in asked.path.hasSuffix("/items/update") ? .request : nil }
+    try same(try await desk.edit("f0", name: "f0 2"), .trouble(.unreachable))
+    try await desk.remove(["f0", "f1"])
+    desk.live["f0"] = try desk.lies("f0 2", "x")
+    desk.space.lose = { _, _ in nil }
+    try await desk.settle()
+    try same(desk.space.trashed, [["f1"]])
   }
   test("a file that was put back under another name was not deleted") { place in
     let desk = try await Desk(place, files(9))
