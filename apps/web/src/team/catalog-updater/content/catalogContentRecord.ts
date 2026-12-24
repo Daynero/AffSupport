@@ -12,8 +12,8 @@ import type { CatalogContentBatch, CatalogContentItem } from './catalogContentSt
 
 const VERSION = 1;
 const DAY_MS = 24 * 60 * 60_000;
-/** Within the server's journal (30 days): a repeat after it would no longer be the same change. */
-const UNFINISHED_MS = 7 * DAY_MS;
+/** As long as the server's journal: a repeat after it would no longer be the same change. */
+const UNFINISHED_MS = 30 * DAY_MS;
 /** A finished change keeps its «Revert» for the day; later it is in the catalog's history. */
 const FINISHED_MS = DAY_MS;
 const ITEMS_MAX = 5_000;

@@ -1,5 +1,5 @@
 import { useLegacyCatalogImageSettings } from '../TeamContext';
-import { usePrivateCacheEpoch } from '../private-cache-scope';
+import { usePrivateCacheSpaceEpoch } from '../private-cache-scope';
 import { captureCatalogMutationOwner } from './captureCatalogMutationOwner';
 import { readCatalogSnapshot } from './readCatalogSnapshot';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -118,7 +118,7 @@ export function useCatalogInlineChanges({
   clockOffsetMs?: number;
 }) {
   const legacyImages = useLegacyCatalogImageSettings();
-  const privateEpoch = usePrivateCacheEpoch();
+  const privateEpoch = usePrivateCacheSpaceEpoch(teamId);
   const generation = useRef(0);
   const mounted = useRef(true);
   const snapshotCache = useRef(new Map<string, CatalogSnapshot>());
@@ -136,8 +136,11 @@ export function useCatalogInlineChanges({
   );
   /** Changes asked for while the catalog's previous one is being written (one write a version). */
   const waiting = useRef(new Map<string, WaitingChange[]>());
+  /** A refusal or a conflict nobody has answered, while a newer change of its catalog is saved. */
+  const unanswered = useRef(new Map<string, InlineChangeState>());
   const dropWaiting = () => {
     const error = new DOMException('Catalog scope changed', 'AbortError');
+    unanswered.current.clear();
     const dropped = [...waiting.current.values()].flat();
     waiting.current.clear();
     for (const item of dropped) item.done.forEach(done => done({ confirmed: false, error }));
@@ -156,7 +159,10 @@ export function useCatalogInlineChanges({
   }
   const owner = useMemo(() => {
     const scope = previousScope.current;
-    return captureCatalogMutationOwner(() => mounted.current && previousScope.current === scope);
+    return captureCatalogMutationOwner(
+      () => mounted.current && previousScope.current === scope,
+      teamId
+    );
   }, [teamId, client, privateEpoch]);
   const readControllers = useRef(new Set<AbortController>());
   const [snapshots, setSnapshots] = useState<Record<string, CatalogSnapshot>>({});
@@ -296,11 +302,21 @@ export function useCatalogInlineChanges({
     const along = switchedAlong(base, snapshot, [field]).filter(
       item => legacyImages || item.field !== 'refreshImages'
     );
-    setUndo(current =>
-      isUndo
-        ? current.filter(item => !(item.catalogId === id && item.field === field))
+    // An earlier change of the catalog can still be given back: this write left its value alone.
+    const stillStands = (item: CatalogUndo) =>
+      item.catalogId === id &&
+      !item.invalid &&
+      item.version === base.profile.version &&
+      equal(readValue(snapshot, item.field), item.after) &&
+      (item.along ?? []).every(other => readValue(snapshot, other.field) === other.after);
+    setUndo(current => {
+      const others = current
+        .filter(item => !(item.catalogId === id && item.field === field))
+        .map(item => (stillStands(item) ? { ...item, version: snapshot.profile.version } : item));
+      return isUndo
+        ? others
         : [
-            ...current.filter(item => !(item.catalogId === id && item.field === field)),
+            ...others,
             {
               catalogId: id,
               field,
@@ -309,8 +325,8 @@ export function useCatalogInlineChanges({
               version: snapshot.profile.version,
               ...(along.length ? { along } : {})
             }
-          ]
-    );
+          ];
+    });
     visibleFlows.current.get(id)?.cancel();
     visibleFlows.current.set(id, flow);
     reload();
@@ -508,10 +524,38 @@ export function useCatalogInlineChanges({
   const carryOn = (id: string) => {
     if (!owner.current() || locks.current.has(id) || unknownIntents.current.has(id)) return;
     const [next, ...rest] = waiting.current.get(id) ?? [];
-    if (!next) return;
+    if (!next) {
+      const left = unanswered.current.get(id);
+      const snapshot = snapshotFor(id);
+      unanswered.current.delete(id);
+      if (left && snapshot && !equal(readValue(snapshot, left.field), left.intended))
+        show(id, left);
+      return;
+    }
     if (rest.length) waiting.current.set(id, rest);
     else waiting.current.delete(id);
     void run(id, next.field, next.value).then(result => next.done.forEach(done => done(result)));
+  };
+  /**
+   * What an earlier failure left beside the row goes on with the next change of the catalog. A
+   * write that never arrived is sent again, as «Retry» does; a refusal or a conflict is for the
+   * person to answer, so it is only shown again once the rest is saved.
+   */
+  const keepLeft = (id: string, field: CatalogField) => {
+    const items = (waiting.current.get(id) ?? []).filter(
+      item => slotOf(item.field) !== slotOf(field)
+    );
+    const asked = [field, ...items.map(item => item.field)].map(slotOf);
+    const older = unanswered.current.get(id);
+    if (older && asked.includes(slotOf(older.field))) unanswered.current.delete(id);
+    const left = shownStates.current[id];
+    if (left && ['error', 'conflict'].includes(left.phase) && !asked.includes(slotOf(left.field))) {
+      if (left.code === 'NOT_SAVED' && !left.undoing)
+        items.unshift({ field: left.field, value: left.intended, done: [] });
+      else unanswered.current.set(id, { ...left, queued: undefined });
+    }
+    if (items.length) waiting.current.set(id, items);
+    else waiting.current.delete(id);
   };
   /** The one way in for a new change: now, or right after the one being written. */
   const submit = (id: string, field: CatalogField, value: Value): Promise<SaveResult> => {
@@ -522,10 +566,10 @@ export function useCatalogInlineChanges({
       });
     if (unknownIntents.current.has(id))
       return Promise.resolve({ confirmed: false, error: new TeamApiError('WRONG_STATE', false) });
-    if (!locks.current.has(id)) {
-      // What an earlier failure left was shown as not saved; a new choice starts from there.
-      waiting.current.delete(id);
-      return run(id, field, value);
+    const free = !locks.current.has(id);
+    if (free) {
+      keepLeft(id, field);
+      if (!waiting.current.has(id)) return run(id, field, value);
     }
     return new Promise(resolve => {
       const items = waiting.current.get(id) ?? [];
@@ -534,6 +578,7 @@ export function useCatalogInlineChanges({
         ...items.filter(item => item !== same),
         { field, value, done: [...(same?.done ?? []), resolve] }
       ]);
+      if (free) return carryOn(id);
       const state = shownStates.current[id];
       if (state) show(id, state);
     });
@@ -543,7 +588,7 @@ export function useCatalogInlineChanges({
   const undoChange = async (entry: CatalogUndo) => {
     const id = entry.catalogId;
     if (locks.current.has(id) || unknownIntents.current.has(id)) return false;
-    waiting.current.delete(id);
+    keepLeft(id, entry.field);
     return (await run(id, entry.field, entry.before, entry)).confirmed;
   };
   /** Sends again what did not reach the server, and what was waiting behind it. */

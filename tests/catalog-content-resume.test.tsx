@@ -258,7 +258,7 @@ describe('a content change after its page was closed', () => {
     ['an action it does not know', (raw: string) => raw.replace('"prefix"', '"shout"')],
     [
       'an old one',
-      (raw: string) => raw.replace(/"savedAt":\d+/u, `"savedAt":${Date.now() - 8 * 86_400_000}`)
+      (raw: string) => raw.replace(/"savedAt":\d+/u, `"savedAt":${Date.now() - 31 * 86_400_000}`)
     ]
   ])('drops a record it cannot use without a word: %s', async (_, damage) => {
     const world = server();
@@ -267,6 +267,19 @@ describe('a content change after its page was closed', () => {
     localStorage.setItem(key, damage(localStorage.getItem(key)!));
     expect(page(world.client).getSnapshot().batch).toBeNull();
     expect(localStorage.getItem(key)).toBeNull();
+  });
+
+  it('keeps an unfinished change for thirty days', async () => {
+    const world = server();
+    await closedInTheMiddle(world, false);
+    const { key } = catalogContentRecordFor(ACTOR, TEAM, localStorage);
+    localStorage.setItem(
+      key,
+      localStorage
+        .getItem(key)!
+        .replace(/"savedAt":\d+/u, `"savedAt":${Date.now() - 29 * 86_400_000}`)
+    );
+    expect(page(world.client).getSnapshot().batch).not.toBeNull();
   });
 
   it('another person on the same browser does not see it', async () => {

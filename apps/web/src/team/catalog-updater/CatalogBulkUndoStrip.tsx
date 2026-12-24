@@ -4,6 +4,7 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { IconButton } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { CatalogBulkUndo, type CatalogBulkUndoProps } from './CatalogBulkUndo';
+import { leavingStrip } from './leavingStrip';
 
 /** «Saved N catalogs · Undo saved changes» in the manager, after the window that saved them. */
 export function CatalogBulkUndoStrip({
@@ -25,6 +26,7 @@ export function CatalogBulkUndoStrip({
   const left = undo.receipts.length - restored;
   return (
     <footer
+      ref={leavingStrip}
       className="team-updater-footer catalog-undo-notice catalog-content-strip"
       role="group"
       aria-label={t('catalogUpdaterBulkUndo')}

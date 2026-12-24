@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { MoreHorizontal, Settings, X } from 'lucide-react';
 import {
   Button,
@@ -11,8 +11,11 @@ import {
 } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { catalogSelectedCountKey, useI18n, type TranslationKey } from '../../i18n';
+import { BeforeChange } from '../../lib/before-change';
+import { moveFromPlaces, rememberPlaces } from '../../lib/layout-move';
 import { CatalogCreatedFilter } from './CatalogCreatedFilter';
 import { CATALOG_STATUS_FILTERS, asCatalogSort, type CatalogStatusFilter } from './catalogRowState';
+import { leavingStrip } from './leavingStrip';
 import './catalog-strips.css';
 
 /**
@@ -212,9 +215,19 @@ export function CatalogUpdaterFooter({
   const [menuOpen, setMenuOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const waitingId = useId();
+  // The strips stand one on another: when one comes or goes, those above it glide to their place.
+  const live = useRef<HTMLSpanElement>(null);
+  const standing = [content, bulkUndo, selected > 0, undo].map(Boolean).join();
+  useLayoutEffect(() => {
+    moveFromPlaces(live.current?.parentElement);
+  }, [standing]);
   // The result of a content change is a row of its own: the selection's actions stay beside it.
   const contentStrip = content ? (
-    <footer className="team-updater-footer catalog-undo-notice catalog-content-strip" role="group">
+    <footer
+      ref={leavingStrip}
+      className="team-updater-footer catalog-undo-notice catalog-content-strip"
+      role="group"
+    >
       <span>{content.line}</span>
       {content.onResume && (
         <Button size="sm" variant="ghost" onClick={content.onResume}>
@@ -250,6 +263,12 @@ export function CatalogUpdaterFooter({
   ) : null;
   const strip = (
     <>
+      <BeforeChange
+        of={standing}
+        run={() =>
+          rememberPlaces(live.current?.parentElement, '.catalog-undo-notice:not(.is-leaving)')
+        }
+      />
       {contentStrip}
       {bulkUndo}
     </>
@@ -259,8 +278,8 @@ export function CatalogUpdaterFooter({
     : '';
   // The live region is always in the tree, empty until there is something to say: a region that
   // appears together with its text is often not read at all.
-  const live = (
-    <span className="sr-only" role="status">
+  const liveLine = (
+    <span ref={live} className="sr-only" role="status">
       {content ? content.line : undoLine}
     </span>
   );
@@ -269,14 +288,16 @@ export function CatalogUpdaterFooter({
       return (
         <>
           {strip}
-          {live}
+          {liveLine}
         </>
       );
     return (
       <>
         {strip}
-        {live}
+        {liveLine}
         <footer
+          key="undo"
+          ref={leavingStrip}
           className="team-updater-footer catalog-undo-notice"
           onMouseEnter={() => undo.onHold?.(true)}
           onMouseLeave={() => undo.onHold?.(false)}
@@ -308,8 +329,9 @@ export function CatalogUpdaterFooter({
   return (
     <>
       {strip}
-      {live}
+      {liveLine}
       <footer
+        key="selection"
         className="team-updater-footer"
         role="group"
         aria-label={t('catalogUpdaterBulkLabel')}

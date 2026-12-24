@@ -7,7 +7,7 @@ import {
   type CatalogVideoReplacementRequest
 } from '@video-compressor/shared';
 import { invokeTeamFunction, TeamApiError } from './team.js';
-import { privateCacheActor, privateCacheEpoch } from '../team/private-cache-scope.js';
+import { privateCacheActor, privateCacheSpaceEpoch } from '../team/private-cache-scope.js';
 export interface CatalogVideoReplacementScope {
   teamId: string;
   catalogId: string;
@@ -27,10 +27,10 @@ export interface CatalogVideoReplacementClient {
     signal?: AbortSignal
   ): Promise<CatalogVideoReplacementReceipt | null>;
 }
-function owner(actor: string) {
-  const epoch = privateCacheEpoch();
+function owner(actor: string, teamId: string) {
+  const epoch = privateCacheSpaceEpoch(teamId);
   const check = () => {
-    if (privateCacheActor() !== actor || privateCacheEpoch() !== epoch)
+    if (privateCacheActor() !== actor || privateCacheSpaceEpoch(teamId) !== epoch)
       throw new TeamApiError('PERMISSION_DENIED', false);
   };
   check();
@@ -51,7 +51,7 @@ function match(
 }
 export const catalogVideoReplacementApi: CatalogVideoReplacementClient = {
   async context(input, signal) {
-    const current = owner(input.expectedActorId);
+    const current = owner(input.expectedActorId, input.teamId);
     const r = await invokeTeamFunction(
       'drive-ops/catalogs/video-replacement-context',
       { ...input },
@@ -64,7 +64,7 @@ export const catalogVideoReplacementApi: CatalogVideoReplacementClient = {
     return parseCatalogVideoReplacementContext(r)!;
   },
   async submit(input, signal) {
-    const current = owner(input.expectedActorId),
+    const current = owner(input.expectedActorId, input.teamId),
       request = parseCatalogVideoReplacementRequest(input);
     if (!request) throw new TeamApiError('INVALID_INPUT', false);
     const r = await invokeTeamFunction(
@@ -77,7 +77,7 @@ export const catalogVideoReplacementApi: CatalogVideoReplacementClient = {
     return match(r, input);
   },
   async status(input, signal) {
-    const current = owner(input.expectedActorId);
+    const current = owner(input.expectedActorId, input.teamId);
     const r = await invokeTeamFunction(
       'drive-ops/catalogs/video-replacement-status',
       { ...input },

@@ -2,7 +2,7 @@ import { catalogRowWord } from './catalogRowWord';
 import { isR2Space } from '../../api/space-storage';
 import { captureCatalogMutationOwner } from './captureCatalogMutationOwner';
 import { useCatalogCommands, type CatalogCommandClient } from './useCatalogCommands';
-import { privateClientId, usePrivateCacheEpoch } from '../private-cache-scope';
+import { privateClientId, usePrivateCacheSpaceEpoch } from '../private-cache-scope';
 import { withReadDeadline } from '../readCoordinator';
 import type { TeamAnalyticsStorage } from '@video-compressor/shared';
 import { useOptionalSpaceAgentQueue } from '../processing/AgentQueueProvider';
@@ -135,7 +135,7 @@ const defaultClient: CatalogUpdaterDialogClient = teamApi;
 const SEARCH_PAUSE_MS = 800;
 
 export function CatalogUpdaterDialog(props: Parameters<typeof CatalogUpdaterDialogScope>[0]) {
-  const epoch = usePrivateCacheEpoch();
+  const epoch = usePrivateCacheSpaceEpoch(props.teamId);
   return (
     <CatalogUpdaterDialogScope
       key={`${props.teamId}:${privateClientId(props.client ?? defaultClient)}:${epoch}`}
@@ -179,7 +179,10 @@ function CatalogUpdaterDialogScope({
     sourceScope.current = { teamId, client };
   const owner = useMemo(() => {
     const scope = sourceScope.current;
-    return captureCatalogMutationOwner(() => mounted.current && sourceScope.current === scope);
+    return captureCatalogMutationOwner(
+      () => mounted.current && sourceScope.current === scope,
+      teamId
+    );
   }, [teamId, client]);
   const [storageContext, setStorageContext] = useState<{
     teamId: string;

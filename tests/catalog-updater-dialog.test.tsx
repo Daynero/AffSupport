@@ -17,6 +17,20 @@ vi.mock('../apps/web/src/team/explorer/WorkspaceOperationsProvider', () => ({
   useOptionalWorkspaceOperations: () => hostedWorkspace.value
 }));
 
+const realtime = vi.hoisted(() => ({
+  refetch: null as ((domains: readonly never[]) => unknown) | null
+}));
+vi.mock('../apps/web/src/team/useTeamRealtime', async importOriginal => {
+  const original = await importOriginal<typeof import('../apps/web/src/team/useTeamRealtime')>();
+  return {
+    ...original,
+    useTeamRealtime: (input: Parameters<typeof original.useTeamRealtime>[0]) => {
+      realtime.refetch = input.onRefetch;
+      return original.useTeamRealtime(input);
+    }
+  };
+});
+
 /**
  * Feature 023, and a schedule per catalog in 024: the catalog updater's dialog — the registry and
  * search, each catalog's own interval saved the moment it is chosen, "update now" on a row, and
@@ -2474,4 +2488,84 @@ it('says «Not saved · Retry» on the row for a change that never arrived', asy
   await waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
   expect(patch.mock.calls.map(call => call[2])).toEqual([1, 1]);
   await waitFor(() => expect(screen.queryByText('Not saved')).toBeNull());
+});
+
+describe('a signal about the members of the space', () => {
+  const signal = (...domains: string[]) =>
+    act(async () => {
+      await realtime.refetch!(domains as never[]);
+    });
+  /** The settings of both catalogs, open, with «Images · Turn off» chosen. */
+  async function openBulk() {
+    await userEvent.click(await screen.findByLabelText('Select first catalog'));
+    await userEvent.click(screen.getByLabelText('Select second catalog'));
+    await userEvent.click(
+      within(screen.getByRole('group', { name: 'Selected catalogs' })).getByRole('button', {
+        name: 'Configure'
+      })
+    );
+    const bulk = screen.getByRole('dialog', { name: 'Edit 2 catalogs' });
+    const images = within(bulk).getByRole('radiogroup', { name: 'Images' });
+    await userEvent.click(within(images).getByRole('radio', { name: 'Turn off' }));
+    return { bulk, images };
+  }
+
+  it('leaves an open bulk change, its selection and the save on its way alone', async () => {
+    const rows = [row('1', 'first'), row('2', 'second')];
+    const stored = new Map<string, CatalogUpdateProfile>(
+      rows.map(item => [item.catalogId, profileFor(item.catalogId)])
+    );
+    const finish: Array<() => void> = [];
+    const patch = vi.fn(
+      (_team: string, id: string, version: number, change: object) =>
+        new Promise<CatalogUpdateProfile>(resolve =>
+          finish.push(() => {
+            const next = { ...stored.get(id)!, ...change, version: version + 1 };
+            stored.set(id, next);
+            resolve(next);
+          })
+        )
+    );
+    renderDialog(
+      client(rows, stopped, {
+        listCatalogUpdateProfiles: vi.fn(async () => [...stored.values()]),
+        patchCatalogUpdateProfile: patch as never
+      })
+    );
+    const { bulk, images } = await openBulk();
+    await signal('membership');
+    expect(bulk.isConnected).toBe(true);
+    expect(within(images).getByRole('radio', { name: 'Turn off', checked: true })).toBeTruthy();
+    await userEvent.click(within(bulk).getByRole('button', { name: /^Save for/ }));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
+    await signal('membership');
+    await act(async () => finish.forEach(done => done()));
+    expect(await within(bulk).findByText('Saved 2 catalogs')).toBeTruthy();
+    expect([...stored.values()].map(item => item.refreshImages)).toEqual([false, false]);
+    expect(patch).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText('Select first catalog')).toHaveProperty('checked', true);
+    expect(screen.getByLabelText('Select second catalog')).toHaveProperty('checked', true);
+  }, 20_000);
+
+  it('drops everything when it was this person whose access changed', async () => {
+    const teams = { listTeams: vi.fn().mockResolvedValue([owned]) };
+    render(
+      <TeamProvider initialTeams={[owned]} client={teams as never} realtime={false}>
+        <ToastProvider>
+          <CatalogUpdaterDialog
+            teamId={TEAM_ID}
+            client={client([row('1', 'first'), row('2', 'second')], stopped)}
+            onClose={vi.fn()}
+            onChanged={vi.fn()}
+            onReveal={vi.fn()}
+          />
+        </ToastProvider>
+      </TeamProvider>
+    );
+    const { bulk } = await openBulk();
+    teams.listTeams.mockResolvedValue([viewing]);
+    await signal('membership', 'teams');
+    await waitFor(() => expect(bulk.isConnected).toBe(false));
+    expect(screen.queryByRole('dialog', { name: 'Edit 2 catalogs' })).toBeNull();
+  }, 20_000);
 });

@@ -117,7 +117,6 @@ export function CatalogUpdaterWindows({
   const activityOf = (row: CatalogRegistryRow) =>
     catalogRowActivity(row, Date.now() + clockOffsetMs);
   const lockOf = (row: CatalogRegistryRow) => catalogSettingsLock(row, Date.now() + clockOffsetMs);
-  const bulkRunning = bulkRows.filter(row => lockOf(row));
   const closeBulk = () =>
     guard(() => {
       setBulkOpen(false);
@@ -267,21 +266,24 @@ export function CatalogUpdaterWindows({
           clockOffsetMs={clockOffsetMs}
           mode={bulkMode}
           onClose={closeBulk}
-          notice={
-            bulkRunning.length > 0 ? (
-              <Alert color="warning">
-                {t('catalogBulkSkippedRunning', { count: bulkRunning.length })}
-              </Alert>
-            ) : undefined
+          notice={running =>
+            running > 0 && (
+              <Alert color="warning">{t('catalogBulkSkippedRunning', { count: running })}</Alert>
+            )
           }
           items={bulkRows
-            .filter(row => row.profile && !inline.blocked(row.catalogId) && !lockOf(row))
+            .filter(row => row.profile)
             .map(row => ({
               catalogId: row.catalogId,
               name: row.name,
               profile: row.profile!,
               productCount: row.productCount,
-              interval: row.updateInterval
+              interval: row.updateInterval,
+              locked: lockOf(row)
+                ? ('running' as const)
+                : inline.blocked(row.catalogId)
+                  ? ('saving' as const)
+                  : undefined
             }))}
           save={(id, version, patch) =>
             client.patchCatalogUpdateProfile!(teamId, id, version, patch, owner.options())

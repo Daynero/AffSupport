@@ -1,17 +1,25 @@
 /* The strips over the foot of the manager's list. Loaded with the manager itself: after a reload the
    strip of an unfinished change stands there before its window was ever opened. */
-.catalog-content-strip {
+.catalog-manager-dialog > .catalog-undo-notice {
   animation: ui-fade-in var(--motion-base) var(--ease-fade);
+}
+/* The copy a strip leaves when it is put away: it takes no part in where the others stand. */
+.catalog-manager-dialog > .catalog-undo-notice.is-leaving {
+  animation: ui-fade-out var(--motion-fast) var(--ease-fade) both;
 }
 /* Several strips at once — a content change, settings saved for many, one row's undo — stand one
    above another, and the list scrolls past all of them. */
-.catalog-manager-dialog > .catalog-content-strip ~ .catalog-undo-notice {
+.catalog-manager-dialog > .catalog-content-strip:not(.is-leaving) ~ .catalog-undo-notice {
   inset-block-end: var(--control-height-xl);
 }
-.catalog-manager-dialog > .catalog-content-strip ~ .catalog-content-strip ~ .catalog-undo-notice {
+.catalog-manager-dialog
+  > .catalog-content-strip:not(.is-leaving)
+  ~ .catalog-content-strip:not(.is-leaving)
+  ~ .catalog-undo-notice {
   inset-block-end: calc(var(--control-height-xl) * 2);
 }
-.catalog-manager-dialog:has(> .catalog-content-strip ~ .catalog-undo-notice) > .team-updater-list {
+.catalog-manager-dialog:has(> .catalog-content-strip:not(.is-leaving) ~ .catalog-undo-notice)
+  > .team-updater-list {
   padding-block-end: calc(var(--control-height-xl) * 2);
   scroll-padding-block-end: calc(var(--control-height-xl) * 2);
 }
@@ -23,7 +31,7 @@
   inset-block-end: var(--catalog-footer-height);
 }
 .catalog-manager-dialog:has(> .team-updater-footer:not(.catalog-undo-notice))
-  > .catalog-content-strip
+  > .catalog-content-strip:not(.is-leaving)
   ~ .catalog-content-strip {
   inset-block-end: calc(var(--catalog-footer-height) + var(--control-height-xl));
 }

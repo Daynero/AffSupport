@@ -14,9 +14,9 @@ import {
 import { TeamApiError } from '../../api/team.js';
 import {
   privateCacheActor,
-  privateCacheEpoch,
+  privateCacheSpaceEpoch,
   privateClientId,
-  usePrivateCacheEpoch
+  usePrivateCacheSpaceEpoch
 } from '../private-cache-scope.js';
 import {
   WorkspaceMutationJournal,
@@ -59,7 +59,7 @@ const definiteRejection = (error: unknown) =>
 
 /** A new private scope unmounts every old callback, draft and pending observation. */
 export function CatalogRenameDialog(props: CatalogRenameDialogProps) {
-  const epoch = usePrivateCacheEpoch();
+  const epoch = usePrivateCacheSpaceEpoch(props.teamId);
   return (
     <CatalogRenameSession
       key={`${epoch}:${props.teamId}:${props.materialId}:${privateClientId(props.client ?? catalogRenameClientFor(props.teamId))}`}
@@ -83,12 +83,12 @@ function CatalogRenameSession({
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const actor = privateCacheActor();
-  const epoch = privateCacheEpoch();
+  const epoch = privateCacheSpaceEpoch(teamId);
   const mounted = useRef(true);
   const callbacks = useRef({ onClose, onRenamed, disabled });
   callbacks.current = { onClose, onRenamed, disabled };
   const current = () =>
-    mounted.current && privateCacheEpoch() === epoch && privateCacheActor() === actor;
+    mounted.current && privateCacheSpaceEpoch(teamId) === epoch && privateCacheActor() === actor;
   const [persistence] = useState(() => {
     try {
       if (!actor) throw new TeamApiError('AUTH_REQUIRED', false);

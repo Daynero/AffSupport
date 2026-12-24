@@ -819,3 +819,84 @@ it('undoes everything the server switched off with one press, not only the press
   });
   expect(result.current.undo).toEqual([]);
 });
+
+it('sends what an earlier failure left together with the next change', async () => {
+  let refuse!: (reason: unknown) => void;
+  const patch = vi.fn().mockImplementationOnce(
+    () =>
+      new Promise<CatalogUpdateProfile>((_, reject) => {
+        refuse = reject;
+      })
+  );
+  const { result } = setup(patch);
+  let both!: Promise<boolean[]>;
+  act(() => {
+    both = Promise.all([
+      result.current.change('one', 'restitch', true),
+      result.current.change('one', 'refreshTexts', false)
+    ]);
+  });
+  await act(async () => {
+    refuse(new TypeError('offline'));
+    expect(await both).toEqual([false, false]);
+  });
+  const first = { ...profile, restitch: true, version: 2 };
+  const second = { ...first, refreshTexts: false, version: 3 };
+  patch
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce(second)
+    .mockResolvedValueOnce({ ...second, growProducts: false, version: 4 });
+  await act(async () => {
+    expect(await result.current.change('one', 'growProducts', false)).toBe(true);
+  });
+  expect(patch.mock.calls.slice(1).map(call => call.slice(2, 4))).toEqual([
+    [1, { restitch: true }],
+    [2, { refreshTexts: false }],
+    [3, { growProducts: false }]
+  ]);
+  expect(result.current.states.one?.phase).toBe('saved');
+});
+
+it('does not repeat a refused change by itself, but shows it again after the next one is saved', async () => {
+  const patch = vi
+    .fn()
+    .mockRejectedValueOnce(new TeamApiError('PERMISSION_DENIED', false))
+    .mockResolvedValueOnce({ ...profile, refreshTexts: false, version: 2 });
+  const { result } = setup(patch);
+  await act(async () => {
+    await result.current.change('one', 'restitch', true);
+  });
+  await act(async () => {
+    expect(await result.current.change('one', 'refreshTexts', false)).toBe(true);
+  });
+  expect(patch.mock.calls.map(call => call[3])).toEqual([
+    { restitch: true },
+    { refreshTexts: false }
+  ]);
+  expect(result.current.states.one).toMatchObject({
+    phase: 'error',
+    field: 'restitch',
+    code: 'PERMISSION_DENIED'
+  });
+});
+
+it('can still undo the first of two changes of one catalog', async () => {
+  const first = { ...profile, restitch: true, version: 2 };
+  const second = { ...first, refreshTexts: false, version: 3 };
+  const patch = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+  const { result, client } = setup(patch);
+  await act(async () => {
+    await result.current.change('one', 'restitch', true);
+  });
+  await act(async () => {
+    await result.current.change('one', 'refreshTexts', false);
+  });
+  expect(result.current.undo.map(entry => entry.version)).toEqual([3, 3]);
+  client.listCatalogUpdateProfiles.mockResolvedValue([second]);
+  patch.mockResolvedValueOnce({ ...second, restitch: false, version: 4 });
+  await act(async () => {
+    expect(await result.current.undoChange(result.current.undo[0]!)).toBe(true);
+  });
+  expect(patch.mock.calls[2]!.slice(2, 4)).toEqual([3, { restitch: false }]);
+  expect(result.current.undo).toMatchObject([{ field: 'refreshTexts', version: 4 }]);
+});

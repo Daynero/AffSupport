@@ -1,5 +1,5 @@
-import { useLegacyCatalogImageSettings } from '../TeamContext';
-import { privateCacheEpoch } from '../private-cache-scope';
+import { useLegacyCatalogImageSettings, useOptionalTeam } from '../TeamContext';
+import { privateCacheSpaceEpoch } from '../private-cache-scope';
 import { useEffect, useRef, useState } from 'react';
 import type { CatalogUpdateProfile, CatalogUpdateProfilePatch } from '@video-compressor/shared';
 import { TeamApiError } from '../../api/team';
@@ -96,8 +96,10 @@ export function CatalogBulkUndo({
   const legacyImages = useLegacyCatalogImageSettings();
   const { t } = useI18n();
   const mounted = useRef(true);
-  const scopeEpoch = useRef(privateCacheEpoch()).current;
-  const scopeActive = () => mounted.current && privateCacheEpoch() === scopeEpoch;
+  const activeTeamId = useOptionalTeam()?.activeTeamId;
+  const spaceId = useRef(activeTeamId ?? '').current;
+  const scopeEpoch = useRef(privateCacheSpaceEpoch(spaceId)).current;
+  const scopeActive = () => mounted.current && privateCacheSpaceEpoch(spaceId) === scopeEpoch;
   const allowed = useRef(new Set(allowedIds));
   allowed.current = new Set(allowedIds);
   const locked = useRef(false);
