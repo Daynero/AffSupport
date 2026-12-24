@@ -915,8 +915,8 @@ select private.patch_function_70320160000(
   'private.space_folder_place(private.space_folder_mounts, private.space_folder_uploads)'::regprocedure,
 $find$       and private.space_replacement_refusal(m.team_id, w.item_id, e.content_v) is null
 $find$,
-$put$       and case when v_live then private.space_replacement_refusal(m.team_id, w.item_id, e.content_v) is null
-             else private.space_folder_threw(m.team_id, m.device, w.item_id) end
+$put$       and (case when v_live then private.space_replacement_refusal(m.team_id, w.item_id, e.content_v) is null
+              else private.space_folder_threw(m.team_id, m.device, w.item_id) end)
 $put$);
 select private.patch_function_70320160000(
   'private.space_folder_place(private.space_folder_mounts, private.space_folder_uploads)'::regprocedure,

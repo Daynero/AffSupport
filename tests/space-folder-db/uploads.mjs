@@ -33,7 +33,7 @@ const START =
 const SESSION = 'public.service_space_folder_upload_session(text,text,uuid,integer,text,text,text)';
 const DOWNLOAD = 'public.service_space_folder_download(text,text,uuid,text)';
 
-const edits =
+export const edits =
   (...all) =>
   source =>
     all.reduce((text, edit) => edit(text), source);
@@ -62,7 +62,7 @@ export async function leftovers(s, r2, { orphans = 0 } = {}) {
   return r2.uploads.size > orphans ? `${r2.uploads.size} uploads are open in R2` : null;
 }
 /** How much this space may hold in all. */
-const capacity = (s, bytes) =>
+export const capacity = (s, bytes) =>
   db.query(
     `insert into public.storage_r2_pilots (user_id, max_space_bytes) values ($1, $2)
      on conflict (user_id) do update set max_space_bytes = excluded.max_space_bytes`,

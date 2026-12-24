@@ -39,7 +39,9 @@ const TRIGGERS = {
   space_folder_commit_due: 'private.space_folder_commits',
   space_folder_member_rights: 'public.team_members',
   space_folder_team_rights: 'public.teams',
-  space_folder_profile_rights: 'public.profiles'
+  space_folder_profile_rights: 'public.profiles',
+  space_folder_catalog_video: 'public.team_product_catalogs',
+  space_folder_catalog_use: 'private.catalog_video_r2_uses'
 };
 
 /** A space with the folder opened, so that its journal is kept from here on. */

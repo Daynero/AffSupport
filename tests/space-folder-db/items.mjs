@@ -62,7 +62,7 @@ const remembered = async s =>
     await db.one('select count(*) from private.space_folder_ops where team_id = $1', [s.team])
   );
 
-async function video(s, name, parent = s.root) {
+export async function video(s, name, parent = s.root) {
   return db.one('select private.space_insert_file($1, $2, $3, $4, $5)', [
     s.team,
     parent,
@@ -71,7 +71,7 @@ async function video(s, name, parent = s.root) {
     { category: 'video' }
   ]);
 }
-async function transcript(s, name, of, parent = s.root) {
+export async function transcript(s, name, of, parent = s.root) {
   const id = await file(s, name, parent);
   await db.query(
     `update public.team_materials set companion_of = $2, companion_kind = 'transcript' where id = $1`,
@@ -79,13 +79,13 @@ async function transcript(s, name, of, parent = s.root) {
   );
   return id;
 }
-export async function catalog(s, name, of, parent = s.root) {
-  const id = await db.one(
+export async function catalog(s, name, of, parent = s.root, client = db) {
+  const id = await client.one(
     `insert into public.team_materials (team_id, parent_folder_id, name, kind, category, companion_of, companion_kind)
      values ($1, $2, $3, 'file', 'other', $4, 'product_catalog') returning id`,
     [s.team, parent, name, of]
   );
-  await db.query(
+  await client.query(
     `insert into public.team_product_catalogs (material_id, team_id, source_link, product_count, sheet_url, video_link, settings_snapshot)
      values ($1, $2, 'https://offer.test/?s=1', 3, $3, 'https://feeds.test/x.mp4', '{}')`,
     [id, s.team, `https://feeds.test/${id}.csv`]

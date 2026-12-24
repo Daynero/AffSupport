@@ -7505,10 +7505,11 @@ and put the check `catalog_video_publication_jobs_preparation_error_code_check` 
 `private.space_catalog_publication_claimable`: patch the body, do not re-run an old one. The page that
 reads `waitReason` works without it. Undone, the due jobs of closed R2 spaces are blocked again.
 
-## 20270320100000, 20270320110000, 20270320120000, 20270320130000, 20270320140000, 20270320150000 — a space as a folder
+## 20270320100000, 20270320110000, 20270320120000, 20270320130000, 20270320140000, 20270320150000, 20270320160000 — a space as a folder
 
-Additive: three triggers on `team_materials`, one on `team_members`, `teams` and `profiles`, nine
-private tables, fifteen `service_space_folder_*` functions, one policy on `realtime.messages`, two
+Additive: three triggers on `team_materials`, one on `team_members`, `teams`, `profiles`,
+`team_product_catalogs` and `private.catalog_video_r2_uses`, ten private tables, seventeen
+`service_space_folder_*` functions, one policy on `realtime.messages`, two
 `cron` jobs, one class of Vady (`storage.folder_audit`), and `'folder'` among the values
 `space_uploads.ingress` may have. Off for every space until `service_space_folder_enable(team, true)`.
 
@@ -7527,6 +7528,8 @@ drop trigger space_folder_track_delete on public.team_materials;
 drop trigger space_folder_member_rights on public.team_members;
 drop trigger space_folder_team_rights on public.teams;
 drop trigger space_folder_profile_rights on public.profiles;
+drop trigger space_folder_catalog_video on public.team_product_catalogs;
+drop trigger space_folder_catalog_use on private.catalog_video_r2_uses;
 drop policy space_folder_listen on realtime.messages;
 ```
 
@@ -7559,7 +7562,16 @@ revoke execute on function public.service_space_folder_upload(
   text, text, text, uuid, text, bigint, text, text, timestamp, jsonb, uuid, text, boolean) from service_role;
 revoke execute on function
   public.service_space_folder_upload_finish(text, text, uuid, jsonb, uuid, text) from service_role;
+revoke execute on function
+  public.service_space_folder_trash(text, text, text, uuid, text, jsonb, integer) from service_role;
+revoke execute on function
+  public.service_space_folder_restore(text, text, text, jsonb, text) from service_role;
 ```
+
+The last but one of these alone, if only the deleting is in doubt: everything else goes on, and a file deleted on
+a disk stays in the space until the grant is back. What a folder has thrown away lies in the ordinary trash of the
+space, for the ordinary thirty days, and comes back from there in the web like anything else; all that one gesture
+threw away is in `private.space_folder_trashed` under one `gesture`.
 
 An upload that was under way keeps its room until its term is over; then the sweeper of the web
 (`service_expire_space_uploads`) closes it as any other.
@@ -7578,7 +7590,7 @@ drop function private.vady_check_storage_folder_audit();
 
 After that drop the `service_space_folder_*` functions, the `private.space_folder_*` functions, the type
 `private.space_folder_spot` and the tables `private.space_folder_streams`, `_commits`, `_entries`, `_ops`,
-`_uploads`, `_mounts`, `_flags`, `_audits`, `_drift`. Leave the
+`_uploads`, `_mounts`, `_flags`, `_audits`, `_drift`, `_trashed`. Leave the
 check of `space_uploads.ingress` as it is: rows with `'folder'` stay after the folder is gone. No other data depends on them: the tables hold a copy of the tree
 and the hashes of the tokens and of the hardware numbers, nothing that a person made.
 

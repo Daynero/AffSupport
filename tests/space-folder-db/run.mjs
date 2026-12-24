@@ -19,6 +19,7 @@ import { raceProofs } from './races.mjs';
 import { renewalProofs } from './renewal.mjs';
 import { rightsProofs } from './rights.mjs';
 import { switchProofs } from './switch.mjs';
+import { trashProofs } from './trash.mjs';
 import { upkeepProofs } from './upkeep.mjs';
 import { uploadProofs } from './uploads.mjs';
 import { writerProofs } from './writers.mjs';
@@ -35,6 +36,7 @@ const groups = {
   upkeep: upkeepProofs,
   items: itemProofs,
   uploads: uploadProofs,
+  trash: trashProofs,
   switch: switchProofs,
   audit: auditProofs,
   races: raceProofs,

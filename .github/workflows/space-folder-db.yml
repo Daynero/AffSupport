@@ -38,6 +38,8 @@ jobs:
             groups: items
           - part: uploads
             groups: uploads,switch
+          - part: trash
+            groups: trash
           - part: price
             groups: price
           # The only one that needs the runtime of the edge functions.

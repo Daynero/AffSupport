@@ -482,7 +482,8 @@ export async function databaseCopy(s) {
     'private.space_folder_entries',
     'private.space_folder_mounts',
     'private.space_folder_ops',
-    'private.space_folder_uploads'
+    'private.space_folder_uploads',
+    'private.space_folder_trashed'
   ]) {
     const kept = `space_folder_copy_${tables.length}`;
     const columns = await admin.one(

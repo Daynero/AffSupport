@@ -255,6 +255,39 @@ export async function httpProofs() {
         ])
           expect(`/items/update, ${what}`, await change('/items/update', body), status, { error });
 
+        // -- Into the trash and back ------------------------------------------------------------
+        const throwing = {
+          op: uuid(),
+          epoch: list.epoch,
+          group: uuid(),
+          items: [{ id: made.item.id, seen: Number(moved.seq) }]
+        };
+        apply(
+          expect('/items/trash', await change('/items/trash', throwing), 200, {
+            complete: true,
+            files: 1
+          })
+        );
+        const without = difference(await shownInSoty(s), shownInFolder(s.root, mirror));
+        if (without) return `after the trash the folder is not the space: ${without}`;
+        expect('/items/trash again', await change('/items/trash', throwing), 200, { repeat: true });
+        expect(
+          '/items/trash of a list nobody has seen',
+          await change('/items/trash', { ...throwing, op: uuid(), items: [{ id: some.id }] }),
+          400,
+          { error: 'BAD_FIELD' }
+        );
+        apply(
+          expect(
+            '/items/restore',
+            await change('/items/restore', { op: uuid(), group: throwing.group }),
+            200,
+            { complete: true }
+          )
+        );
+        const back = difference(await shownInSoty(s), shownInFolder(s.root, mirror));
+        if (back) return `after the return the folder is not the space: ${back}`;
+
         // -- Bytes ------------------------------------------------------------------------------
         // There is no R2 in this job, so here is only what the function does without one: it says so, and
         // keeps no room for bytes that have nowhere to go.
