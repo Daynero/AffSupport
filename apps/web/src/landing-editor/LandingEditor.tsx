@@ -62,6 +62,7 @@ import { TopBar } from './TopBar';
 import { useExport } from './useExport';
 import { useLandingAi } from './useLandingAi';
 import { useLeaveGuard } from './useLeaveGuard';
+import { useRootMark } from '../lib/root-mark';
 import { useNarrow } from './useNarrow';
 import { usePages } from './usePages';
 import type { StageControl } from './usePreview';
@@ -107,6 +108,8 @@ export function LandingEditor({
   onReload: () => void;
 }) {
   const { t } = useWords();
+  // An open landing is as high as the window: the sheet hears it from here.
+  useRootMark('landingOpen');
   const toasts = useOptionalToasts();
   const push = toasts?.push;
   const say = useCallback((text: string) => void push?.({ tone: 'error', text }), [push]);
