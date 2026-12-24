@@ -1,5 +1,5 @@
 {
-  "about": "An answer of `space-folder` → what the program on a computer does (DESIGN, section 6). `closes`: the intent is over. `counts`: towards the ten refusals after which the person is told. `server: planned`: the server does not send it yet. A code under another status is not that code.",
+  "about": "An answer of `space-folder` → what the program on a computer does (DESIGN, section 6). `closes`: the intent is over. `counts`: towards the ten refusals after which the person is told. `server: planned`: the server does not send it yet. A code under another status is not that code. `reason`: why a computer was closed; one that is not here is like none.",
   "known": [
     {
       "status": 400,
@@ -67,7 +67,47 @@
     {
       "status": 403,
       "error": "MOUNT_CLOSED",
+      "reason": "UNMOUNTED",
       "step": "removeFolder",
+      "closes": false,
+      "counts": false
+    },
+    {
+      "status": 403,
+      "error": "MOUNT_CLOSED",
+      "reason": "SIGNED_OUT",
+      "step": "removeFolder",
+      "closes": false,
+      "counts": false
+    },
+    {
+      "status": 403,
+      "error": "MOUNT_CLOSED",
+      "reason": "RIGHT_LOST",
+      "step": "removeFolder",
+      "closes": false,
+      "counts": false
+    },
+    {
+      "status": 403,
+      "error": "MOUNT_CLOSED",
+      "reason": "FOLDER_OFF",
+      "step": "removeFolder",
+      "closes": false,
+      "counts": false
+    },
+    {
+      "status": 403,
+      "error": "MOUNT_CLOSED",
+      "reason": "REPLACED",
+      "step": "signIn",
+      "closes": false,
+      "counts": false
+    },
+    {
+      "status": 403,
+      "error": "MOUNT_CLOSED",
+      "step": "signIn",
       "closes": false,
       "counts": false
     },

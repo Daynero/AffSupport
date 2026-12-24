@@ -12,6 +12,10 @@ import Foundation
 /// then, and after it the whole as its next version.
 enum Stillness {
   static let still: TimeInterval = 10
+  /// A system that does not keep the time of a file in its copy would hold every file back for ever. So a copy of the
+  /// same size goes after a longer silence. Should it be an old one after all, the system brings the new one as soon
+  /// as the file is closed.
+  static let enough: TimeInterval = 60
 
   struct Look: Equatable {
     var size: Int64
@@ -33,16 +37,29 @@ enum Stillness {
     }
   }
 
+  /// Its content is on this disk. The system would ask us for any other, and what was erased nobody can bring.
+  static func isHere(_ url: URL) -> Bool {
+    let isOpened = url.startAccessingSecurityScopedResource()
+    defer { if isOpened { url.stopAccessingSecurityScopedResource() } }
+    var state = stat()
+    return lstat(url.path, &state) == 0 && state.st_mode & S_IFMT == S_IFREG
+      && state.st_flags & UInt32(SF_DATALESS) == 0
+  }
+
   /// `since` is when it was first seen like this. A time from the future, from a camera with a wrong clock, says
   /// nothing, and then only `since` counts.
-  static func isStill(_ look: Look, since: Date, now: Date) -> Bool { now >= quietAt(look, since: since) }
-  static func quietAt(_ look: Look, since: Date) -> Date {
-    (look.changed <= since ? look.changed : since).addingTimeInterval(still)
+  static func isStill(_ look: Look, since: Date, now: Date, for time: TimeInterval = still) -> Bool {
+    now >= quietAt(look, since: since, for: time)
+  }
+  static func quietAt(_ look: Look, since: Date, for time: TimeInterval = still) -> Date {
+    (look.changed <= since ? look.changed : since).addingTimeInterval(time)
   }
 
   /// `given` is the copy the system has handed over, `live` the file in the folder; nil when it cannot be seen.
   static func isFinished(given: Look, live: Look?, since: Date, now: Date) -> Bool {
-    if let live, !live.isSame(as: given) { return false }
+    if let live, !live.isSame(as: given) {
+      return live.size == given.size && isStill(live, since: since, now: now, for: enough)
+    }
     return isStill(live ?? given, since: since, now: now)
   }
 }
@@ -54,6 +71,7 @@ struct Unfinished: Equatable {
   let parent: String?
   let name: String
   var look: Stillness.Look
+  /// When it was first seen like this, and so the last time that it was seen to change.
   var since: Date
   /// How often the system was told that it may ask again, while the file looked like this, and when it was last.
   var rings = 0
@@ -62,6 +80,10 @@ struct Unfinished: Equatable {
   /// It may bring an old copy even then, for the program still has the file open. So it is told again, less and
   /// less often.
   static let longestPause: TimeInterval = 60
+  /// The window of the folder says why the file does not leave when it has not changed for so long: its program has
+  /// forgotten to close it. A film that is rendered for an hour grows all that time, and that is no trouble.
+  static let silence: TimeInterval = 600
+  func isForgotten(at time: Date) -> Bool { time.timeIntervalSince(since) >= Self.silence }
   var next: Date {
     let quiet = Stillness.quietAt(look, since: since)
     if rings == 0 { return quiet }
@@ -91,14 +113,15 @@ extension Outbox {
       func date(_ column: Int32) -> Date { Date(timeIntervalSince1970: row.double(column)) }
       return Unfinished(
         item: row.text(0) ?? "", parent: row.text(1), name: row.text(2) ?? "",
-        look: .init(size: Int64(row.int(3)), changed: date(4)), since: date(5), rings: row.int(6), rung: date(7))
+        look: .init(size: Int64(row.int(3)), changed: date(4)), since: date(5),
+        rings: row.int(6), rung: date(7))
     }
   }
   func watch(_ file: Unfinished) throws {
     try database.run(
       "insert or replace into unfinished values(?, ?, ?, ?, ?, ?, ?, ?)", file.item, file.parent, file.name,
-      Int(file.look.size), file.look.changed.timeIntervalSince1970, file.since.timeIntervalSince1970, file.rings,
-      file.rung.timeIntervalSince1970)
+      Int(file.look.size), file.look.changed.timeIntervalSince1970, file.since.timeIntervalSince1970,
+      file.rings, file.rung.timeIntervalSince1970)
   }
   func unwatch(_ item: String) throws { try database.run("delete from unfinished where item = ?", item) }
 }

@@ -54,6 +54,8 @@ final class FakeSpace: Transport {
   var instead: [String: [FakeServer.Answer]] = [:]
   /// The parts of the next upload that is put together turn out to be damaged.
   var isSpoiled = false
+  /// What happens on the computer while the server thinks.
+  var meanwhile: (FakeServer.Asked) async -> Void = { _ in }
   /// How long a part is on its way.
   var slowness: TimeInterval = 0
 
@@ -99,6 +101,7 @@ final class FakeSpace: Transport {
     }
     defer { if isPart { locked { atOnce -= 1 } } }
     if loss == .request { throw URLError(.networkConnectionLost) }
+    await meanwhile(question)
     if isPart, slowness > 0 { try await Task.sleep(nanoseconds: UInt64(slowness * 1e9)) }
     let answer = locked { self.answer(question) }
     if loss == .answer { throw URLError(.networkConnectionLost) }
@@ -126,6 +129,8 @@ final class FakeSpace: Transport {
         return .refused(404, "GONE")
       }
       return .ok(["item": row, "url": "https://storage.test/file", "expiresAt": "2027-01-15T10:00:00.123456+00:00"])
+    case "/unmount": return .ok([:])
+    case "/check": return FakeServer.Answer(status: 204)
     case "/uploads/parts": return sign(body)
     case "/uploads/complete": return complete(body)
     case "/uploads/abort":
@@ -229,6 +234,10 @@ final class FakeSpace: Transport {
       let copy = create("file", in: old["parentId"] as! String, name, content)
       return answer([copy], item: id, ["conflict": rows[copy]!])
     }
+    if let id = asks["itemId"] as? String, state(id) == "gone" {
+      let copy = create("file", in: parent, name, content)
+      return answer([copy], item: id, ["conflict": rows[copy]!])
+    }
     if asks["mayAlreadyExist"] as? Bool == true, let twin = holder(of: name, in: parent),
       rows[twin]!["contentV"] as? String == content
     {
@@ -302,14 +311,16 @@ final class FakeSpace: Transport {
     let now = clock()
     let files = lost.reduce(0) { $0 + $1.files }
     let party = thrown.filter { id, one in
-      state(id) == "trashed" && (one.group == group || !one.isConfirmed && now.timeIntervalSince(one.at) < 600)
+      state(id) == "trashed" && !one.isConfirmed && now.timeIntervalSince(one.at) < 600
     }.reduce(0) { $0 + $1.value.files }
-    let confirmed = body["confirmed"] as? Int
-    if Deletions.isMany(files + party, of: live().count + party), confirmed ?? 0 < files + party {
+    // Fewer than ten are never many, and so to agree to them agrees to nothing.
+    let confirmed = body["confirmed"] as? Int ?? 0
+    let isAgreed = confirmed >= max(files + party, 10)
+    if !isAgreed, Deletions.isMany(files + party, of: live().count + party) {
       return .refused(409, "CONFIRM_MANY", ["files": files + party])
     }
-    if confirmed != nil { for id in thrown.keys { thrown[id]!.isConfirmed = true } }
-    for one in lost { thrown[one.top] = Thrown(group: group, files: one.files, at: now, isConfirmed: confirmed != nil) }
+    if isAgreed { for id in thrown.keys { thrown[id]!.isConfirmed = true } }
+    for one in lost { thrown[one.top] = Thrown(group: group, files: one.files, at: now, isConfirmed: isAgreed) }
     let used = launches.sorted { $0.key < $1.key }.compactMap { name, files -> Fields? in
       let items = ids.filter { files.contains($0) }
       return items.isEmpty ? nil : ["kind": "launch", "id": name, "name": name, "items": items]

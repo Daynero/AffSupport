@@ -36,6 +36,8 @@ final class Board {
   struct State: Codable, Equatable {
     var version = Board.version
     var connection = Connection.good
+    /// Of `removed`: the reason the server gave.
+    var why: String?
     var waiting = 0
     var questions: [Question] = []
     var problems: [Problem] = []
@@ -62,12 +64,16 @@ final class Board {
     var newName: String?
     /// The person did it without a connection.
     var offline = false
+    /// Of `launched`: all that was deleted together with it. «Повернути» is about the whole of it.
+    var group: String?
+    /// That of the notice when this entry came.
+    var number: Int?
   }
   /// One for each kind, however much has happened: ten notices about ten files are nine too many.
   struct Event: Codable, Equatable {
     var version = Board.version
     let kind: Kind
-    /// Grows with every entry: the app shows its notice anew when it knows a smaller one.
+    /// Grows with every entry and never goes back: the app shows its notice anew when it knows a smaller one.
     var number = 0
     var entries: [Entry] = []
   }
@@ -89,23 +95,35 @@ final class Board {
     }
   }
 
-  func event(_ kind: Kind) throws -> Event? { try read(kind.rawValue) }
+  func event(_ kind: Kind) throws -> Event? {
+    let event: Event? = try read(kind.rawValue)
+    return event?.entries.isEmpty == false ? event : nil
+  }
   func add(_ kind: Kind, _ entry: Entry) throws {
     try locked {
       var event: Event = try read(kind.rawValue) ?? Event(kind: kind)
+      var entry = entry
+      entry.number = event.entries.first { $0.item == entry.item }?.number
       if event.entries.contains(entry) { return }
       event.entries.removeAll { $0.item == entry.item }
-      event.entries.append(entry)
       event.number += 1
+      entry.number = event.number
+      event.entries.append(entry)
       try write(event, kind.rawValue)
     }
   }
-  /// The person has answered or closed it. `item`: only this entry.
-  func dismiss(_ kind: Kind, item: String? = nil) throws {
+  /// The person has answered or closed it. `item`: only this entry. `number` is that of the notice they saw: what
+  /// has come after it they do not know yet.
+  func dismiss(_ kind: Kind, item: String? = nil, upTo number: Int = .max) throws {
+    try forget(kind) { (item == nil || $0.item == item) && ($0.number ?? 0) <= number }
+  }
+  /// All that was deleted together has been asked back.
+  func dismiss(party group: String) throws { try forget(.launched) { $0.group == group } }
+  private func forget(_ kind: Kind, _ isOver: (Entry) -> Bool) throws {
     try locked {
       guard var event: Event = try read(kind.rawValue) else { return }
-      event.entries.removeAll { item == nil || $0.item == item }
-      try event.entries.isEmpty ? erase(kind.rawValue) : write(event, kind.rawValue)
+      event.entries.removeAll(where: isOver)
+      try write(event, kind.rawValue)
     }
   }
 

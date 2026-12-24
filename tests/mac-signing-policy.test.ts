@@ -48,7 +48,7 @@ describe('048 entitlement policy is one list, wherever it is written', () => {
     expect(gate).toHaveLength(4);
     expect(zshArray(chain, 'forbidden')).toEqual(gate);
     expect(tsStringArray(chainTest, 'FORBIDDEN_ENTITLEMENTS')).toEqual(gate);
-    for (const profile of ['launcher', 'node', 'chromium']) {
+    for (const profile of ['launcher', 'launcher-folder', 'node', 'chromium']) {
       const keys = plistKeys(await read(`packaging/macos/entitlements/${profile}.plist`));
       for (const key of gate) expect(keys).not.toContain(key);
     }
@@ -67,6 +67,28 @@ describe('048 entitlement policy is one list, wherever it is written', () => {
     expect(plistKeys(await read('packaging/macos/entitlements/node.plist'))).toEqual(pair);
     expect(plistKeys(await read('packaging/macos/entitlements/chromium.plist'))).toEqual(pair);
     expect(plistKeys(await read('packaging/macos/entitlements/launcher.plist'))).toEqual([]);
+  });
+
+  it('gives the group of the folder to the launcher and to the extension, and nothing beyond it', async () => {
+    const chain = await read('scripts/sign-mac-app.sh');
+    const launcher = await read('packaging/macos/entitlements/launcher-folder.plist');
+    const extension = await read('packaging/FolderProvider/Extension/FolderProvider.entitlements');
+    expect(plistKeys(launcher)).toEqual(['com.apple.security.application-groups']);
+    const keys = [
+      'com.apple.security.app-sandbox',
+      'com.apple.security.application-groups',
+      'com.apple.security.network.client'
+    ];
+    expect(plistKeys(extension)).toEqual(keys);
+    expect(chain.match(/^ *folder_keys=\$'([^']+)'/mu)?.[1]?.split('\\n')).toEqual(keys);
+    // The team that signs is named by the environment of the build: this repository is public.
+    for (const profile of [launcher, extension])
+      expect([...profile.matchAll(/<string>([^<]+)<\/string>/gu)].map(found => found[1])).toEqual([
+        'local.video.compressor.test.folders'
+      ]);
+    const contract = await read('specs/048-macos-apple-trust/contracts/signing-chain.md');
+    for (const profile of ['launcher-folder', 'folder-provider'])
+      expect(contract).toContain(`| \`${profile}\``);
   });
 
   it('selects the JIT profiles by the same two path rules in the chain, its test and the contract', async () => {

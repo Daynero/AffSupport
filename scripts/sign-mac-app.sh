@@ -48,6 +48,27 @@ executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Conten
 main_executable="$app/Contents/MacOS/$executable"
 [[ -f "$main_executable" ]] || fail SIGN_INPUT_INVALID "missing $main_executable"
 
+# A package with the folder of a space (scripts/add-folder-provider.sh) names in its Info.plist the group the app and
+# the extension share, and both are signed for that group. For every other package this block changes nothing.
+folder_provider="$app/Contents/PlugIns/SotyFolderProvider.appex"
+folder_group=$(/usr/libexec/PlistBuddy -c 'Print :SotyFolderGroup' "$app/Contents/Info.plist" 2>/dev/null) || folder_group=""
+launcher_profile=launcher
+launcher_entitlements="$entitlements_dir/launcher.plist"
+if [[ -n "$folder_group" || -e "$folder_provider" ]]; then
+  [[ -n "$folder_group" && -d "$folder_provider" ]] || fail SIGN_INPUT_INVALID "SotyFolderGroup and SotyFolderProvider.appex come together"
+  [[ "$folder_group" =~ '^[A-Z0-9]{10}\.[A-Za-z0-9.-]+$' ]] || fail SIGN_INPUT_INVALID "SotyFolderGroup is not <Team ID>.<bundle id>"
+  folder_profiles=$(mktemp -d "${TMPDIR:-/tmp}/soty-folder-XXXXXX")
+  trap 'rm -rf "$folder_profiles"' EXIT
+  launcher_profile=launcher-folder
+  launcher_entitlements="$folder_profiles/launcher-folder.plist"
+  folder_entitlements="$folder_profiles/FolderProvider.entitlements"
+  folder_keys=$'com.apple.security.app-sandbox\ncom.apple.security.application-groups\ncom.apple.security.network.client'
+  for profile in "$entitlements_dir/launcher-folder.plist" "$here/../packaging/FolderProvider/Extension/FolderProvider.entitlements"; do
+    [[ -f "$profile" ]] || fail SIGN_ENTITLEMENTS_MISSING "$profile"
+    sed "s/local\.video\.compressor\.test\.folders/$folder_group/" "$profile" > "$folder_profiles/${profile:t}"
+  done
+fi
+
 sign_args=(--force --options runtime)
 if [[ "$identity" == "-" ]]; then sign_args+=(--timestamp=none); else sign_args+=(--timestamp); fi
 [[ -n "$keychain" ]] && sign_args+=(--keychain "$keychain")
@@ -127,6 +148,8 @@ for bundle in "${nested_bundles[@]}"; do
   if [[ "$bundle" == *.appex && "$bundle_id" == *.finder-extension ]]; then
     [[ -f "$finder_entitlements" ]] || fail SIGN_ENTITLEMENTS_MISSING "$finder_entitlements"
     args+=(--entitlements "$finder_entitlements")
+  elif [[ "$bundle" == "$folder_provider" ]]; then
+    args+=(--entitlements "$folder_entitlements")
   else
     args+=(--preserve-metadata=entitlements)
   fi
@@ -137,7 +160,7 @@ done
 # FINAL bytes, not the intermediate loose signature.
 for file in "${loose[@]}"; do after_of[$file]=$(digest_of "$file"); done
 before_of[$main_executable]=$(digest_of "$main_executable")
-codesign "${sign_args[@]}" --entitlements "$entitlements_dir/launcher.plist" --sign "$identity" "$app" 2>/dev/null \
+codesign "${sign_args[@]}" --entitlements "$launcher_entitlements" --sign "$identity" "$app" 2>/dev/null \
   || fail SIGN_FAILED "$app"
 after_of[$main_executable]=$(digest_of "$main_executable")
 
@@ -158,6 +181,12 @@ team_id=$(codesign -dvv "$app" 2>&1 | awk -F= '/^TeamIdentifier=/{print $2; exit
 if [[ "$identity" != "-" && ! "$team_id" =~ ^[A-Z0-9]{10}$ ]]; then
   fail SIGN_VERIFY_FAILED "$app: no TeamIdentifier on the signed app"
 fi
+is_for_folder_group() {
+  [[ "$(codesign -d --entitlements - --xml "$1" 2>/dev/null)" == *"<string>$folder_group</string>"* ]]
+}
+if [[ -n "$folder_group" && "$identity" != "-" && "$folder_group" != "$team_id."* ]]; then
+  fail SIGN_VERIFY_FAILED "$app: the folder group is named after another team"
+fi
 check_signature() { # file expected-profile
   local file=$1 expected=$2 details keys key
   details=$(codesign -dvv "$file" 2>&1) || fail SIGN_VERIFY_FAILED "$file: not signed"
@@ -174,12 +203,18 @@ check_signature() { # file expected-profile
   case "$expected" in
     node|chromium) [[ "$keys" == "$jit_pair" ]] || fail SIGN_VERIFY_FAILED "$file: entitlements must be exactly the JIT pair" ;;
     hardened|launcher) [[ -z "$keys" ]] || fail SIGN_VERIFY_FAILED "$file: unexpected entitlements" ;;
+    launcher-folder) [[ "$keys" == com.apple.security.application-groups ]] && is_for_folder_group "$file" \
+      || fail SIGN_VERIFY_FAILED "$file: entitlements must be exactly the folder group" ;;
+    folder-provider) [[ "$keys" == "$folder_keys" ]] && is_for_folder_group "$file" \
+      || fail SIGN_VERIFY_FAILED "$file: entitlements must be exactly the sandbox, the folder group and the network" ;;
     nested) [[ "$keys" != *allow-jit* && "$keys" != *allow-unsigned-executable-memory* ]] || fail SIGN_VERIFY_FAILED "$file: nested bundle carries JIT entitlements" ;;
   esac
 }
 for file in "${loose[@]}"; do check_signature "$file" "${profile_of[$file]}"; done
-for bundle in "${nested_bundles[@]}"; do check_signature "$bundle" nested; done
-check_signature "$main_executable" launcher
+for bundle in "${nested_bundles[@]}"; do
+  if [[ "$bundle" == "$folder_provider" ]]; then check_signature "$bundle" folder-provider; else check_signature "$bundle" nested; fi
+done
+check_signature "$main_executable" "$launcher_profile"
 codesign --verify --deep --strict --verbose=2 "$app" 2>/dev/null || fail SIGN_VERIFY_FAILED "$app: deep strict verification"
 
 notarized=false; stapled=false; submission_id=""

@@ -32,8 +32,8 @@ export interface PlatformCapabilities {
    */
   loginItem?: boolean;
   /**
-   * A space as a folder (packages/shared/src/space-folder.ts), served by the native host. No host
-   * says so yet, and until one does the page is not told of it.
+   * A space as a folder (packages/shared/src/space-folder.ts), served by the native host. Only the
+   * macOS one has it, and only when its extension is in the package and signed for the shared folder.
    */
   spaceFolder?: boolean;
   recoveryCredentials?: boolean;
@@ -71,6 +71,10 @@ function loginItemHostPresent(): boolean {
   return process.env.PACKAGED_APP === '1' && process.env.AGENT_LOGIN_ITEM === '1';
 }
 
+function spaceFolderHostPresent(): boolean {
+  return process.env.PACKAGED_APP === '1' && process.env.AGENT_SPACE_FOLDER === '1';
+}
+
 export function capabilities(): PlatformCapabilities {
   switch (process.platform) {
     case 'darwin':
@@ -81,6 +85,7 @@ export function capabilities(): PlatformCapabilities {
         nativeAppUpdates:
           process.env.PACKAGED_APP === '1' && process.env.AGENT_NATIVE_UPDATES === '1',
         loginItem: loginItemHostPresent(),
+        spaceFolder: spaceFolderHostPresent(),
         recoveryCredentials: true,
         nativeFilePicker: true,
         directoryIntake: true,

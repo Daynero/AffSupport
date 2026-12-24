@@ -9,6 +9,10 @@ final class Desk {
   private(set) var folder: SpaceFolder!
   /// Where something lies in the folder.
   var live: [String: URL] = [:]
+  /// Files whose content is only in the space, by the name.
+  var distant: Set<String> = []
+  /// Whose file lies under this name, when it is not that of `live`.
+  var holders: [String: String] = [:]
   /// Happens while the core sleeps.
   var meanwhile: () async throws -> Void = {}
   /// Nobody has asked for anything yet.
@@ -33,7 +37,9 @@ final class Desk {
         clock.sleep(seconds)
         try await self.meanwhile()
       },
-      place: { [unowned self] id in self.live[id] })
+      place: { [unowned self] id in self.live[id] },
+      isHere: { [unowned self] file in !self.distant.contains(file.lastPathComponent) && Stillness.isHere(file) },
+      holder: { [unowned self] file in self.holders[file.lastPathComponent] })
     close()
     folder = try SpaceFolder(folder: place.folder, client: client, world: world)
     if !isDeaf { try await hear() }
@@ -74,17 +80,24 @@ final class Desk {
   }
   func edit(
     _ id: String, name: String? = nil, parent: String? = nil, file: URL? = nil, base: String? = nil,
-    home: String = "root"
+    home: String = "root", isFromTrash: Bool = false
   ) async throws -> SpaceFolder.Reply {
     try await folder.modify(
       .init(
-        id: id, name: name, parent: parent, file: file, base: base, savedAt: start, home: (home, name ?? id)))
+        id: id, name: name, parent: parent, file: file, base: base, savedAt: start, home: (home, name ?? id),
+        isFromTrash: isFromTrash))
   }
   @discardableResult
   func remove(_ ids: [String], _ how: Removal = .trash) async throws -> [SpaceFolder.Reply] {
     var replies: [SpaceFolder.Reply] = []
     for id in ids { replies.append(try await folder.remove(id, named: id, how, base: nil)) }
     return replies
+  }
+  /// It lies in the trash of this Mac now, and in that of Soty.
+  func throwAway(_ id: String) async throws {
+    try await remove([id])
+    try await settle()
+    _ = try await folder.remove(id, named: "\(id) 08.00.00", .trash, base: nil)
   }
   /// After the pause that ends a group.
   @discardableResult
@@ -148,6 +161,12 @@ private func newTests() {
     try same(try await desk.add("Tool.app", nil, as: "t2", .folder), .excluded)
     try same(desk.space.count("/uploads") + desk.space.count("/folders"), 0)
     try same(try desk.folder.board.state().problems.map(\.code), ["PROGRAM"], "only a program is told about")
+  }
+  test("a new file without its content is an error and not a folder") { place in
+    let desk = try await Desk(place)
+    try same(try await desk.add("a.mp4", nil), .trouble(.refused(nil)))
+    try same(desk.space.count("/folders"), 0)
+    try same(try desk.folder.board.state().problems.map(\.item), ["t1"])
   }
   test("what the system offers after it has forgotten everything is not taken twice") { place in
     let rows = [
@@ -228,13 +247,24 @@ private func newTests() {
     try same(desk.space.trashed, [])
     try same(try desk.folder.board.state().connection, .otherHistory)
   }
+  test("another history of the space is not over with the next answer") { place in
+    let desk = try await Desk(place, files(2))
+    desk.space.epoch = otherEpoch
+    _ = try? await desk.folder.refresh()
+    desk.space.epoch = epoch
+    _ = try await desk.folder.refresh()
+    try same(try desk.folder.board.state().connection, .otherHistory)
+    desk.space.instead["/changes"] = [.refused(403, "RIGHT_LOST")]
+    _ = try? await desk.folder.refresh()
+    try same(try desk.folder.board.state().connection, .otherHistory, "the app puts everything aside first")
+  }
 
   // A file somebody is still writing into
 
   test("a file that is still written does not come") { place in
     let desk = try await Desk(place)
     // The program has it open and is silent for longer than ten seconds: the system brings an old copy.
-    let live = try desk.lies("a.mp4", String(repeating: "x", count: 16))
+    let live = try desk.lies("a.mp4", String(repeating: "x", count: 16), changed: start)
     let old = try desk.file("x", changed: start.addingTimeInterval(-60))
     desk.clock.now = start.addingTimeInterval(15)
     try same(try await desk.add("a.mp4", old), .trouble(.unfinished))
@@ -245,6 +275,70 @@ private func newTests() {
     try same(try desk.folder.board.state().problems, [], "no error at the file")
     try same(try shown(try await desk.add("a.mp4", live)).contentV, try FileContent(of: live).id)
     try same(try desk.folder.outbox.unfinished(), [])
+  }
+  test("a copy that has lost its time goes after a minute") { place in
+    let desk = try await Desk(place)
+    _ = try desk.lies("a.mp4", "whole", changed: start)
+    let copy = try desk.file("whole", changed: start.addingTimeInterval(-3600))
+    // The system asks whenever it is told that it may.
+    var last = start
+    for _ in 0..<9 {
+      if case .item = try await desk.add("a.mp4", copy) { break }
+      try same(desk.space.count("/uploads"), 0)
+      guard let again = try await desk.folder.settle().again else { throw Broken(description: "forgotten") }
+      (last, desk.clock.now) = (desk.clock.now, again)
+    }
+    try same(desk.space.live().count, 1)
+    try check(last < start.addingTimeInterval(60), "it could have gone before")
+    try check(desk.clock.now >= start.addingTimeInterval(60), "too early")
+    try check(desk.clock.now <= start.addingTimeInterval(120), "too late")
+  }
+  test("a file that nobody writes into any more is named in the window after ten minutes") { place in
+    let desk = try await Desk(place, [row("f", name: "old.mp4")])
+    try desk.folder.outbox.setBase(of: "f", to: "v1")
+    func said() throws -> [String] {
+      try desk.folder.board.state().problems.map { "\($0.name) \($0.code)" }.sorted()
+    }
+    let half = try desk.file("half")
+    desk.live["f"] = try desk.lies("a.mp4", "half and more", changed: start)
+    try same(try await desk.add("a.mp4", half), .trouble(.unfinished))
+    try same(try await desk.edit("f", file: half), .trouble(.unfinished))
+    // A film grows for an hour, and the other one has been forgotten.
+    var live = half
+    var grown = start
+    for minute in 1...60 {
+      grown = start.addingTimeInterval(TimeInterval(60 * minute))
+      desk.clock.now = grown
+      live = try desk.lies("a.mp4", String(repeating: "more", count: minute + 9), changed: grown)
+      desk.live["f"] = live
+      _ = try await desk.folder.settle()
+      try same(try said(), [], "minute \(minute)")
+    }
+    desk.live["f"] = try desk.lies("old.mp4", "half and more", changed: grown)
+    _ = try await desk.folder.settle()
+    try await desk.open()
+    desk.clock.now = grown.addingTimeInterval(599)
+    _ = try await desk.folder.settle()
+    try same(try said(), [])
+    desk.clock.now = grown.addingTimeInterval(600)
+    _ = try await desk.folder.settle()
+    try same(try said(), ["a.mp4 STILL_OPEN", "old.mp4 STILL_OPEN"])
+    for kind in Board.Kind.allCases { try same(try desk.folder.board.event(kind), nil, "no notice") }
+    // It is closed, and now it waits for something else.
+    desk.space.lose = cut
+    try same(try await desk.add("a.mp4", live), .trouble(.unreachable))
+    try same(try said(), ["old.mp4 STILL_OPEN"])
+    // The program of the other one goes on, and forgets it again.
+    desk.live["f"] = try desk.lies("old.mp4", "all of it", changed: desk.clock.now)
+    _ = try await desk.folder.settle()
+    try same(try said(), [])
+    desk.clock.now.addTimeInterval(600)
+    _ = try await desk.folder.settle()
+    try same(try said(), ["old.mp4 STILL_OPEN"])
+    // It is no longer there.
+    desk.live["f"] = nil
+    _ = try await desk.folder.settle()
+    try same(try said(), [])
   }
   test("ten seconds without a change finish a file") { place in
     let desk = try await Desk(place, [row("f")])
@@ -308,6 +402,7 @@ private func newTests() {
     try same(try await desk.add("a.mp4", live), .trouble(.unfinished))
     desk.clock.now = start.addingTimeInterval(-day)
     try same(try await desk.add("a.mp4", live), .trouble(.unfinished))
+    try same(try desk.folder.outbox.unfinished().map(\.since), [desk.clock.now])
     desk.clock.now = start.addingTimeInterval(10 - day)
     _ = try shown(try await desk.add("a.mp4", live))
   }
@@ -363,6 +458,87 @@ private func changeTests() {
     try same(new.contentV, try place.content("mine").id)
     try same(desk.space.live().count, 1)
   }
+  test("what was written into a file that somebody erases at that moment comes once") { place in
+    let desk = try await Desk(place, [row("f", name: "a.mp4")])
+    try desk.folder.outbox.setBase(of: "f", to: "v1")
+    desk.space.erase("f")
+    let reply = try await desk.edit("f", file: desk.file("mine"), base: "v1", home: "root")
+    let copy = try shown(reply)
+    try same(copy.contentV, try place.content("mine").id)
+    try same(reply, .item(copy, fetch: false))
+    try same(try desk.folder.outbox.count(), 0)
+    // The system has not heard the answer, and the journal says now that the file is gone.
+    try await desk.hear()
+    try same(try shown(try await desk.edit("f", file: desk.file("mine"), base: "v1")).id, copy.id)
+    try same(desk.space.live().count, 1)
+  }
+  test("a file taken out of the trash after Soty has erased it comes as a new one") { _ in
+    // The journal has said it before, or the server says it only now.
+    for isHeard in [true, false] {
+      let desk = try await Desk(try Place(), files(9))
+      try await desk.throwAway("f0")
+      desk.space.erase("f0")
+      if isHeard { try await desk.hear() }
+      // Another name of the system in its trash is not a way back.
+      try same(try shown(try await desk.edit("f0", home: "")).id, "f0")
+      try same(desk.space.live().count, 8)
+      desk.live["f0"] = try desk.lies("f0", "mine")
+      let new = try shown(try await desk.edit("f0", parent: "root"))
+      try check(new.id != "f0", "\(isHeard)")
+      try same(new.contentV, try desk.place.content("mine").id)
+      try same(try desk.folder.outbox.binned(), [])
+      try same(try desk.folder.board.state().problems, [])
+      // The system has not heard the answer.
+      try await desk.open()
+      try same(try shown(try await desk.edit("f0", parent: "root")).id, new.id)
+      try same(desk.space.live().count, 9)
+    }
+  }
+  test("what nobody has the content of any more stays with an error, and is never said to be gone") { _ in
+    for isHeard in [true, false] {
+      let desk = try await Desk(try Place(), files(9))
+      try await desk.throwAway("f0")
+      desk.space.erase("f0")
+      if isHeard { try await desk.hear() }
+      for _ in 0..<2 { try same(try await desk.edit("f0", parent: "root"), .trouble(.refused("GONE"))) }
+      let file = try desk.lies("f0", "mine")
+      desk.live["f0"] = file
+      desk.distant = ["f0"]
+      try same(try await desk.edit("f0", parent: "root"), .trouble(.refused("GONE")), "the system would ask for it")
+      try same(try desk.folder.board.state().problems.map(\.code), ["GONE"])
+      desk.distant = []
+      _ = try shown(try await desk.edit("f0", parent: "root"))
+      try same(try desk.folder.board.state().problems, [])
+    }
+    let folder = try Place().file("folder")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try check(!Stillness.isHere(folder))
+    try check(!Stillness.isHere(folder.appendingPathComponent("nothing")))
+  }
+  test("a file that others threw away and Soty has erased is kept by whoever puts it somewhere") { place in
+    let desk = try await Desk(place, files(9))
+    desk.space.change("f0", ["state": "trashed"])
+    try await desk.hear()
+    desk.space.erase("f0")
+    desk.live["f0"] = try desk.lies("f0", "mine")
+    desk.space.lose = { _, asked in asked.path == "/uploads" ? .request : nil }
+    try same(try await desk.edit("f0", parent: "root"), .trouble(.unreachable))
+    desk.space.lose = { _, _ in nil }
+    desk.clock.sleep(60)
+    try await desk.open()
+    let new = try shown(try await desk.edit("f0", parent: "root"))
+    try same(new.contentV, try place.content("mine").id)
+  }
+  test("the system itself knows what lay in its trash when nothing else does") { place in
+    let desk = try await Desk(place, files(9))
+    desk.space.erase("f0")
+    try await desk.hear()
+    try same(try await desk.edit("f0", home: "", isFromTrash: true), .trouble(.waits), "it lies there still")
+    try same(desk.space.live().count, 8)
+    desk.live["f0"] = try desk.lies("f0", "mine")
+    try same(
+      try shown(try await desk.edit("f0", parent: "root", isFromTrash: true)).contentV, try place.content("mine").id)
+  }
   test("of two new names the one that came first stays") { place in
     let desk = try await Desk(place, [row("f")])
     desk.space.change("f", ["name": "theirs", "metaV": 2])
@@ -377,6 +553,13 @@ private func changeTests() {
     try same(try shown(try await desk.edit("new", name: "a.mp4", parent: "root")).name, "a.mp4")
     try same(desk.space.state("old"), "trashed")
     try same(try desk.folder.board.event(.replaced), nil)
+  }
+  test("a file waits as long as the server may take for the one it replaces") { place in
+    let desk = try await Desk(place, [row("old", name: "a.mp4"), row("new", name: "b.mp4")])
+    try await desk.remove(["old"], .erase)
+    let done = desk.clock.now.addingTimeInterval(40)
+    desk.meanwhile = { if desk.clock.now >= done { _ = try await desk.folder.settle() } }
+    try same(try shown(try await desk.edit("new", name: "a.mp4", parent: "root")).name, "a.mp4")
   }
   test("a new file in the place of the video of a catalogue is told about once") { place in
     let rows = [
@@ -394,7 +577,7 @@ private func changeTests() {
     try same(early, [], "not even until the new one has its name")
     try same(desk.space.state("old"), "active")
     let entry = Board.Entry(
-      item: "old", name: "a.mp4", reason: .inUse(["Catalogue"]), newItem: "new", newName: "a 2.mp4")
+      item: "old", name: "a.mp4", reason: .inUse(["Catalogue"]), newItem: "new", newName: "a 2.mp4", number: 1)
     try same(try desk.folder.board.event(.replaced)?.entries, [entry])
     try same(try desk.folder.board.event(.returned), nil, "one notice and not two")
     let reply = try await desk.remove(["old"], .erase)[0]
@@ -594,6 +777,15 @@ private func vanishTests() {
     try await desk.settle()
     try same(desk.space.trashed, [["f1"]])
   }
+  test("a deletion stands when another file has come into the place") { place in
+    let desk = try await Desk(place, files(9))
+    try await desk.remove(["f0", "f1"])
+    for id in ["f0", "f1"] { desk.live[id] = try desk.lies(id, "x") }
+    // The system says whose file each of them is.
+    desk.holders = ["f0": "new", "f1": "f1"]
+    try await desk.settle()
+    try same(desk.space.trashed, [["f0"]])
+  }
   test("of two files the one that was put back stays, whatever was lost") { _ in
     for loss in [FakeSpace.Loss.request, .answer] {
       let desk = try await Desk(try Place(), files(9))
@@ -618,6 +810,58 @@ private func vanishTests() {
     try same(told?.map(\.item), ["f0", "f1"])
     try same(told?.map(\.reason), [.launched(["Launch 1", "Launch 2"]), .launched(["Launch 2"])])
     try same(try desk.folder.board.event(.returned), nil)
+  }
+  test("«put back» at the notice of a launch brings back all that went with the file") { place in
+    let desk = try await Desk(place, files(9))
+    desk.space.launches = ["Launch": ["f0"]]
+    try await desk.remove(ids(0..<3))
+    try await desk.settle()
+    try await desk.remove(["f5"])
+    try await desk.settle()
+    guard let group = try desk.folder.board.event(.launched)?.entries.first?.group else {
+      throw Broken(description: "the button is about nothing")
+    }
+    // The app writes it down, the extension does it, and there is no connection yet.
+    desk.space.lose = cut
+    try check(try Outbox(folder: place.folder).wantBack(party: group))
+    _ = try await desk.settle()
+    try same(try desk.folder.board.state().waiting, 1)
+    try same(try desk.folder.board.event(.launched)?.entries.count, 1, "it is not back yet")
+    try await desk.open()
+    desk.space.lose = { _, _ in nil }
+    desk.clock.sleep(120)
+    try check(try await desk.settle().isNews)
+    try check(desk.isLive(ids(0..<3)))
+    try same(desk.space.state("f5"), "trashed", "it went by itself")
+    try same(try desk.folder.board.event(.launched), nil)
+    try same(try desk.folder.board.state(), Board.State())
+    try check(try !desk.folder.outbox.wantBack(party: group), "it is over")
+  }
+  test("what the notice of a launch cannot bring back is named with its day") { place in
+    let desk = try await Desk(place, files(70))
+    desk.space.launches = ["Launch": ["f0"]]
+    try await desk.remove(ids(0..<60))
+    try await desk.settle()
+    try await desk.answer(.delete)
+    let went = desk.clock.now
+    let group = try desk.folder.board.event(.launched)?.entries.first?.group ?? ""
+    desk.space.isFull = true
+    try check(try desk.folder.outbox.wantBack(party: group))
+    try await desk.settle()
+    let until = went.addingTimeInterval(SpaceFolder.trash).timeIntervalSince1970
+    try same(try desk.folder.board.state().left, [.init(group: group, files: 60, until: until)])
+    try same(try desk.folder.board.event(.launched), nil)
+  }
+  test("nobody remembers a deletion longer than the trash does") { place in
+    let outbox = try Outbox(folder: place.folder)
+    func party(_ group: String, _ at: Date) -> Deletions.Gone {
+      .init(group: group, at: at.timeIntervalSince1970, all: 0, files: ["f": 1])
+    }
+    try outbox.remember(party("old", start))
+    try outbox.remember(party("new", start.addingTimeInterval(SpaceFolder.trash + 1)))
+    try check(try !outbox.wantBack(party: "old"))
+    try check(try outbox.wantBack(party: "new"))
+    try same(try outbox.wantedBack().map(\.group), ["new"])
   }
 }
 
@@ -681,6 +925,68 @@ private func questionTests() {
     try same(left.map(\.until), [until])
     try same(desk.space.live().count, 150)
     try same(try desk.folder.deletions.entries(), [:])
+  }
+  test("fewer than ten agreed to still count for the server") { place in
+    let desk = try await Desk(place, files(30))
+    try await desk.remove(ids(0..<10))
+    try await desk.settle()
+    try same(try desk.question().files, 10)
+    for id in ids(0..<3) { desk.space.change(id, ["state": "trashed"]) }
+    try await desk.hear()
+    try await desk.settle()
+    try same(try desk.question().files, 7)
+    try await desk.answer(.delete)
+    try same(desk.space.live().count, 20)
+    // Three are few here, and with those seven they are ten there.
+    try await desk.remove(ids(10..<13))
+    try await desk.settle()
+    try same(try desk.question().files, 10)
+    try same(desk.space.live().count, 20)
+    try await desk.answer(.delete)
+    try same(desk.space.live().count, 17)
+    // Now all of it is agreed to, and the count begins at nothing on both sides.
+    try await desk.remove(ids(13..<16))
+    try await desk.settle()
+    try same(try desk.folder.board.state().questions, [])
+    try same(desk.space.live().count, 14)
+  }
+  test("the server has forty seconds for the trash, and thirty for everything else") { place in
+    let desk = try await Desk(place, files(200))
+    try await desk.remove(["f0"])
+    try await desk.settle()
+    _ = try shown(try await desk.edit("f0", parent: "root"))
+    _ = try shown(try await desk.add("films", nil, .folder))
+    let patience = Dictionary(desk.space.asked.map { ($0.path, $0.request.timeoutInterval) }) { one, _ in one }
+    for (path, time) in ["/items/trash": 40, "/items/restore": 40, "/folders": 30, "/changes": 30] as [String: Double] {
+      try same(patience[path], time, path)
+    }
+  }
+  test("what the server was too slow for is repeated as it was, ten times") { place in
+    let desk = try await Desk(place, files(200))
+    func bodies(_ path: String) -> [Data?] { desk.space.asked.filter { $0.path == path }.map(\.request.httpBody) }
+    let slow = FakeServer.Answer.refused(500, "INTERNAL")
+    desk.space.instead = ["/items/trash": Array(repeating: slow, count: 10)]
+    try await desk.remove(["f0"])
+    for _ in 0..<20 {
+      if try !desk.folder.board.state().problems.isEmpty { break }
+      desk.clock.sleep(60)
+      try await desk.settle()
+    }
+    try same(bodies("/items/trash").count, 10)
+    try same(try desk.folder.board.state().problems.map(\.code), ["INTERNAL"])
+    try check(desk.isLive(["f0"]))
+    desk.clock.sleep(Outbox.hour)
+    try await desk.settle()
+    try same(desk.space.state("f0"), "trashed")
+    try same(bodies("/items/trash").count, 11)
+    try same(Set(bodies("/items/trash")).count, 1)
+    try await desk.remove(["f0"])
+    try same(try desk.folder.board.state().problems, [])
+    // ⌘Z is one call of the system, and it hears nothing before it is over.
+    desk.space.instead = ["/items/restore": [slow, slow, slow]]
+    try same(try shown(try await desk.edit("f0", parent: "root")).state, .active)
+    try same(bodies("/items/restore").count, 4)
+    try same(Set(bodies("/items/restore")).count, 1)
   }
   test("a question of the server is asked with its number") { place in
     let desk = try await Desk(place, files(9))

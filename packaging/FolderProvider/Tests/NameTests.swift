@@ -12,6 +12,18 @@ private struct Names: Decodable {
 }
 
 func nameTests() {
+  test("the Finder actions of Soty know its own folders") { _ in
+    let cloud = "/Users/somebody/Library/CloudStorage"
+    for (path, isOurs) in [
+      ("\(cloud)/Soty-Студія/Осінь/a.mp4", true), ("\(cloud)/SotyBeta-Студія/a.mp4", true),
+      ("\(cloud)/Soty-Студія", true), ("/Volumes/Home/Library/CloudStorage/Soty-A - B/a.mp4", true),
+      ("\(cloud)/GoogleDrive-somebody/Soty-1/a.mp4", false), ("\(cloud)/Sotyka-1/a.mp4", false),
+      ("/Users/somebody/Library/Soty-1/a.mp4", false), ("/Users/somebody/Soty – не надіслано/a.mp4", false),
+      ("/Users/somebody/Desktop/a.mp4", false),
+    ] {
+      try same(OurPlace.holds(URL(fileURLWithPath: path)), isOurs, path)
+    }
+  }
   test("a name in another form of Unicode is the same name") { _ in
     for pair in try examples("names", as: Names.self).same {
       try same(ItemName.same(pair.one, pair.other), pair.same, "\(pair)")

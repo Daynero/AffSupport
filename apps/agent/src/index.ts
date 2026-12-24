@@ -126,6 +126,7 @@ import { createUpdateHandoff, nextWrite } from './update/handoff.js';
 import { NativeAppUpdateService } from './update/service.js';
 import { syncUpdateStateFiles } from './update/receipt.js';
 import { loginItemServiceFromEnvironment } from './login-item/service.js';
+import { SpaceFolderService } from './space-folder/service.js';
 
 // Persisted across restarts on purpose: a per-boot token silently unpairs
 // every browser that already holds one (see server/session-token.ts).
@@ -169,6 +170,16 @@ const loginItem = loginItemServiceFromEnvironment(
     })
 );
 const loginItemAtBoot = await loginItem.observation();
+// A space as a folder: the host has the folders, and the agent carries words between it and the page.
+const spaceFolder = new SpaceFolderService({
+  directory: path.join(applicationSupportRoot(), 'space-folder'),
+  supported: hasCapability('space-folder-v1'),
+  base: `${config.backendOrigin}/functions/v1/space-folder`,
+  site: config.publicOrigin,
+  person: () => (entitlementGate.enforced ? entitlementGate.signedInActorId() : undefined),
+  onAsked: (action, outcome) =>
+    diagnosticsLog.record('team', 'space_folder_asked', { action, outcome })
+});
 diagnosticsLog.record('boot', 'started', {
   version: config.version,
   buildId: config.buildId,
@@ -1459,11 +1470,17 @@ const app = await buildServer({
   power: powerGovernor,
   powerSampler,
   loginItem,
+  spaceFolder,
   channelHub,
   webRoot: path.resolve(here, '../../web/dist'),
   diagnostics: diagnosticsLog
 });
 logError = (error, message) => app.log.error(error, message);
+
+// Whoever signs in takes the folders of the person before them away. A session that is lost leaves nobody signed in,
+// and that takes no folder away.
+entitlementGate.onBeforeActorChange(async actorId => spaceFolder.welcome(actorId));
+spaceFolder.welcome(entitlementGate.signedInActorId());
 
 if (process.env.PACKAGED_APP === '1') {
   mediaToolsTimer = setInterval(() => void refreshMediaTools(), 10_000);

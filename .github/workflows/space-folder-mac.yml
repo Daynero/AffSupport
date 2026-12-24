@@ -10,7 +10,20 @@ on:
     branches: ['feat/space-folder*', 'feat/inserts-auto-broll', 'main']
     paths: &paths
       - 'packaging/FolderProvider/**'
+      - 'packaging/Launcher.swift'
+      - 'packaging/macos/entitlements/**'
+      - 'packaging/FinderExtension/**'
+      - 'scripts/compile-native-launcher.sh'
+      - 'scripts/*folder-provider.sh'
+      - 'scripts/build-finder-extension.sh'
+      - 'tests/finder-integration.test.ts'
+      - 'scripts/sign-mac-app.sh'
+      - 'scripts/package*-mac.sh'
+      - 'tests/space-folder-packaging.test.ts'
+      - 'tests/mac*-sign*.test.ts'
       - 'tests/space-folder-examples.test.ts'
+      - 'tests/space-folder-agent.test.ts'
+      - 'apps/agent/src/space-folder/**'
       - '.github/workflows/space-folder-mac.yml'
   pull_request:
     paths: *paths
@@ -49,6 +62,52 @@ jobs:
         if: ${{ !cancelled() }}
         run: node packaging/FolderProvider/Tests/prove-rules.mjs
 
+  launcher:
+    name: launcher
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w packages/shared
+      - name: The launcher is built with the folders in it, as a package builds it
+        run: |
+          app="$RUNNER_TEMP/Soty.app"
+          mkdir -p "$app/Contents/MacOS"
+          node scripts/render-launcher.mjs packaging/Launcher.swift "$RUNNER_TEMP/Launcher.generated.swift" \
+            AGENT_PORT=1 APP_NAME=Soty INSTANCE_LOCK_NAME=test SUPPORT_DIRECTORY_NAME=test \
+            PUBLIC_SITE_ORIGIN=https://site.test APP_VERSION=1.2.3 BUILD_NUMBER=45 BUILD_ID=test API_VERSION=1 \
+            RELEASE_CHANNEL=stable SOURCE_REVISION=test AGENT_ENTITLEMENT_PUBLIC_KEY=test
+          target=$(node scripts/lib/macos-target.mjs swift production --arch=arm64)
+          zsh scripts/compile-native-launcher.sh "$RUNNER_TEMP/Launcher.generated.swift" \
+            "$app/Contents/MacOS/SotyAgent" "$target" "$app" arm64
+          vtool -show-build "$app/Contents/MacOS/SotyAgent" | grep 'minos 13.0'
+      # No team and no key of a team are here, so the signature is ad-hoc and the group is of a team that is not there.
+      - name: The app is signed without the folder and with it, and both are verified
+        run: |
+          app="$RUNNER_TEMP/Soty.app"
+          id=$(node scripts/environment-meta.mjs production bundle-id)
+          cp packaging/Info.plist "$app/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 1.2.3' -c 'Set :CFBundleVersion 45' \
+            "$app/Contents/Info.plist"
+          zsh scripts/build-finder-extension.sh "$app" "$id.finder-extension" "Soty Finder" "Soty Finder Action" \
+            1.2.3 45 "$RUNNER_TEMP/FinderSync.generated.swift" "" arm64
+          export SOTY_SIGNING_IDENTITY=- SOTY_SKIP_NOTARIZATION=1
+          zsh scripts/sign-mac-app.sh "$app"
+          zsh scripts/verify-folder-provider.sh "$app" arm64 | grep 'No folder'
+          test -z "$(codesign -d --entitlements - --xml "$app" 2>/dev/null | grep '<key>')"
+          zsh scripts/add-folder-provider.sh "$app" "$id" ABCDEFGHIJ sb_publishable_test 1.2.3 45 arm64
+          plutil -p "$app/Contents/Info.plist"
+          zsh scripts/sign-mac-app.sh "$app"
+          zsh scripts/verify-folder-provider.sh "$app" arm64 ABCDEFGHIJ
+      - name: The rules of signing
+        if: ${{ !cancelled() }}
+        run: npx vitest run tests/mac-signing-chain.test.ts tests/mac-signing-policy.test.ts tests/macos-static-qualification.test.ts tests/space-folder-packaging.test.ts tests/environment-packaging.test.ts tests/finder-integration.test.ts tests/launcher-menu-bar.test.ts
+
   examples:
     name: examples
     runs-on: ubuntu-latest
@@ -60,6 +119,6 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npx vitest run --project=unit tests/space-folder-examples.test.ts tests/workflow-contract.test.ts
-      - run: npx eslint packaging/FolderProvider tests/space-folder-examples.test.ts
-      - run: npx prettier --check packaging/FolderProvider tests/space-folder-examples.test.ts .github/workflows/space-folder-mac.yml
+      - run: npx vitest run --project=unit tests/space-folder-examples.test.ts tests/space-folder-agent.test.ts tests/space-folder-packaging.test.ts tests/platform.test.ts tests/analytics-code-map.test.ts tests/workflow-contract.test.ts
+      - run: npx eslint packaging/FolderProvider apps/agent/src/space-folder tests/space-folder-*.test.ts tests/mac*-sign*.test.ts tests/macos-static-qualification.test.ts
+      - run: npx prettier --check packaging/FolderProvider apps/agent/src/space-folder tests/space-folder-*.test.ts tests/mac*-sign*.test.ts tests/macos-static-qualification.test.ts .github/workflows/space-folder-mac.yml .github/workflows/release-macos.yml specs/048-macos-apple-trust/contracts/signing-chain.md specs/006-windows-release-rollout/contracts/agent-capabilities.md

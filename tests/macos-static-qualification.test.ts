@@ -92,6 +92,12 @@ describeRequiring(requirePlatform('darwin'), 'Intel static qualification', () =>
         timeout: 60000
       });
       await writeFile(path.join(root, 'signing.json'), summary);
+      // A package without the folder of a space passes, unless it was to have one.
+      const folder = [path.resolve('scripts/verify-folder-provider.sh'), app, 'x86_64'];
+      expect(execFileSync('zsh', folder, { env, encoding: 'utf8' })).toContain('No folder');
+      expect(() =>
+        execFileSync('zsh', [...folder, 'ABCDEFGHIJ'], { env, encoding: 'utf8', stdio: 'pipe' })
+      ).toThrow('FOLDER_PROVIDER_MISSING');
       await betaPackageProvenance({ cwd, action: 'record', arch: 'x64' });
       execFileSync(
         process.execPath,

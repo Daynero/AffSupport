@@ -81,9 +81,14 @@ final class SpaceFolderClient {
 
   // Changing -------------------------------------------------------------------------------------
 
+  /// The server may work for 30 s on a folder of thousands of files that goes to the trash or comes back. Who hangs
+  /// up before that never hears that it is done.
+  static let longPatience: TimeInterval = 40
   /// A folder, a new name or place, a deletion.
   func change(_ intent: Outbox.Intent) async throws -> SpaceChange {
-    try read(await authorized("POST", intent.route.rawValue, body: intent.body))
+    let isLong = [.trash, .restore].contains(intent.route)
+    return try read(
+      await authorized("POST", intent.route.rawValue, body: intent.body, patience: isLong ? Self.longPatience : 30))
   }
   /// A new file or a new version: done already, or the parts are awaited.
   func upload(_ intent: Outbox.Intent) async throws -> UploadAnswer {

@@ -20,7 +20,7 @@ enum Reason: Equatable {
 /// `{"code": "inUse", "names": ["…"]}`: the app shows it, and it may be of another version.
 extension Reason: Codable {
   private enum Key: String, CodingKey { case code, names }
-  private var code: String {
+  var code: String {
     switch self {
     case .catalog: return "catalog"
     case .inUse: return "inUse"
@@ -160,17 +160,58 @@ extension Outbox {
       now.timeIntervalSince1970 - Self.replacing)
   }
 
+  // «Повернути» at a notice ------------------------------------------------------------------------
+
+  static let partiesTable = """
+    create table if not exists parties(
+      party text primary key, at real not null, body blob not null, wanted integer not null default 0
+    ) without rowid
+    """
+
+  /// What went together, for the notice about it. The trash of Soty holds it for a week, and no longer is it of use.
+  func remember(_ party: Deletions.Gone) throws {
+    try database.transaction {
+      try database.run("delete from parties where at < ?", party.at - SpaceFolder.trash)
+      try database.run(
+        "insert into parties(party, at, body) values(?, ?, ?) on conflict(party) do nothing", party.group, party.at,
+        try JSONEncoder().encode(party))
+    }
+  }
+  /// The person has pressed «Повернути». The extension does it, as soon as there is a connection. False: nobody
+  /// remembers it any more, and it can only be looked for in the trash of Soty.
+  func wantBack(party group: String) throws -> Bool {
+    try database.transaction {
+      try database.run("update parties set wanted = 1 where party = ?", group)
+      return try !database.rows("select 1 from parties where party = ?", group) { _ in }.isEmpty
+    }
+  }
+  func wantedBack() throws -> [Deletions.Gone] {
+    try database.rows("select body from parties where wanted = 1 order by at, party") { row in
+      try row.data(0).map { try JSONDecoder().decode(Deletions.Gone.self, from: $0) }
+    }.compactMap { $0 }
+  }
+  func forget(party group: String) throws { try database.run("delete from parties where party = ?", group) }
+
   // The trash of this Mac ----------------------------------------------------------------------------
 
   /// The trash of the folder shows what was thrown away here, and not what everybody else has. Two files of one name
-  /// lie there under other names, which only this Mac knows.
-  func bin(_ item: String, as name: String) throws {
-    try database.run("insert into bin values(?, ?) on conflict(item) do update set name = excluded.name", item, name)
+  /// lie there under other names, which only this Mac knows. The row is kept too: Soty erases it after its seven days,
+  /// and what lies here stays until the person empties the trash.
+  func bin(_ row: SpaceItem, as name: String) throws {
+    try database.run(
+      """
+      insert into bin values(?, ?, ?) on conflict(item) do update set name = excluded.name, body = excluded.body
+      """, row.id, name, try JSONEncoder().encode(row))
   }
   func unbin(_ item: String) throws { try database.run("delete from bin where item = ?", item) }
   /// Its name in the trash; nil when it is not there.
   func nameInBin(_ item: String) throws -> String? {
     try database.rows("select name from bin where item = ?", item) { $0.text(0) }.first ?? nil
+  }
+  func inBin(_ item: String) throws -> SpaceItem? {
+    try database.rows("select body from bin where item = ?", item) { row in
+      try row.data(0).map { try JSONDecoder().decode(SpaceItem.self, from: $0) }
+    }.first ?? nil
   }
   func binned() throws -> [String] {
     try database.rows("select item from bin order by item") { $0.text(0) }.compactMap { $0 }
