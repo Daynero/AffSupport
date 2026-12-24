@@ -165,7 +165,15 @@ export async function getSupportBot(
     state,
     days,
     conversations,
-    findings: findings(state, conversations, Date.parse(asOf)),
+    findings: [
+      ...findings(state, conversations, Date.parse(asOf)),
+      ...Object.entries(days)
+        .filter(([, day]) => (day.topics_left ?? 0) > 0)
+        .map(
+          ([day, { topics_left }]) =>
+            `${day}: ${topics_left} topics with old words stayed in the group; remove them by hand`
+        )
+    ],
     blind_spots: [
       ...(rows.length > LIMIT
         ? [`Truncated at ${LIMIT} conversations, the open and the latest first.`]

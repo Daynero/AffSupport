@@ -54,6 +54,8 @@ export interface OutboxItem {
   from_chat_id: number | null;
   from_message_id: number | null;
   silent: boolean;
+  /** This one included. */
+  tries: number;
 }
 
 export interface SupportRpc {
@@ -144,6 +146,8 @@ type Telegram = NonNullable<SupportDeps['telegram']>;
 const MAX_BODY = 256 * 1024;
 const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
 const TOPIC_NAME = 100;
+/** After this many refusals the message itself is suspected, not the group. */
+const SUSPECT_TRIES = 4;
 /** The database waits 150 s for a tick; stop taking new work well before that. */
 const TICK_MS = 80_000;
 const TICK_WORKERS = 4;
@@ -171,7 +175,10 @@ async function sendOne(
     if (threadId === null) {
       threadId = await transport.createTopic({
         chatId: groupId,
-        name: (item.title.trim() || 'Без імені').slice(0, TOPIC_NAME)
+        name: ((item.tries < SUSPECT_TRIES && item.title.trim()) || 'Без імені').slice(
+          0,
+          TOPIC_NAME
+        )
       });
       await deps.rpc.topicMade(item.conversation, threadId);
       // Only a hint: the conversation goes on without it.
@@ -194,8 +201,15 @@ async function sendOne(
       messageId: item.from_message_id as number
     });
   } catch (error) {
-    // Support must learn that something was written, even when Telegram will not copy it.
-    if (item.target === 'group' && deliveryOf(error, 'group') === 'refused')
+    // Support must learn that something was written, even when Telegram will not copy it. If this line
+    // does not go either, the fault is the group's and everything waits for it.
+    const outcome = deliveryOf(error, item.target);
+    const suspect =
+      outcome === 'retry' &&
+      error instanceof TelegramError &&
+      error.status === 400 &&
+      item.tries >= SUSPECT_TRIES;
+    if (item.target === 'group' && (outcome === 'refused' || suspect))
       return transport.send({ ...place, text: NOT_COPIED });
     throw error;
   }
@@ -342,7 +356,7 @@ async function fromPerson(
         : null;
   // A sticker asks nothing.
   if (!kind || message.sticker) return;
-  // Latin letters from somebody whose Telegram is in Ukrainian are «mkv» or a pasted error. The
+  // A word or two in Latin letters from somebody whose Telegram is in Ukrainian is «mkv» or «ok». The
   // database also keeps the language of whoever has written Cyrillic before.
   const code = langOfCode(message.from?.language_code);
   const spoken = kind === 'start' ? code : langOf(text);
@@ -351,7 +365,7 @@ async function fromPerson(
     chatId: message.chat.id,
     messageId: message.message_id,
     name: fullName(message),
-    lang: spoken === 'en' && code === 'uk' ? null : spoken,
+    lang: spoken === 'en' && code === 'uk' && !/(\p{L}+\P{L}+){2}\p{L}/u.test(text) ? null : spoken,
     kind,
     text,
     fileId: photo?.file_id ?? null,
@@ -373,7 +387,8 @@ async function fromSupport(
   deps: SupportDeps
 ): Promise<void> {
   const to = message.reply_to_message;
-  if (!message.message_thread_id || message.from?.is_bot === true) return;
+  // An anonymous administrator writes as a bot too, so only this bot's own messages are passed over.
+  if (!message.message_thread_id || message.from?.id === telegram.botId) return;
   const send = () =>
     deps.background(
       drain(deps).catch(error => deps.log('SUPPORT_BACKGROUND_FAILED', { error: nameOf(error) }))

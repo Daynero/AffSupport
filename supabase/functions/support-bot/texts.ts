@@ -16,6 +16,7 @@ export const TEXTS = {
     ack: 'Питання отримали.',
     limit: 'Сьогодні я вже відповів, скільки міг, тому передав питання людині.',
     wait: 'Питання отримали.',
+    flood: 'На сьогодні повідомлень забагато, наступних я вже не прийму. Напишіть завтра.',
     called: 'Покликав людину.',
     already: 'Людину вже покликано. Відповідь прийде сюди.',
     solved: 'Добре. Якщо повториться, пишіть сюди.',
@@ -32,6 +33,7 @@ export const TEXTS = {
     ack: 'We have your question.',
     limit: 'I have answered all I can today, so I have passed your question to a person.',
     wait: 'We have your question.',
+    flood: 'That is too many messages for today, I cannot take more. Please write tomorrow.',
     called: 'I have called a person.',
     already: 'A person has already been called. The answer will come here.',
     solved: 'Good. If it happens again, write here.',
@@ -101,6 +103,7 @@ export function handoverText(
 const wordsIn = (lang: Lang) => ({
   greeting: TEXTS[lang].greeting,
   ack: TEXTS[lang].ack,
+  flood: TEXTS[lang].flood,
   limit: `${TEXTS[lang].limit} ${when(lang, null)}`,
   limit_later: `${TEXTS[lang].limit} ${when(lang, '{opens}')}`,
   wait_later: `${TEXTS[lang].wait} ${when(lang, '{opens}')}`
@@ -187,10 +190,14 @@ const GONE =
 /** A sound or a button that is gone is a fault, not a lost file. */
 const PART =
   /(пропа|зник|щез|исчез)\p{L}* (звук|голос|кнопк)|(звук|голос|кнопк\p{L}*) (пропа|зник|щез|исчез)|(sound|audio|button)\p{L}* (is |has |have |are )?(gone|missing|disappear|vanish)/iu;
+const FILES = /файл|папк|\bfiles?\b|folder/iu;
 const THINGS =
   /файл|папк|відео|видео|креатив|каталог|матеріал|материал|завдан|транскрипт|картин|прост(ір|ор)|пропало (все|всё|усе)|(все|всё|усе) (пропало|зникло|исчезло)|\bfiles?\b|folder|video|creative|catalog|everything|space/iu;
 const ASKED =
-  /покли(ч|к)(?!\p{L}* .{0,25}(в|у|до) (мій |мою |свій |свою |наш |нашу )?(простір|простору|команд))|позов\p{L}* (человек|оператор|менеджер|кого)|(поговорити|зв'язатися) з (людин|оператор|менеджер|підтримк)|(поговорить|связаться) с (человек|оператор|менеджер|поддержк)|жив(а|у|ою|ої|ого|ой|ым) (людин|человек|оператор)|(?<!\p{L})оператор|(talk|speak) (to|with) (a |an )?(real |live )?(human|person|someone|agent|operator)|(real|live) (human|person|agent)|call (a )?(human|person)/iu;
+  /покли(ч|к)|позов\p{L}* (человек|оператор|менеджер|кого)|(поговорити|зв'язатися) з (людин|оператор|менеджер|підтримк)|(поговорить|связаться) с (человек|оператор|менеджер|поддержк)|жив(а|у|ою|ої|ого|ой|ым) (людин|человек|оператор)|(?<!\p{L})оператор|(talk|speak) (to|with) (a |an )?(real |live )?(human|person|someone|agent|operator)|(real|live) (human|person|agent)|call (a )?(human|person)/iu;
+
+/** «How do I call a person into my space?» is about members. */
+const INVITE = /(як|как) [^,.!?]*покли\p{L}* [^,.!?]*(в|у|до) [^,.!?]*(прост|команд)/iu;
 
 // \b knows ASCII letters only, so a Cyrillic word is bounded with \p{L}.
 export function sensitiveOf(raw: string): Sensitive | null {
@@ -198,7 +205,8 @@ export function sensitiveOf(raw: string): Sensitive | null {
   if (MONEY.test(text)) return 'money';
   // Access first: «втратив доступ до простору» is not a lost file.
   if (ACCESS.test(text)) return 'access';
-  if (GONE.test(text) && THINGS.test(text) && !PART.test(text)) return 'files';
-  if (ASKED.test(text)) return 'asked';
+  if (GONE.test(text) && THINGS.test(text) && (!PART.test(text) || FILES.test(text)))
+    return 'files';
+  if (ASKED.test(text) && !INVITE.test(text)) return 'asked';
   return null;
 }

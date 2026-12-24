@@ -164,17 +164,16 @@ const FORBIDDEN = [
   // The product does not speak of these to people here.
   /чарун|\bcells?\b|атлас|\batlas\b/iu,
   // Promises that only a person of support may make.
-  /поверне(мо|м)|повертаємо|продовжимо|подаруємо|відшкоду|компенсу|знижк|промокод|refund|compensat|discount|promo ?code/iu,
+  /поверне(мо|м)|повертаємо|продовжимо|подаруємо|обіця|відшкоду|компенсу|знижк|промокод|refund|compensat|discount|promo ?code/iu,
   /(надішл|напиш|скаж|повідом|введ|send|share|tell|give)\p{L}*.{0,40}(парол|password|токен|token|номер карт|card number|(?<!\p{L})код(и|у|а|ом)?(?!\p{L})(?! помилк)|(?<!error )\bcode\b)/iu
 ];
 /** Letters the language of the answer does not have: Russian ones, and any Cyrillic in English. */
 const FOREIGN: Record<Lang, RegExp> = { uk: /[ыэёъ]/iu, en: /\p{Script=Cyrillic}/u };
 const QUOTED = /«([^»]+)»|“([^”]+)”|"([^"]+)"/gu;
-/** An e-mail, an @name, or a short link of any domain: «bit.ly/x». */
-const CONTACT = /\S*@\S+|(?<![\p{L}\d@.-])[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\/\S*/giu;
 const ABOUT_MONEY = new RegExp(MONEY.source, 'giu');
+/** A link, a bare domain, an e-mail or an @name. */
 const ADDRESS =
-  /https?:\/\/[^\s)»”"]+|\bwww\.\S+|\bt\.me\/\S+|(?<![\p{L}\d@.-])[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|ua|me|ru|app|dev|info|co|site|link|xyz)(?:\/\S*)?/giu;
+  /https?:\/\/[^\s)»”"]+|[^\s«“"(]*@[^\s)»”"]+|(?<![\p{L}\d@.-])[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:\/[^\s)»”"]*)?/giu;
 
 /** ok: may be sent. verbatim: something in it is not in the sources. forbidden: a person decides. */
 export function checkReply(
@@ -194,8 +193,8 @@ export function checkReply(
     if (!labels.includes(quote) && !spoken.includes(quote)) return 'verbatim';
   }
   // An address counts only when an entry has it, whatever the person wrote.
-  for (const [address] of [...reply.matchAll(ADDRESS), ...reply.matchAll(CONTACT)]) {
-    if (!known.includes(plain(address).replace(/[.,!?;:»”")]+$/u, ''))) return 'verbatim';
+  for (const [address] of reply.matchAll(ADDRESS)) {
+    if (!known.includes(plain(address).replace(/[.,!?;:]+$/u, ''))) return 'verbatim';
   }
   // «The money comes back tomorrow» is a promise unless an entry speaks of money itself.
   for (const [word] of reply.matchAll(ABOUT_MONEY))

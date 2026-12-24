@@ -207,7 +207,7 @@ export function deliveryOf(error: unknown, target: 'user' | 'group'): Delivery {
   if (
     target === 'group' &&
     status === 400 &&
-    /(thread|topic).*(not found|invalid|deleted)|TOPIC_(ID_INVALID|DELETED)/iu.test(description)
+    /(thread|topic(?!_title)).*(not found|invalid|deleted)/iu.test(description)
   )
     return 'thread_gone';
   // 401 and 404 are about the token, 429 about the pace: Telegram took nothing.
