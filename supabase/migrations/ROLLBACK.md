@@ -1,5 +1,13 @@
 # Rollback notes
 
+## 20270328120000 — a catalog that will not fit is told before it starts
+
+`supabase/rollback/20270328120000_team_pool_catalog_room.sql` with `psql -v ON_ERROR_STOP=1`, as the role
+that applied the migration, and before `20270328110000`. One transaction: it puts
+`service_admit_quick_catalogs` back word for word, drops the trigger on `catalog_generation_intents`, five
+functions and the view `analytics_team_pools`, and refuses while a function that stays names one of them.
+Nothing written is lost. The edge may stay ahead: it only passes on numbers a refusal may carry.
+
 ## 20270328110000 — who runs the team's pool
 
 The web and the `team-invitations` function go back first: they call what this one brought. Then

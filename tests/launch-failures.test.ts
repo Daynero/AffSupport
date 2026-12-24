@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { launchFailure, launchFailureFrames } from '../supabase/functions/_shared/launch-failures';
-import { TeamFunctionError } from '../supabase/functions/_shared/errors';
+import { quotaRefusalDetails, TeamFunctionError } from '../supabase/functions/_shared/errors';
 import { CatalogPublicationValidationError } from '../packages/shared/src/team/catalog-publication';
 import { launchPublicationTimePassed } from '../apps/web/src/team/launches/launchPublicationTiming';
 
@@ -17,6 +17,24 @@ it('retains only a bounded provider retry floor through nested catalog failures'
       launchFailure(new TeamFunctionError('RATE_LIMITED', { details: { retryAfterMs: invalid } }))
         .details
     ).toBeUndefined();
+});
+
+it('keeps the numbers of a refusal for room, and only numbers the database wrote for it', () => {
+  const detail = JSON.stringify({ needBytes: '32000000000', freeBytes: '0', share: true });
+  const details = { needBytes: '32000000000', freeBytes: '0', share: true };
+  expect(quotaRefusalDetails('STORAGE_QUOTA_EXCEEDED', detail)).toEqual(details);
+  const refusal = new TeamFunctionError('STORAGE_QUOTA_EXCEEDED', { details });
+  expect(launchFailure(refusal)).toMatchObject({ status: 409, retryable: false, details });
+  expect(quotaRefusalDetails('WRONG_STATE', detail)).toBeUndefined();
+  for (const other of [
+    undefined,
+    'Failing row contains (a@b.c)',
+    '[]',
+    'null',
+    '{"needBytes":"-1","freeBytes":"0"}',
+    '{"needBytes":5,"freeBytes":"0"}'
+  ])
+    expect(quotaRefusalDetails('STORAGE_QUOTA_EXCEEDED', other)).toBeUndefined();
 });
 
 it('turns a shared publication validation failure into a non-retryable INVALID_INPUT, not a 500', () => {

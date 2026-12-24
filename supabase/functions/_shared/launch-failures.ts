@@ -31,10 +31,14 @@ function isSharedValidationError(error: unknown): error is Error & { reason: str
 export function launchFailure(error: unknown): TeamFunctionError {
   if (error instanceof TeamFunctionError) {
     const retryAfterMs = launchRetryAfterMs(error);
+    // A refusal for room keeps its numbers: they are counts of bytes, and the person acts on them.
+    const quota = error.code === 'STORAGE_QUOTA_EXCEEDED' ? error.details : undefined;
     return new TeamFunctionError(error.code, {
       status: error.status,
       retryable: error.retryable,
-      ...(retryAfterMs ? { details: { retryAfterMs } } : {})
+      ...(retryAfterMs || quota
+        ? { details: { ...quota, ...(retryAfterMs ? { retryAfterMs } : {}) } }
+        : {})
     });
   }
   // Shared validators (e.g. a deferred catalog link time already in the past) raise a typed,

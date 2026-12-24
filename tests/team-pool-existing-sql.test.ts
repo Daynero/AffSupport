@@ -12,6 +12,9 @@ const MANAGE = '20270328110000_team_pool_manage.sql';
 const BEFORE = '20270328099999';
 const AFTER = '20270328100001';
 const LAST = '20270328110001';
+const CATALOG_ROOM = '20270328120000_team_pool_catalog_room.sql';
+const ROOM = '20270328120001';
+const ROLLBACK_ROOM = readFileSync(`supabase/rollback/${CATALOG_ROOM}`, 'utf8');
 const ROLLBACK = readFileSync(`supabase/rollback/${MIGRATION}`, 'utf8');
 const ROLLBACK_MANAGE = readFileSync(`supabase/rollback/${MANAGE}`, 'utf8');
 
@@ -157,6 +160,14 @@ it('those who run the pool come after it and go before it, and what they gave ho
   expect(await summary()).toEqual(whole);
 
   expect(await applyMigrationsAfter(db, AFTER, LAST)).toHaveLength(1);
+  const managed = await snapshot();
+  const room = await applyMigrationsAfter(db, LAST, ROOM);
+  expect(room.map(step => step.file)).toEqual([CATALOG_ROOM]);
+  await expect(db.db.exec(ROLLBACK_MANAGE)).rejects.toThrow('TEAM_POOL_ROLLBACK_REFUSED');
+  await db.db.exec('rollback');
+  await db.db.exec(ROLLBACK_ROOM);
+  expect(changes(managed, await snapshot())).toEqual([]);
+
   await db.db.exec(ROLLBACK_MANAGE);
   await db.db.exec(ROLLBACK);
   expect(changes(before, await snapshot())).toEqual([]);

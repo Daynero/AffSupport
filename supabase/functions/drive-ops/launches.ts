@@ -25,7 +25,7 @@ import {
   type TeamErrorCode
 } from '../../../packages/shared/dist/team/transport.js';
 import type { ServiceRpcClient } from '../_shared/credentials.ts';
-import { TeamFunctionError } from '../_shared/errors.ts';
+import { quotaRefusalDetails, TeamFunctionError } from '../_shared/errors.ts';
 
 export interface LaunchGenerationDeps {
   /** Must prove the hosted executor is configured before accepting catalog work. */
@@ -87,7 +87,9 @@ async function rpc(
   if (error) {
     const code: TeamErrorCode =
       TEAM_ERROR_CODES.find(c => c === error.message) ?? 'INVALID_RESPONSE';
-    throw new TeamFunctionError(code);
+    throw new TeamFunctionError(code, {
+      details: quotaRefusalDetails(code, (error as { details?: unknown }).details)
+    });
   }
   return data;
 }
