@@ -337,6 +337,34 @@ const teamTrace = async w => {
 };
 const team = (before, ...acts) => ({ before, acts, trace: teamTrace });
 
+/* A file of a buyer with a limit, in the invoice the owner is about to pay. */
+const limited = async limit => {
+  const w = await growing();
+  const content = hex();
+  await call(w.user, 'select public.set_expansion_limit($1, $2, $3)', [w.team, w.mate, limit]);
+  await upload(w, w.user, 99);
+  await upload(w, w.user, 99);
+  await upload(w, w.mate, 20, control, content);
+  return { ...w, content, bill: await dueOrder(w) };
+};
+const setLimit = gb => (w, on) =>
+  asUser(w.user, 'select public.set_expansion_limit($1, $2, $3)', [w.team, w.mate, gb], on);
+/** Money taken: the plan holds what the invoice was for and the file starts. Else neither. */
+const paidFileStarts = async w => {
+  const told = await teamTrace(w);
+  const [money] = await rows(
+    `select i.status = 'paid' as taken, t.extra_storage_gb as has, i.storage_gb as billed
+       from private.billing_invoices as i join public.space_tariffs as t on t.id = i.tariff_id
+      where i.id = $1`,
+    [w.bill.id]
+  );
+  const file = await upload(w, w.mate, 20, control, w.content);
+  const broken = !money.taken || money.has !== money.billed || file.kind !== 'session';
+  return `${told} ${JSON.stringify({ file: [file.kind, file.expansion ?? null] })}${
+    broken ? ` "broken": true ${JSON.stringify(money)}` : ''
+  }`;
+};
+
 /** Two acts and what stands before them. */
 const PAIRS = {
   'one event told twice': {
@@ -681,6 +709,50 @@ const PAIRS = {
     complete,
     (w, on) => event('paid', w.bill, on)
   ),
+  'the limit goes up while the owner pays': {
+    before: async () => {
+      // The second file does not fit beside the first until the limit is raised.
+      const w = await limited(30);
+      await upload(w, w.mate, 15);
+      return w;
+    },
+    acts: [(w, on) => event('paid', w.bill, on), setLimit(100)],
+    trace: paidFileStarts
+  },
+  'the limit goes down while the owner pays': {
+    before: () => limited(100),
+    acts: [(w, on) => event('paid', w.bill, on), setLimit(10)],
+    trace: paidFileStarts
+  },
+  'one paid file is started from two computers': {
+    before: async () => {
+      const w = await growing();
+      const content = hex();
+      await upload(w, w.user, 99);
+      await upload(w, w.user, 99);
+      await upload(w, w.user, 20, control, content);
+      await event('paid', await dueOrder(w), control);
+      return { ...w, content, answers: [] };
+    },
+    acts: [0, 1].map(() => async (w, on) => {
+      const { kind } = await upload(w, w.user, 20, on, w.content);
+      w.answers.push(kind);
+    }),
+    trace: async w => {
+      const told = await teamTrace(w);
+      const places = await value(
+        `select count(*)::integer as v from public.space_storage_reservations as r
+           join public.space_uploads as u on u.reservation_id = r.id
+          where r.team_id = $1 and r.state in ('reserved', 'uncertain') and u.state = 'open'
+            and u.declared_content_id = $2`,
+        [w.team, w.content]
+      );
+      const answers = w.answers.toSorted();
+      const honest = answers.length === 2 && answers.every(a => a === 'session' || a === 'quota');
+      const broken = places !== 1 || !honest || !answers.includes('session');
+      return `${told} ${JSON.stringify({ places, answers })}${broken ? ' "broken": true' : ''}`;
+    }
+  },
   'a paid file comes in during the sweep': team(
     async () => {
       const w = await sent();
