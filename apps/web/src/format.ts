@@ -18,6 +18,22 @@ export function formatSize(bytes: number | null | undefined, locale = 'en'): str
   return `${new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(value)} ${units[unit]}`;
 }
 
+/**
+ * What a space holds, in the gigabytes a plan is sold in (1 GB = 10⁹): 20 GB bought read «20 ГБ»,
+ * not «18,6 ГБ». Every storage screen writes sizes with this one; a file elsewhere, with formatSize.
+ */
+export function formatStorage(bytes: number, locale = 'en'): string {
+  const units = sizeUnits(locale);
+  let value = Math.max(0, bytes);
+  let unit = 0;
+  while (value >= 1000 && unit < units.length - 1) {
+    value /= 1000;
+    unit++;
+  }
+  const digits = value >= 100 || unit === 0 ? 0 : value >= 10 ? 1 : 2;
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(value)} ${units[unit]}`;
+}
+
 export function formatDuration(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return '—';
   const total = Math.max(0, Math.floor(seconds));
@@ -133,5 +149,5 @@ export function displayedSize(
   locale = 'en'
 ): string | null {
   if (sizeBytes === null || mimeType?.startsWith('application/vnd.google-apps')) return null;
-  return formatSize(sizeBytes, locale);
+  return formatStorage(sizeBytes, locale);
 }

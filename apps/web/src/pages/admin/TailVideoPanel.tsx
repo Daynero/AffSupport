@@ -11,7 +11,7 @@ import {
   FileTrigger,
   Progress
 } from '../../components/ui/index';
-import { formatDuration, formatSize } from '../../format';
+import { formatDuration, formatStorage } from '../../format';
 import { useI18n, type TranslationKey } from '../../i18n';
 import {
   abortTailUpload,
@@ -301,7 +301,7 @@ function TailVideoList({
                 <span className="numeric">
                   {[
                     video.width && video.height ? `${video.width}×${video.height}` : null,
-                    formatSize(video.sizeBytes, language)
+                    formatStorage(video.sizeBytes, language)
                   ]
                     .filter(Boolean)
                     .join(' · ')}

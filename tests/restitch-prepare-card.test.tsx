@@ -169,8 +169,8 @@ describe('the preparation card', () => {
         current: { name: 'BG 12.mp4', since: Date.now() },
         mediaPhase: 'downloading',
         mediaProgress: 0.2,
-        mediaBytes: 400 * 1024 * 1024,
-        mediaBytesTotal: 1024 * 1024 * 1024
+        mediaBytes: 400_000_000,
+        mediaBytesTotal: 1_000_000_000
       }
     });
     expect(screen.getByRole('status').textContent).toBe('Downloading “BG 12.mp4” · 400 MB of 1 GB');

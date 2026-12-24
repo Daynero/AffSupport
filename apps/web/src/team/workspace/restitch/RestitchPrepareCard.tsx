@@ -21,7 +21,7 @@ import { CircleCheck, Clock, Zap } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../../components/icons';
 import { Alert, Button, Progress, Skeleton } from '../../../components/ui/index';
 import type { TeamRestitchPreparationPhase } from '../../../api/client';
-import { formatSize } from '../../../format';
+import { formatStorage } from '../../../format';
 import { useI18n } from '../../../i18n';
 import { teamErrorMessageFor } from '../../errors';
 import type { RestitchPreparationState } from '../../restitch/useRestitchPreparation';
@@ -107,10 +107,10 @@ export function RestitchPrepareCard({
       const locale = language === 'uk' ? 'uk-UA' : 'en-GB';
       const amount = bytesTotal
         ? t('teamRestitchBoostBytes', {
-            done: formatSize(bytes, locale),
-            total: formatSize(bytesTotal, locale)
+            done: formatStorage(bytes, locale),
+            total: formatStorage(bytesTotal, locale)
           })
-        : formatSize(bytes, locale);
+        : formatStorage(bytes, locale);
       return `${head} · ${amount}`;
     }
     return t('teamRestitchBoostReading', { name });

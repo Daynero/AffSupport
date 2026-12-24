@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { ClipboardList, FileText, FolderOpen } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n, type TranslationKey } from '../../i18n';
-import { formatSize } from '../../format';
+import { formatStorage } from '../../format';
 import type { MaterialCompanions } from './actions';
 
 /**
@@ -83,7 +83,7 @@ export function MaterialDetail({
     )
   ]);
   if (typeof facts.sizeBytes === 'number') {
-    rows.push(['teamExplorerPaneSize', formatSize(facts.sizeBytes, language)]);
+    rows.push(['teamExplorerPaneSize', formatStorage(facts.sizeBytes, language)]);
   }
   if (facts.modifiedAt) {
     rows.push([

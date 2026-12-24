@@ -7,7 +7,7 @@ import {
   type SpaceStorageSummary
 } from '@video-compressor/shared';
 import { isR2Space, spaceStorageApi } from '../../api/space-storage';
-import { formatSize } from '../../format';
+import { formatStorage } from '../../format';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { registerPrivateCache } from '../private-cache-scope';
 import { useSpaceUsageRevision } from './spaceSignals';
@@ -135,7 +135,7 @@ export const STORAGE_LEVEL_LABEL: Readonly<
 /** The words every storage surface shares: sizes, shares, the summary line. */
 export function useStorageWords() {
   const { t, language } = useI18n();
-  const bytes = (value: bigint | number) => formatSize(Number(value), language);
+  const bytes = (value: bigint | number) => formatStorage(Number(value), language);
   const share = (value: number) =>
     new Intl.NumberFormat(language, { style: 'percent', maximumFractionDigits: 1 }).format(value);
   const summaryLine = (summary: SpaceStorageSummary) =>

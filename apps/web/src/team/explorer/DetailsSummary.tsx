@@ -1,6 +1,6 @@
 import type { TeamMaterialRow } from '@video-compressor/shared';
 import { useI18n, type TranslationKey } from '../../i18n';
-import { formatSize } from '../../format';
+import { formatStorage } from '../../format';
 import { kindLabelKey } from './rowKinds';
 import { PaneCard } from './PaneCard';
 import { PaneClose } from './PreviewPane';
@@ -30,7 +30,7 @@ export function DetailsSummary({
       (sum, row) => (row.kind === 'folder' ? sum : sum + (row.sizeBytes ?? 0)),
       0
     );
-    lines.push([t('teamExplorerPaneSize'), formatSize(totalBytes, language)]);
+    lines.push([t('teamExplorerPaneSize'), formatStorage(totalBytes, language)]);
     // By the word each tile wears, so two text files read «Text 2» and not «File 2».
     const counts = new Map<TranslationKey, number>();
     for (const row of rows) {

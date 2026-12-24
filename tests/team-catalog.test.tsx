@@ -396,7 +396,7 @@ describe('a page of search results', () => {
             name: 'poster.png',
             category: 'image',
             fileExtension: 'png',
-            sizeBytes: 5 * 1024 * 1024,
+            sizeBytes: 5_000_000,
             matchedIn: 'note',
             snippet: 'a hook in the note',
             note: 'a hook in the note, in full',
@@ -418,7 +418,7 @@ describe('a page of search results', () => {
             name: 'offer.html',
             category: 'landing',
             fileExtension: 'html',
-            sizeBytes: 3 * 1024,
+            sizeBytes: 3000,
             transcriptIngestState: 'invalid_encoding'
           }),
           item({
