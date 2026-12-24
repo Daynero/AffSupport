@@ -173,7 +173,12 @@ async function readSprites(
       const blind = { contentId, look: null };
       if (contentType !== 'image/jpeg' && contentType !== 'image/webp') return blind;
       try {
-        const picture = await bucket.rangeGet(key, 0, bytes - 1, signal);
+        const get = () => bucket.rangeGet(key, 0, bytes - 1, signal);
+        // An answer cut on its way reads like a wrong file: only the second one is believed.
+        const picture = await get().catch(error => {
+          if (error instanceof TeamFunctionError && error.code === 'INVALID_RESPONSE') return get();
+          throw error;
+        });
         return { contentId, mediaType: contentType, data: base64(picture) };
       } catch (error) {
         // Gone, or not the file that was recorded: no later look would find another one.
@@ -249,8 +254,9 @@ async function lookAt(
   });
 }
 
-/** The step was refused before anything was charged. */
+/** Nothing is charged with this key: the step was refused, or the key was spent before. */
 const UNPAID: ReadonlySet<string> = new Set([
+  'KEY_REUSED',
   'PRICE_CHANGED',
   'INSUFFICIENT_CREDITS',
   'AI_MONTH_EXHAUSTED',
@@ -287,15 +293,19 @@ async function look(job: Extract<ClipLooksJob, { op: 'look' }>, deps: ClipLooksD
     await release();
     throw error;
   });
-  const save = (looks: readonly Looked[]) =>
-    call(deps, 'service_space_clip_looks_save', {
-      p_team: job.teamId,
-      p_version: CLIP_LOOKS_VERSION,
-      p_looks: looks
-    });
+  const save = (looks: readonly Looked[]) => {
+    const once = () =>
+      call(deps, 'service_space_clip_looks_save', {
+        p_team: job.teamId,
+        p_version: CLIP_LOOKS_VERSION,
+        p_looks: looks
+      });
+    // Tried twice: the answer was paid for, and is found again only by the very same batch.
+    return once().catch(once);
+  };
   // Kept as refused: they would otherwise change the price of their batch every time.
   if (blind.length) await save(blind);
-  if (!sprites.length) return { looked: 0, price: 0, reused: false, credits: null };
+  if (!sprites.length) return { looked: blind.length, price: 0, reused: false, credits: null };
   const contentIds = sprites.map(sprite => sprite.contentId);
   /** Every clip refused: kept, so they are not asked again, and not paid for. */
   let refused: Looked[] | null = null;
@@ -327,8 +337,9 @@ async function look(job: Extract<ClipLooksJob, { op: 'look' }>, deps: ClipLooksD
           try {
             const untaken = new Set<string>();
             const looks = await lookAt(sprites, ask, untaken);
-            // Every one of them turned back is a fault of the request, not of the pictures.
-            if (untaken.size === sprites.length) throw new ModelFailure();
+            // All of several turned back is a fault of the request, not of the pictures. One that
+            // is asked about alone is the picture's: it would be asked about for ever.
+            if (sprites.length > 1 && untaken.size === sprites.length) throw new ModelFailure();
             return { ok: true, value: { looks } };
           } catch (error) {
             if (error instanceof ModelFailure) return { ok: false, reason: 'unavailable' };
@@ -348,7 +359,7 @@ async function look(job: Extract<ClipLooksJob, { op: 'look' }>, deps: ClipLooksD
     );
     // A save that fails is retried with the same key: the kept answer is saved for free.
     await save(result.looks);
-    return { looked: result.looks.length, ...receipt };
+    return { looked: blind.length + result.looks.length, ...receipt };
   } catch (error) {
     const kept = refused as Looked[] | null;
     if (!kept) {
@@ -362,7 +373,7 @@ async function look(job: Extract<ClipLooksJob, { op: 'look' }>, deps: ClipLooksD
     }
     await save(kept);
     if (!(error instanceof TeamFunctionError) || error.details?.refunded !== true) throw error;
-    return { looked: kept.length, price: 0, reused: false, credits: null };
+    return { looked: blind.length + kept.length, price: 0, reused: false, credits: null };
   }
 }
 

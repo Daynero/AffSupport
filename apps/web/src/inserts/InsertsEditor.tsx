@@ -44,6 +44,7 @@ import { Pickers, type Picking } from './Pickers';
 import { blankDoc } from './plan';
 import {
   foundOf,
+  composeKey,
   ownJob,
   projectWithVideo,
   recipeScopeOf,
@@ -182,7 +183,8 @@ export function InsertsEditor({
   // A montage planned before the clips had themes: variations are added to it as it was planned,
   // at their own price; with none to add it can be planned anew, with the themes.
   const themeless = answer !== null && reading.pools !== null && !answer.pools;
-  const extending = themeless && setup.variations > montage.kept.length;
+  const extending =
+    themeless && setup.variations > montage.kept.length && composeKey(setup) === data.composed;
   const planned = useMemo(
     () =>
       extending

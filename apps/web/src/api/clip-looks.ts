@@ -58,11 +58,13 @@ export async function stopClipLooks(teamId: string, folderIds: readonly string[]
 export interface SortAnswer {
   state: 'done' | 'more' | 'busy' | 'spent' | 'nothing';
   sorted: number;
+  /** How many themes the folder has by now. */
+  themes: number;
 }
 
 const isSortAnswer = (value: unknown): value is SortAnswer => {
-  const { state, sorted } = (value ?? {}) as Partial<SortAnswer>;
-  return typeof state === 'string' && typeof sorted === 'number';
+  const { state, sorted, themes } = (value ?? {}) as Partial<SortAnswer>;
+  return typeof state === 'string' && typeof sorted === 'number' && typeof themes === 'number';
 };
 
 /** Names the themes of a folder and sorts what was looked at into them. */

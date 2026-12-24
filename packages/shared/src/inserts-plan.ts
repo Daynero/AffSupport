@@ -622,6 +622,25 @@ function libraryOf(clips: readonly InsertClip[], answer: InsertsAnswer): Library
 }
 
 /**
+ * The answer with what the wish asks for and keeps out under the names the clips have now. Where
+ * the themes are not known this time, or are joined into fewer pools, a theme is in what holds it:
+ * what was kept out stays out, if with more than it. A theme that only lost its clips keeps its
+ * name, and shows nothing.
+ */
+function nowNamed(answer: InsertsAnswer, clips: readonly InsertClip[]): InsertsAnswer {
+  if (!answer.pools?.length) return answer;
+  const pools = new Map(answer.pools.map(pool => [pool.name, pool]));
+  const folders = new Set(clips.map(clip => clip.folder));
+  const named = <T extends { folder: string }>(entry: T): T => {
+    if ([...folders].some(folder => folderCovers(entry.folder, folder))) return entry;
+    const { family, inside } = pools.get(entry.folder) ?? {};
+    const holds = [family, inside].find(name => name !== undefined && folders.has(name));
+    return holds === undefined ? entry : { ...entry, folder: holds };
+  };
+  return { ...answer, wish: answer.wish.map(named), without: answer.without.map(named) };
+}
+
+/**
  * The answer with every theme that has no clip long enough to be seen turned to the closest one
  * that has: to its family, which shows the words nearly as well, else to its folder, which only
  * has something to do with them.
@@ -795,11 +814,12 @@ export const insertsByRhythm = (
  * does not repeat variation 1.
  */
 export function cutInserts(
-  { answer: given, words, durationMs, clips, timing, zoom, at, ...cut }: InsertsCut,
+  { answer: made, words, durationMs, clips, timing, zoom, at, ...cut }: InsertsCut,
   hooks: readonly (InsertHook | null)[]
 ): InsertPlacement[][] {
   let { history } = cut;
   const { fixed, from = 0 } = cut;
+  const given = nowNamed(made, clips);
   const library = libraryOf(clips, given);
   const answer = withinReach(given, library);
   return hooks.map((hook, index) => {

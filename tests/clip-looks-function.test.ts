@@ -58,7 +58,8 @@ interface World {
   /** Clips the database still wants looked at. */
   waiting?: number[];
   claim?: object;
-  saveFails?: boolean;
+  /** How many saves fail before one is kept. */
+  saveFails?: number;
   leaseLost?: boolean;
   bought?: boolean;
 }
@@ -82,7 +83,7 @@ function world(options: World, client: ClaudeClient | null) {
         }))
       };
     if (name === 'service_space_clip_looks_save' && options.saveFails) {
-      options.saveFails = false;
+      options.saveFails -= 1;
       return { data: null, error: { code: '08000' } };
     }
     if (name === 'service_space_clip_sort_begin') data = options.claim;
@@ -100,7 +101,10 @@ function world(options: World, client: ClaudeClient | null) {
       data = { replayed: false, credits: { available: balance } };
     }
     if (name === 'service_ai_job_finish') jobs.set(key, { state: 'done', result: args.p_result });
-    if (name === 'service_ai_job_fail') balance += debit;
+    if (name === 'service_ai_job_fail') {
+      balance += debit;
+      jobs.set(key, { state: 'spent' });
+    }
     return { data, error: null };
   };
   const deps: ClipLooksDeps = {
@@ -272,9 +276,45 @@ describe('clip-looks: look', () => {
     expect(all.balance()).toBe(100);
   });
 
+  it('keeps a clip refused that the model does not take even alone', async () => {
+    const w = world({ waiting: [1] }, model(() => new ClaudeTransportError(400)).client);
+    await expect(look([1], w.deps)).resolves.toMatchObject({ looked: 1, price: 0 });
+    expect(saved(w)).toEqual([null]);
+    expect(w.balance()).toBe(100);
+  });
+
+  it('does not hold the clips of a key that was spent', async () => {
+    let away = true;
+    const { client } = model(request =>
+      away ? new ClaudeTransportError(500) : described(request)
+    );
+    const w = world({ waiting: [1, 2] }, client);
+    await expect(look([1, 2], w.deps)).rejects.toMatchObject({ code: 'MODEL_UNAVAILABLE' });
+    away = false;
+    await expect(look([1, 2], w.deps)).rejects.toMatchObject({ code: 'KEY_REUSED' });
+    expect(w.sent('service_space_clip_looks_release')).toHaveLength(2);
+  });
+
+  it('reads a picture again when it came cut', async () => {
+    const { client } = model(described);
+    const w = world({ waiting: [1] }, client);
+    const { rangeGet } = w.deps.bucket!;
+    let reads = 0;
+    w.deps.bucket = {
+      rangeGet: async (...args) => {
+        reads += 1;
+        if (reads === 1) throw new TeamFunctionError('INVALID_RESPONSE', { retryable: false });
+        return rangeGet(...args);
+      }
+    };
+    await expect(look([1], w.deps)).resolves.toMatchObject({ looked: 1, price: 1 });
+    expect(saved(w)).toEqual(['clip 1']);
+  });
+
   it('saves the kept answer for free when the first save failed', async () => {
     const { client, calls } = model(described);
-    const w = world({ waiting: [1], saveFails: true }, client);
+    // One failure is made good at once; after two the page asks again.
+    const w = world({ waiting: [1], saveFails: 2 }, client);
     await expect(look([1], w.deps)).rejects.toMatchObject({ code: 'MODEL_UNAVAILABLE' });
     await expect(look([1], w.deps)).resolves.toMatchObject({ looked: 1, price: 0, reused: true });
     expect(calls).toHaveLength(1);

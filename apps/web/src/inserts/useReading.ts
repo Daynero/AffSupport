@@ -282,6 +282,8 @@ export interface ReadingHandle extends ReadingModel {
   folders: readonly PlanFolder[];
   /** What the plan's answer is kept with when some of the folders are themes. */
   pools: ThemePool[] | null;
+  /** The same clips and folders as they are without any themes. */
+  plain: { clips: readonly ClipFacts[]; folders: readonly PlanFolder[] };
   /** The themes of a clip's folder, and which one it is in. */
   clipThemes(key: string): ClipThemes | null;
   /** The clips looked at, and their themes. */

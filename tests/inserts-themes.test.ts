@@ -90,6 +90,20 @@ describe('a theme that has nothing to show', () => {
     expect(shown.every(insert => insert.clipKey.startsWith(SEA))).toBe(true);
   });
 
+  it('stays kept out when the themes are not known this time', () => {
+    const answer = {
+      ...said(SEA),
+      without: [{ folder: CAPSULES, startMs: 0, endMs: durationMs }]
+    };
+    // The folder as a whole now, with the capsules somewhere in it.
+    const shown = cut(SEA, [...clipsOf('Вставки', 12), ...clipsOf('Міста', 12)], { answer });
+    expect(shown.length).toBeGreaterThan(3);
+    expect(shown.every(insert => insert.clipKey.startsWith('Міста'))).toBe(true);
+    // A theme that only lost its clips keeps nothing else out.
+    const emptied = cut(SEA, [...clipsOf(PILLS, 12), ...clipsOf(SEA, 12)], { answer });
+    expect(emptied.every(insert => insert.clipKey.startsWith(SEA))).toBe(true);
+  });
+
   it('shows a fresh clip of a close theme before one of its own again', () => {
     const shown = cut(CAPSULES, [
       ...clipsOf(CAPSULES, 2),

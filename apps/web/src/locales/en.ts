@@ -1339,7 +1339,7 @@ export const en = {
   publicFaqPlanA: 'For a space: storage, members, Studio and AI actions.',
   publicFaqCellsQ: 'What are credits?',
   publicFaqCellsA:
-    'Units for AI actions. Such actions send text or frames to Anthropic. The price is always on the button before you click. New clips in a folder already sorted into themes are looked at by themselves, at the same price.',
+    'Units for AI actions. Such actions send text or frames to Anthropic. The price is always on the button before you click. New clips in a folder you sorted into themes are looked at by themselves, at the same price.',
   publicFaqGetQ: 'How do I get a plan?',
   publicFaqGetA: 'Sign in, choose a plan and message us. We set it up.',
   publicFaqGetPaidA:
@@ -6451,6 +6451,8 @@ export const en = {
   insertsSort: 'Sort into themes',
   insertsLookLeft: 'Clips left to look at: {count}',
   insertsLookToday: 'Your cells are enough for {count} of {total} clips now. The rest can wait.',
+  insertsLookHeld:
+    'Somebody else is having some of these clips looked at. Try again in a few minutes.',
   insertsSortBusy: 'Someone is sorting this folder right now. Try again in a few minutes.',
   insertsSortSpent: 'This folder cannot be sorted again today. Try tomorrow.',
   insertsLooking: 'AI is looking at clips: {done} of {total}',

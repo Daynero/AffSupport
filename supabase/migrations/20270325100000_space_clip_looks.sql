@@ -469,6 +469,14 @@ begin
   if not found then
     return null;
   end if;
+  -- What was placed while there were no themes is asked about with the first of them, even when
+  -- this sorting does not come to it.
+  if jsonb_array_length(p_themes) > 0 and not exists (
+       select 1 from private.space_clip_themes t
+       where t.team_id = p_team and t.folder_id = p_folder) then
+    delete from private.space_clip_sorted s
+    where s.team_id = p_team and s.folder_id = p_folder and s.theme_id is null and not s.by_hand;
+  end if;
   insert into private.space_clip_themes (team_id, folder_id, name, family, about)
   select p_team, p_folder, e.value ->> 'name', e.value ->> 'family', e.value ->> 'about'
   from jsonb_array_elements(p_themes) as e

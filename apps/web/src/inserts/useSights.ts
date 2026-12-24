@@ -10,7 +10,12 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CLIP_LOOKS_BATCH, clipLooksPrice, type FolderSights } from '@video-compressor/shared';
+import {
+  AI_PRICE_VERSION,
+  CLIP_LOOKS_BATCH,
+  clipLooksPrice,
+  type FolderSights
+} from '@video-compressor/shared';
 import { moveSpaceClip, readClipSights, sortClips, stopClipLooks } from '../api/clip-looks';
 import { useCellsKnown } from '../credits/access';
 import { refreshCredits, useCredits } from '../credits/store';
@@ -24,7 +29,7 @@ import type { SightsModel } from './model';
 /** Batches of a folder on their way at once, and folders worked on at once. */
 const LOOKS_AT_ONCE = 4;
 const FOLDERS_AT_ONCE = 2;
-/** What was added or repriced while the work ran is taken in another round. */
+/** What was added while the work ran is taken in another round. */
 const ROUNDS = 3;
 /** A batch the model cannot take is passed by; this many of them mean it is not the clips. */
 const FAILURES_MAX = 3;
@@ -91,6 +96,11 @@ const leftIn = (folders: readonly { id: string }[] | null, known: Known | null) 
     .sort()
     .join();
 
+/** Kept with the space, so a page opened later does not go on by itself. */
+const tellStop = (teamId: string, folderIds: readonly string[]) => {
+  if (folderIds.length) void stopClipLooks(teamId, folderIds).catch(() => undefined);
+};
+
 export interface SightsHandle extends SightsModel {
   /** What is known of each folder, by its id; null before it was read, or when it cannot be. */
   known: Known | null;
@@ -124,8 +134,10 @@ export function useSights(options: {
   const tried = useRef('');
   /** The person stopped it: it goes on when they press again. */
   const halted = useRef(false);
-  /** Pressed again while what was on its way still ends. */
-  const queued = useRef(false);
+  /** Pressed again while what was on its way still ends, and what for. */
+  const queued = useRef<{ sortOnly: boolean } | null>(null);
+  /** The folders that are worked on: one may be off, and still have to be told to stop. */
+  const worked = useRef<readonly string[]>([]);
   /** The themes the person gave here: an answer read before one was kept does not undo it. */
   const moved = useRef(new Map<string, string | null>());
 
@@ -163,7 +175,13 @@ export function useSights(options: {
     };
   }, [teamId, asked, withMoves]);
 
-  useEffect(() => () => running.current?.abort(), [teamId]);
+  useEffect(
+    () => () => {
+      queued.current = null;
+      running.current?.abort();
+    },
+    [teamId]
+  );
 
   const work = useCallback(
     async (byItself: boolean, sortOnly = false) => {
@@ -183,14 +201,22 @@ export function useSights(options: {
       /** Clips of batches that failed, and folders that cannot be sorted now: not asked again. */
       const passed = new Set<string>();
       const settled = new Set<string>();
+      /** Clips somebody else is having looked at now. */
+      const held = new Set<string>();
+      // A press is for the folders its price was of; one added meanwhile waits for its own.
+      const pressed = new Set(
+        byItself ? [] : editableOf(live.current.asked, live.current.known).map(({ id }) => id)
+      );
+      const isOn = (folderId: string) =>
+        live.current.asked?.some(({ id }) => id === folderId) === true;
       const tell = (sorting = false) =>
         signal.aborted || setProgress({ done, total: Math.max(total, done), sorting });
 
       const look = async (batch: Batch, salt = ''): Promise<void> => {
-        if (signal.aborted || enough) return;
         const { folderId, contentIds, price } = batch;
+        if (signal.aborted || enough || !isOn(folderId)) return;
         try {
-          await askPaid(
+          const { looked } = await askPaid(
             {
               fn: 'clip-looks',
               price,
@@ -200,17 +226,25 @@ export function useSights(options: {
             salt
           );
           trace('clips');
-          done += contentIds.length;
+          const own = typeof looked === 'number' ? looked : contentIds.length;
+          done += own;
+          if (own < contentIds.length)
+            for (const id of contentIds) {
+              held.add(id);
+              passed.add(id);
+            }
           tell();
         } catch (caught) {
           const code = teamErrorCodeOf(caught);
           // Some of them were looked at meanwhile: the next round asks for the rest.
           if (code === 'IDEMPOTENCY_CONFLICT') return;
-          if (code === 'PRICE_CHANGED') {
+          const details = (caught as { details?: Record<string, unknown> } | null)?.details;
+          // A batch that is not what it was is asked for as it is now. With other prices in force
+          // every batch is answered so, and nothing here can be bought until the page is loaded.
+          if (code === 'PRICE_CHANGED' && details?.priceVersion === AI_PRICE_VERSION) {
             repriced = caught;
             return;
           }
-          const details = (caught as { details?: Record<string, unknown> } | null)?.details;
           if (paidFailure(code, details).freshKey && !salt) return look(batch, crypto.randomUUID());
           failure ??= caught;
           failures += 1;
@@ -222,10 +256,14 @@ export function useSights(options: {
       };
 
       const sort = async (folderId: string) => {
+        let named = live.current.known?.get(folderId)?.themes.length ?? 0;
         for (let call = 0; call < SORT_CALLS && !signal.aborted; call += 1) {
           tell(true);
-          const { state, sorted } = await sortClips(teamId, folderId);
-          if (state === 'more' && sorted > 0) continue;
+          const { state, sorted, themes } = await sortClips(teamId, folderId);
+          // Naming the themes of a big folder may take a call of its own.
+          const further = sorted > 0 || themes > named;
+          named = themes;
+          if (state === 'more' && further) continue;
           if (state === 'busy') note = live.current.t('insertsSortBusy');
           if (state === 'spent') note = live.current.t('insertsSortSpent');
           if (state !== 'done') settled.add(folderId);
@@ -245,7 +283,7 @@ export function useSights(options: {
 
       const onNow = () =>
         editableOf(live.current.asked, live.current.known).filter(
-          folder => !byItself || folder.started
+          folder => folder.started || pressed.has(folder.id)
         );
 
       setError(null);
@@ -259,6 +297,7 @@ export function useSights(options: {
               (unsorted(folder) && !settled.has(folder.id))
           );
           if (!left.length) break;
+          worked.current = [...new Set([...worked.current, ...left.map(({ id }) => id)])];
           total = done + clipsIn(batches);
           tell();
           await mapLimited(left, FOLDERS_AT_ONCE, async folder => {
@@ -274,10 +313,15 @@ export function useSights(options: {
           // A file of two folders was looked at in one of them.
           if (left.length > 1) await reread(left.map(({ id }) => id));
         }
-        // Nothing was taken at the price this page counts: another price is in force.
         if (!enough && !done && lookBatches(onNow(), passed).length) failure ??= repriced;
+        const waits = onNow().flatMap(({ clips }) => clips.filter(c => c.state === 'waiting'));
+        if (waits.some(({ contentId }) => held.has(contentId)))
+          note ??= live.current.t('insertsLookHeld');
       } finally {
         running.current = null;
+        // What was on its way at the stop may have come to the server after it.
+        if (halted.current) tellStop(teamId, worked.current);
+        worked.current = [];
         tried.current = leftIn(live.current.asked, live.current.known);
         void refreshCredits();
         if (failure) {
@@ -292,10 +336,10 @@ export function useSights(options: {
           trace('charged', 'success');
           if (!byItself) setError(note);
         }
-        if (queued.current) {
-          queued.current = false;
-          void work(false);
-        } else setProgress(null);
+        const next = queued.current;
+        queued.current = null;
+        if (next) void work(false, next.sortOnly);
+        else setProgress(null);
       }
     },
     [teamId, flow, withMoves]
@@ -338,6 +382,8 @@ export function useSights(options: {
     moved.current.set(key, themeId);
     put(themeId, true);
     moveSpaceClip({ teamId: team, folderId, contentId: clip.contentId, themeId }).catch(caught => {
+      // Put somewhere else since then: that is where it stays.
+      if (moved.current.get(key) !== themeId) return;
       if (last === undefined) moved.current.delete(key);
       else moved.current.set(key, last);
       put(clip.theme, clip.sorted);
@@ -361,21 +407,16 @@ export function useSights(options: {
       if (!running.current) return void work(false, sortOnly);
       // What was stopped is still ending: it goes on as soon as that is known.
       if (!running.current.signal.aborted) return;
-      queued.current = true;
+      queued.current = { sortOnly };
       setProgress({ done: 0, total: waiting, sorting: sortOnly });
     }, [work, sortOnly, waiting]),
     stop: useCallback(() => {
       halted.current = true;
-      queued.current = false;
+      queued.current = null;
       running.current?.abort();
       setProgress(null);
       const { teamId: team, asked: on } = live.current;
-      // Kept with the space, so a page opened later does not go on by itself.
-      if (on)
-        stopClipLooks(
-          team,
-          on.map(({ id }) => id)
-        ).catch(() => undefined);
+      tellStop(team, [...new Set([...worked.current, ...(on ?? []).map(({ id }) => id)])]);
     }, []),
     move
   };

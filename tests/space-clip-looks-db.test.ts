@@ -188,8 +188,8 @@ describe('clip looks and themes', () => {
   it('hands out the newest sprite of the asked clips that have no look', async () => {
     const asked = ['2', '1', '3', '4', '5', '9', '1'].map(hex);
     const { clips } = await batch(OWNER, asked);
-    expect(clips.map(clip => clip.contentId)).toEqual([hex('2'), hex('1')]);
-    expect(clips[0]).toEqual({
+    expect(clips.map(clip => clip.contentId)).toEqual([hex('1'), hex('2')]);
+    expect(clips[1]).toEqual({
       contentId: hex('2'),
       key: `t/${team}/d/${hex('2')}/2/sprite`,
       contentType: 'image/webp',
@@ -257,6 +257,9 @@ describe('clip looks and themes', () => {
     const lease = claimed.lease!;
     // Somebody whose lease was taken over writes nothing.
     expect(await sortSave(ROOT, [{ name: 'X', family: 'X', about: '' }], [], true)).toBeNull();
+    // Placed while there were no themes: asked about again as soon as there are.
+    await sortSave(lease, [], [{ contentId: hex('2'), theme: null }], false);
+    expect((await clipOf('2')).sorted).toBe(true);
     const themes = (await sortSave(
       lease,
       [
@@ -269,6 +272,7 @@ describe('clip looks and themes', () => {
     ))!;
     expect(themes.map(theme => theme.name)).toEqual(['Capsules', 'Pills']);
     const [capsules, pills] = themes;
+    expect((await clipOf('2')).sorted).toBe(false);
 
     await move(OWNER, '1', capsules!.id);
     await sortSave(

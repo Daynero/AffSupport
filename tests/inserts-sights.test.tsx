@@ -84,7 +84,7 @@ beforeEach(() => {
     folder.themes = [THEME];
     const fresh = folder.clips.filter(entry => entry.state === 'seen' && !entry.sorted);
     for (const entry of fresh) Object.assign(entry, { sorted: true, theme: THEME.id });
-    return { state: 'done', sorted: fresh.length };
+    return { state: 'done', sorted: fresh.length, themes: 1 };
   });
   mocks.move.mockResolvedValue(undefined);
 });
@@ -151,9 +151,12 @@ describe('the clips looked at', () => {
     await waitFor(() => expect(looks()).toHaveLength(4));
     act(() => view.result.current.stop());
     expect(view.result.current.progress).toBeNull();
+    expect(mocks.stop).toHaveBeenCalledTimes(1);
     expect(mocks.stop).toHaveBeenCalledWith('team', ['f']);
     await act(async () => letGo());
     await waitFor(() => expect(view.result.current.waiting).toBe(24));
+    // Said again once they ended: one of them may have come to the server after the first.
+    await waitFor(() => expect(mocks.stop).toHaveBeenCalledTimes(2));
     // The four on their way were paid for and are kept; nothing else was asked.
     expect(looks()).toHaveLength(4);
     expect(mocks.sort).not.toHaveBeenCalled();
@@ -163,6 +166,32 @@ describe('the clips looked at', () => {
     await quiet(view);
     expect(view.result.current.waiting).toBe(0);
     expect(looks()).toHaveLength(7);
+  });
+
+  it('go on when pressed again before what was on its way has ended', async () => {
+    folder.clips = Array.from({ length: 60 }, (_, n) => clip(n));
+    const view = await open();
+    const answer = mocks.invoke.getMockImplementation()!;
+    let letGo = () => {};
+    const held = new Promise<void>(resolve => (letGo = resolve));
+    mocks.invoke.mockImplementation(async (...args: unknown[]) => {
+      await held;
+      return answer(...args);
+    });
+    act(() => view.result.current.look());
+    await waitFor(() => expect(looks()).toHaveLength(4));
+    act(() => view.result.current.stop());
+    act(() => view.result.current.look());
+    expect(view.result.current.progress).not.toBeNull();
+    expect(looks()).toHaveLength(4);
+    await act(async () => letGo());
+    await waitFor(() => expect(view.result.current.waiting).toBe(0));
+    await quiet(view);
+    // Nothing is asked for, or paid, twice.
+    const asked = looks().flatMap(({ contentIds }) => contentIds);
+    expect(asked).toHaveLength(60);
+    expect(new Set(asked).size).toBe(60);
+    expect(view.result.current).toMatchObject({ unsorted: false, error: null });
   });
 
   it('say why they stopped, and do not try again by themselves', async () => {
@@ -204,11 +233,87 @@ describe('the clips looked at', () => {
   it('say that somebody else sorts the folder now', async () => {
     folder.clips = [clip(1, { state: 'seen' })];
     const view = await open();
-    mocks.sort.mockResolvedValue({ state: 'busy', sorted: 0 });
+    mocks.sort.mockResolvedValue({ state: 'busy', sorted: 0, themes: 0 });
     act(() => view.result.current.look());
     await quiet(view);
     expect(view.result.current.error).toBe('insertsSortBusy');
     expect(mocks.sort).toHaveBeenCalledTimes(1);
+  });
+
+  it('say that somebody else has them looked at now', async () => {
+    folder.clips = [clip(1), clip(2)];
+    const view = await open();
+    mocks.invoke.mockResolvedValue({ looked: 0, price: 0, reused: false });
+    act(() => view.result.current.look());
+    await quiet(view);
+    expect(looks()).toHaveLength(1);
+    expect(view.result.current).toMatchObject({ waiting: 2, error: 'insertsLookHeld' });
+  });
+
+  it('go on being sorted after a call that only named the themes', async () => {
+    folder.clips = [clip(1, { state: 'seen' })];
+    const view = await open();
+    mocks.sort.mockResolvedValueOnce({ state: 'more', sorted: 0, themes: 1 });
+    act(() => view.result.current.look());
+    await quiet(view);
+    expect(mocks.sort).toHaveBeenCalledTimes(2);
+    expect(view.result.current).toMatchObject({ unsorted: false, error: null });
+  });
+
+  it('are asked about once when other prices are in force', async () => {
+    folder.clips = Array.from({ length: 60 }, (_, n) => clip(n));
+    const view = await open();
+    mocks.invoke.mockRejectedValue(
+      new TeamApiError('PRICE_CHANGED', false, { price: 5, priceVersion: 'another' })
+    );
+    act(() => view.result.current.look());
+    await quiet(view);
+    expect(looks().length).toBeLessThanOrEqual(4);
+    expect(view.result.current.error).not.toBeNull();
+  });
+
+  it('wait for a press of their own in a folder added meanwhile', async () => {
+    folder.clips = [clip(1)];
+    const other: FolderSights = { ...folder, id: 'g', clips: [clip(2), clip(3)] };
+    mocks.read.mockImplementation(async (_team: string, ids: string[]) =>
+      structuredClone([folder, other].filter(({ id }) => ids.includes(id)))
+    );
+    const view = await open();
+    const answer = mocks.invoke.getMockImplementation()!;
+    let letGo = () => {};
+    const held = new Promise<void>(resolve => (letGo = resolve));
+    mocks.invoke.mockImplementation(async (...args: unknown[]) => {
+      await held;
+      return answer(...args);
+    });
+    act(() => view.result.current.look());
+    await waitFor(() => expect(looks()).toHaveLength(1));
+    view.rerender({ folders: [{ id: 'f' }, { id: 'g' }] });
+    await waitFor(() => expect(view.result.current.known?.has('g')).toBe(true));
+    await act(async () => letGo());
+    await quiet(view);
+    expect(looks()).toHaveLength(1);
+    expect(view.result.current).toMatchObject({ waiting: 2, price: 1 });
+  });
+
+  it('do not go on after the page is closed, whatever was pressed last', async () => {
+    folder.clips = Array.from({ length: 60 }, (_, n) => clip(n));
+    const view = await open();
+    const answer = mocks.invoke.getMockImplementation()!;
+    let letGo = () => {};
+    const held = new Promise<void>(resolve => (letGo = resolve));
+    mocks.invoke.mockImplementation(async (...args: unknown[]) => {
+      await held;
+      return answer(...args);
+    });
+    act(() => view.result.current.look());
+    await waitFor(() => expect(looks()).toHaveLength(4));
+    act(() => view.result.current.stop());
+    act(() => view.result.current.look());
+    view.unmount();
+    await act(async () => letGo());
+    await act(async () => new Promise(resolve => setTimeout(resolve, 20)));
+    expect(looks()).toHaveLength(4);
   });
 
   it('are not offered to one who may only see the folder', async () => {
