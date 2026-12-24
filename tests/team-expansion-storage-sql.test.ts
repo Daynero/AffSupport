@@ -16,7 +16,6 @@ import {
   settings,
   sized,
   store,
-  team,
   useExpansionDb,
   uuid,
   view,
