@@ -46,6 +46,22 @@ end $fn$;
 --    every table a space owns through its foreign keys that names the space in `team_id`, the ones
 --    that only point at such a row, and the few that name the space without a key. The least
 --    referred to come first.
+
+-- No key leads from these to a space, so no cascade ever takes them.
+create function private.space_keyless_tables() returns regclass[]
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select array_agg(pg_catalog.to_regclass(x.name)) from unnest(array[
+    'private.catalog_settings_journal', 'private.catalog_publication_commands',
+    'private.catalog_restitch_operations', 'private.launch_video_absence_observations',
+    'private.restitch_tail_tickets', 'private.restitch_tail_copy_demand']) as x(name)
+  where pg_catalog.to_regclass(x.name) is not null;
+$$;
+revoke all on function private.space_keyless_tables() from public, anon, authenticated, service_role;
+
 create function private.space_erasure_targets()
 returns table (target regclass, predicate text)
 language sql
@@ -64,11 +80,7 @@ as $$
     join pg_catalog.pg_attribute a on a.attrelid = owned.oid and a.attname = 'team_id'
       and a.atttypid = 'pg_catalog.uuid'::regtype and not a.attisdropped
     union
-    select pg_catalog.to_regclass(x.name) from unnest(array[
-      'private.catalog_settings_journal', 'private.catalog_publication_commands',
-      'private.catalog_restitch_operations', 'private.launch_video_absence_observations',
-      'private.restitch_tail_tickets', 'private.restitch_tail_copy_demand']) as x(name)
-    where pg_catalog.to_regclass(x.name) is not null
+    select unnest(private.space_keyless_tables())::oid
   ), found(oid, predicate) as (
     select named.oid, 't.team_id = $1' from named
      where named.oid not in ('public.team_materials'::regclass, 'private.team_recovery_delegations'::regclass)
@@ -106,11 +118,12 @@ as $$
   left join (select k.confrelid as oid, count(*) as keys from pg_catalog.pg_constraint k
               where k.contype = 'f' group by k.confrelid) as referred on referred.oid = found.oid
   -- These go with the space itself, in the last step: its owner and accounts (guards that read the
-  -- space), the counters its files are subtracted from, the connection whose key goes with it, and
-  -- the pictures only the space's own delete queues for removal.
+  -- space), the counters its files are subtracted from, the connection whose key goes with it, the
+  -- pictures only the space's own delete queues for removal, and its pause: without one the minute's
+  -- sweep writes another, and a round would never come out empty.
   where found.oid <> all (array[
     'public.team_members', 'public.team_accounts', 'public.team_account_agents',
-    'public.space_storage_usage', 'public.team_drive_connections',
+    'public.space_storage_usage', 'public.team_drive_connections', 'private.workspace_pauses',
     'private.catalog_image_publications', 'public.team_catalog_image_imports',
     'private.catalog_image_import_entries']::regclass[])
   order by coalesce(referred.keys, 0), found.oid::regclass::text, found.predicate;
@@ -118,7 +131,45 @@ $$;
 revoke all on function private.space_erasure_targets() from public, anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------------------------------
--- 3. One portion of one space. The answer: `more` (a portion went, or the time did), `erased`,
+-- 3. The rows of one table, with what only they can name: a key in the vault, a public picture.
+--    With a limit, that many of those nobody holds. Without one, all of them: a row somebody holds
+--    is waited for, and `lock_timeout` ends the waiting.
+create function private.erase_space_rows(p_team uuid, p_table regclass, p_predicate text, p_limit integer)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  gone integer;
+begin
+  execute pg_catalog.format(
+    case when p_limit is null then 'with gone as (delete from %1$s t where %2$s returning t.*)'
+         else 'with doomed as materialized (select t.ctid as at from %1$s t where %2$s limit %3$s for update of t skip locked), '
+              'gone as (delete from %1$s t where t.ctid = any(array(select doomed.at from doomed)) returning t.*)' end
+    || case p_table::text
+      -- Pictures of launches lie in the public bucket under names only their rows know.
+      when 'private.launch_creative_images' then
+        ', queued as (insert into private.catalog_image_purges (scope_id, bucket_kind, object_key, reason) '
+        'select gone.team_id, ''public'', gone.object_key, ''team_deleted'' from gone '
+        'where gone.state <> ''purged'' on conflict (bucket_kind, object_key) do nothing)'
+      -- Keys in the vault that no trigger takes away with their row.
+      when 'private.team_recovery_claim_receipts' then
+        ', keys as (delete from vault.secrets s where s.id in (select gone.response_secret_id from gone))'
+      when 'private.team_recovery_delegations' then
+        ', keys as (delete from vault.secrets s where s.id in (select gone.rotation_secret_id from gone))'
+      when 'private.drive_oauth_transactions' then
+        ', keys as (delete from vault.secrets s where s.id in (select gone.pkce_verifier_secret_id from gone))'
+      else '' end
+    || ' select count(*) from gone', p_table, p_predicate, p_limit)
+    into gone using p_team;
+  return gone;
+end;
+$$;
+revoke all on function private.erase_space_rows(uuid, regclass, text, integer) from public, anon, authenticated, service_role;
+
+-- ---------------------------------------------------------------------------------------------
+-- 4. One portion of one space. The answer: `more` (a portion went, or the time did), `erased`,
 --    `failed` (noted, waits longer each time) or `held` (somebody has the space, or it is not due).
 --
 -- Whoever calls commits after each answer, so nothing is held longer than one portion takes. The
@@ -127,10 +178,15 @@ revoke all on function private.space_erasure_targets() from public, anon, authen
 -- `prune_empty_recovery_claims`, every minute, held a receipt and waited for its key, while the
 -- erasing held the key and waited for the receipt (40P01, 2026-12-24). So here:
 --   * the space's row is only shared: a late worker may still write a row that names the space;
---   * a row somebody holds is passed by and met on the next round, never waited for;
+--   * a row somebody holds is passed by and met on the next round; only the last step, which leaves
+--     nothing to meet again, waits for it;
 --   * a key goes after the row that names it, as everywhere else;
 --   * what a removal touches further on is waited for a quarter of a second, and a portion is about
---     half of one: Postgres looks for a deadlock after a whole second, so this side gives way first.
+--     half of one. Postgres looks for a deadlock after a whole second, so it is nearly always this
+--     side that gives way. A portion that turned out slow, or the last step, can still cost the
+--     other side one attempt.
+-- What stops a portion that hangs is the server's own `statement_timeout`: a call that commits can
+-- have none of its own.
 create function private.erase_removed_space(p_team uuid, p_deadline timestamptz)
 returns text
 language plpgsql
@@ -170,6 +226,7 @@ begin
          erased_at = case when space_status is null then clock_timestamp() end
    where r.team_ref = p_team;
   if space_status is null then
+    perform private.erase_space_rows(p_team, t.name, 't.team_id = $1', null) from unnest(private.space_keyless_tables()) as t(name);
     return 'erased';
   end if;
 
@@ -192,6 +249,7 @@ begin
       select (select count(*) from asked) + (select count(*) from tried) + (select count(*) from found) into gone;
       if gone > 0 then
         update private.space_removals as r set erased_rows = r.erased_rows + gone where r.team_ref = p_team;
+        perform private.clear_settle_row_failure('space_erase', p_team);
         return 'more';
       end if;
     exception when others then null; -- Met again below, table by table.
@@ -202,8 +260,8 @@ begin
   -- write another, or free one that was held. Where it stopped is written down.
   while quiet < cardinality(targets) loop
     if clock_timestamp() >= p_deadline then
-      update private.space_removals as r set next_target = nth, quiet_targets = quiet, last_refusal = refused
-       where r.team_ref = p_team;
+      update private.space_removals as r set next_target = nth, quiet_targets = quiet, last_refusal = refused,
+        portion = size where r.team_ref = p_team;
       return 'more';
     end if;
     if nth > cardinality(targets) then nth := 1; end if;
@@ -211,26 +269,7 @@ begin
     gone := 0;
     began := clock_timestamp();
     begin
-      execute pg_catalog.format(
-        'with doomed as materialized (select t.ctid as at from %1$s t where %2$s limit %3$s for update of t skip locked), '
-        'gone as (delete from %1$s t where t.ctid = any(array(select doomed.at from doomed)) returning t.*)%4$s '
-        'select count(*) from gone',
-        todo_table, predicates[nth], size,
-        case todo_table::text
-          -- Pictures of launches lie in the public bucket under names only their rows know.
-          when 'private.launch_creative_images' then
-            ', queued as (insert into private.catalog_image_purges (scope_id, bucket_kind, object_key, reason) '
-            'select gone.team_id, ''public'', gone.object_key, ''team_deleted'' from gone '
-            'where gone.state <> ''purged'' on conflict (bucket_kind, object_key) do nothing)'
-          -- Keys in the vault that no trigger takes away with their row.
-          when 'private.team_recovery_claim_receipts' then
-            ', keys as (delete from vault.secrets s where s.id in (select gone.response_secret_id from gone))'
-          when 'private.team_recovery_delegations' then
-            ', keys as (delete from vault.secrets s where s.id in (select gone.rotation_secret_id from gone))'
-          when 'private.drive_oauth_transactions' then
-            ', keys as (delete from vault.secrets s where s.id in (select gone.pkce_verifier_secret_id from gone))'
-          else '' end)
-        into gone using p_team;
+      gone := private.erase_space_rows(p_team, todo_table, predicates[nth], size);
     exception
       when query_canceled then
         perform private.note_settle_row_failure('space_erase', p_team, sqlstate, sqlerrm);
@@ -250,16 +289,19 @@ begin
                        when clock_timestamp() - began < interval '200 milliseconds' then least(100, size * 2)
                        else size end
        where r.team_ref = p_team;
+      -- It moves again: the next failure is the first one, not one more.
+      perform private.clear_settle_row_failure('space_erase', p_team);
       return 'more';
     end if;
     quiet := quiet + 1;
     nth := nth + 1;
+    size := least(10, size);
   end loop;
 
   -- Only what goes with the space itself is left. One statement that cannot stop halfway, so it has
   -- a transaction to itself.
   if item.quiet_targets < cardinality(targets) then
-    update private.space_removals as r set next_target = 1, quiet_targets = quiet, last_refusal = refused
+    update private.space_removals as r set next_target = 1, quiet_targets = quiet, last_refusal = refused, portion = size
      where r.team_ref = p_team;
     return 'more';
   end if;
@@ -280,16 +322,27 @@ begin
         perform private.delete_google_drive_credential(credential);
       end if;
     end loop;
+    -- A row the last round passed by would go with the space and leave what only it names.
+    for nth in 1..cardinality(targets) loop
+      if targets[nth]::text in ('private.launch_creative_images', 'private.team_recovery_claim_receipts',
+                                'private.team_recovery_delegations', 'private.drive_oauth_transactions') then
+        perform private.erase_space_rows(p_team, targets[nth], predicates[nth], null);
+      end if;
+    end loop;
     delete from public.teams as team where team.id = p_team and team.status = 'archived';
     if exists (select 1 from public.teams as team where team.id = p_team) then
       raise exception 'WRONG_STATE' using errcode = '55000';
     end if;
+    -- And these stay behind for good. After the space: catalogs that went with it wrote journal rows.
+    perform private.erase_space_rows(p_team, t.name, 't.team_id = $1', null) from unnest(private.space_keyless_tables()) as t(name);
     update private.space_removals as r set erased_at = clock_timestamp(), last_refusal = null
      where r.team_ref = p_team;
     perform private.clear_settle_row_failure('space_erase', p_team);
   exception
     when lock_not_available then
-      return 'held'; -- Somebody still works with what is left. The next turn looks again.
+      -- Somebody still works with what is left. It stands aside for the others and looks again.
+      update private.space_removals as r set held_at = clock_timestamp() where r.team_ref = p_team;
+      return 'held';
     when query_canceled or others then
       perform private.note_settle_row_failure('space_erase', p_team, sqlstate, sqlerrm);
       update private.space_removals as r set last_refusal = coalesce(refused, 'public.teams ' || sqlstate)
@@ -316,6 +369,7 @@ begin
      where r.restored_at is null and r.erased_at is null and r.purge_after <= clock_timestamp()
        -- A space whose turn failed waits longer each time, so it never stands before the others.
        and not private.settle_row_deferred('space_erase', r.team_ref)
+       and (r.held_at is null or r.held_at < clock_timestamp() - interval '30 seconds')
      order by r.purge_after limit 20
   loop
     begin
@@ -352,7 +406,7 @@ revoke all on procedure private.run_space_erasure() from public, anon, authentic
 -- What an agent reads to say where a deleted space stands. No name, no person.
 create view public.analytics_space_removals with (security_invoker = false) as
 select r.team_ref as team_id, r.removed_at, r.purge_after, r.restored_at, r.erasing_at, r.erased_at,
-       r.erased_rows, r.last_refusal, f.last_code as last_error, f.attempts, f.retry_after,
+       r.erased_rows, r.last_refusal, r.held_at, f.last_code as last_error, f.attempts, f.retry_after,
        case when r.restored_at is not null then 'restored'
             when r.erased_at is not null then 'erased'
             when r.erasing_at is not null then 'erasing'

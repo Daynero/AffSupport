@@ -1,6 +1,6 @@
 -- `delete_draft_team` erased a space at once, past the week 20270309100000 gives every deleted space.
--- No screen has called it since `delete_space` came; the door is closed, the function stays for a
--- rollback.
+-- No screen has called it since v1.8.1 (a tab older than that is refused and erases nothing). The
+-- door is closed, the function stays for a rollback.
 
 begin;
 

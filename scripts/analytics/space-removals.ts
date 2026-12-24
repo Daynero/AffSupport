@@ -24,6 +24,8 @@ export interface SpaceRemovalRow {
   last_error: string | null;
   attempts: number;
   retry_after: string | null;
+  /** When the last step last met a row somebody else held; it looks again half a minute later. */
+  held_at: string | null;
 }
 
 export interface SpaceRemovalDiagnosis {
@@ -74,7 +76,8 @@ function row(raw: Record<string, unknown>): SpaceRemovalRow {
     ),
     last_error: matching(raw.last_error, /^[A-Z][A-Z0-9_]{0,95}$/u),
     attempts: count(raw.attempts),
-    retry_after: time(raw.retry_after)
+    retry_after: time(raw.retry_after),
+    held_at: time(raw.held_at)
   };
 }
 
@@ -86,7 +89,9 @@ function findings(spaces: readonly SpaceRemovalRow[], asOf: number): string[] {
         `${space.team_id}: erasing stopped ${space.attempts} time(s), ${space.last_error}${space.last_refusal ? ` at ${space.last_refusal}` : ''}`
       ];
     return space.purge_after && asOf - Date.parse(space.purge_after) > LATE_MS
-      ? [`${space.team_id}: its week ended over an hour ago and it is still ${space.state}`]
+      ? [
+          `${space.team_id}: its week ended over an hour ago and it is still ${space.state}${space.held_at ? `; somebody held a row of it at ${space.held_at}` : ''}`
+        ]
       : [];
   });
 }

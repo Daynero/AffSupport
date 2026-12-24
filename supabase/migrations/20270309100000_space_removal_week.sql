@@ -26,6 +26,8 @@ create table private.space_removals (
   erased_rows bigint not null default 0 check (erased_rows >= 0),
   -- The tables that would not let their rows go, with the code: what to look at if it never ends.
   last_refusal text,
+  -- When its last step last met a row somebody else held.
+  held_at timestamptz,
   -- Where the erasing stopped, and how many tables in a row had nothing left to go.
   next_target integer not null default 1 check (next_target > 0),
   quiet_targets integer not null default 0 check (quiet_targets >= 0),
@@ -144,7 +146,8 @@ begin
   values (p_team, actor, bound_tariff, removed, removed + private.space_removal_term())
   on conflict (team_ref) do update set
     owner_ref = excluded.owner_ref, tariff_ref = excluded.tariff_ref, removed_at = excluded.removed_at,
-    purge_after = excluded.purge_after, restored_at = null, next_target = 1, quiet_targets = 0, portion = 10;
+    purge_after = excluded.purge_after, restored_at = null, next_target = 1, quiet_targets = 0, portion = 10,
+    held_at = null;
 
   return query select true;
 end;

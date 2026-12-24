@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(54);
+select plan(61);
 
 -- 20270309110000: seven days after its deletion a space is erased in portions. Everything of it goes
 -- or is queued to go, nothing of another space moves by a byte, and a failure costs one portion.
@@ -124,6 +124,41 @@ begin
   raise exception 'the turn never ends';
 end $$;
 
+-- One row in every table no key leads from, and one of each that names a key in the vault.
+create function pg_temp.keyless(p integer) returns table(name text, n bigint) language plpgsql as $$
+declare t regclass;
+begin
+  foreach t in array private.space_keyless_tables() loop
+    return query execute format('select %L::text, count(*) from %s where team_id=$1', t, t) using pg_temp.space(p);
+  end loop;
+end $$;
+create function pg_temp.passed_by(p integer) returns void language plpgsql as $$
+#variable_conflict use_variable
+declare t uuid := pg_temp.space(p); a uuid := pg_temp.owner(p); d uuid := gen_random_uuid(); k uuid := gen_random_uuid();
+  keys uuid[] := array[vault.create_secret('synthetic','erasure-late-permission-'||p),
+    vault.create_secret('synthetic','erasure-late-receipt-'||p), vault.create_secret('synthetic','erasure-late-sign-in-'||p)];
+begin
+  -- Past every admission: who writes them is not the subject.
+  set local session_replication_role = replica;
+  insert into private.catalog_settings_journal(team_id,catalog_material_id,actor_kind,source,baseline_kind,transaction_id,after_state)
+    values (t,k,'system_unknown','baseline','first_observation',p,'{}');
+  insert into private.catalog_publication_commands(request_id,team_id,actor_id,payload,receipt) values (k,t,a,'{}','{}');
+  insert into private.catalog_restitch_operations(operation_id,catalog_material_id,team_id) values (k,k,t);
+  insert into private.launch_video_absence_observations(operation_id,team_id) values (k,t);
+  insert into private.restitch_tail_tickets(token_hash,video_id,actor_id,team_id,expires_at,uses_left,max_range_bytes)
+    values (sha256(k::text::bytea),k,a,t,now()+interval '1 hour',1,1);
+  insert into private.restitch_tail_copy_demand(shape_key,actor_id,hour,team_id) values ('1080x1920@30/1:8:cover:r1',a,date_trunc('hour',now()),t);
+  insert into private.team_recovery_delegations(id,team_id,actor_id,installation_id,refresh_hash,rotation_secret_id)
+    values (d,t,a,k,sha256(d::text::bytea),keys[1]);
+  insert into private.team_recovery_claim_receipts(delegation_id,request_id,state,response_secret_id) values (d,k,'confirmed',keys[2]);
+  insert into private.drive_oauth_transactions(state_hash,team_id,actor_id,pkce_verifier_secret_id,request_origin,expires_at)
+    values (sha256(k::text::bytea),t,a,keys[3],'https://soty.test',now()+interval '1 hour');
+  insert into private.launch_creative_images(id,team_id,material_id,source_version,source_checksum,object_key,mime,size_bytes,state,attempt_id,url)
+    values (k,t,k,'1',repeat('f',32),'c1/c0930000-0000-4000-8000-0000000000b'||p,'image/png',50,'ready',k,
+            'https://images.test/c1/c0930000-0000-4000-8000-0000000000b'||p);
+  set local session_replication_role = origin;
+end $$;
+
 -- What the fixture left for its commit happens now, or the first erasure would seem to do it.
 set constraints all immediate;
 set constraints all deferred;
@@ -217,6 +252,12 @@ update private.space_removals set next_target = (select count(*) from private.sp
 select pg_temp.portion(pg_temp.space(1), -1) as answer \gset
 select ok(:'answer'='more' and (select quiet_targets > 0 and next_target > 1 from private.space_removals
   where team_ref=pg_temp.space(1)), 'a turn with no time loses nothing of it');
+-- A table that took a hundred at once says nothing of the next one. And the failure before is over.
+update private.space_removals set next_target = 1, quiet_targets = 1, portion = 100 where team_ref=pg_temp.space(1);
+select private.note_settle_row_failure('space_erase', pg_temp.space(1), 'P0001', 'SYNTHETIC_EARLIER');
+select pg_temp.portion(pg_temp.space(1), 5) as answer \gset
+select ok(:'answer'='more' and (select portion <= 20 and erased_rows > 0 from private.space_removals where team_ref=pg_temp.space(1))
+  and not exists (select 1 from private.settle_row_failures where scope='space_erase'), 'every table begins with a few rows, and a portion that went ends the count of failures');
 -- As if a whole round had met nothing: the last step begins a new round if it fails.
 update private.space_removals set next_target = 1, last_refusal = null, quiet_targets = (select count(*) from private.space_erasure_targets())
  where team_ref=pg_temp.space(1);
@@ -233,6 +274,28 @@ create trigger a_erasure_waits before delete on public.teams for each row execut
 select pg_temp.portion(pg_temp.space(1), 0.5) as answer \gset
 select ok(:'answer'='held' and not exists (select 1 from private.settle_row_failures where scope='space_erase')
   and exists (select 1 from public.teams where id=pg_temp.space(1)), 'a space somebody still holds waits without a mark against it');
+select is((select held_at is not null from public.analytics_space_removals where team_id=pg_temp.space(1))::text||' '||
+  coalesce(private.erase_next_portion(clock_timestamp()+interval '1 second'), 'nothing'), 'true nothing',
+  'but it can be seen, and it stands aside for the others');
+rollback to slow;
+-- As if the last round had passed by rows somebody held and let go since: with the space they would
+-- lose their keys and pictures, or stay for good where no key leads to a space.
+do $$ begin
+  for i in 1..5000 loop
+    exit when (select quiet_targets = (select count(*) from private.space_erasure_targets()) from private.space_removals where team_ref=pg_temp.space(1));
+    perform pg_temp.portion(pg_temp.space(1), 0.5);
+  end loop;
+end $$;
+select pg_temp.passed_by(1), pg_temp.passed_by(2);
+select ok((select min(n) from pg_temp.keyless(1)) > 0 and (select count(*) from pg_temp.keyless(1)) = cardinality(private.space_keyless_tables()),
+  'every table without a key to the space holds a row of it');
+select is(pg_temp.portion(pg_temp.space(1), 0.5), 'erased', 'the last step takes what the rounds passed by');
+select is((select sum(n) from pg_temp.keyless(1))::text||' '||(select min(n) > 0 from pg_temp.keyless(2)), '0 true',
+  'nothing stays behind without a key, and the neighbour keeps its own');
+select is((select array_agg(name order by name) from vault.secrets where name like 'erasure-late-%'),
+  array['erasure-late-permission-2','erasure-late-receipt-2','erasure-late-sign-in-2'], 'their keys leave the vault with them');
+select is((select count(*) from private.catalog_image_purges where object_key='c1/c0930000-0000-4000-8000-0000000000b1'), 1::bigint,
+  'and the picture of the launch is queued');
 rollback to slow;
 create function pg_temp.refuse() returns trigger language plpgsql as $$ begin raise exception 'SYNTHETIC_FAILURE'; end $$;
 create trigger a_erasure_refuses before delete on public.team_product_catalogs for each row

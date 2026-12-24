@@ -86,12 +86,12 @@ erases a space without connected storage at once, past the week of 2027030910000
 
 ## 20270309110000 — a deleted space is erased after its week
 
-Adds `private.space_erasure_targets`, `private.erase_removed_space`, `private.erase_next_portion`, the
-procedure `private.run_space_erasure` and the job `soty-space-erasure`; replaces the body of
+Adds `private.space_keyless_tables`, `private.space_erasure_targets`, `private.erase_space_rows`,
+`private.erase_removed_space`, `private.erase_next_portion`, the procedure `private.run_space_erasure` and the job `soty-space-erasure`; replaces the body of
 `private.guard_restitch_selection_deletion`. Undo, the job first:
 `select cron.unschedule('soty-space-erasure');`, drop the view `public.analytics_space_removals`, the
-procedure and the three functions, re-run the guard's body from 20261207159000. A space already erased cannot be brought back; one half erased
-(`erasing_at` set, `erased_at` null) stays archived and incomplete.
+procedure and the five functions, re-run the guard's body from 20261207159000. A space already erased
+cannot be brought back; one half erased (`erasing_at` set, `erased_at` null) stays archived and incomplete.
 
 ## 20270309100000 — a deleted space waits a week
 
@@ -100,8 +100,9 @@ Adds `private.space_removals`, `private.space_removal_term`, `private.take_waiti
 `public.get_space_removal_preview`, `public.service_expire_space_trash` and
 `private.space_storage_sweeper_has_work`, `private.catalog_text_schedule_due` and
 `public.service_claim_catalog_text_schedule`. Undo after 20270309110000: re-run the six bodies as they
-stood before, drop the two public functions and `take_waiting_tariff`, then the table. Dropping the table forgets which spaces
-were waiting: they stay archived, like those deleted before it.
+stood before, drop the two public functions, `take_waiting_tariff` and `space_removal_term` (left
+behind, it stops the migration from being applied again), then the table. Dropping the table forgets
+which spaces were waiting: they stay archived, like those deleted before it.
 
 `private.space_tariff_reference_lost` and `space_tariffs_unbound_email_idx` are those of
 20270225200000: leave them if payments are out. Otherwise the body is in 20261206141000 and the index
