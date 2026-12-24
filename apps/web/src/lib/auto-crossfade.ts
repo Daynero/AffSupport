@@ -225,6 +225,9 @@ function copyOf(
   copy.setAttribute('inert', '');
   copy.setAttribute('data-auto-ghost', '');
   copy.classList.add(...classes);
+  // A radio in the page joins every other of its name, and the browser lets one of them be on:
+  // a copy that kept the name took the choice away from the person who had just pressed it.
+  for (const radio of copy.querySelectorAll('input[type="radio"]')) radio.removeAttribute('name');
   // To the fraction of a pixel: `offsetTop` is rounded, and a copy a third of a pixel off its
   // original made every line of text under it step by one when it arrived and again when it
   // left — a jiggle on each press.
