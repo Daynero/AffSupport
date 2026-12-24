@@ -121,8 +121,7 @@ export async function auditProofs() {
         name: `name = 'another.txt'`,
         place: `parent_id = '${place}'`,
         state: `state = 'trashed', alias_key = null`,
-        content: `content_v = 'another'`,
-        number: 'seq = null'
+        content: `content_v = 'another'`
       };
       for (const [name, change] of Object.entries(differs))
         await wrong(name, 'differs', id => damage(id, change));
@@ -149,6 +148,8 @@ export async function auditProofs() {
       const erased = await file(s, 'erased.txt');
       await trash(s, erased);
       await purge(s, erased);
+      // The last of all: the next change of the space gives a number to every row that has none.
+      await wrong('number', 'differs', id => damage(id, 'seq = null'));
 
       await night(3, s);
       const found = await drift(s);
