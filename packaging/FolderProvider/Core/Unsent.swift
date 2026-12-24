@@ -89,15 +89,30 @@ extension SpaceFolder {
     return all
   }
 
-  /// The new files that are not in the folder any more, though the space has never had them.
-  func goneOnTheirWay() async throws -> [String] {
+  /// The uploads of files that are not in the folder any more, though the space has never had them so, by the key of
+  /// their intent. A folder that is thrown away takes along what was on its way.
+  func heldForNothing() async throws -> [(key: String, upload: String)] {
+    // In a full space thousands are refused, and none of them has an upload.
+    let open = try outbox.opened()
+    if try open.isEmpty || mirror.root == nil { return [] }
+    let leaving = try self.leaving(outbox.moved())
     var places: [String: URL?] = [:]
-    var gone: [String] = []
+    var all: [(key: String, upload: String)] = []
     for file in try outbox.uploads(now: world.clock()) {
-      guard let parent = file.parent else { continue }
-      if try await isGone(file.item, in: parent, named: file.name, &places) { gone.append(file.item) }
+      guard let upload = open[file.key] else { continue }
+      let isOver: Bool
+      if let parent = file.parent {
+        if leaving.contains(parent) {
+          isOver = true
+        } else {
+          isOver = try await isGone(file.item, in: parent, named: file.name, &places)
+        }
+      } else {
+        isOver = try leaving.contains(file.item) || !mirror.isLive(file.item)
+      }
+      if isOver { all.append((file.key, upload)) }
     }
-    return gone
+    return all
   }
 
   /// Only what is certain: a file that cannot be seen at the moment may lie there all the same. `places`: every folder
@@ -121,12 +136,14 @@ extension SpaceFolder {
       places.updateValue(folder, forKey: parent)
     }
     guard let folder else { return try !mirror.isLive(parent) }
+    if folder.pathComponents.contains(".Trash") { return true }
     return Stillness.isGone(ItemName.forServer(name), from: folder)
   }
 }
 
 extension Outbox {
   struct Upload: Equatable {
+    let key: String
     let item: String
     /// Of a new file, which has no id to be found by.
     let parent: String?
@@ -146,12 +163,13 @@ extension Outbox {
       let (since, isPutOff) = (Date(timeIntervalSince1970: row.double(3)), row.int(4) > 0)
       let isForgotten = row.double(5) <= now.timeIntervalSince1970 - 86_400
       if let item = row.text(1) {
-        return Upload(item: item, parent: nil, name: "", since: since, isPutOff: isPutOff, isForgotten: isForgotten)
+        return Upload(
+          key: key, item: item, parent: nil, name: "", since: since, isPutOff: isPutOff, isForgotten: isForgotten)
       }
       let asked = try row.data(2).flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] }
       guard let parent = asked?["parent"] as? String, let name = asked?["name"] as? String else { return nil }
       return Upload(
-        item: String(key.dropFirst(Self.creation("").count)), parent: parent, name: name, since: since,
+        key: key, item: String(key.dropFirst(Self.creation("").count)), parent: parent, name: name, since: since,
         isPutOff: isPutOff, isForgotten: isForgotten)
     }.compactMap { $0 }
   }

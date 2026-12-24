@@ -444,7 +444,8 @@ actor FolderKeeper {
       let known = Set(live[domain]?.unsent.map(\.id) ?? [])
       live[domain]?.new = new.filter { $0.parent != nil && !known.contains($0.item) && !$0.isForgotten }
         .map { .init(id: $0.item, name: $0.name, parent: $0.parent) }
-      let back = one.vanished.subtracting(vanished)
+      // What was written before the deletion may be on its way all the same.
+      let back = one.vanished.subtracting(vanished).subtracting(new.map(\.item))
       if !back.isEmpty { live[domain]?.back = (back, now) }
       live[domain]?.vanished = vanished
       live[domain]?.newAt = now

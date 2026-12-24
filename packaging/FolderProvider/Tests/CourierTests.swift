@@ -297,6 +297,32 @@ func courierTests() {
     try await courier.letGo()
     try same(space.count("/uploads/abort"), 3)
   }
+  test("what was let go before the connection went is room all the same") { place in
+    _ = try place.mirror([])
+    let space = FakeSpace()
+    let courier = try place.courier(space, Clock(), patience: 0)
+    for n in 1...3 { try place.outbox().opened("u\(n)", by: "nobody\(n)") }
+    space.lose = { _, _ in space.count("/uploads/abort") > 1 ? .request : nil }
+    try check(try await courier.letGo())
+    try same(try place.outbox().abandoned(), ["u2", "u3"])
+    space.lose = { _, _ in nil }
+    try check(try await courier.letGo())
+    try check(try await !courier.letGo(), "there is nothing more")
+  }
+  test("room is made once, however much of it there seems to be") { place in
+    let cargo = try place.cargo(1)
+    _ = try place.mirror([])
+    let space = FakeSpace()
+    space.room = 0
+    var asked = 0
+    let end = try await place.courier(space, Clock()).send(place.ask(cargo, at: Clock()), cargo: cargo, room: {
+      asked += 1
+      return asked < 5
+    })
+    try check(isTold(end), "\(end)")
+    try same(asked, 1)
+    try same(space.count("/uploads"), 2)
+  }
   test("an intent of another history of the space gets another op") { place in
     let outbox = try place.outbox()
     let old = try outbox.newFolder("t", in: "root", named: "n", epoch: epoch, now: start)

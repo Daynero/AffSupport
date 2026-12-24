@@ -72,7 +72,7 @@ final class FolderProvider: NSObject, NSFileProviderReplicatedExtension, NSFileP
         do {
           let reply = try await body(connection) { progress.completedUnitCount = min($0, size) }
           let answer = try connection.answer(reply, to: id, isNew: isNew)
-          done(answer.item, [], answer.fetch, answer.error)
+          done(answer.item, answer.pending, answer.fetch, answer.error)
         } catch {
           done(nil, [], false, connection.error(error, at: id))
         }

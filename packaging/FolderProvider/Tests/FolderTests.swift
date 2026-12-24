@@ -96,10 +96,13 @@ final class Desk {
         template: template, parent: parent, name: name, kind: kind, file: file, savedAt: start, mayExist: mayExist))
   }
   /// The system takes its request back while the first part is on its way.
-  func cancelled(_ name: String, _ file: URL) async throws {
+  func cancelled(_ name: String, _ file: URL, in parent: String = "root") async throws {
+    try await cancelled { try await self.add(name, file, in: parent) }
+  }
+  func cancelled(_ body: @escaping () async throws -> SpaceFolder.Reply) async throws {
     space.slowness = 30
     let before = space.puts
-    let call = Task { try await add(name, file) }
+    let call = Task { try await body() }
     while space.puts == before { try await Task.sleep(nanoseconds: 5_000_000) }
     call.cancel()
     _ = try? await call.value
@@ -267,6 +270,58 @@ private func newTests() {
     _ = try shown(try await desk.add("wrong.mp4", desk.lies("wrong.mp4", "one")))
     try same(desk.space.live().count, 2)
   }
+  test("a folder that is thrown away holds no room for what was on its way into it") { _ in
+    for end in ["deleted", "in the trash", "erased"] {
+      let desk = try await Desk(try Place(), [row("d", "folder")] + files(200))
+      let file = try desk.lies("a.mp4", "one")
+      desk.live["d"] = file.deletingLastPathComponent()
+      try await desk.cancelled("a.mp4", file, in: "d")
+      switch end {
+      case "deleted": try await desk.remove(["d"])
+      case "in the trash":
+        let trash = desk.place.file(".Trash").appendingPathComponent("d")
+        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: file, to: trash.appendingPathComponent("a.mp4"))
+        desk.live["d"] = trash
+      default:
+        desk.live["d"] = nil
+        desk.space.erase("d")
+        try await desk.hear()
+      }
+      desk.space.room = 5
+      _ = try shown(try await desk.add("b.mp4", desk.file("two"), as: "t2"))
+      try same(desk.space.count("/uploads/abort"), 1, end)
+    }
+  }
+  test("the new content of a file that is deleted holds no room") { _ in
+    for end in ["deleted", "erased"] {
+      let desk = try await Desk(try Place(), files(200))
+      let last = try desk.lies("f0", "last")
+      desk.live["f0"] = last
+      try await desk.cancelled { try await desk.edit("f0", file: last, base: "v1") }
+      desk.space.room = 5
+      try same(try await desk.add("b.mp4", desk.lies("b.mp4", "two"), as: "t2"), .trouble(.room), "it lies there still")
+      if end == "deleted" {
+        try await desk.remove(["f0"])
+      } else {
+        desk.space.erase("f0")
+        try await desk.hear()
+      }
+      try await desk.folder.tidy()
+      _ = try shown(try await desk.add("b.mp4", desk.lies("b.mp4", "two"), as: "t2"))
+      try same(desk.space.count("/uploads/abort"), 1, end)
+    }
+  }
+  test("in a full space nobody looks for the files that hold no room") { place in
+    let desk = try await Desk(place)
+    desk.space.room = 0
+    for n in 0..<3 {
+      try same(try await desk.add("\(n).mp4", desk.lies("\(n).mp4", "one"), as: "t\(n)"), .trouble(.room))
+    }
+    let before = desk.sought.count
+    try same(try await desk.folder.heldForNothing().count, 0)
+    try same(desk.sought.count, before)
+  }
   test("a file that still lies in the folder keeps its room") { place in
     let desk = try await Desk(place)
     let file = try desk.lies("a.mp4", "one")
@@ -296,6 +351,23 @@ private func newTests() {
     _ = try shown(try await call.value)
     try same(desk.space.count("/uploads/abort"), 0)
     try same(desk.space.uploads.count, 1)
+  }
+  test("a file that is asked for again before the first call is over keeps its upload") { place in
+    let desk = try await Desk(place)
+    let file = try desk.lies("a.mp4", "one")
+    let given = try desk.file("one")
+    desk.space.slowness = 1
+    let first = Task { try await desk.add("a.mp4", given) }
+    while desk.space.puts == 0 { try await Task.sleep(nanoseconds: 5_000_000) }
+    let second = Task { try await desk.add("a.mp4", given) }
+    while desk.space.puts == 1 { try await Task.sleep(nanoseconds: 5_000_000) }
+    first.cancel()
+    _ = try? await first.value
+    try FileManager.default.moveItem(at: file, to: file.deletingLastPathComponent().appendingPathComponent("c.mp4"))
+    desk.space.room = 5
+    try same(try await desk.add("b.mp4", desk.lies("b.mp4", "two"), as: "t2"), .trouble(.room))
+    _ = try shown(try await second.value)
+    try same(desk.space.count("/uploads/abort"), 0)
   }
   test("the content that was saved again does not wait for the room of the old one") { place in
     let desk = try await Desk(place)
@@ -833,6 +905,70 @@ private func vanishTests() {
       _ = try shown(try await desk.folder.bin(edit))
       try same(try desk.folder.board.state().problems, [], why)
     }
+  }
+  test("what the space refused before the deletion is sent when the file is put back") { place in
+    let desk = try await Desk(place, files(200))
+    let last = try desk.lies("f0", "last")
+    desk.live["f0"] = last
+    desk.space.room = 0
+    try desk.folder.outbox.setBase(of: "f0", to: "v1")
+    let edit = SpaceFolder.Edit(
+      id: "f0", file: try desk.file("last"), base: "v1", savedAt: start, home: (parent: "root", name: "f0"))
+    try check(try desk.folder.mayLetGo("f0"))
+    desk.live["f0"] = desk.place.file(".Trash/f0")
+    try same(try await desk.folder.bin(edit), .trouble(.waits))
+    try check(try !desk.folder.mayLetGo("f0"), "this copy is the only one")
+    try await desk.settle()
+    let thrown = try await desk.folder.bin(edit)
+    try same(try shown(thrown).state, .trashed)
+    try same(try desk.folder.owesContent(thrown), false, "in the trash nobody waits for it")
+    try same(try desk.folder.board.state().problems, [])
+
+    // ⌘Z, and the system says nothing of a content.
+    desk.live["f0"] = last
+    try same(try await desk.edit("f0", parent: "root", isFromTrash: true), .trouble(.room))
+    try same(desk.space.state("f0"), "active", "the file itself is back for all")
+    try same(try desk.folder.board.state().problems.map(\.code), ["QUOTA"])
+    try check(try !desk.folder.mayLetGo("f0"))
+    try await desk.open()
+    desk.space.room = nil
+    try await desk.folder.tidy()
+    try same(try shown(try await desk.edit("f0", parent: "root")).contentV, try place.content("last").id)
+    try same(try desk.folder.board.state().problems, [])
+    try check(try desk.folder.mayLetGo("f0"))
+    let asked = desk.space.count("/uploads")
+    _ = try shown(try await desk.edit("f0", parent: "root"))
+    try same(desk.space.count("/uploads"), asked, "once is enough")
+  }
+  test("a file that comes back by itself still owes what the space refused") { place in
+    let desk = try await Desk(place, files(9))
+    let last = try desk.lies("f0", "last")
+    desk.live["f0"] = last
+    (desk.space.room, desk.space.mayDelete) = (0, false)
+    try desk.folder.outbox.setBase(of: "f0", to: "v1")
+    let edit = SpaceFolder.Edit(
+      id: "f0", file: try desk.file("last"), base: "v1", savedAt: start, home: (parent: "root", name: "f0"))
+    desk.live["f0"] = desk.place.file(".Trash/f0")
+    try same(try await desk.folder.bin(edit), .trouble(.waits))
+    try await desk.settle()
+    let reply = try await desk.folder.bin(edit)
+    guard case .back = reply else { throw Broken(description: "\(reply)") }
+    try check(try desk.folder.owesContent(reply), "the system would take it for sent")
+    try same(try desk.folder.board.state().problems.map(\.code), ["QUOTA"])
+    try check(try !desk.folder.mayLetGo("f0"))
+    desk.live["f0"] = last
+    desk.space.room = nil
+    try await desk.folder.tidy()
+    let sent = try await desk.edit("f0", file: last, base: "v1")
+    try same(try shown(sent).contentV, try place.content("last").id)
+    try same(try desk.folder.owesContent(sent), false)
+    try same(try desk.folder.board.state().problems, [])
+  }
+  test("what is erased for good is owed to nobody") { place in
+    let desk = try await Desk(place, files(200))
+    try desk.folder.outbox.fallsBehind("f0")
+    try await desk.remove(["f0"], .erase)
+    try check(try !desk.folder.outbox.isBehind("f0"))
   }
   test("a file that is still written is not thrown away before it is finished") { place in
     let desk = try await Desk(place, files(200))

@@ -93,8 +93,9 @@ final class SpaceFolder {
   let world: World
   private let tidied: URL
   private let uploads = Gate(2)
-  /// The keys of what is being sent. Only the extension sends files, and it is one process.
-  private let sending = OSAllocatedUnfairLock(initialState: Set<String>())
+  /// The keys of what is being sent or waits for its turn, and how many calls each has: the system may ask again before
+  /// the call it took back is over. Only the extension sends files, and it is one process.
+  private let sending = OSAllocatedUnfairLock(initialState: [String: Int]())
   private let settling = Gate(1)
   /// Of this process.
   private var hasSettled = false
@@ -195,10 +196,14 @@ final class SpaceFolder {
       }
 
       var fetch = false
+      // It was refused before the file went to the trash, and the system does not hand it over again.
+      let there = try edit.file == nil && self.outbox.isBehind(row.id) ? await self.world.place(row.id) : nil
+      let isOpened = there?.startAccessingSecurityScopedResource() ?? false
+      defer { if isOpened { there?.stopAccessingSecurityScopedResource() } }
       // The file has to leave its folder in the space too, whatever is wrong with its content: that folder may be on
       // its way to the trash, and would take the file along.
       var refused: Error?
-      if let file = edit.file, row.kind == .file {
+      if let file = edit.file ?? there.flatMap({ self.world.isHere($0) ? $0 : nil }), row.kind == .file {
         if let base = edit.base, try self.outbox.base(of: row.id) != base {
           try self.outbox.setBase(of: row.id, to: nil)
         }
@@ -207,7 +212,7 @@ final class SpaceFolder {
           let reply = try await self.write(row, file, savedAt: edit.savedAt, in: parent, progress)
           guard case .item(let now, let other) = reply, now.id == row.id else { return reply }
           (row, fetch) = (now, other)
-        } catch let error where edit.parent != nil && Self.isAboutContent(error) {
+        } catch let error where (edit.parent != nil || edit.file == nil) && Self.isAboutContent(error) {
           refused = error
         }
       }
@@ -290,11 +295,19 @@ final class SpaceFolder {
         // The content of somebody else is not what the person threw away.
         if !isOther { base = row.contentV }
       // The space does not take it, and the trash of this Mac has it: that is no reason to keep the file for all.
-      case .trouble(.room), .trouble(.refused): break
+      case .trouble(.room), .trouble(.refused): try outbox.fallsBehind(edit.id)
       default: return reply
       }
     }
     return try await remove(edit.id, named: edit.home.name, .trash, base: base)
+  }
+  /// It is in the folder, and what was written last is not in the space: the system has to hear that its content is not
+  /// sent yet, or it would never hand it over again and could take it from this disk.
+  func owesContent(_ reply: Reply) throws -> Bool {
+    switch reply {
+    case .item(let row, fetch: false), .back(let row, _): return try row.state == .active && outbox.isBehind(row.id)
+    default: return false
+    }
   }
 
   private func write(
@@ -342,8 +355,11 @@ final class SpaceFolder {
         try self.outbox.unbin(id)
         return .removed
       }
-      // Out of the trash of this Mac too, should it have been there.
-      if how == .erase { try self.outbox.unbin(id) }
+      // Out of the trash of this Mac too, should it have been there, and with all that was written into it.
+      if how == .erase {
+        try self.outbox.unbin(id)
+        try self.outbox.catchesUp(id)
+      }
       _ = try await self.epoch()
       guard let row = try self.mirror.item(id) else {
         try self.outbox.forget(vanished: id)
@@ -857,10 +873,10 @@ final class SpaceFolder {
     if cargo == nil {
       end = try await courier.send(intent)
     } else {
+      sending.withLock { $0[intent.key, default: 0] += 1 }
+      defer { sending.withLock { $0[intent.key] = $0[intent.key].flatMap { $0 > 1 ? $0 - 1 : nil } } }
       end = try await uploads.pass {
-        self.sending.withLock { _ = $0.insert(intent.key) }
-        defer { self.sending.withLock { _ = $0.remove(intent.key) } }
-        return try await self.courier.send(intent, cargo: cargo, room: self.makeRoom, progress: progress)
+        try await self.courier.send(intent, cargo: cargo, room: self.makeRoom, progress: progress)
       }
     }
     switch end {
@@ -889,12 +905,16 @@ final class SpaceFolder {
   /// The server keeps room for a new file for a day after its last part, and the system never asks again about one that
   /// was deleted on its way. One that is being sent may only have another name in the folder by now.
   private func makeRoom() async throws -> Bool {
-    let busy = sending.withLock { $0 }
-    var gone: [String] = []
-    for file in try await goneOnTheirWay() where !busy.contains(Outbox.creation(file)) {
-      if let upload = try outbox.upload(of: Outbox.creation(file)) { gone.append(upload) }
+    var isMore = try await courier.letGo()
+    for (key, upload) in try await heldForNothing() where sending.withLock({ $0[key] }) == nil {
+      do {
+        isMore = try await courier.letGo([upload]) || isMore
+      } catch {
+        if isMore { return true }
+        throw error
+      }
     }
-    return try await courier.letGo(gone)
+    return isMore
   }
 
   /// The order matters: first what lies on the disk, then that it is done, and then the news. Whichever of them is
@@ -986,7 +1006,10 @@ final class SpaceFolder {
       try show(nil)
       switch reply {
       case .trouble, .excluded: break
-      default: try board.change { state in state.problems.removeAll { $0.isOf(item, in: parent, named: name) } }
+      default:
+        // It is back, and what the space has refused is on this disk only.
+        if try owesContent(reply) { break }
+        try board.change { state in state.problems.removeAll { $0.isOf(item, in: parent, named: name) } }
       }
       return reply
     } catch {

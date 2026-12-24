@@ -130,20 +130,25 @@ final class Courier {
   }
 
   /// The server keeps room for an upload for a day. One whose wish is no more is let go, and asked about again
-  /// until the server has heard it. `more`: those of files that are gone. Their wish stays, in case the server has the
-  /// file already and its answer was lost, and asks for another upload if the file comes back.
+  /// until the server has heard it. `some`: that of a file that is gone, instead. Its wish stays, in case the server has
+  /// the file already and its answer was lost, and asks for another upload if the file comes back.
+  /// True: there is more room than before, though the server may not have heard of all of them.
   @discardableResult
-  func letGo(_ more: [String] = []) async throws -> Bool {
-    let all = try outbox.abandoned() + more
-    for upload in all {
+  func letGo(_ some: [String]? = nil) async throws -> Bool {
+    var isMore = false
+    for upload in try some ?? outbox.abandoned() {
       do {
         try await client.abort(upload)
       } catch let refusal as Refusal where [.sendAnew, .askUploadAgain].contains(refusal.verdict.step) {
         // It is over already, or the file has come after all.
+      } catch {
+        if isMore { return true }
+        throw error
       }
       try outbox.forget(upload: upload)
+      isMore = true
     }
-    return !all.isEmpty
+    return isMore
   }
 
   // ----------------------------------------------------------------------------------------------
@@ -258,10 +263,12 @@ extension Outbox {
     try database.rows("select id from uploads where op not in (select op from intents) order by id") { $0.text(0) }
       .compactMap { $0 }
   }
-  /// The upload the server keeps for an intent.
-  func upload(of key: String) throws -> String? {
-    try database.rows("select id from uploads where op = (select op from intents where key = ?)", key) { $0.text(0) }
-      .first ?? nil
+  /// The uploads the server keeps, by the key of the intent.
+  func opened() throws -> [String: String] {
+    let all = try database.rows("select key, id from intents join uploads on uploads.op = intents.op") { row in
+      row.text(0).flatMap { key in row.text(1).map { (key, $0) } }
+    }
+    return Dictionary(uniqueKeysWithValues: all.compactMap { $0 })
   }
   func forget(uploadOf op: String) throws { try database.run("delete from uploads where op = ?", op) }
   func forget(upload: String) throws { try database.run("delete from uploads where id = ?", upload) }

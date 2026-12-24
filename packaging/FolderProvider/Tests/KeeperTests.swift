@@ -725,6 +725,23 @@ private func livingTests() {
     await home.later(FolderKeeper.late + FolderKeeper.looking)
     try same(try await home.folder().unsent, 60, "it still says so: then it is so")
   }
+  test("what was written into a file that is put back is on its way at once") { place in
+    let home = Home(place, files(3))
+    try await home.turnOn()
+    let shelf = home.shelf()
+    let mirror = try Mirror(folder: shelf)
+    let deletions = try Deletions(folder: shelf.appendingPathComponent("deletions"), mirror: mirror)
+    try deletions.add(["f0", "f1"].map { Vanished(id: $0, seen: 1, baseContentV: nil) }, now: home.clock.now)
+    home.mac.pending[domain] = ["f0", "f1"].map { .init(id: $0, name: $0) }
+    await home.later(FolderKeeper.looking)
+    try same(try await home.folder().files, [])
+    try deletions.returned(["f0", "f1"])
+    _ = try Outbox(folder: shelf).newVersion(
+      of: mirror.item("f0")!, in: "root", content: try place.content("new"), savedAt: "2027-01-15T10:00:00",
+      epoch: epoch, now: home.clock.now)
+    await home.later(FolderKeeper.looking)
+    try same(try await home.folder().files.map(\.id), ["f0"])
+  }
   test("what a question is about leaves the window at once") { place in
     let home = Home(place, [row("d", "folder")] + files(60, in: "d"))
     try await home.turnOn()

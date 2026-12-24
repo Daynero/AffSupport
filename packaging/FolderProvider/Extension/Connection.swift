@@ -106,15 +106,18 @@ final class Connection {
   struct Answer {
     var item: NSFileProviderItem?
     var fetch = false
+    /// What the system is to hand over once more.
+    var pending: NSFileProviderItemFields = []
     var error: Error?
   }
 
   /// To a creation, a change and a move to the trash.
   func answer(_ reply: SpaceFolder.Reply, to id: NSFileProviderItemIdentifier, isNew: Bool = false) throws -> Answer {
+    let pending: NSFileProviderItemFields = try folder.owesContent(reply) ? .contents : []
     switch reply {
-    case .item(let row, let fetch): return Answer(item: try item(row), fetch: fetch)
+    case .item(let row, let fetch): return Answer(item: try item(row), fetch: fetch, pending: pending)
     // The item as it was, in the place where it was, brings it back from the trash.
-    case .back(let row, _): return Answer(item: try item(row))
+    case .back(let row, _): return Answer(item: try item(row), pending: pending)
     case .removed: return Answer()
     // What the server has never had cannot be gone from it, and the system would throw the file away.
     case .noSuchItem where isNew: return Answer(error: NSFileProviderError(.serverUnreachable))

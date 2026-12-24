@@ -1940,8 +1940,8 @@
     "file": "Courier.swift",
     "edits": [
       {
-        "find": "    for upload in all {\n",
-        "replace": "    for upload in all {\n      try outbox.forget(upload: upload)\n"
+        "find": "    for upload in try some ?? outbox.abandoned() {\n",
+        "replace": "    for upload in try some ?? outbox.abandoned() {\n      try outbox.forget(upload: upload)\n"
       }
     ],
     "tests": ["an upload nobody wants any more is let go"]
@@ -2002,14 +2002,14 @@
         "replace": "          if (try"
       }
     ],
-    "tests": ["no room is asked about twice at most"]
+    "tests": ["room is made once, however much of it there seems to be"]
   },
   {
     "rule": "Room is asked for again only when some was made",
     "file": "Courier.swift",
     "edits": [
       {
-        "find": "    return !all.isEmpty\n",
+        "find": "    return isMore\n",
         "replace": "    return true\n"
       }
     ],
@@ -2020,8 +2020,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "return try await courier.letGo(gone)",
-        "replace": "return try await courier.letGo()"
+        "find": "isMore = try await courier.letGo([upload]) || isMore",
+        "replace": "_ = (key, upload)"
       }
     ],
     "tests": ["a file that was deleted on its way holds no room for the next one"]
@@ -2031,8 +2031,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": " where !busy.contains(Outbox.creation(file)) {",
-        "replace": " {"
+        "find": " where sending.withLock({ $0[key] }) == nil {",
+        "replace": " where !key.isEmpty {"
       }
     ],
     "tests": ["a file that is renamed while it is sent is sent to its end"]
@@ -2042,8 +2042,8 @@
     "file": "Unsent.swift",
     "edits": [
       {
-        "find": "if try await isGone(file.item, in: parent, named: file.name, &places) { gone.append(file.item) }",
-        "replace": "gone.append(file.item)"
+        "find": "if isOver { all.append((file.key, upload)) }",
+        "replace": "if isOver || file.parent != nil { all.append((file.key, upload)) }"
       }
     ],
     "tests": ["a file that still lies in the folder keeps its room"]
@@ -2473,8 +2473,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "      default: try board.change { state in state.problems.removeAll { $0.isOf(item, in: parent, named: name) } }\n",
-        "replace": "      default: break\n"
+        "find": "        try board.change { state in state.problems.removeAll { $0.isOf(item, in: parent, named: name) } }\n      }\n",
+        "replace": "      }\n"
       }
     ],
     "tests": ["without room the file says so until there is some"]
@@ -5607,8 +5607,8 @@
     "file": "Faces.swift",
     "edits": [
       {
-        "find": " && nearestPin(above(id))?.keep != true }",
-        "replace": " }"
+        "find": " && nearestPin(above(id))?.keep != true\n",
+        "replace": "\n"
       }
     ],
     "tests": [
@@ -5621,8 +5621,8 @@
     "file": "Faces.swift",
     "edits": [
       {
-        "find": "try mirror.isLive(id) && nearestPin(above(id))?.keep != true",
-        "replace": "try nearestPin(above(id))?.keep != true"
+        "find": "try mirror.isLive(id) && !outbox",
+        "replace": "try !outbox"
       }
     ],
     "tests": [
@@ -7152,8 +7152,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "      if how == .erase { try self.outbox.unbin(id) }\n",
-        "replace": ""
+        "find": "        try self.outbox.unbin(id)\n        try self.outbox.catchesUp(id)\n",
+        "replace": "        try self.outbox.catchesUp(id)\n"
       }
     ],
     "tests": [
@@ -7386,7 +7386,7 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "where edit.parent != nil && Self.isAboutContent(error)",
+        "find": "where (edit.parent != nil || edit.file == nil) && Self.isAboutContent(error)",
         "replace": "where edit.parent == \"\""
       }
     ],
@@ -7493,8 +7493,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "case .trouble(.room), .trouble(.refused): break",
-        "replace": "case .trouble(.refused(\"NONE\")): break"
+        "find": "case .trouble(.room), .trouble(.refused): try outbox",
+        "replace": "case .trouble(.refused(\"NONE\")): try outbox"
       }
     ],
     "tests": ["a file whose content the space refuses goes to the trash all the same"]
@@ -7504,8 +7504,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "case .trouble(.room), .trouble(.refused): break",
-        "replace": "case .trouble(.room), .trouble(.refused), .trouble(.unfinished): break"
+        "find": "case .trouble(.room), .trouble(.refused): try outbox",
+        "replace": "case .trouble(.room), .trouble(.refused), .trouble(.unfinished): try outbox"
       }
     ],
     "tests": ["a file that is still written is not thrown away before it is finished"]
@@ -7597,5 +7597,190 @@
       }
     ],
     "tests": ["every window has two lines"]
+  },
+  {
+    "rule": "What the space refused before a deletion is known afterwards",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": ": try outbox.fallsBehind(edit.id)",
+        "replace": ": break"
+      }
+    ],
+    "tests": [
+      "what the space refused before the deletion is sent when the file is put back",
+      "a file that comes back by itself still owes what the space refused"
+    ]
+  },
+  {
+    "rule": "What was refused is taken from the disk when the file is put back",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "edit.file ?? there.flatMap({ self.world.isHere($0) ? $0 : nil })",
+        "replace": "edit.file"
+      }
+    ],
+    "tests": ["what the space refused before the deletion is sent when the file is put back"]
+  },
+  {
+    "rule": "A file whose last content is only here is not let go",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": " && !outbox.isBehind(id)",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "what the space refused before the deletion is sent when the file is put back",
+      "a file that comes back by itself still owes what the space refused"
+    ]
+  },
+  {
+    "rule": "What has come up is not owed any more",
+    "file": "Outbox.swift",
+    "edits": [
+      {
+        "find": "    try catchesUp(item)\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "what the space refused before the deletion is sent when the file is put back",
+      "a file that comes back by itself still owes what the space refused"
+    ]
+  },
+  {
+    "rule": "The system hears that a content is still to come",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "row.state == .active && outbox.isBehind(row.id)",
+        "replace": "row.state == .gone"
+      }
+    ],
+    "tests": ["a file that comes back by itself still owes what the space refused"]
+  },
+  {
+    "rule": "In the trash no content is waited for",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "row.state == .active && outbox.isBehind(row.id)",
+        "replace": "outbox.isBehind(row.id)"
+      }
+    ],
+    "tests": ["what the space refused before the deletion is sent when the file is put back"]
+  },
+  {
+    "rule": "A file that is back keeps the error of its content",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        if try owesContent(reply) { break }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a file that comes back by itself still owes what the space refused"]
+  },
+  {
+    "rule": "What is erased for good is not owed",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        try self.outbox.catchesUp(id)\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["what is erased for good is owed to nobody"]
+  },
+  {
+    "rule": "A folder that is being deleted gives the room of what was on its way",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": "if leaving.contains(parent) {\n          isOver",
+        "replace": "if parent.isEmpty {\n          isOver"
+      }
+    ],
+    "tests": ["a folder that is thrown away holds no room for what was on its way into it"]
+  },
+  {
+    "rule": "A folder in the trash of the Mac gives the room of what was on its way",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": "    if folder.pathComponents.contains(\".Trash\") { return true }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a folder that is thrown away holds no room for what was on its way into it"]
+  },
+  {
+    "rule": "The content of a deleted file gives its room",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": "try leaving.contains(file.item) || !mirror.isLive(file.item)",
+        "replace": "false"
+      }
+    ],
+    "tests": ["the new content of a file that is deleted holds no room"]
+  },
+  {
+    "rule": "The content of a file that is there keeps its room",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": "try leaving.contains(file.item) || !mirror.isLive(file.item)",
+        "replace": "true"
+      }
+    ],
+    "tests": ["the new content of a file that is deleted holds no room"]
+  },
+  {
+    "rule": "Only a file with an upload is looked for",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": "    if try open.isEmpty || mirror.root == nil { return [] }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["in a full space nobody looks for the files that hold no room"]
+  },
+  {
+    "rule": "A file is being sent until the last call for it is over",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "$0 > 1 ? $0 - 1 : nil",
+        "replace": "$0 > 9 ? $0 - 1 : nil"
+      }
+    ],
+    "tests": ["a file that is asked for again before the first call is over keeps its upload"]
+  },
+  {
+    "rule": "What was let go counts though the connection went",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "        if isMore { return true }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["what was let go before the connection went is room all the same"]
+  },
+  {
+    "rule": "What was written into a file that is put back is shown",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": ".subtracting(new.map(\\.item))",
+        "replace": ""
+      }
+    ],
+    "tests": ["what was written into a file that is put back is on its way at once"]
   }
 ]

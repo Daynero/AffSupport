@@ -76,6 +76,7 @@ final class Outbox {
         without rowid
         """)
       try database.run("create table if not exists uploads(op text primary key, id text not null) without rowid")
+      try database.run("create table if not exists behind(item text primary key) without rowid")
       try database.run(Self.vanishedTable)
       try database.run(Self.unfinishedTable)
       try database.run(Self.partiesTable)
@@ -298,11 +299,21 @@ final class Outbox {
   func base(of item: String) throws -> String? {
     try database.rows("select version from bases where item = ?", item) { $0.text(0) }.first ?? nil
   }
+  /// With a version the disk and the space are the same, and so the space is not behind either.
   func setBase(of item: String, to version: String?) throws {
     guard let version else { return try database.run("delete from bases where item = ?", item) }
+    try catchesUp(item)
     try database.run(
       "insert into bases values(?, ?) on conflict(item) do update set version = excluded.version", item, version)
   }
+
+  /// The space has refused what was written last, and the file went to the trash without it. The system takes it for
+  /// sent from then on: nobody but this list knows that the last content is on this disk only.
+  func fallsBehind(_ item: String) throws { try database.run("insert or ignore into behind values(?)", item) }
+  func isBehind(_ item: String) throws -> Bool {
+    try !database.rows("select 1 from behind where item = ?", item) { _ in }.isEmpty
+  }
+  func catchesUp(_ item: String) throws { try database.run("delete from behind where item = ?", item) }
 }
 
 // What a person does in the folder, as intents ------------------------------------------------------

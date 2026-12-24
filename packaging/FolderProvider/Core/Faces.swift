@@ -186,8 +186,11 @@ extension SpaceFolder {
   }
 
   /// To make room, a file may lose its content only when the space can bring it again. What Soty has erased may lie
-  /// here still, in the trash of this Mac or in a folder that was taken out of it, and this copy is the last one.
-  func mayLetGo(_ id: String) throws -> Bool { try mirror.isLive(id) && nearestPin(above(id))?.keep != true }
+  /// here still, in the trash of this Mac or in a folder that was taken out of it, and this copy is the last one. So is
+  /// what the space has refused.
+  func mayLetGo(_ id: String) throws -> Bool {
+    try mirror.isLive(id) && !outbox.isBehind(id) && nearestPin(above(id))?.keep != true
+  }
   /// After a «not»: the files among these, and in the folders among these, that are to go from this disk.
   func toLetGo(in ids: [String]) async throws -> [String] {
     guard await mayMakeRoom() else { return [] }
