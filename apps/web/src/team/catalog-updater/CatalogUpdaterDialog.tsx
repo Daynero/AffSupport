@@ -782,6 +782,8 @@ function CatalogUpdaterDialogScope({
             swapAvailable: reinsert.swapAvailable,
             swapOffers: reinsert.swapOffers,
             previousVideoOf: reinsert.previousVideoOf,
+            insertsChangeOf: reinsert.insertsChangeOf,
+            undoInserts: reinsert.undoInserts,
             openSwap
           }
         : undefined

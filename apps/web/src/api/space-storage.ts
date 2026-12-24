@@ -487,6 +487,8 @@ export interface CatalogVideoSwap {
   fromName: string | null;
   toMaterialId: string;
   acceptedAt: string;
+  /** No round has written it yet: it can be taken back. Absent: a server from before that. */
+  cancelable?: boolean;
 }
 export interface CatalogReinsertCatalog {
   catalogId: string;
@@ -504,6 +506,13 @@ export interface CatalogReinsertCandidate {
   createdAt: string;
   /** The public copy of the accepted content is ready: a round can now write it. */
   copyReady: boolean;
+  /** It took a replacement back: the video has its old version again. */
+  undone?: boolean;
+}
+/** The replacement that can be taken back now: its old version still waits in the trash. */
+export interface CatalogReinsertUndo {
+  candidateId: string;
+  acceptedAt: string;
 }
 export interface CatalogReinsertVideo {
   videoMaterialId: string;
@@ -511,6 +520,7 @@ export interface CatalogReinsertVideo {
   blocker: CatalogReinsertBlocker | null;
   catalogs: CatalogReinsertCatalog[];
   candidate: CatalogReinsertCandidate | null;
+  undo?: CatalogReinsertUndo | null;
 }
 export type CatalogReinsertAccepted =
   | { state: 'accepted'; lanes: { catalogId: string; lane: CatalogReinsertLane }[] }
@@ -552,7 +562,8 @@ function parseVideoSwap(value: unknown): CatalogVideoSwap | null | undefined {
     fromMaterialId: value.fromMaterialId as string | null,
     fromName: value.fromName as string | null,
     toMaterialId: value.toMaterialId,
-    acceptedAt: value.acceptedAt
+    acceptedAt: value.acceptedAt,
+    ...(value.cancelable === true ? { cancelable: true } : {})
   };
 }
 
@@ -597,9 +608,16 @@ function parseReinsertCandidate(value: unknown): CatalogReinsertCandidate | null
     operationId: value.operationId,
     originCatalogId: value.originCatalogId as string | null,
     createdAt: value.createdAt,
-    copyReady: value.copyReady
+    copyReady: value.copyReady,
+    ...(value.undone === true ? { undone: true } : {})
   };
 }
+
+/** What can be taken back; nothing when the answer does not say it well. */
+const parseReinsertUndo = (value: unknown): CatalogReinsertUndo | null =>
+  isObject(value) && isSpaceUuid(value.candidateId) && typeof value.acceptedAt === 'string'
+    ? { candidateId: value.candidateId, acceptedAt: value.acceptedAt }
+    : null;
 
 /**
  * The answer of `/catalog-reinsert/read`, strictly: one wrong field refuses all of it. `swap` is
@@ -630,7 +648,8 @@ export function parseCatalogReinsertAnswer(
       videoMaterialId: video.videoMaterialId,
       blocker: video.blocker,
       catalogs: catalogs as CatalogReinsertCatalog[],
-      candidate
+      candidate,
+      undo: parseReinsertUndo(video.undo)
     });
   }
   return { ok: true, value: { videos, swap: value.swap === true } };
@@ -768,6 +787,28 @@ export const catalogReinsertApi = {
         expectedVideoMaterialId: input.expectedVideoMaterialId
       },
       parseCatalogVideoSwapped
+    );
+  },
+
+  /** Takes back a swap no round has written yet; the same call again is the same answer. */
+  cancelSwap(teamId: string, catalogId: string, swapId: string): Promise<CatalogVideoSwapped> {
+    return callSpaceStorage(
+      'catalog-reinsert/swap-cancel',
+      { teamId, catalogId, swapId },
+      parseCatalogVideoSwapped
+    );
+  },
+
+  /** «Back as it was»: `previousName` is the name of the version it leaves, in the trash. */
+  undo(
+    teamId: string,
+    candidateId: string,
+    previousName: string
+  ): Promise<CatalogReinsertAccepted> {
+    return callSpaceStorage(
+      'catalog-reinsert/undo',
+      { teamId, candidateId, previousName },
+      parseCatalogReinsertAccepted
     );
   },
 

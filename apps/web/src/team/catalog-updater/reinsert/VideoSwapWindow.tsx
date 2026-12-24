@@ -117,10 +117,15 @@ export function VideoSwapWindow({
     const known = (told.current ??= new Map());
     for (const item of items) {
       const { phase } = swapStandingOf(snapshot, item);
-      if (known.get(item.catalogId) === phase) continue;
+      const before = known.get(item.catalogId);
+      if (before === phase) continue;
       known.set(item.catalogId, phase);
-      if (!first && (phase === 'replacing' || phase === 'replaced'))
+      if (first) continue;
+      if (phase === 'replacing' || phase === 'replaced')
         onChanged?.({ catalogId: item.catalogId, state: phase });
+      // Taken back: the catalog is its old video's row again.
+      else if (phase === null && before === 'replacing')
+        onChanged?.({ catalogId: item.catalogId, state: 'returned' });
     }
   }, [items, snapshot, onChanged]);
 
@@ -185,6 +190,13 @@ export function VideoSwapWindow({
             target={current}
             name={catalogName(current.catalogId) ?? '—'}
             standing={swapStandingOf(snapshot, current)}
+            cancelable={
+              queue.cancelableSwap(current.catalogId, current.replacement.materialId) !== null
+            }
+            canceling={snapshot.deciding.has(current.catalogId)}
+            cancelBlocker={snapshot.blocked.get(current.catalogId)?.[0]?.blocker ?? null}
+            cancelError={snapshot.decisionErrors.get(current.catalogId)}
+            onCancel={() => void queue.cancelSwap(current)}
             onReplace={() => void queue.swap(current)}
             onDecline={() => decline(current.catalogId)}
           />
@@ -211,6 +223,11 @@ function SwapPane({
   target,
   name,
   standing,
+  cancelable,
+  canceling,
+  cancelBlocker,
+  cancelError,
+  onCancel,
   onReplace,
   onDecline
 }: {
@@ -218,6 +235,12 @@ function SwapPane({
   target: VideoSwapTarget;
   name: string;
   standing: SwapStanding;
+  /** The swap under way can be taken back; it is being; and why the last try did not. */
+  cancelable: boolean;
+  canceling: boolean;
+  cancelBlocker: CatalogReinsertBlocker | null;
+  cancelError: unknown;
+  onCancel(): void;
   onReplace(): void;
   onDecline(): void;
 }) {
@@ -247,11 +270,35 @@ function SwapPane({
           names={{ before: target.videoName, after: target.replacement.name }}
         />
       )}
-      <div className="catalog-reinsert-foot">
+      {/* Another state is another foot: it comes in, the players above stay. */}
+      <div key={underWay ? 'under-way' : (phase ?? 'open')} className="catalog-reinsert-foot">
         {underWay ? (
-          <Badge color="info">
-            <Spinner /> {t('catalogReinsertReplacing')}
-          </Badge>
+          <>
+            {cancelBlocker ? (
+              <Badge color="warning">{t(REINSERT_BLOCKER_WORDS[cancelBlocker])}</Badge>
+            ) : (
+              Boolean(cancelError) && (
+                <p className="catalog-reinsert-error" role="alert">
+                  {teamErrorMessageFor(cancelError, t)}
+                </p>
+              )
+            )}
+            <Badge color="info">
+              <Spinner /> {t('catalogReinsertReplacing')}
+            </Badge>
+            {(cancelable || canceling) && (
+              <Button
+                size="sm"
+                variant="ghost"
+                color="neutral"
+                loading={canceling}
+                disabled={canceling}
+                onClick={onCancel}
+              >
+                {t('teamCancel')}
+              </Button>
+            )}
+          </>
         ) : phase === 'replaced' ? (
           <Badge color="success">{t('catalogReinsertReplaced')}</Badge>
         ) : (

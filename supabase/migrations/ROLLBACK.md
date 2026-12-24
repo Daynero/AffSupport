@@ -1,5 +1,21 @@
 # Rollback notes
 
+## 20270313100000 — the way back from «Replace inserts» and «Swap video»
+
+Adds `private.catalog_reinsert_candidates.undo_of` with its indexes, two service functions (undo,
+cancel of a swap) and four private ones, and replaces the bodies of register, decline, read and
+settle of the candidates. No row changes when it is applied; the settle then closes runs nobody
+finished, which cannot be reopened. Undo, in this order: redeploy `space-storage` without
+`/catalog-reinsert/undo` and `/catalog-reinsert/swap-cancel`; re-run
+`service_register_catalog_reinsert`, `service_decline_catalog_reinsert` and
+`service_settle_catalog_reinserts` from 20270120300000 and `service_read_catalog_reinserts` from
+20270125100000; then
+`drop function public.service_undo_catalog_reinsert(uuid, uuid, uuid, text), public.service_cancel_catalog_video_swap(uuid, uuid, uuid, uuid);`
+`drop function private.catalog_reinsert_sweep(integer), private.catalog_reinsert_undo_of(uuid, uuid),`
+`private.catalog_reinsert_stop_run(uuid), private.catalog_reinsert_run_open(text, timestamptz);`
+Leave `undo_of` and the partial unique index: an undo shares the run of what it undid, so the old
+unique constraint on `operation_id` cannot come back once one was made.
+
 ## 20270312110000 — a quick look for references
 
 Replaces the body of `private.task_cleanup_has_reference`; adds `private.uuids_in` and five indexes.

@@ -294,6 +294,21 @@
   gap: var(--space-2);
   /* One row of buttons, whether it holds them or a state: the players above do not move. */
   min-height: calc(var(--space-6) + var(--space-4));
+  /* Another state of the video is another foot: it comes in where the old one stood. */
+  animation: catalog-reinsert-foot-in var(--motion-base) var(--ease-out-curve);
+}
+
+@keyframes catalog-reinsert-foot-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-1));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .catalog-reinsert-foot {
+    animation: none;
+  }
 }
 
 .catalog-reinsert-progress {

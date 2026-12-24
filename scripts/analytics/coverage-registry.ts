@@ -711,7 +711,8 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
         : []),
       ...(action === 'replace_video'
         ? [
-            'The safe catalog_video_replacements projection correlates request, publication and conditional move outcomes through inspect/investigate. Confirmed means verified cells, placement and binding; it does not prove browser delivery. UI completion requires the confirmed receipt rendered in an open dialog. Reopened checks create separate correlated attempts. Provider changes outside Soty between observations, missing browser signals, beta-disabled collection and mutable state after an as-of boundary remain unknown. Names, provider IDs, links, parent paths and source content are excluded.'
+            'The safe catalog_video_replacements projection correlates request, publication and conditional move outcomes through inspect/investigate. Confirmed means verified cells, placement and binding; it does not prove browser delivery. UI completion requires the confirmed receipt rendered in an open dialog. Reopened checks create separate correlated attempts. Provider changes outside Soty between observations, missing browser signals, beta-disabled collection and mutable state after an as-of boundary remain unknown. Names, provider IDs, links, parent paths and source content are excluded.',
+            '«Replace inserts» and «Swap video» record their ways out under the same flow step with setting_name: inserts_cancel is one press of «Cancel» on a version being made; inserts_undo («Back as it was») and swap_cancel are a flow of undo_requested, then undo_confirmed and completed, or failed with CONFLICT when a catalog of the video waits for something, or with the closed cause of the space. undo_confirmed is the server taking the way back, not the tables written: that is catalog_reinsert_candidates and catalog_video_swaps on the server.'
           ]
         : [])
     ],

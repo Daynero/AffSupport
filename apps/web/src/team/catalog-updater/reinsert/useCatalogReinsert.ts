@@ -15,7 +15,7 @@ import { isR2Space, type CatalogReinsertBlocker } from '../../../api/space-stora
 import type { CatalogRegistryRow } from '../../../api/team';
 import type { TranslationKey } from '../../../i18n';
 import type { CatalogReinsertTarget } from './CatalogReinsertWindow';
-import type { ReinsertSnapshot } from './reinsertQueue';
+import type { ReinsertSnapshot, ReinsertUndoAnswer } from './reinsertQueue';
 
 /**
  * The queue is not part of the page a space opens with: the manager is, and the queue's code —
@@ -145,6 +145,24 @@ export function previousVideoOf(
     : null;
 }
 
+/** The last replacement of a video's inserts, for the catalog's history. */
+export interface CatalogInsertsChange {
+  at: string;
+  /** Taken back already, or — while the old version waits in the trash — can be. */
+  undone: boolean;
+}
+
+/** The replacement a history line is about: one that can be taken back, or that was. */
+export function insertsChangeOf(
+  snapshot: ReinsertSnapshot,
+  row: RowOfCatalog
+): CatalogInsertsChange | null {
+  const video = snapshot.videos.get(row.videoId);
+  if (video?.undo) return { at: video.undo.acceptedAt, undone: false };
+  const candidate = video?.candidate;
+  return candidate?.undone ? { at: candidate.createdAt, undone: true } : null;
+}
+
 /**
  * The swap under way of this catalog as a target of the window, which then opens on it: what
  * this page sent, or what the server says once the page was loaded again.
@@ -213,6 +231,9 @@ export interface CatalogReinsertModel {
   blockerOf(row: CatalogRegistryRow): CatalogReinsertBlocker | null;
   stateOf(row: CatalogRegistryRow): ReinsertRowState;
   previousVideoOf(row: CatalogRegistryRow): CatalogPreviousVideo | null;
+  insertsChangeOf(row: CatalogRegistryRow): CatalogInsertsChange | null;
+  /** «Back as it was» of the video's inserts; `previousName` as `ReinsertQueue.undo` says. */
+  undoInserts(row: CatalogRegistryRow, previousName: string): Promise<ReinsertUndoAnswer>;
   /** The swap under way of this catalog, for the window to open on; null when there is none. */
   swapTargetOf(row: CatalogRegistryRow): CatalogReinsertTarget | null;
 }
@@ -293,6 +314,9 @@ export function useCatalogReinsert(
           ? reinsertStateOf(snapshot, row.videoId)
           : null,
     previousVideoOf: row => previousVideoOf(snapshot, row),
+    insertsChangeOf: row => insertsChangeOf(snapshot, row),
+    undoInserts: async (row, previousName) =>
+      (await loadQueue()).reinsertQueueOf(teamId).undo(row.videoId, previousName),
     swapTargetOf: row => videoSwapTargetOf(snapshot, row)
   };
 }

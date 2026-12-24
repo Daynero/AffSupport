@@ -140,7 +140,7 @@ describe('commands', () => {
     expect(() => parseCatalogReinsertDecline({ teamId: TEAM })).toThrow('INVALID_INPUT');
   });
 
-  it('is five routes of the function', () => {
+  it('is seven routes of the function', () => {
     for (const route of CATALOG_REINSERT_ROUTES)
       expect(spaceStorageRouteMatch(route)).toEqual({ route, uploadId: null });
     expect(() => spaceStorageRouteMatch('/catalog-reinsert/apply')).toThrow('NOT_FOUND');
