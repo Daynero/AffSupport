@@ -35,6 +35,10 @@ actor FolderKeeper {
     var state = Board.State()
     var listed: (cursor: Int, files: Int)?
     var unsent: [MacFile] = []
+    /// New files on their way up: the system does not name one that has never been sent.
+    var new: [MacFile] = []
+    /// Deleted here, and the server has not heard of it.
+    var vanished: Set<String> = []
     var unsentAt = Date.distantPast
     /// When each of these was seen first; nil until the system has given its list once.
     var pending: [String: Date]?
@@ -405,10 +409,25 @@ actor FolderKeeper {
   private func askUnsent(_ domain: String, isBusy: Bool) async {
     guard let one = live[domain], isBusy || now.timeIntervalSince(one.unsentAt) >= Self.looking else { return }
     if let unsent = try? await mac.unsent(domain) {
-      let files = unsent.filter { !$0.isFolder && !$0.isComing }
+      let files = unsent.filter { !$0.isFolder && !$0.isComing }.map { file -> MacFile in
+        // The ending of a catalogue is on this disk only.
+        guard let row = try? one.core?.mirror.item(file.id), row.kind == .catalog else { return file }
+        var file = file
+        file.name = row.name
+        return file
+      }
       let known = live[domain]?.pending ?? [:]
       live[domain]?.unsent = files
       live[domain]?.pending = Dictionary(files.map { ($0.id, known[$0.id] ?? now) }) { one, _ in one }
+    }
+    if let core = one.core, let vanished = try? Set(core.deletions.vanished().keys),
+      let rows = try? core.board.state().problems, let new = try? await core.uploading(but: vanished, rows)
+    {
+      let known = Set(live[domain]?.unsent.map(\.id) ?? [])
+      let isGood = one.record.connection == .good
+      live[domain]?.new = new.filter { $0.parent != nil && !known.contains($0.item) && !(isGood && $0.isForgotten) }
+        .map { .init(id: $0.item, name: $0.name, parent: $0.parent) }
+      live[domain]?.vanished = vanished
     }
     live[domain]?.unsentAt = now
   }
@@ -460,7 +479,8 @@ actor FolderKeeper {
       try? edit(domain) { $0.form = self.world.form }
     }
 
-    await askUnsent(domain, isBusy: state.waiting > 0 || !state.problems.isEmpty || !one.unsent.isEmpty)
+    let isBusy = state.waiting > 0 || !state.problems.isEmpty || !one.unsent.isEmpty || !one.new.isEmpty
+    await askUnsent(domain, isBusy: isBusy)
     if record.isWaiting { await leaveIfSent(domain) }
     await tell(domain, core, state)
     if now.timeIntervalSince(one.watchedAt) >= Self.again {
@@ -719,8 +739,11 @@ actor FolderKeeper {
   }
 
   private func count(_ domain: String, _ core: SpaceFolder) async {
-    guard let here = try? await mac.onDisk(domain), let record = live[domain]?.record, record.leaving == nil else {
+    guard var here = try? await mac.onDisk(domain), let record = live[domain]?.record, record.leaving == nil else {
       return
+    }
+    for (n, file) in here.enumerated() where file.size == 0 {
+      here[n].size = (try? core.mirror.item(file.id))?.size ?? 0
     }
     var used = here.reduce(0) { $0 + $1.size }
     if let limit = record.limit, used > FolderRoom.bytes(limit), await core.mayMakeRoom() {
@@ -939,10 +962,15 @@ actor FolderKeeper {
   private func folder(_ one: Live) -> FolderBoard.Folder {
     let (record, state) = (one.record, one.state)
     let troubled = Set(state.problems.map(\.item))
-    let others = one.unsent.filter { !troubled.contains($0.id) }
+    // Nothing of a question is on its way before the person has answered.
+    let asked = state.questions.isEmpty ? [] : one.vanished
+    let others = (one.unsent + one.new).filter { !troubled.contains($0.id) && !asked.contains($0.id) }
+    // The system tells how far all of it is, and so it is known of one file only.
+    let sent = others.count == 1 ? mac.sent(record.domain) : nil
     var files = state.problems.map { FolderBoard.File(id: $0.item, name: $0.name, fraction: nil, problem: $0.code) }
     for one in others {
-      files.append(.init(id: one.id, name: one.name, fraction: one.fraction.map { min(1, max(0, $0)) }, problem: nil))
+      let fraction = (one.fraction ?? sent).map { min(1, max(0, $0)) }
+      files.append(.init(id: one.id, name: one.name, fraction: fraction, problem: nil))
     }
     var storage = one.storage
     (storage.free, storage.limit, storage.refused) = (freeRoom, FolderRoom.name(record.limit), record.refused)

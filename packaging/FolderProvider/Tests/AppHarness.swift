@@ -23,6 +23,8 @@ final class FakeMac: FolderMac {
   /// Where the system lays what it had not handed over.
   var kept: URL?
   var pending: [String: [MacFile]] = [:]
+  /// How far all of it is that goes up.
+  var part: Double?
   /// The system does not say what is pending.
   var isSilent = false
   var here: [String: [MacFile]] = [:]
@@ -92,6 +94,7 @@ final class FakeMac: FolderMac {
       return pending[domain] ?? []
     }
   }
+  func sent(_ domain: String) -> Double? { locked { part } }
   func onDisk(_ domain: String) async throws -> [MacFile] { locked { here[domain] ?? [] } }
   func place(_ domain: String, _ item: String?) async -> URL? {
     locked { isKnown(domain) ? item.map { folder(domain).appendingPathComponent($0) } ?? folder(domain) : nil }

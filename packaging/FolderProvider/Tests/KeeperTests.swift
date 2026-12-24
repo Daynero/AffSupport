@@ -637,6 +637,44 @@ private func livingTests() {
     try same(home.mac.notices.count, 5)
     try same(home.mac.notices.last?.title, "2 файли")
   }
+  test("a file that has never been sent is named on its way, with how far it is") { place in
+    let home = Home(place)
+    try await home.turnOn()
+    try home.put("a.mp4", "x")
+    _ = try home.outbox().newFile(
+      "t1", in: "root", named: "a.mp4", content: place.content("x"), savedAt: "", epoch: epoch, now: home.clock.now)
+    home.mac.part = 0.25
+    await home.later(60)
+    let folder = try await home.folder()
+    try same(folder.files, [.init(id: "t1", name: "a.mp4", fraction: 0.25, problem: nil)])
+    try same(folder.unsent, 1)
+    try home.outbox().done(Outbox.creation("t1"), item: nil, now: home.clock.now)
+    try home.board().change { $0.waiting = 0 }
+    await home.settle()
+    try same(try await home.folder().files, [], "it has been sent, and it is said at once")
+  }
+  test("a catalogue on its way is named as in Soty") { place in
+    let home = Home(place, [row("c", "catalog", name: "C")])
+    try await home.turnOn()
+    home.mac.pending[domain] = [.init(id: "c", name: "C.sotycatalog")]
+    await home.later(60)
+    try same(try await home.folder().files.map(\.name), ["C"])
+  }
+  test("what a question is about is not on its way") { place in
+    let home = Home(place, files(60))
+    try await home.turnOn()
+    let shelf = home.shelf()
+    let deletions = try Deletions(folder: shelf.appendingPathComponent("deletions"), mirror: Mirror(folder: shelf))
+    try deletions.add((0..<60).map { Vanished(id: "f\($0)", seen: 1, baseContentV: nil) }, now: home.clock.now)
+    home.mac.pending[domain] = (0..<60).map { .init(id: "f\($0)", name: "f\($0)") }
+    try home.board().change {
+      $0.questions = [.init(group: "q", files: 60, gone: 0, until: nil, folder: nil, catalogs: 0)]
+    }
+    await home.later(60)
+    let folder = try await home.folder()
+    try same(folder.unsent, 0)
+    try same(folder.files, [])
+  }
   test("the page sees the files that are not sent, those with a problem first") { place in
     let home = Home(place, [row("a")])
     try await home.turnOn()
@@ -809,6 +847,16 @@ private func roomTests() {
       await home.settle()
       try same(home.mac.did.filter { $0.hasPrefix("evict") }, ["evict a"], action.rawValue)
     }
+  }
+  test("how much room the folder takes is known when the system names no sizes") { place in
+    let home = Home(place, ["a", "b"].map { row($0).merging(["size": 6_000_000_000]) { $1 } })
+    try await home.turnOn()
+    home.mac.here[domain] = ["a", "b"].map { .init(id: $0, name: $0) }
+    home.mac.dates = ["a": start, "b": start.addingTimeInterval(-day)]
+    try same(await home.ask(.limit) { $0.limit = "10" }, FolderReply())
+    await home.settle()
+    try same(home.mac.did.filter { $0.hasPrefix("evict") }, ["evict b"])
+    try same(try await home.folder().storage.used, 6_000_000_000)
   }
   test("a limit lets the oldest go, and room is made of everything that is not kept") { place in
     let home = Home(place, ["a", "b", "c", "d"].map { row($0).merging(["size": 1]) { $1 } })

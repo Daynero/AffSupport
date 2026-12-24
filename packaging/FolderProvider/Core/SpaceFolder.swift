@@ -131,6 +131,12 @@ final class SpaceFolder {
         if let twin, (twin.kind == .folder) == (new.kind == .folder) { return .item(twin, fetch: false) }
         if new.kind == .file { return .removed }
       }
+      // An older Soty laid the catalogue here without its ending.
+      if new.mayExist, let file = new.file, let twin = try self.mirror.child(of: new.parent, onDisk: new.name),
+        twin.kind == .catalog, CatalogFile.isOne(file, of: twin.id)
+      {
+        return .item(twin, fetch: false)
+      }
       // The space has never had its content, and this disk has not either.
       if new.kind == .file, new.file == nil { throw Trouble.refused(nil) }
       guard new.kind == .file, let file = new.file else {
@@ -162,7 +168,12 @@ final class SpaceFolder {
     ) {
       _ = try await self.epoch()
       guard var row = try await self.known(edit.id) else { throw Ending.gone }
-      if edit.parent != nil {
+      var isPutBack = edit.parent != nil
+      // Into the same folder under another name: the system tells only of the name.
+      if !isPutBack, edit.name != nil, try self.deletions.vanished()[row.id] != nil {
+        isPutBack = await self.isInPlace(row.id)
+      }
+      if isPutBack {
         // ⌘Z, and the server may not have heard of the deletion at all.
         try self.deletions.returned([row.id])
         try self.outbox.undone(row.id)
@@ -576,19 +587,35 @@ final class SpaceFolder {
   }
 
   /// ⌘Z before the server has heard anything: for the system nothing has happened then, and it says nothing.
+  /// The system names the place of a file at once, and looks for one that is not there for most of a second: after
+  /// 200 files the question came 2 min 24 s late (measured). So their folders are looked into first.
   private func takeBackWhatIsInPlace() async throws {
     var back = Set<String>()
-    for id in try deletions.entries().values.flatMap({ $0 }) {
-      // Another file may have come into its place, under its name.
-      if let place = await world.place(id), !place.pathComponents.contains(".Trash"),
-        Stillness.Look(place) != nil, await world.holder(place) ?? id == id
-      {
-        back.insert(id)
+    var folders: [String: URL?] = [:]
+    let vanished = try deletions.vanished()
+    for (id, seen) in vanished {
+      // Under a name that Soty has changed since, it would not be found.
+      if let row = try mirror.item(id), let parent = row.parentId, row.seq <= seen {
+        if folders[parent] == nil { folders.updateValue(await world.place(parent), forKey: parent) }
+        if let folder = folders[parent] ?? nil {
+          if Stillness.isGone(row.name, from: folder) { continue }
+        } else if vanished[parent] != nil {
+          // It went with its folder.
+          continue
+        }
       }
+      if await isInPlace(id) { back.insert(id) }
     }
     if back.isEmpty { return }
     try deletions.returned(back)
     for id in back { try outbox.forget(vanished: id) }
+  }
+
+  private func isInPlace(_ id: String) async -> Bool {
+    guard let place = await world.place(id), !place.pathComponents.contains(".Trash"), Stillness.Look(place) != nil
+    else { return false }
+    // Another file may have come into its place, under its name.
+    return await world.holder(place) ?? id == id
   }
 
   private func restore(_ row: SpaceItem) async throws -> SpaceItem {
@@ -991,4 +1018,11 @@ enum CatalogFile {
     return "\(site.absoluteString)?updater=1&catalog=\(id)"
   }
   static func content(_ id: String, site: URL?) -> Data { Data((address(id, site: site) + "\n").utf8) }
+  /// Whatever the address of Soty was when it was laid here.
+  static func isOne(_ file: URL, of id: String) -> Bool {
+    guard let reader = try? FileHandle(forReadingFrom: file), let content = try? reader.read(upToCount: 2_048),
+      let line = String(bytes: content, encoding: .utf8)
+    else { return false }
+    return line.hasSuffix("?updater=1&catalog=\(id)\n")
+  }
 }

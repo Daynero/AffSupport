@@ -2957,8 +2957,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": ", await world.holder(place) ?? id == id\n",
-        "replace": "\n"
+        "find": "return await world.holder(place) ?? id == id",
+        "replace": "return true"
       }
     ],
     "tests": ["a deletion stands when another file has come into the place"]
@@ -2968,8 +2968,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "!place.pathComponents.contains(\".Trash\"),\n",
-        "replace": "!place.path.isEmpty,\n"
+        "find": "!place.pathComponents.contains(\".Trash\"), Stillness.Look(place) != nil",
+        "replace": "Stillness.Look(place) != nil"
       }
     ],
     "tests": ["what the person has put back at once never reaches the server"]
@@ -4750,8 +4750,8 @@
     "file": "App/FolderAside.swift",
     "edits": [
       {
-        "find": "    if row.kind == .catalog { return false }\n",
-        "replace": ""
+        "find": "return !CatalogFile.isOne(file, of: row.id)",
+        "replace": "return true"
       }
     ],
     "tests": ["what the space does not have is found, and what it has is not"]
@@ -5447,8 +5447,8 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": "let others = one.unsent.filter { !troubled.contains($0.id) }",
-        "replace": "let others = one.unsent"
+        "find": "!troubled.contains($0.id) && !asked.contains($0.id)",
+        "replace": "!asked.contains($0.id)"
       }
     ],
     "tests": ["the page sees the files that are not sent, those with a problem first"]
@@ -6040,8 +6040,8 @@
     "file": "Unsent.swift",
     "edits": [
       {
-        "find": "for file in try outbox.uploads() where !leaving.contains(file.item) {",
-        "replace": "for file in try outbox.uploads() {"
+        "find": "for file in try outbox.uploads(now: world.clock()) where !leaving.contains(file.item) {",
+        "replace": "for file in try outbox.uploads(now: world.clock()) {"
       }
     ],
     "tests": ["what has come, what is gone and what is being deleted is not counted"]
@@ -6646,5 +6646,159 @@
       "what the space does not have is found, and what it has is not",
       "what the system offers after it has forgotten everything is not taken twice"
     ]
+  },
+  {
+    "rule": "What is not in its folder is not looked for by the system",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "          if Stillness.isGone(row.name, from: folder) { continue }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["the system is not asked about every file that has vanished"]
+  },
+  {
+    "rule": "What went with its folder is not looked for by the system",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        } else if vanished[parent] != nil {",
+        "replace": "        } else if vanished[parent] == -1 {"
+      }
+    ],
+    "tests": ["the system is not asked about every file that has vanished"]
+  },
+  {
+    "rule": "A folder is looked for once",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if folders[parent] == nil { folders",
+        "replace": "if true { folders"
+      }
+    ],
+    "tests": ["the system is not asked about every file that has vanished"]
+  },
+  {
+    "rule": "A name that Soty has changed since says nothing about the disk",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "let parent = row.parentId, row.seq <= seen {",
+        "replace": "let parent = row.parentId {"
+      }
+    ],
+    "tests": ["a file that was put back is found when Soty has renamed it meanwhile"]
+  },
+  {
+    "rule": "A new name in the same folder can be a putting back",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        isPutBack = await self.isInPlace(row.id)\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a file that was put back under another name was not deleted"]
+  },
+  {
+    "rule": "The size of a file is that of the list when the system names none",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "here[n].size = (try? core.mirror.item(file.id))?.size ?? 0",
+        "replace": "here[n].size = 0"
+      }
+    ],
+    "tests": ["how much room the folder takes is known when the system names no sizes"]
+  },
+  {
+    "rule": "A file that has never been sent has a name in the window",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "let others = (one.unsent + one.new).filter",
+        "replace": "let others = one.unsent.filter"
+      }
+    ],
+    "tests": ["a file that has never been sent is named on its way, with how far it is"]
+  },
+  {
+    "rule": "The files of a question are not on their way",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "state.questions.isEmpty ? [] : one.vanished",
+        "replace": "[] as Set<String>"
+      }
+    ],
+    "tests": ["what a question is about is not on its way"]
+  },
+  {
+    "rule": "A catalogue without its ending is known by its address",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "twin.kind == .catalog, CatalogFile.isOne(file, of: twin.id)",
+        "replace": "twin.id.isEmpty"
+      }
+    ],
+    "tests": ["a catalogue that an older Soty laid here without its ending is not a new file"]
+  },
+  {
+    "rule": "What only has the name of a catalogue is a file of its own",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "twin.kind == .catalog, CatalogFile.isOne(file, of: twin.id)",
+        "replace": "twin.kind == .catalog"
+      }
+    ],
+    "tests": ["a catalogue that an older Soty laid here without its ending is not a new file"]
+  },
+  {
+    "rule": "A file with the name of a catalogue is put aside",
+    "file": "App/FolderAside.swift",
+    "edits": [
+      {
+        "find": "return !CatalogFile.isOne(file, of: row.id)",
+        "replace": "return false"
+      }
+    ],
+    "tests": ["what the space does not have is found, and what it has is not"]
+  },
+  {
+    "rule": "The window names a catalogue as Soty does",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "        file.name = row.name\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a catalogue on its way is named as in Soty"]
+  },
+  {
+    "rule": "The names of new files are as fresh as the rest",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": " || !one.new.isEmpty\n",
+        "replace": "\n"
+      }
+    ],
+    "tests": ["a file that has never been sent is named on its way, with how far it is"]
+  },
+  {
+    "rule": "What nobody has asked about for a day has no name in the window either",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": " && !(isGood && $0.isForgotten)",
+        "replace": ""
+      }
+    ],
+    "tests": ["a folder that stands keeps its number after the queue has let the files go"]
   }
 ]

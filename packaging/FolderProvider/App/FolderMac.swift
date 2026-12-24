@@ -16,7 +16,9 @@ protocol FolderMac: AnyObject {
 
   /// What the system has not handed over yet.
   func unsent(_ domain: String) async throws -> [MacFile]
-  /// Files whose content lies on this disk.
+  /// How far all of it is that goes up; nil when the system does not say.
+  func sent(_ domain: String) -> Double?
+  /// Files whose content lies on this disk. The system does not say how large they are.
   func onDisk(_ domain: String) async throws -> [MacFile]
   /// Of an item, and of the whole folder without one.
   func place(_ domain: String, _ item: String?) async -> URL?
@@ -51,7 +53,7 @@ struct MacDomain: Equatable {
 }
 struct MacFile: Equatable {
   let id: String
-  let name: String
+  var name: String
   var parent: String?
   var size: Int64 = 0
   var isFolder = false

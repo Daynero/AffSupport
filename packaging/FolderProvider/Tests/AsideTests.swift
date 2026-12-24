@@ -59,11 +59,13 @@ func asideTests() {
     let mirror = try place.mirror([
       try synced("same.txt", "one"), try synced("edited.txt", "two"), row("sub", "folder"),
       try synced("deep.txt", "three", in: "sub"), row("sheet", "catalog", name: "Таблиця"),
+      row("other", "catalog", name: "Інша"),
       try synced("far.txt", "away"), try synced("sly.txt", "four")
     ])
     for (name, text) in [
       ("same.txt", "one"), ("edited.txt", "TWO"), ("sub/deep.txt", "three"), ("sub/new.txt", "new"), ("Mine.app/run", "x"),
-      ("far.txt", ""), ("sly.txt", "FOUR"), (".DS_Store", "x"), (".Trash/old.txt", "x"), ("Таблиця.sotycatalog", "x"),
+      ("far.txt", ""), ("sly.txt", "FOUR"), (".DS_Store", "x"), (".Trash/old.txt", "x"),
+      ("Таблиця.sotycatalog", "https://soty.test/team/1?updater=1&catalog=sheet\n"), ("Інша.sotycatalog", "x"),
       ("unknown/a.txt", "a")
     ] { try write(text, ground.appendingPathComponent(name)) }
     try FileManager.default.createSymbolicLink(
@@ -73,7 +75,7 @@ func asideTests() {
         mirror: mirror, outbox: try place.outbox(), suspects: suspects, isHere: { $0.lastPathComponent != "far.txt" })
       return try aside.find(in: ground).map { $0.path.joined(separator: "/") }.sorted()
     }
-    let new = ["Mine.app/run", "link", "sub/new.txt", "unknown/a.txt"]
+    let new = ["Mine.app/run", "link", "sub/new.txt", "unknown/a.txt", "Інша.sotycatalog"]
     let changed = ["edited.txt", "sly.txt"]
     let all = (new + changed).sorted()
     try same(try found(nil), all, "nobody knows anything, and all is read")

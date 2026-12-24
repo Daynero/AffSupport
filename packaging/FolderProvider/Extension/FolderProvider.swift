@@ -160,9 +160,11 @@ final class FolderProvider: NSObject, NSFileProviderReplicatedExtension, NSFileP
     let isInTrash = item.parentItemIdentifier == .trashContainer
     return change(of: id, contents: newContents, completionHandler) { connection, progress in
       let parent = isInTrash ? "" : try await connection.place(of: item.parentItemIdentifier)
+      // Only a catalogue has an ending that Soty does not know.
+      let isCatalog = try connection.folder.mirror.item(id.rawValue)?.kind == .catalog
       var edit = SpaceFolder.Edit(
         id: id.rawValue, base: String(decoding: version.contentVersion, as: UTF8.self), savedAt: Self.savedAt(item),
-        home: (parent: parent, name: CatalogFile.inSoty(item.filename)),
+        home: (parent: parent, name: isCatalog ? CatalogFile.inSoty(item.filename) : item.filename),
         isFromTrash: Face.isFromTrash(String(decoding: version.metadataVersion, as: UTF8.self)))
       // The rest, such as tags and the last opening, stays on this computer.
       if changedFields.contains(.contents) { edit.file = newContents }

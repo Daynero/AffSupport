@@ -33,9 +33,22 @@ extension SpaceFolder {
     let leaving = Set(try deletions.entries().values.flatMap { $0 })
     let rows = try board.state().problems.filter { !leaving.contains($0.item) }
     var all = rows.map { Unsent(item: $0.item, code: $0.code, since: Date(timeIntervalSince1970: $0.since ?? $0.at)) }
+    for file in try await uploading(but: leaving, rows) {
+      all.append(.init(item: file.item, code: nil, since: file.since, isPutOff: file.isPutOff))
+    }
+    let known = Set(all.map(\.item))
+    for (item, since) in pending.sorted(by: { $0.key < $1.key }) where !known.contains(item) && !leaving.contains(item) {
+      all.append(.init(item: item, code: nil, since: since, isPutOff: true))
+    }
+    return all
+  }
+
+  /// The queue without what was refused (`rows`) and what does not lie in the folder any more.
+  func uploading(but leaving: Set<String>, _ rows: [Board.Problem]) async throws -> [Outbox.Upload] {
+    var all: [Outbox.Upload] = []
     var places: [String: URL?] = [:]
     var taken: Set<String> = []
-    for file in try outbox.uploads() where !leaving.contains(file.item) {
+    for file in try outbox.uploads(now: world.clock()) where !leaving.contains(file.item) {
       if rows.contains(where: { $0.isOf(file.item, in: file.parent, named: file.name) }) { continue }
       if let parent = file.parent {
         // One file under two numbers.
@@ -46,11 +59,7 @@ extension SpaceFolder {
       } else if try !mirror.isLive(file.item) {
         continue
       }
-      all.append(.init(item: file.item, code: nil, since: file.since, isPutOff: file.isPutOff))
-    }
-    let known = Set(all.map(\.item))
-    for (item, since) in pending.sorted(by: { $0.key < $1.key }) where !known.contains(item) && !leaving.contains(item) {
-      all.append(.init(item: item, code: nil, since: since, isPutOff: true))
+      all.append(file)
     }
     return all
   }
@@ -88,21 +97,26 @@ extension Outbox {
     let name: String
     let since: Date
     let isPutOff: Bool
+    /// Nobody has asked about it for a day, and it has no end of its own: `Outbox.waiting` does not count it either.
+    let isForgotten: Bool
   }
   /// The files whose content the server does not have yet, also those that it has refused.
-  func uploads() throws -> [Upload] {
+  func uploads(now: Date) throws -> [Upload] {
     try database.rows(
-      "select key, item, body, made_at, refusals + waits from intents where route = ? order by made_at, key",
+      "select key, item, body, made_at, refusals + waits, max(made_at, next_at) from intents where route = ? order by made_at, key",
       Route.upload.rawValue
     ) { row -> Upload? in
       guard let key = row.text(0) else { return nil }
       let (since, isPutOff) = (Date(timeIntervalSince1970: row.double(3)), row.int(4) > 0)
-      if let item = row.text(1) { return Upload(item: item, parent: nil, name: "", since: since, isPutOff: isPutOff) }
+      let isForgotten = row.double(5) <= now.timeIntervalSince1970 - 86_400
+      if let item = row.text(1) {
+        return Upload(item: item, parent: nil, name: "", since: since, isPutOff: isPutOff, isForgotten: isForgotten)
+      }
       let asked = try row.data(2).flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] }
       guard let parent = asked?["parent"] as? String, let name = asked?["name"] as? String else { return nil }
       return Upload(
         item: String(key.dropFirst(Self.creation("").count)), parent: parent, name: name, since: since,
-        isPutOff: isPutOff)
+        isPutOff: isPutOff, isForgotten: isForgotten)
     }.compactMap { $0 }
   }
 }

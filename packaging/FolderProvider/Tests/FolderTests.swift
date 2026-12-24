@@ -13,6 +13,8 @@ final class Desk {
   var distant: Set<String> = []
   /// Whose file lies under this name, when it is not that of `live`.
   var holders: [String: String] = [:]
+  /// What the system was asked the place of.
+  private(set) var sought: [String] = []
   /// Happens while the core sleeps.
   var meanwhile: () async throws -> Void = {}
   /// Nobody has asked for anything yet.
@@ -37,7 +39,10 @@ final class Desk {
         clock.sleep(seconds)
         try await self.meanwhile()
       },
-      place: { [unowned self] id in self.live[id] },
+      place: { [unowned self] id in
+        self.sought.append(id)
+        return self.live[id]
+      },
       isHere: { [unowned self] file in !self.distant.contains(file.lastPathComponent) && Stillness.isHere(file) },
       holder: { [unowned self] file in self.holders[file.lastPathComponent] })
     close()
@@ -181,6 +186,15 @@ private func newTests() {
     try same(desk.space.count("/uploads") + desk.space.count("/folders"), 0)
     try same(try shown(try await desk.add("a.mp4", desk.file("same"), in: "d", mayExist: true)).id, "f")
     try same(desk.space.live().count, 1)
+  }
+  test("a catalogue that an older Soty laid here without its ending is not a new file") { place in
+    let desk = try await Desk(place, [row("c", "catalog", name: "C")])
+    let old = try desk.file("https://soty.test/team/1?updater=1&catalog=c\n")
+    try same(try shown(try await desk.add("C", old, mayExist: true)).id, "c")
+    try same(desk.space.count("/uploads"), 0)
+    let own = try shown(try await desk.add("C", desk.file("mine"), mayExist: true))
+    try check(own.id != "c", "a file of its own under the same name is sent")
+    try same(desk.space.count("/uploads"), 1)
   }
   test("without a connection a new file waits, and then it comes once") { place in
     let desk = try await Desk(place)
@@ -827,6 +841,37 @@ private func vanishTests() {
     try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
     try Data("x".utf8).write(to: bin.appendingPathComponent("f1"))
     desk.live["f1"] = bin.appendingPathComponent("f1")
+    try await desk.settle()
+    try same(desk.space.trashed, [["f1"]])
+  }
+  test("the system is not asked about every file that has vanished") { place in
+    let desk = try await Desk(place, files(60) + [row("d", "folder")] + files(60, in: "d", prefix: "g"))
+    _ = try desk.lies("else", "x")
+    try await desk.remove((0..<60).map { "f\($0)" }, .erase)
+    try await desk.settle()
+    try same(try desk.question().files, 60)
+    try same(desk.sought, ["root"])
+    try await desk.remove((0..<60).map { "g\($0)" } + ["d"], .erase)
+    try await desk.settle()
+    try same(try desk.question().files, 120)
+    try same(Set(desk.sought), ["root", "d"], "they went with their folder")
+  }
+  test("a file that was put back is found when Soty has renamed it meanwhile") { place in
+    let desk = try await Desk(place, files(9))
+    try await desk.remove(["f0"])
+    desk.space.change("f0", ["name": "theirs", "metaV": 2])
+    try await desk.hear()
+    desk.live["f0"] = try desk.lies("f0", "x")
+    try await desk.settle()
+    try same(desk.space.count("/items/trash"), 0)
+  }
+  test("a file that was put back under another name was not deleted") { place in
+    let desk = try await Desk(place, files(9))
+    try await desk.remove(["f0", "f1"])
+    desk.live["f0"] = try desk.lies("f0 2", "x")
+    desk.space.lose = { _, asked in asked.path.hasSuffix("/items/update") ? .request : nil }
+    try same(try await desk.edit("f0", name: "f0 2"), .trouble(.unreachable), "the new name has not come through")
+    desk.space.lose = { _, _ in nil }
     try await desk.settle()
     try same(desk.space.trashed, [["f1"]])
   }

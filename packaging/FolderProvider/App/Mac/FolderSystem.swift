@@ -4,6 +4,7 @@ import FileProvider
 import IOKit.ps
 import UniformTypeIdentifiers
 import UserNotifications
+import os
 
 /// `FolderMac` over the system itself. No test can run it without a signed extension, so it decides nothing.
 final class FolderSystem: NSObject, FolderMac {
@@ -60,22 +61,32 @@ final class FolderSystem: NSObject, FolderMac {
   // Files ----------------------------------------------------------------------------------------
 
   func unsent(_ domain: String) async throws -> [MacFile] {
-    let manager = try self.manager(domain)
-    var files = try await Listing.of(manager.enumeratorForPendingItems()).map(Self.file)
-    // The system tells how far all of it is, and so it is known of one file only.
+    try await Listing.of(manager(domain).enumeratorForPendingItems()).map(Self.file)
+  }
+  func sent(_ domain: String) -> Double? {
+    guard let manager = try? manager(domain) else { return nil }
     let progress = lock.withLock { () -> Progress in
       let known = self.progress[domain] ?? manager.globalProgress(for: .uploading)
       self.progress[domain] = known
       return known
     }
-    if files.count == 1, !progress.isIndeterminate, progress.totalUnitCount > 0 {
-      files[0].fraction = progress.fractionCompleted
-    }
-    return files
+    return progress.isIndeterminate || progress.totalUnitCount <= 0 ? nil : progress.fractionCompleted
   }
   func onDisk(_ domain: String) async throws -> [MacFile] {
-    try await Listing.of(manager(domain).enumeratorForMaterializedItems()).map(Self.file).filter { !$0.isFolder }
+    do {
+      let all = try await Listing.of(manager(domain).enumeratorForMaterializedItems()).map(Self.file)
+      let files = all.filter { !$0.isFolder }
+      // Numbers only: no names and no addresses.
+      let numbers = "\(all.count) items, \(files.count) files, \(files.filter { $0.size == 0 }.count) without a size"
+      Self.journal.info("on disk: \(numbers, privacy: .public)")
+      return files
+    } catch {
+      let known = error as NSError
+      Self.journal.error("on disk: \(known.domain, privacy: .public) \(known.code, privacy: .public)")
+      throw error
+    }
   }
+  private static let journal = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Soty", category: "system")
   private static func file(_ item: NSFileProviderItemProtocol) -> MacFile {
     let isGoing = item.isUploading == true || (item.uploadingError ?? nil) != nil
     let isComing = item.isDownloading == true || (item.downloadingError ?? nil) != nil
