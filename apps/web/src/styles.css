@@ -6281,6 +6281,10 @@ button,
   padding: var(--space-5);
   background: color-mix(in oklab, var(--grey-950) 72%, transparent);
 }
+/* A window opened from the viewer stands over it; one the viewer was opened from stays under. */
+.team-preview-backdrop ~ :is(.ui-overlay, .modal-backdrop, .transcript-modal-backdrop) {
+  z-index: var(--layer-fullbleed);
+}
 .team-preview-dialog {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
