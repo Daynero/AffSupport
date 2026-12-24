@@ -1,5 +1,17 @@
 # Rollback notes
 
+## 20270323100000 — a registered creation keeps no open set
+
+```sql
+drop trigger if exists registered_creation_settles_its_sets on private.catalog_generation_intents;
+drop function if exists private.registered_creation_settles_its_sets();
+drop function if exists private.settle_registered_creation_sets(uuid);
+```
+
+Nothing before it is replaced. The sets it settled stay `ready` or `canceled`: no work was waiting on
+them, and opening them again would only hold their videos. Undone, a creation that finds its catalog
+already made leaves its set `preparing` again, and «Swap video» of that video stays unavailable.
+
 ## 20270322130000 — a space copy keeps the removed tags
 
 Run `private.space_copy_finalize` again from 20261226860000 with the material-tag piece of
