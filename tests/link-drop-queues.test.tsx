@@ -404,6 +404,9 @@ describe('the explorer’s queue', () => {
     const hook = setup();
     act(() => hook.result.current.enqueue([{ ...job('a'), tool: 'restitch', replaces: 'a' }]));
     await advance(3_000);
+    // The step's code is a chunk of its own: it loads in real time, which this clock does not move.
+    await act(() => vi.dynamicImportSettled());
+    await advance(3_000);
     expect(hook.result.current.finished).toMatchObject({ id: 'a', ok: true });
     expect(trash).toHaveBeenCalledTimes(trashed);
     expect(rename).toHaveBeenCalledTimes(trashed);

@@ -353,6 +353,9 @@ export function TaskNoteEditor({
   useLayoutEffect(() => {
     if (!root.current || shown.current === value) return;
     shown.current = value;
+    // Somebody else's words: a step back from here would take them away with one's own.
+    past.current = [];
+    future.current = [];
     draw(value);
   });
 

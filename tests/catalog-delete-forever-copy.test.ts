@@ -3,6 +3,7 @@ import { catalogDeleteConfirmKey, translate, type Language } from '../apps/web/s
 import {
   keptInTrash,
   keptMessage,
+  reportOf,
   leavingSentence,
   standingSentence,
   toldBy
@@ -63,6 +64,22 @@ describe('what deleting says', () => {
     expect(keptInTrash({ deleted: 1, held: 0, remaining: 0 })).toBe(false);
     expect(keptMessage(t('uk'), { deleted: 0, held: 1 }, [catalog('c', 'В')])).toBe(
       'Файл лишився в кошику: його використовує каталог «В».'
+    );
+  });
+
+  it('tells several deletes for good as one, and never says «nothing» after a part was erased', () => {
+    expect(reportOf(t('uk'), [{ deleted: 1 }, undefined])).toEqual({ gone: 2, kept: null });
+    expect(reportOf(t('uk'), ['trashed', { deleted: 2 }])).toEqual({
+      gone: 1,
+      kept: t('uk')('deleteKeptInTrash')
+    });
+    expect(reportOf(t('uk'), [{ deleted: 0, untoldCatalogs: 1 }])).toEqual({
+      gone: 0,
+      kept: t('uk')('deleteKeptUntold')
+    });
+    // A folder half erased before the server refused the rest.
+    expect(reportOf(t('uk'), [{ deleted: 3, untoldCatalogs: 1 }]).kept).toBe(
+      t('uk')('deleteEraseRefused')
     );
   });
 });

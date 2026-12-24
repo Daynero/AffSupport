@@ -212,4 +212,25 @@ describe('the layer ladder', () => {
     // And a toast has to stay reachable above whatever raised it.
     expect(layer('--layer-toast')).toBeGreaterThan(layer('--layer-fullbleed'));
   });
+
+  it('puts a window opened from the preview above the preview', () => {
+    // «Видалити» in the viewer's «…» asked its question underneath the viewer.
+    const over = css.match(/([^{};/]+)\{\s*z-index: var\(--layer-fullbleed\);\s*\}/)?.[1]?.trim();
+    expect(over).toBeTruthy();
+    document.body.innerHTML = `
+      <div id="under" class="ui-overlay is-nested"></div>
+      <div class="team-preview-backdrop"></div>
+      <div id="asks" class="ui-overlay is-nested"></div>
+      <div id="catalog" class="modal-backdrop"></div>
+      <div id="transcript" class="transcript-modal-backdrop"></div>`;
+    const raised = [...document.querySelectorAll(over!)].map(element => element.id);
+    document.body.innerHTML = '';
+    expect(raised).toEqual(['asks', 'catalog', 'transcript']);
+    // A popover of that window is on the page too, and must not end up behind it.
+    expect(css).toMatch(
+      /\.team-preview-backdrop ~ \.ui-popover \{\s*--layer-anchored: var\(--layer-tooltip\);/
+    );
+    const layer = (name: string) => Number(tokens.match(new RegExp(`${name}:\\s*(\\d+)`))?.[1]);
+    expect(layer('--layer-tooltip')).toBeGreaterThan(layer('--layer-fullbleed'));
+  });
 });

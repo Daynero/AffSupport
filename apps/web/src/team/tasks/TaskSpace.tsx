@@ -410,24 +410,22 @@ export function TaskSpace({
 
   /**
    * A draft that was left empty goes; one that would not go stays visible. Empty is what its row
-   * says too, not only what was given to it here: another member writes as well. A row the board does not
-   * hold (a filter, a list still being read) is read first: somebody may have filled it since.
+   * says too, not only what was given to it here, and then what the server holds: somebody may
+   * have filled it since the board was read.
    */
   const dropDraft = useCallback(
     async ({ id, touched: given, made }: NonNullable<typeof draft.current>) => {
       if (given) return;
       try {
-        const row =
-          tasks.allTasks.find(task => task.id === id) ??
-          (await client.getTask({ teamId, taskId: id }))?.task;
-        if (
-          !row ||
-          row.attachmentCount !== made.attachmentCount ||
-          row.agents.length > 0 ||
-          row.labels.length > 0 ||
-          DRAFT_FIELDS.some(field => row[field] !== made[field])
-        )
-          return;
+        const empty = (row: TeamTaskSummary) =>
+          row.attachmentCount === made.attachmentCount &&
+          row.agents.length === 0 &&
+          row.labels.length === 0 &&
+          DRAFT_FIELDS.every(field => row[field] === made[field]);
+        const shown = tasks.allTasks.find(task => task.id === id);
+        if (shown && !empty(shown)) return;
+        const held = (await client.getTask({ teamId, taskId: id }))?.task;
+        if (!held || !empty(held)) return;
         await client.deleteTask({ teamId, taskId: id });
       } catch {
         // Leaving the empty draft visible is better than a message about a
@@ -527,8 +525,11 @@ export function TaskSpace({
 
   /** Pressed long after the editor that offers it is gone, so it asks for the board as it is then. */
   const reopen = useRef(openFromBoard);
+  const [opening, setOpening] = useState(0);
   reopen.current = task => {
     openFromBoard(task);
+    // Open again already, it is opened anew: what was held for it is read as it opens.
+    setOpening(count => count + 1);
     // From another section the board cannot move the address itself: this is a trip back to it.
     const route = buildTeamRoute({ spaceId: teamId, section: 'tasks', query: { taskId: task.id } });
     const at = parseTeamRoute(currentRoute());
@@ -798,7 +799,7 @@ export function TaskSpace({
   );
   const editor = openTask && (
     <TaskEditor
-      key={openTask.id}
+      key={`${openTask.id}:${opening}`}
       teamId={teamId}
       task={openTask}
       members={members}

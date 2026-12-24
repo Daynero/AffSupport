@@ -4048,6 +4048,7 @@ export const uk: Record<keyof typeof en, string> = {
   materialNotePlaceholder: 'Для чого цей файл, на що звернути увагу…',
   materialNoteSave: 'Зберегти',
   materialNoteSaveHint: '⌘↵ — зберегти',
+  materialNoteConflict: 'Примітку змінив хтось інший',
   materialNoteSaved: 'Примітку збережено',
   materialNoteRemoved: 'Примітку прибрано',
   materialNoteEmpty: 'Примітки ще немає',
