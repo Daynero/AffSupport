@@ -82,9 +82,10 @@ func change(_ items: [Fields], prev: Int, seq: Int, complete: Bool = true, epoch
 
 /// A folder of its own for every test, and what the tests build in it.
 final class Place {
-  let folder = FileManager.default.temporaryDirectory.appendingPathComponent("soty-core-\(UUID().uuidString)")
+  /// Of all the tests, and removed after the last one: a database may outlive the test that opened it.
+  static let all = FileManager.default.temporaryDirectory.appendingPathComponent("soty-core-\(UUID().uuidString)")
+  let folder = Place.all.appendingPathComponent(UUID().uuidString)
   init() throws { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
-  deinit { try? FileManager.default.removeItem(at: folder) }
 
   func file(_ name: String) -> URL { folder.appendingPathComponent(name) }
   func names() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() }
@@ -199,6 +200,7 @@ struct CoreTests {
       }
     }
     print("\(tests.count) tests, \(failed) failed")
+    try? FileManager.default.removeItem(at: Place.all)
     exit(failed == 0 ? 0 : 1)
   }
 }
