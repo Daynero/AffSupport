@@ -160,6 +160,8 @@ export const uk: Record<keyof typeof en, string> = {
     'Запис посилань у таблицю зупинився й не завершився. Опублікуйте ще раз.',
   catalogPublicationBlockedGeneric: 'Запис посилань у таблицю зупинено. Опублікуйте ще раз.',
   catalogPublicationBlockedInvalidDue: 'Час публікації недійсний. Оберіть новий час і збережіть.',
+  catalogPublicationNoRoom:
+    'У просторі немає місця для відео. Звільніть місце — посилання запишуться самі.',
   catalogPublicationRetryWait:
     'Запис у таблицю не вдався з першого разу — повторимо автоматично за хвилину.',
   catalogPublicationVerifyingWrite: 'Перевіряємо, чи посилання записались у таблицю…',
@@ -831,6 +833,13 @@ export const uk: Record<keyof typeof en, string> = {
   quickCatalogNameTemplate: 'Шаблон назви каталогу',
   quickCatalogVariationsMax: 'до {max}',
   quickCatalogNotReceived: 'Сервер не отримав цей пакет. Почніть заново.',
+  quickCatalogNotReceivedKept: 'Сервер не отримав цей пакет.',
+  quickCatalogBackToTable: 'До таблиці',
+  quickCatalogResending: 'Надсилаємо ще раз…',
+  quickCatalogSentElsewhere: 'Ці рядки вже надіслано в іншій вкладці.',
+  quickCatalogParked: 'Незавершені рядки: {count}',
+  quickCatalogParkedAdd: 'Додати до таблиці',
+  quickCatalogClear: 'Очистити',
   quickCatalogStartOver: 'Почати заново',
   launchesFull: 'Повний запуск',
   launchesNew: 'Новий запуск',
@@ -3259,6 +3268,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogContentDoneLink: 'Посилання замінено',
   catalogContentReverted: 'Повернуто',
   catalogContentRevert: 'Повернути',
+  catalogContentResume: 'Продовжити',
   catalogContentRetrySkipped: 'Повторити для пропущених',
   catalogContentPickVideo: 'Обрати',
   catalogContentHistory: 'Зміни вмісту',
@@ -3441,6 +3451,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogIconsClearRecent: 'Очистити список',
   catalogIconsRecent: 'Останні зміни',
   catalogIconsUndoInvalid: 'Після цього налаштування змінилися. Відредагуйте поточний стан.',
+  catalogIconsNotSaved: 'Не збережено',
   catalogIconsUnknown: 'Результат збереження невідомий. Перевірте поточні налаштування.',
   catalogIconsConflict:
     'Налаштування змінилися в іншому місці. Показано поточний стан; за потреби застосуйте зміну повторно.',

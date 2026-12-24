@@ -1,6 +1,6 @@
 import { growLabel } from './CatalogGrowCount';
 import { catalogStandingFix } from './CatalogStateLine';
-import { usePrivateCacheEpoch } from '../private-cache-scope';
+import { usePrivateCacheSpaceEpoch } from '../private-cache-scope';
 import { createReadCoordinator, withReadDeadline } from '../readCoordinator';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { CatalogUpdateAttempt, CatalogUpdateProfile } from '@video-compressor/shared';
@@ -45,7 +45,7 @@ const DRIVE_CODES = new Set([
 const HISTORY_PAGE = 10;
 
 export function CatalogStatusDetails(props: Parameters<typeof CatalogStatusDetailsScope>[0]) {
-  const epoch = usePrivateCacheEpoch();
+  const epoch = usePrivateCacheSpaceEpoch(props.teamId);
   return (
     <CatalogStatusDetailsScope key={`${props.teamId}:${props.catalogId}:${epoch}`} {...props} />
   );
