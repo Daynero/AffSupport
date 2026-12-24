@@ -312,7 +312,8 @@ describe('files dropped on a task', () => {
     // One Drive folder per directory: the drop folder itself, then the two.
     expect(api.ensureTaskDropFolder).toHaveBeenCalledWith(TEAM_ID, {
       name: 'landing-page',
-      parentMaterialId: DROP_FOLDER
+      parentMaterialId: DROP_FOLDER,
+      fresh: true
     });
     expect(api.ensureTaskDropFolder).toHaveBeenCalledWith(TEAM_ID, {
       name: 'assets',

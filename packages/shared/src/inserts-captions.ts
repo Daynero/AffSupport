@@ -597,6 +597,60 @@ export function encodeQoi(width: number, height: number, rgba: Uint8Array, top =
   return out.slice(0, p);
 }
 
+/** QOI's longest run, 62 pixels like the last: nearly all of a caption picture is these bytes. */
+const LONGEST_RUN = 0xfd;
+const PACKED_HEAD = 16;
+
+/**
+ * A caption picture as it travels to the local app: its two longest stretches of `LONGEST_RUN`
+ * (the clear rows above the captions and below them) are left out and only said, four 32-bit
+ * numbers ahead of the rest: where the first stretch stood and how long it was, then the second.
+ * A full-frame picture of one line is then a third of its size.
+ */
+export function packCaptionPicture(qoi: Uint8Array): Uint8Array {
+  let cuts: { at: number; length: number }[] = [
+    { at: 0, length: 0 },
+    { at: 0, length: 0 }
+  ];
+  for (let at = qoi.indexOf(LONGEST_RUN); at >= 0; at = qoi.indexOf(LONGEST_RUN, at)) {
+    const from = at;
+    while (qoi[at] === LONGEST_RUN) at += 1;
+    cuts = [...cuts, { at: from, length: at - from }]
+      .sort((a, b) => b.length - a.length)
+      .slice(0, 2);
+  }
+  cuts.sort((a, b) => a.at - b.at);
+  const [first, second] = cuts;
+  const out = new Uint8Array(PACKED_HEAD + qoi.length - first.length - second.length);
+  const head = new DataView(out.buffer);
+  [first.at, first.length, second.at, second.length].forEach((value, i) =>
+    head.setUint32(i * 4, value)
+  );
+  out.set(qoi.subarray(0, first.at), PACKED_HEAD);
+  let to = PACKED_HEAD + first.at;
+  const between = qoi.subarray(first.at + first.length, second.at);
+  out.set(between, to);
+  to += between.length;
+  out.set(qoi.subarray(second.at + second.length), to);
+  return out;
+}
+
+/** The picture `packCaptionPicture` was given, byte for byte; null when it cannot be one. */
+export function unpackCaptionPicture(packed: Uint8Array, maxBytes: number): Uint8Array | null {
+  if (packed.length < PACKED_HEAD) return null;
+  const head = new DataView(packed.buffer, packed.byteOffset, PACKED_HEAD);
+  const [at, length, nextAt, nextLength] = [0, 4, 8, 12].map(i => head.getUint32(i));
+  const rest = packed.subarray(PACKED_HEAD);
+  const size = rest.length + length + nextLength;
+  if (size > maxBytes || nextAt < at + length || nextAt + nextLength > size) return null;
+  const out = new Uint8Array(size).fill(LONGEST_RUN);
+  out.set(rest.subarray(0, at), 0);
+  const between = nextAt - at - length;
+  out.set(rest.subarray(at, at + between), at + length);
+  out.set(rest.subarray(at + between), nextAt + nextLength);
+  return out;
+}
+
 /** One segment of the caption stream as the agent receives it: a picture, or none. */
 export interface CaptionFrameRef {
   startMs: number;

@@ -75,8 +75,9 @@ const renderRow = () =>
 // for good (20261227220000), yet its row's menu said «До кошика» and warned in the words of R2.
 // 091: the menu names the action with one word everywhere, «Видалити»; «for good» is said by the
 // question that follows at once, before anything is deleted — never «До кошика».
+// 20270221110000: on Soty storage it now waits in the trash, and is asked in the one window.
 describe('deleting a catalog from its row', () => {
-  it('in a space on Soty storage the item is «Delete» and the question says «for good», in plain words', async () => {
+  it('in a space on Soty storage the item is «Delete» and asks in the one delete window', async () => {
     localStorage.setItem('language', 'en');
     rememberSpaceBackend(TEAM_ID, 'r2');
     // The row is a catalog: nothing is asked of the server before the question.
@@ -90,13 +91,9 @@ describe('deleting a catalog from its row', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
     // The confirm is a `dialog` here, never an `alertdialog` (ui/patterns): waiting for the
     // other role first spent the whole query timeout, and with it the test's own.
-    expect(
-      await screen.findByRole('dialog', { name: 'Delete the catalog for good?' })
-    ).toBeTruthy();
-    const body = document.body.textContent ?? '';
-    expect(body).toContain('The catalog “TR 7 catalog” and its ad videos are deleted for good.');
-    expect(body).toContain('The original video stays in the space.');
-    expect(body).not.toMatch(/has its video in R2/u);
+    expect(await screen.findByRole('dialog', { name: 'Delete “TR 7 catalog”?' })).toBeTruthy();
+    // 20270221110000: it waits in the trash, so nothing here says it is erased at once.
+    expect(document.body.textContent ?? '').not.toMatch(/deleted for good|has its video in R2/u);
     expect(signals).not.toHaveBeenCalled();
     expect(trash).not.toHaveBeenCalled();
   });

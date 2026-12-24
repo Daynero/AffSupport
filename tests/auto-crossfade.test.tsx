@@ -80,6 +80,27 @@ describe('auto crossfade (058)', () => {
     expect(screen.getByTestId('list').textContent).toBe('free');
   });
 
+  it('leaves the choice of a radio group with the group, not with its copy', () => {
+    render(
+      <div className="page-viewport">
+        <main>
+          <button aria-pressed="false">Redraw</button>
+          <input type="radio" name="method" aria-label="Card" />
+          <input type="radio" name="method" aria-label="USDT" defaultChecked />
+        </main>
+      </div>
+    );
+    fireEvent.click(screen.getByText('Redraw'));
+
+    const copied = [...ghost()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+    // Of one name in one page only one radio can be on: the copy wears none.
+    expect(copied.map(radio => radio.getAttribute('name'))).toEqual([null, null]);
+    // Both still show what was chosen.
+    expect(copied.map(radio => radio.checked)).toEqual([false, true]);
+    const live = screen.getByLabelText<HTMLInputElement>('USDT', { selector: '[name="method"]' });
+    expect(live.checked).toBe(true);
+  });
+
   it('copies nothing when a menu opens, a command runs, or a file is ticked (owner, 2026-12-22)', () => {
     render(
       <>
@@ -213,6 +234,21 @@ describe('auto crossfade (058)', () => {
     // No skeleton left fading over the list that has arrived: the list fades itself in.
     const left = [...document.querySelectorAll<HTMLElement>('[data-auto-ghost]')];
     expect(left.some(copy => copy.querySelector('.ui-skeleton'))).toBe(false);
+  });
+
+  it('stops its clock when the page it copied is gone, and asks the window for nothing', () => {
+    // A test's window closed 16 ms after the page did, and the copy still tried to fade:
+    // «getComputedStyle is not defined», thrown by a timer, failed a run whose tests all passed.
+    const page = render(<Board />);
+    fireEvent.click(screen.getByText('Free'));
+    expect(ghost()).not.toBeNull();
+    expect(vi.getTimerCount()).toBe(1);
+
+    page.unmount();
+    vi.stubGlobal('getComputedStyle', undefined);
+    expect(() => vi.advanceTimersByTime(1_000)).not.toThrow();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(animations).toHaveLength(0);
   });
 
   it('leaves a plain action and a link alone', () => {

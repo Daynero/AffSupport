@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TeamTaskPatch, TeamTaskSummary } from '@video-compressor/shared';
 import { teamErrorCodeOf } from '../errors';
+import { askBeforeUnload } from './askBeforeUnload';
 import { useCoalescedWrite } from './useCoalescedWrite';
 
 /**
@@ -56,9 +57,15 @@ export interface TaskAutosave {
   flush: () => void;
   /** Drop a field that was typed but is not worth a write: a title cleared to be retyped. */
   forget: (field: keyof TeamTaskPatch) => void;
+  /** Everything the server has not taken yet, typed or on its way. */
+  unsaved: () => TeamTaskPatch;
   state: AutosaveState;
   /** The task as the server has it, when a write was refused as stale. */
   conflict: TeamTaskSummary | null;
+  /** That task could not be read, so there is nothing to choose between until `review` reads it. */
+  unread: boolean;
+  /** Read the newer task again. */
+  review: () => Promise<void>;
   /** Send the refused write anyway, over the newer version. */
   overwrite: () => void;
   /** Drop the refused write and take the server's task. */
@@ -69,23 +76,33 @@ const TYPING_PAUSE_MS = 700;
 /** A failure that passes (the network, the server) is tried again after these pauses, then waits. */
 const RETRY_PAUSES_MS = [4_000, 15_000, 45_000];
 
+/** A task that is changed again before each of these is one to ask about after all. */
+const REBASES_MAX = 3;
+
 const isRetryable = (error: unknown): boolean =>
   !!error && typeof error === 'object' && (error as { retryable?: unknown }).retryable === true;
 
 export function useTaskAutosave({
   write,
   read,
+  rebase,
   onSaved,
   onEdit,
+  onLeaving,
   onLost
 }: {
   /** The one call that writes; it is given the version to expect. */
   write: (patch: TeamTaskPatch) => Promise<TeamTaskSummary>;
   /** Re-read the task, to show what the other person put there. */
   read: () => Promise<TeamTaskSummary | null>;
-  onSaved: (task: TeamTaskSummary) => void;
+  /** The newer task changed nothing this write is about: it is taken, and the write goes over it. */
+  rebase?: (newer: TeamTaskSummary) => boolean;
+  /** With what was written, or without it when the newer task was taken instead. */
+  onSaved: (task: TeamTaskSummary, patch?: TeamTaskPatch) => void;
   /** Something was changed here, before any of it is on its way to the server. */
   onEdit?: () => void;
+  /** The tab is being hidden or closed: a field that waits for its end is given in now. */
+  onLeaving?: () => void;
   /** The task was left, and this did not get to the server. */
   onLost?: (patch: TeamTaskPatch) => void;
 }): TaskAutosave {
@@ -93,8 +110,11 @@ export function useTaskAutosave({
   lostRef.current = onLost;
   const editRef = useRef(onEdit);
   editRef.current = onEdit;
+  const leavingRef = useRef(onLeaving);
+  leavingRef.current = onLeaving;
   const [state, setState] = useState<AutosaveState>('idle');
   const [conflict, setConflict] = useState<TeamTaskSummary | null>(null);
+  const [unread, setUnread] = useState(false);
   const refused = useRef<TeamTaskPatch | null>(null);
   const pending = useRef<TeamTaskPatch | null>(null);
   const timer = useRef<number | null>(null);
@@ -104,6 +124,7 @@ export function useTaskAutosave({
   const failed = useRef(false);
   const retryTimer = useRef<number | null>(null);
   const retries = useRef(0);
+  const rebased = useRef(0);
   const retryRef = useRef<() => void>(() => undefined);
   const readEpoch = useRef(0);
   const live = useRef(true);
@@ -112,13 +133,35 @@ export function useTaskAutosave({
   writeRef.current = write;
   const readRef = useRef(read);
   readRef.current = read;
+  const rebaseRef = useRef(rebase);
+  rebaseRef.current = rebase;
   const savedRef = useRef(onSaved);
   savedRef.current = onSaved;
+
+  /** Reads the newer task; the held write goes over it by itself when there is nothing to ask. */
+  const review = useCallback(async () => {
+    const epoch = ++readEpoch.current;
+    setUnread(false);
+    const newer = await readRef.current().catch(() => null);
+    if (!live.current || readEpoch.current !== epoch || !blocked.current) return;
+    if (newer && rebased.current < REBASES_MAX && rebaseRef.current?.(newer)) {
+      rebased.current += 1;
+      blocked.current = false;
+      // Sent the way a failed write is: everything that is held.
+      failed.current = true;
+      retryRef.current();
+      return;
+    }
+    setConflict(newer);
+    setUnread(!newer);
+    setState('conflict');
+  }, []);
 
   const writer = useCoalescedWrite<TeamTaskPatch>({
     merge: (held, next) => ({ ...held, ...next }),
     write: async patch => {
-      const updated = await writeRef.current(patch).catch((error: unknown) => {
+      // The task may be left by now: the page itself then asks before it closes over the write.
+      const updated = await askBeforeUnload(writeRef.current(patch)).catch((error: unknown) => {
         // Still on its way when the task was left: nobody is there to see the receipt fail.
         // `refused` holds everything sent and not taken, with what was typed behind this write.
         if (!live.current) lostRef.current?.({ ...patch, ...refused.current });
@@ -132,8 +175,9 @@ export function useTaskAutosave({
         }
         refused.current = Object.keys(remaining).length ? remaining : null;
       }
-      savedRef.current(updated);
+      savedRef.current(updated, patch);
       retries.current = 0;
+      rebased.current = 0;
       if (!live.current) return;
       setState('saved');
       // "Saved" is a receipt, not a status: it says so and then gets out of
@@ -142,7 +186,7 @@ export function useTaskAutosave({
       savedFor.current = window.setTimeout(() => setState('idle'), 2_500);
     },
     onError: async error => {
-      const epoch = ++readEpoch.current;
+      readEpoch.current += 1;
       refused.current = { ...refused.current, ...pending.current };
       pending.current = null;
       if (timer.current !== null) window.clearTimeout(timer.current);
@@ -163,10 +207,9 @@ export function useTaskAutosave({
         }
         return;
       }
+      // Asked only once the newer task is read: most often it is one's own change, or another field.
       blocked.current = true;
-      setState('conflict');
-      const newer = await readRef.current().catch(() => null);
-      if (live.current && readEpoch.current === epoch && blocked.current) setConflict(newer);
+      await review();
     }
   });
 
@@ -224,6 +267,9 @@ export function useTaskAutosave({
     if (patch) send(patch);
   }, [send]);
 
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
+
   const save = useCallback(
     (patch: TeamTaskPatch) => {
       editRef.current?.();
@@ -265,7 +311,23 @@ export function useTaskAutosave({
   const { send: queue, savingRef: writing } = writer;
   useEffect(() => {
     live.current = true;
+    // A tab that is hidden or closed does not wait for the typing pause, and one that is closed
+    // over words the server has not taken asks first.
+    const hidden = () => {
+      if (document.visibilityState !== 'hidden') return;
+      leavingRef.current?.();
+      flushRef.current();
+    };
+    const leaving = (event: Event) => {
+      leavingRef.current?.();
+      flushRef.current();
+      if (refused.current) event.preventDefault();
+    };
+    document.addEventListener('visibilitychange', hidden);
+    window.addEventListener('beforeunload', leaving);
     return () => {
+      document.removeEventListener('visibilitychange', hidden);
+      window.removeEventListener('beforeunload', leaving);
       live.current = false;
       readEpoch.current += 1;
       if (timer.current !== null) window.clearTimeout(timer.current);
@@ -285,7 +347,7 @@ export function useTaskAutosave({
       refused.current = { ...refused.current, ...last };
       // Behind a write on its way: sent beside it, it would carry the version that write replaces.
       if (writing.current) queue(last);
-      else void writeRef.current(last).catch(() => lostRef.current?.(last));
+      else void askBeforeUnload(writeRef.current(last)).catch(() => lostRef.current?.(last));
     };
   }, [queue, writing]);
 
@@ -323,5 +385,17 @@ export function useTaskAutosave({
     [conflict]
   );
 
-  return { save, saveSoon, flush, forget, state, conflict, overwrite, takeNewer };
+  return {
+    save,
+    saveSoon,
+    flush,
+    forget,
+    unsaved: () => ({ ...refused.current, ...pending.current }),
+    state,
+    conflict,
+    unread,
+    review,
+    overwrite,
+    takeNewer
+  };
 }

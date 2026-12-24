@@ -1,14 +1,15 @@
 import type { KeyboardEvent } from 'react';
 import type { Translate } from '../i18n';
 import { Button, Spinner } from './ui/index';
-import { Check, Upload, X } from 'lucide-react';
+import { Check, Plus, Upload, X } from 'lucide-react';
 import { ICON_STROKE } from './icons';
 import {
-  DROP_KINDS,
   droppedFolders,
+  kindOf,
   skippedMessage,
   sortDropped,
   sortDroppedPaths,
+  type DropKind,
   type DropTool
 } from '../tools/drop-kinds';
 import '../styles/tool-bench.lazy.css';
@@ -17,6 +18,9 @@ import { PageDrop } from '../tools/PageDrop';
 /**
  * A tool's intake: the dashed zone is the invitation and the button, and the whole
  * page is the target (`PageDrop`) — a file let go beside the zone is not lost.
+ *
+ * On an empty page (`spacious`) it is a calm card in the middle; over a list it is the one
+ * line «Add more». `FileList` carries the one into the other.
  */
 export function DropZone({
   tool,
@@ -29,6 +33,7 @@ export function DropZone({
   addDroppedFilePaths,
   onDropData,
   onSkipped,
+  takeDrop,
   title,
   formats,
   importingLabel,
@@ -37,7 +42,7 @@ export function DropZone({
   chooseLabel,
   t
 }: {
-  tool: DropTool;
+  tool: DropTool | DropKind;
   disabled: boolean;
   importing: boolean;
   /** Confirmation flash after an import ('ok' | 'fail'). */
@@ -45,12 +50,14 @@ export function DropZone({
   /** Failure text shown on the zone itself, in place of the default. */
   outcomeMessage?: string | null;
   chooseFiles: () => void;
-  addDroppedFiles: (files: File[]) => void;
+  addDroppedFiles?: (files: File[]) => void;
   addDroppedFilePaths?: (paths: string[]) => void;
   /** When provided, the raw transfer is handed over (e.g. to read folders). */
   onDropData?: (data: DataTransfer) => void;
   /** Some of the dropped files do not fit the tool; the rest were taken. */
   onSkipped?: (message: string) => void;
+  /** In place of all the above: the owner sorts the drop itself and says what it left out. */
+  takeDrop?: (data: DataTransfer) => boolean | undefined;
   title?: string;
   formats?: string;
   importingLabel?: string;
@@ -70,7 +77,7 @@ export function DropZone({
   t: Translate;
 }) {
   const take = (data: DataTransfer) => {
-    const kind = DROP_KINDS[tool];
+    const kind = kindOf(tool);
     const report = (skipped: number) => skipped && onSkipped?.(skippedMessage(kind, skipped, t));
     const paths = onDropData || addDroppedFilePaths ? droppedFilePaths(data) : [];
     if (paths.length) {
@@ -84,7 +91,7 @@ export function DropZone({
     const fit = sortDropped(kind, droppedFiles(data.files), droppedFolders(data));
     if (!fit.any) return false;
     if (onDropData) onDropData(data);
-    else addDroppedFiles(fit.files);
+    else addDroppedFiles?.(fit.files);
     report(fit.skipped);
     return true;
   };
@@ -107,38 +114,35 @@ export function DropZone({
     </Button>
   );
 
+  const invitation = title ?? t('dropTitle');
+  const more = !spacious && !outcome && !importing;
+  const said =
+    outcome === 'ok'
+      ? t('dropOutcomeOk')
+      : outcome === 'fail'
+        ? (outcomeMessage ?? t('dropOutcomeFail'))
+        : importing
+          ? (importingLabel ?? t('importingFiles'))
+          : more
+            ? t('dropAddMore')
+            : invitation;
+  const Glyph = outcome === 'ok' ? Check : outcome === 'fail' ? X : more ? Plus : Upload;
   return (
     <div
       className={`drop-zone ${spacious ? 'is-spacious' : ''} ${disabled ? 'is-disabled' : ''} ${outcome === 'ok' ? 'is-ok' : outcome === 'fail' ? 'is-fail' : ''}`}
       role="button"
       tabIndex={disabled ? -1 : 0}
       aria-disabled={disabled}
-      aria-label={title ?? t('dropTitle')}
+      aria-label={more ? `${said}. ${invitation}` : said}
       onClick={() => !disabled && chooseFiles()}
       onKeyDown={onKeyDown}
     >
-      <PageDrop tool={tool} disabled={disabled} take={take} />
+      <PageDrop tool={tool} disabled={disabled} take={takeDrop ?? take} />
       <span className="drop-icon" aria-hidden="true">
-        {outcome === 'ok' ? (
-          <Check size={44} strokeWidth={ICON_STROKE} />
-        ) : outcome === 'fail' ? (
-          <X size={44} strokeWidth={ICON_STROKE} />
-        ) : importing ? (
-          <Spinner size="md" />
-        ) : (
-          <Upload size={44} strokeWidth={ICON_STROKE} />
-        )}
+        {importing && !outcome ? <Spinner size="sm" /> : <Glyph strokeWidth={ICON_STROKE} />}
       </span>
       <div>
-        <strong>
-          {outcome === 'ok'
-            ? t('dropOutcomeOk')
-            : outcome === 'fail'
-              ? (outcomeMessage ?? t('dropOutcomeFail'))
-              : importing
-                ? (importingLabel ?? t('importingFiles'))
-                : (title ?? t('dropTitle'))}
-        </strong>
+        <strong>{said}</strong>
         <span>{formats ?? t('dropFormats')}</span>
       </div>
       {/* The inventory's button keeps the press to itself (React Aria stops the click and the

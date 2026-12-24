@@ -106,6 +106,8 @@ const SLEEP_IS_THE_POINT: Record<string, string> = {
     'a delay before asserting a notice left to another tab, or to an update, repaired nothing',
   'drive-space-moved-banner.test.tsx':
     'a zero-delay yield before asserting a failed read drew no banner — absence cannot be polled for',
+  'delete-window-failed.test.tsx':
+    'a delay before asserting the page did not reload over a closed window — absence cannot be polled for',
   'poster-frames-r2-drain.test.tsx':
     'a delay before asserting a hidden tab claimed no further poster frame',
   'storage-meter-panel.test.tsx': 'a delay before asserting a Drive space read no storage summary',
@@ -114,7 +116,9 @@ const SLEEP_IS_THE_POINT: Record<string, string> = {
   'release-runner-windows-early.test.ts':
     'a stub packaging tool that takes time between the sub-steps it announces',
   'workspace-shell.test.tsx':
-    'a wait past the 1.2 s a section gets to fill, before asserting the wait mark is still on the pressed tab — staying cannot be polled for'
+    'a wait past the 1.2 s a section gets to fill, before asserting the wait mark is still on the pressed tab — staying cannot be polled for',
+  'whats-new.test.tsx':
+    'two looks of the news before asserting the screen did not open by itself — absence cannot be polled for'
 };
 
 /**

@@ -1,10 +1,15 @@
 import { mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
-import { parseInsertsRunOptions } from '@video-compressor/shared';
+import {
+  INSERTS_RUN_ERROR_CODES,
+  parseInsertsRunOptions,
+  type InsertsRunErrorCode
+} from '@video-compressor/shared';
 import { sanitizeFileName } from '../platform/platform.js';
 import { existingDirectory, placeExclusively } from '../team-bridge/download.js';
 import type { TeamProcessTransfer, TeamProcessDelegate } from '../team-bridge/process.js';
 import { parseInsertsAnalyzeRequest, INSERTS_VOICEOVER_MAX_BYTES } from './analyze.js';
+import { isDiskFull } from './delegate.js';
 import { WORK_PREFIX, type SavedMovies } from './saved-movies.js';
 import { removeWorkDirectory } from './work-dir.js';
 
@@ -16,7 +21,8 @@ type State =
     }
   | { state: 'done'; name: string }
   | { state: 'canceled' }
-  | { state: 'failed'; code: 'destination' | 'render' };
+  /** `code` is all an older page reads; `reason` says more, when it is one of the known codes. */
+  | { state: 'failed'; code: 'destination' | 'render'; reason?: InsertsRunErrorCode };
 type Dependencies = {
   saved: SavedMovies;
   /** Where a video goes while no folder was chosen: one a person finds, that can be written. */
@@ -149,8 +155,14 @@ export class LocalMovieExports {
         } finally {
           await input.cleanup().catch(() => undefined);
         }
-      } catch {
-        ended = signal.aborted ? { state: 'canceled' } : { state: 'failed', code: failure };
+      } catch (error) {
+        // Only a code of the list is passed on: an error's own words can hold paths.
+        const reason: InsertsRunErrorCode | undefined = isDiskFull(error)
+          ? 'INSERTS_DISK_FULL'
+          : INSERTS_RUN_ERROR_CODES.find(code => code === (error as Error | null)?.message);
+        ended = signal.aborted
+          ? { state: 'canceled' }
+          : { state: 'failed', code: failure, ...(reason ? { reason } : {}) };
       } finally {
         if (dir) {
           // Left behind, it is still noted as a working folder, and the next start clears it.

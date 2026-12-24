@@ -54,7 +54,7 @@ export function DeferredLaunchSession({
     return () => {
       // The session installs its own draft guard during render. Never replace
       // it when the successful import commits, or on later tab changes.
-      if (props.closeRequestRef.current === close) props.closeRequestRef.current = () => {};
+      if (props.closeRequestRef.current === close) props.closeRequestRef.current = null;
     };
   }, [SessionComponent, props.onClose, props.closeRequestRef]);
 

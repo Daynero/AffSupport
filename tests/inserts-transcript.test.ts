@@ -430,6 +430,7 @@ describe('the plan’s job key', () => {
         reading,
         montage,
         composed: null,
+        at: 0,
         onComposed: vi.fn()
       });
       return plan;

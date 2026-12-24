@@ -129,17 +129,19 @@ describeRequiring(
       { name: 'space-small', inEntry: false },
       { name: 'space-leaves', inEntry: false },
       { name: 'app-entry', inEntry: true },
-      { name: 'first-leaves', inEntry: true }
+      { name: 'first-leaves', inEntry: true },
+      // The signed-in page's own, not a space's: what it keeps awake for updates and news.
+      { name: 'page-watch', inEntry: false, drawnBy: ['src/ProtectedSoty.tsx'] }
     ];
 
-    for (const { name, inEntry } of groups) {
-      it(`${name} is one file, ${inEntry ? 'in' : 'outside'} the entry's closure, and the space draws with it`, () => {
+    for (const { name, inEntry, drawnBy = FIRST_SCREEN } of groups) {
+      it(`${name} is one file, ${inEntry ? 'in' : 'outside'} the entry's closure, and its screen draws with it`, () => {
         const manifest = read();
         const group = Object.keys(manifest).filter(key => manifest[key]!.name === name);
         expect(group).toHaveLength(1);
         const entries = Object.keys(manifest).filter(key => manifest[key]!.isEntry);
         expect(staticClosure(manifest, entries).has(group[0]!)).toBe(inEntry);
-        expect(staticClosure(manifest, FIRST_SCREEN).has(group[0]!)).toBe(true);
+        expect(staticClosure(manifest, drawnBy).has(group[0]!)).toBe(true);
       });
 
       it(`${name} is never what an import on demand asks for, and is in no circle`, () => {

@@ -10,7 +10,11 @@ import {
   catalogVideoReplacementApi,
   type CatalogVideoReplacementClient
 } from '../../api/catalog-video-replacement';
-import { privateCacheActor, privateCacheEpoch, usePrivateCacheEpoch } from '../private-cache-scope';
+import {
+  privateCacheActor,
+  privateCacheSpaceEpoch,
+  usePrivateCacheSpaceEpoch
+} from '../private-cache-scope';
 import { WorkspaceMutationJournal } from '../workspace/mutationJournal';
 import { TaskAttachmentPicker, type TaskAttachmentCandidate } from '../tasks/TaskAttachmentPicker';
 import { teamErrorMessageFor } from '../errors';
@@ -30,7 +34,7 @@ export interface CatalogVideoReplacementDialogProps {
   client?: CatalogVideoReplacementClient;
 }
 export function CatalogVideoReplacementDialog(props: CatalogVideoReplacementDialogProps) {
-  const epoch = usePrivateCacheEpoch();
+  const epoch = usePrivateCacheSpaceEpoch(props.teamId);
   return <Session key={`${epoch}:${props.teamId}:${props.catalogId}`} {...props} />;
 }
 function Session({
@@ -45,7 +49,7 @@ function Session({
 }: CatalogVideoReplacementDialogProps) {
   const { t } = useI18n();
   const actor = privateCacheActor(),
-    epoch = privateCacheEpoch();
+    epoch = privateCacheSpaceEpoch(teamId);
   const callbacks = useRef({ onChanged, onClose });
   callbacks.current = { onChanged, onClose };
   const [persistence] = useState(() => {
@@ -94,7 +98,7 @@ function Session({
     setReadTick(n => n + 1);
   };
   const owns = () =>
-    mounted.current && privateCacheEpoch() === epoch && privateCacheActor() === actor;
+    mounted.current && privateCacheSpaceEpoch(teamId) === epoch && privateCacheActor() === actor;
   useEffect(() => {
     mounted.current = true;
     return () => {

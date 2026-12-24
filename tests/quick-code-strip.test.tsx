@@ -96,9 +96,11 @@ describe('the 2FA line on the home page', () => {
     const code = generateTotp(KEY, AT, 8, 60);
     const name = en('quickCodeCopy', { code: `${code.slice(0, 4)} ${code.slice(4)}` });
     expect(screen.getByRole('button', { name })).toBeTruthy();
-    expect(document.querySelector<HTMLElement>('.home-code-life')!.style.animationDuration).toBe(
-      '60s'
-    );
+    expect(
+      document
+        .querySelector<HTMLElement>('.home-code-life')!
+        .style.getPropertyValue('--home-code-period')
+    ).toBe('60s');
   });
 
   it('copies within the press, says so, and goes back', async () => {
@@ -205,7 +207,10 @@ describe('the 2FA line on the home page', () => {
     fireEvent.paste(field(), { clipboardData: { files: [picture] } });
     expect(await screen.findByRole('button', { name: /^Copy code/u })).toBeTruthy();
     readQrFrom.mockResolvedValue({ ok: false, reason: 'NO_QR' });
-    fireEvent.drop(field(), { dataTransfer: { types: ['Files'], files: [picture] } });
+    // Beside the strip, not on it: the page takes the picture and nothing opens in place of Soty.
+    expect(
+      fireEvent.drop(document.body, { dataTransfer: { types: ['Files'], files: [picture] } })
+    ).toBe(false);
     await vi.waitFor(() => expect(told()).toEqual([en('quickCodeNoQr')]));
   });
 });

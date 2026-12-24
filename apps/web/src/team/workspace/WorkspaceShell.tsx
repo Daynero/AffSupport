@@ -23,6 +23,7 @@ import {
 import { crossfadePart } from '../../lib/auto-crossfade';
 import { screenOf, type MotionKind, type ScreenKind } from '../../lib/motion-registry';
 import { recoverableLazy } from '../../lib/recoverable-lazy';
+import { useRootMark } from '../../lib/root-mark';
 import type { PaletteOpenedBy } from '../palette/PaletteHost';
 import { HistoryDialog } from './HistoryDialog';
 import {
@@ -838,7 +839,8 @@ export function WorkspaceShell({
 
   /*
    * «Швидкий запуск» on a file opens over the screen it was pressed on. It belongs to that
-   * screen: gone from it (a link inside the form, «Назад»), the form is gone too.
+   * screen: gone from it (a link inside the form, «Назад»), the form is gone too. The settings
+   * open over the form («Налаштування перезашивки») and closing them returns to it.
    */
   const [quickLaunch, setQuickLaunch] = useState<{ n: number; seed: LaunchSeed | null }>();
   const mayQuickLaunch = Boolean(user) && can('upload');
@@ -854,15 +856,7 @@ export function WorkspaceShell({
   );
   useEffect(
     () => closeQuickLaunch,
-    [
-      teamId,
-      section,
-      query?.taskId,
-      query?.folderId,
-      query?.settings,
-      query?.updater,
-      closeQuickLaunch
-    ]
+    [teamId, section, query?.taskId, query?.folderId, query?.updater, closeQuickLaunch]
   );
 
   /** Back to a clean explorer: root, nothing selected, no search or filter. */
@@ -988,6 +982,8 @@ export function WorkspaceShell({
   );
   /** The trash, opened over a section other than Files, stands in for it. */
   const trashOver = Boolean(query?.trash) && section !== 'explorer';
+  // The editor's sheet gives its tab the window's height only while the tab is shown (097).
+  useRootMark('landingTab', section === 'landing-editor' && !trashOver);
 
   /*
    * The tab says where you are (024). The workspace never set a title, so the

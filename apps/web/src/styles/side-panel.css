@@ -146,6 +146,11 @@
   grid-column: 3;
   grid-row: 2;
 }
+/* A tile with one more line in it (a refused file, a badge) used to stretch its whole row, so every
+   change in how many stand in a row changed the height of the ones around it. */
+.team-explorer-grid {
+  align-items: start;
+}
 @media (width > 768px) {
   .team-explorer.has-side-panel .team-explorer-grid {
     grid-template-columns: repeat(auto-fill, min(100%, var(--explorer-tile-kept, 184px)));

@@ -122,6 +122,7 @@ const ToastContext = createContext<ToastContextValue | null>(null);
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<readonly ToastMessage[]>([]);
   const nextId = useRef(0);
+  const gone = useRef(false);
   const timers = useRef(new Map<number, number>());
 
   const dismiss = useCallback((id: number) => {
@@ -135,6 +136,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const push = useCallback(
     (input: ToastInput) => {
+      if (gone.current) return 0;
       const id = ++nextId.current;
       setToasts(current => [...current, { ...input, id }]);
       if (!input.sticky) {
@@ -168,7 +170,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const pending = timers.current;
+    gone.current = false;
     return () => {
+      gone.current = true;
       for (const timer of pending.values()) window.clearTimeout(timer);
       pending.clear();
     };

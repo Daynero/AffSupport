@@ -5,7 +5,12 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { LaunchResult } from '../apps/web/src/team/launches/LaunchResult';
 import { mergeLaunchOverrides } from '../apps/web/src/team/launches/useLaunchOverrides';
 import type { LaunchOverrides, LaunchRevision } from '../packages/shared/src/team/launches';
-import { launchPreview } from '../packages/shared/src/team/launches';
+import {
+  launchCarriedOverrides,
+  launchKeptByDefault,
+  launchManualEdits,
+  launchPreview
+} from '../packages/shared/src/team/launches';
 import { launchConfig, launchSources } from './fixtures/launches';
 afterEach(() => {
   cleanup();
@@ -278,4 +283,86 @@ it('keeps stored budget and range overrides while showing only copyable campaign
   expect(copyValue('Campaign name #1')).toBe(revision.baseline.campaigns[0].name);
   expect(screen.getByText('$17')).toBeTruthy();
   expect(JSON.stringify(revision)).toBe(original);
+});
+
+it('lists the edits an update would leave behind, and carries only those that still fit', () => {
+  const config = launchConfig({ method: 'other' });
+  const of = (count: number, url = config.originalUrl) => {
+    const next = launchPreview(
+      { ...config, campaignCount: count, originalUrl: url },
+      launchSources
+    );
+    if (!next.ok) throw new Error('fixture');
+    return next.value;
+  };
+  const was = of(config.campaignCount);
+  const mine: LaunchOverrides = {
+    advertisingUrl: 'https://mine.test/',
+    campaigns: { 1: { name: 'Mine' } }
+  };
+  expect(launchManualEdits({}, was, was, config)).toBeNull();
+  const same = launchManualEdits(mine, was, was, config);
+  expect(same).toEqual({
+    link: { value: 'https://mine.test/', moved: false, fits: true },
+    names: [{ ordinal: 1, value: 'Mine', moved: false }],
+    fits: true,
+    catalogUrl: null
+  });
+  expect(launchCarriedOverrides(same, launchKeptByDefault(same))).toEqual(mine);
+  expect(launchCarriedOverrides(same, { link: false, names: [] })).toBeUndefined();
+  // An edit the new result makes by itself is not an edit any more.
+  expect(
+    launchManualEdits({ campaigns: { 1: { name: was.campaigns[0]!.name } } }, was, was, config)
+  ).toBeNull();
+  expect(
+    launchManualEdits(mine, was, of(config.campaignCount, 'https://new.test/'), config)
+  ).toMatchObject({
+    link: { moved: true }
+  });
+  const fewer = launchManualEdits(
+    mine,
+    { ...was, campaigns: [...was.campaigns, was.campaigns[0]!] },
+    was,
+    config
+  );
+  expect(fewer?.fits).toBe(false);
+  expect(launchCarriedOverrides(fewer, { link: true, names: [1] })).toEqual({
+    advertisingUrl: 'https://mine.test/'
+  });
+});
+
+it('leaves out a name the settings now make differently, unless it is asked for', () => {
+  const config = launchConfig({ method: 'other', campaignCount: 2 });
+  const preview = launchPreview(config, launchSources);
+  if (!preview.ok) throw new Error('fixture');
+  const was = preview.value;
+  const next = {
+    ...was,
+    campaigns: was.campaigns.map(row => (row.ordinal === 2 ? { ...row, name: 'New date' } : row))
+  };
+  const mine = { campaigns: { 1: { name: 'One' }, 2: { name: 'Two' } } };
+  const edits = launchManualEdits(mine, was, next, config);
+  expect(edits?.names.map(row => row.moved)).toEqual([false, true]);
+  expect(launchCarriedOverrides(edits, launchKeptByDefault(edits))).toEqual({
+    campaigns: { 1: { name: 'One' } }
+  });
+  // The answer given at the press stands, and what was typed after it goes over as well.
+  const answered = { overrides: { campaigns: { 1: { name: 'One' }, 2: { name: 'Old' } } } };
+  expect(launchKeptByDefault(edits, answered).names).toEqual([2]);
+  expect(launchKeptByDefault(edits, { overrides: mine, carry: mine }).names).toEqual([1, 2]);
+});
+
+it.each([
+  'https://user:pass@mine.test/',
+  'https://mine.test\\@other.test/',
+  'https://mine.test:99999/',
+  'mine.test/?a=1',
+  'https://mine.test/a b'
+])('never carries %s, which no result can hold', value => {
+  const config = launchConfig({ method: 'other' });
+  const preview = launchPreview(config, launchSources);
+  if (!preview.ok) throw new Error('fixture');
+  const edits = launchManualEdits({ advertisingUrl: value }, preview.value, preview.value, config);
+  expect(edits?.link).toMatchObject({ value, fits: false });
+  expect(launchCarriedOverrides(edits, { link: true, names: [] })).toBeUndefined();
 });

@@ -68,8 +68,11 @@ import {
   type TeamProcessStartInput
 } from './team';
 
+/** The catalogs a deletion touches and the erasing for good, a file of their own. */
+export const spaceDeletion = () => import('./space-deletion');
+
 /** A read through PostgREST, parsed or refused as INVALID_RESPONSE (never a guess). */
-async function readRpc<T>(
+export async function readRpc<T>(
   name: string,
   args: Record<string, unknown>,
   parse: (value: unknown) => SpaceParsed<T>
@@ -1188,10 +1191,38 @@ export const spaceStorageApi = {
     return facts;
   },
 
-  emptyTrash(teamId: string, materialIds?: readonly string[]): Promise<SpaceTrashEmptied> {
+  /**
+   * What deleting these would take along, read before the person confirms; `null` asks about the
+   * whole trash. Its code comes with the delete window (`space-deletion.ts`), off the first screen.
+   */
+  async deletionEffect(
+    teamId: string,
+    materialIds: readonly string[] | null
+  ): Promise<SpaceDeletionEffect> {
+    return (await spaceDeletion()).readDeletionEffect(teamId, materialIds);
+  },
+
+  /** The catalogs rows of the trash hold without showing them (`space_trash_catalogs`). */
+  async trashCatalogs(
+    teamId: string,
+    materialIds: readonly string[]
+  ): Promise<SpaceTrashCatalog[]> {
+    return (await spaceDeletion()).readTrashCatalogs(teamId, materialIds);
+  },
+
+  emptyTrash(
+    teamId: string,
+    materialIds?: readonly string[],
+    /** With `materialIds`: the catalogs the person was shown; one unnamed stops the erasing. */
+    withCatalogs?: readonly string[]
+  ): Promise<SpaceTrashEmptied> {
     return callSpaceStorage(
       'trash/empty',
-      { teamId, ...(materialIds ? { materialIds: [...materialIds] } : {}) },
+      {
+        teamId,
+        ...(materialIds ? { materialIds: [...materialIds] } : {}),
+        ...(materialIds && withCatalogs?.length ? { withCatalogs: [...withCatalogs] } : {})
+      },
       parseSpaceTrashEmptied
     );
   },
@@ -1224,6 +1255,39 @@ export const spaceStorageApi = {
   }
 };
 
+/** One catalog a deletion touches, named so the person can be told. */
+export interface SpaceEffectCatalog {
+  id: string;
+  name: string;
+}
+
+/**
+ * What deleting files and folders would do to catalogs (`space_deletion_effect`): `leaving` go to
+ * the trash with them (chosen catalogs are among these), `standing` stay and go on using one of
+ * them, so that file is not erased even when asked to delete for good; `waiting` are already in the
+ * trash and a delete for good would erase them too.
+ */
+export interface SpaceDeletionEffect {
+  leaving: SpaceEffectCatalog[];
+  standing: SpaceEffectCatalog[];
+  /** Absent in an older answer, which means none. */
+  waiting?: SpaceEffectCatalog[];
+}
+
+/** A catalog that comes back, and leaves, with the row of the trash it lies under. */
+export interface SpaceTrashCatalog extends SpaceEffectCatalog {
+  root: string;
+}
+
+/** What a delete for good answered: how much left, and what stayed in the trash. */
+export type SpaceDeletionCounts = Pick<
+  SpaceMutationResult,
+  'deleted' | 'held' | 'remaining' | 'untoldCatalogs'
+>;
+
+/** Ids one `space_deletion_effect` call takes, and catalogs one `withCatalogs` may name. */
+export const SPACE_DELETION_MAX = 1000;
+
 export type SpaceMutationInput =
   | {
       teamId: string;
@@ -1247,7 +1311,17 @@ export type SpaceMutationInput =
     }
   | { teamId: string; action: 'restore'; materialIds: string[] }
   /** `permanent`: deleted for good at once, past the trash (20270101300000). */
-  | { teamId: string; action: 'trash'; materialIds: string[]; permanent?: true };
+  | {
+      teamId: string;
+      action: 'trash';
+      materialIds: string[];
+      permanent?: true;
+      /**
+       * With `permanent`: the catalogs the person was shown. One that would go and is not named
+       * here makes the server erase nothing (20270221110000).
+       */
+      withCatalogs?: string[];
+    };
 
 /** Of a file that is being prepared: about five minutes, then the person tries again. */
 const SHARE_LINK_REQUESTS = 36;

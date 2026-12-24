@@ -1,6 +1,8 @@
 import { teamApi } from '../../api/team';
 import type { useToasts } from '../../components/toast';
 import type { useI18n } from '../../i18n';
+import { quietImport } from '../../lib/quiet-import';
+import type { KeptOriginal } from './originalsPlace';
 import { announceTaskAttachmentsChanged } from '../tasks/taskAttachmentEvents';
 import type { CutOffRun } from '../processing/interrupted-run';
 import type { AgentQueue } from './useAgentQueue';
@@ -233,25 +235,24 @@ export async function attachResultToTask({
   });
 }
 
-/** The original goes to the trash, where it can be restored, and the result takes its name. */
-export async function takeOriginalsPlace(
+/**
+ * What became of the original once the run made its result: the words to say when it stayed as it
+ * was and the result lies beside it, or null. `replaces` puts the result in its place (a space
+ * with no versions); a video a live catalog needs is not overwritten either way — the space kept a
+ * compression beside it as a copy (20261231400000).
+ */
+export async function settleOriginal(
   teamId: string,
-  original: string,
-  materialId: string,
-  name: string
-): Promise<void> {
-  await teamApi.trashMaterial({
-    teamId,
-    materialId: original,
-    idempotencyKey: crypto.randomUUID()
-  });
-  await teamApi
-    .renameMaterial({
-      teamId,
-      materialId,
-      newName: name,
-      conflictMode: 'cancel',
-      idempotencyKey: crypto.randomUUID()
-    })
-    .catch(() => undefined);
+  item: AgentQueueItem,
+  materialId: string | null | undefined
+): Promise<KeptOriginal | 'teamCompressKeptBesideCatalog' | null> {
+  if (!materialId) return null;
+  const { replaces, name, versionOf } = item;
+  if (replaces)
+    return quietImport(() => import('./originalsPlace')).then(
+      place => place.takeOriginalsPlace(teamId, replaces, materialId, name),
+      // Without the code that asks about catalogs the original is not touched.
+      () => 'teamUnstitchKeptUnchecked'
+    );
+  return versionOf && materialId !== versionOf ? 'teamCompressKeptBesideCatalog' : null;
 }

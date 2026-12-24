@@ -1,3 +1,4 @@
+import { prefersReducedMotion } from '../lib/navigation';
 import { slideTiming } from './pane-motion';
 
 export interface Point {
@@ -62,6 +63,82 @@ export function runWave(canvas: HTMLCanvasElement, pointer: () => Point): () => 
     cancelAnimationFrame(frame);
     context.clearRect(0, 0, canvas.width, canvas.height);
   };
+}
+
+const moves = (node: Element | null | undefined): node is HTMLElement =>
+  node instanceof HTMLElement && typeof node.animate === 'function' && !prefersReducedMotion();
+
+/** The part of `box` that `other` covers, as a clip of it. */
+function clipTo(box: DOMRect, other: DOMRect, radius: string): string {
+  const cut = [
+    other.top - box.top,
+    box.right - other.right,
+    box.bottom - other.bottom,
+    other.left - box.left
+  ].map(edge => `${Math.max(0, edge)}px`);
+  return `inset(${cut.join(' ')} round ${radius})`;
+}
+
+const MORPH = 'tool-morph';
+
+/** An element that stands in a new box opens out of the one it had, or closes into it. */
+function growFrom(node: HTMLElement, from: DOMRect, leaving = false) {
+  if (!moves(node) || !from.width) return;
+  const box = node.getBoundingClientRect();
+  if (!box.width) return;
+  const { borderRadius } = getComputedStyle(node);
+  const shift = `0px ${from.top - box.top}px`;
+  const apart = {
+    clipPath: clipTo(new DOMRect(box.x, from.y, box.width, box.height), from, borderRadius),
+    translate: shift
+  };
+  const whole = { clipPath: `inset(0px round ${borderRadius})`, translate: '0px 0px' };
+  node.animate(leaving ? [whole, apart] : [apart, whole], { ...slideTiming(), id: MORPH });
+}
+
+/** What the card of an empty page and the page over a list share, each in its own shape. */
+export const MORPHS = ['.add-files-section', '.settings-panel'];
+
+/** Where a part comes to rest: settings that fold as the first file arrives end as their strip. */
+function restOf(node: HTMLElement): DOMRect {
+  const box = node.getBoundingClientRect();
+  const fold = node.querySelector<HTMLElement>(':scope > .settings-fold:not(.is-open)');
+  return new DOMRect(box.x, box.y, box.width, box.height - (fold?.offsetHeight ?? 0));
+}
+
+/**
+ * The card of an empty page and the line over a list are one surface: the shape that left
+ * (`leaveCopy`) closes into the box of the other while the other opens out of its own.
+ */
+export function morphPage(page: HTMLElement) {
+  for (const part of MORPHS) {
+    const [left, now] = ['.is-leaving', ':not(.is-leaving)'].map(which =>
+      page.querySelector<HTMLElement>(`${part}${which}`)
+    );
+    if (!left || !now) continue;
+    // A move still under way is ended first, so that `now` is read where it belongs.
+    now.getAnimations?.().forEach(move => move.id === MORPH && move.cancel());
+    const from = left.getBoundingClientRect();
+    // A long list cleared far down the page: the card is a window or more away, not a move.
+    if (Math.abs(from.top - now.getBoundingClientRect().top) > window.innerHeight) {
+      left.remove();
+      continue;
+    }
+    growFrom(left, restOf(now), true);
+    growFrom(now, from);
+  }
+}
+
+/** The gold frame: out of the zone's own box to the window's edges, and back into it. */
+export function stretchFrame(frame: HTMLElement | null, zone: Element | null, out: boolean) {
+  if (!moves(frame) || !zone) return;
+  const seen = getComputedStyle(frame).transform;
+  for (const running of frame.getAnimations()) running.cancel();
+  const [from, to] = [zone, frame].map(node => node.getBoundingClientRect()) as [DOMRect, DOMRect];
+  if (!from.width || !to.width) return;
+  const small = `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`;
+  const start = seen === 'none' ? (out ? small : 'none') : seen;
+  frame.animate([{ transform: start }, { transform: out ? 'none' : small }], slideTiming());
 }
 
 /** The released files, as a handful of cells drawn in to where the rows will appear. */

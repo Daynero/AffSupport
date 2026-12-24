@@ -37,33 +37,34 @@
 
 /* --- The intake: one line, the drop target and its one way in ---------------------------- */
 
-.workspace > .add-files-section .drop-zone {
+:is(.workspace, .drop-host) > .add-files-section .drop-zone {
   min-height: 0;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
 }
-.workspace > .add-files-section .drop-zone .drop-icon svg {
-  width: var(--control-height-xs);
-  height: var(--control-height-xs);
+:is(.workspace, .drop-host) > .add-files-section .drop-zone .drop-icon svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
 }
-.workspace > .add-files-section .drop-zone > div {
+:is(.workspace, .drop-host) > .add-files-section .drop-zone > div {
   display: flex;
   min-width: 0;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 2px var(--space-3);
 }
-.workspace > .add-files-section .drop-zone strong {
+:is(.workspace, .drop-host) > .add-files-section .drop-zone strong {
   font-size: var(--text-body);
   font-weight: 650;
 }
-.workspace > .add-files-section .drop-zone > div > span {
+:is(.workspace, .drop-host) > .add-files-section .drop-zone > div > span {
   font-size: var(--text-caption);
 }
 
 /* --- The settings panel: one surface, cells in a line ------------------------------------ */
 
 .settings-panel {
+  container: tool-settings / inline-size;
   /* The rows bring their own space above them, so a folded row (custom settings, embedding)
      leaves no gap of its own at the bottom of the panel. */
   gap: 0 var(--space-5);
@@ -91,7 +92,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: var(--space-3) calc(var(--space-6) * 2);
+  gap: var(--space-3) var(--space-6);
   margin-right: 0;
   margin-bottom: 0;
   margin-left: 0;
@@ -156,9 +157,67 @@
 .settings-panel .embedding-tail-row > .embedding-duration-group {
   flex: 2 1 22rem;
 }
-/* One thumbnail height for both galleries. */
+/* A folded message over a gallery takes no line of its own, and an open one brings its gap:
+   the two galleries keep one top. */
+.settings-panel .settings-body > .ui-collapse.is-open > .ui-collapse-body,
+.settings-panel .embedding-tail-row .ui-collapse.is-open > .ui-collapse-body {
+  margin-top: 0;
+}
+.settings-panel .embedding-tail-row .image-column-body {
+  gap: 0;
+}
+.settings-panel .embedding-tail-row .image-column-body > :is(.ui-collapse.is-open, .ui-alert) {
+  margin-bottom: var(--space-2);
+}
+.settings-panel .embedding-tail-row .image-column-body > .embedding-hint {
+  margin-top: var(--space-2);
+}
+/* One thumbnail height for both galleries, and one line they both start from: whatever a group
+   can be set to stands in its heading. */
 .settings-panel .embedding-tail-row .image-grid-scroll {
-  --image-grid-row-height: calc(var(--space-6) * 4);
+  --image-grid-row-height: calc(var(--space-6) * 3);
+}
+.settings-panel .embedding-tail-row .selected-image-action {
+  width: var(--control-height-xs);
+  min-width: var(--control-height-xs);
+  height: var(--control-height-xs);
+  min-height: var(--control-height-xs);
+  border-radius: var(--radius-sm);
+}
+.settings-panel .embedding-tail-row .selected-image-action svg {
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+}
+.settings-panel .embedding-tail-row .image-add-tile {
+  min-height: 0;
+}
+/* The pin answers the pointer and the keyboard, and stays while it holds a picture. */
+.selected-image-tile .selected-image-action.is-pin {
+  right: auto;
+  left: var(--space-1);
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease-fade);
+}
+.selected-image-tile:is(:hover, :focus-within) .selected-image-action.is-pin,
+.selected-image-tile .selected-image-action.is-pin[aria-pressed='true'] {
+  opacity: 1;
+}
+.selected-image-tile .selected-image-action.is-pin[aria-pressed='true'] {
+  color: var(--color-secondary-on-solid);
+  background: var(--color-secondary-solid);
+}
+@media (hover: none) {
+  .selected-image-tile .selected-image-action.is-pin {
+    opacity: 1;
+  }
+}
+/* Switched on, but the pinned one is taken instead. */
+.selected-image-tile.is-passed-over {
+  outline-color: transparent;
+  box-shadow: none;
+}
+.selected-image-tile.is-passed-over img {
+  opacity: 0.45;
 }
 /* A file held over a group answers from the whole group, which is its drop area. */
 .settings-panel .embedding-tail-row > .image-column.is-dragging {
@@ -185,7 +244,34 @@
 }
 /* The kind of the end sits in its heading; the others stand as tall, so the fields line up. */
 .settings-panel .embedding-tail-row .image-column-heading {
-  min-height: calc(var(--control-height-md) + var(--space-1));
+  min-height: calc(var(--control-height-sm) + var(--space-2));
+}
+/* The scale stands on the panel itself, level with the thumbnails beside it. */
+.settings-panel .embedding-duration-group .restitch-duration-control {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+/* A choice of the panel's rows: its icon and its word, at the height of the field beside it. */
+.settings-panel .fit-mode-pictos button.is-labeled {
+  height: var(--control-height-sm);
+  padding: 0 var(--space-3);
+  font-size: var(--text-label);
+  font-weight: 600;
+}
+.settings-panel .fit-mode-pictos button.is-labeled svg {
+  flex: none;
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+}
+@media (max-width: 480px) {
+  .settings-panel .fit-mode-pictos button.is-labeled:has(> span) > svg {
+    display: none;
+  }
+  /* The name's ending goes under the places, which then keep one line. */
+  .settings-panel .output-control-row {
+    flex-wrap: wrap;
+  }
 }
 
 /* A gallery's name is a line's label, not a section title. */
@@ -297,16 +383,9 @@
   background: none;
 }
 
-/* A phone: the second way into the zone goes under its words instead of squeezing them into
-   a column four words wide. */
+/* A phone: what does not fit beside the zone's words goes under them. */
 @media (max-width: 640px) {
-  .workspace > .add-files-section .drop-zone {
+  :is(.workspace, .drop-host) > .add-files-section .drop-zone {
     flex-wrap: wrap;
-  }
-  .workspace > .add-files-section .drop-zone:not(.is-spacious) > div {
-    flex: 1 0 70%;
-  }
-  .workspace > .add-files-section .drop-zone:not(.is-spacious) .drop-zone-secondary {
-    margin-left: calc(var(--control-height-xs) + var(--space-3));
   }
 }

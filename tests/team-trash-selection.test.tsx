@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { TrashView, type TrashViewClient } from '../apps/web/src/team/catalog/TrashView';
-import { rememberSpaceBackend } from '../apps/web/src/api/space-storage';
+import { rememberSpaceBackend, spaceStorageApi } from '../apps/web/src/api/space-storage';
 import {
   TRASH_DAYS,
   trashDaysLeft,
@@ -63,6 +63,7 @@ const choose = (name: string) =>
   userEvent.click(screen.getByRole('checkbox', { name: t('teamExplorerSelectNamed', { name }) }));
 
 beforeEach(() => {
+  vi.spyOn(spaceStorageApi, 'deletionEffect').mockResolvedValue({ leaving: [], standing: [] });
   rememberSpaceBackend(R2, 'r2');
   rememberSpaceBackend(DRIVE, 'drive');
   setPrivateCacheScope('90000000-0000-4000-8000-0000000000a9', 'trash-owner');
@@ -183,10 +184,11 @@ describe('several rows in the trash', () => {
     expect(api.emptyTrash).not.toHaveBeenCalled();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete forever' }));
     await waitFor(() =>
-      expect(api.emptyTrash).toHaveBeenCalledWith(R2, [
-        '90000000-0000-4000-8000-0000000000b1',
-        '90000000-0000-4000-8000-0000000000b2'
-      ])
+      expect(api.emptyTrash).toHaveBeenCalledWith(
+        R2,
+        ['90000000-0000-4000-8000-0000000000b1', '90000000-0000-4000-8000-0000000000b2'],
+        ['90000000-0000-4000-8000-0000000000b1', '90000000-0000-4000-8000-0000000000b2']
+      )
     );
     expect(await screen.findByText(t('teamTrashDeletedMany', { count: 2 }))).toBeTruthy();
     await waitFor(() => expect(screen.queryByText('clip-2.mp4')).toBeNull());

@@ -48,7 +48,7 @@ function setup(patch = vi.fn().mockResolvedValue({ ...profile, restitch: true, v
   );
   return { ...hook, client };
 }
-it('writes exactly one field and synchronously blocks a second mutation of the same catalog', async () => {
+it('writes one field at a time and sends a second change made meanwhile right after it', async () => {
   let resolve!: (value: CatalogUpdateProfile) => void;
   const patch = vi.fn(
     () =>
@@ -58,11 +58,17 @@ it('writes exactly one field and synchronously blocks a second mutation of the s
   );
   const { result } = setup(patch);
   let first!: Promise<boolean>;
+  let second!: Promise<boolean>;
   act(() => {
     first = result.current.change('one', 'restitch', true);
-    void result.current.change('one', 'refreshTexts', false);
+    second = result.current.change('one', 'refreshTexts', false);
   });
   expect(result.current.blocked('one')).toBe(true);
+  expect(result.current.states.one).toMatchObject({
+    phase: 'pending',
+    field: 'restitch',
+    queued: { refreshTexts: false }
+  });
   expect(patch).toHaveBeenCalledTimes(1);
   expect(patch).toHaveBeenCalledWith(
     'team',
@@ -73,9 +79,24 @@ it('writes exactly one field and synchronously blocks a second mutation of the s
   );
   await act(async () => {
     resolve({ ...profile, restitch: true, version: 2 });
-    await first;
+    expect(await first).toBe(true);
   });
-  expect(result.current.snapshotFor('one')?.profile.restitch).toBe(true);
+  expect(patch).toHaveBeenCalledTimes(2);
+  expect(patch).toHaveBeenLastCalledWith(
+    'team',
+    'one',
+    2,
+    { refreshTexts: false },
+    expect.objectContaining({ expectedActorId: ACTOR })
+  );
+  await act(async () => {
+    resolve({ ...profile, restitch: true, refreshTexts: false, version: 3 });
+    expect(await second).toBe(true);
+  });
+  expect(result.current.snapshotFor('one')?.profile).toMatchObject({
+    restitch: true,
+    refreshTexts: false
+  });
   expect(result.current.undo[0]?.before).toBe(false);
   expect(result.current.blocked('one')).toBe(false);
 });
@@ -100,9 +121,10 @@ it('keeps an unknown write locked when readback also fails', async () => {
   expect(result.current.states.one?.phase).toBe('unknown');
   expect(result.current.blocked('one')).toBe(true);
 });
-it('does not clear an unknown write after reading its unchanged old version, and recovers its Undo after actual commit', async () => {
+it('keeps an unknown write while it cannot be read, and recovers its Undo after actual commit', async () => {
   const patch = vi.fn().mockRejectedValue(new TypeError('reply lost'));
   const { result, client } = setup(patch);
+  client.listCatalogUpdateProfiles.mockRejectedValue(new TypeError('offline'));
   await act(async () => {
     await result.current.change('one', 'restitch', true);
   });
@@ -123,7 +145,8 @@ it('does not clear an unknown write after reading its unchanged old version, and
 });
 it('blocks another write while the previous result is unknown', async () => {
   const patch = vi.fn().mockRejectedValue(new TypeError('reply lost'));
-  const { result } = setup(patch);
+  const { result, client } = setup(patch);
+  client.listCatalogUpdateProfiles.mockRejectedValue(new TypeError('offline'));
   await act(async () => {
     await result.current.change('one', 'restitch', true);
   });
@@ -138,7 +161,10 @@ it('rechecks an unknown Undo without sending the inverse twice', async () => {
   await act(async () => {
     await result.current.change('one', 'restitch', true);
   });
-  client.listCatalogUpdateProfiles.mockResolvedValue([{ ...profile, restitch: true, version: 2 }]);
+  // The read before the undo works; the one after the lost reply does not.
+  client.listCatalogUpdateProfiles
+    .mockResolvedValueOnce([{ ...profile, restitch: true, version: 2 }])
+    .mockRejectedValue(new TypeError('offline'));
   client.patchCatalogUpdateProfile.mockRejectedValue(new TypeError('reply lost'));
   await act(async () => {
     await result.current.undoChange(result.current.undo[0]!);
@@ -629,4 +655,248 @@ it('keeps the pending-exit guard in its initiating actor scope even before React
     finish({ ...profile, version: 2, restitch: true });
     await pending;
   });
+});
+
+it('says a write that never arrived is not saved, leaves the catalog open and sends the same one again', async () => {
+  const patch = vi.fn().mockRejectedValueOnce(new TypeError('offline'));
+  const { result } = setup(patch);
+  await act(async () => {
+    expect(await result.current.change('one', 'restitch', true)).toBe(false);
+  });
+  expect(result.current.states.one).toMatchObject({
+    phase: 'error',
+    code: 'NOT_SAVED',
+    field: 'restitch',
+    intended: true
+  });
+  expect(result.current.blocked('one')).toBe(false);
+  expect(result.current.uncertain('one')).toBe(false);
+  patch.mockResolvedValue({ ...profile, restitch: true, version: 2 });
+  await act(async () => {
+    await result.current.retry('one');
+  });
+  // The same version: had the first one landed after all, the server would refuse this one.
+  expect(patch.mock.calls.map(call => call.slice(2, 4))).toEqual([
+    [1, { restitch: true }],
+    [1, { restitch: true }]
+  ]);
+  expect(result.current.states.one?.phase).toBe('saved');
+});
+
+it('checks an unknown write by itself when the connection is back, without sending anything', async () => {
+  const patch = vi.fn().mockRejectedValue(new TypeError('offline'));
+  const { result, client } = setup(patch);
+  client.listCatalogUpdateProfiles.mockRejectedValue(new TypeError('offline'));
+  await act(async () => {
+    await result.current.change('one', 'restitch', true);
+  });
+  expect(result.current.uncertain('one')).toBe(true);
+  client.listCatalogUpdateProfiles.mockResolvedValue([profile]);
+  await act(async () => {
+    window.dispatchEvent(new Event('online'));
+  });
+  await waitFor(() =>
+    expect(result.current.states.one).toMatchObject({ phase: 'error', code: 'NOT_SAVED' })
+  );
+  expect(result.current.blocked('one')).toBe(false);
+  expect(patch).toHaveBeenCalledTimes(1);
+});
+
+it('a retry after the first write landed late is refused by its version, not written twice', async () => {
+  const patch = vi
+    .fn()
+    .mockRejectedValueOnce(new TypeError('offline'))
+    .mockRejectedValue(new TeamApiError('STALE_RESULT', false));
+  const { result, client } = setup(patch);
+  await act(async () => {
+    await result.current.change('one', 'restitch', true);
+  });
+  client.listCatalogUpdateProfiles.mockResolvedValue([{ ...profile, restitch: true, version: 2 }]);
+  await act(async () => {
+    await result.current.retry('one');
+  });
+  expect(patch.mock.calls[1]![2]).toBe(1);
+  expect(result.current.snapshotFor('one')?.profile).toMatchObject({ restitch: true, version: 2 });
+  expect(result.current.blocked('one')).toBe(false);
+});
+
+it('keeps only the last of quick presses on one switch', async () => {
+  let resolve!: (value: CatalogUpdateProfile) => void;
+  const patch = vi.fn(
+    () =>
+      new Promise<CatalogUpdateProfile>(done => {
+        resolve = done;
+      })
+  );
+  const { result } = setup(patch);
+  let presses!: Promise<boolean[]>;
+  act(() => {
+    presses = Promise.all([
+      result.current.change('one', 'restitch', true),
+      result.current.change('one', 'restitch', false),
+      result.current.change('one', 'restitch', true)
+    ]);
+  });
+  await act(async () => {
+    resolve({ ...profile, restitch: true, version: 2 });
+    expect(await presses).toEqual([true, true, true]);
+  });
+  // What was asked last is what the first write saved: there is nothing left to send.
+  expect(patch).toHaveBeenCalledTimes(1);
+  expect(result.current.states.one?.phase).toBe('saved');
+});
+
+it('keeps what was waiting behind a failed write, and one retry sends all of it', async () => {
+  let refuse!: (reason: unknown) => void;
+  const patch = vi.fn().mockImplementationOnce(
+    () =>
+      new Promise<CatalogUpdateProfile>((_, reject) => {
+        refuse = reject;
+      })
+  );
+  const { result } = setup(patch);
+  let both!: Promise<boolean[]>;
+  act(() => {
+    both = Promise.all([
+      result.current.change('one', 'restitch', true),
+      result.current.change('one', 'refreshTexts', false)
+    ]);
+  });
+  await act(async () => {
+    refuse(new TypeError('offline'));
+    expect(await both).toEqual([false, false]);
+  });
+  expect(result.current.states.one).toMatchObject({
+    phase: 'error',
+    code: 'NOT_SAVED',
+    queued: { refreshTexts: false }
+  });
+  patch
+    .mockResolvedValueOnce({ ...profile, restitch: true, version: 2 })
+    .mockResolvedValueOnce({ ...profile, restitch: true, refreshTexts: false, version: 3 });
+  await act(async () => {
+    await result.current.retry('one');
+  });
+  await waitFor(() => expect(result.current.states.one?.phase).toBe('saved'));
+  expect(patch.mock.calls.slice(1).map(call => call.slice(2, 4))).toEqual([
+    [1, { restitch: true }],
+    [2, { refreshTexts: false }]
+  ]);
+});
+
+it('undoes everything the server switched off with one press, not only the pressed one', async () => {
+  const on = { ...profile, restitch: true };
+  // R2, several videos: with the video off the server turns adding products off too.
+  const patch = vi
+    .fn()
+    .mockResolvedValueOnce({ ...on, restitch: false, growProducts: false, version: 2 });
+  const client = {
+    getCatalogUpdater: vi.fn(),
+    listTeamProductCatalogs: vi.fn().mockResolvedValue([row]),
+    listCatalogUpdateProfiles: vi
+      .fn()
+      .mockResolvedValue([{ ...on, restitch: false, growProducts: false, version: 2 }]),
+    patchCatalogUpdateProfile: patch
+  };
+  const rows = [{ ...row, profile: on }];
+  const { result } = renderHook(() =>
+    useCatalogInlineChanges({ teamId: 'team', client, rows, reload: vi.fn() })
+  );
+  await act(async () => {
+    await result.current.change('one', 'restitch', false);
+  });
+  expect(result.current.undo[0]?.along).toEqual([
+    { field: 'growProducts', before: true, after: false }
+  ]);
+  patch.mockResolvedValueOnce({ ...on, version: 3 });
+  await act(async () => {
+    await result.current.undoChange(result.current.undo[0]!);
+  });
+  expect(patch.mock.calls[1]!.slice(2, 4)).toEqual([2, { restitch: true, growProducts: true }]);
+  expect(result.current.snapshotFor('one')?.profile).toMatchObject({
+    restitch: true,
+    growProducts: true
+  });
+  expect(result.current.undo).toEqual([]);
+});
+
+it('sends what an earlier failure left together with the next change', async () => {
+  let refuse!: (reason: unknown) => void;
+  const patch = vi.fn().mockImplementationOnce(
+    () =>
+      new Promise<CatalogUpdateProfile>((_, reject) => {
+        refuse = reject;
+      })
+  );
+  const { result } = setup(patch);
+  let both!: Promise<boolean[]>;
+  act(() => {
+    both = Promise.all([
+      result.current.change('one', 'restitch', true),
+      result.current.change('one', 'refreshTexts', false)
+    ]);
+  });
+  await act(async () => {
+    refuse(new TypeError('offline'));
+    expect(await both).toEqual([false, false]);
+  });
+  const first = { ...profile, restitch: true, version: 2 };
+  const second = { ...first, refreshTexts: false, version: 3 };
+  patch
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce(second)
+    .mockResolvedValueOnce({ ...second, growProducts: false, version: 4 });
+  await act(async () => {
+    expect(await result.current.change('one', 'growProducts', false)).toBe(true);
+  });
+  expect(patch.mock.calls.slice(1).map(call => call.slice(2, 4))).toEqual([
+    [1, { restitch: true }],
+    [2, { refreshTexts: false }],
+    [3, { growProducts: false }]
+  ]);
+  expect(result.current.states.one?.phase).toBe('saved');
+});
+
+it('does not repeat a refused change by itself, but shows it again after the next one is saved', async () => {
+  const patch = vi
+    .fn()
+    .mockRejectedValueOnce(new TeamApiError('PERMISSION_DENIED', false))
+    .mockResolvedValueOnce({ ...profile, refreshTexts: false, version: 2 });
+  const { result } = setup(patch);
+  await act(async () => {
+    await result.current.change('one', 'restitch', true);
+  });
+  await act(async () => {
+    expect(await result.current.change('one', 'refreshTexts', false)).toBe(true);
+  });
+  expect(patch.mock.calls.map(call => call[3])).toEqual([
+    { restitch: true },
+    { refreshTexts: false }
+  ]);
+  expect(result.current.states.one).toMatchObject({
+    phase: 'error',
+    field: 'restitch',
+    code: 'PERMISSION_DENIED'
+  });
+});
+
+it('can still undo the first of two changes of one catalog', async () => {
+  const first = { ...profile, restitch: true, version: 2 };
+  const second = { ...first, refreshTexts: false, version: 3 };
+  const patch = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+  const { result, client } = setup(patch);
+  await act(async () => {
+    await result.current.change('one', 'restitch', true);
+  });
+  await act(async () => {
+    await result.current.change('one', 'refreshTexts', false);
+  });
+  expect(result.current.undo.map(entry => entry.version)).toEqual([3, 3]);
+  client.listCatalogUpdateProfiles.mockResolvedValue([second]);
+  patch.mockResolvedValueOnce({ ...second, restitch: false, version: 4 });
+  await act(async () => {
+    expect(await result.current.undoChange(result.current.undo[0]!)).toBe(true);
+  });
+  expect(patch.mock.calls[2]!.slice(2, 4)).toEqual([3, { restitch: false }]);
+  expect(result.current.undo).toMatchObject([{ field: 'refreshTexts', version: 4 }]);
 });

@@ -64,9 +64,18 @@ export type LoginItemChangedBy = (typeof LOGIN_ITEM_CHANGED_BY)[number];
  * - `manual` — the person opened it (Start menu, desktop, Applications, Dock).
  * - `update` — the host restarted itself into a newly installed build.
  * - `install` — the installer started it right after installing.
+ * - `restart` — the agent stopped by itself and the host, which kept running, brought it back.
+ *   The queues then go on from where they stood (`apps/agent/src/queue/crash-resume.ts`).
  * - `unknown` — an older host, or a value outside this list.
  */
-export const AGENT_START_REASONS = ['login', 'manual', 'update', 'install', 'unknown'] as const;
+export const AGENT_START_REASONS = [
+  'login',
+  'manual',
+  'update',
+  'install',
+  'restart',
+  'unknown'
+] as const;
 export type AgentStartReason = (typeof AGENT_START_REASONS)[number];
 
 export function parseAgentStartReason(value: unknown): AgentStartReason {

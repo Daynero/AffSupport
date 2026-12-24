@@ -886,6 +886,20 @@
   flex: none;
   color: var(--color-text-muted);
 }
+.launch-change-review-edits {
+  display: grid;
+  gap: var(--space-3);
+}
+.launch-change-review-edits h4 {
+  margin: 0;
+  font-size: var(--text-label);
+}
+.launch-change-review-edits p {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  overflow-wrap: anywhere;
+}
 .launch-change-review-footer {
   display: flex;
   flex-wrap: wrap;
@@ -1088,7 +1102,12 @@
 .launch-editor-budget-currency {
   color: var(--color-text-muted);
 }
+/* The two kinds of a length stand beside the scale, and above it where the row is short. */
 .restitch-duration-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
   width: 100%;
   min-width: 0;
   padding: var(--space-3) var(--space-4);
@@ -1098,6 +1117,8 @@
 }
 .duration-slider {
   position: relative;
+  flex: 1 1 16rem;
+  min-width: 0;
   padding-top: calc(var(--space-6) * 2);
 }
 .duration-slider-value {
@@ -1188,13 +1209,6 @@
   height: var(--space-2);
   background: var(--color-text-muted);
   content: '';
-}
-.duration-slider-mode {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: max-content;
-  /* Initial collision positioning must settle before paint, without a slide on every open. */
 }
 .launch-editor-fields-row {
   display: flex;
@@ -3127,6 +3141,20 @@
 .ui-overlay.is-closing > .ui-modal,
 .modal-backdrop.is-closing > .modal {
   animation: ui-surface-out var(--motion-base) var(--ease-fade) both;
+}
+/* A loading frame giving way to its window: that window already stands there, solid, so only the
+   frame's content fades, without a second veil and without shrinking away from the same title. A
+   skeleton in it is already on screen, and does not wait out its delay again. */
+.is-closing.is-handover {
+  background: transparent;
+  backdrop-filter: none;
+  pointer-events: none;
+  animation: ui-fade-out var(--motion-base) var(--ease-fade) both;
+}
+.ui-overlay.is-handover > .ui-modal,
+.modal-backdrop.is-handover > .modal,
+.is-handover .ui-route-skeleton {
+  animation: none;
 }
 .ui-popover.is-closing {
   pointer-events: none;

@@ -30,6 +30,15 @@
   border-radius: var(--radius-md);
   background: var(--color-surface);
 }
+.quick-catalog-parked .ui-alert-action {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+/* A row added to the table arrives in its place; those there from the start stand still. */
+.quick-catalog-row[data-arrived] {
+  animation: ui-cascade-in var(--motion-base) var(--ease-out-curve) both;
+}
 .quick-catalog-row-title {
   display: flex;
   min-width: 0;
@@ -143,6 +152,10 @@
 .quick-catalog-result {
   min-height: calc(var(--control-height-md) + var(--space-2) * 2);
   --catalog-row-fill: var(--color-success-soft);
+  /* Ready → deleted → back again changes colour, never size. */
+  transition:
+    border-color var(--motion-base) var(--ease-out-curve),
+    opacity var(--motion-base) var(--ease-out-curve);
 }
 .quick-catalog-result[aria-busy='true'] {
   background-image: linear-gradient(
@@ -175,6 +188,12 @@
 }
 .quick-catalog-result[data-state='ready'] {
   border-color: var(--color-success-border);
+}
+.quick-catalog-result[data-state='ready'][data-deleted] {
+  border-color: var(--color-neutral-border);
+}
+.quick-catalog-row-deleted {
+  animation: ui-fade-in var(--motion-base) var(--ease-fade);
 }
 .quick-catalog-result[data-state='canceled'] {
   opacity: var(--catalog-disabled-opacity);
@@ -250,6 +269,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .quick-catalog-row[data-arrived],
   .quick-catalog-result[aria-busy='true'],
   .quick-catalog-result[data-work-motion='live'] {
     transition: none;

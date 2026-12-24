@@ -975,7 +975,18 @@ export interface SpaceMutationResult {
   contentRevision: string;
   /** `create_folder` with `ensure`: whether the folder was made by this call. */
   created?: boolean;
+  /**
+   * `trash` with `permanent`. `untoldCatalogs`: catalogs the person was not told about would
+   * leave too, so nothing was erased and everything waits in the trash. `held`: files that stay
+   * there because something stands on them. `remaining`: not reached in this call.
+   */
+  deleted?: number;
+  held?: number;
+  remaining?: number;
+  untoldCatalogs?: number;
 }
+
+const SPACE_DELETION_COUNTS = ['deleted', 'held', 'remaining', 'untoldCatalogs'] as const;
 
 export function parseSpaceMutationResult(value: unknown): SpaceParsed<SpaceMutationResult> {
   if (
@@ -983,9 +994,13 @@ export function parseSpaceMutationResult(value: unknown): SpaceParsed<SpaceMutat
     !Array.isArray(value.materials) ||
     value.materials.length > SPACE_MUTATION_BATCH * 2 ||
     !decimal(value.contentRevision) ||
-    (value.created !== undefined && typeof value.created !== 'boolean')
+    (value.created !== undefined && typeof value.created !== 'boolean') ||
+    SPACE_DELETION_COUNTS.some(key => value[key] !== undefined && !count(value[key]))
   )
     return fail;
+  const counts: Partial<Record<(typeof SPACE_DELETION_COUNTS)[number], number>> = {};
+  for (const key of SPACE_DELETION_COUNTS)
+    if (value[key] !== undefined) counts[key] = value[key] as number;
   const materials: SpaceMaterialSnapshot[] = [];
   for (const item of value.materials) {
     const parsed = parseSpaceMaterialSnapshot(item);
@@ -995,7 +1010,8 @@ export function parseSpaceMutationResult(value: unknown): SpaceParsed<SpaceMutat
   return okValue({
     materials,
     contentRevision: value.contentRevision as string,
-    ...(value.created === undefined ? {} : { created: value.created })
+    ...(value.created === undefined ? {} : { created: value.created }),
+    ...counts
   });
 }
 
@@ -1003,6 +1019,12 @@ export interface SpaceTrashEmptied {
   deleted: number;
   purgesQueued: number;
   contentRevision: string;
+  /** Files not reached in this call: ask again until it is zero (20270221100000). */
+  remaining?: number;
+  /** Files that stay in the trash because something stands on them. */
+  held?: number;
+  /** Catalogs the person was not told about would leave too: nothing was erased (20270221110000). */
+  untoldCatalogs: number;
 }
 
 export function parseSpaceTrashEmptied(value: unknown): SpaceParsed<SpaceTrashEmptied> {
@@ -1010,13 +1032,19 @@ export function parseSpaceTrashEmptied(value: unknown): SpaceParsed<SpaceTrashEm
     !isRecord(value) ||
     !count(value.deleted) ||
     !count(value.purgesQueued) ||
-    !decimal(value.contentRevision)
+    !decimal(value.contentRevision) ||
+    (value.remaining !== undefined && !count(value.remaining)) ||
+    (value.held !== undefined && !count(value.held)) ||
+    (value.untoldCatalogs !== undefined && !count(value.untoldCatalogs))
   )
     return fail;
   return okValue({
     deleted: value.deleted,
     purgesQueued: value.purgesQueued,
-    contentRevision: value.contentRevision as string
+    contentRevision: value.contentRevision as string,
+    ...(value.remaining === undefined ? {} : { remaining: value.remaining }),
+    ...(value.held === undefined ? {} : { held: value.held }),
+    untoldCatalogs: value.untoldCatalogs ?? 0
   });
 }
 

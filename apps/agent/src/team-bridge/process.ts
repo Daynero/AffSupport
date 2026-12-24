@@ -562,7 +562,9 @@ export class TeamProcessBridge {
     } catch (error) {
       const reason = controller.signal.aborted
         ? abortCode(controller.signal)
-        : safeErrorCode(error);
+        : request.toolId === 'inserts' && (error as NodeJS.ErrnoException | null)?.code === 'ENOSPC'
+          ? 'INSERTS_DISK_FULL'
+          : safeErrorCode(error);
       // The tools end before this bridge does, so the run may see its encoder die first; whatever
       // it saw, the cause is Soty's own end.
       const interrupted = active.page && !active.stopped && this.#ending();

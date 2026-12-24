@@ -1,13 +1,17 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DEFAULT_ROLE_PERMISSIONS, type TeamTaskSummary } from '@video-compressor/shared';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { TaskSpace } from '../apps/web/src/team/tasks/TaskSpace';
 import { unsentEditIsStale } from '../apps/web/src/team/tasks/unsentTaskEdits';
-import { dropUnsentTaskEdit } from '../apps/web/src/team/tasks/unsentTaskEdits';
+import {
+  dropUnsentTaskEdit,
+  keepUnsentTaskEdit,
+  type UnsentTaskEdit
+} from '../apps/web/src/team/tasks/unsentTaskEdits';
 
 /** A task opened beside the board instead of over it (`VITE_SIDE_PANEL`). */
 
@@ -120,9 +124,11 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
 });
 afterEach(() => {
-  cleanup();
-  // Words the server never took are held outside the board, and would open in the next test.
+  // Words the server never took are held outside the board, and would open in the next test. They
+  // are held for the person signed in, who is gone once the board is.
   dropUnsentTaskEdit('a');
+  dropUnsentTaskEdit('c');
+  cleanup();
   localStorage.clear();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -206,10 +212,16 @@ it('gives back what was typed when a task whose write failed is opened again', a
 
 it('keeps what was typed when the task is left with two versions side by side', async () => {
   const updateTask = vi.fn().mockRejectedValue({ code: 'SOURCE_CHANGED' });
-  board(client({ updateTask }));
+  const api = client({ updateTask });
+  board(api);
   await screen.findByText('Task c');
   fireEvent.click(card('c'));
   await waitFor(() => expect(title()).toBe('Task c'));
+  await waitFor(() => expect(api.getTask).toHaveBeenCalled());
+  api.getTask.mockResolvedValue({
+    task: task('c', { title: 'Theirs', updatedAt: '2026-12-05T11:00:00.000Z' }),
+    attachments: []
+  });
   fireEvent.change(document.querySelector('#team-task-title')!, { target: { value: 'Mine' } });
   fireEvent.blur(document.querySelector('#team-task-title')!);
   expect(await screen.findByRole('button', { name: /mine/i })).toBeTruthy();
@@ -219,6 +231,25 @@ it('keeps what was typed when the task is left with two versions side by side', 
   expect(updateTask).toHaveBeenCalledOnce();
 });
 
+it('asks about words an earlier build kept over a task it no longer knew', async () => {
+  const theirs = task('a', { title: 'Theirs', updatedAt: '2026-12-05T11:00:00.000Z' });
+  const updateTask = vi.fn().mockRejectedValue({ code: 'SOURCE_CHANGED' });
+  const api = client({
+    updateTask,
+    listTasks: vi.fn(async () => [theirs, task('b')]),
+    getTask: vi.fn(async () => ({ task: theirs, attachments: [] }))
+  });
+  board(api);
+  await screen.findByText('Theirs');
+  const old = { base: { ...theirs, updatedAt: task('a').updatedAt }, patch: { title: 'Mine' } };
+  keepUnsentTaskEdit({ ...old, behind: true } as UnsentTaskEdit);
+  fireEvent.click(screen.getByRole('article', { name: /Theirs/u }));
+  expect(await screen.findByRole('button', { name: 'Keep mine' })).toBeTruthy();
+  // Refused by the server, and not sent again over the newer task without an answer.
+  expect(updateTask).toHaveBeenCalledOnce();
+  expect(updateTask.mock.calls[0]?.[2]).toMatchObject({ expectedUpdatedAt: old.base.updatedAt });
+});
+
 it('does not put restored text over what somebody else wrote since', () => {
   const base = task('a');
   const edit = { base, patch: { title: 'Mine' } };
@@ -226,9 +257,6 @@ it('does not put restored text over what somebody else wrote since', () => {
   expect(unsentEditIsStale(edit, { ...base, status: 'done' })).toBe(false);
   expect(unsentEditIsStale(edit, { ...base, title: 'Mine' })).toBe(false);
   expect(unsentEditIsStale(edit, { ...base, title: 'Theirs' })).toBe(true);
-  // A newer task was read before it was left: what changed in between is not known.
-  expect(unsentEditIsStale({ ...edit, behind: true }, base)).toBe(false);
-  expect(unsentEditIsStale({ ...edit, behind: true }, { ...base, updatedAt: 'later' })).toBe(true);
 });
 
 it('keeps the order when a task is left with one write on its way and more typed', async () => {
@@ -296,10 +324,32 @@ it('takes an empty draft away when another card is pressed', async () => {
   expect(JSON.stringify(api.deleteTask.mock.calls[0])).toContain('"new"');
 });
 
-it('keeps a new task that was named and left before the name was saved', async () => {
+it('keeps a new task the board does not list, when somebody else has filled it since', async () => {
   const api = client({
     createTask: vi.fn(async () => task('new', { title: 'New task' })),
-    updateTask: vi.fn(() => new Promise(() => undefined))
+    getTask: vi.fn(async ({ taskId }: { taskId: string }) => ({
+      task: task(taskId, { title: 'New task', note: taskId === 'new' ? 'Filled elsewhere' : null }),
+      attachments: []
+    }))
+  });
+  board(api);
+  await screen.findByText('Task a');
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+  await waitFor(() => expect(title()).toBe('New task'));
+  // The board is read again without it, the way a filter leaves it out.
+  fireEvent(document, new Event('visibilitychange'));
+  await waitFor(() => expect(screen.queryByRole('article', { name: /New task/ })).toBeNull());
+  fireEvent.click(card('b'));
+  await waitFor(() => expect(title()).not.toBe('New task'));
+  await act(async () => {});
+  expect(api.deleteTask).not.toHaveBeenCalled();
+});
+
+it('keeps a new task that was named and left before the name was saved', async () => {
+  let save!: (value: TeamTaskSummary) => void;
+  const api = client({
+    createTask: vi.fn(async () => task('new', { title: 'New task' })),
+    updateTask: vi.fn(() => new Promise(resolve => (save = resolve)))
   });
   board(api);
   await screen.findByText('Task a');
@@ -310,6 +360,8 @@ it('keeps a new task that was named and left before the name was saved', async (
   await waitFor(() => expect(title()).toBe('Task b'));
   expect(api.updateTask).toHaveBeenCalledOnce();
   expect(api.deleteTask).not.toHaveBeenCalled();
+  // Until the name is saved the page asks before it unloads, in the next test as well.
+  await act(async () => save(task('new', { title: 'Named' })));
 });
 
 it('keeps a new task that was changed from its card on the board, not in the panel', async () => {
@@ -330,7 +382,8 @@ it('keeps a new task that was changed from its card on the board, not in the pan
 });
 
 it('keeps a new task that was left while its first file was on the way', async () => {
-  const uploadFile = vi.fn(() => new Promise(() => undefined));
+  let done!: (value: { materialId: string }) => void;
+  const uploadFile = vi.fn(() => new Promise(resolve => (done = resolve)));
   const api = client({
     createTask: vi.fn(async () => task('new', { title: 'New task' })),
     ensureTaskDropFolder: vi.fn(async () => ({ materialId: 'drop', name: 'Task attachments' })),
@@ -348,6 +401,8 @@ it('keeps a new task that was left while its first file was on the way', async (
   fireEvent.click(card('b'));
   await waitFor(() => expect(title()).toBe('Task b'));
   expect(api.deleteTask).not.toHaveBeenCalled();
+  // Until the file is in the page asks before it unloads, in the next test as well.
+  await act(async () => done({ materialId: 'clip' }));
 });
 
 it('takes the first empty draft away when another new task is made', async () => {
@@ -370,3 +425,97 @@ it('takes the first empty draft away when another new task is made', async () =>
   await waitFor(() => expect(api.deleteTask).toHaveBeenCalledOnce());
   expect(JSON.stringify(api.deleteTask.mock.calls[0])).toContain('"new1"');
 }, 15_000);
+
+it('keeps a new task the board still shows empty, when somebody else has filled it since', async () => {
+  const api = client({ createTask: vi.fn(async () => task('new', { title: 'New task' })) });
+  board(api);
+  await screen.findByText('Task a');
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+  await waitFor(() => expect(title()).toBe('New task'));
+  await waitFor(() => expect(api.getTask).toHaveBeenCalled());
+  await act(async () => {});
+  api.getTask.mockImplementation(async ({ taskId }: { taskId: string }) => ({
+    task: task(taskId, { title: 'New task', note: 'Filled elsewhere' }),
+    attachments: []
+  }));
+  fireEvent.click(card('b'));
+  await waitFor(() => expect(title()).not.toBe('New task'));
+  await act(async () => {});
+  expect(api.deleteTask).not.toHaveBeenCalled();
+});
+
+it('keeps a new task whose first tag is still being made when it is left', async () => {
+  const createTaskLabel = vi.fn(() => new Promise(() => undefined));
+  const api = client({
+    createTask: vi.fn(async () => task('new', { title: 'New task' })),
+    createTaskLabel
+  });
+  board(api);
+  await screen.findByText('Task a');
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+  await waitFor(() => expect(title()).toBe('New task'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Tag' }));
+  const field = await screen.findByRole('searchbox', { name: 'Find or create a tag' });
+  fireEvent.change(field, { target: { value: 'Urgent' } });
+  fireEvent.click(await screen.findByRole('button', { name: /Urgent/u }));
+  await waitFor(() => expect(createTaskLabel).toHaveBeenCalledOnce());
+  fireEvent.click(card('b'));
+  await waitFor(() => expect(title()).toBe('Task b'));
+  await act(async () => {});
+  expect(api.deleteTask).not.toHaveBeenCalled();
+});
+
+it('gives the words back when the task they were lost from is open again already', async () => {
+  let fail!: (cause: Error) => void;
+  const updateTask = vi.fn(
+    (_team: string, _id: string, _patch: Record<string, unknown>) =>
+      new Promise<TeamTaskSummary>((_yes, no) => (fail = no))
+  );
+  board(client({ updateTask }));
+  await screen.findByText('Task a');
+  fireEvent.click(card('a'));
+  await waitFor(() => expect(title()).toBe('Task a'));
+  fireEvent.change(document.querySelector('#team-task-title')!, { target: { value: 'Renamed' } });
+  fireEvent.click(card('b'));
+  await waitFor(() => expect(title()).toBe('Task b'));
+  fireEvent.click(card('a'));
+  await waitFor(() => expect(title()).toBe('Task a'));
+  await act(async () => fail(new Error('offline')));
+  updateTask.mockImplementation(async (_team, id, patch) => ({ ...task(id), ...patch }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Open' }));
+  await waitFor(() => expect(title()).toBe('Renamed'));
+  await waitFor(() => expect(updateTask).toHaveBeenCalledTimes(2));
+  expect(updateTask.mock.calls[1]).toMatchObject([TEAM_ID, 'a', { title: 'Renamed' }]);
+});
+
+it('asks before the page unloads until a dropped file is in, whichever task is open', async () => {
+  let done!: (value: { materialId: string }) => void;
+  const uploadFile = vi.fn(() => new Promise(resolve => (done = resolve)));
+  const api = client({
+    ensureTaskDropFolder: vi.fn(async () => ({ materialId: 'drop', name: 'Task attachments' })),
+    uploadFile
+  });
+  const unload = () => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  board(api);
+  await screen.findByText('Task a');
+  fireEvent.click(card('a'));
+  await waitFor(() => expect(title()).toBe('Task a'));
+  expect(unload()).toBe(false);
+  fireEvent.drop(document.querySelector('.team-task-attachments-heading')!, {
+    dataTransfer: {
+      types: ['Files'],
+      files: [new File(['x'], 'clip.mp4', { type: 'video/mp4' })],
+      items: []
+    }
+  });
+  await waitFor(() => expect(uploadFile).toHaveBeenCalledOnce());
+  fireEvent.click(card('b'));
+  await waitFor(() => expect(title()).toBe('Task b'));
+  expect(unload()).toBe(true);
+  await act(async () => done({ materialId: 'clip' }));
+  await waitFor(() => expect(unload()).toBe(false));
+});

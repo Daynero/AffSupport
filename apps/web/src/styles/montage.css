@@ -104,6 +104,39 @@
   justify-content: flex-end;
 }
 
+.montage-bar-variations {
+  display: grid;
+}
+
+.montage-bar-tabs {
+  position: relative;
+  display: grid;
+}
+
+/* The tabs' frame, drawn behind them so that its end can travel (`moveEdgeFrom`): the edge is the
+   box's ground and the surface lies on it a line smaller, as a border would be cut off. */
+.montage-bar-frame {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-neutral-border);
+}
+
+.montage-bar-frame::before {
+  position: absolute;
+  inset: 1px;
+  border-radius: calc(var(--radius-md) - 1px);
+  background: var(--color-neutral-surface-subtle);
+  content: '';
+}
+
+/* A tab that goes leaves its copy in here, and is carried with the rest. */
+.montage-bar-tabs > .ui-segmented {
+  position: relative;
+  border-color: transparent;
+  background: none;
+}
+
 .montage-name {
   overflow: hidden;
   min-width: 0;
@@ -150,10 +183,11 @@
 
 /* ---- The panel on the left ----------------------------------------------------- */
 
+/* The foot's room is kept while it has nothing to say: what scrolls over it never jumps. */
 .montage-panel {
   grid-area: panel;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) minmax(var(--montage-foot-height), auto);
 }
 
 /* As tall as the head of the right column, so the two columns start on one line. */
@@ -186,6 +220,29 @@
   min-height: var(--montage-foot-height);
   padding: var(--space-2) var(--space-3);
   border-top: 1px solid var(--color-neutral-border);
+  /* On its way to a lower edge it passes over what scrolls. */
+  background: var(--color-neutral-surface);
+}
+
+/* What the foot says, and the variations' tabs, come in where they stay. An animation and not a
+   transition: the parts keep the transitions they have of their own. */
+.montage-panel-foot,
+.montage-panel-foot > *,
+.montage-bar-tabs,
+.montage-bar-tabs > .ui-segmented > button {
+  animation: montage-part-arrive var(--motion-base) var(--ease-fade) backwards;
+}
+/* What goes is a copy (`leaveCopy`), out sooner than the next thing is in. */
+.montage-panel-foot.is-leaving,
+.montage-bar-tabs.is-leaving,
+.montage-bar-tabs > .ui-segmented > button.is-leaving {
+  margin: 0;
+  animation: ui-fade-out var(--motion-fast) var(--ease-fade) both;
+}
+@keyframes montage-part-arrive {
+  from {
+    opacity: 0;
+  }
 }
 
 .montage-foot-run {
@@ -1423,12 +1480,12 @@
   .montage-bar > :nth-child(2) {
     grid-column: 1 / -1;
     grid-row: 2;
-    justify-self: center;
-    max-width: 100%;
+    /* The whole line and not the tabs' width: it scrolls, so it would cut their frame on its way. */
+    justify-content: safe center;
     overflow-x: auto;
   }
 
-  .montage-bar > .ui-segmented {
+  .montage-bar-tabs {
     margin-top: var(--space-1-5);
   }
 
