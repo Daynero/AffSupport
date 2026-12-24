@@ -243,6 +243,12 @@ export async function sized(gb: number) {
   );
   const buyers = 3;
   const t = await team(buyers, 0, gb - perSeat * buyers);
+  await rooted(t);
+  expect(await capacity(t)).toBe(gb * GB);
+  return t;
+}
+/** Gives the space the folder its files go to. */
+export async function rooted(t: Team) {
   const root = await one<string>(
     `insert into public.team_materials (team_id, name, kind) values ($1, 'Root', 'folder') returning id as r`,
     [t.id]
@@ -251,8 +257,6 @@ export async function sized(gb: number) {
     t.id,
     root
   ]);
-  expect(await capacity(t)).toBe(gb * GB);
-  return t;
 }
 export async function member(t: Team, kind: 'buyer' | 'helper') {
   const who = await person();

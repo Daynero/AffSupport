@@ -322,6 +322,16 @@ $now$), 1) <> 2 then
       and private.expansion_asks_owner(tariff.team_id);
   end if;
 $now$, '');
+
+  body := pg_get_functiondef('public.accept_invitation(uuid,text)'::regprocedure);
+  if array_length(string_to_array(body, $now$  -- 20270324120000: its seat, not that of another invitation of the same person.
+  perform set_config('soty.accepted_invitation', invitation_row.id::text, true);
+$now$), 1) <> 2 then
+    raise exception 'EXPANSION_ROLLBACK_REFUSED: accept_invitation was changed since' using errcode = '55000';
+  end if;
+  execute replace(body, $now$  -- 20270324120000: its seat, not that of another invitation of the same person.
+  perform set_config('soty.accepted_invitation', invitation_row.id::text, true);
+$now$, '');
 end $bodies$;
 
 -- ---------------------------------------------------------------------------------------------

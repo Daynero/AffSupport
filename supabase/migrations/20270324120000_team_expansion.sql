@@ -749,8 +749,10 @@ begin
       from public.team_invitations as i
       where i.team_id = new.team_id
         and (lower(i.target_email::text) = lower(private.team_confirmed_email(new.user_id)::text)
-             or (open_seats and i.target_user_id = new.user_id))
-      order by (open_seats and i.state = 'pending' and i.expires_at > now()) desc, i.created_at desc limit 1;
+             or (i.target_user_id = new.user_id and (open_seats or private.expansion_unpaid(i.id))))
+      -- The one being accepted, where a person has two: an unpaid one never comes in on the other's seat.
+      order by (i.id is not distinct from private.expansion_uuid('soty.accepted_invitation')) desc,
+        (open_seats and i.state = 'pending' and i.expires_at > now()) desc, i.created_at desc limit 1;
       if invitation.pending and private.expansion_unpaid(invitation.id) then
         perform private.expansion_settle(new.team_id);
         if private.expansion_unpaid(invitation.id) then
@@ -785,6 +787,20 @@ begin
   return new;
 end;
 $$;
+
+-- 20270228100000. Says which invitation is being accepted; the rest of the body stays as it is.
+do $accept$
+declare
+  body text := pg_get_functiondef('public.accept_invitation(uuid,text)'::regprocedure);
+  mark constant text := E'  insert into public.team_members (team_id, user_id, base_role)\n';
+begin
+  if array_length(string_to_array(body, mark), 1) <> 2 then
+    raise exception 'accept_invitation is not the body this migration knows';
+  end if;
+  execute replace(body, mark, $new$  -- 20270324120000: its seat, not that of another invitation of the same person.
+  perform set_config('soty.accepted_invitation', invitation_row.id::text, true);
+$new$ || mark);
+end $accept$;
 
 create function private.expansion_invitation_seat()
 returns trigger

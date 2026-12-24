@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  GB,
   accept,
+  admit,
+  capacity,
   failure,
   full,
   harness,
   invite,
   invoices,
   knock,
+  member,
   month,
   one,
   paid,
@@ -15,12 +19,14 @@ import {
   person,
   rebuy,
   refunded,
+  rooted,
   seatOf,
   settings,
   team,
   view,
   freshHex,
-  useExpansionDb
+  useExpansionDb,
+  type Team
 } from './support/team-expansion';
 
 /**
@@ -30,6 +36,18 @@ import {
  */
 
 useExpansionDb();
+
+const RICH = 100_000;
+
+/** What the shop asks today for the plan grown to this order. */
+const shop = async (t: Team, buyers: number, helpers: number, gb: number) =>
+  (
+    await harness.asUser<{ r: { amountCents: number } }>(
+      t.owner.id,
+      `select public.billing_quote($1, 'adjust', null, $2, $3, $4) as r`,
+      [t.id, buyers, helpers, gb]
+    )
+  )[0]!.r.amountCents;
 
 describe('team auto-expansion: seats', () => {
   it('changes nothing for a team that did not turn it on, nor while the server switch is off', async () => {
@@ -174,14 +192,6 @@ describe('team auto-expansion: seats', () => {
       [t.id]
     );
     const { next } = await view(t);
-    const shop = async (buyers: number, helpers: number, gb: number) =>
-      (
-        await harness.asUser<{ r: { amountCents: number } }>(
-          t.owner.id,
-          `select public.billing_quote($1, 'adjust', null, $2, $3, $4) as r`,
-          [t.id, buyers, helpers, gb]
-        )
-      )[0]!.r.amountCents;
     const rest = (cents: number) => Math.max(100, Math.ceil((cents * days) / 30));
     const now = await month(8, 5, 50);
     const steps: [number, [number, number, number]][] = [
@@ -192,8 +202,40 @@ describe('team auto-expansion: seats', () => {
     for (const [monthly, order] of steps) {
       expect(monthly).toBeGreaterThan(0);
       expect(monthly).toBe((await month(...order)) - now);
-      expect(await shop(...order)).toBe(rest(monthly));
+      expect(await shop(t, ...order)).toBe(rest(monthly));
     }
+  });
+
+  it('asks to the cent what the shop asks for the same order, in the middle of a term', async () => {
+    const t = await team(8, 5, 50);
+    await rooted(t);
+    for (let i = 0; i < 7; i += 1) await member(t, 'buyer');
+    await harness.root(
+      `update public.space_tariffs set ends_on = private.kyiv_today() + 21 where team_id = $1`,
+      [t.id]
+    );
+    await settings(t, RICH);
+    // The ninth buyer is $18 a month and 20 GB more are $2; 21 days of 30 are left.
+    await knock(await invite(t));
+    expect((await view(t)).due).toMatchObject({ buyers: 9, storageGb: 50, amountCents: 1260 });
+    expect(await shop(t, 9, 5, 50)).toBe(1260);
+    expect(await shop(t, 8, 5, 70)).toBe(140);
+    // The new seat brings its own gigabytes; the file needs 15 more than that.
+    const perSeat = await one<number>(
+      `select storage_gb_per_seat as r from public.tariff_plans where code = 'lead'`
+    );
+    await admit(t, t.owner, (await capacity(t)) / GB + perSeat + 15, freshHex());
+    expect((await view(t)).due).toMatchObject({
+      buyers: 9,
+      helpers: 5,
+      storageGb: 70,
+      amountCents: 1400,
+      reason: null
+    });
+    expect(await shop(t, 9, 5, 70)).toBe(1400);
+    // Less than a dollar is never charged, so 10 GB alone cost more than their share.
+    expect(await shop(t, 8, 5, 60)).toBe(100);
+    expect((await payDue(t)).due.amountCents).toBe(1400);
   });
 
   it('costs nothing when an invitation is taken back or runs out', async () => {
@@ -344,7 +386,6 @@ describe('team auto-expansion: seats', () => {
   });
 });
 
-const RICH = 100_000;
 const seatNeeds = (t: { id: string }) =>
   harness.root<{ state: string; reason: string | null }>(
     `select state, reason from private.billing_expansion_needs
@@ -503,6 +544,29 @@ describe('team auto-expansion: when money and people cross', () => {
     ]);
     expect(await failure(accept(i))).toContain('SEAT_AWAITS_PAYMENT');
   });
+
+  it.each(['older', 'newer'])(
+    'never lets an unpaid invitation in on the paid seat of the same person’s %s one',
+    async which => {
+      const t = await full();
+      await settings(t, RICH);
+      const older = await invite(t);
+      const email = `new-${older.who.email}`;
+      await harness.root(`update public.team_invitations set target_user_id = $2 where id = $1`, [
+        older.id,
+        older.who.id
+      ]);
+      await harness.root(`update auth.users set email = $2 where id = $1`, [older.who.id, email]);
+      const newer = await invite(t, 'buyer', { ...older.who, email });
+      const [bought, unpaid] = which === 'older' ? [older, newer] : [newer, older];
+      expect(await knock(bought)).toBe('waiting');
+      await payDue(t);
+      expect(await failure(accept(unpaid))).toContain('SEAT_AWAITS_PAYMENT');
+      await accept(bought);
+      expect(await seatOf(t, older.who)).toBe('buyer');
+      expect((await view(t)).due).toBeNull();
+    }
+  );
 
   it('gives no more seats than a smaller plan bought ahead will hold', async () => {
     const t = await team(5, 0);

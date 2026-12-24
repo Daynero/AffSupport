@@ -606,6 +606,8 @@ export function InvitationPanel({
             !linkOnly &&
             Boolean(client.resendInvitation) &&
             withinReach(authority, invitation.initialRole);
+          const unpaid =
+            invitation.state === 'pending' && seats?.seats.awaiting.includes(invitation.id);
           return (
             <li key={invitation.id}>
               {/* Email, its state in one word, and one menu (024, benchmarked on
@@ -620,11 +622,13 @@ export function InvitationPanel({
                 } ui-color-${
                   invitation.state !== 'pending'
                     ? 'neutral'
-                    : delivery === 'sent'
-                      ? 'success'
-                      : delivery === 'failed'
-                        ? 'error'
-                        : 'neutral'
+                    : delivery === 'failed'
+                      ? 'error'
+                      : unpaid
+                        ? 'warning'
+                        : delivery === 'sent'
+                          ? 'success'
+                          : 'neutral'
                 }`}
               >
                 {invitation.state === 'revoked'
@@ -643,9 +647,7 @@ export function InvitationPanel({
                 {invitation.state === 'pending' &&
                   seats?.seats.invitations[invitation.id] === 'helper' &&
                   ` · ${t('tariffPlanNameStudent')}`}
-                {invitation.state === 'pending' &&
-                  seats?.seats.awaiting.includes(invitation.id) &&
-                  ` · ${t('billingStatusOpen')}`}
+                {unpaid && ` · ${t('billingStatusOpen')}`}
               </span>
               {/* A failed delivery shows its fix on the row (024), not behind "…". */}
               {canManage &&
