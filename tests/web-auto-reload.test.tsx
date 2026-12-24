@@ -14,6 +14,7 @@ import {
   claimReload,
   isSafeToReload,
   noteUpdateRequested,
+  pageHoldsWork,
   watchForUpdates,
   type PageFacts
 } from '../apps/web/src/updates/webAutoReload';
@@ -97,6 +98,34 @@ describe('the safe moment', () => {
     expect(isSafeToReload(busyHands, true)).toBe(true);
     expect(isSafeToReload({ ...busyHands, hidden: true }, false)).toBe(true);
     expect(isSafeToReload(quiet, false)).toBe(true);
+  });
+});
+
+describe('a whole screen that opens by itself', () => {
+  it('never covers a dialog, typed text, a fresh touch or a tab nobody watches', async () => {
+    watch({ fetchImpl: host().fetchImpl });
+    await run(5_000);
+    expect(pageHoldsWork()).toBe(false);
+
+    document.body.innerHTML = '<div role="dialog">x</div>';
+    expect(pageHoldsWork()).toBe(true);
+
+    document.body.innerHTML = '<input value="Summer">';
+    const field = document.querySelector('input')!;
+    field.focus();
+    expect(pageHoldsWork(), 'the person stands in a filled field').toBe(true);
+    field.blur();
+    document.body.innerHTML = '';
+    expect(pageHoldsWork()).toBe(false);
+
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    document.body.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    expect(pageHoldsWork(), 'a hand on the mouse').toBe(true);
+    await run(5_000);
+    expect(pageHoldsWork()).toBe(false);
+
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    expect(pageHoldsWork()).toBe(true);
   });
 });
 

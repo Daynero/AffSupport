@@ -119,6 +119,37 @@ final class NativeAppUpdateCoordinator {
       self.onAgentRestartRequired?()
     }
   }
+  /// The host starts another agent in place of one that died: settles what the dead one was
+  /// doing, so the page offers the update again and new work is not refused.
+  func agentWillRestart() {
+    switch NativeUpdateRecovery.afterAgentStop(state: state) {
+    case .unchanged: break
+    case .prepareAgain:
+      state.downloadedBytes = 0
+      try? change("offered", code: NativeUpdateFailure.interrupted.rawValue)
+    case .deferUnstarted:
+      state.acceptedAt = nil; state.epoch = nil
+      try? change("deferred", code: NativeUpdateFailure.interrupted.rawValue)
+    case .endHandoff:
+      _ = driver?.cancelDownload()
+      driver = nil
+      releaseAfterAgentStop(attempts: 30)
+    }
+  }
+  /// The installer gets half a minute to go away with its session. One that stays only waits
+  /// for this host to end, and was never told to replace anything.
+  private func releaseAfterAgentStop(attempts: Int) {
+    guard NativeUpdateRecovery.afterAgentStop(state: state) == .endHandoff else { return }
+    if attempts > 0, Self.sparkleInstallerAlive() {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+        self?.releaseAfterAgentStop(attempts: attempts - 1)
+      }
+      return
+    }
+    guard sourceBundleIntact() else { return }
+    releaseUnreplaced()
+    try? persist()
+  }
   /// Sparkle ended its session before this host let the agent go: nothing was handed over (a
   /// refused macOS permission request ends exactly so, silently). Positive no-handoff evidence:
   /// end the attempt as a retryable failure, release agent work and allow an ordinary quit.
@@ -226,8 +257,10 @@ final class NativeAppUpdateCoordinator {
       try change("install_committed")
       let data = try JSONEncoder().encode(candidate)
       guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw NativeUpdateFailure.invalid }
+      let attempt = state.attemptId
       driver = SotySparkleDriver(candidate: object, feedURL: feedURL) { [weak self] stage, received, total, code in
-        guard let self else { return }
+        // A session already given up may still say its last word; it changes nothing any more.
+        guard let self, self.driver != nil, self.state.attemptId == attempt else { return }
         self.state.downloadedBytes = Int64(received); self.state.totalBytes = Int64(total)
         do {
           if stage == "dismissed" { try self.endSessionWithoutHandoff(); return }
