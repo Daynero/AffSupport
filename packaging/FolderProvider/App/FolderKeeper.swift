@@ -27,7 +27,6 @@ actor FolderKeeper {
   /// After a start and after a sleep: the network comes back, and what stood until then may be about to leave.
   static let calm: TimeInterval = 600
 
-  private struct Queue: Equatable { let waiting: Int?, isGood: Bool }
   private struct Live {
     var record: FolderRecord
     /// What is written down about it cannot be read, and `record` is what is known without it.
@@ -42,7 +41,7 @@ actor FolderKeeper {
     var vanished: Set<String> = []
     /// When these two were looked at, and what the queue was then.
     var newAt = Date.distantPast
-    var newOf: Queue?
+    var newOf: Int?
     var unsentAt = Date.distantPast
     /// When each of these was seen first; nil until the system has given its list once.
     var pending: [String: Date]?
@@ -427,14 +426,13 @@ actor FolderKeeper {
       live[domain]?.pending = Dictionary(files.map { ($0.id, known[$0.id] ?? now) }) { one, _ in one }
     }
     // Every file of the queue is looked at for it: when their number has changed, and no more often than the rest.
-    let isGood = one.record.connection == .good
-    let queue = Queue(waiting: try? one.core?.outbox.waiting(now: now), isGood: isGood)
+    let queue = try? one.core?.outbox.waiting(now: now)
     let isDue = now.timeIntervalSince(one.newAt) >= Self.looking || one.newOf != queue
     if isDue, let core = one.core, let vanished = try? Set(core.deletions.entries().values.flatMap { $0 }),
       let rows = try? core.board.state().problems, let new = try? await core.uploading(but: vanished, rows)
     {
       let known = Set(live[domain]?.unsent.map(\.id) ?? [])
-      live[domain]?.new = new.filter { $0.parent != nil && !known.contains($0.item) && !(isGood && $0.isForgotten) }
+      live[domain]?.new = new.filter { $0.parent != nil && !known.contains($0.item) && !$0.isForgotten }
         .map { .init(id: $0.item, name: $0.name, parent: $0.parent) }
       live[domain]?.vanished = vanished
       live[domain]?.newAt = now

@@ -6766,7 +6766,7 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": " && !(isGood && $0.isForgotten)",
+        "find": " && !$0.isForgotten",
         "replace": ""
       }
     ],
