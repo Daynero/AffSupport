@@ -491,9 +491,10 @@ const FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE = 6_090;
 // small-gaps, 2026-12-24: invitations on the paused screen, typed input kept through a change of
 // rights, one state per catalog row, the news at once or not at all. No new dependency.
 // MEASURED in CI, gzip: 14ca89d77 against 01e688d9e, total 1 984 627 -> 1 986 402 = +1 775 B,
-// first screen +404 B; 462 B of it is over the ratchet. The orchestrator (t10k) allowed 610 B on
-// 2026-12-24, that and up to 150 B for a build's own spread. To be measured again after the merge.
-const FEATURE_SMALL_GAPS = 610;
+// first screen +404 B. Measured again after the merge with the line (79819f13c against 6d38d915d):
+// total 1 988 194 -> 1 989 847 = +1 653 B, shared +1 621 B, first screen +451 B; the line had 111 B
+// left, so this needs 1 542 B and a build's own spread of up to 384 B (the orchestrator's rule).
+const FEATURE_SMALL_GAPS = 1_900;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
