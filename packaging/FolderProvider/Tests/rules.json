@@ -1087,10 +1087,7 @@
         "replace": ""
       }
     ],
-    "tests": [
-      "bulk 4: the question is about those that are left",
-      "bulk 5: a program killed in the middle of an answer deletes nothing"
-    ]
+    "tests": ["bulk 4: the question is about those that are left"]
   },
   {
     "rule": "An answer is about the number that was shown",
@@ -1169,10 +1166,37 @@
         "replace": "take(line) else { continue }"
       }
     ],
-    "tests": [
-      "bulk 5: a program killed in the middle of an answer deletes nothing",
-      "a group that cannot be read deletes nothing"
-    ]
+    "tests": ["a group that cannot be read deletes nothing"]
+  },
+  {
+    "rule": "An answer is one line for the whole group (the old way was a line for every file)",
+    "file": "Deletions.swift",
+    "edits": [
+      {
+        "find": "      try write([.answered(answer, files: shown, entries: group.vanished.count)], to: id)\n",
+        "replace": "      try write(group.ids.map { _ in .answered(answer, files: shown, entries: 1) }, to: id)\n"
+      },
+      {
+        "find": "        guard entries == vanished.count else { return false }\n",
+        "replace": "        if vanished.count > 1 { vanished.removeFirst(); return true }\n"
+      }
+    ],
+    "tests": ["bulk 5: a program killed in the middle of an answer deletes nothing"]
+  },
+  {
+    "rule": "An answer that was cut off is not passed over",
+    "file": "Deletions.swift",
+    "edits": [
+      {
+        "find": "      guard bytes.last == 0x0a else { return isUnreadable = true }\n",
+        "replace": ""
+      },
+      {
+        "find": "take(line) else {\n          return isUnreadable = true\n        }",
+        "replace": "take(line) else { continue }"
+      }
+    ],
+    "tests": ["bulk 5: a program killed in the middle of an answer deletes nothing"]
   },
   {
     "rule": "An answer is about as many files as there are",
