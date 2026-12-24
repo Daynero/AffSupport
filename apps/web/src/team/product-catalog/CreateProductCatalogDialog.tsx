@@ -1674,11 +1674,8 @@ export function CreateProductCatalogDialog({
             <SpaceStorageWarning
               teamId={teamId}
               addBytes={
-                (spaceMaterialOf(teamId, video.id)?.sizeBytes ?? 0) *
-                Math.max(
-                  1,
-                  /^\d+$/u.test(videoDraft.variationCount) ? Number(videoDraft.variationCount) : 1
-                )
+                // As the room above is counted; without a stitching, the one public copy.
+                (restitch ? 2 * videos : 1) * (spaceMaterialOf(teamId, video.id)?.sizeBytes ?? 0)
               }
             />
           )}

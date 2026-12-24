@@ -3,7 +3,7 @@ import { ArrowRight, Minus, Plus, Users } from 'lucide-react';
 import type { BillingClient } from '../../api/billing';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import { money, planTitle, refusalKey, storageText } from '../../billing/format';
-import { useQuote } from '../../billing/PlanChooser';
+import { useOrderQuote } from '../../billing/PlanChooser';
 import type { BillingOrder } from '../../billing/route';
 import { Tween } from '../../billing/Tween';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
@@ -123,8 +123,8 @@ export function PoolPlan({
   const email = access?.email || useOptionalAuth()?.user?.email || '';
   const { sells, extend } = plan;
   const order = sells?.order ?? null;
-  const quote = useQuote(billing, teamId, order);
-  const refused = quote && !quote.ok ? quote.code : null;
+  const { quote, current } = useOrderQuote(billing, teamId, order);
+  const refused = current && quote && !quote.ok ? quote.code : null;
   const next = sells?.nextMonthCents ?? null;
   const cents = (value: number) => money(language, value);
   const title = planTitle(language, plan.planCode) || t('tariffPlanNameLead');
@@ -214,7 +214,10 @@ export function PoolPlan({
                   disabled={Boolean(refused)}
                   onClick={() => order && onOrder(order)}
                 >
-                  {payWords.current}
+                  {/* A sum of the choice before this one is no price of it: it dims meanwhile. */}
+                  <span className="pool-pay-words" data-stale={(order && !current) || undefined}>
+                    {payWords.current}
+                  </span>
                 </Button>
               </div>
             </div>

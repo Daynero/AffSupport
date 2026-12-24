@@ -17,6 +17,7 @@ export interface FakeShare {
   used: number[];
   reserved: number;
   wantsGb: number;
+  wantsSeats: number;
   helpers: { id: string; name: string | null }[];
   seats: number;
   largest: { id: string; name: string; bytes: string; category: string }[];
@@ -28,6 +29,7 @@ export const calmShare = (rest: Partial<FakeShare> = {}): FakeShare => ({
   used: [30, 8, 2, 0, 0, 1],
   reserved: 0,
   wantsGb: 0,
+  wantsSeats: 0,
   helpers: [{ id: KATIA, name: 'Катя' }],
   seats: 2,
   largest: [
@@ -64,7 +66,7 @@ export function shareView(share: FakeShare): TeamPoolShare {
     seats: share.seats,
     helpers: share.helpers,
     wantsGb: share.wantsGb,
-    wantsSeats: 0
+    wantsSeats: share.wantsSeats
   });
   if (!parsed.ok || !parsed.value.pool || parsed.value.scope !== 'share')
     throw new Error('the fake share answers in a shape the screen does not read');

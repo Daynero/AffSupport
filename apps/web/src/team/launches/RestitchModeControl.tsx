@@ -137,6 +137,7 @@ export function RestitchModeControl({
   const { t } = useI18n();
   return (
     <SegmentedControl
+      className="restitch-mode"
       label={label ?? t('launchesRestitch')}
       size="sm"
       value={value}

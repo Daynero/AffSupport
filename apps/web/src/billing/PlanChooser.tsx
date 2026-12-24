@@ -220,7 +220,18 @@ export function useQuote(
   order: BillingOrder | null,
   restMs = QUOTE_REST_MS
 ): BillingQuote | null {
+  return useOrderQuote(client, space, order, restMs).quote;
+}
+
+/** The same, saying whether the price on screen is of this very order or of the one before it. */
+export function useOrderQuote(
+  client: BillingClient,
+  space: string | null,
+  order: BillingOrder | null,
+  restMs = QUOTE_REST_MS
+): { quote: BillingQuote | null; current: boolean } {
   const [quote, setQuote] = useState<BillingQuote | null>(null);
+  const [of, setOf] = useState<string | null>(null);
   const asked = useRef(0);
   const key = order ? JSON.stringify([space, order]) : null;
   useEffect(() => {
@@ -228,23 +239,24 @@ export function useQuote(
     const turn = asked.current;
     if (key === null) {
       setQuote(null);
+      setOf(null);
       return;
     }
+    const answered = (reply: BillingQuote | null) => {
+      if (asked.current !== turn) return;
+      setQuote(reply);
+      setOf(key);
+    };
     const [team, terms] = JSON.parse(key) as [string | null, BillingOrder];
     const timer = window.setTimeout(() => {
       client
         .quote(team, terms)
-        .then(reply => {
-          if (asked.current === turn) setQuote(reply);
-        })
-        .catch(() => {
-          // The price list's own sum stands; the next step asks again and says what is wrong.
-          if (asked.current === turn) setQuote(null);
-        });
+        // The price list's own sum stands; the next step asks again and says what is wrong.
+        .then(answered, () => answered(null));
     }, restMs);
     return () => window.clearTimeout(timer);
   }, [client, key, restMs]);
-  return quote;
+  return { quote, current: of === key };
 }
 
 function PlanCard({

@@ -3,7 +3,7 @@ import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { useSpaceStorage, useStorageWords } from '../storage/useSpaceStorage';
 import { pluralForm } from '../tariffs/format';
 import { PoolSettingsLink } from './PoolSettingsLink';
-import { quotaRefusalOf, shortageGb } from './quotaRefusal';
+import { ownLeft, quotaRefusalOf, shortageGb } from './quotaRefusal';
 import { ShareAsk } from './ShareAsk';
 import { useTeamPool } from './useTeamPool';
 
@@ -33,20 +33,26 @@ export function useCatalogRoom(
   }, [cause]);
   const adding = BigInt(Math.max(0, Math.round(addBytes)));
   const share = summary?.scope === 'share';
-  const left = summary
+  const inScale = summary
     ? summary.capacityBytes - summary.usedBytes - summary.reservedBytes
     : undefined;
-  const over = share && left !== undefined && adding > (left > 0n ? left : 0n);
-  const { view, act } = useTeamPool(teamId, { enabled: over || refused !== null });
+  const tight = share && inScale !== undefined && adding > (inScale > 0n ? inScale : 0n);
+  // The scale of who runs the pool is of the whole space: their own share only the pool knows.
+  const runs = summary !== null && !share;
+  const { view, act } = useTeamPool(teamId, {
+    enabled: tight || refused !== null || (runs && adding > 0n)
+  });
+  const own =
+    runs && view?.pool && view.scope === 'pool' ? (ownLeft(view) ?? undefined) : undefined;
+  const ofShare = refused ? refused.share : true;
+  const left = runs && ofShare ? own : inScale;
+  const over = left !== undefined && adding > (left > 0n ? left : 0n);
 
-  const [atRefusal, setAtRefusal] = useState<{ of: unknown; summary: unknown } | null>(null);
-  if (refused && atRefusal?.of !== refused) setAtRefusal({ of: refused, summary });
-  // Who runs the pool reads the whole space: it says nothing of a share of their own.
-  const readAnew =
-    refused !== null &&
-    atRefusal?.of === refused &&
-    atRefusal.summary !== summary &&
-    (share || !refused.share);
+  // What the number above was read from, to know a newer one from the one that was refused.
+  const from = runs && ofShare ? view : summary;
+  const [atRefusal, setAtRefusal] = useState<{ of: unknown; from: unknown } | null>(null);
+  if (refused && atRefusal?.of !== refused) setAtRefusal({ of: refused, from });
+  const readAnew = refused !== null && atRefusal?.of === refused && atRefusal.from !== from;
 
   if (!view?.pool) return null;
   const room = refused
@@ -69,7 +75,7 @@ export function useCatalogRoom(
         <ShareAsk
           className="is-wide"
           teamId={teamId}
-          wantsGb={view.wantsGb}
+          wants={view.wantsGb}
           act={act}
           primary
           size="md"

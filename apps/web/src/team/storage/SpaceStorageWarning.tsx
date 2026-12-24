@@ -11,6 +11,7 @@ import { buildTeamRoute, parseTeamRoute } from '../routes';
 import {
   lastSpaceStorage,
   readSpaceStorage,
+  rereadSpaceStorage,
   storageLevelOf,
   storageScopeLabels,
   useSpaceStorage,
@@ -151,8 +152,12 @@ export async function spaceStorageNotice(
 ): Promise<ReturnType<typeof storageWarningCopy>> {
   if (!isR2Space(teamId)) return null;
   try {
-    const summary = lastSpaceStorage(teamId) ?? (await readSpaceStorage(client, teamId, -1));
-    return storageWarningCopy(summary, addBytes, words);
+    const known = lastSpaceStorage(teamId);
+    const summary = known ?? (await readSpaceStorage(client, teamId, -1));
+    const copy = storageWarningCopy(summary, addBytes, words);
+    // More may have been given, or something deleted, since the number was last read.
+    if (!known || copy?.level !== 'full') return copy;
+    return storageWarningCopy(await rereadSpaceStorage(client, teamId), addBytes, words);
   } catch {
     return null;
   }

@@ -21,6 +21,8 @@ interface Entry {
   state: State;
   client: TeamPoolClient;
   listeners: Set<() => void>;
+  /** Of the listeners, those that wait only for an ask or its answer (`quiet`). */
+  quiet: Set<() => void>;
   unfollow: (() => void) | null;
   /** The number of the last request sent. */
   issued: number;
@@ -28,8 +30,15 @@ interface Entry {
   shown: number;
   /** Reads up to here left before an action was answered: a later read replaces them. */
   stale: number;
-  reading: boolean;
+  /** The number of the read under way, 0 when there is none. */
+  reading: number;
+  /** When a signal was last followed, and the read put off since then. */
+  followed: number;
+  later: number;
 }
+
+/** An upload of a hundred files says so a hundred times: the pool is read once in this while. */
+const FOLLOW_MS = 2_000;
 
 const EMPTY: State = { view: null, failed: false };
 const entries = new Map<string, Entry>();
@@ -46,11 +55,14 @@ function entryOf(teamId: string, client: TeamPoolClient): Entry {
       state: EMPTY,
       client,
       listeners: new Set(),
+      quiet: new Set(),
       unfollow: null,
       issued: 0,
       shown: 0,
       stale: 0,
-      reading: false
+      reading: 0,
+      followed: -Infinity,
+      later: 0
     };
     entries.set(teamId, entry);
   }
@@ -66,9 +78,9 @@ function show(entry: Entry, number: number, state: State): void {
 
 function read(entry: Entry, teamId: string): void {
   const number = ++entry.issued;
-  entry.reading = true;
+  entry.reading = number;
   const settle = (next: () => State) => {
-    if (number === entry.issued) entry.reading = false;
+    if (entry.reading === number) entry.reading = 0;
     if (number > entry.shown && number > entry.stale) show(entry, number, next());
   };
   entry.client.read(teamId).then(
@@ -76,6 +88,26 @@ function read(entry: Entry, teamId: string): void {
     // The last good view stays on screen; the next signal tries again.
     () => settle(() => ({ view: entry.state.view, failed: true }))
   );
+}
+
+/** Whether a signal concerns anybody: a mark in the header waits only for asks and answers. */
+function awaited({ listeners, quiet, state: { view } }: Entry): boolean {
+  if (listeners.size > quiet.size) return true;
+  if (!view?.pool) return false;
+  return view.scope === 'pool' || view.wantsGb > 0 || view.wantsSeats > 0;
+}
+
+/** The first signal is read at once, those that crowd behind it together. */
+function follow(entry: Entry, teamId: string): void {
+  if (entry.later || !awaited(entry)) return;
+  const now = () => {
+    entry.later = 0;
+    entry.followed = Date.now();
+    read(entry, teamId);
+  };
+  const wait = entry.followed + FOLLOW_MS - Date.now();
+  if (wait > 0) entry.later = window.setTimeout(now, wait);
+  else now();
 }
 
 async function run(
@@ -93,14 +125,20 @@ async function run(
     if (overtaken) read(entry, teamId);
     return view;
   } catch (error) {
-    if (error instanceof TeamApiError && error.code === 'POOL_CHANGED') read(entry, teamId);
+    // Whatever the refusal, it was made of numbers newer than these.
+    if (error instanceof TeamApiError) read(entry, teamId);
     throw error;
   }
 }
 
 export function useTeamPool(
   teamId: string,
-  options: { enabled?: boolean; client?: TeamPoolClient } = {}
+  options: {
+    enabled?: boolean;
+    client?: TeamPoolClient;
+    /** Follows the pool only while something is asked for, or can be asked of the reader. */
+    quiet?: boolean;
+  } = {}
 ): {
   view: TeamPool | null;
   failed: boolean;
@@ -109,6 +147,7 @@ export function useTeamPool(
 } {
   const client = options.client ?? teamPoolApi;
   const enabled = (options.enabled ?? true) && isR2Space(teamId);
+  const quiet = options.quiet ?? false;
   // After the private cache is cleared, a new subscription starts from nothing.
   const epoch = usePrivateCacheEpoch();
 
@@ -118,20 +157,27 @@ export function useTeamPool(
       if (!enabled) return () => {};
       const entry = entryOf(teamId, client);
       entry.listeners.add(notify);
+      if (quiet) entry.quiet.add(notify);
       if (!entry.unfollow) {
         entry.unfollow = subscribeSpaceStorageSignals(teamId, signal => {
-          if (signal.kind === 'usage') read(entry, teamId);
+          if (signal.kind === 'usage') follow(entry, teamId);
         });
         if (!entry.reading) read(entry, teamId);
+      } else if (!quiet && entry.listeners.size === entry.quiet.size + 1 && !entry.reading) {
+        // Until now only the header listened, and it let the signals by.
+        read(entry, teamId);
       }
       return () => {
         entry.listeners.delete(notify);
+        entry.quiet.delete(notify);
         if (entry.listeners.size > 0) return;
         entry.unfollow?.();
         entry.unfollow = null;
+        window.clearTimeout(entry.later);
+        entry.later = 0;
       };
     },
-    [client, enabled, epoch, teamId]
+    [client, enabled, epoch, quiet, teamId]
   );
   const snapshot = () => (enabled ? (entries.get(teamId)?.state ?? EMPTY) : EMPTY);
   const state = useSyncExternalStore(subscribe, snapshot, snapshot);

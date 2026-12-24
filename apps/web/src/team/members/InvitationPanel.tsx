@@ -30,6 +30,7 @@ import {
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Modal } from '../../components/Modal';
 import { SettingsSection } from '../workspace/SettingsSection';
+import { ShareAsk } from '../pool/ShareAsk';
 import { useHelperChoice } from '../pool/useHelperChoice';
 import { MemberRowMenu } from './MemberList';
 import { seatItem, type SeatControls } from './seats';
@@ -196,6 +197,7 @@ export function InvitationPanel({
     seats: directAdd || !canManage ? null : seats,
     members
   });
+  const [noPlace, setNoPlace] = useState(false);
   /* Lost while the form is on screen: it stays, with what was typed, and only cannot be sent. */
   const [couldManage, setCouldManage] = useState(canManage);
   if (canManage && !couldManage) setCouldManage(true);
@@ -277,6 +279,7 @@ export function InvitationPanel({
     submitPending.current = true;
     setSubmitting(true);
     setError(null);
+    setNoPlace(false);
     setSuccess(null);
     setLinkOpen(false);
     try {
@@ -324,6 +327,7 @@ export function InvitationPanel({
           loadTariff();
         } else if (caught.code === 'HELPER_SEATS_FULL') {
           setError(helper?.full ?? t('teamPoolSeatsFull'));
+          setNoPlace(true);
           reloadPool();
         } else if (caught.code === 'ALREADY_INVITED') setError(t('teamInviteAlreadyInvited'));
         else if (caught.code === 'ALREADY_MEMBER') setError(t('teamInviteAlreadyMember'));
@@ -557,9 +561,10 @@ export function InvitationPanel({
         <PermissionState message={t('teamInviteNoRight')} />
       </Collapse>
       {error && (
-        <p className="team-inline-error" role="alert">
-          {error}
-        </p>
+        <div className="team-inline-error" role="alert">
+          <span>{error}</span>
+          {noPlace && helper?.place && <ShareAsk teamId={teamId} seat {...helper.place} />}
+        </div>
       )}
       {success && (
         <p className="team-inline-success" role="status">

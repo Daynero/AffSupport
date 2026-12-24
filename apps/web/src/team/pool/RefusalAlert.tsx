@@ -22,10 +22,13 @@ export function useQuotaRefusal(
   const text = quotaRefusalText(refusal, view, words);
   if (!view?.pool) return { text, action: null };
   if (view.scope === 'pool') return { text, action: <PoolSettingsLink teamId={teamId} /> };
+  // Given more, or something deleted, since the refusal: nothing to ask for any longer.
+  if (refusal.share && refusal.needBytes !== null && view.freeBytes >= refusal.needBytes)
+    return { text: words.t('shareFitsNow'), action: null };
   const gb = shortageGb(refusal.needBytes, refusal.freeBytes);
   return {
     text,
-    action: <ShareAsk teamId={teamId} wantsGb={view.wantsGb} act={act} {...(gb ? { gb } : {})} />
+    action: <ShareAsk teamId={teamId} wants={view.wantsGb} act={act} {...(gb ? { gb } : {})} />
   };
 }
 

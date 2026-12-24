@@ -17,22 +17,25 @@ type Step = 'ask' | 'pick' | 'asked';
 
 /**
  * «Попросити ще», how much, «Попрошено 20 ГБ»: three steps in one place, crossing into each other.
- * What is asked is the server's word (`wantsGb`); a press shows at once and goes back on a refusal.
+ * What is asked is the server's word (`wants`); a press shows at once and goes back on a refusal.
  */
 export function ShareAsk({
   teamId,
-  wantsGb,
+  wants: asked,
   act,
   gb,
+  seat = false,
   primary = false,
   size = 'sm',
   className
 }: {
   teamId: string;
-  wantsGb: number;
+  wants: number;
   act: TeamPoolAct;
   /** The shortage already counted: one press asks for exactly this. */
   gb?: number;
+  /** A helper's place is asked for, one at a time, not gigabytes. */
+  seat?: boolean;
   /** The one thing left to do here. */
   primary?: boolean;
   size?: 'sm' | 'md';
@@ -46,9 +49,10 @@ export function ShareAsk({
   const root = useRef<HTMLDivElement>(null);
   const follow = useRef(false);
 
-  const wants = pending ?? wantsGb;
+  const wants = pending ?? asked;
+  const exactly = seat ? 1 : gb;
   // Asked for less than is needed now: the larger number can still be asked for.
-  const step: Step = wants > 0 && wants >= (gb ?? 0) ? 'asked' : picking ? 'pick' : 'ask';
+  const step: Step = wants > 0 && wants >= (exactly ?? 0) ? 'asked' : picking ? 'pick' : 'ask';
   // The words stay while their step fades away.
   const [told, setTold] = useState(wants);
   if (wants > 0 && wants !== told) setTold(wants);
@@ -69,7 +73,7 @@ export function ShareAsk({
     setPicking(false);
     setPending(amount);
     try {
-      await act(api => api.ask(teamId, 'storage', amount));
+      await act(api => api.ask(teamId, seat ? 'seats' : 'storage', amount));
     } catch (cause) {
       toasts?.push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
     } finally {
@@ -98,12 +102,12 @@ export function ShareAsk({
         <Button
           size={size}
           variant={primary ? 'primary' : 'secondary'}
-          onClick={() => go(() => (gb ? void ask(gb) : setPicking(true)))}
+          onClick={() => go(() => (exactly ? void ask(exactly) : setPicking(true)))}
         >
-          {gb ? t('shareAskGb', { count: gb }) : t('shareAsk')}
+          {seat ? t('shareAskSeat') : gb ? t('shareAskGb', { count: gb }) : t('shareAsk')}
         </Button>
       </div>
-      {!gb && (
+      {!exactly && (
         <div {...shown('pick')} role="group" aria-label={t('shareAskPick')}>
           {STEPS.map(amount => (
             <Button
@@ -126,7 +130,7 @@ export function ShareAsk({
       )}
       <div {...shown('asked')}>
         <span className="share-ask-told" role="status">
-          {told > 0 && t('shareAsked', { count: told })}
+          {told > 0 && (seat ? t('shareAskedSeat') : t('shareAsked', { count: told }))}
         </span>
         <Button size={size} variant="secondary" onClick={() => go(() => void ask(0))}>
           {t('cancel')}

@@ -45,9 +45,9 @@ import {
 } from './uploadVideoChoice';
 import { prepareTrimmedUpload } from './trimmedUpload';
 import { failedReason, type UploadVideoQuestion } from './uploadBatch';
+import { roomAfterUpload, roomForUpload } from './uploadRoom';
 import { usePendingUploads } from './usePendingUploads';
-import { askFromToast, quotaRefusalOf, roomToast, withRoom } from '../pool/quotaRefusal';
-import { openSpaceStorage, spaceStorageNotice } from '../storage/SpaceStorageWarning';
+import { quotaRefusalOf, roomToast, withRoom } from '../pool/quotaRefusal';
 import { useStorageWords } from '../storage/useSpaceStorage';
 import {
   batchSummary,
@@ -218,29 +218,10 @@ export function useExplorerUploads({
         removePending(made);
         return;
       }
-      // 057 (US9.4): an R2 space says, before a byte moves, what the drop will take once it is
-      // 80 % full — and holds back a drop that cannot fit, which the server would refuse anyway.
-      const notice = await spaceStorageNotice(
-        teamId,
-        list.reduce((sum, item) => sum + item.file.size, 0),
-        storageWords.current
-      );
-      if (notice) {
-        push({
-          tone: notice.level === 'warning' ? 'warning' : 'error',
-          text: `${notice.title}. ${notice.text}`,
-          ...(notice.level === 'full' ? { sticky: true } : {}),
-          action: notice.askGb
-            ? {
-                label: t('shareAskGb', { count: notice.askGb }),
-                run: () => askFromToast(teamId, notice.askGb!, t, push)
-              }
-            : { label: t('spaceStorageFreeUp'), run: () => openSpaceStorage(teamId) }
-        });
-        if (notice.level === 'full') {
-          removePending(made);
-          return;
-        }
+      const bytes = list.reduce((sum, item) => sum + item.file.size, 0);
+      if (!(await roomForUpload(teamId, bytes, storageWords.current, push))) {
+        removePending(made);
+        return;
       }
       // No folder open means the space root, which the server resolves from the
       // connection. Inferring it from the first top-level folder refused every
@@ -667,31 +648,13 @@ export function useExplorerUploads({
           settlePending([...placeholderIds.values()]);
         }
         const name = manifest.roots[0]?.name ?? '';
-        const refusedKeys = new Set(
-          files
-            .filter(item => item.errorCode === 'STORAGE_QUOTA_EXCEEDED')
-            .map(item => item.relativePath)
+        const room = await roomAfterUpload(
+          teamId,
+          files,
+          manifest.entries,
+          storageWords.current,
+          push
         );
-        const room = refusedKeys.size
-          ? await roomToast(
-              teamId,
-              {
-                needBytes: BigInt(
-                  manifest.entries.reduce(
-                    (sum, entry) =>
-                      entry.kind === 'file' && refusedKeys.has(entry.relativePath)
-                        ? sum + entry.sizeBytes
-                        : sum,
-                    0
-                  )
-                ),
-                freeBytes: null,
-                share: false
-              },
-              storageWords.current,
-              push
-            )
-          : null;
         const reason = room?.text ?? failedReason(group, t);
         const one =
           group.state === 'succeeded' && manifest.roots.length === 1 && tally.skipped === 0;

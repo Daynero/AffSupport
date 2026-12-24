@@ -326,6 +326,12 @@
 .pool-told.is-loud {
   color: var(--color-neutral-text);
 }
+.pool-pay-words {
+  transition: opacity var(--motion-base) var(--ease-fade);
+}
+.pool-pay-words[data-stale] {
+  opacity: 0.45;
+}
 /* Holds its room from the start, so that nothing moves when the server names the price. */
 .pool-buy-price {
   font-variant-numeric: tabular-nums;
@@ -812,7 +818,7 @@
     --pool-number: 118px;
   }
   .pool-card .pool-button {
-    min-height: 36px;
+    min-height: 40px;
   }
   .pool-plan {
     grid-template-columns: auto minmax(0, 1fr);
@@ -836,13 +842,13 @@
     margin-top: 10px;
   }
   .pool-counter {
-    --pool-step: 36px;
+    --pool-step: 40px;
     justify-content: space-between;
     min-height: 40px;
   }
   .pool-stepper {
     width: 132px;
-    height: 38px;
+    height: 40px;
   }
 
   .pool-head {
@@ -919,6 +925,16 @@
   }
   .pool-undo .ui-button {
     line-height: 16px;
+  }
+  /* A finger's 40: up over the empty part of the row, short of the places under it. */
+  .pool-undo .ui-button::after {
+    inset: -20px calc(var(--space-2) * -1) -4px;
+  }
+  .pool-seats button.pool-seat::after {
+    inset: -6px;
+  }
+  .pool-above .pool-files::after {
+    inset: -11px calc(var(--space-2) * -1);
   }
   .pool-asked-line {
     padding-block: var(--space-1);

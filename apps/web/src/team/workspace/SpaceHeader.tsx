@@ -16,6 +16,7 @@ import { Button, DropdownMenu, IconButton, type MenuEntry } from '../../componen
 import { useI18n } from '../../i18n';
 import { NARROW_SM_QUERY, useMediaQuery } from '../../lib/useMediaQuery';
 import { CatalogUpdaterChip } from '../catalog-updater/CatalogUpdaterChip';
+import { usePoolNews } from '../pool/usePoolNews';
 import { PALETTE_KEYS, SHEET_KEYS, formatShortcut } from '../palette/keys';
 import { SpaceHealth, type SpaceHealthProps } from './SpaceHealth';
 import { SpaceSwitcher } from './SpaceSwitcher';
@@ -67,6 +68,10 @@ export function SpaceHeader({
   const { t } = useI18n();
   const narrow = useMediaQuery(NARROW_SM_QUERY);
   const [menuOpen, setMenuOpen] = useState(false);
+  const asking = usePoolNews(activeTeam?.id ?? '', settingsOpen);
+  // The number stays while the mark goes.
+  const asked = useRef(asking);
+  if (asking > 0) asked.current = asking;
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const chord = formatShortcut(PALETTE_KEYS);
   const icon = (Icon: typeof Settings) => (
@@ -138,10 +143,21 @@ export function SpaceHeader({
           size="sm"
           variant="ghost"
           className="team-space-shell-settings"
-          label={t('teamSpaceSettings')}
+          label={
+            asking > 0
+              ? `${t('teamSpaceSettings')}. ${t('poolAsking', { count: asking })}`
+              : t('teamSpaceSettings')
+          }
           onClick={menu.onSettings}
         >
           {icon(Settings)}
+          <span
+            className="team-space-shell-asking"
+            data-on={asking > 0 || undefined}
+            aria-hidden="true"
+          >
+            {asked.current || ''}
+          </span>
         </IconButton>
       </div>
       {health && <SpaceHealth {...health} />}

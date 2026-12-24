@@ -7,7 +7,7 @@ import {
   type SpaceStorageSummary
 } from '@video-compressor/shared';
 import { isR2Space, spaceStorageApi } from '../../api/space-storage';
-import { formatStorage } from '../../format';
+import { formatStorage, sizeUnits } from '../../format';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { setAmbientShare } from '../errors';
 import { registerPrivateCache } from '../private-cache-scope';
@@ -40,10 +40,25 @@ export function readSpaceStorage(
   revision: number
 ): Promise<SpaceStorageSummary> {
   const kept = entries.get(teamId);
-  if (kept && kept.revision === revision) return kept.promise;
+  return kept && kept.revision === revision ? kept.promise : start(client, teamId, revision);
+}
+
+/** The summary as of now, whatever was read before: an action is refused on no older number. */
+export function rereadSpaceStorage(
+  client: SpaceStorageClient,
+  teamId: string
+): Promise<SpaceStorageSummary> {
+  return start(client, teamId, entries.get(teamId)?.revision ?? -1);
+}
+
+function start(
+  client: SpaceStorageClient,
+  teamId: string,
+  revision: number
+): Promise<SpaceStorageSummary> {
   const entry: Entry = {
     revision,
-    value: kept?.value ?? null,
+    value: entries.get(teamId)?.value ?? null,
     promise: client.storageSummary(teamId)
   };
   entries.set(teamId, entry);
@@ -154,7 +169,9 @@ export function storageScopeLabels(summary: SpaceStorageSummary | null): {
 /** The words every storage surface shares: sizes, shares, the summary line. */
 export function useStorageWords() {
   const { t, language } = useI18n();
-  const bytes = (value: bigint | number) => formatStorage(Number(value), language);
+  // Room is sold in gigabytes: none of it is «0 ГБ», not «0 Б».
+  const bytes = (value: bigint | number) =>
+    Number(value) === 0 ? `0 ${sizeUnits(language)[3]}` : formatStorage(Number(value), language);
   const share = (value: number) =>
     new Intl.NumberFormat(language, { style: 'percent', maximumFractionDigits: 1 }).format(value);
   const summaryLine = (summary: SpaceStorageSummary) =>

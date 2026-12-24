@@ -75,9 +75,9 @@ beforeEach(() => {
   rememberSpaceBackend(POOL_SPACE, 'r2');
   server = { as: 'share', share: calm, refuse: null };
   read = vi.spyOn(teamPoolApi, 'read').mockImplementation(async () => now());
-  ask = vi.spyOn(teamPoolApi, 'ask').mockImplementation(async (_team, _kind, amount) => {
+  ask = vi.spyOn(teamPoolApi, 'ask').mockImplementation(async (_team, kind, amount) => {
     if (server.refuse) throw new TeamApiError(server.refuse as never, false);
-    server.share = { ...server.share, wantsGb: amount };
+    server.share = { ...server.share, [kind === 'seats' ? 'wantsSeats' : 'wantsGb']: amount };
     return now();
   });
   vi.spyOn(spaceStorageApi, 'storageSummary').mockImplementation(async () =>
@@ -195,6 +195,37 @@ describe('the buyer’s own share', () => {
     await waitFor(() => expect(step().getByRole('button', { name: 'Ask for more' })).toBeTruthy());
     expect(ask).toHaveBeenLastCalledWith(POOL_SPACE, 'storage', 0);
     expect(server.share.wantsGb).toBe(0);
+  });
+
+  const place = () =>
+    within(
+      screen.getByRole('region', { name: 'Helpers' }).querySelector<HTMLElement>('.share-ask')!
+    );
+  it('asks for a helper’s place where none stands empty, and takes it back', async () => {
+    server.share = calmShare({ seats: 1 });
+    await panel();
+    fireEvent.click(place().getByRole('button', { name: 'Ask for a place' }));
+    await waitFor(() => expect(ask).toHaveBeenCalledWith(POOL_SPACE, 'seats', 1));
+    expect(await place().findByText('Asked for a place')).toBeTruthy();
+    fireEvent.click(place().getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(ask).toHaveBeenLastCalledWith(POOL_SPACE, 'seats', 0));
+    expect(server.share.wantsGb).toBe(0);
+  });
+
+  it('with no helper and no place still offers to ask, and never to the helper', async () => {
+    server.share = calmShare({ seats: 0, helpers: [] });
+    await panel();
+    expect(place().getByRole('button', { name: 'Ask for a place' })).toBeTruthy();
+    cleanup();
+    clearTeamPoolReads();
+    server.share = calmShare({ seats: 1 });
+    render(
+      <AuthContextOverride value={{ user: { id: KATIA } } as AuthContextValue}>
+        <Panel />
+      </AuthContextOverride>
+    );
+    await screen.findByRole('region', { name: 'Your files' });
+    expect(screen.queryByRole('button', { name: 'Ask for a place' })).toBeNull();
   });
 
   it('goes back and says why when the server refuses the ask', async () => {
@@ -412,6 +443,11 @@ describe('a refusal for room', () => {
     expect(ask).toHaveBeenCalledWith(POOL_SPACE, 'storage', 70);
   });
 
+  it('says a share with nothing left in gigabytes', async () => {
+    fail(refused({ ...NUMBERS, freeBytes: '0', share: true }));
+    expect(await screen.findByText(/Needs 84 GB, 0 GB left/u)).toBeTruthy();
+  });
+
   it('on a toast without a pool is the old one, with nothing to press for the pool', async () => {
     server.as = 'none';
     fail(refused(NUMBERS));
@@ -546,6 +582,21 @@ describe('whose helper is invited', () => {
     send();
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toBe('Олена: no helper’s place left, and none in the pool.');
+  });
+
+  it('lets a buyer ask for a place right in the refusal, for their own helper only', async () => {
+    server.share = calmShare({ seats: 1 });
+    await invite(ZHEKA);
+    await field('Whose helper');
+    create.mockRejectedValue(new TeamApiError('HELPER_SEATS_FULL', false));
+    send();
+    const alert = await screen.findByRole('alert');
+    fireEvent.click(within(alert).getByRole('button', { name: 'Ask for a place' }));
+    await waitFor(() => expect(ask).toHaveBeenCalledWith(POOL_SPACE, 'seats', 1));
+    expect(await within(alert).findByText('Asked for a place')).toBeTruthy();
+    fireEvent.click(await field('Whose helper'));
+    fireEvent.click(await screen.findByRole('option', { name: 'Maksym' }));
+    await waitFor(() => expect(alert.querySelector('.share-ask')).toBeNull());
   });
 
   it('without a pool the form is the one it was', async () => {

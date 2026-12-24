@@ -380,10 +380,30 @@ describe('the ends', () => {
 });
 
 describe('the keyboard', () => {
+  /** A press meant alone: what it came to is sent once the keys rest, or the focus leaves. */
   const press = (thumb: Element, key: string) => {
     fireEvent.keyDown(thumb, { key });
     fireEvent.keyUp(thumb, { key });
+    fireEvent.blur(thumb);
   };
+  it('presses in a row are one change, sent when the keys rest', () => {
+    vi.useFakeTimers();
+    try {
+      const { thumb, onCommit } = setup();
+      for (let i = 0; i < 3; i++) {
+        fireEvent.keyDown(thumb, { key: 'ArrowRight' });
+        fireEvent.keyUp(thumb, { key: 'ArrowRight' });
+        act(() => void vi.advanceTimersByTime(200));
+      }
+      expect(now(thumb)).toBe(48);
+      expect(onCommit).not.toHaveBeenCalled();
+      act(() => void vi.advanceTimersByTime(500));
+      expect(onCommit.mock.calls).toEqual([[48, 45]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([
     ['ArrowRight', 46],
     ['ArrowUp', 46],
@@ -450,6 +470,7 @@ describe('news from outside', () => {
     for (const key of ['ArrowRight', 'ArrowRight']) {
       fireEvent.keyDown(thumb, { key });
       fireEvent.keyUp(thumb, { key });
+      fireEvent.blur(thumb);
     }
     expect(now(thumb)).toBe(47);
     update({ value: 46 });

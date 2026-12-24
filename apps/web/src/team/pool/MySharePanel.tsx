@@ -3,11 +3,11 @@ import { useId, useState, type CSSProperties } from 'react';
 import { CircleAlert, File, Film, HardDrive, Image } from 'lucide-react';
 import { classifyMaterial, type TeamPoolShare } from '@video-compressor/shared';
 import { spaceStorageApi } from '../../api/space-storage';
+import { useOptionalAuth } from '../../auth/AuthContext';
 import { Tween } from '../../billing/Tween';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { Card } from '../../components/ui/index';
+import { Button, Card } from '../../components/ui/index';
 import { initials } from '../../components/UserAvatar';
-import { sizeUnits } from '../../format';
 import { navigateTo } from '../../lib/navigation';
 import type { StorageItemTarget } from '../storage/StorageItemsList';
 import { storageItemRoute } from '../storage/storageItemRoute';
@@ -58,14 +58,14 @@ export function MySharePanel({
   onOpenItem?: (item: StorageItemTarget) => void;
 }) {
   const words = useStorageWords();
-  const { t, language } = words;
+  const { t } = words;
+  const me = useOptionalAuth()?.user?.id;
   const id = useId();
   const [opening, setOpening] = useState<string | null>(null);
   const { taken, capacity, near, full } = shareState(view);
 
-  // «0 ГБ», not «0 Б», and whole gigabytes on the way between two numbers.
-  const size = (bytes: number) =>
-    bytes === 0 ? `0 ${sizeUnits(language)[3]}` : words.bytes(bytes);
+  const size = words.bytes;
+  // Whole gigabytes on the way between two numbers.
   const passing = (target: number) => (bytes: number) =>
     size(bytes === target || bytes < GB ? bytes : Math.round(bytes / GB) * GB);
 
@@ -111,7 +111,9 @@ export function MySharePanel({
 
   const free = Math.max(0, view.seats - view.seatsTaken);
   const places = free > PLACES_SHOWN ? [free] : Array.from({ length: free }, () => 1);
-  const people = view.helpers.length > 0 || free > 0;
+  // A place is the buyer's to ask for, and only when none stands empty.
+  const asksPlace = free === 0 && !view.helpers.some(helper => helper.id === me);
+  const people = view.helpers.length > 0 || free > 0 || asksPlace;
 
   return (
     <Card
@@ -142,7 +144,7 @@ export function MySharePanel({
         <ShareAsk
           className="share-card-ask"
           teamId={teamId}
-          wantsGb={view.wantsGb}
+          wants={view.wantsGb}
           act={act}
           primary={full}
         />
@@ -186,21 +188,24 @@ export function MySharePanel({
                 <ul>
                   {view.largest.map(file => (
                     <li key={file.id}>
-                      <button
-                        type="button"
-                        className="share-card-row share-card-file"
-                        aria-busy={opening === file.id || undefined}
+                      <Button
+                        block
+                        variant="ghost"
+                        color="neutral"
+                        className="share-card-file"
+                        title={file.name}
+                        data-opening={opening === file.id || undefined}
                         disabled={opening !== null}
+                        leading={
+                          <span className="share-card-mark">
+                            <LargestIcon name={file.name} />
+                          </span>
+                        }
                         onClick={() => void open(file)}
                       >
-                        <span className="share-card-mark" aria-hidden="true">
-                          <LargestIcon name={file.name} />
-                        </span>
-                        <span className="share-card-name" title={file.name}>
-                          {file.name}
-                        </span>
+                        <span className="share-card-name">{file.name}</span>
                         <span className="share-card-size">{size(Number(file.bytes))}</span>
-                      </button>
+                      </Button>
                     </li>
                   ))}
                 </ul>
@@ -230,6 +235,17 @@ export function MySharePanel({
                       </span>
                     </li>
                   ))}
+                  {asksPlace && (
+                    <li className="share-card-row">
+                      <ShareAsk
+                        className="is-start"
+                        teamId={teamId}
+                        wants={view.wantsSeats}
+                        act={act}
+                        seat
+                      />
+                    </li>
+                  )}
                 </ul>
               </section>
             )}

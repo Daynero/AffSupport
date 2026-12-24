@@ -96,7 +96,12 @@ function BuyButton({
       <span>
         {t('poolBuy', { gb: words(gb) })}
         {!sells.order && quote?.ok !== false && (
-          <span className="pool-buy-price" data-known={quote ? true : undefined}>
+          // A guess holds the place and is told to nobody.
+          <span
+            className="pool-buy-price"
+            data-known={quote ? true : undefined}
+            aria-hidden={quote ? undefined : true}
+          >
             {` · ${money(language, quote ? quote.amountCents : about)}`}
           </span>
         )}
@@ -126,7 +131,9 @@ export function PoolPanel({
   const id = useId();
   const me = useOptionalAuth()?.user?.id ?? null;
   const { view, run } = usePoolChanges(server, failed, act);
-  const [drag, setDrag] = useState<{ id: string; value: number } | null>(null);
+  const [held, setDrag] = useState<{ id: string; value: number } | null>(null);
+  // Whoever was being dragged may have left the team meanwhile.
+  const drag = held && view.people.some(person => person.id === held.id) ? held : null;
   const [pushed, setPushed] = useState<ShareLimit | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [undo, setUndo] = useState<{ id: string; from: number; to: number; wants: number } | null>(
@@ -249,11 +256,22 @@ export function PoolPanel({
           billing={billing}
         />
       );
-    if (view.buy)
+    // More is needed than was asked for: the larger number can still be asked.
+    if (view.buy && view.buy.gb >= amount)
       return (
-        <span className="pool-told" role="status">
-          {t('poolOwnerAsked', { name: called(owner?.name) })}
-        </span>
+        <>
+          <span className="pool-told" role="status">
+            {t('poolOwnerAsked', { name: called(owner?.name) })}
+          </span>
+          <PoolAction
+            quiet
+            onClick={() =>
+              void run({ kind: 'buy', buy: null }, client => client.ask(teamId, 'buy', 0))
+            }
+          >
+            {t('cancel')}
+          </PoolAction>
+        </>
       );
     return (
       <PoolAction
@@ -283,6 +301,7 @@ export function PoolPanel({
     return (
       <>
         {enlarge(short, main)}
+        {short > 0 && !buys && plan?.sells && <span className="pool-told">{t('poolNoMore')}</span>}
         {give > 0 && (
           <PoolAction
             main={main && !buys}
@@ -443,7 +462,8 @@ export function PoolPanel({
               actions={asks(person) && actionsOf(person)}
               undo={undo?.id === person.id && undo.to === person.gb && !drag}
               onDrag={value => {
-                setUndo(null);
+                // A press that moves nothing leaves «Повернути» where it is.
+                if (value !== null && value !== person.gb) setUndo(null);
                 setDrag(value === null ? null : { id: person.id, value });
               }}
               onLimit={setPushed}

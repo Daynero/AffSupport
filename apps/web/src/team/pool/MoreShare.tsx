@@ -20,7 +20,7 @@ export function MoreShare({
   return (
     <ShareAsk
       teamId={teamId}
-      wantsGb={view.wantsGb}
+      wants={view.wantsGb}
       act={act}
       {...(gb ? { gb } : {})}
       {...(primary ? { primary } : {})}

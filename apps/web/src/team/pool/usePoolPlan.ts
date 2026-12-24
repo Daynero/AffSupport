@@ -72,6 +72,9 @@ const amountsOf = ({ buyers, helpers, storageGb }: PlanAmounts): PlanAmounts => 
   storageGb
 });
 
+/** The pauses before a plan that could not be read is asked for again. */
+const RETRY_MS = [2_000, 8_000, 30_000];
+
 export const adjustOrder = (amounts: PlanAmounts): BillingOrder => ({ kind: 'adjust', ...amounts });
 
 function sellsMore(overview: BillingOverview | null, teamId: string) {
@@ -106,23 +109,31 @@ export function usePoolPlan({
   useEffect(() => {
     if (!pays) return;
     let active = true;
-    const tariff = client.getTeamTariff?.(teamId) ?? Promise.resolve(null);
-    void Promise.all([billing.overview().catch(() => null), tariff.catch(() => null)]).then(
-      ([overview, terms]) => {
-        if (!active) return;
-        const before = reads.get(teamId);
-        const next: Read = {
-          overview: overview ?? before?.overview ?? null,
-          tariff: terms ?? before?.tariff ?? null,
-          paidGb,
-          seats
-        };
-        reads.set(teamId, next);
-        setRead(next);
-      }
-    );
+    let timer = 0;
+    const load = (retries: readonly number[]) => {
+      const tariff = client.getTeamTariff?.(teamId) ?? Promise.resolve(null);
+      void Promise.all([billing.overview().catch(() => null), tariff.catch(() => null)]).then(
+        ([overview, terms]) => {
+          if (!active) return;
+          const before = reads.get(teamId);
+          const next: Read = {
+            overview: overview ?? before?.overview ?? null,
+            tariff: terms ?? before?.tariff ?? null,
+            paidGb,
+            seats
+          };
+          reads.set(teamId, next);
+          setRead(next);
+          // Without it what has just been paid for would stand here as still to pay.
+          const [wait, ...rest] = retries;
+          if (!overview && wait) timer = window.setTimeout(() => load(rest), wait);
+        }
+      );
+    };
+    load(RETRY_MS);
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
   }, [billing, client, paidGb, pays, seats, teamId]);
 

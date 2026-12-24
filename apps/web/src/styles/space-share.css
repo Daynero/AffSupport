@@ -44,6 +44,19 @@
   white-space: nowrap;
 }
 
+.share-ask.is-start {
+  justify-items: start;
+}
+
+/* In a form's refusal: beside the words, or under them where they need the whole line. */
+.team-inline-error:has(> .share-ask) {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.team-inline-error > .share-ask {
+  margin-left: auto;
+}
+
 /* Beside another way out of the same refusal. */
 .share-actions {
   display: flex;
@@ -227,30 +240,38 @@
 .share-card-row.is-vacant {
   color: var(--color-neutral-text-muted);
 }
-.share-card-file {
-  width: 100%;
+/* A row of the list that opens its file: in line with the helpers beside it, not a plate. */
+.share-card-file.ui-button {
+  justify-content: flex-start;
+  gap: var(--space-2);
+  min-height: var(--control-height-md);
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
-  background: transparent;
   color: inherit;
-  font: inherit;
   font-size: var(--text-label);
+  font-weight: inherit;
   text-align: left;
-  cursor: pointer;
+}
+.share-card-file.ui-button:hover:not(:disabled) {
+  background: transparent;
+}
+.share-card-file .ui-button-label {
+  flex: 1;
 }
 .share-card-file:hover .share-card-name {
   color: var(--color-secondary-text);
 }
-.share-card-file:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 2px;
-}
 .share-card-file:disabled {
-  cursor: default;
+  opacity: 1;
 }
-.share-card-file[aria-busy] {
+.share-card-file[data-opening] {
   opacity: 0.6;
+}
+@media (max-width: 640px) {
+  .share-card-file.ui-button {
+    min-height: 40px;
+  }
 }
 .share-card-mark {
   display: grid;

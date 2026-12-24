@@ -83,6 +83,8 @@ const isShareKey = (key: string) => key in STEPS || key === 'Home' || key === 'E
 
 /** A finger shows its direction first: up or down scrolls the page. */
 const FINGER_SLACK = 6;
+/** How long the keys rest before the number they came to is the one meant. */
+const KEY_REST_MS = 450;
 /** How far the thumb yields past an end, in pixels. */
 const GIVE = 10;
 
@@ -115,6 +117,7 @@ export function ShareSlider({
   const letGo = useRef<(() => void) | null>(null);
   const edge = useRef<ShareLimit | null>(null);
   const commits = useRef(0);
+  const resting = useRef(0);
 
   const shown = hold?.value ?? sent.at(-1) ?? value;
   const goal = wants > 0 ? (hold?.goal ?? Math.min(shown, value) + wants) : 0;
@@ -181,6 +184,7 @@ export function ShareSlider({
   useEffect(
     () => () => {
       letGo.current?.();
+      window.clearTimeout(resting.current);
       held.current = null;
     },
     []
@@ -289,6 +293,7 @@ export function ShareSlider({
   const step = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!isShareKey(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
+    window.clearTimeout(resting.current);
     if (disabled || pressed) return;
     if (!held.current) begin('keys');
     const now = held.current!;
@@ -301,8 +306,14 @@ export function ShareSlider({
           : clamp(now.value + STEPS[event.key]!, low, high);
     move(now, next, next, false);
   };
+  // Five presses in a row are one change, and one to take back.
   const endKeys = () => {
-    if (held.current?.by === 'keys') finish(false);
+    window.clearTimeout(resting.current);
+    if (held.current?.by === 'keys') finishRef.current(false);
+  };
+  const restKeys = () => {
+    window.clearTimeout(resting.current);
+    resting.current = window.setTimeout(endKeys, KEY_REST_MS);
   };
 
   const length = hold?.scale ?? scale;
@@ -349,7 +360,7 @@ export function ShareSlider({
           aria-disabled={disabled || undefined}
           onPointerDown={press}
           onKeyDown={step}
-          onKeyUp={event => isShareKey(event.key) && endKeys()}
+          onKeyUp={event => isShareKey(event.key) && restKeys()}
           onBlur={endKeys}
         />
       </div>

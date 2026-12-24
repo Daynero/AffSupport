@@ -1,4 +1,4 @@
-import { parseSpaceQuotaDetails, type TeamPool } from '@video-compressor/shared';
+import { parseSpaceQuotaDetails, type TeamPool, type TeamPoolView } from '@video-compressor/shared';
 import { teamPoolApi, type TeamPoolClient } from '../../api/team-pool';
 import type { ToastInput } from '../../components/toast';
 import { navigateTo } from '../../lib/navigation';
@@ -45,30 +45,52 @@ export function shortageGb(needBytes: bigint | null, freeBytes: bigint | null): 
   return Math.min(gb, ASK_LIMIT);
 }
 
+/**
+ * What is left of the share of whoever runs the pool: they are a buyer too, and their storage scale
+ * is of the whole space. Null when the pool does not say it.
+ */
+export function ownLeft(view: TeamPoolView): bigint | null {
+  const me = view.pays ? view.ownerId : view.managerId;
+  const row = view.people.find(({ id, helpers }) => id === me || helpers.some(h => h.id === me));
+  if (!row) return null;
+  const left = BigInt(row.gb) * GB - row.takenBytes;
+  return left > 0n ? left : 0n;
+}
+
+/** Whose room ran out, where the refusal is a bare code: a share with no room for it is the one. */
+function ownRanOut(refusal: QuotaRefusal, view: TeamPoolView): boolean {
+  if (refusal.freeBytes !== null) return refusal.share;
+  const left = ownLeft(view);
+  return refusal.share || (left !== null && left < (refusal.needBytes ?? GB / 10n));
+}
+
 type Words = Pick<ReturnType<typeof useStorageWords>, 't' | 'bytes'>;
 
 /**
  * The refusal in the words of the pool. Null where there is no pool: the caller's own words stay.
- * Who runs the pool gets the numbers alone, and null when they are not known.
+ * Who runs the pool reads the same of their own share; of the space itself, the numbers alone, and
+ * null when they are not known.
  */
 export function quotaRefusalText(
   refusal: QuotaRefusal,
   view: TeamPool | null,
   { t, bytes }: Words
 ): string | null {
-  const mine = view?.pool ? view.scope === 'share' : refusal.share;
+  const runs = view?.pool && view.scope === 'pool' ? view : null;
+  const mine = runs ? ownRanOut(refusal, runs) : view?.pool ? true : refusal.share;
   if (!mine && !view?.pool) return null;
+  const left = refusal.freeBytes ?? (mine && runs ? ownLeft(runs) : null);
   const numbers =
-    refusal.needBytes === null || refusal.freeBytes === null
+    refusal.needBytes === null || left === null
       ? null
-      : t('shareNeeds', { need: bytes(refusal.needBytes), left: bytes(refusal.freeBytes) });
+      : t('shareNeeds', { need: bytes(refusal.needBytes), left: bytes(left) });
   if (!mine) return numbers;
   return numbers ? `${t('shareWontFit')}. ${numbers}` : t('shareErrorQuota');
 }
 
 type Push = (toast: ToastInput) => unknown;
 
-/** One press on a toast: asks, and says how it went. */
+/** One press on a toast: asks, and says how it went. What is already asked for never gets less. */
 export function askFromToast(
   teamId: string,
   gb: number,
@@ -76,10 +98,13 @@ export function askFromToast(
   push: Push,
   client: TeamPoolClient = teamPoolApi
 ): void {
-  void client.ask(teamId, 'storage', gb).then(
-    () => push({ tone: 'success', text: t('shareAsked', { count: gb }) }),
-    cause => push({ tone: 'error', text: teamErrorMessageFor(cause, t) })
-  );
+  const ask = async () => {
+    const view = await client.read(teamId);
+    const stands = view.pool && view.scope === 'share' ? view.wantsGb : 0;
+    if (stands < gb) await client.ask(teamId, 'storage', gb);
+    push({ tone: 'success', text: t('shareAsked', { count: Math.max(stands, gb) }) });
+  };
+  void ask().catch(cause => push({ tone: 'error', text: teamErrorMessageFor(cause, t) }));
 }
 
 /** What the pool has to say of a refusal, for a toast; null text keeps the screen's own words. */

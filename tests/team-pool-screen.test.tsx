@@ -109,12 +109,13 @@ const pay = () =>
   [...document.querySelectorAll<HTMLElement>('.pool-swap-side[data-on] button')].find(item =>
     item.textContent?.startsWith('Оплатити')
   );
-/** One step of the share by the keyboard: it goes to the server when the key comes up. */
+/** The share by the keyboard: it goes to the server when the keys rest, or the focus leaves. */
 function press(name: string, key: string, times = 1) {
   const thumb = slider(name);
   thumb.focus();
   for (let i = 0; i < times; i += 1) fireEvent.keyDown(thumb, { key });
   fireEvent.keyUp(thumb, { key });
+  fireEvent.blur(thumb);
 }
 const signal = () =>
   act(async () => {
