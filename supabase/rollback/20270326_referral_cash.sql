@@ -1402,6 +1402,7 @@ drop function private.referral_part(numeric, numeric, numeric, integer, integer)
 drop function private.referral_part_day(date, integer);
 drop function private.referral_months_between(date, date, integer);
 drop function private.referral_months_paid(uuid);
+drop function private.referral_moved_term(uuid, uuid, date);
 drop function private.referral_terms(uuid);
 drop function private.plan_paid_since(uuid, uuid);
 drop function private.referral_lay_parts(uuid);

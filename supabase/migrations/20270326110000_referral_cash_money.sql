@@ -225,19 +225,81 @@ create table private.referral_shares (
   starts_on date not null,
   -- An administrator wrote it down without the months: they are read from the plan's history.
   by_term boolean not null default false,
-  -- The term of a payment that was taken back, or of the one that was written again in its place;
-  -- the latter holds while the history still ends its term on `read_until`.
+  -- The term it had when it was written down, or the one of the payment it was written again for; the
+  -- latter holds while the history still ends its own on `read_until`.
+  first_from date,
+  first_until date,
+  read_until date,
+  -- The term it stands for by now.
   term_from date,
-  term_until date,
-  read_until date
+  term_until date
 );
 create index referral_shares_referrer_idx on private.referral_shares (referrer_id);
 alter table private.referral_shares enable row level security;
 alter table private.referral_shares force row level security;
 revoke all on table private.referral_shares from public, anon, authenticated;
 
--- Where the months of every payment that stands are now. Nothing here is remembered: a refund, a dearer
--- plan and what an administrator does to the plan all move them, and a later one moves them back.
+-- Where the days of a payment went, when they had not begun by the day a dearer plan took them over;
+-- no row: they are where they were. Days that had begun stay as they were promised.
+--
+-- A plan with money of its own on top runs as long as it was bought for, and all of the money in it
+-- works all that time. One that cost nothing more runs as long as the money in it lasts, and that may be
+-- years: there each payment has its own stretch, in their order. That plan may be taken over in turn.
+create function private.referral_moved_term(p_invoice uuid, p_payment uuid, p_from date)
+returns table (starts_on date, ends_on date)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  source uuid := p_invoice;
+  hop record;
+  low date;
+  high date;
+begin
+  loop
+    select o.id, o.period_from as took_on, coalesce(c.period_from, p_from) as was_from, c.period_to as was_until,
+           coalesce((select n.period_to from private.billing_credits as n
+                     where n.from_invoice = o.id and n.closed_at is null limit 1), o.period_to) - o.period_from as days,
+           case when o.amount_cents = 0 and whole.cents > 0 then whole.ahead::numeric / whole.cents else 0 end as low,
+           case when o.amount_cents = 0 and whole.cents > 0
+             then (whole.ahead + c.cents)::numeric / whole.cents else 1 end as high
+      into hop
+    from private.billing_credits as c
+    join private.billing_invoices as o on o.id = c.to_invoice
+    cross join lateral (
+      select sum(x.cents) as cents,
+             coalesce(sum(x.cents) filter (where
+               (coalesce(x.period_from, 'infinity'::date), x.created_at, x.id)
+               < (coalesce(c.period_from, 'infinity'::date), c.created_at, c.id)), 0) as ahead
+      from private.billing_credits as x where x.to_invoice = o.id and x.closed_at is null) as whole
+    where c.closed_at is null and (c.from_invoice = source or (source is null and c.from_payment = p_payment))
+    limit 1;
+    exit when not found or coalesce(low, hop.was_from) < hop.took_on;
+    if low is null then
+      low := hop.took_on + floor(hop.days * hop.low)::integer;
+      high := hop.took_on + floor(hop.days * hop.high)::integer;
+    else
+      -- Its stretch of what was left of the plan that is taken over now.
+      select hop.took_on + floor(hop.days * (hop.low + (hop.high - hop.low) * at.first))::integer,
+             hop.took_on + floor(hop.days * (hop.low + (hop.high - hop.low) * at.last))::integer
+        into low, high
+      from (select (low - hop.took_on)::numeric / greatest(1, hop.was_until - hop.took_on) as first,
+                   least(1, (high - hop.took_on)::numeric / greatest(1, hop.was_until - hop.took_on)) as last) as at;
+    end if;
+    source := hop.id;
+  end loop;
+  if low is not null then
+    starts_on := low;
+    ends_on := high;
+    return next;
+  end if;
+end;
+$$;
+
+-- Where the months of every payment that stands are now. A refund, a dearer plan and what an
+-- administrator does to the plan all move them, and a later one moves them back.
 --
 -- `window_from` is the day the window would open if this payment were the first. A term paid in its
 -- first three days opens it on the term's own day, or the thirteenth month would fit in.
@@ -254,7 +316,8 @@ as $$
   with live as (
     select p.id, p.tariff_id, p.paid_on, i.id as invoice_id, i.period_from, i.period_to,
            coalesce(i.kind, 'plan') = 'plan' as of_plan, coalesce(s.by_term, false) as by_term,
-           s.parts, s.starts_on, s.term_from, s.term_until, s.read_until
+           s.parts, s.starts_on, s.first_from, s.first_until, s.read_until, s.term_from, s.term_until,
+           row_number() over (order by p.created_at, p.id) as place
     from public.tariff_payments as p
     left join private.referral_shares as s on s.payment_id = p.id
     left join private.billing_payments as b on b.id = p.billing_payment_id
@@ -265,40 +328,50 @@ as $$
     cross join lateral private.billing_recorded_terms(d.tariff_id) as t
   ), term as (
     select l.*,
-           case when kept.holds then l.term_from else h.starts_on end as from_day,
-           case when kept.holds then l.term_until else h.ends_on end as last_day,
-           -- Its days, or some of them, went to a dearer plan: the money works from that day.
-           (select min(o.period_from) from private.billing_credits as c
-            join private.billing_invoices as o on o.id = c.to_invoice
-            where c.from_payment = l.id and c.closed_at is null) as taken_on,
-           -- The same for an invoice, which has moved to that day itself.
-           l.period_to > l.period_from or exists (
-             select 1 from private.billing_credits as c
-             where c.from_invoice = l.invoice_id and c.closed_at is null) as has_days
+           case kept.how when 'last' then l.term_from when 'first' then l.first_from else h.starts_on end as from_day,
+           case kept.how when 'last' then l.term_until when 'first' then l.first_until else h.ends_on end as last_day
     from live as l
     left join history as h on h.payment_id = l.id
     cross join lateral (
-      select l.term_until is not null and h.ends_on is not distinct from l.read_until as holds) as kept
+      select case
+        -- The administrator who gave the term is not one any more: it is what it was.
+        when h.ends_on is null then 'last'
+        when h.ends_on = l.read_until then 'first'
+        -- The history gives the days added right after the money to that money. It was for its first term
+        -- all the same, if that one has no earlier payment and the days are fewer (a month on top of a
+        -- year is a gift), or a later payment is there for them.
+        when h.starts_on >= l.first_until
+          and not exists (select 1 from live as o
+            where o.tariff_id = l.tariff_id and o.first_until = l.first_until and o.place < l.place)
+          and (h.ends_on - h.starts_on < l.first_until - l.first_from
+            or h.ends_on - h.starts_on <= l.first_until - l.first_from + 15
+              and exists (select 1 from live as o join history as x on x.payment_id = o.id
+                where o.tariff_id = l.tariff_id and o.place > l.place and x.ends_on = h.ends_on)) then 'first'
+      end as how) as kept
   ), placed as (
     select t.*, greatest(t.paid_on, t.from_day) as own_from,
-           case when t.taken_on is not null then greatest(t.paid_on, t.taken_on) end as moved_to,
            case when t.last_day is null then 1
-             else private.referral_months_between(greatest(t.paid_on, t.from_day), t.last_day, 15) end as months
+             else private.referral_months_between(greatest(t.paid_on, t.from_day), t.last_day, 15) end as months,
+           m.starts_on as moved_from, m.ends_on as moved_until
     from term as t
+    left join lateral private.referral_moved_term(t.invoice_id, t.id, greatest(t.paid_on, t.from_day)) as m
+      on t.of_plan
   )
-  select p.id, p.of_plan,
-         case when p.by_term then least(p.own_from, p.moved_to)
-              when p.invoice_id is not null and p.of_plan and (p.has_days or p.starts_on is null)
-                then greatest(p.paid_on, p.period_from)
-              else coalesce(p.starts_on, p.paid_on) end,
-         case when p.by_term then greatest(
-                least(p.own_from, p.moved_to, (p.last_day - make_interval(months => p.months))::date),
-                p.own_from - 3)
-              when p.invoice_id is not null and p.of_plan and (p.has_days or p.starts_on is null) then p.period_from
-              else coalesce(p.starts_on, p.paid_on) end,
-         case when p.by_term then p.months else p.parts end,
+  select p.id, p.of_plan, coalesce(p.moved_from, at.starts_on), coalesce(p.moved_from, at.window_from),
+         case when p.moved_from is not null then private.referral_months_between(p.moved_from, p.moved_until, 15)
+              when p.by_term then p.months else p.parts end,
          case when p.by_term then p.own_from end, case when p.by_term then p.last_day end
-  from placed as p;
+  from placed as p
+  cross join lateral (
+    select case when p.by_term then p.own_from
+                when p.of_plan and (p.period_to > p.period_from or p.starts_on is null)
+                  then greatest(p.paid_on, p.period_from)
+                else coalesce(p.starts_on, p.paid_on) end as starts_on,
+           case when p.by_term then greatest(
+                  least(p.own_from, (p.last_day - make_interval(months => p.months))::date), p.own_from - 3)
+                when p.of_plan and (p.period_to > p.period_from or p.starts_on is null)
+                  then coalesce(p.period_from, p.paid_on)
+                else coalesce(p.starts_on, p.paid_on) end as window_from) as at;
 $$;
 
 -- The day the first plan somebody paid for begins; null: they have paid for none. A pack of cells and
@@ -336,6 +409,13 @@ language sql
 security definer
 set search_path = ''
 as $$
+  -- What each stands for is kept, for the day the history cannot tell it any more.
+  update private.referral_shares as s
+     set term_from = t.term_from, term_until = t.term_until,
+         first_from = coalesce(s.first_from, t.term_from), first_until = coalesce(s.first_until, t.term_until)
+    from private.referral_terms(p_payer) as t
+   where t.payment_id = s.payment_id and s.by_term and t.term_until is not null
+     and (s.term_from, s.term_until) is distinct from (t.term_from, t.term_until);
   with terms as materialized (
     select t.*, min(t.window_from) filter (where t.of_plan) over () as first_from
     from private.referral_terms(p_payer) as t
@@ -428,7 +508,8 @@ begin
   return null;
 end;
 $$;
-create trigger space_tariff_events_follow_terms after insert or update on public.space_tariff_events
+create trigger space_tariff_events_follow_terms
+  after insert or update of kind, before, after, undone_at on public.space_tariff_events
   for each row when (new.kind in ('granted', 'extended', 'updated') and not (new.after ? 'promo'))
   execute function private.referral_follow_terms();
 
@@ -456,7 +537,7 @@ end $lock$;
 
 -- A payment written down again after its first record was taken back. The plan's history would count it
 -- for the last change of the plan, which another payment stands for already; it is for the term of the
--- one taken back, when no payment stands for that term now.
+-- one taken back that day, when no payment stands for that term now.
 create function private.referral_stand_in(p_payment uuid)
 returns void
 language sql
@@ -464,7 +545,7 @@ security definer
 set search_path = ''
 as $$
   update private.referral_shares as s
-     set term_from = gone.term_from, term_until = gone.term_until, read_until = mine.term_until
+     set first_from = gone.term_from, first_until = gone.term_until, read_until = mine.term_until
     from public.tariff_payments as p
     join private.referral_terms(p.payer_id) as mine on mine.payment_id = p.id
     cross join lateral (
@@ -472,12 +553,11 @@ as $$
       from private.referral_shares as v
       join public.tariff_payments as o on o.id = v.payment_id
       where o.tariff_id = p.tariff_id and o.payer_id = p.payer_id and o.voided_at is not null
-        and v.by_term and v.term_until > p.paid_on
+        and o.voided_at > now() - interval '1 day' and v.by_term and v.term_until > p.paid_on
         and not exists (
           select 1 from private.referral_terms(p.payer_id) as t
           join public.tariff_payments as x on x.id = t.payment_id
-          where x.tariff_id = p.tariff_id and x.id <> p.id
-            and t.term_from = v.term_from and t.term_until = v.term_until)
+          where x.tariff_id = p.tariff_id and x.id <> p.id and t.term_until = v.term_until)
       order by o.voided_at desc, o.created_at desc limit 1
     ) as gone
    where p.id = p_payment and s.payment_id = p.id and s.by_term
@@ -791,10 +871,6 @@ begin
              where p.id = p_payment and p.billing_payment_id is not null) then
     raise exception 'WRONG_STATE' using errcode = 'P0001';
   end if;
-  -- Its term stays with it, for the payment that may be written down in its place.
-  update private.referral_shares as s set term_from = t.term_from, term_until = t.term_until
-    from public.tariff_payments as p cross join lateral private.referral_terms(p.payer_id) as t
-   where p.id = p_payment and t.payment_id = p.id and s.payment_id = p.id and s.by_term;
   update public.tariff_payments as p
      set voided_at = coalesce(p.voided_at, now())
    where p.id = p_payment
@@ -983,6 +1059,8 @@ begin
       private.referral_months_paid(inv.id), inv.period_from);
     rest := rest - part;
   end loop;
+  -- Also when nothing was due: the days it took over have moved.
+  perform private.referral_lay_parts(inv.user_id);
   perform private.billing_log(inv.id, 'granted', 'done', null, received);
   return 'paid';
 end;
@@ -1283,6 +1361,7 @@ revoke all on function private.referral_part_day(date, integer) from public, ano
 revoke all on function private.referral_months_between(date, date, integer) from public, anon, authenticated;
 revoke all on function private.referral_months_paid(uuid) from public, anon, authenticated;
 revoke all on function private.referral_lay_parts(uuid) from public, anon, authenticated;
+revoke all on function private.referral_moved_term(uuid, uuid, date) from public, anon, authenticated;
 revoke all on function private.referral_terms(uuid) from public, anon, authenticated;
 revoke all on function private.referral_stand_in(uuid) from public, anon, authenticated;
 revoke all on function private.referral_follow_terms() from public, anon, authenticated;

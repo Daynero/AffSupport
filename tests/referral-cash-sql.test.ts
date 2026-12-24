@@ -707,6 +707,20 @@ describe('the money of a share', () => {
     await write(tariff, 250);
     expect(await live()).toEqual(Array(12).fill(3));
     expect((await cabinet(referrer)).totals.accrued).toBe(36);
+
+    // Put right on another day; the next year comes in two sums, and neither is for the first one.
+    const late = await given(await person(), await today('1 year'));
+    await harness.root(
+      `update public.space_tariff_events set created_at = created_at - interval '5 days' where tariff_id = $1`,
+      [late.tariff]
+    );
+    await takeBack(await write(late.tariff, 200, await today('-1 day')));
+    await write(late.tariff, 220);
+    await extend(late.tariff, 12);
+    await write(late.tariff, 105);
+    await write(late.tariff, 106);
+    const kept = (await parts(late.user)).filter(row => row.live);
+    expect(kept.map(row => row.amount)).toEqual(Array(12).fill(2.75));
   });
 
   it('7j: money written down before its extension is for the days of that extension', async () => {
@@ -762,6 +776,97 @@ describe('the money of a share', () => {
     expect(await total()).toBe(3000);
     await event('refunded', heir);
     expect(await total()).toBe(3000);
+  });
+
+  it('7o: a dearer plan that costs nothing more moves the second year at once, and only as far as it lasts', async () => {
+    const live = async (user: string) => (await parts(user)).filter(row => row.live);
+    const sum = async (user: string) =>
+      Math.round((await live(user)).reduce((all, row) => all + row.amount * 100, 0));
+    const free = async (user: string, choice: Choice) => {
+      const { amountCents } = (await create(user, { ...choice, cents: 1 })) as unknown as {
+        amountCents: number;
+      };
+      expect(amountCents).toBe(0);
+      const made = await create(user, { ...choice, cents: 0 });
+      expect(made.invoice!.status).toBe('paid');
+    };
+
+    // Four hundred dollars last six months of the dearer plan: all of it is inside the window.
+    const short = await broughtBuyer(await person());
+    await buy(short.user, soloYear(short.team));
+    await buy(short.user, soloYear(short.team));
+    expect(await sum(short.user)).toBe(3000);
+    await free(short.user, solo(short.team, { plan: 'lead' }));
+    expect(await sum(short.user)).toBe(6000);
+
+    // The same money on a little more storage lasts longer than a year: the rest is past the window.
+    const long = await broughtBuyer(await person());
+    await buy(long.user, soloYear(long.team));
+    await buy(long.user, soloYear(long.team));
+    await free(long.user, solo(long.team, { storage: 10, period: 'year' }));
+    const days = await value(
+      'select ends_on - private.kyiv_today() as v from public.space_tariffs where team_id = $1',
+      [long.team]
+    );
+    expect(days).toBeGreaterThan(400);
+    const due = (6000 * 365) / days;
+    expect(Math.abs((await sum(long.user)) - due)).toBeLessThanOrEqual(300);
+    // Nothing is left for a later event to find.
+    const before = await parts(long.user);
+    await harness.root('select private.referral_lay_parts($1)', [long.user]);
+    expect(await parts(long.user)).toEqual(before);
+  });
+
+  it('7p: a month given on top of a year just paid leaves the year where it is', async () => {
+    const { user, tariff } = await given(await person(), await today('1 year'));
+    // The plan was given two days before the money came.
+    await harness.root(
+      `update public.space_tariff_events set created_at = created_at - interval '2 days' where tariff_id = $1`,
+      [tariff]
+    );
+    await write(tariff, 200);
+    const year = await parts(user);
+    expect(year).toHaveLength(12);
+    await extend(tariff, 1);
+    expect(await parts(user)).toEqual(year);
+    // The second year is past the window, as it would be without the gift.
+    await extend(tariff, 12);
+    await write(tariff, 210);
+    expect(await parts(user)).toEqual(year);
+
+    // Both sums before the extension: the first one keeps the year it was for.
+    const both = await given(await person(), await today('1 year'));
+    await harness.root(
+      `update public.space_tariff_events set created_at = created_at - interval '2 days' where tariff_id = $1`,
+      [both.tariff]
+    );
+    await write(both.tariff, 200);
+    await write(both.tariff, 210);
+    await extend(both.tariff, 12);
+    expect(await parts(both.user)).toEqual(year);
+
+    // A few free days before the money are not what it is for: the year is.
+    const trial = await given(await person(), await today('10 days'));
+    await harness.root(
+      `update public.space_tariff_events set created_at = created_at - interval '2 days' where tariff_id = $1`,
+      [trial.tariff]
+    );
+    await write(trial.tariff, 200);
+    expect(await amounts(trial.user)).toEqual([30]);
+    await extend(trial.tariff, 12);
+    expect(await amounts(trial.user)).toEqual(Array(12).fill(2.5));
+  });
+
+  it('7q: the term of a payment outlives the administrator who gave it', async () => {
+    const { user, tariff } = await given(await person(), await today('1 year'));
+    await write(tariff, 200);
+    const year = await parts(user);
+    await harness.root(
+      'update public.space_tariff_events set actor_id = null where tariff_id = $1',
+      [tariff]
+    );
+    await harness.root('select private.referral_lay_parts($1)', [user]);
+    expect(await parts(user)).toEqual(year);
   });
 
   it('7l: with the switch off, a refund still moves what was promised while it was on', async () => {
