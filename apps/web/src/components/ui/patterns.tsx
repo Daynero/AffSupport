@@ -162,6 +162,8 @@ export function ConfirmDialog({
   forever
 }: ConfirmDialogProps) {
   const bodyId = useId();
+  /* A list or a few paragraphs do not fit inside one. */
+  const Body = typeof body === 'string' ? 'p' : 'div';
   return (
     /* The question is announced with its body (024, T032). It stays a
        `dialog` rather than becoming an `alertdialog`: the workspace's keyboard
@@ -253,9 +255,9 @@ export function ConfirmDialog({
       }
     >
       {note !== undefined && <div aria-live="polite">{note}</div>}
-      <p className="prose" id={bodyId}>
+      <Body className="prose" id={bodyId}>
         {body}
-      </p>
+      </Body>
       {forever && (
         <Checkbox
           label={forever.label}
