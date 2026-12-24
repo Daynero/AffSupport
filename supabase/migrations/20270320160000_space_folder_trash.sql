@@ -919,6 +919,22 @@ $put$  get diagnostics v_sent = row_count;
   get diagnostics v_thrown = row_count;
   if greatest(v_forgotten, v_sent, v_thrown,$put$);
 
+-- A deleted space that comes back (20270309100000) gives its trash the days it was away, by another time in every
+-- row. The gestures are found by that time, so they get the same days, and in one step for all rows: otherwise a
+-- gesture would say that its files are back while they lie in the trash.
+select private.patch_function_70320160000('public.restore_space(uuid)'::regprocedure,
+$find$     set trashed_at = material.trashed_at + (clock_timestamp() - removal.removed_at)
+   where material.team_id = p_team and material.lifecycle = 'trashed'
+     and material.trashed_at <= removal.removed_at;
+$find$,
+$put$     set trashed_at = material.trashed_at + (statement_timestamp() - removal.removed_at)
+   where material.team_id = p_team and material.lifecycle = 'trashed'
+     and material.trashed_at <= removal.removed_at;
+  update private.space_folder_trashed as thrown
+     set trashed_at = thrown.trashed_at + (statement_timestamp() - removal.removed_at)
+   where thrown.team_id = p_team and thrown.trashed_at <= removal.removed_at;
+$put$);
+
 -- A file this very computer threw away takes the new version where it lies, in the trash: a program saved it once
 -- more after the person had thrown it away. Thrown away by somebody else, it comes back into sight beside its
 -- place, as before.

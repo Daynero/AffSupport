@@ -3,6 +3,7 @@
 // meanwhile stays where it is. The requests go through the edge function itself.
 import { isDeepStrictEqual } from 'node:util';
 import {
+  as,
   atOnce,
   changes,
   channelOf,
@@ -17,6 +18,7 @@ import {
   messagesIn,
   mirrors,
   mount,
+  mountState,
   proof,
   purge,
   Reader,
@@ -41,6 +43,7 @@ const PARTY = 'private.space_folder_party(uuid,text)';
 const MANY = 'private.space_folder_many(bigint,bigint)';
 const THROW = 'public.service_space_folder_trash(text,text,text,uuid,text,jsonb,integer)';
 const BACK = 'public.service_space_folder_restore(text,text,text,jsonb,text)';
+const RETURN = 'public.restore_space(uuid)';
 const THREW = 'private.space_folder_threw(uuid,text,uuid)';
 const LINKED = 'private.space_folder_catalog_linked()';
 const PLACE =
@@ -1221,6 +1224,96 @@ async function returnProofs() {
         : 'it came back outside its folder';
     }
   });
+
+  await proof(
+    'BACK-SPACE',
+    'a gesture can be taken back after the space itself was deleted and has come back',
+    {
+      old: {
+        functions: { [RETURN]: swap('where thrown.team_id = p_team and', 'where false and') }
+      },
+      check: async () => {
+        const s = await space();
+        const f = await folder(s, 'F');
+        const inside = [await file(s, 'a.txt', f), await file(s, 'b.txt', f)];
+        const beside = await file(s, 'c.txt');
+        const computer = await on(s);
+        const group = uuid();
+        await throwAway(computer, [f, beside], { group });
+        await as(s.owner, 'select * from public.delete_space($1)', [s.team]);
+        // Three days go by.
+        await later(s, 3 * 86400);
+        await db.query(
+          `update private.space_removals set removed_at = removed_at - interval '3 days',
+                  purge_after = purge_after - interval '3 days' where team_ref = $1`,
+          [s.team]
+        );
+        const [returned] = await as(s.owner, 'select * from public.restore_space($1)', [s.team]);
+        if (!returned.workspace_open) return 'the space came back closed';
+        const times = await db.rows(
+          `select distinct trashed_at from public.team_materials where team_id = $1 and lifecycle = 'trashed'`,
+          [s.team]
+        );
+        if (times.length !== 1) return `what went at once has ${times.length} times now`;
+        // The deletion has closed the folder on this computer; the person opens it again.
+        const again = new Program(await mount(s, s.owner, db, computer.mounted));
+        const back = await bringBack(again, { group });
+        const left = await thrown(s);
+        if (back.status !== 200 || left !== 'nothing')
+          return `the answer is ${word(back, again)}; in the trash: ${left}`;
+        const files = await filesOf(s);
+        return inside.every(id => files.get(id)?.parent === f) ? mirrors(s) : 'not in the folder';
+      }
+    }
+  );
+
+  await expectation(
+    'SPACE-ERASED',
+    'a deleted space is erased in portions with a folder open on it, and nothing of the folder stays',
+    async () => {
+      const s = await space();
+      const f = await folder(s, 'F');
+      for (const name of ['a.txt', 'b.txt']) await file(s, name, f);
+      await file(s, 'c.txt');
+      const computer = await on(s);
+      await throwAway(computer, [f]);
+      await as(s.owner, 'select * from public.delete_space($1)', [s.team]);
+      await db.query(
+        `update private.space_removals set removed_at = removed_at - interval '8 days',
+                purge_after = purge_after - interval '8 days' where team_ref = $1`,
+        [s.team]
+      );
+      const erased = () =>
+        db.one('select erased_at is not null from private.space_removals where team_ref = $1', [
+          s.team
+        ]);
+      let answer;
+      // `held` is the job of the minute with the same space.
+      for (let portion = 0; portion < 400 && answer !== 'failed' && !(await erased()); portion += 1)
+        answer = await db.one(
+          `select private.erase_removed_space($1, clock_timestamp() + interval '2 seconds')`,
+          [s.team]
+        );
+      if (!(await erased()))
+        return `${answer}: ${await db.one(
+          'select last_refusal from private.space_removals where team_ref = $1',
+          [s.team]
+        )}`;
+      const left = [];
+      for (const table of ['streams', 'entries', 'ops', 'uploads', 'flags', 'commits', 'trashed'])
+        if (
+          Number(
+            await db.one(`select count(*) from private.space_folder_${table} where team_id = $1`, [
+              s.team
+            ])
+          )
+        )
+          left.push(table);
+      if (left.length) return `rows stayed in ${left.join(', ')}`;
+      const state = await mountState(computer.mounted);
+      return state === 'closed RIGHT_LOST' ? null : `its computer: ${state}`;
+    }
+  );
 
   await proof(
     'BACK-WHOSE',

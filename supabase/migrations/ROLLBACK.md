@@ -7658,6 +7658,9 @@ delete from private.vady_classes where class = 'storage.folder_audit';
 drop function private.vady_check_storage_folder_audit();
 ```
 
+`public.restore_space` writes to `private.space_folder_trashed` since 20270320160000. Before that table goes, create
+the function anew from 20270309100000 (section 3), or no deleted space can come back.
+
 After that drop the `service_space_folder_*` functions, the `private.space_folder_*` functions, the type
 `private.space_folder_spot` and the tables `private.space_folder_streams`, `_commits`, `_entries`, `_ops`,
 `_uploads`, `_mounts`, `_flags`, `_audits`, `_drift`, `_trashed`. Leave the
