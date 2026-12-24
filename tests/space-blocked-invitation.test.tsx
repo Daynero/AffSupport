@@ -1,0 +1,67 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { SpaceAccess } from '@video-compressor/shared';
+import { AuthContextOverride } from '../apps/web/src/auth/AuthContext';
+import { TeamProvider } from '../apps/web/src/team/TeamContext';
+import { TeamSpace } from '../apps/web/src/team/TeamSpace';
+import { makeClient } from './team-space-fixtures';
+import { adminAuthStub } from './support/auth-stub';
+import './support/preload-workspace';
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
+
+const paused = {
+  mode: 'blocked',
+  teams: [
+    {
+      teamId: '20000000-0000-4000-8000-000000000001',
+      name: 'Paused space',
+      role: 'editor',
+      accessState: 'blocked',
+      ownerName: 'Olena',
+      tariff: { isOwner: false, plan: null, endsOn: null, tariffToday: '2026-12-24' }
+    }
+  ]
+} as unknown as SpaceAccess;
+
+describe('every space of this account is paused', () => {
+  it('still shows the waiting invitation, so it can be answered', async () => {
+    window.history.replaceState(null, '', '/team?all=1');
+    const client = makeClient({
+      listTeams: vi.fn().mockResolvedValue([]),
+      listMyInvitations: vi.fn().mockResolvedValue([
+        {
+          id: 'invitation-1',
+          teamId: '20000000-0000-4000-8000-000000000002',
+          teamName: 'Media buyers',
+          inviterName: 'Ihor',
+          targetEmail: 'me@example.test',
+          initialRole: 'editor',
+          state: 'pending',
+          deliveryState: 'sent',
+          deliveryErrorCode: null,
+          expiresAt: '2099-01-01T00:00:00.000Z'
+        }
+      ])
+    });
+    render(
+      <AuthContextOverride value={adminAuthStub({ isAdmin: false })}>
+        <TeamProvider realtime={false}>
+          <TeamSpace
+            client={client}
+            accessClient={{ getMySpaceAccess: async () => paused }}
+            directAddMode="disabled"
+          />
+        </TeamProvider>
+      </AuthContextOverride>
+    );
+
+    expect(await screen.findByText('Media buyers')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Accept' })).toBeTruthy();
+  });
+});
