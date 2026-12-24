@@ -345,7 +345,13 @@ const FEATURE_099_FIRST_SCREEN_ALLOWANCE = 4_700;
 //     try in a chunk of its own is 23 B more, not less; the words would save 150 B at most, but 210
 //     places ask for them at once, and a chunk that did not load would take them away in the very
 //     moment something failed. The orchestrator took 500 B on 2026-12-24.
-const FEATURE_099_GROW_LAZY_ALLOWANCE = 9_970;
+// The screen drawn anew the same day (a slider with no end, who takes how much), on the line
+// 072ef87d3: 2 030 463 -> 2 053 348, +22 885 B in all.
+//   lazy, 22 238 B: the screen 16 232 + css 4 687 and what it shares with the order, 1 381. The two
+//     controls are imported from their own files: through `ui/index` they rode with the first screen
+//     (+2 140 B) and closed a circle of imports with the entry's own chunk
+//   not lazy, 647 B (734 171 -> 734 818): the 500 above, two type steps, and chunks cut elsewhere
+const FEATURE_099_GROW_LAZY_ALLOWANCE = 22_200;
 const FEATURE_099_GROW_FIRST_SCREEN_ALLOWANCE = 500;
 // «Landings in the Studio», 2026-12-24: weighed with 099 as one line, two release builds of one job on
 // GitHub's Linux runner, gzip: 964201df6 -> 23f1c5b35, total 2 004 366 -> 2 030 415 B. Payments fit
