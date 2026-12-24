@@ -7079,6 +7079,8 @@ To go back while there is no invoice, payment or journal row: the web and the ed
 `supabase/rollback/20270225_billing.sql` with `psql -v ON_ERROR_STOP=1`, as the role that applied the migrations.
 It takes back all four migrations of 099 (20270225050000 with its error code, 100000, 200000 and 300000 with its two
 views) in one transaction, with every body named above, and their rows in `supabase_migrations.schema_migrations`.
+Where 20270309100000 stands, `private.space_tariff_reference_lost` and `space_tariffs_unbound_email_idx` are its own
+as well, word for word: the file leaves them, and two waiting plans of one email are no reason to refuse.
 It refuses, and changes nothing, while there is a record of money, while two plans of one email wait for a space, or
 while a function that stays names something of 099. `tests/billing-rollback.test.ts` applies, rolls back and compares.
 Before applying 099 anywhere, save the bodies that database has of the eleven functions above: the file restores the

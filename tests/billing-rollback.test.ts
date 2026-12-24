@@ -245,4 +245,30 @@ describe('rolling 099 back', () => {
     expect(await back()).toBeNull();
     expect(changes(line, await snapshot())).toEqual([]);
   });
+
+  it('leaves what a later migration of the line holds as its own', async () => {
+    // Beta and production are ahead of 099: it is applied last there, over 20270309100000, which
+    // has the same index of waiting plans and the same body of space_tariff_reference_lost.
+    await applyMigrationsAfter(harness, AFTER_BILLING);
+    const ahead = await snapshot();
+    expect(ahead.get('indexes: space_tariffs_unbound_email_idx')).toContain('bound_at IS NULL');
+
+    await forward();
+    const both = changes(ahead, await snapshot()).map(change => change.split('\n')[0]!);
+    expect(both).toContain('+ relations: private.billing_invoices');
+    expect(both).not.toContain('~ indexes: space_tariffs_unbound_email_idx');
+    expect(both).not.toContain('~ functions: private.space_tariff_reference_lost()');
+
+    // Two plans of one email may wait under that rule, with 099 or without it.
+    await harness.root(
+      `insert into public.space_tariffs (owner_email, plan_code, ends_on, bound_at)
+       values ('two@rollback.test', 'solo', current_date + 30, now()),
+              ('Two@rollback.test', 'solo', current_date + 30, null)`
+    );
+    expect(await back()).toBeNull();
+    await harness.root(
+      `delete from public.space_tariffs where lower(owner_email::text) = 'two@rollback.test'`
+    );
+    expect(changes(ahead, await snapshot())).toEqual([]);
+  }, 600_000);
 });

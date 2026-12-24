@@ -1,6 +1,9 @@
 -- 099 payments: takes 20270225050000, 100000, 200000 and 300000 back, to the database as it stood
 -- before them. tests/billing-rollback.test.ts applies them, runs this file and compares.
 --
+-- Where 20270309100000 (a deleted space waits a week) stands, the index of waiting plans and
+-- private.space_tariff_reference_lost are its own, word for word the same: they stay.
+--
 -- One transaction: it finishes whole or changes nothing. It refuses while there is a record of
 -- money (an invoice, a payment, a journal row), while two plans of one email wait for a space, and
 -- while a function that stays still names something this file drops. Run it with ON_ERROR_STOP, as
@@ -28,10 +31,11 @@ begin
     raise exception 'BILLING_ROLLBACK_REFUSED: % invoices, % payments, % journal rows are the record of money',
       invoices, payments, events using errcode = '55000';
   end if;
-  -- The old index allows one waiting plan per email.
+  -- The old index allows one waiting plan per email. It comes back only without 20270309100000.
   select count(*) into waiting from (
     select 1 from public.space_tariffs as t
     where t.revoked_at is null and t.team_id is null
+      and to_regclass('private.space_removals') is null
     group by lower(t.owner_email::text) having count(*) > 1) as email;
   if waiting > 0 then
     raise exception 'BILLING_ROLLBACK_REFUSED: % emails have more than one plan waiting for a space, end all but one',
@@ -270,7 +274,10 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function private.r2_space_limit(uuid) from public, anon, authenticated;
 
--- 20261206141000
+-- 20261206141000, unless 20270309100000 holds the same body as its own.
+do $lost$
+begin
+if to_regclass('private.space_removals') is null then
 create or replace function private.space_tariff_reference_lost()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -298,6 +305,8 @@ begin
 end;
 $function$;
 revoke all on function private.space_tariff_reference_lost() from public, anon, authenticated;
+end if;
+end $lost$;
 
 -- 20270201700000
 create or replace function private.space_capacity_bytes(p_team uuid) returns bigint
@@ -443,9 +452,14 @@ drop index public.tariff_payments_once_idx, public.tariff_payments_billing_idx;
 alter table public.tariff_payments drop column billing_payment_id;
 create unique index tariff_payments_once_idx on public.tariff_payments (tariff_id, paid_on, amount_usd);
 
-drop index public.space_tariffs_unbound_email_idx;
-create unique index space_tariffs_unbound_email_idx
-  on public.space_tariffs (lower(owner_email::text)) where revoked_at is null and team_id is null;
+do $waiting$
+begin
+  if to_regclass('private.space_removals') is null then
+    drop index public.space_tariffs_unbound_email_idx;
+    create unique index space_tariffs_unbound_email_idx
+      on public.space_tariffs (lower(owner_email::text)) where revoked_at is null and team_id is null;
+  end if;
+end $waiting$;
 
 alter table public.team_members drop column seat_kind;
 alter table public.team_invitations drop column seat_kind;
