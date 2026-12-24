@@ -274,7 +274,7 @@ describe('the people of a space that grows', () => {
     });
     await screen.findByText(/other@example\.test/u);
     expect(screen.getAllByText(/· Waiting/u)).toHaveLength(1);
-    expect(screen.getByText(/· Waiting/u)).toHaveClass('ui-color-warning');
+    expect(screen.getByText(/· Waiting/u).className).toContain('ui-color-warning');
     cleanup();
 
     const member = (userId: string, displayName: string): TeamMemberSummary => ({

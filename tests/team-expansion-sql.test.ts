@@ -22,6 +22,7 @@ import {
   rooted,
   seatOf,
   settings,
+  store,
   team,
   view,
   freshHex,
@@ -214,6 +215,8 @@ describe('team auto-expansion: seats', () => {
       `update public.space_tariffs set ends_on = private.kyiv_today() + 21 where team_id = $1`,
       [t.id]
     );
+    for (let left = (await capacity(t)) / GB; left > 0; left -= 50)
+      await store(t, t.owner, Math.min(left, 50));
     await settings(t, RICH);
     // The ninth buyer is $18 a month and 20 GB more are $2; 21 days of 30 are left.
     await knock(await invite(t));
@@ -224,7 +227,7 @@ describe('team auto-expansion: seats', () => {
     const perSeat = await one<number>(
       `select storage_gb_per_seat as r from public.tariff_plans where code = 'lead'`
     );
-    await admit(t, t.owner, (await capacity(t)) / GB + perSeat + 15, freshHex());
+    await admit(t, t.owner, perSeat + 15, freshHex());
     expect((await view(t)).due).toMatchObject({
       buyers: 9,
       helpers: 5,
