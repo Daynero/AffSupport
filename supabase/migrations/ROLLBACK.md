@@ -10,6 +10,9 @@ space was last opened). The migration changes no row itself; the minute's sweep 
 completes the preview, archive and clean-up items of R2 spaces that stood `waiting_drive`, and they
 stay completed. Undone, such items of the next pause wait for a Drive for good again.
 
+20270305130000 applied again replaces `private.wake_space_quick_catalogs` whole and drops the piece that
+writes `private.space_openings`: apply 20270321100000 again after it.
+
 ## 20270221120000 — a canceled quick catalog waits in the trash
 
 Replaces `service_clean_canceled_quick_r2_catalogs` (it erases nothing now) and

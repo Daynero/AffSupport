@@ -22,7 +22,7 @@ const unwritten = new Map<string, string>();
  */
 function askedOf(key: string): { at: number; rows: string[] } {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(key) ?? unwritten.get(key) ?? 'null');
+    const value: unknown = JSON.parse(unwritten.get(key) ?? localStorage.getItem(key) ?? 'null');
     if (typeof value === 'number') return { at: value, rows: [] };
     const { at, rows } = value as { at?: unknown; rows?: unknown };
     return {
@@ -57,6 +57,12 @@ export function askCancellation(
     localStorage.setItem(key, asked);
   } catch {
     unwritten.set(key, asked);
+    try {
+      // Without the rows it may fit: the server must hear of it even with this page gone.
+      localStorage.setItem(key, String(Date.now()));
+    } catch {
+      // Only this page remembers.
+    }
   }
   window.dispatchEvent(new Event(CANCEL_WAKE));
 }

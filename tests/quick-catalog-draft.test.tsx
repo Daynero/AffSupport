@@ -651,6 +651,59 @@ describe('what the first round left', () => {
     expect(api.submit.mock.calls[0]![2]).toBe(stored(R2_TEAM).sent[0]?.key);
   });
 
+  it('with room for the marks alone, a refused table stays in the form with its warning', async () => {
+    api.submit.mockRejectedValue(new TeamApiError('PERMISSION_DENIED', false));
+    const write = Storage.prototype.setItem;
+    const tight = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string
+    ) {
+      if (key.includes('quick-catalog-draft') && value.includes('sourceLink":"http'))
+        throw new DOMException('full', 'QuotaExceededError');
+      write.call(this, key, value);
+    });
+    try {
+      open();
+      fillOne();
+      await waitFor(() => expect(api.submit).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(links()).toEqual(['https://one.example']));
+      expect(stored().sent).toEqual([]);
+      // Past the form's own write, a quarter of a second later.
+      await act(() => new Promise(resolve => setTimeout(resolve, 400)));
+      expect(
+        screen.getByText(/Your browser has no room/u).closest('[aria-hidden="true"], [inert]')
+      ).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
+      await waitFor(() => expect(api.submit).toHaveBeenCalledTimes(2));
+    } finally {
+      tight.mockRestore();
+    }
+  });
+
+  it('a row found made between two tries of the next table leaves it', async () => {
+    api.submit.mockRejectedValueOnce(new TeamApiError('BACKEND_UNREACHABLE', true));
+    api.submit.mockImplementation(async (_team, _actor, key: string) => receipt(key));
+    api.read.mockResolvedValue(null);
+    write({ rows: [kept('one'), kept('two')] });
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Create 2 catalogs' }));
+    await screen.findAllByText('Sending again…');
+    // The page's own round heard the cancel of the batch before: its record is gone by now.
+    act(
+      () =>
+        void changeQuickCatalogDraft(TEAM, ACTOR, draft => ({
+          ...draft,
+          done: marksOf(sentTable([kept('one')]))
+        }))
+    );
+    act(() => void window.dispatchEvent(new Event('online')));
+    await waitFor(() => expect(api.submit).toHaveBeenCalledTimes(2));
+    expect(JSON.stringify(api.submit.mock.calls[1])).toContain('https://two.example');
+    expect(JSON.stringify(api.submit.mock.calls[1])).not.toContain('https://one.example');
+    expect(api.submit.mock.calls[1]![2]).not.toBe(api.submit.mock.calls[0]![2]);
+  });
+
   it('keeps the task a row was opened from', () => {
     write({ rows: [{ ...kept('one'), taskId: OTHER }] });
     expect(stored().rows[0]).toMatchObject({ taskId: OTHER });

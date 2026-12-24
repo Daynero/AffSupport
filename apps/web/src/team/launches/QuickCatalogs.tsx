@@ -93,6 +93,7 @@ import {
   endSentTable,
   keepWindow,
   madeBefore,
+  markOf,
   marksOf,
   noteSentTable,
   quickCatalogDraftKey,
@@ -1233,13 +1234,14 @@ export function QuickCatalogs({
         await canceling;
         // Canceled meanwhile: nothing of it goes out.
         if (active.current !== key) return;
-        if (leaveOutMade(key)) {
-          active.current = null;
-          // Under its new key the rest goes round again; with nothing left, the form is back.
-          if (frozen.current) return await submit();
-          setBusy(false);
-          return;
-        }
+      }
+      // Before every send: that cancel may have been heard between two tries of this one.
+      if (leaveOutMade(key)) {
+        active.current = null;
+        // Under its new key the rest goes round again; with nothing left, the form is back.
+        if (frozen.current) return await submit();
+        setBusy(false);
+        return;
       }
       const send = (sent: readonly Record<string, unknown>[]) =>
         quickCatalogApi.submit(teamId, actorId, key, sent, nameTemplate, nameDate);
@@ -1362,6 +1364,9 @@ export function QuickCatalogs({
     setBrief(current => (current === key ? newKey : current));
     setRowsSentAs(newKey);
     setUndelivered(0);
+    // What was read is the old key's: with it here the new one was not sent again.
+    setReceipt(null);
+    setMissing(false);
     return true;
   }
 
@@ -1381,6 +1386,8 @@ export function QuickCatalogs({
       keepWindow(endSentTable(stored, key, wanted, 'rows'), own, known.current)
     );
     if (written) known.current = idsOf(own.rows, own.parked);
+    // No room for the rows: at least they are no longer «sent», or the form dropped them next.
+    else changeDraft(stored => endSentTable(stored, key, wanted, 'rows'));
     setUnkept(!written);
     return written;
   }
@@ -1414,7 +1421,9 @@ export function QuickCatalogs({
       // says what was made, and the rest comes back beside the form.
       else setRows([blank(productCount)]);
     }
-    if (attempt) askCancellation(teamId, actorId, attempt, marksOf(sent));
+    // With no room for even its marks, the window still knows what went out.
+    const own = rowsSentAs === attempt ? latestRows.current.filter(filled).map(keep) : [];
+    if (attempt) askCancellation(teamId, actorId, attempt, sent ? marksOf(sent) : own.map(markOf));
     discardAttempt();
     return written;
   }
@@ -1509,6 +1518,18 @@ export function QuickCatalogs({
    * could not make waits beside the form.
    */
   function startNew() {
+    // Kept by its marks alone, the table is only in this window: what was not made moves over.
+    const left =
+      terminal && receipt && brief === attempt && rowsSentAs === attempt
+        ? latestRows.current
+            .filter(filled)
+            .filter((_, index) => unmade(index + 1) && !retryableRows(receipt).has(index + 1))
+            .map(keep)
+        : [];
+    // A send with no answer yet, and what was wrong with it, are the old batch's.
+    active.current = null;
+    setBusy(false);
+    setError(undefined);
     if (rowsSentAs && rowsSentAs === attempt) setRows([blank(productCount)]);
     if (terminal && attempt) {
       changeDraft(stored =>
@@ -1524,6 +1545,11 @@ export function QuickCatalogs({
       );
       syncDraft();
     }
+    if (left.length)
+      setParked(current => [
+        ...left,
+        ...current.filter(row => !left.some(moved => moved.id === row.id))
+      ]);
     discardAttempt();
     countNewForm();
     setChecked(false);
@@ -1815,7 +1841,7 @@ export function QuickCatalogs({
               {t('quickCatalogClose')}
             </Button>
             {/* Under way it goes on by itself, in the list: the next batch need not wait for it. */}
-            {(receipt || shutOut) && (
+            {((receipt && (terminal || brief !== attempt)) || shutOut) && (
               <Button variant={terminal || shutOut ? 'primary' : 'ghost'} onClick={startNew}>
                 {t('quickCatalogNew')}
               </Button>

@@ -215,7 +215,7 @@ export function changeQuickCatalogDraft(
  * A row and what it held when it went out: edited since, it is other work and stays. The copies
  * are not in it — the form deals them out anew.
  */
-function markOf(row: QuickCatalogDraftRow): string {
+export function markOf(row: QuickCatalogDraftRow): string {
   const text = JSON.stringify([
     row.sourceLink.trim(),
     row.creatives.map(creative => creative.materialId)
@@ -224,6 +224,9 @@ function markOf(row: QuickCatalogDraftRow): string {
   for (let at = 0; at < text.length; at++) hash = (hash * 31 + text.charCodeAt(at)) | 0;
   return `${row.id}:${hash}`;
 }
+
+/** Marks of rows made that the browser had no room to write down: this page's own memory. */
+const madeUnwritten = new Set<string>();
 
 export const marksOf = (table: QuickCatalogSentTable | undefined): string[] =>
   table ? (table.marks ?? table.rows.map(markOf)) : [];
@@ -240,7 +243,7 @@ const heldBy = (table: QuickCatalogSentTable) =>
  */
 export function madeBefore(draft: QuickCatalogDraft, key: string) {
   const table = draft.sent.find(candidate => candidate.key === key);
-  const done = new Set(draft.done);
+  const done = new Set([...draft.done, ...madeUnwritten]);
   const made = table ? heldBy(table).filter(({ mark }) => done.has(mark)) : [];
   return {
     ordinals: new Set(made.map(({ ordinal }) => ordinal)),
@@ -273,6 +276,7 @@ export function shortenSentTable(
 export function takenRows(draft: QuickCatalogDraft): (row: QuickCatalogDraftRow) => boolean {
   const marks = new Set([
     ...draft.done,
+    ...madeUnwritten,
     ...draft.sent.flatMap(table => heldBy(table).map(({ mark }) => mark))
   ]);
   return row => marks.has(markOf(row));
@@ -437,9 +441,10 @@ export function releaseSentTable(
   takenBack: readonly string[] = []
 ): void {
   let released = false;
-  changeQuickCatalogDraft(teamId, actorId, draft => {
+  let made: string[] = [];
+  const written = changeQuickCatalogDraft(teamId, actorId, draft => {
     const table = draft.sent.find(candidate => candidate.key === key);
-    const made = table
+    made = table
       ? []
       : takenBack.filter((_, index) =>
           batch.rows.some(row => row.ordinal === index + 1 && row.state === 'ready')
@@ -460,5 +465,6 @@ export function releaseSentTable(
     released ||= next !== draft;
     return next;
   });
+  if (!written) for (const mark of made) madeUnwritten.add(mark);
   if (released) window.dispatchEvent(new Event(DRAFT_CHANGED));
 }
