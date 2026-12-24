@@ -44,6 +44,12 @@
   gap: var(--space-3);
   min-width: 0;
 }
+/* The row becomes a column on a phone: stretched, so it lines up under the heading. */
+@media (max-width: 640px) {
+  .tariff-invitations .team-invitation-inbox li {
+    align-items: stretch;
+  }
+}
 
 .tariff-showcase-card,
 .tariff-blocked-card {
