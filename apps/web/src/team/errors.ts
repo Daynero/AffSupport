@@ -1,7 +1,11 @@
 import { useEffect } from 'react';
 import { cellsCopy } from '../credits/access';
-import type { StorageBackend, TeamErrorCode } from '@video-compressor/shared';
-import { PROCESS_INTERRUPTED, TEAM_ERROR_CODES } from '@video-compressor/shared';
+import type { SpaceQuotaExpansion, StorageBackend, TeamErrorCode } from '@video-compressor/shared';
+import {
+  isSpaceQuotaExpansion,
+  PROCESS_INTERRUPTED,
+  TEAM_ERROR_CODES
+} from '@video-compressor/shared';
 import type { TranslationKey } from '../i18n';
 import type { UnavailableReason } from './materials/actions';
 
@@ -340,6 +344,22 @@ export function teamErrorMessage(
   return t(cellsCopy(COPY[code]));
 }
 
+/** Whom a full space waits for before it grows (20270324200000). */
+const GROWTH: Record<SpaceQuotaExpansion, TranslationKey> = {
+  waiting: 'teamSeatAwaitsPayment',
+  over_budget: 'teamSeatsBudget',
+  plan_limit: 'teamSeatsBudget',
+  group_limit: 'teamGroupLimit'
+};
+
+/** That answer out of a refusal's details, or out of the code a file's record keeps. */
+export function quotaExpansionOf(error: unknown): SpaceQuotaExpansion | null {
+  const { code, details } = (error ?? {}) as { code?: unknown; details?: { expansion?: unknown } };
+  const [name, kept] = String(code).split(':');
+  const growth = kept ?? details?.expansion;
+  return name === 'STORAGE_QUOTA_EXCEEDED' && isSpaceQuotaExpansion(growth) ? growth : null;
+}
+
 /**
  * Same mapping for a thrown value, so call sites do not each re-sniff shapes.
  *
@@ -355,6 +375,8 @@ export function teamErrorMessageFor(
   t: (key: TranslationKey) => string,
   storage?: StorageBackend
 ): string {
+  const growth = quotaExpansionOf(error);
+  if (growth) return t(GROWTH[growth]);
   if (error && typeof error === 'object' && 'code' in error) {
     const { code } = error;
     if (typeof code === 'string' && (isTeamErrorCode(code) || syncErrorCopy(code)))

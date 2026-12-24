@@ -50,7 +50,7 @@ export function SpaceShowcase({
   );
   /** Set while paying is open: the prices are then the ones a person pays by. */
   const catalog = useBillingCatalog();
-  const { busy, answer } = useInvitationAnswer(client);
+  const { busy, answer, waits } = useInvitationAnswer(client);
 
   const viewed = useRef(false);
   useEffect(() => {
@@ -165,7 +165,11 @@ export function SpaceShowcase({
                       disabled={busy?.id === invitation.invitationId}
                       onClick={() => void respond(invitation, 'accept')}
                     >
-                      {t('teamInvitationAccept')}
+                      {t(
+                        waits.includes(invitation.invitationId)
+                          ? 'billingRetry'
+                          : 'teamInvitationAccept'
+                      )}
                     </Button>
                     <Button
                       variant="ghost"
@@ -177,7 +181,13 @@ export function SpaceShowcase({
                     </Button>
                   </div>
                 }
-                description={invitation.inviterName ?? undefined}
+                description={
+                  waits.includes(invitation.invitationId) ? (
+                    <span role="status">{t('teamSeatAwaitsPayment')}</span>
+                  ) : (
+                    (invitation.inviterName ?? undefined)
+                  )
+                }
               />
             )
           )}

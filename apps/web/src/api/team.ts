@@ -212,7 +212,8 @@ import type {
   RestitchDrawResult,
   RestitchSlot,
   RestitchSourceInput,
-  RestitchSourcesListing
+  RestitchSourcesListing,
+  SeatKind
 } from '@video-compressor/shared';
 
 /**
@@ -2940,6 +2941,8 @@ export const teamApi = {
     teamId: string;
     email: string;
     initialRole?: TeamBaseRole;
+    /** Which seat to ask for, where the space takes one more by itself. */
+    seatKind?: SeatKind;
   }): Promise<TeamInvitationSummary> {
     const value = await invokeTeamFunction(
       'team-invitations',
@@ -2948,6 +2951,7 @@ export const teamApi = {
         teamId: input.teamId,
         email: input.email,
         initialRole: input.initialRole ?? 'viewer',
+        ...(input.seatKind ? { seatKind: input.seatKind } : {}),
         idempotencyKey: crypto.randomUUID()
       },
       invitationGuard
@@ -2997,18 +3001,33 @@ export const teamApi = {
   },
 
   async acceptInvitation(invitationId: string, token?: string): Promise<TeamContextSnapshot> {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('accept_invitation', {
+    const accept = async () => {
+      const { data, error } = await withFreshSession(() =>
+        requireSupabaseClient().rpc('accept_invitation', {
+          p_invitation: invitationId,
+          ...(token ? { p_plain_token: token } : {})
+        })
+      );
+      // It arrives as 23505, which throwRpc reads as a taken name.
+      if (error?.message.includes('ALREADY_MEMBER'))
+        throw new TeamApiError('ALREADY_MEMBER', false);
+      throwRpc(error);
+      const team = mapTeamContext(data?.[0]);
+      if (!team) throw new TeamApiError('INVALID_RESPONSE', false);
+      return team;
+    };
+    try {
+      return await accept();
+    } catch (error) {
+      if (!(error instanceof TeamApiError) || error.code !== 'SEAT_AWAITS_PAYMENT') throw error;
+      // The refusal took its own note back with it: the owner is told of the seat here, once.
+      const seat = await untypedTeamRpc('knock_team_seat', {
         p_invitation: invitationId,
-        ...(token ? { p_plain_token: token } : {})
-      })
-    );
-    // It arrives as 23505, which throwRpc reads as a taken name.
-    if (error?.message.includes('ALREADY_MEMBER')) throw new TeamApiError('ALREADY_MEMBER', false);
-    throwRpc(error);
-    const team = mapTeamContext(data?.[0]);
-    if (!team) throw new TeamApiError('INVALID_RESPONSE', false);
-    return team;
+        p_plain_token: token ?? null
+      }).catch(() => null);
+      if (seat !== 'free') throw error;
+      return accept();
+    }
   },
 
   async readLinkedInvitation(invitationId: string): Promise<LinkedInvitation> {

@@ -23,6 +23,14 @@ export const storageText = (language: Language, gb: number) =>
     ? translate(language, 'billingGb', { n: numberText(language, gb) })
     : translate(language, 'billingTb', { n: numberText(language, Math.round(gb / 10) / 100) });
 
+/** «14 січ.»: a day of the plan where there is no room for more, as on a button. */
+export const dayText = (language: Language, day: string) =>
+  new Intl.DateTimeFormat(language === 'uk' ? 'uk-UA' : 'en-GB', {
+    timeZone: 'UTC',
+    day: 'numeric',
+    month: 'short'
+  }).format(Date.parse(day));
+
 const COUNTED = {
   buyer: ['billingBuyersOne', 'billingBuyersFew', 'billingBuyersMany'],
   helper: ['billingHelpersOne', 'billingHelpersFew', 'billingHelpersMany'],

@@ -1,6 +1,7 @@
 import type { LocalOperationStage, LocalOperationState } from '@video-compressor/shared';
 import type { TranslationKey, useI18n } from '../../i18n';
 import type { ToastInput } from '../../components/toast';
+import { quotaExpansionOf } from '../errors';
 import type { JournalGroup } from './workspaceOperationJournal';
 import type { LocalManifest } from './localManifest';
 import { keepBothFileCandidates, keepBothFileName, renamedFile } from './folderClash';
@@ -61,9 +62,12 @@ export class Semaphore {
   }
 }
 
+/** The code a file's record keeps; for a full space that grows, with what it waits for. */
 export function errorCode(cause: unknown): string {
-  if (cause && typeof cause === 'object' && 'code' in cause && typeof cause.code === 'string')
-    return cause.code;
+  if (cause && typeof cause === 'object' && 'code' in cause && typeof cause.code === 'string') {
+    const growth = quotaExpansionOf(cause);
+    return growth ? `STORAGE_QUOTA_EXCEEDED:${growth}` : cause.code;
+  }
   return 'DRIVE_UNAVAILABLE';
 }
 

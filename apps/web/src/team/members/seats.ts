@@ -62,16 +62,16 @@ export function useSeats(
   return seats && { seats, move };
 }
 
-/** The row's own step: the other kind of seat, closed while no buyer's seat is free. */
+/** The row's own step: the other kind of seat, closed while no buyer's seat is free or to be had. */
 export function seatItem(
   controls: SeatControls,
   held: SeatKind,
   whom: SeatHolder,
   t: ReturnType<typeof useI18n>['t']
 ): MenuItem {
-  const { buyers } = controls.seats;
+  const { buyers, expands } = controls.seats;
   const next: SeatKind = held === 'helper' ? 'buyer' : 'helper';
-  const full = next === 'buyer' && buyers.used >= buyers.total;
+  const full = next === 'buyer' && !expands && buyers.used >= buyers.total;
   return {
     id: 'seat',
     label: t(next === 'buyer' ? 'teamSeatMakeBuyer' : 'teamSeatMakeHelper'),

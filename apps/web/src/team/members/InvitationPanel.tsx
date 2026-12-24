@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { Info, UserPlus } from 'lucide-react';
 import {
   PRODUCTION_SITE_ORIGIN,
+  type SeatKind,
   type TeamBaseRole,
   type TeamTariff
 } from '@video-compressor/shared';
@@ -41,6 +42,7 @@ export interface InvitationPanelClient {
     teamId: string;
     email: string;
     initialRole?: TeamBaseRole;
+    seatKind?: SeatKind;
   }) => Promise<
     Pick<TeamInvitationSummary, 'id' | 'targetEmail' | 'state' | 'deliveryState' | 'expiresAt'> &
       Partial<TeamInvitationSummary>
@@ -135,9 +137,11 @@ export function InvitationPanel({
   const [confirmingRevoke, setConfirmingRevoke] = useState<string | null>(null);
   const revokeTitleId = useId();
   const [email, setEmail] = useState('');
+  const [seat, setSeat] = useState<SeatKind>('buyer');
   const [chosenRole, setRole] = useState<TeamBaseRole>(() => rememberedRole(teamId));
   const emailId = useId();
   const roleId = useId();
+  const seatId = useId();
   const roleHelpAnchor = useRef<HTMLButtonElement>(null);
   const [roleHelpOpen, setRoleHelpOpen] = useState(false);
   const submitPending = useRef(false);
@@ -220,7 +224,9 @@ export function InvitationPanel({
     };
   }, [loadTariff, revision]);
   const seated = tariff !== null && SEATED_STATES.has(tariff.state) && tariff.seatsTotal > 0;
-  const seatsFull = seated && tariff.seatsUsed >= tariff.seatsTotal;
+  /* A space that grows by itself takes the invitation over its seats, and is told of which kind. */
+  const expands = !directAdd && Boolean(seats?.seats.expands);
+  const seatsFull = seated && !expands && tariff.seatsUsed >= tariff.seatsTotal;
   const soloPlan = seated && !tariff.canInvite;
   const spaceName =
     team?.teams.find(item => item.id === teamId)?.name ?? team?.activeTeam?.name ?? '';
@@ -276,7 +282,13 @@ export function InvitationPanel({
       } else {
         rememberRole(teamId, role);
         const created = normalizedInvitation(
-          await client.createInvitation({ teamId, email: normalizedEmail, initialRole: role }),
+          await client.createInvitation({
+            teamId,
+            email: normalizedEmail,
+            initialRole: role,
+            // An administrator is always a buyer.
+            ...(expands ? { seatKind: role === 'admin' ? 'buyer' : seat } : {})
+          }),
           role
         );
         setInvitations(current => [created, ...current.filter(item => item.id !== created.id)]);
@@ -308,6 +320,7 @@ export function InvitationPanel({
         else if (caught.code === 'TEAM_MEMBER_LIMIT') setError(t('teamInviteLimit'));
         else if (caught.code === 'PERMISSION_DENIED' || caught.code === 'NOT_A_MEMBER')
           setError(t('teamInviteNotAllowed'));
+        else if (caught.code === 'SEATS_BUDGET') setError(t('teamSeatsBudget'));
         else setError(t('teamInviteCreateFailed'));
       } else {
         setError(directAdd ? t('teamDirectAddFailed') : t('teamInviteCreateFailed'));
@@ -472,6 +485,20 @@ export function InvitationPanel({
               onChange={next => setRole(next as TeamBaseRole)}
             />
           </FormField>
+          {expands && role !== 'admin' && !lost && (
+            <FormField label={<span id={seatId}>{t('teamSeat')}</span>}>
+              <Select
+                aria-labelledby={seatId}
+                value={seat}
+                disabled={submitting}
+                options={[
+                  { value: 'buyer', label: t('launchesBuyer') },
+                  { value: 'helper', label: t('tariffPlanNameStudent') }
+                ]}
+                onChange={next => setSeat(next as SeatKind)}
+              />
+            </FormField>
+          )}
           {/* What the chosen role may do, said where it is chosen (024). */}
           <div className="team-invite-role-hint team-invite-role-summary">
             <span>
@@ -616,6 +643,9 @@ export function InvitationPanel({
                 {invitation.state === 'pending' &&
                   seats?.seats.invitations[invitation.id] === 'helper' &&
                   ` · ${t('tariffPlanNameStudent')}`}
+                {invitation.state === 'pending' &&
+                  seats?.seats.awaiting.includes(invitation.id) &&
+                  ` · ${t('billingStatusOpen')}`}
               </span>
               {/* A failed delivery shows its fix on the row (024), not behind "…". */}
               {canManage &&

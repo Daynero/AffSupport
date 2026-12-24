@@ -60,7 +60,7 @@ export function InvitationList({
 }) {
   const { t } = useI18n();
   const auth = useOptionalAuth();
-  const { busy, answer, enter } = useInvitationAnswer(client);
+  const { busy, answer, enter, waits } = useInvitationAnswer(client);
   const [invitations, setInvitations] = useState<TeamInvitationSummary[]>([]);
   const [linked, setLinked] = useState<LinkState | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
@@ -240,6 +240,9 @@ export function InvitationList({
                     role: t(roleLabelKey(invitation.initialRole))
                   })}
                 </span>
+                {waits.includes(invitation.id) && (
+                  <span role="status">{t('teamSeatAwaitsPayment')}</span>
+                )}
               </div>
               <div className="team-inline-actions">
                 <Button
@@ -248,7 +251,7 @@ export function InvitationList({
                   disabled={busy?.id === invitation.id}
                   onClick={() => void respond(invitation, 'accept')}
                 >
-                  {t('teamInvitationAccept')}
+                  {t(waits.includes(invitation.id) ? 'billingRetry' : 'teamInvitationAccept')}
                 </Button>
                 <Button
                   variant="ghost"

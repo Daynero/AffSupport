@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import {
   billingPlan,
@@ -12,10 +12,13 @@ import type { BillingClient } from '../api/billing';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { Alert, Badge, Button, Card, Skeleton, type UiColor } from '../components/ui/index';
 import { useI18n, type TranslationKey } from '../i18n';
+import { quietImport } from '../lib/quiet-import';
 import { formatTariffDay } from '../team/tariffs/format';
+import type { ExpansionRenewal } from './expansion/replies';
 import {
   addedText,
   counted,
+  dayText,
   invoiceText,
   money,
   planTitle,
@@ -24,6 +27,13 @@ import {
 } from './format';
 import { Row } from './OrderScreen';
 import type { BillingOrder, BillingRoute } from './route';
+
+type ExpansionCards = typeof import('./expansion/Expansion').default;
+const nothing: ExpansionCards = () => null;
+/** Growing by itself: a chunk of its own; where it does not load, the plan is shown without it. */
+const Expansion = lazy(() =>
+  quietImport(() => import('./expansion/Expansion')).catch(() => ({ default: nothing }))
+);
 
 type Open = Extract<BillingOverview, { enabled: true }>;
 type Go = (route: BillingRoute) => void;
@@ -49,7 +59,7 @@ export function graceDays(endsOn: string, now = new Date()): number {
   return Math.min(GRACE_DAYS, Math.max(0, GRACE_DAYS + 1 - past));
 }
 
-export const renewal = (plan: BillingSubscription): BillingOrder => ({
+export const renewal = (plan: BillingSubscription): Extract<BillingOrder, { kind: 'plan' }> => ({
   kind: 'plan',
   planCode: plan.planCode,
   buyers: plan.buyers,
@@ -146,13 +156,29 @@ export function SpaceScreen({
   const known = billingPlan(overview.catalog, plan.planCode);
   const ending = plan.daysLeft <= ENDING_DAYS && !plan.next;
   const cells = (known?.cells ?? 0) * plan.buyers + overview.catalog.helper.cells * plan.helpers;
+  // What was added by itself and stands unused is left out of the next month, where the owner said so.
+  const [fewer, setFewer] = useState<ExpansionRenewal | null>(null);
+  const monthCents = fewer ? fewer.monthCents : plan.monthCents;
   const extend = known && !plan.next && (
     <Button
       color="primary"
-      onClick={() => onGo({ screen: 'order', space: id, order: renewal(plan) })}
+      onClick={() =>
+        onGo({
+          screen: 'order',
+          space: id,
+          order: fewer
+            ? {
+                ...renewal(plan),
+                buyers: fewer.buyers,
+                helpers: fewer.helpers,
+                storageGb: fewer.storageGb
+              }
+            : renewal(plan)
+        })
+      }
     >
-      {ending && plan.monthCents !== null
-        ? t('billingExtendFor', { sum: money(language, plan.monthCents) })
+      {(ending || fewer) && monthCents !== null
+        ? t('billingExtendFor', { sum: money(language, monthCents) })
         : t('billingExtend')}
     </Button>
   );
@@ -237,6 +263,11 @@ export function SpaceScreen({
           )}
         </dl>
       </Card>
+      {space && plan.active && plan.planCode === 'lead' && (
+        <Suspense fallback={null}>
+          <Expansion key={space.id} space={space.id} plan={plan} onGo={onGo} onRenewal={setFewer} />
+        </Suspense>
+      )}
       {plan.active && known?.addons && (
         <div className="billing-add">
           <AddToPlan
@@ -344,7 +375,7 @@ function AddToPlan({
               >
                 {t('billingSumUntil', {
                   sum: money(language, cents),
-                  date: formatTariffDay(plan.endsOn, language)
+                  date: dayText(language, plan.endsOn)
                 })}
               </Button>
             </Row>

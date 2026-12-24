@@ -49,6 +49,8 @@ export function useInvitationAnswer(client: InvitationAnswerClient) {
   const { push } = useToasts();
   const enter = useEnterJoinedSpace(client.listTeams);
   const [busy, setBusy] = useState<{ id: string; action: 'accept' | 'decline' } | null>(null);
+  /** Accepted, but its seat is not paid for yet: said on the row, and asked again from there. */
+  const [waits, setWaits] = useState<readonly string[]>([]);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -76,6 +78,10 @@ export function useInvitationAnswer(client: InvitationAnswerClient) {
         return { entered: false, settled: true };
       } catch (cause) {
         const code = cause instanceof TeamApiError ? cause.code : null;
+        if (code === 'SEAT_AWAITS_PAYMENT') {
+          setWaits(ids => [...ids, invitation.id]);
+          return { entered: false, settled: false };
+        }
         if (action === 'accept' && code === 'ALREADY_MEMBER') {
           await enter(invitation.teamId);
           return { entered: true, settled: true };
@@ -113,5 +119,5 @@ export function useInvitationAnswer(client: InvitationAnswerClient) {
     [client, enter, push, t]
   );
 
-  return { busy, answer, enter };
+  return { busy, answer, enter, waits };
 }

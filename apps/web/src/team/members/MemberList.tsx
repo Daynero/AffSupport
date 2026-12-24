@@ -245,6 +245,11 @@ export function MemberList({
                       {t('tariffPlanNameStudent')}
                     </Badge>
                   )}
+                  {seats?.seats.awaiting.includes(member.userId) && (
+                    <Badge size="sm" variant="soft" color="warning">
+                      {t('billingStatusOpen')}
+                    </Badge>
+                  )}
                   {changed > 0 && (
                     <Tooltip label={t('teamMemberCustomCount', { count: changed })}>
                       <span className="team-member-custom" tabIndex={0}>
