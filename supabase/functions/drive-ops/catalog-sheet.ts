@@ -251,7 +251,9 @@ export async function writeCatalogSheetCells(
       {
         feedId: location.feedId,
         rows: patched.map(row => row.map(value => ({ t: 'string' as const, v: value }))),
-        marker: current.marker
+        marker: current.marker,
+        // A publication written since the read above keeps its links: the retry reads them.
+        ...(current.etag ? { ifMatch: current.etag } : {})
       },
       signal
     );

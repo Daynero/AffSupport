@@ -120,6 +120,24 @@
   order: 2;
 }
 
+/* What a save of many did. Each part unfolds in its place and brings its own distance: folded, it
+   leaves no gap behind. */
+.catalog-bulk-outcome {
+  display: grid;
+  min-width: 0;
+  margin-block-start: calc(var(--space-4) * -1);
+}
+.catalog-bulk-outcome > .ui-collapse > .ui-collapse-body > * {
+  margin-block: var(--space-4) 0;
+}
+/* The same for a change that was not saved, in the card. */
+.catalog-card-section > .catalog-save-problem {
+  margin-block-start: calc(var(--space-2) * -1);
+}
+.catalog-card-section > .catalog-save-problem .catalog-row-error {
+  margin-block-start: var(--space-2);
+}
+
 /* The state word, its sentence and the one repair under them: the card and the history. */
 .catalog-state-line {
   display: grid;
