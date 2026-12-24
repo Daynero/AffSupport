@@ -1028,15 +1028,17 @@ describeRequiring(
       expect(own, 'the window has a chunk of its own').toBeDefined();
       const loaded = new Set<string>();
       const visit = (key: string) => {
-        if (loaded.has(key)) return;
-        loaded.add(key);
-        manifest[key]?.imports?.forEach(visit);
+        if (!loaded.has(key)) {
+          loaded.add(key);
+          manifest[key]?.imports?.forEach(visit);
+        }
       };
       for (const key of Object.keys(manifest)) if (manifest[key]!.isEntry) visit(key);
       for (const root of [
         'src/ProtectedSoty.tsx',
         'src/team/TeamSpace.tsx',
-        'src/team/workspace/WorkspaceShell.tsx'
+        'src/team/workspace/WorkspaceShell.tsx',
+        'src/team/explorer/ExplorerShell.tsx'
       ]) {
         expect(manifest[root], `${root} is a chunk`).toBeDefined();
         visit(root);

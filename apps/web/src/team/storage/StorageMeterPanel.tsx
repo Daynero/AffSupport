@@ -9,6 +9,7 @@ import {
   useStorageWords,
   type SpaceStorageClient
 } from './useSpaceStorage';
+import { quietImport } from '../../lib/quiet-import';
 import { recoverableLazy } from '../../lib/recoverable-lazy';
 import type { StorageItemsClient, StorageItemTarget } from './StorageItemsList';
 
@@ -17,7 +18,7 @@ import type { StorageItemsClient, StorageItemTarget } from './StorageItemsList';
  * space's first screen. It is fetched as soon as a scale is shown, before a category is pressed.
  */
 const itemsList = recoverableLazy(
-  () => import('./StorageItemsList'),
+  () => quietImport(() => import('./StorageItemsList')),
   module => module.StorageItemsList
 );
 const StorageItemsList = itemsList.Component;

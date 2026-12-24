@@ -1,5 +1,6 @@
 import type { SpaceDeletionCounts, SpaceEffectCatalog } from '../api/space-storage';
 import type { useI18n } from '../i18n';
+import { quietImport } from '../lib/quiet-import';
 
 /*
  * The little of a deletion the first screen keeps: what the window hands over, and the way to the
@@ -36,7 +37,7 @@ export function eraseReport(
   answers: readonly Erased[],
   standing?: readonly SpaceEffectCatalog[]
 ): Promise<EraseReport> {
-  return import('./deletionEffect').then(
+  return quietImport(() => import('./deletionEffect')).then(
     words => words.reportOf(t, answers, standing),
     () => ({ gone: 0, kept: t('deleteKeptInTrash') })
   );

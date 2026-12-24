@@ -75,6 +75,26 @@ describe('recoverableLazy', () => {
     expect(section.isLoaded()).toBe(true);
   });
 
+  it('finds the section in a chunk of several modules, where it is under a short name', async () => {
+    const section = recoverableLazy(() => Promise.reject(chromiumFailure()), pick);
+    importer.mockResolvedValue({ a: { other: 1 }, r: sectionModule, t: () => null, n: null });
+    mount(section.Component);
+    fireEvent.click(await screen.findByRole('button', { name: label('tryAgain') }));
+    expect(await screen.findByText('section body')).toBeTruthy();
+  });
+
+  it('a retry without the section, or with two of the name, offers the reload', async () => {
+    for (const chunk of [{ a: { other: 1 } }, { a: sectionModule, r: { ...sectionModule } }]) {
+      const section = recoverableLazy(() => Promise.reject(chromiumFailure()), pick);
+      importer.mockResolvedValue(chunk);
+      mount(section.Component);
+      fireEvent.click(await screen.findByRole('button', { name: label('tryAgain') }));
+      await vi.waitFor(() => expect(screen.getAllByRole('button')).toHaveLength(1));
+      expect(screen.getByRole('button', { name: label('reloadPage') })).toBeTruthy();
+      cleanup();
+    }
+  });
+
   it('adds the retry to an address that already has a query (the dev server)', async () => {
     const dev = `${window.location.origin}/src/team/tasks/TaskSpace.tsx?t=1766300000000`;
     const section = recoverableLazy(() => Promise.reject(chromiumFailure(dev)), pick);

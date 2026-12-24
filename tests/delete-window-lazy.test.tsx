@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { rememberSpaceBackend, spaceStorageApi } from '../apps/web/src/api/space-storage';
@@ -54,8 +54,8 @@ it('is fetched by the open menu, and then drawn in the same frame as the press',
   expect(loads.window).toBe(0);
   await userEvent.click(screen.getByRole('button', { name: 'Actions for clip.mp4' }));
   await waitFor(() => expect(loads.window).toBe(1));
-  // The mock counts the start of the load; one turn later the component is in.
-  await new Promise(resolve => setTimeout(resolve, 50));
+  // The mock counts the start of the load; here the component is in.
+  await act(() => vi.dynamicImportSettled());
 
   render(
     <LazyDeleteItemsDialog

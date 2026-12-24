@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 import { ChunkFailedWindow } from '../components/ChunkFailedWindow';
+import { quietImport } from '../lib/quiet-import';
 import { recoverableLazy } from '../lib/recoverable-lazy';
 import type { DeleteItemsDialog } from './DeleteItemsDialog';
 
@@ -12,7 +13,8 @@ import type { DeleteItemsDialog } from './DeleteItemsDialog';
 type DialogProps = Parameters<typeof DeleteItemsDialog>[0];
 
 const windowChunk = recoverableLazy(
-  () => import('./DeleteItemsDialog'),
+  // Fetched before anyone asks: a failure waits for the press, it does not reload the page.
+  () => quietImport(() => import('./DeleteItemsDialog')),
   module => module.DeleteItemsDialog,
   // Nothing is deleted without the question.
   (props, retry) => <ChunkFailedWindow onClose={props.onCancel} retry={retry} />

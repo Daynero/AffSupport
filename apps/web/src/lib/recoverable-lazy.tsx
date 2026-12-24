@@ -58,7 +58,8 @@ export function failedChunkUrl(error: unknown): string | null {
  *   The browser keeps a failed `import()` for the page's life, so «try again»
  *   imports the same chunk once more under a new address (`?retry=1`). When
  *   the error names no address, or the retry fails too (a chunk it imports
- *   failed, and that one stays failed), only the reload is offered.
+ *   failed, and that one stays failed), only the reload is offered. A chunk of
+ *   several modules keeps each as one of its exports: the retry looks there too.
  *   (A poisoned cache mid-deploy is first handled by the one-shot reload in
  *   main.tsx; this is what is left when that is not enough.)
  */
@@ -84,7 +85,15 @@ export function recoverableLazy<Module, Props extends object>(
         ? (importChunk(`${url}${url.includes('?') ? '&' : '?'}retry=1`) as Promise<Module>)
         : load()
     )
-      .then(pick)
+      .then(module => {
+        const inside = Object.values(module as object).flatMap(
+          part => (part && typeof part === 'object' && pick(part as Module)) || []
+        );
+        const component = pick(module) ?? (inside.length === 1 ? inside[0] : null);
+        // React given nothing to draw takes the whole page down.
+        if (!component) throw new Error('chunk');
+        return component;
+      })
       .then(
         component => (loaded = component),
         (error: unknown) => {

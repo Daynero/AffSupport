@@ -9,6 +9,12 @@
 .team-trash-list {
   margin: 0 0 var(--space-4);
 }
+/* A Google Drive space: its trash says what Drive decides. */
+.team-trash-note {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-label);
+  color: var(--color-text-muted);
+}
 .team-trash-row-glyph {
   display: grid;
   place-items: center;

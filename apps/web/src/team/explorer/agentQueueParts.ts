@@ -1,6 +1,7 @@
 import { teamApi } from '../../api/team';
 import type { useToasts } from '../../components/toast';
 import type { useI18n } from '../../i18n';
+import { quietImport } from '../../lib/quiet-import';
 import type { KeptOriginal } from './originalsPlace';
 import { announceTaskAttachmentsChanged } from '../tasks/taskAttachmentEvents';
 import type { CutOffRun } from '../processing/interrupted-run';
@@ -248,7 +249,7 @@ export async function settleOriginal(
   if (!materialId) return null;
   const { replaces, name, versionOf } = item;
   if (replaces)
-    return import('./originalsPlace').then(
+    return quietImport(() => import('./originalsPlace')).then(
       place => place.takeOriginalsPlace(teamId, replaces, materialId, name),
       // Without the code that asks about catalogs the original is not touched.
       () => 'teamUnstitchKeptUnchecked'
