@@ -127,6 +127,8 @@ create function pg_temp.finalize(p_actor uuid, p_op text) returns jsonb language
 
 -- 1. A person's own file already holds the bytes both runs are about to make -----------------------
 insert into seen select 'person', pg_temp.upload('twin-person-0001', repeat('b',64), 150, 'Mine.mp4', 'explorer', pg_temp.root());
+-- One transaction gives every file one created_at; the person's is the older one.
+update public.team_materials set created_at = now() - interval '1 hour' where id = (pg_temp.v('person')->>'id')::uuid;
 insert into seen select 'used', to_jsonb(private.space_used_bytes(pg_temp.team()));
 insert into seen select 'run1', pg_temp.run(pg_temp.owner(), 1);
 insert into seen select 'run2', pg_temp.run(pg_temp.member(), 2);
