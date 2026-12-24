@@ -39,7 +39,7 @@ const edits =
     all.reduce((text, edit) => edit(text), source);
 
 /** The files of the space, whatever their state: {id: {name, parent, state, content}}. */
-const filesOf = async s =>
+export const filesOf = async s =>
   new Map(
     (
       await db.rows(
@@ -51,7 +51,7 @@ const filesOf = async s =>
     ).map(({ id, ...row }) => [id, row])
   );
 /** What an upload that is over must not leave behind. */
-async function leftovers(s, r2, { orphans = 0 } = {}) {
+export async function leftovers(s, r2, { orphans = 0 } = {}) {
   const [{ open: waiting, held }] = await db.rows(
     `select (select count(*)::integer from public.space_uploads u where u.team_id = $1 and u.state = 'open') as open,
             private.space_reserved_bytes($1)::float8 as held`,
@@ -83,7 +83,7 @@ const named = (s, name, language = 'uk') =>
     name,
     language
   ]);
-const on = async (s, options) => new Program(await mount(s, s.owner), options);
+export const on = async (s, options) => new Program(await mount(s, s.owner), options);
 
 export async function uploadProofs() {
   // The daily cleaning would come in between; it is asked for by name where it is meant.

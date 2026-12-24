@@ -394,6 +394,8 @@ describe('space-folder: requests of the program', () => {
     [() => post('/check', { spaces: Array(MAX_CHECKED_SPACES + 1).fill(asked) }), 'spaces'],
     [() => post('/check', { spaces: [{ ...asked, seq: '7' }] }), 'seq'],
     [() => post('/check', { spaces: [{ ...asked, token: 'short' }] }), 'token'],
+    [() => post('/available', {}), 'team'],
+    [() => post('/available', { team: 'x' }), 'team'],
     [() => post('/mount', { ...opening, installation: 'a b' }), 'installation'],
     [() => post('/mount', { ...opening, team: 'x' }), 'team'],
     [() => post('/mount', { ...opening, hostHash: 1 }), 'hostHash'],
@@ -407,6 +409,7 @@ describe('space-folder: requests of the program', () => {
   });
 
   it.each([
+    '/available',
     '/mount',
     '/check',
     '/folders',
@@ -431,6 +434,7 @@ describe('space-folder: requests of the program', () => {
       expect(await response.json()).toEqual({ error: 'NOT_FOUND' });
     }
     for (const [request, allowed] of [
+      [get('/available'), 'POST'],
       [get('/mount'), 'POST'],
       [post('/snapshot'), 'GET'],
       [post('/changes'), 'GET'],
@@ -600,6 +604,54 @@ describe('space-folder: the bytes of a file', () => {
     expect((await ask('/uploads', uploading)).body.have).toEqual([1, 2, 3]);
     expect((await ask('/uploads/parts', signing)).body.parts).toEqual([]);
     expect(r2.made).toBe(1);
+  });
+
+  it('an upload that R2 has forgotten is over, and the database hears which one it was', async () => {
+    for (const [path, body] of [
+      ['/uploads/parts', signing],
+      ['/uploads/complete', { id: UPLOAD }]
+    ] as const) {
+      const { r2, row, ask, send, rpc } = upload({
+        answers: {
+          service_space_folder_upload_session: (
+            session: (kind?: string) => unknown,
+            args: Record<string, unknown>
+          ) => {
+            if (args.p_r2_upload) row.r2 = String(args.p_r2_upload);
+            return args.p_lost === row.r2
+              ? { kind: 'refused', reason: 'UPLOAD_EXPIRED' }
+              : session();
+          }
+        }
+      });
+      await ask('/uploads', uploading);
+      await send(PARTS.slice(0, 2));
+      const lost = row.r2;
+      r2.uploads.clear();
+      expect(await ask(path, body), path).toEqual({
+        status: 409,
+        body: { error: 'UPLOAD_EXPIRED' }
+      });
+      expect(rpc.mock.lastCall, path).toEqual([
+        'service_space_folder_upload_session',
+        { p_token_hash: sha256(TOKEN), p_host_hash: HOST, p_id: UPLOAD, p_lost: lost }
+      ]);
+      expect(r2.made, path).toBe(1);
+    }
+  });
+
+  it('the plan of an upload that R2 has forgotten starts from the first part', async () => {
+    const { r2, row, ask, send, rpc } = upload();
+    await ask('/uploads', uploading);
+    await send(PARTS.slice(0, 2));
+    const lost = row.r2;
+    r2.uploads.clear();
+    expect(await ask('/uploads', uploading)).toMatchObject({ status: 200, body: { have: [] } });
+    expect(row.r2).not.toBe(lost);
+    expect([...r2.uploads.keys()]).toEqual([row.r2]);
+    expect(rpc.mock.calls.some(([, args]) => args.p_lost)).toBe(false);
+    await send();
+    expect((await ask('/uploads/complete', { id: UPLOAD })).status).toBe(200);
   });
 
   it('says again how it ended when it had ended before', async () => {
@@ -781,6 +833,56 @@ describe('space-folder: the rare check', () => {
   });
 });
 
+describe('space-folder: /available', () => {
+  const page = { authorization: 'Bearer session', origin: PAGE };
+  const elsewhere = 'https://elsewhere.example';
+
+  it.each(['available', 'off', 'no_right', 'blocked'])(
+    'says "%s" about the person of the session, not about one named in the body',
+    async folder => {
+      const { rpc, ask } = setup({ kind: 'ok', folder });
+      const body = { team: TEAM, actor: TEAM, p_actor: TEAM };
+      const response = await ask(post('/available', body, page));
+      expect(response.status).toBe(200);
+      expect(response.headers.get('access-control-allow-origin')).toBe(PAGE);
+      expect(await response.json()).toEqual({ folder });
+      expect(rpc.mock.calls).toEqual([
+        ['service_space_folder_available', { p_actor: PERSON, p_team: TEAM }]
+      ]);
+    }
+  );
+
+  it('is a 401 without a session, before the body is read', async () => {
+    const { rpc, ask } = setup({ kind: 'ok' }, { person: async () => null });
+    // The pass of a computer is no session of a person.
+    for (const headers of [page, program]) {
+      const response = await ask(post('/available', '{broken', headers));
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual({ error: 'UNAUTHORIZED' });
+    }
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('answers a page of Soty and no other page', async () => {
+    const preflight = (origin: string) =>
+      new Request(url('/available'), { method: 'OPTIONS', headers: { origin } });
+    const { rpc, ask } = setup({ kind: 'ok', folder: 'available' });
+    const allowed = await ask(preflight(PAGE));
+    expect(allowed.status).toBe(204);
+    expect(allowed.headers.get('access-control-allow-origin')).toBe(PAGE);
+    for (const request of [
+      preflight(elsewhere),
+      post('/available', { team: TEAM }, { ...page, origin: elsewhere })
+    ]) {
+      const response = await ask(request);
+      expect(response.status).toBe(403);
+      expect(response.headers.get('access-control-allow-origin')).toBeNull();
+      expect(await response.json()).toEqual({ error: 'ORIGIN_NOT_ALLOWED' });
+    }
+    expect(rpc).not.toHaveBeenCalled();
+  });
+});
+
 describe('space-folder: /mount', () => {
   const opened = {
     kind: 'ok',
@@ -890,6 +992,7 @@ describe('space-folder: secrets', () => {
   const requests = [
     ...REQUESTS.map(([, request]) => request),
     () => post('/check', { spaces: [asked] }),
+    () => post('/available', { team: TEAM }),
     () => post('/mount', opening),
     // In a place where nobody expects them.
     () => get(`/${TOKEN}`),
