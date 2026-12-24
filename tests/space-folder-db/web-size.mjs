@@ -13,6 +13,8 @@ const FIRST_SCREEN = [
   'src/team/workspace/WorkspaceShell.tsx',
   'src/team/explorer/ExplorerShell.tsx'
 ];
+/** Comes to every Mac, after the first screen. */
+const ENTRY = ['src/team/space-folder/SpaceFolderEntry.tsx'];
 const WINDOW = ['src/team/space-folder/SpaceFolderLayer.tsx'];
 const GUARD = ['src/team/space-folder/SignOutGuard.tsx'];
 
@@ -46,7 +48,8 @@ function sizes(dist) {
     if (!keys.length) throw new Error(`no dictionary "${language}" in ${dist}`);
     return bytes(keys);
   };
-  const own = roots => (manifest[roots[0]] ? bytes(reach(roots, first)) : 0);
+  const own = (roots, before = first) => (manifest[roots[0]] ? bytes(reach(roots, before)) : 0);
+  const onMac = manifest[ENTRY[0]] ? new Set([...first, ...reach(ENTRY, first)]) : first;
   return {
     'first screen, code': bytes(first, /\.js$/u),
     'first screen, styles': bytes(first, /\.css$/u),
@@ -55,11 +58,31 @@ function sizes(dist) {
     everything: readdirSync(join(dist, 'assets'))
       .filter(name => /\.(?:js|css)$/u.test(name))
       .reduce((sum, name) => sum + gzip(join('assets', name)), 0),
-    'the window': own(WINDOW),
-    'the question before signing out': own(GUARD)
+    'after it on a Mac': own(ENTRY),
+    'the window': own(WINDOW, onMac),
+    'the question before signing out': own(GUARD, onMac)
   };
 }
 
-const [now, before] = process.argv.slice(2).map(sizes);
+const dists = process.argv.slice(2);
+const [now, before] = dists.map(sizes);
 for (const [name, size] of Object.entries(now))
   console.log(`${name}: ${size} B, was ${before[name]} B, ${size - before[name]} B more`);
+
+// What the window is made of, the chunks other screens share with it included.
+const manifest = JSON.parse(readFileSync(join(dists[0], '.vite/manifest.json'), 'utf8'));
+const seen = new Set();
+const list = (key, depth) => {
+  if (seen.has(key)) return;
+  seen.add(key);
+  const { file, css = [], imports = [] } = manifest[key];
+  const size = [file, ...css].map(name => gzipSync(readFileSync(join(dists[0], name))).length);
+  if (depth) console.log(`  ${key}: ${size.join(' + ')} B`);
+  for (const next of imports) list(next, depth);
+};
+for (const root of [...Object.keys(manifest).filter(key => manifest[key].isEntry), ...FIRST_SCREEN])
+  list(root, 0);
+for (const root of [...ENTRY, ...WINDOW, ...GUARD]) {
+  console.log(root);
+  list(root, 1);
+}

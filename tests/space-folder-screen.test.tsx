@@ -15,9 +15,9 @@ import {
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { TeamContextOverride, type TeamContextValue } from '../apps/web/src/team/TeamContext';
 import type { CatalogReinsertWindowProps } from '../apps/web/src/team/catalog-updater/reinsert/CatalogReinsertWindow';
-import { LazySpaceFolderLayer } from '../apps/web/src/team/space-folder/LazySpaceFolderLayer';
 import { translateFolder, type FolderKey } from '../apps/web/src/team/space-folder/folder-copy';
-import { useSpaceFolderEntry } from '../apps/web/src/team/space-folder/useSpaceFolderEntry';
+import { SpaceFolderEntry } from '../apps/web/src/team/space-folder/SpaceFolderEntry';
+import type { SpaceFolderMenu } from '../apps/web/src/team/space-folder/useSpaceFolderEntry';
 import { SpaceHeader } from '../apps/web/src/team/workspace/SpaceHeader';
 import {
   SPACE_FOLDER_CAPABILITY,
@@ -138,14 +138,7 @@ const storage = vi.fn();
 
 function Space({ team, address }: { team: TeamContextSnapshot; address: boolean }) {
   const [open, setOpen] = useState(address);
-  const { menu, layer } = useSpaceFolderEntry({
-    team,
-    person: PERSON,
-    open,
-    onOpenChange: setOpen,
-    onSpaceStorage: storage,
-    onGo: went
-  });
+  const [menu, setMenu] = useState<SpaceFolderMenu>();
   return (
     <>
       <SpaceHeader
@@ -161,7 +154,15 @@ function Space({ team, address }: { team: TeamContextSnapshot; address: boolean 
           folder: menu
         }}
       />
-      {layer && <LazySpaceFolderLayer {...layer} />}
+      <SpaceFolderEntry
+        team={team}
+        person={PERSON}
+        open={open}
+        onOpenChange={setOpen}
+        onSpaceStorage={storage}
+        onGo={went}
+        onMenu={setMenu}
+      />
       <output aria-label="address">{open ? 'spaceFolder=1' : ''}</output>
     </>
   );
@@ -562,8 +563,8 @@ describe('the window of a folder that works', () => {
 
   it('keeps what to do under everything there is to tell', async () => {
     const window_ = await open({ unsent: 2, files: [file('a'), file('b', 'TOO_LARGE')] });
-    const scrolls = window_.querySelector('.ui-modal-body');
-    expect(scrolls?.contains(within(window_).getByText('b.mp4'))).toBe(true);
+    const scrolls = window_.querySelector<HTMLElement>('.ui-modal-body');
+    expect(within(scrolls!).getAllByText('b.mp4').length).toBeGreaterThan(0);
     const under = (name: string) => {
       const buttons = within(window_).getAllByRole('button', { name });
       return buttons.filter(button => !scrolls?.contains(button) && !button.closest('[inert]'));

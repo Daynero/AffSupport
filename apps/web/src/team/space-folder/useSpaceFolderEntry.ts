@@ -4,13 +4,9 @@ import { useOptionalAgentStatus } from '../../AgentContext';
 import type { TeamContextSnapshot } from '../../api/team';
 import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { useI18n } from '../../i18n';
-import {
-  canInstallAgentHere,
-  currentBrowserPlatform,
-  platformFromAgentCapabilities
-} from '../../lib/platform';
 import { askSpaceFolder, type SpaceFolderAccess } from './access';
 import { folderAddress, mayShowFolder, NOTHING_HERE, type SpaceFolderHere } from './entry';
+import { useFolderMac } from './useFolderMac';
 
 /** The folder's rows in the menu «Простір», and the number beside it. */
 export interface SpaceFolderMenu {
@@ -40,6 +36,17 @@ export interface SpaceFolderLayerProps {
   onSpaceStorage: () => void;
   /** To another place of the space, by its address. */
   onGo: (path: string) => void;
+}
+
+/** What the page around knows and does. */
+export interface SpaceFolderEntryInput extends Pick<
+  SpaceFolderLayerProps,
+  'onOpenChange' | 'onSpaceStorage' | 'onGo'
+> {
+  team: TeamContextSnapshot | null;
+  person: string | null;
+  /** `?spaceFolder=1`. */
+  open: boolean;
 }
 
 /** Coming back to the tab asks again, but not more often than this. */
@@ -108,12 +115,7 @@ export function useSpaceFolderEntry({
   onOpenChange,
   onSpaceStorage,
   onGo
-}: {
-  team: TeamContextSnapshot | null;
-  person: string | null;
-  /** `?spaceFolder=1`. */
-  open: boolean;
-} & Pick<SpaceFolderLayerProps, 'onOpenChange' | 'onSpaceStorage' | 'onGo'>): {
+}: SpaceFolderEntryInput): {
   menu: SpaceFolderMenu | undefined;
   layer: SpaceFolderLayerProps | null;
 } {
@@ -121,9 +123,7 @@ export function useSpaceFolderEntry({
   const agent = useOptionalAgentStatus();
   const { mode, explain } = useAgentLock();
   const capabilities = agent?.capabilities;
-  const mac =
-    (platformFromAgentCapabilities(capabilities) ?? currentBrowserPlatform()) === 'macos' &&
-    canInstallAgentHere();
+  const mac = useFolderMac();
   const serves = mode === 'ready' && Boolean(capabilities?.includes(SPACE_FOLDER_CAPABILITY));
   const held = useHeld(serves, LINK_GRACE_MS);
   const { access, ask, askIfOld } = useAccess(team, person, mac);

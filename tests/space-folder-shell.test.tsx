@@ -19,6 +19,7 @@ import { makeClient, makeTeam } from './team-space-fixtures';
 // Loaded here: the first test does not wait for the first transform of the lazy chunks.
 import '../apps/web/src/team/workspace/WorkspaceShell';
 import '../apps/web/src/team/explorer/ExplorerShell';
+import '../apps/web/src/team/space-folder/SpaceFolderEntry';
 import '../apps/web/src/team/space-folder/SpaceFolderLayer';
 
 /** The folder in the real shell of a space: its row in «Простір» and its window at the address. */

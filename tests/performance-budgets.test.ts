@@ -693,7 +693,7 @@ interface Feature045Comparison {
   };
 }
 
-/** The window, its styles and what comes with them, over the first screen of a space. */
+/** The window, its styles and what comes with them, over what a Mac already has of a space. */
 const SPACE_FOLDER_WINDOW_GZIP = 20_000;
 
 /** Gzipped size of every built asset, plus the entry the document loads first. */
@@ -1165,13 +1165,16 @@ describeRequiring(
         'src/team/workspace/WorkspaceShell.tsx',
         'src/team/explorer/ExplorerShell.tsx'
       ]);
+      const entry = 'src/team/space-folder/SpaceFolderEntry.tsx';
       const layer = 'src/team/space-folder/SpaceFolderLayer.tsx';
-      for (const part of [layer, 'src/team/space-folder/SignOutGuard.tsx']) {
+      for (const part of [entry, layer, 'src/team/space-folder/SignOutGuard.tsx']) {
         expect(manifest[part], `${part} is a chunk of its own`).toBeDefined();
         expect([...firstScreen]).not.toContain(part);
       }
+      const onMac = reach([entry], firstScreen);
+      expect([...onMac], 'the window waits for a program').not.toContain(layer);
       const files = new Set(
-        [...reach([layer], firstScreen)].flatMap(key => [
+        [...reach([layer], new Set([...firstScreen, ...onMac]))].flatMap(key => [
           manifest[key]!.file,
           ...(manifest[key]!.css ?? [])
         ])
