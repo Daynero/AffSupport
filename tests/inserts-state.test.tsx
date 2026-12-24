@@ -17,6 +17,8 @@ import { useMovieExport, type Ledger } from '../apps/web/src/inserts/useMovieExp
 import { usePlan } from '../apps/web/src/inserts/usePlan';
 import { useReading, type ReadingHandle } from '../apps/web/src/inserts/useReading';
 import type { MovieJob, MovieRecord } from '../apps/web/src/studio/export/types';
+import { TeamApiError } from '../apps/web/src/api/team';
+import { withZoom } from '../apps/web/src/studio/montage/document';
 import { useMontage } from '../apps/web/src/studio/montage/useMontage';
 import type { ClipFacts, MontageDoc, SpaceMedia } from '../apps/web/src/studio/montage/types';
 import { rememberBegun } from '../apps/web/src/studio/project/begun';
@@ -50,7 +52,9 @@ const mocks = vi.hoisted(() => {
     spaceRoot: vi.fn(),
     hooksAndMusic: { hooks: [] as unknown[], music: [] as unknown[] },
     agentPercent: { value: null as number | null },
-    finishers: [] as ((outcome: unknown) => void)[]
+    finishers: [] as ((outcome: unknown) => void)[],
+    /** What the space and the agent's events say of a run, for the real observer. */
+    cloud: {} as Record<string, unknown>
   };
 });
 
@@ -74,7 +78,15 @@ vi.mock('../apps/web/src/api/space-storage', () => ({
   spaceStorageApi: { readMaterials: async () => [], clipFacts: async () => null }
 }));
 vi.mock('../apps/web/src/api/team', () => ({
-  TeamApiError: class extends Error {},
+  TeamApiError: class extends Error {
+    constructor(
+      readonly code: string,
+      readonly retryable: boolean,
+      readonly details?: Record<string, unknown>
+    ) {
+      super(code);
+    }
+  },
   invokeTeamFunction: (...args: unknown[]) => mocks.plan(...args),
   teamApi: {
     requestDownload: (...args: unknown[]) => mocks.download(...args),
@@ -117,6 +129,9 @@ vi.mock('../apps/web/src/inserts/job', async original => ({
     placements: input.placements,
     captionsId: input.captionsId
   })
+}));
+vi.mock('../apps/web/src/team/processing/useTeamOperation', () => ({
+  useTeamOperation: () => mocks.cloud
 }));
 vi.mock('../apps/web/src/studio/export/useMovieProgress', () => ({
   useMovieProgress: (
@@ -419,8 +434,135 @@ describe('useMontage', () => {
     act(() => result.current.settle());
     act(() => result.current.show(1));
     expect(result.current.canUndo).toBe(true);
+    // One line was typed: it is taken back, and brought again, in every variation at once.
     act(() => result.current.undo());
-    expect(result.current.docs.map(doc => doc.hookText)).toEqual(['ab', '']);
+    expect(result.current.docs.map(doc => doc.hookText)).toEqual(['', '']);
+    act(() => result.current.redo());
+    expect(result.current.docs.map(doc => doc.hookText)).toEqual(['ab', 'ab']);
+  });
+
+  it('takes a common change back only where it is still the last one', () => {
+    const { result } = renderHook(() =>
+      useMontage({ docs: docs(), blank: blankDoc(), composed: false })
+    );
+    act(() => result.current.editAll(doc => ({ ...doc, hookText: 'ab' })));
+    act(() => result.current.show(1));
+    act(() => result.current.edit(doc => ({ ...doc, voiceVolume: 0.5 })));
+    act(() => result.current.show(0));
+    act(() => result.current.undo());
+    expect(result.current.docs.map(doc => doc.hookText)).toEqual(['', 'ab']);
+    // The other one's own step is undone by itself, and then the common one.
+    act(() => result.current.show(1));
+    act(() => result.current.undo());
+    expect(result.current.docs.map(doc => doc.voiceVolume)).toEqual([
+      blankDoc().voiceVolume,
+      blankDoc().voiceVolume
+    ]);
+    act(() => result.current.undo());
+    expect(result.current.docs.map(doc => doc.hookText)).toEqual(['', '']);
+  });
+
+  it('ends a change to every variation before the person’s own step, or an undo', () => {
+    const laid = () => ({ ...blankDoc(), placements: [placement(0), placement(1)] });
+    const open = () =>
+      renderHook(() => useMontage({ docs: [laid(), laid()], blank: blankDoc(), composed: true }))
+        .result;
+    const shifted = (doc: MontageDoc): MontageDoc => ({
+      ...doc,
+      placements: doc.placements.map(item => ({ ...item, volume: 0.3 }))
+    });
+
+    const own = open();
+    act(() => own.current.editAll(shifted, true));
+    act(() =>
+      own.current.edit(doc => ({
+        ...doc,
+        placements: doc.placements.map(item =>
+          item.slotIndex === 1 ? { ...item, volume: 0.9 } : item
+        )
+      }))
+    );
+    expect(own.current.doc.placements.map(item => item.byHand)).toEqual([undefined, true]);
+    act(() => own.current.undo());
+    expect(own.current.doc.placements.map(item => item.volume)).toEqual([0.3, 0.3]);
+
+    const back = open();
+    act(() => back.current.edit(doc => ({ ...doc, hookText: 'mine' })));
+    act(() => back.current.editAll(shifted, true));
+    act(() => back.current.undo());
+    expect(back.current.doc.hookText).toBe('mine');
+    for (const doc of back.current.docs)
+      expect(doc.placements.some(item => item.volume === 0.3)).toBe(false);
+    act(() => back.current.redo());
+    for (const doc of back.current.docs)
+      expect(doc.placements.every(item => item.volume === 0.3)).toBe(true);
+
+    // The quiet that ends the common change does not end a drag that has begun since.
+    const drag = open();
+    act(() => drag.current.editAll(shifted, true));
+    act(() => drag.current.edit(doc => ({ ...doc, hookText: 'a' }), true));
+    act(() => drag.current.settleAll());
+    expect(drag.current.live).toBe(true);
+
+    // The rhythm comes under a drag: still one insert is the person's, not all of them.
+    const under = open();
+    const held = (volume: number) => (): MontageDoc => ({
+      ...laid(),
+      placements: [placement(0), { ...placement(1), volume }]
+    });
+    act(() => under.current.edit(held(0.5), true));
+    act(() => under.current.editAll(shifted, true));
+    act(() => under.current.edit(held(0.6), true));
+    act(() => under.current.settle());
+    expect(under.current.live).toBe(false);
+    expect(under.current.doc.placements.map(item => item.byHand)).toEqual([undefined, true]);
+
+    // A common change that changes nothing ends the one that was going all the same.
+    const idle = open();
+    act(() => idle.current.editAll(shifted, true));
+    act(() => idle.current.editAll(doc => doc));
+    act(() => idle.current.settleAll());
+    expect(idle.current.live).toBe(false);
+  });
+
+  it('shows as many variations as are wanted, and keeps the others with their history', () => {
+    const { result, rerender } = renderHook(
+      ({ count }) => useMontage({ docs: docs(), blank: blankDoc(), composed: true, count }),
+      { initialProps: { count: 2 } }
+    );
+    act(() => result.current.show(1));
+    act(() => result.current.edit(doc => ({ ...doc, hookText: 'second' })));
+    rerender({ count: 1 });
+    expect(result.current.docs).toHaveLength(1);
+    expect(result.current.index).toBe(0);
+    expect(result.current.canUndo).toBe(false);
+    expect(result.current.kept[1].hookText).toBe('second');
+    act(() => result.current.edit(doc => ({ ...doc, hookText: 'first' })));
+    rerender({ count: 2 });
+    expect(result.current.docs.map(doc => doc.hookText)).toEqual(['first', 'second']);
+    expect(result.current.index).toBe(1);
+    act(() => result.current.undo());
+    expect(result.current.doc.hookText).toBe('');
+  });
+
+  it('knows the inserts a person has changed, and forgets those put back', () => {
+    const laid = { ...blankDoc(), placements: [placement(0), placement(1)] };
+    const { result } = renderHook(() =>
+      useMontage({ docs: [laid], blank: blankDoc(), composed: true })
+    );
+    const louder = (volume: number) => (doc: MontageDoc) => ({
+      ...doc,
+      placements: doc.placements.map(item => (item.slotIndex === 1 ? { ...item, volume } : item))
+    });
+    act(() => result.current.edit(louder(0.5), true));
+    expect(result.current.doc.placements.map(item => item.byHand)).toEqual([undefined, true]);
+    act(() => result.current.edit(() => laid, true));
+    act(() => result.current.settle());
+    expect(result.current.canUndo).toBe(false);
+    act(() => result.current.edit(louder(0.5)));
+    // A change made to all of them is the recipe's, not a hand's.
+    act(() => result.current.editAll(doc => withZoom(doc, 'none')));
+    expect(result.current.doc.placements.map(item => item.byHand)).toEqual([undefined, true]);
   });
 });
 
@@ -774,9 +916,15 @@ describe('usePlan', () => {
       listenAgain: vi.fn()
     }) as unknown as ReadingHandle;
   const setup = { ...withFolders('a'), variations: 2 };
-  const harness = (onComposed = vi.fn(), docs: MontageDoc[] = [], recipe: InsertsSetup = setup) =>
+  const harness = (onComposed = vi.fn(), docs: MontageDoc[] = [], first: InsertsSetup = setup) =>
     renderHook(() => {
-      const montage = useMontage({ docs, blank: blankDoc(), composed: false });
+      const [recipe, setRecipe] = useState(first);
+      const montage = useMontage({
+        docs,
+        blank: blankDoc(),
+        composed: false,
+        count: recipe.variations
+      });
       const read = reading();
       const [composed, setComposed] = useState<string | null>(null);
       const plan = usePlan({
@@ -786,12 +934,17 @@ describe('usePlan', () => {
         reading: read,
         montage,
         composed,
+        at: 1_000,
         onComposed: made => {
           onComposed(made);
           setComposed(made.composed);
         }
       });
-      return { montage, plan };
+      return {
+        montage,
+        plan,
+        want: (variations: number) => setRecipe(now => ({ ...now, variations }))
+      };
     });
 
   it('composes once however many times the button is pressed, and the montage is a step to undo', async () => {
@@ -855,6 +1008,58 @@ describe('usePlan', () => {
     expect(result.current.montage.doc.placements).toEqual([]);
     expect(result.current.montage.doc.hook?.volume).toBe(0.3);
     expect(result.current.montage.canUndo).toBe(false);
+  });
+
+  const answer = {
+    plan: { parts: [{ first: 0, last: 0, folder: 'A', kind: 'theme' }], wish: [], without: [] }
+  };
+
+  it('adds a variation for its own price, and leaves the ones there are as they were', async () => {
+    mocks.plan.mockResolvedValue({ ...answer, price: 3, reused: false });
+    const onComposed = vi.fn();
+    const { result } = harness(onComposed);
+    const whole = result.current.plan.price!;
+    act(() => result.current.plan.run());
+    await waitFor(() => expect(result.current.plan.state).toBe('fresh'), { timeout: 3000 });
+    act(() => result.current.montage.edit(doc => ({ ...doc, hookText: 'mine' })));
+    const before = result.current.montage.docs;
+
+    // Fewer costs nothing, and neither does the number they were made for.
+    act(() => result.current.want(1));
+    expect(result.current.plan.state).toBe('fresh');
+    expect(result.current.montage.docs).toHaveLength(1);
+    act(() => result.current.want(2));
+    expect(result.current.plan.state).toBe('fresh');
+    expect(result.current.montage.docs).toEqual(before);
+
+    act(() => result.current.want(3));
+    expect(result.current.plan).toMatchObject({ state: 'ready', price: 1, adding: 1 });
+    expect(whole).toBeGreaterThan(1);
+    act(() => result.current.plan.run());
+    await waitFor(() => expect(result.current.plan.state).toBe('fresh'), { timeout: 3000 });
+    expect(mocks.plan.mock.calls[1][1]).toMatchObject({ variations: 3, expectedPrice: 1 });
+    const { docs, index } = result.current.montage;
+    expect(docs).toHaveLength(3);
+    expect(docs[0]).toBe(before[0]);
+    expect(docs[1]).toBe(before[1]);
+    expect(docs[2].placements.length).toBeGreaterThan(0);
+    expect(index).toBe(2);
+    // The one added is laid from the moment the others were.
+    expect(onComposed.mock.calls[1][0].at).toBe(1_000);
+  });
+
+  it('asks the price the server counts when it is another one', async () => {
+    mocks.plan.mockRejectedValueOnce(new TeamApiError('PRICE_CHANGED', false, { price: 9 }));
+    mocks.plan.mockResolvedValueOnce({ ...answer, price: 9, reused: false });
+    const { result } = harness();
+    act(() => result.current.plan.run());
+    await waitFor(() => expect(result.current.plan.price).toBe(9), { timeout: 3000 });
+    expect(result.current.plan.state).toBe('ready');
+    expect(result.current.plan.error).toBe('insertsPriceMoved');
+    act(() => result.current.plan.run());
+    await waitFor(() => expect(result.current.plan.state).toBe('fresh'), { timeout: 3000 });
+    expect(mocks.plan.mock.calls[1][1].expectedPrice).toBe(9);
+    expect(result.current.plan.error).toBeNull();
   });
 
   it('asks again under the same key after a failure that charged nothing', async () => {
@@ -1122,6 +1327,8 @@ describe('useMovieExport', () => {
     expect(result.current.exporting.waiting).toEqual([]);
     act(() => result.current.exporting.start([1]));
     expect(result.current.exporting.waiting).toEqual([1]);
+    // The permits are asked for last: stopped while the first one is on its way.
+    await waitFor(() => expect(mocks.download).toHaveBeenCalled(), { timeout: 3000 });
     act(() => result.current.exporting.running?.cancel?.());
     expect(result.current.exporting.running?.stopping).toBe(true);
     await act(async () => grant({ kind: 'agent', transferUrl: 'u', grant: 'g' }));
@@ -1177,6 +1384,52 @@ describe('useMovieExport', () => {
     expect(ids).not.toContain('fail-0');
     expect(ids).toEqual(expect.arrayContaining(['fail-1', 'done-0']));
     expect(ids).toHaveLength(3);
+  });
+
+  it('carries the reason of a failure to the screen, from the app and from the space', async () => {
+    const { useMovieProgress } = await vi.importActual<
+      typeof import('../apps/web/src/studio/export/useMovieProgress')
+    >('../apps/web/src/studio/export/useMovieProgress');
+    const job = (target: 'local' | 'space'): MovieJob => ({
+      id: `job-${target}`,
+      index: 0,
+      target,
+      started: 1,
+      folderId: null
+    });
+    const endOf = async (target: 'local' | 'space') => {
+      const finish = vi.fn();
+      const watched = job(target);
+      const { unmount } = renderHook(() => useMovieProgress(watched, 'space', { finish }));
+      await waitFor(() => expect(finish).toHaveBeenCalled(), { timeout: 3000 });
+      unmount();
+      return finish.mock.calls[0]![0];
+    };
+    mocks.cloud = { operation: null, localState: null, localErrorCode: null, refetch: vi.fn() };
+    mocks.asked.mockResolvedValue({ state: 'failed', code: 'render', reason: 'INSERTS_DISK_FULL' });
+    expect(await endOf('local')).toEqual({ state: 'failed', code: 'INSERTS_DISK_FULL' });
+    mocks.cloud = {
+      ...mocks.cloud,
+      localState: 'failed',
+      localErrorCode: 'INSERTS_CLIPS_EXPIRED'
+    };
+    expect(await endOf('space')).toEqual({ state: 'failed', code: 'INSERTS_CLIPS_EXPIRED' });
+
+    const failed = (code: string): MovieRecord => ({
+      ...job('space'),
+      id: code,
+      result: { state: 'failed', code }
+    });
+    const { result } = harness(
+      null,
+      ['INSERTS_DISK_FULL', 'INSERTS_CLIPS_EXPIRED', 'PROCESS_FAILED', 'render'].map(failed)
+    );
+    expect(result.current.exporting.results.map(row => row.text)).toEqual([
+      'insertsErrorDiskFull',
+      'insertsErrorClipsExpired',
+      'studioFailed',
+      'studioFailed'
+    ]);
   });
 
   it('does not show a smaller percent when the work passes from preparing to the render', async () => {

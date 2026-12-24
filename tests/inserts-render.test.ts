@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { diagnostics } from '../apps/agent/src/server/diagnostics-log.js';
 import type { runTool, ToolResult } from '../apps/agent/src/stitcher/run.js';
 import { removeTemporaryDirectory } from './support/temp-dir';
@@ -25,6 +25,7 @@ import {
 import {
   buildInsertsFfmpegArgs,
   buildInsertsFilterGraph,
+  graphFromFile,
   zoomFilter,
   type InsertRenderOptions
 } from '../apps/agent/src/inserts/render-args.js';
@@ -71,6 +72,11 @@ const base: InsertRenderOptions = {
 };
 
 describe('inserts encoder selection', () => {
+  let work: string;
+  beforeAll(async () => {
+    work = await mkdtemp(path.join(os.tmpdir(), 'soty-encoder-'));
+  });
+  afterAll(() => removeTemporaryDirectory(work));
   const ok: ToolResult = {
     code: 0,
     cancelled: false,
@@ -95,11 +101,11 @@ describe('inserts encoder selection', () => {
   it('requests hardware H.264 only on eligible hosts and keeps the original software settings', async () => {
     for (const capable of [true, false]) {
       const run = vi.fn<typeof runTool>().mockResolvedValue(ok);
-      await encodeInserts(base, job, '/work', capable, run);
+      await encodeInserts(base, job, work, capable, run);
       expect(run).toHaveBeenCalledTimes(1);
       const args = run.mock.calls[0]![1];
       expect(args.filter(arg => arg === '-c:v')).toHaveLength(1);
-      expect(args.filter(arg => arg === '-filter_complex')).toHaveLength(1);
+      expect(args.filter(arg => arg === '-/filter_complex')).toHaveLength(1);
       expect(args).not.toContain('-threads');
       if (capable) {
         expect(args[args.indexOf('-c:v') + 1]).toBe('h264_videotoolbox');
@@ -110,7 +116,7 @@ describe('inserts encoder selection', () => {
         expect(args).not.toContain('-preset');
         expect(args).not.toContain('-crf');
       } else {
-        expect(args).toEqual(buildInsertsFfmpegArgs(base));
+        expect(args).toEqual(graphFromFile(buildInsertsFfmpegArgs(base), 'graph.txt').args);
         expect(args).not.toContain('-allow_sw');
       }
     }
@@ -130,19 +136,20 @@ describe('inserts encoder selection', () => {
         return ok;
       });
     const options = { ...base, captionsScript: 'captions.ffconcat', threads: 2 };
-    const result = await encodeInserts(options, { ...job, onProgress }, '/work', true, run);
+    const result = await encodeInserts(options, { ...job, onProgress }, work, true, run);
     expect(result).toBe(ok);
     expect(run).toHaveBeenCalledTimes(2);
     const [first, second] = run.mock.calls;
-    expect(second![1]).toEqual(buildInsertsFfmpegArgs(options));
+    // The graph is read from a file of the working folder: see `graphFromFile`.
+    const written = graphFromFile(buildInsertsFfmpegArgs(options), 'graph.txt');
+    expect(second![1]).toEqual(written.args);
+    expect(await readFile(path.join(work, 'graph.txt'), 'utf8')).toBe(written.graph);
     for (const call of [first!, second!]) {
-      expect(call[2]?.cwd).toBe('/work');
+      expect(call[2]?.cwd).toBe(work);
       expect(call[1].at(-1)).toBe(base.outputPath);
       expect(call[1]).toContain('-y');
       expect(call[1][call[1].indexOf('-threads') + 1]).toBe('2');
-      expect(call[1][call[1].indexOf('-filter_complex') + 1]).toBe(
-        buildInsertsFilterGraph(options).graph
-      );
+      expect(call[1]).not.toContain('-filter_complex');
     }
     expect(onProgress.mock.calls.flat()).toEqual([0.9, 1]);
     expect(
@@ -172,7 +179,7 @@ describe('inserts encoder selection', () => {
     { stderr: 'Permission denied' }
   ])('does not retry terminal failures %o', async patch => {
     const run = vi.fn<typeof runTool>().mockResolvedValue({ ...failed, ...patch });
-    await encodeInserts(base, job, '/work', true, run);
+    await encodeInserts(base, job, work, true, run);
     expect(run).toHaveBeenCalledTimes(1);
   });
 
@@ -185,7 +192,7 @@ describe('inserts encoder selection', () => {
     const result = await encodeInserts(
       base,
       { ...job, signal: controller.signal },
-      '/work',
+      work,
       true,
       run
     );
@@ -196,7 +203,7 @@ describe('inserts encoder selection', () => {
   it('returns the software failure and never starts a third encode', async () => {
     const last = { ...failed, code: 2 };
     const run = vi.fn<typeof runTool>().mockResolvedValueOnce(failed).mockResolvedValueOnce(last);
-    expect(await encodeInserts(base, job, '/work', true, run)).toBe(last);
+    expect(await encodeInserts(base, job, work, true, run)).toBe(last);
     expect(run).toHaveBeenCalledTimes(2);
   });
 });

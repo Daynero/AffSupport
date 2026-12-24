@@ -9,6 +9,7 @@ import {
   settleCredits,
   type CreditFeature
 } from './ai-credits.ts';
+import { requireBoughtSpace } from './bought-space.ts';
 import { callStructured, type ClaudeClient, type ClaudeRequest } from './claude.ts';
 import { TeamFunctionError } from './errors.ts';
 
@@ -38,12 +39,31 @@ export interface PaidStep<Result extends object> {
   read: (answer: unknown) => Result;
   /** A kept result, checked again against this request. */
   revive: (kept: unknown) => Result;
+  /**
+   * A job that makes several things of one answer, and is charged only for those not paid for
+   * yet. How many were paid for is read from the server's own journal (20270301100000), so
+   * `price` is then the most the job can cost, and the caller's number is only what its button
+   * showed: a job that costs less is charged less, one that costs more does not run.
+   */
+  metered?: PaidUnits;
+}
+
+export interface PaidUnits {
+  /** What the job is about, whatever the number: 64 hex characters, made here of the request. */
+  subject: string;
+  /** How many things are asked for. */
+  units: number;
+  /** What one more costs once the answer is there. */
+  unitPrice: number;
 }
 
 export interface PaidStepDeps {
   userId: string;
   serviceRpc: Rpc;
-  /** Database calls made as the person asking, for what only they may be told. */
+  /**
+   * Database calls made as the person asking, for what only they may be told: whether they have
+   * a bought space. Without it no step is run.
+   */
   callerRpc?: Rpc;
   client: ClaudeClient | null;
   signal?: AbortSignal;
@@ -74,40 +94,63 @@ export async function runPaidStep<Result extends object>(
   step: PaidStep<Result>,
   deps: PaidStepDeps
 ): Promise<PaidStepOutcome<Result>> {
+  // Whoever the page showed the button to, the shared key answers only a bought space.
+  await requireBoughtSpace(deps.callerRpc);
   // Checked before anything is charged: without a model there is nothing to pay for.
   const client = deps.client;
   if (!client) unavailable();
-  const { feature, price } = step;
+  const { feature, metered } = step;
   if (step.expectedPrice === null)
     throw new TeamFunctionError('CLIENT_UPGRADE', { retryable: false });
-  if (step.expectedPrice !== price || step.priceVersion !== AI_PRICE_VERSION) {
-    throw new TeamFunctionError('PRICE_CHANGED', {
+  const priceChanged = (now: number) =>
+    new TeamFunctionError('PRICE_CHANGED', {
       retryable: false,
-      details: { price, priceVersion: AI_PRICE_VERSION }
+      details: { price: now, priceVersion: AI_PRICE_VERSION }
     });
-  }
+  if (
+    step.priceVersion !== AI_PRICE_VERSION ||
+    (!metered && step.expectedPrice !== step.price) ||
+    step.expectedPrice < 0
+  )
+    throw priceChanged(step.price);
   const opKey = `${feature}:${step.jobKey}`;
   const rpc = deps.serviceRpc;
 
-  const claimed = await rpc('service_ai_job_claim', {
-    p_user: deps.userId,
-    p_feature: feature,
-    p_op_key: opKey,
-    p_price: price
-  });
+  const claimed = metered
+    ? await rpc('service_ai_job_claim_units', {
+        p_user: deps.userId,
+        p_feature: feature,
+        p_op_key: opKey,
+        p_subject: metered.subject,
+        p_units: metered.units,
+        p_full_price: step.price,
+        p_unit_price: metered.unitPrice,
+        p_expected_price: step.expectedPrice
+      })
+    : await rpc('service_ai_job_claim', {
+        p_user: deps.userId,
+        p_feature: feature,
+        p_op_key: opKey,
+        p_price: step.price
+      });
   if (claimed.error) {
     if ((claimed.error.message ?? '').includes('KEY_REUSED'))
       throw new TeamFunctionError('KEY_REUSED', { retryable: false });
     unavailable();
   }
-  const claim = (claimed.data ?? {}) as { state?: unknown; result?: unknown };
+  const claim = (claimed.data ?? {}) as { state?: unknown; result?: unknown; price?: unknown };
   if (claim.state === 'done')
     return { result: step.revive(claim.result), price: 0, reused: true, credits: null };
   // The same key is being answered by another request right now: ask again in a moment.
   if (claim.state === 'running')
     throw new TeamFunctionError('IDEMPOTENCY_CONFLICT', { retryable: true });
+  if (claim.state === 'price') throw priceChanged(Number(claim.price));
   // A failed key had its money back; running it again would be free. A new job needs a new key.
   if (claim.state !== 'claimed') throw new TeamFunctionError('KEY_REUSED', { retryable: false });
+  // What the journal says it costs: the units that were paid for before are not in it.
+  const price = metered ? Number(claim.price) : step.price;
+  /** The answer that was paid for before; only the units are new. */
+  const known = metered ? (claim.result ?? null) : null;
 
   let credits: unknown = null;
   try {
@@ -118,7 +161,11 @@ export async function runPaidStep<Result extends object>(
       amount: price,
       priceVersion: AI_PRICE_VERSION,
       subjectId: null,
-      usdUpper: callUpperUsd(step.request.model, step.maxInputTokens, step.request.maxTokens)
+      // Nothing is asked of the model for units of an answer that is here.
+      usdUpper:
+        known === null
+          ? callUpperUsd(step.request.model, step.maxInputTokens, step.request.maxTokens)
+          : 0
     });
     if (debit.replayed) throw new TeamFunctionError('KEY_REUSED', { retryable: false });
     credits = debit.credits;
@@ -133,14 +180,17 @@ export async function runPaidStep<Result extends object>(
   let result: Result | null = null;
   let failure: 'MODEL_UNAVAILABLE' | 'MODEL_OUTPUT_REJECTED' = 'MODEL_UNAVAILABLE';
   try {
-    const outcome = await callStructured(client, step.request, {
-      signal: deps.signal ?? new AbortController().signal,
-      ...(deps.now ? { now: deps.now } : {}),
-      record: entry =>
-        recordModelUsage(rpc, { feature, userId: deps.userId, subjectId: null, entry, opKey })
-    });
-    if (outcome.ok) result = step.read(outcome.value);
-    else if (outcome.reason !== 'unavailable') failure = 'MODEL_OUTPUT_REJECTED';
+    if (known !== null) result = step.revive(known);
+    else {
+      const outcome = await callStructured(client, step.request, {
+        signal: deps.signal ?? new AbortController().signal,
+        ...(deps.now ? { now: deps.now } : {}),
+        record: entry =>
+          recordModelUsage(rpc, { feature, userId: deps.userId, subjectId: null, entry, opKey })
+      });
+      if (outcome.ok) result = step.read(outcome.value);
+      else if (outcome.reason !== 'unavailable') failure = 'MODEL_OUTPUT_REJECTED';
+    }
   } catch {
     // An answer that does not fit the request is the model's fault, not the person's.
     failure = 'MODEL_OUTPUT_REJECTED';

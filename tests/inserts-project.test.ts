@@ -76,7 +76,6 @@ describe('composeKey', () => {
     const base = composeKey(setup());
     expect(composeKey(setup({ voice: { id: 'voice-2', name: 'x.mp4' } }))).not.toBe(base);
     expect(composeKey(setup({ wish: 'більше міста' }))).not.toBe(base);
-    expect(composeKey(setup({ variations: 3 }))).not.toBe(base);
     const described = setup();
     described.folders[0].groups![0].description = 'жінки 40+';
     expect(composeKey(described)).not.toBe(base);
@@ -88,6 +87,8 @@ describe('composeKey', () => {
   it('does not move with what is free', () => {
     const base = composeKey(setup());
     expect(composeKey(setup({ zoom: 'none' }))).toBe(base);
+    // A variation more is paid for by itself, and one fewer is only not shown.
+    expect(composeKey(setup({ variations: 3 }))).toBe(base);
     expect(composeKey(setup({ timing: { mode: 'full', everySeconds: 4, leadInSeconds: 0 } }))).toBe(
       base
     );
@@ -115,6 +116,15 @@ describe('composeKey', () => {
 });
 
 describe('parseProjectData', () => {
+  it('reads what a montage was composed from when the number of variations was a part of it', () => {
+    const now = composeKey(setup());
+    const before = JSON.stringify([...JSON.parse(now), 2]);
+    expect(parseProjectData({ ...blankData(), composed: before })?.composed).toBe(now);
+    expect(parseProjectData({ ...blankData(), composed: 'reinsert:filled' })?.composed).toBe(
+      'reinsert:filled'
+    );
+  });
+
   it('takes what it wrote, and gives the same back through JSON', () => {
     const docs = [{ ...blankDoc(), placements: [placement(0)] }];
     const data = { ...blankData(setup()), composed: 'key', answer, docs };

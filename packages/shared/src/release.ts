@@ -185,7 +185,9 @@ export const AGENT_TOOL_CONTRACTS = {
   // this computer and puts the result back into the space. A capability read from the
   // contract (see `insertsExportSupported`), not a WEB_TOOL_REQUIREMENTS page: an older
   // agent keeps every other page and the inserts page asks it to update.
-  inserts: 1,
+  // Revision 2: caption frames arrive packed (`packQoi`) and a run may name more clips; the page
+  // sends nothing revision 1 could read, so it asks that agent to update instead.
+  inserts: 2,
   // Finding the old inserts of a finished video (088, "replace the inserts"): the agent reads
   // the video's frames, shows the page one picture per shot, and measures the places and the
   // burned-in captions with what the page brings back. A capability read from the contract (see

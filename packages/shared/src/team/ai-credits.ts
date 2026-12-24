@@ -59,6 +59,9 @@ export function translationPrice(units: number, language: string): number {
 export const INSERTS_JOB_MAX_MS = 3 * 60 * 60 * 1000;
 export const INSERTS_JOB_MAX_VARIATIONS = 20;
 
+/** What one variation costs, in a new job or added to one that was paid for. */
+export const INSERTS_VARIATION_PRICE = 1;
+
 /**
  * Price of one auto-inserts job: a credit for every started minute of the voiceover (the folder
  * pick reads its phrases) and a credit for every variation rendered from that pick. Null when the
@@ -69,7 +72,7 @@ export function insertsJobPrice(voiceoverMs: number, variations: number): number
     return null;
   if (!Number.isInteger(variations) || variations < 1 || variations > INSERTS_JOB_MAX_VARIATIONS)
     return null;
-  return Math.max(1, Math.ceil(voiceoverMs / 60_000 - 1e-9)) + variations;
+  return Math.max(1, Math.ceil(voiceoverMs / 60_000 - 1e-9)) + variations * INSERTS_VARIATION_PRICE;
 }
 
 /** What the server says about one person's credits. */

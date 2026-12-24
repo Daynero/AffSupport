@@ -5680,7 +5680,11 @@ export const uk: Record<keyof typeof en, string> = {
   aiRejectedPlain: 'Відповідь ШІ не підійшла. Спробуйте ще раз.',
   aiPriceChangedPlain: 'Щось уточнилося. Натисніть ще раз.',
   aiMonthExhausted: 'Загальний AI-ліміт місяця вичерпано. Напиши адміну.',
-  aiPriceChanged: 'Ціна змінилася. Перевір її й надішли ще раз.',
+  aiPriceChanged: 'Ціна змінилася. Перевірте її й натисніть ще раз.',
+  insertsPriceMoved:
+    'Папки або слова змінилися, тож це новий монтаж. Нова ціна на кнопці, нічого не списано.',
+  insertsPriceMovedAdding:
+    'Папки або слова змінилися, тож додати варіацію тепер коштує як новий монтаж. Наявні лишаться. Нічого не списано.',
   aiClientUpgrade: 'Онови сторінку, щоб продовжити.',
   assistantDisabled: 'Помічник у цьому просторі ще не ввімкнено.',
   assistantForbidden: 'Немає права редагувати запуски в цьому просторі.',
@@ -6301,8 +6305,16 @@ export const uk: Record<keyof typeof en, string> = {
   insertsErrorSource: 'Soty не може прочитати основне відео.',
   insertsErrorClip: 'Не вдалося прочитати кліп із простору.',
   insertsErrorHookShort: 'Кліп хука закороткий.',
+  insertsErrorCaptionsBig:
+    'Субтитри цього відео завеликі. Виберіть стиль без підсвічування кожного слова.',
+  insertsErrorManyClips:
+    'Забагато різних кліпів в одному відео: можна до 500. Повторіть деякі з них.',
+  insertsErrorManyInserts: 'Забагато вставок в одному відео: можна до 3600. Приберіть кілька.',
+  insertsErrorClipsExpired:
+    'Кліпи завантажувалися задовго. Натисніть «Експорт» ще раз — почнеться з цього місця.',
   insertsErrorPastEnd: 'Вставка виходить за кінець відео. Посуньте її й експортуйте ще раз.',
   insertsErrorRender: 'Рендер на цьому комп’ютері не вдався.',
+  insertsErrorDiskFull: 'На диску закінчилося місце. Звільніть його й натисніть «Експорт» ще раз.',
   insertsErrorAnalyze: 'Не вдалося прочитати основне відео на цьому комп’ютері.',
   // 087 — the Studio's home and its montage editor.
   studioHomeEmpty: 'Тут будуть ваші монтажі',
@@ -6325,6 +6337,7 @@ export const uk: Record<keyof typeof en, string> = {
   montageBack: 'До монтажів',
   montagePanel: 'Що в монтажі',
   montageClips: 'Кліпи',
+  montageLayClips: 'Покласти кліпи',
   montageSource: 'Замінити відео',
   montageStart: 'Оберіть відео з голосом',
   montageWish: 'Що показати частіше, чого уникати',
@@ -6333,6 +6346,9 @@ export const uk: Record<keyof typeof en, string> = {
   montageRhythmFixed: 'Кожні {every} с',
   montageCompose: 'Скласти монтаж · {price}',
   montageComposeAgain: 'Скласти заново · {price}',
+  montageAddOne: 'Додати варіацію · {price}',
+  montageAddFew: 'Додати {count} варіації · {price}',
+  montageAddMany: 'Додати {count} варіацій · {price}',
   montageComposing: 'Добираємо кліпи',
   montageLoading: 'Завантажуємо відео',
   montageListening: 'Слухаємо відео',
