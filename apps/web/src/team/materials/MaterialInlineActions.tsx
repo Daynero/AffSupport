@@ -54,8 +54,8 @@ export function MaterialInlineActions({
   return (
     <div
       className={['ui-material-actions', className].filter(Boolean).join(' ')}
-      onPointerEnter={() => void preloadDeleteWindow()}
-      onFocus={() => void preloadDeleteWindow()}
+      onPointerEnter={preloadDeleteWindow}
+      onFocus={preloadDeleteWindow}
     >
       {list.inline.map(({ action, run }) => {
         const succeeded = done === action.id;

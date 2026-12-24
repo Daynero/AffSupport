@@ -1,8 +1,6 @@
-import { Suspense, useId } from 'react';
-import { Modal } from '../components/Modal';
-import { Empty } from '../components/ui/index';
-import { useI18n } from '../i18n';
-import { ChunkFailedActions, recoverableLazy } from '../lib/recoverable-lazy';
+import { Suspense } from 'react';
+import { ChunkFailedWindow } from '../components/ChunkFailedWindow';
+import { recoverableLazy } from '../lib/recoverable-lazy';
 import type { DeleteItemsDialog } from './DeleteItemsDialog';
 
 /*
@@ -16,38 +14,15 @@ type DialogProps = Parameters<typeof DeleteItemsDialog>[0];
 const windowChunk = recoverableLazy(
   () => import('./DeleteItemsDialog'),
   module => module.DeleteItemsDialog,
-  (props, retry) => <DeleteWindowFailed onClose={props.onCancel} retry={retry} />
+  // Nothing is deleted without the question.
+  (props, retry) => <ChunkFailedWindow onClose={props.onCancel} retry={retry} />
 );
 const Loaded = windowChunk.Component;
 
-/** Starts the chunks ahead of the press. Idempotent; a load that fails is shown by the window. */
-export function preloadDeleteWindow(): Promise<unknown> {
-  return Promise.all([
-    windowChunk.preload(),
-    import('../api/space-deletion').catch(() => undefined)
-  ]);
-}
-
-/** Nothing is deleted without the question. `retry` is null when only a reload can help. */
-function DeleteWindowFailed({
-  onClose,
-  retry
-}: {
-  onClose: () => void;
-  retry: (() => void) | null;
-}) {
-  const { t } = useI18n();
-  const titleId = useId();
-  return (
-    <Modal labelledBy={titleId} onClose={onClose} size="sm">
-      <Empty
-        title={<span id={titleId}>{t('chunkFailedTitle')}</span>}
-        description={t('chunkFailedBody')}
-        action={<ChunkFailedActions onRetry={retry} />}
-      />
-    </Modal>
-  );
-}
+/** Starts the chunk ahead of the press. Idempotent; a load that fails is shown by the window. */
+export const preloadDeleteWindow = () => {
+  void windowChunk.preload();
+};
 
 export function LazyDeleteItemsDialog(props: DialogProps) {
   return (

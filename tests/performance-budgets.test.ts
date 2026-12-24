@@ -987,10 +987,10 @@ describeRequiring(
       // A static import of it from the explorer would fold it back into the first screen's files.
       const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8')) as Record<
         string,
-        { file: string; isEntry?: boolean; isDynamicEntry?: boolean; imports?: string[] }
+        { file: string; name?: string; isEntry?: boolean; imports?: string[] }
       >;
-      const own = 'src/team/DeleteItemsDialog.tsx';
-      expect(manifest[own]?.isDynamicEntry, 'the window is fetched on demand').toBe(true);
+      const own = Object.keys(manifest).find(key => manifest[key]!.name === 'delete-window');
+      expect(own, 'the window has a chunk of its own').toBeDefined();
       const loaded = new Set<string>();
       const visit = (key: string) => {
         if (loaded.has(key)) return;

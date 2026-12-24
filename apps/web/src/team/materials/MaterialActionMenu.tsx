@@ -237,7 +237,7 @@ export function MaterialActionMenu({
   const shown = open || at !== null;
   useEffect(() => onOpenChange?.(shown), [onOpenChange, shown]);
   useEffect(() => {
-    if (shown) void preloadDeleteWindow();
+    if (shown) preloadDeleteWindow();
   }, [shown]);
 
   useEffect(() => {

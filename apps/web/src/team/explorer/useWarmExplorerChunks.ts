@@ -16,7 +16,7 @@ export function useWarmExplorerChunks(surfaceRef: RefObject<HTMLElement | null>)
     if (!surface) return;
     const warmPressed = () => {
       warmSelection();
-      void preloadDeleteWindow();
+      preloadDeleteWindow();
     };
     const warm = {
       pointerdown: warmPressed,

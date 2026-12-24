@@ -1,17 +1,19 @@
 import { isSpaceUuid, type SpaceParsed } from '@video-compressor/shared';
+import { emptyTrashFully } from '../team/deletionEffect';
 import {
   readRpc,
   SPACE_DELETION_MAX,
+  spaceStorageApi,
   type SpaceDeletionEffect,
   type SpaceEffectCatalog,
   type SpaceTrashCatalog
 } from './space-storage';
-import { TeamApiError, untypedTeamRpc } from './team';
+import { TeamApiError, untypedTeamRpc, type TrashMaterialResult } from './team';
 
 /*
- * The catalogs a deletion touches, read from the server. Apart from `space-storage.ts` because
- * nobody needs them before the delete window or the trash is open: `spaceStorageApi` fetches this
- * file on the first call, and `preloadDeleteWindow` ahead of it.
+ * The catalogs a deletion touches, read from the server, and a delete for good. Apart from
+ * `space-storage.ts` because nobody needs them before the delete window or the trash is open: the
+ * two API objects fetch this file on the first call, and `preloadDeleteWindow` ahead of it.
  */
 
 /** What deleting these would take along, read before the person confirms. */
@@ -61,6 +63,56 @@ export async function readTrashCatalogs(
     held.push(...parsed);
   }
   return held;
+}
+
+/**
+ * A delete for good in an R2 space. The counts come back with it: a file the server kept must
+ * never be reported as erased. The server cuts the erasing by time, so what it did not reach is
+ * finished here, through the trash.
+ */
+export async function eraseInSpace(input: {
+  teamId: string;
+  materialId: string;
+  idempotencyKey: string;
+  withCatalogs?: readonly string[];
+}): Promise<TrashMaterialResult> {
+  // What was chosen is named even by a caller that names nothing: a catalog chosen itself counts.
+  const all = [...new Set([...(input.withCatalogs ?? []), input.materialId])];
+  const withCatalogs = all.length <= SPACE_DELETION_MAX ? all : [...(input.withCatalogs ?? [])];
+  const result = await spaceStorageApi.mutate({
+    teamId: input.teamId,
+    action: 'trash',
+    materialIds: [input.materialId],
+    permanent: true,
+    withCatalogs
+  });
+  const receipt: TrashMaterialResult = {
+    operationId: input.idempotencyKey,
+    state: 'succeeded',
+    materialId: result.materials[0]?.id ?? input.materialId,
+    reused: false
+  };
+  const { deleted, held, remaining, untoldCatalogs } = result;
+  if (deleted === undefined && untoldCatalogs === undefined) return receipt;
+  const counts = {
+    deleted: deleted ?? 0,
+    held: held ?? 0,
+    remaining: remaining ?? 0,
+    ...(untoldCatalogs === undefined ? {} : { untoldCatalogs })
+  };
+  if (counts.remaining > 0) {
+    // The rest is erased through the trash, where the same files are still lying.
+    const rest = await emptyTrashFully(() =>
+      spaceStorageApi.emptyTrash(input.teamId, [input.materialId], withCatalogs)
+    ).catch(() => null);
+    if (rest) {
+      counts.deleted += rest.deleted ?? 0;
+      counts.held = rest.held;
+      counts.remaining = rest.remaining;
+      if (rest.untoldCatalogs) counts.untoldCatalogs = rest.untoldCatalogs;
+    }
+  }
+  return { ...receipt, deletion: counts };
 }
 
 function parseTrashCatalogs(value: unknown): SpaceTrashCatalog[] | null {
