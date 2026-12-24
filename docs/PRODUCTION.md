@@ -1115,6 +1115,12 @@ above aborts it. The sweeper relies on that rule, so do not lengthen it without 
 `npm run analytics -- space-storage [team-id]` shows the queue, the deletion delay and the last
 reconciliation.
 
+A deleted space waits seven days in `private.space_removals`, then the job `soty-space-erasure`
+(every minute, ten seconds at most) erases its rows in portions; the last step queues its files for
+the sweepers that exist. `npm run analytics -- space-removals [team-id]` shows where each one stands
+and which table refused with which code. A space archived before 20270309100000 has no row there and
+is never erased on its own.
+
 **Reads on beta (lead decision 2026-11-28).** The local beta stack's Supabase API listens only on
 `127.0.0.1:54321`, so a Worker on the internet can never read a space's `access_epoch` there and
 every read through `files-beta.soty.pp.ua` would answer 503. Beta therefore reads through

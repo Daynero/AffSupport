@@ -2973,7 +2973,7 @@ export const uk: Record<keyof typeof en, string> = {
     'У просторі «{name}» є й інші люди, і їхня робота теж там, тому видалити його не можна. Передайте права власника комусь із них — після цього ви зможете вийти, а простір залишиться іншим учасникам.',
   spaceRemovalTransferredToast: 'Права власника передано. Тепер ви можете вийти з простору.',
   spaceRemovalDeleteLead:
-    'Простір зникне назавжди, і повернути його не вийде. Разом із ним зникне все, що в ньому зроблено:',
+    'До {date} простір можна повернути. Потім він зникне назавжди, а з ним усе, що в ньому є:',
   spaceRemovalGoesFiles: 'Файли в каталозі простору',
   spaceRemovalGoesCatalogs: 'Каталоги товарів',
   spaceRemovalGoesTasks: 'Завдання',
@@ -2983,20 +2983,26 @@ export const uk: Record<keyof typeof en, string> = {
   spaceRemovalGoesInvitations: 'Запрошення, що чекають відповіді',
   spaceRemovalGoesHistory: 'Історія, теги й налаштування простору',
   spaceRemovalStaysDrive:
-    'Папка «{folder}» і всі файли у вашому Google Drive залишаться — Soty їх не видаляє. Таблиці каталогів теж лишаються у вашому Drive.',
-  spaceRemovalGoesR2Files:
-    'Файли простору у сховищі Soty видаляться разом із ним. Потрібне скачайте заздалегідь.',
+    'Папка «{folder}» і всі файли у вашому Google Drive залишаться. Таблиці каталогів теж лишаються у вашому Drive.',
+  spaceRemovalFacebookUntil: 'Каталоги простору працюватимуть у Facebook до {date}.',
+  spaceRemovalLinksClose:
+    'Посилання на файли закриються одразу. Якщо повернете простір, вони знову працюватимуть.',
   spaceRemovalStaysDriveNoFolder: 'Файли у вашому Google Drive Soty не видаляє.',
-  spaceRemovalTariffMoves:
-    'Оплачений тариф не згорить: він перейде на наступний простір, який ви створите.',
+  spaceRemovalTariffMoves: 'Оплачений тариф не згорить: він чекатиме на цей або новий простір.',
   spaceRemovalHoldHint: 'Утримуйте 5 секунд, щоб видалити',
   spaceRemovalDeleteAction: 'Видалити простір',
-  spaceRemovalDeletedToast: 'Простір «{name}» видалено.',
+  spaceRemovalDeletedToast: 'Простір «{name}» видалено. Повернути його можна до {date}.',
   spaceRemovalSettingsTitle: 'Видалення простору',
   spaceRemovalSettingsBody:
-    'Простір зникне назавжди; файли у вашому Google Drive залишаться. Якщо в ньому є інші люди, спершу передайте права власника комусь із них.',
+    'Сім днів простір можна повернути, далі він зникне назавжди; файли у вашому Google Drive залишаться. Якщо в ньому є інші люди, спершу передайте права власника комусь із них.',
   spaceRemovalSettingsBodyR2:
-    'Простір зникне назавжди разом із файлами у сховищі Soty. Якщо в ньому є інші люди, спершу передайте права власника комусь із них.',
+    'Сім днів простір можна повернути, далі він зникне назавжди разом із файлами. Якщо в ньому є інші люди, спершу передайте права власника комусь із них.',
+  removedSpacesTitle: 'Видалені простори',
+  removedSpaceUntil: 'Зникне назавжди {date}',
+  removedSpaceRestore: 'Повернути',
+  removedSpaceRestoredToast: 'Простір «{name}» повернуто.',
+  removedSpaceRestoredClosedToast: 'Простір «{name}» повернуто. Щоб відкрити його, потрібен тариф.',
+  removedSpaceLimit: 'Щоб повернути цей простір, спершу видаліть інший у сховищі Soty.',
   teamSpaceSettings: 'Налаштування простору',
   teamSettingsTabsLabel: 'Розділи налаштувань',
   teamSettingsTabGeneral: 'Основне',
@@ -4404,6 +4410,8 @@ export const uk: Record<keyof typeof en, string> = {
   teamAuditMemberUpdated: 'Змінено роль учасника',
   teamAuditTaskDeleted: 'Завдання видалено',
   teamAuditTeamCreated: 'Простір створено',
+  teamAuditTeamDeleted: 'Простір видалено',
+  teamAuditTeamRestored: 'Простір повернуто',
   teamAuditTeamDraftDeleted: 'Чернетку простору видалено',
   teamTaskUntitled: 'Нове завдання',
   teamTasksTomorrow: 'Завтра',
@@ -5283,6 +5291,12 @@ export const uk: Record<keyof typeof en, string> = {
     'Тариф завершився {date} — файли, завдання й учасники збережені. Простір відкриється таким, як був, щойно тариф продовжать.',
   tariffBlockedOwnerBodyNoDate:
     'Тариф завершився. Файли, завдання й учасники збережені. Простір відкриється таким, як був, щойно тариф продовжать.',
+  tariffNoPlanTitle: 'Простір «{space}» без тарифу',
+  tariffNoPlanBody:
+    'Файли й завдання збережені. Один тариф відкриває один простір, цьому потрібен свій.',
+  tariffNoPlanWaitingBody: 'Файли й завдання збережені. Ваш тариф чекає на простір.',
+  tariffNoPlanOpen: 'Відкрити зі своїм тарифом',
+  tariffNoPlanStayedClosed: 'Простір не відкрився з цим тарифом. Напишіть нам, допоможемо.',
   tariffBlockedMemberTitle: 'Простір «{space}» призупинено',
   tariffBlockedMemberBody: 'Завдання й файли збережено. Відновити доступ може власник — {owner}.',
   tariffBlockedMemberBodyNoOwner:

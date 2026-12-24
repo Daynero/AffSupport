@@ -42,10 +42,15 @@ export function makeClient(overrides: Partial<TeamSpaceClient> = {}): TeamSpaceC
       launches: 0,
       accounts: 0,
       storedVideos: 0,
+      storedPictures: 0,
+      sharedLinks: 0,
       tariff: false,
-      driveFolder: null
+      driveFolder: null,
+      purgeAfter: '2026-12-31T12:00:00Z'
     }),
     deleteSpace: vi.fn().mockResolvedValue(true),
+    listRemovedSpaces: vi.fn().mockResolvedValue([]),
+    restoreSpace: vi.fn().mockResolvedValue({ open: true }),
     leaveTeam: vi
       .fn()
       .mockResolvedValue({ ok: true, warningCode: 'EXTERNAL_DRIVE_ACCESS_REMAINS' }),

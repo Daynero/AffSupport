@@ -112,8 +112,11 @@ describe('team space lobby', () => {
         launches: 0,
         accounts: 0,
         storedVideos: 0,
+        storedPictures: 0,
+        sharedLinks: 0,
         tariff: false,
-        driveFolder: 'Media'
+        driveFolder: 'Media',
+        purgeAfter: '2026-12-31T12:00:00Z'
       })
     });
     const user = userEvent.setup();
@@ -139,8 +142,11 @@ describe('team space lobby', () => {
         launches: 0,
         accounts: 0,
         storedVideos: 0,
+        storedPictures: 0,
+        sharedLinks: 0,
         tariff: true,
-        driveFolder: 'Media'
+        driveFolder: 'Media',
+        purgeAfter: '2026-12-31T12:00:00Z'
       })
     });
     const user = userEvent.setup();
@@ -154,10 +160,52 @@ describe('team space lobby', () => {
     expect(dialog.textContent).toContain(
       'The “Media” folder and every file in your Google Drive stay'
     );
-    expect(dialog.textContent).toContain('moves to the next space you create');
+    expect(dialog.textContent).toContain('You can bring the space back until December 31.');
+    expect(dialog.textContent).toContain('it waits for this space or a new one');
+    // Its catalogs read a sheet and videos in the person's own Drive: nothing ends there.
+    expect(dialog.textContent).not.toContain('Facebook');
     // A click is not a decision.
     await user.click(screen.getByRole('button', { name: 'Delete space' }));
     expect(client.deleteSpace).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['on Soty storage', 'r2', 2, 0],
+    ['on Drive whose catalogs show pictures from Soty', 'drive', 0, 3]
+  ] as const)('says until when Facebook reads the catalogs of a space %s', async (...at) => {
+    const [, storageBackend, storedVideos, storedPictures] = at;
+    history.replaceState(null, '', '/team?all=1');
+    const client = makeClient({
+      listTeams: vi
+        .fn()
+        .mockResolvedValue([makeTeam({ connectionState: 'needs_reauth', storageBackend })]),
+      getSpaceRemovalPreview: vi.fn().mockResolvedValue({
+        role: 'owner',
+        otherMembers: 0,
+        pendingInvitations: 0,
+        files: 11,
+        catalogs: 2,
+        tasks: 0,
+        launches: 0,
+        accounts: 0,
+        storedVideos,
+        storedPictures,
+        sharedLinks: storageBackend === 'r2' ? 1 : 0,
+        tariff: false,
+        driveFolder: null,
+        purgeAfter: '2026-12-31T12:00:00Z'
+      })
+    });
+    const user = userEvent.setup();
+    renderSpace(client);
+    await user.click(await screen.findByRole('button', { name: 'Space actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete space…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete “Media buyers”?' });
+    expect(dialog.textContent).toContain('keep working in Facebook until December 31.');
+    expect(dialog.textContent?.includes('Google Drive')).toBe(storageBackend !== 'r2');
+    expect(dialog.textContent?.includes('Links to files close at once.')).toBe(
+      storageBackend === 'r2'
+    );
   });
 
   it('lets the owner enter an existing space with a missing Drive root for recovery', async () => {

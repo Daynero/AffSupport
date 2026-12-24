@@ -503,6 +503,15 @@ const FEATURE_SMALL_GAPS = 1_900;
 // orchestrator's rule (150 B, 384 B where shared code is).
 const FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE = 1_740;
 const FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE = 330;
+// space-delete, 2026-12-24: the spaces deleted within the last seven days and "bring back" under the
+// lobby, the showcase and the wizard; a space that came back with no plan says so. No new dependency.
+// MEASURED in CI, gzip: de74ef500 against 6d38d915d, total 1 988 194 -> 1 989 694 = +1 500 B, first
+// screen +1 258 B; over the ratchets by 1 403 B of shared code and 1 389 B of the total. The
+// orchestrator (t10k) allowed up to 1 850 B on 2026-12-24: here what is over and 150 B for a build's
+// own spread. The window fetched on demand was weighed too: -184 B on the first screen, +1 486 B in all.
+// Merged after catalogs-tail: total 1 993 891 B on 5ce5c26ef, 63 B over, where the same web read
+// 1 993 813 on 689538a4b: a build's own spread. Raised to 1 800, under the 1 850 allowed.
+const FEATURE_SPACE_DELETE = 1_800;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -733,6 +742,7 @@ describeRequiring(
         FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
         FEATURE_SMALL_GAPS +
         FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
+        FEATURE_SPACE_DELETE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -900,6 +910,7 @@ describeRequiring(
             FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
             FEATURE_SMALL_GAPS +
             FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
+            FEATURE_SPACE_DELETE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -976,6 +987,7 @@ describeRequiring(
             FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
             FEATURE_SMALL_GAPS +
             FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
+            FEATURE_SPACE_DELETE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -1018,6 +1030,7 @@ describeRequiring(
         FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
         FEATURE_SMALL_GAPS +
         FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
+        FEATURE_SPACE_DELETE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
