@@ -433,6 +433,9 @@ begin$b$,
   $b$          taken := taken + greatest(0, wants - kept);
         end if;
         over := null;$b$,
+  $a$        update private.billing_expansion_needs as x set state = 'waiting', reason = null, due = false where x.id = n.id;$a$,
+  $b$        changed := true;
+        update private.billing_expansion_needs as x set state = 'waiting', reason = null, due = false where x.id = n.id;$b$,
   $a$      else
         update private.billing_expansion_needs as x set state = 'waiting', reason = null where x.id = n.id;
         select * into target from private.expansion_target(tariff, 'held');
