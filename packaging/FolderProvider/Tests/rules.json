@@ -6610,5 +6610,41 @@
       }
     ],
     "tests": ["a list that the system does not give is not a sign that all is sent"]
+  },
+  {
+    "rule": "The file of a catalogue has its ending on this disk",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "return item.kind == .catalog ? CatalogFile.onDisk(name) : name",
+        "replace": "return name"
+      }
+    ],
+    "tests": ["a catalogue and its videos are held, and a folder says how many it has"]
+  },
+  {
+    "rule": "The space never hears the ending of a catalogue",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "edit.name.map { ItemName.forServer(row.kind == .catalog ? CatalogFile.inSoty($0) : $0) }",
+        "replace": "edit.name.map(ItemName.forServer)"
+      }
+    ],
+    "tests": ["a catalogue has its ending on the disk only"]
+  },
+  {
+    "rule": "The file of a catalogue on this disk is found in the list",
+    "file": "Mirror.swift",
+    "edits": [
+      {
+        "find": "    if sheet != name, let row = try child(of: folder, named: sheet), row.kind == .catalog { return row }\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "what the space does not have is found, and what it has is not",
+      "what the system offers after it has forgotten everything is not taken twice"
+    ]
   }
 ]
