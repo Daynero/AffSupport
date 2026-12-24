@@ -37,7 +37,7 @@ import { capacity, edits, filesOf, on } from './uploads.mjs';
 
 const JUDGE = 'private.space_folder_judge(private.space_folder_mounts,uuid,jsonb,boolean)';
 const OWN = 'private.space_folder_own_until(uuid,uuid,uuid[])';
-const PARTY = 'private.space_folder_party(uuid,text,text)';
+const PARTY = 'private.space_folder_party(uuid,text)';
 const MANY = 'private.space_folder_many(bigint,bigint)';
 const THROW = 'public.service_space_folder_trash(text,text,text,uuid,text,jsonb,integer)';
 const BACK = 'public.service_space_folder_restore(text,text,text,jsonb,text)';
@@ -151,6 +151,17 @@ async function older(id, minutes) {
     'private.space_folder_ops set created_at = created_at - make_interval(mins => $2) where material_id = $1'
   ])
     await db.query(`update ${change}`, [id, minutes]);
+}
+
+/** The clock goes on for all that lies in the trash. */
+async function later(s, seconds) {
+  // In both places: with a time of its own a row would look brought back and thrown away again.
+  for (const table of ['public.team_materials', 'private.space_folder_trashed'])
+    await db.query(
+      `update ${table} set trashed_at = trashed_at - make_interval(secs => $2)
+        where team_id = $1 and trashed_at is not null`,
+      [s.team, seconds]
+    );
 }
 
 /** A space with its owner and with a person who may upload and not delete, each on a computer. */
@@ -358,6 +369,12 @@ async function crowd(files) {
   return { s, f, ids: rows.map(row => row.id), computer: await on(s) };
 }
 
+const into = (parent, ids) =>
+  db.query('update public.team_materials set parent_folder_id = $1 where id = any($2::uuid[])', [
+    parent,
+    ids
+  ]);
+
 async function manyProofs() {
   await proof('MANY-COLLEAGUE', '10 of 30 files need a yes, also when a colleague has added one', {
     old: { functions: { [THROW]: swap(' and e.seq <= v_seen;', ';') } },
@@ -374,10 +391,7 @@ async function manyProofs() {
   await proof('MANY-CONFIRMED', 'with the number the person agreed to it goes', {
     old: {
       functions: {
-        [THROW]: swap(
-          'if v_many and (p_confirmed is null or v_files > p_confirmed) then',
-          'if v_many then'
-        )
+        [THROW]: swap('if not v_agreed then', 'if true then')
       }
     },
     check: async () => {
@@ -393,10 +407,7 @@ async function manyProofs() {
   await proof('MANY-GREW', 'a yes to 10 files is not a yes to 11', {
     old: {
       functions: {
-        [THROW]: swap(
-          'if v_many and (p_confirmed is null or v_files > p_confirmed) then',
-          'if v_many and p_confirmed is null then'
-        )
+        [THROW]: swap('p_confirmed >= v_files and ', '')
       }
     },
     check: async () => {
@@ -409,50 +420,256 @@ async function manyProofs() {
     }
   });
 
-  for (const [id, what, group, edit] of [
+  /** Six times ten files. The sixth ten has to ask about all of them, and after the yes the count begins anew. */
+  const sixTens = async ({ group, pause = 0 }) => {
+    const { s, ids, computer } = await crowd(300);
+    const ten = (n, more) =>
+      throwAway(computer, ids.slice(10 * n, 10 * n + 10), { group: group ?? uuid(), ...more });
+    for (const [first, words] of [
+      [0, ''],
+      [6, 'after the yes, ']
+    ]) {
+      for (let n = first; n < first + 5; n += 1) {
+        const answer = await ten(n);
+        if (answer.status !== 200)
+          return `${words}ten number ${n - first + 1}: ${word(answer, computer)} ${answer.files}`;
+        await later(s, pause);
+      }
+      const asked = await refused(s, () => ten(first + 5), 409, 'CONFIRM_MANY', { files: 60 });
+      if (asked) return `${words}the sixth ten: ${asked}`;
+      const agreed = await ten(first + 5, { confirmed: 60 });
+      if (agreed.status !== 200) return `${words}with a yes to 60: ${word(agreed, computer)}`;
+    }
+    return (await count(s)) === 120 ? mirrors(s) : `${await count(s)} files are in the trash`;
+  };
+  for (const [id, what, functions, how] of [
     [
-      'MANY-GESTURE',
-      'of one gesture',
-      'one gesture',
-      swap(
-        `(t.gesture = p_group\n       or not t.confirmed and t.trashed_at > pg_catalog.clock_timestamp() - interval '1 minute')`,
-        'false'
-      )
+      'MANY-WINDOW',
+      'in six gestures',
+      { [THROW]: swap('v_files := v_files + v_before;', '') },
+      () => ({})
     ],
     [
       'MANY-MINUTE',
-      'of a program with a new gesture for every file',
-      null,
-      swap(
-        `or not t.confirmed and t.trashed_at > pg_catalog.clock_timestamp() - interval '1 minute'`,
-        ''
-      )
+      'in six gestures, with a pause of more than a minute after each',
+      { [PARTY]: swap(`interval '10 minutes'`, `interval '1 minute'`) },
+      () => ({ pause: 100 })
+    ],
+    [
+      'MANY-GESTURE',
+      'in one gesture, and after the yes it is counted from the beginning',
+      { [PARTY]: swap(' and not t.confirmed', '') },
+      () => ({ group: uuid() })
     ]
   ]) {
-    await proof(id, `no more than 50 files go without a yes, one by one: ${what}`, {
+    await proof(id, `60 files by ten need a yes to 60: ${what}`, {
+      old: { functions },
+      check: () => sixTens(how())
+    });
+  }
+
+  await proof('MANY-SMALL', '4, 3 and 3 of 30 files need a yes to 10', {
+    old: { functions: { [THROW]: swap('v_files := v_files + v_before;', '') } },
+    check: async () => {
+      const { s, ids, computer } = await crowd(30);
+      for (const some of [ids.slice(0, 4), ids.slice(4, 7)]) {
+        const answer = await throwAway(computer, some);
+        if (answer.status !== 200) return `${some.length} files: ${word(answer, computer)}`;
+      }
+      const last = ids.slice(7, 10);
+      const asked = await refused(s, () => throwAway(computer, last), 409, 'CONFIRM_MANY', {
+        files: 10
+      });
+      if (asked) return `the last three: ${asked}`;
+      const agreed = await throwAway(computer, last, { confirmed: 10 });
+      return agreed.status === 200 ? null : `with a yes to 10: ${word(agreed, computer)}`;
+    }
+  });
+
+  await proof('MANY-TOTAL', 'a third is of the files that were there before the first one went', {
+    old: { functions: { [THROW]: swap('select v_before + count(*)', 'select count(*)') } },
+    check: async () => {
+      const { s, ids, computer } = await crowd(31);
+      for (const some of [ids.slice(0, 4), ids.slice(4, 7), ids.slice(7, 10)]) {
+        const answer = await throwAway(computer, some);
+        if (answer.status !== 200)
+          return `10 of 31 are less than a third: ${word(answer, computer)} ${answer.files}`;
+      }
+      return refused(s, () => throwAway(computer, [ids[10]]), 409, 'CONFIRM_MANY', { files: 11 });
+    }
+  });
+
+  // Fifty may go without a question, so whatever is counted by mistake makes the next fifty ask.
+  for (const [id, what, edit, before, already] of [
+    [
+      'MANY-BACK',
+      'what was brought back, gesture by gesture',
+      swap(`\n     and x.lifecycle = 'trashed' and x.trashed_at = t.trashed_at`, ''),
+      async ({ s, f, ids, computer }) => {
+        const inFolder = await folder(s, 'Inner', f);
+        await into(inFolder, ids.slice(290));
+        const groups = [];
+        for (const parts of [
+          [ids.slice(0, 10)],
+          [ids.slice(10, 15), ids.slice(15, 20)],
+          [ids.slice(20, 30)],
+          [[inFolder]],
+          [ids.slice(30, 40)]
+        ]) {
+          const group = uuid();
+          groups.push(group);
+          for (const part of parts) {
+            const answer = await throwAway(computer, part, { group });
+            if (answer.status !== 200) return `before it: ${word(answer, computer)}`;
+          }
+        }
+        const asked = await throwAway(computer, ids.slice(40, 50));
+        if (asked.error !== 'CONFIRM_MANY' || asked.files !== 60)
+          return `the question: ${word(asked, computer)} ${asked.files}`;
+        for (const group of groups) {
+          const back = await bringBack(computer, { group });
+          if (back.status !== 200 || back.refused.length)
+            return `to bring one back: ${word(back, computer)}`;
+        }
+        if ((await thrown(s)) !== 'nothing') return `still in the trash: ${await thrown(s)}`;
+        const outside = [...(await filesOf(s))].filter(
+          ([id, { parent }]) => parent !== (ids.indexOf(id) < 290 ? f : inFolder)
+        );
+        return outside.length ? `${outside.length} files came back to another place` : null;
+      },
+      0
+    ],
+    [
+      'MANY-BACK-PART',
+      'files brought back out of a folder that stays in the trash',
+      swap('least(t.files, still.files)', 't.files'),
+      async ({ s, f, ids, computer }) => {
+        const inFolder = await folder(s, 'Inner', f);
+        const inside = ids.slice(260);
+        await into(inFolder, inside);
+        const went = await throwAway(computer, [inFolder]);
+        if (went.files !== 40) return `the folder: ${word(went, computer)} ${went.files}`;
+        const back = await bringBack(computer, { ids: inside.slice(0, 30) });
+        return back.status === 200 && (await count(s)) === 10
+          ? null
+          : `out of the folder: ${word(back, computer)}, ${await count(s)} are in the trash`;
+      },
+      10
+    ],
+    [
+      'MANY-DEVICE',
+      'what another computer threw away',
+      swap(' and t.device = p_device', ''),
+      async ({ s, ids, computer }) => {
+        const other = await on(s, { r2: computer.r2 });
+        const answer = await throwAway(other, ids.slice(250));
+        return answer.status === 200 ? null : `the other one: ${word(answer, other)}`;
+      },
+      0
+    ],
+    [
+      'MANY-OLD',
+      'what went more than ten minutes ago',
+      swap(`interval '10 minutes'`, `interval '20 minutes'`),
+      async ({ s, ids, computer }) => {
+        const answer = await throwAway(computer, ids.slice(250));
+        if (answer.status !== 200) return `before it: ${word(answer, computer)}`;
+        await later(s, 570);
+        const early = await throwAway(computer, [ids[0]]);
+        if (early.error !== 'CONFIRM_MANY' || early.files !== 51)
+          return `after nine and a half minutes: ${word(early, computer)} ${early.files}`;
+        await later(s, 31);
+        return null;
+      },
+      0
+    ]
+  ]) {
+    await proof(id, `it is not counted: ${what}`, {
       old: { functions: { [PARTY]: edit } },
       check: async () => {
-        const { s, ids, computer } = await crowd(200);
-        const next = (n, more) =>
-          throwAway(computer, [ids[n]], { group: group ?? uuid(), ...more });
-        for (let n = 0; n < 60; n += 1) {
-          const answer = await next(n);
-          if (answer.status === 200) continue;
-          if (answer.error !== 'CONFIRM_MANY') return `file ${n + 1}: ${word(answer, computer)}`;
-          if (n !== 50 || answer.files !== 51 || (await count(s)) !== 50)
-            return `file ${n + 1} was refused with ${answer.files}; ${await count(s)} are in the trash`;
-          // The number of the refusal is the one that opens it.
-          const agreed = await next(n, { confirmed: 51 });
-          if (agreed.status !== 200) return `with a yes: ${word(agreed, computer)}`;
-          const after = await next(n + 1);
-          // One gesture goes on growing and asks again; what was agreed to is not counted twice.
-          const expected = group ? 'CONFIRM_MANY' : undefined;
-          return after.error === expected ? null : `after the yes: ${word(after, computer)}`;
-        }
-        return `${await count(s)} files went one by one, and nobody asked`;
+        const at = await crowd(300);
+        const { s, ids, computer } = at;
+        const problem = await before(at);
+        if (problem) return problem;
+        const rest = 50 - already;
+        const answer = await throwAway(computer, ids.slice(0, rest));
+        if (answer.status !== 200)
+          return `${rest} files more: ${word(answer, computer)} ${answer.files}`;
+        return refused(s, () => throwAway(computer, [ids[rest]]), 409, 'CONFIRM_MANY', {
+          files: 51
+        });
       }
     });
   }
+
+  await proof('MANY-AT-ONCE', 'two requests at the same moment do not pass by the question', {
+    old: {
+      functions: {
+        [BEGIN]: swap(
+          'perform 1 from public.teams t where t.id = mount.team_id for no key update;',
+          'null;'
+        )
+      }
+    },
+    check: async () => {
+      const { s, ids, computer } = await crowd(300);
+      const seen = await seqOf(s);
+      const [some, others] = [ids.slice(0, 30), ids.slice(30, 60)];
+      const { before, word: heard } = await atOnce(
+        one => said(throwFrom(one, computer.mounted, some, seen)),
+        other => throwFrom(other, computer.mounted, others, seen)
+      );
+      if (before !== 'ok' || heard !== 'CONFIRM_MANY')
+        return `30 and 30 files: ${before} and ${heard}, ${await count(s)} are in the trash`;
+      return refused(s, () => throwAway(computer, others, { seen }), 409, 'CONFIRM_MANY', {
+        files: 60
+      });
+    }
+  });
+
+  await proof('MANY-YES-TO-ONE', 'a program that says yes with every single file is stopped', {
+    old: {
+      functions: {
+        [THROW]: swap(' and private.space_folder_many(p_confirmed, p_confirmed)', '')
+      }
+    },
+    check: async () => {
+      const { s, ids, computer } = await crowd(30);
+      for (const id of ids.slice(0, 9)) {
+        const answer = await throwAway(computer, [id], { confirmed: 1 });
+        if (answer.status !== 200) return `one of the first nine: ${word(answer, computer)}`;
+      }
+      return refused(
+        s,
+        () => throwAway(computer, [ids[9]], { confirmed: 1 }),
+        409,
+        'CONFIRM_MANY',
+        { files: 10 }
+      );
+    }
+  });
+
+  await proof('MANY-YES-IN-PARTS', 'what the person agreed to is not asked about again', {
+    old: {
+      functions: {
+        // A part that is small by itself waits for the next question, as if nobody had agreed to it.
+        [THROW]: swap(
+          'judged.seen, v_agreed, v_event',
+          'judged.seen, v_agreed and private.space_folder_many(v_files, 30), v_event'
+        )
+      }
+    },
+    check: async () => {
+      const { ids, computer } = await crowd(30);
+      const group = uuid();
+      for (const some of [ids.slice(0, 5), ids.slice(5, 10), ids.slice(10, 12)]) {
+        const answer = await throwAway(computer, some, { group, confirmed: 12 });
+        if (answer.status !== 200) return `a part of the 12: ${word(answer, computer)}`;
+      }
+      const next = await throwAway(computer, ids.slice(12, 21));
+      return next.status === 200 ? null : `nine files more: ${word(next, computer)} ${next.files}`;
+    }
+  });
 
   await proof(
     'MANY-FILES',

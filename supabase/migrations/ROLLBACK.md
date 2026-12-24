@@ -7570,7 +7570,7 @@ revoke execute on function
 
 The last but one of these alone, if only the deleting is in doubt: everything else goes on, and a file deleted on
 a disk stays in the space until the grant is back. What a folder has thrown away lies in the ordinary trash of the
-space, for the ordinary thirty days, and comes back from there in the web like anything else; all that one gesture
+space, for the ordinary seven days, and comes back from there in the web like anything else; all that one gesture
 threw away is in `private.space_folder_trashed` under one `gesture`.
 
 An upload that was under way keeps its room until its term is over; then the sweeper of the web

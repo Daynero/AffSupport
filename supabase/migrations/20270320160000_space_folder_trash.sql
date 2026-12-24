@@ -21,7 +21,8 @@ create table private.space_folder_trashed (
   team_id uuid not null,
   device text not null,
   -- The number that the computer gave to one gesture of the person. The system hands over 200 chosen files
-  -- one after another, so the requests of a gesture add to it.
+  -- one after another, so the requests of a gesture add to it. It is for the way back and for the history; how many
+  -- files may go without a question does not depend on it.
   gesture text not null,
   material_id uuid not null,
   user_id uuid not null,
@@ -30,7 +31,7 @@ create table private.space_folder_trashed (
   files integer not null check (files >= 0),
   -- The newest number the person had seen, the smallest one in the request.
   seen bigint not null,
-  -- The person was asked about the number of files and agreed.
+  -- The person was asked about the number of files and agreed: these are not counted any more.
   confirmed boolean not null default false,
   -- The one record of the gesture in the history of the space.
   event_id uuid,
@@ -524,18 +525,26 @@ language sql immutable strict set search_path = '' as $$
   select p_files > 50 or p_files >= 10 and p_files * 3 >= p_total;
 $$;
 
--- What is counted together with a new request: its gesture, and what this computer threw away in the last minute
--- without asking, because a program with a fault gives every file a gesture of its own. Only what still lies in
--- the trash since then.
-create function private.space_folder_party(p_team uuid, p_device text, p_group text)
-returns setof private.space_folder_trashed
+-- What is counted together with a new request: everything this computer threw away in the last ten minutes without a
+-- yes, as far as it still lies in the trash since then. The number of the gesture says nothing here: a busy computer
+-- cuts one gesture into several, and a program with a fault gives every file one of its own. Of a folder only the
+-- files that nobody has brought back are counted.
+create function private.space_folder_party(p_team uuid, p_device text)
+returns table (gesture text, material_id uuid, files integer, seen bigint)
 language sql stable security definer set search_path = '' as $$
-  select t.* from private.space_folder_trashed t
+  select t.gesture, t.material_id, least(t.files, still.files), t.seen
+    from private.space_folder_trashed t
     join public.team_materials x on x.id = t.material_id and x.team_id = t.team_id
      and x.lifecycle = 'trashed' and x.trashed_at = t.trashed_at
-   where t.team_id = p_team and t.device = p_device
-     and (t.gesture = p_group
-       or not t.confirmed and t.trashed_at > pg_catalog.clock_timestamp() - interval '1 minute');
+    cross join lateral (
+      select count(*)::integer as files from private.space_folder_entries e
+       where e.team_id = t.team_id and e.kind = 'file' and e.material_id in (
+         select t.material_id
+         union all
+         select under.id from public.team_materials under
+          where under.folder_trash_root = t.material_id and under.trashed_at = t.trashed_at)) still
+   where t.team_id = p_team and t.device = p_device and not t.confirmed
+     and t.trashed_at > pg_catalog.clock_timestamp() - interval '10 minutes';
 $$;
 
 -- 7. Into the trash and back -------------------------------------------------------------------
@@ -607,7 +616,9 @@ $$;
 --   ok           the change, with `group`, `files`, `usedIn`, and `refused` when a part stayed
 --   refused      nothing was changed, `refused` has every row:
 --                  NO_DELETE {item}, IN_USE {catalogs}, CHANGED_SINCE {item}
---                or CONFIRM_MANY {files}: the same request with `confirmed` = `files` goes through
+--                or CONFIRM_MANY {files}: the same request with `confirmed` = `files` goes through. That number
+--                has in it what went without a question in the ten minutes before; after the yes the count begins
+--                anew
 --   busy         ask again
 -- What is in the trash already, or erased, is done.
 create function public.service_space_folder_trash(
@@ -625,7 +636,7 @@ declare
   v_before bigint;
   v_seen bigint;
   v_total bigint;
-  v_many boolean := false;
+  v_agreed boolean := false;
   v_event uuid;
   v_answer jsonb;
 begin
@@ -651,17 +662,22 @@ begin
   select sum(head.files) into v_files from unnest(judged.files) as head(files);
   if v_files > 0 then
     select coalesce(sum(party.files), 0), least(judged.seen, min(party.seen)) into v_before, v_seen
-      from private.space_folder_party(m.team_id, m.device, p_group) party;
+      from private.space_folder_party(m.team_id, m.device) party;
     v_files := v_files + v_before;
-    -- What came after the person looked does not make the space larger: a file of a colleague would otherwise
-    -- answer the question for them.
-    select v_before + count(*) into v_total
-      from private.space_folder_entries e
-      join public.team_materials x on x.id = e.material_id and x.lifecycle = 'active'
-     where e.team_id = m.team_id and e.kind = 'file' and e.state = 'active' and e.seq <= v_seen;
-    v_many := private.space_folder_many(v_files, v_total);
-    if v_many and (p_confirmed is null or v_files > p_confirmed) then
-      return private.space_folder_refused('CONFIRM_MANY') || jsonb_build_object('files', v_files);
+    -- A yes to so few files that nobody is ever asked about them is not one: a program that says `confirmed` with
+    -- every single file would never be stopped.
+    v_agreed := coalesce(
+      p_confirmed >= v_files and private.space_folder_many(p_confirmed, p_confirmed), false);
+    if not v_agreed then
+      -- The files of the space before the first of these went. What came after the person looked does not make the
+      -- space larger: a file of a colleague would otherwise answer the question for them.
+      select v_before + count(*) into v_total
+        from private.space_folder_entries e
+        join public.team_materials x on x.id = e.material_id and x.lifecycle = 'active'
+       where e.team_id = m.team_id and e.kind = 'file' and e.state = 'active' and e.seq <= v_seen;
+      if private.space_folder_many(v_files, v_total) then
+        return private.space_folder_refused('CONFIRM_MANY') || jsonb_build_object('files', v_files);
+      end if;
     end if;
   end if;
 
@@ -680,18 +696,18 @@ begin
     return jsonb_build_object('kind', 'busy');
   end;
 
-  if v_many then
-    -- They said yes to all of it.
+  if v_agreed then
+    -- They said yes to all of it, also to what had gone before they were asked.
     update private.space_folder_trashed t set confirmed = true
-      from private.space_folder_party(m.team_id, m.device, p_group) party
-     where (t.team_id, t.device, t.gesture, t.material_id)
-         = (party.team_id, party.device, party.gesture, party.material_id) and not t.confirmed;
+      from private.space_folder_party(m.team_id, m.device) party
+     where t.team_id = m.team_id and t.device = m.device
+       and t.gesture = party.gesture and t.material_id = party.material_id;
   end if;
   select max(t.event_id::text)::uuid into v_event from private.space_folder_trashed t
    where t.team_id = m.team_id and t.device = m.device and t.gesture = p_group;
   insert into private.space_folder_trashed (
     team_id, device, gesture, material_id, user_id, op, files, seen, confirmed, event_id, trashed_at)
-  select m.team_id, m.device, p_group, head.id, m.user_id, p_op, head.files, judged.seen, v_many, v_event, now()
+  select m.team_id, m.device, p_group, head.id, m.user_id, p_op, head.files, judged.seen, v_agreed, v_event, now()
     from unnest(judged.heads, judged.files) as head(id, files)
   on conflict (team_id, device, gesture, material_id) do update set
     user_id = excluded.user_id, op = excluded.op, files = excluded.files, seen = excluded.seen,
@@ -958,7 +974,7 @@ revoke all on function
   private.space_folder_refusals(uuid, uuid[], text[], uuid[]),
   private.space_folder_all_refused(jsonb),
   private.space_folder_many(bigint, bigint),
-  private.space_folder_party(uuid, text, text),
+  private.space_folder_party(uuid, text),
   private.space_folder_mutate(private.space_folder_mounts, text, uuid[], boolean),
   private.space_folder_trash_told(uuid, text, text, text),
   private.space_folder_threw(uuid, text, uuid),
