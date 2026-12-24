@@ -66,13 +66,31 @@ describe('the themes of a folder as folders of the plan', () => {
     expect(pools.find(pool => pool.name.endsWith('Море'))).not.toHaveProperty('family');
   });
 
-  it('leave a folder of one theme, or of none, as the person made it', () => {
+  it('leave a folder without themes as the person made it', () => {
     const one = themePools([
       folder('Лікарі', [theme('Лікар')], [['Лікар', 4]]),
       folder('Гори', [], [[null, 3]])
     ]);
-    expect(new Set(one.folderOf.values())).toEqual(new Set(['Лікарі', 'Гори']));
-    expect(one.pools).toEqual([{ name: 'Лікарі' }, { name: 'Гори' }]);
+    expect(new Set(one.folderOf.values())).toEqual(new Set(['Лікарі / Лікар', 'Гори']));
+    expect(one.pools).toContainEqual({ name: 'Гори' });
+  });
+
+  it('keep their names when the clips of another theme move', () => {
+    const named = (counts: readonly (readonly [string | null, number])[]) =>
+      themePools([folder('Вставки', MEDICINE, counts)]).folderOf.get('Вставки:Капсули:0');
+    const name = named([
+      ['Капсули', 1],
+      ['Таблетки', 1],
+      ['Море', 1]
+    ]);
+    expect(name).toBe('Вставки / Ліки / Капсули');
+    expect(named([['Капсули', 3]])).toBe(name);
+    expect(
+      named([
+        ['Капсули', 1],
+        [null, 2]
+      ])
+    ).toBe(name);
   });
 
   it('are joined with the closest ones when they are more than the plan reads', () => {
@@ -146,9 +164,9 @@ describe('what the model says of clips', () => {
   it('gives new themes once, and sorts only into the ones there are', () => {
     const named = parseClipThemes(
       {
-        themes: [
-          { name: 'Море', family: 'Море', about: 'waves' },
-          { name: 'Гори', family: 'Природа', about: 'peaks' }
+        families: [
+          { family: 'Море', themes: [{ name: 'Море', about: 'waves' }] },
+          { family: 'Природа', themes: [{ name: 'Гори', about: 'peaks' }] }
         ]
       },
       [theme('Море')]
@@ -177,6 +195,7 @@ describe('what is known of a folder', () => {
         {
           id: 'f1',
           started: true,
+          editable: true,
           themes: [{ id: 't1', name: 'Море', family: '', about: 'waves' }],
           clips: [
             { materialId: 'm1', contentId: 'c1', state: 'seen', theme: 't1', sorted: true },
@@ -186,6 +205,7 @@ describe('what is known of a folder', () => {
       ]
     });
     expect(known?.[0].themes[0].family).toBe('Море');
+    expect(known?.[0].editable).toBe(true);
     expect(known?.[0].clips.map(({ state }) => state)).toEqual(['seen', 'no_picture']);
     expect(parseClipSights({})).toBeNull();
   });

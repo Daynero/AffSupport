@@ -45,10 +45,10 @@ async function service<T>(call: string, params: unknown[]): Promise<T> {
   return row!.value;
 }
 
-const batch = (user: string, contents: string[], folder = FOLDER) =>
+const batch = (user: string, contents: string[], job = 'job-1') =>
   service<{ clips: { contentId: string; key: string; contentType: string; bytes: number }[] }>(
-    'service_space_clip_looks_batch($1::uuid, $2::uuid, $3::uuid, $4::text[])',
-    [user, team, folder, contents]
+    'service_space_clip_looks_batch($1::uuid, $2::uuid, $3::uuid, $4::text[], $5::text)',
+    [user, team, FOLDER, contents, job]
   );
 
 const save = (version: number, looks: unknown[]) =>
@@ -61,15 +61,16 @@ const save = (version: number, looks: unknown[]) =>
 const begin = (user = OWNER) =>
   service<{
     state: string;
+    lease?: string;
     folder?: string;
     themes?: { id: string; name: string }[];
     clips?: { contentId: string; look: unknown; sorted: boolean }[];
   }>('service_space_clip_sort_begin($1::uuid, $2::uuid, $3::uuid)', [user, team, FOLDER]);
 
-const sortSave = (themes: unknown[], clips: unknown[], done: boolean) =>
-  service<{ id: string; name: string }[]>(
-    'service_space_clip_sort_save($1::uuid, $2::uuid, $3::jsonb, $4::jsonb, $5::boolean)',
-    [team, FOLDER, JSON.stringify(themes), JSON.stringify(clips), done]
+const sortSave = (lease: string, themes: unknown[], clips: unknown[], done: boolean) =>
+  service<{ id: string; name: string }[] | null>(
+    'service_space_clip_sort_save($1::uuid, $2::uuid, $3::uuid, $4::jsonb, $5::jsonb, $6::boolean)',
+    [team, FOLDER, lease, JSON.stringify(themes), JSON.stringify(clips), done]
   );
 
 async function sights(user: string | null, folders: string[] = [FOLDER]) {
@@ -164,7 +165,8 @@ afterAll(async () => db?.close());
 describe('clip looks and themes', () => {
   it('shows a member the live videos of a folder, and nobody else', async () => {
     const [folder] = await sights(VIEWER);
-    expect(folder).toMatchObject({ id: FOLDER, started: false, themes: [] });
+    expect(folder).toMatchObject({ id: FOLDER, started: false, editable: false, themes: [] });
+    expect((await sights(OWNER))[0]!.editable).toBe(true);
     expect(folder!.clips.map(clip => [clip.materialId, clip.state])).toEqual([
       [id(1), 'waiting'],
       [id(2), 'waiting'],
@@ -194,7 +196,35 @@ describe('clip looks and themes', () => {
       bytes: 200
     });
     expect((await sights(OWNER))[0]!.started).toBe(true);
+    // It goes on by itself only for the one who asked.
+    expect((await sights(VIEWER))[0]!.started).toBe(false);
     expect(await begin()).toEqual({ state: 'nothing' });
+  });
+
+  it('holds a clip for one job until it is let go or its time runs out', async () => {
+    const held = async (job: string) =>
+      (await batch(OWNER, [hex('1')], job)).clips.map(clip => clip.contentId);
+    expect(await held('job-1')).toEqual([hex('1')]);
+    expect(await held('job-2')).toEqual([]);
+    await service('service_space_clip_looks_release($1::uuid, $2::uuid, $3::text)', [
+      OWNER,
+      team,
+      'job-1'
+    ]);
+    expect(await held('job-2')).toEqual([hex('1')]);
+    await db.root("update private.space_clip_looking set until = now() - interval '1 second'");
+    expect(await held('job-3')).toEqual([hex('1')]);
+  });
+
+  it('does not go on by itself after a stop', async () => {
+    const stop = (user: string) =>
+      db.asUser(user, 'select public.stop_space_clip_looks($1::uuid, $2::uuid[])', [
+        team,
+        [FOLDER]
+      ]);
+    await expect(stop(STRANGER)).rejects.toThrow(/PERMISSION_DENIED/u);
+    await stop(OWNER);
+    expect((await sights(OWNER))[0]!.started).toBe(false);
   });
 
   it('keeps one look of a version, a refusal too, and reads the newest', async () => {
@@ -224,7 +254,11 @@ describe('clip looks and themes', () => {
     expect(parseClipLook(claimed.clips![0]!.look)).toEqual(LOOK);
     expect(await begin()).toEqual({ state: 'busy' });
 
-    const themes = await sortSave(
+    const lease = claimed.lease!;
+    // Somebody whose lease was taken over writes nothing.
+    expect(await sortSave(ROOT, [{ name: 'X', family: 'X', about: '' }], [], true)).toBeNull();
+    const themes = (await sortSave(
+      lease,
       [
         { name: 'Pills', family: 'Medicine', about: 'pills' },
         { name: 'pills', family: 'Medicine', about: 'the same one' },
@@ -232,12 +266,13 @@ describe('clip looks and themes', () => {
       ],
       [],
       false
-    );
+    ))!;
     expect(themes.map(theme => theme.name)).toEqual(['Capsules', 'Pills']);
     const [capsules, pills] = themes;
 
     await move(OWNER, '1', capsules!.id);
     await sortSave(
+      lease,
       [],
       [
         { contentId: hex('1'), theme: 'Pills' },
@@ -248,7 +283,7 @@ describe('clip looks and themes', () => {
     expect(await clipOf('1')).toMatchObject({ theme: capsules!.id, sorted: true });
     expect(await clipOf('2')).toMatchObject({ theme: null, sorted: false });
 
-    await sortSave([], [{ contentId: hex('2'), theme: 'PILLS' }], true);
+    await sortSave(lease, [], [{ contentId: hex('2'), theme: 'PILLS' }], true);
     expect(await clipOf('2')).toMatchObject({ theme: pills!.id, sorted: true });
     expect(await begin()).toEqual({ state: 'nothing' });
 
@@ -269,7 +304,10 @@ describe('clip looks and themes', () => {
   });
 
   it('forgets what was seen in a purged file', async () => {
-    await sortSave([], [{ contentId: hex('1'), theme: null }], true);
+    const [{ lease }] = await db.root<{ lease: string }>(
+      'select sort_lease as lease from private.space_clip_folders'
+    );
+    await sortSave(lease, [], [{ contentId: hex('1'), theme: null }], true);
     await db.root(
       "update public.space_objects set state = 'purged', purged_at = now() where id = $1",
       [obj(1)]
@@ -293,9 +331,14 @@ describe('clip looks and themes', () => {
               has_function_privilege('authenticated', p.oid, 'execute') as member
        from pg_proc p where p.proname like 'service\\_space\\_clip\\_%'`
     );
-    expect(grants).toEqual(Array(4).fill({ anon: false, member: false }));
-    await expect(db.asUser(OWNER, 'select 1 from private.space_clip_looks')).rejects.toThrow(
-      /permission denied/u
+    expect(grants).toEqual(Array(5).fill({ anon: false, member: false }));
+    const open = await db.root<{ name: string }>(
+      `select c.relname as name from pg_class c
+       join pg_namespace n on n.oid = c.relnamespace
+       where n.nspname = 'private' and c.relname like 'space\\_clip\\_%' and c.relkind = 'r'
+         and (has_table_privilege('authenticated', c.oid, 'select')
+           or has_table_privilege('anon', c.oid, 'select'))`
     );
+    expect(open).toEqual([]);
   });
 });

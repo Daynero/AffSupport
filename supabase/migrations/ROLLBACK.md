@@ -8,16 +8,18 @@ Undeploy `clip-looks` and roll the web back first (both only call the functions 
 drop trigger if exists space_objects_clip_forget on public.space_objects;
 drop function if exists public.space_clip_sights(uuid, uuid[]);
 drop function if exists public.move_space_clip(uuid, uuid, text, uuid);
-drop function if exists public.service_space_clip_looks_batch(uuid, uuid, uuid, text[]);
+drop function if exists public.stop_space_clip_looks(uuid, uuid[]);
+drop function if exists public.service_space_clip_looks_batch(uuid, uuid, uuid, text[], text);
+drop function if exists public.service_space_clip_looks_release(uuid, uuid, text);
 drop function if exists public.service_space_clip_looks_save(uuid, integer, jsonb);
 drop function if exists public.service_space_clip_sort_begin(uuid, uuid, uuid);
-drop function if exists public.service_space_clip_sort_save(uuid, uuid, jsonb, jsonb, boolean);
+drop function if exists public.service_space_clip_sort_save(uuid, uuid, uuid, jsonb, jsonb, boolean);
 drop function if exists private.space_clip_forget();
 drop function if exists private.space_clip_editor(uuid, uuid, uuid);
 drop function if exists private.space_clip_theme_list(uuid, uuid);
 drop function if exists private.space_folder_clips(uuid, uuid);
 drop table if exists private.space_clip_sorted, private.space_clip_themes,
-  private.space_clip_folders, private.space_clip_looks;
+  private.space_clip_folders, private.space_clip_looking, private.space_clip_looks;
 ```
 
 The tables hold what was paid for: looking again costs чарунки again. Leave the `clip_looks` row in

@@ -179,15 +179,30 @@ export function InsertsEditor({
     flow
   });
   const { analysis, library } = reading;
+  // A montage planned before the clips had themes: variations are added to it as it was planned,
+  // at their own price; with none to add it can be planned anew, with the themes.
+  const themeless = answer !== null && reading.pools !== null && !answer.pools;
+  const extending = themeless && setup.variations > montage.kept.length;
+  const planned = useMemo(
+    () =>
+      extending
+        ? {
+            ...reading,
+            folders: reading.plain.folders,
+            pools: null,
+            library: { ...reading.library, clips: reading.plain.clips }
+          }
+        : reading,
+    [extending, reading]
+  );
   const plan = usePlan({
     teamId,
     scope,
     setup,
-    reading,
+    reading: planned,
     montage,
-    // A montage whose answer was not kept can be made again, not laid by another rhythm; one
-    // planned before the clips had themes can be planned with them.
-    composed: answer && !(reading.pools && !answer.pools) ? data.composed : null,
+    // A montage whose answer was not kept can be made again, not laid by another rhythm.
+    composed: answer && (!themeless || extending) ? data.composed : null,
     at,
     onComposed: made => update({ data: made }),
     flow,

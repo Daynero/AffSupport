@@ -19,6 +19,7 @@ import type { MediaLibrary } from '../apps/web/src/studio/montage/types';
 
 const NO_SIGHTS: SightsModel = {
   waiting: 0,
+  today: 0,
   unsorted: false,
   begun: false,
   price: 0,

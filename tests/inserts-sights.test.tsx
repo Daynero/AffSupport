@@ -15,7 +15,9 @@ const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   read: vi.fn(),
   sort: vi.fn(),
-  move: vi.fn()
+  move: vi.fn(),
+  stop: vi.fn(),
+  available: 1000
 }));
 
 vi.mock('../apps/web/src/i18n', () => ({
@@ -24,13 +26,14 @@ vi.mock('../apps/web/src/i18n', () => ({
 }));
 vi.mock('../apps/web/src/studio/diagnostics', () => ({ studioAttempt: () => () => undefined }));
 vi.mock('../apps/web/src/credits/store', () => ({
-  useCredits: () => ({ status: { available: 1000 } }),
+  useCredits: () => ({ status: { available: mocks.available } }),
   refreshCredits: vi.fn(async () => undefined)
 }));
 vi.mock('../apps/web/src/api/clip-looks', () => ({
   readClipSights: (...args: unknown[]) => mocks.read(...args),
   sortClips: (...args: unknown[]) => mocks.sort(...args),
-  moveSpaceClip: (...args: unknown[]) => mocks.move(...args)
+  moveSpaceClip: (...args: unknown[]) => mocks.move(...args),
+  stopClipLooks: (...args: unknown[]) => mocks.stop(...args)
 }));
 vi.mock('../apps/web/src/api/team', () => ({
   TeamApiError: class extends Error {
@@ -67,7 +70,9 @@ const looks = () => mocks.invoke.mock.calls.map(call => call[1] as Asked);
 
 beforeEach(() => {
   primeCellsVisible(true);
-  folder = { id: 'f', started: false, themes: [], clips: [] };
+  folder = { id: 'f', started: false, editable: true, themes: [], clips: [] };
+  mocks.available = 1000;
+  mocks.stop.mockResolvedValue(undefined);
   mocks.read.mockImplementation(async () => [structuredClone(folder)]);
   mocks.invoke.mockImplementation(async (_fn: string, body: Asked) => {
     folder.started = true;
@@ -77,15 +82,16 @@ beforeEach(() => {
   });
   mocks.sort.mockImplementation(async () => {
     folder.themes = [THEME];
-    for (const entry of folder.clips)
-      if (entry.state === 'seen' && !entry.sorted)
-        Object.assign(entry, { sorted: true, theme: THEME.id });
+    const fresh = folder.clips.filter(entry => entry.state === 'seen' && !entry.sorted);
+    for (const entry of fresh) Object.assign(entry, { sorted: true, theme: THEME.id });
+    return { state: 'done', sorted: fresh.length };
   });
   mocks.move.mockResolvedValue(undefined);
 });
 afterEach(() => {
   cleanup();
-  for (const mock of [mocks.invoke, mocks.read, mocks.sort, mocks.move]) mock.mockReset();
+  for (const mock of [mocks.invoke, mocks.read, mocks.sort, mocks.move, mocks.stop])
+    mock.mockReset();
 });
 
 const FOLDERS = [{ id: 'f' }];
@@ -144,8 +150,10 @@ describe('the clips looked at', () => {
     act(() => view.result.current.look());
     await waitFor(() => expect(looks()).toHaveLength(4));
     act(() => view.result.current.stop());
+    expect(view.result.current.progress).toBeNull();
+    expect(mocks.stop).toHaveBeenCalledWith('team', ['f']);
     await act(async () => letGo());
-    await quiet(view);
+    await waitFor(() => expect(view.result.current.waiting).toBe(24));
     // The four on their way were paid for and are kept; nothing else was asked.
     expect(looks()).toHaveLength(4);
     expect(mocks.sort).not.toHaveBeenCalled();
@@ -170,6 +178,44 @@ describe('the clips looked at', () => {
     expect(looks()).toHaveLength(2);
     expect(view.result.current.error).not.toBeNull();
     expect(view.result.current.waiting).toBe(3);
+    // What was looked at before the day's limit is sorted all the same.
+    expect(mocks.sort).toHaveBeenCalledTimes(1);
+    expect(view.result.current.unsorted).toBe(false);
+  });
+
+  it('begin with what the day has, and say how many that is', async () => {
+    folder.clips = Array.from({ length: 20 }, (_, n) => clip(n));
+    mocks.available = 4;
+    const view = await open();
+    expect(view.result.current).toMatchObject({ price: 7, missing: 0, today: 11 });
+  });
+
+  it('are sorted for nothing when there is not enough to look at the rest', async () => {
+    folder.clips = [clip(1, { state: 'seen' }), clip(2), clip(3)];
+    mocks.available = 0;
+    const view = await open();
+    expect(view.result.current).toMatchObject({ unsorted: true, price: 0, missing: 0 });
+    act(() => view.result.current.look());
+    await quiet(view);
+    expect(looks()).toHaveLength(0);
+    expect(view.result.current.unsorted).toBe(false);
+  });
+
+  it('say that somebody else sorts the folder now', async () => {
+    folder.clips = [clip(1, { state: 'seen' })];
+    const view = await open();
+    mocks.sort.mockResolvedValue({ state: 'busy', sorted: 0 });
+    act(() => view.result.current.look());
+    await quiet(view);
+    expect(view.result.current.error).toBe('insertsSortBusy');
+    expect(mocks.sort).toHaveBeenCalledTimes(1);
+  });
+
+  it('are not offered to one who may only see the folder', async () => {
+    Object.assign(folder, { started: true, editable: false, clips: [clip(1)] });
+    const view = await open();
+    expect(view.result.current).toMatchObject({ waiting: 0, price: 0 });
+    expect(mocks.invoke).not.toHaveBeenCalled();
   });
 
   it('take another key once, when the money of the first came back', async () => {
@@ -228,6 +274,7 @@ describe('a clip put into another theme', () => {
     folder = {
       id: 'f',
       started: true,
+      editable: true,
       themes: [THEME],
       clips: [clip(1, { state: 'seen', sorted: true })]
     };

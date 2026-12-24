@@ -4,7 +4,11 @@ import {
   parseClipLooksJob,
   type ClipLooksDeps
 } from '../supabase/functions/clip-looks/handler';
-import type { ClaudeClient, ClaudeRequest } from '../supabase/functions/_shared/claude';
+import {
+  ClaudeTransportError,
+  type ClaudeClient,
+  type ClaudeRequest
+} from '../supabase/functions/_shared/claude';
 import { TeamFunctionError } from '../supabase/functions/_shared/errors';
 
 const TEAM = '64900000-0000-4000-8000-000000000001';
@@ -55,6 +59,7 @@ interface World {
   waiting?: number[];
   claim?: object;
   saveFails?: boolean;
+  leaseLost?: boolean;
   bought?: boolean;
 }
 
@@ -81,6 +86,7 @@ function world(options: World, client: ClaudeClient | null) {
       return { data: null, error: { code: '08000' } };
     }
     if (name === 'service_space_clip_sort_begin') data = options.claim;
+    if (name === 'service_space_clip_sort_save') data = options.leaseLost ? null : [];
     if (name === 'service_ai_job_claim_units') {
       const job = jobs.get(key);
       data = job
@@ -252,6 +258,20 @@ describe('clip-looks: look', () => {
     expect(w.balance()).toBe(100);
   });
 
+  it('passes by one picture the model cannot take, but not a request it cannot', async () => {
+    const turned = new ClaudeTransportError(400);
+    const one = model(request => (pictures(request).includes(3) ? turned : described(request)));
+    const w = world({ waiting: [1, 2, 3, 4] }, one.client);
+    await look([1, 2, 3, 4], w.deps);
+    expect(saved(w)).toEqual(['clip 1', 'clip 2', null, 'clip 4']);
+
+    const all = world({ waiting: [1, 2] }, model(() => turned).client);
+    await expect(look([1, 2], all.deps)).rejects.toMatchObject({ code: 'MODEL_UNAVAILABLE' });
+    expect(all.sent('service_space_clip_looks_save')).toHaveLength(0);
+    expect(all.sent('service_space_clip_looks_release')).toHaveLength(1);
+    expect(all.balance()).toBe(100);
+  });
+
   it('saves the kept answer for free when the first save failed', async () => {
     const { client, calls } = model(described);
     const w = world({ waiting: [1], saveFails: true }, client);
@@ -269,6 +289,7 @@ const seen = (n: number, sorted = false) => ({
 });
 const claim = (themes: string[], clips: ReturnType<typeof seen>[]) => ({
   state: 'claimed',
+  lease: 'lease-1',
   folder: 'Ліки',
   themes: themes.map(name => ({ id: name, name, family: name, about: '' })),
   clips
@@ -288,15 +309,16 @@ const sorting = (request: ClaudeRequest, of: (clip: number) => number) => ({
 const sort = (deps: ClipLooksDeps) =>
   clipLooksJob(parseClipLooksJob({ op: 'sort', teamId: TEAM, folderId: FOLDER }), deps);
 const placed = (w: ReturnType<typeof world>) => {
-  const [args] = w.sent('service_space_clip_sort_save');
-  expect(args!.p_done).toBe(true);
+  const saves = w.sent('service_space_clip_sort_save');
+  // Kept part by part under one lease; only the last one lets the folder go.
+  expect(saves.map(args => args.p_done)).toEqual(saves.map((_, at) => at === saves.length - 1));
+  expect(new Set(saves.map(args => args.p_lease))).toEqual(new Set(['lease-1']));
   return {
-    themes: (args!.p_themes as { name: string }[]).map(theme => theme.name),
+    themes: saves.flatMap(args => (args.p_themes as { name: string }[]).map(({ name }) => name)),
     clips: Object.fromEntries(
-      (args!.p_clips as { contentId: string; theme: string | null }[]).map(row => [
-        Number(row.contentId),
-        row.theme
-      ])
+      saves
+        .flatMap(args => args.p_clips as { contentId: string; theme: string | null }[])
+        .map(row => [Number(row.contentId), row.theme])
     )
   };
 };
@@ -309,7 +331,7 @@ describe('clip-looks: sort', () => {
       isNaming(request) ? naming('A', 'B') : sorting(request, clip => (clip === 40 ? -1 : clip % 2))
     );
     const w = world({ claim: claim([], clips) }, client);
-    await expect(sort(w.deps)).resolves.toEqual({ themes: 2, sorted: 40 });
+    await expect(sort(w.deps)).resolves.toMatchObject({ sorted: 40, state: 'done' });
     expect(calls.map(call => call.effort)).toEqual(['high', 'low', 'low']);
     expect(placed(w).themes).toEqual(['A', 'B']);
     expect(placed(w).clips).toMatchObject({ 1: 'B', 2: 'A', 40: null });
@@ -357,6 +379,29 @@ describe('clip-looks: sort', () => {
       retryable: true
     });
     expect(Object.keys(placed(w).clips)).toHaveLength(30);
+  });
+
+  it('stops asking in time, keeps what it has and says there is more', async () => {
+    const clips = Array.from({ length: 300 }, (_, n) => seen(n + 1));
+    let clock = 0;
+    const { client } = model(request => {
+      clock += 20_000;
+      return sorting(request, () => 0);
+    });
+    const w = world({ claim: claim(['A'], clips) }, client);
+    w.deps.now = () => clock;
+    const answer = (await sort(w.deps)) as { state: string; sorted: number };
+    expect(answer.state).toBe('more');
+    expect(answer.sorted).toBeGreaterThan(0);
+    expect(answer.sorted).toBeLessThan(300);
+    expect(Object.keys(placed(w).clips)).toHaveLength(answer.sorted);
+  });
+
+  it('writes nothing more when somebody else took the folder over', async () => {
+    const { client } = model(request => sorting(request, () => 0));
+    const w = world({ claim: claim(['A'], [seen(1)]), leaseLost: true }, client);
+    await expect(sort(w.deps)).resolves.toMatchObject({ sorted: 0, state: 'busy' });
+    expect(w.sent('service_space_clip_sort_save')).toHaveLength(1);
   });
 
   it('answers a folder that is busy without asking', async () => {

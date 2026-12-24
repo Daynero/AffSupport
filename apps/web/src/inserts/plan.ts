@@ -123,6 +123,10 @@ export interface PlanFolder {
   about?: string;
 }
 
+/** How much of a folder's description the plan reads, and how much of it a theme's own may take. */
+const DESCRIPTION_READ_CHARS = 160;
+const ABOUT_THEME_CHARS = 80;
+
 /** The clips that were read, each in its theme: a theme is a folder for all that follows. */
 export function themedClips(
   found: { clips: readonly ClipFacts[]; folders: readonly { id: string; name: string }[] },
@@ -172,8 +176,12 @@ export function planRequest(input: {
   );
   return {
     folders: input.folders.map(({ name, id, about }): InsertFolder => {
-      // What the person said of the folder is true of each of its themes, and goes first.
-      const description = [described.get(id), about].filter(Boolean).join('. ');
+      // What the person said of the folder is true of each of its themes, and goes first; the plan
+      // reads so much of it, and what tells the themes apart must be in that.
+      const kept = about?.slice(0, ABOUT_THEME_CHARS);
+      const whole = described.get(id);
+      const said = kept ? whole?.slice(0, DESCRIPTION_READ_CHARS - kept.length - 2).trim() : whole;
+      const description = [said, kept].filter(Boolean).join('. ');
       const clips = clipLabels(
         input.clips.filter(clip => clip.folder === name).map(clip => clip.name)
       );

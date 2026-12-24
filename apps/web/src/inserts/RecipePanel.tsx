@@ -421,7 +421,7 @@ function Sights({ sights, root }: { sights: SightsModel; root: RefObject<HTMLEle
   const { t } = useI18n();
   const withheld = useAiWithheld();
   const box = useRef<HTMLDivElement>(null);
-  const { waiting, unsorted, price, missing, progress, error } = sights;
+  const { waiting, today, unsorted, price, missing, progress, error } = sights;
   const kind = withheld
     ? null
     : progress
@@ -434,7 +434,8 @@ function Sights({ sights, root }: { sights: SightsModel; root: RefObject<HTMLEle
           ? 'error'
           : null;
   // Not the clips done so far: the line counts them by itself.
-  const shows = kind && JSON.stringify([kind, error, kind === 'offer' && [price, missing]]);
+  const shows =
+    kind && JSON.stringify([kind, error, kind === 'offer' && [price, missing, today < waiting]]);
   const change = () => {
     rememberPlaces(root.current, '.montage-section, .montage-section > *');
     if (shows === null) leaveCopy(box.current, 'is-leaving');
@@ -482,8 +483,15 @@ function Sights({ sights, root }: { sights: SightsModel; root: RefObject<HTMLEle
                 quiet
                 onPress={sights.look}
               />
-              {sights.begun && waiting > 0 && (
-                <p className="montage-muted">{t('insertsLookLeft', { count: waiting })}</p>
+              {price > 0 && !missing && today < waiting ? (
+                <p className="montage-muted">
+                  {t('insertsLookToday', { count: today, total: waiting })}
+                </p>
+              ) : (
+                sights.begun &&
+                waiting > 0 && (
+                  <p className="montage-muted">{t('insertsLookLeft', { count: waiting })}</p>
+                )
               )}
             </>
           )}

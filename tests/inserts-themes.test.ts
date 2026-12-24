@@ -117,6 +117,7 @@ describe('the clips that were read, in their themes', () => {
   const sights: FolderSights = {
     id: 'f',
     started: true,
+    editable: true,
     themes: [
       { id: 't1', name: 'Капсули', family: 'Ліки', about: 'capsules' },
       { id: 't2', name: 'Море', family: 'Море', about: 'waves' }
@@ -139,8 +140,8 @@ describe('the clips that were read, in their themes', () => {
   it('are what the plan is asked about, with what the person said of the folder', () => {
     const found = themedClips({ clips, folders }, new Map([['f', sights]]));
     expect(found.clips.map(clip => clip.folder)).toEqual([
-      'Вставки / Капсули',
-      'Вставки / Капсули',
+      'Вставки / Ліки / Капсули',
+      'Вставки / Ліки / Капсули',
       'Вставки / Море',
       'Вставки / Інше'
     ]);
@@ -177,13 +178,15 @@ describe('the clips that were read, in their themes', () => {
         sorted: false
       }))
     };
-    const batches = lookBatches(many);
+    const batches = lookBatches([many]);
     expect(batches.map(({ contentIds, price }) => [contentIds.length, price])).toEqual([
       [9, 3],
       [9, 3],
       [1, 1]
     ]);
-    expect(lookBatches({ ...many, clips: [...many.clips].reverse() })).toEqual(batches);
+    expect(lookBatches([{ ...many, clips: [...many.clips].reverse() }])).toEqual(batches);
+    // A file of two folders is looked at, and paid for, once.
+    expect(lookBatches([many, { ...many, id: 'g' }])).toEqual(batches);
   });
 
   it('are named in their tab without the folder all of them are in', () => {

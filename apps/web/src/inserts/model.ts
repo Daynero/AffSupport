@@ -79,13 +79,15 @@ export interface ReadingModel {
 export interface SightsModel {
   /** Clips of the folders that are on nobody has looked at yet. */
   waiting: number;
+  /** How many of them the чарунки there are now are enough for. */
+  today: number;
   /** Clips that were looked at and are not in their themes yet: that costs nothing more. */
   unsorted: boolean;
-  /** Some folder that is on was begun: `waiting` is what is left of it. */
+  /** Clips of some folder that is on were looked at: `waiting` is what is left. */
   begun: boolean;
   /** In чарунки, for all of them; 0 when there are none. */
   price: number;
-  /** How many чарунки are missing; 0 when there are enough. */
+  /** How many чарунки are missing for the first few of them; 0 when it can begin. */
   missing: number;
   /** Null while nothing is looked at; `sorting`: the themes are being named. */
   progress: { done: number; total: number; sorting: boolean } | null;

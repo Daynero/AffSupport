@@ -888,6 +888,7 @@ describe('useExportNotice', () => {
 
 const NO_SIGHTS: SightsModel = {
   waiting: 0,
+  today: 0,
   unsorted: false,
   begun: false,
   price: 0,
@@ -992,7 +993,7 @@ describe('RecipePanel', () => {
     primeCellsVisible(true);
     const look = vi.fn();
     const stop = vi.fn();
-    const sights = { ...NO_SIGHTS, waiting: 82, price: 28, look, stop };
+    const sights = { ...NO_SIGHTS, waiting: 82, today: 82, price: 28, look, stop };
     const { unmount } = panel(model().recipe, { sights });
     fireEvent.click(screen.getByRole('button', { name: /^Sort clips into themes · 28/u }));
     expect(look).toHaveBeenCalledTimes(1);
@@ -1009,7 +1010,9 @@ describe('RecipePanel', () => {
 
   it('says how many clips are left when the work stopped before the end', () => {
     primeCellsVisible(true);
-    panel(model().recipe, { sights: { ...NO_SIGHTS, begun: true, waiting: 40, price: 14 } });
+    panel(model().recipe, {
+      sights: { ...NO_SIGHTS, begun: true, waiting: 40, today: 40, price: 14 }
+    });
     expect(screen.getByText('Clips left to look at: 40')).toBeTruthy();
   });
 

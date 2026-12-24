@@ -507,12 +507,16 @@ export function useReading(options: ReadingOptions): ReadingHandle {
     () => themedClips(clips.value ?? { clips: [], folders: NO_FOLDERS }, known),
     [clips.value, known]
   );
+  const plain = useMemo(
+    () => ({ clips: clips.value?.clips ?? [], folders: clips.value?.folders ?? NO_FOLDERS }),
+    [clips.value]
+  );
   const { move } = sights;
   const clipThemes = useCallback(
     (key: string): ClipThemes | null => {
       for (const folder of known?.values() ?? []) {
         const clip = folder.clips.find(entry => entry.materialId === key);
-        if (clip && folder.themes.length)
+        if (clip && folder.editable && folder.themes.length)
           return {
             themes: folder.themes,
             theme: clip.theme,
@@ -612,6 +616,7 @@ export function useReading(options: ReadingOptions): ReadingHandle {
     error,
     folders: themed.folders,
     pools: themed.pools,
+    plain,
     clipThemes,
     sights,
     notSaved,

@@ -54,6 +54,11 @@ export const CLIP_LOOKS_MAX_INPUT_TOKENS = 60_000;
 export const CLIP_THEMES_MAX_TOKENS = 16_000;
 export const CLIP_SORT_MAX_TOKENS = 4_000;
 const SORT_PARALLEL = 6;
+/** The themes are named from this many clips; those they do not fit get themes of their own. */
+export const CLIP_THEMES_SAMPLE = 300;
+/** A function answers within 150 s: after this no more is asked, and the page calls again. */
+const SORT_ASK_UNTIL_MS = 75_000;
+const NAME_ASK_UNTIL_MS = 45_000;
 
 const JOB_KEY = /^[A-Za-z0-9_-]{8,100}$/u;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
@@ -71,6 +76,8 @@ export type ClipLooksJob =
 export interface ClipLooksDeps extends PaidStepDeps {
   /** The space's bucket; null where it is not set up. */
   bucket: Pick<SpaceR2, 'rangeGet'> | null;
+  /** The clock, for the time a call may take. */
+  now?: () => number;
 }
 
 function invalid(): never {
@@ -169,7 +176,12 @@ async function readSprites(
         const picture = await bucket.rangeGet(key, 0, bytes - 1, signal);
         return { contentId, mediaType: contentType, data: base64(picture) };
       } catch (error) {
-        if (error instanceof TeamFunctionError && error.code === 'NOT_FOUND') return blind;
+        // Gone, or not the file that was recorded: no later look would find another one.
+        if (
+          error instanceof TeamFunctionError &&
+          (error.code === 'NOT_FOUND' || error.code === 'INVALID_RESPONSE')
+        )
+          return blind;
         throw error;
       }
     })
@@ -201,10 +213,17 @@ export function clipLooksCall(sprites: readonly Sprite[]): ClaudeRequest {
 
 class ModelFailure extends Error {}
 
-/** The looks of a batch, halved until what is in the way is one clip. */
+/** The request itself was not taken: a picture in it that cannot be read, or too much of it. */
+const NOT_TAKEN = new Set([400, 413, 422]);
+
+/**
+ * The looks of a batch, halved until what is in the way is one clip. `untaken` are the clips the
+ * model's door turned back even alone.
+ */
 async function lookAt(
   sprites: readonly Sprite[],
-  ask: (request: ClaudeRequest) => Promise<StructuredOutcome>
+  ask: (request: ClaudeRequest) => Promise<StructuredOutcome>,
+  untaken: Set<string>
 ): Promise<Looked[]> {
   const outcome = await ask(clipLooksCall(sprites));
   if (outcome.ok) {
@@ -214,18 +233,29 @@ async function lookAt(
     } catch {
       // A clip is missing: asked again like any other answer that does not fit.
     }
-  } else if (outcome.reason === 'unavailable') throw new ModelFailure();
+  } else if (outcome.reason === 'unavailable') {
+    if (!NOT_TAKEN.has(outcome.httpStatus ?? 0)) throw new ModelFailure();
+    if (sprites.length === 1) untaken.add(sprites[0]!.contentId);
+  }
   if (sprites.length === 1) return [{ contentId: sprites[0]!.contentId, look: null }];
   const half = Math.ceil(sprites.length / 2);
   // Both are waited for, so every billed call is in the journal before the job ends.
   const halves = await Promise.allSettled(
-    [sprites.slice(0, half), sprites.slice(half)].map(part => lookAt(part, ask))
+    [sprites.slice(0, half), sprites.slice(half)].map(part => lookAt(part, ask, untaken))
   );
   return halves.flatMap(part => {
     if (part.status === 'rejected') throw part.reason;
     return part.value;
   });
 }
+
+/** The step was refused before anything was charged. */
+const UNPAID: ReadonlySet<string> = new Set([
+  'PRICE_CHANGED',
+  'INSUFFICIENT_CREDITS',
+  'AI_MONTH_EXHAUSTED',
+  'CLIENT_UPGRADE'
+]);
 
 async function subjectOf(teamId: string, contentIds: readonly string[]): Promise<string> {
   const made = JSON.stringify(['clip-looks/1', CLIP_LOOKS_VERSION, teamId, contentIds]);
@@ -242,10 +272,21 @@ async function look(job: Extract<ClipLooksJob, { op: 'look' }>, deps: ClipLooksD
     p_user: deps.userId,
     p_team: job.teamId,
     p_folder: job.folderId,
-    p_contents: job.contentIds
+    p_contents: job.contentIds,
+    p_job: job.jobKey
   });
+  /** Nothing was kept or paid: the clips are not held from others until the time runs out. */
+  const release = () =>
+    call(deps, 'service_space_clip_looks_release', {
+      p_user: deps.userId,
+      p_team: job.teamId,
+      p_job: job.jobKey
+    }).catch(() => undefined);
   const signal = deps.signal ?? new AbortController().signal;
-  const { sprites, blind } = await readSprites(batch, bucket, signal);
+  const { sprites, blind } = await readSprites(batch, bucket, signal).catch(async error => {
+    await release();
+    throw error;
+  });
   const save = (looks: readonly Looked[]) =>
     call(deps, 'service_space_clip_looks_save', {
       p_team: job.teamId,
@@ -284,7 +325,11 @@ async function look(job: Extract<ClipLooksJob, { op: 'look' }>, deps: ClipLooksD
         request: clipLooksCall(sprites),
         answer: async ask => {
           try {
-            return { ok: true, value: { looks: await lookAt(sprites, ask) } };
+            const untaken = new Set<string>();
+            const looks = await lookAt(sprites, ask, untaken);
+            // Every one of them turned back is a fault of the request, not of the pictures.
+            if (untaken.size === sprites.length) throw new ModelFailure();
+            return { ok: true, value: { looks } };
           } catch (error) {
             if (error instanceof ModelFailure) return { ok: false, reason: 'unavailable' };
             throw error;
@@ -306,7 +351,15 @@ async function look(job: Extract<ClipLooksJob, { op: 'look' }>, deps: ClipLooksD
     return { looked: result.looks.length, ...receipt };
   } catch (error) {
     const kept = refused as Looked[] | null;
-    if (!kept) throw error;
+    if (!kept) {
+      // With a key that still runs, or an answer that is still owed, they stay held.
+      if (
+        error instanceof TeamFunctionError &&
+        (error.details?.refunded === true || UNPAID.has(error.code))
+      )
+        await release();
+      throw error;
+    }
     await save(kept);
     if (!(error instanceof TeamFunctionError) || error.details?.refunded !== true) throw error;
     return { looked: kept.length, price: 0, reused: false, credits: null };
@@ -317,6 +370,7 @@ async function look(job: Extract<ClipLooksJob, { op: 'look' }>, deps: ClipLooksD
 
 interface Claim {
   state: 'claimed' | 'busy' | 'spent' | 'nothing';
+  lease: string;
   folder: string;
   themes: ClipThemeName[];
   clips: { contentId: string; look: unknown; sorted: boolean }[];
@@ -326,6 +380,15 @@ interface Clip {
   contentId: string;
   look: ClipLook;
   sorted: boolean;
+}
+
+class LeaseLost extends Error {}
+
+/** Some of the clips, taken evenly from all of them. */
+function sampleOf(clips: readonly Clip[]): readonly Clip[] {
+  if (clips.length <= CLIP_THEMES_SAMPLE) return clips;
+  const step = clips.length / CLIP_THEMES_SAMPLE;
+  return Array.from({ length: CLIP_THEMES_SAMPLE }, (_, at) => clips[Math.floor(at * step)]!);
 }
 
 async function sort(job: Extract<ClipLooksJob, { op: 'sort' }>, deps: ClipLooksDeps) {
@@ -338,6 +401,9 @@ async function sort(job: Extract<ClipLooksJob, { op: 'sort' }>, deps: ClipLooksD
     p_folder: job.folderId
   })) as Claim;
   if (claim.state !== 'claimed') return { themes: 0, sorted: 0, state: claim.state };
+  const now = deps.now ?? Date.now;
+  const started = now();
+  const timeLeft = (until: number) => now() - started < until;
 
   const signal = deps.signal ?? new AbortController().signal;
   const ask = async (
@@ -368,8 +434,29 @@ async function sort(job: Extract<ClipLooksJob, { op: 'sort' }>, deps: ClipLooksD
   });
   const fresh = clips.filter(clip => !clip.sorted);
   const themes: ClipThemeName[] = [...claim.themes];
-  const added: ClipThemeName[] = [];
-  const placed = new Map<string, string | null>();
+  let sorted = 0;
+  /** Not everything was asked about in the time there is: the page calls again. */
+  let more = false;
+
+  /** Keeps what is known so far, so a call that is cut short loses only what was on its way. */
+  const keep = async (
+    named: readonly ClipThemeName[],
+    placed: readonly (readonly [Clip, string | null])[],
+    done = false
+  ): Promise<number> => {
+    const kept = await call(deps, 'service_space_clip_sort_save', {
+      p_team: job.teamId,
+      p_folder: job.folderId,
+      p_lease: claim.lease,
+      p_themes: named,
+      p_clips: placed.map(([{ contentId }, theme]) => ({ contentId, theme })),
+      p_done: done
+    });
+    // Somebody else sorts the folder by now, and what is there is theirs.
+    if (kept === null) throw new LeaseLost();
+    sorted += placed.length;
+    return Array.isArray(kept) ? kept.length : themes.length;
+  };
 
   const name = async (of: readonly Clip[]) => {
     const answer = await ask({
@@ -378,18 +465,21 @@ async function sort(job: Extract<ClipLooksJob, { op: 'sort' }>, deps: ClipLooksD
       user: clipThemesUserMessage({
         folder: claim.folder,
         themes,
-        looks: of.map(clip => clip.look)
+        looks: sampleOf(of).map(clip => clip.look)
       }),
       schema: CLIP_THEMES_SCHEMA as unknown as Record<string, unknown>,
       maxTokens: CLIP_THEMES_MAX_TOKENS
     });
     const named = parseClipThemes(answer, themes);
     themes.push(...named);
-    added.push(...named);
+    if (named.length) await keep(named, []);
     return named.length;
   };
 
-  /** Sorts into the themes as they are now; those that fit none are handed back, not placed. */
+  /**
+   * Sorts into the themes as they are now, each part kept as it comes; those that fit none are
+   * handed back, not placed.
+   */
   const sortInto = async (of: readonly Clip[]): Promise<Clip[]> => {
     const into = [...themes];
     const none: Clip[] = [];
@@ -397,6 +487,10 @@ async function sort(job: Extract<ClipLooksJob, { op: 'sort' }>, deps: ClipLooksD
     let failed = false;
     const worker = async () => {
       while (!failed && next < of.length) {
+        if (!timeLeft(SORT_ASK_UNTIL_MS)) {
+          more = true;
+          return;
+        }
         const part = of.slice(next, (next += CLIP_SORT_BATCH));
         try {
           const answer = await ask({
@@ -406,11 +500,13 @@ async function sort(job: Extract<ClipLooksJob, { op: 'sort' }>, deps: ClipLooksD
             schema: CLIP_SORT_SCHEMA as unknown as Record<string, unknown>,
             maxTokens: CLIP_SORT_MAX_TOKENS
           });
+          const placed: [Clip, string][] = [];
           parseClipSort(answer, part.length, into.length).forEach((theme, index) => {
             const clip = part[index]!;
             if (theme === null) none.push(clip);
-            else placed.set(clip.contentId, into[theme]!.name);
+            else placed.push([clip, into[theme]!.name]);
           });
+          if (placed.length) await keep([], placed);
         } catch (error) {
           failed = true;
           throw error;
@@ -421,35 +517,44 @@ async function sort(job: Extract<ClipLooksJob, { op: 'sort' }>, deps: ClipLooksD
     for (const done of workers) if (done.status === 'rejected') throw done.reason;
     return none;
   };
-  const leave = (of: readonly Clip[]) => {
-    for (const clip of of) placed.set(clip.contentId, null);
-  };
 
   let failed = false;
+  /** In none of the themes, and not asked about again. */
+  let loose: readonly Clip[] = [];
   try {
     if (!themes.length) {
       if (clips.length >= CLIP_THEMES_MIN_CLIPS) await name(clips);
-      leave(themes.length ? await sortInto(fresh) : fresh);
+      const none = themes.length ? await sortInto(fresh) : fresh;
+      // Themes named from some of the clips may miss what is in the others: they are asked again.
+      if (themes.length && none.length && clips.length > CLIP_THEMES_SAMPLE) more = true;
+      if (!more) loose = none;
     } else {
       let none = await sortInto(fresh);
-      if (none.length >= 2 && themes.length < CLIP_THEMES_MAX && (await name(none)))
-        none = await sortInto(none);
-      leave(none);
+      if (!more && none.length >= 2 && themes.length < CLIP_THEMES_MAX) {
+        if (!timeLeft(NAME_ASK_UNTIL_MS)) more = true;
+        else if (await name(none)) none = await sortInto(none);
+      }
+      if (!more) loose = none;
     }
   } catch (error) {
+    if (error instanceof LeaseLost) return { themes: 0, sorted, state: 'busy' };
     if (!(error instanceof ModelFailure)) console.error('clip_looks sort failed');
     failed = true;
   }
-  // What was sorted is kept even after a failure, and the folder is free for the next try.
-  const saved = await call(deps, 'service_space_clip_sort_save', {
-    p_team: job.teamId,
-    p_folder: job.folderId,
-    p_themes: added,
-    p_clips: [...placed].map(([contentId, theme]) => ({ contentId, theme })),
-    p_done: true
-  });
+  // The folder is free for the next try, whatever became of this one.
+  let count = themes.length;
+  try {
+    count = await keep(
+      [],
+      loose.map(clip => [clip, null] as const),
+      true
+    );
+  } catch (error) {
+    if (!(error instanceof LeaseLost)) throw error;
+    return { themes: 0, sorted, state: 'busy' };
+  }
   if (failed) unavailable();
-  return { themes: Array.isArray(saved) ? saved.length : themes.length, sorted: placed.size };
+  return { themes: count, sorted, state: more ? 'more' : 'done' };
 }
 
 export function clipLooksJob(job: ClipLooksJob, deps: ClipLooksDeps): Promise<object> {

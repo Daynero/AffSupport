@@ -6419,6 +6419,10 @@ export const uk: Record<keyof typeof en, string> = {
   insertsLook: 'Розкласти кліпи за темами · {price}',
   insertsSort: 'Розкласти за темами',
   insertsLookLeft: 'Лишилось розглянути кліпів: {count}',
+  insertsLookToday:
+    'Зараз чарунок вистачить на {count} з {total} кліпів. Решту можна розглянути згодом.',
+  insertsSortBusy: 'Цю теку саме розкладають. Спробуйте за кілька хвилин.',
+  insertsSortSpent: 'Сьогодні цю теку вже не можна розкласти ще раз. Спробуйте завтра.',
   insertsLooking: 'ШІ розглядає кліпи: {done} з {total}',
   insertsNamingThemes: 'Розкладаємо за темами',
   insertsClipTheme: 'Тема кліпу',

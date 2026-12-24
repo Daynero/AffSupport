@@ -318,8 +318,10 @@ export interface ClipSight {
 
 export interface FolderSights {
   id: string;
-  /** Someone has asked to look at this folder: what is added to it later is looked at too. */
+  /** This person asked to look at it and did not stop: what is added to it is looked at too. */
   started: boolean;
+  /** This person may have it looked at, and put its clips into other themes. */
+  editable: boolean;
   themes: ClipTheme[];
   clips: ClipSight[];
 }
@@ -331,6 +333,7 @@ export function parseClipSights(value: unknown): FolderSights[] | null {
   return rowsOf(folders).map(row => ({
     id: String(row.id),
     started: row.started === true,
+    editable: row.editable === true,
     themes: rowsOf(row.themes).map(theme => ({
       id: String(theme.id),
       name: themeWords(theme.name),
@@ -398,6 +401,15 @@ const LOOSE = { name: 'Інше', about: 'clips that belong to none of the other
 const pathOf = (...parts: readonly string[]) => parts.join(' / ');
 
 /**
+ * A theme called as its family is stands alone; with others of the family, even empty ones, it is
+ * what they are not. The name it had alone is then the family's, and still holds its clips.
+ */
+const pathIn = ({ themes }: ThemedFolder, { family, name }: ClipTheme): readonly string[] =>
+  name === family && themes.filter(theme => theme.family === family).length < 2
+    ? [name]
+    : [family, name];
+
+/**
  * The folder as its themes stand in it: shortened when the longest of them would not fit, and
  * alike for all of them, so the name of a family still covers its themes.
  */
@@ -419,8 +431,10 @@ function themesRoot(folder: ThemedFolder, taken: Set<string>): string {
 /**
  * The folders of a job with their themes as folders inside them: "Вставки / Ліки / Капсули".
  *
- * A folder of one theme stays one pool. Clips without a theme are a pool beside the themes, not the
- * folder's own: its name stands for everything in it. When the pools are more than the plan reads,
+ * The family is always in the name, and nothing in it depends on where the other clips are: a plan
+ * that was paid for, and a montage made of it, know the themes by these names, and moving a clip or
+ * emptying a theme must not rename the rest. Clips without a theme are a pool beside the themes,
+ * not the folder's own: its name stands for everything in it. When the pools are more than the plan reads,
  * the smallest themes are joined into their families, and then with those clips, until they fit.
  */
 export function themePools(
@@ -434,8 +448,10 @@ export function themePools(
     /** Null: what is in none of the themes. */
     theme: ClipTheme | null;
     clips: string[];
-    /** The theme has a family with others in it. */
+    /** The theme has a family with others in it that have clips. */
     kin: boolean;
+    /** The path of the theme in the folder. */
+    path: readonly string[];
     /** The whole folder is this one pool. */
     alone?: boolean;
     /** 0: a pool of its own; 1: joined into its family; 2: with what has no theme. */
@@ -447,8 +463,8 @@ export function themePools(
     const loose: string[] = [];
     for (const key of folder.clips) (byTheme.get(folder.themeOf.get(key) ?? '') ?? loose).push(key);
     const themes = folder.themes.filter(({ id }) => byTheme.get(id)?.length);
-    const whole = { theme: null, kin: false, joined: 0 } as const;
-    if (themes.length + (loose.length ? 1 : 0) < 2)
+    const whole = { theme: null, kin: false, path: [], joined: 0 } as const;
+    if (!themes.length)
       return [
         {
           ...whole,
@@ -468,6 +484,7 @@ export function themePools(
         theme,
         clips: byTheme.get(theme.id) ?? [],
         kin: families(theme.family) > 1,
+        path: pathIn(folder, theme),
         joined: 0
       }))
     ];
@@ -478,9 +495,7 @@ export function themePools(
     const { root, theme, joined } = leaf;
     if (leaf.alone) return root;
     if (!theme || joined === 2) return pathOf(root, LOOSE.name);
-    const above = familyOf(leaf) ?? root;
-    // The plain theme of a family, called as the family is, is what its other themes are not.
-    return joined === 1 ? above : pathOf(above, theme.name);
+    return joined === 1 ? pathOf(root, theme.family) : pathOf(root, ...leaf.path);
   };
   const count = () => new Set(leaves.map(nameOf)).size;
   for (const level of [1, 2] as const) {

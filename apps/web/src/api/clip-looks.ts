@@ -43,12 +43,30 @@ export async function moveSpaceClip(input: {
   if (!answer.present) throw new TeamApiError('INVALID_RESPONSE', true);
 }
 
+/** The folders are not looked at by themselves for this person any more. */
+export async function stopClipLooks(teamId: string, folderIds: readonly string[]): Promise<void> {
+  await untypedTeamRpcIfPresent('stop_space_clip_looks', {
+    p_team: teamId,
+    p_folders: folderIds.slice(0, FOLDERS_MAX)
+  });
+}
+
+/**
+ * `more`: some are left, ask again; `busy`: somebody else sorts this folder now; `spent`: no more
+ * tries today; `nothing`: there was nothing to sort.
+ */
+export interface SortAnswer {
+  state: 'done' | 'more' | 'busy' | 'spent' | 'nothing';
+  sorted: number;
+}
+
+const isSortAnswer = (value: unknown): value is SortAnswer => {
+  const { state, sorted } = (value ?? {}) as Partial<SortAnswer>;
+  return typeof state === 'string' && typeof sorted === 'number';
+};
+
 /** Names the themes of a folder and sorts what was looked at into them. */
-export async function sortClips(teamId: string, folderId: string): Promise<void> {
+export async function sortClips(teamId: string, folderId: string): Promise<SortAnswer> {
   const body: ClipLooksRequest = { op: 'sort', teamId, folderId };
-  await invokeTeamFunction(
-    'clip-looks',
-    { ...body },
-    (value): value is object => typeof value === 'object' && value !== null
-  );
+  return invokeTeamFunction('clip-looks', { ...body }, isSortAnswer);
 }
