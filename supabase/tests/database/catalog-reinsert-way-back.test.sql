@@ -1,5 +1,5 @@
 begin;
-select plan(103);
+select plan(117);
 
 -- 20270313100000: the ways back of «Replace inserts» and «Swap video». «Back as it was» after and
 -- before the catalogs are written (1, 2) and with the old version gone (3); runs nobody goes on
@@ -409,6 +409,47 @@ select is((select string_agg(state, ',' order by revision) from private.catalog_
 select pg_temp.earlier();
 update private.catalog_video_publication_jobs set state='published', verified_at=now() where catalog_material_id=pg_temp.v('s4') and state='waiting';
 select is(public.service_settle_catalog_video_swaps(50), 1, 'which ends the way back');
+
+-- 5b. Hours later: the old version's public copy is erased, and the space is over its limit ---------
+insert into seen select 'q', pg_temp.upload('late-key-0000000001', pg_temp.cid('e'), 1000, 'Late.mp4');
+select pg_temp.catalog('qf', pg_temp.v('q'), false);
+select pg_temp.ready(pg_temp.cid('e'));
+select pg_temp.run('runq', pg_temp.v('q'), pg_temp.cid('f'), 1200, 'Late (reinsert).mp4');
+insert into seen select 'cq', jsonb_build_object('id', pg_temp.register('runq', pg_temp.v('q'), pg_temp.v('qf')));
+select is(pg_temp.accept(pg_temp.v('cq'))->>'state', 'accepted', 'another video is replaced');
+select is(pg_temp.written(pg_temp.v('qf'), pg_temp.v('q'), pg_temp.cid('f')), 1, 'and its catalog written');
+update private.catalog_video_r2_copies set state='retiring', lease_owner=null, lease_until=null, last_error='PURGE_FAILED'
+ where team_id=pg_temp.team() and source_version=pg_temp.cid('e');
+select is(pg_temp.undo(pg_temp.v('cq')), '{"state":"blocked","blockers":[{"catalogId":null,"blocker":"updating"}]}'::jsonb,
+ 'a public copy whose object may be gone is not brought back');
+update private.catalog_video_r2_copies set state='deleted', deleted_at=now(), last_error=null
+ where team_id=pg_temp.team() and source_version=pg_temp.cid('e');
+update public.storage_r2_pilots set max_space_bytes=100 where user_id=pg_temp.owner();
+select is(pg_temp.undo(pg_temp.v('cq'))->>'state', 'accepted', 'over the limit, with no public copy left, it goes back all the same');
+select is(coalesce(current_setting('soty.reinsert_exchange', true), ''), '', 'and the exception ends with the exchange');
+update public.storage_r2_pilots set max_space_bytes=100000 where user_id=pg_temp.owner();
+select is((select count(*)::integer from private.catalog_video_r2_copies where team_id=pg_temp.team() and source_version=pg_temp.cid('e')
+  and state not in ('deleted','failed')), 1, 'a fresh public copy is made');
+select is(pg_temp.written(pg_temp.v('qf'), pg_temp.v('q'), pg_temp.cid('e')), 1, 'and the catalog written with it');
+
+-- 5c. A replacement whose publication never went out: closed after a day, and still taken back ------
+insert into seen select 'p', pg_temp.upload('stuck-key-000000001', repeat('ab',32), 1000, 'Stuck.mp4');
+select pg_temp.catalog('pf', pg_temp.v('p'), true);
+select pg_temp.ready(repeat('ab',32));
+update private.catalog_video_publication_jobs set state='published', verified_at=now() where catalog_material_id=pg_temp.v('pf');
+update private.catalog_video_publication_policies set mode='immediate', due_at=null, time_zone=null where catalog_material_id=pg_temp.v('pf');
+select pg_temp.run('runp', pg_temp.v('p'), repeat('cd',32), 1200, 'Stuck (reinsert).mp4');
+insert into seen select 'cp', jsonb_build_object('id', pg_temp.register('runp', pg_temp.v('p'), pg_temp.v('pf')));
+select is(pg_temp.accept(pg_temp.v('cp'))->'lanes'->0->>'lane', 'publication', 'a catalog that publishes takes the replacement by its publication');
+update private.catalog_video_publication_jobs set state='blocked', blocked_reason='target_unavailable' where catalog_material_id=pg_temp.v('pf') and state='waiting';
+update private.catalog_reinsert_candidates set accepted_at = accepted_at - interval '25 hours' where id=pg_temp.v('cp');
+select lives_ok($$select public.service_settle_catalog_reinserts(50)$$, 'a day passes');
+select is((pg_temp.candidate(pg_temp.v('cp'))).state, 'lapsed', 'the replacement is closed');
+select is(pg_temp.read(pg_temp.v('p'))->'undo'->>'candidateId', pg_temp.v('cp')::text, 'read: it can be taken back');
+select is(pg_temp.undo(pg_temp.v('cp'))->>'state', 'accepted', 'and it is');
+select is(pg_temp.content_of(pg_temp.v('p')), repeat('ab',32), 'the video has its old content');
+select is((select string_agg(state, ',' order by revision) from private.catalog_video_publication_jobs where catalog_material_id=pg_temp.v('pf')),
+ 'published,superseded,waiting', 'the stuck publication is off, and the old version''s waits');
 
 -- 6. Who may call ------------------------------------------------------------------------------------
 select ok(has_function_privilege('service_role','public.service_undo_catalog_reinsert(uuid,uuid,uuid,text)','execute')

@@ -19,10 +19,11 @@
 --    publication that waits, its round that is due and that no worker holds. What has begun is let
 --    finish, and meanwhile the read offers no way back it would refuse.
 -- 8. «Back as it was» works in a space over its limit: the two versions trade places, and the
---    trash counts, so the space does not grow.
+--    trash counts, so the space does not grow. The old version's public copy, erased hours after the
+--    replacement, is made anew over the limit too; the other version's leaves after the round.
 --
 -- Additive: one column, one constraint made a partial index, new functions, four function bodies
--- of 088, the blockers of a catalog with a second way to ask, and one exception for point 8. A
+-- of 088, the blockers of a catalog with a second way to ask, and two exceptions for point 8. A
 -- server or a page from before it goes on as it was. Reverse steps in ROLLBACK.md.
 
 begin;
@@ -67,6 +68,20 @@ begin
   return new;
 end;
 $$;
+
+-- And the public copy of the version that comes back is planned over the limit, for the length of the
+-- same exchange. The live body has patches of four migrations, so it is patched here as well.
+do $exchange$
+declare
+  d text := pg_get_functiondef('public.service_catalog_video_r2_resolve(uuid,uuid,text,bigint,text,text,uuid,uuid,boolean)'::regprocedure);
+  c_limit constant text := 'when private.space_is_r2(pref.team_id) and p_size_bytes>private.space_free_bytes(pref.team_id) then';
+begin
+  if strpos(d, 'soty.reinsert_exchange') = 0 then
+    if strpos(d, c_limit) = 0 then raise exception 'REINSERT_EXCHANGE_PATCH_MISSING'; end if;
+    execute replace(d, c_limit, replace(c_limit, ' then',
+      $and$ and coalesce(current_setting('soty.reinsert_exchange', true), '') = '' then$and$));
+  end if;
+end $exchange$;
 
 -- As the function of 20270125100000, and asked for a way back it leaves out what the change under
 -- way (`p_ours`, its target as the accept wrote it; `p_swap`, when it is a swap) can take off again:
@@ -179,8 +194,9 @@ $$;
 
 -- What «Back as it was» would undo: the video's latest replacement, unless it was undone already,
 -- while the old version waits in the trash and the video has the content it was given. The old
--- version is an mp4, as the accept asks of what it puts in. A replacement still on its way is
--- named only while every catalog of the video can leave it.
+-- version is an mp4, as the accept asks of what it puts in. A replacement still on its way, or one
+-- whose catalogs were not written in a day, is named only while every catalog of the video can
+-- leave it.
 create function private.catalog_reinsert_undo_of(p_team uuid, p_video uuid) returns jsonb
 language sql stable security definer set search_path = '' as $$
   select jsonb_build_object('candidateId', last.id, 'acceptedAt', last.accepted_at)
@@ -195,7 +211,7 @@ language sql stable security definer set search_path = '' as $$
     join public.space_objects old_in on old_in.id = y.space_object_id and old_in.state = 'committed' and old_in.content_type = 'video/mp4'
      and old_in.content_id = last.previous_content_id
    where last.undo_of is null
-     and (last.state <> 'accepted' or not exists (
+     and (last.state = 'applied' or not exists (
            select 1 from private.catalog_reinsert_targets(p_team, p_video) shown
             where shown.catalog_material_id is null
                or private.catalog_reinsert_catalog_blocker(p_team, shown.catalog_material_id, p_video,
@@ -384,10 +400,11 @@ begin
   if y.id is null or v_content is distinct from c.previous_content_id then
     raise exception 'NOT_FOUND' using errcode = 'P0002';
   end if;
-  -- The old content's public copy is being deleted this minute: a fresh one is made after it.
+  -- The old content's public copy is being deleted this minute, or its object is gone and only the
+  -- CDN was not told yet: a fresh one is made after it.
   if exists (select 1 from private.catalog_video_r2_copies copy
               where copy.team_id = p_team and copy.source_version = c.previous_content_id and copy.state = 'retiring'
-                and copy.lease_until > clock_timestamp()) then
+                and (copy.lease_until > clock_timestamp() or copy.last_error is not null)) then
     return jsonb_build_object('state', 'blocked', 'blockers',
       jsonb_build_array(jsonb_build_object('catalogId', null, 'blocker', 'updating')));
   end if;
@@ -396,6 +413,9 @@ begin
       update private.catalog_reinsert_candidates
          set state = 'lapsed', closed_at = clock_timestamp(), updated_at = clock_timestamp()
        where id = c.id;
+    end if;
+    -- One that lapsed too: its publication may wait to this day, and nobody else takes it off.
+    if c.state <> 'applied' then
       for r in select target.value as ours, (target.value ->> 'catalogId')::uuid as catalog
                  from jsonb_array_elements(c.targets) target order by 2
       loop
@@ -405,12 +425,12 @@ begin
     end if;
     perform set_config('soty.reinsert_exchange', y.id::text, true);
     update public.team_materials set lifecycle = 'active', trashed_at = null where id = y.id;
-    perform set_config('soty.reinsert_exchange', '', true);
     insert into private.catalog_reinsert_candidates
       (team_id, actor_id, video_material_id, origin_catalog_id, operation_id, source_content_id, undo_of)
     values (p_team, p_actor, c.video_material_id, c.origin_catalog_id, c.operation_id, c.accepted_content_id, c.id)
     returning id into v_id;
     v_answer := public.service_accept_catalog_reinsert(p_team, p_actor, v_id, p_previous_name);
+    perform set_config('soty.reinsert_exchange', '', true);
     if v_answer ->> 'state' is distinct from 'accepted' then
       raise exception 'REINSERT_UNDO_BLOCKED' using errcode = 'RU001', detail = v_answer::text;
     end if;

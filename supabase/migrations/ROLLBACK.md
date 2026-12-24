@@ -12,7 +12,9 @@ closes runs nobody finished, which cannot be reopened. Undo, in this order: rede
 `service_register_catalog_reinsert`, `service_decline_catalog_reinsert` and
 `service_settle_catalog_reinserts` from 20270120300000, `service_read_catalog_reinserts` and
 `private.catalog_reinsert_catalog_blocker` from 20270125100000 and
-`private.space_restore_within_capacity` from 20261226380000; then
+`private.space_restore_within_capacity` from 20261226380000; take
+`and coalesce(current_setting('soty.reinsert_exchange', true), '') = ''` out of the live body of
+`service_catalog_video_r2_resolve` (`pg_get_functiondef` and `replace`, not an older file); then
 `drop function public.service_undo_catalog_reinsert(uuid, uuid, uuid, text), public.service_cancel_catalog_video_swap(uuid, uuid, uuid, uuid);`
 `drop function private.catalog_reinsert_sweep(integer), private.catalog_reinsert_undo_of(uuid, uuid),`
 `private.catalog_reinsert_stop_run(uuid), private.catalog_reinsert_run_open(text, timestamptz),`
