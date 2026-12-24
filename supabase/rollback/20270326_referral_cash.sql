@@ -18,6 +18,11 @@ declare
   students bigint;
   invoices bigint;
 begin
+  -- Its function reads the days that go with this file: every purchase of a dearer plan would fail.
+  if exists (select 1 from supabase_migrations.schema_migrations as m where m.version = '20270329100000') then
+    raise exception 'REFERRAL_CASH_ROLLBACK_REFUSED' using
+      detail = 'supabase/rollback/20270329_credit_by_the_days_paid_for.sql goes first.';
+  end if;
   select count(*) into payouts from public.referral_requests as r
    where r.tx_hash is not null or (r.kind = 'usdt' and r.status = 'requested');
   select count(*) into partners from private.referral_partners;

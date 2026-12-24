@@ -90,6 +90,29 @@ describe('rolling the referral program with money out back', () => {
     expect(changes(line, await snapshot())).toEqual([]);
   }, 600_000);
 
+  it('goes after the credit that counts the days of a payment', async () => {
+    await forward();
+    const ahead = await snapshot();
+    const file = '20270329100000_credit_by_the_days_paid_for.sql';
+    const applied = await applyMigrationsAfter(harness, '20270329099999', '20270329100001');
+    expect(applied.map(step => step.file)).toEqual([file]);
+    await harness.root('insert into supabase_migrations.schema_migrations values ($1, $2)', [
+      file.slice(0, 14),
+      file.slice(15, -4)
+    ]);
+    expect(changes(ahead, await snapshot()).map(change => change.split('\n')[0])).toEqual([
+      '~ functions: private.billing_unused(uuid)',
+      '+ history: 20270329100000'
+    ]);
+    expect(await back()).toMatch(/REFERRAL_CASH_ROLLBACK_REFUSED/);
+    await harness.db.exec(
+      readFileSync('supabase/rollback/20270329_credit_by_the_days_paid_for.sql', 'utf8')
+    );
+    expect(changes(ahead, await snapshot())).toEqual([]);
+    expect(await back()).toBeNull();
+    expect(changes(line, await snapshot())).toEqual([]);
+  }, 600_000);
+
   it('makes the parts of a year one accrual again and gives burnt cells to nobody', async () => {
     await forward();
     await harness.root('update public.referral_settings set cash_open = true');

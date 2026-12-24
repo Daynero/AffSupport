@@ -1,5 +1,11 @@
 # Rollback notes
 
+## 20270329100000 — the credit of an upgrade counts the days a payment is for
+
+`supabase/rollback/20270329_credit_by_the_days_paid_for.sql` with `psql -v ON_ERROR_STOP=1` puts the older
+`private.billing_unused` back. It stores nothing, so nothing is lost; a purchase that is paid keeps what it took over. It
+goes before the rollback of 20270326, which refuses until then.
+
 ## 20270326100000, 110000, 120000, 130000 — money out of the referral program (099)
 
 Behind `referral_settings.cash_open`, off by default: `update public.referral_settings set cash_open = false;` stops
