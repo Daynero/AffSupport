@@ -65,6 +65,20 @@ and the Developer ID in `SOTY_SIGNING_IDENTITY`; dev has none.
 | group     | `<Team ID>.<bundle id>`                                       |
 | domain    | `<id of the space>-<id of the person>`, both in small letters |
 
+## Going back to a Soty without the folder
+
+1. Take the flag of the folder off. The server answers `FOLDER_OFF`, and every running Soty puts aside what was not sent
+   and takes its folder away.
+2. Wait until the connections are closed.
+3. Only then go back.
+
+Without the first two steps the older launcher finds a folder it knows nothing about. It asks the system nothing, touches
+neither the group nor the files, and shows no error; its agent has no `space-folder-v1`, so the page has no window for the
+folder. The system has no extension to call any more: what is on the disk stays there, what is only in the space does not
+open, and nothing is sent. What the system does with such a folder later is **not measured**. A newer Soty put over it finds
+its record and goes on: the queue and the pass are in the group. If the system has dropped the folder meanwhile, Soty
+forgets it after a minute, and what was not sent lies where the system has laid it.
+
 ## The files the app shows
 
 All in `Folders/<domain>/board/`, UTF-8 JSON, replaced whole, so a watcher of the folder never reads a half. The app
