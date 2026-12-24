@@ -220,6 +220,12 @@ alter table public.tariff_payments
   add column covers_until date,
   add constraint tariff_payments_covers_check
     check ((covers_from is null) = (covers_until is null) and covers_until > covers_from);
+-- «The same payment again» is the same sum on the same day for the same days, while it stands: one taken
+-- back is written down again with its days put right, and two months may be paid for on one day.
+drop index public.tariff_payments_once_idx;
+create unique index tariff_payments_once_idx
+  on public.tariff_payments (tariff_id, paid_on, amount_usd, covers_from) nulls not distinct
+  where billing_payment_id is null and voided_at is null;
 
 -- What a payment promised to whoever brought the payer, on the day it came: also the months outside of
 -- the window, which a refund of an earlier payment may bring into it. Only while the switch is on.
@@ -449,7 +455,8 @@ as $$
 declare
   today date := private.kyiv_today();
   tariff public.space_tariffs%rowtype;
-  given public.space_tariff_events%rowtype;
+  given record;
+  reopened timestamptz;
   goes_on date;
   last_day date;
 begin
@@ -487,7 +494,7 @@ begin
     and not exists (
       select 1 from public.space_tariff_events as e
       where e.tariff_id = p.tariff_id and e.created_at > p.voided_at
-        and e.after ->> 'endsOn' <> coalesce(e.before ->> 'endsOn', ''))
+        and e.after ->> 'endsOn' <> e.before ->> 'endsOn')
   order by p.voided_at desc, p.created_at desc
   limit 1;
   if last_day < tariff.ends_on then
@@ -499,23 +506,37 @@ begin
     return;
   end if;
 
-  -- What gave the plan its last days. A code gives days nobody pays for, and a payment by card its own.
-  select e.* into given
+  -- A plan taken away and given again starts anew: what was paid before that is not for its days now.
+  select coalesce(max(e.created_at), '-infinity') into reopened
   from public.space_tariff_events as e
+  where e.tariff_id = tariff.id and e.undone_at is null
+    and e.before ->> 'revokedAt' is not null and e.after ->> 'revokedAt' is null;
+
+  -- What gave the plan its last days. A code gives days nobody pays for, and a payment by card its own.
+  -- Approving a Google account leaves its event without `before`: the event ahead of it knows the day.
+  select e.kind, e.created_at, (e.after ->> 'endsOn')::date as until, had.day as had into given
+  from public.space_tariff_events as e
+  cross join lateral (
+    select coalesce(e.before ->> 'endsOn', (
+      select x.after ->> 'endsOn' from public.space_tariff_events as x
+      where x.tariff_id = e.tariff_id and (x.created_at, x.id) < (e.created_at, e.id)
+      order by x.created_at desc, x.id desc
+      limit 1))::date as day) as had
   where e.tariff_id = tariff.id and e.undone_at is null and not (e.after ? 'promo')
     and e.kind in ('granted', 'extended', 'updated', 'paid', 'switched')
-    and (e.after ->> 'endsOn')::date > coalesce((e.before ->> 'endsOn')::date, '-infinity')
+    and ((e.after ->> 'endsOn')::date > coalesce(had.day, '-infinity') or e.created_at = reopened)
   order by e.created_at desc, e.id desc
   limit 1;
   if given.kind in ('granted', 'extended', 'updated') then
     covers_from := private.kyiv_today(given.created_at);
-    if given.before ->> 'revokedAt' is null and (given.before ->> 'endsOn')::date + 3 >= covers_from then
-      covers_from := (given.before ->> 'endsOn')::date;
+    if given.created_at > reopened and given.had + 3 >= covers_from then
+      covers_from := given.had;
     end if;
-    covers_until := least((given.after ->> 'endsOn')::date, last_day);
+    covers_until := least(given.until, last_day);
     if covers_until > covers_from and not exists (
       select 1 from public.tariff_payments as p
       where p.tariff_id = tariff.id and p.voided_at is null and p.billing_payment_id is null
+        and p.created_at >= reopened
         and case when p.covers_from is null
               -- Written down before the days were kept: for what had been given by then.
               then p.created_at >= given.created_at
@@ -532,14 +553,15 @@ begin
   end if;
   select greatest(goes_on, max(p.covers_until)) into covers_from
   from public.tariff_payments as p
-  where p.tariff_id = tariff.id and p.voided_at is null;
+  where p.tariff_id = tariff.id and p.voided_at is null and p.created_at >= reopened;
   covers_until := (covers_from + interval '1 month')::date;
   return next;
 end;
 $$;
 
 -- The same for the page, and the payments for the days that are about to go: the plan is to end on
--- `p_ends_on` instead of a later day. Nothing about those payments changes by itself.
+-- `p_ends_on` instead of a later day. Ended today, it will not reach the days paid ahead either. Nothing
+-- about those payments changes by itself.
 create function public.admin_tariff_payment_days(
   p_tariff uuid default null, p_ends_on date default null, p_changed boolean default false
 )
@@ -559,7 +581,8 @@ begin
                                           'until', p.covers_until::text) order by p.covers_from, p.created_at)
       from public.space_tariffs as t
       join public.tariff_payments as p on p.tariff_id = t.id and p.voided_at is null
-      where t.id = p_tariff and p.covers_until > p_ends_on and p.covers_from < t.ends_on), '[]'::jsonb));
+      where t.id = p_tariff and p.covers_until > p_ends_on
+        and (p.covers_from < t.ends_on or p_ends_on <= private.kyiv_today())), '[]'::jsonb));
 end;
 $$;
 
@@ -745,10 +768,14 @@ begin
   -- No target: both «the administrator recorded it twice» and «the provider told of it twice».
   insert into public.tariff_payments (
     tariff_id, payer_id, amount_usd, paid_on, note, created_by, billing_payment_id, covers_from, covers_until
-  ) values (
-    tariff.id, payer, amount, p_paid_on, nullif(btrim(p_note), ''), p_actor, p_billing_payment,
-    case when p_until is not null then p_from end, p_until
   )
+  select tariff.id, payer, amount, p_paid_on, nullif(btrim(p_note), ''), p_actor, p_billing_payment,
+         case when p_until is not null then p_from end, p_until
+  -- Until the switch is on, the same sum on the same day is the same payment, as before.
+  where cash or p_billing_payment is not null or not exists (
+    select 1 from public.tariff_payments as x
+    where x.tariff_id = tariff.id and x.paid_on = p_paid_on and x.amount_usd = amount
+      and x.billing_payment_id is null)
   on conflict do nothing
   returning * into payment;
   if payment.id is null then
@@ -756,7 +783,11 @@ begin
     if p_billing_payment is null then
       select * into payment from public.tariff_payments as x
       where x.tariff_id = tariff.id and x.paid_on = p_paid_on and x.amount_usd = amount
-        and x.billing_payment_id is null;
+        and x.billing_payment_id is null
+        and (not cash or (x.voided_at is null
+          and x.covers_from is not distinct from case when p_until is not null then p_from end))
+      order by x.voided_at desc nulls first, x.created_at
+      limit 1;
     else
       select * into payment from public.tariff_payments as x where x.billing_payment_id = p_billing_payment;
     end if;
@@ -851,8 +882,17 @@ declare
   actor uuid := private.require_tariff_admin();
 begin
   if p_from is null and p_until is null then
-    select d.covers_from, d.covers_until into p_from, p_until
-    from private.tariff_payment_days(p_tariff) as d;
+    -- Sent twice, it is for the days it was for the first time.
+    select p.covers_from, p.covers_until into p_from, p_until
+    from public.tariff_payments as p
+    where p.tariff_id = p_tariff and p.paid_on = p_paid_on and p.amount_usd = round(p_amount, 2)
+      and p.billing_payment_id is null and p.voided_at is null
+    order by p.created_at desc
+    limit 1;
+    if not found then
+      select d.covers_from, d.covers_until into p_from, p_until
+      from private.tariff_payment_days(p_tariff) as d;
+    end if;
   elsif p_from is null or p_until is null then
     raise exception 'INVALID_INPUT' using errcode = '22023';
   end if;

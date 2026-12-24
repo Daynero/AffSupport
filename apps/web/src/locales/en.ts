@@ -5423,6 +5423,7 @@ export const en = {
   adminPaymentFrom: 'Paid from',
   adminPaymentUntil: 'Paid until',
   adminPaymentCovers: 'A payment of {amount} is recorded for {from} – {until}',
+  adminPaymentUnchecked: 'Could not check whether these days are paid for',
   adminPaymentFailed: 'The plan is saved, but the payment was not recorded',
   adminTariffReferredBy: 'Brought by: {name}',
   adminReferralsReferrer: 'Brought by',

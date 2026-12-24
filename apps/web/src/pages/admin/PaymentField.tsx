@@ -35,33 +35,41 @@ export function usePayment({ tariffId, endsOn, changed }: PaymentQuestion) {
   const [amount, setAmount] = useState('');
   const [days, setDays] = useState(NO_DAYS);
   const [paid, setPaid] = useState<AdminPaidDays[]>([]);
-  const [asking, setAsking] = useState(true);
+  // An answer is for its own question: after another choice in the form there is none yet.
+  const question = JSON.stringify([tariffId, endsOn, changed]);
+  const [answered, setAnswered] = useState<string | null>(null);
+  const asking = answered !== question;
+  const [failed, setFailed] = useState(false);
   // A day the administrator put stays, whatever else changes in the form.
   const touched = useRef({ from: false, until: false });
   const asked = useRef(false);
 
   useEffect(() => {
     let active = true;
-    const settle = (offered: Record<Side, string | null> | null, found: AdminPaidDays[]) => {
+    const settle = (
+      offered: Record<Side, string | null> | null,
+      found: AdminPaidDays[],
+      broken = false
+    ) => {
       if (!active) return;
       setDays(now => ({
         from: touched.current.from ? now.from : (offered?.from ?? null),
         until: touched.current.until ? now.until : (offered?.until ?? null)
       }));
       setPaid(found);
-      setAsking(false);
+      setFailed(broken);
+      setAnswered(question);
     };
     if (!endsOn) {
       settle(null, []);
       return;
     }
-    setAsking(true);
     const timer = window.setTimeout(
       () => {
         asked.current = true;
         void adminReferralsApi.paymentDays({ tariffId, endsOn, changed }).then(
           answer => settle(answer.days, answer.paid),
-          () => settle(null, [])
+          () => settle(null, [], true)
         );
       },
       asked.current ? 250 : 0
@@ -70,7 +78,7 @@ export function usePayment({ tariffId, endsOn, changed }: PaymentQuestion) {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [tariffId, endsOn, changed]);
+  }, [tariffId, endsOn, changed, question]);
 
   const settled = !asking || (touched.current.from && touched.current.until);
   return {
@@ -83,13 +91,16 @@ export function usePayment({ tariffId, endsOn, changed }: PaymentQuestion) {
     },
     /** The payments for the days that go when the plan ends sooner. */
     paid,
+    /** Whether there are such payments is not known yet, or could not be found out. */
+    asking,
+    failed: failed && !asking,
     /** Money is written down only with both of its days. */
     ready: !amount.trim() || Boolean(settled && days.from && days.until && days.from < days.until)
   };
 }
 export type Payment = ReturnType<typeof usePayment>;
 
-/** Records the payment if an amount was typed. Resolves true when nothing was asked or it was saved. */
+/** Records the payment if an amount was typed. False when it was not written down, also because the same one already is. */
 export async function recordPaymentIfAny(
   payment: Payment,
   tariffId: string,
@@ -100,14 +111,13 @@ export async function recordPaymentIfAny(
   const { from, until } = payment.days;
   if (amountUsd === null || !from || !until) return false;
   try {
-    await adminReferralsApi.recordPayment({
+    return await adminReferralsApi.recordPayment({
       tariffId,
       amountUsd,
       paidOn: paidOn ?? kyivToday(),
       from,
       until
     });
-    return true;
   } catch {
     return false;
   }
@@ -180,24 +190,30 @@ export function paidDaysText(
 
 export function PaidDaysWarning({
   paid,
+  failed,
   tariffToday
 }: {
   paid: readonly AdminPaidDays[];
+  /** The question got no answer: said as well, or silence would mean «nothing is paid». */
+  failed: boolean;
   tariffToday?: string;
 }) {
   const { t, language } = useI18n();
+  const said = failed
+    ? t('adminPaymentUnchecked')
+    : paid.map(row => paidDaysText(t, language, row, tariffToday)).join('\n');
   // Folding away, it still says what it said.
-  const [shown, setShown] = useState(paid);
+  const [shown, setShown] = useState(said);
   useEffect(() => {
-    if (paid.length > 0) setShown(paid);
-  }, [paid]);
+    if (said) setShown(said);
+  }, [said]);
   return (
-    <Collapse open={paid.length > 0}>
-      {shown.length > 0 && (
+    <Collapse open={said !== ''}>
+      {shown && (
         <Alert color="warning" variant="subtle">
-          {shown.map((row, index) => (
+          {shown.split('\n').map((line, index) => (
             <span key={index} className="block">
-              {paidDaysText(t, language, row, tariffToday)}
+              {line}
             </span>
           ))}
         </Alert>

@@ -28,6 +28,7 @@ vi.mock('../apps/web/src/pages/admin/TariffDateField', () => ({
   )
 }));
 
+import { ToastProvider } from '../apps/web/src/components/toast';
 import { adminTariffApi } from '../apps/web/src/api/team';
 import { TariffEditDialog } from '../apps/web/src/pages/admin/TariffEditDialog';
 import { TariffEndDialog } from '../apps/web/src/pages/admin/TariffEndDialog';
@@ -76,14 +77,16 @@ const recorded = () => rpc.mock.calls.filter(([name]) => name === 'admin_record_
 function edit() {
   const update = vi.fn().mockResolvedValue(row);
   render(
-    <TariffEditDialog
-      row={row}
-      plans={plans}
-      client={{ ...adminTariffApi, update }}
-      onClose={vi.fn()}
-      onSaved={vi.fn()}
-      onShowSeats={vi.fn()}
-    />
+    <ToastProvider>
+      <TariffEditDialog
+        row={row}
+        plans={plans}
+        client={{ ...adminTariffApi, update }}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+        onShowSeats={vi.fn()}
+      />
+    </ToastProvider>
   );
   return update;
 }
@@ -120,6 +123,18 @@ describe('changing a plan', () => {
     put('Last day', '2031-12-31');
     expect(button('Save').disabled).toBe(true);
     await waitFor(() => expect(button('Save').disabled).toBe(false));
+  });
+
+  it('says that a payment which is already there was not written down again', async () => {
+    edit();
+    put('Last day', '2031-12-31');
+    await waitFor(() => expect(field('Paid until').value).toBe('2031-12-31'));
+    put('Payment amount, $', '200');
+    rpc.mockResolvedValue({ data: { duplicate: true, payment: { id: 'p' } }, error: null });
+    fireEvent.click(button('Save'));
+    expect(
+      await screen.findByText('The plan is saved, but the payment was not recorded')
+    ).toBeTruthy();
   });
 
   it('keeps the day the administrator put, and asks again for the other one', async () => {
@@ -161,13 +176,35 @@ describe('changing a plan', () => {
   it('says that the days which go are paid for, and only when they go', async () => {
     offer = args => ({ days: null, paid: args.p_ends_on < '2030-12-31' ? [PAID] : [] });
     edit();
+    await waitFor(() => expect(button('Save').disabled).toBe(false));
     put('Last day', '2030-09-30');
+    // Not before it is known what goes.
+    expect(button('Save').disabled).toBe(true);
     const text = 'A payment of $200 is recorded for 1 January – 31 December';
     const warning = await screen.findByText(text);
     expect(warning.closest('[inert]')).toBeNull();
+    expect(button('Save').disabled).toBe(false);
     put('Last day', '2031-01-31');
     await waitFor(() => expect(screen.getByText(text).closest('[inert]')).not.toBeNull());
   });
+});
+
+it('says so when it could not be checked, and does not stand in the way', async () => {
+  offer = () => {
+    throw new Error('offline');
+  };
+  const text = 'Could not check whether these days are paid for';
+  edit();
+  await waitFor(() => expect(rpc).toHaveBeenCalled());
+  expect(screen.queryByText(text)).toBeNull();
+  put('Last day', '2030-09-30');
+  expect(await screen.findByText(text)).toBeTruthy();
+  expect(button('Save').disabled).toBe(false);
+  cleanup();
+  render(<TariffEndDialog row={row} client={adminTariffApi} onClose={vi.fn()} onEnded={vi.fn()} />);
+  expect(button('End today').disabled).toBe(true);
+  expect(await screen.findByText(text)).toBeTruthy();
+  expect(button('End today').disabled).toBe(false);
 });
 
 it('ending a plan says which payment is for the days that go', async () => {

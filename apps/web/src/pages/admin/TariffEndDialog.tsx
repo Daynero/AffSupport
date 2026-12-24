@@ -32,6 +32,7 @@ export function TariffEndDialog({
   const waiting = row.state === 'pending' || row.state === 'pending_expired';
   const people = peopleOnSeats(row);
   const [paid, setPaid] = useState<AdminPaidDays[]>([]);
+  const [check, setCheck] = useState<'asking' | 'done' | 'failed'>('asking');
   useEffect(() => {
     let active = true;
     void adminReferralsApi
@@ -42,9 +43,13 @@ export function TariffEndDialog({
       })
       .then(
         answer => {
-          if (active) setPaid(answer.paid);
+          if (!active) return;
+          setPaid(answer.paid);
+          setCheck('done');
         },
-        () => undefined
+        () => {
+          if (active) setCheck('failed');
+        }
       );
     return () => {
       active = false;
@@ -80,6 +85,7 @@ export function TariffEndDialog({
               color="error"
               variant="soft"
               loading={busy === 'now'}
+              disabled={check === 'asking'}
               onClick={() => void end(true)}
             >
               {t('adminTariffCancelGrant')}
@@ -94,7 +100,7 @@ export function TariffEndDialog({
               color="error"
               variant="soft"
               loading={busy === 'now'}
-              disabled={busy === 'today'}
+              disabled={check === 'asking' || busy === 'today'}
               onClick={() => void end(true)}
             >
               {t('adminTariffCloseNow')}
@@ -103,7 +109,7 @@ export function TariffEndDialog({
               color="warning"
               variant="soft"
               loading={busy === 'today'}
-              disabled={busy === 'now'}
+              disabled={check === 'asking' || busy === 'now'}
               onClick={() => void end(false)}
             >
               {t('adminTariffEndToday')}
@@ -139,7 +145,7 @@ export function TariffEndDialog({
           </>
         )}
         {waiting && <p className="prose">{t('adminTariffCancelGrantBody')}</p>}
-        <PaidDaysWarning paid={paid} tariffToday={row.tariffToday} />
+        <PaidDaysWarning paid={paid} failed={check === 'failed'} tariffToday={row.tariffToday} />
         {error && (
           <Alert color="error" live="alert">
             {error}

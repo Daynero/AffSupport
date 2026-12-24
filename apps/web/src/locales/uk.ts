@@ -5390,6 +5390,7 @@ export const uk: Record<keyof typeof en, string> = {
   adminPaymentFrom: 'Оплата з',
   adminPaymentUntil: 'Оплата по',
   adminPaymentCovers: 'За дні з {from} по {until} записано оплату {amount}',
+  adminPaymentUnchecked: 'Не вдалося перевірити, чи є оплата за ці дні',
   adminPaymentFailed: 'Тариф збережено, але платіж не записано',
   adminTariffReferredBy: 'Привів: {name}',
   adminReferralsReferrer: 'Привів',

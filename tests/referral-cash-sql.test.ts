@@ -854,13 +854,6 @@ describe('the money of a share', () => {
     expect(Math.abs((await moved(true)) - card)).toBeLessThanOrEqual(30);
   });
 
-  /** The last day of the plan, `months` later. */
-  const further = async (tariff: string, months: number) =>
-    value<string>(`select ($1::date + make_interval(months => $2::int))::date::text as v`, [
-      await lastDay(tariff),
-      months
-    ]);
-
   it('7l: with the switch off, a refund still moves what was promised while it was on', async () => {
     const referrer = await person();
     const { user, team } = await broughtBuyer(referrer);
@@ -1040,22 +1033,24 @@ describe('the money of a share', () => {
     // The second year is the first one paid for now.
     expect(await live()).toEqual(Array(12).fill(expect.closeTo(2.625, 1)));
     expect((await offer(tariff)).days).toEqual({ from: one![0], until: one![1] });
-    await write(tariff, 220);
-    expect(await live()).toEqual(Array(12).fill(2.75));
+    // The very same sum on the very same day is a payment again, not a double of the one taken back.
+    await write(tariff, 200);
+    expect(await live()).toEqual(Array(12).fill(2.5));
 
     // Both taken back: the last one first, and then the other.
     const again = await value<string>(
-      'select id as v from public.tariff_payments where payer_id = $1 and amount_usd = 220',
+      `select id as v from public.tariff_payments
+        where payer_id = $1 and amount_usd = 200 and voided_at is null`,
       [user]
     );
     await takeBack(again);
     await takeBack(second);
     expect((await offer(tariff)).days).toEqual({ from: two![0], until: two![1] });
-    await write(tariff, 211);
+    await write(tariff, 210);
     expect((await offer(tariff)).days).toEqual({ from: one![0], until: one![1] });
-    await write(tariff, 221);
+    await write(tariff, 200);
     expect(await covered(user)).toEqual([two, one]);
-    expect(await promised(user)).toBe(3315);
+    expect(await promised(user)).toBe(3000);
 
     // Half of a year taken back is offered again, though the other half is paid.
     const halves = await given(await person(), await today('1 year'));
@@ -1068,6 +1063,92 @@ describe('the money of a share', () => {
     // Another last day saved since: it is not a sum just taken back any more.
     await extend(halves.tariff, 1);
     expect((await offer(halves.tariff)).days!.from).toBe(days.until);
+  });
+
+  it('7p2: the same payment again is the same sum, day and days, and only while it stands', async () => {
+    const { user, tariff } = await given(await person(), await today('1 month'));
+    const first = await write(tariff, 20);
+    const [month] = await covered(user);
+    const days = { from: month![0]!, until: month![1]! };
+    // Sent twice, with its days or without: one payment.
+    expect(await write(tariff, 20, days)).toBe(first);
+    expect(await write(tariff, 20)).toBe(first);
+    expect(await promised(user)).toBe(300);
+    // The next month, paid for on the same day with the same sum.
+    await extend(tariff, 1);
+    const next = (await offer(tariff)).days!;
+    expect(next.from).toBe(days.until);
+    expect(await write(tariff, 20, next)).not.toBe(first);
+    expect(await promised(user)).toBe(600);
+    // Written for wrong days, taken back, and written for the right ones.
+    const year = await given(await person(), await today('1 year'));
+    const wrong = await write(year.tariff, 200, {
+      from: await today('1 year'),
+      until: await today('2 years')
+    });
+    await takeBack(wrong);
+    await write(year.tariff, 200, { from: await today(), until: await today('1 year') });
+    expect(await promised(year.user)).toBe(3000);
+
+    // Until the switch is on, one sum a day, taken back or not, as before.
+    await cashOpen(false);
+    const old = await given(await person(), await today('1 year'));
+    const only = await write(old.tariff, 200);
+    await takeBack(only);
+    expect(
+      await write(old.tariff, 200, { from: await today(), until: await today('1 month') })
+    ).toBe(only);
+    await cashOpen(true);
+  });
+
+  it('7p3: the days offered after a Google account is approved, and after a plan is given again', async () => {
+    const mutate = (tariff: string, action: string, input: object) =>
+      call(
+        admin,
+        `public.admin_mutate_space_tariff($1, gen_random_uuid(),
+           (select updated_at from public.space_tariffs where id = $1), $2, $3::jsonb)`,
+        [tariff, action, JSON.stringify(input)]
+      );
+    // Approving the account saves the plan as it was and empties `before` of its event.
+    const google = await given(await person(), await today('1 month'));
+    await write(google.tariff, 20);
+    await extend(google.tariff, 11);
+    const wanted = (await offer(google.tariff)).days;
+    const approve = async () => {
+      await edit(google.tariff, await lastDay(google.tariff));
+      await harness.root(
+        `update public.space_tariff_events set before = null
+          where id = (select id from public.space_tariff_events where tariff_id = $1
+                       order by created_at desc, id desc limit 1)`,
+        [google.tariff]
+      );
+    };
+    await approve();
+    expect((await offer(google.tariff)).days).toEqual(wanted);
+    const paid = await write(google.tariff, 200);
+    expect(await promised(google.user)).toBe(3300);
+    await takeBack(paid);
+    await approve();
+    expect((await offer(google.tariff)).days).toEqual(wanted);
+
+    // A year taken away after two months and given again for one: that month, paid for or not before.
+    for (const before of [true, false]) {
+      const { user, tariff } = await given(await person(), await today('1 year'));
+      if (before) await write(tariff, 200);
+      await later(user, 60);
+      await mutate(tariff, 'end', { now: true });
+      await extend(tariff, 1);
+      const month = { from: await today(), until: await today('1 month') };
+      expect((await offer(tariff)).days).toEqual(month);
+      const had = await promised(user);
+      await write(tariff, 20);
+      expect((await promised(user)) - had).toBe(300);
+      await extend(tariff, 1);
+      expect((await offer(tariff)).days).toEqual({
+        from: month.until,
+        until: await lastDay(tariff)
+      });
+    }
   });
 
   it('7q: days that go while they are paid are told of, and the payment does not move', async () => {
@@ -1096,6 +1177,8 @@ describe('the money of a share', () => {
     const last = await lastDay(tariff);
     await write(tariff, 201, { from: last, until: await today('1 year') });
     expect((await offer(tariff, end)).paid).toEqual([]);
+    // Ended today, the plan will not reach them.
+    expect((await offer(tariff, await today())).paid.map(row => row.amountUsd)).toEqual([20, 201]);
     await call(admin, 'public.admin_undo_space_tariff_event($1)', [free]);
   });
 

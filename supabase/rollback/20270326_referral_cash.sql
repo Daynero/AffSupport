@@ -1419,6 +1419,20 @@ alter table public.referral_accruals drop column part, drop column parts, drop c
   drop column paid_from;
 create unique index referral_accruals_payment_idx on public.referral_accruals (payment_id);
 alter table public.tariff_payments drop column covers_from, drop column covers_until;
+-- The older rule, one sum a day, also counts what was taken back. Rows it would not have let in stay,
+-- outside of it.
+do $once$
+declare
+  again uuid[];
+begin
+  select array_agg(x.id) into again
+  from (select p.id, row_number() over (partition by p.tariff_id, p.paid_on, p.amount_usd
+                                        order by p.voided_at desc nulls first, p.created_at, p.id) as n
+        from public.tariff_payments as p where p.billing_payment_id is null) as x
+  where x.n > 1;
+  execute 'create unique index tariff_payments_once_idx on public.tariff_payments (tariff_id, paid_on, amount_usd)'
+    || ' where billing_payment_id is null' || case when again is null then '' else format(' and id <> all (%L::uuid[])', again) end;
+end $once$;
 alter table public.referral_attributions drop column source;
 alter table private.billing_invoices drop column referral_code;
 alter table public.referral_requests drop column number, drop column fee_usd, drop column sent_usd, drop column tx_hash;

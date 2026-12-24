@@ -252,10 +252,11 @@ export function TariffsPanel({ client = defaultClient }: { client?: AdminTariffC
                     // Asked while the month is still there: afterwards nothing says which days went.
                     const { paid } = await adminReferralsApi
                       .paymentDays({ tariffId: row.id, endsOn: row.endsOn, changed: false })
-                      .catch(() => ({ paid: [] }));
+                      .catch(() => ({ paid: null }));
                     await client.undo(updated.eventId!);
                     push({ tone: 'success', text: t('adminTariffUndone') });
-                    for (const days of paid) {
+                    if (!paid) push({ tone: 'warning', text: t('adminPaymentUnchecked') });
+                    for (const days of paid ?? []) {
                       push({
                         tone: 'warning',
                         text: paidDaysText(t, language, days, row.tariffToday)

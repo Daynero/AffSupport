@@ -91,6 +91,7 @@ export function TariffEditDialog({
     endsOn,
     changed: plan !== row.planCode || seats !== row.extraSeats
   });
+  const sooner = endsOn < row.endsOn;
 
   const save = async () => {
     if (googleEmail.trim() && (!googlePreview || !googleConfirmed)) return;
@@ -147,6 +148,7 @@ export function TariffEditDialog({
             loading={busy}
             disabled={
               !payment.ready ||
+              (sooner && payment.asking) ||
               (Boolean(googleEmail.trim()) && (!googlePreview || !googleConfirmed))
             }
             onClick={() => void save()}
@@ -195,7 +197,8 @@ export function TariffEditDialog({
         )}
         <PaymentField id={paymentId} payment={payment} tariffToday={row.tariffToday} />
         <PaidDaysWarning
-          paid={endsOn < row.endsOn ? payment.paid : NONE_PAID}
+          paid={sooner ? payment.paid : NONE_PAID}
+          failed={sooner && payment.failed}
           tariffToday={row.tariffToday}
         />
         <FormField label={t('adminTariffNote')} htmlFor={noteId}>

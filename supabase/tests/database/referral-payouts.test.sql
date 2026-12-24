@@ -25,7 +25,7 @@ select is((select hold_days from public.referral_settings), 30, 'the hold is 30 
 select is((select min_payout_usd from public.referral_settings), 20.00, 'the minimum payout is $20');
 select is((select payouts_enabled from public.referral_settings), true, 'payouts are on');
 
--- Payments ---------------------------------------------------------------------------------------
+-- Payments, each for the month that began on the day it came ---------------------------------------
 select set_config('request.jwt.claim.sub', '94200000-0000-4000-8000-000000000001', true);
 select lives_ok($$select public.admin_grant_space_tariff_once(gen_random_uuid(), jsonb_build_object(
   'email', 'pay-p@test.invalid', 'plan', 'student', 'endsOn', (private.kyiv_today() + 300)::text, 'extraSeats', 0))$$, 'P gets a tariff');
@@ -34,10 +34,10 @@ select lives_ok($$select public.admin_grant_space_tariff_once(gen_random_uuid(),
 -- P: $20 forty days ago -> $3, available. Q: $100 five days ago -> $15, held.
 select is((public.admin_record_tariff_payment(
   (select id from public.space_tariffs where lower(owner_email::text) = 'pay-p@test.invalid'), 20,
-  private.kyiv_today() - 40, null) -> 'accrual' ->> 'confirmAfter')::date, private.kyiv_today() - 10,
+  private.kyiv_today() - 40, null, private.kyiv_today() - 40, private.kyiv_today() - 10) -> 'accrual' ->> 'confirmAfter')::date, private.kyiv_today() - 10,
   'an accrual waits 30 days after the payment');
 select lives_ok($$select public.admin_record_tariff_payment(
-  (select id from public.space_tariffs where lower(owner_email::text) = 'pay-q@test.invalid'), 100, private.kyiv_today() - 5, null)$$,
+  (select id from public.space_tariffs where lower(owner_email::text) = 'pay-q@test.invalid'), 100, private.kyiv_today() - 5, null, private.kyiv_today() - 5, private.kyiv_today() + 25)$$,
   'Q pays five days ago');
 
 -- The account with $3 available ----------------------------------------------------------------
@@ -74,7 +74,7 @@ select is((public.my_referrals() -> 'totals' ->> 'available')::numeric, 3.00, 'a
 -- A second accrual becomes available: $21 in total -------------------------------------------------
 select set_config('request.jwt.claim.sub', '94200000-0000-4000-8000-000000000001', true);
 select lives_ok($$select public.admin_record_tariff_payment(
-  (select id from public.space_tariffs where lower(owner_email::text) = 'pay-q@test.invalid'), 120, private.kyiv_today() - 35, null)$$,
+  (select id from public.space_tariffs where lower(owner_email::text) = 'pay-q@test.invalid'), 120, private.kyiv_today() - 35, null, private.kyiv_today() - 35, private.kyiv_today() - 5)$$,
   'Q pays $120 thirty-five days ago');
 select set_config('request.jwt.claim.sub', '94200000-0000-4000-8000-000000000002', true);
 select is((public.my_referrals() -> 'totals' ->> 'available')::numeric, 21.00, 'available: $21');
@@ -91,7 +91,7 @@ select throws_ok(format($$select public.admin_decide_referral_request(%L, 'rejec
 
 -- USDT from the minimum --------------------------------------------------------------------------------------
 select lives_ok($$select public.admin_record_tariff_payment(
-  (select id from public.space_tariffs where lower(owner_email::text) = 'pay-p@test.invalid'), 60, private.kyiv_today() - 31, null)$$,
+  (select id from public.space_tariffs where lower(owner_email::text) = 'pay-p@test.invalid'), 60, private.kyiv_today() - 31, null, private.kyiv_today() - 31, private.kyiv_today() - 1)$$,
   'P pays $60 thirty-one days ago: $9 more');
 select set_config('request.jwt.claim.sub', '94200000-0000-4000-8000-000000000002', true);
 select is((public.request_referral_payout(' TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE ') ->> 'amountUsd')::numeric, 20.00, 'at $20 the payout takes everything available');
@@ -119,7 +119,7 @@ select is((public.my_referrals() -> 'totals' ->> 'paid')::numeric, 20.00, 'paid 
 -- A payment refunded while a request waits: «done» is refused, «rejected» still works --------------
 select set_config('request.jwt.claim.sub', '94200000-0000-4000-8000-000000000001', true);
 select lives_ok($$select public.admin_record_tariff_payment(
-  (select id from public.space_tariffs where lower(owner_email::text) = 'pay-q@test.invalid'), 200, private.kyiv_today() - 33, null)$$,
+  (select id from public.space_tariffs where lower(owner_email::text) = 'pay-q@test.invalid'), 200, private.kyiv_today() - 33, null, private.kyiv_today() - 33, private.kyiv_today() - 3)$$,
   'Q pays $200 thirty-three days ago: $30 more');
 select set_config('request.jwt.claim.sub', '94200000-0000-4000-8000-000000000002', true);
 select is((public.my_referrals() -> 'totals' ->> 'available')::numeric, 12.00, 'available: $12 after the earlier refund');

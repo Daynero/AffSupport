@@ -105,7 +105,19 @@ describe('rolling the referral program with money out back', () => {
        values ($1, 40, 'burnt', private.kyiv_today() - 1)`,
       [PAYER]
     );
+    // The same sum of the same day, taken back and written down again: the older rule knows one.
+    await harness.root(
+      `insert into public.tariff_payments (tariff_id, payer_id, amount_usd, paid_on, voided_at)
+       select tariff_id, payer_id, amount_usd, paid_on, now() from public.tariff_payments`
+    );
     expect(await back()).toBeNull();
+    const again = await harness.root<{ duplicate: boolean }>(
+      `select (private.record_tariff_payment(tariff_id, 200, paid_on, null, null, null)
+                 ->> 'duplicate')::boolean as duplicate
+         from public.tariff_payments where voided_at is null`
+    );
+    expect(again).toEqual([{ duplicate: true }]);
+    expect(await count('select count(*)::integer as v from public.tariff_payments')).toBe(2);
     expect(
       await harness.root(
         'select count(*)::integer as parts, sum(amount_usd)::float8 as usd from public.referral_accruals'

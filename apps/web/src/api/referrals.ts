@@ -676,15 +676,15 @@ export const adminReferralsApi = {
     );
   },
 
-  /** Records a payment against a tariff, for the days from `from` to `until`; the server accrues the share if the payer was brought. */
+  /** Records a payment against a tariff, for the days from `from` to `until`; the server accrues the share if the payer was brought. False: this payment is already there, and nothing was added. */
   async recordPayment(input: {
     tariffId: string;
     amountUsd: number;
     paidOn: string;
     from: string;
     until: string;
-  }): Promise<void> {
-    await untypedTeamRpc('admin_record_tariff_payment', {
+  }): Promise<boolean> {
+    const reply = await untypedTeamRpc('admin_record_tariff_payment', {
       p_tariff: input.tariffId,
       p_amount: input.amountUsd,
       p_paid_on: input.paidOn,
@@ -692,6 +692,7 @@ export const adminReferralsApi = {
       p_from: input.from,
       p_until: input.until
     });
+    return record(reply)?.duplicate !== true;
   },
 
   async voidPayment(paymentId: string): Promise<void> {
