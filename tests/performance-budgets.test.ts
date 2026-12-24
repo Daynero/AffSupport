@@ -488,6 +488,13 @@ const FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE = 5_200;
 // the measure and up to 384 B for a build's own spread, 10 100 B at most.
 const FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE = 4_000;
 const FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE = 6_090;
+// space-delete, 2026-12-24: the spaces deleted within the last seven days and "bring back" under the
+// lobby, the showcase and the wizard; a space that came back with no plan says so. No new dependency.
+// MEASURED in CI, gzip: de74ef500 against 6d38d915d, total 1 988 194 -> 1 989 694 = +1 500 B, first
+// screen +1 258 B; over the ratchets by 1 403 B of shared code and 1 389 B of the total. The
+// orchestrator (t10k) allowed up to 1 850 B on 2026-12-24: here what is over and 150 B for a build's
+// own spread. The window fetched on demand was weighed too: -184 B on the first screen, +1 486 B in all.
+const FEATURE_SPACE_DELETE = 1_553;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -716,6 +723,7 @@ describeRequiring(
         FEATURE_IMAGES_UI +
         FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
         FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
+        FEATURE_SPACE_DELETE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -878,6 +886,7 @@ describeRequiring(
             FEATURE_IMAGES_UI +
             FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
             FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
+            FEATURE_SPACE_DELETE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -952,6 +961,7 @@ describeRequiring(
             FEATURE_IMAGES_UI +
             FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
             FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
+            FEATURE_SPACE_DELETE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -992,6 +1002,7 @@ describeRequiring(
         FEATURE_IMAGES_UI +
         FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
         FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
+        FEATURE_SPACE_DELETE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
