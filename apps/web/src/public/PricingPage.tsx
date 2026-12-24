@@ -1,6 +1,6 @@
 import { useI18n } from '../i18n';
 import { PlanCardsFull, PricingExtras } from './PlanCards';
-import { PRICING_FAQ, PublicFaq } from './PublicFaq';
+import { PublicFaq, sharedFaq } from './PublicFaq';
 import { PublicShell } from './PublicShell';
 
 /** The open pricing page: the plan grid from `lib/tariff-plans.ts`, nothing from the team space. */
@@ -18,7 +18,7 @@ export default function PricingPage() {
         <p>{t('publicPricingManual')}</p>
         <p>{t('publicPricingFirstMonth')}</p>
       </div>
-      <PublicFaq entries={PRICING_FAQ} />
+      <PublicFaq entries={sharedFaq(t, ['plan', 'cells', 'get', 'ends', 'change', 'members'])} />
     </PublicShell>
   );
 }

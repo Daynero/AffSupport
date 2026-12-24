@@ -2,7 +2,7 @@
 
 C#/.NET 8 WinForms tray application mirroring the macOS menu-bar launcher
 (`packaging/Launcher.swift`). It owns the single-instance lock, spawns the bundled
-Node agent with the packaged environment, restarts it after transient failures,
+Node agent with the packaged environment, brings it back whenever it stops by itself,
 monitors installed updates, and exposes Open Soty / Quit from the notification area.
 
 ## Expected install layout
@@ -114,6 +114,13 @@ It does not replace packaged Windows acceptance or exercise the WinForms error d
   windowless processes, so the host uses `Process.Kill(entireProcessTree: true)`. The
   agent additionally watches its parent PID and exits if the host disappears, so the
   host must stay the agent's direct parent (it does).
+- **Restart after a crash.** Any exit except 76 (update handoff) is answered with a quiet
+  restart after 1, 5, 30, 120 and then every 300 seconds; ten minutes of steady work start
+  the pauses over. The rules live in `SotyAgentHost/AgentRestart.cs` and are the same as in
+  `packaging/MenuBar/AgentRestart.swift`: change both. A window appears only for a Soty that
+  was never ready in this run and was opened by a person. Before the restart the host ends
+  what the dead agent left running out of `runtime/`. The new agent gets
+  `AGENT_START_REASON=restart` and goes on with its queues.
 - **Quit guard.** The tray Quit action probes `/health` and asks for confirmation when
   `busy` is true instead of quitting unconditionally.
 - **Installed-location guard.** The macOS "move to /Applications" DMG check has no

@@ -67,6 +67,7 @@ describeRequiring(requirePlatform('darwin'), 'compiled native startup producer',
           template.indexOf('  private func beginInstalledBuildMonitoring()')
         )
         .replace('private func checkReadiness()', 'func checkReadiness()');
+      const restart = await readFile('packaging/MenuBar/AgentRestart.swift', 'utf8');
       const source = path.join(root, 'fixture.swift');
       const binary = path.join(root, 'fixture');
       await writeFile(
@@ -75,6 +76,7 @@ describeRequiring(requirePlatform('darwin'), 'compiled native startup producer',
 import Darwin
 let effectiveSupportDirectoryName="${namespace}"
 let expectedBuildID="fixture+1"
+${restart}
 ${block}
 ${health}
 class FakeApplication { func terminate(_ value: Any?) {} }
@@ -94,16 +96,21 @@ class FixtureDelegate {
   func shouldReplaceWithExpectedBuild(_ health:AgentHealth)->Bool { false }
   func beginBusyMonitoring() {}
   func flushFinderActions() {}
+  func openInterfaceIfAsked() {}
+  func scheduleReadinessChecks(every interval:TimeInterval) { slowedTo=interval }
+  var slowedTo:TimeInterval=0
   func openSiteOnFirstLaunch() {}
   func scheduleFinderIntegrationOffer() {}
   func waitForPreviousAgent(_ health:AgentHealth) {}
   func portIsOccupied()->Bool { false }
   func waitForPortToBecomeAvailable() {}
-  func showFailure(_ text:String,details:String) { failureCount += 1 }
+  func recoverAgent(after failure:AgentRestartPolicy.Failure,_ text:String,details:String) { failureCount += 1 }
+  var restartPolicy=AgentRestartPolicy()
+  var restartingAgent=false
 ${readiness}
 }
-func observed(_ attempt:UUID?)->AgentHealth {
-  var value:[String:Any]=["product":"local-video-compressor-agent","ready":true]
+func observed(_ attempt:UUID?,ready:Bool=true)->AgentHealth {
+  var value:[String:Any]=["product":"local-video-compressor-agent","ready":ready]
   if let attempt { value["nativeStartupId"]=attempt.uuidString.lowercased() }
   return try! JSONDecoder().decode(AgentHealth.self,from:JSONSerialization.data(withJSONObject:value))
 }
@@ -127,6 +134,17 @@ require(!delegate.agentReady && delegate.failureCount == 0,"LIVING_AGENT_CUT_AT_
 delegate.readinessAttempts=1199
 delegate.checkReadiness();delegate.pending!(observed(nil))
 require(!delegate.agentReady && delegate.failureCount == 1,"UNPROVEN_STARTUP_TIMEOUT_IGNORED")
+delegate.readinessAttempts=1199
+delegate.checkReadiness();delegate.pending!(observed(delegate.nativeStartupAttempt,ready:false))
+require(delegate.failureCount == 2,"FIRST_START_WITHOUT_TOOLS_NEVER_SAID")
+delegate.restartingAgent=true
+delegate.readinessAttempts=119
+delegate.checkReadiness();delegate.pending!(observed(delegate.nativeStartupAttempt,ready:false))
+require(delegate.slowedTo == 3,"ANSWERING_AGENT_ASKED_TOO_OFTEN")
+delegate.readinessAttempts=1199
+delegate.checkReadiness();delegate.pending!(observed(delegate.nativeStartupAttempt,ready:false))
+require(!delegate.agentReady && delegate.failureCount == 2,"ANSWERING_AGENT_KILLED_AFTER_A_CRASH")
+delegate.restartingAgent=false
 delegate.readinessAttempts=0
 delegate.checkReadiness();delegate.pending!(observed(delegate.nativeStartupAttempt))
 require(delegate.agentReady,"CURRENT_LIVE_STARTUP_REFUSED")
