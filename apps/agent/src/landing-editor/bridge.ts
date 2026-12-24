@@ -445,6 +445,8 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
         }
     return false;
   };
+  /** What a card of its own list holds: a picture that may be changed as well. */
+  const pictured = one => one.matches('[data-soty-media]') || Boolean(one.querySelector('[data-soty-media]'));
   /** What of the picture stays in place as it changes: the \`a\` of its box. */
   const keepsOf = (node, w, h, box) => {
     const style = node.getAttribute('style');
@@ -456,12 +458,19 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     if (getComputedStyle(node).float === 'none' && (fills || !inCompany(node, box))) {
       const block = blockOf(node);
       const wide = block.getBoundingClientRect().width;
+      const cards = [];
+      for (let up = block; up && up !== document.body && up !== document.documentElement; up = up.parentElement)
+        cards.push([up, up.getBoundingClientRect().width]);
       const small = tryOn(node, style, w / 2, h / 2, 0);
       // A column as wide as its picture goes with it; margins told in its per cents shut it, and
       // that is seen where the column cuts, or has something beside it.
       const goes = Math.abs(block.getBoundingClientRect().width - wide) > 1 &&
         (near(middle(small), middle(box)) || near(small.left, box.left) || near(small.right, box.right));
-      if (goes && shutsWith(node, tryOn(node, style, w / 2, h / 2, 1), box)) a = 0;
+      // Of cards one under another as wide as their pictures, several shut would come onto one line.
+      const listed = goes && cards.some(([card, was]) =>
+        Math.abs(card.getBoundingClientRect().width - was) > 1 &&
+        [...card.parentElement.children].some(other => other !== card && pictured(other)));
+      if (listed || (goes && shutsWith(node, tryOn(node, style, w / 2, h / 2, 1), box))) a = 0;
       else if (near(middle(small), middle(box))) a = 1;
       else if (even) a = 1;
       else if (near(small.right, box.right)) a = 2;
@@ -498,7 +507,9 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     if (performance.now() > late || (together && most < w * 1.01)) return most;
     let good = w;
     // In the middle by the page's own rules: it stops where they no longer keep it there.
-    const central = a === 0 && near(middle(tryOn(node, style, w / 2, h / 2, 0)), middle(box));
+    // A little smaller: at half of itself it may let the next one onto its line.
+    const less = Math.max(w / 2, w - Math.max(8, w * .04));
+    const central = a === 0 && near(middle(tryOn(node, style, less, h * less / w, 0)), middle(box));
     putBack(node, style);
     {
       const others = [];

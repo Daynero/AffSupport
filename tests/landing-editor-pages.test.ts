@@ -362,7 +362,7 @@ describe('what the archive and the preview must agree on', () => {
     const behind = landing.media.find(({ kind }) => kind === 'background')!;
     const boxes = { [picture.id]: [{ v: 1280, w: 200, h: 100, x: 180 }] };
     const sized = changeMedia(emptyLandingState(), picture.id, { scale: 50 });
-    const state = changeMedia(sized, behind.id, { file: 'new.png' });
+    const state = changeMedia(sized, behind.id, { file: NEW_NAME });
     const html = build(landing, state, false, { boxes }).texts.get('index.html')!;
     expect(html).not.toContain('b.png');
     expect(html).not.toContain('9px!important');
@@ -638,7 +638,7 @@ describe('the script inside the preview', () => {
     const slide = (id: string) => `<div style="flex:0 0 600px;text-align:center">${img(id)}</div>`;
     const html = `<!doctype html><html><head><style>body{margin:0}img{display:block}section{width:600px;margin:auto}</style>
         <script>${LANDING_BRIDGE_SOURCE}</script></head><body>
-        <section>${img('turned', 'margin:60px auto;transform:rotate(90deg)')}</section>
+        <section>${img('turned', 'margin:160px auto;transform:rotate(90deg)')}</section>
         <section style="overflow:hidden"><div style="position:relative;height:400px">${img('hung', 'position:absolute;left:100px')}</div></section>
         <section style="display:flex">${img('one')}${img('two')}</section>
         <section style="text-align:center"><div style="display:inline-block;overflow:hidden">${img('framed')}</div></section>
@@ -646,6 +646,7 @@ describe('the script inside the preview', () => {
         <section style="overflow:hidden;height:160px">${img('card')}<p style="margin:0;height:20px">Words</p></section>
         <section style="position:relative">${img('hero', 'margin:auto')}<div style="position:absolute;top:0;right:-200px">${img('medal')}</div></section>
         <section style="overflow:hidden"><div style="display:flex">${[1, 2, 3].map(n => `<div style="flex:0 0 50%">${img(`half${n}`, 'width:100%')}</div>`).join('')}</div></section>
+        <section style="width:350px;text-align:center">${[1, 2].map(n => `<div style="display:inline-block">${img(`under${n}`)}<p>Item</p></div>`).join(' ')}</section>
         <section>${img('coming', 'margin:auto;opacity:0;transform:translateX(-300px)')}</section></body></html>`;
     type Box = { id: string; w: number; h: number; m: number; a: number };
     const chrome = await chromium.launch();
@@ -698,6 +699,10 @@ describe('the script inside the preview', () => {
       expect(room('hero')).toBeGreaterThan(300);
       // A slide that would stretch with its picture is cut by the carousel.
       expect(room('half3')).toBeLessThanOrEqual(303);
+      // Cards one under another keep their own width, or two of them would meet on one line.
+      expect(boxes.under1).toMatchObject({ a: 0 });
+      expect(room('under1')).toBeGreaterThan(340);
+      expect(room('under1')).toBeLessThanOrEqual(352);
     } finally {
       await chrome.close();
     }
