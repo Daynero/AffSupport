@@ -264,6 +264,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesOwnerLimit: 'Спільне сховище просторів власника.',
   catalogImagesManage: 'Керувати зображеннями',
   catalogImagesManageShort: 'Керувати',
+  catalogImagesSearch: 'Пошук',
   catalogImagesSearchStored: 'Пошук збережених зображень',
   catalogImagesSearchCoverage: 'Знайдено {found} серед {loaded} завантажених із {total} зображень',
   catalogImagesNoMatches: 'Серед завантажених зображень збігів немає.',

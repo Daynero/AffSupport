@@ -270,6 +270,7 @@ export const en = {
   catalogImagesOwnerLimit: 'Shared storage across the owner’s spaces.',
   catalogImagesManage: 'Manage images',
   catalogImagesManageShort: 'Manage',
+  catalogImagesSearch: 'Search',
   catalogImagesSearchStored: 'Search stored images',
   catalogImagesSearchCoverage: 'Found {found} among {loaded} loaded of {total} images',
   catalogImagesNoMatches: 'No matching images in the loaded results.',

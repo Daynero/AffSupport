@@ -891,8 +891,8 @@ export function CatalogImageImport({
             <>
               <div className="catalog-image-search">
                 <Input
-                  aria-label={t('launchesSearch')}
-                  placeholder={t('launchesSearch')}
+                  aria-label={t('catalogImagesSearch')}
+                  placeholder={t('catalogImagesSearch')}
                   value={galleryQuery}
                   onChange={event => {
                     setGalleryQuery(event.target.value);
@@ -1403,7 +1403,7 @@ export function CatalogImageImport({
                         <div className="catalog-image-search">
                           <Input
                             aria-label={t('catalogImagesSearchStored')}
-                            placeholder={t('launchesSearch')}
+                            placeholder={t('catalogImagesSearch')}
                             value={libraryQuery}
                             onChange={event => {
                               setLibraryQuery(event.target.value);
