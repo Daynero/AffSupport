@@ -121,7 +121,7 @@ function Workspace({
   // Opened at the start and waiting for the address to take its id: not asked for twice.
   const arriving = useRef<LandingProjectView | null>(null);
   const show = (next: LandingProjectView | null) => {
-    if (next) void noteLandingOpened(next);
+    if (next) noteLandingOpened(next);
     repaint(() => {
       setView(next);
       setOpened(count => count + 1);

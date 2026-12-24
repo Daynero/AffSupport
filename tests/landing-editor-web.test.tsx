@@ -31,6 +31,8 @@ const mocks = vi.hoisted(() => ({
   jpeg: vi.fn(),
   ask: vi.fn(),
   closeProject: vi.fn(),
+  openings: vi.fn(() => 0),
+  thumbnail: vi.fn(async (): Promise<Blob | null> => null),
   available: 1000
 }));
 
@@ -40,7 +42,8 @@ vi.mock('../apps/web/src/landing-editor/api', async importOriginal => ({
   uploadMedia: (...args: unknown[]) => mocks.upload(...args),
   openRecent: (id: string) => mocks.openRecent(id),
   readPicture: (...args: unknown[]) => mocks.picture(...args),
-  readThumbnail: async () => null,
+  readThumbnail: () => mocks.thumbnail(),
+  openings: () => mocks.openings(),
   recentProjects: async () => [],
   closeProject: async (id: string) => {
     mocks.closeProject(id);
@@ -848,6 +851,30 @@ describe('the address of an open landing', () => {
     expect(mocks.closeProject).not.toHaveBeenCalled();
     act(() => navigateTo('/team/space-1/studio'));
     expect(mocks.closeProject).toHaveBeenCalledWith('p1');
+  });
+
+  it.each([
+    ['closes a landing left before its picture only once the picture is here', 0, 1],
+    ['leaves it open when a landing was asked for meanwhile', 1, 0]
+  ])('%s', async (_name, asked, closes) => {
+    let arrive: (picture: Blob | null) => void = () => {};
+    mocks.thumbnail.mockReturnValueOnce(new Promise(resolve => (arrive = resolve)));
+    vi.stubGlobal('caches', {
+      open: async () => ({ match: async () => undefined, put: async () => {} })
+    });
+    open();
+    const { navigateTo } = await import('../apps/web/src/lib/navigation');
+    const { noteLandingOpened } = await import('../apps/web/src/studio/landings');
+    noteLandingOpened({ id: 'p1', name: 'one', pages: [{ path: 'index.html' }] } as never);
+    await waitFor(() => expect(mocks.thumbnail).toHaveBeenCalled());
+    mocks.closeProject.mockClear();
+    act(() => navigateTo('/team/space-1/studio'));
+    expect(mocks.closeProject).not.toHaveBeenCalled();
+    mocks.openings.mockReturnValue(asked);
+    await act(async () => arrive(null));
+    expect(mocks.closeProject).toHaveBeenCalledTimes(closes);
+    mocks.openings.mockReturnValue(0);
+    vi.unstubAllGlobals();
   });
 });
 

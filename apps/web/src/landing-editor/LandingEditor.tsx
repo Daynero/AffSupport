@@ -40,12 +40,14 @@ import { repaint } from '../lib/repaint';
 import { LANDING_TOOL, parseTeamRoute } from '../team/routes';
 import {
   closeProject,
+  openings,
   downloadMedia,
   errorCode,
   openRecent,
   revealExport,
   uploadMedia
 } from './api';
+import { pictureOnItsWay } from '../studio/landings';
 import { editorAttempt, reportSaveFailure } from './diagnostics';
 import { ExportDialog } from './ExportDialog';
 import type { FrameContent } from './frame';
@@ -399,7 +401,16 @@ export function LandingEditor({
   const working = () => ai.working() || uploads.current.size > 0;
   const close = () => {
     // An answer or a file on its way is still to be written.
-    if (!exporting.running && !working()) void closeProject(view.id).catch(() => {});
+    if (exporting.running || working()) return;
+    // Soty draws the card's picture from an open landing only: closed after it is taken.
+    const shut = () => void closeProject(view.id).catch(() => {});
+    const picture = pictureOnItsWay(view.id);
+    if (!picture) return shut();
+    // A landing asked for meanwhile may be this one: left open, Soty closes idle ones itself.
+    const asked = openings();
+    void picture.then(() => {
+      if (openings() === asked) shut();
+    });
   };
   /** The way out was taken here: its own move to the address is not asked about again. */
   const leaving = useRef(false);
