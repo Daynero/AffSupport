@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { uiClasses } from './components/ui/index';
 import { useI18n } from './i18n';
+import { useBillingOpen } from './lib/billing-open';
 import { internalLink } from './lib/navigation';
 import { CopyLinkButton } from './public/CopyLinkButton';
 import { PublicFaq, sharedFaq } from './public/PublicFaq';
@@ -38,6 +39,7 @@ const SHOWN: readonly ShowTool[] = [
 export default function PublicHomePage() {
   const { t, language } = useI18n();
   const words = homeWords[language];
+  const paying = useBillingOpen();
   const [tool, setTool] = useState<ShowTool>('compressor');
 
   // An in-app move to "/#tools" arrives without the browser's own jump to the fragment.
@@ -156,7 +158,7 @@ export default function PublicHomePage() {
           { id: 'pay', question: words.faqPayQ, answer: words.faqPayA },
           { id: 'why-app', question: words.faqWhyAppQ, answer: words.faqWhyAppA },
           { id: 'windows', question: words.faqWindowsQ, answer: words.faqWindowsA },
-          ...sharedFaq(t, ['plan', 'cells', 'get'])
+          ...sharedFaq(t, ['plan', 'cells', paying ? 'getPaid' : 'get'])
         ]}
       />
       <div className="home-last">{begin}</div>

@@ -18,7 +18,7 @@ import {
 } from '../lib/tariff-plans';
 import { ReferralBanner } from '../components/ReferralBanner';
 import { PricingCode } from './PricingCode';
-import { REFERRAL_UI_ENABLED } from '../lib/referral-flag';
+import { useReferralUi } from '../lib/referral-flag';
 
 /** Where a person who already has a session goes to ask for a plan: the lobby of their spaces. */
 const SPACES_LOBBY = '/team?all=1';
@@ -39,6 +39,7 @@ const perSeat = (plan: TariffPlanSpec) => plan.seatsIncluded > 1;
 export function PlanCardsFull() {
   const { t } = useI18n();
   const { session } = useAuth();
+  const referralUi = useReferralUi();
   const [billing, setBilling] = useState<Billing>('month');
   // A friend's code is applied: the cards say what it gives beside the cells.
   const [friendCode, setFriendCode] = useState(false);
@@ -62,7 +63,7 @@ export function PlanCardsFull() {
         </div>
         <div className="public-code-stack">
           <PricingCode onFriendCode={setFriendCode} />
-          {REFERRAL_UI_ENABLED && <ReferralBanner />}
+          {referralUi && <ReferralBanner />}
         </div>
       </div>
       <ul className="public-plans public-plans--aligned">
@@ -145,6 +146,7 @@ function PlanCard({
   const scale = (monthly: number) => (year ? yearlyUsd(monthly) : monthly);
   const usd = (amount: number) => formatUsd(language, amount);
   const countId = useId();
+  const referralUi = useReferralUi();
   const [people, setPeople] = useState(plan.seatsIncluded);
   const team = perSeat(plan);
   const totals = tariffTotals(plan, people);
@@ -174,7 +176,7 @@ function PlanCard({
         </li>
         <li>
           {t(team ? 'publicPlanCellsEach' : 'publicPlanCells', { n: plan.cellsPerSeat })}{' '}
-          {REFERRAL_UI_ENABLED && friendCode && (
+          {referralUi && friendCode && (
             <Badge color="primary" variant="soft" size="xs">
               {t('publicPlanCellsBonus', {
                 times: REFERRAL.cellsMultiplier,

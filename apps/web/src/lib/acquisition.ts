@@ -14,7 +14,7 @@
  * - Nothing from `team/**` is imported: a public page may use this file.
  */
 
-import { REFERRAL_UI_ENABLED } from './referral-flag';
+import { referralUiEnabled } from './referral-flag';
 
 export type AcquisitionKind = 'code' | 'ref' | 'src';
 
@@ -142,7 +142,7 @@ export function clearPendingReferralCode(): void {
 
 /** Whatever the field should start with: a promo code first, else a friend's code. */
 export function pendingFieldCode(): string | null {
-  return pendingPromoCode() ?? (REFERRAL_UI_ENABLED ? pendingReferralCode() : null);
+  return pendingPromoCode() ?? (referralUiEnabled() ? pendingReferralCode() : null);
 }
 
 /** What to tell the server after the first sign-in: the stored label, else `direct`. */
@@ -175,6 +175,9 @@ export function claimAutoRedeem(code: string): boolean {
   write(TRIED_KEY, code);
   return true;
 }
+
+/** Said on `/billing` when the automatic activation has ended: the person stays with their order. */
+export const PROMO_SETTLED = 'soty:promo-settled';
 
 /** What the automatic activation found, for the page it sends the person to. */
 export type PromoFlash = 'ok' | 'bound' | { failed: string };

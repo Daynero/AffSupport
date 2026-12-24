@@ -179,7 +179,8 @@ export function screenOf(route: string): ScreenKind {
   // The open pricing and install pages move like the other static public pages (093).
   if (pathname === '/pricing' || pathname === '/install') return 'public_legal';
   if (pathname === '/login' || pathname.startsWith('/auth/')) return 'auth';
-  if (pathname === '/account') return 'account';
+  // Paying (099) is the account's own business and is counted as its screen.
+  if (pathname === '/account' || pathname === '/billing') return 'account';
   if (pathname === '/admin') return 'admin';
   if ((TOOL_PATHS as readonly string[]).includes(pathname)) return 'tool';
   return 'other';

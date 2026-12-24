@@ -10,7 +10,8 @@ import {
   ErrorState,
   IconButton,
   LoadingState,
-  Tooltip
+  Tooltip,
+  type MenuItem
 } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import type {
@@ -36,6 +37,7 @@ import { MemberPermissionsDialog } from './MemberPermissionsDialog';
 import { OwnershipTransferDialog } from './OwnershipTransferDialog';
 import { SettingsSection } from '../workspace/SettingsSection';
 import { memberAttempt } from './diagnostics';
+import { seatItem, type SeatControls } from './seats';
 import { roleWithinReach } from './authority';
 
 export interface MemberManagementClient {
@@ -82,6 +84,7 @@ export function MemberList({
   revision = 0,
   onChanged,
   onLoaded,
+  seats = null,
   footer
 }: {
   teamId?: string;
@@ -91,6 +94,8 @@ export function MemberList({
   onChanged?: () => void;
   /** The list as read, for a neighbour whose wording depends on it. */
   onLoaded?: (members: TeamMemberSummary[]) => void;
+  /** Buyers' and helpers' seats (099); null where the plan has one kind. */
+  seats?: SeatControls | null;
   /**
    * The line under the list — how to leave (024, FR-049). It is handed the way to
    * start a transfer, because an owner's way out *is* a transfer: the action sits
@@ -235,6 +240,11 @@ export function MemberList({
                   >
                     {t(ROLE_KEY[member.role])}
                   </Badge>
+                  {seats?.seats.members[member.userId] === 'helper' && (
+                    <Badge size="sm" variant="soft" color="primary">
+                      {t('tariffPlanNameStudent')}
+                    </Badge>
+                  )}
                   {changed > 0 && (
                     <Tooltip label={t('teamMemberCustomCount', { count: changed })}>
                       <span className="team-member-custom" tabIndex={0}>
@@ -275,6 +285,20 @@ export function MemberList({
                             })
                           )
                       },
+                      // An administrator is always a buyer.
+                      ...(canManage &&
+                      seats &&
+                      member.baseRole !== 'admin' &&
+                      member.role !== 'owner'
+                        ? [
+                            seatItem(
+                              seats,
+                              seats.seats.members[member.userId] ?? 'buyer',
+                              { user: member.userId },
+                              t
+                            )
+                          ]
+                        : []),
                       ...(manageable
                         ? [
                             ...(isOwner
@@ -421,19 +445,7 @@ export function MemberList({
   );
 }
 
-export function MemberRowMenu({
-  label,
-  items
-}: {
-  label: string;
-  items: {
-    id: string;
-    label: string;
-    icon?: ReactNode;
-    destructive?: boolean;
-    onSelect: () => void;
-  }[];
-}) {
+export function MemberRowMenu({ label, items }: { label: string; items: MenuItem[] }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   return (

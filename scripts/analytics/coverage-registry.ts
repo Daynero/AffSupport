@@ -2795,7 +2795,7 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     platforms: BOTH,
     unobservable: [
       'unsent plan selection; external message sending, delivery and conversation (Telegram, mail)',
-      'payment, which happens outside the product',
+      'payment by hand (a transfer agreed with the administrator); payments inside the product are team.billing',
       'Google project allowlist/quota are external; OAuth operation_started and callback terminal use opaque tab-scoped identifiers (overlapping same-tab redirects remain best-effort), while absent callback, consent cancellation and local pending-command delivery remain unknown. investigate.commercial_access reads privacy-safe committed approval states, migration over-capacity observations and tariff operation receipts; these prove server commit, not payment, current seats, browser acknowledgement or successful Google consent. Private email and principal details are never exposed by this projection.',
       'first-period bonus edits before grant and the separate bonus amount; the saved grant journal records the authoritative endsOn, not a bonus breakdown',
       'Tariff recovery is incomplete: recurring schedules restore server-side, but a restored interval does not prove first worker start, output or browser delivery. One-off checkpoints, background agent delegation and correlated recovery diagnosis remain unverified (034 T033–T038 / 036).'
@@ -2803,6 +2803,40 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     producerStatus: 'emitted',
     source: 'events',
     note: 'Before the workspace announcement, the public entry emits screen_viewed with screen_identifier=space_coming_soon instead of space_showcase_viewed; no contact or grant is expected from that screen. Missing screen delivery remains unknown. The grant is emitted by the administrator’s browser, not the owner’s; the authoritative record is space_tariffs / space_tariff_events. Local acceptance mail capture reports its own claim, capture and database-commit result. A skipped notice and a matching redacted local artifact prove neither provider delivery nor user receipt; an unconfirmed commit and absent artifact remain explicit. This tooling evidence is separate from production mail diagnostics.'
+  },
+  {
+    id: 'team.billing_screens',
+    tool: 'team',
+    title: 'Team · screens of paying (space, plans, order, invoice)',
+    stages: ['viewed'],
+    stageEvents: { viewed: ['billing_screen_viewed'] },
+    start: [{ event: 'billing_screen_viewed', correlate: 'none' }],
+    terminal: [{ event: 'billing_screen_viewed', correlate: 'none' }],
+    platforms: BOTH,
+    unobservable: [
+      'the plan, people and storage a person was looking at; an order says it once made'
+    ],
+    producerStatus: 'emitted',
+    source: 'events',
+    note: '099: screen_identifier = home (what a space has; the plans, when it has none) | plans | order | invoice, one per arrival. While paying is open the showcase leads here instead of to the administrator, so a missing space_contact_clicked after space_showcase_viewed is expected. Whether money moved is team.billing.'
+  },
+  {
+    id: 'team.billing',
+    tool: 'team',
+    title: 'Team · payment (invoice → page → money → plan)',
+    stages: ['invoice', 'page', 'money', 'granted', 'returned'],
+    stageEvents: {},
+    start: [],
+    terminal: [],
+    platforms: BOTH,
+    source: 'authoritative_table',
+    producerStatus: 'emitted',
+    unobservable: [
+      'What happens on the provider’s page: opening it, a refused card or wallet, leaving it. Only the provider’s own events are known.',
+      'A webhook with a wrong signature and an event the database could not record: the edge function log only (BILLING_WEBHOOK_REFUSED, BILLING_EVENT_NOT_RECORDED).',
+      'What was chosen on the way to an invoice that was never made: only the screens are known (team.billing_screens).'
+    ],
+    note: '099, switched off (private.billing_settings.enabled = false), so no rows is the expected answer until it is opened. Every step is a row the database wrote in the transaction that moved the money: `billing --json` for the sums, attention and events without an invoice, `billing <invoice-id> --json` for one story. Views public.analytics_billing_invoices and analytics_billing_journal carry no person, space, page address, provider reference or payment id. An absent view is unknown, not zero.'
   },
   {
     id: 'team.creative_rank_demote',

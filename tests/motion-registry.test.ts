@@ -46,6 +46,7 @@ describe('transition registry (058, FR-001/FR-026)', () => {
     }
     expect(screenOf('/')).toBe('tools_home');
     expect(screenOf('/account')).toBe('account');
+    expect(screenOf('/billing?view=plans')).toBe('account');
     expect(screenOf('/admin')).toBe('admin');
     expect(screenOf('/team')).toBe('team_lobby');
     expect(screenOf('/team?all=1')).toBe('team_lobby');

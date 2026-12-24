@@ -17,6 +17,7 @@ export const protectedPaths = [
   // An open page that a sign-in comes back to: the pricing page, where "Get started" leaves from.
   '/pricing',
   '/account',
+  '/billing',
   '/admin',
   '/auth/handoff',
   // The landing editor's old address (097): it leads into a space, after a sign-in too.

@@ -16,6 +16,8 @@ export * from './restitch.js';
 export * from './restitch-selection.js';
 export * from './restitch-recovery-errors.js';
 export * from './task-labels.js';
+export * from './billing.js';
+export * from './billing-replies.js';
 export * from './tariffs.js';
 export * from './tasks.js';
 export * from './text-search.js';

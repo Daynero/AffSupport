@@ -3,6 +3,7 @@ import type { R2SpaceAllowance } from '@video-compressor/shared';
 import { Alert } from '../../components/ui/index';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import { spaceLimitKey, useI18n } from '../../i18n';
+import { useBillingOpen } from '../../lib/billing-open';
 import { ContactAdminButton } from '../tariffs/ContactAdminButton';
 import { useOptionalSpaceAccess } from '../tariffs/useSpaceAccess';
 
@@ -49,13 +50,15 @@ export function SpaceNotPermittedNotice() {
   const spaceAccess = useOptionalSpaceAccess();
   const showcase = spaceAccess?.access?.showcase;
   const email = showcase?.email || auth?.user?.email || '';
+  const paying = useBillingOpen();
   return (
     <Alert
       color="warning"
       action={
-        showcase?.contact ? (
+        showcase?.contact || paying ? (
           <ContactAdminButton
-            contact={showcase.contact}
+            contact={showcase?.contact}
+            buy={{ screen: 'plans', space: null }}
             size="sm"
             icon={false}
             subject={t('tariffMessageSubject')}

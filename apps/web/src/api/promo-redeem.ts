@@ -1,8 +1,10 @@
 import {
   acquisitionToSend,
+  cleanPromoCode,
   clearPendingPromoCode,
   clearPendingReferralCode,
-  markAcquisitionSent
+  markAcquisitionSent,
+  pendingPromoCode
 } from '../lib/acquisition';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
 
@@ -79,8 +81,10 @@ export async function redeemPromoCode(code: string): Promise<PromoRedeemResult> 
   const result = parsePromoRedeem(await rpc('redeem_promo_code', { p_code: code }));
   if (result.ok) {
     // Whichever the link brought is spent now: a promo code, or a friend's code that is bound.
-    if (result.outcome === REFERRAL_BOUND) clearPendingReferralCode();
-    else clearPendingPromoCode();
+    // A friend's code typed before the sign-in is kept where a promo code is.
+    const bound = result.outcome === REFERRAL_BOUND;
+    if (bound) clearPendingReferralCode();
+    if (!bound || pendingPromoCode() === cleanPromoCode(code)) clearPendingPromoCode();
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(SPACE_ACCESS_RECHECK));
     }
