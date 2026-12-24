@@ -185,8 +185,9 @@ export function InsertsEditor({
     setup,
     reading,
     montage,
-    // A montage whose answer was not kept can be made again, not laid by another rhythm.
-    composed: answer && data.composed,
+    // A montage whose answer was not kept can be made again, not laid by another rhythm; one
+    // planned before the clips had themes can be planned with them.
+    composed: answer && !(reading.pools && !answer.pools) ? data.composed : null,
     at,
     onComposed: made => update({ data: made }),
     flow,
@@ -324,6 +325,7 @@ export function InsertsEditor({
           music: library.music,
           hooksTitle: setup.hook.folder?.name ?? t('insertsHook'),
           loading: reading.clips === 'running',
+          themes: reading.clipThemes,
           empty: setup.folders.length === 0 && (
             <Button block variant="soft" onClick={() => pick('folder')}>
               {t('insertsAddFolder')}
@@ -340,6 +342,7 @@ export function InsertsEditor({
             <RecipePanel
               {...foot}
               library={media}
+              sights={reading.sights}
               onPick={pick}
               assisted={assisted}
               laid={montage.kept.length}

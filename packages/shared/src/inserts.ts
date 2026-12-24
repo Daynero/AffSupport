@@ -255,6 +255,20 @@ export interface InsertPool {
   also?: readonly string[];
 }
 
+/**
+ * A pool of clips that is a theme inside a folder (`themePools`), and where it turns to when it has
+ * no clip to show: to the themes closest to it first, then to the whole folder.
+ */
+export interface ThemePool {
+  name: string;
+  /** What is in it, in a few words the plan reads. */
+  about?: string;
+  /** The pool that holds it together with the themes closest to it. */
+  family?: string;
+  /** The folder the theme is in. */
+  inside?: string;
+}
+
 /** The folders of a pool, the best first. */
 export const poolFolders = ({ folder, also }: InsertPool): readonly string[] =>
   also?.length ? [folder, ...also] : [folder];
@@ -381,6 +395,8 @@ export interface InsertPlace extends InsertPool {
   endMs: number;
   /** Folders inside them the wish keeps out of here. */
   without?: readonly string[];
+  /** Folders as close, for when every clip of its own has been shown in this video. */
+  close?: readonly string[];
   kind: InsertAssignmentKind;
 }
 
@@ -472,17 +488,30 @@ export function pickInsertClips(
     turns.set(options.opening.key, 0);
   }
   const offers = new Map<string, InsertClip[]>();
+  const offeredFrom = (folders: readonly string[], without: readonly string[] = []) => {
+    const offer = [folders.join('\n'), ...without].join('\n\n');
+    let offered = offers.get(offer);
+    if (!offered) offers.set(offer, (offered = clipsOffered(clips, folders, without)));
+    return offered;
+  };
+  /** Shown in this video already, and not marked as one that may come back. */
+  const spent = (clip: InsertClip) => here.has(clip.key) && !clip.hints?.reusable;
   const uses: InsertClipUse[] = [];
   const placements: InsertPlacement[] = [];
   let zoomTurn = 0;
 
   for (const place of places) {
     const folders = poolFolders(place);
-    const offer = [folders.join('\n'), ...(place.without ?? [])].join('\n\n');
-    let offered = offers.get(offer);
-    if (!offered) offers.set(offer, (offered = clipsOffered(clips, folders, place.without)));
+    const offered = offeredFrom(folders, place.without);
     const wanted = place.endMs - place.startMs;
-    const long = offered.filter(clip => clipRoomMs(clip) >= wanted);
+    const enough = (clip: InsertClip) => clipRoomMs(clip) >= wanted;
+    let long = offered.filter(enough);
+    if (place.close?.length && long.every(spent)) {
+      const fresh = offeredFrom(place.close, place.without).filter(
+        clip => enough(clip) && !spent(clip)
+      );
+      if (fresh.length) long = fresh;
+    }
     const longest = options.keepLength ? Math.max(...offered.map(clipRoomMs)) : 0;
     const pool = long.length
       ? long

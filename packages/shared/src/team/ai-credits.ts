@@ -20,7 +20,8 @@ export const AI_CREDIT_FEATURES = [
   'video_inserts',
   'reinsert_find',
   'landing_analyze',
-  'landing_translate'
+  'landing_translate',
+  'clip_looks'
 ] as const;
 export type AiCreditFeature = (typeof AI_CREDIT_FEATURES)[number];
 

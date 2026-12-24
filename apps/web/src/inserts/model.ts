@@ -73,6 +73,28 @@ export interface ReadingModel {
 }
 
 /**
+ * The clips sorted into themes by what their frames show. The first look at a folder is asked for,
+ * with its price; what is added to it later is looked at by itself.
+ */
+export interface SightsModel {
+  /** Clips of the folders that are on nobody has looked at yet. */
+  waiting: number;
+  /** Some folder that is on was begun: `waiting` is what is left of it. */
+  begun: boolean;
+  /** In чарунки, for all of them; 0 when there are none. */
+  price: number;
+  /** How many чарунки are missing; 0 when there are enough. */
+  missing: number;
+  /** Null while nothing is looked at; `sorting`: the themes are being named. */
+  progress: { done: number; total: number; sorting: boolean } | null;
+  error: string | null;
+  look(): void;
+  stop(): void;
+  /** Puts a clip into another theme of its folder, or into none. */
+  move(folderId: string, clipKey: string, themeId: string | null): void;
+}
+
+/**
  * The one paid step. Only what the words are about is paid for: the video, the folders, the wish
  * and how many variations. The rhythm, the motion, the hook and the music are laid on the
  * montage at once and cost nothing.

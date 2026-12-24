@@ -1,0 +1,346 @@
+import { describe, expect, it } from 'vitest';
+import {
+  clipLooksJob,
+  parseClipLooksJob,
+  type ClipLooksDeps
+} from '../supabase/functions/clip-looks/handler';
+import type { ClaudeClient, ClaudeRequest } from '../supabase/functions/_shared/claude';
+
+const TEAM = '64900000-0000-4000-8000-000000000001';
+const USER = '64900000-0000-4000-8000-000000000002';
+const FOLDER = '64900000-0000-4000-8000-000000000003';
+const content = (n: number) => String(n).padStart(64, '0');
+
+type Reply = { value?: unknown; stop?: string } | Error;
+
+/** A model that answers each request as `reply` says. */
+function model(reply: (request: ClaudeRequest) => Reply) {
+  const calls: ClaudeRequest[] = [];
+  const client: ClaudeClient = {
+    create: async request => {
+      calls.push(request);
+      const answer = reply(request);
+      if (answer instanceof Error) throw answer;
+      return {
+        stopReason: answer.stop ?? 'end_turn',
+        text: answer.value === undefined ? null : JSON.stringify(answer.value),
+        usage: { input: 900, output: 120, cacheRead: 0, cacheWrite: 0 }
+      };
+    }
+  };
+  return { client, calls };
+}
+
+/** The pictures of a look request are the content ids they stand for. */
+const pictures = (request: ClaudeRequest) =>
+  (request.images ?? []).map(image => Number(atob(image.data)));
+
+const described = (request: ClaudeRequest) => ({
+  value: {
+    clips: pictures(request).map((clip, index) => ({
+      n: index + 1,
+      shows: `clip ${clip}`,
+      action: '',
+      subject: 'thing',
+      tags: ['a'],
+      text: '',
+      sure: 1
+    }))
+  }
+});
+
+interface World {
+  /** Clips the database still wants looked at. */
+  waiting?: number[];
+  claim?: object;
+  saveFails?: boolean;
+  bought?: boolean;
+}
+
+function world(options: World, client: ClaudeClient | null) {
+  const calls: [string, Record<string, unknown>][] = [];
+  const jobs = new Map<string, { state: string; result?: unknown }>();
+  let balance = 100;
+  let debit = 0;
+  const serviceRpc = async (name: string, args: Record<string, unknown>) => {
+    calls.push([name, args]);
+    const key = String(args.p_op_key);
+    let data: unknown = null;
+    if (name === 'service_space_clip_looks_batch')
+      data = {
+        clips: (options.waiting ?? []).map(n => ({
+          contentId: content(n),
+          key: String(n),
+          contentType: 'image/webp',
+          bytes: String(n).length
+        }))
+      };
+    if (name === 'service_space_clip_looks_save' && options.saveFails) {
+      options.saveFails = false;
+      return { data: null, error: { code: '08000' } };
+    }
+    if (name === 'service_space_clip_sort_begin') data = options.claim;
+    if (name === 'service_ai_job_claim_units') {
+      const job = jobs.get(key);
+      data = job
+        ? { state: job.state, result: job.result }
+        : { state: 'claimed', price: args.p_full_price };
+      if (!job) jobs.set(key, { state: 'running' });
+    }
+    if (name === 'service_ai_credit_debit') {
+      debit = Number(args.p_amount);
+      balance -= debit;
+      data = { replayed: false, credits: { available: balance } };
+    }
+    if (name === 'service_ai_job_finish') jobs.set(key, { state: 'done', result: args.p_result });
+    if (name === 'service_ai_job_fail') balance += debit;
+    return { data, error: null };
+  };
+  const deps: ClipLooksDeps = {
+    userId: USER,
+    callerRpc: async () => ({
+      data: {
+        mode: 'workspace',
+        canCreate: options.bought ?? true,
+        teams: [],
+        pendingTariff: null
+      },
+      error: null
+    }),
+    serviceRpc,
+    client,
+    bucket: {
+      rangeGet: async (key, start, end) => new TextEncoder().encode(key).subarray(start, end + 1)
+    }
+  };
+  const sent = (name: string) =>
+    calls.filter(([called]) => called === name).map(([, args]) => args);
+  return { deps, calls, sent, balance: () => balance };
+}
+
+const lookBody = (clips: number[]) => ({
+  op: 'look',
+  teamId: TEAM,
+  folderId: FOLDER,
+  contentIds: clips.map(content),
+  jobKey: 'look-0000001',
+  expectedPrice: Math.ceil(clips.length / 3),
+  priceVersion: 'v1'
+});
+const look = (clips: number[], deps: ClipLooksDeps) =>
+  clipLooksJob(parseClipLooksJob(lookBody(clips)), deps);
+const saved = (w: ReturnType<typeof world>) =>
+  (
+    w.sent('service_space_clip_looks_save')[0]!.p_looks as {
+      contentId: string;
+      look: { shows: string } | null;
+    }[]
+  ).map(entry => entry.look?.shows ?? null);
+
+describe('clip-looks: look', () => {
+  it('refuses a bad body', () => {
+    for (const bad of [
+      { teamId: 'x' },
+      { contentIds: [] },
+      { contentIds: [content(1), content(1)] },
+      { contentIds: Array.from({ length: 10 }, (_, n) => content(n)) },
+      { jobKey: 'short' },
+      { op: 'other' }
+    ])
+      expect(() => parseClipLooksJob({ ...lookBody([1]), ...bad })).toThrow('INVALID_INPUT');
+  });
+
+  it('reads the sprites, asks once, charges a чарунка per three clips and saves', async () => {
+    const { client, calls } = model(described);
+    const w = world({ waiting: [4, 2, 1, 3] }, client);
+    await expect(look([1, 2, 3, 4], w.deps)).resolves.toMatchObject({ looked: 4, price: 2 });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ model: 'claude-haiku-5-5', effort: 'low' });
+    expect(calls[0]!.images![0]).toMatchObject({ mediaType: 'image/webp', label: 'Clip 1' });
+    expect(pictures(calls[0]!)).toEqual([1, 2, 3, 4]);
+    expect(saved(w)).toEqual(['clip 1', 'clip 2', 'clip 3', 'clip 4']);
+    expect(w.balance()).toBe(98);
+    expect(w.sent('service_ai_usage_record_v2')).toHaveLength(1);
+  });
+
+  it('charges nothing when no clip is waiting', async () => {
+    const { client, calls } = model(described);
+    const w = world({ waiting: [] }, client);
+    await expect(look([1], w.deps)).resolves.toEqual({ looked: 0, price: 0 });
+    expect(calls).toHaveLength(0);
+    expect(w.sent('service_ai_job_claim_units')).toHaveLength(0);
+  });
+
+  it('writes and charges nothing without a model, a bucket or a bought space', async () => {
+    const { client } = model(described);
+    const cases = [
+      [world({ waiting: [1] }, null), 'MODEL_UNAVAILABLE'],
+      [world({ waiting: [1] }, client), 'MODEL_UNAVAILABLE'],
+      [world({ waiting: [1], bought: false }, client), 'PERMISSION_DENIED']
+    ] as const;
+    cases[1][0].deps.bucket = null;
+    for (const [w, code] of cases) {
+      await expect(look([1], w.deps)).rejects.toMatchObject({ code });
+      expect(w.calls).toHaveLength(0);
+    }
+  });
+
+  it('halves a batch until the refused clip stands alone', async () => {
+    const { client, calls } = model(request =>
+      pictures(request).includes(3) ? { stop: 'refusal' } : described(request)
+    );
+    const w = world({ waiting: [1, 2, 3, 4] }, client);
+    await expect(look([1, 2, 3, 4], w.deps)).resolves.toMatchObject({ looked: 4, price: 2 });
+    expect(saved(w)).toEqual(['clip 1', 'clip 2', null, 'clip 4']);
+    expect(calls).toHaveLength(5);
+    expect(w.sent('service_ai_usage_record_v2')).toHaveLength(5);
+  });
+
+  it('asks again in halves when a clip is missing or the answer is cut', async () => {
+    for (const bad of [{ value: { clips: [] } }, { value: {}, stop: 'max_tokens' }]) {
+      const { client, calls } = model(request =>
+        pictures(request).length > 1 ? bad : described(request)
+      );
+      const w = world({ waiting: [1, 2] }, client);
+      await look([1, 2], w.deps);
+      expect(saved(w)).toEqual(['clip 1', 'clip 2']);
+      expect(calls).toHaveLength(3);
+    }
+  });
+
+  it('keeps clips as refused and gives the money back when all are refused', async () => {
+    const { client } = model(() => ({ stop: 'refusal' }));
+    const w = world({ waiting: [1, 2] }, client);
+    await expect(look([1, 2], w.deps)).resolves.toMatchObject({ looked: 2, price: 0 });
+    expect(saved(w)).toEqual([null, null]);
+    expect(w.balance()).toBe(100);
+  });
+
+  it('gives the money back and saves nothing when the model is away', async () => {
+    const { client } = model(request =>
+      pictures(request).length > 1 ? { stop: 'refusal' } : new Error('network')
+    );
+    const w = world({ waiting: [1, 2] }, client);
+    await expect(look([1, 2], w.deps)).rejects.toMatchObject({
+      code: 'MODEL_UNAVAILABLE',
+      details: { refunded: true }
+    });
+    expect(w.sent('service_space_clip_looks_save')).toHaveLength(0);
+    expect(w.balance()).toBe(100);
+  });
+
+  it('saves the kept answer for free when the first save failed', async () => {
+    const { client, calls } = model(described);
+    const w = world({ waiting: [1], saveFails: true }, client);
+    await expect(look([1], w.deps)).rejects.toMatchObject({ code: 'MODEL_UNAVAILABLE' });
+    await expect(look([1], w.deps)).resolves.toMatchObject({ looked: 1, price: 0, reused: true });
+    expect(calls).toHaveLength(1);
+    expect(w.balance()).toBe(99);
+  });
+});
+
+const seen = (n: number, sorted = false) => ({
+  contentId: content(n),
+  sorted,
+  look: { shows: `clip ${n}`, action: '', subject: 's', tags: [], text: '', sure: 1 }
+});
+const claim = (themes: string[], clips: ReturnType<typeof seen>[]) => ({
+  state: 'claimed',
+  folder: 'Ліки',
+  themes: themes.map(name => ({ id: name, name, family: name, about: '' })),
+  clips
+});
+const naming = (...names: string[]) => ({
+  value: { families: [{ family: 'F', themes: names.map(name => ({ name, about: '' })) }] }
+});
+/** Sorting: the theme of a clip is what `of` says for its number. */
+const sorting = (request: ClaudeRequest, of: (clip: number) => number) => ({
+  value: {
+    clips: [...request.user.matchAll(/^(\d+): clip (\d+)/gmu)].map(([, n, clip]) => ({
+      n: Number(n),
+      theme: of(Number(clip))
+    }))
+  }
+});
+const sort = (deps: ClipLooksDeps) =>
+  clipLooksJob(parseClipLooksJob({ op: 'sort', teamId: TEAM, folderId: FOLDER }), deps);
+const placed = (w: ReturnType<typeof world>) => {
+  const [args] = w.sent('service_space_clip_sort_save');
+  expect(args!.p_done).toBe(true);
+  return {
+    themes: (args!.p_themes as { name: string }[]).map(theme => theme.name),
+    clips: Object.fromEntries(
+      (args!.p_clips as { contentId: string; theme: string | null }[]).map(row => [
+        Number(row.contentId),
+        row.theme
+      ])
+    )
+  };
+};
+const isNaming = (request: ClaudeRequest) => request.effort === 'high';
+
+describe('clip-looks: sort', () => {
+  it('names the themes of a new folder, then sorts into them', async () => {
+    const clips = Array.from({ length: 40 }, (_, n) => seen(n + 1));
+    const { client, calls } = model(request =>
+      isNaming(request) ? naming('A', 'B') : sorting(request, clip => (clip === 40 ? -1 : clip % 2))
+    );
+    const w = world({ claim: claim([], clips) }, client);
+    await expect(sort(w.deps)).resolves.toEqual({ themes: 2, sorted: 40 });
+    expect(calls.map(call => call.effort)).toEqual(['high', 'low', 'low']);
+    expect(placed(w).themes).toEqual(['A', 'B']);
+    expect(placed(w).clips).toMatchObject({ 1: 'B', 2: 'A', 40: null });
+    expect(w.sent('service_ai_usage_record_v2')).toHaveLength(3);
+    expect(w.sent('service_ai_credit_debit')).toHaveLength(0);
+  });
+
+  it('asks nothing of a folder with too few clips', async () => {
+    const { client, calls } = model(() => new Error('not asked'));
+    const w = world({ claim: claim([], [seen(1), seen(2)]) }, client);
+    await sort(w.deps);
+    expect(calls).toHaveLength(0);
+    expect(placed(w)).toEqual({ themes: [], clips: { 1: null, 2: null } });
+  });
+
+  it('names new themes only for new clips that fit none, and sorts those again', async () => {
+    let sorts = 0;
+    const { client, calls } = model(request => {
+      if (isNaming(request)) return naming('a', 'B');
+      sorts += 1;
+      return sorting(request, clip => (clip === 2 ? 0 : sorts === 1 ? -1 : clip === 3 ? 1 : -1));
+    });
+    const w = world({ claim: claim(['A'], [seen(1, true), seen(2), seen(3), seen(4)]) }, client);
+    await sort(w.deps);
+    expect(calls[1]!.user).not.toContain('clip 2');
+    expect(placed(w)).toEqual({ themes: ['B'], clips: { 2: 'A', 3: 'B', 4: null } });
+  });
+
+  it('leaves a single misfit without a theme', async () => {
+    const { client, calls } = model(request => sorting(request, () => -1));
+    const w = world({ claim: claim(['A'], [seen(1)]) }, client);
+    await sort(w.deps);
+    expect(calls).toHaveLength(1);
+    expect(placed(w).clips).toEqual({ 1: null });
+  });
+
+  it('keeps what was sorted when the model fails midway', async () => {
+    const clips = Array.from({ length: 31 }, (_, n) => seen(n + 1));
+    const { client } = model(request =>
+      request.user.includes('clip 31') ? new Error('network') : sorting(request, () => 0)
+    );
+    const w = world({ claim: claim(['A'], clips) }, client);
+    await expect(sort(w.deps)).rejects.toMatchObject({
+      code: 'MODEL_UNAVAILABLE',
+      retryable: true
+    });
+    expect(Object.keys(placed(w).clips)).toHaveLength(30);
+  });
+
+  it('answers a folder that is busy without asking', async () => {
+    const { client, calls } = model(() => new Error('not asked'));
+    const w = world({ claim: { state: 'busy' } }, client);
+    await expect(sort(w.deps)).resolves.toEqual({ themes: 0, sorted: 0, state: 'busy' });
+    expect(calls).toHaveLength(0);
+    expect(w.sent('service_space_clip_sort_save')).toHaveLength(0);
+  });
+});

@@ -45,7 +45,14 @@ import { filesOf, insertClipOf, previewSourceOf, type MontageContext } from './d
 import { Inspector, inspectorShows } from './Inspector';
 import { MontageBar } from './MontageBar';
 import { MontageFrame } from './MontageFrame';
-import type { ClipFacts, MontageDoc, MontagePlayer, MontageSelection, SpaceMedia } from './types';
+import type {
+  ClipFacts,
+  ClipThemes,
+  MontageDoc,
+  MontagePlayer,
+  MontageSelection,
+  SpaceMedia
+} from './types';
 import { useEditing } from './useEditing';
 import type { MontageHandle } from './useMontage';
 
@@ -87,6 +94,8 @@ export interface ClipPool {
   /** The folder the hooks come from, as the clips' tab names it. */
   hooksTitle: string;
   loading: boolean;
+  /** The themes a clip can be put into; null for a clip of a folder without them. */
+  themes?(key: string): ClipThemes | null;
   /** Stands in the clips' tab while no folder was picked: the way to the first one. */
   empty?: ReactNode;
 }
@@ -404,6 +413,7 @@ export function MontageEditor({
                 first={clips.find(clip => clip.key === inUse)?.folder ?? null}
                 library={media}
                 loading={pool.loading}
+                themes={pool.themes}
                 empty={pool.empty}
                 onPick={pick}
                 drag={clipDrag}

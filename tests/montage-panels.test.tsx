@@ -16,7 +16,8 @@ import type {
   FindModel,
   PlanModel,
   ReadingModel,
-  RecipeModel
+  RecipeModel,
+  SightsModel
 } from '../apps/web/src/inserts/model';
 import { ExportPopover } from '../apps/web/src/studio/export/ExportPopover';
 import type { ExportModel, ExportResult } from '../apps/web/src/studio/export/types';
@@ -588,6 +589,22 @@ describe('ClipsPanel', () => {
     expect(onPick).toHaveBeenCalledWith('c');
     expect(screen.getByRole('button', { name: 'Red pills.mp4' }).className).toContain('is-used');
   });
+
+  it('puts a clip into another theme from the menu of its tile', () => {
+    const move = vi.fn();
+    const themes = [
+      { id: 't1', name: 'Capsules', family: 'Medicine' },
+      { id: 't2', name: 'Sea', family: 'Sea' }
+    ];
+    panel({ themes: key => (key === 'a' ? { themes, theme: 't1', move } : null) });
+    // A clip of a folder without themes has no menu.
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Mountain.mp4' }));
+    expect(screen.queryByText('Sea')).toBeNull();
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Red pills.mp4' }));
+    expect(screen.getByText('Medicine / Capsules')).toBeTruthy();
+    fireEvent.click(screen.getByText('Sea'));
+    expect(move).toHaveBeenCalledWith('t2');
+  });
 });
 
 // ---------------------------------------------------------------- the export
@@ -869,6 +886,18 @@ describe('useExportNotice', () => {
   });
 });
 
+const NO_SIGHTS: SightsModel = {
+  waiting: 0,
+  begun: false,
+  price: 0,
+  missing: 0,
+  progress: null,
+  error: null,
+  look: () => undefined,
+  stop: () => undefined,
+  move: () => undefined
+};
+
 // ---------------------------------------------------------------- the recipe
 
 describe('RecipePanel', () => {
@@ -913,6 +942,7 @@ describe('RecipePanel', () => {
         made={false}
         agent={<p>Install the app</p>}
         library={library}
+        sights={NO_SIGHTS}
         onPick={vi.fn()}
         assisted
         laid={1}
@@ -955,6 +985,40 @@ describe('RecipePanel', () => {
     expect(screen.getByText('Motion')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Place clips' }));
     expect(onLay).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers to sort the clips with the price, then counts them, and can be stopped', () => {
+    primeCellsVisible(true);
+    const look = vi.fn();
+    const stop = vi.fn();
+    const sights = { ...NO_SIGHTS, waiting: 82, price: 28, look, stop };
+    const { unmount } = panel(model().recipe, { sights });
+    fireEvent.click(screen.getByRole('button', { name: /^Sort clips into themes · 28/u }));
+    expect(look).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/^Clips left/u)).toBeNull();
+    unmount();
+    panel(model().recipe, {
+      sights: { ...sights, begun: true, progress: { done: 18, total: 82, sorting: false } }
+    });
+    expect(screen.getByText('AI is looking at clips: 18 of 82')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Sort clips/u })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('says how many clips are left when the work stopped before the end', () => {
+    primeCellsVisible(true);
+    panel(model().recipe, { sights: { ...NO_SIGHTS, begun: true, waiting: 40, price: 14 } });
+    expect(screen.getByText('Clips left to look at: 40')).toBeTruthy();
+  });
+
+  it('says nothing of the themes to a person without a bought space', () => {
+    primeCellsVisible(false);
+    const { container } = panel(model().recipe, {
+      sights: { ...NO_SIGHTS, begun: true, waiting: 40, price: 14, error: 'No' }
+    });
+    expect(container.querySelector('.montage-sights')).toBeNull();
+    expect(screen.queryByText(/themes|Clips left/u)).toBeNull();
   });
 
   it('still leads to the variations that were made once the space is no longer bought', () => {

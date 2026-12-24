@@ -1339,7 +1339,7 @@ export const en = {
   publicFaqPlanA: 'For a space: storage, members, Studio and AI actions.',
   publicFaqCellsQ: 'What are credits?',
   publicFaqCellsA:
-    'Units for AI actions. Such actions send text or frames to Anthropic. The price is always on the button before you click.',
+    'Units for AI actions. Such actions send text or frames to Anthropic. The price is always on the button before you click. New clips in a folder already sorted into themes are looked at by themselves, at the same price.',
   publicFaqGetQ: 'How do I get a plan?',
   publicFaqGetA: 'Sign in, choose a plan and message us. We set it up.',
   publicFaqGetPaidA:
@@ -6446,6 +6446,12 @@ export const en = {
   montageListening: 'Listening to the video',
   montageReading: 'Reading clips',
   montageFindClip: 'Find a clip',
+  insertsLook: 'Sort clips into themes · {price}',
+  insertsLookLeft: 'Clips left to look at: {count}',
+  insertsLooking: 'AI is looking at clips: {done} of {total}',
+  insertsNamingThemes: 'Sorting into themes',
+  insertsClipTheme: 'Clip theme',
+  insertsNoTheme: 'Other',
   montageAnother: 'Another',
   montageReplace: 'Replace',
   montageStartAt: 'Start',

@@ -25,7 +25,7 @@ export interface ClaudeRequest {
    * have to count. Never written to the journal: `UsageRecord` carries figures only, so a request's
    * content is not kept anywhere.
    */
-  images?: readonly { mediaType: 'image/jpeg'; data: string; label?: string }[];
+  images?: readonly { mediaType: 'image/jpeg' | 'image/webp'; data: string; label?: string }[];
   /** Marks the system prompt as a cache prefix, shared between calls that repeat it. */
   cacheSystem?: boolean;
 }

@@ -19,7 +19,7 @@ import {
   type InsertZoom
 } from '@video-compressor/shared';
 import { ChevronRight, Film, Folder, Pencil, Plus, Replace, X } from 'lucide-react';
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import {
   Button,
@@ -45,7 +45,7 @@ import { MenuValue, PanelValue, SettingRow } from '../studio/montage/settings';
 import type { MediaLibrary } from '../studio/montage/types';
 import { formatTimelineMs } from '../studio/time';
 import type { InsertsGroup, InsertsRoot } from './job';
-import type { FindModel, PlanModel, ReadingModel, RecipeModel } from './model';
+import type { FindModel, PlanModel, ReadingModel, RecipeModel, SightsModel } from './model';
 import { REINSERT_TOOL, type InsertsMode } from './project';
 
 const TIMING: Record<InsertTimingMode, TranslationKey> = {
@@ -287,6 +287,7 @@ export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
 
 export interface RecipePanelProps extends RecipeFootProps {
   library: MediaLibrary;
+  sights: SightsModel;
   onPick(what: 'video' | 'folder' | 'hook' | 'music'): void;
   /** The tool lays inserts on this montage by itself, now or since it was paid for once. */
   assisted: boolean;
@@ -296,7 +297,16 @@ export interface RecipePanelProps extends RecipeFootProps {
   onLay: (() => void) | null;
 }
 
-export function RecipePanel({ library, onPick, assisted, laid, onLay, ...foot }: RecipePanelProps) {
+export function RecipePanel({
+  library,
+  sights,
+  onPick,
+  assisted,
+  laid,
+  onLay,
+  ...foot
+}: RecipePanelProps) {
+  const scroll = useRef<HTMLDivElement>(null);
   const { t } = useI18n();
   const withheld = useAiWithheld();
   const { recipe, reading, mode, finding } = foot;
@@ -309,7 +319,7 @@ export function RecipePanel({ library, onPick, assisted, laid, onLay, ...foot }:
   const { setup } = recipe;
   return (
     <>
-      <div className="montage-scroll">
+      <div ref={scroll} className="montage-scroll">
         <section className="montage-section">
           <Source
             library={library}
@@ -325,6 +335,7 @@ export function RecipePanel({ library, onPick, assisted, laid, onLay, ...foot }:
         )}
         <section className="montage-section">
           <Folders recipe={recipe} reading={reading} onAdd={() => onPick('folder')} />
+          <Sights sights={sights} root={scroll} />
           {onLay && reading.library.clips.length > 0 && (
             <Button block color="primary" onClick={onLay}>
               {t('montageLayClips')}
@@ -395,6 +406,92 @@ function Finding({ finding }: { finding: FindModel }) {
         <p className="montage-foot-error" role="alert">
           {error}
         </p>
+      )}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- the themes
+
+/**
+ * The clips looked at: the offer with its price, then how far it is. What it says next takes the
+ * place of what it said, and what stands under it moves to its new place.
+ */
+function Sights({ sights, root }: { sights: SightsModel; root: RefObject<HTMLElement | null> }) {
+  const { t } = useI18n();
+  const withheld = useAiWithheld();
+  const box = useRef<HTMLDivElement>(null);
+  const { waiting, price, missing, progress, error } = sights;
+  const kind = withheld
+    ? null
+    : progress
+      ? progress.sorting && progress.done >= progress.total
+        ? 'sorting'
+        : 'looking'
+      : waiting > 0
+        ? 'offer'
+        : error
+          ? 'error'
+          : null;
+  // Not the clips done so far: the line counts them by itself.
+  const shows = kind && JSON.stringify([kind, error, kind === 'offer' && [price, missing]]);
+  const change = () => {
+    rememberPlaces(root.current, '.montage-section, .montage-section > *');
+    if (shows === null) leaveCopy(box.current, 'is-leaving');
+    else crossfadePart(box.current, { keep: true, brief: true });
+  };
+  useLayoutEffect(() => {
+    moveFromPlaces(root.current);
+  }, [shows, root]);
+  return (
+    <>
+      <BeforeChange of={shows} run={change} />
+      {kind && (
+        <div ref={box} className="montage-sights">
+          {progress && (
+            <div className="montage-foot-run">
+              <span className="montage-source-copy">
+                <span aria-live="polite">
+                  {kind === 'sorting'
+                    ? t('insertsNamingThemes')
+                    : t('insertsLooking', { done: progress.done, total: progress.total })}
+                </span>
+                <Progress
+                  value={
+                    kind === 'looking' && progress.total
+                      ? Math.round((progress.done / progress.total) * 100)
+                      : undefined
+                  }
+                  size="xs"
+                  color="primary"
+                  decorative
+                />
+              </span>
+              <IconButton size="sm" label={t('cancel')} onClick={sights.stop}>
+                <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              </IconButton>
+            </div>
+          )}
+          {kind === 'offer' && (
+            <>
+              <PaidButton
+                label="insertsLook"
+                price={price}
+                missing={missing}
+                quiet
+                onPress={sights.look}
+              />
+              {sights.begun && (
+                <p className="montage-muted">{t('insertsLookLeft', { count: waiting })}</p>
+              )}
+            </>
+          )}
+          {error && !progress && (
+            <p className="montage-foot-error" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
       )}
     </>
   );

@@ -170,7 +170,8 @@ export function usePlan(options: PlanOptions): PlanModel {
         if (!plan || typeof plan !== 'object') throw new TeamApiError('INVALID_RESPONSE', false);
         // The function checked it already; reading it again here keeps a stale build honest.
         const checked = parseInsertsAiPlan(plan, request.folders, phrases.length);
-        return insertsAnswerOf(checked, phrases, heard.durationMs);
+        const answer = insertsAnswerOf(checked, phrases, heard.durationMs);
+        return press.pools ? { ...answer, pools: press.pools } : answer;
       },
       // Another video was chosen while this ran: its montage is not this one's.
       stands: () => live.current.setup.voice?.id === asked.voice?.id,

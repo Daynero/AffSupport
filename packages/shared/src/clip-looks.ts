@@ -8,12 +8,12 @@
  *   then only for clips that fit none of its themes: themes that are there stay.
  * - `sort`: which of the folder's themes a clip belongs to.
  *
- * The plan then reads a theme as a folder inside the folder (`themeFolderName`), so what plans
+ * The plan then reads a theme as a folder inside the folder (`themePools`), so what plans
  * and lays the inserts knows nothing of themes. The Edge Function asks and the web reads, so the
  * contract between them is this one file.
  */
 
-import { INSERTS_FOLDER_NAME_MAX_CHARS, INSERTS_MAX_FOLDERS } from './inserts.js';
+import { INSERTS_FOLDER_NAME_MAX_CHARS, INSERTS_MAX_FOLDERS, type ThemePool } from './inserts.js';
 
 /** The version of the question; a look made by another version is still read. */
 export const CLIP_LOOKS_VERSION = 1;
@@ -293,9 +293,79 @@ export function parseClipSort(answer: unknown, count: number, themes: number): (
   return sorted;
 }
 
+// ---------------------------------------------------------------- what is known of a folder
+
+/**
+ * How it is with one clip. `waiting`: it can be looked at and was not. `refused`: the model would
+ * not say what is in it. `no_picture`: there are no frames of it. It is planned by its name in
+ * every state but `seen`.
+ */
+export type ClipSightState = 'seen' | 'refused' | 'waiting' | 'no_picture';
+const SIGHT_STATES: readonly ClipSightState[] = ['seen', 'refused', 'waiting', 'no_picture'];
+
+export interface ClipSight {
+  materialId: string;
+  contentId: string;
+  state: ClipSightState;
+  /** The theme it is in; null when it is in none. */
+  theme: string | null;
+  /** It was sorted or put by a person: with no theme, none fits it. */
+  sorted: boolean;
+}
+
+export interface FolderSights {
+  id: string;
+  /** Someone has asked to look at this folder: what is added to it later is looked at too. */
+  started: boolean;
+  themes: ClipTheme[];
+  clips: ClipSight[];
+}
+
+/** The answer of `space_clip_sights`; null when it cannot be read. */
+export function parseClipSights(value: unknown): FolderSights[] | null {
+  const { folders } = recordOf(value);
+  if (!Array.isArray(folders)) return null;
+  return rowsOf(folders).map(row => ({
+    id: String(row.id),
+    started: row.started === true,
+    themes: rowsOf(row.themes).map(theme => ({
+      id: String(theme.id),
+      name: themeWords(theme.name),
+      family: themeWords(theme.family) || themeWords(theme.name),
+      about: words(theme.about, ABOUT_MAX)
+    })),
+    clips: rowsOf(row.clips).map(clip => ({
+      materialId: String(clip.materialId),
+      contentId: String(clip.contentId),
+      state: SIGHT_STATES.find(state => state === clip.state) ?? 'no_picture',
+      theme: typeof clip.theme === 'string' ? clip.theme : null,
+      sorted: clip.sorted === true
+    }))
+  }));
+}
+
+/** What the page sends to the `clip-looks` function. */
+export type ClipLooksRequest =
+  | {
+      /** Looks at up to `CLIP_LOOKS_BATCH` clips of one folder; a paid step. */
+      op: 'look';
+      teamId: string;
+      folderId: string;
+      contentIds: string[];
+      jobKey: string;
+      expectedPrice: number;
+      priceVersion: string;
+    }
+  | {
+      /** Names the themes of a folder and sorts into them what was looked at; free. */
+      op: 'sort';
+      teamId: string;
+      folderId: string;
+    };
+
 // ---------------------------------------------------------------- themes as folders
 
-/** A theme of a folder as the plan is given it. */
+/** A theme of a folder as it is kept. */
 export interface ClipTheme extends ClipThemeName {
   id: string;
 }
@@ -313,92 +383,134 @@ export interface ThemedFolder {
 export interface ThemePools {
   /** The pool each clip is in, by its key. */
   folderOf: Map<string, string>;
-  /** What the plan is told of a pool that is a theme. */
-  about: Map<string, string>;
-  /**
-   * Where a pool turns to when it has no clip to show, the nearest first: the family of a theme,
-   * then its folder. A folder the person made has no entry: nothing is guessed about it.
-   */
-  near: Map<string, string[]>;
+  /** Every pool that has clips, in the order of the folders. */
+  pools: ThemePool[];
+  /** The folder a pool is of, by the pool's name; `inside` may be a shorter name of it. */
+  source: Map<string, string>;
 }
 
-/** A path that keeps the end, which tells the themes of one folder apart, and shortens the folder. */
-function themeFolderName(folder: string, tail: readonly string[]): string {
-  const end = tail.join(' / ');
-  const room = INSERTS_FOLDER_NAME_MAX_CHARS - end.length - 3;
-  return folder.length <= room
-    ? `${folder} / ${end}`
-    : `${folder.slice(0, Math.max(1, room - 1)).trimEnd()}… / ${end}`;
+/** Where the clips of a folder are that are in none of its themes. */
+const LOOSE = { name: 'Інше', about: 'clips that belong to none of the other themes' };
+
+const pathOf = (...parts: readonly string[]) => parts.join(' / ');
+
+/**
+ * The folder as its themes stand in it: shortened when the longest of them would not fit, and
+ * alike for all of them, so the name of a family still covers its themes.
+ */
+function themesRoot(folder: ThemedFolder, taken: Set<string>): string {
+  const longest = Math.max(
+    ...folder.themes.map(({ family, name }) => pathOf('', family, name).length)
+  );
+  const room = INSERTS_FOLDER_NAME_MAX_CHARS - longest;
+  if (folder.name.length <= room) return folder.name;
+  for (let copy = 1; ; copy += 1) {
+    const end = copy === 1 ? '…' : `… ${copy}`;
+    const root = folder.name.slice(0, room - end.length).trimEnd() + end;
+    if (taken.has(root)) continue;
+    taken.add(root);
+    return root;
+  }
 }
 
 /**
  * The folders of a job with their themes as folders inside them: "Вставки / Ліки / Капсули".
  *
- * A folder of one theme stays one pool. When the pools are more than the plan reads, the smallest
- * themes are joined into their families, and then into the folder, until they fit.
+ * A folder of one theme stays one pool. Clips without a theme are a pool beside the themes, not the
+ * folder's own: its name stands for everything in it. When the pools are more than the plan reads,
+ * the smallest themes are joined into their families, and then with those clips, until they fit.
  */
-export function themePools(folders: readonly ThemedFolder[], max = INSERTS_MAX_FOLDERS): ThemePools {
+export function themePools(
+  folders: readonly ThemedFolder[],
+  max = INSERTS_MAX_FOLDERS
+): ThemePools {
   interface Leaf {
-    folder: ThemedFolder;
-    /** Null: the folder itself. */
+    folder: string;
+    /** The folder's name, shortened when it must be. */
+    root: string;
+    /** Null: what is in none of the themes. */
     theme: ClipTheme | null;
     clips: string[];
-    /** 0: the theme's own pool; 1: its family's; 2: the folder's. */
+    /** The theme has a family with others in it. */
+    kin: boolean;
+    /** The whole folder is this one pool. */
+    alone?: boolean;
+    /** 0: a pool of its own; 1: joined into its family; 2: with what has no theme. */
     joined: 0 | 1 | 2;
   }
-  const leaves: Leaf[] = folders.flatMap(folder => {
-    const byTheme = new Map<string, string[]>();
+  const taken = new Set(folders.map(({ name }) => name));
+  const leaves = folders.flatMap((folder): Leaf[] => {
+    const byTheme = new Map<string, string[]>(folder.themes.map(({ id }) => [id, []]));
     const loose: string[] = [];
-    for (const key of folder.clips) {
-      const theme = folder.themeOf.get(key);
-      if (theme === undefined || !folder.themes.some(({ id }) => id === theme)) loose.push(key);
-      else byTheme.set(theme, [...(byTheme.get(theme) ?? []), key]);
-    }
-    const themed = folder.themes.flatMap((theme): Leaf[] => {
-      const clips = byTheme.get(theme.id);
-      return clips ? [{ folder, theme, clips, joined: 0 }] : [];
-    });
-    const whole: Leaf = { folder, theme: null, clips: loose, joined: 2 };
-    return loose.length || !themed.length ? [whole, ...themed] : themed;
+    for (const key of folder.clips) (byTheme.get(folder.themeOf.get(key) ?? '') ?? loose).push(key);
+    const themes = folder.themes.filter(({ id }) => byTheme.get(id)?.length);
+    const whole = { theme: null, kin: false, joined: 0 } as const;
+    if (themes.length + (loose.length ? 1 : 0) < 2)
+      return [
+        {
+          ...whole,
+          folder: folder.name,
+          root: folder.name,
+          clips: [...folder.clips],
+          alone: true
+        }
+      ];
+    const root = themesRoot(folder, taken);
+    const families = (family: string) => themes.filter(theme => theme.family === family).length;
+    return [
+      ...(loose.length ? [{ ...whole, folder: folder.name, root, clips: loose }] : []),
+      ...themes.map((theme): Leaf => ({
+        folder: folder.name,
+        root,
+        theme,
+        clips: byTheme.get(theme.id) ?? [],
+        kin: families(theme.family) > 1,
+        joined: 0
+      }))
+    ];
   });
-  const alone = (leaf: Leaf) =>
-    leaves.filter(({ folder, clips }) => folder === leaf.folder && clips.length).length < 2;
-  const kin = ({ folder, theme }: Leaf) =>
-    leaves.filter(
-      other => other.folder === folder && other.theme && other.theme.family === theme?.family
-    );
+  const familyOf = ({ root, theme, kin }: Leaf) =>
+    theme && kin ? pathOf(root, theme.family) : undefined;
   const nameOf = (leaf: Leaf): string => {
-    const { folder, theme, joined } = leaf;
-    if (!theme || joined === 2 || alone(leaf)) return folder.name;
-    const own = theme.family === theme.name || kin(leaf).length < 2;
-    if (joined === 1) return themeFolderName(folder.name, [theme.family]);
-    return themeFolderName(folder.name, own ? [theme.name] : [theme.family, theme.name]);
+    const { root, theme, joined } = leaf;
+    if (leaf.alone) return root;
+    if (!theme || joined === 2) return pathOf(root, LOOSE.name);
+    const above = familyOf(leaf) ?? root;
+    // The plain theme of a family, called as the family is, is what its other themes are not.
+    return joined === 1 ? above : pathOf(above, theme.name);
   };
-  const pools = () => new Set(leaves.map(nameOf)).size;
+  const count = () => new Set(leaves.map(nameOf)).size;
   for (const level of [1, 2] as const) {
-    if (pools() <= max) break;
     const smallest = leaves
-      .filter(leaf => leaf.theme && leaf.joined < level)
+      .filter(leaf => leaf.theme && (level === 2 || leaf.kin))
       .sort((a, b) => a.clips.length - b.clips.length);
     for (const leaf of smallest) {
-      if (pools() <= max) break;
+      if (count() <= max) break;
       // A family is joined whole: half of it beside its own name would be the same clips twice.
-      for (const other of kin(leaf)) other.joined = level;
+      for (const other of leaves)
+        if (other === leaf || (leaf.kin && familyOf(other) === familyOf(leaf)))
+          other.joined = level;
     }
   }
 
-  const made: ThemePools = { folderOf: new Map(), about: new Map(), near: new Map() };
+  const folderOf = new Map<string, string>();
+  const pools = new Map<string, ThemePool>();
+  const source = new Map<string, string>();
   for (const leaf of leaves) {
     const name = nameOf(leaf);
-    for (const key of leaf.clips) made.folderOf.set(key, name);
-    if (!leaf.theme) continue;
-    if (leaf.joined === 0 && leaf.theme.about) made.about.set(name, leaf.theme.about);
-    if (name === leaf.folder.name) continue;
-    const family =
-      leaf.joined === 0 && leaf.theme.family !== leaf.theme.name && kin(leaf).length > 1
-        ? [themeFolderName(leaf.folder.name, [leaf.theme.family])]
-        : [];
-    made.near.set(name, [...family, leaf.folder.name]);
+    for (const key of leaf.clips) folderOf.set(key, name);
+    if (pools.has(name)) continue;
+    source.set(name, leaf.folder);
+    const { root, theme, joined } = leaf;
+    const family = joined === 0 ? familyOf(leaf) : undefined;
+    const about =
+      leaf.alone || joined === 1 ? '' : joined === 2 ? LOOSE.about : (theme ?? LOOSE).about;
+    pools.set(name, {
+      name,
+      ...(about ? { about } : {}),
+      ...(family ? { family } : {}),
+      ...(leaf.alone ? {} : { inside: root })
+    });
   }
-  return made;
+  return { folderOf, pools: [...pools.values()], source };
 }

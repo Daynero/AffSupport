@@ -14,12 +14,15 @@ import {
   DEFAULT_VOICE_VOLUME,
   insertHookPool,
   pickOpenings,
+  themePools,
+  type FolderSights,
   type InsertFolder,
   type InsertPlacement,
   type InsertsAnswer,
   type InsertsPlanRequest,
   type InsertWord,
-  type SpokenPhrase
+  type SpokenPhrase,
+  type ThemePool
 } from '@video-compressor/shared';
 import { teamErrorMessageFor } from '../team/errors';
 import type { TranslationKey } from '../i18n';
@@ -112,13 +115,54 @@ export function readFolders(
   }));
 }
 
+/** A folder the plan is asked with: one that was read, or a theme inside it. */
+export interface PlanFolder {
+  /** The folder of the space; its themes share it. */
+  id: string;
+  name: string;
+  about?: string;
+}
+
+/** The clips that were read, each in its theme: a theme is a folder for all that follows. */
+export function themedClips(
+  found: { clips: readonly ClipFacts[]; folders: readonly { id: string; name: string }[] },
+  known: ReadonlyMap<string, FolderSights> | null
+): { clips: readonly ClipFacts[]; folders: readonly PlanFolder[]; pools: ThemePool[] | null } {
+  const { clips, folders } = found;
+  if (!folders.some(({ id }) => known?.get(id)?.themes.length))
+    return { clips, folders, pools: null };
+  const { folderOf, pools, source } = themePools(
+    folders.map(({ id, name }) => {
+      const { themes = [], clips: sights = [] } = known?.get(id) ?? {};
+      return {
+        name,
+        themes,
+        themeOf: new Map(
+          sights.flatMap(sight => (sight.theme ? [[sight.materialId, sight.theme]] : []))
+        ),
+        clips: clips.filter(clip => clip.folder === name).map(clip => clip.key)
+      };
+    })
+  );
+  const ids = new Map(folders.map(({ id, name }) => [name, id]));
+  return {
+    clips: clips.map(clip => ({ ...clip, folder: folderOf.get(clip.key) ?? clip.folder })),
+    folders: pools.map(({ name, about }) => ({
+      id: ids.get(source.get(name) ?? name) ?? '',
+      name,
+      ...(about ? { about } : {})
+    })),
+    pools: pools.some(({ inside }) => inside) ? pools : null
+  };
+}
+
 /**
  * What the paid call asks: the video's phrases, the folders with what their clips are called, and
  * the wish. The descriptions are read now: editing one asks for a new montage, not a new reading.
  */
 export function planRequest(input: {
   setup: InsertsSetup;
-  folders: readonly { id: string; name: string }[];
+  folders: readonly PlanFolder[];
   clips: readonly Pick<ClipFacts, 'folder' | 'name'>[];
   phrases: readonly SpokenPhrase[];
   language: string | null;
@@ -127,8 +171,9 @@ export function planRequest(input: {
     groupsOf(input.setup.folders).map(group => [group.id, group.description.trim()])
   );
   return {
-    folders: input.folders.map(({ name, id }): InsertFolder => {
-      const description = described.get(id);
+    folders: input.folders.map(({ name, id, about }): InsertFolder => {
+      // What the person said of the folder is true of each of its themes, and goes first.
+      const description = [described.get(id), about].filter(Boolean).join('. ');
       const clips = clipLabels(
         input.clips.filter(clip => clip.folder === name).map(clip => clip.name)
       );
