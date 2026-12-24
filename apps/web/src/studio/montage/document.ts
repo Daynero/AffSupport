@@ -13,7 +13,8 @@ import {
   INSERT_HOOK_MIN_MS,
   INSERT_VOLUME_MAX,
   insertFrame,
-  INSERTS_MAX_SLOTS,
+  INSERTS_SLOT_LIMIT,
+  INSERT_SHOWN_MIN_MS,
   INSERTS_MIN_SLOT_MS,
   insertZoomScale,
   pickHookClip,
@@ -134,6 +135,8 @@ export interface MontageContext {
   music?: readonly InsertClip[];
   /** The gap kept between the hook's end and the first insert. */
   hookGapMs: number;
+  /** How an insert put in by hand moves; as its neighbour when it is not said. */
+  zoom?: InsertZoom;
 }
 
 export const insertClipOf = (facts: ClipFacts): InsertClip => ({
@@ -165,6 +168,65 @@ function withPlacements(doc: MontageDoc, placements: readonly InsertPlacement[])
         : { ...item, reused: Boolean(repeats.get(item.slotIndex)) }
     )
   };
+}
+
+/** What an insert is, apart from whose hand it is of and whether its clip was seen before. */
+const lookOf = ({ byHand: _, reused: __, ...look }: InsertPlacement) => JSON.stringify(look);
+
+/**
+ * The document after a person's own change to it: the inserts that are not what they were in
+ * `before` are theirs from now on. The hook pushes the inserts under it by itself, so what its
+ * change did to them is nobody's choice.
+ */
+export function byHand(before: MontageDoc, after: MontageDoc): MontageDoc {
+  if (after.placements === before.placements || after.hook !== before.hook) return after;
+  const was = new Map(before.placements.map(item => [item.slotIndex, item]));
+  let changed = false;
+  const placements = after.placements.map(item => {
+    const old = was.get(item.slotIndex);
+    if (old === item || (item.byHand && old?.byHand)) return item;
+    const same = old !== undefined && lookOf(old) === lookOf(item);
+    if (same && old.byHand === item.byHand) return item;
+    changed = true;
+    if (!same) return { ...item, byHand: true as const };
+    // Dragged away and back: it is as much the person's as it was before.
+    return { ...old, reused: item.reused };
+  });
+  return changed ? { ...after, placements } : after;
+}
+
+/**
+ * Inserts laid anew, by another rhythm, around those the person has made their own: these stay
+ * where and as they are, and a new one that would lie on one of them takes the longest room left
+ * beside it, or is not laid when that is too short for an insert to be seen.
+ */
+export function laidAround(doc: MontageDoc, laid: readonly InsertPlacement[]): MontageDoc {
+  const own = doc.placements.filter(item => item.byHand).sort((a, b) => a.startMs - b.startMs);
+  if (!own.length) return { ...doc, placements: laid };
+  const taken = new Set(own.map(item => item.slotIndex));
+  let slot = -1;
+  const around = laid.flatMap(item => {
+    let best = { startMs: 0, endMs: 0 };
+    let from = item.startMs;
+    const offer = (endMs: number) => {
+      if (endMs - from > best.endMs - best.startMs) best = { startMs: from, endMs };
+    };
+    for (const mine of own) {
+      if (mine.endMs <= from || mine.startMs >= item.endMs) continue;
+      offer(mine.startMs);
+      from = Math.max(from, mine.endMs);
+    }
+    offer(item.endMs);
+    const whole = best.startMs === item.startMs && best.endMs === item.endMs;
+    if (!whole && best.endMs - best.startMs < INSERT_SHOWN_MIN_MS) return [];
+    do slot += 1;
+    while (taken.has(slot));
+    return [{ ...item, ...best, slotIndex: slot }];
+  });
+  return withPlacements(
+    doc,
+    [...own, ...around].sort((a, b) => a.startMs - b.startMs)
+  );
 }
 
 /** When an insert is really over: its slot's end, or its clip's when that comes first. */
@@ -257,7 +319,7 @@ export function replaceClip(doc: MontageDoc, slot: number, clip: InsertClip): Mo
  */
 export function freeSlot(placements: readonly InsertPlacement[]): number {
   const next = Math.max(-1, ...placements.map(item => item.slotIndex)) + 1;
-  if (next <= INSERTS_MAX_SLOTS * 4 - 1) return next;
+  if (next < INSERTS_SLOT_LIMIT) return next;
   const taken = new Set(placements.map(item => item.slotIndex));
   let slot = 0;
   while (taken.has(slot)) slot += 1;
@@ -369,24 +431,22 @@ export function putClip(
   if (length < INSERTS_MIN_SLOT_MS) return null;
   const startMs = Math.round(Math.min(Math.max(atMs, floor), ceiling - length));
   const slot = freeSlot(doc.placements);
-  return {
-    slot,
-    doc: withPlacements(doc, [
-      ...doc.placements,
-      {
-        slotIndex: slot,
-        startMs,
-        endMs: startMs + Math.round(length),
-        folder: clip.folder,
-        kind: 'fill',
-        clipKey: clip.key,
-        clipOffsetMs: window.startMs,
-        loop: false,
-        reused: false,
-        zoom: (before ?? after)?.zoom ?? 'combo'
-      }
-    ])
-  };
+  const laid = withPlacements(doc, [
+    ...doc.placements,
+    {
+      slotIndex: slot,
+      startMs,
+      endMs: startMs + Math.round(length),
+      folder: clip.folder,
+      kind: 'fill',
+      clipKey: clip.key,
+      clipOffsetMs: window.startMs,
+      loop: false,
+      reused: false,
+      zoom: (before ?? after)?.zoom ?? 'combo'
+    }
+  ]);
+  return { slot, doc: context.zoom ? withZoom(laid, context.zoom, slot) : laid };
 }
 
 /** The folder's least seen other clip in an insert's place; the same document when none is left. */

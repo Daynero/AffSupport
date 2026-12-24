@@ -144,6 +144,13 @@ export function reinsertFoundKey(language: Language, count: number): Translation
   return category === 'few' ? 'reinsertFoundFew' : 'reinsertFoundMany';
 }
 
+/** «Додати варіацію», «Додати 2 варіації», «Додати 5 варіацій»: beside the ones there are. */
+export function montageAddKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'montageAddOne';
+  return category === 'few' ? 'montageAddFew' : 'montageAddMany';
+}
+
 /** 064 — «98 чарунок»: the AI balance, wherever it is shown. */
 export function creditsCountKey(language: Language, count: number): TranslationKey {
   const category = pluralCategory(language, count);

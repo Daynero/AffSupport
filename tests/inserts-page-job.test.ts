@@ -75,7 +75,8 @@ class MemoryStorage {
 
 describe('inserts page job helpers', () => {
   it('keeps render sides even and tells clip rows from the rest', () => {
-    expect(evenSide(1081)).toBe(1080);
+    // As the app's render rounds: another size and the captions would be refused.
+    expect(evenSide(1081)).toBe(1082);
     expect(evenSide(1)).toBe(2);
     expect(isClipRow({ kind: 'video' })).toBe(true);
     expect(isClipRow({ kind: 'image' })).toBe(false);

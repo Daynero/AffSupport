@@ -4,11 +4,12 @@ import { Button, Spinner } from './ui/index';
 import { Check, Plus, Upload, X } from 'lucide-react';
 import { ICON_STROKE } from './icons';
 import {
-  DROP_KINDS,
   droppedFolders,
+  kindOf,
   skippedMessage,
   sortDropped,
   sortDroppedPaths,
+  type DropKind,
   type DropTool
 } from '../tools/drop-kinds';
 import '../styles/tool-bench.lazy.css';
@@ -32,6 +33,7 @@ export function DropZone({
   addDroppedFilePaths,
   onDropData,
   onSkipped,
+  takeDrop,
   title,
   formats,
   importingLabel,
@@ -40,7 +42,7 @@ export function DropZone({
   chooseLabel,
   t
 }: {
-  tool: DropTool;
+  tool: DropTool | DropKind;
   disabled: boolean;
   importing: boolean;
   /** Confirmation flash after an import ('ok' | 'fail'). */
@@ -48,12 +50,14 @@ export function DropZone({
   /** Failure text shown on the zone itself, in place of the default. */
   outcomeMessage?: string | null;
   chooseFiles: () => void;
-  addDroppedFiles: (files: File[]) => void;
+  addDroppedFiles?: (files: File[]) => void;
   addDroppedFilePaths?: (paths: string[]) => void;
   /** When provided, the raw transfer is handed over (e.g. to read folders). */
   onDropData?: (data: DataTransfer) => void;
   /** Some of the dropped files do not fit the tool; the rest were taken. */
   onSkipped?: (message: string) => void;
+  /** In place of all the above: the owner sorts the drop itself and says what it left out. */
+  takeDrop?: (data: DataTransfer) => boolean | undefined;
   title?: string;
   formats?: string;
   importingLabel?: string;
@@ -73,7 +77,7 @@ export function DropZone({
   t: Translate;
 }) {
   const take = (data: DataTransfer) => {
-    const kind = DROP_KINDS[tool];
+    const kind = kindOf(tool);
     const report = (skipped: number) => skipped && onSkipped?.(skippedMessage(kind, skipped, t));
     const paths = onDropData || addDroppedFilePaths ? droppedFilePaths(data) : [];
     if (paths.length) {
@@ -87,7 +91,7 @@ export function DropZone({
     const fit = sortDropped(kind, droppedFiles(data.files), droppedFolders(data));
     if (!fit.any) return false;
     if (onDropData) onDropData(data);
-    else addDroppedFiles(fit.files);
+    else addDroppedFiles?.(fit.files);
     report(fit.skipped);
     return true;
   };
@@ -133,7 +137,7 @@ export function DropZone({
       onClick={() => !disabled && chooseFiles()}
       onKeyDown={onKeyDown}
     >
-      <PageDrop tool={tool} disabled={disabled} take={take} />
+      <PageDrop tool={tool} disabled={disabled} take={takeDrop ?? take} />
       <span className="drop-icon" aria-hidden="true">
         {importing && !outcome ? <Spinner size="sm" /> : <Glyph strokeWidth={ICON_STROKE} />}
       </span>

@@ -2191,6 +2191,35 @@ async function createR2Folder(
   };
 }
 
+const NEW_FOLDER_NAME_TRIES = 50;
+
+/**
+ * A folder nobody had before: `name`, or the first free `name 2`, `name 3`.
+ *
+ * R2 names are not unique, so a plain create would stand two folders of one name side by side.
+ * `ensure` says whether it made the folder or found one, under the space's lock: a found one
+ * is somebody's, and the next number is asked for.
+ */
+async function createNewR2Folder(
+  teamId: string,
+  input: { name: string; parentMaterialId: string }
+): Promise<{ folderId: string; materialId: string; name: string; created: boolean }> {
+  for (let number = 1; number <= NEW_FOLDER_NAME_TRIES; number += 1) {
+    const made = await createR2Folder(teamId, {
+      name: number === 1 ? input.name : `${input.name} ${number}`,
+      parentMaterialId: input.parentMaterialId,
+      ensure: true
+    });
+    if (made.created) return made;
+  }
+  // Never into somebody's folder, even when every number tried is taken.
+  return createR2Folder(teamId, {
+    name: `${input.name} ${NEW_FOLDER_NAME_TRIES + 1}`,
+    parentMaterialId: input.parentMaterialId,
+    ensure: false
+  });
+}
+
 function uploadSessionGuard(value: unknown): value is TeamUploadSession {
   return parseTeamUploadSession(value) !== null;
 }
@@ -5823,7 +5852,12 @@ export const teamApi = {
   async ensureTaskDropFolder(
     teamId: string,
     /** A name makes a folder *inside* the drops — how a dropped folder stays one. */
-    input?: { name: string; parentMaterialId?: string | null }
+    input?: {
+      name: string;
+      parentMaterialId?: string | null;
+      /** A drop of its own: never the folder an earlier drop of that name made (R2 only). */
+      fresh?: boolean;
+    }
   ): Promise<{ folderId: string; materialId: string; name: string; created: boolean }> {
     if (isR2Space(teamId)) {
       // 057 (T031): the drops are an ordinary folder at the root, found by name or made.
@@ -5835,11 +5869,10 @@ export const teamApi = {
             ensure: true
           });
       if (!input) return drops!;
-      return createR2Folder(teamId, {
-        name: input.name,
-        parentMaterialId: input.parentMaterialId ?? drops!.materialId,
-        ensure: true
-      });
+      const parentMaterialId = input.parentMaterialId ?? drops!.materialId;
+      return input.fresh
+        ? createNewR2Folder(teamId, { name: input.name, parentMaterialId })
+        : createR2Folder(teamId, { name: input.name, parentMaterialId, ensure: true });
     }
     const value = await invokeTeamFunction(
       'drive-ops/ensure-task-drop-folder',

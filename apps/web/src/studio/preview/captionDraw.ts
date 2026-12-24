@@ -10,6 +10,7 @@ import {
   captionPlacement,
   captionSegments,
   encodeQoi,
+  packCaptionPicture,
   type CaptionCue,
   type CaptionFrameRef,
   type CaptionStyleSpec,
@@ -223,7 +224,9 @@ export function buildCaptionTrack(
   cues: readonly CaptionCue[],
   totalMs: number,
   options: CaptionDrawOptions,
-  surface: CaptionSurface = browserCaptionSurface(options.width, options.height)
+  surface: CaptionSurface = browserCaptionSurface(options.width, options.height),
+  /** What is kept of a picture: hundreds of whole ones do not fit in a page's memory. */
+  kept: (picture: Uint8Array) => Uint8Array = picture => picture
 ): CaptionTrack {
   const frames: Uint8Array[] = [];
   const byKey = new Map<string, number>();
@@ -239,11 +242,13 @@ export function buildCaptionTrack(
       const { top, bottom } = drawCaptionCues(surface.context, segment.cues, options);
       const pixels = top < bottom ? surface.read(top, bottom - top) : new Uint8Array(0);
       frames.push(
-        encodeQoi(
-          options.width,
-          options.height,
-          new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength),
-          top
+        kept(
+          encodeQoi(
+            options.width,
+            options.height,
+            new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength),
+            top
+          )
         )
       );
       frame = frames.length - 1;
@@ -273,7 +278,13 @@ export function packCaptionTrack({
   totalMs,
   options
 }: CaptionTrackRequest): PackedCaptionTrack {
-  const { frames, segments } = buildCaptionTrack(cues, totalMs, options);
+  const { frames, segments } = buildCaptionTrack(
+    cues,
+    totalMs,
+    options,
+    undefined,
+    packCaptionPicture
+  );
   const sizes = frames.map(frame => frame.length);
   const pictures = new Uint8Array(sizes.reduce((sum, size) => sum + size, 0));
   let at = 0;

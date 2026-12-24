@@ -5,7 +5,8 @@ import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db
  * Paid AI jobs of any feature, on the real migration chain (20270110100000): one charge per job
  * key, the kept result comes back free, a refunded key never runs again, a key nothing was
  * charged for can try again, a run that died is refunded by itself (20270112100000), a feature is
- * one row of the register, and the cleanup fence still covers the new table.
+ * one row of the register, and the cleanup fence still covers the new table. A job of several
+ * units (20270301100000) charges for the units the journal has not seen paid.
  */
 
 const A = '06900000-0000-4000-8000-00000000b001';
@@ -131,15 +132,146 @@ describe('paid AI jobs', () => {
   });
 
   it('keeps the service functions away from client roles and the cleanup fence whole', async () => {
-    const rows = await db.root<{ anon: boolean; authenticated: boolean; service: boolean }>(
-      `select has_function_privilege('anon', $1, 'execute') anon,
-              has_function_privilege('authenticated', $1, 'execute') authenticated,
-              has_function_privilege('service_role', $1, 'execute') service`,
-      ['public.service_ai_job_claim(uuid,text,text,integer)']
-    );
-    expect(rows[0]).toEqual({ anon: false, authenticated: false, service: true });
+    for (const name of [
+      'public.service_ai_job_claim(uuid,text,text,integer)',
+      'public.service_ai_job_claim_units(uuid,text,text,text,integer,integer,integer,integer)'
+    ]) {
+      const rows = await db.root<{ anon: boolean; authenticated: boolean; service: boolean }>(
+        `select has_function_privilege('anon', $1, 'execute') anon,
+                has_function_privilege('authenticated', $1, 'execute') authenticated,
+                has_function_privilege('service_role', $1, 'execute') service`,
+        [name]
+      );
+      expect(rows[0]).toEqual({ anon: false, authenticated: false, service: true });
+    }
     expect(await db.root('select private.task_cleanup_coverage_verified() ok')).toEqual([
       { ok: true }
     ]);
+  });
+});
+
+const TALK = 'a'.repeat(64);
+
+/** A job of `units` things, the whole costing `full` and one more thing costing 1. */
+async function claimUnits(
+  user: string,
+  key: string,
+  units: number,
+  full: number,
+  expected = full,
+  subject = TALK
+) {
+  const rows = await db.root<{ value: Record<string, unknown> }>(
+    `select public.service_ai_job_claim_units($1::uuid, 'video_inserts', $2, $3, $4, $5, 1, $6) as value`,
+    [user, `video_inserts:${key}`, subject, units, full, expected]
+  );
+  return rows[0]!.value;
+}
+const finish = (key: string) =>
+  db.root(`select public.service_ai_job_finish($1, '{"parts": []}'::jsonb)`, [
+    `video_inserts:${key}`
+  ]);
+const PLAN = { parts: [] };
+
+describe('a job charged by what is new in it', () => {
+  it('charges a variation more by itself, whatever the caller says was paid', async () => {
+    const before = await daily(A);
+    // The caller cannot say it has paid: with nothing in the journal the whole price is asked.
+    expect(await claimUnits(A, 'units-00000001', 3, 13, 1)).toEqual({ state: 'price', price: 13 });
+    expect(await claimUnits(A, 'units-00000001', 3, 13)).toEqual({
+      state: 'claimed',
+      price: 13,
+      result: null
+    });
+    await debit(A, 'video_inserts:units-00000001', 13);
+    await finish('units-00000001');
+
+    // One more costs one, with the answer that was paid for; a button that said 14 is not held to it.
+    expect(await claimUnits(A, 'units-00000002', 4, 14)).toEqual({
+      state: 'claimed',
+      price: 1,
+      result: PLAN
+    });
+    await debit(A, 'video_inserts:units-00000002', 1);
+    await finish('units-00000002');
+    expect(await daily(A)).toBe(before - 14);
+
+    // The same request again, and a new key for as many or fewer: nothing to pay.
+    expect(await claimUnits(A, 'units-00000002', 4, 14, 1)).toEqual({
+      state: 'done',
+      result: PLAN
+    });
+    expect(await claimUnits(A, 'units-00000003', 4, 14)).toEqual({ state: 'done', result: PLAN });
+    expect(await claimUnits(A, 'units-00000004', 2, 12)).toEqual({ state: 'done', result: PLAN });
+    expect(
+      await db.root(
+        `select count(*)::int n from private.ai_jobs where op_key like 'video_inserts:units-%'`
+      )
+    ).toEqual([{ n: 2 }]);
+  });
+
+  it('asks the whole price for other work, and of another person', async () => {
+    const other = 'b'.repeat(64);
+    expect(await claimUnits(A, 'units-00000005', 4, 14, 1, other)).toEqual({
+      state: 'price',
+      price: 14
+    });
+    expect(await claimUnits(B, 'units-00000006', 4, 14, 1)).toEqual({ state: 'price', price: 14 });
+    await expect(claimUnits(B, 'units-00000002', 4, 14)).rejects.toThrow(/KEY_REUSED/u);
+    // One key is one request: it does not answer for another number, or for other work.
+    await expect(claimUnits(A, 'units-00000002', 5, 15)).rejects.toThrow(/KEY_REUSED/u);
+    await expect(claimUnits(A, 'units-00000002', 4, 14, 14, other)).rejects.toThrow(/KEY_REUSED/u);
+  });
+
+  it('makes two requests of one work wait for each other, so none pays twice', async () => {
+    const talk = 'c'.repeat(64);
+    expect(await claimUnits(B, 'units-00000007', 3, 5, 5, talk)).toMatchObject({ price: 5 });
+    expect(await claimUnits(B, 'units-00000008', 4, 6, 6, talk)).toEqual({ state: 'running' });
+    await debit(B, 'video_inserts:units-00000007', 5);
+    await finish('units-00000007');
+    expect(await claimUnits(B, 'units-00000008', 4, 6, 6, talk)).toMatchObject({ price: 1 });
+  });
+
+  it('gives an added variation back when its run failed or died, and counts it for nothing', async () => {
+    const talk = 'd'.repeat(64);
+    await claimUnits(B, 'units-00000009', 1, 2, 2, talk);
+    await debit(B, 'video_inserts:units-00000009', 2);
+    // A job whose money came back was not paid for: the next one costs the whole price.
+    await db.root(`select public.service_ai_job_fail($1::uuid, 'video_inserts:units-00000009')`, [
+      B
+    ]);
+    expect(await claimUnits(B, 'units-00000009', 1, 2, 2, talk)).toEqual({ state: 'spent' });
+    expect(await claimUnits(B, 'units-00000010', 2, 3, 1, talk)).toEqual({
+      state: 'price',
+      price: 3
+    });
+    await claimUnits(B, 'units-00000010', 1, 2, 2, talk);
+    await debit(B, 'video_inserts:units-00000010', 2);
+    await finish('units-00000010');
+
+    const before = await daily(B);
+    expect(await claimUnits(B, 'units-00000011', 2, 3, 1, talk)).toMatchObject({ price: 1 });
+    await debit(B, 'video_inserts:units-00000011', 1);
+    expect(await daily(B)).toBe(before - 1);
+    await db.root(
+      `update private.ai_jobs set updated_at = now() - interval '11 minutes'
+       where op_key = 'video_inserts:units-00000011'`
+    );
+    expect(await db.root('select private.refund_stale_ai_jobs() as refunded')).toEqual([
+      { refunded: 1 }
+    ]);
+    expect(await daily(B)).toBe(before);
+    expect(await claimUnits(B, 'units-00000012', 2, 3, 1, talk)).toMatchObject({ price: 1 });
+  });
+
+  it('answers a key that was paid for before units were counted', async () => {
+    const key = 'video_inserts:units-00000013';
+    await claim(A, key, 2);
+    await debit(A, key, 2);
+    await db.root(`select public.service_ai_job_finish($1, '{"parts": []}'::jsonb)`, [key]);
+    expect(await claimUnits(A, 'units-00000013', 1, 2, 2, 'e'.repeat(64))).toEqual({
+      state: 'done',
+      result: PLAN
+    });
   });
 });

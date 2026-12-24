@@ -101,10 +101,15 @@ export function useMovieProgress(
     const read = async () => {
       try {
         if (local) {
-          const value = await request<LocalStatus | MovieOutcome>(url);
+          // An agent says `reason` beside its older `code`, when it knows more.
+          const value = await request<LocalStatus | (MovieOutcome & { reason?: string })>(url);
           if (closed) return;
           if (value.state !== 'running') {
-            handlersRef.current.finish(value);
+            handlersRef.current.finish(
+              value.state === 'failed' && value.reason
+                ? { state: 'failed', code: value.reason }
+                : value
+            );
             return;
           }
           setStatus({ id, value });
@@ -132,17 +137,26 @@ export function useMovieProgress(
     if (!op) return;
     if (op.state === 'succeeded' && op.resultMaterialId)
       handlersRef.current.finish({ state: 'done', name: '', materialId: op.resultMaterialId });
-    else if (op.state === 'failed' || op.state === 'canceled')
-      handlersRef.current.finish({ state: op.state });
-  }, [op]);
+    else if (op.state === 'failed')
+      // The agent's own code first: the space keeps only the codes of its own list.
+      handlersRef.current.finish({
+        state: 'failed',
+        code: cloud.localErrorCode ?? op.errorCode ?? undefined
+      });
+    else if (op.state === 'canceled') handlersRef.current.finish({ state: 'canceled' });
+  }, [op, cloud.localErrorCode]);
   useEffect(() => {
     if (
       !local &&
       (cloud.localState === 'failed' || cloud.localState === 'canceled') &&
       op?.state !== 'succeeded'
     )
-      handlersRef.current.finish({ state: cloud.localState });
-  }, [local, cloud.localState, op?.state]);
+      handlersRef.current.finish(
+        cloud.localState === 'failed'
+          ? { state: 'failed', code: cloud.localErrorCode ?? undefined }
+          : { state: 'canceled' }
+      );
+  }, [local, cloud.localState, cloud.localErrorCode, op?.state]);
 
   const current = local ? (status?.id === id ? status.value : null) : (cloud.localProgress ?? op);
   const stage = current?.stage;

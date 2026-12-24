@@ -93,7 +93,8 @@ internal sealed class AgentProcess
     startInfo.Environment["AGENT_NATIVE_TOKEN"] = nativeToken;
     startInfo.Environment["AGENT_ENTITLEMENT_PUBLIC_KEY"] = HostConfig.EntitlementPublicKey;
     // This host serves «Start Soty when I sign in» (LoginItem.cs) and says how it was started:
-    // login, manual, update or install (packages/shared/src/login-item.ts).
+    // login, manual, update or install, and restart for an agent that replaces one that
+    // stopped by itself (packages/shared/src/login-item.ts).
     startInfo.Environment["AGENT_LOGIN_ITEM"] = "1";
     startInfo.Environment["AGENT_START_REASON"] = startReason;
 

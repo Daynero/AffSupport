@@ -777,7 +777,7 @@ describe('the same run as the editor’s', () => {
     const base = blankDoc('none');
     const montage = {
       editAll: vi.fn(),
-      settle: vi.fn(),
+      settleAll: vi.fn(),
       snapshot: () => replaced.at(-1) ?? [base],
       replace: (docs: MontageDoc[]) => void replaced.push(docs)
     };
