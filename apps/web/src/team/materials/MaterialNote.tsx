@@ -99,21 +99,15 @@ export function MaterialNoteEditor({
       setBusy(false);
     }
   };
-  const submit = () => {
-    if (!conflict) void save(over);
-  };
-  const keepMine = () => {
-    setOver(initial);
-    keepNoteDraft(teamId, materialId, { text: draft, over: initial });
-    void save(initial);
-  };
 
   return (
     <form
       className="team-material-note-editor"
       onSubmit={event => {
         event.preventDefault();
-        submit();
+        // «Keep mine»: over the note that is shown beside it.
+        if (conflict) setOver(initial);
+        void save(conflict ? initial : over);
       }}
     >
       <Textarea
@@ -133,7 +127,7 @@ export function MaterialNoteEditor({
         onKeyDown={event => {
           if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();
-            submit();
+            if (!conflict) void save(over);
           }
           if (event.key === 'Escape') {
             event.preventDefault();
@@ -159,8 +153,7 @@ export function MaterialNoteEditor({
         <Button
           // Two buttons, not one renamed: a press meant for «Save» must not answer the question.
           key={conflict ? 'mine' : 'save'}
-          type={conflict ? 'button' : 'submit'}
-          onClick={conflict ? keepMine : undefined}
+          type="submit"
           size="sm"
           color="primary"
           variant="solid"

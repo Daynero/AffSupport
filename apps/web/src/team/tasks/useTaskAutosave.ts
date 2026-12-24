@@ -135,12 +135,12 @@ export function useTaskAutosave({
   const savedRef = useRef(onSaved);
   savedRef.current = onSaved;
 
-  /** Reads the newer task; true when the held write can go over it with nothing to ask. */
-  const review = useCallback(async (): Promise<boolean> => {
+  /** Reads the newer task; the held write goes over it by itself when there is nothing to ask. */
+  const review = useCallback(async () => {
     const epoch = ++readEpoch.current;
     setUnread(false);
     const newer = await readRef.current().catch(() => null);
-    if (!live.current || readEpoch.current !== epoch || !blocked.current) return false;
+    if (!live.current || readEpoch.current !== epoch || !blocked.current) return;
     if (
       newer &&
       rebased.current < REBASES_MAX &&
@@ -148,12 +148,14 @@ export function useTaskAutosave({
     ) {
       rebased.current += 1;
       blocked.current = false;
-      return true;
+      // Sent the way a failed write is: everything that is held.
+      failed.current = true;
+      retryRef.current();
+      return;
     }
     setConflict(newer);
     setUnread(!newer);
     setState('conflict');
-    return false;
   }, []);
 
   const writer = useCoalescedWrite<TeamTaskPatch>({
@@ -207,11 +209,9 @@ export function useTaskAutosave({
       }
       // Asked only once the newer task is read: most often it is one's own change, or another field.
       blocked.current = true;
-      if (await review()) resendRef.current();
+      await review();
     }
   });
-
-  const resendRef = useRef<() => void>(() => undefined);
 
   const send = useCallback(
     (patch: TeamTaskPatch) => {
@@ -233,9 +233,6 @@ export function useTaskAutosave({
     },
     [writer]
   );
-  resendRef.current = () => {
-    if (live.current && refused.current) send(refused.current);
-  };
   retryRef.current = () => {
     if (live.current && failed.current && !blocked.current) send({});
   };
@@ -396,9 +393,7 @@ export function useTaskAutosave({
     state,
     conflict,
     unread,
-    review: async () => {
-      if (await review()) resendRef.current();
-    },
+    review,
     overwrite,
     takeNewer
   };

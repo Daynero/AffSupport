@@ -23,7 +23,7 @@ it('gives a task and a note their unsaved words back after a reload, to the same
   const base = { id: 'task', title: 'Old' } as TeamTaskSummary;
   const before = await page('alice');
   before.keepUnsentTaskEdit({ patch: { title: 'New' }, base });
-  before.keepUnsentTaskEdit({ patch: { note: 'Said' }, base, behind: true });
+  before.keepUnsentTaskEdit({ patch: { note: 'Said' }, base });
   const words = { text: 'half a sen', over: 'Said before' };
   before.keepNoteDraft('team', 'file', words);
 
@@ -34,8 +34,7 @@ it('gives a task and a note their unsaved words back after a reload, to the same
   const after = await page('alice');
   expect(after.unsentTaskEdit('task')).toEqual({
     patch: { title: 'New', note: 'Said' },
-    base,
-    behind: true
+    base
   });
   expect(after.noteDraft('team', 'file')).toEqual(words);
 

@@ -11,8 +11,6 @@ export interface UnsentTaskEdit {
   patch: TeamTaskPatch;
   /** The task as the server last confirmed it, which the edit was made over. */
   base: TeamTaskSummary;
-  /** A newer task had been read by then, so `base` cannot tell what was changed in between. */
-  behind?: boolean;
 }
 
 /** Outside the board: another section may be on screen when the write fails. */
@@ -31,24 +29,15 @@ export const unsentTaskEdit = (taskId: string): UnsentTaskEdit | undefined =>
 export const dropUnsentTaskEdit = (taskId: string): void => void unsent.delete(keyOf(taskId));
 
 /** The same to the server, which keeps no trailing line and no double space. */
-export function sameTaskField(field: string, one: unknown, other: unknown): boolean {
-  const kept = (value: unknown) => {
-    if (typeof value !== 'string') return value ?? '';
-    if (field === 'title') return value.normalize('NFC').trim();
-    return field === 'note' && value.trim() ? (normalizeTeamTaskNote(value) ?? value) : value;
-  };
+export function sameTaskField(one: unknown, other: unknown): boolean {
+  const kept = (value: unknown) =>
+    typeof value === 'string' ? (normalizeTeamTaskNote(value) ?? value.trim()) : (value ?? '');
   return kept(one) === kept(other);
 }
 
 /** Whether somebody else has since written one of the same fields, to something else. */
-export function unsentEditIsStale(
-  { patch, base, behind }: UnsentTaskEdit,
-  now: TeamTaskSummary
-): boolean {
-  if (behind) return now.updatedAt !== base.updatedAt;
+export function unsentEditIsStale({ patch, base }: UnsentTaskEdit, now: TeamTaskSummary): boolean {
   return (Object.keys(patch) as Array<keyof TeamTaskPatch & keyof TeamTaskSummary>).some(
-    field =>
-      !sameTaskField(field, now[field], base[field]) &&
-      !sameTaskField(field, now[field], patch[field])
+    field => !sameTaskField(now[field], base[field]) && !sameTaskField(now[field], patch[field])
   );
 }

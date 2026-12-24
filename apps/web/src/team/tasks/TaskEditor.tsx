@@ -60,8 +60,7 @@ import {
   keepUnsentTaskEdit,
   sameTaskField,
   unsentEditIsStale,
-  unsentTaskEdit,
-  type UnsentTaskEdit
+  unsentTaskEdit
 } from './unsentTaskEdits';
 import { TaskStatusControl } from './TaskStatusControl';
 import { TaskAgentTagsEditor, type TaskAgentTagsClient } from './TaskAgentTags';
@@ -364,18 +363,16 @@ export function TaskEditor({
   const taskRef = useRef(task);
   taskRef.current = task;
   const confirmedTask = useRef(initialTask);
-  /** The task at the version the next write goes over: what was typed is measured against it. */
-  const versionBase = useRef(initialTask);
   /**
    * Every field writes itself (024).
    *
    * The version the write expects is the newest one this editor has seen, held
    * in a ref rather than read from state: two changes a keystroke apart would
    * otherwise both quote the version before the first, and the second would be
-   * refused as a conflict with the reader's own edit.
+   * refused as a conflict with the reader's own edit. It is the whole task at
+   * that version: what is typed is measured against it.
    */
-  const versionRef = useRef(task.updatedAt);
-  versionRef.current = task.updatedAt;
+  const versionBase = useRef(initialTask);
   const pendingConflictChoice = useRef<ReturnType<typeof taskAttempt> | null>(null);
   useEffect(
     () => () => {
@@ -578,29 +575,34 @@ export function TaskEditor({
     );
   };
 
+  /** Whether `next` says something else than `over` in a field typed in here, or in `patch`. */
+  const clashes = (
+    next: TeamTaskSummary,
+    over: TeamTaskSummary,
+    seen: TeamTaskSummary,
+    patch?: TeamTaskPatch
+  ) =>
+    GUARDED_FIELDS.some(field => {
+      const written = patch && field in patch;
+      const here = written ? patch[field] : draft.current[field];
+      return (
+        (written ||
+          ((here ?? '') !== (seen[field] ?? '') && !(patch && sameTaskField(here, over[field])))) &&
+        !sameTaskField(here, next[field]) &&
+        !sameTaskField(next[field], over[field])
+      );
+    });
+
   /*
    * A newer copy of the task, from wherever it came. The version and the fields move together: the
    * version alone let a sentence typed over the old words go over a teammate's as if it had seen
    * them. So what is untouched takes the new words, and where somebody else wrote in the very field
    * something is typed in the version stays, for the server to refuse and the person to choose.
    */
-  const receive = (next: TeamTaskSummary, previous = confirmedTask.current): string => {
-    const over = versionBase.current;
-    const clash = GUARDED_FIELDS.some(field => {
-      const here = draft.current[field] ?? '';
-      return (
-        here !== (previous[field] ?? '') &&
-        !sameTaskField(field, here, next[field]) &&
-        !sameTaskField(field, next[field], over[field])
-      );
-    });
-    if (!clash) {
-      versionRef.current = next.updatedAt;
-      versionBase.current = next;
-    }
+  const receive = (next: TeamTaskSummary, previous = confirmedTask.current) => {
+    if (!clashes(next, versionBase.current, previous)) versionBase.current = next;
     hydrateTask(next, previous);
     confirmedTask.current = next;
-    return versionRef.current;
   };
 
   useEffect(() => {
@@ -617,7 +619,8 @@ export function TaskEditor({
     );
     receipt.accepted();
     setRefreshReceipt(receipt);
-    setTask({ ...initialTask, updatedAt: receive(initialTask) });
+    receive(initialTask);
+    setTask(initialTask);
   }, [initialTask]);
 
   const load = useCallback(
@@ -642,10 +645,9 @@ export function TaskEditor({
           return;
         const previous = confirmedTask.current;
         const dirty = hasLocalEdits(previous);
-        const updatedAt = receive(value.task);
+        receive(value.task);
         setTask(current => ({
           ...value.task,
-          updatedAt,
           agents:
             relations.agents === relationRevision.current.agents
               ? value.task.agents
@@ -1203,11 +1205,11 @@ export function TaskEditor({
 
   /* What the last write was made over. A read that lands behind a refused write must not pass
      for the version the text was typed over, or the text would go over somebody else's. */
-  const sentOver = useRef<Pick<UnsentTaskEdit, 'base' | 'behind'>>(unsent ?? { base: initialTask });
+  const sentOver = useRef(unsent?.base ?? initialTask);
 
   const keepLost = (patch: TeamTaskPatch) => {
-    const { base, behind } = sentOver.current;
-    keepUnsentTaskEdit({ base, behind, patch });
+    const base = sentOver.current;
+    keepUnsentTaskEdit({ base, patch });
     push({
       tone: 'error',
       sticky: true,
@@ -1225,12 +1227,12 @@ export function TaskEditor({
     write: async patch => {
       if (!restoredOver.current) {
         const { progressValue, progressMax } = confirmedTask.current;
-        sentOver.current = { base: { ...versionBase.current, progressValue, progressMax } };
+        sentOver.current = { ...versionBase.current, progressValue, progressMax };
       }
       // The scale alone is not held to a version: one field, last writer wins — a slider is not
       // something two people argue over. In the queue with the rest, it is retried and never lost.
       const expectedUpdatedAt =
-        restoredOver.current ?? (isGuarded(patch) ? versionRef.current : undefined);
+        restoredOver.current ?? (isGuarded(patch) ? versionBase.current.updatedAt : undefined);
       const response = await client.updateTask(
         teamId,
         task.id,
@@ -1253,30 +1255,15 @@ export function TaskEditor({
       return value?.task ?? null;
     },
     rebase: (newer, patch) => {
-      const over = restoredOver.current ? sentOver.current : { base: versionBase.current };
-      const guarded = Object.fromEntries(
-        Object.entries(patch).filter(([field]) => isGuarded({ [field]: true } as TeamTaskPatch))
-      ) as TeamTaskPatch;
-      if (unsentEditIsStale({ ...over, patch: guarded }, newer)) return false;
+      const over = restoredOver.current ? sentOver.current : versionBase.current;
       // Words on the screen that are not in this write must not pass for typed over the newer ones.
-      const clash = GUARDED_FIELDS.some(field => {
-        const here = draft.current[field] ?? '';
-        return (
-          !(field in patch) &&
-          here !== (confirmedTask.current[field] ?? '') &&
-          ![over.base[field], newer[field]].some(value => sameTaskField(field, here, value)) &&
-          !sameTaskField(field, newer[field], over.base[field])
-        );
-      });
-      if (clash) return false;
-      if (!('note' in patch) && sameTaskField('note', draft.current.note, over.base.note))
+      if (clashes(newer, over, confirmedTask.current, patch)) return false;
+      if (!('note' in patch) && sameTaskField(draft.current.note, over.note))
         setNote(newer.note ?? '');
       hydrateTask(newer);
       confirmedTask.current = newer;
       versionBase.current = newer;
-      versionRef.current = newer.updatedAt;
       restoredOver.current = null;
-      setTask(current => ({ ...current, updatedAt: newer.updatedAt }));
       return true;
     },
     onEdit,
@@ -1288,13 +1275,12 @@ export function TaskEditor({
         if (compareTaskVersions(updated.updatedAt, known.updatedAt) >= 0) {
           // The scale may have been moved again since, and stays where it is.
           const { progressValue, progressMax } = updated;
-          const updatedAt = receive(updated, { ...known, progressValue, progressMax });
-          setTask({ ...updated, updatedAt });
+          receive(updated, { ...known, progressValue, progressMax });
+          setTask(updated);
         }
         onChanged(updated);
         return;
       }
-      versionRef.current = updated.updatedAt;
       versionBase.current = updated;
       if (pendingConflictChoice.current) {
         setRefreshReceipt(pendingConflictChoice.current);
@@ -1362,9 +1348,7 @@ export function TaskEditor({
     pendingConflictChoice.current = attempt;
     // Explicit review selects this version; a further peer change still conflicts.
     restoredOver.current = null;
-    versionRef.current = newer.updatedAt;
     versionBase.current = newer;
-    setTask(current => ({ ...current, updatedAt: newer.updatedAt }));
     autosave.overwrite();
   };
 

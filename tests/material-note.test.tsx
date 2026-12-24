@@ -191,6 +191,8 @@ describe('a file’s note', () => {
     expect(screen.getByText('Theirs')).toBeTruthy();
     expect(field().value).toBe('Mine');
     expect(notes.setMaterialNote).not.toHaveBeenCalled();
+    // Answered, so that no kept words open in the next test.
+    fireEvent.click(screen.getByRole('button', { name: 'Take their version' }));
   });
 
   it('a save from the dialog shows in the card at once', async () => {

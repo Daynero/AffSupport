@@ -234,9 +234,6 @@ it('does not put restored text over what somebody else wrote since', () => {
   expect(unsentEditIsStale(edit, { ...base, status: 'done' })).toBe(false);
   expect(unsentEditIsStale(edit, { ...base, title: 'Mine' })).toBe(false);
   expect(unsentEditIsStale(edit, { ...base, title: 'Theirs' })).toBe(true);
-  // A newer task was read before it was left: what changed in between is not known.
-  expect(unsentEditIsStale({ ...edit, behind: true }, base)).toBe(false);
-  expect(unsentEditIsStale({ ...edit, behind: true }, { ...base, updatedAt: 'later' })).toBe(true);
 });
 
 it('keeps the order when a task is left with one write on its way and more typed', async () => {
@@ -359,7 +356,8 @@ it('keeps a new task that was changed from its card on the board, not in the pan
 });
 
 it('keeps a new task that was left while its first file was on the way', async () => {
-  const uploadFile = vi.fn(() => new Promise(() => undefined));
+  let done!: (value: { materialId: string }) => void;
+  const uploadFile = vi.fn(() => new Promise(resolve => (done = resolve)));
   const api = client({
     createTask: vi.fn(async () => task('new', { title: 'New task' })),
     ensureTaskDropFolder: vi.fn(async () => ({ materialId: 'drop', name: 'Task attachments' })),
@@ -377,6 +375,8 @@ it('keeps a new task that was left while its first file was on the way', async (
   fireEvent.click(card('b'));
   await waitFor(() => expect(title()).toBe('Task b'));
   expect(api.deleteTask).not.toHaveBeenCalled();
+  // Until the file is in the page asks before it unloads, in the next test as well.
+  await act(async () => done({ materialId: 'clip' }));
 });
 
 it('takes the first empty draft away when another new task is made', async () => {
