@@ -291,6 +291,61 @@ describe('the window in «Swap video»', () => {
     ]);
   });
 
+  it('a way back that is a swap of its own reads «Going back» until the table links the old video', async () => {
+    cancelable = true;
+    let returning = false;
+    vi.mocked(catalogReinsertApi.read).mockImplementation(async (_team, ids) =>
+      ids.map(id => {
+        const read = says(id);
+        if (!returning || id !== OLD) return read;
+        return {
+          ...read,
+          catalogs: read.catalogs.map(catalog =>
+            catalog.catalogId === CATALOG
+              ? {
+                  ...catalog,
+                  blocker: 'updating' as const,
+                  swap: {
+                    id: '88400000-0000-4000-8000-0000000000d2',
+                    state: 'accepted' as const,
+                    fromMaterialId: NEW,
+                    fromName: 'TR 9.mp4',
+                    toMaterialId: OLD,
+                    acceptedAt: '2026-12-20T10:05:00.000Z'
+                  }
+                }
+              : catalog
+          )
+        };
+      })
+    );
+    vi.spyOn(catalogReinsertApi, 'cancelSwap').mockImplementation(async () => {
+      server[CATALOG] = 'before';
+      returning = true;
+      return { state: 'accepted', lane: 'round' };
+    });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Replace' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(foot().textContent).toContain('Going back'));
+    expect(foot().textContent).not.toContain('Reverted');
+    returning = false;
+    await act(() => reinsertQueueOf(TEAM).refresh([OLD, NEW]));
+    await waitFor(() => expect(foot().textContent).toBe('Reverted'));
+  });
+
+  it('a swap taken back in another tab no longer reads «Replacing» here, and can be sent again', async () => {
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Replace' }));
+    await waitFor(() => expect(foot().textContent).toContain('Replacing'));
+    server[CATALOG] = 'before';
+    await act(() => reinsertQueueOf(TEAM).refresh([OLD, NEW]));
+    await waitFor(() => expect(foot().textContent).not.toContain('Replacing'));
+    expect(reinsertQueueOf(TEAM).snapshot().swaps.has(CATALOG)).toBe(false);
+    await userEvent.click(await screen.findByRole('button', { name: 'Replace' }));
+    await waitFor(() => expect(swap).toHaveBeenCalledTimes(2));
+  });
+
   it('a «Cancel» that is held or refused says why, and the swap goes on', async () => {
     cancelable = true;
     server[CATALOG] = 'accepted';

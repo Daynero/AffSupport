@@ -880,6 +880,52 @@ describe('the ways back', () => {
     expect(register.mock.calls[0]![0].replaces ?? null).toBeNull();
   });
 
+  it('a stop between two tries of registering is the last of them: the old version stays', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([video(VIDEO_A, { state: 'ready' })]);
+    await queue.refresh([VIDEO_A]);
+    make.mockResolvedValue(made(RUN));
+    const register = vi
+      .spyOn(catalogReinsertApi, 'register')
+      .mockRejectedValue(new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true));
+    const trash = vi.spyOn(teamApi, 'trashMaterials').mockResolvedValue(undefined);
+    queue.remake(ask(VIDEO_A), folders);
+    await vi.waitFor(() => expect(register).toHaveBeenCalledTimes(1));
+    queue.cancel(VIDEO_A);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(register).toHaveBeenCalledTimes(1);
+    // The person's own stop is not a failure, and the file nobody took is put away.
+    expect(queue.snapshot().jobs.has(VIDEO_A)).toBe(false);
+    expect(trash).toHaveBeenCalledWith(TEAM, [RESULT]);
+    expect(queue.snapshot().videos.get(VIDEO_A)?.candidate?.state).toBe('ready');
+  });
+
+  it('a «Make again» stopped as its file was being saved: the run is asked for the file', async () => {
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([video(VIDEO_A, { state: 'ready' })]);
+    await queue.refresh([VIDEO_A]);
+    make.mockImplementation(
+      (input: { onStarted?: (id: string) => void; signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          input.signal.addEventListener('abort', () =>
+            reject(new DOMException('stopped', 'AbortError'))
+          );
+          input.onStarted?.(RUN);
+        })
+    );
+    const register = vi.spyOn(catalogReinsertApi, 'register');
+    const getOperation = vi
+      .spyOn(teamApi, 'getOperation')
+      .mockResolvedValue({ id: RUN, resultMaterialId: RESULT } as never);
+    const trash = vi.spyOn(teamApi, 'trashMaterials').mockResolvedValue(undefined);
+    queue.remake(ask(VIDEO_A), folders);
+    await vi.waitFor(() => expect(localStorage.length).toBeGreaterThan(0));
+    queue.cancel(VIDEO_A);
+    await vi.waitFor(() => expect(trash).toHaveBeenCalledWith(TEAM, [RESULT]));
+    expect(getOperation).toHaveBeenCalledWith(TEAM, RUN);
+    expect(register).not.toHaveBeenCalled();
+    expect(queue.snapshot().jobs.has(VIDEO_A)).toBe(false);
+  });
+
   it('a decision is under way until the server’s state is read, not until its answer', async () => {
     const after = deferred<CatalogReinsertVideo[]>();
     const read = vi

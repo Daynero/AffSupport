@@ -350,6 +350,30 @@ describe('the window', () => {
     expect(screen.getByRole('button', { name: 'Back as it was' })).toBeTruthy();
   });
 
+  it('a replacement on its way that can be taken back has no word beside the button until a press is refused', async () => {
+    // Its own update holds the catalogs, and the server takes that off by itself.
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([
+      {
+        ...video({ state: 'accepted' }, [
+          { catalogId: CATALOG_1, lane: 'round', blocker: 'updating' }
+        ]),
+        undo: { candidateId: CANDIDATE, acceptedAt: AT }
+      }
+    ]);
+    vi.spyOn(catalogReinsertApi, 'undo').mockResolvedValue({
+      state: 'blocked',
+      blockers: [{ catalogId: CATALOG_1, blocker: 'publication' }]
+    });
+    open();
+    const back = await screen.findByRole('button', { name: 'Back as it was' });
+    const foot = () => document.querySelector<HTMLElement>('.catalog-reinsert-foot')!;
+    expect(foot().querySelector('.catalog-reinsert-word')).toBeNull();
+    await userEvent.click(back);
+    await waitFor(() =>
+      expect(foot().querySelector('.catalog-reinsert-word')?.textContent).toBe('Publishing')
+    );
+  });
+
   it('no way back when the server has none', async () => {
     vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([
       { ...video({ state: 'applied' }), undo: null }
