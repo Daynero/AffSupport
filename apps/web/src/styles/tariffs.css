@@ -10,6 +10,13 @@
   margin-inline: auto;
 }
 
+/* A whole sentence: on a phone it takes two lines instead of pushing the page wider. */
+.tariff-settings .ui-button--link {
+  max-width: 100%;
+  white-space: normal;
+  text-align: start;
+}
+
 /* A closed space may stand over the plans, the wizard or the list of spaces. */
 .tariff-blocked:not(:last-child) {
   margin-block-end: var(--space-6);
