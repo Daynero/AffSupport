@@ -169,7 +169,7 @@ select is((select origin||':'||reason||':'||code||':'||intent_state from public.
 select is((pg_temp.intent(8)).state||':'||(pg_temp.intent(8)).safe_error_code||':'||pg_temp.closure(8),
   'canceled:PROCESS_FAILED:standalone:video_failed:PROCESS_FAILED', 'a failure that left no code is closed as PROCESS_FAILED');
 select is((pg_temp.intent(5)).state||':'||pg_temp.set_state(5), 'interrupted:preparing', 'a creation a worker holds is left to it');
-select is((pg_temp.intent(6)).state||':'||pg_temp.set_state(6), 'registered:preparing', 'a creation that has its catalog is not touched');
+select is((pg_temp.intent(6)).state||':'||pg_temp.set_state(6), 'registered:canceled', 'a creation that has its catalog stays registered, its open set closed with it');
 select is((pg_temp.intent(7)).state||':'||pg_temp.set_state(7), 'create_started:preparing', 'nor one whose sheet is being made');
 select is(pg_temp.set_state(9), 'preparing', 'an update round''s set is not this sweep''s');
 select ok(not (pg_temp.read(5) ? 'cancelCode'), 'a creation not closed carries no cancel code');
