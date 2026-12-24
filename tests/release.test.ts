@@ -315,7 +315,7 @@ describe('release identity', () => {
     expect(launcher).toContain('__AGENT_PORT__');
     expect(launcher).toContain('__SUPPORT_DIRECTORY_NAME__');
     expect(launcher).toContain('installedLocationAllowed()');
-    expect(launcher).toContain('finished.terminationStatus == 75');
+    expect(launcher).toContain('self.recoverAgent(');
     expect(readFileSync('scripts/verify-dmg.sh', 'utf8')).toContain(
       'WISHLY_ALLOW_UNINSTALLED_AGENT=1'
     );

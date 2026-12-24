@@ -376,7 +376,8 @@ const FEATURE_LINK_DROPS_SHARED_ALLOWANCE = 7_671;
 // and its words in the dictionaries. Measured in CI, two builds side by side, gzip: line
 // dbd553de6 against e3be83a4c, shared/existing 1 748 644 -> 1 751 437 = +2 793 B. Turning the
 // editor on in production will need the page's own allowance.
-const FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE = 3_000;
+// +400 B on 2026-12-24 for the editor's own scrolling, allowed by the orchestrator (t10k).
+const FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE = 3_400;
 // The side panel beside a list (files first), 2026-12-23: a build switch, on in the beta only.
 // MEASURED in CI, two builds side by side, gzip, without the switch: 373db0935 against 8aedc82d5,
 // shared/existing 1 751 135 -> 1 752 033 = +898 B: what the explorer's one pane and the splitter's
@@ -405,6 +406,26 @@ const FEATURE_SIDE_PANEL_SHARED_ALLOWANCE = 1_677;
 // Cut before asking, from 14 828 over: the styles and words of the old file cards, small chunks
 // joined. Allowed by the orchestrator on 2026-12-23. To be cut at the next re-baseline.
 const FEATURE_FREE_TOOLS_SHARED_ALLOWANCE = 14_260;
+// The start page (the accepted page a guest sees), 2026-12-23. Two builds of one job on GitHub's
+// Linux runner, gzip, the line b8f56b69d without this branch and with it: +37 589 B in all.
+//   lazy, ~36.9 kB — fetched only when its block comes on screen: SpaceScenes 10 341 + css 4 953,
+//     Showcase 8 517 + css 2 947, what the two share 2 662; and the public pages' own files, which
+//     a signed-in person does not open: PublicHomePage +5 547 + css 2 737, PricingPage +2 188,
+//     PublicFaq -1 866, the shell's css -544; the rest is code moving between shared files
+//   first screen, +675 B
+// The orchestrator's rule for this page: the worst measure plus 384 B, and never over 38 400.
+// With the review's fixes, the product's words and two more buttons the same job measured +37 989 B
+// (bac877f7b against line 4a8a0fff0, first screen +736 B). The number was not raised with it: the
+// 16 B over are held by the line's own room under the ceiling.
+const FEATURE_START_PAGE_SHARED_ALLOWANCE = 37_973;
+// "What's new" (whats-new/): six live scenes after an update, off until a build turns them on.
+// Measured in Linux CI (run 51458418780), two builds on each side, on the line with the start page:
+// shared 1,810,407 -> 1,838,387 = +27,980. The first screen pays 462 B of it:
+// the lazy seam, the menu's row, the press that waits and the watcher's "does the page hold work".
+// The other 27,518 B come only when the news open, a scene at a time, none over 5 KB.
+// 384 B over the measure is the room for a compiler's or a neighbour's shift.
+const FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE = 462 + 384;
+const FEATURE_WHATS_NEW_LAZY_ALLOWANCE = 27_518;
 // The header's right side as one pill that flows between its states (StatusPill, pill-morph).
 // MEASURED in CI, two builds side by side, gzip: d047a089b against line 4a45eb2c1, total
 // 1 886 311 -> 1 887 627 = +1 316 B, shared/existing 1 768 615 -> 1 769 976 = +1 361 B. Cut before
@@ -637,6 +658,9 @@ describeRequiring(
         FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
+        FEATURE_START_PAGE_SHARED_ALLOWANCE +
+        FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
         FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
         FEATURE_IMAGES_UI +
         FEATURE_090_LAZY_ALLOWANCE +
@@ -784,6 +808,9 @@ describeRequiring(
             FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
+            FEATURE_START_PAGE_SHARED_ALLOWANCE +
+            FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
             FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
             FEATURE_IMAGES_UI +
             FEATURE_090_LAZY_ALLOWANCE +
@@ -850,6 +877,9 @@ describeRequiring(
             FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
+            FEATURE_START_PAGE_SHARED_ALLOWANCE +
+            FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
             FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
             FEATURE_IMAGES_UI +
             FEATURE_090_LAZY_ALLOWANCE +
@@ -882,6 +912,9 @@ describeRequiring(
         FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
+        FEATURE_START_PAGE_SHARED_ALLOWANCE +
+        FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
         FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
         FEATURE_IMAGES_UI +
         FEATURE_090_LAZY_ALLOWANCE +
@@ -911,6 +944,21 @@ describeRequiring(
         measured.entry,
         `entry chunk grew from ${baseline.entry_gzip_bytes} to ${measured.entry} bytes`
       ).toBeLessThanOrEqual(ceiling);
+    });
+
+    it('keeps the demos of the start page out of reach of a person who is signed in', () => {
+      // Nothing but the guests' page leads to them: their files are exclusive to that lazy route.
+      const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8')) as Record<
+        string,
+        { file: string; css?: string[]; imports?: string[]; dynamicImports?: string[] }
+      >;
+      const guests = exclusiveLazyRouteAssets(manifest, 'src/PublicHomePage.tsx').files;
+      for (const demo of ['src/start/Showcase.tsx', 'src/start/SpaceScenes.tsx']) {
+        const chunk = manifest[demo];
+        expect(chunk, `${demo} is a chunk of its own`).toBeDefined();
+        expect(guests).toEqual(expect.arrayContaining([chunk!.file, ...(chunk!.css ?? [])]));
+        expect(manifest['src/PublicHomePage.tsx']?.imports ?? []).not.toContain(demo);
+      }
     });
 
     it("names the entry's static chunks in index.html, so the browser fetches them in parallel", () => {

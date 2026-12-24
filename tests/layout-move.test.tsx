@@ -3,7 +3,13 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BeforeChange } from '../apps/web/src/lib/before-change';
-import { moveFromPlaces, rememberPlaces } from '../apps/web/src/lib/layout-move';
+import {
+  holdEdge,
+  moveEdgeFrom,
+  moveFromPlaces,
+  rememberPlaces,
+  seenWidth
+} from '../apps/web/src/lib/layout-move';
 
 type Move = { node: Element; from: string; to: string };
 const moves: Move[] = [];
@@ -155,5 +161,95 @@ describe('BeforeChange (058)', () => {
     expect(screen.getByText('two')).toBeTruthy();
     fireEvent.click(screen.getByText('same'));
     expect(seen).toEqual(['one']);
+  });
+});
+
+describe('a frame that changes its width', () => {
+  type Run = {
+    cuts: string[];
+    pseudo: string | undefined;
+    progress: number;
+    cancel: ReturnType<typeof vi.fn>;
+  };
+  let runs: Run[] = [];
+  let width = 0;
+  const frame = () => {
+    runs = [];
+    const box = document.createElement('span');
+    // Drawn past its end by what its inset says, as the browser lays it out.
+    box.getBoundingClientRect = () =>
+      new DOMRect(0, 0, width - (Number.parseFloat(box.style.insetInlineEnd) || 0), 30);
+    const animate = (frames: { clipPath: string }[], options: { pseudoElement?: string }) => {
+      const run: Run = {
+        cuts: frames.map(({ clipPath }) => clipPath.split(' ')[1]!),
+        pseudo: options.pseudoElement,
+        progress: 0,
+        cancel: vi.fn()
+      };
+      runs.push(run);
+      return {
+        finished: new Promise<void>(() => {}),
+        cancel: run.cancel,
+        effect: { getComputedTiming: () => ({ progress: run.progress }) }
+      };
+    };
+    Object.defineProperty(box, 'animate', { value: animate });
+    return box;
+  };
+
+  it('is drawn as wide as it was and cut to its new end, its edge and its surface alike', () => {
+    const box = frame();
+    width = 200;
+    expect(moveEdgeFrom(box, 300)).toBe(true);
+    expect(box.style.insetInlineEnd).toBe('-100px');
+    expect(runs.map(({ cuts, pseudo }) => [pseudo, ...cuts])).toEqual([
+      [undefined, '0px', '100px'],
+      ['::before', '0px', '100px']
+    ]);
+  });
+
+  it('opens to a wider end from the one it had', () => {
+    const box = frame();
+    width = 300;
+    expect(moveEdgeFrom(box, 200)).toBe(true);
+    expect(box.style.insetInlineEnd).toBe('');
+    expect(runs[0]!.cuts).toEqual(['100px', '0px']);
+  });
+
+  it('goes on from where it is seen when it changes again on its way', () => {
+    const box = frame();
+    width = 200;
+    moveEdgeFrom(box, 300);
+    const [first, surface] = runs;
+    first!.progress = 0.5;
+    const seen = seenWidth(box);
+    expect(seen).toBe(250);
+    width = 300;
+    moveEdgeFrom(box, seen);
+    expect(first!.cancel).toHaveBeenCalled();
+    expect(surface!.cancel).toHaveBeenCalled();
+    expect(box.style.insetInlineEnd).toBe('');
+    expect(runs[2]!.cuts).toEqual(['50px', '0px']);
+  });
+
+  it('stands at the width it is seen at when a copy is to be made of it', () => {
+    const box = frame();
+    width = 200;
+    moveEdgeFrom(box, 300);
+    runs[0]!.progress = 0.5;
+    holdEdge(box);
+    expect(runs[0]!.cancel).toHaveBeenCalled();
+    expect(box.style.insetInlineEnd).toBe('-50px');
+    expect(seenWidth(box)).toBe(250);
+  });
+
+  it('is there at once when it has not changed, or for a person who asked for less motion', () => {
+    const box = frame();
+    width = 200;
+    expect(moveEdgeFrom(box, 200)).toBe(false);
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    expect(moveEdgeFrom(box, 300)).toBe(false);
+    expect(runs).toEqual([]);
+    expect(box.style.insetInlineEnd).toBe('');
   });
 });

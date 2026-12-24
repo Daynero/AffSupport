@@ -1,5 +1,21 @@
 # Rollback notes
 
+## 20270312110000 — a quick look for references
+
+Replaces the body of `private.task_cleanup_has_reference`; adds `private.uuids_in` and five indexes.
+No row changes. Undo: re-run the body from 20261226180000, then
+`drop index private.catalog_generation_intent_parts_uuids_idx, private.catalog_generation_intents_uuids_idx,`
+`private.catalog_image_selections_uuids_idx, public.team_product_catalogs_uuids_idx,`
+`public.agent_journal_records_received_brin;` and `drop function private.uuids_in(jsonb);`
+
+## 20270312100000 — a kept task file stays
+
+Adds the trigger `space_task_upload_kept` on `public.team_materials` and replaces the body of
+`public.service_claim_task_cleanup`. No row changes when it is applied. Undo:
+`drop trigger space_task_upload_kept on public.team_materials;`
+`drop function private.space_task_upload_kept();` and re-run the body from 20261226180000. Files
+moved or renamed meanwhile stay out of the clean-up: their `private.task_owned_uploads` rows are gone.
+
 ## 20270221105000 — a trashed folder leaves empty
 
 Replaces the body of `private.space_trash_delete_until`. Undo: re-run it from 20270221100000.
@@ -7202,6 +7218,15 @@ drop index concurrently if exists private.space_catalog_variant_sets_preparing_i
 drop index concurrently if exists private.catalog_video_sets_cancel_requested_idx;
 drop index concurrently if exists private.process_upload_ownership_unpublished_idx;
 ```
+
+## 20270301100000 — a paid AI job charges only for the units not paid for yet
+
+Adds the columns `subject` and `units` (both empty in every existing row), the check `ai_jobs_units_check`
+and the index `private.ai_jobs_subject` to `private.ai_jobs`, and
+`public.service_ai_job_claim_units(uuid,text,text,text,integer,integer,integer,integer)` (service role only).
+No existing function is changed, so the `inserts-plan` deployed before it keeps working. Undo: deploy the
+previous `inserts-plan` first, then drop the function, the index, the check and the two columns. What was
+charged stays charged; one variation more is again priced as a new job.
 
 ## 20270303100000 — a computer busy in one space is not silent in the person's others
 

@@ -1033,7 +1033,13 @@ export function TaskEditor({
       parentMaterialId: string,
       budget: { left: number }
     ): Promise<void> => {
-      const made = await ensureFolder(teamId, { name: directory.name, parentMaterialId });
+      // The second «landing» dropped is another landing: its files must not mix with the first's.
+      const dropped = parentMaterialId === root.materialId;
+      const made = await ensureFolder(teamId, {
+        name: directory.name,
+        parentMaterialId,
+        ...(dropped ? { fresh: true } : {})
+      });
       const children = await readEntries(directory.createReader());
       for (const child of children) {
         if (budget.left <= 0) return;
@@ -1046,7 +1052,7 @@ export function TaskEditor({
         budget.left -= 1;
         await sendOne(file, made.materialId);
       }
-      if (parentMaterialId === root.materialId) {
+      if (dropped) {
         await attachOne({
           materialId: made.materialId,
           name: made.name,
@@ -1164,7 +1170,13 @@ export function TaskEditor({
     setDetachDelivered(flow);
     push({
       tone: 'info',
-      text: t('teamToastAttachmentDetached', { name: attachment.name }),
+      // Waiting: the file was uploaded for this task, and leaves with it unless it is kept.
+      text: t(
+        receipt?.state === 'waiting'
+          ? 'teamToastAttachmentDetachedTrash'
+          : 'teamToastAttachmentDetached',
+        { name: attachment.name }
+      ),
       action:
         !receipt || (client.undoTaskMaterialDetach && canOfferTaskDetachUndo(receipt))
           ? { label: t('teamUndo'), run: () => void undo() }

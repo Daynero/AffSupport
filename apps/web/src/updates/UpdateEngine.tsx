@@ -9,6 +9,7 @@ import { analytics } from '../analytics/service';
 import { InstallerDownload } from '../components/InstallerDownload';
 import { siteChannel } from '../lib/config';
 import { currentBrowserPlatform, platformFromAgentCapabilities } from '../lib/platform';
+import { behaviourFlag } from '../lib/feature-flags';
 import { useReleaseTester } from '../lib/release-tester';
 import { getSupabaseClient } from '../lib/supabase';
 import { fetchUpdatePolicy } from '../lib/update-policy';
@@ -47,6 +48,8 @@ import { useUpdateWords } from './update-words';
 import { useNativeAppUpdate } from './useNativeAppUpdate';
 import { windowsNeedsManualUpdate } from './windows-manual-update';
 import { pageBusy } from './webAutoReload';
+import { newsVersion } from './whats-new/news-version';
+import { openWhatsNew } from './whats-new/open';
 
 /** How often a tab with a reminder due looks for a quiet moment. */
 export const REMINDER_LOOK_MS = 3_000;
@@ -412,6 +415,11 @@ export default function UpdateEngine({ publish }: UpdateEngineProps) {
   }, [agentVersion, fetchedOn, missesCore, policy, reminds, show, since, status]);
 
   if (!open || !state) return null;
+  const hasNews =
+    behaviourFlag('whatsNew') &&
+    (state.kind === 'available' || state.kind === 'latest') &&
+    !goingBack &&
+    state.version === newsVersion();
   return (
     <UpdateDialog
       state={state}
@@ -439,6 +447,14 @@ export default function UpdateEngine({ publish }: UpdateEngineProps) {
         analytics.track('update_dismissed', {});
         close();
       }}
+      onNews={
+        hasNews
+          ? () => {
+              close();
+              openWhatsNew('window');
+            }
+          : undefined
+      }
       onClose={close}
     />
   );

@@ -10,6 +10,7 @@ import {
   LogOut,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   Snowflake,
   type LucideIcon
 } from 'lucide-react';
@@ -18,6 +19,8 @@ import { ICON_SIZE, ICON_STROKE } from './icons';
 import { useAuth } from '../auth/AuthContext';
 import { useOptionalAgentStatus } from '../AgentContext';
 import { openNativeAppUpdate } from '../updates/openNativeAppUpdate';
+import { openWhatsNew } from '../updates/whats-new/open';
+import { behaviourFlag } from '../lib/feature-flags';
 import { useI18n } from '../i18n';
 import { navigateTo, useBrowserRoute } from '../lib/navigation';
 import { useHolidayEnabled } from '../lib/holiday-switch';
@@ -152,6 +155,17 @@ export function UserMenu() {
             label: t('appUpdateMenu'),
             icon: icon(RefreshCw),
             onSelect: openNativeAppUpdate
+          } satisfies MenuEntry
+        ]
+      : []),
+    ...(behaviourFlag('whatsNew')
+      ? [
+          {
+            id: 'whats-new',
+            // Two words not worth a line in the locale files every reader downloads first.
+            label: language === 'uk' ? 'Що нового' : 'What’s new',
+            icon: icon(Sparkles),
+            onSelect: () => openWhatsNew('menu', trigger.current)
           } satisfies MenuEntry
         ]
       : []),
