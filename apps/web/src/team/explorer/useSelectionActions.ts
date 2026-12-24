@@ -9,6 +9,7 @@ import {
   type RefObject
 } from 'react';
 import { createPortal } from 'react-dom';
+import { layerHost } from '../../lib/layerHost';
 import { ListChecks, ListPlus, type LucideIcon } from 'lucide-react';
 import type { MaterialCategory, TeamPermissions } from '@video-compressor/shared';
 import type { MenuEntry, MenuItem } from '../../components/ui/index';
@@ -670,7 +671,7 @@ export function useSelectionActions<T extends SelectedMaterial>({
                     height: 0
                   }
                 }),
-                document.body
+                layerHost()
               )
             : null,
           createElement(TagMenuPopover, {

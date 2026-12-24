@@ -13,6 +13,7 @@
 
 import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { layerHost } from '../../lib/layerHost';
 import { useDialogBehaviour } from '../../components/ui/index';
 
 export interface MontageFrameProps {
@@ -71,6 +72,6 @@ export function MontageFrame({
       )}
       {timeline}
     </div>,
-    document.body
+    layerHost()
   );
 }

@@ -1921,6 +1921,7 @@ export const en = {
   pageDropCompressorRefusal: 'A video is needed: MP4, MOV, M4V, MKV, WebM…',
   pageDropStitcher: 'Release to restitch',
   pageDropStitcherRefusal: 'A video is needed: MP4 or MOV',
+  pageDropScreensElsewhere: 'Drop the picture on the «+» of the start or the end',
   pageDropTranscription: 'Release to transcribe',
   pageDropTranscriptionRefusal: 'Audio or video is needed: MP4, MOV, MP3, M4A…',
   pageDropLanding: 'Release to optimize',

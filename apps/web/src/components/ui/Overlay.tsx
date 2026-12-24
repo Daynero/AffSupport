@@ -12,6 +12,7 @@ import {
   type RefObject
 } from 'react';
 import { createPortal } from 'react-dom';
+import { layerHost, popupHost } from '../../lib/layerHost';
 import { Menu as HeroMenu } from '@heroui/react/menu';
 import { MenuItem as HeroMenuItem } from '@heroui/react/menu-item';
 import { Popover as HeroPopover } from '@heroui/react/popover';
@@ -217,7 +218,7 @@ function takeExitCopy(node: HTMLElement): ((next?: HTMLElement) => void) | null 
   // menu opened often leaves too (058) — in five frames of opacity, not at a cut.
   const placedFromRoot =
     node.offsetParent === null ||
-    node.offsetParent === document.body ||
+    node.offsetParent === layerHost().parentElement ||
     window.getComputedStyle(node).position === 'fixed';
   if (!fixedRoot && !placedFromRoot) return null;
   if (node.querySelector('video, audio, iframe, canvas')) return null;
@@ -236,7 +237,7 @@ function takeExitCopy(node: HTMLElement): ((next?: HTMLElement) => void) | null 
   const scrolls = copyLiveState(node, ghost);
   return next => {
     if (next) ghost.classList.add('is-handover');
-    document.body.appendChild(ghost);
+    layerHost().appendChild(ghost);
     if (next && ghost.firstElementChild instanceof HTMLElement)
       ghost.firstElementChild.style.translate = `0 ${titleTop(next) - titleTop(ghost)}px`;
     // Scroll is kept only by an element that is laid out, so it is set once the copy is in.
@@ -565,7 +566,7 @@ export function Modal({
         </RaisedLayer.Provider>
       </div>
     </div>,
-    document.body
+    layerHost()
   );
 }
 
@@ -710,7 +711,7 @@ export function Popover({
   // Anchored surfaces are portalled: a menu inside a list card is clipped by
   // the card, which hides its overflow for the status rail and skips painting
   // what is off screen. Unanchored ones stay where they were written.
-  return anchor ? createPortal(surfaceElement, document.body) : surfaceElement;
+  return anchor ? createPortal(surfaceElement, popupHost()) : surfaceElement;
 }
 
 /** A stable empty ref, so the placement hook's arguments keep their shape. */

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { I18nProvider } from 'react-aria-components/I18nProvider';
+import { UNSAFE_PortalProvider } from 'react-aria/PortalProvider';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { EnvironmentBadge } from './components/EnvironmentBadge';
 import {
@@ -23,6 +24,7 @@ import { META_CONNECT_PATH } from './team/uploads/connect-fragment';
 import { loginUrl } from './lib/redirects';
 import { navigateTo, useBrowserRoute } from './lib/navigation';
 import { installAutoCrossfade } from './lib/auto-crossfade';
+import { popupHost } from './lib/layerHost';
 import { installPointerGlow } from './lib/pointer-glow';
 import { useI18n } from './i18n';
 import { afterSignIn } from './auth/promo-after-sign-in';
@@ -124,13 +126,16 @@ export default function Root() {
   const { language } = useI18n();
   return (
     <I18nProvider locale={language === 'uk' ? 'uk-UA' : 'en-GB'}>
-      <AuthProvider>
-        <Suspense fallback={null}>
-          <HoneycombField />
-        </Suspense>
-        <EnvironmentBadge />
-        <Routes />
-      </AuthProvider>
+      {/* The library's own menus, lists and tips go where the product's layers go. */}
+      <UNSAFE_PortalProvider getContainer={popupHost}>
+        <AuthProvider>
+          <Suspense fallback={null}>
+            <HoneycombField />
+          </Suspense>
+          <EnvironmentBadge />
+          <Routes />
+        </AuthProvider>
+      </UNSAFE_PortalProvider>
     </I18nProvider>
   );
 }

@@ -9,6 +9,7 @@
  */
 
 import { createPortal } from 'react-dom';
+import { layerHost } from '../../lib/layerHost';
 import {
   useEffect,
   useMemo,
@@ -213,7 +214,7 @@ function ClipDragImage({ drag }: { drag: ClipDrag }) {
   );
   return createPortal(
     <div ref={image} className="montage-drag-image" aria-hidden="true" />,
-    document.body
+    layerHost()
   );
 }
 

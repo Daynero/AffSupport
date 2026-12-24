@@ -113,6 +113,32 @@ describe('files dropped anywhere on a tool', () => {
     expect(effect().classList.contains('is-refused')).toBe(false);
   });
 
+  it.each(['stitcher', 'compressor'] as const)(
+    '%s: a picture held over it is for the start or the end, not a mistake',
+    tool => {
+      const picture = transfer([{ name: 'end.png', type: 'image/png' }]);
+      const { container } = render(<Zone tool={tool} />);
+      const panel = container.querySelector('main')!.appendChild(document.createElement('div'));
+      panel.innerHTML = '<div class="image-drop-wrapper"></div>';
+      fireEvent.dragEnter(at('far'), { dataTransfer: picture });
+      fireEvent.dragOver(at('far'), { dataTransfer: picture });
+      expect(on()).toBe(false);
+      // Let go past the «+»: nothing is taken, and the page says where the picture goes.
+      fireEvent.drop(at('far'), { dataTransfer: picture });
+      expect(add).not.toHaveBeenCalled();
+      expect(effect().classList.contains('is-refused')).toBe(true);
+      expect(effect().textContent).toContain('+');
+      act(() => vi.advanceTimersByTime(3000));
+
+      // With the settings closed there is no «+» to let it go on.
+      panel.setAttribute('inert', '');
+      fireEvent.dragEnter(at('far'), { dataTransfer: picture });
+      expect(on()).toBe(true);
+      expect(effect().classList.contains('is-refused')).toBe(true);
+      panel.remove();
+    }
+  );
+
   it('says why nothing was taken, then goes; tells how many were left out', () => {
     render(<Zone />);
     fireEvent.drop(at('far'), { dataTransfer: transfer([PDF]) });

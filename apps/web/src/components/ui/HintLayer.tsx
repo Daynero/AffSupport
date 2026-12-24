@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { popupHost } from '../../lib/layerHost';
 import { FOCUS_HINT, OVERLAY_OPEN_EVENT, tooltipAnchorAllowed } from '../../lib/overlayTips';
 import { HINT_DELAY_MS, hintWarm, noteHint } from './Feedback';
 
@@ -291,6 +292,6 @@ export function HintLayer() {
     >
       {hint.text}
     </span>,
-    document.body
+    popupHost()
   );
 }

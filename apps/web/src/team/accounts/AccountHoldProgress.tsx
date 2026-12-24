@@ -1,6 +1,7 @@
 import { PointerActivationConstraints } from '@dnd-kit/dom';
 import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
+import { layerHost } from '../../lib/layerHost';
 
 export const ACCOUNT_HOLD_MS = 500;
 export const ACCOUNT_HOLD_GRACE_MS = 200;
@@ -51,6 +52,6 @@ export function AccountHoldProgress({ point }: { point: HoldPoint }) {
         <circle className="account-hold-fill" cx="12" cy="12" r="9" pathLength="1" />
       </svg>
     </span>,
-    document.body
+    layerHost()
   );
 }

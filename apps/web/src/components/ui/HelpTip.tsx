@@ -8,6 +8,7 @@ import {
   type ReactNode
 } from 'react';
 import { createPortal } from 'react-dom';
+import { popupHost } from '../../lib/layerHost';
 import { useToolActive } from '../../tools/tool-active-context';
 
 /**
@@ -119,7 +120,7 @@ export function HelpTip({ label, children }: { label: string; children: ReactNod
           >
             {children}
           </span>,
-          document.body
+          popupHost()
         )}
     </span>
   );
