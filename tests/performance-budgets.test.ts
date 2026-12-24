@@ -488,6 +488,21 @@ const FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE = 5_200;
 // the measure and up to 384 B for a build's own spread, 10 100 B at most.
 const FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE = 4_000;
 const FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE = 6_090;
+// small-gaps, 2026-12-24: invitations on the paused screen, typed input kept through a change of
+// rights, one state per catalog row, the news at once or not at all. No new dependency.
+// MEASURED in CI, gzip: 14ca89d77 against 01e688d9e, total 1 984 627 -> 1 986 402 = +1 775 B,
+// first screen +404 B. Measured again after the merge with the line (79819f13c against 6d38d915d):
+// total 1 988 194 -> 1 989 847 = +1 653 B, shared +1 621 B, first screen +451 B; the line had 111 B
+// left, so this needs 1 542 B and a build's own spread of up to 384 B (the orchestrator's rule).
+const FEATURE_SMALL_GAPS = 1_900;
+// catalogs-tail, 2026-12-24: a canceled quick table remembers the rows already sent, an unkept
+// draft is said, and what waits for payment goes on by itself. No new dependency.
+// MEASURED in CI, gzip: 7609eaad1 against small-gaps (4b14f2ede): exclusive Launch graph
+// 108 310 -> 110 229 = +1 919 B, shared +462 B, total +2 381 B. Against the ratchets: the Launch
+// graph is 1 599 B over at the tighter of its two, the total 1 873 B; margins within the
+// orchestrator's rule (150 B, 384 B where shared code is).
+const FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE = 1_740;
+const FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE = 330;
 // space-delete, 2026-12-24: the spaces deleted within the last seven days and "bring back" under the
 // lobby, the showcase and the wizard; a space that came back with no plan says so. No new dependency.
 // MEASURED in CI, gzip: de74ef500 against 6d38d915d, total 1 988 194 -> 1 989 694 = +1 500 B, first
@@ -723,6 +738,8 @@ describeRequiring(
         FEATURE_IMAGES_UI +
         FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
         FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
+        FEATURE_SMALL_GAPS +
+        FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
         FEATURE_SPACE_DELETE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
@@ -739,6 +756,7 @@ describeRequiring(
         FEATURE_096_LAUNCH_ALLOWANCE +
         FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE +
         FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE +
+        FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE +
         FEATURE_SIDE_PANEL_WORDS_TOTAL_ALLOWANCE;
       const manifest: unknown = JSON.parse(readFileSync(MANIFEST, 'utf8'));
       const accounts = exclusiveLazyRouteAssets(manifest, ACCOUNT_ROUTE);
@@ -807,7 +825,8 @@ describeRequiring(
             FEATURE_091_LAUNCH_ALLOWANCE +
             FEATURE_096_LAUNCH_ALLOWANCE +
             FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE +
-            FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE
+            FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE +
+            FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE
         );
       const feature053 = JSON.parse(readFileSync(FEATURE_053_COMPARISON, 'utf8')) as {
         base_source: string;
@@ -840,7 +859,8 @@ describeRequiring(
             FEATURE_091_LAUNCH_ALLOWANCE +
             FEATURE_096_LAUNCH_ALLOWANCE +
             FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE +
-            FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE
+            FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE +
+            FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE
         );
       expect
         .soft(
@@ -886,6 +906,8 @@ describeRequiring(
             FEATURE_IMAGES_UI +
             FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
             FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
+            FEATURE_SMALL_GAPS +
+            FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
             FEATURE_SPACE_DELETE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
@@ -961,6 +983,8 @@ describeRequiring(
             FEATURE_IMAGES_UI +
             FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
             FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
+            FEATURE_SMALL_GAPS +
+            FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
             FEATURE_SPACE_DELETE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
@@ -1002,6 +1026,8 @@ describeRequiring(
         FEATURE_IMAGES_UI +
         FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
         FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
+        FEATURE_SMALL_GAPS +
+        FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
         FEATURE_SPACE_DELETE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +

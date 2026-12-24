@@ -137,7 +137,7 @@ export function useCatalogInlineChanges({
   /** Changes asked for while the catalog's previous one is being written (one write a version). */
   const waiting = useRef(new Map<string, WaitingChange[]>());
   /** A refusal or a conflict nobody has answered, while a newer change of its catalog is saved. */
-  const unanswered = useRef(new Map<string, InlineChangeState>());
+  const unanswered = useRef(new Map<string, InlineChangeState[]>());
   const dropWaiting = () => {
     const error = new DOMException('Catalog scope changed', 'AbortError');
     unanswered.current.clear();
@@ -525,11 +525,15 @@ export function useCatalogInlineChanges({
     if (!owner.current() || locks.current.has(id) || unknownIntents.current.has(id)) return;
     const [next, ...rest] = waiting.current.get(id) ?? [];
     if (!next) {
-      const left = unanswered.current.get(id);
       const snapshot = snapshotFor(id);
-      unanswered.current.delete(id);
-      if (left && snapshot && !equal(readValue(snapshot, left.field), left.intended))
-        show(id, left);
+      const left = (unanswered.current.get(id) ?? []).filter(
+        state => snapshot && !equal(readValue(snapshot, state.field), state.intended)
+      );
+      // One at a time, the newest first; the next is shown once this one is answered.
+      const shown = left.pop();
+      if (left.length) unanswered.current.set(id, left);
+      else unanswered.current.delete(id);
+      if (shown) show(id, shown);
       return;
     }
     if (rest.length) waiting.current.set(id, rest);
@@ -546,14 +550,18 @@ export function useCatalogInlineChanges({
       item => slotOf(item.field) !== slotOf(field)
     );
     const asked = [field, ...items.map(item => item.field)].map(slotOf);
-    const older = unanswered.current.get(id);
-    if (older && asked.includes(slotOf(older.field))) unanswered.current.delete(id);
+    const older = (unanswered.current.get(id) ?? []).filter(
+      state => !asked.includes(slotOf(state.field))
+    );
     const left = shownStates.current[id];
     if (left && ['error', 'conflict'].includes(left.phase) && !asked.includes(slotOf(left.field))) {
       if (left.code === 'NOT_SAVED' && !left.undoing)
         items.unshift({ field: left.field, value: left.intended, done: [] });
-      else unanswered.current.set(id, { ...left, queued: undefined });
+      // Beside the others, not over them: a second refusal took the first one's place unread.
+      else older.push({ ...left, queued: undefined });
     }
+    if (older.length) unanswered.current.set(id, older);
+    else unanswered.current.delete(id);
     if (items.length) waiting.current.set(id, items);
     else waiting.current.delete(id);
   };

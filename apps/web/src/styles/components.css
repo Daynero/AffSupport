@@ -217,6 +217,17 @@
   gap: var(--space-3);
   text-align: start;
 }
+/* A phone has no room for both beside each other: the state goes under the name and the date. */
+@media (max-width: 640px) {
+  .quick-catalog-batch .ui-button-label {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-1);
+  }
+  .quick-catalog-batch .quick-catalog-batch-state {
+    align-items: flex-start;
+  }
+}
 
 /* Launches use their own container-driven grid and reserve expansion space.
    Progress/status updates consume this space without moving neighbouring rows. */

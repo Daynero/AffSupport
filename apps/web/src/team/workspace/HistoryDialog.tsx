@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   FileText,
@@ -21,6 +21,7 @@ import {
 } from '../../components/ui/index';
 import { ICON_STROKE } from '../../components/icons';
 import { useAuth } from '../../auth/AuthContext';
+import { useToasts } from '../../components/toast';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { navigateTo } from '../../lib/navigation';
 import { LabeledSkeleton } from '../../components/LabeledSkeleton';
@@ -158,6 +159,31 @@ function fold(events: readonly TeamAuditEventSummary[]): Line[] {
     lines.push({ event, count: 1 });
   }
   return lines;
+}
+
+/**
+ * The window is the owner's and the administrators' alone, like the menu item that opens it, and
+ * an address is not a way round that. `allowed` is null until the role is known. A role lost with
+ * the window open closes it (the shared exit motion) and says why.
+ */
+export function SpaceHistory({
+  allowed,
+  ...props
+}: Parameters<typeof HistoryDialog>[0] & { allowed: boolean | null }) {
+  const { t } = useI18n();
+  const { push } = useToasts();
+  const shown = useRef(false);
+  useEffect(() => {
+    if (allowed === null) return;
+    if (allowed) {
+      shown.current = true;
+      return;
+    }
+    if (shown.current) push({ tone: 'info', text: t('teamHistoryAccessLost') });
+    shown.current = false;
+    props.onClose();
+  }, [allowed]);
+  return allowed ? <HistoryDialog {...props} /> : null;
 }
 
 export function HistoryDialog({

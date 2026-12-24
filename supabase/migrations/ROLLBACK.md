@@ -1,5 +1,24 @@
 # Rollback notes
 
+## 20270322130000 — a space copy keeps the removed tags
+
+Run `private.space_copy_finalize` again from 20261226860000 with the material-tag piece of
+20261231999400, and take the `removed_labels` line out of `private.space_copy_counts`. Rows already
+copied into `private.removed_labels` are ordinary removed tags and can stay.
+
+## 20270321100000 — what payment brings back in an R2 space
+
+Turn the four pieces its `$patch$` block lists back, each `new` text to its `old`, in the live bodies
+(`pg_get_functiondef` and `replace`) of `private.dispatch_workspace_recovery`,
+`service_settle_quick_catalog_row`, `private.wake_space_quick_catalogs` and
+`cancel_quick_catalog_unfinished`, then `drop table private.space_openings;` (it holds only when each
+space was last opened). The migration changes no row itself; the minute's sweep then
+completes the preview, archive and clean-up items of R2 spaces that stood `waiting_drive`, and they
+stay completed. Undone, such items of the next pause wait for a Drive for good again.
+
+20270305130000 applied again replaces `private.wake_space_quick_catalogs` whole and drops the piece that
+writes `private.space_openings`: apply 20270321100000 again after it.
+
 ## 20270221120000 — a canceled quick catalog waits in the trash
 
 Replaces `service_clean_canceled_quick_r2_catalogs` (it erases nothing now) and

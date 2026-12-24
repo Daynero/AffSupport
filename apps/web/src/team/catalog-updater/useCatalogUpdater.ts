@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useScopedRefresh } from '../useScopedRefresh';
 import {
   teamApi,
@@ -73,7 +73,8 @@ function useRefreshing<T>(
   const { revision: generalRevision, updaterRevision, accessRevision, activeTeam } = useTeam();
   const revision = updaterRevision ?? generalRevision;
   return useScopedRefresh({
-    scope: JSON.stringify([scope, accessRevision, activeTeam?.permissions]),
+    scope: JSON.stringify([scope, activeTeam?.permissions?.view]),
+    refreshKey: JSON.stringify([accessRevision, activeTeam?.permissions]),
     load,
     source,
     enabled,
@@ -239,6 +240,20 @@ export function useCatalogRegistry(
     // Every read re-arms it: after the "near" read the same time still needs its after-read.
   }, [enabled, nextDue, poll, value]);
   const key = registryKey(teamId);
+  // Opened while the space page is still reading ahead: that answer comes first, and is shown
+  // then. Unheard, it left the window empty until its own read, begun later, was back.
+  const [, headStartLanded] = useState(0);
+  useEffect(() => {
+    const early = enabled ? snapshotReads.get(client)?.get(key) : undefined;
+    if (!early) return;
+    let open = true;
+    void early.then(snapshot => {
+      if (open && snapshot) headStartLanded(count => count + 1);
+    });
+    return () => {
+      open = false;
+    };
+  }, [enabled, client, key]);
   if (value) registryOf(client).set(key, value);
   const shown = value ?? (enabled ? (registryOf(client).get(key) ?? null) : null);
   return {

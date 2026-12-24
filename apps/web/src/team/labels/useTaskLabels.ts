@@ -79,12 +79,9 @@ export function useTaskLabels({
 }) {
   const auth = useOptionalAuth();
   const team = useOptionalTeam();
-  const identity = JSON.stringify([
-    auth?.user?.id ?? null,
-    teamId,
-    team?.permissions,
-    team?.accessRevision
-  ]);
+  const identity = JSON.stringify([auth?.user?.id ?? null, teamId, team?.permissions?.view]);
+  // Read again on a change of rights, with the tags staying where they are.
+  const rights = JSON.stringify([team?.permissions, team?.accessRevision]);
   const {
     commit,
     rows: labels,
@@ -135,7 +132,12 @@ export function useTaskLabels({
     },
     [client, lifetimeKey, scope, teamId]
   );
-  const refetch = useVisibleSerialRead({ client, scopeKey: lifetimeKey, revision, read });
+  const refetch = useVisibleSerialRead({
+    client,
+    scopeKey: lifetimeKey + rights,
+    revision,
+    read
+  });
   const refetchRef = useRef(refetch);
   useEffect(() => {
     refetchRef.current = refetch;
