@@ -29,6 +29,21 @@ export function catalogContentSummary(batch: CatalogContentBatch): CatalogConten
   };
 }
 
+/** The batch goes back rather than forward: it is being given back, or was when it stopped. */
+export const catalogContentGoesBack = (batch: CatalogContentBatch) =>
+  batch.stage === 'undoing' || (batch.stage === 'paused' && batch.resume === 'undo');
+
+/** «Changed 12 of 30»: how far a batch that runs, or that stopped with its page, has come. */
+export function catalogContentProgressLine(
+  batch: CatalogContentBatch,
+  summary: CatalogContentSummary,
+  t: Translate
+): string {
+  return catalogContentGoesBack(batch)
+    ? t('catalogContentProgressBack', { done: summary.reverted, total: summary.undoTotal })
+    : t('catalogContentProgress', { done: summary.changed, total: batch.items.length });
+}
+
 type Translate = (key: TranslationKey, values?: Record<string, string | number>) => string;
 
 /** «Link replaced · 9 catalogs, skipped 3»: the one line the window and the foot of the list share. */

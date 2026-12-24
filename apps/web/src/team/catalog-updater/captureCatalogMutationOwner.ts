@@ -1,15 +1,20 @@
 import { TeamApiError } from '../../api/team';
-import { privateCacheActor, privateCacheEpoch } from '../private-cache-scope';
+import {
+  privateCacheActor,
+  privateCacheEpoch,
+  privateCacheSpaceEpoch
+} from '../private-cache-scope';
 
-/** Capture before reads/session refresh. Never replace an old intent with the new actor. */
-export function captureCatalogMutationOwner(scopeCurrent: () => boolean) {
+/**
+ * Capture before reads/session refresh. Never replace an old intent with the new actor.
+ * With a space, only a change of this person's own access to it ends the intent.
+ */
+export function captureCatalogMutationOwner(scopeCurrent: () => boolean, teamId?: string) {
   const actor = privateCacheActor();
-  const epoch = privateCacheEpoch();
+  const currentEpoch = () => (teamId ? privateCacheSpaceEpoch(teamId) : privateCacheEpoch());
+  const epoch = currentEpoch();
   const current = () =>
-    actor !== null &&
-    privateCacheEpoch() === epoch &&
-    privateCacheActor() === actor &&
-    scopeCurrent();
+    actor !== null && currentEpoch() === epoch && privateCacheActor() === actor && scopeCurrent();
   return {
     current,
     options(signal?: AbortSignal): { expectedActorId: string; signal?: AbortSignal } {

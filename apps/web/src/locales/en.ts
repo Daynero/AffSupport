@@ -160,6 +160,8 @@ export const en = {
   catalogPublicationBlockedGeneric: 'Writing the links to the sheet is stopped. Publish again.',
   catalogPublicationBlockedInvalidDue:
     'The publication time is not valid. Choose a new time and save.',
+  catalogPublicationNoRoom:
+    'The space has no room for the video. Make some room and the links are written by themselves.',
   catalogPublicationRetryWait:
     'The write to the sheet did not succeed the first time — we retry automatically in a minute.',
   catalogPublicationVerifyingWrite: 'Checking whether the links reached the sheet…',
@@ -836,6 +838,13 @@ export const en = {
   quickCatalogNameTemplate: 'Catalog name template',
   quickCatalogVariationsMax: 'up to {max}',
   quickCatalogNotReceived: 'The server did not receive this batch. Start over.',
+  quickCatalogNotReceivedKept: 'The server did not receive this batch.',
+  quickCatalogBackToTable: 'Back to the table',
+  quickCatalogResending: 'Sending again…',
+  quickCatalogSentElsewhere: 'These rows were already sent from another tab.',
+  quickCatalogParked: 'Unfinished rows: {count}',
+  quickCatalogParkedAdd: 'Add to the table',
+  quickCatalogClear: 'Clear',
   quickCatalogStartOver: 'Start over',
   launchesFull: 'Full launch',
   launchesNew: 'New launch',
@@ -3272,6 +3281,7 @@ export const en = {
   catalogContentDoneLink: 'Link replaced',
   catalogContentReverted: 'Reverted',
   catalogContentRevert: 'Revert',
+  catalogContentResume: 'Continue',
   catalogContentRetrySkipped: 'Retry skipped',
   catalogContentPickVideo: 'Choose',
   catalogContentHistory: 'Content changes',
@@ -3455,6 +3465,7 @@ export const en = {
   catalogIconsClearRecent: 'Clear list',
   catalogIconsRecent: 'Recent changes',
   catalogIconsUndoInvalid: 'A newer change prevents undo. Edit the current settings.',
+  catalogIconsNotSaved: 'Not saved',
   catalogIconsUnknown: 'Save result unknown. Check current settings before continuing.',
   catalogIconsConflict:
     'Settings changed elsewhere. Current settings are shown; apply your change again if needed.',

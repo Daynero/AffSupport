@@ -6,7 +6,6 @@ import { useEffect, useState } from 'react';
 import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { CatalogFixButton, catalogCodeMessage } from '../catalogFixActions';
-import { teamErrorMessageFor } from '../errors';
 import { copyCatalogAddress } from '../product-catalog/copyCatalogAddress';
 import { catalogManagerRoute } from '../routes';
 import { useCreateTaskForThing } from '../tasks/useCreateTaskForThing';
@@ -15,6 +14,7 @@ import { CatalogIconControls } from './CatalogIconControls';
 import { catalogWordKey } from './CatalogRowWordCell';
 import { CatalogStateLine } from './CatalogStateLine';
 import { CatalogSaveIndicator } from './CatalogSaveIndicator';
+import { CatalogSaveProblem } from './CatalogSaveProblem';
 import { CatalogVideoCountField, useVideoCountDraft } from './CatalogProfileVideoCount';
 import type { CatalogRowContext } from './CatalogUpdaterRow';
 import { UpdaterIntervalPicker } from './UpdaterIntervalPicker';
@@ -74,7 +74,8 @@ export function CatalogCard({
       : lock === 'checking'
         ? t('catalogLockedWhileChecking')
         : undefined;
-  const busy = ctx.busyIds.has(row.catalogId) || inline.blocked(row.catalogId);
+  // A save on its way is no reason to wait: the next change is written right after it.
+  const busy = ctx.busyIds.has(row.catalogId) || inline.uncertain(row.catalogId);
   const disabledReason = !ctx.mayRun
     ? t('catalogIconsReadOnly')
     : (lockText ?? (busy || ctx.editorPending ? t('catalogIconsPendingRun') : undefined));
@@ -97,7 +98,7 @@ export function CatalogCard({
 
   const guardWrite = () => {
     if (!ctx.mayRun) throw new TeamApiError('PERMISSION_DENIED', false);
-    if (busyRef.current.has(row.catalogId) || inline.blocked(row.catalogId))
+    if (busyRef.current.has(row.catalogId) || inline.uncertain(row.catalogId))
       throw new TeamApiError('WRONG_STATE', false);
   };
   const variations = useVideoCountDraft({
@@ -290,12 +291,11 @@ export function CatalogCard({
             state={state}
             disabledReason={disabledReason}
             onChange={(field, value) => ctx.changeField(row, field, value)}
-            onReadiness={ctx.reload}
+            onReadiness={busy ? undefined : ctx.reload}
             videoR2={ctx.videoR2For(row.catalogId, lockText, profile.creativeKind)}
             onGrowCount={async value => {
               guardWrite();
-              const confirmed = await inline.change(row.catalogId, 'growCount', value);
-              if (!confirmed) throw new TeamApiError('PROCESS_RESULT_UNCERTAIN', true);
+              await inline.changeFromField(row.catalogId, 'growCount', value);
             }}
           />
           <div className="catalog-card-line">
@@ -328,26 +328,13 @@ export function CatalogCard({
               />
             </div>
           )}
-          {state && ['error', 'conflict', 'unknown'].includes(state.phase) && (
-            <div className="catalog-row-error catalog-card-line" role="alert">
-              {state.phase === 'unknown'
-                ? t('catalogIconsUnknown')
-                : state.phase === 'conflict'
-                  ? t('catalogIconsConflict')
-                  : teamErrorMessageFor({ code: state.code }, t)}
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() =>
-                  state.phase === 'unknown'
-                    ? void inline.reconcile(row.catalogId)
-                    : ctx.changeField(row, state.field, state.intended)
-                }
-              >
-                {t(state.phase === 'unknown' ? 'catalogIconsCheck' : 'catalogIconsRetryIntent')}
-              </Button>
-            </div>
-          )}
+          <CatalogSaveProblem
+            state={state}
+            className="catalog-card-line"
+            disabled={Boolean(disabledReason)}
+            onCheck={() => void inline.reconcile(row.catalogId)}
+            onRetry={() => ctx.retryField(row)}
+          />
         </section>
       )}
 

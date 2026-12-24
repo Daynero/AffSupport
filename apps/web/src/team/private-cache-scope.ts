@@ -10,15 +10,32 @@ const clearers = new Set<() => void>();
 const subscribers = new Set<() => void>();
 const identities = new WeakMap<object, number>();
 let identity = 0;
+/** What this person may do, space by space; null when the caller cannot tell spaces apart. */
+let spaceAccess: Readonly<Record<string, string>> | null = null;
+let sharedAccess = '';
+const spaceEpochs = new Map<string, { access: string; epoch: number }>();
+// A space that is no longer listed counts as changed; an untold access counts for every space.
+const accessOf = (teamId: string) =>
+  JSON.stringify([actorEpoch, spaceAccess ? (spaceAccess[teamId] ?? null) : sharedAccess]);
 
 /** Called before rendering private children, using confirmed actor and access state. */
-export function setPrivateCacheScope(actor: string | null, access: string): void {
+export function setPrivateCacheScope(
+  actor: string | null,
+  access: string,
+  spaces: Readonly<Record<string, string>> | null = null
+): void {
   const next = JSON.stringify([actor, access]);
   if (next === scope) return;
   scope = next;
   if (actor !== actorId) actorEpoch += 1;
   actorId = actor;
   epoch += 1;
+  spaceAccess = spaces;
+  sharedAccess = access;
+  for (const [teamId, known] of spaceEpochs) {
+    const now = accessOf(teamId);
+    if (now !== known.access) spaceEpochs.set(teamId, { access: now, epoch });
+  }
   for (const clear of clearers) clear();
   // Do not synchronously update a mounted child while its parent renders.
   queueMicrotask(() => {
@@ -31,6 +48,17 @@ export const privateCacheEpoch = () => epoch;
  * same-person access refresh (realtime membership signal, teams re-read): a
  * long request owned by one actor keeps going while that actor stays signed in. */
 export const privateCacheActorEpoch = () => actorEpoch;
+/** For a form of one space: moves when the account changes, or when what this person may do in
+ * that very space changes (or the space is gone) — not when somebody else joins, leaves or gets
+ * another role, which only makes the lists be read again. */
+export function privateCacheSpaceEpoch(teamId: string): number {
+  let known = spaceEpochs.get(teamId);
+  if (!known) {
+    known = { access: accessOf(teamId), epoch };
+    spaceEpochs.set(teamId, known);
+  }
+  return known.epoch;
+}
 export function registerPrivateCache(clear: () => void): void {
   clearers.add(clear);
 }
@@ -42,17 +70,18 @@ export function privateClientId(client: object): number {
   }
   return id;
 }
+const subscribe = (notify: () => void) => {
+  subscribers.add(notify);
+  return () => {
+    subscribers.delete(notify);
+  };
+};
 export function usePrivateCacheEpoch(): number {
-  return useSyncExternalStore(
-    notify => {
-      subscribers.add(notify);
-      return () => {
-        subscribers.delete(notify);
-      };
-    },
-    privateCacheEpoch,
-    privateCacheEpoch
-  );
+  return useSyncExternalStore(subscribe, privateCacheEpoch, privateCacheEpoch);
+}
+export function usePrivateCacheSpaceEpoch(teamId: string): number {
+  const read = () => privateCacheSpaceEpoch(teamId);
+  return useSyncExternalStore(subscribe, read, read);
 }
 export function privateCacheSuperseded(): Error {
   return Object.assign(new Error('PRIVATE_CACHE_SUPERSEDED'), { name: 'AbortError' });

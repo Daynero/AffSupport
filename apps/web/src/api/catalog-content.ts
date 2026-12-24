@@ -13,7 +13,7 @@ import {
   type CatalogContentUndoRequest
 } from '@video-compressor/shared';
 import { invokeTeamFunction, TeamApiError } from './team.js';
-import { privateCacheActor, privateCacheEpoch } from '../team/private-cache-scope.js';
+import { privateCacheActor, privateCacheSpaceEpoch } from '../team/private-cache-scope.js';
 
 /**
  * 091 wave 5: «Change a catalog's content», the server's four routes
@@ -34,10 +34,10 @@ export interface CatalogContentClient {
 }
 
 /** A reply that arrives after a sign-out or a switch of account is never shown to the next one. */
-function capture(expectedActorId: string) {
-  const epoch = privateCacheEpoch();
+function capture(expectedActorId: string, teamId: string) {
+  const epoch = privateCacheSpaceEpoch(teamId);
   const check = () => {
-    if (privateCacheActor() !== expectedActorId || privateCacheEpoch() !== epoch)
+    if (privateCacheActor() !== expectedActorId || privateCacheSpaceEpoch(teamId) !== epoch)
       throw new TeamApiError('PERMISSION_DENIED', false);
   };
   check();
@@ -55,7 +55,7 @@ function receiptFor(value: unknown, changeId: string): CatalogContentReceipt {
 
 export const catalogContentApi: CatalogContentClient = {
   async preview(input, signal) {
-    const current = capture(input.expectedActorId);
+    const current = capture(input.expectedActorId, input.teamId);
     const request = parseCatalogContentPreviewRequest(input);
     if (!request) throw new TeamApiError('INVALID_INPUT', false);
     const result = await invokeTeamFunction(
@@ -70,7 +70,7 @@ export const catalogContentApi: CatalogContentClient = {
     return preview;
   },
   async apply(input, signal) {
-    const current = capture(input.expectedActorId);
+    const current = capture(input.expectedActorId, input.teamId);
     const request = parseCatalogContentApplyRequest(input);
     if (!request) throw new TeamApiError('INVALID_INPUT', false);
     const result = await invokeTeamFunction(
@@ -83,7 +83,7 @@ export const catalogContentApi: CatalogContentClient = {
     return receiptFor(result, request.changeId);
   },
   async undo(input, signal) {
-    const current = capture(input.expectedActorId);
+    const current = capture(input.expectedActorId, input.teamId);
     const request = parseCatalogContentUndoRequest(input);
     if (!request) throw new TeamApiError('INVALID_INPUT', false);
     const result = await invokeTeamFunction(
@@ -100,7 +100,7 @@ export const catalogContentApi: CatalogContentClient = {
     return receipt;
   },
   async status(input, signal) {
-    const current = capture(input.expectedActorId);
+    const current = capture(input.expectedActorId, input.teamId);
     const request = parseCatalogContentStatusRequest(input);
     if (!request) throw new TeamApiError('INVALID_INPUT', false);
     const result = await invokeTeamFunction(
