@@ -5735,7 +5735,11 @@ export const en = {
   aiRejectedPlain: 'The AI’s answer didn’t fit. Try again.',
   aiPriceChangedPlain: 'Something was recalculated. Press it again.',
   aiMonthExhausted: 'The monthly AI budget is used up. Ask the admin.',
-  aiPriceChanged: 'The price changed. Check it and send again.',
+  aiPriceChanged: 'The price changed. Check it and press again.',
+  insertsPriceMoved:
+    'The folders or the words changed, so this is a new montage. The new price is on the button; nothing was charged.',
+  insertsPriceMovedAdding:
+    'The folders or the words changed, so adding a variation now costs as much as a new montage. Yours will stay. Nothing was charged.',
   aiClientUpgrade: 'Reload the page to continue.',
   assistantDisabled: 'The assistant is not enabled in this space yet.',
   assistantForbidden: 'You cannot edit launches in this space.',
@@ -6352,8 +6356,15 @@ export const en = {
   insertsErrorSource: 'Soty cannot read the main video.',
   insertsErrorClip: 'A clip could not be read from the space.',
   insertsErrorHookShort: 'The hook clip is too short.',
+  insertsErrorCaptionsBig:
+    'The captions of this video are too large. Choose a style that does not light up each word.',
+  insertsErrorManyClips: 'Too many different clips in one video: 500 at most. Repeat some of them.',
+  insertsErrorManyInserts: 'Too many inserts in one video: 3,600 at most. Remove some of them.',
+  insertsErrorClipsExpired:
+    'The clips took too long to download. Press Export again: it will go on from here.',
   insertsErrorPastEnd: 'An insert runs past the end of the video. Move it and export again.',
   insertsErrorRender: 'The render failed on this computer.',
+  insertsErrorDiskFull: 'The disk is full. Free up some space and press Export again.',
   insertsErrorAnalyze: 'Could not read the main video on this computer.',
   // 087 — the Studio's home and its montage editor.
   studioHomeEmpty: 'Your projects will be here',
@@ -6376,6 +6387,7 @@ export const en = {
   montageBack: 'To projects',
   montagePanel: 'What is in the project',
   montageClips: 'Clips',
+  montageLayClips: 'Place clips',
   montageSource: 'Replace the video',
   montageStart: 'Choose a video with a voice',
   montageWish: 'What to show more, what to avoid',
@@ -6384,6 +6396,9 @@ export const en = {
   montageRhythmFixed: 'Every {every} s',
   montageCompose: 'Compose · {price}',
   montageComposeAgain: 'Compose again · {price}',
+  montageAddOne: 'Add a variation · {price}',
+  montageAddFew: 'Add {count} variations · {price}',
+  montageAddMany: 'Add {count} variations · {price}',
   montageComposing: 'Choosing clips',
   montageLoading: 'Loading the video',
   montageListening: 'Listening to the video',

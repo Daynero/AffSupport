@@ -13,6 +13,7 @@ import type { LocalMovieExports } from './local-export.js';
 import {
   INSERTS_CAPTIONS_MAX_BYTES,
   INSERTS_CAPTIONS_MAX_TRACK_BYTES,
+  INSERTS_RUN_MAX_BODY_BYTES,
   parseInsertsCaptionsUpload,
   type InsertsCaptionsUpload
 } from '@video-compressor/shared';
@@ -39,11 +40,16 @@ function trackOf(field: unknown): InsertsCaptionsUpload | null {
 export function registerInsertsRoutes(app: FastifyInstance, deps: InsertsRoutesDeps): void {
   const { local } = deps;
   if (local) {
-    app.post<{ Params: { id: string } }>('/api/inserts/local/:id', async (req, reply) => {
-      if (!deps.acceptingNewTasks()) return reply.code(409).send({ error: 'UPDATE_PENDING' });
-      const result = local.start(req.params.id, req.body);
-      return result ?? reply.code(409).send({ error: 'INVALID_INPUT' });
-    });
+    app.post<{ Params: { id: string } }>(
+      '/api/inserts/local/:id',
+      // The same options as a run in a space, with a permit for every clip.
+      { bodyLimit: INSERTS_RUN_MAX_BODY_BYTES },
+      async (req, reply) => {
+        if (!deps.acceptingNewTasks()) return reply.code(409).send({ error: 'UPDATE_PENDING' });
+        const result = local.start(req.params.id, req.body);
+        return result ?? reply.code(409).send({ error: 'INVALID_INPUT' });
+      }
+    );
     app.get<{ Params: { id: string } }>(
       '/api/inserts/local/:id',
       async (req, reply) =>

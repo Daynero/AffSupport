@@ -44,6 +44,8 @@ export interface ToolResult {
   cancelled: boolean;
   /** 072: stopped because it wrote nothing and used no CPU for `TOOL_STALL_MS`. */
   stalled?: boolean;
+  /** The signal it died of when nobody here asked it to end: a crash has no exit code. */
+  signal?: NodeJS.Signals;
 }
 
 export interface RunOptions {
@@ -204,8 +206,9 @@ export function runTool(
         terminate();
       }
     });
-    child.once('close', code => {
-      finish({ code, stdout, stderr, spawnErrorCode, cancelled });
+    child.once('close', (code, signal) => {
+      const died = signal && !terminationRequested ? { signal } : {};
+      finish({ code, stdout, stderr, spawnErrorCode, cancelled, ...died });
     });
     if (options.stdin && child.stdin) {
       // A child that dies leaves the pipe broken; writers learn of it from their own 'error'.

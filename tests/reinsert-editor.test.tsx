@@ -7,6 +7,7 @@ import { ToastProvider } from '../apps/web/src/components/toast';
 import ReinsertPage from '../apps/web/src/inserts/ReinsertPage';
 import { INITIAL_SETUP, type InsertsSetup } from '../apps/web/src/inserts/job';
 import { blankData, type InsertsProjectData } from '../apps/web/src/inserts/project';
+import userEvent from '@testing-library/user-event';
 import { STUDIO_TOOLS } from '../apps/web/src/studio/tools';
 import type { ClipFacts, SpaceMedia } from '../apps/web/src/studio/montage/types';
 import { projectStore } from '../apps/web/src/studio/project/store';
@@ -156,7 +157,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function open(data: InsertsProjectData) {
+async function open(data: InsertsProjectData, ready = 'Variations') {
   const store = projectStore(SCOPE);
   await store.save({
     id: PROJECT,
@@ -184,7 +185,7 @@ async function open(data: InsertsProjectData) {
       />
     </ToastProvider>
   );
-  await screen.findByText('Variations');
+  await screen.findByText(ready);
   return store;
 }
 
@@ -240,6 +241,34 @@ describe('the editor in replace-inserts mode', () => {
     expect((screen.getByRole('button', { name: 'Export' }) as HTMLButtonElement).disabled).toBe(
       true
     );
+  }, 30_000);
+
+  it('lets a person without a bought space lay the clips by hand and export', async () => {
+    primeCellsVisible(false);
+    const user = userEvent.setup();
+    await open(project({ found: null }), 'Motion');
+    // Nothing on the screen leads to the AI, and no lane says where it would lay the inserts.
+    expect(screen.queryByRole('textbox', { name: /show more/iu })).toBeNull();
+    expect(screen.queryByText('Variations')).toBeNull();
+    expect(document.body.querySelector('.montage-clip.is-place')).toBeNull();
+    const exporting = () => screen.getByRole('button', { name: 'Export' }) as HTMLButtonElement;
+    expect(exporting().disabled).toBe(true);
+    await user.click(
+      await screen.findByRole('button', { name: 'Place clips' }, { timeout: 5_000 })
+    );
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Clips' }));
+    await user.click(await screen.findByRole('button', { name: 'a1.mp4' }));
+    await waitFor(() => expect(blocks()).toHaveLength(1));
+    await waitFor(() => expect(exporting().disabled).toBe(false));
+    // A space bought meanwhile, or an answer not here yet, takes nothing away.
+    for (const paid of [true, null]) {
+      act(() => primeCellsVisible(paid));
+      expect(exporting().disabled).toBe(false);
+    }
+    act(() => primeCellsVisible(false));
+    expect(
+      screen.queryByRole('button', { name: /^(?:Compose|Find inserts|To the words|Add a var)/u })
+    ).toBeNull();
   }, 30_000);
 
   it('asks the person to update the app when it cannot look for inserts', async () => {

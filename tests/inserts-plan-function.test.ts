@@ -16,6 +16,12 @@ import {
 import type { ClaudeClient, ClaudeRawResult } from '../supabase/functions/_shared/claude';
 import { TeamFunctionError } from '../supabase/functions/_shared/errors';
 
+/** The answer of `get_my_space_access` to a person with a bought space, and to one without. */
+const access = (bought: boolean) => async () => ({
+  data: { mode: 'workspace', canCreate: bought, teams: [], pendingTariff: null },
+  error: null
+});
+
 const USER = '64900000-0000-4000-8000-000000000001';
 
 const body = {
@@ -67,7 +73,17 @@ function model(reply: Partial<ClaudeRawResult> | Error) {
 
 /** The four service functions and the debit, as the migration behaves; enough to follow the money. */
 function ledger(options: { refuse?: string } = {}) {
-  const jobs = new Map<string, { user: string; state: string; result?: unknown; price: number }>();
+  const jobs = new Map<
+    string,
+    {
+      user: string;
+      state: string;
+      result?: unknown;
+      price: number;
+      subject?: unknown;
+      units?: number;
+    }
+  >();
   const debits = new Map<string, number>();
   const calls: string[] = [];
   let balance = 100;
@@ -75,15 +91,33 @@ function ledger(options: { refuse?: string } = {}) {
     calls.push(name);
     const key = String(args.p_op_key);
     switch (name) {
-      case 'service_ai_job_claim': {
+      case 'service_ai_job_claim_units': {
         const row = jobs.get(key);
         if (!row) {
+          const same = [...jobs.values()].filter(
+            entry => entry.user === args.p_user && entry.subject === args.p_subject
+          );
+          if (same.some(entry => entry.state === 'running'))
+            return { data: { state: 'running' }, error: null };
+          const units = Number(args.p_units);
+          const paid = same
+            .filter(entry => entry.state === 'done')
+            .sort((a, b) => b.units! - a.units!)[0];
+          if (paid && paid.units! >= units)
+            return { data: { state: 'done', result: paid.result }, error: null };
+          const price = paid
+            ? (units - paid.units!) * Number(args.p_unit_price)
+            : Number(args.p_full_price);
+          if (price > Number(args.p_expected_price))
+            return { data: { state: 'price', price }, error: null };
           jobs.set(key, {
             user: String(args.p_user),
             state: 'running',
-            price: Number(args.p_price)
+            price,
+            subject: args.p_subject,
+            units
           });
-          return { data: { state: 'claimed' }, error: null };
+          return { data: { state: 'claimed', price, result: paid?.result ?? null }, error: null };
         }
         if (row.user !== args.p_user) return { data: null, error: { message: 'KEY_REUSED' } };
         if (row.state === 'done')
@@ -235,7 +269,12 @@ describe('inserts-plan paid in чарунки', () => {
   it('charges the shown price once and returns only listed folders and the phrases asked about', async () => {
     const { client, calls } = model({});
     const money = ledger();
-    const result = await planInsertsJob(job(), { userId: USER, serviceRpc: money.rpc, client });
+    const result = await planInsertsJob(job(), {
+      userId: USER,
+      callerRpc: access(true),
+      serviceRpc: money.rpc,
+      client
+    });
     expect(calls).toHaveLength(1);
     expect(result.price).toBe(4);
     expect(money.balance()).toBe(96);
@@ -272,7 +311,7 @@ describe('inserts-plan paid in чарунки', () => {
       job({
         folders: [{ name: 'Вставки / Природа / Гори' }, { name: 'Вставки/Місто' }]
       }),
-      { userId: USER, serviceRpc: money.rpc, client }
+      { userId: USER, callerRpc: access(true), serviceRpc: money.rpc, client }
     );
     const sent = (calls[0] as { user: string }).user;
     expect(sent).toContain('[0] Вставки / Природа / Гори');
@@ -311,24 +350,95 @@ describe('inserts-plan paid in чарунки', () => {
   it('gives the kept plan back for free on a replay of the same job key', async () => {
     const { client, calls } = model({});
     const money = ledger();
-    await planInsertsJob(job(), { userId: USER, serviceRpc: money.rpc, client });
-    const again = await planInsertsJob(job(), { userId: USER, serviceRpc: money.rpc, client });
+    await planInsertsJob(job(), {
+      userId: USER,
+      callerRpc: access(true),
+      serviceRpc: money.rpc,
+      client
+    });
+    const again = await planInsertsJob(job(), {
+      userId: USER,
+      callerRpc: access(true),
+      serviceRpc: money.rpc,
+      client
+    });
     expect(again).toMatchObject({ price: 0, reused: true });
     expect(calls).toHaveLength(1);
+    expect(money.balance()).toBe(96);
+  });
+
+  it('charges a variation more by itself, with the plan that was paid for', async () => {
+    const { client, calls } = model({});
+    const money = ledger();
+    const deps = { userId: USER, callerRpc: access(true), serviceRpc: money.rpc, client };
+    const first = await planInsertsJob(job(), deps);
+    const more = (over: Record<string, unknown> = {}) =>
+      job({ variations: 4, jobKey: 'job-00000002', expectedPrice: 1, ...over });
+    const second = await planInsertsJob(more(), deps);
+    expect(second).toMatchObject({ price: 1, reused: false, plan: first.plan });
+    // The model was asked once, and the added one cost one чарунка.
+    expect(calls).toHaveLength(1);
+    expect(money.balance()).toBe(95);
+    // The answer was lost and the same request came again: nothing more is taken.
+    expect(await planInsertsJob(more(), deps)).toMatchObject({ price: 0, reused: true });
+    // A new file in a folder and another order of folders are the same work.
+    const clips = [{ ...body.folders[1], clips: ['new.mp4'] }, body.folders[0]];
+    expect(
+      await planInsertsJob(more({ jobKey: 'job-00000003', folders: clips, expectedPrice: 5 }), deps)
+    ).toMatchObject({ price: 0, reused: true });
+    expect(money.balance()).toBe(95);
+  });
+
+  it('asks the whole price for other work, however much the caller says it has paid', async () => {
+    const { client, calls } = model({});
+    const money = ledger();
+    const deps = { userId: USER, callerRpc: access(true), serviceRpc: money.rpc, client };
+    await planInsertsJob(job(), deps);
+    for (const other of [
+      { wish: 'лише ліки' },
+      { folders: [{ name: 'гроші' }] },
+      { folders: [{ name: 'гроші', description: 'купюри' }, body.folders[1]] },
+      { phrases: body.phrases.slice(0, 2) },
+      { voiceoverMs: 41_000 }
+    ]) {
+      const asked = job({ ...other, variations: 4, jobKey: 'job-00000004', expectedPrice: 1 });
+      await expect(planInsertsJob(asked, deps)).rejects.toMatchObject({
+        code: 'PRICE_CHANGED',
+        details: { price: 5 }
+      });
+    }
+    expect(calls).toHaveLength(1);
+    expect(money.balance()).toBe(96);
+  });
+
+  it('gives an added variation back when the kept plan cannot be read', async () => {
+    const { client } = model({});
+    const money = ledger();
+    const deps = { userId: USER, callerRpc: access(true), serviceRpc: money.rpc, client };
+    await planInsertsJob(job(), deps);
+    for (const row of money.jobs.values()) row.result = 7;
+    const more = job({ variations: 4, jobKey: 'job-00000005', expectedPrice: 1 });
+    await expect(planInsertsJob(more, deps)).rejects.toMatchObject({
+      code: 'MODEL_OUTPUT_REJECTED',
+      details: { refunded: true }
+    });
     expect(money.balance()).toBe(96);
   });
 
   it('refuses a stale label, an old client and a missing model before charging', async () => {
     const money = ledger();
     const { client } = model({});
-    const deps = { userId: USER, serviceRpc: money.rpc, client };
+    const deps = { userId: USER, callerRpc: access(true), serviceRpc: money.rpc, client };
     expect(await code(planInsertsJob(job({ expectedPrice: 3 }), deps))).toBe('PRICE_CHANGED');
     expect(await code(planInsertsJob(job({ priceVersion: 'v0' }), deps))).toBe('PRICE_CHANGED');
     expect(await code(planInsertsJob(job({ expectedPrice: undefined }), deps))).toBe(
       'CLIENT_UPGRADE'
     );
     expect(await code(planInsertsJob(job(), { ...deps, client: null }))).toBe('MODEL_UNAVAILABLE');
-    expect(money.calls).toEqual([]);
+    // Only the stale label reached the journal, which names the price; it wrote nothing.
+    expect(money.calls).toEqual(['service_ai_job_claim_units']);
+    expect(money.jobs.size).toBe(0);
+    expect(money.balance()).toBe(100);
   });
 
   it('keeps the key free when there are not enough credits', async () => {
@@ -336,6 +446,7 @@ describe('inserts-plan paid in чарунки', () => {
     const { client, calls } = model({});
     const error = await planInsertsJob(job(), {
       userId: USER,
+      callerRpc: access(true),
       serviceRpc: money.rpc,
       client
     }).catch((caught: unknown) => caught);
@@ -354,7 +465,7 @@ describe('inserts-plan paid in чарунки', () => {
     ] as const) {
       const money = ledger();
       const { client } = model(reply as Partial<ClaudeRawResult> | Error);
-      const deps = { userId: USER, serviceRpc: money.rpc, client };
+      const deps = { userId: USER, callerRpc: access(true), serviceRpc: money.rpc, client };
       const error = await planInsertsJob(job(), deps).catch((caught: unknown) => caught);
       expect(error).toMatchObject({ code: expected, details: { refunded: true } });
       expect(money.balance()).toBe(100);
@@ -372,12 +483,14 @@ describe('inserts-plan paid in чарунки', () => {
     const { client } = model(new Error('network'));
     const error = await planInsertsJob(job(), {
       userId: USER,
+      callerRpc: access(true),
       serviceRpc: failing,
       client
     }).catch((caught: unknown) => caught);
     expect(error).toMatchObject({ code: 'MODEL_UNAVAILABLE', details: { refunded: false } });
     const before = await planInsertsJob(job(), {
       userId: USER,
+      callerRpc: access(true),
       serviceRpc: ledger().rpc,
       client: null
     }).catch((caught: unknown) => caught);
@@ -387,18 +500,40 @@ describe('inserts-plan paid in чарунки', () => {
 
   it('tells a second request for a running key to ask again', async () => {
     const money = ledger();
-    await money.rpc('service_ai_job_claim', {
+    await money.rpc('service_ai_job_claim_units', {
       p_user: USER,
       p_feature: 'video_inserts',
       p_op_key: 'video_inserts:job-00000001',
-      p_price: 4
+      p_subject: 'f'.repeat(64),
+      p_units: 3,
+      p_full_price: 4,
+      p_unit_price: 1,
+      p_expected_price: 4
     });
     const { client } = model({});
     const error = await planInsertsJob(job(), {
       userId: USER,
+      callerRpc: access(true),
       serviceRpc: money.rpc,
       client
     }).catch((caught: unknown) => caught);
     expect(error).toMatchObject({ code: 'IDEMPOTENCY_CONFLICT', retryable: true });
+  });
+
+  it('refuses a person without a bought space before the model and the money', async () => {
+    const { client, calls } = model({});
+    const money = ledger();
+    const balance = money.balance();
+    const deps = { userId: USER, serviceRpc: money.rpc, client };
+    await expect(
+      planInsertsJob(job(), { ...deps, callerRpc: access(false) })
+    ).rejects.toMatchObject({
+      code: 'PERMISSION_DENIED'
+    });
+    // Nobody to ask as: it cannot be told, and nothing is spent on a guess.
+    await expect(planInsertsJob(job(), deps)).rejects.toMatchObject({ code: 'MODEL_UNAVAILABLE' });
+    expect(calls).toHaveLength(0);
+    expect(money.jobs.size).toBe(0);
+    expect(money.balance()).toBe(balance);
   });
 });
