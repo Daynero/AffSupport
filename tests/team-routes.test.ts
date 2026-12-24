@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_SECTION,
   TEAM_SECTIONS,
@@ -53,18 +53,29 @@ describe('parseTeamRoute', () => {
     expect(parseTeamRoute('/teamwork')).toBeNull();
   });
 
-  it('remembers, at the entry, that a space is to open on the landing editor (097)', () => {
+  it('leads every old address of the landing editor into the Studio (097)', () => {
+    vi.stubEnv('VITE_LANDING_EDITOR', 'on');
     expect(parseTeamRoute('/team?to=landing-editor')).toMatchObject({
       kind: 'resolver',
-      section: 'landing-editor'
+      landing: true
     });
-    expect(parseTeamRoute('/team?to=members')).not.toHaveProperty('section');
-    expect(parseTeamRoute('/team/abc/landing-editor')).toMatchObject({
-      kind: 'space',
-      section: 'landing-editor'
+    expect(parseTeamRoute('/team?to=members')).not.toHaveProperty('landing');
+    for (const address of ['/team/abc/landing-editor', '/team/abc/studio/landing'])
+      expect(parseTeamRoute(address)).toMatchObject({
+        kind: 'space',
+        section: 'studio',
+        query: { studioTool: 'landing' }
+      });
+    expect(parseTeamRoute('/team/abc/studio/landing/p1')).toMatchObject({
+      query: { studioTool: 'landing', studioProject: 'p1' }
     });
     // The older address of the explorer's landings keeps its own meaning.
     expect(parseTeamRoute('/team/abc/landings')).toMatchObject({ section: 'explorer' });
+    // A build without the editor knows neither: the files, as for any unknown address.
+    vi.stubEnv('VITE_LANDING_EDITOR', '');
+    expect(parseTeamRoute('/team?to=landing-editor')).not.toHaveProperty('landing');
+    expect(parseTeamRoute('/team/abc/landing-editor')).toMatchObject({ section: 'explorer' });
+    vi.unstubAllEnvs();
   });
 
   it('reads the bare resolver address and its Drive return', () => {

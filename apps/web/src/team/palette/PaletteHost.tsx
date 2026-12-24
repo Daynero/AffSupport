@@ -31,6 +31,7 @@ import { STUDIO_TOOLS } from '../../studio/tools';
 import { studioAvailable } from '../../studio/availability';
 import { begunId } from '../../studio/project/begun';
 import {
+  LANDING_TOOL,
   TEAM_SECTIONS,
   TEAM_SETTINGS_TABS,
   buildTeamRoute,
@@ -73,6 +74,8 @@ export interface PaletteSpace {
   sectionHref: (section: TeamSection) => string;
   /** A surface opened over the section on screen (`settings`, `updater`, `history`, `trash`). */
   surfaceHref: (patch: Partial<TeamRouteQuery>) => string;
+  /** The landing editor: the landing open in it, else its start. */
+  landingHref?: () => string;
   /** The address on screen with one part opened over it (`process`, `storage`). */
   hereHref: (patch: Partial<TeamRouteQuery>) => string;
   /** The space's files can be shown (indexed at least once). */
@@ -91,7 +94,6 @@ const SECTION_LABEL: Record<TeamSection, TranslationKey> = {
   launches: 'launchesTitle',
   studio: 'studioTitle',
   uploads: 'uploadsTitle',
-  'landing-editor': 'landingEditor',
   accounts: 'teamSectionAccounts',
   members: 'teamSectionMembers'
 };
@@ -102,7 +104,6 @@ const SECTION_ICON = {
   launches: Rocket,
   studio: Clapperboard,
   uploads: Upload,
-  'landing-editor': PenLine,
   accounts: UserRound,
   members: Users
 } satisfies Record<TeamSection, PaletteResult['icon']>;
@@ -217,9 +218,7 @@ export function PaletteHost({
   const commands = useMemo<PaletteCommand[]>(() => {
     const filesWritable = can('upload') && (space?.browsable ?? true) && !space?.readOnly;
     const list: PaletteCommand[] = TEAM_SECTIONS.filter(
-      section =>
-        (section !== 'uploads' || space?.uploads) &&
-        (section !== 'landing-editor' || isInBuild('landingEditor'))
+      section => section !== 'uploads' || space?.uploads
     ).map(section => ({
       id: section,
       kind: 'section' as const,
@@ -227,8 +226,22 @@ export function PaletteHost({
       icon: SECTION_ICON[section],
       shortcut: `g ${SECTION_LETTERS[section]}`,
       idle: true,
-      run: () => (section === 'studio' ? toStudio(sectionHref(section)) : go(sectionHref(section)))
+      // With the editor in it the Studio is open to all; its montages ask for themselves.
+      run: () =>
+        section === 'studio' && !isInBuild('landingEditor')
+          ? toStudio(sectionHref(section))
+          : go(sectionHref(section))
     }));
+    if (isInBuild('landingEditor'))
+      list.push({
+        id: 'landing-editor',
+        kind: 'surface',
+        name: t('landingEditor'),
+        keywords: [t('studioTitle'), t('studioLanding')],
+        icon: PenLine,
+        shortcut: `g ${SURFACE_LETTERS['landing-editor']}`,
+        run: () => go(space?.landingHref?.() ?? route('studio', { studioTool: LANDING_TOOL }))
+      });
     list.push({
       id: 'settings',
       kind: 'surface',

@@ -194,17 +194,6 @@
   animation: none;
 }
 
-/* Whether Soty is on this computer: always there, told by its shape and then by its colour. */
-.team-agent-mark[data-state='on'] {
-  color: var(--color-success);
-}
-.team-agent-mark[data-state='again'] {
-  color: var(--color-warning);
-}
-.team-agent-mark[data-state='off'] {
-  color: var(--color-text-muted);
-}
-
 /* The panel on the design page: a short one, beside nothing that scrolls. */
 .ds-side-panel {
   --side-panel-top: 0px;

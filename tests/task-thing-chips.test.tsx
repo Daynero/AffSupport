@@ -96,6 +96,11 @@ it('reads files, folders and projects of its own space, and nothing else, by the
   ]);
 });
 
+it('leaves a landing’s address a plain link: nobody else has that landing to be told its name', () => {
+  const landing = `${HOST}/team/${TEAM}/studio/landing/l1`;
+  expect(parseTaskNote(landing, TEAM)).toEqual([{ external: landing }]);
+});
+
 it('draws every kind with its name and mark, reading each kind once', async () => {
   render(<Field initial={`${fileUrl}\n${folderUrl}\n${projectUrl}`} />);
   const field = screen.getByRole('textbox', { name: 'Description' });

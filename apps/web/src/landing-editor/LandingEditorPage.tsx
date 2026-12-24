@@ -1,5 +1,5 @@
 import '../styles/landing-editor.lazy.css';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LANDING_EDITOR_CAPABILITY, type LandingProjectView } from '@video-compressor/shared';
 import { useAgent } from '../AgentContext';
 import { AgentLockedState } from '../agent-lock/AgentLockedState';
@@ -14,6 +14,7 @@ import { useI18n } from '../i18n';
 import { usePageEntrance } from '../lib/navigation';
 import { canInstallAgentHere } from '../lib/platform';
 import { repaint } from '../lib/repaint';
+import { noteLandingOpened } from '../studio/landings';
 import { openRecent } from './api';
 import { LandingEditor } from './LandingEditor';
 import { failureKey } from './messages';
@@ -21,34 +22,27 @@ import { StartScreen } from './StartScreen';
 
 /** How long the first check of the local app may take before the way to get it is shown. */
 const FIRST_CHECK_MS = 1_200;
-/** The landing open in this tab: a reload of the page comes back to it. */
-const OPEN_KEY = 'soty.landingEditor.open';
-
-/** The tab's storage may be shut: then a reload starts at the start, as before. */
-function openedHere(): string | null {
-  try {
-    return sessionStorage.getItem(OPEN_KEY);
-  } catch {
-    return null;
-  }
-}
-function keepOpened(id: string | null): void {
-  try {
-    if (id === null) sessionStorage.removeItem(OPEN_KEY);
-    else sessionStorage.setItem(OPEN_KEY, id);
-  } catch {
-    // Nothing to come back to, and nothing lost.
-  }
-}
-
 /**
- * The landing editor (097), a tab of a space: its AI is paid for by the space it is opened in.
+ * The landing editor (097), in a space's Studio: its AI is paid for by that space.
  *
  * It is not bound to an agent contract, so it looks for Soty on this computer and for its
  * `landing-editor-v1` by itself. The frame around it is the space's: its `<main>`, its title and
  * its toasts, where every failure of the editor is said.
  */
-export default function LandingEditorPage({ teamId }: { teamId: string }) {
+export default function LandingEditorPage({
+  teamId,
+  project,
+  onOpen,
+  onLeave
+}: {
+  teamId: string;
+  /** The open landing's id from the address; null is the start, where one is chosen. */
+  project: string | null;
+  /** A landing was opened from the start: the address takes its id. */
+  onOpen: (id: string) => void;
+  /** «Назад», or a landing that cannot be opened again: out of the editor or to its start. */
+  onLeave: (to: 'home' | 'start') => void;
+}) {
   const { connection, connectedOnce, capabilities, releaseBlocked } = useAgent();
   const connected = connection === 'connected';
   const able = capabilities.includes(LANDING_EDITOR_CAPABILITY);
@@ -87,7 +81,17 @@ export default function LandingEditorPage({ teamId }: { teamId: string }) {
 
   const ready = connected && !outdated;
   if (ready || worked)
-    return <Workspace teamId={teamId} flow={flow} connected={ready} outdated={outdated} />;
+    return (
+      <Workspace
+        teamId={teamId}
+        flow={flow}
+        connected={ready}
+        outdated={outdated}
+        project={project}
+        onOpen={onOpen}
+        onLeave={onLeave}
+      />
+    );
   if (checking && patient && !connectedOnce) return <RouteSkeleton variant="tool" />;
   return <NoAgent outdated={outdated} />;
 }
@@ -96,50 +100,75 @@ function Workspace({
   teamId,
   flow,
   connected,
-  outdated
+  outdated,
+  project,
+  onOpen,
+  onLeave
 }: {
   teamId: string;
   flow: string;
   connected: boolean;
   /** Soty here cannot do this any more: an open landing stays, a new one is not opened. */
   outdated: boolean;
+  project: string | null;
+  onOpen: (id: string) => void;
+  onLeave: (to: 'home' | 'start') => void;
 }) {
   const { t } = useI18n();
   const toasts = useOptionalToasts();
   const [view, setView] = useState<LandingProjectView | null>(null);
   const [opened, setOpened] = useState(0);
-  const [returning, setReturning] = useState(openedHere);
+  // Opened at the start and waiting for the address to take its id: not asked for twice.
+  const arriving = useRef<LandingProjectView | null>(null);
   const show = (next: LandingProjectView | null) => {
-    keepOpened(next?.id ?? null);
+    if (next) noteLandingOpened(next);
     repaint(() => {
       setView(next);
-      // With the view, not before it: the start must not flash between the two.
-      setReturning(null);
       setOpened(count => count + 1);
     });
   };
-  useEffect(() => {
-    if (returning === null) return;
+  // The address says which landing is open. Before the paint, so that neither the start nor a
+  // skeleton flashes between the choice and the editor.
+  useLayoutEffect(() => {
+    if (project === (view?.id ?? null)) return;
+    if (project === null) return setView(null);
+    const held = arriving.current;
+    if (held?.id === project) {
+      arriving.current = null;
+      return show(held);
+    }
     let live = true;
-    openRecent(returning).then(
+    openRecent(project).then(
       next => {
         if (live) show(next);
       },
-      () => {
+      error => {
         if (!live) return;
         // Gone or unreadable: the start has the list of the last ones.
-        keepOpened(null);
-        setReturning(null);
+        toasts?.push({ tone: 'error', text: t(failureKey(error, 'landingEditorOpenFailed')) });
+        onLeave('start');
       }
     );
     return () => {
       live = false;
     };
-    // Asked once for one landing; `show` is new with every render.
-  }, [returning]);
-  if (!view && outdated) return <NoAgent outdated />;
-  if (!view && returning !== null) return <RouteSkeleton variant="tool" />;
-  if (!view) return <StartScreen flow={flow} connected={connected} onOpen={show} />;
+    // Asked once for one address; the rest is new with every render.
+  }, [project]);
+  if (project === null) {
+    if (outdated) return <NoAgent outdated />;
+    return (
+      <StartScreen
+        flow={flow}
+        connected={connected}
+        onOpen={next => {
+          arriving.current = next;
+          onOpen(next.id);
+        }}
+      />
+    );
+  }
+  if (view?.id !== project)
+    return outdated ? <NoAgent outdated /> : <RouteSkeleton variant="tool" />;
   return (
     <LandingEditor
       key={opened}
@@ -148,7 +177,7 @@ function Workspace({
       flow={flow}
       connected={connected}
       update={outdated && <UpdateSoty size="sm" />}
-      onLeave={() => show(null)}
+      onLeave={() => onLeave('home')}
       onReload={() =>
         void openRecent(view.id).then(show, error =>
           toasts?.push({ tone: 'error', text: t(failureKey(error, 'landingEditorOpenFailed')) })

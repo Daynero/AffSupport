@@ -86,7 +86,8 @@
       .team-space-page,
       .team-space-shell,
       .team-space-shell-body,
-      [data-section-panel='landing-editor'],
+      [data-section-panel='studio'],
+      .studio-landing,
       .landing-editor
     ) {
     display: flex;

@@ -26,7 +26,6 @@ import { useTeam } from '../TeamContext';
 import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { agentActionKind } from '../../lib/agent-mode';
 import { AgentLinkChip } from './AgentLinkChip';
-import { AgentMark } from './AgentMark';
 import { BackgroundWorkChip } from './BackgroundWorkChip';
 import { RealtimeChip } from './RealtimeChip';
 import { UpdateSotyAction, useUpdateSotyText } from '../catalog-updater/updateSoty';
@@ -158,7 +157,6 @@ export function SpaceHealth(props: SpaceHealthProps) {
       role="group"
       aria-label={t('spaceHealthTitle')}
     >
-      {import.meta.env.VITE_SIDE_PANEL && <AgentMark onOpenStatus={() => setOpen(true)} />}
       {/* Always mounted: its detail is an address, and the panel's row opens it too. */}
       <StorageChip
         teamId={props.teamId}
