@@ -14,6 +14,8 @@ const SHOWN = 12;
 const NARROW_PX = 768;
 /** Twice an even part is what the owner should see first. */
 const HOT = 2;
+/** The largest limit there is, in gigabytes. */
+const TOP_GB = 2_000_000;
 /** Room beside the longest bar for what stands at its end. */
 const beside = () => (window.innerWidth <= NARROW_PX ? 1.42 : 1.22);
 
@@ -36,7 +38,8 @@ export function Dashboard({
   const { language } = useI18n();
   const w = useExpansionWords();
   const [open, setOpen] = useState<string | null>(null);
-  const [setting, setSetting] = useState<{ id: string; gb: number } | null>(null);
+  /** `held`: what the scale has room beyond; it follows the limit once that is let go of. */
+  const [setting, setSetting] = useState<{ id: string; gb: number; held: number } | null>(null);
   const [all, setAll] = useState(false);
   // The bars run in from nothing.
   const [drawn, setDrawn] = useState(false);
@@ -55,7 +58,15 @@ export function Dashboard({
     GB,
     ...groups.map(group => group.bytes + waits(group))
   );
-  const scale = Math.ceil((longest * beside()) / (10 * GB)) * 10 * GB;
+  // A limit has its mark on the bar; one far past everything there is does not make the bars specks.
+  const limits = Math.max(0, ...groups.map(group => (group.limitGb ?? 0) * GB));
+  const widest = Math.max(
+    longest * beside(),
+    Math.min(limits, 2 * longest),
+    // There is always room to raise the limit being picked.
+    (setting?.held ?? 0) * GB * beside()
+  );
+  const scale = Math.ceil(widest / (10 * GB)) * 10 * GB;
   const size = (bytes: number) => sizeText(language, bytes);
   const seen = (bytes: number) => (drawn ? bytes : 0);
   const shown = all ? groups : groups.slice(0, SHOWN);
@@ -85,7 +96,13 @@ export function Dashboard({
           setting={setting?.id === group.id ? setting.gb : null}
           busy={busy}
           onOpen={() => setOpen(open === group.id ? null : group.id)}
-          onSetting={gb => setSetting(gb === null ? null : { id: group.id, gb })}
+          onSetting={(gb, moving) =>
+            setSetting(was => {
+              if (gb === null) return null;
+              const next = Math.min(TOP_GB, gb);
+              return { id: group.id, gb: next, held: moving && was ? was.held : next };
+            })
+          }
           onLimit={async gb => {
             if (await onLimit(group.id, gb)) setSetting(null);
           }}
@@ -142,7 +159,8 @@ function Person({
   setting: number | null;
   busy: boolean;
   onOpen: () => void;
-  onSetting: (gb: number | null) => void;
+  /** `moving`: under the finger still. */
+  onSetting: (gb: number | null, moving?: boolean) => void;
   onLimit: (gb: number | null) => Promise<void>;
 }) {
   const { language } = useI18n();
@@ -199,13 +217,7 @@ function Person({
       </span>
     </div>
   );
-  const start = () =>
-    onSetting(
-      Math.min(
-        Math.floor(scale / GB / 10) * 10,
-        limitGb || Math.max(10, Math.ceil(used / GB / 10) * 10)
-      )
-    );
+  const start = () => onSetting(limitGb || Math.max(10, Math.ceil(used / GB / 10) * 10));
 
   return (
     <div

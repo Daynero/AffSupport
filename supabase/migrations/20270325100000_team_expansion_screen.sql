@@ -27,13 +27,7 @@ alter table public.space_tariffs drop constraint space_tariffs_extra_check;
 alter table public.space_tariffs add constraint space_tariffs_extra_check check (extra_seats between 0 and 9999);
 alter table private.billing_invoices drop constraint billing_invoices_seats_check;
 alter table private.billing_invoices add constraint billing_invoices_seats_check check (extra_seats between 0 and 9999);
--- A year of the dearest plan there can be.
-alter table private.billing_invoices drop constraint billing_invoices_amount_check;
-alter table private.billing_invoices add constraint billing_invoices_amount_check check (
-  amount_cents between 0 and 1000000000 and (amount_cents > 0 or credit_cents > 0));
-alter table private.billing_invoices drop constraint billing_invoices_price_check;
-alter table private.billing_invoices add constraint billing_invoices_price_check check (
-  price_cents between amount_cents and 1000000000 and price_cents > 0);
+-- One invoice stays under the 100000000 cents a payment is taken up to (20270225*).
 
 -- Each gigabyte after the sixth terabyte costs what the last one before it did.
 insert into private.billing_storage_points (gb, cents) values (2000000, 9007000);
@@ -360,11 +354,29 @@ begin$b$,
 -- ---------------------------------------------------------------------------------------------
 -- 7. A file that was paid for comes in.
 
--- The addition that is being given or taken back now, by what it holds; of several alike, the one
--- the money came for. A change made by hand has none.
-create function private.expansion_invoice(
-  p_tariff uuid, p_seats integer, p_helpers integer, p_storage_gb integer, p_given boolean
-)
+-- Which invoice is being given or taken back. Not guessed by what it holds: several may hold the same.
+select pg_temp.edit('private.billing_attempt(uuid,boolean)',
+  $a$begin
+  if p_give then
+    return private.billing_fulfil(p_invoice);
+  end if;
+  return private.billing_take_back(p_invoice);
+$a$,
+  $b$declare
+  problem text;
+begin
+  perform set_config('soty.billing_invoice', p_invoice::text, true);
+  if p_give then
+    problem := private.billing_fulfil(p_invoice);
+  else
+    problem := private.billing_take_back(p_invoice);
+  end if;
+  perform set_config('soty.billing_invoice', '', true);
+  return problem;
+$b$);
+
+-- That invoice, if it is an addition to this plan. A change made by hand has none.
+create function private.expansion_invoice(p_tariff uuid)
 returns uuid
 language sql
 stable
@@ -372,14 +384,18 @@ security definer
 set search_path = ''
 as $$
   select i.id from private.billing_invoices as i
-  where current_setting('soty.billing', true) = 'on' and i.tariff_id = p_tariff and i.kind = 'adjust'
-    and (i.given_at is not null) = p_given and i.extra_seats = abs(p_seats)
-    and i.helper_seats = abs(p_helpers) and i.storage_gb = abs(p_storage_gb)
-  order by not p_given and exists (
-      select 1 from private.billing_payments as p where p.invoice_id = i.id and p.kept_cents > 0) desc,
-    not p_given and i.status in ('open', 'processing') desc, i.updated_at desc
-  limit 1;
+  where i.id = private.expansion_uuid('soty.billing_invoice') and i.tariff_id = p_tariff and i.kind = 'adjust';
 $$;
+
+-- Inside a payment nobody is written to file by file: the sweep writes one letter about what is left.
+select pg_temp.edit('private.expansion_need_told()',
+  $a$begin
+  -- A letter$a$,
+  $b$begin
+  if private.expansion_uuid('soty.billing_invoice') is not null then
+    return null;
+  end if;
+  -- A letter$b$);
 
 -- The files this invoice was made for and a limit shut out before the money came wait again: the
 -- owner paid for them, and they come in as they would have a minute earlier. Returns their buyers.
@@ -413,7 +429,7 @@ begin
     where x.team_id = p_team and (x.state = 'canceled' or (x.state = 'refused' and x.reason = 'group_limit'))
     order by x.created_at, x.id
   loop
-    -- Asked for once more since, and refused: that request goes on, in the place of the first one.
+    -- Asked for once more since: that request goes on, in the place of the first one.
     select * into again from private.billing_expansion_needs as x
     where x.team_id = p_team and x.operation_key = n.operation_key and x.id <> n.id
       and x.state in ('waiting', 'refused', 'ready');
@@ -421,7 +437,7 @@ begin
       update private.billing_expansion_needs as x
          set state = 'waiting', reason = null, settled_at = null,
              expires_at = clock_timestamp() + interval '14 days' where x.id = n.id;
-    elsif again.state = 'refused' then
+    elsif again.state in ('waiting', 'refused') then
       update private.billing_expansion_needs as x
          set state = 'waiting', reason = null, created_at = n.created_at where x.id = again.id;
     else
@@ -446,22 +462,25 @@ $b$,
                    and (i.given_at is null) = grew and i.extra_seats = abs(new.extra_seats - old.extra_seats)
                    and i.helper_seats = abs(grown_helpers) and i.storage_gb = abs(grown_gb)
                  order by i.updated_at desc limit 1));$a$,
-  $b$          null, private.expansion_invoice(new.id, new.extra_seats - old.extra_seats, grown_helpers, grown_gb, not grew));$b$,
+  $b$          null, private.expansion_invoice(new.id));$b$,
   $a$  begin
     perform private.expansion_settle(new.team_id);
 $a$,
   $b$  begin
-    if grown_gb > 0 then
-      shut_out := private.expansion_let_paid(new.team_id,
-        private.expansion_invoice(new.id, new.extra_seats - old.extra_seats, grown_helpers, grown_gb, false));
+    -- Also when only seats were paid for: they bring gigabytes.
+    if grew then
+      shut_out := private.expansion_let_paid(new.team_id, private.expansion_invoice(new.id));
     end if;
   exception when query_canceled or others then
     raise warning 'expansion_plan_changed (paid) %: %', new.id, sqlerrm;
   end;
   begin
     perform private.expansion_settle(new.team_id);
-    -- What the payment did not reach after all is the limit's business again.
-    perform private.expansion_over_limit(new.team_id, x.head) from (select distinct unnest(shut_out) as head) as x;
+    -- What the payment did not reach after all is the limit's business again, and so is what waits
+    -- since its money went back.
+    perform private.expansion_over_limit(new.team_id, x.head) from (
+      select unnest(shut_out) as head
+      union select l.buyer_id from private.billing_expansion_limits as l where less and l.team_id = new.team_id) as x;
 $b$);
 -- What a browser left of a file it sent in parts is not counted here and costs nothing for long: the
 -- bucket drops unfinished uploads after a day (config/space-storage/r2-lifecycle.json).
@@ -471,11 +490,22 @@ select pg_temp.edit('private.expansion_admit_upload(uuid,uuid,text,bigint,bigint
 begin$a$,
   $b$  answer text;
   paid boolean;
+  -- Below zero where money went back and the space holds more than it has.
+  spare bigint;
+  begun bigint;
 begin$b$,
   $a$    if grows > 0 and grows > room then$a$,
   $b$    -- The owner paid for this very file: a smaller one that came meanwhile does not shut it out.
     paid := coalesce(was.held and grows <= was.bytes, false);
-    if paid and p_bytes > free and p_bytes <= free + private.expansion_uploading(p_team, p_content) then
+    if paid and p_bytes > free then
+      spare := private.space_capacity_bytes(p_team) - private.space_used_bytes(p_team)
+        - private.space_reserved_bytes(p_team) + p_credit - private.expansion_kept(p_team, p_content);
+      select coalesce(sum(r.bytes), 0) into begun
+      from public.space_uploads as u join public.space_storage_reservations as r on r.id = u.reservation_id
+      where u.team_id = p_team and u.actor_id = p_actor and u.declared_content_id = p_content
+        and u.state = 'open' and r.state = 'reserved';
+    end if;
+    if begun > 0 and p_bytes <= spare + begun then
       -- They began it somewhere else and left it there: its room is taken by that upload. The place
       -- they are at now goes on, the other one is over.
       with left_there as (

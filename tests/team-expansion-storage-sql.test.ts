@@ -15,6 +15,7 @@ import {
   payDue,
   refunded,
   person,
+  rebuy,
   settings,
   sized,
   store,
@@ -502,6 +503,69 @@ describe('team auto-expansion: gigabytes', () => {
     expect((await view(t)).due).toMatchObject({ addBuyers: 1, addStorageGb: 0 });
   });
 
+  it('lets a file in whose room comes with a paid seat, after its limit went down', async () => {
+    const t = await sized(150);
+    await settings(t, RICH);
+    await store(t, t.owner, 100);
+    await store(t, t.owner, 45);
+    const buyer = await member(t, 'buyer');
+    await member(t, 'buyer');
+    await limit(t, buyer, 100);
+    const content = freshHex();
+    expect(await admit(t, buyer, 20, content)).toMatchObject({ expansion: 'waiting' });
+    await harness.root(
+      `insert into private.billing_expansion_needs (team_id, resource, seat_kind, operation_key)
+       values ($1, 'seat', 'buyer', $2)`,
+      [t.id, `test:${uuid(2)}`]
+    );
+    const due = (await view(t)).due!;
+    expect(due).toMatchObject({ addBuyers: 1, addStorageGb: 0 });
+    const invoice = await pay(t.owner.id, t.id, 'adjust', due, due.amountCents);
+    await limit(t, buyer, 10);
+    expect(await needs(t)).toMatchObject([{ state: 'canceled' }]);
+    await paid(invoice, due.amountCents);
+    expect(await needs(t)).toMatchObject([{ state: 'ready', held: true }]);
+    expect((await admit(t, buyer, 20, content)).kind).toBe('session');
+  });
+
+  it('returns a folder of five hundred paid files within the payment', async () => {
+    const t = await sized(150);
+    await settings(t, RICH);
+    await store(t, t.owner, 100);
+    await store(t, t.owner, 45);
+    const buyer = await member(t, 'buyer');
+    await limit(t, buyer, 100);
+    // Asked for one by one, each file writes to the owner by itself; here they come at once.
+    const letters = (on: boolean) =>
+      harness.root(
+        `alter table private.billing_expansion_needs ${on ? 'enable' : 'disable'} trigger billing_expansion_needs_told`
+      );
+    await letters(false);
+    await harness.root(
+      `with files as (
+         insert into private.billing_expansion_needs (team_id, resource, actor_id, operation_key, bytes, content_id, expires_at)
+         select $1, 'storage', $2::uuid, 'file:' || c || ':' || $2::uuid, 100000000, c, now() + interval '14 days'
+         from (select lpad(to_hex(n + 2000000), 64, 'd') as c from generate_series(1, 500) as n) as files
+         returning *)
+       select private.expansion_note($1, 'reserved', 'budget', files) from files`,
+      [t.id, buyer.id]
+    );
+    await letters(true);
+    const due = (await view(t)).due!;
+    const invoice = await pay(t.owner.id, t.id, 'adjust', due, due.amountCents);
+    const lowered = performance.now();
+    await limit(t, buyer, 0);
+    const stopped = performance.now() - lowered;
+    expect((await needs(t)).every(n => n.state === 'canceled')).toBe(true);
+    const started = performance.now();
+    await paid(invoice, due.amountCents);
+    const took = performance.now() - started;
+    console.info(`500 files: stopped in ${Math.round(stopped)} ms, back in ${Math.round(took)} ms`);
+    // Each file on its own used to write to the owner: half a minute inside a payment.
+    expect(took).toBeLessThan(15_000);
+    expect((await needs(t)).every(n => n.state === 'ready' && n.held)).toBe(true);
+  }, 120_000);
+
   it('gives freed room to a waiting file without a purchase, and forgets an old request', async () => {
     const t = await sized(150);
     await settings(t, RICH);
@@ -746,7 +810,7 @@ describe('team auto-expansion: a buyer with their helpers', () => {
     expect(await admit(t, buyer, 20, content)).toMatchObject({ expansion: 'group_limit' });
     expect(await admit(t, buyer, 12, freshHex())).toMatchObject({ expansion: 'group_limit' });
     await paid(invoice, cents);
-    expect((await needs(t)).map(n => `${n.state} ${n.held}`).toSorted()).toEqual([
+    expect((await needs(t)).map(n => `${n.state} ${n.held}`).sort()).toEqual([
       'canceled false',
       'ready true',
       'refused false'
@@ -772,6 +836,56 @@ describe('team auto-expansion: a buyer with their helpers', () => {
         [t.id]
       )
     ).toEqual([{ invoice_id: second }]);
+  });
+
+  it('lets the file in for whom the money came, not somebody who asked later', async () => {
+    const { content, cents, invoice } = await billed();
+    await limit(t, buyer, 10);
+    const theirs = freshHex();
+    expect(await admit(t, t.owner, 20, theirs)).toMatchObject({ expansion: 'waiting' });
+    // The limit is up again, and the file is asked for as if for the first time.
+    await limit(t, buyer, 100);
+    expect(await admit(t, buyer, 20, content)).toMatchObject({ expansion: 'waiting' });
+    await paid(invoice, cents);
+    expect((await admit(t, buyer, 20, content)).kind).toBe('session');
+    expect(await admit(t, t.owner, 20, theirs)).toMatchObject({ expansion: 'waiting' });
+  });
+
+  it('lets nothing in for an invoice nobody paid when a plan with as much is bought', async () => {
+    await billed();
+    await limit(t, buyer, 10);
+    const theirs = freshHex();
+    expect(await admit(t, t.owner, 20, theirs)).toMatchObject({ expansion: 'waiting' });
+    const extra = await one<number>(
+      'select extra_storage_gb as r from public.space_tariffs where team_id = $1',
+      [t.id]
+    );
+    await rebuy(t, 3, 0, extra + 20);
+    expect(await needs(t)).toMatchObject([{ state: 'canceled' }, { state: 'ready', held: true }]);
+    expect((await admit(t, t.owner, 20, theirs)).kind).toBe('session');
+  });
+
+  it('asks no money for a file past the limit when the money for it went back', async () => {
+    const { cents, invoice } = await billed();
+    await limit(t, buyer, 10);
+    await paid(invoice, cents);
+    expect(await needs(t)).toMatchObject([{ state: 'ready', held: true }]);
+    await refunded(invoice, cents);
+    expect(await needs(t)).toMatchObject([{ state: 'canceled', held: false }]);
+    expect((await view(t)).due).toBeNull();
+  });
+
+  it('does not break an upload off for another computer that would have no room either', async () => {
+    const { content, cents, invoice } = await billed();
+    await paid(invoice, cents);
+    const first = await admit(t, buyer, 20, content);
+    expect(first.kind).toBe('session');
+    // The money goes back while it runs: the space is past what it holds.
+    await refunded(invoice, cents);
+    expect((await admit(t, buyer, 20, content)).kind).toBe('quota');
+    expect(
+      await one('select state as r from public.space_uploads where id = $1', [first.uploadId])
+    ).toBe('open');
   });
 
   it('says what a raised limit costs, and lets the file ask for exactly that', async () => {

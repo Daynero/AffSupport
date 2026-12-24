@@ -135,8 +135,8 @@
   background: var(--color-primary-solid);
 }
 
-/* The hand is on it: no lag behind the pointer. */
-.ui-share-bar-grip {
+/* The hand is on it: no lag behind the pointer. Let go of, it goes with the scale. */
+.ui-share-bar-grip:has(~ input:active) {
   transition: none;
 }
 

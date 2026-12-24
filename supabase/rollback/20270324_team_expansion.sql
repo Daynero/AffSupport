@@ -271,6 +271,27 @@ begin
 end;
 $$;
 
+-- 20270225200000
+create or replace function private.billing_attempt(p_invoice uuid, p_give boolean)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if p_give then
+    return private.billing_fulfil(p_invoice);
+  end if;
+  return private.billing_take_back(p_invoice);
+exception when others then
+  if sqlstate in ('40P01', '55P03') or left(sqlstate, 2) in ('08', '53', '57', '58') then
+    raise;
+  end if;
+  return left(case when p_give then '' else 'REFUND_' end
+    || coalesce(nullif(btrim(sqlerrm), ''), sqlstate), 60);
+end;
+$$;
+
 -- 20261226280000
 create or replace function private.space_free_bytes(p_team uuid) returns bigint
 language sql stable security definer set search_path = '' as $$
@@ -382,12 +403,6 @@ alter table private.billing_invoices drop constraint billing_invoices_storage_ch
 alter table private.billing_invoices add constraint billing_invoices_storage_check check (storage_gb between 0 and 10000);
 alter table private.billing_invoices drop constraint billing_invoices_seats_check;
 alter table private.billing_invoices add constraint billing_invoices_seats_check check (extra_seats between 0 and 1999);
-alter table private.billing_invoices drop constraint billing_invoices_amount_check;
-alter table private.billing_invoices add constraint billing_invoices_amount_check check (
-  amount_cents between 0 and 100000000 and (amount_cents > 0 or credit_cents > 0));
-alter table private.billing_invoices drop constraint billing_invoices_price_check;
-alter table private.billing_invoices add constraint billing_invoices_price_check check (
-  price_cents between amount_cents and 100000000 and price_cents > 0);
 update private.billing_price_rules set team_buyers_max = 500 where team_buyers_max = 9000;
 alter table private.billing_price_rules drop constraint billing_price_rules_limits_check;
 alter table private.billing_price_rules add constraint billing_price_rules_limits_check check (

@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { uiClasses } from './types';
 
 export interface ShareBarProps {
@@ -19,7 +19,8 @@ export interface ShareBarProps {
   editing?: {
     value: number;
     text: string;
-    onChange: (value: number) => void;
+    /** `moving`: still under the finger. Called once more when it is let go of. */
+    onChange: (value: number, moving: boolean) => void;
     'aria-label': string;
   } | null;
   className?: string;
@@ -41,6 +42,26 @@ export function ShareBar({
   editing = null,
   className
 }: ShareBarProps) {
+  // Let go of anywhere on the page: a slider does not hear it outside itself.
+  const letGo = useRef<(() => void) | null>(null);
+  const latest = useRef(editing);
+  latest.current = editing;
+  useEffect(() => () => letGo.current?.(), []);
+  const press = () => {
+    letGo.current?.();
+    const off = () => {
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      letGo.current = null;
+    };
+    const up = () => {
+      off();
+      if (latest.current) latest.current.onChange(latest.current.value, false);
+    };
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    letGo.current = off;
+  };
   const at = (value: number) =>
     ({
       '--share-at': `${scale > 0 ? Math.max(0, Math.min(100, (value / scale) * 100)) : 0}%`
@@ -95,7 +116,8 @@ export function ShareBar({
             value={editing.value}
             aria-label={editing['aria-label']}
             aria-valuetext={editing.text}
-            onChange={event => editing.onChange(event.target.valueAsNumber)}
+            onPointerDown={press}
+            onChange={event => editing.onChange(event.target.valueAsNumber, letGo.current !== null)}
           />
         </>
       )}

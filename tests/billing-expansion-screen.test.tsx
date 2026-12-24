@@ -739,6 +739,30 @@ describe('who takes how much', () => {
     );
   });
 
+  it('opens a limit where it stands, with room to raise it further each time', async () => {
+    const client = withPeople();
+    await dash(client);
+    press('Змінити');
+    const range = screen.getByRole('slider', { name: 'Анна: межа, ГБ' }) as HTMLInputElement;
+    // More than anybody takes, and still on the bar.
+    expect(range.value).toBe('200');
+    const top = Number(range.max);
+    expect(top).toBeGreaterThan(200);
+    // Under the finger the scale stands still; let go of, it makes room beyond.
+    fireEvent.pointerDown(range);
+    fireEvent.change(range, { target: { value: String(top) } });
+    expect(range.max).toBe(String(top));
+    fireEvent.pointerUp(document.body);
+    expect(Number(range.max)).toBeGreaterThan(top);
+    expect(range.value).toBe(String(top));
+    // By the keys, too.
+    const wider = Number(range.max);
+    fireEvent.change(range, { target: { value: String(wider) } });
+    expect(Number(range.max)).toBeGreaterThan(wider);
+    press(`Підняти до ${wider} ГБ`);
+    await waitFor(() => expect(client.limit).toHaveBeenCalledWith(BILLING_SPACE, 'anna', wider));
+  });
+
   it('saves nothing when the picking is cancelled', async () => {
     const client = withPeople([borys(null)]);
     await dash(client);
