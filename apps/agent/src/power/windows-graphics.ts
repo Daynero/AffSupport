@@ -212,6 +212,12 @@ export class WindowsLoadProbe {
     try {
       const startedAt = this.now();
       const helper = this.spawnHelper();
+      // A write to a helper that has just died arrives as an 'error' event on the pipe, which
+      // unhandled ends the agent. The reading is missed; `close` still counts the death.
+      helper.stdin?.on('error', error => {
+        if (this.helper === helper) this.settle(null);
+        this.onError(error, 'Could not reach the Windows load helper');
+      });
       helper.stdout?.setEncoding?.('utf8');
       helper.stdout?.on('data', (chunk: string | Buffer) => {
         this.buffered += String(chunk);
