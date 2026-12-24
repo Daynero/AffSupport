@@ -61,9 +61,9 @@
       transparent
     );
   }
+  /* The buttons take the window's whole line, not only the room of their words. */
   .sf-dialog > .ui-modal-footer {
-    display: grid;
-    gap: 0;
+    display: block;
   }
   .sf-dialog .ui-modal-header h2 {
     font-size: var(--text-section);
