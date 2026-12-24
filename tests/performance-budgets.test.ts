@@ -406,9 +406,12 @@ const FEATURE_SIDE_PANEL_WORDS_TOTAL_ALLOWANCE = 400;
 // MEASURED in CI, gzip: 20e911ddc against line 5da160189, two builds side by side, total
 // 1 987 870 -> 1 991 058 = +3 188 B, first screen +82 B. The tightest of the four sums, shared code
 // over the 053 base, is over by 3 045 B; this is that and the 384 B of a build's own spread. The
-// orchestrator (t10k) allowed 3 450 B on 2026-12-24. Measured again before the line takes it, and
-// to be cut at the next re-baseline.
-const FEATURE_INSERTS_UNDO_SHARED_ALLOWANCE = 3_450;
+// orchestrator (t10k) allowed 3 450 B on 2026-12-24.
+// MEASURED again with the line in it, after the button's reason and its steady place: 92c54cbf0
+// against line 9739f14ca, total 1 992 060 -> 1 995 774 = +3 714 B, first screen +131 B; only the
+// total was over, by 49 B. t10k allowed that and up to 150 B for a build's own spread: 3 650 B. To
+// be cut at the next re-baseline.
+const FEATURE_INSERTS_UNDO_SHARED_ALLOWANCE = 3_650;
 // The free tools as one bench (tabs, one batch bar, files dropped anywhere on the window, the 2FA
 // line on the home page), 2026-12-23. MEASURED in CI, two builds side by side, gzip: line 9d3b81583
 // against 2397ec419, which holds that line and stage A of the side panel. The tightest of the four
