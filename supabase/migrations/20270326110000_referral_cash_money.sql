@@ -25,20 +25,97 @@ create table private.referral_partners (
   active boolean not null default true,
   percent numeric(5, 2) not null default 20,
   months smallint not null default 12,
-  public_code text,
   -- Students' codes made in any 30 days. The owner raises it by hand.
   student_limit integer not null default 30,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint referral_partners_percent_check check (percent > 0 and percent <= 50),
   constraint referral_partners_months_check check (months between 1 and 36),
-  constraint referral_partners_code_check check (public_code ~ '^[A-Z0-9]{4,24}$'),
   constraint referral_partners_limit_check check (student_limit between 0 and 10000)
 );
-create unique index referral_partners_code_idx on private.referral_partners (public_code);
 alter table private.referral_partners enable row level security;
 alter table private.referral_partners force row level security;
 revoke all on table private.referral_partners from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------------------------
+-- One namespace for every code there is: a person's own, a partner's public ones, a school's codes for
+-- students, promo codes. A name is taken once and for ever, also after its code is gone.
+
+-- As a code is shown: no spaces, capitals. The Cyrillic letters by name, for a database whose locale
+-- does not know them.
+create function private.code_norm(p_code text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select translate(upper(regexp_replace(coalesce(p_code, ''), '[[:space:]]', '', 'g')),
+                   'абвгґдеєжзиіїйклмнопрстуфхцчшщьюя', 'АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯ');
+$$;
+
+-- As a code looks: Cyrillic «А» is Latin «A», «О» is zero, «І» is one. Two codes that look the same are
+-- one code, whatever keyboard they were typed on.
+create function private.code_look(p_code text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select translate(private.code_norm(p_code), 'АВСЕНКМРТХУЗОІOI', 'ABCEHKMPTXY30101');
+$$;
+
+create table private.code_names (
+  look text primary key,
+  created_at timestamptz not null default now()
+);
+alter table private.code_names enable row level security;
+alter table private.code_names force row level security;
+revoke all on table private.code_names from public, anon, authenticated;
+insert into private.code_names (look)
+select private.code_look(r.code) from public.referral_codes as r
+union
+select private.code_look(c.code) from public.promo_codes as c
+on conflict do nothing;
+
+-- The key of `code_names` is what makes a code unique; the functions only word the refusal.
+create function private.claim_code_name()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  insert into private.code_names (look) values (private.code_look(new.code));
+  return new;
+end;
+$$;
+create trigger referral_codes_claim_name after insert or update of code on public.referral_codes
+  for each row execute function private.claim_code_name();
+create trigger promo_codes_claim_name after insert or update of code on public.promo_codes
+  for each row execute function private.claim_code_name();
+
+-- A partner changes the public code; every one they had goes on bringing people (owner, 2026-12-24).
+create table private.referral_public_codes (
+  code text primary key,
+  look text not null generated always as (private.code_look(code)) stored,
+  user_id uuid not null references private.referral_partners(user_id) on delete cascade,
+  is_current boolean not null default false,
+  -- Switched off by an administrator: brings nobody and is not shown as the partner's code.
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  constraint referral_public_codes_code_check check (
+    char_length(code) between 4 and 24
+    and translate(code, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯ', '') = ''),
+  constraint referral_public_codes_current_check check (active or not is_current)
+);
+create unique index referral_public_codes_look_idx on private.referral_public_codes (look);
+create unique index referral_public_codes_current_idx on private.referral_public_codes (user_id) where is_current;
+create index referral_public_codes_user_idx on private.referral_public_codes (user_id, created_at);
+alter table private.referral_public_codes enable row level security;
+alter table private.referral_public_codes force row level security;
+revoke all on table private.referral_public_codes from public, anon, authenticated;
+create trigger referral_public_codes_claim_name after insert or update of code on private.referral_public_codes
+  for each row execute function private.claim_code_name();
 
 create function private.referral_share(p_referrer uuid)
 returns table (percent numeric, months integer)
@@ -120,19 +197,27 @@ alter table public.referral_attributions
 alter table private.billing_invoices
   add column referral_code text,
   add constraint billing_invoices_referral_code_check
-    check (referral_code is null or referral_code ~ '^[A-Z0-9]{4,24}$');
+    check (referral_code is null or char_length(referral_code) between 4 and 24);
 
--- Whose code it is: a person's own one, or a partner's public one.
+-- A partner's code may be written in Ukrainian; the other labels stay as they were.
+alter table public.acquisition_sources
+  drop constraint acquisition_sources_value_check,
+  add constraint acquisition_sources_value_check check (
+    value ~ '^[A-Za-z0-9_-]{0,64}$' or (kind = 'ref' and char_length(value) between 4 and 24));
+
+-- Whose code it is, as the owner has it written: a person's own one, or any of a partner's public ones.
 create function private.referral_code_owner(p_code text)
-returns table (user_id uuid, source text)
+returns table (user_id uuid, source text, code text)
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select r.user_id, 'personal' from public.referral_codes as r where r.code = p_code
+  select r.user_id, 'personal', r.code from public.referral_codes as r where r.code = private.code_look(p_code)
   union all
-  select p.user_id, 'partner' from private.referral_partners as p where p.public_code = p_code and p.active
+  select c.user_id, 'partner', c.code from private.referral_public_codes as c
+  join private.referral_partners as p on p.user_id = c.user_id and p.active
+  where c.look = private.code_look(p_code) and c.active
   limit 1;
 $$;
 
@@ -177,7 +262,7 @@ begin
     return;
   end if;
   insert into public.referral_attributions (referred_id, referrer_id, code, source)
-  select inv.user_id, owner.user_id, inv.referral_code, owner.source
+  select inv.user_id, owner.user_id, owner.code, owner.source
   from private.referral_code_owner(inv.referral_code) as owner
   on conflict do nothing;
   insert into public.acquisition_sources (user_id, kind, value)
@@ -853,6 +938,9 @@ revoke all on function private.referral_part(numeric, numeric, numeric, integer,
 revoke all on function private.referral_part_day(date, integer) from public, anon, authenticated;
 revoke all on function private.referral_months_paid(uuid) from public, anon, authenticated;
 revoke all on function private.referral_code_owner(text) from public, anon, authenticated;
+revoke all on function private.code_norm(text) from public, anon, authenticated;
+revoke all on function private.code_look(text) from public, anon, authenticated;
+revoke all on function private.claim_code_name() from public, anon, authenticated;
 revoke all on function private.referral_code_refusal(uuid, text) from public, anon, authenticated;
 revoke all on function private.referral_bind_paid(uuid) from public, anon, authenticated;
 revoke all on function private.referral_give_welcome(uuid, text, integer, date) from public, anon, authenticated;

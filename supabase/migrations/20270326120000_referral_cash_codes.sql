@@ -14,7 +14,7 @@ alter table public.referral_settings
 
 create index promo_codes_referrer_idx on public.promo_codes (referrer_id, created_at) where referrer_id is not null;
 
--- Every kind of code lives in one namespace. The caller holds the `code_namespace` lock.
+-- Whether a code of any kind, there now or once, looks the same. The caller holds the `code_namespace` lock.
 create function private.referral_code_taken(p_code text)
 returns boolean
 language sql
@@ -22,9 +22,7 @@ stable
 security definer
 set search_path = ''
 as $$
-  select exists (select 1 from public.promo_codes as c where c.code = p_code)
-      or exists (select 1 from public.referral_codes as r where r.code = p_code)
-      or exists (select 1 from private.referral_partners as p where p.public_code = p_code);
+  select exists (select 1 from private.code_names as n where n.look = private.code_look(p_code));
 $$;
 
 create function private.referral_random_code(p_length integer)
@@ -196,15 +194,16 @@ begin
     return jsonb_build_object('ok', false, 'code', 'PROMO_RATE_LIMITED');
   end if;
 
+  if private.referral_cash_open() and not exists (select 1 from public.promo_codes as c where c.code = norm)
+     and exists (select 1 from private.referral_code_owner(p_code)) then
+    -- Decision 3: a person's or a partner's code is taken with the first payment for a plan, there only.
+    return jsonb_build_object('ok', false, 'code', 'CODE_AT_PAYMENT');
+  end if;
   if norm !~ '^[A-Z0-9]{4,24}$' then
     return private.promo_reject(uid, 'PROMO_NOT_FOUND');
   end if;
   select * into promo from public.promo_codes as c where c.code = norm for update;
   if promo.id is null and private.referral_cash_open() then
-    -- Decision 3: a person's or a partner's code is taken with the first payment for a plan, there only.
-    if exists (select 1 from private.referral_code_owner(norm)) then
-      return jsonb_build_object('ok', false, 'code', 'CODE_AT_PAYMENT');
-    end if;
     return private.promo_reject(uid, 'PROMO_NOT_FOUND');
   end if;
   if promo.id is null then
@@ -403,7 +402,7 @@ set search_path = ''
 as $$
 declare
   uid uuid := auth.uid();
-  norm text := upper(btrim(coalesce(p_code, '')));
+  norm text := private.code_norm(p_code);
   refused jsonb;
 begin
   if uid is null or not private.team_profile_active(uid) then
@@ -413,7 +412,7 @@ begin
   if refused is not null then
     return refused;
   end if;
-  return (select jsonb_build_object('ok', true, 'source', owner.source,
+  return (select jsonb_build_object('ok', true, 'code', owner.code, 'source', owner.source,
                    'bonusDays', case when owner.source = 'personal' then s.bonus_days else 0 end,
                    'cells', case when owner.source = 'partner' then s.partner_cells else 0 end)
           from private.referral_code_owner(norm) as owner, public.referral_settings as s where s.id);
@@ -454,7 +453,7 @@ declare
   inv private.billing_invoices%rowtype;
   old record;
   bonus integer := 0;
-  referral text := nullif(upper(btrim(coalesce(p_referral, ''))), '');
+  referral text := nullif(private.code_norm(p_referral), '');
   refused jsonb;
 begin
   if p_user is null or p_request is null or not private.team_profile_active(p_user)
@@ -489,6 +488,7 @@ begin
     if refused is not null then
       return refused;
     end if;
+    select owner.code into referral from private.referral_code_owner(referral) as owner;
   end if;
 
   perform private.claim_space_tariffs(p_user);
@@ -614,6 +614,145 @@ begin
     made := made || candidate;
   end loop;
   return jsonb_build_object('codes', to_jsonb(made), 'validUntil', last_day::text);
+end;
+$$;
+
+-- ---------------------------------------------------------------------------------------------
+-- A partner's public code
+
+-- A code that would pass its partner off as SOTY. Digits that stand for letters are read as letters.
+create function private.referral_code_reserved(p_code text)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select exists (
+    select 1 from unnest(array['SOTY', 'СОТІ', 'СОТИ', 'ADMIN', 'АДМІН', 'SUPPORT', 'САПОРТ', 'ПІДТРИМК',
+                               'OFFICIAL', 'ОФІЦІЙН', 'MODERATOR', 'МОДЕРАТОР']) as word
+    where strpos(translate(private.code_look(p_code), '457', 'AST'),
+                 translate(private.code_look(word), '457', 'AST')) > 0);
+$$;
+
+create function private.referral_public_codes_of(p_user uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce((
+          select jsonb_agg(jsonb_build_object('code', c.code, 'current', c.is_current, 'active', c.active,
+                   'people', (select count(*) from public.referral_attributions as a
+                              where a.referrer_id = c.user_id and a.code = c.code))
+                 order by c.is_current desc, c.created_at desc, c.code)
+          from private.referral_public_codes as c where c.user_id = p_user), '[]'::jsonb);
+$$;
+
+-- The code a partner shows from now on. The ones before it go on bringing people; one of them can be
+-- shown again and takes no new place. The limit counts every
+-- code they ever had, the first one included.
+create function private.set_referral_public_code(p_user uuid, p_code text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  norm text := private.code_norm(p_code);
+  mine private.referral_public_codes%rowtype;
+begin
+  -- Two changes at once count one after the other. The namespace lock comes second everywhere.
+  perform 1 from private.referral_partners as p where p.user_id = p_user for update;
+  select * into mine from private.referral_public_codes as c
+  where c.user_id = p_user and c.look = private.code_look(norm);
+  if mine.code is not null then
+    if not mine.active then
+      raise exception 'PUBLIC_CODE_OFF' using errcode = 'P0001';
+    end if;
+  else
+    if char_length(norm) not between 4 and 24
+       or translate(norm, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯ', '') <> '' then
+      raise exception 'INVALID_INPUT' using errcode = '22023';
+    end if;
+    if private.referral_code_reserved(norm) then
+      raise exception 'PUBLIC_CODE_RESERVED' using errcode = 'P0001';
+    end if;
+    if (select count(*) from private.referral_public_codes as c where c.user_id = p_user)
+       >= private.referral_public_limit() then
+      raise exception 'PUBLIC_CODES_LIMIT' using errcode = 'P0001';
+    end if;
+    perform pg_advisory_xact_lock(hashtextextended('code_namespace', 716));
+    if private.referral_code_taken(norm) then
+      raise exception 'PUBLIC_CODE_TAKEN' using errcode = 'P0001';
+    end if;
+    insert into private.referral_public_codes (code, user_id) values (norm, p_user);
+    mine.code := norm;
+  end if;
+  update private.referral_public_codes as c set is_current = false
+   where c.user_id = p_user and c.is_current and c.code <> mine.code;
+  update private.referral_public_codes as c set is_current = true
+   where c.code = mine.code and not c.is_current;
+end;
+$$;
+
+create function private.referral_public_limit()
+returns integer
+language sql
+immutable
+set search_path = ''
+as $$ select 20; $$;
+
+create function public.set_referral_public_code(p_code text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null or not private.team_profile_active(uid) or not private.referral_cash_open()
+     or not exists (select 1 from private.referral_partners as p where p.user_id = uid and p.active) then
+    raise exception 'PERMISSION_DENIED' using errcode = '42501';
+  end if;
+  perform private.set_referral_public_code(uid, p_code);
+  return jsonb_build_object(
+    'publicCode', (select c.code from private.referral_public_codes as c where c.user_id = uid and c.is_current),
+    'publicCodes', private.referral_public_codes_of(uid),
+    'publicLimit', private.referral_public_limit());
+end;
+$$;
+
+-- One code of a partner off, or on again. People it brought stay theirs.
+create function public.admin_set_referral_public_code_active(p_code text, p_active boolean)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  owner uuid;
+begin
+  perform private.require_tariff_admin();
+  if p_active is null then
+    raise exception 'INVALID_INPUT' using errcode = '22023';
+  end if;
+  select c.user_id into owner from private.referral_public_codes as c where c.look = private.code_look(p_code);
+  if owner is null then
+    raise exception 'NOT_FOUND' using errcode = 'P0002';
+  end if;
+  perform 1 from private.referral_partners as p where p.user_id = owner for update;
+  update private.referral_public_codes as c
+     set active = p_active, is_current = c.is_current and p_active
+   where c.look = private.code_look(p_code);
+  -- The partner is never left without a code to show while one of theirs works.
+  if not exists (select 1 from private.referral_public_codes as c where c.user_id = owner and c.is_current) then
+    update private.referral_public_codes as c set is_current = true
+     where c.code = (select x.code from private.referral_public_codes as x
+                     where x.user_id = owner and x.active order by x.created_at desc, x.code limit 1);
+  end if;
+  return jsonb_build_object('publicCodes', private.referral_public_codes_of(owner));
 end;
 $$;
 
@@ -770,7 +909,9 @@ begin
         ) as year on true
       ), '[]'::jsonb),
       'partner', case when partner.user_id is not null then jsonb_build_object(
-        'publicCode', partner.public_code,
+        'publicCode', (select c.code from private.referral_public_codes as c where c.user_id = uid and c.is_current),
+        'publicCodes', private.referral_public_codes_of(uid),
+        'publicLimit', private.referral_public_limit(),
         'cells', settings.partner_cells,
         'studentLimit', partner.student_limit,
         'studentMonths', settings.student_months,
@@ -818,14 +959,12 @@ set search_path = ''
 as $$
 declare
   person uuid;
-  norm text := nullif(upper(btrim(coalesce(p_public_code, ''))), '');
 begin
   perform private.require_tariff_admin();
   if p_email is null or p_active is null
      or p_percent is null or p_percent <= 0 or p_percent > 50 or p_percent <> round(p_percent, 2)
      or p_months is null or p_months not between 1 and 36
-     or p_student_limit is null or p_student_limit not between 0 and 10000
-     or (norm is not null and norm !~ '^[A-Z0-9]{4,24}$') then
+     or p_student_limit is null or p_student_limit not between 0 and 10000 then
     raise exception 'INVALID_INPUT' using errcode = '22023';
   end if;
   select u.id into person from auth.users as u
@@ -833,16 +972,15 @@ begin
   if person is null then
     raise exception 'NOT_FOUND' using errcode = 'P0002';
   end if;
-  perform pg_advisory_xact_lock(hashtextextended('code_namespace', 716));
-  if norm is not null and private.referral_code_taken(norm)
-     and not exists (select 1 from private.referral_partners as p where p.user_id = person and p.public_code = norm) then
-    raise exception 'PROMO_CODE_EXISTS' using errcode = 'P0001';
-  end if;
-  insert into private.referral_partners as p (user_id, active, percent, months, public_code, student_limit)
-  values (person, p_active, p_percent, p_months, norm, p_student_limit)
+  insert into private.referral_partners as p (user_id, active, percent, months, student_limit)
+  values (person, p_active, p_percent, p_months, p_student_limit)
   on conflict (user_id) do update
     set active = excluded.active, percent = excluded.percent, months = excluded.months,
-        public_code = excluded.public_code, student_limit = excluded.student_limit, updated_at = now();
+        student_limit = excluded.student_limit, updated_at = now();
+  -- No code given: the ones the partner has stay as they are.
+  if private.code_norm(p_public_code) <> '' then
+    perform private.set_referral_public_code(person, p_public_code);
+  end if;
   return jsonb_build_object('userId', person);
 end;
 $$;
@@ -867,7 +1005,8 @@ begin
         'active', p.active,
         'percent', p.percent,
         'months', p.months,
-        'publicCode', p.public_code,
+        'publicCode', (select c.code from private.referral_public_codes as c where c.user_id = p.user_id and c.is_current),
+        'publicCodes', private.referral_public_codes_of(p.user_id),
         'studentLimit', p.student_limit,
         'issued30', (select count(*) from public.promo_codes as c
                      where c.referrer_id = p.user_id and c.created_at > now() - interval '30 days'),
@@ -890,6 +1029,14 @@ $$;
 
 revoke all on function private.referral_code_taken(text) from public, anon, authenticated;
 revoke all on function private.referral_random_code(integer) from public, anon, authenticated;
+revoke all on function private.referral_code_reserved(text) from public, anon, authenticated;
+revoke all on function private.referral_public_codes_of(uuid) from public, anon, authenticated;
+revoke all on function private.referral_public_limit() from public, anon, authenticated;
+revoke all on function private.set_referral_public_code(uuid, text) from public, anon, authenticated;
+revoke all on function public.set_referral_public_code(text) from public, anon;
+revoke all on function public.admin_set_referral_public_code_active(text, boolean) from public, anon;
+grant execute on function public.set_referral_public_code(text) to authenticated;
+grant execute on function public.admin_set_referral_public_code_active(text, boolean) to authenticated;
 revoke all on function private.referral_code_refused(uuid, text) from public, anon, authenticated;
 revoke all on function public.referral_code_check(text) from public, anon;
 revoke all on function public.create_referral_student_codes(integer) from public, anon;

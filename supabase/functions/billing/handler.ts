@@ -59,7 +59,7 @@ export async function startPayment(
     throw new BillingInputError();
 
   const referral = body.referral ?? null;
-  if (referral !== null && (typeof referral !== 'string' || !/^[A-Za-z0-9]{4,24}$/.test(referral)))
+  if (referral !== null && (typeof referral !== 'string' || !/^[\p{L}\d ]{4,40}$/u.test(referral)))
     throw new BillingInputError();
 
   const created = record(

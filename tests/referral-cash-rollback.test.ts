@@ -100,8 +100,8 @@ describe('rolling the referral program with money out back', () => {
     );
     expect(await count('select count(*)::integer as v from public.referral_accruals')).toBe(12);
     await harness.root(
-      `insert into private.ai_credit_bonuses (user_id, amount, note, source, expires_on)
-       values ($1, 40, 'burnt', 'admin', private.kyiv_today() - 1)`,
+      `insert into private.ai_credit_bonuses (user_id, amount, note, expires_on)
+       values ($1, 40, 'burnt', private.kyiv_today() - 1)`,
       [PAYER]
     );
     expect(await back()).toBeNull();

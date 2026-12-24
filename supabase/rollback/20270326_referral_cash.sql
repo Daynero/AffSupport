@@ -1286,13 +1286,22 @@ $$;
 revoke all on function public.service_billing_create(uuid, uuid, integer, uuid, text, text, integer, integer, integer, text, integer, boolean, text, text, integer) from public, anon, authenticated;
 grant execute on function public.service_billing_create(uuid, uuid, integer, uuid, text, text, integer, integer, integer, text, integer, boolean, text, text, integer) to service_role;
 
-drop table private.referral_notices, private.ai_credit_bonus_uses, private.referral_partners;
+drop trigger referral_codes_claim_name on public.referral_codes;
+drop trigger promo_codes_claim_name on public.promo_codes;
+drop table private.referral_notices, private.ai_credit_bonus_uses, private.referral_public_codes,
+  private.referral_partners, private.code_names;
+alter table public.acquisition_sources
+  drop constraint acquisition_sources_value_check,
+  add constraint acquisition_sources_value_check check (value ~ '^[A-Za-z0-9_-]{0,64}$');
 drop index private.ai_credit_bonuses_expiry_idx, private.ai_credit_bonuses_partner_once_idx,
   public.referral_requests_payouts_idx, public.promo_codes_referrer_idx, public.referral_accruals_part_idx;
 drop function private.referral_cash_open();
 drop function private.ai_bonus_lots(uuid);
 drop function private.ai_bonus_allocate(uuid, text, integer);
 drop function private.ai_grant_bonus_cells(uuid, integer, text, uuid, text);
+drop function private.code_norm(text);
+drop function private.code_look(text);
+drop function private.claim_code_name();
 drop function private.referral_share(uuid);
 drop function private.referral_part(numeric, numeric, numeric, integer, integer);
 drop function private.referral_part_day(date, integer);
@@ -1310,6 +1319,12 @@ drop function private.referral_random_code(integer);
 drop function private.referral_code_refused(uuid, text);
 drop function public.referral_code_check(text);
 drop function public.create_referral_student_codes(integer);
+drop function private.referral_code_reserved(text);
+drop function private.referral_public_codes_of(uuid);
+drop function private.set_referral_public_code(uuid, text);
+drop function private.referral_public_limit();
+drop function public.set_referral_public_code(text);
+drop function public.admin_set_referral_public_code_active(text, boolean);
 drop function public.admin_set_referral_partner(text, boolean, numeric, integer, text, integer);
 drop function public.admin_list_referral_partners();
 drop function private.queue_referral_notices();

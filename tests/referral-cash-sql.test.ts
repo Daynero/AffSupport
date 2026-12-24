@@ -281,7 +281,7 @@ const setDaily = (user: string, cells: number) =>
     [user, cells]
   );
 async function debit(user: string, amount: number): Promise<string> {
-  const key = `op-${next()}`;
+  const key = `launch_assistant:spent-${String(next()).padStart(6, '0')}`;
   await harness.root(
     `select public.service_ai_credit_debit($1, $2, 'launch_assistant', $3,
             (select price_version from private.ai_settings), null, 0.001)`,
@@ -741,6 +741,74 @@ describe('codes', () => {
     const { user } = await broughtBuyer(friend);
     expect(await redeem(user, codes[4]!)).toMatchObject({ ok: true, planCode: 'start' });
     expect(await source(user)).toEqual([{ referrer_id: friend, source: 'personal' }]);
+  });
+});
+
+describe('a partner’s public codes', () => {
+  const set = (user: string, code: string) =>
+    call<{
+      publicCode: string;
+      publicLimit: number;
+      publicCodes: { code: string; current: boolean; active: boolean; people: number }[];
+    }>(user, 'public.set_referral_public_code($1)', [code]);
+  const check = (user: string, code: string) =>
+    call<{ ok: boolean; code: string }>(user, 'public.referral_code_check($1)', [code]);
+
+  it('16: the partner changes the code; the old one brings people and comes back without a new place', async () => {
+    const school = await partner();
+    const changed = await set(school.user, 'арбітраж 100');
+    expect(changed.publicCode).toBe('АРБІТРАЖ100');
+    expect(changed.publicCodes.map(c => [c.code, c.current])).toEqual([
+      ['АРБІТРАЖ100', true],
+      [school.code, false]
+    ]);
+    const visitor = await person();
+    expect(await check(visitor, school.code.toLowerCase())).toMatchObject({
+      ok: true,
+      code: school.code
+    });
+    expect(await check(visitor, 'Арбітраж100')).toMatchObject({ ok: true, code: 'АРБІТРАЖ100' });
+    const again = await set(school.user, school.code);
+    expect(again.publicCode).toBe(school.code);
+    expect(again.publicCodes).toHaveLength(2);
+  });
+
+  it('17: twenty codes and no more; one of the old ones still can be shown', async () => {
+    const school = await partner();
+    for (let n = 2; n <= 20; n += 1) await set(school.user, `LIMIT${next()}Q${n}`);
+    await expect(set(school.user, 'ONEMORE21')).rejects.toThrow('PUBLIC_CODES_LIMIT');
+    expect((await set(school.user, school.code)).publicCodes).toHaveLength(20);
+  });
+
+  it('18: a code that looks the same is taken, whoever has it; a word of SOTY’s is refused', async () => {
+    const [first, second] = [await partner(), await partner()];
+    await set(first.user, 'MAXCAT');
+    // «М», «А», «Х», «С», «Т» are Cyrillic here.
+    await expect(set(second.user, 'МАХСАТ')).rejects.toThrow('PUBLIC_CODE_TAKEN');
+    await expect(set(second.user, await myCode(first.user))).rejects.toThrow('PUBLIC_CODE_TAKEN');
+    for (const word of ['SOTY2027', 'S0TY', 'my-admin'.replace('-', ''), 'СОТИ1', 'SUPP0RT'])
+      await expect(set(second.user, word)).rejects.toThrow('PUBLIC_CODE_RESERVED');
+    for (const wrong of ['ABC', 'A'.repeat(25), 'ЁЖИК1', 'A_B_C'])
+      await expect(set(second.user, wrong)).rejects.toThrow('INVALID_INPUT');
+    await expect(set(await person(), 'STRANGER1')).rejects.toThrow('PERMISSION_DENIED');
+  });
+
+  it('19: a code switched off brings nobody; the newest working one takes its place', async () => {
+    const school = await partner();
+    await set(school.user, `OFF${next()}Z`);
+    const { publicCode } = await set(school.user, `OFF${next()}Y`);
+    const off = await call<{ publicCodes: { code: string; current: boolean; active: boolean }[] }>(
+      admin,
+      'public.admin_set_referral_public_code_active($1, false)',
+      [publicCode]
+    );
+    expect(off.publicCodes.filter(c => c.current)).toHaveLength(1);
+    expect(off.publicCodes.find(c => c.code === publicCode)).toMatchObject({
+      active: false,
+      current: false
+    });
+    expect(await check(await person(), publicCode)).toEqual({ ok: false, code: 'PROMO_NOT_FOUND' });
+    await expect(set(school.user, publicCode)).rejects.toThrow('PUBLIC_CODE_OFF');
   });
 });
 
