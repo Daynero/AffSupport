@@ -216,9 +216,9 @@ describe('after the migration', () => {
         ('${MEMBER}','authenticated','authenticated','launch-variants-member@test.invalid','{}','{}');
       insert into public.team_members(team_id,user_id,base_role) values (pg_temp.team(),'${MEMBER}','admin')
         on conflict do nothing;
-      insert into public.space_objects(id,team_id,content_id,byte_size,content_type,r2_key,state) values
+      insert into public.space_objects(id,team_id,content_id,byte_size,content_type,r2_key,state,md5) values
         ('05791050-0000-4000-8000-000000000250',pg_temp.team(),repeat('a',64),900,'image/png',
-          't/'||pg_temp.team()||'/o/'||repeat('a',64),'committed');
+          't/'||pg_temp.team()||'/o/'||repeat('a',64),'committed',repeat('b',32));
       insert into public.team_materials(id,team_id,parent_folder_id,name,kind,category,mime_type,space_object_id,size_bytes)
         values ('${PICTURE}',pg_temp.team(),'05791050-0000-4000-8000-000000000101','own.png','file','image','image/png',
           '05791050-0000-4000-8000-000000000250',900);

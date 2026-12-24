@@ -1919,7 +1919,8 @@ describe('beta durable video creation', () => {
       const client = dialogClient({
         getRestitchDefaults: vi.fn().mockResolvedValue(restitchDefaults),
         createProductCatalogVideo: vi.fn().mockResolvedValue(pending),
-        readProductCatalogVideo: vi.fn().mockResolvedValue({ ...pending, registeredCount: 5 })
+        readProductCatalogVideo: vi.fn().mockResolvedValue({ ...pending, registeredCount: 5 }),
+        resumeProductCatalogVideo: vi.fn().mockResolvedValue({ ...pending, registeredCount: 5 })
       });
       renderDialog(client);
       expect(await screen.findByText('Videos ready: 5 of 5')).toBeTruthy();
