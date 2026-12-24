@@ -258,17 +258,12 @@ export const uk: Record<keyof typeof en, string> = {
   catalogTextScheduleLast: 'Останнє оновлення: {date}',
   catalogTextScheduleLastFailed: 'Останнє автооновлення не підтверджено. Перевірте стан.',
 
-  catalogImagesManagerHint:
-    'Виберіть зображення, щоб прибрати їх із добірки або видалити збережені копії.',
-  catalogImagesCapacityUnconfirmed: 'Місткість не підтверджено',
   catalogImagesLibraryIncomplete:
     'Список зображень неповний. Оновіть стан перед вибором усіх зображень.',
-  catalogImagesUsed: 'Зайнято: {size}',
-  catalogImagesFree: 'Вільно: {size}',
-  catalogImagesOwnerAside: 'Сховище власника: зайнято {used}, вільно {free}',
-  catalogImagesStorageMeter: '{used} зайнято · {free} вільно · {limit} усього',
+  catalogImagesStorageCount: '{count} із {limit} зображень',
   catalogImagesOwnerLimit: 'Спільне сховище просторів власника.',
   catalogImagesManage: 'Керувати зображеннями',
+  catalogImagesManageShort: 'Керувати',
   catalogImagesSearch: 'Пошук',
   catalogImagesSearchStored: 'Пошук збережених зображень',
   catalogImagesSearchCoverage: 'Знайдено {found} серед {loaded} завантажених із {total} зображень',
@@ -277,9 +272,8 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesPrevious: 'Попередня сторінка',
   catalogImagesNext: 'Наступна сторінка',
   catalogImagesLoadMore: 'Завантажити ще зображення',
-  catalogImagesSelectShown: 'Вибрати показані ({count})',
+  catalogImagesSelectFound: 'Вибрати всі ({count})',
   catalogImagesSelectImage: 'Вибрати {name}',
-  catalogImagesClearSelection: 'Зняти вибір',
   catalogImagesSelected: 'Вибрано {count} · {size}',
   catalogImagesRemoveSelected: 'Прибрати вибрані з добірки',
   catalogImagesDeleteSelected: 'Видалити вибрані зображення ({count})',
@@ -295,21 +289,15 @@ export const uk: Record<keyof typeof en, string> = {
     'Зупинено на першому непідтвердженому результаті. Звірте поточний стан перед новим вибором.',
   catalogImagesLoadingLibrary: 'Завантажуємо зображення для пошуку… {loaded} із {total}',
   catalogImagesSearchComplete: 'Усі {count} зображень доступні для пошуку.',
-  catalogImagesSelectAllMatches: 'Вибрати всі знайдені ({count})',
-  catalogImagesRemoveConfirm: 'Прибрати з добірки',
   catalogImagesDeleteConfirm: 'Видалити збережені зображення',
-  catalogImagesCancelAction: 'Скасувати',
 
   catalogImagesBackToUpload: 'Назад до додавання',
   catalogImagesQuickFormats: 'JPEG, PNG або WebP · від 500 × 500',
-  catalogImagesAdd: 'Додати зображення',
   catalogImagesActions: 'Дії із зображеннями',
-  catalogImagesHelpTitle: 'Підготувати зображення',
-  catalogImagesGalleryHint: 'Зображення для ваших каталогів',
+  catalogImagesHelpTitle: 'Отримати промпт для ШІ',
   catalogImagesGalleryEmpty: 'Зображень поки немає',
   catalogImagesGalleryEmptyWithDrive:
     'Тут з’являться зображення, завантажені в Soty. Каталоги й далі беруть картинки з джерел Google Drive вище.',
-  catalogImagesDetails: 'Деталі',
   catalogImagesHistoryEmpty: 'Завантажень поки немає',
   catalogImagesStillUnconfirmed:
     'Стан перевірено. Сервер досі не підтвердив завершення завантаження. Повторно завантажувати файли не потрібно.',
@@ -317,16 +305,15 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesDeleteSpaceHint: 'Місце звільниться після завершення видалення.',
   catalogImagesSelectionSize: 'Вибрано: {count} · {size}',
   catalogImagesDeleteLinksWarning: 'Ці зображення зникнуть із каталогів, які їх використовують.',
-  catalogImagesReconcile: 'Перевірити стан',
   catalogImagesCapacityFull: 'Сховище заповнене. Звільніть місце, щоб додати зображення.',
 
   catalogImagesOptimizationNotice:
     'Перед публікацією оптимізуємо фото без втрат якості та зміни розмірів. Зберігаємо JPEG/PNG; WebP перетворюємо на PNG. Уже стиснений файл може не зменшитися.',
   catalogImagesFormatHint:
-    'Від 500 × 500; результат до 8 MB. JPEG і WebP — до 4 мегапікселів, PNG — до 16. WebP до 8 MB, інші джерела — до 50 MB.',
+    'Від 500 × 500; результат до 8 МБ. JPEG і WebP — до 4 мегапікселів, PNG — до 16. WebP до 8 МБ, інші джерела — до 50 МБ.',
   catalogImagesErrorDimensions:
     'Перевірте розмір: від 500 × 500, JPEG/WebP до 4 мегапікселів, PNG до 16. Якщо розмір підходить, кодування може бути надто складним — збережіть копію у PNG.',
-  catalogImagesStorageHeading: 'Сховище картинок',
+  catalogImagesStorageHeading: 'Сховище',
   catalogImagesStorageBreakdown:
     'В обробці: {processing}. Очікують очищення: {deleting}. Не в добірці: {retained}.',
   catalogImagesStorageSpaces: 'Цей простір: {team}. Інші простори власника: {other}.',
@@ -337,8 +324,8 @@ export const uk: Record<keyof typeof en, string> = {
     'Не вдалося оновити використання сховища. Показано залишок із попередньої успішної перевірки.',
   catalogImagesRemoveHint:
     'Прибирання картинки з добірки зберігає посилання в наявних каталогах і не звільняє сховище.',
-  catalogImagesLibraryHeading: 'Бібліотека збережених картинок',
-  catalogImagesLibraryEmpty: 'У цьому просторі немає збережених картинок.',
+  catalogImagesLibraryHeading: 'Бібліотека збережених зображень',
+  catalogImagesLibraryEmpty: 'У цьому просторі немає збережених зображень.',
   catalogImagesLibraryUnavailable:
     'Не вдалося оновити бібліотеку. Оновіть стан перед керуванням копіями.',
   catalogImagesLibraryActive: 'У добірці',
@@ -347,10 +334,10 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesLibraryDeleting: 'Очищення триває; місце ще зайняте',
   catalogImagesLibraryUnknown:
     'Результат очищення невідомий; місце ще зайняте. Оновіть стан для звірки.',
-  catalogImagesDeletePicture: 'Видалити збережену картинку',
+  catalogImagesDeletePicture: 'Видалити збережене зображення',
   catalogImagesCleanupCapacity:
     'Місце звільниться лише після підтвердженого очищення. Видалення в очікуванні або з невідомим результатом усе ще враховується в ліміті.',
-  catalogImagesOpenPicture: 'Відкрити картинку',
+  catalogImagesOpenPicture: 'Відкрити зображення',
   catalogImagesRemovePicture: 'Прибрати з добірки',
   catalogImagesRevokePicture: 'Відкликати публікацію',
   catalogImagesRevocationQueued:
@@ -363,19 +350,18 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesSharedPoolNote:
     'Каталоги цього простору беруть зображення зі спільного пулу Soty, тож завантажувати тут нічого не потрібно.',
   catalogImagesLegacySources: 'Наявні джерела Google Drive',
-  catalogImagesPublicNotice:
-    'Завантажені картинки будуть публічно доступні за посиланнями для каталогів. Додавайте лише те, що можете публікувати.',
   catalogImagesLoading: 'Завантажуємо стан картинок…',
   catalogImagesSetupRequired:
     'Завантаження зображень ще не підключене для цього простору. Чинні картинки й каталоги залишаються доступними.',
   catalogImagesImportsPaused:
     'Нові завантаження призупинено. Готові картинки залишаються доступними.',
   catalogImagesInventory: 'З підбором за назвою: {matched}. Випадкові: {random}.',
-  catalogImagesDrop: 'Перетягніть сюди картинки',
+  catalogImagesDrop: 'Перетягніть сюди зображення',
   catalogImagesChooseFiles: 'Обрати файли',
   catalogImagesChooseDrive: 'Обрати папку Google Drive',
   catalogImagesChooseSpaceFolder: 'Обрати папку простору',
-  catalogImagesAnalyzeUpload: 'Проаналізувати й завантажити',
+  catalogImagesUpload: 'Завантажити',
+  catalogImagesStorageUse: 'Зайнято {used} із {limit}',
   catalogImagesContinueUpload: 'Продовжити завантаження',
   catalogImagesUploadingFiles: 'Завантажуємо файли',
   catalogImagesReadyProgress: 'Готово: {ready} із {total}',
@@ -388,9 +374,8 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesFileDetails: 'Деталі файлів',
   catalogImagesSelectedFolder: 'Обрана папка: {name}',
   catalogImagesQueued: 'У черзі: {count}',
+  catalogImagesChosen: 'Вибрано зображень: {count}',
   catalogImagesShowMore: 'Показати ще',
-  catalogImagesTransferBytes:
-    'Передано {loaded} з {total} байтів. Після передачі картинки ще перевіряються.',
   catalogImagesHelpClothing:
     'Використовуйте одяг на білому тлі: назви, описи й категорії товарів у Soty підготовлені саме для одягу. Правильно названі картинки поєднуються з товарами за типом і кольором.',
   catalogImagesHelpRandom:
@@ -405,9 +390,10 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesOpenPrompt: 'Відкрити промпт',
   catalogImagesRefresh: 'Оновити стан',
   catalogImagesRecentImports: 'Останні завантаження',
-  catalogImagesImportStatus: 'Стан завантаження картинок',
-  catalogImagesJobCounts:
-    'Готові: {ready}. Повторно використані: {reused}. Випадкові: {random}. Помилки: {failed}. Строк очікування минув: {expired}.',
+  catalogImagesImportStatus: 'Завантаження',
+  catalogImagesCountReused: 'Використано готових копій: {count}',
+  catalogImagesCountRandom: 'Випадковий вибір: {count}',
+  catalogImagesCountExpired: 'Строк очікування минув: {count}',
   catalogImagesReselect:
     'Частину локальних файлів ще не передано. Оберіть їх повторно, щоб продовжити. Уже готові картинки не завантажуються вдруге.',
   catalogImagesRandomMode: 'Випадковий вибір',
@@ -422,12 +408,10 @@ export const uk: Record<keyof typeof en, string> = {
     'Імпортує наявні джерела зображень. Непідтримувані файли позначаються як невдалі. До 100 файлів або папок за імпорт.',
   catalogImagesMigrateHint:
     'Копіює поточні файли й папки Drive через той самий аналіз зображень. Наявні каталоги працюють далі. Непідтримувані файли показуються як невдалі; оригінали та їхні дозволи на поширення зберігаються. До 100 файлів або папок джерел за імпорт.',
-  catalogImagesClose: 'Закрити',
   catalogImagesStageCollecting: 'Готуємо список файлів',
   catalogImagesStageEnumerating: 'Переглядаємо папку',
   catalogImagesStageSealed: 'Список готовий',
-  catalogImagesStageRunning: 'Обробляємо картинки',
-  catalogImagesStageCompleted: 'Завершено',
+  catalogImagesStageRunning: 'Обробляємо зображення',
   catalogImagesStagePartial: 'Завершено частково',
   catalogImagesStageFailed: 'Не вдалося завершити',
   catalogImagesStageCancelled: 'Скасовано',
@@ -451,7 +435,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesErrorFormat:
     'Потрібна придатна статична картинка PNG, JPEG або WebP із правильною орієнтацією.',
   catalogImagesErrorTooLarge:
-    'PNG: до 50 MB і 16 мегапікселів. JPEG: до 50 MB і 4 мегапікселів. WebP: до 8 MB і 4 мегапікселів. Опублікований результат — до 8 MB.',
+    'PNG: до 50 МБ і 16 мегапікселів. JPEG: до 50 МБ і 4 мегапікселів. WebP: до 8 МБ і 4 мегапікселів. Опублікований результат — до 8 МБ.',
   catalogImagesErrorQuota:
     'Перевищено ліміт завантаження або сховища акаунта власника. Зменште набір або видаліть збережені картинки й дочекайтеся підтвердженого очищення перед додаванням нових копій.',
   catalogImagesErrorConflict:
@@ -1904,6 +1888,10 @@ export const uk: Record<keyof typeof en, string> = {
   pageDropLandingRefusal: 'Потрібен ZIP-архів або папка лендінгу',
   pageDropPreview: 'Відпустіть, щоб переглянути',
   pageDropPreviewRefusal: 'Потрібна папка з лендінгами',
+  pageDropCatalogImages: 'Відпустіть, щоб додати',
+  catalogImagesSkippedEmpty: 'Без вмісту: {names}',
+  catalogImagesSkippedLarge: 'Понад {size}: {names}',
+  pageDropCatalogImagesRefusal: 'Потрібні зображення: JPEG, PNG або WebP',
   pageDropSkipped: 'Пропущено: {count}. {reason}',
   dropTitle: 'Перетягніть відео сюди або виберіть файли',
   dropAddMore: 'Додати ще',
@@ -5672,7 +5660,11 @@ export const uk: Record<keyof typeof en, string> = {
   aiRejectedPlain: 'Відповідь ШІ не підійшла. Спробуйте ще раз.',
   aiPriceChangedPlain: 'Щось уточнилося. Натисніть ще раз.',
   aiMonthExhausted: 'Загальний AI-ліміт місяця вичерпано. Напиши адміну.',
-  aiPriceChanged: 'Ціна змінилася. Перевір її й надішли ще раз.',
+  aiPriceChanged: 'Ціна змінилася. Перевірте її й натисніть ще раз.',
+  insertsPriceMoved:
+    'Папки або слова змінилися, тож це новий монтаж. Нова ціна на кнопці, нічого не списано.',
+  insertsPriceMovedAdding:
+    'Папки або слова змінилися, тож додати варіацію тепер коштує як новий монтаж. Наявні лишаться. Нічого не списано.',
   aiClientUpgrade: 'Онови сторінку, щоб продовжити.',
   assistantDisabled: 'Помічник у цьому просторі ще не ввімкнено.',
   assistantForbidden: 'Немає права редагувати запуски в цьому просторі.',
@@ -6293,8 +6285,16 @@ export const uk: Record<keyof typeof en, string> = {
   insertsErrorSource: 'Soty не може прочитати основне відео.',
   insertsErrorClip: 'Не вдалося прочитати кліп із простору.',
   insertsErrorHookShort: 'Кліп хука закороткий.',
+  insertsErrorCaptionsBig:
+    'Субтитри цього відео завеликі. Виберіть стиль без підсвічування кожного слова.',
+  insertsErrorManyClips:
+    'Забагато різних кліпів в одному відео: можна до 500. Повторіть деякі з них.',
+  insertsErrorManyInserts: 'Забагато вставок в одному відео: можна до 3600. Приберіть кілька.',
+  insertsErrorClipsExpired:
+    'Кліпи завантажувалися задовго. Натисніть «Експорт» ще раз — почнеться з цього місця.',
   insertsErrorPastEnd: 'Вставка виходить за кінець відео. Посуньте її й експортуйте ще раз.',
   insertsErrorRender: 'Рендер на цьому комп’ютері не вдався.',
+  insertsErrorDiskFull: 'На диску закінчилося місце. Звільніть його й натисніть «Експорт» ще раз.',
   insertsErrorAnalyze: 'Не вдалося прочитати основне відео на цьому комп’ютері.',
   // 087 — the Studio's home and its montage editor.
   studioHomeEmpty: 'Тут будуть ваші монтажі',
@@ -6317,6 +6317,7 @@ export const uk: Record<keyof typeof en, string> = {
   montageBack: 'До монтажів',
   montagePanel: 'Що в монтажі',
   montageClips: 'Кліпи',
+  montageLayClips: 'Покласти кліпи',
   montageSource: 'Замінити відео',
   montageStart: 'Оберіть відео з голосом',
   montageWish: 'Що показати частіше, чого уникати',
@@ -6325,6 +6326,9 @@ export const uk: Record<keyof typeof en, string> = {
   montageRhythmFixed: 'Кожні {every} с',
   montageCompose: 'Скласти монтаж · {price}',
   montageComposeAgain: 'Скласти заново · {price}',
+  montageAddOne: 'Додати варіацію · {price}',
+  montageAddFew: 'Додати {count} варіації · {price}',
+  montageAddMany: 'Додати {count} варіацій · {price}',
   montageComposing: 'Добираємо кліпи',
   montageLoading: 'Завантажуємо відео',
   montageListening: 'Слухаємо відео',

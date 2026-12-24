@@ -4,12 +4,15 @@
  */
 
 import { Button } from '../../components/ui/index';
+import { useAiWithheld } from '../../credits/access';
 import { useCellsVisible } from '../../credits/useCellsVisible';
 import { creditsCountKey, useI18n, type TranslationKey } from '../../i18n';
 
 export interface PaidButtonProps {
   /** The action's words, with `{price}` in them. */
   label: TranslationKey;
+  /** How many things it makes, for words with `{count}` in them. */
+  count?: number;
   /** The action's words when it costs nothing (it was paid for before): no price is shown. */
   free?: TranslationKey;
   /** In чарунки. */
@@ -23,6 +26,7 @@ export interface PaidButtonProps {
 
 export function PaidButton({
   label,
+  count = 1,
   free,
   price,
   missing,
@@ -31,10 +35,13 @@ export function PaidButton({
 }: PaidButtonProps) {
   const { t, language } = useI18n();
   const cells = useCellsVisible();
+  const withheld = useAiWithheld();
+  // What costs nothing asks nothing of the model.
+  if (withheld && price > 0) return null;
   // Without чарунки the label is the action alone: its «· {price}» goes with the price.
   const words = !cells
-    ? t(label, { price: '' }).replace(/\s*·\s*$/u, '')
-    : t(label, { price: t(creditsCountKey(language, price), { count: price }) });
+    ? t(label, { count, price: '' }).replace(/\s*·\s*$/u, '')
+    : t(label, { count, price: t(creditsCountKey(language, price), { count: price }) });
   return (
     <>
       <Button

@@ -426,6 +426,13 @@ const FEATURE_START_PAGE_SHARED_ALLOWANCE = 37_973;
 // 384 B over the measure is the room for a compiler's or a neighbour's shift.
 const FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE = 462 + 384;
 const FEATURE_WHATS_NEW_LAZY_ALLOWANCE = 27_518;
+// Studio limits (a long video is exported, one variation more is not a new montage), 2026-12-24.
+// MEASURED in CI (run 51470196545), five builds on each side, gzip: the candidate 596210500 without
+// this branch and with it, shared/existing 1 839 082 -> 1 842 705 = +3 623 B, launches unchanged.
+// Nearly all of it is lazy, in the studio; the frame's move (frame-move.ts) was then taken off the
+// first screen. Allowed by the orchestrator (t10k) on 2026-12-24: the measure and up to 384 B for
+// a build's own spread, 5 000 at most, 300 B of it on the first screen.
+const FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE = 4_000;
 // The header's right side as one pill that flows between its states (StatusPill, pill-morph).
 // MEASURED in CI, two builds side by side, gzip: d047a089b against line 4a45eb2c1, total
 // 1 886 311 -> 1 887 627 = +1 316 B, shared/existing 1 768 615 -> 1 769 976 = +1 361 B. Cut before
@@ -433,6 +440,13 @@ const FEATURE_WHATS_NEW_LAZY_ALLOWANCE = 27_518;
 // chunk stays off the screen before sign-in. The orchestrator allowed 1 700 B on 2026-12-23, the
 // measured total and 384 B for a build's own spread.
 const FEATURE_HEADER_STATUS_SHARED_ALLOWANCE = 1_700;
+// The space's pictures screen and its upload window (images-ui): the shared drop zone, the chosen
+// pictures shown before they are sent, progress and a partial result, and a chosen set that waits
+// while the window is closed. No new dependency.
+// MEASURED in CI, gzip: 6faca0565 against line 0a8a53e04, total 1 890 546 -> 1 894 698 = +4 152 B;
+// first screen +284 B (PageDrop, icons), the rest in the lazy pictures window. The orchestrator
+// allowed 4 300 B on 2026-12-24, the measured total and a build's own spread.
+const FEATURE_IMAGES_UI = 4_300;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -654,7 +668,9 @@ describeRequiring(
         FEATURE_START_PAGE_SHARED_ALLOWANCE +
         FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
         FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
+        FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE +
         FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
+        FEATURE_IMAGES_UI +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -803,7 +819,9 @@ describeRequiring(
             FEATURE_START_PAGE_SHARED_ALLOWANCE +
             FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
             FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
+            FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE +
             FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
+            FEATURE_IMAGES_UI +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -871,7 +889,9 @@ describeRequiring(
             FEATURE_START_PAGE_SHARED_ALLOWANCE +
             FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
             FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
+            FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE +
             FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
+            FEATURE_IMAGES_UI +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -905,7 +925,9 @@ describeRequiring(
         FEATURE_START_PAGE_SHARED_ALLOWANCE +
         FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
         FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
+        FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE +
         FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
+        FEATURE_IMAGES_UI +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +

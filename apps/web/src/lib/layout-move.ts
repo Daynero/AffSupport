@@ -26,7 +26,7 @@ const OFFSCREEN_MARGIN = 160;
 /** A stale memory — the change never came — is not played against a later one. */
 const MEMORY_MS = 1_000;
 /** Less than this is not a move. */
-const MIN_SHIFT = 0.5;
+export const MIN_SHIFT = 0.5;
 
 interface Places {
   at: number;
@@ -36,7 +36,7 @@ interface Places {
 const remembered = new WeakMap<HTMLElement, Places>();
 const moving = new WeakMap<HTMLElement, Animation>();
 
-function still(): boolean {
+export function still(): boolean {
   if (typeof document === 'undefined' || document.visibilityState === 'hidden') return true;
   if (typeof Element.prototype.animate !== 'function') return true;
   if (
@@ -57,11 +57,11 @@ function near(rect: DOMRect): boolean {
   return rect.bottom > -OFFSCREEN_MARGIN && rect.top < window.innerHeight + OFFSCREEN_MARGIN;
 }
 
-function token(name: string): string {
+export function token(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
-function milliseconds(raw: string, fallback: number): number {
+export function milliseconds(raw: string, fallback: number): number {
   const value = Number.parseFloat(raw);
   if (!Number.isFinite(value)) return fallback;
   return raw.endsWith('ms') ? value : value * 1000;

@@ -13,7 +13,8 @@
  */
 
 import {
-  INSERTS_MAX_SLOTS,
+  INSERTS_MAX_PLACEMENTS,
+  INSERTS_SLOT_LIMIT,
   INSERT_HOOK_MAX_SECONDS,
   INSERT_HOOK_MIN_MS,
   INSERT_FRAME_SCALE_MAX,
@@ -30,12 +31,17 @@ import { parseTeamTransferGrant, type TeamTransferGrant } from './team/transport
 /** Revision of the `inserts` tool's run request; `AGENT_TOOL_CONTRACTS.inserts`. */
 export const INSERTS_TOOL_CONTRACT_VERSION = AGENT_TOOL_CONTRACTS.inserts;
 
-/** Different clips one export may read; a timeline of 400 inserts still repeats folders. */
-export const INSERTS_RUN_MAX_CLIPS = 160;
-/** The run request's own size limit on the agent; grants make most of it. */
-export const INSERTS_RUN_MAX_BODY_BYTES = 512 * 1024;
-/** The pictures of one posted caption track: mostly transparent QOI, some 50 KB each. */
-export const INSERTS_CAPTIONS_MAX_BYTES = 96 * 1024 * 1024;
+/**
+ * Different clips one export may read: the 400 a montage may choose from, its hook, its music,
+ * and those the person put in by hand.
+ */
+export const INSERTS_RUN_MAX_CLIPS = 500;
+/** The run request's own size limit on the agent: a clip's permit is up to 4.3 KB, an insert 0.4. */
+export const INSERTS_RUN_MAX_BODY_BYTES = 4 * 1024 * 1024;
+/** The pictures of one posted caption track: packed (`packCaptionPicture`), some 15 KB each. */
+export const INSERTS_CAPTIONS_MAX_BYTES = 192 * 1024 * 1024;
+/** How many different pictures one caption track may have. */
+export const INSERTS_CAPTIONS_MAX_PICTURES = 20_000;
 /** What is said of them, as text: a karaoke line of it for every spoken word. */
 export const INSERTS_CAPTIONS_MAX_TRACK_BYTES = 4 * 1024 * 1024;
 
@@ -46,9 +52,13 @@ export const INSERTS_RUN_ERROR_CODES = [
   'INSERTS_CAPTIONS_SIZE',
   'INSERTS_SOURCE_NOT_VIDEO',
   'INSERTS_CLIP_UNAVAILABLE',
+  /** The clips' permits ran out while they were being read; what was read is kept. */
+  'INSERTS_CLIPS_EXPIRED',
   'INSERTS_HOOK_TOO_SHORT',
   'INSERTS_PLACEMENT_PAST_END',
-  'INSERTS_RENDER_FAILED'
+  'INSERTS_RENDER_FAILED',
+  /** No room left on this computer's disk, wherever in the export it ran out. */
+  'INSERTS_DISK_FULL'
 ] as const;
 export type InsertsRunErrorCode = (typeof INSERTS_RUN_ERROR_CODES)[number];
 
@@ -112,7 +122,7 @@ function placementOf(value: unknown): InsertPlacement | null {
     typeof slotIndex !== 'number' ||
     !Number.isInteger(slotIndex) ||
     slotIndex < 0 ||
-    slotIndex >= INSERTS_MAX_SLOTS * 4 ||
+    slotIndex >= INSERTS_SLOT_LIMIT ||
     startMs === null ||
     endMs === null ||
     endMs <= startMs ||
@@ -198,7 +208,7 @@ function frameOf(value: unknown): InsertFrame | null | false {
 export function parseInsertsRunOptions(value: unknown): InsertsRunOptions | null {
   const row = record(value);
   if (!row || !Array.isArray(row.placements) || !Array.isArray(row.clips)) return null;
-  if (row.placements.length > INSERTS_MAX_SLOTS || row.clips.length > INSERTS_RUN_MAX_CLIPS)
+  if (row.placements.length > INSERTS_MAX_PLACEMENTS || row.clips.length > INSERTS_RUN_MAX_CLIPS)
     return null;
   const placements: InsertPlacement[] = [];
   for (const item of row.placements) {
@@ -212,9 +222,11 @@ export function parseInsertsRunOptions(value: unknown): InsertsRunOptions | null
   if (new Set(placements.map(p => p.slotIndex)).size !== placements.length) return null;
 
   const clips: InsertsRunClip[] = [];
+  const sent = new Set<string>();
   for (const item of row.clips) {
     const clip = clipOf(item);
-    if (!clip || clips.some(other => other.key === clip.key)) return null;
+    if (!clip || sent.has(clip.key)) return null;
+    sent.add(clip.key);
     clips.push(clip);
   }
 
@@ -256,7 +268,6 @@ export function parseInsertsRunOptions(value: unknown): InsertsRunOptions | null
     ...(hook ? [hook.clipKey] : []),
     ...(music ? [music.clipKey] : [])
   ]);
-  const sent = new Set(clips.map(clip => clip.key));
   if (named.size !== sent.size || [...named].some(key => !sent.has(key))) return null;
 
   const voiceVolume = volume(row.voiceVolume);
@@ -313,6 +324,8 @@ export interface InsertsCaptionsUpload {
   height: number;
   /** How many bytes of the file each picture is, in their order. */
   sizes: number[];
+  /** The pictures are packed (`packCaptionPicture`); absent, they are plain QOI. */
+  packed?: true;
   segments: { startMs: number; endMs: number; frame: number | null }[];
 }
 
@@ -332,6 +345,7 @@ export function parseInsertsCaptionsUpload(value: unknown): InsertsCaptionsUploa
     height > 4096
   )
     return null;
+  if (row.packed !== undefined && row.packed !== true) return null;
   const sizes = row.sizes as unknown[];
   if (!sizes.every(size => Number.isInteger(size) && (size as number) > 0)) return null;
   const segments: InsertsCaptionsUpload['segments'] = [];
@@ -352,5 +366,11 @@ export function parseInsertsCaptionsUpload(value: unknown): InsertsCaptionsUploa
       return null;
     segments.push({ startMs, endMs, frame: frame as number | null });
   }
-  return { width, height, sizes: sizes as number[], segments };
+  return {
+    width,
+    height,
+    sizes: sizes as number[],
+    ...(row.packed ? { packed: true as const } : {}),
+    segments
+  };
 }

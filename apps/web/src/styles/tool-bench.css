@@ -1,5 +1,6 @@
 /* What the four queue tools share around their files: the wide-open zone of an empty page
-   and the second line of the batch bar. */
+   and the second line of the batch bar. A zone outside the tools (the pictures of a space)
+   takes the same looks from a `.drop-host` around its `.add-files-section`. */
 
 /* An empty page is one card, as wide as the list that follows it: the zone, and the settings
    as its lower part. */
@@ -46,28 +47,28 @@
     background-color var(--motion-slow) var(--ease-fade),
     border-color var(--motion-slow) var(--ease-fade);
 }
-.workspace > .add-files-section .drop-zone.is-spacious {
+:is(.workspace, .drop-host) > .add-files-section .drop-zone.is-spacious {
   flex-flow: column;
   justify-content: center;
   gap: var(--space-2);
   min-height: 136px;
   text-align: center;
 }
-.workspace > .add-files-section .drop-zone.is-spacious > div {
+:is(.workspace, .drop-host) > .add-files-section .drop-zone.is-spacious > div {
   display: grid;
   flex: none;
   justify-items: center;
   gap: var(--space-px);
 }
-.workspace > .add-files-section .drop-zone.is-spacious .drop-icon svg {
+:is(.workspace, .drop-host) > .add-files-section .drop-zone.is-spacious .drop-icon svg {
   width: var(--control-height-xs);
   height: var(--control-height-xs);
 }
-.workspace > .add-files-section .drop-zone.is-spacious strong {
+:is(.workspace, .drop-host) > .add-files-section .drop-zone.is-spacious strong {
   font-size: var(--text-title);
   text-wrap: balance;
 }
-.workspace > .add-files-section .drop-zone.is-spacious > .drop-zone-actions {
+:is(.workspace, .drop-host) > .add-files-section .drop-zone.is-spacious > .drop-zone-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -75,13 +76,13 @@
   margin-top: var(--space-1);
 }
 /* Over a list: one line, «Add more». */
-.workspace > .add-files-section .drop-zone:not(.is-spacious) {
+:is(.workspace, .drop-host) > .add-files-section .drop-zone:not(.is-spacious) {
   min-height: var(--control-height-lg);
   padding-block: var(--space-1);
 }
 @media (max-width: 640px) {
   /* The card has named the formats; here they would double the line. */
-  .workspace > .add-files-section .drop-zone:not(.is-spacious) > div > span {
+  :is(.workspace, .drop-host) > .add-files-section .drop-zone:not(.is-spacious) > div > span {
     display: none;
   }
 }
@@ -415,7 +416,7 @@
 }
 /* The old shape of the intake and of the settings closes into the new one (`morphPage`) and is
    gone when it gets there. */
-.workspace > :is(.add-files-section, .settings-panel).is-leaving.is-leaving {
+:is(.workspace, .drop-host) > :is(.add-files-section, .settings-panel).is-leaving.is-leaving {
   z-index: calc(var(--layer-header) + 2);
   margin: 0;
   animation: tool-part-leave var(--motion-slow) var(--ease-fade) both;

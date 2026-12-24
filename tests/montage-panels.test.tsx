@@ -26,7 +26,14 @@ import { Inspector, inspectorShows } from '../apps/web/src/studio/montage/Inspec
 import { MontageFrame } from '../apps/web/src/studio/montage/MontageFrame';
 import type { MontageContext } from '../apps/web/src/studio/montage/document';
 import type { ClipFacts, MediaLibrary, MontageDoc } from '../apps/web/src/studio/montage/types';
+import { MontageBar } from '../apps/web/src/studio/montage/MontageBar';
 import { primeCellsVisible } from '../apps/web/src/credits/access';
+
+const motion = vi.hoisted(() => ({ leaveCopy: vi.fn(), crossfadePart: vi.fn() }));
+vi.mock('../apps/web/src/lib/auto-crossfade', async original => ({
+  ...(await original<object>()),
+  ...motion
+}));
 
 /*
  * The editor's panels (087): what the foot of the recipe says in each state, that one gesture
@@ -74,6 +81,7 @@ const plan = (over: Partial<PlanModel> = {}) =>
     state: 'ready',
     problem: null,
     price: 4,
+    adding: 0,
     missing: 0,
     error: null,
     places: [],
@@ -159,7 +167,13 @@ describe('recipeFoot', () => {
   });
 
   it('offers the paid step with its price, again once there is a montage', () => {
-    expect(foot({})?.body).toEqual({ kind: 'compose', price: 4, missing: 0, again: false });
+    expect(foot({})?.body).toEqual({
+      kind: 'compose',
+      price: 4,
+      missing: 0,
+      again: false,
+      adding: 0
+    });
     expect(foot({ made: true })?.body).toMatchObject({ kind: 'compose', again: true });
   });
 
@@ -649,17 +663,19 @@ describe('ExportPopover', () => {
         cancel: null
       }
     });
+    // The montage has nothing to export any more, and what is being made is still led to.
     const { container } = renderExport(
       <ExportPopover
         model={model}
         variations={1}
         current={0}
         library={library}
-        disabled={false}
+        disabled
         onPickFolder={vi.fn()}
       />
     );
     expect(container.querySelector('.montage-stable-text')?.textContent).toBe('Export · 34%');
+    expect(container.querySelector('button')!.disabled).toBe(false);
     expect(container.querySelector('.montage-stable-ghost')?.textContent).toBe('Export · 100%');
   });
 
@@ -898,9 +914,61 @@ describe('RecipePanel', () => {
         agent={<p>Install the app</p>}
         library={library}
         onPick={vi.fn()}
+        assisted
+        laid={1}
+        onLay={null}
         {...over}
       />
     );
+
+  it('shows nothing that leads only to the AI to a person known to have no bought space', () => {
+    primeCellsVisible(false);
+    const onLay = vi.fn();
+    const clip = { key: 'a', folder: 'Inserts' } as ClipFacts;
+    const finding = {
+      state: 'ready',
+      stage: null,
+      count: 0,
+      price: 3,
+      missing: 0,
+      fraction: null,
+      needsAgent: false,
+      error: null,
+      run: vi.fn(),
+      cancel: vi.fn()
+    } as FindModel;
+    const library = { clips: [clip], hooks: [], music: [], truncated: false, unreadable: 0 };
+    const { container } = panel(model().recipe, {
+      mode: 'reinsert',
+      finding,
+      reading: reading({ library }),
+      assisted: false,
+      onLay
+    });
+    expect(screen.queryByRole('textbox')).toBeNull();
+    for (const word of ['Variations', 'Rhythm']) expect(screen.queryByText(word)).toBeNull();
+    for (const name of [/^Find inserts/u, /^Description/u, /^To the words/u, /^Compose/u])
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    // No section stands empty where the search was.
+    for (const section of container.querySelectorAll('.montage-section'))
+      expect(section.childElementCount).toBeGreaterThan(0);
+    expect(screen.getByText('Motion')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Place clips' }));
+    expect(onLay).toHaveBeenCalledTimes(1);
+  });
+
+  it('still leads to the variations that were made once the space is no longer bought', () => {
+    primeCellsVisible(false);
+    const { recipe, change } = model({ variations: 1 });
+    panel(recipe, { laid: 3 });
+    fireEvent.click(screen.getByRole('button', { name: 'More variations' }));
+    expect(change).toHaveBeenCalledWith({ variations: 2 });
+    cleanup();
+    // No more than there are: the next one would have to be composed.
+    panel(model({ variations: 3 }).recipe, { laid: 3 });
+    const more = screen.getByRole('button', { name: 'More variations' }) as HTMLButtonElement;
+    expect(more.disabled).toBe(true);
+  });
 
   it('names the video with its length cut to whole seconds, and offers to replace it', () => {
     const onPick = vi.fn();
@@ -987,6 +1055,52 @@ describe('RecipeFoot', () => {
     expect(screen.getByText('Short by · 2')).toBeTruthy();
   });
 
+  it('names the variations a press adds, and what they cost', () => {
+    draw({ made: true, plan: plan({ adding: 1, price: 1 }) });
+    expect(screen.getByRole('button', { name: /^Add a variation · 1/u })).toBeTruthy();
+    cleanup();
+    draw({ made: true, plan: plan({ adding: 3, price: 3 }) });
+    expect(screen.getByRole('button', { name: /^Add 3 variations · 3/u })).toBeTruthy();
+  });
+
+  it('offers no AI to a person known to have no bought space', () => {
+    primeCellsVisible(false);
+    const { container } = draw({});
+    expect(container.firstChild).toBeNull();
+    cleanup();
+    // What keeps the montage from being composed is not said to a person who lays it by hand.
+    expect(draw({ plan: plan({ problem: 'no-room' }) }).container.firstChild).toBeNull();
+    cleanup();
+    // Not known yet: the step is there, without a price.
+    primeCellsVisible(null);
+    draw({});
+    expect(screen.getByRole('button', { name: 'Compose' })).toBeTruthy();
+  });
+
+  it('dissolves a new price in place, and leaves a copy when nothing is left to say', () => {
+    const at = (over: Partial<PlanModel>) => (
+      <RecipeFoot
+        agent={null}
+        recipe={recipe()}
+        reading={reading()}
+        plan={plan(over)}
+        made={false}
+      />
+    );
+    motion.leaveCopy.mockClear();
+    motion.crossfadePart.mockClear();
+    const { container, rerender } = render(at({ price: 4 }));
+    const box = container.firstChild;
+    rerender(at({ price: 4 }));
+    expect(motion.crossfadePart).not.toHaveBeenCalled();
+    rerender(at({ price: 5 }));
+    expect(motion.crossfadePart.mock.calls.map(([node]) => node)).toEqual([box]);
+    expect(motion.leaveCopy).not.toHaveBeenCalled();
+    rerender(at({ state: 'fresh' }));
+    expect(motion.leaveCopy.mock.calls).toEqual([[box, 'is-leaving']]);
+    expect(container.firstChild).toBeNull();
+  });
+
   it('lets the reading be tried again from its error, and stopped while it runs', () => {
     const retry = vi.fn();
     const cancel = vi.fn();
@@ -997,5 +1111,37 @@ describe('RecipeFoot', () => {
     draw({ reading: reading({ voice: 'running', step: 'clips', fraction: 0.4, cancel } as never) });
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(cancel).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('MontageBar', () => {
+  it('leaves a copy of the variation that goes, and of them all when one is left', () => {
+    const at = (variations: number) => (
+      <MontageBar
+        name="Montage"
+        onRename={vi.fn()}
+        onBack={vi.fn()}
+        variations={variations}
+        index={0}
+        onVariation={vi.fn()}
+        unsaved={false}
+        onSave={vi.fn()}
+        exportSlot={null}
+      />
+    );
+    motion.leaveCopy.mockClear();
+    const { container, rerender } = render(at(3));
+    const tabs = container.querySelector('.montage-bar-tabs')!;
+    const last = tabs.querySelector('.ui-segmented')!.lastElementChild;
+    rerender(at(2));
+    expect(motion.leaveCopy.mock.calls).toEqual([[last, 'is-leaving']]);
+    expect(container.querySelector('.montage-bar-tabs')).toBe(tabs);
+    rerender(at(1));
+    expect(motion.leaveCopy).toHaveBeenLastCalledWith(tabs, 'is-leaving');
+    // Words give way to numbers: the row changes whole, not letter by letter.
+    rerender(at(4));
+    const words = container.querySelector('.montage-bar-tabs');
+    rerender(at(5));
+    expect(motion.leaveCopy).toHaveBeenLastCalledWith(words, 'is-leaving');
   });
 });

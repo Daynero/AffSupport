@@ -25,6 +25,7 @@ import {
 } from '@video-compressor/shared';
 import {
   insertClipOf,
+  laidAround,
   withHook,
   withHookLength,
   withZoom,
@@ -68,7 +69,7 @@ export interface FreeChanges {
 }
 
 export interface FreeChangesOptions {
-  montage: Pick<MontageHandle, 'editAll' | 'settle' | 'snapshot' | 'replace'>;
+  montage: Pick<MontageHandle, 'editAll' | 'settleAll' | 'snapshot' | 'replace'>;
   /** The key the clip journal («do not repeat») is kept under. */
   scope: string;
   /** What was paid for, and when: another rhythm is laid from it. Null: nothing was yet. */
@@ -133,7 +134,7 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
       if (!going) return;
       clearTimeout(still.current);
       going = null;
-      kept.current.montage.settle();
+      kept.current.montage.settleAll();
       applied();
     };
     const editOn = (
@@ -242,7 +243,8 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
           },
           montage.snapshot()
         );
-        editOn('rhythm', (doc, index) => ({ ...doc, placements: inserts[index] }));
+        // What the person placed or chose stays; the rhythm is laid around it.
+        editOn('rhythm', (doc, index) => laidAround(doc, inserts[index]));
       }
     };
 

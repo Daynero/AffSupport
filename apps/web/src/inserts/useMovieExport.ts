@@ -46,7 +46,7 @@ import { studioDevice } from '../studio/device';
 import { studioAttempt } from '../studio/diagnostics';
 import type { VoiceoverAnalysis } from './api';
 import { appendJournal, exportOutputName, exportUses } from './job';
-import { exportFailure } from './plan';
+import { exportFailure, RUN_ERROR_KEYS } from './plan';
 import { RESULTS_LIMIT } from './project';
 import { handOverRender, renderRunOf, startSpaceRender } from './render';
 
@@ -67,7 +67,7 @@ export interface MovieExportOptions {
   teamId: string;
   /** The key the clip journal is kept under. */
   scope: string;
-  montage: Pick<MontageHandle, 'snapshot'>;
+  montage: Pick<MontageHandle, 'snapshot' | 'docs'>;
   voice: Picked | null;
   analysis: VoiceoverAnalysis | null;
   media: Pick<MediaLibrary, 'facts'>;
@@ -505,7 +505,12 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
           queue.current.some(item => item.variation === variation)
         )
           continue;
-        queue.current.push({ variation, doc, count: docs.length, target: now.target });
+        queue.current.push({
+          variation,
+          doc,
+          count: now.montage.docs.length,
+          target: now.target
+        });
       }
       setWaiting(queue.current.map(item => item.variation));
       pump();
@@ -560,7 +565,10 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
             : result.state === 'canceled'
               ? t('studioCanceled')
               : (result.message ??
-                t(result.code === 'destination' ? 'studioCannotSave' : 'studioFailed'));
+                t(
+                  RUN_ERROR_KEYS[result.code ?? ''] ??
+                    (result.code === 'destination' ? 'studioCannotSave' : 'studioFailed')
+                ));
         return {
           id: record.id,
           variation: record.index,

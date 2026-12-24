@@ -2,9 +2,12 @@
 const SIZE_UNITS_EN = ['B', 'KB', 'MB', 'GB', 'TB'];
 const SIZE_UNITS_UK = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ'];
 
+export const sizeUnits = (locale: string) =>
+  locale.startsWith('uk') ? SIZE_UNITS_UK : SIZE_UNITS_EN;
+
 export function formatSize(bytes: number | null | undefined, locale = 'en'): string {
   if (bytes === null || bytes === undefined || !Number.isFinite(bytes)) return '—';
-  const units = locale.startsWith('uk') ? SIZE_UNITS_UK : SIZE_UNITS_EN;
+  const units = sizeUnits(locale);
   let value = Math.max(0, bytes);
   let unit = 0;
   while (value >= 1024 && unit < units.length - 1) {

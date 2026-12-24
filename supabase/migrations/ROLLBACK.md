@@ -7243,6 +7243,15 @@ drop index concurrently if exists private.catalog_video_sets_cancel_requested_id
 drop index concurrently if exists private.process_upload_ownership_unpublished_idx;
 ```
 
+## 20270301100000 — a paid AI job charges only for the units not paid for yet
+
+Adds the columns `subject` and `units` (both empty in every existing row), the check `ai_jobs_units_check`
+and the index `private.ai_jobs_subject` to `private.ai_jobs`, and
+`public.service_ai_job_claim_units(uuid,text,text,text,integer,integer,integer,integer)` (service role only).
+No existing function is changed, so the `inserts-plan` deployed before it keeps working. Undo: deploy the
+previous `inserts-plan` first, then drop the function, the index, the check and the two columns. What was
+charged stays charged; one variation more is again priced as a new job.
+
 ## 20270303100000 — a computer busy in one space is not silent in the person's others
 
 Stores nothing. Put the function back as 20261231934500 made it (its grants stay):
