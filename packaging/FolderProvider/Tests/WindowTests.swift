@@ -69,7 +69,7 @@ func windowTests() {
   test("what the system is told of a file changes together with its form") { _ in
     let told = ["catalogs", "isCatalog", "isFolder", "isHeld", "isInBin", "isKept", "mayGo", "warning", "warningMore"]
     try same(try face().facts.keys.sorted(), told, "raise Face.form with it")
-    try same(Face.form, 2)
+    try same(Face.form, 1)
   }
   let ukrainian = Phrases("uk")
   let ways = ["Trash", "Delete", "MoveOut"]

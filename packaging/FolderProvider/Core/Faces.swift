@@ -5,7 +5,9 @@ struct Face: Equatable {
   /// Of all that `Extension/Item.swift` tells the system about a file. The system keeps what it was told, so whoever
   /// changes what is said there of an unchanged row, a new fact for a condition of Info.plist for one, raises this, and
   /// every file is offered once more. That costs a look at every file, and a new Soty alone is no reason for it.
-  static let form = 2
+  /// Not to be raised before `SpaceFolder.create` compares a file that may exist with what others did to it meanwhile:
+  /// the system may offer the files before this Mac has heard of that, and a replaced one would come back as a copy.
+  static let form = 1
 
   let item: SpaceItem
   /// The version of all that is here beside the content.
