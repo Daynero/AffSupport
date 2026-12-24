@@ -133,13 +133,34 @@ describe('team auto-expansion: seats', () => {
       reason: null,
       monthCents: two,
       over: 'over_budget',
-      budgetCents: three
+      budgetCents: three,
+      // Nobody was invited to it yet: the budget is raised, and nothing is paid.
+      buyers: 2,
+      amountCents: 0
     });
     expect(v.needs.map(n => [n.state, n.reason])).toContainEqual(['refused', 'over_budget']);
     v = await settings(t, three);
     expect(v.needs.map(n => n.state)).toEqual(['waiting']);
     await invite(t);
     expect((await view(t)).heldMonthCents).toBe(three);
+  });
+
+  it('pays for who came, and only lets through a seat asked for ahead', async () => {
+    const t = await full();
+    await settings(t, await month(3, 0));
+    const came = await invite(t);
+    await knock(came);
+    const alone = (await view(t)).due!;
+    await harness.asUser(t.owner.id, `select public.ask_team_seat($1, 'buyer')`, [t.id]);
+    const { asked } = await view(t);
+    expect(asked).toMatchObject({ addBuyers: 2, buyers: 3, amountCents: alone.amountCents });
+    const v = await settings(t, asked!.budgetCents);
+    expect(v.due).toMatchObject({ buyers: 3, amountCents: alone.amountCents });
+    // The seat goes to whoever came, not to an invitation nobody answered.
+    await invite(t);
+    await payDue(t);
+    await accept(came);
+    expect(await seatOf(t, came.who)).toBe('buyer');
   });
 
   it('names one price in both places: a month in the settings, the rest of the term in the shop', async () => {

@@ -12,7 +12,7 @@ import { sizeText, useExpansionWords } from './words';
 interface Paying {
   busy: boolean;
   onPay: (order: ExpansionOrder) => void;
-  /** Raises the budget to what this order needs, then pays for it. */
+  /** Raises the budget to what this order needs, then pays for what is to be paid now. */
   onRaise: (order: ExpansionOrder) => void;
 }
 
@@ -55,7 +55,7 @@ function Pay({
   if (order.reason !== null)
     return <p className="billing-warning">{t(refusalKey(order.reason as BillingRefusal))}</p>;
   if (order.over === 'plan_limit') return <p className="billing-warning">{w('planLimit')}</p>;
-  if (amount === null || (order.over && budget === null)) return null;
+  if (amount === null || (order.over ? budget === null : amount === 0)) return null;
   const sum = money(language, amount);
   return (
     <Button
@@ -65,7 +65,7 @@ function Pay({
       onClick={() => (order.over ? onRaise : onPay)(order)}
     >
       {order.over
-        ? w('raise', { budget: money(language, budget ?? 0), sum })
+        ? w(amount > 0 ? 'raise' : 'raiseOnly', { budget: money(language, budget ?? 0), sum })
         : w('pay', { sum, date: dayText(language, view.endsOn) })}
     </Button>
   );

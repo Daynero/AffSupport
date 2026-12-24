@@ -278,6 +278,18 @@ describe('paying for it', () => {
     );
   });
 
+  it('only raises the budget for a seat nobody was invited to yet', async () => {
+    const client = fake({
+      ...beyond,
+      asked: order({ buyers: 8, budgetCents: 53_000, amountCents: 0, over: 'over_budget' })
+    });
+    const { onGo } = show(client);
+    fireEvent.click(await screen.findByRole('button', { name: 'Підняти межу до $530' }));
+    await waitFor(() => expect(client.save).toHaveBeenCalledTimes(1));
+    await settled();
+    expect(onGo).not.toHaveBeenCalled();
+  });
+
   it('goes nowhere when the budget was not raised', async () => {
     const save = vi.fn(async () => {
       throw new TeamApiError('EDIT_CONFLICT', false);

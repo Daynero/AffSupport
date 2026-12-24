@@ -152,9 +152,13 @@
   .team-members-section .team-invite-form {
     grid-template-columns: minmax(14rem, 1fr) minmax(10rem, 16rem) auto;
   }
+  /* One field more: the seat, where the space takes one more by itself. */
+  .team-members-section .team-invite-form:has(> :nth-child(5)) {
+    grid-template-columns: minmax(12rem, 1fr) repeat(2, minmax(8rem, 12rem)) auto;
+  }
   .team-members-section .team-invite-form > .ui-button {
     grid-row: 1;
-    grid-column: 3;
+    grid-column: -2;
     align-self: end;
   }
 }

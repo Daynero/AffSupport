@@ -166,7 +166,8 @@ export default function Expansion({
         onRaise={async order => {
           // The order pressed is the order paid for, whatever the reply has made of the rest.
           if (order.budgetCents !== null && (await save({ budgetCents: order.budgetCents })))
-            pay(order);
+            // A seat asked for ahead of its invitation is only let through.
+            if (order.amountCents) pay(order);
         }}
       />
       <Card as="section">

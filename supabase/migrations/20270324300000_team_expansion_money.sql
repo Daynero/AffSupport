@@ -192,7 +192,8 @@ begin
   select count(*) filter (where n.seat_kind = 'buyer')::integer as buyers,
          (count(*) filter (where n.resource = 'seat') - count(n.member_id))::integer as people,
          (select coalesce(sum(file.bytes), 0) from (
-            select max(f.bytes) as bytes from private.expansion_live(p_tariff.team_id, 'held') as f
+            select greatest(0, max(f.bytes) - private.expansion_uploading(p_tariff.team_id, f.content_id)) as bytes
+            from private.expansion_live(p_tariff.team_id, 'held') as f
             where f.resource = 'storage' group by f.content_id) as file) as bytes
     into held from private.expansion_live(p_tariff.team_id, 'held') as n;
   people := c.buyers_used + c.helpers_used + held.people;

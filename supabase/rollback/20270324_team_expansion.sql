@@ -342,7 +342,7 @@ begin
     execute format('drop function if exists %s cascade', f.name);
   end loop;
 end $functions$;
-drop index public.space_uploads_object_idx;
+drop index public.space_uploads_object_idx, public.space_uploads_reservation_idx;
 alter table private.billing_settings drop column expansion_enabled;
 alter table public.space_tariff_notices drop constraint space_tariff_notices_kind_check;
 alter table public.space_tariff_notices add constraint space_tariff_notices_kind_check check (kind in (

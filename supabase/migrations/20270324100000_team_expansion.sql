@@ -340,7 +340,8 @@ as $$
 $$;
 
 -- Needs that still stand. held: inside the budget. due: to be paid now. asked: due, and what only
--- the owner can let through. all: held, and the same.
+-- the owner can let through. now: asked, without a seat nobody was invited to yet. all: held, and
+-- what only the owner can let through.
 create function private.expansion_live(p_team uuid, p_scope text)
 returns setof private.billing_expansion_needs
 language sql
@@ -354,6 +355,8 @@ as $$
       when 'held' then n.state = 'waiting'
       when 'due' then n.state = 'waiting' and n.due
       when 'asked' then (n.state = 'waiting' and n.due) or (n.state = 'refused' and n.reason = 'over_budget')
+      when 'now' then (n.state = 'waiting' and n.due)
+        or (n.state = 'refused' and n.reason = 'over_budget' and n.operation_key not like 'ask:%')
       when 'all' then n.state = 'waiting' or (n.state = 'refused' and n.reason = 'over_budget')
       when 'open' then n.state in ('waiting', 'refused', 'ready')
       else false end
@@ -371,6 +374,20 @@ as $$
       and exists (
         select 1 from public.team_members as m
         where m.team_id = n.team_id and m.user_id = n.actor_id and m.status = 'active')));
+$$;
+
+-- What is reserved already for this very file, whoever uploads it: it is stored once.
+create function private.expansion_uploading(p_team uuid, p_content text)
+returns bigint
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(max(r.bytes), 0)::bigint
+  from public.space_storage_reservations as r
+  join public.space_uploads as u on u.reservation_id = r.id
+  where r.team_id = p_team and r.state in ('reserved', 'uncertain') and u.declared_content_id = p_content;
 $$;
 
 -- What the plan has to become for these needs, and what a month of it costs. A helper may sit on a
@@ -400,7 +417,8 @@ begin
   select count(*) filter (where x.seat_kind = 'buyer')::integer as buyers,
          (count(*) filter (where x.seat_kind = 'helper') - count(x.member_id))::integer as helpers,
          (select coalesce(sum(file.bytes), 0) from (
-            select max(f.bytes) as bytes from private.expansion_live(p_tariff.team_id, p_scope) as f
+            select greatest(0, max(f.bytes) - private.expansion_uploading(p_tariff.team_id, f.content_id)) as bytes
+            from private.expansion_live(p_tariff.team_id, p_scope) as f
             where f.resource = 'storage' group by f.content_id) as file) as bytes
     into n from private.expansion_live(p_tariff.team_id, p_scope) as x;
   buyers := greatest(c.buyers, c.buyers_used + n.buyers);
@@ -445,12 +463,10 @@ security definer
 set search_path = ''
 as $$
   select coalesce(sum(file.bytes), 0)::bigint from (
-    select max(n.bytes) as bytes from private.expansion_live(p_team, 'open') as n
+    -- While it is being uploaded its reservation counts already.
+    select greatest(0, max(n.bytes) - private.expansion_uploading(p_team, n.content_id)) as bytes
+    from private.expansion_live(p_team, 'open') as n
     where n.state = 'ready' and n.held and n.content_id is distinct from p_except
-      -- Somebody else is uploading the same file: its reservation counts already.
-      and not exists (
-        select 1 from public.space_uploads as u
-        where u.team_id = p_team and u.declared_content_id = n.content_id and u.state in ('open', 'completing'))
     group by n.content_id) as file;
 $$;
 
@@ -502,13 +518,21 @@ begin
 
   for n in
     update private.billing_expansion_needs as x
-       set state = 'canceled', reason = null, settled_at = clock_timestamp()
+       set state = case when x.held and exists (
+             select 1 from public.space_objects as o
+             where o.team_id = x.team_id and o.content_id = x.content_id and o.kind = 'original' and o.state = 'committed')
+             then 'done' else 'canceled' end,
+           reason = null, settled_at = clock_timestamp()
      where x.team_id = p_team and x.state in ('waiting', 'refused', 'ready')
        and x.id not in (select l.id from private.expansion_live(p_team, 'open') as l)
     returning x.*
   loop
-    -- Paid for, and the file never came.
-    perform private.expansion_note(p_team, 'canceled', case when n.held and n.expires_at <= now() then 'unused' else 'gone' end, n);
+    if n.state = 'done' then
+      perform private.expansion_note(p_team, 'used', 'uploading', n);
+    else
+      -- Paid for, and the file never came.
+      perform private.expansion_note(p_team, 'canceled', case when n.held and n.expires_at <= now() then 'unused' else 'gone' end, n);
+    end if;
     moved := moved + 1;
   end loop;
 
@@ -522,6 +546,17 @@ begin
   select later_plan.base_seats + later.extra_seats - later.helper_seats into buyers_max
   from private.billing_scheduled as later join public.tariff_plans as later_plan on later_plan.code = later.plan_code
   where later.tariff_id = tariff.id;
+
+  -- The plan got smaller, the money back for one: what was kept and has no room now waits again.
+  for n in
+    select x.* from private.billing_expansion_needs as x
+    where x.team_id = p_team and x.state = 'ready' and x.held order by x.expires_at desc, x.id desc
+  loop
+    exit when private.expansion_taken(p_team) <= private.space_capacity_bytes(p_team);
+    update private.billing_expansion_needs as x
+       set state = 'waiting', held = false, expires_at = clock_timestamp() + interval '14 days' where x.id = n.id;
+    moved := moved + 1;
+  end loop;
 
   for n in
     select x.* from private.billing_expansion_needs as x
@@ -546,7 +581,8 @@ begin
         moved := moved + 1;
         continue;
       end if;
-    elsif n.bytes + private.expansion_taken(p_team, n.content_id) <= private.space_capacity_bytes(p_team) then
+    elsif greatest(0, n.bytes - private.expansion_uploading(p_team, n.content_id))
+          + private.expansion_taken(p_team, n.content_id) <= private.space_capacity_bytes(p_team) then
       update private.billing_expansion_needs as x
          set state = 'ready', reason = null, held = paid,
              expires_at = clock_timestamp() + interval '24 hours'
@@ -1138,22 +1174,31 @@ as $$
 declare
   c record;
   target record;
+  pays record;
   whole record;
-  terms record;
+  amount integer := 0;
+  refusal text;
 begin
   select * into c from private.expansion_seats(p_tariff);
   select * into target from private.expansion_target(p_tariff, p_scope);
   if target.buyers = c.buyers and target.helpers = c.helpers and target.storage_gb = p_tariff.extra_storage_gb then
     return null;
   end if;
-  select * into terms from private.billing_terms(p_tariff.owner_id, p_tariff.team_id, 'adjust', null,
-    target.buyers, target.helpers, target.storage_gb, null, null);
+  -- A seat nobody was invited to yet is only let through: it is paid for when somebody comes for it,
+  -- as any other. Paid for ahead, it would go to whoever waits already.
+  select * into pays from private.expansion_target(p_tariff, case p_scope when 'asked' then 'now' else p_scope end);
+  if (pays.buyers, pays.helpers, pays.storage_gb) is distinct from (c.buyers, c.helpers, p_tariff.extra_storage_gb) then
+    select terms.amount_cents, terms.reason into amount, refusal
+    from private.billing_terms(p_tariff.owner_id, p_tariff.team_id, 'adjust', null,
+      pays.buyers, pays.helpers, pays.storage_gb, null, null) as terms;
+  end if;
   select * into whole from private.expansion_target(p_tariff, case p_scope when 'asked' then 'all' else p_scope end);
   return jsonb_build_object(
-    'buyers', target.buyers, 'helpers', target.helpers, 'storageGb', target.storage_gb,
+    -- What the payment is for; the rest is what the plan grows to with everything let through.
+    'buyers', pays.buyers, 'helpers', pays.helpers, 'storageGb', pays.storage_gb,
     'addBuyers', target.buyers - c.buyers, 'addHelpers', target.helpers - c.helpers,
     'addStorageGb', target.storage_gb - p_tariff.extra_storage_gb,
-    'monthCents', target.after_cents, 'amountCents', terms.amount_cents, 'reason', terms.reason,
+    'monthCents', target.after_cents, 'amountCents', amount, 'reason', refusal,
     -- The budget was lowered, or the room these needs counted on is gone: the owner raises it first,
     -- to `budgetCents`. What the budget did not let through needs one that also holds everybody it
     -- did: an invitation nobody came by yet is not paid now, and would take the seat all the same.

@@ -13,6 +13,7 @@ import {
   paid,
   pay,
   payDue,
+  refunded,
   person,
   settings,
   sized,
@@ -153,12 +154,99 @@ describe('team auto-expansion: gigabytes', () => {
     expect(again.kind).toBe('session');
     await finish(t, t.owner, again.uploadId!, content);
     expect(await used(t)).toBe(185 * GB);
+    await one('select private.expansion_sweep() as r');
     expect(await needs(t)).toMatchObject([{ state: 'done' }]);
     expect((await view(t)).due).toBeNull();
 
     await remove(extra);
     expect(await used(t)).toBe(155 * GB);
     expect(await capacity(t)).toBe(190 * GB);
+  });
+
+  it('keeps the room it paid for while the upload breaks and is tried again', async () => {
+    const t = await sized(180);
+    const other = await member(t, 'buyer');
+    await store(t, t.owner, 100);
+    await store(t, t.owner, 75);
+    await settings(t, RICH);
+    const content = freshHex();
+    await admit(t, t.owner, 10, content);
+    await payDue(t);
+    for (let i = 0; i < 2; i += 1) {
+      const broken = await admit(t, t.owner, 10, content);
+      expect(broken.kind).toBe('session');
+      // While it goes, its room is counted once.
+      expect(await admit(t, other, 6, freshHex())).toMatchObject({
+        kind: 'quota',
+        freeBytes: String(5 * GB)
+      });
+      await one('select public.service_abort_space_upload($1, $2, $3) as r', [
+        broken.uploadId,
+        t.id,
+        t.owner.id
+      ]);
+      expect(await admit(t, other, 6, freshHex())).toMatchObject({ freeBytes: String(5 * GB) });
+      expect(await needs(t)).toContainEqual(
+        expect.objectContaining({ state: 'ready', held: true })
+      );
+    }
+    await harness.root(
+      `delete from private.billing_expansion_needs where team_id = $1 and state = 'waiting'`,
+      [t.id]
+    );
+    await store(t, t.owner, 10, content);
+    await one('select private.expansion_sweep() as r');
+    expect(await needs(t)).toMatchObject([{ state: 'done' }]);
+    expect((await notes(t)).at(-1)).toBe('used:uploading');
+    expect((await view(t)).due).toBeNull();
+    expect((await admit(t, other, 5, freshHex())).kind).toBe('session');
+  });
+
+  it('buys nothing for a file that is being uploaded from somewhere else', async () => {
+    const t = await sized(150);
+    const other = await member(t, 'buyer');
+    await settings(t, RICH);
+    await store(t, t.owner, 100);
+    const content = freshHex();
+    expect((await admit(t, t.owner, 40, content)).kind).toBe('session');
+    expect(await admit(t, other, 40, content)).toEqual({
+      kind: 'quota',
+      needBytes: String(40 * GB),
+      freeBytes: String(10 * GB)
+    });
+    expect(await needs(t)).toEqual([]);
+  });
+
+  it('counts a waiting file once when somebody else began to upload it', async () => {
+    const t = await sized(150);
+    const other = await member(t, 'buyer');
+    await settings(t, RICH);
+    await store(t, t.owner, 100);
+    const spare = await store(t, t.owner, 30);
+    await store(t, t.owner, 15);
+    const content = freshHex();
+    expect((await admit(t, t.owner, 20, content)).expansion).toBe('waiting');
+    await remove(spare);
+    expect((await admit(t, other, 20, content)).kind).toBe('session');
+    // 115 GB are in, 20 more are on their way: there is nothing to buy.
+    expect((await view(t)).due).toBeNull();
+    await one('select private.expansion_sweep() as r');
+    expect(await needs(t)).toMatchObject([{ state: 'ready', held: false }]);
+  });
+
+  it('lets go of the kept room when the money went back', async () => {
+    const t = await sized(180);
+    const other = await member(t, 'buyer');
+    await store(t, t.owner, 100);
+    await store(t, t.owner, 75);
+    await settings(t, RICH);
+    await admit(t, t.owner, 10, freshHex());
+    const { due, invoice } = await payDue(t);
+    expect(await needs(t)).toMatchObject([{ state: 'ready', held: true }]);
+    await refunded(invoice, due.amountCents);
+    expect(await capacity(t)).toBe(180 * GB);
+    expect(await needs(t)).toMatchObject([{ state: 'waiting', held: false }]);
+    expect((await admit(t, other, 3, freshHex())).kind).toBe('session');
   });
 
   it('without buying: the second batch is refused, and fits after 5 GB are freed', async () => {
@@ -427,6 +515,25 @@ describe('team auto-expansion: a buyer with their helpers', () => {
     await limit(t, buyer, 60);
     expect((await needs(t)).every(n => n.state === 'canceled')).toBe(true);
     expect((await admit(t, helper, 25, content)).kind).toBe('session');
+  });
+
+  it('buys no more for a group than its limit lets in', async () => {
+    await store(t, t.owner, 100);
+    await store(t, buyer, 20);
+    await group(t, helper, buyer);
+    await limit(t, buyer, 60);
+    const content = freshHex();
+    expect((await admit(t, buyer, 35, content)).expansion).toBe('waiting');
+    // 40 GB of the limit are left, and 35 of them are being asked for.
+    expect(await admit(t, helper, 33, freshHex())).toMatchObject({
+      expansion: 'group_limit',
+      freeBytes: String(5 * GB)
+    });
+    expect((await view(t)).due).toMatchObject({ addStorageGb: 10 });
+    await payDue(t);
+    // Paid for: a helper's file does not take it out of the limit.
+    expect((await admit(t, helper, 10, freshHex())).kind).toBe('quota');
+    expect((await admit(t, buyer, 35, content)).kind).toBe('session');
   });
 
   it('lets only the owner set limits and groups, and only of the people of the space', async () => {

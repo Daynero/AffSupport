@@ -41,6 +41,7 @@ begin
 end $closed$;
 
 create index space_uploads_object_idx on public.space_uploads (object_id) where state = 'committed';
+create index space_uploads_reservation_idx on public.space_uploads (reservation_id);
 
 -- ---------------------------------------------------------------------------------------------
 -- Who takes how much.
@@ -97,8 +98,10 @@ as $$
   from files as f where f.author is not null group by f.author;
 $$;
 
--- What a buyer and their helpers may still add; null without a limit.
-create function private.expansion_group_room(p_team uuid, p_user uuid)
+-- What a buyer and their helpers may still add; null without a limit. `p_except`: a content that is
+-- being asked for. `p_asking`: counts what they already wait for as well, so that no more is bought
+-- than their limit lets in.
+create function private.expansion_group_room(p_team uuid, p_user uuid, p_except text, p_asking boolean)
 returns bigint
 language plpgsql
 stable
@@ -124,7 +127,16 @@ begin
                 where private.expansion_head(p_team, a.user_id) = head), 0)::bigint
     - coalesce((select sum(r.bytes) from public.space_storage_reservations as r
                 where r.team_id = p_team and r.state in ('reserved', 'uncertain') and r.created_by is not null
-                  and private.expansion_head(p_team, r.created_by) = head), 0)::bigint;
+                  and private.expansion_head(p_team, r.created_by) = head
+                  and not exists (select 1 from public.space_uploads as u
+                                  where u.reservation_id = r.id and u.declared_content_id = p_except)), 0)::bigint
+    - coalesce((select sum(file.bytes) from (
+        select greatest(0, max(n.bytes) - private.expansion_uploading(p_team, n.content_id)) as bytes
+        from private.expansion_live(p_team, 'open') as n
+        where n.resource = 'storage' and n.content_id is distinct from p_except
+          and ((n.state = 'ready' and n.held) or (n.state = 'waiting' and p_asking))
+          and private.expansion_head(p_team, n.actor_id) = head
+        group by n.content_id) as file), 0)::bigint;
 end;
 $$;
 
@@ -157,7 +169,7 @@ begin
       perform set_config('soty.operation_id', p_operation, true);
     end if;
     free := greatest(0, p_free - private.expansion_kept(p_team, p_content));
-    room := private.expansion_group_room(p_team, p_actor);
+    room := private.expansion_group_room(p_team, p_actor, p_content, false);
     select * into was from private.billing_expansion_needs as x
     where x.team_id = p_team and x.operation_key = key and x.state in ('waiting', 'refused', 'ready') for update;
 
@@ -165,15 +177,24 @@ begin
       answer := 'group_limit';
       free := least(free, greatest(0, room));
     elsif p_bytes <= free then
-      if was.id is not null then
+      -- What was paid for stays with the file until it is in: an upload that broke is tried again.
+      if was.id is not null and not was.held then
         update private.billing_expansion_needs as x
            set state = 'done', reason = null, settled_at = clock_timestamp() where x.id = was.id returning * into n;
         perform private.expansion_note(p_team, 'used', 'uploading', n);
       end if;
       return null;
-    -- A file that gives back more than it takes is not a reason to buy.
-    elsif grows > 0 and private.expansion_active(p_team, 'storage') then
-      answer := 'waiting';
+    -- A file that gives back more than it takes is not a reason to buy, nor is one that has its
+    -- room already and is being uploaded from somewhere else.
+    elsif grows > 0 and p_bytes > free + private.expansion_uploading(p_team, p_content)
+          and private.expansion_active(p_team, 'storage') then
+      room := private.expansion_group_room(p_team, p_actor, p_content, true);
+      if grows > room then
+        answer := 'group_limit';
+        free := least(free, greatest(0, room));
+      else
+        answer := 'waiting';
+      end if;
     end if;
 
     if answer is not null then
