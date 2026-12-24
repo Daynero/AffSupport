@@ -471,8 +471,12 @@ const FEATURE_HEADER_STATUS_SHARED_ALLOWANCE = 1_700;
 // API it calls, the toast that stays), total 1 956 835 -> 1 962 142 = +5 307 B. Allowed by the
 // orchestrator on 2026-12-24: what is measured and up to 384 B for a build's own spread, no more
 // than 4 200 B in the Launch graph and 1 700 B outside it. To be cut at the next re-baseline.
+// Its second part (both people's notes stay) MEASURED in CI, gzip, on the side panel's 5da160189: two
+// builds of 9ba603a53 gave shared/existing 1 861 206 and 1 861 259 B against 1 861 240 B, total
+// 1 988 093 and 1 988 161 B against 1 988 140 B, 19 and 21 B over. The orchestrator (t10k) allowed on
+// 2026-12-24 what is over and up to 150 B for a build's own spread: 165 B, in both sums at once.
 const FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE = 4_200;
-const FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE = 1_550;
+const FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE = 1_550 + 165;
 // The space's pictures screen and its upload window (images-ui): the shared drop zone, the chosen
 // pictures shown before they are sent, progress and a partial result, and a chosen set that waits
 // while the window is closed. No new dependency.
