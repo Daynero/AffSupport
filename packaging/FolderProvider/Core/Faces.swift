@@ -15,13 +15,30 @@ struct Face: Equatable {
   let warning: String?
   /// Its name in the trash of this Mac; nil when it is not there.
   let nameInBin: String?
-  /// Whether its content is to stay on this computer; nil: as that of its folder.
+  /// Whether its content is to stay on this computer, by its own choice or by that of a folder it lies in; nil:
+  /// nobody has chosen.
   let keep: Bool?
 
   /// Of the content. A folder has none, and the address of a catalogue never changes.
   var contentVersion: String { item.contentV ?? item.kind.rawValue }
   /// The end of `version` says that it lay in the trash when the system saw it last.
   static func isFromTrash(_ version: String) -> Bool { version.hasSuffix("t") }
+
+  /// What the conditions of the windows and of the menu in Info.plist read.
+  var facts: [String: Any] {
+    // What happens is the heading of the window, and what to do or what stays is the line under it.
+    let text = warning ?? ""
+    let end = text.range(of: ". ", options: .backwards)
+    let isInBin = nameInBin != nil
+    return [
+      "isCatalog": item.kind == .catalog, "isFolder": item.kind == .folder, "isInBin": isInBin,
+      "isHeld": isHeld, "catalogs": catalogs, "isKept": keep == true,
+      // Out of the trash of this Mac everybody may throw what they like: in Soty it has its seven days.
+      "mayGo": mayGo || isInBin,
+      "warning": end.map { String(text[..<$0.lowerBound]) } ?? text,
+      "warningMore": end.map { String(text[$0.upperBound...]) } ?? "",
+    ]
+  }
 }
 
 /// From where the system asks for changes: a number of one history of the space, and one of this computer. The right to
@@ -54,10 +71,8 @@ extension SpaceFolder {
   static let page = 1000
 
   func face(_ row: SpaceItem, _ phrases: Phrases) throws -> Face {
-    // What went with its folder lies under it there too.
-    let isUnder = try above(row.id).dropFirst().contains(where: isInBin)
-    let bin = try row.state == .trashed ? outbox.nameInBin(row.id) ?? (isUnder ? nil : row.name) : nil
-    let pin = try outbox.pin(of: row.id)
+    let bin = try row.state == .trashed ? outbox.nameInBin(row.id) ?? row.name : nil
+    let pin = try nearestPin(above(row.id))
     let version = "\(try mirror.mark(of: row.id)).\(pin?.at ?? 0)\(bin == nil ? "" : "t")"
     let mayGo = try mirror.mayDelete || mirror.mayTakeAway([row.id], now: now)
     func made(isHeld: Bool, catalogs: Int, warning: String?) -> Face {
@@ -88,18 +103,19 @@ extension SpaceFolder {
   /// not here at all.
   private func isShown(_ row: SpaceItem) throws -> Bool {
     if try row.id == mirror.root || mirror.isLive(row.id) { return true }
-    return try above(row.id).contains(where: isInBin)
+    // What lies in a folder goes with it and stays `active`. The nearest one that was thrown away says where to.
+    guard let top = try above(row.id).first(where: { try mirror.item($0)?.state == .trashed }) else { return false }
+    return try outbox.nameInBin(top) != nil
   }
-  private func isInBin(_ id: String) throws -> Bool {
-    try mirror.item(id)?.state == .trashed && outbox.nameInBin(id) != nil
+  private func nearestPin(_ places: [String]) throws -> (keep: Bool, at: Int)? {
+    for place in places { if let pin = try outbox.pin(of: place) { return pin } }
+    return nil
   }
 
   /// One page of a folder; the last id leads to the next one.
   func children(of folder: String, after id: String, _ phrases: Phrases) throws -> (faces: [Face], next: String?) {
-    let isInBin = try mirror.item(folder)?.state == .trashed
-    let rows = try mirror.children(of: folder, after: id, limit: Self.page, isInBin: isInBin)
-    let faces = try rows.filter { try !isInBin || outbox.nameInBin($0.id) == nil }.map { try face($0, phrases) }
-    return (faces, rows.count == Self.page ? rows.last?.id : nil)
+    let rows = try mirror.children(of: folder, after: id, limit: Self.page)
+    return (try rows.map { try face($0, phrases) }, rows.count == Self.page ? rows.last?.id : nil)
   }
   func trash(_ phrases: Phrases) throws -> [Face] {
     try outbox.binned().compactMap { try mirror.item($0) }.filter { $0.state == .trashed }
@@ -135,6 +151,16 @@ extension SpaceFolder {
     // The server lets nobody throw away what they have not seen. Until something changes this list is all they have.
     if try mirror.told == 0 { try heard(now) }
     return page
+  }
+
+  /// «Зберігати на комп'ютері» or not, for these and for all that lies in them. The files that lie on this disk now
+  /// are the answer: after a «not» they are to go from it.
+  func keep(_ ids: [String], _ keep: Bool) throws -> [String] {
+    let named = Set(ids)
+    // The nearest choice holds, and an older one inside the folder would stay.
+    let inside = try outbox.pinned(after: 0).filter { try above($0).contains(where: named.contains) }
+    try outbox.pin(Array(named.union(inside)), keep: keep)
+    return try onDisk(in: ids)
   }
 
   /// The files among these, and in the folders among these, that lie on this disk.
@@ -195,7 +221,10 @@ extension SpaceFolder {
       }
     }
     if !isMore {
-      for id in try outbox.pinned(after: since.pins) where !news.changed.contains(where: { $0.item.id == id }) {
+      let known = Set(news.changed.map(\.item.id))
+      let chosen = try outbox.pinned(after: since.pins)
+      // What lies in such a folder and on this disk wears the badge too.
+      for id in try Set(chosen + (chosen.isEmpty ? [] : onDisk(in: chosen))).sorted() where !known.contains(id) {
         if let item = try mirror.item(id), try isShown(item) { news.changed.append(try face(item, phrases)) }
       }
     }

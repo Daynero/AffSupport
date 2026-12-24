@@ -206,13 +206,10 @@ final class Mirror {
   func item(_ id: String) throws -> SpaceItem? {
     try database.rows("select body from items where id = ?", id, read: Self.item).first ?? nil
   }
-  /// `isInBin`: the folder lies in the trash with all that is in it.
-  func children(
-    of folder: String, after: String = "", limit: Int, isInBin: Bool = false
-  ) throws -> [SpaceItem] {
+  func children(of folder: String, after: String = "", limit: Int) throws -> [SpaceItem] {
     try database.rows(
-      "select body from items where parent = ? and (state = 'active' or ?) and id > ? order by id limit ?",
-      folder, isInBin ? 1 : 0, after, limit, read: Self.item
+      "select body from items where parent = ? and state = 'active' and id > ? order by id limit ?",
+      folder, after, limit, read: Self.item
     ).compactMap { $0 }
   }
   func child(of folder: String, named name: String) throws -> SpaceItem? {

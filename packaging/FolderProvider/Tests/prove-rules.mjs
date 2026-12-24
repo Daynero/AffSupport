@@ -65,7 +65,7 @@ async function complaint(rule, index) {
   try {
     // `cp` keeps the times of the files to the nanosecond, and the compiler goes by them.
     await run('cp', ['-Rp', path.join(work, 'all'), folder], work, 60_000);
-    const file = path.join(folder, 'Core', rule.file);
+    const file = path.join(folder, rule.file.includes('/') ? '' : 'Core', rule.file);
     let text = readFileSync(file, 'utf8');
     for (const { find, replace } of rule.edits) {
       const pieces = text.split(find);
@@ -89,7 +89,8 @@ async function complaint(rule, index) {
 async function main() {
   const all = path.join(work, 'all');
   mkdirSync(path.join(all, 'objects'), { recursive: true });
-  for (const folder of ['Core', 'Tests'])
+  // Of the extension only what the system reads without its code: the conditions of the windows, and their texts.
+  for (const folder of ['Core', 'Tests', 'Extension'])
     cpSync(path.join(source, folder), path.join(all, folder), { recursive: true });
   writeFileSync(path.join(all, 'objects.json'), JSON.stringify(objects));
 

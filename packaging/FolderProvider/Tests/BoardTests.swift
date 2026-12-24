@@ -235,22 +235,24 @@ private func faceTests() {
     try same(try desk.folder.children(of: "root", after: "", english).faces.count, 7)
   }
   test("a folder in the trash of this Mac has everything in it still") { place in
-    let rows = [row("d", "folder"), row("f", in: "d"), row("g", in: "d")]
+    let rows = [row("d", "folder"), row("f", in: "d"), row("g", in: "d"), row("h", in: "d")]
     let desk = try await Desk(place, rows + files(200))
+    desk.space.change("h", ["state": "trashed"])
+    try await desk.hear()
     guard let anchor = try desk.folder.anchor() else { throw Broken(description: "no anchor") }
     for id in ["f", "d"] {
       try await desk.remove([id])
       try await desk.settle()
       _ = try await desk.folder.remove(id, named: id, .trash, base: nil)
     }
-    try same(desk.space.state("g"), "trashed")
+    desk.space.change("g", ["name": "new"])
+    desk.space.change("h", ["name": "new"])
     try await desk.hear()
     let news = try desk.folder.news(since: anchor.text, english)
     try same(news?.changed.map(\.item.id).sorted(), ["d", "f", "g"])
-    try same(news?.gone, [], "the system would take them out of the trash")
+    try same(news?.gone, ["h"], "somebody else had thrown it away")
     let inside = try await desk.folder.list(.folder("d"), after: "", english).faces
     try same(inside.map(\.item.id), ["g"])
-    try same(inside.map(\.nameInBin), [nil], "it lies in its folder there")
     try same(try await desk.folder.list(.trash, after: "", english).faces.map(\.item.id), ["d", "f"])
   }
   test("before the first change the person has seen the list") { place in
@@ -355,6 +357,25 @@ private func faceTests() {
     try desk.folder.outbox.pin(["f1"], keep: false)
     try same(try desk.folder.news(since: news?.next.text ?? "", english)?.changed.map(\.keep), [false])
   }
+  test("a choice for a folder holds for everything in it") { place in
+    let rows = [row("d", "folder"), row("e", in: "d", "folder"), row("x", in: "e"), row("y", in: "e"), row("z")]
+    let desk = try await Desk(place, rows)
+    for id in ["x", "z"] { try desk.folder.outbox.setBase(of: id, to: "v1") }
+    func keeps(_ ids: [String]) async throws -> [Bool?] {
+      var all: [Bool?] = []
+      for id in ids { all.append(try await desk.folder.face(of: id, english)?.keep) }
+      return all
+    }
+    _ = try desk.folder.keep(["y"], true)
+    try same(try await keeps(["d", "e", "x", "y"]), [nil, nil, nil, true])
+    guard let anchor = try desk.folder.anchor() else { throw Broken(description: "no anchor") }
+    let before = try await desk.folder.face(of: "x", english)
+    try same(try desk.folder.keep(["d"], false), ["x"], "they are to go from the disk")
+    try same(try await keeps(["d", "e", "x", "y", "z"]), [false, false, false, false, nil])
+    let news = try desk.folder.news(since: anchor.text, english)?.changed
+    try same(news?.map(\.item.id), ["d", "x", "y"], "the badge of what lies on this disk")
+    try check(news?.first { $0.item.id == "x" }?.version != before?.version)
+  }
   test("a large folder comes in pages") { place in
     let desk = try await Desk(place, files(SpaceFolder.page + 1))
     let one = try desk.folder.children(of: "root", after: "", english)
@@ -457,6 +478,14 @@ private func bellTests() {
     walker.pass(100)
     try await walker.walked(2)
     try same(walker.told, 1, "there was nothing new")
+  }
+  test("after the end there are no rounds") { _ in
+    let walker = Walker()
+    walker.round.call(at: start + 1)
+    walker.round.stop()
+    walker.round.call(at: start)
+    walker.pass(2)
+    try await walker.walked(0)
   }
   test("who asks while a round is made gets the next one") { _ in
     let walker = Walker()

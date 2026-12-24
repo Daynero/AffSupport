@@ -3070,8 +3070,8 @@
     "file": "Faces.swift",
     "edits": [
       {
-        "find": "return try above(row.id).contains(where: isInBin)",
-        "replace": "return true"
+        "find": "return try outbox.nameInBin(top) != nil",
+        "replace": "return !top.isEmpty"
       }
     ],
     "tests": ["the trash of this Mac has what was thrown away here"]
@@ -3136,8 +3136,8 @@
     "file": "Faces.swift",
     "edits": [
       {
-        "find": "      for id in try outbox.pinned(after: since.pins) where",
-        "replace": "      for id in try outbox.pinned(after: now.pins) where"
+        "find": "      let chosen = try outbox.pinned(after: since.pins)\n",
+        "replace": "      let chosen = try outbox.pinned(after: now.pins)\n"
       }
     ],
     "tests": ["what is chosen on this computer is news for this computer"]
@@ -3316,41 +3316,8 @@
     "file": "Faces.swift",
     "edits": [
       {
-        "find": "return try above(row.id).contains(where: isInBin)",
-        "replace": "return try isInBin(row.id)"
-      }
-    ],
-    "tests": ["a folder in the trash of this Mac has everything in it still"]
-  },
-  {
-    "rule": "What lies in a folder in the trash has its place there",
-    "file": "Faces.swift",
-    "edits": [
-      {
-        "find": "(isUnder ? nil : row.name)",
-        "replace": "row.name"
-      }
-    ],
-    "tests": ["a folder in the trash of this Mac has everything in it still"]
-  },
-  {
-    "rule": "A folder in the trash is not empty",
-    "file": "Faces.swift",
-    "edits": [
-      {
-        "find": "isInBin: isInBin)",
-        "replace": "isInBin: false)"
-      }
-    ],
-    "tests": ["a folder in the trash of this Mac has everything in it still"]
-  },
-  {
-    "rule": "What went to the trash before its folder lies beside it",
-    "file": "Faces.swift",
-    "edits": [
-      {
-        "find": "try !isInBin || outbox.nameInBin($0.id) == nil",
-        "replace": "_ in true"
+        "find": "try above(row.id).first(where: {",
+        "replace": "try above(row.id).prefix(1).first(where: {"
       }
     ],
     "tests": ["a folder in the trash of this Mac has everything in it still"]
@@ -3360,11 +3327,66 @@
     "file": "Faces.swift",
     "edits": [
       {
-        "find": "try above($0).contains(where: named.contains)",
-        "replace": "named.contains($0)"
+        "find": "try some.filter { try above($0).contains(where: named.contains) }",
+        "replace": "some.filter { named.contains($0) }"
       }
     ],
     "tests": ["what lies on this disk is found in the folders that are chosen"]
+  },
+  {
+    "rule": "What has no choice has that of its folder",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "for place in places {",
+        "replace": "for place in places.prefix(1) {"
+      }
+    ],
+    "tests": ["a choice for a folder holds for everything in it"]
+  },
+  {
+    "rule": "A choice for a folder holds inside too",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "try outbox.pin(Array(named.union(inside)), keep: keep)",
+        "replace": "_ = inside\n    try outbox.pin(ids, keep: keep)"
+      }
+    ],
+    "tests": ["a choice for a folder holds for everything in it"]
+  },
+  {
+    "rule": "A choice for a folder is news of what lies on this disk",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "(chosen.isEmpty ? [] : onDisk(in: chosen))",
+        "replace": "[]"
+      }
+    ],
+    "tests": ["a choice for a folder holds for everything in it"]
+  },
+  {
+    "rule": "nobody needs a right for the trash of this Mac",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "\"mayGo\": mayGo || isInBin",
+        "replace": "\"mayGo\": mayGo"
+      }
+    ],
+    "tests": ["nothing stands in the way out of the trash of this Mac"]
+  },
+  {
+    "rule": "the heading of a window is what happens, and what stays is under it",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "text.range(of: \". \", options: .backwards)",
+        "replace": "text.range(of: \". \")"
+      }
+    ],
+    "tests": ["a video of a catalogue does not go, and the window names the catalogue"]
   },
   {
     "rule": "What has come is not asked for again",
@@ -3544,5 +3566,203 @@
       }
     ],
     "tests": ["a round that failed is made again after a minute, and none without a pause"]
+  },
+  {
+    "rule": "Nobody can ask for a round after the end",
+    "file": "Round.swift",
+    "edits": [
+      {
+        "find": "      if isOver { return }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["after the end there are no rounds"]
+  },
+  {
+    "rule": "The end holds for the round that was asked for before",
+    "file": "Round.swift",
+    "edits": [
+      {
+        "find": "      isOver = true\n      number += 1\n      nap?.cancel()\n",
+        "replace": "      isOver = true\n"
+      }
+    ],
+    "tests": ["after the end there are no rounds"]
+  },
+  {
+    "rule": "a window tells who may not delete",
+    "file": "Extension/Info.plist",
+    "edits": [
+      {
+        "find": "<string>sourceItem.userInfo.mayGo == 0</string>",
+        "replace": "<string>1 == 0</string>"
+      }
+    ],
+    "tests": ["who may not delete hears that before anything happens"]
+  },
+  {
+    "rule": "a window holds back a catalogue and its video",
+    "file": "Extension/Info.plist",
+    "edits": [
+      {
+        "find": "<string>sourceItemsCount == 1 AND sourceItem.userInfo.isHeld == 1</string>",
+        "replace": "<string>1 == 0</string>"
+      }
+    ],
+    "tests": ["a video of a catalogue does not go, and the window names the catalogue"]
+  },
+  {
+    "rule": "a window names the catalogues of a folder before it goes to the trash",
+    "file": "Extension/Info.plist",
+    "edits": [
+      {
+        "find": "<string>action != \"MoveOut\" AND sourceItemsCount == 1 AND sourceItem.userInfo.catalogs &gt; 0</string>",
+        "replace": "<string>1 == 0</string>"
+      }
+    ],
+    "tests": ["of a folder with catalogues the rest goes"]
+  },
+  {
+    "rule": "a window names the catalogues of a folder before it is taken out",
+    "file": "Extension/Info.plist",
+    "edits": [
+      {
+        "find": "<string>action == \"MoveOut\" AND sourceItemsCount == 1 AND sourceItem.userInfo.catalogs &gt; 0</string>",
+        "replace": "<string>1 == 0</string>"
+      }
+    ],
+    "tests": ["of a folder with catalogues the rest goes"]
+  },
+  {
+    "rule": "a window speaks of the catalogues among several files before they go to the trash",
+    "file": "Extension/Info.plist",
+    "edits": [
+      {
+        "find": "<string>action != \"MoveOut\" AND sourceItemsCount &gt; 1 AND (sourceItem.userInfo.isHeld == 1 OR sourceItem.userInfo.catalogs &gt; 0)</string>",
+        "replace": "<string>1 == 0</string>"
+      }
+    ],
+    "tests": ["of several files with a catalogue among them the rest goes"]
+  },
+  {
+    "rule": "a window speaks of the catalogues among several files before they are taken out",
+    "file": "Extension/Info.plist",
+    "edits": [
+      {
+        "find": "<string>action == \"MoveOut\" AND sourceItemsCount &gt; 1 AND (sourceItem.userInfo.isHeld == 1 OR sourceItem.userInfo.catalogs &gt; 0)</string>",
+        "replace": "<string>1 == 0</string>"
+      }
+    ],
+    "tests": ["of several files with a catalogue among them the rest goes"]
+  },
+  {
+    "rule": "a window before several files are taken out",
+    "file": "Extension/Info.plist",
+    "edits": [
+      {
+        "find": "<string>action == \"MoveOut\" AND sourceItemsCount &gt; 1 AND sourceItem.userInfo.isInBin == 0</string>",
+        "replace": "<string>1 == 0</string>"
+      }
+    ],
+    "tests": ["what is taken out of the folder is gone for everybody, and the window says so"]
+  },
+  {
+    "rule": "a window before a folder is taken out",
+    "file": "Extension/Info.plist",
+    "edits": [
+      {
+        "find": "<string>action == \"MoveOut\" AND sourceItem.userInfo.isFolder == 1 AND sourceItem.userInfo.isInBin == 0</string>",
+        "replace": "<string>1 == 0</string>"
+      }
+    ],
+    "tests": ["what is taken out of the folder is gone for everybody, and the window says so"]
+  },
+  {
+    "rule": "a window before a file is taken out",
+    "file": "Extension/Info.plist",
+    "edits": [
+      {
+        "find": "<string>action == \"MoveOut\" AND sourceItem.userInfo.isFolder == 0 AND sourceItem.userInfo.isInBin == 0</string>",
+        "replace": "<string>1 == 0</string>"
+      }
+    ],
+    "tests": ["what is taken out of the folder is gone for everybody, and the window says so"]
+  },
+  {
+    "rule": "a file goes to the trash without a window",
+    "file": "Extension/Info.plist",
+    "edits": [
+      {
+        "find": "<string>action == \"MoveOut\" AND sourceItem.userInfo.isFolder == 0 AND sourceItem.userInfo.isInBin == 0</string>",
+        "replace": "<string>sourceItem.userInfo.isFolder == 0 AND sourceItem.userInfo.isInBin == 0</string>"
+      }
+    ],
+    "tests": ["there is no window before what can be undone"]
+  },
+  {
+    "rule": "a file leaves the trash of the Mac without a window",
+    "file": "Extension/Info.plist",
+    "edits": [
+      {
+        "find": "<string>action == \"MoveOut\" AND sourceItem.userInfo.isFolder == 0 AND sourceItem.userInfo.isInBin == 0</string>",
+        "replace": "<string>action == \"MoveOut\" AND sourceItem.userInfo.isFolder == 0</string>"
+      }
+    ],
+    "tests": ["nothing stands in the way out of the trash of this Mac"]
+  },
+  {
+    "rule": "a catalogue takes no room, and there is nothing to keep",
+    "file": "Extension/Info.plist",
+    "edits": [
+      {
+        "find": "$item.userInfo.isCatalog == 0 AND $item.userInfo.isInBin == 0 AND $item.userInfo.isKept == 0",
+        "replace": "$item.userInfo.isInBin == 0 AND $item.userInfo.isKept == 0"
+      }
+    ],
+    "tests": ["the menu has the lines that do something"]
+  },
+  {
+    "rule": "what is kept has no line to keep it",
+    "file": "Extension/Info.plist",
+    "edits": [
+      {
+        "find": "$item.userInfo.isInBin == 0 AND $item.userInfo.isKept == 0",
+        "replace": "$item.userInfo.isInBin == 0"
+      }
+    ],
+    "tests": ["the menu has the lines that do something"]
+  },
+  {
+    "rule": "one file is opened in Soty, and not two",
+    "file": "Extension/Info.plist",
+    "edits": [
+      {
+        "find": "fileproviderItems.@count == 1 AND SUBQUERY",
+        "replace": "fileproviderItems.@count &gt; 0 AND SUBQUERY"
+      }
+    ],
+    "tests": ["the menu has the lines that do something"]
+  },
+  {
+    "rule": "the texts are whole: uk",
+    "file": "Extension/uk.lproj/Localizable.strings",
+    "edits": [
+      {
+        "find": "\"take_out\" = \"Витягти\";",
+        "replace": ""
+      }
+    ],
+    "tests": ["every text of the windows and of the menu is there in both languages"]
+  },
+  {
+    "rule": "the texts are whole: en",
+    "file": "Extension/en.lproj/Localizable.strings",
+    "edits": [
+      {
+        "find": "\"cancel\" = \"Cancel\";",
+        "replace": ""
+      }
+    ],
+    "tests": ["every text of the windows and of the menu is there in both languages"]
   }
 ]

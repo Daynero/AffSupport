@@ -11,6 +11,7 @@ final class Round {
   private var due: Date?
   private var nap: Task<Void, Never>?
   private var number = 0
+  private var isOver = false
   private let clock: () -> Date
   private let sleep: (TimeInterval) async throws -> Void
   private let walk: () async throws -> SpaceFolder.Settled
@@ -24,12 +25,22 @@ final class Round {
 
   func call(at date: Date) {
     lock.withLock {
+      if isOver { return }
       if let due, due <= date { return }
       nap?.cancel()
       number += 1
       let mine = number
       due = date
       nap = Task { await self.go(mine, at: date) }
+    }
+  }
+
+  /// The system has let the extension go and may have made another one for the same folder in this process.
+  func stop() {
+    lock.withLock {
+      isOver = true
+      number += 1
+      nap?.cancel()
     }
   }
 

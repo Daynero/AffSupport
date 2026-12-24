@@ -195,6 +195,7 @@ extension Outbox {
   func pin(of item: String) throws -> (keep: Bool, at: Int)? {
     try database.rows("select keep, at from pins where item = ?", item) { ($0.int(0) == 1, $0.int(1)) }.first
   }
+  /// Everything that was chosen after the choice of this number.
   func pinned(after at: Int) throws -> [String] {
     try database.rows("select item from pins where at > ? order by at, item", at) { $0.text(0) }.compactMap { $0 }
   }
