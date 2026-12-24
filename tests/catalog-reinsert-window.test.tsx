@@ -418,7 +418,7 @@ describe('the window', () => {
     vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([
       video({ state: 'failed', resultMaterialId: null })
     ]);
-    vi.spyOn(catalogReinsertApi, 'decline').mockRejectedValue(new TeamApiError('FORBIDDEN', false));
+    vi.spyOn(catalogReinsertApi, 'decline').mockRejectedValue(new TeamApiError('NOT_A_MEMBER', false));
     open();
     await screen.findByRole('button', { name: 'Decline' });
     const before = screen.queryAllByRole('alert').length;
