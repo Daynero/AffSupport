@@ -181,9 +181,11 @@ export function paidDaysText(
   paid: AdminPaidDays,
   tariffToday?: string
 ): string {
+  // A year from 30 September to 30 September is not one day: across years, each day says its own.
+  const across = paid.from.slice(0, 4) !== paid.until.slice(0, 4);
   return t('adminPaymentCovers', {
-    from: formatTariffDay(paid.from, language, tariffToday),
-    until: formatTariffDay(paid.until, language, tariffToday),
+    from: formatTariffDay(paid.from, language, across ? paid.until : tariffToday),
+    until: formatTariffDay(paid.until, language, across ? paid.from : tariffToday),
     amount: usd(language, toCents(paid.amountUsd))
   });
 }

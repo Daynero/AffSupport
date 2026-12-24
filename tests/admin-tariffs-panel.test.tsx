@@ -247,7 +247,7 @@ describe('the tariffs ledger', () => {
     await user.click(within(rowOf('alpha@test.invalid')).getByRole('button', { name: /^\+1 mo/u }));
     await user.click(await screen.findByRole('button', { name: 'Undo' }));
     expect(
-      await screen.findByText('A payment of $20 is recorded for 31 December – 31 January 2031')
+      await screen.findByText('A payment of $20 is recorded for 31 December 2030 – 31 January 2031')
     ).toBeTruthy();
     expect(days).toHaveBeenCalledExactlyOnceWith({
       tariffId: 'tariff-alpha',
