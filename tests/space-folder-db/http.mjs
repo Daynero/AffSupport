@@ -2,7 +2,8 @@
 // the auth server, the database, and the socket of Realtime. The rules are proven elsewhere; here only
 // that the parts fit together, and that nothing secret is left in the log of the function.
 import { execFileSync } from 'node:child_process';
-import { join, stranger } from './client-model.mjs';
+import { sharedSpace, wake } from './channel.mjs';
+import { Computer, join, stranger } from './client-model.mjs';
 import {
   anonKey,
   apiUrl,
@@ -68,6 +69,19 @@ async function untilItRuns() {
   }
   throw new Error('The edge function did not start in a minute');
 }
+/**
+ * This job has a database of its own, and the first signals of a new database can be lost (see `wake`). So
+ * they are spent on a space of their own, before the one signal that is waited for here.
+ */
+async function untilSignalsCome() {
+  const s = await sharedSpace();
+  const computer = await new Computer(s, s.owner, { checkMs: null }).start();
+  try {
+    if (!(await wake(s, computer))) throw new Error('Realtime brought no signal in a minute');
+  } finally {
+    await computer.stop();
+  }
+}
 
 export async function httpProofs() {
   await expectation(
@@ -75,6 +89,7 @@ export async function httpProofs() {
     'one computer from /mount to /unmount, over the real HTTP',
     async () => {
       await untilItRuns();
+      await untilSignalsCome();
       const owner = await signedIn();
       const s = await space({ owner: owner.id });
       await bigFolder({ s, files: 1005 });

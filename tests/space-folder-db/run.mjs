@@ -6,6 +6,7 @@
 // SPACE_FOLDER_RESULT=<file> writes down which groups ran, for verdict.mjs.
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { closeAll, facts, results } from './lib.mjs';
+import { auditProofs } from './audit.mjs';
 import { channelProofs } from './channel.mjs';
 import { epochProofs } from './epoch.mjs';
 import { httpProofs } from './http.mjs';
@@ -35,6 +36,7 @@ const groups = {
   items: itemProofs,
   uploads: uploadProofs,
   switch: switchProofs,
+  audit: auditProofs,
   races: raceProofs,
   price: priceProofs,
   http: httpProofs

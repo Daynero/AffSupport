@@ -379,11 +379,40 @@ export class Reader {
   }
 }
 
-/** Both the journal itself and a computer that followed it must show what Soty shows. */
+/** What the nightly audit finds in a whole space, portion by portion: how many rows are wrong. */
+export async function audited(s, portion = 5000, client = db) {
+  let differences = 0;
+  let after = null;
+  do {
+    const [answer] = await client.rows('select * from private.space_folder_compare($1, $2, $3)', [
+      s.team,
+      after,
+      portion
+    ]);
+    differences += answer.differences;
+    after = answer.next_id;
+  } while (after);
+  return differences;
+}
+
+/**
+ * Both the journal itself and a computer that followed it must show what Soty shows. The audit must say the
+ * same of the journal: every proof that ends here also proves that the audit does not cry wolf.
+ */
 export async function mirrors(s, reader) {
   const soty = await shownInSoty(s);
   const journal = difference(soty, shownInFolder(s.root, await wholeJournal(s)));
   if (journal) return `journal: ${journal}`;
+  if (await audited(s)) {
+    const rows = await db.rows(
+      `select d.problem, m.name, m.lifecycle, e.name as kept, e.state from private.space_folder_drift d
+         left join public.team_materials m on m.id = d.material_id
+         left join private.space_folder_entries e on e.team_id = d.team_id and e.material_id = d.material_id
+        where d.team_id = $1 limit 5`,
+      [s.team]
+    );
+    return `the audit finds what nobody sees: ${JSON.stringify(rows)}`;
+  }
   if (reader) {
     await reader.read();
     const followed = difference(soty, shownInFolder(s.root, reader.items));

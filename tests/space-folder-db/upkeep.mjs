@@ -393,9 +393,9 @@ export async function upkeepProofs() {
     'one job, small portions, and a space is cleaned once a night',
     async () => {
       const jobs = await db.rows(
-        `select jobname, schedule, command from cron.job where command like '%space_folder%'`
+        `select jobname, schedule, command from cron.job where command like '%space_folder_clean%'`
       );
-      if (jobs.length !== 1) return `${jobs.length} jobs of the folder`;
+      if (jobs.length !== 1) return `${jobs.length} jobs that clean`;
       const s = await space();
       const files = [];
       for (let index = 0; index < 12; index += 1) files.push(await file(s, `${index}.txt`));

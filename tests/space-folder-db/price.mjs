@@ -1,6 +1,7 @@
 // What a writer pays: 5 000 files to the trash and back, and 5 000 renamed, in one transaction. The numbers
 // are of a GitHub runner, so only the ratio between the modes says anything.
 import {
+  audited,
   connect,
   createFolder,
   db,
@@ -15,6 +16,7 @@ import {
   readList,
   seqOf,
   space,
+  trash,
   updateItem
 } from './lib.mjs';
 import { perRowStamp } from './races.mjs';
@@ -256,6 +258,23 @@ export async function priceProofs() {
       fact(`one request beside ${FILES} files, ms`, times);
       const slow = Object.entries(times).filter(([, ms]) => ms > 1500);
       return slow.length ? `too slow: ${JSON.stringify(slow)}` : null;
+    }
+  );
+
+  await expectation(
+    'PRICE-AUDIT',
+    `the audit of ${FILES} files fits into its second, also when their folder is in the trash`,
+    async () => {
+      const times = {};
+      for (const state of ['shown', 'trashed']) {
+        if (state === 'trashed') await trash(s, f);
+        const started = performance.now();
+        const differences = await audited(s);
+        times[state] = Math.round(performance.now() - started);
+        if (differences) return `${state}: ${differences} differences`;
+      }
+      fact(`the audit of ${FILES} files, ms`, times);
+      return Math.max(...Object.values(times)) > 1000 ? `too slow: ${JSON.stringify(times)}` : null;
     }
   );
 }

@@ -33,7 +33,7 @@ jobs:
           - part: channel-and-races
             groups: channel,races
           - part: list-and-upkeep
-            groups: list,renewal,upkeep
+            groups: list,renewal,upkeep,audit
           - part: items
             groups: items
           - part: uploads

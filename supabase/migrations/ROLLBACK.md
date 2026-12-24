@@ -7505,18 +7505,20 @@ and put the check `catalog_video_publication_jobs_preparation_error_code_check` 
 `private.space_catalog_publication_claimable`: patch the body, do not re-run an old one. The page that
 reads `waitReason` works without it. Undone, the due jobs of closed R2 spaces are blocked again.
 
-## 20270320100000, 20270320110000, 20270320120000, 20270320130000, 20270320140000 — a space as a folder
+## 20270320100000, 20270320110000, 20270320120000, 20270320130000, 20270320140000, 20270320150000 — a space as a folder
 
-Additive: three triggers on `team_materials`, one on `team_members`, `teams` and `profiles`, seven
-private tables, fourteen `service_space_folder_*` functions, one policy on `realtime.messages`, one
-`cron` job, and `'folder'` among the values `space_uploads.ingress` may have. Off for every space until `service_space_folder_enable(team, true)`.
+Additive: three triggers on `team_materials`, one on `team_members`, `teams` and `profiles`, nine
+private tables, fifteen `service_space_folder_*` functions, one policy on `realtime.messages`, two
+`cron` jobs, one class of Vady (`storage.folder_audit`), and `'folder'` among the values
+`space_uploads.ingress` may have. Off for every space until `service_space_folder_enable(team, true)`.
 
 To switch it off for one space: `select public.service_space_folder_enable(team, false)`. Its
-computers are closed with `FOLDER_OFF` and the channel gets a new name in the same transaction. For all
+computers are closed with `FOLDER_OFF`, the channel gets a new name and the uploads under way are over in
+the same transaction; the sweeper of the web gives their room back within a minute or two. For all
 spaces: the same over `private.space_folder_flags where enabled`, one space per transaction.
 
 To take the cost and the risk off writers without a release (the journal then lies, so every stream
-must be retired before the triggers come back):
+must be retired before the triggers come back; Vady reports them as `trigger_off` until then):
 
 ```sql
 drop trigger space_folder_track_insert on public.team_materials;
@@ -7534,6 +7536,18 @@ only grow.
 ```sql
 select cron.unschedule('soty-space-folder-cleaning');
 ```
+
+The nightly audit alone: it only reads the journal and writes down what is wrong, so nothing of the folder
+depends on it. Its class goes silent with it, or it would say `audit_late` after three days.
+
+```sql
+select cron.unschedule('soty-space-folder-audit');
+update private.vady_classes set enabled = false where class = 'storage.folder_audit';
+```
+
+What the audit has found is mended by building the journal of that space anew: switch it off, repeat
+`select private.space_folder_retire('<team>')` until it says `retired`, switch it on. Its computers have to
+open the folder again.
 
 To let the computers read and change nothing, without a release:
 
@@ -7553,9 +7567,18 @@ An upload that was under way keeps its room until its term is over; then the swe
 They then hear `500`, keep what a person did and ask again; a grant brings it back. What was changed from
 a folder is an ordinary change of the space, and nothing has to be undone.
 
-Then, when nothing calls the edge function, drop the `service_space_folder_*` functions, the
-`private.space_folder_*` functions, the type `private.space_folder_spot` and the tables
-`private.space_folder_streams`, `_commits`, `_entries`, `_ops`, `_uploads`, `_mounts`, `_flags`. Leave the
+Then, when nothing calls the edge function, unschedule both jobs and take the class out of Vady, its
+dossier `supabase/functions/vady/dossiers/storage.folder_audit.md` with it:
+
+```sql
+delete from public.vady_findings where class = 'storage.folder_audit';
+delete from private.vady_classes where class = 'storage.folder_audit';
+drop function private.vady_check_storage_folder_audit();
+```
+
+After that drop the `service_space_folder_*` functions, the `private.space_folder_*` functions, the type
+`private.space_folder_spot` and the tables `private.space_folder_streams`, `_commits`, `_entries`, `_ops`,
+`_uploads`, `_mounts`, `_flags`, `_audits`, `_drift`. Leave the
 check of `space_uploads.ingress` as it is: rows with `'folder'` stay after the folder is gone. No other data depends on them: the tables hold a copy of the tree
 and the hashes of the tokens and of the hardware numbers, nothing that a person made.
 
