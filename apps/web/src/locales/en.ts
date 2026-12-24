@@ -264,17 +264,12 @@ export const en = {
   catalogTextScheduleLastFailed:
     'The last automatic update is not confirmed. Check the current state.',
 
-  catalogImagesManagerHint:
-    'Select images to remove them from the selection or delete stored copies.',
-  catalogImagesCapacityUnconfirmed: 'Capacity not confirmed',
   catalogImagesLibraryIncomplete:
     'The image list is incomplete. Refresh before selecting all images.',
-  catalogImagesUsed: 'Used: {size}',
-  catalogImagesFree: 'Free: {size}',
-  catalogImagesOwnerAside: "Owner's storage: {used} used, {free} free",
-  catalogImagesStorageMeter: '{used} used · {free} free · {limit} total',
+  catalogImagesStorageCount: '{count} of {limit} images',
   catalogImagesOwnerLimit: 'Shared storage across the owner’s spaces.',
   catalogImagesManage: 'Manage images',
+  catalogImagesManageShort: 'Manage',
   catalogImagesSearch: 'Search',
   catalogImagesSearchStored: 'Search stored images',
   catalogImagesSearchCoverage: 'Found {found} among {loaded} loaded of {total} images',
@@ -283,9 +278,8 @@ export const en = {
   catalogImagesPrevious: 'Previous page',
   catalogImagesNext: 'Next page',
   catalogImagesLoadMore: 'Load more images',
-  catalogImagesSelectShown: 'Select shown ({count})',
+  catalogImagesSelectFound: 'Select all ({count})',
   catalogImagesSelectImage: 'Select {name}',
-  catalogImagesClearSelection: 'Clear selection',
   catalogImagesSelected: '{count} selected · {size}',
   catalogImagesRemoveSelected: 'Remove selected from selection',
   catalogImagesDeleteSelected: 'Delete selected images ({count})',
@@ -301,21 +295,15 @@ export const en = {
     'Stopped at the first unconfirmed result. Check the current state before selecting images again.',
   catalogImagesLoadingLibrary: 'Loading images for search… {loaded} of {total}',
   catalogImagesSearchComplete: 'All {count} images are available for search.',
-  catalogImagesSelectAllMatches: 'Select all matches ({count})',
-  catalogImagesRemoveConfirm: 'Remove from selection',
   catalogImagesDeleteConfirm: 'Delete stored images',
-  catalogImagesCancelAction: 'Cancel',
 
   catalogImagesBackToUpload: 'Back to adding images',
   catalogImagesQuickFormats: 'JPEG, PNG or WebP · at least 500 × 500',
-  catalogImagesAdd: 'Add images',
   catalogImagesActions: 'Image actions',
-  catalogImagesHelpTitle: 'Prepare images',
-  catalogImagesGalleryHint: 'Images for your catalogs',
+  catalogImagesHelpTitle: 'Get an AI prompt',
   catalogImagesGalleryEmpty: 'No images yet',
   catalogImagesGalleryEmptyWithDrive:
     'Images uploaded to Soty appear here. Catalogs keep using the pictures from the Google Drive sources above.',
-  catalogImagesDetails: 'Details',
   catalogImagesHistoryEmpty: 'No uploads yet',
   catalogImagesStillUnconfirmed:
     'Status checked. The server has not confirmed upload completion yet. You do not need to upload the files again.',
@@ -323,7 +311,6 @@ export const en = {
   catalogImagesDeleteSpaceHint: 'Space will be freed once deletion finishes.',
   catalogImagesSelectionSize: 'Selected: {count} · {size}',
   catalogImagesDeleteLinksWarning: 'These images will disappear from catalogs that use them.',
-  catalogImagesReconcile: 'Check status',
   catalogImagesCapacityFull: 'Storage is full. Free up space to add images.',
 
   catalogImagesOptimizationNotice:
@@ -369,8 +356,6 @@ export const en = {
   catalogImagesSharedPoolNote:
     'Catalogs in this space take images from the shared Soty pool, so there is nothing to upload here.',
   catalogImagesLegacySources: 'Existing Google Drive sources',
-  catalogImagesPublicNotice:
-    'Uploaded images will be publicly accessible through catalog links. Only add images you have the right to publish.',
   catalogImagesLoading: 'Loading picture status…',
   catalogImagesSetupRequired:
     'Image uploads are not enabled for this space yet. Existing pictures and catalogs remain available.',
@@ -380,7 +365,8 @@ export const en = {
   catalogImagesChooseFiles: 'Choose files',
   catalogImagesChooseDrive: 'Choose a Google Drive folder',
   catalogImagesChooseSpaceFolder: 'Choose a folder of this space',
-  catalogImagesAnalyzeUpload: 'Analyze and upload',
+  catalogImagesUpload: 'Upload',
+  catalogImagesStorageUse: '{used} of {limit} used',
   catalogImagesContinueUpload: 'Continue upload',
   catalogImagesUploadingFiles: 'Uploading files',
   catalogImagesReadyProgress: 'Ready: {ready} of {total}',
@@ -393,9 +379,8 @@ export const en = {
   catalogImagesFileDetails: 'File details',
   catalogImagesSelectedFolder: 'Selected folder: {name}',
   catalogImagesQueued: 'Queued: {count}',
+  catalogImagesChosen: 'Images chosen: {count}',
   catalogImagesShowMore: 'Show more',
-  catalogImagesTransferBytes:
-    'Transferred {loaded} of {total} bytes. Pictures still need verification after transfer.',
   catalogImagesHelpClothing:
     'Use clothing on a white background: Soty’s product names, descriptions and categories are prepared for clothing. Correctly named pictures are matched to products by garment and color.',
   catalogImagesHelpRandom:
@@ -411,8 +396,9 @@ export const en = {
   catalogImagesRefresh: 'Refresh status',
   catalogImagesRecentImports: 'Recent uploads',
   catalogImagesImportStatus: 'Picture upload status',
-  catalogImagesJobCounts:
-    'Ready: {ready}. Reused: {reused}. Random: {random}. Failed: {failed}. Expired: {expired}.',
+  catalogImagesCountReused: 'Existing copies used: {count}',
+  catalogImagesCountRandom: 'Random choice: {count}',
+  catalogImagesCountExpired: 'Waited too long: {count}',
   catalogImagesReselect:
     'Some local files have not been transferred. Select them again to continue. Ready pictures will not be uploaded twice.',
   catalogImagesRandomMode: 'Random selection',
@@ -427,12 +413,10 @@ export const en = {
     'Imports existing image sources. Unsupported files appear as failures. Up to 100 source files or folders per import.',
   catalogImagesMigrateHint:
     'Copies the current Drive files and folders through the same image analysis. Existing catalogs keep working. Unsupported files are shown as failures; source files and their sharing permissions stay as they are. Up to 100 source files or folders per import.',
-  catalogImagesClose: 'Close',
   catalogImagesStageCollecting: 'Preparing file list',
   catalogImagesStageEnumerating: 'Reading folder',
   catalogImagesStageSealed: 'File list ready',
   catalogImagesStageRunning: 'Processing pictures',
-  catalogImagesStageCompleted: 'Completed',
   catalogImagesStagePartial: 'Partly completed',
   catalogImagesStageFailed: 'Could not complete',
   catalogImagesStageCancelled: 'Cancelled',
@@ -1917,6 +1901,10 @@ export const en = {
   pageDropLandingRefusal: 'A landing ZIP or folder is needed',
   pageDropPreview: 'Release to preview',
   pageDropPreviewRefusal: 'A folder with landings is needed',
+  pageDropCatalogImages: 'Release to add',
+  catalogImagesSkippedEmpty: 'Empty: {names}',
+  catalogImagesSkippedLarge: 'Over {size}: {names}',
+  pageDropCatalogImagesRefusal: 'Images are needed: JPEG, PNG or WebP',
   pageDropSkipped: 'Skipped: {count}. {reason}',
   dropTitle: 'Drag videos here or choose files',
   dropAddMore: 'Add more',
