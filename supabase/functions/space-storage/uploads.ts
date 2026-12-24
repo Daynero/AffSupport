@@ -19,6 +19,7 @@ import {
   isSpaceDerivativeVariant,
   isSpaceIngress,
   isSpaceKey,
+  isSpaceQuotaExpansion,
   isSpaceUuid,
   parseByteCount,
   parseSpaceAdmitResult,
@@ -32,7 +33,8 @@ import {
   type SpaceAdmitResult,
   type SpaceIngress,
   type SpaceMaterialSnapshot,
-  type SpacePartUrl
+  type SpacePartUrl,
+  type SpaceQuotaExpansion
 } from '../../../packages/shared/dist/team/space-storage.js';
 // @deno-types="../../../packages/shared/dist/team/space-storage-md5.d.ts"
 import { spaceMd5Hex } from '../../../packages/shared/dist/team/space-storage-md5.js';
@@ -297,7 +299,12 @@ type SessionAnswer =
   | { kind: 'exists'; public: SpaceAdmitResult }
   | { kind: 'expired' }
   | { kind: 'rejected'; code: string }
-  | { kind: 'quota'; needBytes: string; freeBytes: string };
+  | {
+      kind: 'quota';
+      needBytes: string;
+      freeBytes: string;
+      expansion: SpaceQuotaExpansion | null;
+    };
 
 function parseSession(value: unknown): SessionAnswer {
   if (!isRecord(value)) return refuse('INVALID_RESPONSE');
@@ -311,7 +318,12 @@ function parseSession(value: unknown): SessionAnswer {
     const need = parseByteCount(value.needBytes);
     const free = parseByteCount(value.freeBytes);
     if (need === null || free === null) return refuse('INVALID_RESPONSE');
-    return { kind: 'quota', needBytes: formatByteCount(need), freeBytes: formatByteCount(free) };
+    return {
+      kind: 'quota',
+      needBytes: formatByteCount(need),
+      freeBytes: formatByteCount(free),
+      expansion: isSpaceQuotaExpansion(value.expansion) ? value.expansion : null
+    };
   }
   const parsed = parseSpaceAdmitResult(value);
   if (!parsed.ok) return refuse('INVALID_RESPONSE');
@@ -346,10 +358,14 @@ function parseSession(value: unknown): SessionAnswer {
   };
 }
 
-function quotaExceeded(needBytes: string, freeBytes: string): never {
+function quotaExceeded(
+  needBytes: string,
+  freeBytes: string,
+  expansion: SpaceQuotaExpansion | null
+): never {
   throw new TeamFunctionError('STORAGE_QUOTA_EXCEEDED', {
     retryable: false,
-    details: { needBytes, freeBytes }
+    details: { needBytes, freeBytes, ...(expansion ? { expansion } : {}) }
   });
 }
 
@@ -437,11 +453,13 @@ export async function admitUpload(
             sha256: command.sha256,
             ingress: command.ingress,
             idempotencyKey: command.idempotencyKey,
+            operationId: deps.operationId,
             ...classificationOf(command.name, command.contentType)
           }
         })
       );
-      if (answer.kind === 'quota') return quotaExceeded(answer.needBytes, answer.freeBytes);
+      if (answer.kind === 'quota')
+        return quotaExceeded(answer.needBytes, answer.freeBytes, answer.expansion);
       if (answer.kind === 'exists') return answer.public;
       if (answer.kind !== 'session') return refuse('UPLOAD_EXPIRED');
       if (answer.facts.r2UploadId === null && answer.facts.state === 'open') {

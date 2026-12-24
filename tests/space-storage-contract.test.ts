@@ -114,8 +114,15 @@ describe('byte counts', () => {
   it('quota details carry need and free bytes as decimal strings', () => {
     expect(parseSpaceQuotaDetails({ needBytes: '10', freeBytes: '3' })).toEqual({
       ok: true,
-      value: { needBytes: 10n, freeBytes: 3n }
+      value: { needBytes: 10n, freeBytes: 3n, expansion: null }
     });
+    expect(
+      parseSpaceQuotaDetails({ needBytes: '10', freeBytes: '3', expansion: 'over_budget' })
+    ).toMatchObject({ value: { expansion: 'over_budget' } });
+    // A reason this version does not know is still a full space.
+    expect(
+      parseSpaceQuotaDetails({ needBytes: '10', freeBytes: '3', expansion: 'later' })
+    ).toMatchObject({ ok: true, value: { expansion: null } });
     expect(parseSpaceQuotaDetails({ needBytes: 10, freeBytes: '3' }).ok).toBe(false);
   });
 });

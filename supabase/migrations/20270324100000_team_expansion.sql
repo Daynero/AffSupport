@@ -49,6 +49,8 @@ create table private.billing_expansion_needs (
   -- The same action asked again is the same need.
   operation_key text not null,
   bytes bigint not null default 0,
+  -- Whose bytes: one content counts once, whoever asked for it.
+  content_id text,
   -- To be paid now. An invitation is not, until the person comes.
   due boolean not null default true,
   -- Paid for: these bytes are kept for whoever asked.
@@ -57,8 +59,9 @@ create table private.billing_expansion_needs (
   created_at timestamptz not null default clock_timestamp(),
   settled_at timestamptz,
   constraint billing_expansion_needs_resource_check check (
-    (resource = 'seat' and seat_kind in ('buyer', 'helper') and bytes = 0)
-    or (resource = 'storage' and seat_kind is null and bytes > 0 and invitation_id is null and member_id is null)),
+    (resource = 'seat' and seat_kind in ('buyer', 'helper') and bytes = 0 and content_id is null)
+    or (resource = 'storage' and seat_kind is null and bytes > 0 and content_id ~ '^[0-9a-f]{64}$'
+        and invitation_id is null and member_id is null)),
   constraint billing_expansion_needs_state_check check (state in ('waiting', 'refused', 'ready', 'done', 'canceled')),
   constraint billing_expansion_needs_reason_check check (
     case when state = 'refused' then reason is not null and reason in ('over_budget', 'plan_limit', 'group_limit') else reason is null end),
@@ -151,7 +154,8 @@ as $$
     and not exists (select 1 from public.admin_users as staff where staff.user_id = tm.owner_id);
 $$;
 
--- Whether this space may ask for more of a resource now.
+-- Whether this space may ask for more of a resource now. `limits`: whether the owner's limits of
+-- the buyers hold — while auto-expansion is on, whatever it may buy.
 create function private.expansion_active(p_team uuid, p_resource text)
 returns boolean
 language plpgsql
@@ -168,7 +172,7 @@ begin
       select 1 from private.billing_expansion_spaces as e
       join public.teams as tm on tm.id = e.team_id and tm.owner_id = e.owner_id
       where e.team_id = p_team and e.enabled
-        and case p_resource when 'seat' then e.seats when 'storage' then e.storage else false end)
+        and case p_resource when 'seat' then e.seats when 'storage' then e.storage when 'limits' then true else false end)
     and (private.expansion_tariff(p_team)).id is not null
     and (p_resource <> 'storage' or private.billing_storage_sold(p_team));
 end;
@@ -343,7 +347,11 @@ as $$
       where i.id = n.invitation_id and i.state = 'pending' and i.expires_at > now()))
     and (n.member_id is null or exists (
       select 1 from public.team_members as m
-      where m.id = n.member_id and m.status = 'active' and m.seat_kind = 'helper'));
+      where m.id = n.member_id and m.status = 'active' and m.seat_kind = 'helper'))
+    -- The same file came another way.
+    and (n.content_id is null or not exists (
+      select 1 from public.space_objects as o
+      where o.team_id = n.team_id and o.content_id = n.content_id and o.kind = 'original' and o.state = 'committed'));
 $$;
 
 -- What the plan has to become for these needs, and what a month of it costs. A helper may sit on a
@@ -372,7 +380,9 @@ begin
   select * into plan from public.tariff_plans as p where p.code = p_tariff.plan_code;
   select count(*) filter (where x.seat_kind = 'buyer')::integer as buyers,
          (count(*) filter (where x.seat_kind = 'helper') - count(x.member_id))::integer as helpers,
-         coalesce(sum(x.bytes), 0) as bytes
+         (select coalesce(sum(file.bytes), 0) from (
+            select max(f.bytes) as bytes from private.expansion_live(p_tariff.team_id, p_scope) as f
+            where f.resource = 'storage' group by f.content_id) as file) as bytes
     into n from private.expansion_live(p_tariff.team_id, p_scope) as x;
   buyers := greatest(c.buyers, c.buyers_used + n.buyers);
   helpers := greatest(c.helpers, c.buyers_used + c.helpers_used + n.buyers + n.helpers - buyers);
@@ -407,7 +417,7 @@ begin
 end;
 $$;
 
--- Paid for by somebody's need and not used yet.
+-- Paid for by somebody's need and not used yet. `p_except`: a content that is being asked for.
 create function private.expansion_kept(p_team uuid, p_except text default null)
 returns bigint
 language sql
@@ -415,9 +425,10 @@ stable
 security definer
 set search_path = ''
 as $$
-  select coalesce(sum(n.bytes), 0)::bigint from private.billing_expansion_needs as n
-  where n.team_id = p_team and n.state = 'ready' and n.held and n.expires_at > now()
-    and n.operation_key is distinct from p_except;
+  select coalesce(sum(file.bytes), 0)::bigint from (
+    select max(n.bytes) as bytes from private.expansion_live(p_team, 'open') as n
+    where n.state = 'ready' and n.held and n.content_id is distinct from p_except
+    group by n.content_id) as file;
 $$;
 
 -- Bytes nobody else may take: stored, being uploaded, and paid for by somebody's need.
@@ -465,7 +476,8 @@ begin
        and x.id not in (select l.id from private.expansion_live(p_team, 'open') as l)
     returning x.*
   loop
-    perform private.expansion_note(p_team, 'canceled', 'gone', n);
+    -- Paid for, and the file never came.
+    perform private.expansion_note(p_team, 'canceled', case when n.held and n.expires_at <= now() then 'unused' else 'gone' end, n);
     moved := moved + 1;
   end loop;
 
@@ -479,7 +491,8 @@ begin
   for n in
     select x.* from private.billing_expansion_needs as x
     where x.team_id = p_team and x.state in ('waiting', 'refused') and x.reason is distinct from 'group_limit'
-    order by x.created_at, x.id
+    -- What was just paid for goes to whoever it was paid for; what got free, to the longest wait.
+    order by (p_paid and (x.state = 'refused' or not x.due)), x.created_at, x.id
   loop
     if n.resource = 'seat' then
       select * into c from private.expansion_seats(tariff);
@@ -496,7 +509,7 @@ begin
         moved := moved + 1;
         continue;
       end if;
-    elsif n.bytes + private.expansion_taken(p_team) <= private.space_capacity_bytes(p_team) then
+    elsif n.bytes + private.expansion_taken(p_team, n.content_id) <= private.space_capacity_bytes(p_team) then
       update private.billing_expansion_needs as x
          set state = 'ready', reason = null, held = p_paid,
              expires_at = clock_timestamp() + interval '24 hours'
@@ -1014,7 +1027,9 @@ begin
     'buyers', target.buyers, 'helpers', target.helpers, 'storageGb', target.storage_gb,
     'addBuyers', target.buyers - c.buyers, 'addHelpers', target.helpers - c.helpers,
     'addStorageGb', target.storage_gb - p_tariff.extra_storage_gb,
-    'monthCents', target.after_cents, 'amountCents', terms.amount_cents, 'reason', terms.reason);
+    'monthCents', target.after_cents, 'amountCents', terms.amount_cents, 'reason', terms.reason,
+    -- The budget was lowered, or the room these needs counted on is gone: the owner raises it first.
+    'over', target.reason);
 end;
 $$;
 

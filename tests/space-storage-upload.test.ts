@@ -52,7 +52,7 @@ function fakeDatabase(contentId: string) {
     allowed: true,
     session: null as Session | null,
     exists: null as null | 'same' | 'linked',
-    quota: false,
+    quota: false as boolean | string,
     commits: 0
   };
   const sessionJson = (s: Session) => ({
@@ -102,7 +102,13 @@ function fakeDatabase(contentId: string) {
         };
       case 'service_admit_space_upload': {
         const input = args.p_input as Record<string, unknown>;
-        if (state.quota) return { kind: 'quota', needBytes: input.bytes, freeBytes: '3' };
+        if (state.quota)
+          return {
+            kind: 'quota',
+            needBytes: input.bytes,
+            freeBytes: '3',
+            ...(state.quota === true ? {} : { expansion: state.quota })
+          };
         if (state.exists === 'same') return { kind: 'exists', materialId: MATERIAL };
         if (state.exists === 'linked')
           return { kind: 'exists', materialId: '05721000-0000-4000-8000-0000000000b2' };
@@ -282,6 +288,25 @@ describe('admit', () => {
     expect((error as TeamFunctionError).code).toBe('STORAGE_QUOTA_EXCEEDED');
     expect((error as TeamFunctionError).status).toBe(409);
     expect((error as TeamFunctionError).details).toEqual({ needBytes: '10', freeBytes: '3' });
+  });
+
+  it('says what a space that may grow does next, and only what this version knows', async () => {
+    const contentId = await contentOf([PART_MD5]);
+    const db = fakeDatabase(contentId);
+    const { bucket } = fakeBucket(() => []);
+    const details = async (reason: string) => {
+      db.state.quota = reason;
+      return admitUpload(parseAdmitCommand(admitBody(contentId)), deps(db.rpc, bucket)).then(
+        () => null,
+        cause => (cause as TeamFunctionError).details
+      );
+    };
+    expect(await details('waiting')).toEqual({
+      needBytes: '10',
+      freeBytes: '3',
+      expansion: 'waiting'
+    });
+    expect(await details('something else')).toEqual({ needBytes: '10', freeBytes: '3' });
   });
 
   it('refuses malformed declarations before the database', () => {

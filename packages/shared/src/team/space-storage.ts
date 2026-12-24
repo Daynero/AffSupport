@@ -888,14 +888,30 @@ export function parseCatalogStorageBreakdown(value: unknown): SpaceParsed<Catalo
   return okValue({ catalogId: value.catalogId, totalBytes, sharedBytes, freedBytes, parts });
 }
 
+/**
+ * What a full space does next where its owner lets it grow (20270324200000): the upload waits for
+ * the owner's payment, or for their decision — the budget, the plan's end, or a buyer's limit.
+ */
+export const SPACE_QUOTA_EXPANSIONS = [
+  'waiting',
+  'over_budget',
+  'plan_limit',
+  'group_limit'
+] as const;
+export type SpaceQuotaExpansion = (typeof SPACE_QUOTA_EXPANSIONS)[number];
+export const isSpaceQuotaExpansion = oneOf(SPACE_QUOTA_EXPANSIONS);
+
 /** `STORAGE_QUOTA_EXCEEDED` details: how much the upload needs and how much is free. */
 export function parseSpaceQuotaDetails(
   value: unknown
-): SpaceParsed<{ needBytes: bigint; freeBytes: bigint }> {
+): SpaceParsed<{ needBytes: bigint; freeBytes: bigint; expansion: SpaceQuotaExpansion | null }> {
   if (!isRecord(value)) return fail;
   const needBytes = parseByteCount(value.needBytes);
   const freeBytes = parseByteCount(value.freeBytes);
-  return needBytes === null || freeBytes === null ? fail : okValue({ needBytes, freeBytes });
+  const expansion = isSpaceQuotaExpansion(value.expansion) ? value.expansion : null;
+  return needBytes === null || freeBytes === null
+    ? fail
+    : okValue({ needBytes, freeBytes, expansion });
 }
 
 // Materials and mutations (T023, T025) -------------------------------------------------------
