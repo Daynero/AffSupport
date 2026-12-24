@@ -7,11 +7,9 @@
  * is there by the first press — and a plain «try again» in a window when it will not.
  */
 
-import { Suspense, useId } from 'react';
-import { Empty } from '../../components/ui/index';
-import { Modal } from '../../components/Modal';
-import { useI18n } from '../../i18n';
-import { ChunkFailedActions, recoverableLazy } from '../../lib/recoverable-lazy';
+import { Suspense } from 'react';
+import { ChunkFailedWindow } from '../../components/ChunkFailedWindow';
+import { recoverableLazy } from '../../lib/recoverable-lazy';
 import type { ProcessScopeDialog } from './ProcessScopeDialog';
 
 type DialogProps = Parameters<typeof ProcessScopeDialog>[0];
@@ -19,7 +17,7 @@ type DialogProps = Parameters<typeof ProcessScopeDialog>[0];
 const processChunk = recoverableLazy(
   () => import('./ProcessScopeDialog'),
   module => module.ProcessScopeDialog,
-  (props, retry) => <ProcessFailed onClose={props.onClose} retry={retry} />
+  (props, retry) => <ChunkFailedWindow onClose={props.onClose} retry={retry} />
 );
 const Loaded = processChunk.Component;
 
@@ -28,21 +26,6 @@ const Loaded = processChunk.Component;
 export const preloadProcessScopeDialog = () => {
   void processChunk.preload();
 };
-
-/** `retry` is null when only a reload can help. */
-function ProcessFailed({ onClose, retry }: { onClose: () => void; retry: (() => void) | null }) {
-  const { t } = useI18n();
-  const titleId = useId();
-  return (
-    <Modal labelledBy={titleId} onClose={onClose} size="sm">
-      <Empty
-        title={<span id={titleId}>{t('chunkFailedTitle')}</span>}
-        description={t('chunkFailedBody')}
-        action={<ChunkFailedActions onRetry={retry} />}
-      />
-    </Modal>
-  );
-}
 
 export function LazyProcessScopeDialog(props: DialogProps) {
   return (

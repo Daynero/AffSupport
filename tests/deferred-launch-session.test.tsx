@@ -100,6 +100,8 @@ it('does not load a session on the list and exposes both modal-close and visible
   expect(props.onClose).toHaveBeenCalledTimes(2);
   expect(screen.getByText('Launch list')).toBeTruthy();
   await act(async () => pending.resolve({ LaunchSession: () => <p>Ready</p> }));
+  // Not a way out that does nothing: with none of its own the space closes the launch itself.
+  expect(props.closeRequestRef.current).toBeNull();
 });
 
 it('keeps failure local and retries the import with current permissions and route props', async () => {

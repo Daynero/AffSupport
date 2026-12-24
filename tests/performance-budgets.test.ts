@@ -392,6 +392,15 @@ const FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE = 3_400;
 // So 1 293 B and the 384 B the orchestrator set for a build's spread, within the same 2 500; the
 // total ratchet is not raised.
 const FEATURE_SIDE_PANEL_SHARED_ALLOWANCE = 1_677;
+// side-panel-important, 2026-12-24: words not yet saved outlive a reload, a teammate's text is never
+// written over unasked, two open editors of one note show one text, and a launch that was not read
+// or copied can be closed. No new dependency.
+// MEASURED in CI, gzip: 2870e3c47 against line 6e825a394, total 1 987 023 -> 1 987 976 = +953 B,
+// shared/existing +775 B, first screen -13 B; 293 B over the 053 ratchet for shared code and 586 B
+// over the total. The orchestrator (t10k) allowed up to 350 B and 800 B on 2026-12-24, a build's
+// own spread included: 350 B here and 750 B in the total. To be cut at the next re-baseline.
+const FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE = 350;
+const FEATURE_SIDE_PANEL_WORDS_TOTAL_ALLOWANCE = 400;
 // The free tools as one bench (tabs, one batch bar, files dropped anywhere on the window, the 2FA
 // line on the home page), 2026-12-23. MEASURED in CI, two builds side by side, gzip: line 9d3b81583
 // against 2397ec419, which holds that line and stage A of the side panel. The tightest of the four
@@ -448,8 +457,12 @@ const FEATURE_HEADER_STATUS_SHARED_ALLOWANCE = 1_700;
 // API it calls, the toast that stays), total 1 956 835 -> 1 962 142 = +5 307 B. Allowed by the
 // orchestrator on 2026-12-24: what is measured and up to 384 B for a build's own spread, no more
 // than 4 200 B in the Launch graph and 1 700 B outside it. To be cut at the next re-baseline.
+// Its second part (both people's notes stay) MEASURED in CI, gzip, on the side panel's 5da160189: two
+// builds of 9ba603a53 gave shared/existing 1 861 206 and 1 861 259 B against 1 861 240 B, total
+// 1 988 093 and 1 988 161 B against 1 988 140 B, 19 and 21 B over. The orchestrator (t10k) allowed on
+// 2026-12-24 what is over and up to 150 B for a build's own spread: 165 B, in both sums at once.
 const FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE = 4_200;
-const FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE = 1_550;
+const FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE = 1_550 + 165;
 // The space's pictures screen and its upload window (images-ui): the shared drop zone, the chosen
 // pictures shown before they are sent, progress and a partial result, and a chosen set that waits
 // while the window is closed. No new dependency.
@@ -459,11 +472,14 @@ const FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE = 1_550;
 const FEATURE_IMAGES_UI = 4_300;
 // One delete window for every way a catalog can be deleted: it names the catalogs that go along,
 // and the trash keeps them for seven days. No new dependency.
-// MEASURED in CI, two builds side by side, gzip: b3329d7a1 against line ce523af87, total
-// 1 964 526 -> 1 969 690 = +5 164 B, first screen +2 162 B, launches +670 B; 3 340 B of it is over
-// the ratchet. The orchestrator (t10k) allowed 3 750 B on 2026-12-24, that and a build's own
-// spread. To be cut to the measure when the window and the catalog names load lazily.
-const FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE = 3_750;
+// MEASURED in CI, two builds side by side, gzip. The feature: b3329d7a1 against line ce523af87,
+// total 1 964 526 -> 1 969 690 = +5 164 B, first screen +2 162 B. Then the window, the names, the
+// trash's styles and the storage list became lazy: aa79f4973 against line 01e688d9e, first screen
+// 732 315 -> 730 982 = -1 333 B, total 1 984 627 -> 1 987 136 = +2 509 B (small files compress
+// worse). 4 946 B of the two is over the ratchet; this is that and a build's own spread. The
+// orchestrator (t10k) allowed up to 5 450 B on 2026-12-24: the first screen before the sum. To be
+// cut at the next re-baseline.
+const FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE = 5_200;
 // catalogs-bulk, 2026-12-24: the quick launch's table and a bulk change of the catalogs outlive a
 // closed window, a reload, a lost answer and a space that was not paid for. No new dependency.
 // MEASURED in CI, gzip: 47773445d against f2554847e, total 1 974 865 -> 1 984 577 = +9 712 B, the
@@ -695,6 +711,7 @@ describeRequiring(
         FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
         FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
+        FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
         FEATURE_START_PAGE_SHARED_ALLOWANCE +
         FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
@@ -720,7 +737,8 @@ describeRequiring(
         // And what 096 was allowed in the Launch graph, for the same reason.
         FEATURE_096_LAUNCH_ALLOWANCE +
         FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE +
-        FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE;
+        FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE +
+        FEATURE_SIDE_PANEL_WORDS_TOTAL_ALLOWANCE;
       const manifest: unknown = JSON.parse(readFileSync(MANIFEST, 'utf8'));
       const accounts = exclusiveLazyRouteAssets(manifest, ACCOUNT_ROUTE);
       const launches = exclusiveLazyRouteAssets(manifest, LAUNCH_ROUTE);
@@ -856,6 +874,7 @@ describeRequiring(
             FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
             FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
+            FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
             FEATURE_START_PAGE_SHARED_ALLOWANCE +
             FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
@@ -930,6 +949,7 @@ describeRequiring(
             FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
             FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
+            FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
             FEATURE_START_PAGE_SHARED_ALLOWANCE +
             FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
@@ -970,6 +990,7 @@ describeRequiring(
         FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
         FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
+        FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
         FEATURE_START_PAGE_SHARED_ALLOWANCE +
         FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
@@ -1023,6 +1044,34 @@ describeRequiring(
         expect(guests).toEqual(expect.arrayContaining([chunk!.file, ...(chunk!.css ?? [])]));
         expect(manifest['src/PublicHomePage.tsx']?.imports ?? []).not.toContain(demo);
       }
+    });
+
+    it('keeps the delete window off the space’s first screen', () => {
+      // A static import of it from the explorer would fold it back into the first screen's files.
+      const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8')) as Record<
+        string,
+        { file: string; name?: string; isEntry?: boolean; imports?: string[] }
+      >;
+      const own = Object.keys(manifest).find(key => manifest[key]!.name === 'delete-window');
+      expect(own, 'the window has a chunk of its own').toBeDefined();
+      const loaded = new Set<string>();
+      const visit = (key: string) => {
+        if (!loaded.has(key)) {
+          loaded.add(key);
+          manifest[key]?.imports?.forEach(visit);
+        }
+      };
+      for (const key of Object.keys(manifest)) if (manifest[key]!.isEntry) visit(key);
+      for (const root of [
+        'src/ProtectedSoty.tsx',
+        'src/team/TeamSpace.tsx',
+        'src/team/workspace/WorkspaceShell.tsx',
+        'src/team/explorer/ExplorerShell.tsx'
+      ]) {
+        expect(manifest[root], `${root} is a chunk`).toBeDefined();
+        visit(root);
+      }
+      expect([...loaded]).not.toContain(own);
     });
 
     it("names the entry's static chunks in index.html, so the browser fetches them in parallel", () => {
