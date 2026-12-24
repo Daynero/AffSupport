@@ -631,7 +631,7 @@ function VideoPane({
   /** The replacement goes back, or did. */
   const undone = swapped && candidate.undone === true;
   // What holds the video or a catalog of it by the server's last word, not by an old refusal.
-  const heldNow = video?.blocker ?? catalogs.find(catalog => catalog.blocker)?.blocker ?? null;
+  const heldNow = blockerOf(video);
   const onItsWay = candidate?.state === 'accepted';
   /**
    * «Back as it was» is there: of the replacement under way, or of the last one. While a catalog
@@ -721,7 +721,7 @@ function VideoPane({
               {t('catalogReinsertBackWaits', { what: t(REINSERT_BLOCKER_WORDS[beside]) })}
             </p>
           ) : (
-            <span id={whyId} className="catalog-reinsert-word">
+            <span className="catalog-reinsert-word">
               <Badge color="warning">{t(REINSERT_BLOCKER_WORDS[beside])}</Badge>
             </span>
           ))}
