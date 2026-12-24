@@ -243,8 +243,8 @@ it('asks about words an earlier build kept over a task it no longer knew', async
   await screen.findByText('Theirs');
   const old = { base: { ...theirs, updatedAt: task('a').updatedAt }, patch: { title: 'Mine' } };
   keepUnsentTaskEdit({ ...old, behind: true } as UnsentTaskEdit);
-  fireEvent.click(card('a'));
-  expect(await screen.findByRole('button', { name: /mine/i })).toBeTruthy();
+  fireEvent.click(screen.getByRole('article', { name: /Theirs/u }));
+  expect(await screen.findByRole('button', { name: 'Keep mine' })).toBeTruthy();
   // Refused by the server, and not sent again over the newer task without an answer.
   expect(updateTask).toHaveBeenCalledOnce();
   expect(updateTask.mock.calls[0]?.[2]).toMatchObject({ expectedUpdatedAt: old.base.updatedAt });
@@ -346,9 +346,10 @@ it('keeps a new task the board does not list, when somebody else has filled it s
 });
 
 it('keeps a new task that was named and left before the name was saved', async () => {
+  let save!: (value: TeamTaskSummary) => void;
   const api = client({
     createTask: vi.fn(async () => task('new', { title: 'New task' })),
-    updateTask: vi.fn(() => new Promise(() => undefined))
+    updateTask: vi.fn(() => new Promise(resolve => (save = resolve)))
   });
   board(api);
   await screen.findByText('Task a');
@@ -359,6 +360,8 @@ it('keeps a new task that was named and left before the name was saved', async (
   await waitFor(() => expect(title()).toBe('Task b'));
   expect(api.updateTask).toHaveBeenCalledOnce();
   expect(api.deleteTask).not.toHaveBeenCalled();
+  // Until the name is saved the page asks before it unloads, in the next test as well.
+  await act(async () => save(task('new', { title: 'Named' })));
 });
 
 it('keeps a new task that was changed from its card on the board, not in the panel', async () => {
