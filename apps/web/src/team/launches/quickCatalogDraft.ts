@@ -343,7 +343,7 @@ export function endSentTable(
 
 interface BatchAnswer {
   canceled: boolean;
-  rows: readonly { ordinal: number; state: string; retry?: boolean }[];
+  rows: readonly { ordinal: number; state: string; retry?: unknown }[];
 }
 /** Nothing of the batch is being made any more. */
 export const batchSettled = (batch: BatchAnswer) =>

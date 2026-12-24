@@ -1552,9 +1552,10 @@ describe('background work (R6–R8)', () => {
       [team]
     );
     await asAdmin('public.admin_end_space_tariff($1,true)', [tariff]);
-    await harness.root("update public.team_drive_connections set state='detached' where id=$1", [
-      connection
-    ]);
+    await harness.root(
+      "update public.team_drive_connections set state='detached',detached_at=now() where id=$1",
+      [connection]
+    );
     await asAdmin('public.admin_extend_space_tariff($1,1,false)', [tariff]);
     const previews = () =>
       harness.root<{ state: string; reason_code: string | null }>(
