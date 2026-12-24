@@ -924,8 +924,9 @@
 /* The inventory's ghost button in the tile's frame (070 T037); its label slot steps aside. */
 .ui-button.lv-tile {
   display: grid;
-  /* The picture's place is as wide as the tile before the picture is there. Centred by the
-     button, it was as wide as its spinner: the grid grew under the reader and lost its place. */
+  /* The tile fills its column, and the picture's place fills the tile, before the picture is
+     there. A button is as wide as its words: the grid grew under the reader and lost its place. */
+  width: 100%;
   grid-template-columns: minmax(0, 1fr);
   height: auto;
   min-height: 0;
@@ -963,7 +964,6 @@
 .lv-tile-thumb {
   position: relative;
   display: grid;
-  width: 100%;
   overflow: hidden;
   aspect-ratio: 4 / 3;
   place-items: center;
