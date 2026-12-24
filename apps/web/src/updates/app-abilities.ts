@@ -50,6 +50,9 @@ export const APP_ABILITIES: readonly AppAbility[] = [
   },
   {
     id: 'space-folder',
+    // Null also once a version has it: the folder is switched on space by space, and only the server knows for
+    // whom. This window knows no space, and asking would cost everybody's first screen. The version goes here
+    // on the day the switch is on for all.
     since: null,
     needs: { capability: 'space-folder-v1' },
     platform: 'macos',

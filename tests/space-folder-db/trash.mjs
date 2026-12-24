@@ -1,6 +1,7 @@
 // What a person throws away in the folder, and how it comes back: a live catalog stays, many files need a
 // yes, a person without the right to delete takes back only their own, and what somebody else has changed
 // meanwhile stays where it is. The requests go through the edge function itself.
+import { spawnSync } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
 import {
   as,
@@ -9,6 +10,7 @@ import {
   channelOf,
   connect,
   createFolder,
+  databaseUrl,
   db,
   expectation,
   fact,
@@ -1282,6 +1284,32 @@ async function returnProofs() {
           return `the answer is ${word(back, again)}; in the trash: ${left}`;
         const files = await filesOf(s);
         return inside.every(id => files.get(id)?.parent === f) ? mirrors(s) : 'not in the folder';
+      }
+    }
+  );
+
+  await proof(
+    'BACK-SPACE-TEST',
+    'the database test of the repository sees it when restore_space is made anew of an older body',
+    {
+      old: {
+        functions: { [RETURN]: swap('where thrown.team_id = p_team and', 'where false and') }
+      },
+      check: async () => {
+        const url = new URL(databaseUrl);
+        url.username = 'supabase_admin';
+        url.search = 'sslmode=disable';
+        const test = 'supabase/tests/database/space-folder-restore-space.test.sql';
+        const { status, stdout, stderr } = spawnSync(
+          'npx',
+          ['supabase', 'test', 'db', test, '--db-url', url.href, '--debug'],
+          { encoding: 'utf8', timeout: 120_000 }
+        );
+        const log = `${stdout}\n${stderr}`;
+        if (status === 0) return /Tests=6\b/u.test(log) ? null : `it ran something else: ${log}`;
+        const failed = log.match(/^not ok .*$/gmu);
+        if (!failed) throw new Error(`The test itself is broken: ${log.slice(-2000)}`);
+        return failed.join('; ');
       }
     }
   );
