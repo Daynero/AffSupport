@@ -1,11 +1,9 @@
 import { X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { SPACE_FOLDER_CAPABILITY, type SpaceFolder } from '@video-compressor/shared';
-import { useOptionalAgentStatus } from '../../AgentContext';
-import { FOLDER_COMPUTER, registerSignOutGate } from '../../auth/sign-out-gate';
+import type { SpaceFolder } from '@video-compressor/shared';
+import { registerSignOutGate } from '../../auth/sign-out-gate';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Button, IconButton, Modal } from '../../components/ui/index';
-import { callSpaceFolder } from './access';
 import { beginFolderFlow, type FolderFlow } from './analytics';
 import { canWait, stoppedBy } from './model';
 import { codeOf, commandFolder, useFolderBoard } from './program';
@@ -15,26 +13,16 @@ import './space-folder.lazy.css';
 
 /** The program tells how things are at once, or it is not there to be asked. */
 const HEAR_MS = 2_000;
-/** Signing out waits for the program and the server this long and no longer. */
-const TAKE_MS = 4_000;
-/** The program puts the files that have not gone up aside first; silent, it does not keep the server waiting. */
-const FIRST_MS = 2_000;
+/**
+ * It puts the files that have not gone up aside before the server ends the folders (`endFolders`). Silent,
+ * it does not keep the server waiting: the two together hold a person four seconds at most.
+ */
+const TAKE_MS = 2_000;
 const pause = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms));
 
 interface Ask {
   person: string;
   answer: (go: boolean) => void;
-}
-
-/**
- * The server ends the folders of this person on this computer, and the program hears so to its next
- * request, however silent it is to the page. `false`: no folder has ever been here, or it did not say yes.
- */
-async function endOnServer(): Promise<boolean> {
-  const computer = localStorage.getItem(FOLDER_COMPUTER);
-  if (!computer) return false;
-  await callSpaceFolder('sign-out', JSON.parse(computer) as Record<string, unknown>);
-  return true;
 }
 
 const unsentOf = (folders: readonly SpaceFolder[]) =>
@@ -43,7 +31,6 @@ const unsentOf = (folders: readonly SpaceFolder[]) =>
 /** «Вийти» while some files are only on this Mac: let them finish, or leave them here. */
 function SignOutQuestion({ person, answer }: Ask) {
   const { t, files } = useFolderWords();
-  const here = useOptionalAgentStatus()?.capabilities.includes(SPACE_FOLDER_CAPABILITY);
   const heard = useFolderBoard();
   const folders = heard?.board.folders.filter(folder => folder.person === person) ?? null;
   const unsent = folders ? unsentOf(folders) : null;
@@ -52,20 +39,15 @@ function SignOutQuestion({ person, answer }: Ask) {
   const [leaving, setLeaving] = useState(false);
   const flow = useRef<FolderFlow | null>(null);
 
-  /** `program`: there is one here that may have something to take away. `spent`: on hearing it, in vain. */
+  /** The program takes the folders of this person away; nobody waits for it longer than `ms`. */
   const leave = useCallback(
-    async (program: boolean, spent = 0) => {
+    async (ms: number) => {
       setLeaving(true);
-      const out =
-        program &&
-        commandFolder({ person, action: 'sign-out' }).then(
-          () => flow.current?.complete('gone'),
-          (error: unknown) => flow.current?.fail(codeOf(error))
-        );
-      const ended = Promise.race([out, pause(FIRST_MS - spent)])
-        .then(endOnServer)
-        .catch(() => false);
-      await Promise.race([ended.then<unknown>(yes => yes || out), pause(TAKE_MS - spent)]);
+      const out = commandFolder({ person, action: 'sign-out' }).then(
+        () => flow.current?.complete('gone'),
+        (error: unknown) => flow.current?.fail(codeOf(error))
+      );
+      await Promise.race([out, pause(ms)]);
       answer(true);
     },
     [answer, person]
@@ -74,14 +56,16 @@ function SignOutQuestion({ person, answer }: Ask) {
   // Asked once: what has been sent by the time the program is heard is no longer a question.
   const asks = unsent !== null && unsent > 0;
   useEffect(() => {
-    if (unsent === 0 && !leaving) void leave(!none);
-  }, [leave, leaving, none, unsent]);
+    if (unsent !== 0 || leaving) return;
+    if (none) answer(true);
+    else void leave(TAKE_MS);
+  }, [answer, leave, leaving, none, unsent]);
   useEffect(() => {
     if (heard || leaving) return;
-    if (!here) return void leave(false);
-    const timer = window.setTimeout(() => void leave(true, HEAR_MS), HEAR_MS);
+    // Told to leave all the same: it may hear what the page does not.
+    const timer = window.setTimeout(() => void leave(0), HEAR_MS);
     return () => window.clearTimeout(timer);
-  }, [heard, here, leave, leaving]);
+  }, [heard, leave, leaving]);
   useEffect(() => {
     if (asks) flow.current ??= beginFolderFlow('sign_out', unsent);
   }, [asks, unsent]);
@@ -112,7 +96,7 @@ function SignOutQuestion({ person, answer }: Ask) {
             loading={leaving}
             onClick={() => {
               flow.current?.stage('files_aside');
-              void leave(true);
+              void leave(TAKE_MS);
             }}
           >
             {t('teamSpaceFolderSignOutLeave')}
@@ -145,7 +129,7 @@ function SignOutQuestion({ person, answer }: Ask) {
   );
 }
 
-/** Stands in the way of «Вийти» where the program serves folders, and where there has been one. */
+/** Stands in the way of «Вийти» where the program serves folders. */
 export default function SignOutGuard() {
   const [ask, setAsk] = useState<Ask | null>(null);
   const pending = useRef<{ promise: Promise<boolean>; answer: (go: boolean) => void } | null>(null);
