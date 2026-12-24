@@ -5185,7 +5185,7 @@ export const en = {
   teamSeatMakeHelper: 'Make a helper',
   teamSeatBuyersTaken: "All buyers' places are taken",
   teamSeatHelperNotAdmin: "An administrator needs a buyer's place, and none is free.",
-  teamPoolSeatsFull: 'No helper’s seat is free.',
+  teamPoolSeatsFull: "All helpers' places are taken.",
   teamPoolChanged: 'Somebody has just changed these numbers. Check them and try again.',
   teamPoolEmpty: 'The pool no longer has that much.',
   teamPoolInUse: 'That much cannot be taken back: it is in use.',
