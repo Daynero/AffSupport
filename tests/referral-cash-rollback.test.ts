@@ -92,6 +92,7 @@ describe('rolling the referral program with money out back', () => {
 
   it('makes the parts of a year one accrual again and gives burnt cells to nobody', async () => {
     await forward();
+    await harness.root('update public.referral_settings set cash_open = true');
     await harness.root(
       `with tariff as (insert into public.space_tariffs (owner_email, owner_id, plan_code, ends_on)
                        values ('payer@rollback.test', $1, 'solo', current_date + 365) returning id)
@@ -133,6 +134,13 @@ describe('rolling the referral program with money out back', () => {
       `insert into public.referral_requests (user_id, kind, amount_usd, wallet, network, fee_usd)
        values ($1, 'usdt', 30, 'TVq7xKd3mNfRw9JpLs4YhB2cGtE8uZa6Qn', 'TRC20', 3)`,
       'delete from public.referral_requests where user_id = $1'
+    );
+    await refused(
+      `insert into private.billing_invoices
+         (user_id, request_id, kind, cells, amount_cents, price_cents, provider, expires_at, referral_code)
+       select $1, gen_random_uuid(), 'cells', 100, 150, 150, p.code, now() + interval '1 hour', 'FRIEND22'
+         from private.billing_providers as p order by p.code limit 1`,
+      'delete from private.billing_invoices where user_id = $1'
     );
   }, 600_000);
 });

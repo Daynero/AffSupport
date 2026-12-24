@@ -194,6 +194,12 @@ begin
     return jsonb_build_object('ok', false, 'code', 'PROMO_RATE_LIMITED');
   end if;
 
+  if private.referral_cash_open() then
+    -- Typed with a space or in the other alphabet, it is the same code, as everywhere else.
+    norm := coalesce((select c.code from public.promo_codes as c
+                      where private.code_look(c.code) = private.code_look(p_code)
+                      order by (c.code = norm) desc, c.created_at limit 1), norm);
+  end if;
   if private.referral_cash_open() and not exists (select 1 from public.promo_codes as c where c.code = norm)
      and exists (select 1 from private.referral_code_owner(p_code)) then
     -- Decision 3: a person's or a partner's code is taken with the first payment for a plan, there only.
@@ -347,14 +353,14 @@ begin
   -- The school brought this student, unless somebody did before, or they already paid by themselves.
   -- The activation stands either way.
   if promo.referrer_id is not null
-     and not exists (select 1 from public.tariff_payments as p where p.payer_id = uid and p.voided_at is null) then
+     and private.plan_paid_since(uid) is null then
     insert into public.referral_attributions (referred_id, referrer_id, code, source)
     values (uid, promo.referrer_id, norm, 'student')
     on conflict do nothing;
   end if;
 
   insert into public.acquisition_sources (user_id, kind, value)
-  values (uid, 'code', norm)
+  values (uid, 'code', case when promo.referrer_id is not null then 'student' else norm end)
   on conflict (user_id) do nothing;
 
   perform private.after_space_tariff_change(tariff.team_id, was_allowed);
@@ -370,6 +376,58 @@ begin
 end;
 $$;
 
+-- 20270201200000, and a person's code does not get into the sources.
+create or replace function public.record_acquisition_source(p_kind text, p_value text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  uid uuid := auth.uid();
+  clean text := coalesce(btrim(p_value), '');
+  written integer;
+begin
+  if uid is null then
+    raise exception 'PERMISSION_DENIED' using errcode = '42501';
+  end if;
+  if p_kind is null or p_kind not in ('code', 'ref', 'src', 'direct') then
+    raise exception 'INVALID_INPUT' using errcode = '22023';
+  end if;
+  if p_kind in ('code', 'ref') and private.referral_cash_open() then
+    -- Whose code it was is no matter of the source: only whether a person's or a partner's.
+    clean := coalesce((select owner.source from private.referral_code_owner(clean) as owner), clean);
+  end if;
+  if p_kind = 'direct' then
+    clean := '';
+  elsif clean !~ '^[A-Za-z0-9_-]{1,64}$' then
+    raise exception 'INVALID_INPUT' using errcode = '22023';
+  elsif p_kind = 'code' and clean not in ('personal', 'partner') then
+    clean := upper(clean);
+  end if;
+  insert into public.acquisition_sources (user_id, kind, value)
+  values (uid, p_kind, clean)
+  on conflict (user_id) do nothing;
+  get diagnostics written = row_count;
+  return jsonb_build_object('recorded', written > 0);
+end;
+$$;
+
+-- A school that is gone leaves no plans to hand out: its code is not an administrator's one.
+create function private.close_student_code()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.active := false;
+  return new;
+end;
+$$;
+create trigger promo_codes_close_student before update of referrer_id on public.promo_codes
+  for each row when (old.referrer_id is not null and new.referrer_id is null)
+  execute function private.close_student_code();
+
 -- What a person is told about a code that cannot be taken; null: it can. A wrong code counts
 -- against the same five an hour as a promo code, wherever it is typed.
 create function private.referral_code_refused(p_user uuid, p_code text)
@@ -381,6 +439,9 @@ as $$
 declare
   refusal text;
 begin
+  if not private.referral_cash_open() then
+    return jsonb_build_object('ok', false, 'code', 'REFERRAL_OFF');
+  end if;
   if (select count(*) from public.promo_attempts as a
       where a.user_id = p_user and a.created_at > now() - interval '1 hour') >= 5 then
     return jsonb_build_object('ok', false, 'code', 'PROMO_RATE_LIMITED');
@@ -408,6 +469,8 @@ begin
   if uid is null or not private.team_profile_active(uid) then
     raise exception 'PERMISSION_DENIED' using errcode = '42501';
   end if;
+  -- The same lock as in `redeem_promo_code`: tries sent at once are counted one after another.
+  perform pg_advisory_xact_lock(hashtextextended('promo_user:' || uid::text, 715));
   refused := private.referral_code_refused(uid, norm);
   if refused is not null then
     return refused;
@@ -628,10 +691,13 @@ immutable
 set search_path = ''
 as $$
   select exists (
-    select 1 from unnest(array['SOTY', 'СОТІ', 'СОТИ', 'ADMIN', 'АДМІН', 'SUPPORT', 'САПОРТ', 'ПІДТРИМК',
-                               'OFFICIAL', 'ОФІЦІЙН', 'MODERATOR', 'МОДЕРАТОР']) as word
-    where strpos(translate(private.code_look(p_code), '457', 'AST'),
-                 translate(private.code_look(word), '457', 'AST')) > 0);
+    select 1
+    from unnest(array['SOTY', 'ADMIN', 'АДМІН', 'АДМИН', 'SUPPORT', 'САПОРТ', 'ПІДТРИМК', 'ПОДДЕРЖК',
+                      'OFFICIAL', 'ОФІЦІЙН', 'ОФИЦИАЛ', 'MODERATOR', 'МОДЕРАТОР', 'СОТІ', 'СОТИ']) as word
+    cross join lateral (select strpos(translate(private.code_look(p_code), '457', 'AST'),
+                                      translate(private.code_look(word), '457', 'AST')) as place) as found
+    -- «ВИСОТИ» is an ordinary word: these two only pass for SOTY at the beginning.
+    where case when word in ('СОТІ', 'СОТИ') then place = 1 else place > 0 end);
 $$;
 
 create function private.referral_public_codes_of(p_user uuid)
@@ -787,8 +853,8 @@ begin
       select a.referred_id, a.payment_id, a.amount_usd, a.parts,
              a.voided_at is null as stands,
              today >= a.confirm_after as ripe,
-             private.referral_part_day(p.paid_on, a.part) as month_from,
-             private.referral_part_day(p.paid_on, a.part + 1) as month_to,
+             private.referral_part_day(coalesce(a.paid_from, p.paid_on), a.part) as month_from,
+             private.referral_part_day(coalesce(a.paid_from, p.paid_on), a.part + 1) as month_to,
              private.referral_part(p.amount_usd, p.amount_usd, a.percent, a.part, a.parts) as whole_usd,
              coalesce(a.voided_at, a.cut_at) as removed_at,
              p.billing_payment_id is not null as by_provider,

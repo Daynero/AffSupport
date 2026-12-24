@@ -128,7 +128,8 @@ export function buildSupportMessage(
     `Комісія: ${money(notice.feeUsd)}`,
     `До переказу: ${money(notice.amountUsd - notice.feeUsd)}`,
     `Гаманець USDT TRC-20: ${notice.wallet}`,
-    `Адмінка: ${siteLink(siteUrl, '/admin')}`
+    // The money may have been refunded since: only the panel knows what the account covers now.
+    `Перед переказом звірте заявку в адмінці: ${siteLink(siteUrl, '/admin')}`
   ].join('\n');
 }
 

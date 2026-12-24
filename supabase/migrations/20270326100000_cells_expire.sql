@@ -67,16 +67,16 @@ as $$
 $$;
 
 -- Cells that never burn: everything given without a last day, less the bonus part of every charge,
--- plus the part of those charges the burning cells paid. Below zero it is a debt (a refunded pack
--- whose cells were spent), and the burning cells pay it like any others.
-create or replace function private.ai_bonus_balance(p_user uuid)
+-- plus the part of those charges the burning cells paid. Below zero it is a debt: a refunded pack
+-- whose cells were spent.
+create function private.ai_bonus_lasting(p_user uuid)
 returns integer
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select greatest(0,
+  select (
     coalesce((select sum(b.amount) from private.ai_credit_bonuses b
               where b.user_id = p_user and b.expires_on is null), 0)
     - coalesce((
@@ -84,8 +84,18 @@ as $$
         from private.ai_credit_ledger l where l.user_id = p_user and l.bonus_amount > 0
       ), 0)
     + coalesce((select sum(u.amount) from private.ai_credit_bonus_uses u where u.user_id = p_user), 0)
-    + coalesce((select sum(l.left_amount) from private.ai_bonus_lots(p_user) l), 0)
   )::integer;
+$$;
+
+create or replace function private.ai_bonus_balance(p_user uuid)
+returns integer
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select greatest(0, private.ai_bonus_lasting(p_user)
+    + coalesce((select sum(l.left_amount) from private.ai_bonus_lots(p_user) l), 0))::integer;
 $$;
 
 -- Takes cells out of the grants that burn, the nearest day first. What they do not cover comes from
@@ -110,6 +120,23 @@ begin
   end loop;
 end;
 $$;
+
+-- Burning cells pay a debt for good, whichever of the two came first. Were it only covered by them,
+-- it would be back the day they burn and be paid a second time.
+create function private.ai_bonus_settle_debt()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform pg_advisory_xact_lock(hashtextextended('ai_credits:' || new.user_id::text, 0));
+  perform private.ai_bonus_allocate(new.user_id, null, -private.ai_bonus_lasting(new.user_id));
+  return null;
+end;
+$$;
+create trigger ai_credit_bonuses_settle_debt after insert on private.ai_credit_bonuses
+  for each row execute function private.ai_bonus_settle_debt();
 
 -- The one way bonus cells are given: by an administrator, by a promo code, by a partner's code.
 -- Cells that were bought do not come here.
@@ -297,9 +324,9 @@ begin
   if p_amount > 0 then
     perform private.ai_grant_bonus_cells(v_user, p_amount, nullif(btrim(coalesce(p_note, '')), ''), v_actor);
   else
+    perform private.ai_bonus_allocate(v_user, null, -p_amount);
     insert into private.ai_credit_bonuses (user_id, amount, note, granted_by)
     values (v_user, p_amount, nullif(btrim(coalesce(p_note, '')), ''), v_actor);
-    perform private.ai_bonus_allocate(v_user, null, -p_amount);
   end if;
   insert into private.ai_admin_events (actor_id, kind, subject_id, before, after)
   values (v_actor, 'bonus', v_user, to_jsonb(v_before), to_jsonb(v_before + p_amount));
@@ -309,5 +336,7 @@ $$;
 
 revoke all on function private.referral_cash_open() from public, anon, authenticated;
 revoke all on function private.ai_bonus_lots(uuid) from public, anon, authenticated;
+revoke all on function private.ai_bonus_lasting(uuid) from public, anon, authenticated;
+revoke all on function private.ai_bonus_settle_debt() from public, anon, authenticated;
 revoke all on function private.ai_bonus_allocate(uuid, text, integer) from public, anon, authenticated;
 revoke all on function private.ai_grant_bonus_cells(uuid, integer, text, uuid, text) from public, anon, authenticated;

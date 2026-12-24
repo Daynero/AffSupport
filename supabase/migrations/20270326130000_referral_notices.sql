@@ -47,6 +47,10 @@ declare
   asked integer;
   burning integer;
 begin
+  -- The fifth try took it and never answered.
+  update private.referral_notices as n
+     set state = 'failed', last_error = coalesce(n.last_error, 'NO_ANSWER'), updated_at = clock_timestamp()
+   where n.state = 'pending' and n.attempts >= 5 and n.lease_until <= clock_timestamp();
   if not private.referral_cash_open() then
     return 0;
   end if;
@@ -234,6 +238,39 @@ begin
   return request_id;
 end;
 $$;
+
+-- What the read-only analytics role may see: where each request stands and how its messages went, and
+-- the counts of codes and people. No person, address, wallet, hash or code.
+create view public.analytics_referral_requests with (security_invoker = false) as
+  select r.id, r.kind, r.status, r.amount_usd, r.fee_usd, r.sent_usd, r.requested_at, r.decided_at,
+         (select n.state from private.referral_notices as n where n.request_id = r.id and n.kind = 'request_support') as telegram,
+         (select n.state from private.referral_notices as n where n.request_id = r.id and n.kind = 'request_letter') as letter
+    from public.referral_requests as r;
+
+create view public.analytics_referral_totals with (security_invoker = false) as
+  select s.cash_open,
+         (select count(*) from private.referral_partners as p where p.active) as partners,
+         (select count(*) from private.referral_public_codes as c) as public_codes,
+         (select count(*) from private.referral_public_codes as c where not c.active) as public_codes_off,
+         (select count(*) from public.promo_codes as c where c.referrer_id is not null) as student_codes,
+         (select count(*) from public.promo_redemptions as r join public.promo_codes as c on c.id = r.code_id
+           where c.referrer_id is not null) as student_codes_used,
+         (select count(*) from public.referral_attributions as a where a.source = 'personal') as people_personal,
+         (select count(*) from public.referral_attributions as a where a.source = 'partner') as people_partner,
+         (select count(*) from public.referral_attributions as a where a.source = 'student') as people_student,
+         (select coalesce(sum(a.amount_usd), 0) from public.referral_accruals as a where a.voided_at is null) as accrued_usd,
+         (select count(*) from private.referral_notices as n
+           where n.state = 'pending' and n.created_at < now() - interval '15 minutes') as notices_late,
+         (select count(*) from private.referral_notices as n where n.state = 'failed') as notices_failed
+    from public.referral_settings as s where s.id;
+
+revoke all on public.analytics_referral_requests, public.analytics_referral_totals
+  from public, anon, authenticated, service_role;
+do $$ begin
+  if exists (select 1 from pg_roles where rolname = 'wishly_analytics_ro') then
+    grant select on public.analytics_referral_requests, public.analytics_referral_totals to wishly_analytics_ro;
+  end if;
+end $$;
 
 revoke all on function private.queue_referral_notices() from public, anon, authenticated;
 revoke all on function private.invoke_referral_notices() from public, anon, authenticated;

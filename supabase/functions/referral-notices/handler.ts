@@ -107,6 +107,8 @@ async function deliver(deps: ReferralNoticesDeps, notice: ReferralNotice): Promi
   }
 }
 
+const FINISH_ATTEMPTS = 3;
+
 export async function runReferralNotices(
   deps: ReferralNoticesDeps
 ): Promise<ReferralNoticesSummary> {
@@ -115,19 +117,23 @@ export async function runReferralNotices(
   const seen = new Set<string>();
   const log = deps.log ?? (() => undefined);
 
+  // What went out and was not recorded goes out again in five minutes, so recording is tried harder.
   const finish = async (id: string, outcome: Outcome): Promise<boolean> => {
-    try {
-      return (
-        (await deps.finish(
-          id,
-          outcome.state === 'sent',
-          outcome.state === 'sent' ? null : outcome.code,
-          outcome.state === 'skipped'
-        )) === true
-      );
-    } catch {
-      log('referral-notice-finish-failed', { id });
-      return false;
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return (
+          (await deps.finish(
+            id,
+            outcome.state === 'sent',
+            outcome.state === 'sent' ? null : outcome.code,
+            outcome.state === 'skipped'
+          )) === true
+        );
+      } catch {
+        if (attempt < FINISH_ATTEMPTS) continue;
+        log('referral-notice-finish-failed', { id });
+        return false;
+      }
     }
   };
 

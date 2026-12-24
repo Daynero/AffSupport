@@ -129,7 +129,7 @@ describe('referral-notices delivery', () => {
       'Комісія: $1.50',
       'До переказу: $98.50',
       `USDT TRC-20: ${WALLET}`,
-      'https://soty.pp.ua/admin'
+      'Перед переказом звірте заявку в адмінці: https://soty.pp.ua/admin'
     ])
       expect(sent.text).toContain(part);
     expect(sent.text).not.toContain(EMAIL);
@@ -196,6 +196,19 @@ describe('referral-notices delivery', () => {
     const response = await handleReferralNoticesRequest(request(), fakes.value);
     expect(fakes.finished[0].slice(1)).toEqual([false, 'EMAIL_FAILED', false]);
     expectNoSecrets(await traces(response, fakes));
+  });
+
+  it('records again what the database did not take, and sends it once', async () => {
+    const fakes = deps([row('request_support')]);
+    const finish = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValue(true);
+    const response = await handleReferralNoticesRequest(request(), { ...fakes.value, finish });
+    expect(await summary(response)).toMatchObject({ claimed: 1, sent: 1, failed: 0 });
+    expect(fakes.value.fetch).toHaveBeenCalledTimes(1);
+    expect(finish).toHaveBeenCalledTimes(3);
   });
 
   it('fails an unusable row without sending it', async () => {

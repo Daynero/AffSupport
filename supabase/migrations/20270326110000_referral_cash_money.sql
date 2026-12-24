@@ -138,7 +138,10 @@ alter table public.referral_accruals
   add column parts smallint not null default 1,
   -- When a refund made it smaller. A payment that went back whole voids it instead.
   add column cut_at timestamptz,
-  add constraint referral_accruals_part_check check (part between 1 and parts and parts <= 12);
+  -- The day the first part's month begins. Null, in the rows before this file: the day of the payment.
+  add column paid_from date,
+  -- A plan may be paid 1 100 days ahead, and what is added to it is paid up to its last day.
+  add constraint referral_accruals_part_check check (part between 1 and parts and parts <= 40);
 drop index public.referral_accruals_payment_idx;
 create unique index referral_accruals_part_idx on public.referral_accruals (payment_id, part);
 
@@ -159,13 +162,13 @@ as $$
 $$;
 
 -- The day the month of a part begins.
-create function private.referral_part_day(p_paid_on date, p_part integer)
+create function private.referral_part_day(p_from date, p_part integer)
 returns date
 language sql
 immutable
 set search_path = ''
 as $$
-  select (p_paid_on + make_interval(months => p_part - 1))::date;
+  select (p_from + make_interval(months => p_part - 1))::date;
 $$;
 
 -- The months the money of an invoice is for. What is added to a plan is paid up to its last day.
@@ -179,7 +182,7 @@ as $$
   select case i.kind
     when 'plan' then i.months
     when 'adjust' then greatest(1, (
-      select count(*) from generate_series(1, 12) as n
+      select count(*) from generate_series(1, 40) as n
       where private.referral_part_day(private.kyiv_today(), n::integer) < t.ends_on))::integer
     else 1 end
   from private.billing_invoices as i
@@ -199,11 +202,22 @@ alter table private.billing_invoices
   add constraint billing_invoices_referral_code_check
     check (referral_code is null or char_length(referral_code) between 4 and 24);
 
--- A partner's code may be written in Ukrainian; the other labels stay as they were.
-alter table public.acquisition_sources
-  drop constraint acquisition_sources_value_check,
-  add constraint acquisition_sources_value_check check (
-    value ~ '^[A-Za-z0-9_-]{0,64}$' or (kind = 'ref' and char_length(value) between 4 and 24));
+-- The day the first plan somebody paid for begins; null: they have paid for none. A pack of cells and
+-- what is added to a plan are not a payment for one (decision 3). What an administrator records is.
+create function private.plan_paid_since(p_user uuid, p_except uuid default null)
+returns date
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select min(greatest(p.paid_on, coalesce(i.period_from, p.paid_on)))
+  from public.tariff_payments as p
+  left join private.billing_payments as b on b.id = p.billing_payment_id
+  left join private.billing_invoices as i on i.id = b.invoice_id
+  where p.payer_id = p_user and p.voided_at is null and p.id is distinct from p_except
+    and (p.billing_payment_id is null or i.kind = 'plan');
+$$;
 
 -- Whose code it is, as the owner has it written: a person's own one, or any of a partner's public ones.
 create function private.referral_code_owner(p_code text)
@@ -231,13 +245,11 @@ security definer
 set search_path = ''
 as $$
   select case
-    when not private.referral_cash_open() then 'REFERRAL_OFF'
     when owner.user_id is null then 'PROMO_NOT_FOUND'
     when owner.user_id = p_user then 'REFERRAL_SELF'
     when exists (select 1 from public.referral_attributions as a where a.referred_id = p_user)
       then 'REFERRAL_ALREADY_BOUND'
-    when exists (select 1 from public.tariff_payments as p where p.payer_id = p_user and p.voided_at is null)
-      then 'REFERRAL_NOT_FIRST'
+    when private.plan_paid_since(p_user) is not null then 'REFERRAL_NOT_FIRST'
     when exists (select 1 from public.referral_attributions as a
                  where a.referred_id = owner.user_id and a.referrer_id = p_user) then 'REFERRAL_MUTUAL'
   end
@@ -246,7 +258,8 @@ as $$
 $$;
 
 -- The code that came with the invoice binds when the money does. It never stops a payment: a code
--- that stopped fitting meanwhile is passed over.
+-- that stopped fitting meanwhile is passed over. One that was taken binds even if the program was
+-- switched off since. Whose code it was is in the attribution; the source keeps only its kind.
 create function private.referral_bind_paid(p_invoice uuid)
 returns void
 language plpgsql
@@ -255,18 +268,19 @@ set search_path = ''
 as $$
 declare
   inv private.billing_invoices%rowtype;
+  owner record;
 begin
   select * into inv from private.billing_invoices as i where i.id = p_invoice;
   if inv.kind <> 'plan' or inv.user_id is null or inv.referral_code is null
      or private.referral_code_refusal(inv.user_id, inv.referral_code) is not null then
     return;
   end if;
+  select * into owner from private.referral_code_owner(inv.referral_code);
   insert into public.referral_attributions (referred_id, referrer_id, code, source)
-  select inv.user_id, owner.user_id, owner.code, owner.source
-  from private.referral_code_owner(inv.referral_code) as owner
+  values (inv.user_id, owner.user_id, owner.code, owner.source)
   on conflict do nothing;
   insert into public.acquisition_sources (user_id, kind, value)
-  values (inv.user_id, 'ref', inv.referral_code)
+  values (inv.user_id, 'ref', owner.source)
   on conflict (user_id) do nothing;
 end;
 $$;
@@ -331,7 +345,9 @@ create or replace function private.record_tariff_payment(
   p_actor uuid,
   p_billing_payment uuid,
   -- How many months the money is for: the share comes in as many parts.
-  p_months integer default 1
+  p_months integer default 1,
+  -- The day those months begin, when it is not the day the money came: a plan paid ahead.
+  p_from date default null
 )
 returns jsonb
 language plpgsql
@@ -347,9 +363,12 @@ declare
   attribution public.referral_attributions%rowtype;
   payer uuid;
   payment public.tariff_payments%rowtype;
-  prior_count integer;
-  prior_first date;
-  first_paid date;
+  cash boolean := private.referral_cash_open();
+  first_plan boolean;
+  first_from date;
+  paid_from date := p_paid_on;
+  months_paid integer := 1;
+  window_end date;
   share record;
   accrual record;
   boost_given boolean := false;
@@ -357,7 +376,7 @@ begin
   if p_tariff is null or p_amount is null or p_paid_on is null
      or p_amount <= 0 or p_amount > 1000000
      or p_paid_on > today + 1 or p_paid_on < today - 800
-     or p_months is null or p_months not between 1 and 12
+     or p_months is null or p_months not between 1 and 40
      or (p_note is not null and char_length(btrim(p_note)) > 500) then
     raise exception 'INVALID_INPUT' using errcode = '22023';
   end if;
@@ -404,29 +423,37 @@ begin
          null::date as confirm_after, 0 as parts into accrual;
   if payer is not null then
     select * into attribution from public.referral_attributions as a where a.referred_id = payer;
-    select count(*), min(x.paid_on) into prior_count, prior_first
-    from public.tariff_payments as x
-    where x.payer_id = payer and x.id <> payment.id and x.voided_at is null;
-    first_paid := least(coalesce(prior_first, p_paid_on), p_paid_on);
+    if cash then
+      -- Until the switch is on, a payment is one share on the day it came, as before.
+      paid_from := greatest(p_paid_on, coalesce(p_from, p_paid_on));
+      months_paid := p_months;
+    end if;
+    first_from := private.plan_paid_since(payer, payment.id);
+    first_plan := first_from is null and (p_billing_payment is null or exists (
+      select 1 from private.billing_payments as b join private.billing_invoices as i on i.id = b.invoice_id
+      where b.id = p_billing_payment and i.kind = 'plan'));
+    first_from := least(coalesce(first_from, paid_from), paid_from);
 
     if attribution.referred_id is not null then
-      if prior_count = 0 then
+      if first_plan then
         boost_given := private.referral_give_welcome(payer, attribution.source, plan.cells_per_seat, p_paid_on);
       end if;
       -- Every month that begins inside the window earns the referrer a share, at the rate of the day
-      -- the money came. The window ends the day before the anniversary: twelve monthly payments, not
-      -- thirteen.
+      -- the money came. A month is counted from the day it begins, not from the day it was paid: a year
+      -- paid ahead, or the thirteenth month paid three days early, is past the window. A term that
+      -- began on the 31st moves to the 28th, so a month within three days of the anniversary is the
+      -- next year's.
       if settings.accruals_enabled and attribution.referrer_id is not null then
         select * into share from private.referral_share(attribution.referrer_id);
+        window_end := (first_from + make_interval(months => share.months))::date - case when cash then 4 else 0 end;
         insert into public.referral_accruals (
-          payment_id, referrer_id, referred_id, percent, amount_usd, confirm_after, part, parts
+          payment_id, referrer_id, referred_id, percent, amount_usd, confirm_after, part, parts, paid_from
         )
         select payment.id, attribution.referrer_id, payer, share.percent,
-               private.referral_part(amount, amount, share.percent, n, p_months),
-               private.referral_part_day(p_paid_on, n) + settings.hold_days, n, p_months
-        from generate_series(1, p_months) as n
-        where private.referral_part_day(p_paid_on, n)
-              < (first_paid + make_interval(months => share.months))::date;
+               private.referral_part(amount, amount, share.percent, n, months_paid),
+               private.referral_part_day(paid_from, n) + settings.hold_days, n, months_paid, paid_from
+        from generate_series(1, months_paid) as n
+        where private.referral_part_day(paid_from, n) <= window_end;
         select (array_agg(a.id order by a.part))[1] as id, sum(a.amount_usd) as amount_usd,
                max(a.percent) as percent, min(a.confirm_after) as confirm_after, count(*)::integer as parts
           into accrual
@@ -572,10 +599,8 @@ begin
     update public.referral_accruals as a set voided_at = now()
       from public.tariff_payments as p join private.billing_payments as b on b.id = p.billing_payment_id
      where b.invoice_id = inv.id and a.payment_id = p.id and a.voided_at is null;
-    -- The welcome came with the first payment and goes with it.
-    if inv.user_id is not null and not exists (
-      select 1 from public.tariff_payments as p where p.payer_id = inv.user_id and p.voided_at is null
-    ) then
+    -- The welcome came with the first payment for a plan and goes with it.
+    if inv.user_id is not null and private.plan_paid_since(inv.user_id) is null then
       perform private.referral_take_welcome(inv.user_id);
     end if;
     perform private.billing_release_bonus(inv.id);
@@ -636,7 +661,7 @@ begin
     exit when part <= 0;
     perform private.record_tariff_payment(
       inv.tariff_id, part / 100.0, private.kyiv_today(), 'billing ' || inv.id::text, null, pay.id,
-      private.referral_months_paid(inv.id));
+      private.referral_months_paid(inv.id), inv.period_from);
     rest := rest - part;
   end loop;
   perform private.billing_log(inv.id, 'granted', 'done', null, received);
@@ -945,7 +970,8 @@ revoke all on function private.referral_code_refusal(uuid, text) from public, an
 revoke all on function private.referral_bind_paid(uuid) from public, anon, authenticated;
 revoke all on function private.referral_give_welcome(uuid, text, integer, date) from public, anon, authenticated;
 revoke all on function private.referral_take_welcome(uuid) from public, anon, authenticated;
-revoke all on function private.record_tariff_payment(uuid, numeric, date, text, uuid, uuid, integer) from public, anon, authenticated;
+revoke all on function private.plan_paid_since(uuid, uuid) from public, anon, authenticated;
+revoke all on function private.record_tariff_payment(uuid, numeric, date, text, uuid, uuid, integer, date) from public, anon, authenticated;
 revoke all on function private.tron_address_valid(text) from public, anon, authenticated;
 revoke all on function private.referral_next_payout_on(uuid) from public, anon, authenticated;
 revoke all on function public.admin_record_tariff_payment(uuid, numeric, date, text, integer) from public, anon;

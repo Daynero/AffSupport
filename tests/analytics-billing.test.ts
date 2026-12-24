@@ -53,6 +53,40 @@ describe('billing', () => {
     expect(formatBilling(data)).toContain('UNDERPAID');
   });
 
+  it('says where the referral money stands, and that it is unknown without its projections', async () => {
+    await db.exec(VIEWS);
+    const without = await getBilling(resolvePeriod('all', undefined));
+    expect(without.referral).toBeNull();
+    expect(without.blind_spots.join(' ')).toMatch(/payouts and codes are unknown, not zero/u);
+
+    await db.exec(`
+      create table public.analytics_referral_requests(id uuid, kind text, status text, amount_usd numeric,
+        fee_usd numeric, sent_usd numeric, requested_at timestamptz, decided_at timestamptz, telegram text, letter text);
+      create table public.analytics_referral_totals(cash_open boolean, partners bigint, accrued_usd numeric,
+        notices_failed bigint);
+      insert into public.analytics_referral_totals values (true, 2, 41.5, 1);
+      insert into public.analytics_referral_requests values
+        ('${PAID}','usdt','requested',30,3,null,'2026-12-20T10:00:00Z',null,'skipped','sent'),
+        ('${REVIEW}','usdt','done',25,3,22,'2026-12-19T10:00:00Z','2026-12-20T10:00:00Z','sent','sent');`);
+    const data = await getBilling(resolvePeriod('all', undefined));
+    expect(data.referral).toEqual({
+      cash_open: true,
+      totals: { partners: 2, accrued_usd: 41.5, notices_failed: 1 },
+      requests: { done: 1, requested: 1 },
+      waiting: [
+        {
+          id: PAID,
+          amount_usd: 30,
+          fee_usd: 3,
+          requested_at: '2026-12-20T10:00:00.000Z',
+          telegram: 'skipped',
+          letter: 'sent'
+        }
+      ]
+    });
+    expect(formatBilling(data)).toContain('Telegram skipped');
+  });
+
   it('tells the story of one invoice in order', async () => {
     await db.exec(VIEWS);
     const data = await getBilling(resolvePeriod('all', undefined), PAID);

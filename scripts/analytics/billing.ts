@@ -56,7 +56,27 @@ export interface BillingData {
   unknown_events: number | null;
   invoice: BillingInvoiceRow | null;
   journal: BillingJournalRow[];
+  /** 099 «Приведи друга» with money out; null when its projections are absent. */
+  referral: BillingReferral | null;
   blind_spots: string[];
+}
+export interface BillingReferral {
+  /** Off: codes and cells work as they did before, and nobody can ask for money. */
+  cash_open: boolean;
+  totals: Record<string, number>;
+  /** Payout requests made in the period, by status. */
+  requests: Record<string, number>;
+  /** Requests that wait for a person, whatever the period, the oldest first. */
+  waiting: BillingPayoutRow[];
+}
+export interface BillingPayoutRow {
+  id: string;
+  amount_usd: number;
+  fee_usd: number | null;
+  requested_at: string;
+  /** pending | sent | skipped | failed; null before the minute's job made the row. */
+  telegram: string | null;
+  letter: string | null;
 }
 
 const num = (value: unknown): number => {
@@ -107,6 +127,7 @@ export async function getBilling(
     unknown_events: null,
     invoice: null,
     journal: [],
+    referral: null,
     blind_spots: []
   };
   const [probe] = await query<{ present: boolean }>(
@@ -183,6 +204,12 @@ export async function getBilling(
     .filter(row => row.paid_at)
     .map(row => (Date.parse(row.paid_at!) - Date.parse(row.created_at)) / 60_000)
     .sort((a, b) => a - b);
+  const referral = await getReferral(period);
+  blind_spots.push(
+    referral
+      ? 'A payout is a transfer a person makes by hand: that it reached the wallet is known only from the hash an administrator enters. A code typed on the payment screen and not taken leaves no row here.'
+      : 'The referral projections are absent (migration 20270326130000) or the SELECT-only role lacks its grant; payouts and codes are unknown, not zero.'
+  );
   blind_spots.push('Statuses are the current ones; --as-of does not reconstruct them.');
   return {
     ...empty,
@@ -204,7 +231,48 @@ export async function getBilling(
     },
     attention: waiting.map(invoiceRow),
     unknown_events: num(unknown?.n ?? 0),
+    referral,
     blind_spots
+  };
+}
+
+async function getReferral(period: ResolvedPeriod): Promise<BillingReferral | null> {
+  const [probe] = await query<{ present: boolean }>(
+    `select count(*) = 2 as present from information_schema.tables
+      where table_schema = 'public'
+        and table_name in ('analytics_referral_requests', 'analytics_referral_totals')`,
+    []
+  );
+  if (!probe?.present) return null;
+  const [found] = await query<Record<string, unknown>>(
+    'select * from public.analytics_referral_totals',
+    []
+  );
+  const { cash_open: open, ...counts } = found ?? {};
+  const byStatus = await query<{ status: string; n: unknown }>(
+    `select status, count(*) as n from public.analytics_referral_requests
+      where kind = 'usdt' and ($1::timestamptz is null or requested_at >= $1::timestamptz)
+        and requested_at <= $2::timestamptz
+      group by status order by status`,
+    [period.start, period.end]
+  );
+  const waiting = await query<Record<string, unknown>>(
+    `select * from public.analytics_referral_requests
+      where kind = 'usdt' and status = 'requested' order by requested_at limit 200`,
+    []
+  );
+  return {
+    cash_open: open === true,
+    totals: Object.fromEntries(Object.entries(counts).map(([key, count]) => [key, num(count)])),
+    requests: Object.fromEntries(byStatus.map(row => [row.status, num(row.n)])),
+    waiting: waiting.map(row => ({
+      id: String(row.id),
+      amount_usd: num(row.amount_usd),
+      fee_usd: row.fee_usd == null ? null : num(row.fee_usd),
+      requested_at: iso(row.requested_at)!,
+      telegram: text(row.telegram),
+      letter: text(row.letter)
+    }))
   };
 }
 
@@ -220,6 +288,18 @@ export function formatBilling(data: BillingData): string {
       ...Object.entries(s.by_status).map(([status, count]) => `  ${status}: ${count}`),
       `Waiting for a person: ${data.attention.length}; events without an invoice: ${data.unknown_events}`,
       ...data.attention.map(row => `  ${line(row)}`)
+    );
+  }
+  if (data.referral) {
+    const { cash_open: open, totals, requests, waiting } = data.referral;
+    lines.push(
+      `Referral money: ${open ? 'on' : 'off'}`,
+      ...Object.entries(totals).map(([key, count]) => `  ${key}: ${count}`),
+      ...Object.entries(requests).map(([status, count]) => `  payouts ${status}: ${count}`),
+      ...waiting.map(
+        row =>
+          `  ${row.id}  $${row.amount_usd.toFixed(2)}  since ${row.requested_at}  Telegram ${row.telegram ?? 'not queued'}, letter ${row.letter ?? 'not queued'}`
+      )
     );
   }
   if (data.invoice) lines.push(line(data.invoice));

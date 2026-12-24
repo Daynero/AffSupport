@@ -249,11 +249,13 @@ describe('starting a payment', () => {
   });
 
   it('hands a friend’s code to the database as it was typed', async () => {
-    const { rpc } = await run({ ok: false }, { referral: 'k7mnp4qr' });
-    expect(rpc).toHaveBeenCalledWith(
-      'service_billing_create',
-      expect.objectContaining({ p_referral: 'k7mnp4qr' })
-    );
+    for (const referral of ['k7mnp4qr', 'Арбітраж 100']) {
+      const { rpc } = await run({ ok: false }, { referral });
+      expect(rpc).toHaveBeenCalledWith(
+        'service_billing_create',
+        expect.objectContaining({ p_referral: referral })
+      );
+    }
   });
 
   it('passes the database’s refusal on with the new price', async () => {
@@ -277,7 +279,9 @@ describe('starting a payment', () => {
     { expectedCents: '2000' },
     { expectedCents: null },
     { dueCents: null },
-    { referral: 'два слова' },
+    { referral: 'код-з-рискою' },
+    { referral: 'К'.repeat(41) },
+    { referral: 'три' },
     { referral: 7 },
     { seen: null },
     { seen: 'x' },

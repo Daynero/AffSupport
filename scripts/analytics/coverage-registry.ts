@@ -2839,6 +2839,24 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     note: '099, switched off (private.billing_settings.enabled = false), so no rows is the expected answer until it is opened. Every step is a row the database wrote in the transaction that moved the money: `billing --json` for the sums, attention and events without an invoice, `billing <invoice-id> --json` for one story. Views public.analytics_billing_invoices and analytics_billing_journal carry no person, space, page address, provider reference or payment id. An absent view is unknown, not zero.'
   },
   {
+    id: 'team.referral_cash',
+    tool: 'team',
+    title: 'Team · referral money (code → payment → share → payout)',
+    stages: ['bound', 'accrued', 'requested', 'told', 'decided'],
+    stageEvents: {},
+    start: [],
+    terminal: [],
+    platforms: BOTH,
+    source: 'authoritative_table',
+    producerStatus: 'emitted',
+    unobservable: [
+      'A code typed on the payment screen and refused, or typed and then not paid for: only wrong codes are counted, per person and for a day, and not shown here.',
+      'That a payout reached the wallet: the transfer is made by hand, and the hash an administrator enters is the only trace.',
+      'Why Telegram or the mail provider refused a message: the state here (sent | skipped | failed), the reason in private.referral_notices.last_error.'
+    ],
+    note: '099, switched off (referral_settings.cash_open = false), so zero requests is the expected answer until it is opened. `billing --json` → data.referral: totals (partners, codes, people by source, late and failed messages), requests of the period by status, and every request that waits with the state of its Telegram message and letter. telegram = skipped means the bot’s token or chat is not set; the request is in the administrator’s list all the same. Views public.analytics_referral_requests and analytics_referral_totals carry no person, address, wallet, hash or code. An absent view is unknown, not zero.'
+  },
+  {
     id: 'team.creative_rank_demote',
     tool: 'team',
     title: 'Team · creative rank demotion (reason → server answer)',

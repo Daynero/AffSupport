@@ -474,6 +474,85 @@ describe('the money of a share', () => {
     expect((await amounts(late.user)).slice(1)).toEqual([2.5]);
     expect((await cabinet(other)).people[0]!.year).toEqual({ done: 1, total: 1 });
   });
+
+  it('7a: a month counts from the day it begins, however early it was paid', async () => {
+    const referrer = await person();
+    const { user, tariff } = await brought(referrer);
+    const first = await today('-12 months');
+    const pay = (paidOn: string, from: string, amount = 20) =>
+      harness.root(
+        `select private.record_tariff_payment($1, $2, $3::date, null, null, null, 1, $4::date)`,
+        [tariff, amount, paidOn, from]
+      );
+    const day = (month: number, shift: number) =>
+      value<string>('select (private.referral_part_day($1::date, $2) + $3::int)::text as v', [
+        first,
+        month,
+        shift
+      ]);
+    await pay(first, first);
+    // Paid three days before the month begins, thirteen times.
+    for (let month = 2; month <= 13; month += 1)
+      await pay(await day(month, -3), await day(month, 0));
+    expect(await amounts(user)).toEqual(Array(12).fill(3));
+    // A term that began on the 31st begins on the 28th now: the thirteenth is still the thirteenth.
+    await pay(await day(13, -6), await day(13, -3), 21);
+    expect(await amounts(user)).toHaveLength(12);
+  });
+
+  it('7b: a second year bought at once earns nothing, and what is added to both is shared by month', async () => {
+    const referrer = await person();
+    const { user, team } = await broughtBuyer(referrer);
+    await buy(user, soloYear(team));
+    await buy(user, soloYear(team));
+    expect(await amounts(user)).toEqual(Array(12).fill(2.5));
+    const seen = await cabinet(referrer);
+    expect(seen.totals.accrued).toBe(30);
+    expect(seen.people[0]!.year).toEqual({ done: 1, total: 12 });
+
+    const extra: Choice = { team, kind: 'adjust', storage: 10, period: null, cents: 1 };
+    const asked = await create(user, extra);
+    expect(asked).toMatchObject({ ok: false, code: 'PRICE_CHANGED' });
+    const cents = (asked as unknown as { amountCents: number }).amountCents;
+    await buy(user, { ...extra, cents });
+    const added = (await parts(user)).filter(row => row.parts > 12);
+    expect(added).toHaveLength(12);
+    expect(added[0]!.parts).toBe(24);
+    // Half of the money is for the second year.
+    const share = added.reduce((sum, row) => sum + row.amount, 0);
+    expect(Math.abs(share - (cents * 0.15) / 100 / 2)).toBeLessThanOrEqual(0.01);
+  });
+
+  it('7c: a plan paid before a free one ends has its twelve months from the day it begins', async () => {
+    const referrer = await person();
+    const { user, tariff } = await brought(referrer);
+    await harness.root(
+      `select private.record_tariff_payment($1, 200, private.kyiv_today(), null, null, null, 12,
+              private.kyiv_today() + 60)`,
+      [tariff]
+    );
+    const year = await parts(user);
+    expect(year).toHaveLength(12);
+    // The hold of a month starts when the month does.
+    expect(year[0]!.hold).toBe(90);
+    expect((await cabinet(referrer)).totals.monthly).toBe(0);
+  });
+
+  it('7d: until the switch is on, a year is one share that ripens in 30 days', async () => {
+    const referrer = await person();
+    const { user, team } = await broughtBuyer(referrer);
+    await cashOpen(false);
+    try {
+      await buy(user, soloYear(team));
+      expect(await parts(user)).toEqual([
+        { part: 1, parts: 1, amount: 30, percent: 15, hold: 30, live: true }
+      ]);
+      await buy(user, soloYear(team));
+      expect(await amounts(user)).toEqual([30, 30]);
+    } finally {
+      await cashOpen(true);
+    }
+  });
 });
 
 describe('payouts', () => {
@@ -621,6 +700,53 @@ describe('codes', () => {
     }
   });
 
+  it('10a: cells bought before are not the first payment for a plan, and do not keep its welcome', async () => {
+    const school = await partner();
+    const { user, team } = await buyer();
+    await call(
+      admin,
+      `public.admin_grant_space_tariff_once(gen_random_uuid(), jsonb_build_object(
+         'email', $1::text, 'plan', 'solo', 'endsOn', (current_date + 5)::text, 'extraSeats', 0))`,
+      [email(user)]
+    );
+    const pack = { team, kind: 'cells', cells: 500, period: null, cents: 500 };
+    await buy(user, pack);
+    const paid = await buy(user, solo(team, { referral: school.code }));
+    expect(await amounts(user)).toEqual([4]);
+    expect(await balance(user)).toBe(1500);
+    await buy(user, pack);
+    await event('refunded', paid);
+    // The welcome is gone, the bought cells stay.
+    expect(await balance(user)).toBe(1000);
+  });
+
+  it('10b: a code that was taken binds even if the program is switched off before the money comes', async () => {
+    const friend = await person();
+    const { user, team } = await buyer();
+    const made = await create(user, solo(team, { referral: await myCode(friend) }));
+    await cashOpen(false);
+    try {
+      await event('paid', made.invoice!.id, { cents: 2000 });
+    } finally {
+      await cashOpen(true);
+    }
+    expect((await cabinet(friend)).people).toHaveLength(1);
+    expect(await amounts(user)).toEqual([3]);
+  });
+
+  it('10c: the source of an account never holds a person’s code', async () => {
+    const school = await partner();
+    const [byLink, byPayment, byPromo] = [await person(), await buyer(), await person()];
+    const source = (user: string) =>
+      harness.root('select kind, value from public.acquisition_sources where user_id = $1', [user]);
+    await call(byLink, `public.record_acquisition_source('ref', $1)`, [await myCode(school.user)]);
+    expect(await source(byLink)).toEqual([{ kind: 'ref', value: 'personal' }]);
+    await buy(byPayment.user, solo(byPayment.team, { referral: school.code }));
+    expect(await source(byPayment.user)).toEqual([{ kind: 'ref', value: 'partner' }]);
+    await call(byPromo, `public.record_acquisition_source('code', 'summer26')`);
+    expect(await source(byPromo)).toEqual([{ kind: 'code', value: 'SUMMER26' }]);
+  });
+
   it('11: a personal code doubles the day for 60 days; a partner’s gives 1 000 cells once', async () => {
     const boosts = (user: string) =>
       harness.root<{ days: number }>(
@@ -739,8 +865,19 @@ describe('codes', () => {
 
     const friend = await person();
     const { user } = await broughtBuyer(friend);
-    expect(await redeem(user, codes[4]!)).toMatchObject({ ok: true, planCode: 'start' });
+    // Typed as it was read aloud: in small letters and with a space.
+    const spoken = `${codes[4]!.slice(0, 5)} ${codes[4]!.slice(5)}`.toLowerCase();
+    expect(await redeem(user, spoken)).toMatchObject({ ok: true, planCode: 'start' });
     expect(await source(user)).toEqual([{ referrer_id: friend, source: 'personal' }]);
+
+    // The school deletes its account: its codes hand out no plans.
+    await harness.root('update public.promo_codes set referrer_id = null where code = $1', [
+      rivalCode
+    ]);
+    expect(await redeem(await person(), rivalCode)).toMatchObject({
+      ok: false,
+      code: 'PROMO_EXPIRED'
+    });
   });
 });
 
@@ -771,6 +908,23 @@ describe('a partner’s public codes', () => {
     const again = await set(school.user, school.code);
     expect(again.publicCode).toBe(school.code);
     expect(again.publicCodes).toHaveLength(2);
+
+    // Paid with the code that is not shown now: the same share, the same cells, counted on that code.
+    const { user, team } = await buyer();
+    await buy(user, solo(team, { referral: 'арбітраж 100' }));
+    expect(
+      await harness.root(
+        'select referrer_id, source, code from public.referral_attributions where referred_id = $1',
+        [user]
+      )
+    ).toEqual([{ referrer_id: school.user, source: 'partner', code: 'АРБІТРАЖ100' }]);
+    expect(await amounts(user)).toEqual([4]);
+    expect(await balance(user)).toBe(1000);
+    const counted = await set(school.user, school.code);
+    expect(counted.publicCodes.map(c => [c.code, c.people])).toEqual([
+      [school.code, 0],
+      ['АРБІТРАЖ100', 1]
+    ]);
   });
 
   it('17: twenty codes and no more; one of the old ones still can be shown', async () => {
@@ -786,8 +940,18 @@ describe('a partner’s public codes', () => {
     // «М», «А», «Х», «С», «Т» are Cyrillic here.
     await expect(set(second.user, 'МАХСАТ')).rejects.toThrow('PUBLIC_CODE_TAKEN');
     await expect(set(second.user, await myCode(first.user))).rejects.toThrow('PUBLIC_CODE_TAKEN');
-    for (const word of ['SOTY2027', 'S0TY', 'my-admin'.replace('-', ''), 'СОТИ1', 'SUPP0RT'])
+    for (const word of [
+      'SOTY2027',
+      'S0TY',
+      'MYADMIN',
+      'СОТИ1',
+      'SUPP0RT',
+      'АДМИН7',
+      'ПОДДЕРЖКА',
+      'ОФИЦИАЛЬНО'
+    ])
       await expect(set(second.user, word)).rejects.toThrow('PUBLIC_CODE_RESERVED');
+    expect((await set(second.user, 'висоти')).publicCode).toBe('ВИСОТИ');
     for (const wrong of ['ABC', 'A'.repeat(25), 'ЁЖИК1', 'A_B_C'])
       await expect(set(second.user, wrong)).rejects.toThrow('INVALID_INPUT');
     await expect(set(await person(), 'STRANGER1')).rejects.toThrow('PERMISSION_DENIED');
@@ -883,6 +1047,30 @@ describe('cells', () => {
     expect(await balance(owing.user)).toBe(0);
     await grant(owing.user, 1000, 'next');
     expect(await balance(owing.user)).toBe(600);
+    // The debt is paid for good: it does not come back when the rest of the grant burns.
+    const burn = (user: string) =>
+      harness.root(
+        `update private.ai_credit_bonuses set expires_on = private.kyiv_today() - 1
+          where user_id = $1 and expires_on is not null`,
+        [user]
+      );
+    await burn(owing.user);
+    expect(await balance(owing.user)).toBe(0);
+    await buy(owing.user, pack(owing.team));
+    expect(await balance(owing.user)).toBe(500);
+
+    // The same when the grant was there before the debt.
+    const later = await buyer();
+    await buy(later.user, solo(later.team));
+    await setDaily(later.user, 0);
+    const lent = await buy(later.user, pack(later.team));
+    await debit(later.user, 500);
+    await grant(later.user, 300, 'first');
+    await event('refunded', lent);
+    expect(await balance(later.user)).toBe(0);
+    await burn(later.user);
+    await buy(later.user, pack(later.team));
+    expect(await balance(later.user)).toBe(300);
   });
 });
 
@@ -979,5 +1167,17 @@ describe('who hears about it', () => {
         [spender]
       )
     ).toBe('skipped');
+
+    // The function fell on the fifth try and never answered.
+    await harness.root(
+      `update private.referral_notices set attempts = 5, lease_until = now() - interval '1 minute'
+        where request_id = $1`,
+      [asked.id]
+    );
+    await queue();
+    expect((await rows()).filter(row => row.kind !== 'cells_given').map(row => row.state)).toEqual([
+      'failed',
+      'failed'
+    ]);
   });
 });

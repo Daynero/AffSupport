@@ -267,6 +267,46 @@ const PAIRS = {
     acts: [0, 1].map(() => (w, on) => newCodes(w.school, 20, on)),
     trace: codeCount
   },
+  // Each partner writes it in their own letters: the second «О» is Cyrillic.
+  'one public code taken by two partners': {
+    before: async () => {
+      const name = `RACE${randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`;
+      return { schools: [await partner(), await partner()], names: [`${name}O`, `${name}О`] };
+    },
+    acts: [0, 1].map(
+      index => (w, on) =>
+        asUser(w.schools[index], 'select public.set_referral_public_code($1)', [w.names[index]], on)
+    ),
+    trace: w =>
+      value(
+        `select jsonb_build_object(
+           'names', (select count(*) from private.code_names where look = private.code_look($1)),
+           'first', (select count(*) from private.referral_public_codes where user_id = $2),
+           'second', (select count(*) from private.referral_public_codes where user_id = $3))::text as v`,
+        [w.names[0], ...w.schools]
+      )
+  },
+  // One place is left of the twenty: one of the two new codes takes it.
+  'two new public codes at 19 of 20': {
+    before: async () => {
+      const school = await partner();
+      const word = () => `N${randomUUID().replaceAll('-', '').slice(0, 14).toUpperCase()}`;
+      await rows(
+        `insert into private.referral_public_codes (code, user_id)
+         select 'N' || upper(substr(md5(gen_random_uuid()::text), 1, 14)), $1 from generate_series(1, 19)`,
+        [school]
+      );
+      return { school, names: [word(), word()] };
+    },
+    acts: [0, 1].map(
+      index => (w, on) =>
+        asUser(w.school, 'select public.set_referral_public_code($1)', [w.names[index]], on)
+    ),
+    trace: w =>
+      value('select count(*)::text as v from private.referral_public_codes where user_id = $1', [
+        w.school
+      ])
+  },
   'the same cells spent twice': {
     before: async () => ({ user: await holder(100) }),
     acts: [debit, debit],

@@ -7,9 +7,9 @@ the program and needs no rollback. To take the four away while nobody has used t
 `supabase/rollback/20270326_referral_cash.sql` with `psql -v ON_ERROR_STOP=1`, as the role that applied them. It is one
 transaction with the older bodies of every function they replaced, and it removes their rows in
 `supabase_migrations.schema_migrations`.
-It refuses, and changes nothing, while there is a partner, a school's code, an open payout request or one with a
+It refuses, and changes nothing, while there is a partner (so while there is a public code), a school's code, an unpaid invoice with somebody's code, an open payout request or one with a
 transfer hash: those are money and promises. The monthly parts of a year become one accrual again; cells that burnt
-stay burnt. It goes before `supabase/rollback/20270225_billing.sql`, which does not know these tables.
+stay burnt; the list of names once taken (`private.code_names`) and the two analytics views go. It goes before `supabase/rollback/20270225_billing.sql`, which does not know these tables.
 `tests/referral-cash-rollback.test.ts` applies, rolls back and compares.
 
 ## 20270324100000 — a catalog's copy is its own file
