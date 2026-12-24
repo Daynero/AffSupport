@@ -439,12 +439,17 @@ describe('the script inside the preview', () => {
       const html = `<html style="max-width:300px"><head><script>${LANDING_BRIDGE_SOURCE}</script></head><body>
         <img data-soty-media="m3" src="/a.svg" style="display:none"><img data-soty-media="m3" src="/a.svg">
         <div style="height:9000px"></div><img data-soty-media="m1" loading="lazy" src="/b.svg">
-        <img data-soty-media="m2" data-src="/c.svg"></body></html>`;
+        <img data-soty-media="m2" data-src="/c.svg">
+        <div style="position:fixed;inset:0;overflow:auto"><img data-soty-media="m4" src="/late.svg"></div></body></html>`;
+      type Said = { type: string; width: number; boxes: { id: string; w: number; h: number }[] };
       const chrome = await chromium.launch();
       try {
         const page = await chrome.newPage();
-        await page.route('**/*', route => {
+        let answer = () => {};
+        const held = new Promise<void>(resolve => (answer = resolve));
+        await page.route('**/*', async route => {
           const url = route.request().url();
+          if (url.includes('late')) await held;
           if (url.includes('.svg'))
             return route.fulfill({ contentType: 'image/svg+xml', body: svg('red') });
           return route.fulfill({
@@ -455,12 +460,19 @@ describe('the script inside the preview', () => {
                 <iframe sandbox="allow-scripts" width="600" height="300" src="/frame?soty-channel=${channel}"></iframe>`
           });
         });
-        await page.goto('http://preview.test/');
+        // The late picture holds the page's own `load` back.
+        await page.goto('http://preview.test/', { waitUntil: 'domcontentloaded' });
+        await waitFor(
+          () =>
+            page.evaluate(() =>
+              (window as unknown as { said: Said[] }).said.some(one => one.type === 'ready')
+            ),
+          { describe: 'the page' }
+        );
         await page.evaluate(
           message => document.querySelector('iframe')!.contentWindow!.postMessage(message, '*'),
           { v: LANDING_BRIDGE_VERSION, channel, type: 'measure' }
         );
-        type Said = { type: string; width: number; boxes: { id: string; w: number; h: number }[] };
         const measured = () =>
           page.evaluate(() =>
             (window as unknown as { said: Said[] }).said.find(one => one.type === 'measured')
@@ -472,8 +484,20 @@ describe('the script inside the preview', () => {
           ['m3', 0, 0],
           ['m3', 200, 100],
           ['m1', 200, 100],
-          ['m2', 200, 100]
+          ['m2', 200, 100],
+          ['m4', 0, 0]
         ]);
+        // It comes late and moves nothing around it: its load is the only sign.
+        type Rects = { type: string; rects: { id: string; w: number }[] };
+        const late = () =>
+          page.evaluate(() =>
+            (window as unknown as { said: Rects[] }).said.some(
+              one => one.type === 'rects' && one.rects.some(({ id, w }) => id === 'm4' && w === 200)
+            )
+          );
+        expect(await late()).toBe(false);
+        answer();
+        await waitFor(late, { describe: 'the late picture' });
       } finally {
         await chrome.close();
       }

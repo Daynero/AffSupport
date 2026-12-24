@@ -326,6 +326,8 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       'max-height': 'none',
       'min-width': '0',
       'min-height': '0',
+      // A carousel gives its slides a basis, and that would win over the width.
+      'flex-basis': 'auto',
       'flex-shrink': '0'
     };
     if (percent > 100) rules['margin-left'] = 'min(0px, calc((100% - ' + w + 'px) / 2))';
@@ -541,7 +543,9 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     readBackgrounds();
     addEventListener('scroll', queue, { capture: true, passive: true });
     addEventListener('resize', queue);
-    addEventListener('load', queue, true);
+    // The load of a picture never reaches the window.
+    document.addEventListener('load', queue, true);
+    addEventListener('load', queue);
     new ResizeObserver(queue).observe(document.documentElement);
     watch.observe(document.body, { childList: true, subtree: true, characterData: true });
     send({ type: 'ready' });

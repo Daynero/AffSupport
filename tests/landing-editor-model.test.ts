@@ -308,6 +308,8 @@ describe('size', () => {
     const css = scaleCss('.a', 50, boxes);
     // 200px at 400 and 400px at 1200: 100px + 25vw.
     expect(css).toContain('width:min(calc(100px + 25vw), 100vw)!important');
+    // A slide of a carousel has a basis of its own, and it would win over the width.
+    expect(css).toContain('flex-basis:auto!important');
     expect(css).not.toContain('margin-left');
   });
 

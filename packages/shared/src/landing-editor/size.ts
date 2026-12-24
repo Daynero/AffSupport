@@ -91,7 +91,7 @@ export function scaleCss(
     return (
       `${selector}{width:${width}!important;height:${height}!important;` +
       `min-width:0!important;max-width:none!important;min-height:0!important;` +
-      `max-height:none!important;flex-shrink:0!important;` +
+      `max-height:none!important;flex-shrink:0!important;flex-basis:auto!important;` +
       (alone && !replaced ? `aspect-ratio:${round(a.w)}/${round(a.h)}!important;` : '') +
       // Wider than its own column: step out evenly on both sides instead of to the right.
       (scale > 100 ? `margin-left:min(0px, calc((100% - ${width}) / 2))!important` : '') +
