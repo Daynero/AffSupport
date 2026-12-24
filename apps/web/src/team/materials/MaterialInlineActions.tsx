@@ -2,6 +2,7 @@ import { Check } from 'lucide-react';
 import { IconButton } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
+import { preloadDeleteWindow } from '../LazyDeleteItemsDialog';
 import { MaterialActionMenu } from './MaterialActionMenu';
 import type { MaterialActionId } from './actions';
 import type { MaterialActionList } from './useMaterialActionList';
@@ -51,7 +52,11 @@ export function MaterialInlineActions({
   const surface = surfaceOfHost(list.host, 'inline');
 
   return (
-    <div className={['ui-material-actions', className].filter(Boolean).join(' ')}>
+    <div
+      className={['ui-material-actions', className].filter(Boolean).join(' ')}
+      onPointerEnter={preloadDeleteWindow}
+      onFocus={preloadDeleteWindow}
+    >
       {list.inline.map(({ action, run }) => {
         const succeeded = done === action.id;
         const Icon = succeeded ? Check : action.icon;

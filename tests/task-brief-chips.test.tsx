@@ -180,3 +180,27 @@ it('copies a card chip without opening the task', async () => {
   await waitFor(() => expect(state.copy).toHaveBeenCalledWith(LONG));
   expect(open).not.toHaveBeenCalled();
 });
+
+it("does not take a teammate's words away with a step back", () => {
+  const onChange = vi.fn();
+  const brief = (value: string) => (
+    <TaskNoteEditor
+      teamId={TEAM}
+      label="Description"
+      value={value}
+      maxLength={2_000}
+      onChange={onChange}
+    />
+  );
+  const { rerender } = render(brief('Mine'));
+  const field = screen.getByRole('textbox', { name: 'Description' });
+  field.textContent = 'Mine too';
+  fireEvent.input(field);
+  expect(onChange).toHaveBeenLastCalledWith('Mine too');
+  rerender(brief('Mine too'));
+  rerender(brief('Theirs'));
+  expect(field.textContent).toBe('Theirs');
+  fireEvent.keyDown(field, { key: 'z', metaKey: true });
+  expect(field.textContent).toBe('Theirs');
+  expect(onChange).toHaveBeenCalledOnce();
+});

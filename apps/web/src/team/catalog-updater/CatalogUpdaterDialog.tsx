@@ -1,5 +1,6 @@
 import { catalogRowWord } from './catalogRowWord';
 import { isR2Space } from '../../api/space-storage';
+import { preloadDeleteWindow } from '../LazyDeleteItemsDialog';
 import { captureCatalogMutationOwner } from './captureCatalogMutationOwner';
 import { useCatalogCommands, type CatalogCommandClient } from './useCatalogCommands';
 import { privateClientId, usePrivateCacheSpaceEpoch } from '../private-cache-scope';
@@ -170,6 +171,8 @@ function CatalogUpdaterDialogScope({
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
+    // The window's code is here with the manager; this lets its first press draw it at once.
+    preloadDeleteWindow();
     return () => {
       mounted.current = false;
     };
