@@ -21,8 +21,10 @@ struct Vanished: Equatable {
 /// being deleted by somebody else. The size of a group is measured one time: the space may grow or shrink while the
 /// question is open, and a group that was a third of it must not become a small one and leave without an answer.
 final class Deletions {
-  /// After the last file, before a group is taken for complete.
-  static let quiet: TimeInterval = 2
+  /// After the last file, before a group is taken for complete. The system hands over 500 files of one selection as
+  /// 500 calls, and up to 1.6 s were measured between two of them. A slower Mac would need more than two seconds,
+  /// and one action cut in two is two small groups, which leave without a question.
+  static let quiet: TimeInterval = 3
 
   /// More than fifty files, or a third of the space and at least ten.
   static func isMany(_ files: Int, of all: Int) -> Bool { files > 50 || (files >= 10 && files * 3 >= all) }
@@ -51,6 +53,8 @@ final class Deletions {
     case serverAsked(files: Int, own: Int)
     /// One line for the whole group. `files` is what the person saw, nil when nobody was asked.
     case answered(Answer, files: Int?, entries: Int)
+    /// It lies in its place again: the person has undone the deletion.
+    case returned(id: String)
   }
 
   private struct Group {
@@ -95,6 +99,7 @@ final class Deletions {
         // The answer is about as many entries as there are: one that was lost makes it another question.
         guard entries == vanished.count else { return false }
         self.answer = (answer, files)
+      case .returned(let id): vanished.removeAll { $0.id == id }
       }
       return true
     }
@@ -134,6 +139,32 @@ final class Deletions {
     }
   }
   struct NoList: Error {}
+
+  /// The person has put these back themselves. The server must not hear of them.
+  func returned(_ ids: Set<String>) throws {
+    try locked {
+      for (id, group) in groups where !group.isUnreadable {
+        let back = group.ids.filter(ids.contains)
+        if !back.isEmpty { try write(back.map { .returned(id: $0) }, to: id) }
+      }
+    }
+  }
+
+  /// It leaves within seconds, and nobody has to be asked first.
+  func isOnItsWay(_ item: String, now: Date) throws -> Bool {
+    try locked {
+      for (id, group) in groups where group.ids.contains(item) {
+        switch try stage(of: id, now: now) {
+        case .wait, .send: return true
+        default: return false
+        }
+      }
+      return false
+    }
+  }
+
+  /// What is in each group.
+  func entries() throws -> [String: [String]] { try locked { groups.mapValues(\.ids) } }
 
   func stages(now: Date) throws -> [String: Stage] {
     try locked { try Dictionary(uniqueKeysWithValues: groups.keys.map { ($0, try stage(of: $0, now: now)) }) }
@@ -175,15 +206,18 @@ final class Deletions {
     guard try mirror.cursor != nil else { return .wait }
     // The numbers the person saw are of another history of the space.
     guard try mirror.epoch == epoch else { return .putBack(group.ids) }
+    if group.vanished.isEmpty { return .putBack([]) }
     if let answer = group.answer {
       return answer.answer == .putBack ? .putBack(group.ids) : .send(try request(id, group, epoch: epoch))
     }
-    // Nobody is asked about what they may not do.
-    guard try mirror.mayDelete else { return .putBack(group.ids) }
-    if group.isAsked { return try question(group) }
+    // Nobody is asked about what they may not do. A few files are for the server to decide: what a person has just
+    // brought they may take away again, and only the server knows whose it is.
+    let mayAsk = try mirror.mayDelete || mirror.mayTakeAway(group.ids, now: now)
+    if group.isAsked { return try mayAsk ? question(group) : .putBack(group.ids) }
 
     guard Self.isOver(group, now: now) else { return .wait }
     if Self.isMany(try mirror.files(leavingWith: group.ids), of: group.all) {
+      guard mayAsk else { return .putBack(group.ids) }
       try write([.asked], to: id)
       return try question(groups[id]!)
     }

@@ -76,6 +76,10 @@ final class Outbox {
         without rowid
         """)
       try database.run("create table if not exists uploads(op text primary key, id text not null) without rowid")
+      try database.run(Self.vanishedTable)
+      try database.run("create table if not exists bin(item text primary key, name text) without rowid")
+      try database.run(
+        "create table if not exists pins(item text primary key, keep integer not null, at integer not null) without rowid")
       try database.setVersion(Self.version)
     }
   }
@@ -342,9 +346,18 @@ extension Outbox {
     }
   }
 
-  func trash(_ request: TrashRequest, now: Date) throws -> Intent {
+  /// `alone`: one of a group, when the server is asked about it by itself.
+  func trash(_ request: TrashRequest, alone: String? = nil, now: Date) throws -> Intent {
     try intent(
-      "trash:\(request.group)", .trash, about: "\(request.confirmed ?? 0)", epoch: request.epoch, now: now
+      "trash:\(request.group)\(alone.map { ":\($0)" } ?? "")", .trash, about: "\(request.confirmed ?? 0)",
+      epoch: request.epoch, now: now
     ) { request }
+  }
+
+  /// Out of the trash. `seq` is that of the row in it: thrown away and undone once more is another wish.
+  func restore(_ item: SpaceItem, epoch: String, now: Date) throws -> Intent {
+    try intent(
+      "restore:\(item.id)", .restore, about: String(item.seq), item: item.id, epoch: epoch, now: now
+    ) { ["ids": [item.id]] as [String: [String]] }
   }
 }

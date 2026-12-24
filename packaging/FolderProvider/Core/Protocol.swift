@@ -67,6 +67,33 @@ struct SpaceItem: Codable, Equatable {
   var seq: Int
   var size: Int64?
   var modifiedAt: String?
+  /// Of a catalogue: the videos it stands on.
+  var uses: [String]?
+  /// Until then a person without the right to delete may take this away again, for they have just brought it: a
+  /// moment of the server in milliseconds. It is only a hint for the window before the deletion; the server decides.
+  var mayTrashUntil: Int64?
+}
+
+extension SpaceItem {
+  /// The server does not send the last two yet. In another form than was agreed they are not there, and the list
+  /// is read all the same.
+  init(from decoder: Decoder) throws {
+    let row = try decoder.container(keyedBy: CodingKeys.self)
+    self.init(
+      id: try row.decode(String.self, forKey: .id),
+      parentId: try row.decodeIfPresent(String.self, forKey: .parentId),
+      kind: try row.decode(Kind.self, forKey: .kind),
+      name: try row.decode(String.self, forKey: .name),
+      title: try row.decode(String.self, forKey: .title),
+      state: try row.decode(State.self, forKey: .state),
+      contentV: try row.decodeIfPresent(String.self, forKey: .contentV),
+      metaV: try row.decode(Int.self, forKey: .metaV),
+      seq: try row.decode(Int.self, forKey: .seq),
+      size: try row.decodeIfPresent(Int64.self, forKey: .size),
+      modifiedAt: try row.decodeIfPresent(String.self, forKey: .modifiedAt),
+      uses: try? row.decode([String].self, forKey: .uses),
+      mayTrashUntil: try? row.decode(Int64.self, forKey: .mayTrashUntil))
+  }
 }
 
 /// One line of the journal: a row of the space, or the mark that it was erased for good.

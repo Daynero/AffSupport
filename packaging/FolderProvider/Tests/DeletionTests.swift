@@ -153,16 +153,27 @@ func deletionTests() {
   test("a small group is sent by itself once it is quiet") { place in
     let deletions = try place.deletions(place.mirror(thirty))
     try deletions.add(vanished(["f1"]), now: start)
-    try same(try only(deletions.stages(now: start.addingTimeInterval(1.9))).stage, .wait)
-    try deletions.add(vanished(["f2"], seen: 9), now: start.addingTimeInterval(1.9))
+    let almost = start.addingTimeInterval(Deletions.quiet - 0.1)
+    try same(try only(deletions.stages(now: almost)).stage, .wait)
+    try deletions.add(vanished(["f2"], seen: 9), now: almost)
     try same(try only(deletions.stages(now: later)).stage, .wait, "one more has come")
-    let request = sent(try only(deletions.stages(now: start.addingTimeInterval(3.9))).stage)
+    let request = sent(try only(deletions.stages(now: almost.addingTimeInterval(Deletions.quiet))).stage)
     try same(
       request?.items,
       [.init(id: "f1", seen: 10, baseContentV: "v1"), .init(id: "f2", seen: 9, baseContentV: "v1")])
     try check(request?.confirmed == nil, "nobody was asked")
     try deletions.add(vanished(["f3"]), now: later)
     try same(try deletions.stages(now: later).count, 2, "a group that has gone out does not grow")
+  }
+  test("one action stays one group when the system pauses in the middle of it") { place in
+    let deletions = try place.deletions(place.mirror(thirty))
+    var now = start
+    for file in 0..<12 {
+      now.addTimeInterval(file == 6 ? 2.5 : 0.1)
+      for (_, stage) in try deletions.stages(now: now) { try same(stage, .wait, "before file \(file)") }
+      try deletions.add(vanished(["f\(file)"]), now: now)
+    }
+    try same(try only(deletions.stages(now: now.addingTimeInterval(Deletions.quiet))).stage, .ask(files: 12))
   }
   test("a clock that was set back does not hold a group for ever") { place in
     let deletions = try place.deletions(place.mirror(thirty))

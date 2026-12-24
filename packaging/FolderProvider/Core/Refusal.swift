@@ -98,6 +98,15 @@ struct Refusal: Error, Equatable {
       max: read("max"), files: read("files"), have: read("have"), item: read("item"))
   }
 
+  /// In IN_USE: the names of the catalogues. Whether they come alone or in rows is not agreed yet.
+  var catalogs: [String] {
+    let fields = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
+    return (fields?["catalogs"] as? [Any] ?? []).compactMap { one in
+      let row = one as? [String: Any]
+      return one as? String ?? row?["name"] as? String ?? row?["catalog_name"] as? String
+    }
+  }
+
   var verdict: Verdict {
     if let code, let known = Self.known[status]?[code] { return known }
     switch status {

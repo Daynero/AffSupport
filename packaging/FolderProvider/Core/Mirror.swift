@@ -31,6 +31,15 @@ final class Mirror {
       try database.run("create index if not exists items_by_parent on items(parent, state, id)")
       try database.run("create index if not exists items_by_seq on items(seq)")
       try database.run("create table if not exists facts(name text primary key, value text) without rowid")
+      // The videos of the living catalogues.
+      try database.run(
+        """
+        create table if not exists uses(catalog text not null, item text not null, primary key(catalog, item))
+        without rowid
+        """)
+      try database.run("create index if not exists uses_by_item on uses(item)")
+      try database.run(
+        "create table if not exists touched(id text primary key, seq integer not null) without rowid")
       try database.setVersion(Self.version)
     }
   }
@@ -52,6 +61,9 @@ final class Mirror {
   /// The number the server knows this computer by.
   var device: String? { get throws { try fact("device") } }
   var mayDelete: Bool { get throws { try fact("mayDelete") == "true" } }
+
+  /// A list leaves no marks of what has gone, so the changes can be told only from here on.
+  var floor: Int { get throws { try fact("floor").flatMap(Int.init) ?? 0 } }
 
   func note(mayDelete: Bool) throws { try set("mayDelete", String(mayDelete)) }
 
@@ -103,6 +115,7 @@ final class Mirror {
       let sameHistory = try epoch == page.epoch
       if sameHistory, let cursor = try cursor, cursor > page.cursor { return false }
       try database.run("delete from items where seq <= ? or ?", page.cursor, sameHistory ? 0 : 1)
+      try database.run("delete from uses where catalog not in (select id from items)")
       if !sameHistory { try set("told", nil) }
       for row in rows { try store(row, cursor: nil) }
       try set("epoch", page.epoch)
@@ -111,6 +124,7 @@ final class Mirror {
       try set("device", page.device)
       try note(mayDelete: page.mayDelete)
       try set("cursor", String(page.cursor))
+      try set("floor", String(page.cursor))
       return true
     }
   }
@@ -119,8 +133,7 @@ final class Mirror {
   /// taken for the new one.
   func startOver() throws {
     try database.transaction {
-      try database.run("delete from items")
-      try database.run("delete from facts")
+      for table in ["items", "uses", "touched", "facts"] { try database.run("delete from \(table)") }
     }
   }
 
@@ -129,6 +142,7 @@ final class Mirror {
     // The journal is behind us and never named this row: it was erased, and a late answer brings its ghost.
     if known == nil, let cursor, row.seq <= cursor { return }
     if let known, known > row.seq { return }
+    let old = try link(row.id)
     switch row {
     case .item(let item):
       try database.run(
@@ -147,6 +161,40 @@ final class Mirror {
         insert into items(id, state, seq) values(?, 'gone', ?) on conflict(id) do update set
           state = 'gone', seq = excluded.seq, name_key = null, body = null
         """, id, seq)
+    }
+    try spread(row, old: old)
+  }
+
+  /// What the Finder shows at a video, and the number it names before a folder is deleted, come from the catalogues,
+  /// and a catalogue has a row of its own. So when that one changes, its videos and all the folders above it are new
+  /// for the system too, and when a folder moves, so are those above it.
+  private func spread(_ row: SpaceRow, old: Link?) throws {
+    let new = try link(row.id)
+    var near = Set<String>()
+    switch new?.kind.flatMap(SpaceItem.Kind.init) {
+    case .catalog?:
+      near.formUnion(
+        try database.rows("select item from uses where catalog = ?", row.id) { $0.text(0) }.compactMap { $0 })
+      try database.run("delete from uses where catalog = ?", row.id)
+      if case .item(let item) = row, item.state == .active {
+        for video in item.uses ?? [] {
+          try database.run("insert or ignore into uses values(?, ?)", item.id, video)
+          near.insert(video)
+        }
+      }
+    case .folder? where old?.parent != new?.parent || old?.state != new?.state: break
+    default: return
+    }
+    for parent in Set([old?.parent, new?.parent].compactMap { $0 }) {
+      var place: String? = parent
+      for _ in 0..<Self.deepest {
+        guard let folder = place, near.insert(folder).inserted else { break }
+        place = try link(folder)?.parent
+      }
+    }
+    for id in near {
+      try database.run(
+        "insert into touched values(?, ?) on conflict(id) do update set seq = max(seq, excluded.seq)", id, row.seq)
     }
   }
 
@@ -171,15 +219,51 @@ final class Mirror {
     ).first ?? nil
   }
 
-  /// What has changed since the system last asked. Not past the cursor: a row can come before its neighbours, and
-  /// the system would step over them.
+  /// What has changed since the system last asked, with the number to ask from next time. Not past the cursor: a row
+  /// can come before its neighbours, and the system would step over them.
   func changes(after seq: Int, limit: Int) throws -> [SpaceRow] {
+    try news(after: seq, limit: limit).map { $0.row }
+  }
+  func news(after seq: Int, limit: Int) throws -> [(row: SpaceRow, mark: Int)] {
     guard let cursor = try cursor else { return [] }
     return try database.rows(
-      "select body, id, seq from items where seq > ? and seq <= ? order by seq, id limit ?", seq, cursor, limit
+      """
+      select i.body, i.id, i.seq, max(i.seq, coalesce(t.seq, 0)) as mark from items i left join touched t on t.id = i.id
+      where (i.seq > ?1 or i.id in (select id from touched where seq > ?1)) and mark <= ?2 and i.seq <= ?2
+      order by mark, i.id limit ?3
+      """, seq, cursor, limit
     ) { row in
-      try Self.item(row).map(SpaceRow.item) ?? .gone(id: row.text(1) ?? "", seq: row.int(2))
+      (try Self.item(row).map(SpaceRow.item) ?? .gone(id: row.text(1) ?? "", seq: row.int(2)), row.int(3))
     }
+  }
+
+  /// The version of everything that is shown at a row beside its content.
+  func mark(of id: String) throws -> Int {
+    try database.rows(
+      "select max(i.seq, coalesce(t.seq, 0)) from items i left join touched t on t.id = i.id where i.id = ?", id
+    ) { $0.int(0) }.first ?? 0
+  }
+
+  // Catalogues -------------------------------------------------------------------------------------
+
+  /// The living catalogues that stand on this video.
+  func holders(of video: String) throws -> [SpaceItem] {
+    try database.rows(
+      "select i.body from uses u join items i on i.id = u.catalog where u.item = ? order by i.name_key, i.id", video,
+      read: Self.item
+    ).compactMap { $0 }
+  }
+  /// How many living catalogues lie in a folder at any depth, and the first two by name.
+  func catalogs(in folder: String) throws -> (count: Int, first: [SpaceItem]) {
+    let found = try database.rows(
+      """
+      with recursive inside(id) as (select ?1 union select i.id from items i join inside on i.parent = inside.id
+        where i.state = 'active' and i.kind = 'folder')
+      select i.body, count(*) over () from items i join inside on i.parent = inside.id
+      where i.state = 'active' and i.kind = 'catalog' order by i.name_key, i.id limit 2
+      """, folder
+    ) { (try Self.item($0), $0.int(1)) }
+    return (found.first?.1 ?? 0, found.compactMap { $0.0 })
   }
 
   private struct Link {
@@ -236,7 +320,8 @@ final class Mirror {
     ) { $0.int(0) }.first ?? 0
   }
 
-  /// How many files leave the space together with `ids`. One that lay deep in several of them is one file.
+  /// How many files leave the space together with `ids`. One that lay deep in several of them is one file, and the
+  /// videos of the catalogues stay.
   func files(leavingWith ids: [String]) throws -> Int {
     try database.rows(
       """
@@ -248,8 +333,35 @@ final class Mirror {
       select count(*) from items i where i.state = 'active' and i.kind = 'file' and (
         i.parent in (select id from lost)
         or (i.id in (select id from named) and i.parent in (select id from live)))
+        and not exists (select 1 from uses u where u.item = i.id)
       """, try root, String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
     ) { $0.int(0) }.first ?? 0
+  }
+
+  /// The catalogues that stay behind with their videos when `ids` are deleted.
+  func catalogs(leavingWith ids: [String]) throws -> Int {
+    try database.rows(
+      """
+      with recursive inside(id) as (select value from json_each(?1) union select i.id from items i
+        join inside on i.parent = inside.id where i.state = 'active' and i.kind = 'folder')
+      select count(*) from items c where c.kind = 'catalog' and c.state = 'active' and (
+        c.parent in (select id from inside) or exists (select 1 from uses u where u.catalog = c.id and u.item in (select value from json_each(?1))))
+      """, String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
+    ) { $0.int(0) }.first ?? 0
+  }
+
+  /// Has the person brought all of it so lately that they may take it away without the right to delete?
+  func mayTakeAway(_ ids: [String], now: Date) throws -> Bool {
+    let until = try tops(of: ids).map { try item($0)?.mayTrashUntil ?? 0 }.min() ?? 0
+    return Double(until) > now.timeIntervalSince1970 * 1000
+  }
+
+  /// The name of the folder all of it was in, or of the folder itself when that is what was deleted.
+  func commonFolder(of ids: [String]) throws -> SpaceItem? {
+    let tops = try tops(of: ids).compactMap { try item($0) }
+    if tops.count == 1, tops[0].kind == .folder { return tops[0] }
+    let parents = Set(tops.compactMap(\.parentId))
+    return try parents.count == 1 ? item(parents.first!) : nil
   }
 
   /// `ids` that are still in the space, without what lies in another one of them: a folder goes as one row.
