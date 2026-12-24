@@ -472,6 +472,12 @@ const FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE = 3_750;
 // the measure and up to 384 B for a build's own spread, 10 100 B at most.
 const FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE = 4_000;
 const FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE = 6_090;
+// small-gaps, 2026-12-24: invitations on the paused screen, typed input kept through a change of
+// rights, one state per catalog row, the news at once or not at all. No new dependency.
+// MEASURED in CI, gzip: 14ca89d77 against 01e688d9e, total 1 984 627 -> 1 986 402 = +1 775 B,
+// first screen +404 B; 462 B of it is over the ratchet. The orchestrator (t10k) allowed 610 B on
+// 2026-12-24, that and up to 150 B for a build's own spread. To be measured again after the merge.
+const FEATURE_SMALL_GAPS = 610;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -699,6 +705,7 @@ describeRequiring(
         FEATURE_IMAGES_UI +
         FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
         FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
+        FEATURE_SMALL_GAPS +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -859,6 +866,7 @@ describeRequiring(
             FEATURE_IMAGES_UI +
             FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
             FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
+            FEATURE_SMALL_GAPS +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -932,6 +940,7 @@ describeRequiring(
             FEATURE_IMAGES_UI +
             FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
             FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
+            FEATURE_SMALL_GAPS +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -971,6 +980,7 @@ describeRequiring(
         FEATURE_IMAGES_UI +
         FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
         FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
+        FEATURE_SMALL_GAPS +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
