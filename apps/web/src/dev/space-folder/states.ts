@@ -23,6 +23,7 @@ import {
   swapVideo,
   trash,
   unsentNotice,
+  vanish,
   versionNotice,
   type Folder,
   type Phase,
@@ -83,6 +84,15 @@ const FORTY = startEntries()
   .filter(entry => entry.parent === LAUNCHES && entry.kind === 'video' && !entry.heldBy)
   .slice(0, 40)
   .map(entry => entry.id);
+
+/** The same folder with little in it: too few files for the question about many. */
+const small = startEntries().filter(
+  entry =>
+    entry.parent !== LAUNCHES ||
+    entry.kind === 'catalog' ||
+    entry.heldBy ||
+    FORTY.indexOf(entry.id) % 5 === 0
+);
 
 type Preset = Partial<World> & {
   /** The question macOS asks about these files. */
@@ -305,7 +315,17 @@ export const GROUPS = [
       {
         id: 'delete-folder',
         label: 'Видалити теку',
-        world: inFinder({ selected: [LAUNCHES], expanded: [LAUNCHES], asks: [[LAUNCHES]] })
+        world: inFinder({
+          entries: small,
+          selected: [LAUNCHES],
+          expanded: [LAUNCHES],
+          asks: [[LAUNCHES]]
+        })
+      },
+      {
+        id: 'delete-bulk',
+        label: 'Зникло понад 50 файлів',
+        world: vanish({ ...REST, finder: 'alone', expanded: [LAUNCHES] }, [LAUNCHES])
       },
       {
         id: 'delete-many',

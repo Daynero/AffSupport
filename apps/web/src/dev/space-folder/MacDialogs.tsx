@@ -20,6 +20,7 @@ function AskBox({
 }) {
   const surface = useRef<HTMLDivElement>(null);
   const said = useId();
+  const added = useId();
   useDialogBehaviour({
     surface,
     active: !leaving,
@@ -34,9 +35,17 @@ function AskBox({
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={said}
+        aria-describedby={ask.more && added}
       >
         <SotyMark size={48} />
         <p id={said}>{ask.text}</p>
+        {ask.more && (
+          <div className="sf-ask-more" id={added}>
+            {ask.more.map(line => (
+              <p key={line}>{line}</p>
+            ))}
+          </div>
+        )}
         <div className="sf-ask-answers">
           {ask.answers.map(answer => (
             <Button

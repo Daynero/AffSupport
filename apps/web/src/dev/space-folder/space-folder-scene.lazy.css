@@ -75,7 +75,9 @@
   }
   .sf-space {
     display: grid;
+    align-content: start;
     min-width: 0;
+    min-height: 78vh;
   }
   .sf-aside {
     padding-bottom: var(--space-4);
@@ -545,6 +547,14 @@
     font-weight: var(--weight-label);
     line-height: var(--leading-body);
     text-wrap: balance;
+  }
+  .sf-ask-more {
+    display: grid;
+    gap: var(--space-2);
+  }
+  .sf-ask-more p {
+    color: var(--mac-quiet);
+    font-weight: var(--weight-body);
   }
   .sf-ask-answers {
     display: grid;

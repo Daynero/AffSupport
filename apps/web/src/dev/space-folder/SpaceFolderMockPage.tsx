@@ -11,6 +11,7 @@ import {
   rowsOf,
   setKept,
   shownName,
+  tooMany,
   unsentOf,
   type Entry
 } from './finder-model';
@@ -40,6 +41,7 @@ import {
   trash,
   turnOff,
   turnOn,
+  vanish,
   usage,
   withFolder,
   type Notice,
@@ -217,6 +219,8 @@ function SpaceFolderMock() {
     onKeep: on => change(now => ({ ...now, entries: setKept(now.entries, now.selected, on) })),
     onTrash: () =>
       change(now => {
+        if (!now.leftover && mayDelete(now.role) && tooMany(now.entries, now.selected))
+          return vanish(now, now.selected);
         // Files put aside are the reader's own: they go without a question.
         const ask = now.leftover
           ? null
@@ -227,7 +231,9 @@ function SpaceFolderMock() {
       change(now =>
         now.leftover
           ? trash(now, now.selected)
-          : { ...now, ask: askBeforeTakeOut(now.entries, now.selected, mayDelete(now.role)) }
+          : mayDelete(now.role) && tooMany(now.entries, now.selected)
+            ? vanish(now, now.selected)
+            : { ...now, ask: askBeforeTakeOut(now.entries, now.selected, mayDelete(now.role)) }
       ),
     onUndo: () => change(now => restore(now)),
     onSoty: openInSoty,
@@ -236,7 +242,8 @@ function SpaceFolderMock() {
     onAnswer: answer => {
       const { ask } = world;
       if (!ask) return;
-      if (answer === 'trash') change(now => trash(now, ask.ids));
+      if (ask.gone) change(now => ({ ...(answer === 'trash' ? now : restore(now)), ask: null }));
+      else if (answer === 'trash') change(now => trash(now, ask.ids));
       // The file is on the desk now: nothing went to the bin of this Mac to tell about.
       else if (answer === 'take-out')
         change(now => ({ ...trash(now, ask.ids), notices: now.notices }));
@@ -346,7 +353,7 @@ function SpaceFolderMock() {
           />
         )}
         {world.view === 'files' ? (
-          <div className="sf-space">
+          <div className="sf-space team-panel">
             <Collapse open={!sorted}>
               <div className="sf-aside">
                 <Alert

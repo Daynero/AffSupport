@@ -4,6 +4,7 @@
  * step. The states the address can open are in `states.ts`.
  */
 import {
+  askAfterMany,
   leavingWith,
   moveFiles,
   startEntries,
@@ -387,6 +388,13 @@ export function restore(world: World, id?: string): World {
     notices: world.notices.filter(notice => notice.id !== last.id)
   };
 }
+
+/** Many files at once: they are out of the folder, and the space waits for the answer. */
+export const vanish = (world: World, ids: readonly string[]): World => ({
+  ...trash(world, ids),
+  notices: world.notices,
+  ask: askAfterMany(world.entries, ids, SPACE)
+});
 
 /** Another try for a file that did not go up. */
 export const again = (world: World, id: string): World => ({

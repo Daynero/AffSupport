@@ -2,7 +2,7 @@
  * The files of the drawn folder: what lies in it, where each file is (in the cloud, here,
  * kept, on its way), and what macOS asks before a file leaves (dev only).
  */
-import { plural } from './words';
+import { countFiles, plural } from './words';
 
 export type Place = 'cloud' | 'loading' | 'local' | 'kept' | 'unsent' | 'error';
 export type Kind = 'folder' | 'video' | 'image' | 'audio' | 'text' | 'catalog';
@@ -364,6 +364,10 @@ export interface Ask {
   /** The safe way out comes last and is the one in blue. */
   answers: ReadonlyArray<{ id: Answer; label: string; quiet?: boolean }>;
   ids: readonly string[];
+  /** What the question adds under itself. */
+  more?: readonly string[];
+  /** The files have left the folder already: the safe answer brings them back. */
+  gone?: boolean;
 }
 
 const quoted = (name: string) => `„${name}“`;
@@ -404,6 +408,38 @@ function askForCatalogs(entries: readonly Entry[], ids: readonly string[]): Ask 
       ? `У теці каталог ${named(names)}. Він і його відео лишаться`
       : `У теці ${count} ${plural(count, 'каталог', 'каталоги', 'каталогів')}: ${named(names)}. Вони та їхні відео лишаться`;
   return { text, answers, ids };
+}
+
+/** More than fifty files at once, or a third of the space, but never fewer than ten. */
+export function tooMany(entries: readonly Entry[], ids: readonly string[]): boolean {
+  const files = (some: readonly Entry[]) =>
+    some.filter(entry => entry.kind !== 'folder' && entry.kind !== 'catalog').length;
+  const count = files(leavingWith(entries, ids));
+  return count > 50 || (count >= 10 && count * 3 >= files(entries));
+}
+
+/** Soty asks this itself, once the files are out of the folder and before the space loses them. */
+export function askAfterMany(
+  entries: readonly Entry[],
+  ids: readonly string[],
+  space: string
+): Ask {
+  const count = leavingWith(entries, ids).filter(entry => entry.kind !== 'folder').length;
+  const held = withInside(entries, ids).filter(entry => entry.kind === 'catalog').length;
+  const stay =
+    held === 1
+      ? '1 каталог і його відео лишаться, посилання працює'
+      : `${held} ${plural(held, 'каталог', 'каталоги', 'каталогів')} і їхні відео лишаться, посилання працюють`;
+  return {
+    text: `З папки ${quoted(space)} зникло ${countFiles(count)}. Видалити їх із простору для всіх?`,
+    more: ['Їх можна повернути з\u00a0кошика Soty до 31 грудня', ...(held ? [stay] : [])],
+    answers: [
+      { id: 'trash', label: 'Видалити', quiet: true },
+      { id: 'cancel', label: 'Повернути' }
+    ],
+    ids,
+    gone: true
+  };
 }
 
 /** Null when the files simply go: an ordinary file asks nothing, nor does one from a launch. */
