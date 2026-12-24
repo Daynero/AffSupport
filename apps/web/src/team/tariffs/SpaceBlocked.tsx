@@ -105,9 +105,7 @@ export function SpaceBlocked({
         title={
           noPlan
             ? t('tariffNoPlanTitle', { space: team.name })
-            : owner
-              ? t('tariffBlockedOwnerTitle')
-              : t('tariffBlockedMemberTitle', { space: team.name })
+            : t('tariffBlockedTitle', { space: team.name })
         }
       >
         <p className="prose">

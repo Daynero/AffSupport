@@ -5300,7 +5300,6 @@ export const uk: Record<keyof typeof en, string> = {
   tariffInvitationTitle: 'Вас запрошено в «{space}»',
   tariffInvitationBlocked:
     'Простір «{space}» тимчасово недоступний. Запрошення запрацює, коли власник відновить доступ.',
-  tariffBlockedOwnerTitle: 'Простір призупинено',
   tariffBlockedOwnerBody:
     'Тариф завершився {date} — файли, завдання й учасники збережені. Простір відкриється таким, як був, щойно тариф продовжать.',
   tariffBlockedOwnerBodyNoDate:
@@ -5311,7 +5310,7 @@ export const uk: Record<keyof typeof en, string> = {
   tariffNoPlanWaitingBody: 'Файли й завдання збережені. Ваш тариф чекає на простір.',
   tariffNoPlanOpen: 'Відкрити зі своїм тарифом',
   tariffNoPlanStayedClosed: 'Простір не відкрився з цим тарифом. Напишіть нам, допоможемо.',
-  tariffBlockedMemberTitle: 'Простір «{space}» призупинено',
+  tariffBlockedTitle: 'Простір «{space}» призупинено',
   tariffBlockedMemberBody: 'Завдання й файли збережено. Відновити доступ може власник — {owner}.',
   tariffBlockedMemberBodyNoOwner:
     'Завдання й файли збережено. Відновити доступ може власник простору.',

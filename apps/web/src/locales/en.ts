@@ -5333,7 +5333,6 @@ export const en = {
   tariffInvitationTitle: 'You are invited to “{space}”',
   tariffInvitationBlocked:
     'The “{space}” space is unavailable for now. The invitation will work once its owner restores access.',
-  tariffBlockedOwnerTitle: 'The space is paused',
   tariffBlockedOwnerBody:
     'The plan ended on {date}. Files, tasks and members are kept. The space opens exactly as it was once the plan is renewed.',
   tariffBlockedOwnerBodyNoDate:
@@ -5344,7 +5343,7 @@ export const en = {
   tariffNoPlanWaitingBody: 'Files and tasks are kept. Your plan waits for a space.',
   tariffNoPlanOpen: 'Open with your plan',
   tariffNoPlanStayedClosed: 'The space did not open with this plan. Write to us and we will help.',
-  tariffBlockedMemberTitle: 'The “{space}” space is paused',
+  tariffBlockedTitle: 'The “{space}” space is paused',
   tariffBlockedMemberBody: 'Tasks and files are kept. Its owner, {owner}, can restore access.',
   tariffBlockedMemberBodyNoOwner: 'Tasks and files are kept. The space owner can restore access.',
   tariffBlockedOpenDrive: 'Open the Drive folder',

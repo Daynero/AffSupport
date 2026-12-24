@@ -64,4 +64,32 @@ describe('every space of this account is paused', () => {
     expect(await screen.findByText('Media buyers')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Accept' })).toBeTruthy();
   });
+
+  it('names each paused space to its owner, who may have two', async () => {
+    window.history.replaceState(null, '', '/team?all=1');
+    const [space] = paused.teams;
+    const mine = ['First space', 'Second space'].map((name, index) => ({
+      ...space,
+      teamId: `20000000-0000-4000-8000-00000000001${index}`,
+      name,
+      role: 'owner',
+      tariff: { ...space!.tariff, isOwner: true, endsOn: '2026-12-14' }
+    }));
+    render(
+      <AuthContextOverride value={adminAuthStub({ isAdmin: false })}>
+        <TeamProvider realtime={false}>
+          <TeamSpace
+            client={makeClient({ listTeams: vi.fn().mockResolvedValue([]) })}
+            accessClient={{
+              getMySpaceAccess: async () => ({ ...paused, teams: mine }) as unknown as SpaceAccess
+            }}
+            directAddMode="disabled"
+          />
+        </TeamProvider>
+      </AuthContextOverride>
+    );
+
+    expect(await screen.findByRole('heading', { name: /First space/ })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /Second space/ })).toBeTruthy();
+  });
 });
