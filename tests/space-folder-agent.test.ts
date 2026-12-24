@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -17,6 +18,7 @@ import {
   SpaceFolderService,
   type SpaceFolderServiceOptions
 } from '../apps/agent/src/space-folder/service.js';
+import { MINIMAL_AGENT_TOKEN, startMinimalAgent } from './support/minimal-agent.js';
 import { removeTemporaryDirectory } from './support/temp-dir.js';
 
 /**
@@ -210,6 +212,121 @@ describe('the exchange with the native host', () => {
       { error: 'SPACE_FOLDER_FAILED' }
     ]);
     expect(errors.map(String)).toEqual([expect.stringMatching(/^Error: SPACE_FOLDER_EXCHANGE_E/u)]);
+  });
+});
+
+describe('whose computer it is', () => {
+  const signedIn = { person, action: 'signed-in' };
+  const pause = (ms: number) => new Promise(done => setTimeout(done, ms));
+
+  it('is told until the host answers, and then no more', async () => {
+    const directory = await place();
+    const { service, outcomes } = agent(directory, { confirmTimeoutMs: 100, welcomePauseMs: 5 });
+    service.welcome(person);
+    await vi.waitFor(() => expect(outcomes.length).toBeGreaterThan(1), 5_000);
+    expect(new Set(outcomes)).toEqual(new Set(['signed-in SPACE_FOLDER_NO_ANSWER']));
+    const fake = host(directory, () => ({}));
+    await vi.waitFor(() => expect(outcomes.at(-1)).toBe('signed-in ok'), 5_000);
+    const { length } = outcomes;
+    await pause(300);
+    expect(outcomes).toHaveLength(length);
+    expect(fake.asked.at(-1)).toEqual(signedIn);
+  });
+
+  it('is told once more when the exchange breaks, and not when the host refuses', async () => {
+    const directory = await place();
+    await writeFile(directory, 'a file where the folder should be');
+    const { service, outcomes } = agent(directory, { welcomePauseMs: 5 });
+    service.welcome(person);
+    await vi.waitFor(() => expect(outcomes.length).toBeGreaterThan(1), 5_000);
+    await rm(directory);
+    host(directory, () => ({ error: 'SPACE_FOLDER_INVALID' }));
+    await vi.waitFor(() => expect(outcomes.at(-1)).toBe('signed-in SPACE_FOLDER_INVALID'), 5_000);
+    const { length } = outcomes;
+    await pause(300);
+    expect(outcomes).toHaveLength(length);
+  });
+
+  it('is told of whoever has come in, and of nobody before', async () => {
+    const directory = await place();
+    const fake = host(directory, () => ({}));
+    let owner: string | null = STRANGER;
+    const { service } = agent(directory, { person: () => owner, welcomePauseMs: 5 });
+    service.welcome(person);
+    await pause(60);
+    expect(fake.asked).toEqual([]);
+    owner = person;
+    await vi.waitFor(() => expect(fake.asked).toEqual([signedIn]), 5_000);
+    // Whoever leaves before the host has heard of them is not told of any more.
+    service.welcome(person);
+    service.welcome(null);
+    await pause(60);
+    expect(fake.asked).toHaveLength(1);
+  });
+
+  it('waits longer each time, and not for ever for somebody who does not come in', async () => {
+    const directory = await place();
+    const looked: number[] = [];
+    vi.useFakeTimers();
+    undo.push(() => vi.useRealTimers());
+    const { service } = agent(directory, {
+      person: () => {
+        looked.push(Date.now());
+        return STRANGER;
+      }
+    });
+    const start = Date.now();
+    service.welcome(person);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(looked.map(at => (at - start) / 1_000)).toEqual([1, 3, 7, 15, 31, 63, 123]);
+  });
+});
+
+describe('a program that has not heard from Soty for long', () => {
+  it('still lets a person leave, and answers for the files they have deleted', async () => {
+    const directory = await place();
+    const fake = host(directory, () => ({}));
+    const { service } = agent(directory);
+    const { publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const server = await startMinimalAgent({
+      entitlementPublicKey: publicKey.export({ format: 'der', type: 'spki' }).toString('base64'),
+      spaceFolder: service
+    });
+    undo.push(() => server.stop());
+    const post = async (url: string, payload: object, headers: Record<string, string> = {}) => {
+      const answer = await server.app.inject({
+        method: 'POST',
+        url,
+        payload,
+        headers: { host: '127.0.0.1', 'x-session-token': MINIMAL_AGENT_TOKEN, ...headers }
+      });
+      return [answer.statusCode, (answer.json() as { error?: unknown }).error];
+    };
+    const free = ['sign-out', 'turn-off', 'answer'];
+    const commands = examples.asks.filter(
+      ({ action }) => !['prepare', 'connect', 'signed-in'].includes(String(action))
+    );
+    for (const command of commands) {
+      const isFree = free.includes(String(command.action));
+      expect([command.action, await post(SPACE_FOLDER_ROUTES.command, command)]).toEqual([
+        command.action,
+        isFree ? [200, undefined] : [403, 'ENTITLEMENT_REQUIRED']
+      ]);
+    }
+    expect(new Set(fake.asked.map(({ action }) => action))).toEqual(new Set(free));
+    const heard = fake.asked.length;
+    const [route, leave] = [SPACE_FOLDER_ROUTES.command, { person, action: 'sign-out' }];
+    // Only these three, and with everything else that is asked of a page.
+    expect((await post(SPACE_FOLDER_ROUTES.prepare, { team, person }))[0]).toBe(403);
+    expect((await post(SPACE_FOLDER_ROUTES.prepare, leave))[0]).toBe(403);
+    expect((await post(route, { action: 'sign-out' }))[0]).toBe(403);
+    expect((await post(route, leave, { origin: 'https://evil.example' }))[0]).toBe(403);
+    expect((await post(route, leave, { 'x-session-token': 'wrong' }))[0]).toBe(401);
+    expect(await post(route, { ...leave, person: STRANGER })).toEqual([
+      404,
+      'SPACE_FOLDER_NOT_FOUND'
+    ]);
+    expect(fake.asked).toHaveLength(heard);
   });
 });
 

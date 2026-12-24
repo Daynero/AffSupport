@@ -1477,18 +1477,10 @@ const app = await buildServer({
 });
 logError = (error, message) => app.log.error(error, message);
 
-// Whoever signs in takes the folders of the person before them away. Asked a moment after the change, for a change
-// can still fail; a session that is lost leaves nobody signed in, and nobody is announced.
-const announcePerson = (): void => {
-  const announcement = setTimeout(() => {
-    spaceFolder
-      .announce()
-      .catch(error => logError(error, 'The native host was not told who is here'));
-  }, 1_000);
-  announcement.unref();
-};
-entitlementGate.onBeforeActorChange(async () => announcePerson());
-announcePerson();
+// Whoever signs in takes the folders of the person before them away. A session that is lost leaves nobody signed in,
+// and that takes no folder away.
+entitlementGate.onBeforeActorChange(async actorId => spaceFolder.welcome(actorId));
+spaceFolder.welcome(entitlementGate.signedInActorId());
 
 if (process.env.PACKAGED_APP === '1') {
   mediaToolsTimer = setInterval(() => void refreshMediaTools(), 10_000);

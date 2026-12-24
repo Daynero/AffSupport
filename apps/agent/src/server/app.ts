@@ -27,7 +27,7 @@ import type { PowerGovernor } from '../power/governor.js';
 import { registerPowerRoutes, type PowerSamplerHandle } from '../power/routes.js';
 import { registerLoginItemRoutes } from '../login-item/routes.js';
 import type { LoginItemService } from '../login-item/service.js';
-import { registerSpaceFolderRoutes } from '../space-folder/routes.js';
+import { isFreeOfEntitlement, registerSpaceFolderRoutes } from '../space-folder/routes.js';
 import type { SpaceFolderService } from '../space-folder/service.js';
 import type { ToolContext, ToolModule } from './tools.js';
 import { failureCode } from './failure-codes.js';
@@ -586,7 +586,8 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
     if (
       !ENTITLEMENT_EXEMPT_ROUTES.has(route) &&
       entitlementGate.enforced &&
-      !entitlementGate.status().entitled
+      !entitlementGate.status().entitled &&
+      !isFreeOfEntitlement(route, request.body)
     ) {
       return reply.code(403).send({ error: 'ENTITLEMENT_REQUIRED' });
     }

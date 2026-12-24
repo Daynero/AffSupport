@@ -25,9 +25,22 @@ const STATUS: Record<SpaceFolderError, number> = {
   SPACE_FOLDER_FAILED: 500
 };
 
+/** Taking a folder away, and the answer that decides what happens to files already deleted. */
+const FREE_ACTIONS: ReadonlySet<string> = new Set(['sign-out', 'turn-off', 'answer']);
+
+/**
+ * Whether a request passes without a fresh entitlement: whoever leaves must be able to, or their
+ * files stay on a computer that is somebody else's by then. The rest of a page's checks stand.
+ */
+export function isFreeOfEntitlement(route: string, body: unknown): boolean {
+  if (route !== SPACE_FOLDER_ROUTES.command) return false;
+  const command = parseSpaceFolderCommand(body);
+  return command !== null && FREE_ACTIONS.has(command.action);
+}
+
 /**
  * A space as a folder over HTTP, behind the same origin allowlist, session token and entitlement
- * gate as every settings route. The state goes over the stream only.
+ * gate as every settings route, but for `isFreeOfEntitlement`. The state goes over the stream only.
  */
 export function registerSpaceFolderRoutes(app: FastifyInstance, deps: SpaceFolderRoutesDeps): void {
   const { service, channelHub } = deps;

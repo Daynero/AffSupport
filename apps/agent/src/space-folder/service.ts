@@ -36,6 +36,8 @@ export interface SpaceFolderServiceOptions {
   /** How every question ended: the action and the code, and nothing of what was in it. */
   onAsked?: (action: string, outcome: 'ok' | SpaceFolderError) => void;
   confirmTimeoutMs?: number;
+  /** The first pause of `welcome`; each one after it is twice as long. */
+  welcomePauseMs?: number;
   pollIntervalMs?: number;
   throttleMs?: number;
 }
@@ -49,6 +51,8 @@ export class SpaceFolderRefusal extends Error {
 /** The page waits as long as for the start at sign-in. */
 export const SPACE_FOLDER_CONFIRM_TIMEOUT_MS = 6_000;
 const POLL_INTERVAL_MS = 100;
+const WELCOME_PAUSE_MS = 1_000;
+const LONGEST_WELCOME_PAUSE_MS = 60_000;
 /** The state changes with every part of a file on its way up. */
 const THROTTLE_MS = 500;
 
@@ -62,6 +66,9 @@ const isError = (value: unknown): value is SpaceFolderError =>
   (SPACE_FOLDER_ERRORS as readonly unknown[]).includes(value);
 
 export class SpaceFolderService {
+  private welcoming: NodeJS.Timeout | undefined;
+  private welcomes = 0;
+
   constructor(private readonly options: SpaceFolderServiceOptions) {}
 
   get supported(): boolean {
@@ -96,6 +103,40 @@ export class SpaceFolderService {
   async announce(): Promise<void> {
     const person = this.options.person();
     if (this.options.supported && person) await this.ask({ person, action: 'signed-in' });
+  }
+
+  /**
+   * Somebody signs in, or was here when the agent started: `announce` until the host has answered,
+   * for until then the folders of the person before stay on this computer. A sign-in may still fail,
+   * and one that has not come through when the pauses are at their longest is given up.
+   */
+  welcome(person: string | null | undefined): void {
+    clearTimeout(this.welcoming);
+    const turn = (this.welcomes += 1);
+    if (!this.options.supported || !person) return;
+    const say = async (pause: number): Promise<void> => {
+      const isHere = this.options.person() === person;
+      if (isHere && (await this.isAnnounced())) return;
+      // Somebody else has come meanwhile, or nobody is here any more.
+      if (turn !== this.welcomes) return;
+      if (isHere || pause < LONGEST_WELCOME_PAUSE_MS) later(pause * 2);
+    };
+    const later = (wanted: number): void => {
+      const pause = Math.min(wanted, LONGEST_WELCOME_PAUSE_MS);
+      this.welcoming = setTimeout(() => void say(pause), pause);
+      this.welcoming.unref();
+    };
+    later(this.options.welcomePauseMs ?? WELCOME_PAUSE_MS);
+  }
+
+  /** Whether the host has answered, whatever it said. How it ended is told to `onAsked`. */
+  private async isAnnounced(): Promise<boolean> {
+    try {
+      await this.announce();
+      return true;
+    } catch (error) {
+      return error instanceof SpaceFolderRefusal && error.code !== 'SPACE_FOLDER_NO_ANSWER';
+    }
   }
 
   /** null: the host has said nothing that can be read. */
