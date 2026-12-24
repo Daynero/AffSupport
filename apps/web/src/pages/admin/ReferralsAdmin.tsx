@@ -13,6 +13,7 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
   EmptyState,
   ErrorState,
   IconButton,
@@ -133,10 +134,14 @@ function ReferredPayments({
   const { t, language } = useI18n();
   const headingId = useId();
   const [busy, setBusy] = useState<string | null>(null);
+  // What was asked about stays while the question leaves.
+  const [asked, setAsked] = useState<{ id: string; title: string; body: string } | null>(null);
+  const [asking, setAsking] = useState(false);
   const paid = people.filter(person => person.payments.length > 0);
   if (paid.length === 0) return null;
 
   const voidPayment = async (id: string) => {
+    setAsking(false);
     setBusy(id);
     try {
       await client.voidPayment(id);
@@ -176,7 +181,16 @@ function ReferredPayments({
                   variant="ghost"
                   className="admin-referral-reject"
                   loading={busy === payment.id}
-                  onClick={() => void voidPayment(payment.id)}
+                  onClick={() => {
+                    setAsked({
+                      id: payment.id,
+                      title: t('adminReferralsVoidTitle', {
+                        amount: usdExact(language, toCents(payment.amountUsd))
+                      }),
+                      body: `${person.name ?? person.email ?? '—'} · ${dayText(language, payment.paidOn)}`
+                    });
+                    setAsking(true);
+                  }}
                 >
                   {t('adminReferralsVoid')}
                 </Button>
@@ -185,6 +199,17 @@ function ReferredPayments({
           ))
         )}
       </ul>
+      {asked && (
+        <ConfirmDialog
+          open={asking}
+          title={asked.title}
+          body={asked.body}
+          confirmLabel={t('adminReferralsVoid')}
+          cancelLabel={t('teamCancel')}
+          onCancel={() => setAsking(false)}
+          onConfirm={() => void voidPayment(asked.id)}
+        />
+      )}
     </Card>
   );
 }

@@ -49,8 +49,9 @@ where b.expires_on < private.kyiv_today() and b.amount > coalesce(u.used, 0);
 -- One accrual per payment.
 update public.referral_accruals as a
    set amount_usd = whole.usd
-  from (select x.payment_id, sum(x.amount_usd) as usd from public.referral_accruals as x
-        where x.parts > 1 group by x.payment_id) as whole
+  from (select x.payment_id, sum(x.amount_usd) filter (where x.voided_at is null) as usd
+        from public.referral_accruals as x where x.parts > 1 group by x.payment_id
+        having bool_or(x.voided_at is null)) as whole
  where whole.payment_id = a.payment_id and a.part = 1;
 delete from public.referral_accruals as a where a.part > 1;
 
@@ -1363,6 +1364,26 @@ drop view public.analytics_referral_requests, public.analytics_referral_totals;
 drop trigger referral_codes_claim_name on public.referral_codes;
 drop trigger promo_codes_claim_name on public.promo_codes;
 drop trigger promo_codes_close_student on public.promo_codes;
+drop trigger space_tariff_events_follow_terms on public.space_tariff_events;
+do $lock$
+declare
+  place record;
+  d text;
+begin
+  for place in
+    select * from (values
+      ('public.admin_mutate_space_tariff(uuid,uuid,timestamptz,text,jsonb)'::regprocedure,
+       ' perform private.lock_tariff_payer(p_id);' || chr(10)),
+      ('public.admin_undo_space_tariff_event(uuid)'::regprocedure,
+       '  perform private.lock_tariff_payer(event.tariff_id);' || chr(10))) as v(fn, locks)
+  loop
+    d := pg_get_functiondef(place.fn);
+    if array_length(string_to_array(d, place.locks), 1) <> 2 then
+      raise exception '% is not the body this rollback knows', place.fn;
+    end if;
+    execute replace(d, place.locks, '');
+  end loop;
+end $lock$;
 drop table private.referral_shares, private.referral_notices, private.ai_credit_bonus_uses, private.referral_public_codes,
   private.referral_partners, private.code_names;
 drop index private.ai_credit_bonuses_expiry_idx, private.ai_credit_bonuses_partner_once_idx,
@@ -1379,10 +1400,14 @@ drop function private.claim_code_name();
 drop function private.referral_share(uuid);
 drop function private.referral_part(numeric, numeric, numeric, integer, integer);
 drop function private.referral_part_day(date, integer);
-drop function private.referral_months_between(date, date);
+drop function private.referral_months_between(date, date, integer);
 drop function private.referral_months_paid(uuid);
+drop function private.referral_terms(uuid);
 drop function private.plan_paid_since(uuid, uuid);
 drop function private.referral_lay_parts(uuid);
+drop function private.lock_tariff_payer(uuid);
+drop function private.referral_follow_terms();
+drop function private.referral_stand_in(uuid);
 drop function private.referral_code_owner(text);
 drop function private.referral_code_refusal(uuid, text);
 drop function private.referral_bind_paid(uuid);

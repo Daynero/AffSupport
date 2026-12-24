@@ -5426,6 +5426,7 @@ export const en = {
   adminReferralsPayments: 'Payments and accruals',
   adminReferralsVoided: 'Refunded',
   adminReferralsVoid: 'Refund',
+  adminReferralsVoidTitle: 'Refund {amount}?',
   tariffShowcaseMessage:
     'Hi! I’m interested in the “{plan}” plan at {price} for a Soty space with {days} bonus days for the first month. I’d like to learn about getting connected.',
   tariffPlanSeats: 'Seats: {count}, you included',

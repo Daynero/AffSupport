@@ -350,12 +350,21 @@ describe('a partner', () => {
 });
 
 describe('a payment of a person who came by a code', () => {
-  it('is given back, and the lists are read again', async () => {
+  it('is given back after the question, and the lists are read again', async () => {
     const client = server();
     show(client);
     const row = (await screen.findByText('$20,00 → $4,00')).closest('li')!;
     expect(row.textContent).toContain('student@example.com');
-    fireEvent.click(within(row).getByRole('button', { name: 'Повернути' }));
+    const button = within(row).getByRole('button', { name: 'Повернути' });
+    fireEvent.click(button);
+    let question = await screen.findByRole('dialog', { name: 'Повернути $20,00?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Скасувати' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(client.voidPayment).not.toHaveBeenCalled();
+
+    fireEvent.click(button);
+    question = await screen.findByRole('dialog', { name: 'Повернути $20,00?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Повернути' }));
     await waitFor(() => expect(client.voidPayment).toHaveBeenCalledExactlyOnceWith('m1'));
     await waitFor(() => expect(client.list).toHaveBeenCalledTimes(2));
   });

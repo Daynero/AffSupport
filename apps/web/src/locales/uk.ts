@@ -5393,6 +5393,7 @@ export const uk: Record<keyof typeof en, string> = {
   adminReferralsPayments: 'Платежі й нарахування',
   adminReferralsVoided: 'Повернено',
   adminReferralsVoid: 'Повернути',
+  adminReferralsVoidTitle: 'Повернути {amount}?',
   tariffShowcaseMessage:
     'Привіт! Мене цікавить тариф „{plan}“ за {price} для простору Soty з {days} бонусними днями до першого місяця. Хочу дізнатися подробиці підключення.',
   tariffPlanSeats: 'Місць: {count} разом із вами',
