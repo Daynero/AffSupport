@@ -227,13 +227,13 @@ async function later(user: string, days: number) {
   await harness.root('select private.referral_lay_parts($1)', [user]);
 }
 /** The edit window: another last day of the plan, or a dearer plan. */
-const edit = (tariff: string, endsOn: string, plan = 'solo') =>
+const edit = (tariff: string, endsOn: string, plan = 'solo', seats = 0) =>
   call(
     admin,
     `public.admin_mutate_space_tariff($1, gen_random_uuid(),
        (select updated_at from public.space_tariffs where id = $1), 'update',
-       jsonb_build_object('plan', $3::text, 'endsOn', $2::text, 'extraSeats', 0))`,
-    [tariff, endsOn, plan]
+       jsonb_build_object('plan', $3::text, 'endsOn', $2::text, 'extraSeats', $4::int))`,
+    [tariff, endsOn, plan, seats]
   );
 const lastDay = (tariff: string) =>
   value<string>('select ends_on::text as v from public.space_tariffs where id = $1', [tariff]);
@@ -1428,6 +1428,101 @@ describe('the money of a share', () => {
     await write(two.tariff, 20.01);
     await write(two.tariff, 400.01);
     expect(await promised(two.user)).toBe(300 + 3000);
+  });
+
+  it('7z12: a dearer plan or a seat between a sum and its term does not take the sum', async () => {
+    // Ten days before the end: a dearer plan with the sum of the next year, the year, and a second sum.
+    const next = await given(await person(), await today('1 year'));
+    await write(next.tariff, 200);
+    await later(next.user, (await left(next.tariff)) - 10);
+    await edit(next.tariff, await lastDay(next.tariff), 'lead');
+    await write(next.tariff, 300);
+    await extend(next.tariff, 12);
+    await write(next.tariff, 100);
+    expect(await promised(next.user)).toBe(3000);
+
+    // The second year is taken back, a seat is a gift, and the same sum is written again.
+    const seat = await given(await person(), await today('1 year'));
+    await edit(seat.tariff, await lastDay(seat.tariff), 'lead');
+    await write(seat.tariff, 300);
+    await later(seat.user, 90);
+    await edit(seat.tariff, await further(seat.tariff, 12), 'lead');
+    const second = await write(seat.tariff, 300.01);
+    await later(seat.user, 94);
+    await takeBack(second);
+    await edit(seat.tariff, await lastDay(seat.tariff), 'lead', 1);
+    await write(seat.tariff, 300.02);
+    expect(await promised(seat.user)).toBe(4500);
+
+    // A seat between the wrong day and the right one.
+    const wrong = await given(await person(), await today('1 year'));
+    await edit(wrong.tariff, await lastDay(wrong.tariff), 'lead');
+    await write(wrong.tariff, 300);
+    await later(wrong.user, 90);
+    await edit(wrong.tariff, await further(wrong.tariff, 24), 'lead');
+    const two = await write(wrong.tariff, 600);
+    await later(wrong.user, 1);
+    await edit(wrong.tariff, await lastDay(wrong.tariff), 'lead', 1);
+    await later(wrong.user, 1);
+    await edit(wrong.tariff, await further(wrong.tariff, -12), 'lead', 1);
+    await write(wrong.tariff, 300.01);
+    await takeBack(two);
+    expect(await promised(wrong.user)).toBe(4500);
+  });
+
+  it('7z13: a free year cut to a month is a month, and a dearer plan may be paid in two sums', async () => {
+    const free = await given(await person(), await today('1 year'));
+    await later(free.user, 100);
+    await edit(free.tariff, await today('1 month'));
+    await write(free.tariff, 20);
+    await later(free.user, (await left(free.tariff)) - 3);
+    await write(free.tariff, 200);
+    await extend(free.tariff, 12);
+    // The month, and eleven of the twelve months after it.
+    expect(await promised(free.user)).toBe(300 + 11 * 250);
+
+    const halves = await given(await person(), await today('1 year'));
+    await write(halves.tariff, 200);
+    await later(halves.user, 90);
+    await extend(halves.tariff, 12);
+    const second = await write(halves.tariff, 200.01);
+    await later(halves.user, 94);
+    await takeBack(second);
+    await edit(halves.tariff, await lastDay(halves.tariff), 'lead');
+    await write(halves.tariff, 180);
+    await write(halves.tariff, 180.01);
+    expect(await promised(halves.user)).toBe(3000 + 2 * 6 * 150);
+  });
+
+  it('7z14: before the switch a gift after a paid year is not a part of the year', async () => {
+    await cashOpen(false);
+    const { user, tariff } = await given(await person(), await today('10 days'));
+    await later(user, 3);
+    await write(tariff, 200);
+    await extend(tariff, 12);
+    await extend(tariff, 1);
+    await cashOpen(true);
+    await later(user, 60);
+    await write(tariff, 110);
+    await extend(tariff, 6);
+    expect(await promised(user)).toBe(3000);
+
+    // $200 and $215 of one day, both taken back and written again in their order.
+    const two = await given(await person(), await today('1 year'));
+    const first = await write(two.tariff, 200);
+    await later(two.user, 90);
+    await extend(two.tariff, 12);
+    const second = await write(two.tariff, 215);
+    await takeBack(first);
+    await takeBack(second);
+    await write(two.tariff, 200.01);
+    await write(two.tariff, 215.01);
+    const live = (await parts(two.user)).filter(row => row.live);
+    // Nine months are left of the year $200 is for; $215 is for the twelve after it.
+    expect(
+      live.filter(row => row.parts === 9).reduce((sum, row) => sum + row.amount, 0)
+    ).toBeCloseTo(30);
+    expect(live.filter(row => row.parts === 12).every(row => row.amount < 2.8)).toBe(true);
   });
 
   it('7l: with the switch off, a refund still moves what was promised while it was on', async () => {

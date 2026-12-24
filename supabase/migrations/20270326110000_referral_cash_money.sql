@@ -503,8 +503,8 @@ as $$
 $$;
 
 -- The last of them, and the days it gave. The extensions of the same day right before it that no money
--- stands for are one with it: from `starts_on`. A nearer last day puts right the change that gave the days
--- around it, so it is a term from where that one began.
+-- stands for are one with it: from `starts_on`. A nearer last day puts right the extension that gave the
+-- days around it, so it is a term from where that one began.
 create function private.referral_change_term(p_tariff uuid, p_at timestamptz)
 returns table (
   change_id uuid, made_at timestamptz, adds_days boolean, moved boolean, own_from date, starts_on date, ends_on date
@@ -526,7 +526,7 @@ as $$
   from last as l
   left join lateral (
     select n.own_from from changes as n
-    where l.moved and not l.adds_days and (n.adds_days or not n.moved) and n.id <> l.id
+    where l.moved and not l.adds_days and n.adds_days and n.id <> l.id
       and n.own_from < l.ends_on and n.ends_on >= l.ends_on
     order by n.created_at desc, n.id desc limit 1) as cut on true
   left join lateral (
@@ -537,7 +537,13 @@ as $$
         select 1 from changes as m
         join private.referral_shares as s on coalesce(s.next_change_id, s.change_id) = m.id
         join public.tariff_payments as p on p.id = s.payment_id and p.voided_at is null
-        where m.id <> l.id and m.created_at >= n.created_at)) as before on true;
+        where m.id <> l.id and m.created_at >= n.created_at)
+      -- Money of before the switch has no share: it is for what was added within a day of it.
+      and not exists (
+        select 1 from public.tariff_payments as p
+        where p.tariff_id = p_tariff and p.voided_at is null and p.billing_payment_id is null
+          and p.created_at > n.created_at - interval '1 day' and p.created_at < l.created_at
+          and not exists (select 1 from private.referral_shares as s where s.payment_id = p.id))) as before on true;
 $$;
 
 -- What every payment of a plan written down by hand is for, also of one that was taken back. One of before
@@ -616,7 +622,8 @@ begin
 
   -- Money of the same day was taken to be for this extension, and here is the extension's own: the earlier
   -- one is for the term it had, if nothing else pays for that term and it is not a few free days. Money
-  -- written down right after a dearer plan or more seats is for them, though the days are paid already.
+  -- written down right after a dearer plan or more seats is for them, though the days are paid already, if
+  -- it is not far too much for those days.
   update private.referral_shares as s
      set next_change_id = null, next_from = null, next_until = null, settled = true
     from public.tariff_payments as p
@@ -627,6 +634,11 @@ begin
          select 1 from public.space_tariff_events as c
          where c.id = s.change_id and c.created_at >= p.created_at - interval '1 day'
            and c.before ->> 'endsOn' = c.after ->> 'endsOn')
+         and p.amount_usd <= 2 * (s.term_until - s.term_from) * (
+           select sum(o.amount_usd / (least(o.term_until, s.term_until) - o.term_from))
+           from private.referral_hand_terms(money.tariff_id) as o
+           where o.payment_id not in (p.id, p_payment) and o.voided_at is null
+             and o.term_from < s.term_until and o.term_until >= s.term_until)
        or s.next_until - s.next_from <= s.term_until - s.term_from + 15
          and not exists (
            select 1 from private.referral_hand_terms(money.tariff_id) as o
@@ -653,10 +665,14 @@ begin
   from private.referral_hand_terms(money.tariff_id) as t
   where t.payment_id <> p_payment and t.payer_id = money.payer_id
     and t.voided_at > now() - interval '1 day' and t.term_until > money.paid_on
-    -- A change made since then is what the new money is for, unless another payment stands for it or it
-    -- only put the last day of that very term right.
-    and (given.change_id is null or t.voided_at > given.made_at or taken
-         or given.moved and given.ends_on <= t.term_until)
+    -- A change made since then is what the new money is for, unless it only put the last day of that very
+    -- term right, or moved no days and the sum is the same, or another payment stands for it (a dearer plan
+    -- from before that term on may be paid in two sums).
+    and (given.change_id is null or t.voided_at > given.made_at
+         or given.moved and given.ends_on <= t.term_until
+         or not taken and not given.adds_days and given.ends_on = t.term_until
+            and abs(t.amount_usd - money.amount_usd) <= t.amount_usd / 10
+         or taken and not (given.starts_on < t.term_from and given.ends_on >= t.term_until))
     -- Nothing is left of a term that was taken back, or that begins after the plan's last day.
     and (given.made_at > t.created_at and given.ends_on <= t.term_from) is not true
     and not exists (select 1 from public.space_tariff_events as e where e.id = t.change_id and e.undone_at is not null)
@@ -665,7 +681,7 @@ begin
       where o.payment_id <> p_payment and o.voided_at is null
         and (o.change_id = t.change_id or o.term_from = t.term_from and o.term_until >= t.term_until))
   -- Of two that were taken back it is the one with such a sum; of two such sums, the one of that day.
-  order by abs(t.amount_usd - money.amount_usd) > money.amount_usd / 10, t.paid_on = money.paid_on desc,
+  order by abs(t.amount_usd - money.amount_usd) > money.amount_usd / 100, t.paid_on = money.paid_on desc,
            abs(t.amount_usd - money.amount_usd), t.voided_at desc, t.created_at desc limit 1;
   if found then
     update private.referral_shares as s
