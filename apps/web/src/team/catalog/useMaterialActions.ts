@@ -34,7 +34,7 @@ import { useToasts } from '../../components/toast';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { teamErrorMessage } from '../errors';
 import { trashAppliedDespite } from '../explorer/trashTruth';
-import { keptInTrash, keptMessage, type DeletionTold } from '../deletionEffect';
+import { keptInTrash, keptWords, type DeletionTold } from '../deletionAnswer';
 import {
   defaultMaterialActionsClient,
   type MaterialActionsClient,
@@ -448,14 +448,15 @@ export function useMaterialActions(input: {
               owner,
               ...(permanent ? { permanent: true, withCatalogs: options?.withCatalogs } : {})
             });
-            if (permanent && keptInTrash(counts)) kept = keptMessage(t, counts, options?.standing);
+            if (permanent && keptInTrash(counts))
+              kept = await keptWords(t, counts, options?.standing);
           } catch (cause) {
             // A timeout whose write went through is a delete, not an error (FR-023).
             const applied = await trashAppliedDespite(teamId, [tailMaterial.id], cause, {
               permanent
             });
             if (!applied) throw cause;
-            if (permanent && applied === 'trashed') kept = keptMessage(t, undefined);
+            if (permanent && applied === 'trashed') kept = await keptWords(t, undefined);
           } finally {
             dismiss(progressToast);
           }

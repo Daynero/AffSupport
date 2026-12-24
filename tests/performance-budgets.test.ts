@@ -983,6 +983,32 @@ describeRequiring(
       }
     });
 
+    it('keeps the delete window off the space’s first screen', () => {
+      // A static import of it from the explorer would fold it back into the first screen's files.
+      const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8')) as Record<
+        string,
+        { file: string; isEntry?: boolean; isDynamicEntry?: boolean; imports?: string[] }
+      >;
+      const own = 'src/team/DeleteItemsDialog.tsx';
+      expect(manifest[own]?.isDynamicEntry, 'the window is fetched on demand').toBe(true);
+      const loaded = new Set<string>();
+      const visit = (key: string) => {
+        if (loaded.has(key)) return;
+        loaded.add(key);
+        manifest[key]?.imports?.forEach(visit);
+      };
+      for (const key of Object.keys(manifest)) if (manifest[key]!.isEntry) visit(key);
+      for (const root of [
+        'src/ProtectedSoty.tsx',
+        'src/team/TeamSpace.tsx',
+        'src/team/workspace/WorkspaceShell.tsx'
+      ]) {
+        expect(manifest[root], `${root} is a chunk`).toBeDefined();
+        visit(root);
+      }
+      expect([...loaded]).not.toContain(own);
+    });
+
     it("names the entry's static chunks in index.html, so the browser fetches them in parallel", () => {
       // The preload plugin may shorten the lists inside chunks, never the page's own tags: without
       // them the browser finds each level only after parsing the one above (a waterfall).

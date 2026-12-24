@@ -24,6 +24,7 @@ import {
   type MaterialActionId
 } from './actions';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { preloadDeleteWindow } from '../LazyDeleteItemsDialog';
 import type { MaterialActionList, ResolvedAction } from './useMaterialActionList';
 import {
   surfaceOfHost,
@@ -235,6 +236,9 @@ export function MaterialActionMenu({
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const shown = open || at !== null;
   useEffect(() => onOpenChange?.(shown), [onOpenChange, shown]);
+  useEffect(() => {
+    if (shown) void preloadDeleteWindow();
+  }, [shown]);
 
   useEffect(() => {
     if (!contextTarget) return;

@@ -245,7 +245,6 @@ import {
   type SpaceMutationInput
 } from './space-storage';
 import { readSpaceText } from './space-text';
-import { emptyTrashFully } from '../team/deletionEffect';
 import { rememberSpaceRun, spaceStorageAgentEndpoints } from './space-operations';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
 import { spaceRead } from './space-reads';
@@ -2155,9 +2154,13 @@ async function trashInSpace(input: {
   };
   if (counts.remaining > 0) {
     // The rest is erased through the trash, where the same files are still lying.
-    const rest = await emptyTrashFully(() =>
-      spaceStorageApi.emptyTrash(input.teamId, [input.materialId], withCatalogs)
-    ).catch(() => null);
+    const rest = await import('../team/deletionEffect')
+      .then(({ emptyTrashFully }) =>
+        emptyTrashFully(() =>
+          spaceStorageApi.emptyTrash(input.teamId, [input.materialId], withCatalogs)
+        )
+      )
+      .catch(() => null);
     if (rest) {
       counts.deleted += rest.deleted ?? 0;
       counts.held = rest.held;

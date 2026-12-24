@@ -2,7 +2,7 @@ import { spaceStorageApi } from '../../api/space-storage';
 import { teamApi } from '../../api/team';
 import type { useToasts } from '../../components/toast';
 import type { useI18n } from '../../i18n';
-import { DELETION_EFFECT_WAIT_MS } from '../deletionEffect';
+import { DELETION_EFFECT_WAIT_MS } from '../deletionAnswer';
 import { announceTaskAttachmentsChanged } from '../tasks/taskAttachmentEvents';
 import type { CutOffRun } from '../processing/interrupted-run';
 import type { AgentQueue } from './useAgentQueue';

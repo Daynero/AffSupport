@@ -7,31 +7,19 @@ import {
   type SpaceEffectCatalog
 } from '../api/space-storage';
 import type { useI18n } from '../i18n';
+import { DELETION_EFFECT_WAIT_MS, type DeletionTold } from './deletionAnswer';
+
+export { keptInTrash, type DeletionTold } from './deletionAnswer';
 
 /*
  * What a deletion takes along, and what it could not erase — said the same way by the delete
  * window, the toasts and the assistant's card.
  */
 
-/** How long a delete for good waits for the names before it goes on without naming any. */
-export const DELETION_EFFECT_WAIT_MS = 5_000;
-
 /** Names spelled out in one sentence; the rest are counted. */
 const NAMED = 2;
 
 type Translate = ReturnType<typeof useI18n>['t'];
-
-/** What the person was shown when they pressed «Видалити». */
-export interface DeletionTold {
-  /**
-   * The catalogs that go along, with those already in the trash that only a delete for good
-   * erases, and what was chosen (a catalog chosen itself has to be named too); the server ignores
-   * an id it has no use for. Only the chosen ones when the names could not be read.
-   */
-  withCatalogs?: string[];
-  /** The catalogs that stay and keep a file from being erased. */
-  standing: SpaceEffectCatalog[];
-}
 
 export function toldBy(
   effect: SpaceDeletionEffect | null,
@@ -177,17 +165,6 @@ export function standingSentence(t: Translate, standing: readonly SpaceEffectCat
   return t(standing.length === 1 ? 'deleteEffectStandingOne' : 'deleteEffectStandingMany', {
     names: catalogNames(t, standing)
   });
-}
-
-/** Whether a delete for good left anything in the trash. Without counts nothing says it did. */
-export function keptInTrash(counts: SpaceDeletionCounts | undefined): boolean {
-  if (!counts) return false;
-  return (
-    (counts.untoldCatalogs ?? 0) > 0 ||
-    (counts.held ?? 0) > 0 ||
-    (counts.remaining ?? 0) > 0 ||
-    counts.deleted === 0
-  );
 }
 
 /** What is said instead of «Видалено назавжди» when something stayed. */

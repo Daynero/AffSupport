@@ -9,7 +9,7 @@ import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
 import { isR2Space, spaceStorageApi } from '../../api/space-storage';
 import { trashAppliedDespite } from './trashTruth';
-import { keptInTrash, keptMessage, type DeletionTold } from '../deletionEffect';
+import { keptInTrash, keptWords, type DeletionTold } from '../deletionAnswer';
 import { downloadMaterial } from '../materials/download-material';
 import { createRestoreBatch } from '../materials/restore-batch';
 import { captureCatalogMutationOwner } from '../catalog-updater/captureCatalogMutationOwner';
@@ -377,7 +377,7 @@ export function useExplorerFileOps({
         if (kept > 0) {
           // «Nothing was erased» is said only when nothing was.
           const counts = { ...keptCounts, deleted: trashed.length - kept };
-          push({ tone: 'info', text: keptMessage(t, counts, options?.standing) });
+          push({ tone: 'info', text: await keptWords(t, counts, options?.standing) });
         }
         return;
       }
