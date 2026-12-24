@@ -644,6 +644,8 @@ describe('the script inside the preview', () => {
         <section style="text-align:center"><div style="display:inline-block;overflow:hidden">${img('framed')}</div></section>
         <section style="overflow:hidden"><div style="display:flex">${slide('first')}${slide('second')}</div></section>
         <section style="overflow:hidden;height:160px">${img('card')}<p style="margin:0;height:20px">Words</p></section>
+        <section style="position:relative">${img('hero', 'margin:auto')}<div style="position:absolute;top:0;right:-200px">${img('medal')}</div></section>
+        <section style="overflow:hidden"><div style="display:flex">${[1, 2, 3].map(n => `<div style="flex:0 0 50%">${img(`half${n}`, 'width:100%')}</div>`).join('')}</div></section>
         <section>${img('coming', 'margin:auto;opacity:0;transform:translateX(-300px)')}</section></body></html>`;
     type Box = { id: string; w: number; h: number; m: number; a: number };
     const chrome = await chromium.launch();
@@ -691,6 +693,11 @@ describe('the script inside the preview', () => {
       expect(room('card')).toBeGreaterThan(260);
       expect(room('card')).toBeLessThanOrEqual(283);
       expect(room('coming')).toBe(600);
+      // One at the edge that cannot grow does not hold the other.
+      expect(room('medal')).toBeLessThan(210);
+      expect(room('hero')).toBeGreaterThan(300);
+      // A slide that would stretch with its picture is cut by the carousel.
+      expect(room('half3')).toBeLessThanOrEqual(303);
     } finally {
       await chrome.close();
     }

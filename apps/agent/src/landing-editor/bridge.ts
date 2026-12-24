@@ -387,7 +387,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       }
       if (box.left <= own.left + 1 && box.right >= own.right - 1) slide = box;
     }
-    return band;
+    return Object.assign(band, { aside });
   };
   /** The room on both sides in the first box around that is wider than the picture; null: none is. */
   const sidesOf = (node, box) => {
@@ -474,65 +474,82 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     return a;
   };
   /** The other pictures of its line that a person may make larger too: there is room for them all. */
-  const matesOf = (one, all) =>
+  const matesOf = (one, all, band) =>
     all.filter(
       other =>
         other !== one && other.w * 3 > one.w && beside(other.box, one.box) &&
-        (other.box.left >= one.box.right - 1 || other.box.right <= one.box.left + 1)
+        (other.box.left >= one.box.right - 1 || other.box.right <= one.box.left + 1) &&
+        other.box.left >= band.left - 1 && other.box.right <= band.right + 1
     ).slice(0, 8);
-  const roomOf = (picture, all, until, late) => {
+  /** First alone, then with its line: there each other one grows as much, to its own end at most. */
+  const roomOf = (picture, all, together, until, late) => {
     const { node, w, h, box, a } = picture;
     const style = node.getAttribute('style');
     const drawn = w > 0 ? box.width / w : 1;
     const band = bandOf(node, box);
-    const mates = matesOf(picture, all)
-      .filter(({ box: other }) => other.left >= band.left - 1 && other.right <= band.right + 1)
-      .map(one => ({ ...one, style: one.node.getAttribute('style') }));
+    const line = together ? matesOf(picture, all, band) : [];
+    if (together && !line.length) return picture.alone;
+    const mates = line.map(one => ({ ...one, style: one.node.getAttribute('style') }));
     const left = box.left - band.left;
     const right = band.right - box.right;
     const free = a === 1 ? 2 * Math.min(left, right) : left + right;
-    let most = Math.min(3 * w, w + Math.max(0, free) / drawn);
+    let most = together ? picture.alone : Math.min(3 * w, w + Math.max(0, free) / drawn);
+    // No time to try: as far as nothing cuts it.
+    if (performance.now() > late || (together && most < w * 1.01)) return most;
     let good = w;
     // In the middle by the page's own rules: it stops where they no longer keep it there.
     const central = a === 0 && near(middle(tryOn(node, style, w / 2, h / 2, 0)), middle(box));
     putBack(node, style);
-    if (performance.now() < late) {
+    {
       const others = [];
-      for (let inner = node; inner.parentElement && inner !== document.body; inner = inner.parentElement)
+      for (let inner = node; inner.parentElement && inner !== document.body; inner = inner.parentElement) {
+        // What stands beside the picture's own card may move as far as the card itself.
+        const around = inner === node ? band : bandOf(inner, box);
         for (const other of inner.parentElement.children) {
           if (other === inner || others.length > 300) continue;
           const one = other.getBoundingClientRect();
           if (one.width <= 1 || one.height <= 1 || covers(one, box)) continue;
-          others.push([other, one, beside(one, box), one.top >= band.top - 1 && one.bottom <= band.bottom + 1]);
+          others.push([other, one, beside(one, box), one.top >= band.top - 1 && one.bottom <= band.bottom + 1, around]);
         }
+      }
       const page = document.documentElement.scrollWidth;
       const fits = width => {
-        for (const one of mates) tryOn(one.node, one.style, one.w * width / w, one.h * width / w, one.a);
+        for (const one of mates) {
+          const grown = Math.min(one.w * width / w, one.alone || one.w);
+          tryOn(one.node, one.style, grown, one.h * grown / one.w, one.a);
+        }
         const now = tryOn(node, style, width, h * width / w, a);
         if (Math.abs(ownWidth(node, now) - width) > 1) return false;
-        // What cuts it may itself grow with it.
+        // What cuts it may itself grow with it; a slide that does is cut by the carousel.
         const cut = bandOf(node, box);
+        if (band.aside) Object.assign(cut, { left: band.left, right: band.right });
         if (now.left < Math.min(cut.left, box.left) - 1 || now.right > Math.max(cut.right, box.right) + 1) return false;
         if (now.top < cut.top - 1 && box.top >= band.top - 1) return false;
         if (now.bottom > cut.bottom + 1 && now.bottom - cut.bottom > box.bottom - band.bottom + 1) return false;
         if ((a === 1 || (central && !mates.length)) && !near(middle(now), middle(box))) return false;
         if (document.documentElement.scrollWidth > page + 1) return false;
         if (mates.some(one => covers(one.node.getBoundingClientRect(), now))) return false;
-        return others.every(([other, was, next, whole]) => {
+        return others.every(([other, was, next, whole, around]) => {
           const one = other.getBoundingClientRect();
           // Nor may the words under it be pushed out of a card of a set height.
           return !covers(one, now) && !(whole && one.bottom > cut.bottom + 1) &&
-            (!next || (one.width >= was.width * .6 && one.right <= Math.max(band.right, was.right) + 1 && one.left >= Math.min(band.left, was.left) - 1));
+            (!next || (one.width >= was.width * .6 && one.right <= Math.max(around.right, was.right) + 1 && one.left >= Math.min(around.left, was.left) - 1));
         });
       };
       // A frame that is as wide as its picture widens with it, and only a trial tells.
-      if (most < w * 1.25 && fits(w * 1.25)) {
+      if (!together && most < w * 1.25 && fits(w * 1.25)) {
         good = w * 1.25;
         most = 3 * w;
       }
+      // Of one line all come to the same: what the one before found needs but a look.
+      const told = Math.max(0, ...line.map(one => one.shared || 0)) * w;
       if (most > w * 1.01 && most > good && fits(most)) good = most;
       else if (most > good) {
         let bad = most;
+        if (told > good && told < most && fits(told)) {
+          good = told;
+          if (!fits(Math.min(most, told + w * .02))) bad = good;
+        }
         const step = performance.now() > until ? .15 : .01;
         while (bad - good > w * step) {
           const next = (good + bad) / 2;
@@ -543,7 +560,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     }
     putBack(node, style);
     for (const one of mates) putBack(one.node, one.style);
-    return { m: Math.floor(good * 10) / 10, a };
+    return good;
   };
   /**
    * One that has not come into view yet stands aside of its place, unseen. In the unseen twin it
@@ -559,7 +576,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     }
   };
 
-  /** On a page of hundreds of pictures the later ones are tried on roughly, and the last not at all. */
+  /** On a page of hundreds of pictures the later ones are tried on roughly, the last not at all. */
   const TRY_MS = 1500;
   const LATE_MS = 3000;
   const BREATH_MS = 12;
@@ -592,11 +609,16 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       known.add(id);
       await pause();
     }
-    for (const picture of pictures) {
-      if (!picture.first) continue;
-      Object.assign(picture.one, roomOf(picture, pictures, started + TRY_MS, started + LATE_MS));
-      await pause();
-    }
+    for (const together of [false, true])
+      for (const picture of pictures) {
+        if (!picture.first) continue;
+        const { one, w, a } = picture;
+        const room = roomOf(picture, pictures, together, started + TRY_MS, started + LATE_MS);
+        if (together) picture.shared = room / w;
+        else picture.alone = room;
+        Object.assign(one, { m: Math.floor(room * 10) / 10, a });
+        await pause();
+      }
     sizes.textContent = css;
     send({ type: 'measured', width: screenWidth(), boxes });
   };
