@@ -73,6 +73,8 @@ export interface LandingRecentProject {
   id: string;
   name: string;
   openedAt: string;
+  /** When the project was last written. A Soty that says it also draws the card's picture. */
+  savedAt?: number;
 }
 
 export type LandingExportStatus = 'waiting' | 'running' | 'done' | 'failed' | 'canceled';
