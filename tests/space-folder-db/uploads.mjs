@@ -412,7 +412,7 @@ export async function uploadProofs() {
       await trash(s, outer);
       problem = await thrownInto('its folder is in the trash', await save(3000), s.root);
       if (problem) return problem;
-      await purge(s, outer);
+      for (const id of [item.id, outer]) await purge(s, id);
       const last = await save(4000);
       problem = await thrownInto('it is deleted for good', last, s.root);
       if (problem) return problem;
@@ -614,23 +614,47 @@ export async function uploadProofs() {
   await proof('UP-CATALOG', 'the video of a live catalog is not swapped behind its feed', {
     old: {
       functions: {
-        [PLACE]: swap(
-          'and not private.space_material_in_live_catalog(m.team_id, w.item_id) then',
-          'then'
+        [PLACE]: edits(
+          swap('and not private.space_material_in_live_catalog(m.team_id, w.item_id)', ''),
+          swap(
+            'and not exists (select 1 from private.space_catalog_holds(m.team_id, array[w.item_id]))',
+            ''
+          )
         )
       }
     },
     check: async () => {
       const s = await space();
       const computer = await on(s);
-      const first = await content(1000);
-      const { item } = await computer.save(first, { name: 'Video.mp4', type: 'video/mp4' });
-      await catalog(s, 'Video catalog', item.id);
-      const saved = await computer.save(await content(2000), { item: item.id, base: first.id });
-      if (word(saved) !== 'ok') return word(saved, computer);
-      if ((await filesOf(s)).get(item.id).content !== first.id)
-        return 'the catalog has another video than its feed';
-      return saved.conflict ? mirrors(s) : 'the new video is nowhere';
+      for (const [link, tie] of [
+        ['lies beside it', async () => undefined],
+        [
+          'is made from it',
+          (id, video) =>
+            db.query(
+              'update public.team_product_catalogs set video_material_id = $2 where material_id = $1',
+              [id, video]
+            )
+        ]
+      ]) {
+        const first = await content(1000);
+        const made = await computer.save(first, { name: `${link}.mp4`, type: 'video/mp4' });
+        const { id } = made.item;
+        const of = await catalog(s, `Catalog that ${link}`, id);
+        await tie(of, id);
+        const next = async () => computer.save(await content(2000), { item: id, base: first.id });
+        const saved = await next();
+        if (word(saved) !== 'ok') return `a catalog ${link}: ${word(saved, computer)}`;
+        if ((await filesOf(s)).get(id).content !== first.id)
+          return `a catalog ${link}, and has another video than its feed`;
+        if (!saved.conflict) return `a catalog ${link}: the new video is nowhere`;
+        // The catalog in the trash holds nothing.
+        await trash(s, of);
+        const free = await next();
+        if (free.conflict || (await filesOf(s)).get(id).content === first.id)
+          return `without the catalog that ${link}: ${word(free, computer)}`;
+      }
+      return mirrors(s);
     }
   });
 
@@ -792,8 +816,10 @@ export async function uploadProofs() {
       for (const of of [s, quiet, deleted]) {
         const computer = await on(of);
         for (const name of ['Old.txt', 'New.txt']) {
-          const saved = await computer.save(await content(1000), { name });
-          if (word(saved) !== 'ok') return word(saved, computer);
+          // Soty does not delete a space that has files, so there the uploads have only begun.
+          const how = of === deleted ? 'start' : 'save';
+          const answer = await computer[how](await content(1000), { name });
+          if (word(answer) !== 'ok') return word(answer, computer);
         }
         if ((await known(of)) !== 2) throw new Error('the uploads were not kept at all');
         if (of === quiet) await unmount(computer.mounted);

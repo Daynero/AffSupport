@@ -128,8 +128,10 @@ begin
        and (e.content_v = w.base_v
          or private.space_folder_own_line(m.team_id, m.device, w.item_id, e.content_v, w.base_v, w.started_at))
        and private.space_replacement_refusal(m.team_id, w.item_id, e.content_v) is null
-       -- The videos of a catalog are swapped by the catalog, with its feed.
-       and not private.space_material_in_live_catalog(m.team_id, w.item_id) then
+       -- The videos of a catalog are swapped by the catalog, with its feed. The first question knows of a
+       -- catalog that is being made this moment, the second one of a catalog that only lies beside its video.
+       and not private.space_material_in_live_catalog(m.team_id, w.item_id)
+       and not exists (select 1 from private.space_catalog_holds(m.team_id, array[w.item_id])) then
       spot.how := 'replace';
       spot.parent := e.parent_id;
     else
