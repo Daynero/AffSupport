@@ -71,6 +71,12 @@ export function watchCarriedCreatives(notify: () => void): () => void {
 }
 export const creativesCarried = (teamId: string, launchId: string | null) =>
   launchId !== null && carried.has(keyOf(teamId, launchId));
+/** The open window's own upload is on its way to its launch too, for whoever would start it. */
+export function holdCreatives(teamId: string, launchId: string): () => void {
+  const key = keyOf(teamId, launchId);
+  count(key, 1);
+  return () => count(key, -1);
+}
 /** Once nothing is on its way to these launches any more. */
 export const creativesSettled = (teamId: string, launchIds: string[]) =>
   new Promise<void>(resolve => {
@@ -178,7 +184,9 @@ async function write(
       if (launchId && error.code === 'NOT_FOUND') return null;
       if (launchId && error.code === 'LAUNCH_VERSION_CONFLICT' && ++moved < MOVED_ATTEMPTS)
         continue;
-      if (!error.retryable || attempt >= RETRY_ATTEMPTS) throw error;
+      // A launch being generated takes no changes; it does once that is over.
+      const later = error.retryable || error.code === 'LAUNCH_BUSY';
+      if (!later || attempt >= RETRY_ATTEMPTS) throw error;
       await new Promise(resolve => setTimeout(resolve, RETRY_DELAYS_MS[attempt] ?? RETRY_LATER_MS));
       attempt++;
     }

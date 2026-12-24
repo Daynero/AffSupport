@@ -1180,7 +1180,7 @@ it('stages an old date and budget in the draft while keeping the current result 
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discard and restore' }));
   });
-  expect(seams.keepDraft).toHaveBeenCalledWith(TEAM, LAUNCH, false);
+  expect(seams.keepDraft).toHaveBeenCalledWith(TEAM, LAUNCH);
   expect(screen.getByText('Date: 2025-02-03')).toBeTruthy();
   expect(screen.getByText('Max budget: 90')).toBeTruthy();
   await act(async () => {
@@ -3361,6 +3361,22 @@ it('writes the creative once the server answers again, although the save landed 
   expect(savedCreatives().filter(config => config.includes(NEW_CREATIVE))).toHaveLength(1);
 });
 
+it('writes the creative once the launch being generated takes changes again', async () => {
+  const { TeamApiError } = await import('../apps/web/src/api/team');
+  const { resolve, at, view } = await dropIntoLaunch();
+  view.rerender(at({ launchId: undefined }));
+  seams.save.mockRejectedValueOnce(new TeamApiError('LAUNCH_BUSY', false));
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(await screen.findByText('Creatives added to the launch: 1')).toBeTruthy();
+  expect(savedCreatives()).toHaveLength(2);
+});
+
 it('says what came of an upload in another section of the space', async () => {
   const { reject, view } = await dropIntoLaunch();
   view.rerender(
@@ -3484,7 +3500,7 @@ it('a restore keeps the note a colleague saved meanwhile', async () => {
   expect(screen.getByText('Notes: COLLEAGUE_NOTE')).toBeTruthy();
 });
 
-it('a restore over a colleague’s newer note keeps that note in the history too', async () => {
+it('a restore keeps a colleague’s newer note next to the one not saved yet', async () => {
   seams.edit = true;
   const note = (text: string) => [
     { id: '79999999-0000-4000-8000-0000000000e2', title: 'Pixel', text }
@@ -3527,8 +3543,7 @@ it('a restore over a colleague’s newer note keeps that note in the history too
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discard and restore' }));
   });
-  expect(seams.keepDraft).toHaveBeenCalledWith(TEAM, LAUNCH, true);
   expect(screen.getByText('Age: 20')).toBeTruthy();
-  expect(screen.getByText('Notes: SYNTHETIC_NOTE')).toBeTruthy();
+  expect(screen.getByText(/^Notes: .*COLLEAGUE_NOTE/u).textContent).toContain('SYNTHETIC_NOTE');
   vi.useRealTimers();
 });

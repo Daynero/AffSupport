@@ -9279,7 +9279,7 @@ export type GeneratedDatabase = {
       get_launch_assignment: { Args: { p_launch: string; p_team: string }; Returns: Json };
       get_launch_assignment_mutation: { Args: { p_key: string; p_team: string }; Returns: Json };
       keep_launch_draft: {
-        Args: { p_team: string; p_launch: string; p_notes?: boolean };
+        Args: { p_team: string; p_launch: string };
         Returns: Json;
       };
       list_launch_draft_snapshots: {

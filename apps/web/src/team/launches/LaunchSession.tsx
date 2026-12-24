@@ -92,7 +92,12 @@ import { addPickedCreatives } from './launchCreatives';
 import { useCreativeUploads } from './useCreativeUploads';
 import type { CreativePickError } from './creativeDelivery';
 import { creativeErrorText } from './creativeErrorText';
-import { LAUNCH_FIELD_LABELS, launchDraftChanges, undoLaunchRestore } from './launchFieldLabels';
+import {
+  LAUNCH_FIELD_LABELS,
+  launchDraftChanges,
+  mergedNotes,
+  undoLaunchRestore
+} from './launchFieldLabels';
 import { privateCacheActorEpoch } from '../private-cache-scope';
 import { LaunchAssignmentControls } from './LaunchAssignmentControls';
 import { applyProfileValues, profileValues } from './profileValues';
@@ -1759,15 +1764,8 @@ export function LaunchSession({
           workingCopyIntent.current = null;
           onChange(latest);
         }
-        // The saved ones, a colleague's included, unless this page has its own not saved yet.
-        const ownNotes = !saveEdits && !launchValuesEqual(draft.config.notes, detail.draft.notes);
         // What stands there now goes to the history first: without it nothing is written over.
-        await launchApi.keepDraft(
-          teamId,
-          detail.id,
-          // Its notes too, when they are newer than the ones this page's own were written over.
-          ownNotes && !launchValuesEqual(latest.draft.notes, detail.draft.notes)
-        );
+        await launchApi.keepDraft(teamId, detail.id);
         if (!inputAuthority.current.mounted || !inputAuthority.current.editable)
           throw new TeamApiError('PERMISSION_DENIED', false);
         if (
@@ -1781,7 +1779,10 @@ export function LaunchSession({
         lastIds.current = null;
         // Notes are said about the launch, not about a version of its settings.
         const restored: LaunchDraft = { ...target.config };
-        const { notes } = ownNotes ? draft.config : latest.draft;
+        // The saved ones, a colleague's included, with what this page has not saved yet.
+        const notes = saveEdits
+          ? latest.draft.notes
+          : mergedNotes(draft.config.notes, detail.draft.notes, latest.draft.notes);
         if (notes === undefined) delete restored.notes;
         else restored.notes = notes;
         draft.setConfig(restored);

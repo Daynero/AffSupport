@@ -83,3 +83,25 @@ export function undoLaunchRestore(
   }
   return next as LaunchDraft;
 }
+
+/**
+ * This page's notes together with what was saved elsewhere since it read them. Nothing written is
+ * dropped: a note changed on both sides stands twice.
+ */
+export function mergedNotes(
+  own: LaunchDraft['notes'],
+  read: LaunchDraft['notes'],
+  saved: LaunchDraft['notes']
+): LaunchDraft['notes'] {
+  if (launchValuesEqual(own, read)) return saved;
+  const next = [...(own ?? [])];
+  for (const note of saved ?? []) {
+    const was = read?.find(item => item.id === note.id);
+    if (launchValuesEqual(note, was)) continue;
+    const at = next.findIndex(item => item.id === note.id);
+    if (at < 0) next.push(note);
+    else if (launchValuesEqual(next[at], was)) next[at] = note;
+    else if (!launchValuesEqual(next[at], note)) next.push({ ...note, id: crypto.randomUUID() });
+  }
+  return next;
+}

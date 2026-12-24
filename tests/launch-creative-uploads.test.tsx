@@ -26,7 +26,8 @@ vi.mock('../apps/web/src/team/tasks/TaskAttachmentPicker', () => ({
 }));
 import { LaunchCreativePicker } from '../apps/web/src/team/launches/LaunchCreativePicker';
 import { useCreativeUploads } from '../apps/web/src/team/launches/useCreativeUploads';
-import { carryCreatives } from '../apps/web/src/team/launches/creativeDelivery';
+import { carryCreatives, creativesCarried } from '../apps/web/src/team/launches/creativeDelivery';
+import { mergedNotes } from '../apps/web/src/team/launches/launchFieldLabels';
 import { addPickedCreatives, draftCreatives } from '../apps/web/src/team/launches/launchCreatives';
 
 afterEach(() => {
@@ -43,11 +44,13 @@ let flush = () => {};
 function Owner({
   form = true,
   locked = false,
-  scope = 'person:team'
+  scope = 'person:team',
+  launchId = null
 }: {
   form?: boolean;
   locked?: boolean;
   scope?: string;
+  launchId?: string | null;
 }) {
   const [draft, setDraft] = useState<LaunchDraft>({
     method: 'catalog',
@@ -58,6 +61,7 @@ function Owner({
     teamId: 'team',
     scope,
     ready: !locked,
+    ...(launchId ? { launch: { launchId, config: draft, sources: null, receives: false } } : {}),
     onArrived: picked => {
       const { patch, refusal } = addPickedCreatives(draft, picked);
       if (patch) setDraft(old => ({ ...old, ...(addPickedCreatives(old, picked).patch ?? {}) }));
@@ -210,4 +214,36 @@ it('takes only what the launch does not have yet from an upload that outlived it
   );
   await waitFor(() => expect(arrived).toHaveBeenCalledWith([picked[1]]));
   expect(state()).toBe('fine');
+});
+
+it('counts the open window’s upload as on its way to the launch, until it is there', async () => {
+  const view = render(<Owner launchId="open" />);
+  const first = await dropAndHoldFirst();
+  expect(creativesCarried('team', 'open')).toBe(true);
+  expect(creativesCarried('team', 'other')).toBe(false);
+  await act(async () => first.resolve(done('m-a')));
+  await waitFor(() => expect(creativesCarried('team', 'open')).toBe(false));
+  expect(ids()).toEqual(['m-a', 'm-b']);
+  view.unmount();
+});
+
+it('drops no note written on either side', () => {
+  const note = (id: string, text: string) => ({ id, title: '', text });
+  const read = [note('1', 'a'), note('2', 'b')];
+  // Nothing of one's own: the saved ones.
+  expect(mergedNotes(read, read, [note('1', 'z')])).toEqual([note('1', 'z')]);
+  expect(mergedNotes([note('1', 'mine')], undefined, undefined)).toEqual([note('1', 'mine')]);
+  expect(
+    mergedNotes([note('1', 'mine'), note('2', 'b'), note('3', 'new')], read, [
+      note('1', 'theirs'),
+      note('2', 'B'),
+      note('4', 'added')
+    ])
+  ).toEqual([
+    note('1', 'mine'),
+    note('2', 'B'),
+    note('3', 'new'),
+    { ...note('', 'theirs'), id: expect.any(String) },
+    note('4', 'added')
+  ]);
 });

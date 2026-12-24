@@ -17,6 +17,7 @@ import { draftCreatives, type CreativeRefusal, type PickedCreative } from './lau
 import {
   carryCreatives,
   creativesCarried,
+  holdCreatives,
   receiveCarriedCreatives,
   watchCarriedCreatives,
   type CreativePickError,
@@ -108,6 +109,9 @@ export function useCreativeUploads({
         carryCreatives(target, Promise.resolve({ picked: held, error: null }));
     };
   }, []);
+  // After the effect above: on the way out the upload is carried first, then let go of here.
+  const heldFor = transferring ? launch?.launchId : null;
+  useEffect(() => (heldFor ? holdCreatives(teamId, heldFor) : undefined), [teamId, heldFor]);
   const settle = useCallback(({ picked, error: failure }: CreativeResult) => {
     // Files already uploaded stay chosen even when a later one fails.
     if (picked.length) {

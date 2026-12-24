@@ -7229,7 +7229,8 @@ of such a profile is refused until the key is taken out.
 
 An older drive-ops drops a named picture when it reads a Launch, and then every start from the list
 is refused with `LAUNCH_VERSION_CONFLICT`: run this as soon as drive-ops is back. Its first
-statement takes the name out of the drafts; without it a picture is what they mean anyway.
+statement takes the name out of the drafts; without it a picture is what they mean anyway. A page
+opened before the web went back can still write one: run that statement again a day later.
 
 ```sql
 update public.team_launches set draft_config = draft_config #- '{catalog,restitchTail}'
@@ -7297,7 +7298,7 @@ Roll the web back first: its «History» and «Restore» call both functions. Th
 launches, their versions and their current settings are not touched.
 
 ```sql
-drop function public.keep_launch_draft(uuid, uuid, boolean);
+drop function public.keep_launch_draft(uuid, uuid);
 drop function public.list_launch_draft_snapshots(uuid, uuid);
 drop table private.launch_draft_snapshots;
 ```
