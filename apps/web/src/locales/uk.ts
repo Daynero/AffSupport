@@ -3215,6 +3215,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogReinsertRemakePaid: 'Переробити · {price}',
   catalogReinsertAgainPaid: 'Спробувати знову · {price}',
   catalogReinsertBack: 'Повернути як було',
+  catalogReinsertBackWaits: '{what}. Повернути можна, щойно закінчиться',
   catalogReinsertReturning: 'Повертається',
   catalogReinsertChanged: 'Вставки замінено',
   catalogReinsertDecline: 'Відмовитись',

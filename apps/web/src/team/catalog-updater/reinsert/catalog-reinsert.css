@@ -351,6 +351,17 @@
   flex: 1;
 }
 
+/* Why «Back as it was» waits, and until when: a line that may take two rows, never a badge. */
+.catalog-reinsert-foot > .catalog-reinsert-word.is-why {
+  flex: 1 1 0;
+  min-width: min(100%, calc(8 * var(--space-6)));
+  margin: 0;
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+  text-align: end;
+  text-wrap: balance;
+}
+
 @media (max-width: 1024px) {
   .catalog-reinsert-body {
     grid-template-columns: minmax(0, 1fr);

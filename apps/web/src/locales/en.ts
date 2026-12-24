@@ -3228,6 +3228,7 @@ export const en = {
   catalogReinsertRemakePaid: 'Make again · {price}',
   catalogReinsertAgainPaid: 'Try again · {price}',
   catalogReinsertBack: 'Back as it was',
+  catalogReinsertBackWaits: '{what}. You can go back as soon as it ends',
   catalogReinsertReturning: 'Going back',
   catalogReinsertChanged: 'Inserts replaced',
   catalogReinsertDecline: 'Decline',

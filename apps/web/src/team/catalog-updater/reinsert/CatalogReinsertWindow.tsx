@@ -14,7 +14,7 @@
  * (VideoSwapWindow.tsx): a catalog is shown another finished file, and nothing is made.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Folder, Plus, X } from 'lucide-react';
 import {
   Alert,
@@ -51,6 +51,7 @@ import { forgetFound, useFoundKnown } from '../../../inserts/reinsert/foundMemor
 import { PaidButton } from '../../../studio/ai/PaidButton';
 import { useMissingCredits } from '../../../studio/ai/usePaidStep';
 import {
+  REINSERT_WATCH_MS,
   reinsertQueueOf,
   useReinsertSnapshot,
   type ReinsertAsk,
@@ -507,6 +508,7 @@ function InsertsWindow({
                 })
             }
             onDecline={() => void queue.decline(current.videoId)}
+            onAsk={() => void queue.refresh([current.videoId])}
             onUndo={() =>
               void queue
                 .undo(
@@ -540,6 +542,10 @@ function InsertsWindow({
   );
 }
 
+/** Everything but «Several videos» ends without the person: only then a «when» can be promised. */
+const endsByItself = (blocker: CatalogReinsertBlocker | null | undefined): boolean =>
+  Boolean(blocker) && blocker !== 'several_creatives';
+
 function VideoPane({
   teamId,
   target,
@@ -557,7 +563,8 @@ function VideoPane({
   onDismiss,
   onAccept,
   onDecline,
-  onUndo
+  onUndo,
+  onAsk
 }: {
   teamId: string;
   target: CatalogReinsertTarget;
@@ -579,8 +586,11 @@ function VideoPane({
   onAccept(): void;
   onDecline(): void;
   onUndo(): void;
+  /** The server is asked again how the video stands. */
+  onAsk(): void;
 }) {
   const { t } = useI18n();
+  const whyId = useId();
   const missing = useMissingCredits(price ?? 0);
   const candidate = job ? null : (video?.candidate ?? null);
   const review = candidate?.state === 'ready';
@@ -620,8 +630,28 @@ function VideoPane({
 
   /** The replacement goes back, or did. */
   const undone = swapped && candidate.undone === true;
-  /** «Back as it was» is there: of the replacement under way, or of the last one. */
-  const canUndo = !job && !undone && (swapped || !candidate) && Boolean(video?.undo);
+  // What holds the video or a catalog of it by the server's last word, not by an old refusal.
+  const heldNow = video?.blocker ?? catalogs.find(catalog => catalog.blocker)?.blocker ?? null;
+  const onItsWay = candidate?.state === 'accepted';
+  /**
+   * «Back as it was» is there: of the replacement under way, or of the last one. While a catalog
+   * writes its table the server takes the way back off a replacement under way: the button waits
+   * in its place, it does not leave and come again.
+   */
+  const canUndo =
+    !job &&
+    !undone &&
+    (((swapped || !candidate) && Boolean(video?.undo)) ||
+      (onItsWay && !alone && endsByItself(heldNow)));
+  // A replacement on its way holds its catalogs itself, and the server says when it can be left.
+  const undoWaits = canUndo && !(onItsWay && video?.undo) && heldNow !== null;
+  // The watch of a held video ends after a while: with the button off, nobody would ask again.
+  useEffect(() => {
+    if (!undoWaits) return;
+    const timer = setInterval(onAsk, REINSERT_WATCH_MS);
+    return () => clearInterval(timer);
+    // One clock for as long as it waits, whatever is drawn meanwhile.
+  }, [undoWaits, target.videoId]);
   // Which foot stands: another one comes in, the same one changes in place. A decision on its
   // way is the same foot: its button turns until the server's state is read.
   const foot = job
@@ -632,10 +662,8 @@ function VideoPane({
         : 'undone'
       : (candidate?.state ?? 'none');
   // Why a press would be refused stands beside the button; over the players only without one.
-  // A replacement on its way holds its catalogs itself, and the server takes that off: only what a
-  // press was answered counts there.
-  const beside =
-    canUndo && candidate?.state === 'accepted' ? (blocked?.[0]?.blocker ?? null) : held;
+  // Of a replacement that can be left now, only what a press was answered counts.
+  const beside = canUndo && onItsWay && !undoWaits ? (blocked?.[0]?.blocker ?? null) : held;
   const heldBeside = (review || canUndo) && beside !== null;
 
   let failure: string | null = null;
@@ -683,11 +711,16 @@ function VideoPane({
             {teamErrorMessageFor(decisionError, t)}
           </p>
         )}
-        {heldBeside && (
-          <span className="catalog-reinsert-word">
-            <Badge color="warning">{t(REINSERT_BLOCKER_WORDS[beside])}</Badge>
-          </span>
-        )}
+        {heldBeside &&
+          (canUndo && endsByItself(beside) ? (
+            <p id={whyId} className="catalog-reinsert-word is-why" role="status">
+              {t('catalogReinsertBackWaits', { what: t(REINSERT_BLOCKER_WORDS[beside]) })}
+            </p>
+          ) : (
+            <span id={whyId} className="catalog-reinsert-word">
+              <Badge color="warning">{t(REINSERT_BLOCKER_WORDS[beside])}</Badge>
+            </span>
+          ))}
         {job?.phase === 'waiting' ? (
           <>
             <Badge color="neutral">{t('catalogReinsertWaiting')}</Badge>
@@ -779,6 +812,8 @@ function VideoPane({
                 variant="soft"
                 color="neutral"
                 loading={deciding === 'undo'}
+                disabled={undoWaits}
+                aria-describedby={heldBeside ? whyId : undefined}
                 onClick={onUndo}
               >
                 {t('catalogReinsertBack')}

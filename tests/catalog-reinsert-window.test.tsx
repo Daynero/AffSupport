@@ -370,8 +370,80 @@ describe('the window', () => {
     expect(foot().querySelector('.catalog-reinsert-word')).toBeNull();
     await userEvent.click(back);
     await waitFor(() =>
-      expect(foot().querySelector('.catalog-reinsert-word')?.textContent).toBe('Publishing')
+      expect(foot().querySelector('.catalog-reinsert-word')?.textContent).toBe(
+        'Publishing. You can go back as soon as it ends'
+      )
     );
+  });
+
+  it('«Back as it was» waits for a catalog that is updating: off, with why and until when, and on by itself', async () => {
+    let busy = true;
+    vi.spyOn(catalogReinsertApi, 'read').mockImplementation(async () => [
+      {
+        ...video({ state: 'applied' }, [
+          { catalogId: CATALOG_1, lane: 'round', blocker: null },
+          { catalogId: CATALOG_2, lane: 'round', blocker: busy ? 'updating' : null }
+        ]),
+        undo: { candidateId: CANDIDATE, acceptedAt: AT }
+      }
+    ]);
+    const undo = vi.spyOn(catalogReinsertApi, 'undo');
+    open();
+    const back = await screen.findByRole<HTMLButtonElement>('button', { name: 'Back as it was' });
+    await waitFor(() => expect(back.disabled).toBe(true));
+    const why = document.getElementById(back.getAttribute('aria-describedby')!)!;
+    expect(why.textContent).toBe('Updating. You can go back as soon as it ends');
+    await userEvent.click(back);
+    expect(undo).not.toHaveBeenCalled();
+    busy = false;
+    await act(() => reinsertQueueOf(TEAM).refresh([VIDEO]));
+    await waitFor(() => expect(back.disabled).toBe(false));
+    expect(document.querySelector('.catalog-reinsert-word')).toBeNull();
+  });
+
+  it('a catalog that starts to update just before the press: the refusal says why and until when', async () => {
+    let busy = false;
+    vi.spyOn(catalogReinsertApi, 'read').mockImplementation(async () => [
+      {
+        ...video({ state: 'applied' }, [
+          { catalogId: CATALOG_1, lane: 'round', blocker: busy ? 'updating' : null }
+        ]),
+        undo: { candidateId: CANDIDATE, acceptedAt: AT }
+      }
+    ]);
+    vi.spyOn(catalogReinsertApi, 'undo').mockImplementation(async () => {
+      busy = true;
+      return { state: 'blocked', blockers: [{ catalogId: CATALOG_1, blocker: 'updating' }] };
+    });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Back as it was' }));
+    expect(await screen.findByText('Updating. You can go back as soon as it ends')).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Back as it was' }).disabled).toBe(
+      true
+    );
+  });
+
+  it('while a catalog writes its table, the way back of a replacement under way waits in its place', async () => {
+    let writing = false;
+    vi.spyOn(catalogReinsertApi, 'read').mockImplementation(async () => [
+      {
+        ...video({ state: 'accepted' }, [
+          { catalogId: CATALOG_1, lane: 'round', blocker: 'updating' }
+        ]),
+        undo: writing ? null : { candidateId: CANDIDATE, acceptedAt: AT }
+      }
+    ]);
+    open();
+    const back = await screen.findByRole<HTMLButtonElement>('button', { name: 'Back as it was' });
+    expect(back.disabled).toBe(false);
+    writing = true;
+    await act(() => reinsertQueueOf(TEAM).refresh([VIDEO]));
+    await waitFor(() => expect(back.disabled).toBe(true));
+    expect(back.isConnected).toBe(true);
+    expect(screen.getByText('Updating. You can go back as soon as it ends')).toBeTruthy();
+    writing = false;
+    await act(() => reinsertQueueOf(TEAM).refresh([VIDEO]));
+    await waitFor(() => expect(back.disabled).toBe(false));
   });
 
   it('no way back when the server has none', async () => {
