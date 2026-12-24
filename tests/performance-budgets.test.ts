@@ -457,6 +457,13 @@ const FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE = 1_550;
 // first screen +284 B (PageDrop, icons), the rest in the lazy pictures window. The orchestrator
 // allowed 4 300 B on 2026-12-24, the measured total and a build's own spread.
 const FEATURE_IMAGES_UI = 4_300;
+// One delete window for every way a catalog can be deleted: it names the catalogs that go along,
+// and the trash keeps them for seven days. No new dependency.
+// MEASURED in CI, two builds side by side, gzip: b3329d7a1 against line ce523af87, total
+// 1 964 526 -> 1 969 690 = +5 164 B, first screen +2 162 B, launches +670 B; 3 340 B of it is over
+// the ratchet. The orchestrator (t10k) allowed 3 750 B on 2026-12-24, that and a build's own
+// spread. To be cut to the measure when the window and the catalog names load lazily.
+const FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE = 3_750;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -682,6 +689,7 @@ describeRequiring(
         FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
         FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE +
         FEATURE_IMAGES_UI +
+        FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -837,6 +845,7 @@ describeRequiring(
             FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
             FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE +
             FEATURE_IMAGES_UI +
+            FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -908,6 +917,7 @@ describeRequiring(
             FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
             FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE +
             FEATURE_IMAGES_UI +
+            FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -945,6 +955,7 @@ describeRequiring(
         FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
         FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE +
         FEATURE_IMAGES_UI +
+        FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
