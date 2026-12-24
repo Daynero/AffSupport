@@ -70,9 +70,10 @@ export function clipSections(
 /** The names of the sections without the folder that all of them are in. */
 export function sectionTitles(folders: readonly string[]): string[] {
   const paths = folders.map(folder => folder.split(' / '));
+  // Never the whole of a name, and nothing at all when there are no folders.
+  const most = paths.length ? Math.min(...paths.map(path => path.length)) - 1 : 0;
   let shared = 0;
-  while (paths.every(path => path.length > shared + 1 && path[shared] === paths[0]?.[shared]))
-    shared += 1;
+  while (shared < most && paths.every(path => path[shared] === paths[0]![shared])) shared += 1;
   return paths.map(path => path.slice(shared).join(' / '));
 }
 

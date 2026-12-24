@@ -223,12 +223,12 @@ const NOT_TAKEN = new Set([400, 413, 422]);
 
 /**
  * The looks of a batch, halved until what is in the way is one clip. `untaken` are the clips the
- * model's door turned back even alone.
+ * model's door turned back even alone, and whether it said the picture is why.
  */
 async function lookAt(
   sprites: readonly Sprite[],
   ask: (request: ClaudeRequest) => Promise<StructuredOutcome>,
-  untaken: Set<string>
+  untaken: Map<string, boolean>
 ): Promise<Looked[]> {
   const outcome = await ask(clipLooksCall(sprites));
   if (outcome.ok) {
@@ -240,7 +240,7 @@ async function lookAt(
     }
   } else if (outcome.reason === 'unavailable') {
     if (!NOT_TAKEN.has(outcome.httpStatus ?? 0)) throw new ModelFailure();
-    if (sprites.length === 1) untaken.add(sprites[0]!.contentId);
+    if (sprites.length === 1) untaken.set(sprites[0]!.contentId, outcome.picture === true);
   }
   if (sprites.length === 1) return [{ contentId: sprites[0]!.contentId, look: null }];
   const half = Math.ceil(sprites.length / 2);
@@ -335,11 +335,12 @@ async function look(job: Extract<ClipLooksJob, { op: 'look' }>, deps: ClipLooksD
         request: clipLooksCall(sprites),
         answer: async ask => {
           try {
-            const untaken = new Set<string>();
+            const untaken = new Map<string, boolean>();
             const looks = await lookAt(sprites, ask, untaken);
-            // All of several turned back is a fault of the request, not of the pictures. One that
-            // is asked about alone is the picture's: it would be asked about for ever.
-            if (sprites.length > 1 && untaken.size === sprites.length) throw new ModelFailure();
+            // All of them turned back is a fault of the request or of the account, unless the
+            // pictures are named: a clip that is refused is never asked about again.
+            if (untaken.size === sprites.length && [...untaken.values()].includes(false))
+              throw new ModelFailure();
             return { ok: true, value: { looks } };
           } catch (error) {
             if (error instanceof ModelFailure) return { ok: false, reason: 'unavailable' };

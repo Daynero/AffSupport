@@ -99,6 +99,8 @@ describe('a theme that has nothing to show', () => {
     const shown = cut(SEA, [...clipsOf('Вставки', 12), ...clipsOf('Міста', 12)], { answer });
     expect(shown.length).toBeGreaterThan(3);
     expect(shown.every(insert => insert.clipKey.startsWith('Міста'))).toBe(true);
+    // With nothing else to show, the video is not left without inserts.
+    expect(cut(SEA, clipsOf('Вставки', 12), { answer }).length).toBeGreaterThan(3);
     // A theme that only lost its clips keeps nothing else out.
     const emptied = cut(SEA, [...clipsOf(PILLS, 12), ...clipsOf(SEA, 12)], { answer });
     expect(emptied.every(insert => insert.clipKey.startsWith(SEA))).toBe(true);

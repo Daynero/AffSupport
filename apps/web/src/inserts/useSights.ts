@@ -96,6 +96,12 @@ const leftIn = (folders: readonly { id: string }[] | null, known: Known | null) 
     .sort()
     .join();
 
+/** What the button was pressed for: the folders its price was of. */
+interface Pressed {
+  sortOnly: boolean;
+  folderIds: readonly string[];
+}
+
 /** Kept with the space, so a page opened later does not go on by itself. */
 const tellStop = (teamId: string, folderIds: readonly string[]) => {
   if (folderIds.length) void stopClipLooks(teamId, folderIds).catch(() => undefined);
@@ -135,7 +141,7 @@ export function useSights(options: {
   /** The person stopped it: it goes on when they press again. */
   const halted = useRef(false);
   /** Pressed again while what was on its way still ends, and what for. */
-  const queued = useRef<{ sortOnly: boolean } | null>(null);
+  const queued = useRef<Pressed | null>(null);
   /** The folders that are worked on: one may be off, and still have to be told to stop. */
   const worked = useRef<readonly string[]>([]);
   /** The themes the person gave here: an answer read before one was kept does not undo it. */
@@ -184,8 +190,12 @@ export function useSights(options: {
   );
 
   const work = useCallback(
-    async (byItself: boolean, sortOnly = false) => {
-      if (running.current || !live.current.known) return;
+    async (byPress: Pressed | null) => {
+      if (running.current) return;
+      // What a press waits with is not left on the screen when there is nothing to do any more.
+      if (!live.current.known) return setProgress(null);
+      const byItself = byPress === null;
+      const sortOnly = byPress?.sortOnly === true;
       const mine = new AbortController();
       running.current = mine;
       const { signal } = mine;
@@ -204,9 +214,7 @@ export function useSights(options: {
       /** Clips somebody else is having looked at now. */
       const held = new Set<string>();
       // A press is for the folders its price was of; one added meanwhile waits for its own.
-      const pressed = new Set(
-        byItself ? [] : editableOf(live.current.asked, live.current.known).map(({ id }) => id)
-      );
+      const pressed = new Set(byPress?.folderIds);
       const isOn = (folderId: string) =>
         live.current.asked?.some(({ id }) => id === folderId) === true;
       const tell = (sorting = false) =>
@@ -338,7 +346,7 @@ export function useSights(options: {
         }
         const next = queued.current;
         queued.current = null;
-        if (next) void work(false, next.sortOnly);
+        if (next) void work(next);
         else setProgress(null);
       }
     },
@@ -348,7 +356,7 @@ export function useSights(options: {
   useEffect(() => {
     if (!known || !asked || answered !== asked || running.current || halted.current) return;
     const left = leftIn(asked, known);
-    if (left && tried.current !== left) void work(true);
+    if (left && tried.current !== left) void work(null);
   }, [known, asked, answered, work]);
 
   const editable = useMemo(() => editableOf(asked, known), [asked, known]);
@@ -404,10 +412,12 @@ export function useSights(options: {
     error,
     look: useCallback(() => {
       halted.current = false;
-      if (!running.current) return void work(false, sortOnly);
+      const { asked: on, known: now } = live.current;
+      const press = { sortOnly, folderIds: editableOf(on, now).map(({ id }) => id) };
+      if (!running.current) return void work(press);
       // What was stopped is still ending: it goes on as soon as that is known.
       if (!running.current.signal.aborted) return;
-      queued.current = { sortOnly };
+      queued.current = press;
       setProgress({ done: 0, total: waiting, sorting: sortOnly });
     }, [work, sortOnly, waiting]),
     stop: useCallback(() => {

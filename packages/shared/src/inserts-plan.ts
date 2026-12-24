@@ -624,8 +624,8 @@ function libraryOf(clips: readonly InsertClip[], answer: InsertsAnswer): Library
 /**
  * The answer with what the wish asks for and keeps out under the names the clips have now. Where
  * the themes are not known this time, or are joined into fewer pools, a theme is in what holds it:
- * what was kept out stays out, if with more than it. A theme that only lost its clips keeps its
- * name, and shows nothing.
+ * what was kept out stays out, if with more than it, as long as anything is left to show. A theme
+ * that only lost its clips keeps its name, and shows nothing.
  */
 function nowNamed(answer: InsertsAnswer, clips: readonly InsertClip[]): InsertsAnswer {
   if (!answer.pools?.length) return answer;
@@ -637,7 +637,11 @@ function nowNamed(answer: InsertsAnswer, clips: readonly InsertClip[]): InsertsA
     const holds = [family, inside].find(name => name !== undefined && folders.has(name));
     return holds === undefined ? entry : { ...entry, folder: holds };
   };
-  return { ...answer, wish: answer.wish.map(named), without: answer.without.map(named) };
+  const without = answer.without.map(named);
+  const empty = [...folders].every(folder =>
+    without.some(entry => folderCovers(entry.folder, folder))
+  );
+  return { ...answer, wish: answer.wish.map(named), without: empty ? answer.without : without };
 }
 
 /**

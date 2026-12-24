@@ -558,13 +558,14 @@ export function useReading(options: ReadingOptions): ReadingHandle {
             totalMs,
             words,
             facts: key => media.facts(key),
-            clips: library.clips,
+            // Not laid before their themes are known: the plan names those.
+            clips: sights.loading ? [] : library.clips,
             read: clips.value?.clips ?? [],
             hooks: { folderId: hooksFolder, clips: library.hooks },
             music: { folderId: musicFolder, clips: library.music }
           }
     );
-  }, [free, media, totalMs, words, library, clips.value, hooksFolder, musicFolder]);
+  }, [free, media, totalMs, words, library, sights.loading, clips.value, hooksFolder, musicFolder]);
 
   const pools = [clips, hooks, music];
   const libraryStatus: ReadingModel['clips'] =

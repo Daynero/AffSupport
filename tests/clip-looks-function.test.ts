@@ -276,11 +276,18 @@ describe('clip-looks: look', () => {
     expect(all.balance()).toBe(100);
   });
 
-  it('keeps a clip refused that the model does not take even alone', async () => {
-    const w = world({ waiting: [1] }, model(() => new ClaudeTransportError(400)).client);
-    await expect(look([1], w.deps)).resolves.toMatchObject({ looked: 1, price: 0 });
-    expect(saved(w)).toEqual([null]);
+  it('keeps clips refused when it is their pictures the model does not take', async () => {
+    const picture = new ClaudeTransportError(400, undefined, true);
+    const w = world({ waiting: [1, 2] }, model(() => picture).client);
+    await expect(look([1, 2], w.deps)).resolves.toMatchObject({ looked: 2, price: 0 });
+    expect(saved(w)).toEqual([null, null]);
     expect(w.balance()).toBe(100);
+
+    // Any other reason, a spending limit for one, says nothing of the clip.
+    const alone = world({ waiting: [1] }, model(() => new ClaudeTransportError(400)).client);
+    await expect(look([1], alone.deps)).rejects.toMatchObject({ code: 'MODEL_UNAVAILABLE' });
+    expect(alone.sent('service_space_clip_looks_save')).toHaveLength(0);
+    expect(alone.balance()).toBe(100);
   });
 
   it('does not hold the clips of a key that was spent', async () => {
