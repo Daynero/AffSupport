@@ -20,10 +20,11 @@ final class Journal {
 
   private let client: SpaceFolderClient
   private let mirror: Mirror
+  private let outbox: Outbox?
   static let mostLists = 5
 
-  init(client: SpaceFolderClient, mirror: Mirror) {
-    (self.client, self.mirror) = (client, mirror)
+  init(client: SpaceFolderClient, mirror: Mirror, outbox: Outbox? = nil) {
+    (self.client, self.mirror, self.outbox) = (client, mirror, outbox)
   }
 
   /// Everything after the cursor, and the whole list first when there is none.
@@ -40,8 +41,9 @@ final class Journal {
           let page = try await client.changes(epoch: epoch, since: cursor, missed: missed)
           missed = false
           guard page.epoch == epoch else { throw OtherHistory(epoch: page.epoch) }
-          _ = try mirror.apply(
-            epoch: epoch, prev: page.prev, seq: page.seq, items: page.items, complete: page.complete)
+          _ = try write {
+            try $0.apply(epoch: epoch, prev: page.prev, seq: page.seq, items: page.items, complete: page.complete)
+          }
           try mirror.note(mayDelete: page.mayDelete)
           if !page.more { return Channel(name: page.channel, hash: page.channelHash) }
           guard page.seq > cursor else { throw GoesInCircles() }
@@ -74,7 +76,7 @@ final class Journal {
         guard page.after == nil, page.epoch == first.epoch, page.mayDelete == first.mayDelete,
           page.person == first.person
         else { continue }
-        try mirror.replace(with: rows, from: first)
+        _ = try write { try $0.replace(with: rows, from: first) }
         return
       } catch let refusal as Refusal where refusal.verdict.step == .rebuild {
         continue
@@ -85,7 +87,9 @@ final class Journal {
 
   /// A signal of the channel. It is applied when it joins the cursor, and otherwise only says that it is time to ask.
   func hear(_ signal: SpaceSignal) async throws {
-    let applied = try mirror.apply(epoch: signal.epoch, prev: signal.prev, seq: signal.seq, items: signal.items)
+    let applied = try write {
+      try $0.apply(epoch: signal.epoch, prev: signal.prev, seq: signal.seq, items: signal.items)
+    }
     if !settles(applied) { try await catchUp() }
   }
 
@@ -93,8 +97,10 @@ final class Journal {
   /// everything before it, it has everything up to it.
   func absorb(_ change: SpaceChange) async throws {
     let told = try mirror.told
-    let applied = try mirror.apply(
-      epoch: change.epoch, prev: change.prev, seq: change.seq, items: change.items, complete: change.complete)
+    let applied = try write {
+      try $0.apply(
+        epoch: change.epoch, prev: change.prev, seq: change.seq, items: change.items, complete: change.complete)
+    }
     if settles(applied) {
       if applied == .applied, told >= change.prev { try mirror.tell(change.seq) }
     } else {
@@ -102,5 +108,11 @@ final class Journal {
     }
   }
 
+  /// The trash of this Mac first: a row that has come back may be erased with these very changes, and then nothing
+  /// would say that it had. Whoever is ended in between finds it so the next time.
+  private func write<Answer>(_ change: (Mirror) throws -> Answer) throws -> Answer {
+    try outbox?.unbin(backIn: mirror)
+    return try change(mirror)
+  }
   private func settles(_ applied: Mirror.Applied) -> Bool { applied == .applied || applied == .known }
 }

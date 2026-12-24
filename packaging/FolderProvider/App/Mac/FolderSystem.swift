@@ -40,9 +40,10 @@ final class FolderSystem: NSObject, FolderMac {
       throw MacEarly()
     }
   }
-  func remove(_ domain: String) async throws -> URL? {
+  func remove(_ domain: String, keepsAll: Bool) async throws -> URL? {
     lock.withLock { progress[domain] = nil }
-    return try await NSFileProviderManager.remove(Self.domain(domain), mode: .preserveDirtyUserData)
+    return try await NSFileProviderManager.remove(
+      Self.domain(domain), mode: keepsAll ? .preserveDownloadedUserData : .preserveDirtyUserData)
   }
   func signal(_ domain: String) async { try? await manager(domain).signalEnumerator(for: .workingSet) }
   func resolved(_ domain: String, _ trouble: MacTrouble) async {

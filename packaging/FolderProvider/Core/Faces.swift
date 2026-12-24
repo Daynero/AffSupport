@@ -170,14 +170,21 @@ extension SpaceFolder {
     return page
   }
 
-  /// «Зберігати на комп'ютері» or not, for these and for all that lies in them. The files that lie on this disk now
-  /// are the answer: after a «not» they are to go from it.
-  func keep(_ ids: [String], _ keep: Bool) throws -> [String] {
+  /// «Зберігати на комп'ютері» or not, for these and for all that lies in them.
+  func keep(_ ids: [String], _ keep: Bool) throws {
     let named = Set(ids)
     // The nearest choice holds, and an older one inside the folder would stay.
     let inside = try outbox.pinned(after: 0).filter { try above($0).contains(where: named.contains) }
     try outbox.pin(Array(named.union(inside)), keep: keep)
-    return try onDisk(in: ids)
+  }
+
+  /// To make room, a file may lose its content only when the space can bring it again. What Soty has erased may lie
+  /// here still, in the trash of this Mac or in a folder that was taken out of it, and this copy is the last one.
+  func mayLetGo(_ id: String) throws -> Bool { try mirror.isLive(id) && nearestPin(above(id))?.keep != true }
+  /// After a «not»: the files among these, and in the folders among these, that are to go from this disk.
+  func toLetGo(in ids: [String]) async throws -> [String] {
+    guard await mayMakeRoom() else { return [] }
+    return try onDisk(in: ids).filter(mayLetGo)
   }
 
   /// The files among these, and in the folders among these, that lie on this disk.

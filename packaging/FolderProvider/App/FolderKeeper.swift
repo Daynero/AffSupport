@@ -380,7 +380,7 @@ actor FolderKeeper {
   private func fail(_ domain: String, _ why: FolderBoard.Why) async {
     guard let record = live[domain]?.record else { return }
     failed = .init(team: record.team, person: record.person, why: why)
-    _ = try? await mac.remove(domain)
+    _ = try? await mac.remove(domain, keepsAll: false)
     await forget(domain)
   }
   static func isRoom(_ error: Error) -> Bool {
@@ -542,21 +542,29 @@ actor FolderKeeper {
   /// First what was not sent is put aside and compared, and only then does the system take the folder away. Cut off
   /// anywhere, it is all done again: what is saved already is found to be the same.
   private func leave(_ domain: String) async {
-    guard let record = live[domain]?.record, let leaving = record.leaving else { return }
+    guard var record = live[domain]?.record, let leaving = record.leaving else { return }
     do {
       let core = self.core(domain)
       // Nobody will answer these any more, and nothing is deleted without an answer.
       try? core?.deletions.folderLeaves()
       // The space may have been brought back from a copy since it was last asked, and then the list here calls files
-      // sent that it no longer has. Without a connection the list is all there is, and whom the server has shown the door
-      // it tells nothing more.
+      // sent that it no longer has. Without a connection the list is all there is, and whom the server has shown the
+      // door it has told so with the same answer.
       if state(domain).connection != .removed { _ = try? await core?.refresh() }
+      if isSetBack(record), leaving.hasOtherHistory != true {
+        try edit(domain) { $0.leaving?.hasOtherHistory = true }
+        record = live[domain]?.record ?? record
+      }
       if let mine = try await mac.domains().first(where: { $0.id == domain }) {
-        // One that is not let in cannot be read. The system itself lays aside what it has of it.
         if mine.isEnabled { try await putAside(domain, record, core) }
-        if let kept = try await mac.remove(domain) {
-          try? note(record, kept: kept)
-          if FolderAside.count(in: leaving.aside) == 0 { await say(record, words.keptBySystem, kept) }
+        // One that is not let in cannot be read. The system itself lays aside what it has not handed over, and of a
+        // space that was brought back from a copy everything: what was handed over may be nowhere but here.
+        let isByMac = !mine.isEnabled && isSetBack(record)
+        if let kept = try await mac.remove(domain, keepsAll: isByMac) {
+          try? note(record, kept: kept, isByMac: isByMac)
+          if FolderAside.count(in: leaving.aside) == 0 {
+            await say(record, isByMac ? words.allKeptBySystem : words.keptBySystem, kept)
+          }
         }
       }
       // Asked while the board of the folder is still there.
@@ -615,16 +623,18 @@ actor FolderKeeper {
       try note(record, kept: nil)
     }
   }
-  private func note(_ record: FolderRecord, kept: URL?) throws {
+  private func note(_ record: FolderRecord, kept: URL?, isByMac: Bool = false) throws {
     guard let leaving = record.leaving else { return }
     try FileManager.default.createDirectory(at: leaving.aside, withIntermediateDirectories: true)
-    let text = words.noteText(leaving.why, space: record.name, kept: kept, isAll: isSetBack(record))
+    let text = words.noteText(
+      leaving.why, space: record.name, kept: kept, isAll: isSetBack(record), isByMac: isByMac)
     try Data(text.utf8).write(to: leaving.aside.appendingPathComponent(words.noteName), options: .atomic)
   }
 
   /// The space was brought back from a copy, and this folder is of what it was before.
   private func isSetBack(_ record: FolderRecord) -> Bool {
-    record.leaving?.why == .otherHistory || state(record.domain).connection == .otherHistory
+    record.leaving?.why == .otherHistory || record.leaving?.hasOtherHistory == true
+      || state(record.domain).isOfOtherHistory
   }
 
   /// The space is of another history now. The same pass, and a new folder.
@@ -658,7 +668,7 @@ actor FolderKeeper {
       if need > free { return try edit(domain) { $0.refused = .init(need: need, free: free) } }
     }
     try edit(domain) { $0.refused = nil }
-    _ = try core.keep([root], isOn)
+    try core.keep([root], isOn)
     live[domain]?.countedAt = .distantPast
     signal(domain)
   }
@@ -667,11 +677,17 @@ actor FolderKeeper {
   /// File by file: asked about a folder, the system stops at the first one that has to stay.
   private func freeUp(_ domain: String, _ core: SpaceFolder) async {
     guard await core.mayMakeRoom() else { return }
-    for file in (try? await mac.onDisk(domain)) ?? [] where (try? core.isKept(file.id)) == false {
+    for file in (try? await mac.onDisk(domain)) ?? [] {
       guard live[domain]?.record.leaving == nil else { return }
-      _ = await mac.evict(domain, file.id)
+      _ = await letGo(domain, core, file.id)
     }
     live[domain]?.countedAt = .distantPast
+  }
+  /// Every file is looked at in its turn: it may take minutes, and Soty may erase one meanwhile. What nobody can say
+  /// anything about stays.
+  private func letGo(_ domain: String, _ core: SpaceFolder, _ file: String) async -> Bool {
+    guard (try? core.mayLetGo(file)) == true else { return false }
+    return await mac.evict(domain, file)
   }
 
   private func count(_ domain: String, _ core: SpaceFolder) async {
@@ -684,10 +700,9 @@ actor FolderKeeper {
       for file in here {
         var opened: Date?
         if let place = await mac.place(domain, file.id) { opened = mac.opened(place) }
-        // What nobody can say anything about stays.
         files.append(.init(id: file.id, size: file.size, isKept: (try? core.isKept(file.id)) ?? true, opened: opened))
       }
-      used = await FolderRoom.release(files, limit: limit) { await self.mac.evict(domain, $0) }
+      used = await FolderRoom.release(files, limit: limit) { await self.letGo(domain, core, $0) }
     }
     guard let sum = try? core.kept(here: Set(here.map(\.id))), let isWhole = try? core.isWhole else { return }
     live[domain]?.storage = .init(used: used, kept: sum.kept, space: sum.space, whole: isWhole)

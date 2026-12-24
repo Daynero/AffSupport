@@ -62,7 +62,7 @@ final class Courier {
   ) {
     (self.client, self.outbox, self.mirror, self.patience) = (client, outbox, mirror, patience)
     (self.clock, self.sleep) = (clock, sleep)
-    journal = Journal(client: client, mirror: mirror)
+    journal = Journal(client: client, mirror: mirror, outbox: outbox)
   }
 
   /// Throws when the call was cancelled, when the file has changed since it was counted, and for

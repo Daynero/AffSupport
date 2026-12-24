@@ -259,6 +259,52 @@ private func newTests() {
     try same(try desk.folder.board.state().connection, .otherHistory, "the app puts everything aside first")
   }
 
+  test("a closed folder names the history of the space") { place in
+    func closed(_ code: String, _ named: String?, _ reason: String? = nil) -> FakeServer.Answer {
+      .refused(403, code, ["reason": orNull(reason), "epoch": orNull(named)])
+    }
+    let desk = try await Desk(place, files(2))
+    func said() throws -> Board.State { try desk.folder.board.state() }
+    for named in [nil, epoch] {
+      desk.space.instead["/changes"] = [closed("FOLDER_OFF", named)]
+      _ = try? await desk.folder.refresh()
+      try same(try said().connection, .removed)
+      try same(try said().hasOtherHistory, nil)
+    }
+    desk.space.instead["/changes"] = [closed("FOLDER_OFF", otherEpoch)]
+    _ = try? await desk.folder.refresh()
+    try same(try said().connection, .removed, "nobody is let in, and no new folder comes")
+    try same(try said().hasOtherHistory, true)
+    _ = try await desk.folder.refresh()
+    try check(try said().isOfOtherHistory, "not over with the next answer")
+    try check(await !desk.folder.mayMakeRoom())
+
+    let sending = try await Desk(try Place())
+    sending.space.instead["/uploads"] = [closed("RIGHT_LOST", otherEpoch)]
+    _ = try await sending.add("a.mp4", sending.file("one"))
+    try same(try sending.folder.board.state().connection, .removed)
+    try same(try sending.folder.board.state().hasOtherHistory, true)
+
+    let reading = try await Desk(try Place(), files(1))
+    let body = Data(#"{"error":"MOUNT_CLOSED","reason":"UNMOUNTED","epoch":"\#(otherEpoch)"}"#.utf8)
+    _ = try reading.folder.explain(Refusal(status: 403, code: "MOUNT_CLOSED", body: body), at: "f0", "f0")
+    try same(try reading.folder.board.state().connection, .removed)
+    try same(try reading.folder.board.state().hasOtherHistory, true)
+
+    // The person may turn the folder off instead of signing in again.
+    let replaced = try await Desk(try Place(), files(1))
+    replaced.space.instead["/changes"] = [closed("MOUNT_CLOSED", otherEpoch, "REPLACED")]
+    _ = try? await replaced.folder.refresh()
+    try same(try replaced.folder.board.state().connection, .signIn)
+    try same(try replaced.folder.board.state().hasOtherHistory, true)
+
+    let empty = try await Desk(try Place(), files(1), isDeaf: true)
+    empty.space.instead["/snapshot"] = [closed("FOLDER_OFF", otherEpoch)]
+    _ = try? await empty.folder.refresh()
+    try same(try empty.folder.board.state().connection, .removed)
+    try same(try empty.folder.board.state().hasOtherHistory, nil, "there is no list yet")
+  }
+
   // A file somebody is still writing into
 
   test("a file that is still written does not come") { place in

@@ -38,6 +38,35 @@ func journalTests() {
     try same(try outbox.intent(intent.key), intent)
     try same(try outbox.base(of: "a"), "mine")
   }
+  test("a file that came back leaves the trash of this Mac, however it is erased after it") { _ in
+    // On the next page, in a signal, in the answer to a change of this computer, and in a new list that lacks it.
+    let erased = changesPage([gone("a", seq: 12)], prev: 11, seq: 12)
+    for way in 0..<4 {
+      let place = try Place()
+      let mirror = try place.mirror([row("a", state: "trashed"), row("b", state: "trashed")])
+      let outbox = try place.outbox()
+      for id in ["a", "b"] { try outbox.bin(try mirror.item(id)!, as: id) }
+      var answers: [FakeServer.Answer] = [.ok(changesPage([row("a", seq: 11)], prev: 10, seq: 11, more: way == 0))]
+      if way == 0 { answers.append(.ok(erased)) }
+      if way == 3 {
+        answers += [
+          .refused(410, "CURSOR_EXPIRED", ["epoch": epoch]),
+          .ok(listPage([row("b", seq: 1, state: "trashed")], cursor: 50)), .ok(changesPage([], prev: 50, seq: 50))
+        ]
+      }
+      let server = FakeServer(answers.map { answer in { _ in answer } })
+      let journal = Journal(client: try place.client(server), mirror: mirror, outbox: outbox)
+      try await journal.catchUp()
+      switch way {
+      case 1: try await journal.hear(decode(erased))
+      case 2: try await journal.absorb(decode(erased))
+      case 3: try await journal.catchUp()
+      default: break
+      }
+      try check(try mirror.item("a") == nil, "\(way)")
+      try same(try outbox.binned(), ["b"], "\(way)")
+    }
+  }
   test("another history of the space changes nothing on the disk") { place in
     let mirror = try place.mirror([row("a")], cursor: 10)
     let answers: [[FakeServer.Answer]] = [

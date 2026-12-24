@@ -5,8 +5,9 @@ protocol FolderMac: AnyObject {
   func domains() async throws -> [MacDomain]
   /// An error whose `isEarly` is true goes by itself: the system has not seen the new extension yet.
   func add(_ domain: String, name: String) async throws
-  /// What the system has not heard from us yet it lays aside by itself, and says where.
-  func remove(_ domain: String) async throws -> URL?
+  /// What the system has not handed over yet it lays aside by itself, and says where. `keepsAll`: every file whose
+  /// content lies on this disk, handed over or not.
+  func remove(_ domain: String, keepsAll: Bool) async throws -> URL?
   /// The extension is to look what is new, and is started for it.
   func signal(_ domain: String) async
   func resolved(_ domain: String, _ trouble: MacTrouble) async
