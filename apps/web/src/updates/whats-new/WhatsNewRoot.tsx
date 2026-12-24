@@ -115,7 +115,6 @@ export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
       keepSeen(newsFor(latest.current).map(item => item.id));
       return;
     }
-    let timer: number | undefined;
     const look = () => {
       // Not marked as seen: they wait in the menu and for the next visit.
       if (Date.now() > until.current!) return window.clearInterval(timer);
@@ -123,8 +122,8 @@ export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
         return;
       if (!pageActedOn() && !pageHoldsWork()) void show(null);
     };
+    const timer = window.setInterval(look, NEWS_LOOK_MS);
     look();
-    timer = window.setInterval(look, NEWS_LOOK_MS);
     return () => window.clearInterval(timer);
   }, [born, due, show]);
 
