@@ -553,6 +553,22 @@ describe('the task editor saves itself', () => {
     );
   });
 
+  it('has the page ask before it closes over the last write of a task already left', async () => {
+    let refuse!: (reason: Error) => void;
+    const updateTask = vi.fn(() => new Promise((_resolve, reject) => (refuse = reject)));
+    open(client({ updateTask }));
+    await screen.findByRole('heading', { name: 'Task details' });
+    fireEvent.change(document.querySelector('#team-task-title')!, { target: { value: 'Named' } });
+    cleanup();
+    expect(updateTask).toHaveBeenCalledOnce();
+    const asks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    expect(asks()).toBe(true);
+    await act(async () => refuse(new Error('NETWORK_FAILED')));
+    // Refused: the words are held for the tab, and there is nothing left to wait for.
+    await waitFor(() => expect(unsentTaskEdit(TASK_ID)?.patch).toEqual({ title: 'Named' }));
+    expect(asks()).toBe(false);
+  });
+
   it('sends a scale that failed again with the next edit, and not over a version', async () => {
     const scaled = task({ progressMax: 10, progressValue: 4 });
     const updateTask = vi
