@@ -24,7 +24,7 @@ const { AuthContextOverride } = await import('../apps/web/src/auth/AuthContext')
 const { catalogDurationPreferenceKey } =
   await import('../apps/web/src/team/product-catalog/duration-preference');
 let preferenceUserId = 'catalog-user-a';
-const { TeamProvider } = await import('../apps/web/src/team/TeamContext');
+const { TeamProvider, useTeam } = await import('../apps/web/src/team/TeamContext');
 const { ToastProvider } = await import('../apps/web/src/components/toast');
 const { TeamApiError } = await import('../apps/web/src/api/team');
 const { CreateProductCatalogDialog, CATALOG_VIDEO_RESUME_GRACE_MS } =
@@ -881,6 +881,45 @@ describe('creating a catalog', () => {
     expect(open.href).toBe(catalog.sheetUrl);
     await user.click(screen.getByRole('button', { name: 'Copy address' }));
     expect(writeText).toHaveBeenCalledWith(catalog.sheetUrl);
+  });
+
+  it('shows the answer of a creation sent while this person’s rights changed', async () => {
+    let answer: (result: ProductCatalogCreateResult) => void;
+    const client = dialogClient({
+      createProductCatalog: vi.fn(
+        () => new Promise<ProductCatalogCreateResult>(resolve => (answer = resolve))
+      )
+    });
+    let team: ReturnType<typeof useTeam>;
+    const Probe = () => {
+      team = useTeam();
+      return null;
+    };
+    render(
+      wrap(
+        <>
+          <Probe />
+          <CreateProductCatalogDialog
+            teamId={TEAM_ID}
+            video={VIDEO}
+            client={client}
+            onClose={vi.fn()}
+          />
+        </>
+      )
+    );
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(/^Link(?: · Required)?$/), 'https://offer.example.test/');
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+    await user.click(confirm());
+    await waitFor(() => expect(client.createProductCatalog).toHaveBeenCalledTimes(1));
+    await act(async () =>
+      team.replaceTeams([
+        { ...owned, role: 'editor', permissions: DEFAULT_ROLE_PERMISSIONS.editor }
+      ])
+    );
+    await act(async () => answer(created));
+    expect(await screen.findByText('The catalog is ready')).toBeTruthy();
   });
 
   it('keeps the R2 choice when the video link is scheduled (050)', async () => {

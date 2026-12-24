@@ -62,7 +62,7 @@ export interface RenderRunInput {
   doc: MontageDoc;
   /**
    * What was heard of the video: the Studio's own captions are drawn from it. Replace-inserts
-   * mode draws none, and needs it not.
+   * mode draws none, and needs it not; nor does a document with no captions and no hook.
    */
   analysis: VoiceoverAnalysis | null;
   /** Replace-inserts mode (088): the finished video's frame rate and burned captions. */
@@ -89,8 +89,9 @@ export interface RenderRun extends Rendered {
  */
 export async function renderRunOf(input: RenderRunInput): Promise<RenderRun> {
   const { teamId, doc, analysis, reinsert, signal } = input;
-  if (!reinsert && !analysis) throw new Error('INSERTS_SOURCE_NOT_VIDEO');
   const { placements, hook, music } = renderedOf(doc);
+  if (!reinsert && !analysis && (hook || doc.captions !== 'none'))
+    throw new Error('INSERTS_SOURCE_NOT_VIDEO');
   const keys = clipsOfExport({ placements, hook, music });
   // A clip the space no longer has is a sentence, not a crash.
   if (keys.some(key => input.facts(key)?.gone)) throw new Error('INSERTS_CLIP_UNAVAILABLE');

@@ -26,12 +26,14 @@ import {
 } from '../../../api/space-storage';
 import { cancelTeamAgentProcess } from '../../../api/client';
 import { TeamApiError, teamApi, type TeamOperationSnapshot } from '../../../api/team';
+import { forgetFound } from '../../../inserts/reinsert/foundMemory';
 import { clearPreviewUrlCache } from '../../preview-url-cache';
 import {
   privateCacheActor,
   privateCacheActorEpoch,
   registerPrivateCache
 } from '../../private-cache-scope';
+import { beginCatalogUiFlow, noteCatalogUi } from '../analytics';
 
 /** How soon the server is first asked about a replacement under way or a candidate being made. */
 export const REINSERT_POLL_MS = 5_000;
@@ -67,11 +69,15 @@ export interface ReinsertAsk {
 export interface ReinsertJob extends ReinsertAsk {
   phase: 'waiting' | 'making' | 'failed';
   stage: ReinsertVersionStage | null;
+  /** «Cancel» was pressed: the work is ending, and the button says so. */
+  stopping?: boolean;
   /** Why the last try failed; the window has the word for it. */
   error: unknown;
   /** «Make again»: the candidate this one takes the place of, and another choice of clips. */
   replaces: string | null;
   seed: string | null;
+  /** Asked for once more: `replaces` may have been closed since, and is looked up first. */
+  again?: boolean;
   folders: readonly InsertsRoot[];
   /**
    * The run of a «Make again» an earlier page started and this one only waits for: the app goes
@@ -161,12 +167,14 @@ const noteRemake = (note: RemakeNote) =>
 const dropRemake = (operationId: string) =>
   writeRemakeNotes(remakeNotes().filter(kept => kept.operationId !== operationId));
 
+export type ReinsertDecision = 'accept' | 'decline' | 'undo' | 'cancel';
+
 export interface ReinsertSnapshot {
   jobs: ReadonlyMap<string, ReinsertJob>;
   /** What the server last said of each video it was asked about. */
   videos: ReadonlyMap<string, CatalogReinsertVideo>;
-  /** The decision is on its way. */
-  deciding: ReadonlySet<string>;
+  /** The decision on its way, by video (of a swap, by catalog): which button it was. */
+  deciding: ReadonlyMap<string, ReinsertDecision>;
   /** «Replace» was refused as a whole: who waits for what. */
   blocked: ReadonlyMap<string, { catalogId: string | null; blocker: CatalogReinsertBlocker }[]>;
   /** «Replace» or «Decline» failed with an error of the space. */
@@ -178,6 +186,30 @@ export interface ReinsertSnapshot {
 }
 
 type Listener = () => void;
+
+/** What «Back as it was» came to; why it failed is in `decisionErrors`. */
+export type ReinsertUndoAnswer =
+  { state: 'done' } | { state: 'blocked'; blocker: CatalogReinsertBlocker } | { state: 'failed' };
+
+type ReinsertUiStep = 'inserts_cancel' | 'inserts_undo' | 'swap_cancel';
+
+/** One press of the window as a flow of the catalog manager: which step, never what of. */
+function beginReinsertUi(step: ReinsertUiStep) {
+  const flow = beginCatalogUiFlow('replace_video', { count: 1, detail: step });
+  flow.stage('undo_requested');
+  return {
+    answered(taken: boolean) {
+      if (!taken) return flow.fail('CONFLICT');
+      flow.stage('undo_confirmed');
+      flow.complete();
+    },
+    failed(error: unknown) {
+      flow.fail(error instanceof TeamApiError ? error.code : 'UNKNOWN', 'undo_requested');
+    }
+  };
+}
+const noteReinsertUi = (step: ReinsertUiStep) =>
+  noteCatalogUi('replace_video', { count: 1, detail: step });
 
 /** Something holds this video or a catalog of it that ends by itself. */
 const passing = (video: CatalogReinsertVideo | undefined): boolean =>
@@ -193,7 +225,7 @@ const isAbort = (error: unknown) =>
 export class ReinsertQueue {
   private jobs = new Map<string, ReinsertJob>();
   private videos = new Map<string, CatalogReinsertVideo>();
-  private deciding = new Set<string>();
+  private deciding = new Map<string, ReinsertDecision>();
   private blocked = new Map<
     string,
     { catalogId: string | null; blocker: CatalogReinsertBlocker }[]
@@ -208,6 +240,8 @@ export class ReinsertQueue {
   private watching = new Map<string, { since: number; polls: number }>();
   /** The manager is closed: no questions until it reads again. Work under way goes on. */
   private quiet = false;
+  /** Dropped for good (`dispose`): nothing more is said to the server in this person's name. */
+  private ended = false;
   private running: { videoId: string; controller: AbortController } | null = null;
   private listeners = new Set<Listener>();
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -231,7 +265,7 @@ export class ReinsertQueue {
     return {
       jobs: new Map(this.jobs),
       videos: new Map(this.videos),
-      deciding: new Set(this.deciding),
+      deciding: new Map(this.deciding),
       blocked: new Map(this.blocked),
       decisionErrors: new Map(this.decisionErrors),
       swaps: new Map(this.swaps),
@@ -263,6 +297,8 @@ export class ReinsertQueue {
         this.videos.set(video.videoMaterialId, video);
         // What the server says now replaces a refusal of «Replace» given before it.
         this.blocked.delete(video.videoMaterialId);
+        // The same for a «Cancel» of a swap, which is kept by catalog.
+        for (const { catalogId } of video.catalogs) this.blocked.delete(catalogId);
       }
       this.settleSwaps(videos);
       await this.askRounds(videos);
@@ -286,6 +322,7 @@ export class ReinsertQueue {
         error: null,
         replaces: job?.replaces ?? null,
         seed: job?.seed ?? null,
+        again: true,
         folders
       });
     }
@@ -312,17 +349,34 @@ export class ReinsertQueue {
     void this.next();
   }
 
-  /** Stops this video: being made, it is stopped; waiting, it leaves the queue. */
+  /**
+   * Stops this video: being made, it is stopped; waiting, it leaves the queue. With no work of
+   * this page behind it (another page's, or another computer's), the server is told: it closes
+   * the candidate and stops its run.
+   */
   cancel(videoId: string): void {
-    const resumed = this.jobs.get(videoId)?.resumed;
+    const job = this.jobs.get(videoId);
+    const candidate = this.videos.get(videoId)?.candidate;
+    if (!job && candidate?.state !== 'making') return;
+    noteReinsertUi('inserts_cancel');
+    if (!job) {
+      if (!candidate) return;
+      // This computer's app may be the one that makes it: it stops at once, not at its next word.
+      void cancelTeamAgentProcess(candidate.operationId).catch(() => undefined);
+      void this.decline(videoId);
+      return;
+    }
+    const resumed = job.resumed;
     if (resumed) {
       // An earlier page's run: ended in the app and in the space, as a stop of this page's is.
       void cancelTeamAgentProcess(resumed).catch(() => undefined);
       void teamApi.cancelOperation(this.teamId, resumed).catch(() => undefined);
       dropRemake(resumed);
     }
-    if (this.running?.videoId === videoId) this.running.controller.abort();
-    else if (this.jobs.delete(videoId)) this.changed();
+    if (this.running?.videoId === videoId) {
+      this.update(videoId, { stopping: true });
+      this.running.controller.abort();
+    } else if (this.jobs.delete(videoId)) this.changed();
   }
 
   /**
@@ -340,7 +394,7 @@ export class ReinsertQueue {
   retry(videoId: string, expectedPrice?: number): void {
     const job = this.jobs.get(videoId);
     if (job?.phase !== 'failed') return;
-    const again: ReinsertJob = { ...job, phase: 'waiting', stage: null, error: null };
+    const again: ReinsertJob = { ...job, phase: 'waiting', stage: null, error: null, again: true };
     if (expectedPrice === undefined) delete again.expectedPrice;
     else again.expectedPrice = expectedPrice;
     this.jobs.set(videoId, again);
@@ -350,8 +404,9 @@ export class ReinsertQueue {
 
   private async next(): Promise<void> {
     if (this.running) return;
-    const job = [...this.jobs.values()].find(entry => entry.phase === 'waiting');
-    if (!job) return;
+    const asked = [...this.jobs.values()].find(entry => entry.phase === 'waiting');
+    if (!asked) return;
+    let job: ReinsertJob = asked;
     const controller = new AbortController();
     this.running = { videoId: job.videoId, controller };
     this.update(job.videoId, { phase: 'making', stage: null });
@@ -362,18 +417,35 @@ export class ReinsertQueue {
      * the exception: registering it closes the candidate it replaces, which must stay if the new
      * try fails — it is registered when the file is made.
      */
-    let registering: Promise<void> | null = null;
+    let registering: Promise<string> | null = null;
     let refused: unknown = null;
     const register = (operationId: string) =>
-      (registering ??= this.register(job, operationId).catch((error: unknown) => {
-        refused = error;
-        controller.abort();
-        throw error;
-      }));
+      (registering ??= this.register(job, operationId, controller.signal).catch(
+        (error: unknown) => {
+          // Stopped by the person: that is the end of it, not a refusal.
+          if (!controller.signal.aborted) refused = error;
+          controller.abort();
+          throw error;
+        }
+      ));
     let made: { materialId: string } | null = null;
     /** The run of a «Make again», written down while it is open (`resume`). */
     const noted: { operationId: string | null } = { operationId: null };
     try {
+      if (job.again && job.replaces) {
+        // Its own version may be declined by now, here or in another tab: the server would refuse
+        // to replace it only after the whole video is made.
+        const [now] = await catalogReinsertApi.read(this.teamId, [job.videoId]);
+        controller.signal.throwIfAborted();
+        const candidate = now?.candidate;
+        if (
+          candidate?.id !== job.replaces ||
+          !['ready', 'failed', 'making'].includes(candidate.state)
+        ) {
+          job = { ...job, replaces: null };
+          this.update(job.videoId, { replaces: null });
+        }
+      }
       // The new file goes into the video's own folder.
       const [video] = await spaceStorageApi.readMaterials(this.teamId, [job.videoId]);
       const destination = video?.parentMaterialId ?? spaceRootOf(this.teamId);
@@ -409,6 +481,8 @@ export class ReinsertQueue {
         onStage: stage => this.update(job.videoId, { stage })
       });
       made = { materialId: result.materialId };
+      // Stopped at the very end: the file is made, and the version it was to replace stays.
+      controller.signal.throwIfAborted();
       await register(result.operationId);
       this.jobs.delete(job.videoId);
       this.running = null;
@@ -419,9 +493,16 @@ export class ReinsertQueue {
         // The server would not take the version: its file is not left beside the video.
         if (made)
           void teamApi.trashMaterials(this.teamId, [made.materialId]).catch(() => undefined);
-        this.update(job.videoId, { phase: 'failed', stage: null, error: refused });
-      } else if (controller.signal.aborted || isAbort(error)) this.jobs.delete(job.videoId);
-      else this.update(job.videoId, { phase: 'failed', stage: null, error });
+        this.update(job.videoId, {
+          phase: 'failed',
+          stage: null,
+          stopping: false,
+          error: refused
+        });
+      } else if (controller.signal.aborted || isAbort(error)) {
+        this.jobs.delete(job.videoId);
+        this.putAway(job.videoId, registering, made?.materialId ?? null, noted.operationId);
+      } else this.update(job.videoId, { phase: 'failed', stage: null, error });
       this.changed();
     } finally {
       // The page saw the run's end, whatever it was: nothing is left for the next page.
@@ -429,6 +510,35 @@ export class ReinsertQueue {
       if (this.running?.controller === controller) this.running = null;
       void this.next();
     }
+  }
+
+  /**
+   * A stopped run that was registered already leaves a candidate behind: it is closed, or the
+   * video would read as a version that failed. Not waited for: the server lets another try in.
+   */
+  private putAway(
+    videoId: string,
+    registering: Promise<string> | null,
+    file: string | null,
+    operationId: string | null | undefined
+  ): void {
+    // A file with no candidate of its own is nobody's; the other goes with its candidate.
+    const alone = async () => {
+      // Stopped as the file was being saved: only the run knows of it.
+      const left =
+        file ??
+        (operationId
+          ? (await teamApi.getOperation(this.teamId, operationId)).resultMaterialId
+          : null);
+      if (left) await teamApi.trashMaterials(this.teamId, [left]);
+    };
+    void (registering ?? Promise.reject(new Error('NOT_REGISTERED')))
+      .then(async candidateId => {
+        if (this.ended) return;
+        await catalogReinsertApi.decline(this.teamId, candidateId).catch(() => undefined);
+        await this.read([videoId]);
+      }, alone)
+      .catch(() => undefined);
   }
 
   /**
@@ -512,21 +622,26 @@ export class ReinsertQueue {
    * Registers a run's version. The call is the same for the same run, so a lost answer or a
    * failure of the network is asked again; a refusal of the space is final.
    */
-  private async register(job: ReinsertJob, operationId: string): Promise<void> {
+  private async register(
+    job: ReinsertJob,
+    operationId: string,
+    signal?: AbortSignal
+  ): Promise<string> {
     for (let attempt = 1; ; attempt += 1) {
       try {
-        await catalogReinsertApi.register({
+        const { candidateId } = await catalogReinsertApi.register({
           teamId: this.teamId,
           videoMaterialId: job.videoId,
           catalogId: job.catalogId,
           operationId,
           ...(job.replaces ? { replaces: job.replaces } : {})
         });
-        return;
+        return candidateId;
       } catch (error) {
         const final = error instanceof TeamApiError && !error.retryable;
         if (final || attempt >= REINSERT_REGISTER_TRIES) throw error;
         await new Promise(resolve => setTimeout(resolve, REINSERT_RETRY_MS * 2 ** (attempt - 1)));
+        signal?.throwIfAborted();
       }
     }
   }
@@ -544,7 +659,7 @@ export class ReinsertQueue {
   async accept(videoId: string, previousName: string): Promise<boolean> {
     const candidate = this.videos.get(videoId)?.candidate;
     if (!candidate || candidate.state !== 'ready' || this.deciding.has(videoId)) return false;
-    this.deciding.add(videoId);
+    this.deciding.set(videoId, 'accept');
     this.blocked.delete(videoId);
     this.decisionErrors.delete(videoId);
     this.changed();
@@ -565,22 +680,58 @@ export class ReinsertQueue {
     } catch (error) {
       this.decisionErrors.set(videoId, error);
     }
-    this.deciding.delete(videoId);
+    // Until the reading: without it the buttons of the state before stood again for a moment.
     await this.refresh([videoId]);
+    this.deciding.delete(videoId);
     // Said after the reading, which clears what an earlier answer said: the next reading
     // replaces this one.
-    if (blockers) {
-      this.blocked.set(videoId, blockers);
-      this.changed();
-    }
+    if (blockers) this.blocked.set(videoId, blockers);
+    this.changed();
     return accepted;
+  }
+
+  /**
+   * «Back as it was»: the video takes its old version again, in every catalog that shows it.
+   * `previousName` is the name the version it leaves gets in the trash.
+   */
+  async undo(videoId: string, previousName: string): Promise<ReinsertUndoAnswer> {
+    const candidateId = this.videos.get(videoId)?.undo?.candidateId;
+    if (!candidateId || this.deciding.has(videoId)) return { state: 'failed' };
+    this.deciding.set(videoId, 'undo');
+    this.blocked.delete(videoId);
+    this.decisionErrors.delete(videoId);
+    this.changed();
+    const flow = beginReinsertUi('inserts_undo');
+    let answer: ReinsertUndoAnswer = { state: 'failed' };
+    let blockers: { catalogId: string | null; blocker: CatalogReinsertBlocker }[] | null = null;
+    try {
+      const said = await catalogReinsertApi.undo(this.teamId, candidateId, previousName);
+      if (said.state === 'accepted') {
+        clearPreviewUrlCache();
+        forgetFound(this.teamId, videoId);
+        answer = { state: 'done' };
+      } else {
+        blockers = said.blockers;
+        answer = { state: 'blocked', blocker: said.blockers[0]!.blocker };
+      }
+      flow.answered(said.state === 'accepted');
+    } catch (error) {
+      this.decisionErrors.set(videoId, error);
+      flow.failed(error);
+    }
+    // Until the reading: without it the buttons of the state before stood again for a moment.
+    await this.refresh([videoId]);
+    this.deciding.delete(videoId);
+    if (blockers) this.blocked.set(videoId, blockers);
+    this.changed();
+    return answer;
   }
 
   /** «Decline»: the candidate is closed and its file goes to the trash. */
   async decline(videoId: string): Promise<void> {
     const candidate = this.videos.get(videoId)?.candidate;
     if (!candidate || this.deciding.has(videoId)) return;
-    this.deciding.add(videoId);
+    this.deciding.set(videoId, 'decline');
     this.blocked.delete(videoId);
     this.decisionErrors.delete(videoId);
     this.changed();
@@ -589,8 +740,10 @@ export class ReinsertQueue {
     } catch (error) {
       this.decisionErrors.set(videoId, error);
     }
-    this.deciding.delete(videoId);
+    // Until the reading: without it the buttons of the state before stood again for a moment.
     await this.refresh([videoId]);
+    this.deciding.delete(videoId);
+    this.changed();
   }
 
   /**
@@ -690,6 +843,48 @@ export class ReinsertQueue {
     }
   }
 
+  /** The swap of this catalog the server can still take back; null when there is none. */
+  cancelableSwap(catalogId: string, replacementId: string): string | null {
+    const swap = this.catalogUnder(replacementId, catalogId)?.swap;
+    return swap?.state === 'accepted' && swap.cancelable ? swap.id : null;
+  }
+
+  /**
+   * «Cancel» of a swap under way: the catalog shows the video it had. What went wrong is kept by
+   * catalog, in the same places as the refusals of a video's own decisions. True: it is back.
+   */
+  async cancelSwap(ask: VideoSwapAsk): Promise<boolean> {
+    const { catalogId } = ask;
+    const to = ask.replacement.materialId;
+    const swapId = this.cancelableSwap(catalogId, to);
+    if (!swapId || this.deciding.has(catalogId)) return false;
+    this.deciding.set(catalogId, 'cancel');
+    this.blocked.delete(catalogId);
+    this.decisionErrors.delete(catalogId);
+    this.changed();
+    const flow = beginReinsertUi('swap_cancel');
+    let blocker: CatalogReinsertBlocker | null = null;
+    let taken = false;
+    try {
+      const said = await catalogReinsertApi.cancelSwap(this.teamId, catalogId, swapId);
+      if (said.state === 'accepted') {
+        clearPreviewUrlCache();
+        this.swaps.delete(catalogId);
+        taken = true;
+      } else blocker = said.blocker;
+      flow.answered(said.state === 'accepted');
+    } catch (error) {
+      this.decisionErrors.set(catalogId, error);
+      flow.failed(error);
+    }
+    await this.refresh([ask.videoId, to]);
+    this.deciding.delete(catalogId);
+    // Said after the reading, as in `accept`.
+    if (blocker) this.blocked.set(catalogId, [{ catalogId, blocker }]);
+    this.changed();
+    return taken;
+  }
+
   /** A swap that is not under way leaves the page's memory: the window's «Decline». */
   dropSwap(catalogId: string): void {
     const phase = this.swaps.get(catalogId)?.phase;
@@ -716,6 +911,20 @@ export class ReinsertQueue {
         this.swaps.set(job.catalogId, { ...job, phase: 'replaced' });
       } else if (job.phase === 'replacing' && state === 'lapsed')
         this.swaps.set(job.catalogId, { ...job, phase: 'failed' });
+      // Taken back in another tab: the catalog is under its old video, and no longer under the new.
+      else if (
+        job.phase === 'replacing' &&
+        !shown?.swap &&
+        videos.some(read => read.videoMaterialId === job.replacement.materialId) &&
+        videos.some(
+          read =>
+            read.videoMaterialId === job.videoId &&
+            read.catalogs.some(catalog => catalog.catalogId === job.catalogId)
+        )
+      ) {
+        clearPreviewUrlCache();
+        this.swaps.delete(job.catalogId);
+      }
       // What the server says of the catalog now replaces a refusal given before it.
       else if (job.phase === 'blocked' && videos.some(read => read.videoMaterialId === job.videoId))
         this.swaps.delete(job.catalogId);
@@ -805,6 +1014,7 @@ export class ReinsertQueue {
 
   /** Stops everything, the work under way too (tests, and another person signing in). */
   dispose(): void {
+    this.ended = true;
     this.running?.controller.abort();
     // A run waited for from an earlier page is waited for no longer; its note stays for the
     // person it belongs to.

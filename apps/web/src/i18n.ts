@@ -53,7 +53,7 @@ export function translate(
  * translated into yet. Writing them out again would be reimplementing a table
  * that ships with the platform, and getting it wrong the same way.
  */
-function pluralCategory(language: Language, count: number): 'one' | 'few' | 'many' {
+export function pluralCategory(language: Language, count: number): 'one' | 'few' | 'many' {
   const category = pluralRules(language).select(count);
   if (category === 'one') return 'one';
   if (category === 'few') return 'few';

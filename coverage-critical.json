@@ -83,6 +83,8 @@
     "packages/shared/src/environment.ts": 49,
     "packages/shared/src/lifecycle.ts": 99,
     "packages/shared/src/login-item.ts": 96,
+    "packages/shared/src/media-file-names.ts": 95,
+    "packages/shared/src/team/space-share-refusal.ts": 95,
     "packages/shared/src/release.ts": 69,
     "packages/shared/src/stitcher.ts": 90,
     "packages/shared/src/inserts.ts": 90,
@@ -185,6 +187,7 @@
     "packages/shared/src/inserts-ask.ts": 95,
     "packages/shared/src/inserts-plan.ts": 95,
     "packages/shared/src/team/space-read.ts": 95,
-    "packages/shared/src/team/space-share-read.ts": 90
+    "packages/shared/src/team/space-share-read.ts": 90,
+    "packages/shared/src/team/space-share-clean.ts": 90
   }
 }

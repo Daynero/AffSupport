@@ -69,6 +69,7 @@ export interface MovieExportOptions {
   scope: string;
   montage: Pick<MontageHandle, 'snapshot' | 'docs'>;
   voice: Picked | null;
+  /** Null: not listened to. The render refuses only a document that has captions to draw. */
   analysis: VoiceoverAnalysis | null;
   media: Pick<MediaLibrary, 'facts'>;
   destination: Picked | null;
@@ -331,7 +332,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
       const code = teamErrorCodeOf(caught) ?? (caught instanceof Error ? caught.message : '');
       record(attempt, { state: 'failed', code, message: exportFailure(caught, now.t) }, false);
     };
-    if (!voice || !analysis) {
+    if (!voice) {
       failed(new Error('INSERTS_SOURCE_NOT_VIDEO'));
       pumpRef.current();
       return;

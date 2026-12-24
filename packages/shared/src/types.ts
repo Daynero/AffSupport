@@ -1,6 +1,7 @@
 export { GLOBAL_CATALOG_IMAGE_ERROR_CODES } from './team/catalog-global-images.js';
 export * from './native-app-updates.js';
 export * from './login-item.js';
+export * from './space-folder.js';
 export {
   STITCH_ERROR_CODES,
   STITCH_FINAL_ERROR_CODES,
@@ -962,6 +963,11 @@ export const AGENT_CAPABILITIES = [
    * the host passed the exchange files, so an older host is never offered a switch it ignores.
    */
   'login-item-v1',
+  /**
+   * A space as a folder of this computer (packages/shared/src/space-folder.ts). Advertised only
+   * where the native host has said that it serves folders.
+   */
+  'space-folder-v1',
   'transcription',
   /**
    * The compressor's final frame can be a video (086): the agent takes `/api/end-videos` and the

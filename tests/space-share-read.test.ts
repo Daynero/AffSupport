@@ -4,6 +4,8 @@ import {
   createCachedShareResolver,
   handleSpaceShareRead,
   parseSpaceShareRows,
+  SPACE_SHARE_CACHE_MS,
+  type SpaceShareFile,
   type SpaceShareTarget
 } from '../packages/shared/src/team/space-share-read.js';
 
@@ -14,12 +16,28 @@ const KEY = `t/${TEAM}/o/${'ab'.repeat(32)}`;
 const OTHER_KEY = `t/${OTHER}/o/${'cd'.repeat(32)}`;
 const STAGING = `t/${TEAM}/u/0f0f0f0f-1e1e-4d2d-a3c3-4b4b4b4b4b4b`;
 const TOKEN = 'A'.repeat(43);
-const BYTES = Uint8Array.from({ length: 100 }, (_, n) => n);
+/** A one-pixel GIF with nothing to remove, padded to 100 bytes by its own colour table. */
+const BYTES = Uint8Array.from([
+  ...new TextEncoder().encode('GIF89a'),
+  ...[1, 0, 1, 0, 0x83, 0, 0],
+  ...Array.from({ length: 48 }, (_, n) => n),
+  ...[0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 22],
+  ...Array.from({ length: 22 }, (_, n) => n),
+  ...[2, 0x4c, 0x01, 0, 0x3b]
+]);
 
-function setup(
-  target: SpaceShareTarget | null = { teamId: TEAM, key: KEY, fileName: 'Відео "1".mp4' },
-  storedType = 'video/mp4'
-) {
+const ready = (patch: Partial<SpaceShareFile> = {}): SpaceShareFile => ({
+  state: 'ready',
+  teamId: TEAM,
+  key: KEY,
+  size: 100,
+  verdict: 'as_is',
+  fileName: 'Відео "1".gif',
+  contentType: null,
+  ...patch
+});
+
+function setup(target: SpaceShareTarget | null = ready(), storedType = 'image/gif') {
   const reads: string[] = [];
   const bucket: SpaceReadBucket = {
     async head(key) {
@@ -64,7 +82,7 @@ describe('handleSpaceShareRead', () => {
 
   it('never renders a non-media file: it downloads, sandboxed', async () => {
     for (const type of ['text/html', 'image/svg+xml', 'application/pdf']) {
-      const { call } = setup({ teamId: TEAM, key: KEY, fileName: 'page.html' }, type);
+      const { call } = setup(ready({ fileName: 'page.html' }), type);
       const response = await call(`/s/${TOKEN}`);
       expect(response.status).toBe(200);
       expect(response.headers.get('content-disposition')).toMatch(/^attachment;/u);
@@ -77,11 +95,40 @@ describe('handleSpaceShareRead', () => {
     expect((await call(`/s/${'B'.repeat(43)}`)).status).toBe(404);
   });
 
+  it('says in words that the file is gone, in the reader’s language, and never in JSON', async () => {
+    const { call } = setup(null);
+    const cases: Array<[string | null, string, string]> = [
+      [null, 'uk', 'Файл більше не доступний'],
+      ['uk-UA,uk;q=0.9,en;q=0.8', 'uk', 'Файл більше не доступний'],
+      ['en-US,ru;q=0.5', 'uk', 'Файл більше не доступний'],
+      ['en-US,en;q=0.9', 'en', 'This file is no longer available']
+    ];
+    for (const [accepted, language, title] of cases) {
+      const response = await call(
+        `/s/${TOKEN}`,
+        accepted === null ? undefined : { headers: { 'accept-language': accepted } }
+      );
+      expect(response.status).toBe(404);
+      expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+      expect(response.headers.get('content-language')).toBe(language);
+      expect(response.headers.get('vary')).toBe('accept-language');
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(response.headers.get('content-security-policy')).toContain("default-src 'none'");
+      const page = await response.text();
+      expect(page).toContain(`<h1>${title}</h1>`);
+      expect(page).not.toContain('NOT_FOUND');
+      expect(page).not.toContain(TOKEN);
+    }
+    const head = await call(`/s/${TOKEN}`, { method: 'HEAD' });
+    expect(head.status).toBe(404);
+    expect(await head.text()).toBe('');
+  });
+
   it('serves the file inline with the right type, no immutable caching', async () => {
     const { call } = setup();
     const response = await call(`/s/${TOKEN}`);
     expect(response.status).toBe(200);
-    expect(response.headers.get('content-type')).toBe('video/mp4');
+    expect(response.headers.get('content-type')).toBe('image/gif');
     expect(response.headers.get('content-disposition')).toBe('inline');
     // Opened as a page of its own: a sandboxed (opaque) origin would block the page's own video.
     expect(response.headers.get('content-security-policy')).not.toContain('sandbox');
@@ -101,6 +148,53 @@ describe('handleSpaceShareRead', () => {
     expect((await call(`/s/${TOKEN}`, { headers: { range: 'bytes=500-' } })).status).toBe(416);
   });
 
+  it('is one read of one object, whatever is asked', async () => {
+    const { call, reads } = setup();
+    for (const init of [{}, { headers: { range: 'bytes=10-19' } }, { method: 'HEAD' }]) {
+      reads.length = 0;
+      expect((await call(`/s/${TOKEN}`, init)).ok).toBe(true);
+      expect(reads).toHaveLength(1);
+    }
+  });
+
+  it('joins a part only to the same object', async () => {
+    const { call } = setup();
+    const range = 'bytes=5-9';
+    const part = (ifRange: string) =>
+      call(`/s/${TOKEN}`, { headers: { range, 'if-range': ifRange } });
+    expect((await part('"other"')).status).toBe(200);
+    expect((await part('"e1"')).status).toBe(206);
+  });
+
+  it('says that a file is being prepared, comes back by itself, and reads nothing', async () => {
+    const { call, reads } = setup({ state: 'preparing' });
+    const response = await call(`/s/${TOKEN}`);
+    expect(response.status).toBe(503);
+    expect(response.headers.get('retry-after')).toBe('5');
+    const page = await response.text();
+    expect(page).toContain('<h1>Готуємо файл</h1>');
+    expect(page).toContain('<meta http-equiv="refresh" content="5">');
+    expect((await call(`/s/${TOKEN}`, { method: 'HEAD' })).status).toBe(503);
+    const later = await setup({ state: 'later' }).call(`/s/${TOKEN}`);
+    expect(later.status).toBe(503);
+    expect(await later.text()).not.toContain('refresh');
+    expect(reads).toEqual([]);
+  });
+
+  it('never gives a file that cannot be cleaned', async () => {
+    const { call, reads } = setup(ready({ verdict: 'refused' }));
+    for (const init of [{}, { headers: { range: 'bytes=0-9' } }, { method: 'HEAD' }]) {
+      const response = await call(`/s/${TOKEN}`, init);
+      expect(response.status).toBe(415);
+      expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    }
+    expect(reads).toEqual([]);
+  });
+
+  it('gives nothing when the stored object is not the one the database knows', async () => {
+    expect((await setup(ready({ size: 99 })).call(`/s/${TOKEN}`)).status).toBe(503);
+  });
+
   it('downloads under the file name with ?dl=1, and HEAD has no body', async () => {
     const { call } = setup();
     const response = await call(`/s/${TOKEN}?dl=1`);
@@ -116,7 +210,7 @@ describe('handleSpaceShareRead', () => {
 
   it('never reads a key outside the team of the link, nor a staging key', async () => {
     for (const key of [OTHER_KEY, STAGING, `${KEY}/../x`, 'anything']) {
-      const { call, reads } = setup({ teamId: TEAM, key, fileName: 'a.mp4' });
+      const { call, reads } = setup(ready({ key, fileName: 'a.mp4' }));
       expect((await call(`/s/${TOKEN}`)).status).toBe(404);
       expect(reads).toEqual([]);
     }
@@ -130,6 +224,8 @@ describe('handleSpaceShareRead', () => {
       bucket: setup().bucket
     });
     expect(response.status).toBe(503);
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(await response.text()).toContain('<h1>Файл зараз не відкривається</h1>');
   });
 
   it('honours a path prefix (the beta route)', async () => {
@@ -137,7 +233,7 @@ describe('handleSpaceShareRead', () => {
       new Request(`${HOST}/functions/v1/space-storage/files/s/${TOKEN}`),
       {
         pathPrefix: '/functions/v1/space-storage/files',
-        resolve: async () => ({ teamId: TEAM, key: KEY, fileName: 'a.mp4' }),
+        resolve: async () => ready({ size: 1, fileName: 'a.txt' }),
         bucket: {
           head: async () => ({ size: 1, httpEtag: '"e"' }),
           get: async () => ({ size: 1, httpEtag: '"e"', body: new Response('x').body! })
@@ -153,11 +249,40 @@ describe('share resolver helpers', () => {
     expect(parseSpaceShareRows('[]')).toBeNull();
     expect(
       parseSpaceShareRows(
-        JSON.stringify([{ team_id: TEAM, r2_key: KEY, file_name: 'a', content_type: 'video/mp4' }])
+        JSON.stringify([
+          {
+            team_id: TEAM,
+            state: 'ready',
+            verdict: 'copy',
+            r2_key: KEY,
+            file_name: 'a',
+            content_type: 'video/mp4',
+            byte_size: 5
+          }
+        ])
       )
-    ).toEqual({ teamId: TEAM, key: KEY, fileName: 'a', contentType: 'video/mp4' });
+    ).toEqual(ready({ verdict: 'copy', size: 5, fileName: 'a', contentType: 'video/mp4' }));
+    expect(parseSpaceShareRows('[{"state":"preparing","r2_key":null}]')).toEqual({
+      state: 'preparing'
+    });
+    // The former answer, which does not say that the file was checked.
+    expect(() =>
+      parseSpaceShareRows(JSON.stringify([{ team_id: TEAM, r2_key: KEY, file_name: 'a' }]))
+    ).toThrow();
     expect(() => parseSpaceShareRows('{}')).toThrow();
     expect(() => parseSpaceShareRows('[{"team_id":1}]')).toThrow();
+  });
+
+  it('asks again at once about a file that was not ready', async () => {
+    const answers: SpaceShareTarget[] = [{ state: 'preparing' }, ready()];
+    const resolve = createCachedShareResolver({
+      load: async () => answers.shift()!,
+      nowMs: () => 0,
+      ttlMs: SPACE_SHARE_CACHE_MS
+    });
+    expect((await resolve(TOKEN))?.state).toBe('preparing');
+    expect((await resolve(TOKEN))?.state).toBe('ready');
+    expect((await resolve(TOKEN))?.state).toBe('ready');
   });
 
   it('caches a lookup for the ttl only', async () => {
@@ -169,12 +294,14 @@ describe('share resolver helpers', () => {
         return null;
       },
       nowMs: () => now,
-      ttlMs: 30_000
+      ttlMs: SPACE_SHARE_CACHE_MS
     });
     await resolve(TOKEN);
     await resolve(TOKEN);
     expect(loads).toBe(1);
-    now = 30_001;
+    // A person closed the link and sends word of it: the old address has to be dead by then.
+    expect(SPACE_SHARE_CACHE_MS).toBeLessThanOrEqual(5_000);
+    now = SPACE_SHARE_CACHE_MS + 1;
     await resolve(TOKEN);
     expect(loads).toBe(2);
   });

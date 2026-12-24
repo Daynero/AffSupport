@@ -271,3 +271,15 @@ export function videoKept(row: CatalogRegistryRow): boolean {
 export function videoWaitsForComputer(row: CatalogRegistryRow): boolean {
   return videoKept(row) && row.videoKept?.reason === 'COMPUTER_SILENT';
 }
+
+/** A worker is on this row's round now: what it last reported is what happens. */
+export function catalogRoundHeld(row: {
+  roundWorkerLive?: boolean | null;
+  progressAttemptId?: string | null;
+  activeAttemptId?: string | null;
+}): boolean {
+  return (
+    row.roundWorkerLive === true ||
+    (Boolean(row.progressAttemptId) && row.progressAttemptId === row.activeAttemptId)
+  );
+}

@@ -269,7 +269,7 @@ describe('a content change after its page was closed', () => {
     expect(localStorage.getItem(key)).toBeNull();
   });
 
-  it('keeps an unfinished change for thirty days', async () => {
+  it('keeps an unfinished change for less than the server does, from its start', async () => {
     const world = server();
     await closedInTheMiddle(world, false);
     const { key } = catalogContentRecordFor(ACTOR, TEAM, localStorage);
@@ -277,9 +277,19 @@ describe('a content change after its page was closed', () => {
       key,
       localStorage
         .getItem(key)!
-        .replace(/"savedAt":\d+/u, `"savedAt":${Date.now() - 29 * 86_400_000}`)
+        .replace(/"savedAt":\d+/u, `"savedAt":${Date.now() - 27 * 86_400_000}`)
+        .replace(/"startedAt":\d+/u, `"startedAt":${Date.now() - 27 * 86_400_000}`)
     );
     expect(page(world.client).getSnapshot().batch).not.toBeNull();
+    // Written again yesterday, but begun when the server's journal is about to forget it.
+    localStorage.setItem(
+      key,
+      localStorage
+        .getItem(key)!
+        .replace(/"savedAt":\d+/u, `"savedAt":${Date.now() - 86_400_000}`)
+        .replace(/"startedAt":\d+/u, `"startedAt":${Date.now() - 29 * 86_400_000}`)
+    );
+    expect(page(world.client).getSnapshot().batch).toBeNull();
   });
 
   it('another person on the same browser does not see it', async () => {

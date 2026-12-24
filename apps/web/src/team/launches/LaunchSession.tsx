@@ -92,12 +92,7 @@ import { addPickedCreatives } from './launchCreatives';
 import { useCreativeUploads } from './useCreativeUploads';
 import type { CreativePickError } from './creativeDelivery';
 import { creativeErrorText } from './creativeErrorText';
-import {
-  LAUNCH_FIELD_LABELS,
-  launchDraftChanges,
-  mergedNotes,
-  undoLaunchRestore
-} from './launchFieldLabels';
+import { LAUNCH_FIELD_LABELS, launchDraftChanges, undoLaunchRestore } from './launchFieldLabels';
 import { privateCacheActorEpoch } from '../private-cache-scope';
 import { LaunchAssignmentControls } from './LaunchAssignmentControls';
 import { applyProfileValues, profileValues } from './profileValues';
@@ -190,7 +185,7 @@ export function LaunchSession({
   historical: boolean;
   onChange: (detail: LaunchDetail, tab?: 'result' | 'settings') => void;
   onClose: () => void;
-  closeRequestRef: { current: () => void };
+  closeRequestRef: { current: (() => void) | null };
   onDictionaries: () => Promise<void>;
   /**
    * Why a batch did not start this launch, when it refused it (070, 9и). The card says
@@ -617,6 +612,9 @@ export function LaunchSession({
     launchInputsLocked(detail?.generation?.state ?? null, detail?.generation?.errorCode) ||
     generation.busy ||
     generation.hasUnresolvedRequest;
+  // A launch being generated refuses the save on the way out, so what it holds does not go with
+  // it: the closed window leaves it to `creativeDelivery`, which adds it once that is over.
+  const heldForExit = creativeUploads.held && !generationLocked;
   const inputAuthority = useRef({ locked, editable, mounted: true, generationLocked });
   inputAuthority.current.locked = inputLocked;
   inputAuthority.current.editable = editable;
@@ -770,18 +768,15 @@ export function LaunchSession({
         route.spaceId !== teamId ||
         route.section !== 'launches' ||
         route.query.launchId !== (detail?.id ?? 'new');
-      if (leavingSection && (copying.busy || copying.hasUnresolvedRequest)) {
+      // A copy whose answer was lost holds nobody: made after all, it is in the list.
+      if (leavingSection && copying.busy) {
         event.preventDefault();
         return;
       }
       if (leavingSection && leavingUnsaved.current) return;
       if (
         leavingSection &&
-        (draft.isDirty() ||
-          manual.isDirty() ||
-          autosaving ||
-          exitInFlight.current ||
-          creativeUploads.held)
+        (draft.isDirty() || manual.isDirty() || autosaving || exitInFlight.current || heldForExit)
       ) {
         event.preventDefault();
         // Pressed again while the edits are being saved: it is the last press that is followed.
@@ -796,18 +791,7 @@ export function LaunchSession({
     };
     window.addEventListener(BEFORE_NAVIGATION_EVENT, before);
     return () => window.removeEventListener(BEFORE_NAVIGATION_EVENT, before);
-  }, [
-    draft,
-    manual,
-    teamId,
-    detail?.id,
-    revisionId,
-    t,
-    autosaving,
-    creativeUploads.held,
-    copying.busy,
-    copying.hasUnresolvedRequest
-  ]);
+  }, [draft, manual, teamId, detail?.id, revisionId, t, autosaving, heldForExit, copying.busy]);
   // The selection key whose sources this session last resolved. When unchanged ids lose
   // their sources (a re-read of a never-generated draft, which the server holds without a
   // snapshot), they are looked up once more; a refusal or an empty answer clears the key,
@@ -1618,15 +1602,12 @@ export function LaunchSession({
   exitAction.current = saveAndLeave;
   // The press that was held back came from the list: what holds it is brought into view.
   // An autosave that goes on failing holds it just the same, and tries again by itself.
-  // A window over the list has no list to press in, and a build without the panel no such notice.
   const exitNamed =
-    import.meta.env.VITE_SIDE_PANEL &&
-    (exitHeld ||
-      (pendingExit !== null && autosaving && error !== null && error === autosaveError.current));
+    exitHeld ||
+    (pendingExit !== null && autosaving && error !== null && error === autosaveError.current);
   const exitNotice = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (import.meta.env.VITE_SIDE_PANEL && exitNamed)
-      exitNotice.current?.scrollIntoView?.({ block: 'nearest' });
+    if (exitNamed) exitNotice.current?.scrollIntoView?.({ block: 'nearest' });
   }, [exitNamed]);
   /**
    * Every way out — the close button, a click beside the dialog, Escape — keeps the
@@ -1634,7 +1615,14 @@ export function LaunchSession({
    * on without it and is added to the saved launch.
    */
   const requestExit = (leave: () => void) => {
-    if (exitFailed.current && !exitInFlight.current && !workingRef.current) {
+    // An autosave that goes on failing has held one press on a window already: the next one leaves.
+    // The panel names it instead, with «Leave without saving» beside.
+    if (
+      (exitFailed.current ||
+        (!import.meta.env.VITE_SIDE_PANEL && pendingExit && autosaveError.current)) &&
+      !exitInFlight.current &&
+      !workingRef.current
+    ) {
       leavingUnsaved.current = true;
       leave();
       return;
@@ -1642,11 +1630,10 @@ export function LaunchSession({
     if (
       !draft.isDirty() &&
       !manual.isDirty() &&
-      !creativeUploads.held &&
+      !heldForExit &&
       !autosaving &&
       !workingRef.current &&
       !copying.busy &&
-      !copying.hasUnresolvedRequest &&
       !exitInFlight.current
     )
       leave();
@@ -1656,18 +1643,19 @@ export function LaunchSession({
     exitTo.current = null;
     requestExit(() => followExit.current());
   };
-  closeRequestRef.current = close;
+  const closeNow = useRef(close);
+  closeNow.current = close;
+  useLayoutEffect(() => {
+    const own = () => closeNow.current();
+    closeRequestRef.current = own;
+    return () => {
+      // The next session may have put its own there already.
+      if (closeRequestRef.current === own) closeRequestRef.current = null;
+    };
+  }, [closeRequestRef]);
   useEffect(() => {
-    if (
-      !pendingExit ||
-      autosaving ||
-      working ||
-      sourcesPending ||
-      copying.busy ||
-      copying.hasUnresolvedRequest
-    )
-      return;
-    if (creativeUploads.held) {
+    if (!pendingExit || autosaving || working || sourcesPending || copying.busy) return;
+    if (heldForExit) {
       // What arrived while the form was closed goes with the launch; the next pass saves it.
       creativeUploads.flush();
       return;
@@ -1677,13 +1665,12 @@ export function LaunchSession({
     exitAction.current(leave);
   }, [
     pendingExit,
-    creativeUploads.held,
+    heldForExit,
     creativeUploads.flush,
     autosaving,
     working,
     sourcesPending,
-    copying.busy,
-    copying.hasUnresolvedRequest
+    copying.busy
   ]);
   const readHistory = async (launchId: string): Promise<LaunchHistoryRow[]> => {
     const [revisions, drafts] = await Promise.all([
@@ -1775,16 +1762,13 @@ export function LaunchSession({
           throw new TeamApiError('LAUNCH_BUSY', true);
         if (!saved) manual.discard();
         workingCopyIntent.current = null;
+        // Notes are said about the launch, not about a version of its settings: the saved ones, a
+        // colleague's included, with what this page has not saved yet. What is saved now is the
+        // base from here on, so the restored settings are not merged with it once more.
+        const { notes } = draft.rebase(latest).config;
         onChange(latest);
         lastIds.current = null;
-        // Notes are said about the launch, not about a version of its settings.
-        const restored: LaunchDraft = { ...target.config };
-        // The saved ones, a colleague's included, with what this page has not saved yet.
-        const notes = saveEdits
-          ? latest.draft.notes
-          : mergedNotes(draft.config.notes, detail.draft.notes, latest.draft.notes);
-        if (notes === undefined) delete restored.notes;
-        else restored.notes = notes;
+        const restored: LaunchDraft = { ...target.config, notes };
         draft.setConfig(restored);
         draft.setSources(null);
         setRestoreTarget(null);
@@ -2208,7 +2192,7 @@ export function LaunchSession({
           {t('retry')}
         </Button>
       )}
-      {import.meta.env.VITE_SIDE_PANEL && exitNamed && (
+      {exitNamed && (
         <div ref={exitNotice}>
           <Alert
             color="error"

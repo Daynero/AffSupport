@@ -304,6 +304,7 @@ export function TaskAttachmentTile({
       tags: host.handlers.tags,
       // Drive's link, which an R2 space does not have; Soty links arrive with T069 (057).
       copyLink: onR2 ? undefined : () => void copyLink(),
+      closeLink: host.handlers.closeLink,
       download: () => void download(),
       downloadRestitched: onDownloadRestitched,
       // «Швидкий запуск» on the card and «Детальний запуск» in its menu, the explorer's own

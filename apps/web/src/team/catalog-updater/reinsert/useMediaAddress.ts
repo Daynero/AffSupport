@@ -24,8 +24,11 @@ export const READ_AGAIN_MAX_MS = 15_000;
  * A read the storage did not answer is asked again for as long as the player is shown: the
  * player shows «loading» meanwhile, and one busy moment of the storage left it there for good
  * (2026-12-21, the «was» side of a swap after one 546). A refusal is not asked again.
+ *
+ * `contents` names what the file holds, where it can change under the same id while the player
+ * is shown: another name reads the address again, and the player keeps the old one until then.
  */
-export function useMediaAddress(teamId: string, materialId: string | null) {
+export function useMediaAddress(teamId: string, materialId: string | null, contents = '') {
   const [media, setMedia] = useState<{
     id: string;
     src: string | null;
@@ -67,7 +70,7 @@ export function useMediaAddress(teamId: string, materialId: string | null) {
       live = false;
       clearTimeout(again);
     };
-  }, [teamId, materialId]);
+  }, [teamId, materialId, contents]);
   const shown = media && media.id === materialId ? media : null;
   const renew = useFreshAddress(
     shown?.src ? shown : null,

@@ -62,8 +62,26 @@ export interface SpaceStorageRow {
 export interface SpaceStorageDiagnosis {
   status: 'ok' | 'unsupported';
   spaces: SpaceStorageRow[];
+  /** The clean copies public links give (20270314100000), all spaces together; null before it. */
+  public_links: PublicLinkFiles | null;
   findings: string[];
   blind_spots: string[];
+}
+
+export interface PublicLinkFiles {
+  queued: number;
+  queued_waited_for: number;
+  queued_in_ads: number;
+  queued_failing: number;
+  oldest_queued_at: string | null;
+  error_code: string | null;
+  unranked_spaces: number;
+  ready_as_is: number;
+  ready_copy: number;
+  ready_refused: number;
+  ready_unknown: number;
+  copies: number;
+  copy_bytes: string;
 }
 
 const BLIND_SPOTS = [
@@ -103,13 +121,37 @@ const code = (value: unknown): string | null =>
       ? String(value)
       : 'UNKNOWN';
 
-async function hasProjection(): Promise<boolean> {
+async function hasProjection(name = 'analytics_space_storage'): Promise<boolean> {
   const rows = await query<{ present: boolean }>(
     `select exists (select 1 from information_schema.tables
-      where table_schema = 'public' and table_name = 'analytics_space_storage') as present`,
-    []
+      where table_schema = 'public' and table_name = $1) as present`,
+    [name]
   );
   return rows[0]?.present === true;
+}
+
+async function publicLinks(): Promise<PublicLinkFiles | null> {
+  if (!(await hasProjection('analytics_space_share_files'))) return null;
+  const [raw] = await query<Record<string, unknown>>(
+    'select * from public.analytics_space_share_files',
+    []
+  );
+  if (!raw) return null;
+  return {
+    queued: count(raw.queued),
+    queued_waited_for: count(raw.queued_waited_for),
+    queued_in_ads: count(raw.queued_in_ads),
+    queued_failing: count(raw.queued_failing),
+    oldest_queued_at: time(raw.oldest_queued_at),
+    error_code: code(raw.error_code),
+    unranked_spaces: count(raw.unranked_spaces),
+    ready_as_is: count(raw.ready_as_is),
+    ready_copy: count(raw.ready_copy),
+    ready_refused: count(raw.ready_refused),
+    ready_unknown: count(raw.ready_unknown),
+    copies: count(raw.copies),
+    copy_bytes: bytes(raw.copy_bytes)
+  };
 }
 
 function categories(value: unknown): Record<string, string> {
@@ -244,6 +286,7 @@ export async function getSpaceStorageDiagnosis(
     return {
       status: 'unsupported',
       spaces: [],
+      public_links: null,
       findings: [],
       blind_spots: [
         'The space storage projection (analytics_space_storage, 057) is not in this database: nothing about R2 spaces can be said, not even zero.',
@@ -251,7 +294,13 @@ export async function getSpaceStorageDiagnosis(
       ]
     };
   if (id !== null && !UUID.test(id))
-    return { status: 'ok', spaces: [], findings: [], blind_spots: BLIND_SPOTS };
+    return {
+      status: 'ok',
+      spaces: [],
+      public_links: null,
+      findings: [],
+      blind_spots: BLIND_SPOTS
+    };
   const rows = await query<Record<string, unknown>>(
     `select * from public.analytics_space_storage
       where ($1::uuid is null or team_id = $1::uuid)
@@ -259,10 +308,19 @@ export async function getSpaceStorageDiagnosis(
     [id]
   );
   const spaces = rows.slice(0, LIMIT).map(row);
+  const links = id === null ? await publicLinks() : null;
   return {
     status: 'ok',
     spaces,
-    findings: findings(spaces, Date.parse(asOf)),
+    public_links: links,
+    findings: [
+      ...findings(spaces, Date.parse(asOf)),
+      ...(links && links.queued_failing > 0
+        ? [
+            `public links: ${links.queued_failing} file(s) failed to prepare and are tried again (${links.error_code ?? 'UNKNOWN'})`
+          ]
+        : [])
+    ],
     blind_spots: [
       ...(rows.length > LIMIT ? [`Truncated at ${LIMIT} spaces; name one space to see it.`] : []),
       ...BLIND_SPOTS

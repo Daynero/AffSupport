@@ -47,6 +47,28 @@ describe('mergeLaunchDraft', () => {
     expect(merged.config).toEqual({ age: 45, creativeAlias: 'v2' });
   });
 
+  it('keeps a colleague’s note beside the one being written, and names only a note both changed', () => {
+    const note = (id: string, text: string) => ({ id, title: '', text });
+    const notes = (...list: Array<ReturnType<typeof note>>) => ({
+      config: draft({ notes: list }),
+      sources: null
+    });
+    const base = notes(note('1', 'a'), note('2', 'b'), note('3', 'c'));
+    const added = mergeLaunchDraft(
+      base,
+      notes(note('1', 'mine'), note('2', 'b'), note('3', 'c')),
+      // A new one, an edited one, and one deleted.
+      notes(note('1', 'a'), note('2', 'theirs'), note('4', 'new'))
+    );
+    expect(added.config.notes).toEqual([note('1', 'mine'), note('2', 'theirs'), note('4', 'new')]);
+    expect(added.clashes).toEqual([]);
+    // The same note on both sides, as this page's own save seen before its answer also is: what
+    // is on screen stands, once, however often it is merged.
+    const same = mergeLaunchDraft(base, notes(note('1', 'mine')), notes(note('1', 'theirs')));
+    expect(same.config.notes).toEqual([note('1', 'mine')]);
+    expect(same.clashes).toEqual(['notes']);
+  });
+
   it('keeps sources this editor resolved, otherwise takes the newer ones', () => {
     const base = { config: draft({ age: 45 }), sources: null };
     expect(

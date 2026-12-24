@@ -181,7 +181,7 @@ describe('20261231920000 what the migration leaves', () => {
         ).toBeGreaterThanOrEqual(0);
       expect(
         (await one<{ n: number }>('select count(*)::int as n from public.analytics_vady_classes')).n
-      ).toBe(24);
+      ).toBe(25);
       for (const closed of [
         'public.vady_findings',
         'public.vady_finding_subjects',

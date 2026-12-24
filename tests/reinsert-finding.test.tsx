@@ -43,7 +43,11 @@ vi.mock('../apps/web/src/api/space-storage', () => ({
 }));
 vi.mock('../apps/web/src/api/team', () => ({
   TeamApiError: class extends Error {
-    constructor(code: string) {
+    constructor(
+      readonly code: string,
+      readonly retryable: boolean,
+      readonly details?: object
+    ) {
       super(code);
     }
   },
@@ -208,6 +212,15 @@ describe('finding the old inserts', () => {
     expect(onFound).not.toHaveBeenCalled();
   });
 
+  it('names a full disk, and not a video it could not read', async () => {
+    mocks.scan.mockRejectedValue(new Error('INSERTS_DISK_FULL'));
+    const { result } = renderHook(() => useFinding(options()));
+    act(() => result.current.run());
+    await waitFor(() => expect(result.current.error).toBe('errorDiskFull'));
+    expect(result.current.state).toBe('ready');
+    expect(mocks.invoke).not.toHaveBeenCalled();
+  });
+
   it('goes on by itself after a break in the link to the app', async () => {
     mocks.scan.mockRejectedValueOnce(new Error('CONNECTION_FAILED')).mockResolvedValue(FOUND);
     const onFound = vi.fn();
@@ -316,19 +329,22 @@ describe('a search kept on this device', () => {
     // The button showed no price; the video was replaced, so the search has to be paid for.
     rememberFound('space', 'video', 'c0', FOUND);
     program(async () => undefined);
+    const price = reinsertFindPrice(100_000);
     const onFound = vi.fn();
     const { result } = renderHook(() => useFinding(options({ onFound })));
     expect(result.current.price).toBe(0);
     act(() => result.current.run());
-    await waitFor(() => expect(result.current.error).toBe('reinsertPriceMoved'));
+    await waitFor(() => expect(result.current.error).toBe('aiPriceChanged'));
+    // Said before anything is read: nothing is asked of the server.
+    expect(mocks.scan).not.toHaveBeenCalled();
     expect(mocks.invoke).not.toHaveBeenCalled();
     expect(onFound).not.toHaveBeenCalled();
     expect(result.current.state).toBe('ready');
-    expect(result.current.price).toBe(reinsertFindPrice(100_000));
+    expect(result.current.price).toBe(price);
     // The next press agrees to the price now on the button.
     act(() => result.current.run());
     await waitFor(() => expect(onFound).toHaveBeenCalled());
-    expect(mocks.invoke).toHaveBeenCalledTimes(1);
+    expect(mocks.invoke.mock.calls.map(([, body]) => body.expectedPrice)).toEqual([price]);
   });
 });
 

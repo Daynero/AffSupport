@@ -1,5 +1,47 @@
 # Rollback notes
 
+## 20270322130000 — a space copy keeps the removed tags
+
+Run `private.space_copy_finalize` again from 20261226860000 with the material-tag piece of
+20261231999400, and take the `removed_labels` line out of `private.space_copy_counts`. Rows already
+copied into `private.removed_labels` are ordinary removed tags and can stay.
+
+## 20270321100000 — what payment brings back in an R2 space
+
+Turn the four pieces its `$patch$` block lists back, each `new` text to its `old`, in the live bodies
+(`pg_get_functiondef` and `replace`) of `private.dispatch_workspace_recovery`,
+`service_settle_quick_catalog_row`, `private.wake_space_quick_catalogs` and
+`cancel_quick_catalog_unfinished`, then `drop table private.space_openings;` (it holds only when each
+space was last opened). The migration changes no row itself; the minute's sweep then
+completes the preview, archive and clean-up items of R2 spaces that stood `waiting_drive`, and they
+stay completed. Undone, such items of the next pause wait for a Drive for good again.
+
+20270305130000 applied again replaces `private.wake_space_quick_catalogs` whole and drops the piece that
+writes `private.space_openings`: apply 20270321100000 again after it.
+
+## 20270313100000 — the way back from «Replace inserts» and «Swap video»
+
+Adds `private.catalog_reinsert_candidates.undo_of` with its indexes, two service functions (undo,
+cancel of a swap) and seven private ones, and replaces the bodies of register, decline, read and
+settle of the candidates, of `private.catalog_reinsert_catalog_blocker(uuid, uuid, uuid)` and of
+`private.space_restore_within_capacity()`. When it is applied, closed candidates get the file of
+their run written on them (`result_material_id`), which nothing before it reads; the settle then
+closes runs nobody finished, which cannot be reopened. Undo, in this order: redeploy `space-storage` without
+`/catalog-reinsert/undo` and `/catalog-reinsert/swap-cancel`; re-run
+`service_register_catalog_reinsert`, `service_decline_catalog_reinsert` and
+`service_settle_catalog_reinserts` from 20270120300000, `service_read_catalog_reinserts` and
+`private.catalog_reinsert_catalog_blocker` from 20270125100000 and
+`private.space_restore_within_capacity` from 20261226380000; take
+`and coalesce(current_setting('soty.reinsert_exchange', true), '') = ''` out of the live body of
+`service_catalog_video_r2_resolve` (`pg_get_functiondef` and `replace`, not an older file); then
+`drop function public.service_undo_catalog_reinsert(uuid, uuid, uuid, text), public.service_cancel_catalog_video_swap(uuid, uuid, uuid, uuid);`
+`drop function private.catalog_reinsert_sweep(integer), private.catalog_reinsert_undo_of(uuid, uuid),`
+`private.catalog_reinsert_stop_run(uuid), private.catalog_reinsert_run_open(text, timestamptz),`
+`private.catalog_reinsert_catalog_blocker(uuid, uuid, uuid, jsonb, uuid),`
+`private.catalog_reinsert_take_off(uuid, jsonb), private.catalog_reinsert_put_away(uuid);`
+Leave `undo_of` and the partial unique index: an undo shares the run of what it undid, so the old
+unique constraint on `operation_id` cannot come back once one was made.
+
 ## 20270221120000 — a canceled quick catalog waits in the trash
 
 Replaces `service_clean_canceled_quick_r2_catalogs` (it erases nothing now) and
@@ -77,6 +119,39 @@ Adds the trigger `space_task_upload_kept` on `public.team_materials` and replace
 `drop trigger space_task_upload_kept on public.team_materials;`
 `drop function private.space_task_upload_kept();` and re-run the body from 20261226180000. Files
 moved or renamed meanwhile stay out of the clean-up: their `private.task_owned_uploads` rows are gone.
+
+## 20270309120000 — a draft space is deleted like any other
+
+Takes `execute` on `public.delete_draft_team(uuid)` from everyone; nothing calls it. Undo:
+`grant execute on function public.delete_draft_team(uuid) to authenticated, service_role;` — it then
+erases a space without connected storage at once, past the week of 20270309100000.
+
+## 20270309110000 — a deleted space is erased after its week
+
+Adds `private.space_keyless_tables`, `private.space_erasure_targets`, `private.erase_space_rows`,
+`private.erase_removed_space`, `private.erase_next_portion`, the procedure `private.run_space_erasure` and the job `soty-space-erasure`; replaces the body of
+`private.guard_restitch_selection_deletion`. Undo, the job first:
+`select cron.unschedule('soty-space-erasure');`, drop the view `public.analytics_space_removals`, the
+procedure and the five functions, re-run the guard's body from 20261207159000. A space already erased
+cannot be brought back; one half erased (`erasing_at` set, `erased_at` null) stays archived and incomplete.
+
+## 20270309100000 — a deleted space waits a week
+
+Adds `private.space_removals`, `private.space_removal_term`, `private.take_waiting_tariff`,
+`public.restore_space` and `public.list_removed_spaces`; replaces the body of `public.delete_space` and patches
+`public.get_space_removal_preview`, `public.service_expire_space_trash` and
+`private.space_storage_sweeper_has_work`, `private.catalog_text_schedule_due` and
+`public.service_claim_catalog_text_schedule`. The web of before goes back first: the one that came with
+this asks a server that names no day nothing, so an owner could not delete a space at all. Undo after
+20270309110000: re-run the six bodies as they
+stood before, drop the two public functions, `take_waiting_tariff` and `space_removal_term` (left
+behind, it stops the migration from being applied again), then the table. Dropping the table forgets
+which spaces were waiting: they stay archived, like those deleted before it.
+
+`private.space_tariff_reference_lost` and `space_tariffs_unbound_email_idx` are those of
+20270225200000: leave them if payments are out. Otherwise the body is in 20261206141000 and the index
+in 20261130100000; the old index refuses while one person has two plans waiting, so give each of them
+a space first.
 
 ## 20270221105000 — a trashed folder leaves empty
 
@@ -7365,6 +7440,24 @@ drop function public.list_launch_draft_snapshots(uuid, uuid);
 drop table private.launch_draft_snapshots;
 ```
 
+## 20270311130000_a_new_catalog_finds_its_intent_by_index.sql
+
+Stores nothing; nothing calls it by name. Put the function back as 20261207172000 made it (its grants
+stay). After this a new catalog again reads every intent of its space, and a space with hundreds of
+catalogs cannot make one within the 8 s a call may take.
+
+```sql
+create or replace function private.seed_new_catalog_profile_variant_count()returns trigger language plpgsql security definer set search_path='' as $$
+declare accepted integer;
+begin
+ if new.video_variant_count=1 then
+  select(i.request_payload->>'videoVariationCount')::integer into accepted from private.catalog_generation_intents i join public.team_product_catalogs c on c.material_id=new.catalog_material_id and c.team_id=new.team_id where i.team_id=new.team_id and i.state='registered'and i.request_payload->>'catalogVideoProtocolVersion'='1'and coalesce(i.checkpoint->>'materialId',i.result#>>'{catalog,materialId}')=new.catalog_material_id::text and(i.request_payload->>'videoVariationCount')::integer between 1 and c.product_count order by i.updated_at desc limit 1;
+  if accepted is not null then new.video_variant_count:=accepted;end if;
+ end if;
+ return new;
+end;$$;
+```
+
 ## 20270301100000 — a paid AI job charges only for the units not paid for yet
 
 Adds the columns `subject` and `units` (both empty in every existing row), the check `ai_jobs_units_check`
@@ -7462,6 +7555,87 @@ drop function if exists public.erase_removed_team_label(uuid, uuid);
 Leave `private.removed_labels`: it is the only copy of the tags removed since. Stored keys and
 issued links are not touched either way.
 
+## 20270310100000 — closing public links
+
+Additive. Drop the functions; a page that asks for them then
+shows no mark and says one general sentence on "Close link":
+
+```sql
+drop function if exists public.space_share_links_close(uuid, uuid[], uuid, boolean);
+drop function if exists public.space_share_links_count(uuid, uuid[]);
+drop function if exists public.space_share_links_open(uuid, uuid[]);
+drop function if exists private.space_share_links_caller(uuid, uuid[]);
+drop function if exists private.space_share_tokens_in_ads(uuid);
+drop function if exists private.space_share_links_held(uuid, uuid[]);
+```
+
+Leave the columns `revoked_by` and `close_request`, their indexes and every `revoked_at`: a link a
+person closed has to stay closed. Never set `revoked_at` back to null: it would open addresses that
+people were told are dead.
+
+## 20270314100000 — public links give a ready clean copy
+
+Forward: the database, then `space-storage-sweeper`, then the website, then `space-storage`, then
+wait until `npm run analytics -- space-storage` shows `public_links.queued` = 0, and only then the
+files host (Worker). The website goes before `space-storage` because the former one takes the answer
+`preparing` for a failure; a tab that stayed open says so until it is reloaded. Back: the Worker
+first, then `space-storage` and the website, then the first statements below; the sweeper only when
+no copy is left, and the rest of the database last. The former sweeper does not know the address of
+a clean copy and refuses to delete it (`INVALID_INPUT`, seen on the beta). The former Worker asks
+`service_space_share_resolve`, which is still there, and cleans on the way out by itself.
+
+First stop the new work, and let the copies go while the new `service_claim_space_object_purges`
+still stands: the former one takes a copy of a living file for wanted and keeps it.
+
+```sql
+select cron.unschedule('soty-space-share-copies');
+drop trigger if exists space_share_link_issued on public.space_share_links;
+drop trigger if exists space_share_links_closed on public.space_share_links;
+drop trigger if exists space_share_links_gone on public.space_share_links;
+drop trigger if exists space_share_content_changed on public.team_materials;
+drop trigger if exists space_share_content_gone on public.team_materials;
+drop trigger if exists space_share_file_restored on public.team_materials;
+update public.space_share_links set previous_object_id = null where previous_object_id is not null;
+delete from private.space_share_files;
+with gone as (
+  update public.space_objects set state = 'purge_pending'
+  where variant = 'clean' and state <> 'purged' returning id, team_id, r2_key)
+insert into public.space_object_purges (object_id, team_id, r2_key, due_at, reason, attempts)
+select id, team_id, r2_key, now(), 'orphan', 1 from gone
+on conflict (object_id) do update set state = 'due', due_at = now(), next_attempt_at = now(), attempts = 1;
+```
+
+`attempts = 1` says that a deletion has begun, so nothing takes the copy back. When this
+is 0, put the former sweeper back and go on:
+
+```sql
+select count(*) from public.space_objects where variant = 'clean' and state <> 'purged';
+```
+
+Then:
+
+```sql
+drop view if exists public.analytics_space_share_files;
+drop function if exists public.service_space_share_open(text);
+drop function if exists public.service_claim_space_share_file();
+drop function if exists public.service_space_share_file_progress(uuid, uuid, text, boolean);
+drop function if exists public.service_finish_space_share_file(uuid, uuid, text, bigint, text);
+```
+
+Then run again the bodies of `public.service_claim_space_object_purges` and
+`private.invoke_space_storage_sweeper` from 20261226380000 as `create or replace`, and drop
+`private.space_share_tick()`, `private.space_share_link_issued()`,
+`private.space_share_links_closed()`, `private.space_share_content_changed()`,
+`private.space_share_file_restored()`,
+`private.space_share_settled(uuid)`, `private.space_share_release(uuid[])`,
+`private.space_share_ask(uuid, integer)`, `private.space_share_wake()`,
+`private.space_share_has_work()`, `private.space_share_pause(integer)`,
+`private.space_share_copy(uuid)`, `private.space_share_held(uuid)`.
+
+Keep the variant `clean` in the check and the column `previous_object_id`: rows use them. The private
+tables `space_share_files` and `space_share_unranked` may stay or go; before the migration is run
+again they have to go, for it creates them.
+
 ## 20270305130000 — a quick batch waits for its space
 
 Undo in one transaction: reverse the seven pieces its `$patch$` block lists (each `new` text back to
@@ -7504,3 +7678,109 @@ and put the check `catalog_video_publication_jobs_preparation_error_code_check` 
 `STORAGE_QUOTA_EXCEEDED`. Keep the change of 20270221110000 in
 `private.space_catalog_publication_claimable`: patch the body, do not re-run an old one. The page that
 reads `waitReason` works without it. Undone, the due jobs of closed R2 spaces are blocked again.
+
+## 20270320100000, 20270320110000, 20270320120000, 20270320130000, 20270320140000, 20270320150000, 20270320160000 — a space as a folder
+
+Additive: three triggers on `team_materials`, one on `team_members`, `teams`, `profiles`,
+`team_product_catalogs` and `private.catalog_video_r2_uses`, ten private tables, seventeen
+`service_space_folder_*` functions, one policy on `realtime.messages`, two
+`cron` jobs, one class of Vady (`storage.folder_audit`), and `'folder'` among the values
+`space_uploads.ingress` may have. Off for every space until `service_space_folder_enable(team, true)`.
+
+To switch it off for one space: `select public.service_space_folder_enable(team, false)`. Its
+computers are closed with `FOLDER_OFF`, the channel gets a new name and the uploads under way are over in
+the same transaction; the sweeper of the web gives their room back within a minute or two. For all
+spaces: the same over `private.space_folder_flags where enabled`, one space per transaction.
+
+To take the cost and the risk off writers without a release (the journal then lies, so every stream
+must be retired before the triggers come back; Vady reports them as `trigger_off` until then):
+
+```sql
+drop trigger space_folder_track_insert on public.team_materials;
+drop trigger space_folder_track_update on public.team_materials;
+drop trigger space_folder_track_delete on public.team_materials;
+drop trigger space_folder_member_rights on public.team_members;
+drop trigger space_folder_team_rights on public.teams;
+drop trigger space_folder_profile_rights on public.profiles;
+drop trigger space_folder_catalog_video on public.team_product_catalogs;
+drop trigger space_folder_catalog_use on private.catalog_video_r2_uses;
+drop policy space_folder_listen on realtime.messages;
+```
+
+The daily cleaning alone, if it is the one that is in the way: nothing breaks without it, the tables
+only grow.
+
+```sql
+select cron.unschedule('soty-space-folder-cleaning');
+```
+
+The nightly audit alone: it only reads the journal and writes down what is wrong, so nothing of the folder
+depends on it. Its class goes silent with it, or it would say `audit_late` after three days.
+
+```sql
+select cron.unschedule('soty-space-folder-audit');
+update private.vady_classes set enabled = false where class = 'storage.folder_audit';
+```
+
+What the audit has found is mended by building the journal of that space anew: switch it off, repeat
+`select private.space_folder_retire('<team>')` until it says `retired`, switch it on. Its computers have to
+open the folder again.
+
+To let the computers read and change nothing, without a release:
+
+```sql
+revoke execute on function public.service_space_folder_create(text, text, text, uuid, text) from service_role;
+revoke execute on function
+  public.service_space_folder_update(text, text, text, uuid, text, uuid, bigint) from service_role;
+revoke execute on function public.service_space_folder_upload(
+  text, text, text, uuid, text, bigint, text, text, timestamp, jsonb, uuid, text, boolean) from service_role;
+revoke execute on function
+  public.service_space_folder_upload_finish(text, text, uuid, jsonb, uuid, text) from service_role;
+revoke execute on function
+  public.service_space_folder_trash(text, text, text, uuid, text, jsonb, integer) from service_role;
+revoke execute on function
+  public.service_space_folder_restore(text, text, text, jsonb, text) from service_role;
+```
+
+The last but one of these alone, if only the deleting is in doubt: everything else goes on, and a file deleted on
+a disk stays in the space until the grant is back. What a folder has thrown away lies in the ordinary trash of the
+space, for the ordinary seven days, and comes back from there in the web like anything else; all that one gesture
+threw away is in `private.space_folder_trashed` under one `gesture`.
+
+An upload that was under way keeps its room until its term is over; then the sweeper of the web
+(`service_expire_space_uploads`) closes it as any other.
+
+They then hear `500`, keep what a person did and ask again; a grant brings it back. What was changed from
+a folder is an ordinary change of the space, and nothing has to be undone.
+
+Then, when nothing calls the edge function, unschedule both jobs and take the class out of Vady, its
+dossier `supabase/functions/vady/dossiers/storage.folder_audit.md` with it:
+
+```sql
+delete from public.vady_findings where class = 'storage.folder_audit';
+delete from private.vady_classes where class = 'storage.folder_audit';
+drop function private.vady_check_storage_folder_audit();
+```
+
+`public.restore_space` writes to `private.space_folder_trashed` since 20270320160000. Before that table goes, create
+the function anew from 20270309100000 (section 3), or no deleted space can come back.
+
+After that drop the `service_space_folder_*` functions, the `private.space_folder_*` functions, the type
+`private.space_folder_spot` and the tables `private.space_folder_streams`, `_commits`, `_entries`, `_ops`,
+`_uploads`, `_mounts`, `_flags`, `_audits`, `_drift`, `_trashed`. Leave the
+check of `space_uploads.ingress` as it is: rows with `'folder'` stay after the folder is gone. No other data depends on them: the tables hold a copy of the tree
+and the hashes of the tokens and of the hardware numbers, nothing that a person made.
+
+### After the database was restored from a copy
+
+The journal counts on from the copy, so the cursors of the computers point into a history that is no
+longer there. Before the edge function is started again, and once:
+
+```sql
+select private.space_folder_new_epoch();
+```
+
+It gives every space a new epoch and its channel a new name, and answers with the number of spaces.
+Each computer then gets `410` with an epoch it does not know, puts aside what it has and builds its
+folder anew; nothing on a disk is deleted. Without this query a computer goes on from its old cursor:
+it deletes files that Soty has and shows files that Soty has not.

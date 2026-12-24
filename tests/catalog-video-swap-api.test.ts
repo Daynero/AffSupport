@@ -44,7 +44,8 @@ const video = (catalogs: unknown[]) => ({
   videoMaterialId: NEW,
   blocker: null,
   catalogs,
-  candidate: null
+  candidate: null,
+  undo: null
 });
 const answered = (value: unknown) => ({ data: { ok: true, value }, error: null });
 
@@ -89,6 +90,21 @@ describe('the reading', () => {
     });
     // The videos alone, for what read them before the swap was there.
     expect(parseCatalogReinsertVideos({ swap: true, videos: [] })).toEqual({ ok: true, value: [] });
+  });
+
+  it('what can be taken back is there only when the server says so', () => {
+    const undo = { candidateId: swap.id, acceptedAt: '2026-12-20T10:00:00.000Z' };
+    const read = (value: object) => {
+      const answer = parseCatalogReinsertAnswer({ swap: true, videos: [value] });
+      return answer.ok ? answer.value.videos[0]! : null;
+    };
+    expect(read({ ...video([]), undo })?.undo).toEqual(undo);
+    expect(
+      read(video([{ ...catalog, swap: { ...swap, cancelable: true } }]))?.catalogs[0]!.swap
+    ).toEqual({ ...swap, cancelable: true });
+    expect(
+      read(video([{ ...catalog, swap: { ...swap, cancelable: false } }]))?.catalogs[0]!.swap
+    ).toEqual(swap);
   });
 
   it('a wrong field refuses the whole answer', () => {
@@ -167,6 +183,32 @@ describe('the call', () => {
         expectedVideoMaterialId: OLD
       })
     ).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+  });
+
+  it('takes a swap back, and a replacement, by their own numbers', async () => {
+    invoke.mockResolvedValueOnce(answered({ state: 'accepted', lane: 'round' }));
+    await expect(catalogReinsertApi.cancelSwap(TEAM, CATALOG, swap.id)).resolves.toEqual({
+      state: 'accepted',
+      lane: 'round'
+    });
+    expect(invoke.mock.calls[0]![0]).toBe('space-storage/catalog-reinsert/swap-cancel');
+    expect(invoke.mock.calls[0]![1].body).toEqual({
+      teamId: TEAM,
+      catalogId: CATALOG,
+      swapId: swap.id
+    });
+
+    invoke.mockResolvedValueOnce(answered({ state: 'accepted', lanes: [] }));
+    await expect(catalogReinsertApi.undo(TEAM, swap.id, 'Clip.mp4')).resolves.toEqual({
+      state: 'accepted',
+      lanes: []
+    });
+    expect(invoke.mock.calls[1]![0]).toBe('space-storage/catalog-reinsert/undo');
+    expect(invoke.mock.calls[1]![1].body).toEqual({
+      teamId: TEAM,
+      candidateId: swap.id,
+      previousName: 'Clip.mp4'
+    });
   });
 
   it('a refusal of the database reaches the page as its code', async () => {

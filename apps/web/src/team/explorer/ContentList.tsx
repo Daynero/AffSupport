@@ -17,6 +17,7 @@ import {
 import { ICON_STROKE } from '../../components/icons';
 import { FolderOpen, Paperclip } from 'lucide-react';
 import { useI18n } from '../../i18n';
+import { OpenLinkMark } from '../materials/OpenLinkMark';
 import { QueueMark } from './QueueMark';
 import { displayedSize, formatDate } from '../../format';
 import { KIND_REASON, PREVIEWABLE_KINDS, kindLabelKey, previewSummary } from './rowKinds';
@@ -486,6 +487,7 @@ function Row({
             hover and focus, rather than a second line under every such row. */}
         {reason && <KindNote text={t(reason)} />}
         {row.kind !== 'folder' && <QueueMark id={row.id} />}
+        {row.kind !== 'folder' && <OpenLinkMark teamId={row.teamId} id={row.id} />}
       </TableCell>
       {/* Its own column right after the names, so the combs line up down the list; the launch
           count sits beside the comb, the date on hover. A video with no rank (never launched) is left

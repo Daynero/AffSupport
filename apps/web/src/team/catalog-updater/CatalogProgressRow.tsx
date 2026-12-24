@@ -2,7 +2,11 @@ import { useEffect, useRef, useState, type CSSProperties, type HTMLAttributes } 
 import type { CatalogRegistryRow } from '../../api/team';
 import type { CatalogRestitchCount } from '../../api/catalog-manager-runtime';
 import { useI18n, type TranslationKey } from '../../i18n';
-import { catalogRestitchCount, type CatalogWorkMotion } from './catalogRowActivity';
+import {
+  catalogRestitchCount,
+  catalogRoundHeld,
+  type CatalogWorkMotion
+} from './catalogRowActivity';
 import './catalog-manager-activity.css';
 
 export { catalogRestitchCount };
@@ -127,6 +131,10 @@ export function CatalogProgressRow({
 }) {
   const { t } = useI18n();
   const current = catalogRowProgress(row);
+  const waitsForRetry =
+    Boolean(row.updatePending) &&
+    Date.parse(row.roundNextAttemptAt ?? '') > Date.now() &&
+    !catalogRoundHeld(row);
   const identity = `${row.catalogId}:${row.videoGeneration?.setId ?? row.activeAttemptId ?? row.activeRoundAt ?? 'legacy'}`;
   const child = row.videoGeneration?.activeChildOperationId ?? row.restitchOperationId;
   const progressLabel =
@@ -180,7 +188,8 @@ export function CatalogProgressRow({
         .join(' ')}
       aria-busy={current.active || undefined}
       data-work-motion={current.active ? (motion ?? undefined) : undefined}
-      title={current.active ? progressLabel : undefined}
+      // A row waiting for its next try says so on its word; «preparing» here would deny it.
+      title={current.active && !waitsForRetry ? progressLabel : undefined}
       aria-label={current.active && row.videoGeneration ? progressLabel : props['aria-label']}
       style={
         {

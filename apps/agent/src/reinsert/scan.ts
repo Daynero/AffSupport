@@ -18,7 +18,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { closeSync, openSync, readSync, writeSync } from 'node:fs';
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, statfs } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -52,9 +52,10 @@ import {
 } from '@video-compressor/shared';
 import { ffmpegPath, gridFrameRate, probeMedia, type MediaInfo } from '../ffmpeg/tools.js';
 import { diagnostics, durationBucket } from '../server/diagnostics-log.js';
-import { runTool } from '../stitcher/run.js';
+import { runTool, toolFailureCode, type ToolResult } from '../stitcher/run.js';
 import type { TeamProcessTransfer } from '../team-bridge/process.js';
 import { parseInsertsAnalyzeRequest } from '../inserts/analyze.js';
+import { InsertsRunError, isDiskFull } from '../inserts/delegate.js';
 import { removeWorkDirectory } from '../inserts/work-dir.js';
 import { runPaced } from './paced.js';
 
@@ -75,6 +76,8 @@ const STILL_QUALITY = 5;
 const SELECT_GROUP = 40;
 /** A frame is taken for a doubtful-place check at most this many times per place. */
 const DOUBT_FRAMES_PER_SLOT = 6;
+/** Left free beside the small frames: the pictures of the shots, and room for the other work. */
+export const REINSERT_DISK_RESERVE_BYTES = 64 * 1024 * 1024;
 /** A job that waits for labels this long is given up, and its video is let go. */
 export const REINSERT_ASK_TTL_MS = 30 * 60_000;
 
@@ -135,6 +138,8 @@ export interface ReinsertScannerDependencies {
   tools?: ReinsertFrameTools;
   /** Where the scratch folders go. */
   tempRoot?: string;
+  /** Bytes free on the disk of a folder. */
+  freeBytes?: (dir: string) => Promise<number>;
   /** Called when a step ends, with how long it took. */
   onStage?: (stage: string, ms: number) => void;
   askTtlMs?: number;
@@ -222,36 +227,96 @@ export function rawFrameArgs(file: string, filter: string, stopAfter?: number): 
   ];
 }
 
+/** What the small frames of a video this long take on the disk, with the reserve beside them. */
+export function reinsertScratchBytes(frames: number): number {
+  return frames * CUT_FRAME_BYTES + REINSERT_DISK_RESERVE_BYTES;
+}
+
+async function diskFreeBytes(dir: string): Promise<number> {
+  const disk = await statfs(dir);
+  return disk.bavail * disk.bsize;
+}
+
+/** Refuses before anything is read or paid for; a disk that cannot say is not a full one. */
+async function requireRoom(
+  freeBytes: (dir: string) => Promise<number>,
+  dir: string,
+  wanted: number
+): Promise<void> {
+  const free = await freeBytes(dir).catch(() => null);
+  if (free !== null && free < wanted) throw new InsertsRunError('INSERTS_DISK_FULL');
+}
+
+/** A tool that did not end well fails the search; a full disk is named as one. */
+function requireRead(result: ToolResult): void {
+  if (result.code === 0 && !result.stalled) return;
+  if (toolFailureCode(result, 'READ') === 'DISK_FULL')
+    throw new InsertsRunError('INSERTS_DISK_FULL');
+  throw new Error('REINSERT_READ_FAILED');
+}
+
+/**
+ * Runs a tool that writes raw frames on its output and hands them over one by one.
+ *
+ * `each` runs inside a stream's event, where nobody catches: an error thrown there (a full disk
+ * under the scratch file) would end the whole program with every other job in it. It is kept
+ * here instead, this one tool is stopped, and the caller gets it once the tool is gone.
+ */
+export async function readRawFrames(
+  command: string,
+  args: readonly string[],
+  {
+    frameBytes,
+    signal,
+    each
+  }: Pick<Parameters<ReinsertFrameTools['readFrames']>[0], 'frameBytes' | 'signal' | 'each'>
+): Promise<number> {
+  const frame = new Uint8Array(frameBytes);
+  let filled = 0;
+  let count = 0;
+  const broken = new AbortController();
+  let failure: { error: unknown } | null = null;
+  const take = (chunk: Buffer) => {
+    let at = 0;
+    while (at < chunk.length) {
+      const part = Math.min(frameBytes - filled, chunk.length - at);
+      frame.set(chunk.subarray(at, at + part), filled);
+      filled += part;
+      at += part;
+      if (filled === frameBytes) {
+        filled = 0;
+        each(frame, count++);
+      }
+    }
+  };
+  // stdout carries the frames as bytes, so it cannot be collected as text; stderr is read by
+  // the runner (a full pipe stops FFmpeg) and kept as its short tail.
+  const result = await runTool(command, args, {
+    toolId: 'reinsert',
+    captureStdout: false,
+    signal: AbortSignal.any([signal, broken.signal]),
+    onChild: child =>
+      child.stdout?.on('data', (chunk: Buffer) => {
+        // What the tool still had in the pipe when it was stopped is let go.
+        if (failure) return;
+        try {
+          take(chunk);
+        } catch (error) {
+          failure = { error };
+          broken.abort();
+        }
+      })
+  });
+  signal.throwIfAborted();
+  if (failure) throw (failure as { error: unknown }).error;
+  requireRead(result);
+  return count;
+}
+
 /** The real thing: FFmpeg through the program's one place that starts child processes. */
 export const ffmpegFrameTools: ReinsertFrameTools = {
-  async readFrames({ file, filter, frameBytes, stopAfter, signal, each }) {
-    const frame = new Uint8Array(frameBytes);
-    let filled = 0;
-    let count = 0;
-    const take = (chunk: Buffer) => {
-      let at = 0;
-      while (at < chunk.length) {
-        const part = Math.min(frameBytes - filled, chunk.length - at);
-        frame.set(chunk.subarray(at, at + part), filled);
-        filled += part;
-        at += part;
-        if (filled === frameBytes) {
-          filled = 0;
-          each(frame, count++);
-        }
-      }
-    };
-    // stdout carries the frames as bytes, so it cannot be collected as text; stderr is read by
-    // the runner (a full pipe stops FFmpeg) and kept as its short tail.
-    const result = await runTool(ffmpegPath, rawFrameArgs(file, filter, stopAfter), {
-      toolId: 'reinsert',
-      captureStdout: false,
-      signal,
-      onChild: child => child.stdout?.on('data', take)
-    });
-    signal.throwIfAborted();
-    if (result.code !== 0 || result.stalled) throw new Error('REINSERT_READ_FAILED');
-    return count;
+  readFrames({ file, filter, stopAfter, ...reading }) {
+    return readRawFrames(ffmpegPath, rawFrameArgs(file, filter, stopAfter), reading);
   },
   async stills({ file, lead, frames, dir, signal }) {
     if (!frames.length) return [];
@@ -279,7 +344,7 @@ export const ffmpegFrameTools: ReinsertFrameTools = {
       { toolId: 'reinsert', cwd: dir, captureStdout: false, signal }
     );
     signal.throwIfAborted();
-    if (result.code !== 0 || result.stalled) throw new Error('REINSERT_READ_FAILED');
+    requireRead(result);
     const pictures: Buffer[] = [];
     for (let i = 1; i <= frames.length; i++)
       pictures.push(await readFile(path.join(dir, `still-${String(i).padStart(4, '0')}.jpg`)));
@@ -297,7 +362,13 @@ class FrameFile {
   }
 
   write(frame: Uint8Array) {
-    writeSync(this.#fd, frame);
+    // A disk with room for a part of the frame takes that part and says so with the count only.
+    let done = 0;
+    while (done < frame.length) {
+      const wrote = writeSync(this.#fd, frame, done, frame.length - done);
+      if (!wrote) throw new InsertsRunError('INSERTS_DISK_FULL');
+      done += wrote;
+    }
   }
 
   /** The frame is valid until the next call: the refinement uses one frame at a time (and copies what it keeps). */
@@ -448,13 +519,19 @@ export class ReinsertScanner {
       const { width, height } = media;
       // The same reading as the render's: the exact rate, never a rounded one.
       const lead = `fps=${fps},`;
-      dir = await mkdtemp(path.join(this.#deps.tempRoot ?? os.tmpdir(), REINSERT_TEMP_PREFIX));
+      const expected = Math.max(1, Math.round(media.duration * fps));
+      const tempRoot = this.#deps.tempRoot ?? os.tmpdir();
+      await requireRoom(
+        this.#deps.freeBytes ?? diskFreeBytes,
+        tempRoot,
+        reinsertScratchBytes(expected)
+      );
+      dir = await mkdtemp(path.join(tempRoot, REINSERT_TEMP_PREFIX));
 
       // 1. Every frame as a small picture: cuts and shots; the pictures are kept for later.
       job.state = { state: 'running', stage: 'looking', progress: 30 };
       scratch = new FrameFile(path.join(dir, 'small.rgb'));
       const small = scratch;
-      const expected = Math.max(1, Math.round(media.duration * fps));
       const cutFinder = createCutFinder(fps);
       const cut: CutResult = await this.#stage('look', async () => {
         await this.#tools.readFrames({
@@ -585,11 +662,14 @@ export class ReinsertScanner {
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
-      const errorCode = /^REINSERT_[A-Z_]+$/u.test(message)
-        ? message
-        : signal.aborted
-          ? 'REINSERT_SCAN_CANCELED'
-          : 'REINSERT_SCAN_FAILED';
+      const errorCode =
+        isDiskFull(error) || message === 'INSERTS_DISK_FULL'
+          ? 'INSERTS_DISK_FULL'
+          : /^REINSERT_[A-Z_]+$/u.test(message)
+            ? message
+            : signal.aborted
+              ? 'REINSERT_SCAN_CANCELED'
+              : 'REINSERT_SCAN_FAILED';
       job.state = { state: 'failed', errorCode };
       record({
         stage: errorCode === 'REINSERT_SCAN_CANCELED' ? 'cancelled' : 'failed',

@@ -1169,6 +1169,37 @@
 .team-explorer-queue-mark.is-running {
   color: var(--color-accent-text);
 }
+/* A file whose public link opens: a quiet glyph after the facts, a word beside it in the pane.
+   It is known a moment after the row, so it fades in where it stands and moves nothing. */
+.open-link-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  transition: opacity var(--motion-slow) var(--ease-fade);
+}
+.team-explorer-row .open-link-mark,
+.team-material-detail-facts .open-link-mark {
+  margin-left: var(--space-2);
+  vertical-align: -0.125em;
+}
+@starting-style {
+  .open-link-mark {
+    opacity: 0;
+  }
+}
+.close-links-body {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.close-links-count {
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
 .team-explorer-tile-render.is-failed {
   color: var(--color-error);
 }

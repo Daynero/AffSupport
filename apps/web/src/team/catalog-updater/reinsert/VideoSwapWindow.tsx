@@ -29,6 +29,7 @@ import {
   type VideoSwapJob
 } from './reinsertQueue';
 import { REINSERT_BLOCKER_WORDS, reinsertBlockerOf } from './useCatalogReinsert';
+import { footLeaves } from './footMotion';
 import { CatalogName } from './CatalogName';
 import { ReinsertCompare } from './ReinsertCompare';
 import { useMediaAddress } from './useMediaAddress';
@@ -85,6 +86,8 @@ export function VideoSwapWindow({
 
   // The list: what was asked, each catalog once, without what the person declined here; then
   // the swaps of other catalogs the server has not finished yet.
+  /** Taken back in this window: the line says so, and does not offer to swap again at once. */
+  const [back, setBack] = useState<ReadonlySet<string>>(() => new Set());
   const [declined, setDeclined] = useState<ReadonlySet<string>>(() => new Set());
   const items = useMemo(() => {
     const seen = new Set<string>();
@@ -117,10 +120,15 @@ export function VideoSwapWindow({
     const known = (told.current ??= new Map());
     for (const item of items) {
       const { phase } = swapStandingOf(snapshot, item);
-      if (known.get(item.catalogId) === phase) continue;
+      const before = known.get(item.catalogId);
+      if (before === phase) continue;
       known.set(item.catalogId, phase);
-      if (!first && (phase === 'replacing' || phase === 'replaced'))
+      if (first) continue;
+      if (phase === 'replacing' || phase === 'replaced')
         onChanged?.({ catalogId: item.catalogId, state: phase });
+      // Taken back: the catalog is its old video's row again.
+      else if (phase === null && before === 'replacing')
+        onChanged?.({ catalogId: item.catalogId, state: 'returned' });
     }
   }, [items, snapshot, onChanged]);
 
@@ -185,6 +193,29 @@ export function VideoSwapWindow({
             target={current}
             name={catalogName(current.catalogId) ?? '—'}
             standing={swapStandingOf(snapshot, current)}
+            cancelable={
+              queue.cancelableSwap(current.catalogId, current.replacement.materialId) !== null
+            }
+            back={
+              !back.has(current.catalogId)
+                ? null
+                : // The way back is a swap of its own while a table still links the new video.
+                  snapshot.videos
+                      .get(current.videoId)
+                      ?.catalogs.find(catalog => catalog.catalogId === current.catalogId)?.swap
+                      ?.state === 'accepted'
+                  ? 'going'
+                  : 'done'
+            }
+            canceling={snapshot.deciding.has(current.catalogId)}
+            cancelBlocker={snapshot.blocked.get(current.catalogId)?.[0]?.blocker ?? null}
+            cancelError={snapshot.decisionErrors.get(current.catalogId)}
+            onCancel={() => {
+              // Marked with the press: it is read only once the swap is gone, and marked after the
+              // answer it would let the foot of an untouched catalog flash in between.
+              setBack(known => new Set([...known, current.catalogId]));
+              void queue.cancelSwap(current);
+            }}
             onReplace={() => void queue.swap(current)}
             onDecline={() => decline(current.catalogId)}
           />
@@ -211,6 +242,12 @@ function SwapPane({
   target,
   name,
   standing,
+  cancelable,
+  back,
+  canceling,
+  cancelBlocker,
+  cancelError,
+  onCancel,
   onReplace,
   onDecline
 }: {
@@ -218,6 +255,13 @@ function SwapPane({
   target: VideoSwapTarget;
   name: string;
   standing: SwapStanding;
+  /** The swap under way can be taken back; it was; it is being; and why the last try did not. */
+  cancelable: boolean;
+  back: 'going' | 'done' | null;
+  canceling: boolean;
+  cancelBlocker: CatalogReinsertBlocker | null;
+  cancelError: unknown;
+  onCancel(): void;
   onReplace(): void;
   onDecline(): void;
 }) {
@@ -247,13 +291,48 @@ function SwapPane({
           names={{ before: target.videoName, after: target.replacement.name }}
         />
       )}
-      <div className="catalog-reinsert-foot">
+      {/* Another state is another foot: it comes in, the players above stay. */}
+      <div
+        key={underWay ? 'under-way' : (phase ?? back ?? 'open')}
+        ref={footLeaves}
+        className="catalog-reinsert-foot"
+      >
         {underWay ? (
-          <Badge color="info">
-            <Spinner /> {t('catalogReinsertReplacing')}
-          </Badge>
+          <>
+            {cancelBlocker ? (
+              <span className="catalog-reinsert-word">
+                <Badge color="warning">{t(REINSERT_BLOCKER_WORDS[cancelBlocker])}</Badge>
+              </span>
+            ) : (
+              Boolean(cancelError) && (
+                <p className="catalog-reinsert-error" role="alert">
+                  {teamErrorMessageFor(cancelError, t)}
+                </p>
+              )
+            )}
+            <Badge color="info">
+              <Spinner /> {t('catalogReinsertReplacing')}
+            </Badge>
+            {/* There from the first moment: coming later it pushed the word aside. */}
+            <Button
+              size="sm"
+              variant="ghost"
+              color="neutral"
+              loading={canceling}
+              disabled={!cancelable}
+              onClick={onCancel}
+            >
+              {t('teamCancel')}
+            </Button>
+          </>
         ) : phase === 'replaced' ? (
           <Badge color="success">{t('catalogReinsertReplaced')}</Badge>
+        ) : phase === null && back === 'going' ? (
+          <Badge color="info">
+            <Spinner /> {t('catalogReinsertReturning')}
+          </Badge>
+        ) : phase === null && back ? (
+          <Badge color="success">{t('catalogContentReverted')}</Badge>
         ) : (
           <>
             {again && (

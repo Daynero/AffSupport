@@ -210,6 +210,24 @@ describe('the material action registry', () => {
     expect(answer('copyLink', { ...video, companions: { productCatalog } }, 'r2')).toEqual(refused);
   });
 
+  it('says which files have no public link before one is copied', () => {
+    const answer = (item: Partial<MaterialRef>, more: Partial<ActionContext> = {}) =>
+      MATERIAL_ACTIONS.find(action => action.id === 'copyLink')?.available(
+        { ...video, ...item },
+        context('explorer-row', { storageBackend: 'r2', ...more })
+      );
+    const noFormat = { ok: false, reason: 'NO_LINK_FOR_FORMAT' };
+    expect(answer({ name: 'clip.webm' })).toEqual(noFormat);
+    expect(answer({ name: 'photo.jpg', sizeBytes: 40e6 })).toEqual({
+      ok: false,
+      reason: 'NO_LINK_FOR_SIZE'
+    });
+    expect(answer({ name: 'clip.mp4', sizeBytes: 5e9 })).toEqual({ ok: true });
+    // Drive's own address, and a catalog's feed, are not served by the files host.
+    expect(answer({ name: 'clip.webm' }, { storageBackend: 'drive' })).toEqual({ ok: true });
+    expect(answer({ name: 'clip.webm' }, { copiesCatalogAddress: true })).toEqual({ ok: true });
+  });
+
   it('says a trashed file is trashed rather than refusing silently', () => {
     const trashed: MaterialRef = { ...video, trashed: true, availability: 'trashed' };
     const download = MATERIAL_ACTIONS.find(action => action.id === 'download');

@@ -39,7 +39,7 @@ const loadQueue = (): Promise<QueueModule> =>
 const NOTHING_KNOWN: ReinsertSnapshot = {
   jobs: new Map(),
   videos: new Map(),
-  deciding: new Set(),
+  deciding: new Map(),
   blocked: new Map(),
   decisionErrors: new Map(),
   swaps: new Map(),
@@ -94,7 +94,9 @@ export function reinsertTargetsOf(
 export function reinsertStateOf(snapshot: ReinsertSnapshot, videoId: string): ReinsertVideoState {
   const job = snapshot.jobs.get(videoId);
   if (job && job.phase !== 'failed') return 'making';
-  if (snapshot.deciding.has(videoId)) return 'replacing';
+  const decision = snapshot.deciding.get(videoId);
+  if (decision === 'accept' || decision === 'undo') return 'replacing';
+  // «Decline» changes no catalog: the state stays what it was until the server answers.
   const candidate = snapshot.videos.get(videoId)?.candidate;
   if (candidate?.state === 'making') return 'making';
   if (candidate?.state === 'ready') return 'review';
@@ -143,6 +145,24 @@ export function previousVideoOf(
   return swap?.fromMaterialId && swap.fromName !== null
     ? { materialId: swap.fromMaterialId, name: swap.fromName, replacedAt: swap.acceptedAt }
     : null;
+}
+
+/** The last replacement of a video's inserts, for the catalog's history. */
+export interface CatalogInsertsChange {
+  at: string;
+  /** Taken back already, or — while the old version waits in the trash — can be. */
+  undone: boolean;
+}
+
+/** The replacement a history line is about: one that can be taken back, or that was. */
+export function insertsChangeOf(
+  snapshot: ReinsertSnapshot,
+  row: RowOfCatalog
+): CatalogInsertsChange | null {
+  const video = snapshot.videos.get(row.videoId);
+  if (video?.undo) return { at: video.undo.acceptedAt, undone: false };
+  const candidate = video?.candidate;
+  return candidate?.undone ? { at: candidate.createdAt, undone: true } : null;
 }
 
 /**
@@ -213,6 +233,7 @@ export interface CatalogReinsertModel {
   blockerOf(row: CatalogRegistryRow): CatalogReinsertBlocker | null;
   stateOf(row: CatalogRegistryRow): ReinsertRowState;
   previousVideoOf(row: CatalogRegistryRow): CatalogPreviousVideo | null;
+  insertsChangeOf(row: CatalogRegistryRow): CatalogInsertsChange | null;
   /** The swap under way of this catalog, for the window to open on; null when there is none. */
   swapTargetOf(row: CatalogRegistryRow): CatalogReinsertTarget | null;
 }
@@ -293,6 +314,7 @@ export function useCatalogReinsert(
           ? reinsertStateOf(snapshot, row.videoId)
           : null,
     previousVideoOf: row => previousVideoOf(snapshot, row),
+    insertsChangeOf: row => insertsChangeOf(snapshot, row),
     swapTargetOf: row => videoSwapTargetOf(snapshot, row)
   };
 }

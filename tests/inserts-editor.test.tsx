@@ -22,7 +22,7 @@ import { primeCellsVisible } from '../apps/web/src/credits/access';
  * document, the timeline, the hooks); these are the ones that need all of them together.
  */
 
-const mocks = vi.hoisted(() => ({ folder: vi.fn() }));
+const mocks = vi.hoisted(() => ({ folder: vi.fn(), listen: vi.fn() }));
 
 vi.mock('../apps/web/src/AgentContext', async original => ({
   ...(await original<typeof import('../apps/web/src/AgentContext')>()),
@@ -51,6 +51,15 @@ vi.mock('../apps/web/src/inserts/library', async original => ({
     groups: [{ id: 'money', path: ['Money'], clips: 3 }],
     capped: false
   }))
+}));
+vi.mock('../apps/web/src/api/space-storage', async original => ({
+  ...(await original<typeof import('../apps/web/src/api/space-storage')>()),
+  spaceMaterialUrl: async () => ({ url: 'https://files/x', expiresAt: '', facts: {} })
+}));
+vi.mock('../apps/web/src/inserts/transcript', () => ({
+  voiceTranscript: async () => null,
+  voiceAnalysis: (...args: unknown[]) => mocks.listen(...args),
+  saveVoiceTranscript: vi.fn(async () => undefined)
 }));
 
 const SPACE = 'space';
@@ -159,6 +168,7 @@ afterEach(() => {
   restore();
   localStorage.clear();
   mocks.folder.mockReset();
+  mocks.listen.mockReset();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -293,6 +303,16 @@ describe('the editor of auto inserts', () => {
     expect(button.disabled).toBe(true);
     expect(button.className).toContain('ui-button--soft');
   });
+
+  it('does not export a montage whose video could not be listened to: its captions are the words', async () => {
+    mocks.listen.mockRejectedValue(new Error('INSERTS_LISTEN_FAILED'));
+    await open(made({ voice: null }));
+    await waitFor(() => expect(blocks()).toHaveLength(2));
+    await screen.findByRole('alert', {}, { timeout: 5_000 });
+    expect((screen.getByRole('button', { name: 'Export' }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+  }, 30_000);
 
   it('lets a person without a bought space lay the clips by hand and export', async () => {
     primeCellsVisible(false);

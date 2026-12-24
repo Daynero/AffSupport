@@ -31,6 +31,11 @@ export interface PlatformCapabilities {
    * it serves the exchange (`AGENT_LOGIN_ITEM=1`); the agent itself never touches the OS here.
    */
   loginItem?: boolean;
+  /**
+   * A space as a folder (packages/shared/src/space-folder.ts), served by the native host. No host
+   * says so yet, and until one does the page is not told of it.
+   */
+  spaceFolder?: boolean;
   recoveryCredentials?: boolean;
   /** Native OS file/folder pickers (osascript on macOS). */
   nativeFilePicker: boolean;

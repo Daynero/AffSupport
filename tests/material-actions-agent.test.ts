@@ -103,6 +103,7 @@ describe('what Soty on a computer does', () => {
       'detail',
       'copyLink',
       'share',
+      'closeLink',
       'rename',
       'move',
       'trash',

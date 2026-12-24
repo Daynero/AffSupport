@@ -99,7 +99,8 @@ const FAILURE_KEYS: Record<ReinsertVersionFailure, TranslationKey> = {
   no_inserts: 'reinsertNoInserts',
   no_clips: 'insertsNoClips',
   no_credits: 'aiInsufficientCredits',
-  price_changed: 'reinsertPriceMoved',
+  // Not the editor's `reinsertPriceMoved`: the length is only one of the reasons.
+  price_changed: 'aiPriceChanged',
   find_failed: 'reinsertErrorFind',
   render_failed: 'insertsErrorRender'
 };

@@ -18,7 +18,7 @@ import { teamApi } from '../../api/team';
 import { invalidateSpaceReads } from '../../api/space-reads';
 import { realtimeTopic } from '../../lib/realtimeTopic';
 import { getSupabaseClient } from '../../lib/supabase';
-import { registerPrivateCache } from '../private-cache-scope';
+import { registerActorCache } from '../private-cache-scope';
 
 const NO_TAGS: readonly string[] = [];
 const NO_LABELS: readonly TeamTaskLabel[] = [];
@@ -62,7 +62,7 @@ function notify(space: Space) {
   for (const listener of [...space.listeners]) listener();
 }
 
-registerPrivateCache(resetMaterialTagStore);
+registerActorCache(resetMaterialTagStore);
 
 export async function refreshMaterialTagDictionary(teamId: string): Promise<void> {
   const space = spaceOf(teamId);

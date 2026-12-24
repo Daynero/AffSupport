@@ -1076,7 +1076,12 @@ it('says a row waits for the computer when this page’s passes find no Soty, no
   view.rerender(page());
   expect(screen.getByText('Re-stitching 0 of 1')).toBeTruthy();
   expect(screen.queryByText(/Waiting for your computer/)).toBeNull();
-  expect(screen.queryByText('Open Soty on your computer — we carry on by ourselves.')).toBeNull();
+  // Folded away: the words stay in it while it closes.
+  expect(
+    screen
+      .getByText('Open Soty on your computer — we carry on by ourselves.')
+      .closest('[inert], [aria-hidden="true"]')
+  ).toBeTruthy();
   rememberSpaceBackend(TEAM, 'drive');
 });
 

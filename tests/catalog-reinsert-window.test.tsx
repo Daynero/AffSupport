@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ROLE_PERMISSIONS } from '@video-compressor/shared';
@@ -65,7 +65,7 @@ const { catalogReinsertApi, spaceStorageApi, rememberSpaceBackend } =
   await import('../apps/web/src/api/space-storage');
 const { teamApi, TeamApiError } = await import('../apps/web/src/api/team');
 const { setPrivateCacheScope } = await import('../apps/web/src/team/private-cache-scope');
-const { foundKnown, rememberFound, resetFoundMemory } =
+const { foundKnown, rememberFound, rememberPaid, resetFoundMemory } =
   await import('../apps/web/src/inserts/reinsert/foundMemory');
 const { TeamProvider } = await import('../apps/web/src/team/TeamContext');
 const { ToastProvider } = await import('../apps/web/src/components/toast');
@@ -98,6 +98,8 @@ const space: TeamContextSnapshot = {
 } as TeamContextSnapshot;
 
 const names: Record<string, string> = { [CATALOG_1]: 'TR 7 catalog', [CATALOG_2]: 'TR 7 copy' };
+
+const AT = '2026-12-20T10:00:00.000Z';
 
 function video(
   candidate: Partial<NonNullable<CatalogReinsertVideo['candidate']>> | null,
@@ -139,7 +141,7 @@ beforeEach(() => {
   vi.spyOn(spaceStorageApi, 'clipFacts').mockImplementation(async (_team, ids) =>
     ids.map(id => ({
       id,
-      contentId: null,
+      contentId: id === VIDEO ? 'c1' : null,
       name: 'v.mp4',
       durationMs: 90_000,
       width: 1080,
@@ -207,7 +209,8 @@ describe('the window', () => {
     open();
     const dialog = await screen.findByRole('dialog', { name: 'Replace inserts' });
     await within(dialog).findByRole('button', { name: 'Replace' });
-    expect(within(dialog).getByRole('button', { name: 'Make again' })).toBeTruthy();
+    // Another version is another search paid for: its price is on the button.
+    expect(within(dialog).getByRole('button', { name: /^Make again · 2/u })).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'Decline' })).toBeTruthy();
     // Two catalogs with one video: one line, with both names.
     expect(dialog.textContent).toContain('TR 7 catalog');
@@ -255,9 +258,201 @@ describe('the window', () => {
       step.getAttribute('data-state')
     );
     expect(steps).toEqual(['complete', 'complete', 'active', 'pending']);
-    // Nothing of this page to cancel, and nothing to pay for again.
-    expect(within(dialog).queryByRole('button', { name: 'Cancel' })).toBeNull();
+    // Nothing to pay for again.
     expect(within(dialog).queryByRole('button', { name: /^Make/u })).toBeNull();
+  });
+
+  it('a video another page makes can be stopped here: the server closes the candidate', async () => {
+    let making = true;
+    vi.spyOn(catalogReinsertApi, 'read').mockImplementation(async () => [
+      video(making ? { state: 'making' } : null)
+    ]);
+    const decline = vi.spyOn(catalogReinsertApi, 'decline').mockImplementation(async () => {
+      making = false;
+      return { state: 'declined' };
+    });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(decline).toHaveBeenCalledWith(TEAM, CANDIDATE);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull());
+  });
+
+  it('a version that failed can be put away without making another', async () => {
+    let failed = true;
+    vi.spyOn(catalogReinsertApi, 'read').mockImplementation(async () => [
+      video(failed ? { state: 'failed', resultMaterialId: null } : null)
+    ]);
+    const decline = vi.spyOn(catalogReinsertApi, 'decline').mockImplementation(async () => {
+      failed = false;
+      return { state: 'declined' };
+    });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Decline' }));
+    expect(decline).toHaveBeenCalledWith(TEAM, CANDIDATE);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Decline' })).toBeNull());
+  });
+
+  it('«Back as it was» sends the name the left version gets, goes back, and is «Reverted»', async () => {
+    let state: 'applied' | 'going' | 'back' = 'applied';
+    vi.spyOn(catalogReinsertApi, 'read').mockImplementation(async () => [
+      state === 'applied'
+        ? { ...video({ state: 'applied' }), undo: { candidateId: CANDIDATE, acceptedAt: AT } }
+        : {
+            ...video({
+              id: '88100000-0000-4000-8000-0000000000d9',
+              state: state === 'going' ? 'accepted' : 'applied',
+              undone: true
+            }),
+            undo: null
+          }
+    ]);
+    const undo = vi.spyOn(catalogReinsertApi, 'undo').mockImplementation(async () => {
+      state = 'going';
+      return { state: 'accepted', lanes: [] };
+    });
+    // The two files keep their ids and trade contents.
+    vi.mocked(teamApi.previewMaterial).mockImplementation(async (_team, id) => ({
+      kind: 'media',
+      rangeUrl: `https://files.test/${(id === VIDEO) === (state === 'applied') ? 'new' : 'old'}.mp4`,
+      mimeType: 'video/mp4',
+      expiresAt: new Date(Date.now() + 600_000).toISOString()
+    }));
+    const played = () =>
+      [...document.querySelectorAll('video')].map(player => player.getAttribute('src'));
+    open();
+    const foot = () => document.querySelector<HTMLElement>('.catalog-reinsert-foot')!;
+    await waitFor(() => expect(foot().textContent).toContain('Replaced'));
+    const [older, newer] = ['https://files.test/old.mp4', 'https://files.test/new.mp4'];
+    await waitFor(() => expect(played()).toEqual([older, newer]));
+    await userEvent.click(screen.getByRole('button', { name: 'Back as it was' }));
+    expect(undo).toHaveBeenCalledWith(TEAM, CANDIDATE, 'TR 7 — inserts.mp4');
+    await waitFor(() => expect(foot().textContent?.trim()).toBe('Going back'));
+    // «After» is what the catalogs show from now on.
+    await waitFor(() => expect(played()).toEqual([newer, older]));
+    expect(screen.queryByRole('button', { name: 'Back as it was' })).toBeNull();
+    state = 'back';
+    await act(() => reinsertQueueOf(TEAM).refresh([VIDEO]));
+    await waitFor(() => expect(foot().textContent).toBe('Reverted'));
+  });
+
+  it('«Back as it was» that is held says by what, and can be pressed again', async () => {
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([
+      { ...video({ state: 'applied' }), undo: { candidateId: CANDIDATE, acceptedAt: AT } }
+    ]);
+    vi.spyOn(catalogReinsertApi, 'undo').mockResolvedValue({
+      state: 'blocked',
+      blockers: [{ catalogId: CATALOG_2, blocker: 'publication' }]
+    });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Back as it was' }));
+    const line = (await screen.findByText('TR 7 copy')).closest('li')!;
+    await waitFor(() => expect(line.textContent).toContain('Publishing'));
+    expect(screen.getByRole('button', { name: 'Back as it was' })).toBeTruthy();
+  });
+
+  it('a replacement on its way that can be taken back has no word beside the button until a press is refused', async () => {
+    // Its own update holds the catalogs, and the server takes that off by itself.
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([
+      {
+        ...video({ state: 'accepted' }, [
+          { catalogId: CATALOG_1, lane: 'round', blocker: 'updating' }
+        ]),
+        undo: { candidateId: CANDIDATE, acceptedAt: AT }
+      }
+    ]);
+    vi.spyOn(catalogReinsertApi, 'undo').mockResolvedValue({
+      state: 'blocked',
+      blockers: [{ catalogId: CATALOG_1, blocker: 'publication' }]
+    });
+    open();
+    const back = await screen.findByRole('button', { name: 'Back as it was' });
+    const foot = () => document.querySelector<HTMLElement>('.catalog-reinsert-foot')!;
+    expect(foot().querySelector('.catalog-reinsert-word')).toBeNull();
+    await userEvent.click(back);
+    await waitFor(() =>
+      expect(foot().querySelector('.catalog-reinsert-word')?.textContent).toBe(
+        'Publishing. You can go back as soon as it ends'
+      )
+    );
+  });
+
+  it('«Back as it was» waits for a catalog that is updating: off, with why and until when, and on by itself', async () => {
+    let busy = true;
+    vi.spyOn(catalogReinsertApi, 'read').mockImplementation(async () => [
+      {
+        ...video({ state: 'applied' }, [
+          { catalogId: CATALOG_1, lane: 'round', blocker: null },
+          { catalogId: CATALOG_2, lane: 'round', blocker: busy ? 'updating' : null }
+        ]),
+        undo: { candidateId: CANDIDATE, acceptedAt: AT }
+      }
+    ]);
+    const undo = vi.spyOn(catalogReinsertApi, 'undo');
+    open();
+    const back = await screen.findByRole<HTMLButtonElement>('button', { name: 'Back as it was' });
+    await waitFor(() => expect(back.disabled).toBe(true));
+    const why = document.getElementById(back.getAttribute('aria-describedby')!)!;
+    expect(why.textContent).toBe('Updating. You can go back as soon as it ends');
+    await userEvent.click(back);
+    expect(undo).not.toHaveBeenCalled();
+    busy = false;
+    await act(() => reinsertQueueOf(TEAM).refresh([VIDEO]));
+    await waitFor(() => expect(back.disabled).toBe(false));
+    expect(document.querySelector('.catalog-reinsert-word')).toBeNull();
+  });
+
+  it('a catalog that starts to update just before the press: the refusal says why and until when', async () => {
+    let busy = false;
+    vi.spyOn(catalogReinsertApi, 'read').mockImplementation(async () => [
+      {
+        ...video({ state: 'applied' }, [
+          { catalogId: CATALOG_1, lane: 'round', blocker: busy ? 'updating' : null }
+        ]),
+        undo: { candidateId: CANDIDATE, acceptedAt: AT }
+      }
+    ]);
+    vi.spyOn(catalogReinsertApi, 'undo').mockImplementation(async () => {
+      busy = true;
+      return { state: 'blocked', blockers: [{ catalogId: CATALOG_1, blocker: 'updating' }] };
+    });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Back as it was' }));
+    expect(await screen.findByText('Updating. You can go back as soon as it ends')).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Back as it was' }).disabled).toBe(
+      true
+    );
+  });
+
+  it('while a catalog writes its table, the way back of a replacement under way waits in its place', async () => {
+    let writing = false;
+    vi.spyOn(catalogReinsertApi, 'read').mockImplementation(async () => [
+      {
+        ...video({ state: 'accepted' }, [
+          { catalogId: CATALOG_1, lane: 'round', blocker: 'updating' }
+        ]),
+        undo: writing ? null : { candidateId: CANDIDATE, acceptedAt: AT }
+      }
+    ]);
+    open();
+    const back = await screen.findByRole<HTMLButtonElement>('button', { name: 'Back as it was' });
+    expect(back.disabled).toBe(false);
+    writing = true;
+    await act(() => reinsertQueueOf(TEAM).refresh([VIDEO]));
+    await waitFor(() => expect(back.disabled).toBe(true));
+    expect(back.isConnected).toBe(true);
+    expect(screen.getByText('Updating. You can go back as soon as it ends')).toBeTruthy();
+    writing = false;
+    await act(() => reinsertQueueOf(TEAM).refresh([VIDEO]));
+    await waitFor(() => expect(back.disabled).toBe(false));
+  });
+
+  it('no way back when the server has none', async () => {
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([
+      { ...video({ state: 'applied' }), undo: null }
+    ]);
+    open();
+    await screen.findByText('Replaced');
+    expect(screen.queryByRole('button', { name: 'Back as it was' })).toBeNull();
   });
 
   it('a stale candidate offers only «Make again»', async () => {
@@ -269,7 +464,7 @@ describe('the window', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Replace' }));
     await screen.findByRole('alert');
     expect(screen.queryByRole('button', { name: 'Replace' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Make again' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Make again/u })).toBeTruthy();
   });
 
   it('«Decline» closes the candidate', async () => {
@@ -283,6 +478,51 @@ describe('the window', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Decline' }));
     expect(decline).toHaveBeenCalledWith(TEAM, CANDIDATE);
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Replace' })).toBeNull());
+  });
+
+  it('«Decline» on its way turns its own button, and no button of before comes back', async () => {
+    let answered!: (value: { state: 'declined' }) => void;
+    let read!: (value: CatalogReinsertVideo[]) => void;
+    vi.spyOn(catalogReinsertApi, 'read')
+      .mockResolvedValueOnce([video({ state: 'ready' })])
+      .mockReturnValueOnce(new Promise(resolve => (read = resolve)));
+    vi.spyOn(catalogReinsertApi, 'decline').mockReturnValue(
+      new Promise(resolve => (answered = resolve))
+    );
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Decline' }));
+    const foot = () =>
+      [...document.querySelectorAll<HTMLElement>('.catalog-reinsert-foot')].at(-1)!;
+    const waits = () => {
+      expect(foot().textContent).not.toContain('Replacing');
+      const [decline, , replace] = within(foot()).getAllByRole<HTMLButtonElement>('button');
+      expect(decline!.getAttribute('aria-busy')).toBe('true');
+      expect(replace!.textContent).toBe('Replace');
+      expect(replace!.hasAttribute('aria-busy')).toBe(false);
+      expect(replace!.disabled).toBe(true);
+    };
+    waits();
+    // The answer alone changes nothing on the screen: the state is not read yet.
+    await act(async () => answered({ state: 'declined' }));
+    await waitFor(() => expect(catalogReinsertApi.read).toHaveBeenCalledTimes(2));
+    waits();
+    await act(async () => read([video(null)]));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Replace' })).toBeNull());
+  });
+
+  it('a failed version that cannot be put away says why', async () => {
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([
+      video({ state: 'failed', resultMaterialId: null })
+    ]);
+    vi.spyOn(catalogReinsertApi, 'decline').mockRejectedValue(
+      new TeamApiError('NOT_A_MEMBER', false)
+    );
+    open();
+    await screen.findByRole('button', { name: 'Decline' });
+    const before = screen.queryAllByRole('alert').length;
+    await userEvent.click(screen.getByRole('button', { name: 'Decline' }));
+    await waitFor(() => expect(screen.queryAllByRole('alert')).toHaveLength(before + 1));
+    expect(screen.getByRole('button', { name: 'Decline' })).toBeTruthy();
   });
 
   it('makes with the folders and its price, and closing the window does not stop the work', async () => {
@@ -483,6 +723,35 @@ describe('the window after «Replace»', () => {
     expect(make.mock.calls[0]![0]).toMatchObject({ video: { id: VIDEO }, expectedPrice: 0 });
   }, 15_000);
 
+  it('what was paid for is free for its own content only: replaced, the video has a price again', async () => {
+    let state: 'none' | 'applied' = 'none';
+    vi.spyOn(catalogReinsertApi, 'read').mockImplementation(async (_team, ids) =>
+      ids.map(id => video(state === 'none' ? null : { state }, undefined, id))
+    );
+    rememberPaid(TEAM, VIDEO, 'c1');
+    open();
+    await chooseFolder();
+    await screen.findByRole('button', { name: 'Make' });
+    cleanup();
+    clearReinsertQueues();
+
+    state = 'applied';
+    vi.mocked(spaceStorageApi.clipFacts).mockImplementation(async (_team, ids) =>
+      ids.map(id => ({
+        id,
+        contentId: 'c2',
+        name: 'v.mp4',
+        durationMs: 90_000,
+        width: 1080,
+        height: 1920,
+        note: null
+      }))
+    );
+    open();
+    await screen.findByRole('button', { name: /^Make · 2/ });
+    expect(screen.queryByRole('button', { name: 'Make' })).toBeNull();
+  }, 15_000);
+
   it('«Replace» that is taken makes the kept search forgotten; one that is blocked does not', async () => {
     keep();
     vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([video({ state: 'ready' })]);
@@ -611,8 +880,8 @@ describe('the window and money (review)', () => {
     make.mockRejectedValue(new Error('render'));
     open();
     await chooseFolder();
-    await userEvent.click(await screen.findByRole('button', { name: 'Make again' }));
-    await screen.findByRole('button', { name: 'Try again' });
+    await userEvent.click(await screen.findByRole('button', { name: /^Make again · 2/u }));
+    await screen.findByRole('button', { name: /^Try again · 2/u });
     expect(screen.queryByRole('button', { name: 'Replace' })).toBeNull();
     const foot = document.querySelector<HTMLElement>('.catalog-reinsert-foot')!;
     await userEvent.click(within(foot).getByRole('button', { name: 'Close' }));

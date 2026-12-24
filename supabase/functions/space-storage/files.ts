@@ -27,6 +27,7 @@ import {
   createCachedShareResolver,
   handleSpaceShareRead,
   parseSpaceShareRows,
+  SPACE_SHARE_CACHE_MS,
   type SpaceShareTarget
 } from '../../../packages/shared/dist/team/space-share-read.js';
 // @deno-types="../../../packages/shared/dist/team/space-read-grant.d.ts"
@@ -123,7 +124,7 @@ export interface LocalSpaceReadDeps {
   epoch: (teamId: string) => Promise<bigint | null>;
   allowedOrigins: readonly string[];
   nowSeconds: () => number;
-  /** `service_space_share_resolve(token)` with the service key; null = no live link. */
+  /** `service_space_share_open(token)` with the service key; null = no live link. */
   shareResolve?: (token: string) => Promise<SpaceShareTarget | null>;
 }
 
@@ -206,7 +207,7 @@ export function localShareResolver(
   return createCachedShareResolver({
     load: async token => parseSpaceShareRows(JSON.stringify(await load(token))),
     nowMs: () => Date.now(),
-    ttlMs: 30_000,
+    ttlMs: SPACE_SHARE_CACHE_MS,
     maxEntries: 500
   });
 }
