@@ -213,8 +213,12 @@ export function CatalogIconControls({
     const entry = CATALOG_FIELDS.find(candidate => candidate.field === field)!;
     const Icon = entry.icon;
     const index = present.indexOf(field);
-    const selected = profile[field] === true;
-    const waiting = pending && state.field === field;
+    // While it is being written a toggle stands as it was asked: the next press turns that back.
+    const asked = pending
+      ? (state.queued?.[field] ?? (state.field === field ? state.intended : undefined))
+      : undefined;
+    const selected = typeof asked === 'boolean' ? asked : profile[field] === true;
+    const waiting = asked !== undefined;
     // The growth icon says the catalog's own number when it has one.
     const fieldLabel = t(entry.label);
     // In the card the toggle says what it does, in its tooltip (091): the legend is gone.

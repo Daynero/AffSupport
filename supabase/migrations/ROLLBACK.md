@@ -7281,6 +7281,90 @@ drop index concurrently if exists private.catalog_video_sets_cancel_requested_id
 drop index concurrently if exists private.process_upload_ownership_unpublished_idx;
 ```
 
+## 20270311100000_launch_video_end_choice.sql
+
+Roll the web, drive-ops and space-storage back first: all three call functions dropped here, and with the comparison below, a drive-ops that reads an absent
+`restitchTail` as a picture has its Launches refused in a space whose end is a video. After this a
+Launch with «Зашити відео» stops starting again in a space whose end is a picture, and a profile
+with a video end cannot be saved. Profiles already saved with `restitchTail` keep it; the next save
+of such a profile is refused until the key is taken out.
+
+An older drive-ops drops a named picture when it reads a Launch, and then every start from the list
+is refused with `LAUNCH_VERSION_CONFLICT`: run this as soon as drive-ops is back. Its first
+statement takes the name out of the drafts; without it a picture is what they mean anyway. A page
+opened before the web went back can still write one: run that statement again a day later.
+
+```sql
+update public.team_launches set draft_config = draft_config #- '{catalog,restitchTail}'
+ where draft_config #>> '{catalog,restitchTail}' = 'image';
+do $rollback$
+declare
+  d text;
+begin
+  d := pg_get_functiondef('public.service_accept_launch_catalog_video_generation(uuid,uuid,uuid,text,text,text,jsonb,jsonb,jsonb,jsonb)'::regprocedure);
+  if strpos(d, 'launch_video_end_allowed') = 0 then raise exception 'LAUNCH_VIDEO_END_NOT_APPLIED'; end if;
+  d := replace(d,
+    $s$base:=private.effective_restitch_defaults_json(p_team,p_actor,coalesce(settings->>'endKind','image'));$s$,
+    $r$base:=private.effective_restitch_defaults_json(p_team,p_actor);$r$);
+  execute replace(d,
+    $s$(settings-'updatedAt'-'updatedBy'-'builtin'-'endKind') is distinct from (base-'updatedAt'-'updatedBy'-'builtin'-'endKind') or not private.launch_video_end_allowed(p_team,settings->'endKind',private.effective_restitch_defaults_json(p_team,p_actor)->'endKind',p_config#>'{catalog,restitchTail}')$s$,
+    $r$(settings-'updatedAt'-'updatedBy'-'builtin') is distinct from (base-'updatedAt'-'updatedBy'-'builtin')$r$);
+  d := pg_get_functiondef('private.validate_launch_defaults_row()'::regprocedure);
+  execute replace(d,
+    $s$'videoPublication','restitchTail')) or (c ? 'restitchTail' and c->'restitchTail' not in ('"image"'::jsonb,'"video"'::jsonb)) or not private.launch_profile_catalog_video_valid(c)$s$,
+    $r$'videoPublication')) or not private.launch_profile_catalog_video_valid(c)$r$);
+  d := pg_get_functiondef('private.effective_restitch_defaults_json(uuid,uuid,text)'::regprocedure);
+  d := private.restitch_patch_once(d, 'p_actor uuid, p_end text)', 'p_actor uuid)');
+  execute private.restitch_patch_once(d,
+    $s$  -- The end chosen for this video, over the member's own; null keeps theirs.
+  if p_end = 'image' then
+    base := base - 'endKind';
+  elsif p_end = 'video' and private.space_is_r2(p_team) then
+    base := base || jsonb_build_object('endKind', 'video');
+  end if;
+$s$, '');
+end
+$rollback$;
+drop function private.launch_video_end_allowed(uuid, jsonb, jsonb, jsonb);
+drop function private.effective_restitch_defaults_json(uuid, uuid, text);
+drop function public.service_restitch_settings_for_end(uuid, uuid, text);
+drop function public.service_draw_restitch_screens_for_settings(uuid, uuid, jsonb, uuid[]);
+drop function public.draw_restitch_screens_for_end(uuid, text, uuid[]);
+drop function private.restitch_pool_user(uuid, uuid);
+```
+
+## 20270311110000_launch_carries_manual_edits.sql
+
+Roll the web back first, or its «Перенести» is accepted and does nothing. Revisions already written
+with carried edits stay as they are: every reader takes `result_overrides` from any revision.
+
+```sql
+do $rollback$
+declare
+  d text := pg_get_functiondef('public.service_accept_launch_generation_unfenced(uuid,uuid,uuid,text,text,text,jsonb,jsonb,jsonb)'::regprocedure);
+begin
+  if strpos(d, 'launch_carried_overrides') = 0 then raise exception 'LAUNCH_CARRY_NOT_APPLIED'; end if;
+  execute replace(replace(d,
+    'config,sources,original_url,generated_url,sub_values,result_overrides,created_by)',
+    'config,sources,original_url,generated_url,sub_values,created_by)'),
+    $s$p_preview->'subValues',private.launch_carried_overrides(p_preview->'carryOverrides',(p_config->>'campaignCount')::integer),p_actor);$s$,
+    $r$p_preview->'subValues',p_actor);$r$);
+end
+$rollback$;
+drop function private.launch_carried_overrides(jsonb, integer);
+```
+
+## 20270311120000_launch_draft_snapshots.sql
+
+Roll the web back first: its «History» and «Restore» call both functions. The kept drafts are lost;
+launches, their versions and their current settings are not touched.
+
+```sql
+drop function public.keep_launch_draft(uuid, uuid);
+drop function public.list_launch_draft_snapshots(uuid, uuid);
+drop table private.launch_draft_snapshots;
+```
+
 ## 20270301100000 — a paid AI job charges only for the units not paid for yet
 
 Adds the columns `subject` and `units` (both empty in every existing row), the check `ai_jobs_units_check`
@@ -7377,6 +7461,49 @@ drop function if exists public.erase_removed_team_label(uuid, uuid);
 
 Leave `private.removed_labels`: it is the only copy of the tags removed since. Stored keys and
 issued links are not touched either way.
+
+## 20270305130000 — a quick batch waits for its space
+
+Undo in one transaction: reverse the seven pieces its `$patch$` block lists (each `new` text back to
+its `old`; the claim has its piece three times), then
+`drop function if exists private.wake_space_quick_catalogs(uuid);`. No row changed when it was applied.
+Rows admitted meanwhile keep the sender's day in `nameSnapshot.date`, which every worker reads. Undone,
+a row made while its space is closed ends `failed` with PERMISSION_DENIED again.
+
+## 20270305120000 — picture catalogs are live
+
+Undo first of the three. Re-run the bodies of `private.live_product_catalogs`,
+`private.catalog_schedule_hold_reason`, `private.settle_catalog_schedule_holds` (20261231933000 or the
+last migration that names each), `private.vady_catalog_live` and `private.catalog_settings_observation`,
+then `drop view private.live_catalog_sources;`. No row changed when it was applied. After the undo the
+next minute's pass holds the schedules of picture catalogs again (`source_unavailable`); the hold keeps
+the interval, so nothing is lost.
+
+## 20270305110000 — a paused round outlives the sweepers
+
+In `service_sweep_catalog_updater_rounds`, `private.settle_catalog_round_limits`,
+`private.settle_catalog_stuck_shapes` and `private.vady_check_catalog_attempt_stuck` remove the
+conditions that name `private.catalog_round_paused_by_tariff`; in `private.dispatch_workspace_recovery`
+drop `entry.kind='catalog_round' and` before the attempts check and set `round_due_at=entry.round_due_at`
+again; then drop the function. No row changed. Undone, a space closed in the middle of a round loses
+that catalog's schedule when it is paid for.
+
+## 20270305100000 — an R2 publication waits and returns
+
+Undo in one transaction: reverse the fourteen pieces its `$patch$` block lists (each `new` text back to
+its `old`), then
+
+```sql
+drop function if exists private.requeue_space_catalog_publications(uuid);
+drop function if exists private.space_catalog_publication_parked(uuid);
+update private.catalog_video_publication_jobs set preparation_error_code = null, preparation_error_at = null
+ where preparation_error_code = 'STORAGE_QUOTA_EXCEEDED';
+```
+
+and put the check `catalog_video_publication_jobs_preparation_error_code_check` back without
+`STORAGE_QUOTA_EXCEEDED`. Keep the change of 20270221110000 in
+`private.space_catalog_publication_claimable`: patch the body, do not re-run an old one. The page that
+reads `waitReason` works without it. Undone, the due jobs of closed R2 spaces are blocked again.
 
 ## 20270320100000, 20270320110000, 20270320120000, 20270320130000, 20270320140000 — a space as a folder
 

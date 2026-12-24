@@ -109,10 +109,10 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      # The numbers 20270320-20270329 belong to the folder, so `before` is a database that never had it.
+      # By name: other branches have migrations with numbers beside these. `before` never had the folder.
       - name: Take the migrations of the folder away
         if: matrix.mode == 'before'
-        run: rm -v supabase/migrations/2027032[0-9]*.sql
+        run: rm -v supabase/migrations/202703*_space_folder_*.sql
       - name: Start local database
         run: |
           npm run build -w @video-compressor/shared
@@ -150,7 +150,7 @@ jobs:
       - run: npm ci
       - name: Take the migrations of the folder away
         if: matrix.mode == 'before'
-        run: rm -v supabase/migrations/2027032[0-9]*.sql
+        run: rm -v supabase/migrations/202703*_space_folder_*.sql
       - name: Start local database
         run: |
           npm run build -w @video-compressor/shared

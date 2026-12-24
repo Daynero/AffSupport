@@ -6,6 +6,7 @@ import {
   type LaunchNameBlock
 } from '@video-compressor/shared';
 import type { CatalogNameSnapshot } from '../../api/team';
+import { localDay } from '../../updates/update-reminder';
 import { productCatalogNameFor } from '../materials/tail';
 
 /**
@@ -16,12 +17,12 @@ import { productCatalogNameFor } from '../materials/tail';
  */
 export type CatalogNameTemplate = readonly LaunchNameBlock<CatalogNameField>[];
 
-/** The template frozen with the request; the server dates the name by the same UTC day. */
+/** The template frozen with the request; dated by the person's own day. */
 export function catalogNameSnapshot(
   template: CatalogNameTemplate,
   now = new Date()
 ): CatalogNameSnapshot {
-  return { catalog: [...template], date: now.toISOString().slice(0, 10), ordinal: 1 };
+  return { catalog: [...template], date: localDay(now.getTime()), ordinal: 1 };
 }
 
 /**

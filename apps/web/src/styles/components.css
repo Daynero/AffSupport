@@ -886,6 +886,20 @@
   flex: none;
   color: var(--color-text-muted);
 }
+.launch-change-review-edits {
+  display: grid;
+  gap: var(--space-3);
+}
+.launch-change-review-edits h4 {
+  margin: 0;
+  font-size: var(--text-label);
+}
+.launch-change-review-edits p {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  overflow-wrap: anywhere;
+}
 .launch-change-review-footer {
   display: flex;
   flex-wrap: wrap;

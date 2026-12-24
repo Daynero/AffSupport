@@ -33,10 +33,16 @@ vi.mock('../apps/web/src/team/TeamContext', async importOriginal => {
   const actual = await importOriginal<typeof import('../apps/web/src/team/TeamContext')>();
   return { ...actual, useOptionalTeam: () => (rights.can ? { can: rights.can, teams: [] } : null) };
 });
-const names = vi.hoisted(() => ({ nameTemplates: vi.fn() }));
+const names = vi.hoisted(() => ({ nameTemplates: vi.fn(), restitch: vi.fn() }));
 vi.mock('../apps/web/src/api/team', async importOriginal => {
   const actual = await importOriginal<typeof import('../apps/web/src/api/team')>();
-  return { ...actual, launchApi: { ...actual.launchApi, nameTemplates: names.nameTemplates } };
+  return {
+    ...actual,
+    launchApi: { ...actual.launchApi, nameTemplates: names.nameTemplates },
+    teamApi: Object.assign(Object.create(actual.teamApi), {
+      getRestitchDefaults: names.restitch
+    })
+  };
 });
 vi.mock('../apps/web/src/team/launches/LaunchCreativePicker', () => ({
   LaunchCreativePicker: ({ onChange }: { onChange: (patch: object) => void }) => (
@@ -133,6 +139,8 @@ beforeEach(() => {
   api.list.mockReset();
   names.nameTemplates.mockReset();
   names.nameTemplates.mockResolvedValue(null);
+  names.restitch.mockReset();
+  names.restitch.mockRejectedValue(new Error('offline'));
   runner.away = false;
 });
 afterEach(() => {
@@ -1303,7 +1311,10 @@ it('a Drive space offers no video tail, an R2 space does (086)', () => {
   expect(screen.getByRole('radio', { name: 'Re-stitch with a video' })).toBeTruthy();
 });
 
-it('a video tail goes to the server beside restitchEnabled; a picture sends none (086)', async () => {
+it.each([
+  ['picture', 'image'],
+  ['video', 'video']
+])('an R2 space says which tail it wants: a %s (086)', async (label, tail) => {
   rememberSpaceBackend(TEAM, 'r2');
   api.submit.mockReturnValue(new Promise(() => undefined));
   renderCatalogs();
@@ -1311,12 +1322,12 @@ it('a video tail goes to the server beside restitchEnabled; a picture sends none
     target: { value: 'https://example.invalid/offer' }
   });
   fireEvent.click(screen.getByRole('button', { name: 'pick two videos' }));
-  fireEvent.click(screen.getByRole('radio', { name: 'Re-stitch with a video' }));
+  fireEvent.click(screen.getByRole('radio', { name: `Re-stitch with a ${label}` }));
   fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
   await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
   const rows = JSON.stringify(api.submit.mock.calls[0]);
   expect(rows).toContain('"restitchEnabled":true');
-  expect(rows).toContain('"restitchTail":"video"');
+  expect(rows).toContain(`"restitchTail":"${tail}"`);
 });
 
 it('finds a batch by the names it made, and says when its first read answered (096)', async () => {
@@ -1364,3 +1375,44 @@ it('finds a batch by the names it made, and says when its first read answered (0
   );
   expect(screen.getByText('TR 84_v1_catalog')).toBeTruthy();
 });
+
+it.each([
+  ['its own settings cannot be read', undefined, null, null],
+  ['the space ends on a video', undefined, 'video', 'video'],
+  ['the saved defaults name a picture', 'image', 'video', 'image']
+] as const)(
+  'sends the end it knows, and none it does not: %s',
+  async (_when, saved, space, sent) => {
+    const team = `c0790000-0000-4000-8000-0000000001${saved ? 'a' : space ? 'b' : 'c'}0`;
+    rememberSpaceBackend(team, 'r2');
+    if (space) names.restitch.mockResolvedValue({ endKind: space });
+    api.submit.mockReturnValue(new Promise(() => undefined));
+    render(
+      <QuickCatalogs
+        teamId={team}
+        actorId={ACTOR}
+        defaults={{
+          productCount: 5,
+          restitchEnabled: true,
+          finalDurationMode: 'random-30-40',
+          customFinalDurationSeconds: null,
+          ...(saved ? { restitchTail: saved } : {})
+        }}
+        canRename={false}
+        onClose={vi.fn()}
+      />
+    );
+    await waitFor(() => expect(names.restitch).toHaveBeenCalled());
+    await act(async () => undefined);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tracking link 1' }), {
+      target: { value: 'https://example.invalid/offer' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'pick two videos' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
+    await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
+    const rows = JSON.stringify(api.submit.mock.calls[0]);
+    expect(rows).toContain('"restitchEnabled":true');
+    if (sent) expect(rows).toContain(`"restitchTail":"${sent}"`);
+    else expect(rows).not.toContain('restitchTail');
+  }
+);

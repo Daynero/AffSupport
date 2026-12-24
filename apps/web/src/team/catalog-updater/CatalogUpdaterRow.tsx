@@ -10,7 +10,6 @@ import type { CatalogRegistryRow, CatalogUpdaterInterval } from '../../api/team'
 import { Alert, Button, Checkbox, IconButton } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
-import { teamErrorMessageFor } from '../errors';
 import { CatalogFixButton } from '../catalogFixActions';
 import { CatalogVideoWaitingNote } from './CatalogVideoWaitingNote';
 import {
@@ -32,6 +31,7 @@ import type { CatalogUpdaterDialogClient } from './CatalogUpdaterDialog';
 import { catalogNameParts } from './catalogRowState';
 import { UpdaterIntervalPicker } from './UpdaterIntervalPicker';
 import { CatalogSaveIndicator } from './CatalogSaveIndicator';
+import { CatalogSaveProblem } from './CatalogSaveProblem';
 import { UpdaterRowActions } from './UpdaterRowActions';
 import type { CatalogField, useCatalogInlineChanges, Value } from './useCatalogInlineChanges';
 import type { CatalogReinsertBlocker } from '../../api/space-storage';
@@ -66,6 +66,8 @@ export interface CatalogRowContext {
   shortWhen: (iso: string) => string;
   createdDate: Intl.DateTimeFormat;
   changeField: (row: CatalogRegistryRow, field: CatalogField, value: Value) => void;
+  /** Sends again the change the catalog's row says is not saved. */
+  retryField: (row: CatalogRegistryRow) => void;
   saveSchedule: (
     row: CatalogRegistryRow,
     interval: CatalogUpdaterInterval | null,
@@ -199,7 +201,11 @@ export function CatalogUpdaterRow({
     : t('catalogIconsNextUnknown');
   const disabledReason = !ctx.mayRun
     ? t('catalogIconsReadOnly')
-    : (runningLock ?? (busy || ctx.editorPending ? t('catalogIconsPendingRun') : undefined));
+    : // A save on its way is no reason: the next change is written right after it.
+      (runningLock ??
+      (ctx.busyIds.has(row.catalogId) || ctx.inline.uncertain(row.catalogId) || ctx.editorPending
+        ? t('catalogIconsPendingRun')
+        : undefined));
   // A press the server has not answered yet reads as work waiting, with a stop that cannot act.
   const queuedOnly = word.word === 'queued' && !activity.active;
   const showStop = activity.active || queuedOnly;
@@ -337,26 +343,12 @@ export function CatalogUpdaterRow({
             {t('catalogRestitchOff')}
           </Alert>
         )}
-        {state && ['error', 'conflict', 'unknown'].includes(state.phase) && (
-          <div className="catalog-row-error" role="alert">
-            {state.phase === 'unknown'
-              ? t('catalogIconsUnknown')
-              : state.phase === 'conflict'
-                ? t('catalogIconsConflict')
-                : teamErrorMessageFor({ code: state.code }, t)}
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() =>
-                state.phase === 'unknown'
-                  ? void ctx.inline.reconcile(row.catalogId)
-                  : ctx.changeField(row, state.field, state.intended)
-              }
-            >
-              {t(state.phase === 'unknown' ? 'catalogIconsCheck' : 'catalogIconsRetryIntent')}
-            </Button>
-          </div>
-        )}
+        <CatalogSaveProblem
+          state={state}
+          disabled={Boolean(disabledReason)}
+          onCheck={() => void ctx.inline.reconcile(row.catalogId)}
+          onRetry={() => ctx.retryField(row)}
+        />
       </td>
       <td className="catalog-word-cell">
         <CatalogRowWordCell
@@ -384,13 +376,13 @@ export function CatalogUpdaterRow({
             state={state}
             disabledReason={disabledReason}
             onChange={(field, value) => ctx.changeField(row, field, value)}
-            onReadiness={runningLock ? undefined : actions.configure}
+            // Only a lasting reason opens the card: one that passes by itself needs no window.
+            onReadiness={ctx.mayRun ? undefined : actions.configure}
             videoR2={ctx.videoR2For(row.catalogId, runningLock, row.profile?.creativeKind)}
             onGrowCount={async value => {
               if (!ctx.mayRun) throw new TeamApiError('PERMISSION_DENIED', false);
-              if (busy) throw new TeamApiError('WRONG_STATE', false);
-              const confirmed = await ctx.inline.change(row.catalogId, 'growCount', value);
-              if (!confirmed) throw new TeamApiError('PROCESS_RESULT_UNCERTAIN', true);
+              if (ctx.busyIds.has(row.catalogId)) throw new TeamApiError('WRONG_STATE', false);
+              await ctx.inline.changeFromField(row.catalogId, 'growCount', value);
             }}
           />
         ) : (

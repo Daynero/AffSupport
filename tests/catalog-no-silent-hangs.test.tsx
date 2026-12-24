@@ -86,6 +86,31 @@ afterEach(() => {
 });
 
 describe('a stopped publication', () => {
+  it('says there is no room, with nothing to press: the write goes on by itself', () => {
+    const waiting = blocked('stale_job');
+    render(
+      wrap(
+        <CatalogPublicationBlockedNote
+          teamId={TEAM_ID}
+          catalogId={CATALOG}
+          snapshot={{
+            ...waiting,
+            job: {
+              ...waiting.job!,
+              state: 'retry_wait',
+              blockedReason: null,
+              waitReason: 'no_room'
+            }
+          }}
+          onRetried={vi.fn()}
+        />
+      )
+    );
+    expect(screen.getByText(en.catalogPublicationNoRoom)).toBeTruthy();
+    expect(screen.queryByText(en.catalogPublicationRetryWait)).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
   it('says Drive did not answer and puts the same job back in the queue', async () => {
     const retry = vi.fn().mockResolvedValue('requeued');
     const change = vi.fn();

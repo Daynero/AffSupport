@@ -429,7 +429,14 @@ export async function applyFeedPublicationCells(
   );
   await writeCatalogFeed(
     store,
-    { feedId: frozen.feedId, rows, marker: frozen.markerValue },
+    {
+      feedId: frozen.feedId,
+      rows,
+      marker: frozen.markerValue,
+      // An edit of the content keeps the marker, so the marker alone does not see one saved since
+      // the read above: over another object the write is refused, and the next try reads the edit.
+      ...(current.held.etag ? { ifMatch: current.held.etag } : {})
+    },
     signal,
     log
   );

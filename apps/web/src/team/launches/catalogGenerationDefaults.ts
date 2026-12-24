@@ -35,6 +35,10 @@ export function catalogComparable<T extends LaunchDraft>(config: T): T {
     ...config,
     catalog: {
       ...config.catalog,
+      // 086: a launch that names no end makes a picture.
+      ...(config.catalog.restitchEnabled
+        ? { restitchTail: config.catalog.restitchTail ?? ('image' as const) }
+        : {}),
       catalogVideoProtocolVersion: config.catalog.catalogVideoProtocolVersion ?? 1,
       copyVideoToR2: config.catalog.copyVideoToR2 ?? false,
       videoVariationCount: config.catalog.restitchEnabled

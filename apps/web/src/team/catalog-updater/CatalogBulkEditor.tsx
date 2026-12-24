@@ -1,11 +1,12 @@
 import { isR2Space } from '../../api/space-storage';
 import { useLegacyCatalogImageSettings, useOptionalTeam } from '../TeamContext';
-import { privateCacheEpoch, privateCacheSuperseded } from '../private-cache-scope';
+import { privateCacheSpaceEpoch, privateCacheSuperseded } from '../private-cache-scope';
 import { TeamApiError, clampedGrowCountText } from '../../api/team';
 import { useProductCountMax } from '../product-catalog/useProductCountMax';
 import { saveCatalogProfile } from './saveCatalogProfile';
 import { profilePatchMatches } from './profilePatchMatches';
-import type { CatalogSnapshot } from './useCatalogInlineChanges';
+import { switchedAlong, type CatalogSnapshot } from './useCatalogInlineChanges';
+import { catalogSwitchLine } from './catalogSwitchLine';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import {
@@ -24,6 +25,7 @@ import { UpdaterIntervalPicker } from './UpdaterIntervalPicker';
 import { CatalogBulkUndo, type CatalogBulkUndoReceipt } from './CatalogBulkUndo';
 import { catalogFieldAllowed } from './catalogFieldAllowed';
 import { CATALOG_FIELDS } from './CatalogIconControls';
+import { CatalogFold } from './CatalogFold';
 import { CatalogWindow } from './CatalogWindow';
 
 /** The toggles in the order of the card and the row: the video first, the growth last. */
@@ -60,16 +62,28 @@ type Item = {
   productCount?: number;
   profile: CatalogUpdateProfile;
   interval: CatalogUpdaterInterval | null;
+  /** Not to be changed now: an update of it is running, or another change of it is being saved. */
+  locked?: 'running' | 'saving';
+};
+type Saved = {
+  snapshot: CatalogSnapshot;
+  patch: CatalogUpdateProfilePatch;
+  /** This window wrote it, so this window may give it back. */
+  own: boolean;
 };
 
+class UnknownSave extends Error {}
+class NotSaved extends Error {}
+
 export function CatalogBulkEditor({
-  items,
+  items: chosen,
   save,
   read,
   onSaved,
   onDirtyChange,
   onPendingChange,
   onUncertainChange,
+  onReceipts,
   clockOffsetMs = 0,
   mode = 'all',
   notice,
@@ -77,8 +91,8 @@ export function CatalogBulkEditor({
 }: {
   /** `schedule`: only how often, from the selection bar's own button. */
   mode?: 'all' | 'schedule';
-  /** Above the settings: what the selection skipped (a catalog that is updating now). */
-  notice?: ReactNode;
+  /** Above the settings: how many of the selection are left out, updating now. */
+  notice?: (running: number) => ReactNode;
   onClose: () => void;
   clockOffsetMs?: number;
   items: Item[];
@@ -92,9 +106,25 @@ export function CatalogBulkEditor({
   onDirtyChange?: (dirty: boolean) => void;
   onPendingChange?: (pending: boolean) => void;
   onUncertainChange?: (uncertain: boolean) => void;
+  /** What the last save changed and can still be given back: the manager keeps it after closing. */
+  onReceipts?: (receipts: CatalogBulkUndoReceipt[]) => void;
 }) {
   const activeTeamId = useOptionalTeam()?.activeTeamId;
   const spaceR2 = Boolean(activeTeamId && isR2Space(activeTeamId));
+  const [pending, setPending] = useState(false);
+  const [undoActivity, setUndoActivity] = useState({ pending: false, uncertain: false });
+  const unknownIds = useRef(new Set<string>());
+  const locked =
+    pending || unknownIds.current.size > 0 || undoActivity.pending || undoActivity.uncertain;
+  // While something is written or not known, the window keeps the catalogs it started with: one
+  // that begins to update meanwhile still gets its result, its check and its way back.
+  const shownIds = useRef(new Set<string>());
+  if (!locked)
+    shownIds.current = new Set(chosen.filter(item => !item.locked).map(item => item.catalogId));
+  const items = chosen.filter(item => shownIds.current.has(item.catalogId));
+  const leftRunning = chosen.filter(
+    item => item.locked === 'running' && !shownIds.current.has(item.catalogId)
+  ).length;
   const legacyImages = useLegacyCatalogImageSettings();
   const fields = FIELDS.filter(
     ([field]) =>
@@ -104,9 +134,10 @@ export function CatalogBulkEditor({
       (field !== 'changeIds' || items.every(item => item.profile.changeIds !== undefined))
   );
   const mounted = useRef(true);
-  const scopeEpoch = useRef(privateCacheEpoch()).current;
+  const spaceId = useRef(activeTeamId ?? '').current;
+  const scopeEpoch = useRef(privateCacheSpaceEpoch(spaceId)).current;
   const applyLocked = useRef(false);
-  const scopeActive = () => mounted.current && privateCacheEpoch() === scopeEpoch;
+  const scopeActive = () => mounted.current && privateCacheSpaceEpoch(spaceId) === scopeEpoch;
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -128,12 +159,11 @@ export function CatalogBulkEditor({
         return next;
       });
   }, [legacyImages, spaceR2]);
-  const [pending, setPending] = useState(false);
-  const [failures, setFailures] = useState<string[]>([]);
   const [successCount, setSuccessCount] = useState(0);
   const [skippedCount, setSkippedCount] = useState(0);
   const [undoReceipts, setUndoReceipts] = useState<CatalogBulkUndoReceipt[]>([]);
-  const [undoActivity, setUndoActivity] = useState({ pending: false, uncertain: false });
+  /** The same receipts without the ones already given back. */
+  const leftReceipts = useRef<CatalogBulkUndoReceipt[]>([]);
   const currentItems = useRef(new Map(items.map(item => [item.catalogId, item])));
   currentItems.current = new Map(items.map(item => [item.catalogId, item]));
   const [resultsByCatalog, setResultsByCatalog] = useState<
@@ -143,6 +173,10 @@ export function CatalogBulkEditor({
       ok: boolean;
       restored?: boolean;
       unknown?: boolean;
+      /** The write never arrived: the same one can be sent again. */
+      unsaved?: boolean;
+      /** What the server switched along with the asked change. */
+      along?: string;
       error?: string;
     }>
   >([]);
@@ -167,13 +201,13 @@ export function CatalogBulkEditor({
     if (!pending && !undoActivity.pending && !undoActivity.uncertain && !Object.keys(draft).length)
       return;
     const prevent = (event: BeforeUnloadEvent) => {
-      if (!mounted.current || privateCacheEpoch() !== scopeEpoch) return;
+      if (!mounted.current || privateCacheSpaceEpoch(spaceId) !== scopeEpoch) return;
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', prevent);
     return () => window.removeEventListener('beforeunload', prevent);
-  }, [draft, pending, undoActivity, scopeEpoch]);
+  }, [draft, pending, undoActivity, spaceId, scopeEpoch]);
   useEffect(() => {
     if (!delivery) return;
     // Passive effects run after the result list and counts have committed.
@@ -194,7 +228,10 @@ export function CatalogBulkEditor({
   const baselineItems = useRef(new Map(items.map(item => [item.catalogId, item])));
   if (!Object.keys(draft).length && !pending)
     baselineItems.current = new Map(items.map(item => [item.catalogId, item]));
-  const unknownIds = useRef(new Set<string>());
+  /** Refused because the catalog had changed: the next save starts from its fresh settings. */
+  const conflictIds = useRef(new Set<string>());
+  /** Said to be not saved: that write may still have arrived after it was read back. */
+  const unsentIds = useRef(new Set<string>());
   const uncertain = unknownIds.current.size > 0 || undoActivity.uncertain;
   useEffect(() => {
     onUncertainChange?.(uncertain);
@@ -207,17 +244,18 @@ export function CatalogBulkEditor({
     },
     []
   );
-  const locked =
-    pending || unknownIds.current.size > 0 || undoActivity.pending || undoActivity.uncertain;
-  class UnknownSave extends Error {}
-  const saveItem = async (item: Item): Promise<CatalogSnapshot> => {
+  const saveItem = async (item: Item): Promise<Saved> => {
     const active = () => scopeActive() && currentItems.current.has(item.catalogId);
     if (!active()) throw privateCacheSuperseded();
     const patch = allowedPatchFor(item.profile, draft, { r2: spaceR2 });
     if (Object.keys(patch).length === 0) {
       // Nothing this catalog offers was changed: it is left as it is.
       skippedIds.current.add(item.catalogId);
-      return { profile: item.profile, interval: item.interval };
+      return { snapshot: { profile: item.profile, interval: item.interval }, patch, own: false };
+    }
+    if (conflictIds.current.delete(item.catalogId)) {
+      const fresh = { profile: item.profile, interval: item.interval };
+      if (profilePatchMatches(fresh, patch)) return { snapshot: fresh, patch, own: false };
     }
     const controller = new AbortController();
     readControllers.current.add(controller);
@@ -240,36 +278,73 @@ export function CatalogBulkEditor({
           outcome.snapshot.profile.version
         ) {
           flow.current?.stage('conflict');
+          conflictIds.current.add(item.catalogId);
+          baselineItems.current.delete(item.catalogId);
           throw new TeamApiError('STALE_RESULT', false);
         }
-        return outcome.snapshot;
+        return { snapshot: outcome.snapshot, patch, own: true };
       }
       if (outcome.kind === 'unknown') {
         unknownIds.current.add(item.catalogId);
         throw new UnknownSave();
       }
       unknownIds.current.delete(item.catalogId);
-      throw outcome.kind === 'conflict' ? new TeamApiError('STALE_RESULT', false) : outcome.error;
+      if (outcome.kind === 'not_saved') {
+        unsentIds.current.add(item.catalogId);
+        throw new NotSaved();
+      }
+      if (outcome.kind === 'conflict') {
+        const late = unsentIds.current.delete(item.catalogId);
+        const fresh = outcome.snapshot;
+        if (fresh && profilePatchMatches(fresh, patch))
+          // The very next version after a write of ours that seemed lost is that write.
+          return {
+            snapshot: fresh,
+            patch,
+            own: late && fresh.profile.version === item.profile.version + 1
+          };
+        conflictIds.current.add(item.catalogId);
+        if (fresh)
+          baselineItems.current.set(item.catalogId, {
+            ...item,
+            profile: fresh.profile,
+            interval: fresh.interval
+          });
+        // Not read back: the row, as the list reads it again, is the fresh one.
+        else baselineItems.current.delete(item.catalogId);
+        throw new TeamApiError('STALE_RESULT', false);
+      }
+      throw outcome.error;
     } finally {
       readControllers.current.delete(controller);
     }
   };
   const errorText = (cause: unknown) =>
-    cause instanceof UnknownSave ? t('catalogIconsUnknown') : teamErrorMessageFor(cause, t);
+    cause instanceof UnknownSave
+      ? t('catalogIconsUnknown')
+      : cause instanceof NotSaved
+        ? t('catalogIconsNotSaved')
+        : teamErrorMessageFor(cause, t);
   const resetResults = () => {
     baselineItems.current = new Map(items.map(item => [item.catalogId, item]));
     confirmedIds.current.clear();
+    conflictIds.current.clear();
+    unsentIds.current.clear();
+    leftReceipts.current = [];
     setUndoReceipts([]);
     setResultsByCatalog([]);
     setSuccessCount(0);
-    setFailures([]);
   };
   const keys = Object.keys(draft) as (keyof CatalogUpdateProfilePatch)[];
   const changesItem = (item: Item) =>
     !profilePatchMatches({ profile: item.profile, interval: item.interval }, draft);
   const changedItems = items
     .map(item => baselineItems.current.get(item.catalogId) ?? item)
-    .filter(item => !confirmedIds.current.has(item.catalogId) && changesItem(item));
+    .filter(
+      item =>
+        !confirmedIds.current.has(item.catalogId) &&
+        (conflictIds.current.has(item.catalogId) || changesItem(item))
+    );
   const affected = changedItems.length;
   const showVideoCount = mode !== 'schedule';
   const countsKnown =
@@ -333,30 +408,34 @@ export function CatalogBulkEditor({
       return;
     applyLocked.current = true;
     onPendingChange?.(true);
+    // «Check» only reads: what is known to be unsaved waits for its own press.
+    const targets = unknownIds.current.size
+      ? changedItems.filter(item => unknownIds.current.has(item.catalogId))
+      : changedItems;
     try {
       // A retry gets its own attempt; completed earlier results remain visible.
       if (!flow.current)
         flow.current = beginCatalogUiFlow('bulk', {
-          count: changedItems.length,
+          count: targets.length,
           parentFlowId: bulkFlowId.current
         });
       const attemptFlow = flow.current;
       attemptFlow.stage(
-        changedItems.every(item => unknownIds.current.has(item.catalogId))
+        targets.every(item => unknownIds.current.has(item.catalogId))
           ? 'readback_requested'
           : 'save_requested'
       );
       setPending(true);
-      setFailures([]);
-      const appliedPatch = draft;
-      const results: PromiseSettledResult<CatalogSnapshot>[] = new Array(changedItems.length);
+      const results: PromiseSettledResult<Awaited<ReturnType<typeof saveItem>>>[] = new Array(
+        targets.length
+      );
       let nextIndex = 0;
       // Keep large selections from opening hundreds of simultaneous writes.
       await Promise.all(
-        Array.from({ length: Math.min(4, changedItems.length) }, async () => {
-          while (scopeActive() && nextIndex < changedItems.length) {
+        Array.from({ length: Math.min(4, targets.length) }, async () => {
+          while (scopeActive() && nextIndex < targets.length) {
             const index = nextIndex++;
-            const item = changedItems[index]!;
+            const item = targets[index]!;
             try {
               results[index] = {
                 status: 'fulfilled',
@@ -373,16 +452,25 @@ export function CatalogBulkEditor({
         return;
       }
       const failed = results.flatMap((result, index) =>
-        result.status === 'rejected'
-          ? [`${changedItems[index]?.name}: ${errorText(result.reason)}`]
-          : []
+        result.status === 'rejected' ? [`${targets[index]?.name}: ${errorText(result.reason)}`] : []
       );
-      setFailures(failed);
+      const alongOf = (index: number) => {
+        const result = results[index];
+        const item = targets[index]!;
+        return result?.status === 'fulfilled' && result.value.own
+          ? catalogSwitchLine(
+              switchedAlong(item, result.value.snapshot, Object.keys(result.value.patch)),
+              t
+            )
+          : '';
+      };
       const nextResults = results.map((result, index) => ({
-        id: changedItems[index]!.catalogId,
-        name: changedItems[index]!.name,
+        id: targets[index]!.catalogId,
+        name: targets[index]!.name,
         ok: result.status === 'fulfilled',
         unknown: result.status === 'rejected' && result.reason instanceof UnknownSave,
+        unsaved: result.status === 'rejected' && result.reason instanceof NotSaved,
+        along: alongOf(index) || undefined,
         error: result.status === 'rejected' ? errorText(result.reason) : undefined
       }));
       setResultsByCatalog(previous => {
@@ -391,25 +479,26 @@ export function CatalogBulkEditor({
         return [...byId.values()];
       });
       results.forEach((result, index) => {
-        const catalogId = changedItems[index]!.catalogId;
+        const catalogId = targets[index]!.catalogId;
         if (result.status === 'fulfilled' && !skippedIds.current.has(catalogId))
           confirmedIds.current.add(catalogId);
       });
-      setUndoReceipts(previous => {
-        const byId = new Map(previous.map(receipt => [receipt.catalogId, receipt]));
-        results.forEach((result, index) => {
-          if (result.status !== 'fulfilled') return;
-          const item = changedItems[index]!;
-          byId.set(item.catalogId, {
-            catalogId: item.catalogId,
-            name: item.name,
-            before: { profile: item.profile, interval: item.interval },
-            after: result.value,
-            patch: appliedPatch
-          });
+      const receipts = new Map(leftReceipts.current.map(receipt => [receipt.catalogId, receipt]));
+      results.forEach((result, index) => {
+        const item = targets[index]!;
+        // Left as it was, or set so by somebody else: there is nothing of ours to give back.
+        if (result.status !== 'fulfilled' || !result.value.own) return;
+        receipts.set(item.catalogId, {
+          catalogId: item.catalogId,
+          name: item.name,
+          before: { profile: item.profile, interval: item.interval },
+          after: result.value.snapshot,
+          patch: result.value.patch
         });
-        return [...byId.values()];
       });
+      leftReceipts.current = [...receipts.values()];
+      setUndoReceipts(leftReceipts.current);
+      if (leftReceipts.current.length) onReceipts?.(leftReceipts.current);
       setSuccessCount(confirmedIds.current.size);
       setSkippedCount(skippedIds.current.size);
       skippedIds.current.clear();
@@ -423,7 +512,7 @@ export function CatalogBulkEditor({
         )
       });
       flow.current = null;
-      if (!failed.length) setDraft({});
+      if (!failed.length && targets.length === changedItems.length) setDraft({});
       setPending(false);
       onSaved();
     } finally {
@@ -434,6 +523,22 @@ export function CatalogBulkEditor({
       }
     }
   };
+  // Back online: what could not be read back is read by itself. Nothing is written by it.
+  const check = useRef(() => {});
+  check.current = () => {
+    if (unknownIds.current.size > 0) void apply();
+  };
+  useEffect(() => {
+    const online = () => check.current();
+    window.addEventListener('online', online);
+    return () => window.removeEventListener('online', online);
+  }, []);
+  const failures = pending ? [] : resultsByCatalog.filter(result => !result.ok);
+  const alongLines = [
+    ...new Set(
+      resultsByCatalog.flatMap(result => (result.along && !result.restored ? [result.along] : []))
+    )
+  ];
   const canSave =
     keys.length > 0 &&
     affected > 0 &&
@@ -489,12 +594,14 @@ export function CatalogBulkEditor({
           >
             {unknownIds.current.size > 0
               ? t('catalogIconsCheck')
-              : t('catalogBulkSave', { count: affected || items.length })}
+              : failures.some(result => result.unsaved)
+                ? t('catalogUpdaterRetry')
+                : t('catalogBulkSave', { count: affected || items.length })}
           </Button>
         </>
       }
     >
-      {notice}
+      {notice?.(leftRunning)}
       <div className="catalog-bulk-rows" role="group" aria-label={t('catalogUpdaterBulkSettings')}>
         <div className="catalog-bulk-row">
           <span className="catalog-bulk-name">{t('catalogUpdaterWhen')}</span>
@@ -648,60 +755,74 @@ export function CatalogBulkEditor({
           </div>
         )}
       </div>
-      {skippedCount > 0 && (
-        <p className="field-hint">{t('catalogUpdaterBulkSkippedMulti', { count: skippedCount })}</p>
-      )}
-      {successCount > 0 && (
-        <p role="status">{t('catalogUpdaterBulkSaved', { count: successCount })}</p>
-      )}
-      {read && undoReceipts.length > 0 && (
-        <CatalogBulkUndo
-          receipts={undoReceipts}
-          allowedIds={items.map(item => item.catalogId)}
-          read={read}
-          save={save}
-          disabled={pending || unknownIds.current.size > 0}
-          parentFlowId={bulkFlowId.current}
-          onStart={() => setDraft({})}
-          onConfirmed={receipt => {
-            confirmedIds.current.delete(receipt.catalogId);
-            setSuccessCount(confirmedIds.current.size);
-            setResultsByCatalog(current =>
-              current.map(result =>
-                result.id === receipt.catalogId ? { ...result, restored: true } : result
-              )
-            );
-          }}
-          onSaved={onSaved}
-          onActivityChange={setUndoActivity}
-        />
-      )}
-      {failures.length > 0 && (
-        <div className="team-inline-error" role="alert">
-          {failures.map(failure => (
-            <p key={failure}>{failure}</p>
-          ))}
-        </div>
-      )}
-      {resultsByCatalog.length > 0 && (
-        <details>
-          <summary>{t('catalogUpdaterBulkResults', { count: resultsByCatalog.length })}</summary>
-          <ol>
-            {resultsByCatalog.map(result => (
-              <li key={result.id}>
-                {result.name}:{' '}
-                {result.unknown
-                  ? t('catalogIconsUnknown')
-                  : result.restored
-                    ? t('catalogUpdaterBulkResultRestored')
-                    : result.ok
-                      ? t('catalogUpdaterBulkResultSaved')
-                      : `${t('catalogUpdaterBulkResultFailed')} · ${result.error}`}
-              </li>
+      <div className="catalog-bulk-outcome">
+        <CatalogFold open={skippedCount > 0}>
+          <p className="field-hint">
+            {t('catalogUpdaterBulkSkippedMulti', { count: skippedCount })}
+          </p>
+        </CatalogFold>
+        <CatalogFold open={successCount > 0}>
+          <p role="status">
+            {[t('catalogUpdaterBulkSaved', { count: successCount }), ...alongLines].join(' · ')}
+          </p>
+        </CatalogFold>
+        <CatalogFold open={Boolean(read) && undoReceipts.length > 0}>
+          {read && (
+            <CatalogBulkUndo
+              receipts={undoReceipts}
+              allowedIds={items.map(item => item.catalogId)}
+              read={read}
+              save={save}
+              disabled={pending || unknownIds.current.size > 0}
+              parentFlowId={bulkFlowId.current}
+              onStart={() => setDraft({})}
+              onConfirmed={receipt => {
+                confirmedIds.current.delete(receipt.catalogId);
+                leftReceipts.current = leftReceipts.current.filter(
+                  item => item.catalogId !== receipt.catalogId
+                );
+                onReceipts?.(leftReceipts.current);
+                setSuccessCount(confirmedIds.current.size);
+                setResultsByCatalog(current =>
+                  current.map(result =>
+                    result.id === receipt.catalogId ? { ...result, restored: true } : result
+                  )
+                );
+              }}
+              onSaved={onSaved}
+              onActivityChange={setUndoActivity}
+            />
+          )}
+        </CatalogFold>
+        <CatalogFold open={failures.length > 0}>
+          <div className="team-inline-error" role="alert">
+            {failures.map(({ id, name, error }) => (
+              <p key={id}>{`${name}: ${error}`}</p>
             ))}
-          </ol>
-        </details>
-      )}
+          </div>
+        </CatalogFold>
+        <CatalogFold open={resultsByCatalog.length > 0}>
+          <details>
+            <summary>{t('catalogUpdaterBulkResults', { count: resultsByCatalog.length })}</summary>
+            <ol>
+              {resultsByCatalog.map(result => (
+                <li key={result.id}>
+                  {result.name}:{' '}
+                  {result.unknown
+                    ? t('catalogIconsUnknown')
+                    : result.restored
+                      ? t('catalogUpdaterBulkResultRestored')
+                      : result.ok
+                        ? [t('catalogUpdaterBulkResultSaved'), result.along]
+                            .filter(Boolean)
+                            .join(' · ')
+                        : `${t('catalogUpdaterBulkResultFailed')} · ${result.error}`}
+                </li>
+              ))}
+            </ol>
+          </details>
+        </CatalogFold>
+      </div>
     </CatalogWindow>
   );
 }

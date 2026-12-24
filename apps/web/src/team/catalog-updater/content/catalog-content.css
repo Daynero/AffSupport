@@ -106,10 +106,3 @@
 .catalog-content-arrow {
   color: var(--color-text-muted);
 }
-/* The result of a content change keeps the selection's actions in view: with a selection the strip
-   stands on the selection's own foot, one row above it, instead of covering it. Kept here, with
-   the manager's lazy styles, not in the first screen's sheet. */
-.catalog-manager-dialog:has(> .team-updater-footer:not(.catalog-undo-notice))
-  > .catalog-content-strip {
-  inset-block-end: var(--catalog-footer-height);
-}
