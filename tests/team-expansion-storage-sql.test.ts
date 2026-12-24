@@ -349,7 +349,7 @@ describe('team auto-expansion: a buyer with their helpers', () => {
     // A helper who left still counts for the buyer.
     await store(t, helper, 7);
     await harness.root(
-      `update public.team_members set status = 'removed' where team_id = $1 and user_id = $2`,
+      `update public.team_members set status = 'removed', removed_at = now() where team_id = $1 and user_id = $2`,
       [t.id, helper.id]
     );
     expect(await find(buyer)).toMatchObject({ helpers: [{ id: helper.id, member: false }] });
