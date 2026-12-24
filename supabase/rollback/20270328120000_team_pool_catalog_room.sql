@@ -30,6 +30,9 @@ $$;
 
 select pg_temp.unedit('public.service_admit_quick_catalogs(uuid,uuid,uuid,jsonb)'::regprocedure,
   $a$  if exists (select 1 from private.pool_plan(p_team)) then
+    -- One start in a space at a time, as service_begin_catalog_intent: the next one sees these rows.
+    perform pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtextextended('catalog_image_mode:' || p_team::text, 0));
     perform private.require_catalog_room(p_team, p_actor,
       (select sum(private.catalog_needs(p_team, request))::bigint from jsonb_array_elements(p_requests) as request), true);
   end if;

@@ -187,10 +187,14 @@ export async function createTeamTestDb(
      * the suite of the stop itself passes false.
      */
     driveCatalogSync?: boolean;
+    /** An empty server to build it in, instead of PGlite (`./local-postgres`). */
+    connection?: PGlite;
   } = {}
 ): Promise<TeamTestDb> {
-  const db = await PGlite.create(options.extensions ? { extensions: options.extensions } : {});
-  letTheLoopTurn(db);
+  const db =
+    options.connection ??
+    (await PGlite.create(options.extensions ? { extensions: options.extensions } : {}));
+  if (!options.connection) letTheLoopTurn(db);
   await db.exec(SUPABASE_STUBS);
   if (options.supabaseServiceDefaultPrivileges)
     await db.exec('alter default privileges in schema public grant all on tables to service_role;');
@@ -214,6 +218,14 @@ export async function createTeamTestDb(
   if (options.driveCatalogSync !== false)
     await db.exec("select set_config('soty.drive_catalog_sync', 'on', false)");
 
+  return {
+    ...teamSession(db),
+    joinPicturePoolOnCreate: options.joinPicturePoolOnCreate === true
+  };
+}
+
+/** The calls of a suite on one connection to a database that is already built. */
+export function teamSession(db: PGlite): TeamTestDb {
   const root = async <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => {
     const result = await db.query<T>(sql, params);
     return result.rows;
@@ -235,13 +247,7 @@ export async function createTeamTestDb(
     }
   };
 
-  return {
-    db,
-    root,
-    asUser,
-    close: () => db.close(),
-    joinPicturePoolOnCreate: options.joinPicturePoolOnCreate === true
-  };
+  return { db, root, asUser, close: () => db.close() };
 }
 
 /**

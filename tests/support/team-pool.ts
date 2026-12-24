@@ -26,8 +26,9 @@ export interface Share {
   seats: number;
 }
 
-export function pool(db: TeamTestDb) {
-  let seq = 0;
+/** `from`: where its numbers start, for a second connection to the same database. */
+export function pool(db: TeamTestDb, from = 0) {
+  let seq = from;
   const uuid = (n: number) => `97000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
   /** 64 hex digits nobody had: the content of a file, or a key. */
   const hex = () => (seq += 1).toString(16).padStart(64, '0');

@@ -689,6 +689,15 @@ each deleted space can come back, whether its rows are being erased, how many we
 refused with which code. `due` or `erasing` a day after `purge_after`, or a `last_error`, means the
 erasing is stuck. The files follow it in `npm run analytics -- space-storage [team-id]`.
 
+### The pool of a team
+
+`npm run analytics -- space-storage <team-id>` also gives `team_pool` (`public.analytics_team_pools`):
+what is paid for, what is free, and for each buyer the share, what their people hold, the room left
+and what their started catalogs will still take (`promised_bytes`), with the open requests and the
+last changes. Ids and numbers only. «Не вистачає місця» with free space in the team is a full share:
+look at that buyer's `room_bytes` less `promised_bytes`. `pool: false` means no share holds anyone
+there (another plan, or paying is closed).
+
 ### Weekly catalog text replacement
 
 `npm run analytics -- catalog-texts <team-id|run-id> --period 30d --json`
