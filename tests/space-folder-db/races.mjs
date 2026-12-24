@@ -56,6 +56,19 @@ async function connections(count) {
   return Promise.all(Array.from({ length: count }, () => connect()));
 }
 const closing = clients => Promise.all(clients.map(client => client.close()));
+/** Until `client` waits for a lock again, and no longer for `gate`. */
+async function waitsPast(client, gate) {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const past = await db.one(
+      `select wait_event_type = 'Lock' and not $2 = any(pg_blocking_pids(pid))
+         from pg_stat_activity where pid = $1`,
+      [client.processID, gate.processID]
+    );
+    if (past) return;
+    await sleep(25);
+  }
+  throw new Error('The connection never came to its next lock');
+}
 const codes = (...results) => results.map(result => result.code).filter(Boolean);
 
 export async function raceProofs() {
@@ -253,55 +266,86 @@ export async function raceProofs() {
 
   await proof(
     'CASCADE',
-    'a folder with a catalog video goes to the trash while the catalog is changed without `teams`',
+    'the emptying of old trash and the clean-up of a catalog meet in two spaces, each in its own order',
     {
       old: perRowStamp,
       check: async () => {
-        const s = await space();
-        const f = await folder(s, 'Launch');
-        await file(s, 'a.txt', f);
-        const video = await file(s, 'clip.mp4', f);
-        await db.query(`update public.team_materials set category = 'video' where id = $1`, [
-          video
-        ]);
-        const catalog = await db.one(
-          `insert into public.team_materials (team_id, parent_folder_id, name, kind, category, companion_of, companion_kind)
-         values ($1, $2, 'Clip catalog', 'file', 'other', $3, 'product_catalog') returning id`,
-          [s.team, s.root, video]
-        );
-        await db.query(
-          `insert into public.team_product_catalogs (material_id, team_id, source_link, product_count, sheet_url, video_link, settings_snapshot)
-         values ($1, $2, 'https://offer.test/?s=1', 3, 'https://feeds.test/a.csv', 'https://feeds.test/x.mp4', '{}')`,
-          [catalog, s.team]
-        );
-        await db.query(
-          `insert into public.team_catalog_update_profiles
-           (catalog_material_id, team_id, refresh_images, refresh_texts, grow_products, random_link_variation, restitch)
-         values ($1, $2, true, true, false, false, false) on conflict do nothing`,
-          [catalog, s.team]
-        );
-        await open(s);
-        const [web, updater] = await connections(2);
-        try {
-          // The catalog's side holds its own journal first, and comes to our stamp at commit.
-          await updater.query('begin');
-          await updater.query(
-            `update public.team_materials set name = 'Clip catalog 2', category = 'archive' where id = $1`,
-            [catalog]
+        const [one, two] = [await space(), await space()];
+        const [trashed, copies] = [[], []];
+        for (const [place, s] of [one, two].entries()) {
+          // In the trash for a week. The sweeper starts from the space that has waited longest: `one`.
+          const old = await file(s, 'old.txt');
+          await trash(s, old);
+          await db.query(
+            `update public.team_materials set trashed_at = private.space_trash_repaired_at()
+               - interval '7 days' + make_interval(secs => $2) where id = $1`,
+            [old, place + 1]
           );
-          await updater.query('set constraints public.catalog_material_settings_journal immediate');
-          const trashing = timed(web, 'select public.service_mutate_space_materials($1, $2, $3)', [
-            s.owner,
-            s.team,
-            { action: 'trash', materialIds: [f] }
+          trashed.push(old);
+          // A video the updater made and its catalog gave up. The updater starts from `two`.
+          const video = await file(s, 'clip.mp4');
+          await db.query(`update public.team_materials set category = 'video' where id = $1`, [
+            video
           ]);
-          await waitsForLock(web);
-          const changing = await timed(updater, 'commit');
-          const failed = codes(await trashing, changing);
+          const catalog = await db.one(
+            `insert into public.team_materials (team_id, parent_folder_id, name, kind, category, companion_of, companion_kind)
+             values ($1, $2, 'Clip catalog', 'file', 'other', $3, 'product_catalog') returning id`,
+            [s.team, s.root, video]
+          );
+          await db.query(
+            `insert into public.team_product_catalogs (material_id, team_id, source_link, product_count, sheet_url, video_link, settings_snapshot)
+             values ($1, $2, 'https://offer.test/?s=1', 3, 'https://feeds.test/a.csv', 'https://feeds.test/x.mp4', '{}')`,
+            [catalog, s.team]
+          );
+          const copy = await file(s, 'clip restitched 1.mp4');
+          await db.query(
+            `insert into public.team_catalog_restitch_copies
+               (material_id, catalog_material_id, team_id, role, drive_file_id, retired_at, next_delete_at)
+             values ($1, $2, $3, 'retired', $4, now(), now() - make_interval(mins => $5))`,
+            [copy, catalog, s.team, `space:${copy}`, place + 1]
+          );
+          copies.push(copy);
+          await open(s);
+        }
+        const [sweeper, updater, changeOfOne, changeOfTwo] = await connections(4);
+        try {
+          // The two jobs as their functions call them. Neither waits for the other before its commit.
+          for (const [client, job, files] of [
+            [sweeper, 'service_expire_space_trash', trashed],
+            [updater, 'service_retire_space_restitch_copies', copies]
+          ]) {
+            await client.query('begin');
+            await client.query(`select public.${job}(50)`);
+            const left = await client.one(
+              'select count(*)::integer from public.team_materials where id = any($1)',
+              [files]
+            );
+            if (left) throw new Error(`${job} left ${left} of ${files.length} files`);
+          }
+          // Somebody else's change is being committed in each space, so both jobs stand at the first
+          // stream they come to; then these two end, and each job goes on to its next one.
+          for (const [client, s] of [
+            [changeOfOne, one],
+            [changeOfTwo, two]
+          ]) {
+            await client.query('begin');
+            await client.query(
+              'select 1 from private.space_folder_streams where team_id = $1 for update',
+              [s.team]
+            );
+          }
+          const sweeping = timed(sweeper, 'commit');
+          await waitsForLock(sweeper);
+          const updating = timed(updater, 'commit');
+          await waitsForLock(updater);
+          await changeOfTwo.query('commit');
+          await waitsPast(updater, changeOfTwo);
+          await changeOfOne.query('commit');
+          const failed = codes(await sweeping, await updating);
           if (failed.length) return `the database answered ${failed.join(', ')}`;
-          return mirrors(s);
+          return (await mirrors(one)) ?? (await mirrors(two));
         } finally {
-          await closing([web, updater]);
+          await closing([sweeper, updater, changeOfOne, changeOfTwo]);
         }
       }
     }

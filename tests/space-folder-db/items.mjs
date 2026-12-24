@@ -958,6 +958,7 @@ export async function itemProofs() {
       const clip = await video(s, 'clip.mp4', f);
       const text = await transcript(s, 'clip.txt', clip, f);
       const id = await catalog(s, 'clip catalog', clip);
+      await open(s);
       const reader = await new Reader(s).start();
       const states = async () => {
         const rows = await Promise.all([clip, text, id].map(one => inSoty(s, one)));
