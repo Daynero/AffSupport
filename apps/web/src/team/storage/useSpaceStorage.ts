@@ -9,6 +9,7 @@ import {
 import { isR2Space, spaceStorageApi } from '../../api/space-storage';
 import { formatStorage } from '../../format';
 import { useI18n, type TranslationKey } from '../../i18n';
+import { setAmbientShare } from '../errors';
 import { registerPrivateCache } from '../private-cache-scope';
 import { useSpaceUsageRevision } from './spaceSignals';
 
@@ -86,7 +87,9 @@ export function useSpaceStorage(
     let active = true;
     void readSpaceStorage(client, teamId, signals * 1_000 + manual).then(
       summary => {
-        if (active) setState({ summary, failed: false });
+        if (!active) return;
+        setAmbientShare(summary.scope === 'share');
+        setState({ summary, failed: false });
       },
       () => {
         // The last good scale stays on screen; the next signal tries again.
@@ -131,6 +134,22 @@ export const STORAGE_LEVEL_LABEL: Readonly<
   critical: 'spaceStorageLevelCritical',
   full: 'spaceStorageLevelFull'
 };
+
+const SHARE_LEVEL_LABEL: typeof STORAGE_LEVEL_LABEL = {
+  warning: 'shareLevelWarning',
+  critical: 'shareLevelCritical',
+  full: 'shareLevelFull'
+};
+
+/** What the scale is of: the space, or the person's share of the team's pool. */
+export function storageScopeLabels(summary: SpaceStorageSummary | null): {
+  title: TranslationKey;
+  level: typeof STORAGE_LEVEL_LABEL;
+} {
+  return summary?.scope === 'share'
+    ? { title: 'shareTitle', level: SHARE_LEVEL_LABEL }
+    : { title: 'spaceStorageTitle', level: STORAGE_LEVEL_LABEL };
+}
 
 /** The words every storage surface shares: sizes, shares, the summary line. */
 export function useStorageWords() {

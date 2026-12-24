@@ -30,6 +30,7 @@ import {
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Modal } from '../../components/Modal';
 import { SettingsSection } from '../workspace/SettingsSection';
+import { useHelperChoice } from '../pool/useHelperChoice';
 import { MemberRowMenu } from './MemberList';
 import { seatItem, type SeatControls } from './seats';
 import { configuredSiteUrl, siteChannel } from '../../lib/config';
@@ -41,6 +42,7 @@ export interface InvitationPanelClient {
     teamId: string;
     email: string;
     initialRole?: TeamBaseRole;
+    helperOf?: string;
   }) => Promise<
     Pick<TeamInvitationSummary, 'id' | 'targetEmail' | 'state' | 'deliveryState' | 'expiresAt'> &
       Partial<TeamInvitationSummary>
@@ -59,6 +61,7 @@ export interface InvitationPanelClient {
 /** States in which seats are a limit people see; the old rule and internal spaces have none. */
 const SEATED_STATES = new Set<TeamTariff['state']>(['active', 'expiring', 'grace']);
 
+const NOBODY: readonly TeamMemberSummary[] = [];
 const INVITE_ROLES: readonly TeamBaseRole[] = ['admin', 'editor', 'viewer'];
 const ROLE_LABEL = {
   admin: 'teamRoleAdmin',
@@ -119,6 +122,7 @@ export function InvitationPanel({
   directAddMode = 'disabled',
   revision = 0,
   seats = null,
+  members = NOBODY,
   onChanged
 }: {
   teamId: string;
@@ -128,6 +132,8 @@ export function InvitationPanel({
   revision?: number;
   /** Buyers' and helpers' seats (099); null where the plan has one kind. */
   seats?: SeatControls | null;
+  /** Who is in the space: names for the choice of whose helper is invited. */
+  members?: readonly TeamMemberSummary[];
   onChanged?: () => void;
 }) {
   const { t, language } = useI18n();
@@ -138,6 +144,7 @@ export function InvitationPanel({
   const [chosenRole, setRole] = useState<TeamBaseRole>(() => rememberedRole(teamId));
   const emailId = useId();
   const roleId = useId();
+  const helperId = useId();
   const roleHelpAnchor = useRef<HTMLButtonElement>(null);
   const [roleHelpOpen, setRoleHelpOpen] = useState(false);
   const submitPending = useRef(false);
@@ -182,6 +189,13 @@ export function InvitationPanel({
   const authority = team?.teams.find(item => item.id === teamId);
   const inviteRoles = INVITE_ROLES.filter(value => withinReach(authority, value));
   const role = inviteRoles.includes(chosenRole) ? chosenRole : (inviteRoles[0] ?? 'viewer');
+  const { choice: helper, reload: reloadPool } = useHelperChoice({
+    teamId,
+    me: auth?.user?.id ?? null,
+    role,
+    seats: directAdd || !canManage ? null : seats,
+    members
+  });
   /* Lost while the form is on screen: it stays, with what was typed, and only cannot be sent. */
   const [couldManage, setCouldManage] = useState(canManage);
   if (canManage && !couldManage) setCouldManage(true);
@@ -276,7 +290,12 @@ export function InvitationPanel({
       } else {
         rememberRole(teamId, role);
         const created = normalizedInvitation(
-          await client.createInvitation({ teamId, email: normalizedEmail, initialRole: role }),
+          await client.createInvitation({
+            teamId,
+            email: normalizedEmail,
+            initialRole: role,
+            ...(helper?.helperOf ? { helperOf: helper.helperOf } : {})
+          }),
           role
         );
         setInvitations(current => [created, ...current.filter(item => item.id !== created.id)]);
@@ -303,6 +322,9 @@ export function InvitationPanel({
         if (caught.code === 'SEATS_FULL') {
           setError(t('tariffErrorSeatsFull'));
           loadTariff();
+        } else if (caught.code === 'HELPER_SEATS_FULL') {
+          setError(helper?.full ?? t('teamPoolSeatsFull'));
+          reloadPool();
         } else if (caught.code === 'ALREADY_INVITED') setError(t('teamInviteAlreadyInvited'));
         else if (caught.code === 'ALREADY_MEMBER') setError(t('teamInviteAlreadyMember'));
         else if (caught.code === 'TEAM_MEMBER_LIMIT') setError(t('teamInviteLimit'));
@@ -472,6 +494,17 @@ export function InvitationPanel({
               onChange={next => setRole(next as TeamBaseRole)}
             />
           </FormField>
+          {helper && (
+            <FormField className="col-span-full" label={<span id={helperId}>{helper.label}</span>}>
+              <Select
+                aria-labelledby={helperId}
+                value={helper.value}
+                disabled={submitting || lost}
+                options={helper.options}
+                onChange={helper.onChange}
+              />
+            </FormField>
+          )}
           {/* What the chosen role may do, said where it is chosen (024). */}
           <div className="team-invite-role-hint team-invite-role-summary">
             <span>

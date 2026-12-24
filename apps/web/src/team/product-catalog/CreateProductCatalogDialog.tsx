@@ -94,6 +94,8 @@ import { ensureRestitchImages } from '../restitch/images';
 import { prepareRestitchScreens } from '../restitch/screens';
 import { isR2Space, spaceMaterialOf } from '../../api/space-storage';
 import { SpaceStorageWarning } from '../storage/SpaceStorageWarning';
+import { CatalogRoomScale, useCatalogRoom } from '../pool/CatalogRoom';
+import { quotaRefusalOf } from '../pool/quotaRefusal';
 
 export interface CreateProductCatalogClient {
   readCatalogPublication?: typeof teamApi.readCatalogPublication;
@@ -498,6 +500,24 @@ export function CreateProductCatalogDialog({
   const [failure, setFailure] = useState<string | null>(null);
   /** The door beside a failure, for as long as that failure is the one on screen (072). */
   const [failureFix, setFailureFix] = useState<{ text: string; code: string } | null>(null);
+  /** What the creation was refused with, until the form asks for something else. */
+  const [refusal, setRefusal] = useState<unknown>(null);
+  const videos =
+    videoProtocol && restitch && /^\d+$/u.test(videoDraft.variationCount)
+      ? Math.max(1, Number(videoDraft.variationCount))
+      : 1;
+  useEffect(() => setRefusal(null), [restitch, videos]);
+  const catalogRoom = useCatalogRoom(teamId, {
+    // Twice a variation: the video made and its public copy, as the server counts them.
+    addBytes:
+      feedSpace && restitch ? 2 * videos * (spaceMaterialOf(teamId, video.id)?.sizeBytes ?? 0) : 0,
+    cause: refusal
+  });
+  // The scale says it all: once more is given, no old refusal comes back in its place.
+  const roomToldRefusal = refusal !== null && catalogRoom !== null;
+  useEffect(() => {
+    if (roomToldRefusal) setFailure(null);
+  }, [roomToldRefusal]);
   /*
    * 072: what creation would refuse, read before it starts. A paused space, a Drive the space
    * lost, or a restitch with no computer to do it used to be found out by pressing Create — and
@@ -698,6 +718,7 @@ export function CreateProductCatalogDialog({
               : null;
   const canConfirm =
     !blocker &&
+    !catalogRoom &&
     linkCheck.ok &&
     countCheck.ok &&
     (!restitch ||
@@ -748,6 +769,7 @@ export function CreateProductCatalogDialog({
     setRestitchOperationId(null);
     setPhase({ kind: 'busy', step: restitch ? 'restitch' : 'catalog' });
     setFailure(null);
+    setRefusal(null);
     let submittedVideoKey: string | null = null;
     try {
       const nameSnapshot = usableNameSnapshot(
@@ -915,11 +937,13 @@ export function CreateProductCatalogDialog({
     } catch (error) {
       if (!submitOwns()) return;
       const localPreparationFailure = isCatalogForegroundPreparationFailure(error);
+      const sent = submittedVideoKey !== null && videoKey.current === submittedVideoKey;
       const refused =
-        (isCatalogForegroundAdmissionRefused(error) || localPreparationFailure) &&
-        submittedVideoKey !== null &&
-        videoKey.current === submittedVideoKey;
-      if (refused) {
+        (isCatalogForegroundAdmissionRefused(error) || localPreparationFailure) && sent;
+      // Refused with its numbers, a catalog was not begun: the form comes back as it was filled.
+      const noRoom = Boolean(quotaRefusalOf(error)?.needBytes);
+      if (noRoom) setRefusal(error);
+      if (refused || (noRoom && sent)) {
         if (videoStorageKey && localStorage.getItem(videoStorageKey) === submittedVideoKey)
           forgetPendingCreation(videoStorageKey);
         videoKey.current = null;
@@ -1409,6 +1433,7 @@ export function CreateProductCatalogDialog({
   }
 
   const busy = phase.kind === 'busy' || videoPending !== null || videoUnknown;
+  const room = busy ? null : catalogRoom;
   // While the create request is still on its way the result is not "unconfirmed"
   // yet: that only becomes true once the request failed without an answer.
   const requestInFlight = phase.kind === 'busy';
@@ -1645,7 +1670,7 @@ export function CreateProductCatalogDialog({
           )}
 
           {/* 057 (US9.4): the catalog's copy and its variations, from 80 % of an R2 space. */}
-          {feedSpace && (
+          {feedSpace && !room && (
             <SpaceStorageWarning
               teamId={teamId}
               addBytes={
@@ -1767,7 +1792,7 @@ export function CreateProductCatalogDialog({
               <CatalogFixButton teamId={teamId} code={blocker.code} />
             </div>
           )}
-          {failure && (
+          {failure && !room && (
             <p className="team-inline-error" role="alert">
               {failure}
             </p>
@@ -1777,11 +1802,21 @@ export function CreateProductCatalogDialog({
           )}
         </div>
         {!videoTracked && (
-          <div className="team-dialog-actions">
-            <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
-              {t('productCatalogCancel')}
-            </Button>
-            <Button type="submit" variant="primary" loading={busy} disabled={!canConfirm}>
+          <div className={`team-dialog-actions${room ? ' share-room-actions' : ''}`}>
+            {room && <CatalogRoomScale room={room} videos={videos} />}
+            {room ? (
+              room.action
+            ) : (
+              <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
+                {t('productCatalogCancel')}
+              </Button>
+            )}
+            <Button
+              type="submit"
+              variant={room ? 'secondary' : 'primary'}
+              loading={busy}
+              disabled={!canConfirm}
+            >
               {t(replaces ? 'productCatalogRecreateConfirm' : 'productCatalogConfirm')}
             </Button>
           </div>

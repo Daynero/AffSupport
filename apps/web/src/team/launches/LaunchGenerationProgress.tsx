@@ -12,6 +12,7 @@ import { useTeamOperation } from '../processing/useTeamOperation';
 import { useOptionalTeam } from '../TeamContext';
 import { teamErrorMessage } from '../errors';
 import { CatalogFixButton, catalogCodeMessage } from '../catalogFixActions';
+import { useQuotaRefusal } from '../pool/RefusalAlert';
 import {
   launchProgressStages,
   launchProgressDisplayStage,
@@ -61,6 +62,7 @@ export function LaunchGenerationProgress({
   launchId,
   requestErrorCode,
   requestErrorDefinitive = false,
+  requestCause,
   retryActions,
   creativeAliases,
   space = false,
@@ -93,6 +95,8 @@ export function LaunchGenerationProgress({
   requestError?: string | null;
   /** The server refused the request outright; no generation is running. */
   requestErrorDefinitive?: boolean;
+  /** What was thrown: a refusal for room carries its numbers. */
+  requestCause?: unknown;
   onRefresh?: (signal: AbortSignal) => Promise<void>;
 }) {
   const { t, language } = useI18n();
@@ -417,6 +421,14 @@ export function LaunchGenerationProgress({
     needsAttention &&
     current?.state !== 'succeeded' &&
     current?.state !== 'canceled';
+  const room = useQuotaRefusal(
+    teamId ?? '',
+    showError && code === 'STORAGE_QUOTA_EXCEEDED'
+      ? canonicalTerminalCause
+        ? { code }
+        : (requestCause ?? { code })
+      : null
+  );
   // Refused before anything ran: say so plainly, no "may still be running", no clock.
   const notStarted = showError && !failed && requestErrorDefinitive && !current;
   const unconfirmed =
@@ -457,6 +469,7 @@ export function LaunchGenerationProgress({
         <Alert
           color="error"
           live="alert"
+          action={room?.action}
           icon={<CircleAlert size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
           title={t(
             failed
@@ -470,7 +483,8 @@ export function LaunchGenerationProgress({
                     : 'launchesProgressActionRequired'
           )}
         >
-          {(!canonicalTerminalCause && !reconciling && requestError) ||
+          {room?.text ||
+            (!canonicalTerminalCause && !reconciling && requestError) ||
             codeMessage ||
             t('launchesProgressActionRequired')}
           {unconfirmed && (

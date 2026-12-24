@@ -4,6 +4,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LaunchBatch } from '../apps/web/src/team/launches/LaunchBatch.js';
 import { launchBatchApi } from '../apps/web/src/api/launch-batches.js';
+import { rememberSpaceBackend } from '../apps/web/src/api/space-storage.js';
+import { teamPoolApi } from '../apps/web/src/api/team-pool.js';
+import { clearTeamPoolReads } from '../apps/web/src/team/pool/useTeamPool.js';
+import { calmShare, shareView } from './fixtures/team-share.js';
 import { setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope.js';
 import {
   launchBatchAdmission,
@@ -196,6 +200,47 @@ it('hides finished batches while the list is filtered and keeps work in progress
   view.rerender(<LaunchBatch {...input} />);
   expect(await screen.findAllByText(/1 of 1|2 of 2/)).toHaveLength(2);
 });
+it.each(['share', 'none'] as const)(
+  'launches of a batch that ran out of room leave one way out under them (%s)',
+  async scope => {
+    const receipt = batchReceipt(undefined, 'failed');
+    receipt.items[0] = {
+      ...receipt.items[0]!,
+      admission: 'refused',
+      errorCode: 'STORAGE_QUOTA_EXCEEDED',
+      generationId: null,
+      generation: null
+    };
+    receipt.items[1]!.generation!.errorCode = 'STORAGE_QUOTA_EXCEEDED';
+    vi.mocked(launchBatchApi.list).mockResolvedValue({
+      items: [receipt],
+      hasMore: false,
+      nextCursor: null
+    });
+    const input = props(null);
+    rememberSpaceBackend(input.teamId, 'r2');
+    clearTeamPoolReads();
+    const read = vi
+      .spyOn(teamPoolApi, 'read')
+      .mockResolvedValue(scope === 'share' ? shareView(calmShare()) : { pool: false });
+    const ask = vi.spyOn(teamPoolApi, 'ask').mockResolvedValue(shareView(calmShare()));
+    const view = render(<LaunchBatch {...input} />);
+    await screen.findByRole('button', { name: /Nutra Balance · g1/ });
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    if (scope === 'share') {
+      fireEvent.click(await screen.findByRole('button', { name: 'Ask for more' }));
+      fireEvent.click(screen.getByRole('button', { name: '+20 GB' }));
+      expect(ask).toHaveBeenCalledWith(input.teamId, 'storage', 20);
+      expect(view.container.querySelectorAll('.share-ask')).toHaveLength(1);
+      expect(view.container.textContent).toContain('Not enough room in your share.');
+    } else {
+      await act(async () => {});
+      expect(screen.queryByRole('button', { name: /Ask for/u })).toBeNull();
+      expect(view.container.textContent).not.toMatch(/share/iu);
+    }
+    rememberSpaceBackend(input.teamId, 'drive');
+  }
+);
 it('renders nothing for a filtered list whose batches have all finished', async () => {
   vi.mocked(launchBatchApi.list).mockResolvedValue({
     items: [batchReceipt(undefined, 'succeeded')],

@@ -15,6 +15,8 @@ import { useI18n } from '../../i18n';
 import type { FolderPickerClient } from '../catalog/FolderPicker';
 import { teamErrorMessage } from '../errors';
 import { carryTranscriptAfterProcess, defaultTailClient } from '../materials/tail';
+import { pushFailure } from '../pool/quotaRefusal';
+import { useStorageWords } from '../storage/useSpaceStorage';
 import { runOverLink } from './agent-run';
 import { OperationStatus } from './OperationStatus';
 import { ProcessMaterialDialog, type ProcessableMaterial } from './ProcessMaterialDialog';
@@ -50,7 +52,8 @@ export function MaterialProcessFlow({
    */
   onFinished?: (materialId: string) => void;
 }) {
-  const { t } = useI18n();
+  const words = useStorageWords();
+  const { t } = words;
   const { push } = useToasts();
   const agent = useOptionalAgent();
   const [operation, setOperation] = useState<{
@@ -125,7 +128,7 @@ export function MaterialProcessFlow({
         setOperation(current =>
           current && current.id === result.operationId ? { ...current, failureCode: code } : current
         );
-        push({ tone: 'error', text: teamErrorMessage(code, t) });
+        pushFailure(teamId, cause, teamErrorMessage(code, t), words, push);
         await teamApi.cancelOperation(teamId, result.operationId).catch(() => undefined);
       })
       .finally(() => runStops.current.delete(result.operationId));

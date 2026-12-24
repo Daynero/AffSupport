@@ -1,23 +1,11 @@
 import { Modal } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { navigateTo } from '../../lib/navigation';
-import { buildTeamRoute } from '../routes';
 import { StorageMeterPanel } from './StorageMeterPanel';
-import type { StorageItemTarget } from './StorageItemsList';
+import { storageItemRoute } from './storageItemRoute';
+import { storageScopeLabels, useSpaceStorage } from './useSpaceStorage';
 
-/** Where a thing of the list opens: its folder in the explorer, on it (or the trash). */
-export function storageItemRoute(teamId: string, item: StorageItemTarget): string {
-  return buildTeamRoute({
-    spaceId: teamId,
-    section: 'explorer',
-    query: item.trashed
-      ? { trash: true }
-      : {
-          ...(item.parentFolderId ? { folderId: item.parentFolderId } : {}),
-          itemId: item.id
-        }
-  });
-}
+export { storageItemRoute };
 
 /**
  * 057 T057: the memory panel of an R2 space over the page, at the address the space's state
@@ -36,12 +24,14 @@ export function SpaceStorageDialog({
   canDelete: boolean;
 }) {
   const { t } = useI18n();
+  // The same read as the panel's own: one request for both.
+  const { summary } = useSpaceStorage(teamId, { enabled: open });
   if (!open) return null;
   return (
     <Modal
       open
       onClose={onClose}
-      title={t('spaceStorageTitle')}
+      title={t(storageScopeLabels(summary).title)}
       size="lg"
       className="space-storage-dialog"
     >

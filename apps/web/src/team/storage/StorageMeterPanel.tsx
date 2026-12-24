@@ -3,14 +3,15 @@ import type { SpaceStorageCategory } from '@video-compressor/shared';
 import { ErrorState, LoadingState, StorageMeter } from '../../components/ui/index';
 import {
   STORAGE_CATEGORY_LABEL,
-  STORAGE_LEVEL_LABEL,
   storageLevelOf,
+  storageScopeLabels,
   useSpaceStorage,
   useStorageWords,
   type SpaceStorageClient
 } from './useSpaceStorage';
 import { quietImport } from '../../lib/quiet-import';
 import { recoverableLazy } from '../../lib/recoverable-lazy';
+import { MoreShare } from '../pool/MoreShare';
 import type { StorageItemsClient, StorageItemTarget } from './StorageItemsList';
 
 /*
@@ -86,6 +87,7 @@ export function StorageMeterPanel({
     );
 
   const level = storageLevelOf(summary);
+  const labels = storageScopeLabels(summary);
   return (
     <div className="space-storage-panel" data-testid="space-storage-panel">
       <StorageMeter
@@ -103,13 +105,14 @@ export function StorageMeterPanel({
         selected={category}
         onSelect={next => setCategory(current => (current === next ? null : next))}
         labels={{
-          name: t('spaceStorageTitle'),
+          name: t(labels.title),
           summary: words.summaryLine(summary),
           reserved: t('spaceStorageReserved'),
           free: t('spaceStorageFree'),
-          ...(level === 'ok' ? {} : { level: t(STORAGE_LEVEL_LABEL[level]) })
+          ...(level === 'ok' ? {} : { level: t(labels.level[level]) })
         }}
       />
+      {summary.scope === 'share' && <MoreShare teamId={teamId} primary={level === 'full'} />}
       {summary.poolBytes > 0n && (
         <p className="space-storage-panel-note">
           {t('spaceStoragePool', { size: words.bytes(summary.poolBytes) })}

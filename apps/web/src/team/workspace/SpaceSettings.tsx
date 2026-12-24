@@ -20,7 +20,7 @@ import { SpaceNameSection, type SpaceNameClient } from './SpaceNameSection';
 import { SpaceRemovalSection } from './SpaceRemovalSection';
 import type { SpaceRemovalClient } from '../lobby/SpaceRemovalDialog';
 import { CatalogSettingsSection, type CatalogSettingsClient } from './CatalogSettingsSection';
-import { SpaceTariffSection } from '../tariffs/SpaceTariffSection';
+import { SpacePlanSection } from '../pool/SpacePlanSection';
 import { CatalogVideoR2UsageSection } from '../tariffs/CatalogVideoR2UsageSection';
 import type { TeamSettingsTab } from '../routes';
 import { Tabs } from '../../components/ui/index';
@@ -283,9 +283,12 @@ export function SpaceSettings({
         {tab === 'general' && (
           <>
             {activeTeam?.role === 'owner' && <SpaceNameSection teamId={teamId} client={client} />}
-            {activeTeam?.role === 'owner' && (
-              <SpaceTariffSection teamId={teamId} spaceName={activeTeam.name} client={client} />
-            )}
+            <SpacePlanSection
+              teamId={teamId}
+              spaceName={activeTeam?.name ?? ''}
+              owner={activeTeam?.role === 'owner'}
+              client={client}
+            />
             {activeTeam?.role === 'owner' && <CatalogVideoR2UsageSection teamId={teamId} />}
             {/* How team mode behaves, first: it is what a person opens these
                 settings to change. */}

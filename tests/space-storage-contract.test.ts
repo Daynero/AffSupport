@@ -111,6 +111,24 @@ describe('byte counts', () => {
     ).toBe(false);
   });
 
+  it('a storage summary says it is a share only where the server says so', () => {
+    const summary = {
+      capacityBytes: '5',
+      usedBytes: '0',
+      reservedBytes: '0',
+      revision: 1,
+      segments: []
+    };
+    const scopeOf = (value: unknown) => {
+      const parsed = parseSpaceStorageSummary(value);
+      return parsed.ok && 'scope' in parsed.value ? parsed.value.scope : null;
+    };
+    expect(scopeOf({ ...summary, scope: 'share' })).toBe('share');
+    // A space without a pool reads exactly as it did.
+    expect(scopeOf(summary)).toBeNull();
+    expect(scopeOf({ ...summary, scope: 'space' })).toBeNull();
+  });
+
   it('quota details carry need and free bytes as decimal strings', () => {
     expect(parseSpaceQuotaDetails({ needBytes: '10', freeBytes: '3' })).toEqual({
       ok: true,

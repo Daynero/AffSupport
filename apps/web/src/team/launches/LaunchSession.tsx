@@ -80,6 +80,7 @@ import { withSeedCreatives, type LaunchSeedCreatives } from './launchSeed';
 import { mergeLaunchOverrides, useLaunchOverrides } from './useLaunchOverrides';
 import { useLaunchGeneration } from './useLaunchGeneration';
 import { useSpaceLaunchVariants } from './useSpaceLaunchVariants';
+import { RefusalAlert } from '../pool/RefusalAlert';
 import { useCatalogFeedSpace } from '../product-catalog/CatalogFeedAddress';
 import { catalogComparable, withCatalogGenerationDefaults } from './catalogGenerationDefaults';
 import { useLaunchCopy } from './useLaunchCopy';
@@ -290,6 +291,9 @@ export function LaunchSession({
   const { overrides, setOverrides } = manual;
   const [error, setError] = useState<string | null>(null);
   const [requestErrorCode, setRequestErrorCode] = useState<string | null>(null);
+  const [requestFailure, setRequestFailure] = useState<{ text: string; cause: unknown } | null>(
+    null
+  );
   const feedSpace = useCatalogFeedSpace(teamId);
   // A non-retryable refusal: the server decided, nothing is running.
   const [requestErrorDefinitive, setRequestErrorDefinitive] = useState(false);
@@ -302,18 +306,21 @@ export function LaunchSession({
           ? failure.message
           : null
     );
-    setError(
+    const text =
       failure instanceof TeamApiError &&
-        failure.code === 'AGENT_REQUIRED' &&
-        draft.config.method === 'catalog' &&
-        draft.config.catalog?.catalogVideoProtocolVersion === 1
+      failure.code === 'AGENT_REQUIRED' &&
+      draft.config.method === 'catalog' &&
+      draft.config.catalog?.catalogVideoProtocolVersion === 1
         ? // 057 T119: an R2 space's variations need Soty open here or background work.
           t(feedSpace ? 'launchesSpaceVariationsAgentRequired' : 'launchesCatalogExecutorRequired')
         : failure instanceof TeamApiError && failure.code === 'SOURCE_CHANGED'
           ? t('launchesSourceChanged')
-          : teamErrorMessageFor(failure, t)
-    );
+          : teamErrorMessageFor(failure, t);
+    setError(text);
+    setRequestFailure({ text, cause: failure });
   };
+  // `error` is also set in words alone: the last failure speaks only for its own.
+  const requestCause = requestFailure?.text === error ? requestFailure.cause : undefined;
   const [catalogImagesUnavailable, setCatalogImagesUnavailable] = useState(false);
   // 077: a launch that re-stitches needs a computer to do it. Asked before the start, so
   // the answer is a locked button with its reason, not a batch nobody prepares.
@@ -2230,9 +2237,9 @@ export function LaunchSession({
       {error && !exitNamed && !showProgress && !detail?.generation?.errorCode && (
         // A refusal of the whole launch reads as an alert, not as a line of body text above
         // the form (next QA 2026-11-21); the field it is about is marked in the editor.
-        <Alert color="error" live="alert">
+        <RefusalAlert teamId={teamId} cause={requestCause} live="alert">
           {error}
-        </Alert>
+        </RefusalAlert>
       )}
       {!showProgress && error && restitchSettingsError(requestErrorCode) && (
         <Button color="neutral" onClick={openRestitchSettings}>
@@ -2353,6 +2360,7 @@ export function LaunchSession({
           requestError={error}
           requestErrorCode={error ? requestErrorCode : null}
           requestErrorDefinitive={Boolean(error) && requestErrorDefinitive}
+          requestCause={requestCause}
           onOpenRestitchSettings={openRestitchSettings}
           onRefresh={detail ? refreshProgress : undefined}
           generation={detail?.generation ?? null}
@@ -2500,9 +2508,13 @@ export function LaunchSession({
             <div ref={settingsPart} className="launch-settings-part" />
           )}
           {refusedCode && !detail?.generation && !displayedRevision && (
-            <Alert color="error" title={t('launchesRefusedTitle')}>
+            <RefusalAlert
+              teamId={teamId}
+              cause={{ code: refusedCode }}
+              title={t('launchesRefusedTitle')}
+            >
               {teamErrorMessageFor({ code: refusedCode }, t)}
-            </Alert>
+            </RefusalAlert>
           )}
           <DeferredLaunchEditor
             templateReadError={templateReadError}

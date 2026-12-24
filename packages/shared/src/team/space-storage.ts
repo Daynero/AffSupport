@@ -689,6 +689,8 @@ export interface SpaceStorageSummary {
    * scale, never part of `usedBytes` — the space neither stores nor frees them. Zero when absent.
    */
   poolBytes: bigint;
+  /** The numbers are the person's share of the team's pool; absent, they are the whole space's. */
+  scope?: 'share';
 }
 
 /** `get_space_storage_summary`: the segments must add up to `usedBytes`, each category once. */
@@ -718,7 +720,8 @@ export function parseSpaceStorageSummary(value: unknown): SpaceParsed<SpaceStora
     reservedBytes,
     segments,
     revision: value.revision,
-    poolBytes
+    poolBytes,
+    ...(value.scope === 'share' ? { scope: 'share' as const } : {})
   });
 }
 

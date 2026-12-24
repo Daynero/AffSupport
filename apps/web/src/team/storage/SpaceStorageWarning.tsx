@@ -5,12 +5,14 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Alert, Button } from '../../components/ui/index';
 import type { TranslationKey } from '../../i18n';
 import { currentRoute, navigateTo } from '../../lib/navigation';
+import { MoreShare } from '../pool/MoreShare';
+import { shortageGb } from '../pool/quotaRefusal';
 import { buildTeamRoute, parseTeamRoute } from '../routes';
 import {
-  STORAGE_LEVEL_LABEL,
   lastSpaceStorage,
   readSpaceStorage,
   storageLevelOf,
+  storageScopeLabels,
   useSpaceStorage,
   useStorageWords,
   type SpaceStorageClient
@@ -41,7 +43,13 @@ export function storageWarningCopy(
   summary: SpaceStorageSummary | null,
   addBytes: number,
   words: Pick<ReturnType<typeof useStorageWords>, 't' | 'bytes'>
-): { level: 'warning' | 'critical' | 'full'; title: string; text: string } | null {
+): {
+  level: 'warning' | 'critical' | 'full';
+  title: string;
+  text: string;
+  /** Only where the room is a share of the pool and this does not fit: what to ask for, GB. */
+  askGb?: number;
+} | null {
   const level = storageLevelOf(summary, addBytes);
   if (!summary || level === 'ok') return null;
   const free = summary.capacityBytes - summary.usedBytes - summary.reservedBytes;
@@ -49,6 +57,18 @@ export function storageWarningCopy(
     size: words.bytes(Math.max(0, Math.round(addBytes))),
     free: words.bytes(free > 0n ? free : 0n)
   };
+  if (summary.scope === 'share' && level === 'full') {
+    const need = BigInt(Math.max(0, Math.round(addBytes)));
+    const askGb = shortageGb(need, free > 0n ? free : 0n);
+    return need > 0n
+      ? {
+          level,
+          title: words.t('shareWontFit'),
+          text: words.t('shareNeeds', { need: `≈ ${values.size}`, left: values.free }),
+          askGb: askGb ?? 10
+        }
+      : { level, title: words.t('shareLevelFull'), text: words.t('shareWarnFull') };
+  }
   const key: TranslationKey =
     level === 'full'
       ? addBytes > 0
@@ -57,7 +77,11 @@ export function storageWarningCopy(
       : addBytes > 0
         ? 'spaceStorageWarnTakes'
         : 'spaceStorageWarnFree';
-  return { level, title: words.t(STORAGE_LEVEL_LABEL[level]), text: words.t(key, values) };
+  return {
+    level,
+    title: words.t(storageScopeLabels(summary).level[level]),
+    text: words.t(key, values)
+  };
 }
 
 export function SpaceStorageWarning({
@@ -79,6 +103,16 @@ export function SpaceStorageWarning({
   const copy = storageWarningCopy(summary, addBytes, words);
   if (!copy) return null;
   const Icon = copy.level === 'warning' ? TriangleAlert : CircleAlert;
+  const freeUp = (
+    <Button
+      size="sm"
+      variant="outline"
+      color="neutral"
+      onClick={() => (onFreeUp ? onFreeUp() : openSpaceStorage(teamId))}
+    >
+      {words.t('spaceStorageFreeUp')}
+    </Button>
+  );
   return (
     <Alert
       className={`space-storage-warning${className ? ` ${className}` : ''}`}
@@ -88,14 +122,14 @@ export function SpaceStorageWarning({
       title={copy.title}
       data-storage-level={copy.level}
       action={
-        <Button
-          size="sm"
-          variant="outline"
-          color="neutral"
-          onClick={() => (onFreeUp ? onFreeUp() : openSpaceStorage(teamId))}
-        >
-          {words.t('spaceStorageFreeUp')}
-        </Button>
+        summary?.scope === 'share' && copy.level === 'full' ? (
+          <div className="share-actions">
+            <MoreShare teamId={teamId} {...(copy.askGb ? { gb: copy.askGb } : {})} />
+            {freeUp}
+          </div>
+        ) : (
+          freeUp
+        )
       }
     >
       {copy.text}
