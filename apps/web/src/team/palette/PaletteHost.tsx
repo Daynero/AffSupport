@@ -74,6 +74,8 @@ export interface PaletteSpace {
   sectionHref: (section: TeamSection) => string;
   /** A surface opened over the section on screen (`settings`, `updater`, `history`, `trash`). */
   surfaceHref: (patch: Partial<TeamRouteQuery>) => string;
+  /** The landing editor: the landing open in it, else its start. */
+  landingHref?: () => string;
   /** The address on screen with one part opened over it (`process`, `storage`). */
   hereHref: (patch: Partial<TeamRouteQuery>) => string;
   /** The space's files can be shown (indexed at least once). */
@@ -238,7 +240,7 @@ export function PaletteHost({
         keywords: [t('studioTitle'), t('studioLanding')],
         icon: PenLine,
         shortcut: `g ${SURFACE_LETTERS['landing-editor']}`,
-        run: () => go(route('studio', { studioTool: LANDING_TOOL }))
+        run: () => go(space?.landingHref?.() ?? route('studio', { studioTool: LANDING_TOOL }))
       });
     list.push({
       id: 'settings',

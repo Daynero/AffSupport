@@ -46,8 +46,13 @@ vi.mock('../apps/web/src/team/assistant/AssistantWidget', () => {
 // The home asks Soty for the last landings; this file renders the shell without the agent.
 vi.mock('../apps/web/src/studio/landings', () => ({ useRecentLandings: () => [] }));
 vi.mock('../apps/web/src/landing-editor/LandingEditorPage', () => ({
-  default: ({ teamId }: { teamId: string }) => (
-    <input aria-label="open landing" defaultValue={teamId} />
+  default: ({ teamId, onOpen }: { teamId: string; onOpen: (id: string) => void }) => (
+    <>
+      <input aria-label="open landing" defaultValue={teamId} />
+      <button type="button" onClick={() => onOpen('l1')}>
+        pick a landing
+      </button>
+    </>
   )
 }));
 
@@ -258,5 +263,13 @@ describe('content-first workspace shell', () => {
     await user.click(screen.getByRole('link', { name: 'Studio' }));
     // The same field, not a new one: what was open in it is still open.
     expect(screen.getByRole('textbox', { name: 'open landing' })).toBe(open);
+
+    // Named by `G D` from another tab, the editor comes back with the landing that was open.
+    await user.click(screen.getByRole('button', { name: 'pick a landing' }));
+    await user.click(screen.getByRole('link', { name: /^Tasks/ }));
+    await user.keyboard('gd');
+    await waitFor(() =>
+      expect(window.location.pathname).toBe(`/team/${team.id}/studio/landing/l1`)
+    );
   }, 15_000);
 });

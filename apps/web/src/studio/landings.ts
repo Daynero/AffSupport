@@ -5,7 +5,6 @@ import {
   type LandingRecentProject
 } from '@video-compressor/shared';
 import { useAgent } from '../AgentContext';
-import { readThumbnail, recentProjects } from '../landing-editor/api';
 
 /**
  * The last landings, as the Studio's home shows them. They are this computer's (Soty keeps
@@ -17,6 +16,8 @@ import { readThumbnail, recentProjects } from '../landing-editor/api';
 const LIST_KEY = 'soty.studio.landings';
 const PICTURES = 'soty-landing-pictures';
 const address = (id: string) => `/landing-pictures/${encodeURIComponent(id)}`;
+/** The editor's calls, fetched only once they are needed: the home does not wait for them. */
+const api = () => import('../landing-editor/api');
 
 export interface LandingCard extends LandingRecentProject {
   /** Null until this browser has seen the landing open. */
@@ -55,7 +56,7 @@ export async function noteLandingOpened(view: LandingProjectView): Promise<void>
   keep([entry, ...kept().filter(one => one.id !== view.id)]);
   const page = view.pages[0];
   if (!page || typeof caches === 'undefined' || (await keptPicture(view.id))) return;
-  const picture = await readThumbnail(view.id, page.path);
+  const picture = await (await api()).readThumbnail(view.id, page.path);
   if (!picture) return;
   try {
     await (await caches.open(PICTURES)).put(address(view.id), new Response(picture));
@@ -74,13 +75,15 @@ export function useRecentLandings(): readonly LandingCard[] {
   useEffect(() => {
     if (!ready) return;
     let live = true;
-    recentProjects().then(
-      found => {
-        keep(found);
-        if (live) setList(found);
-      },
-      () => {}
-    );
+    api()
+      .then(calls => calls.recentProjects())
+      .then(
+        found => {
+          keep(found);
+          if (live) setList(found);
+        },
+        () => {}
+      );
     return () => {
       live = false;
     };

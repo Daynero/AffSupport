@@ -838,6 +838,10 @@ export function WorkspaceShell({
     [teamId]
   );
 
+  // The editor by name (⌘K, `G D`): back to the landing that is open in it, else its start.
+  const landingRoute = () =>
+    studioRoute(LANDING_TOOL, shownTool === LANDING_TOOL ? shownProject : null);
+
   /*
    * «Швидкий запуск» on a file opens over the screen it was pressed on. It belongs to that
    * screen: gone from it (a link inside the form, «Назад»), the form is gone too. The settings
@@ -1109,8 +1113,8 @@ export function WorkspaceShell({
         );
       if (import.meta.env.VITE_LANDING_EDITOR !== 'on') return;
       // Within the Studio it is a move among its screens, from elsewhere the tab's own.
-      if (section === 'studio') navigateTo(studioRoute(LANDING_TOOL));
-      else openSection('studio', studioRoute(LANDING_TOOL));
+      if (section === 'studio') navigateTo(landingRoute());
+      else openSection('studio', landingRoute());
     },
     uploads: uploadsShown,
     blocked:
@@ -1119,6 +1123,7 @@ export function WorkspaceShell({
   /* What the palette needs from the shell, each with one identity (useStable). */
   const paletteSectionHref = useStable(sectionRoute);
   const paletteSurfaceHref = useStable(explorerRoute);
+  const paletteLandingHref = useStable(landingRoute);
   const paletteHereHref = useStable((patch: Partial<TeamRouteQuery>) =>
     hereRoute({ ...patch, palette: false })
   );
@@ -1865,6 +1870,7 @@ export function WorkspaceShell({
                       space={{
                         sectionHref: paletteSectionHref,
                         surfaceHref: paletteSurfaceHref,
+                        landingHref: paletteLandingHref,
                         hereHref: paletteHereHref,
                         browsable,
                         readOnly: storageAttention,

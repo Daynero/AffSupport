@@ -264,7 +264,11 @@ export function StudioHome({
               label={t('studioTitle')}
               value={current}
               options={[
-                { value: 'projects', label: t('studioShelfProjects') },
+                // With landings beside them it is not a shelf of montages alone.
+                {
+                  value: 'projects',
+                  label: t(recent.length ? 'studioShelfWork' : 'studioShelfProjects')
+                },
                 { value: 'ready', label: t('studioShelfReady') }
               ]}
               onChange={next => {
