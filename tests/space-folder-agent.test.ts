@@ -17,6 +17,7 @@ import {
   SpaceFolderService,
   type SpaceFolderServiceOptions
 } from '../apps/agent/src/space-folder/service.js';
+import { removeTemporaryDirectory } from './support/temp-dir.js';
 
 /**
  * The agent's side of a space as a folder: it carries questions to the native host and the answers
@@ -40,7 +41,7 @@ afterEach(async () => {
 
 async function place(): Promise<string> {
   const folder = await mkdtemp(path.join(os.tmpdir(), 'space-folder-'));
-  undo.push(() => rm(folder, { recursive: true, force: true }));
+  undo.push(() => removeTemporaryDirectory(folder));
   return path.join(folder, 'space-folder');
 }
 
