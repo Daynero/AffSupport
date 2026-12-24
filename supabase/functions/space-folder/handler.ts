@@ -211,7 +211,7 @@ const unmount: Route = async (request, _url, deps) => {
 
 /**
  * «Вийти» on the page: whatever the program there says, its next request about any space of this person
- * hears `MOUNT_CLOSED {reason: SIGNED_OUT}`. Nothing open is a success too.
+ * hears `MOUNT_CLOSED {reason: SIGNED_OUT, epoch}`. Nothing open is a success too.
  */
 const signOut: Route = async (request, _url, deps) => {
   const person = await signedIn(request, deps);

@@ -219,7 +219,9 @@ export async function httpProofs() {
       );
       const passerBy = await signedIn();
       expect('/mount of a stranger', await ask('POST', '/mount', asPage(passerBy.jwt)), 403, {
-        error: 'RIGHT_LOST'
+        error: 'RIGHT_LOST',
+        // Who has no pass is told nothing of the space.
+        epoch: undefined
       });
       const mounted = expect('/mount', await ask('POST', '/mount', asPage(owner.jwt)), 200, {
         person: owner.id,
@@ -442,7 +444,7 @@ export async function httpProofs() {
         const leave = () => ask('POST', '/unmount', { headers: current });
         expect('/unmount', await leave(), 200, { reason: 'UNMOUNTED' });
         expect('/unmount again', await leave(), 200, { reason: 'UNMOUNTED' });
-        const over = { error: 'MOUNT_CLOSED', reason: 'UNMOUNTED' };
+        const over = { error: 'MOUNT_CLOSED', reason: 'UNMOUNTED', epoch: list.epoch };
         expect('/changes after it', await read(cursor, list.epoch, current), 403, over);
         const last = expect(
           '/check after it',
@@ -468,7 +470,8 @@ export async function httpProofs() {
           expect(`/sign-out${time}`, await leaving(asPage(owner.jwt).headers), 200);
         expect('/changes after it', await read(cursor, list.epoch, here), 403, {
           error: 'MOUNT_CLOSED',
-          reason: 'SIGNED_OUT'
+          reason: 'SIGNED_OUT',
+          epoch: list.epoch
         });
       } catch (error) {
         throw new Error(`After "${step}": ${error.message}`, { cause: error });

@@ -92,7 +92,7 @@ begin
   if v_standing ->> 'kind' <> 'ok' then return v_standing; end if;
   v_answer := private.space_folder_allowed(m.team_id, m.user_id);
   if v_answer in ('RIGHT_LOST', 'FOLDER_OFF') then
-    return jsonb_build_object('kind', 'refused', 'reason', v_answer);
+    return private.space_folder_over(m.team_id, 'refused', v_answer);
   end if;
 
   if m.token_hash <> p_new_token_hash then

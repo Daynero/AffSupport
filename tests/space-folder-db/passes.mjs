@@ -24,7 +24,7 @@ import {
 
 export const STANDING = 'private.space_folder_standing(private.space_folder_mounts,text,text)';
 const SIGN_OUT = 'public.service_space_folder_sign_out(uuid,text,text)';
-const CLOSED = `when m.state = 'closed' then jsonb_build_object('kind', 'closed', 'reason', m.reason)`;
+export const CLOSED = `when m.state = 'closed' then private.space_folder_closed(m)`;
 const HOST = 'when m.host_hash is distinct from p_host_hash then';
 const TERM = `when m.expires_at > now() then jsonb_build_object('kind', 'ok')`;
 const PAST = `jsonb_build_object('kind', 'unknown', 'expired', true)`;
@@ -189,6 +189,50 @@ export async function passProofs() {
     check: closed
   });
 
+  await proof(
+    'REPLACED-LOSS',
+    'a right lost after the pass was replaced: the files go, and do not wait for a sign-in',
+    {
+      // The first reason for ever: this pass is closed already, so nothing can close it with another one.
+      old: {
+        functions: {
+          'private.space_folder_closed(private.space_folder_mounts)': swap(
+            `when m.reason = 'REPLACED' then`,
+            'when false then'
+          )
+        }
+      },
+      check: async () => {
+        const s = await space({ members: { editor: { role: 'editor' } } });
+        await file(s, 'plan.txt');
+        const { editor } = s.people;
+        // The new pass was asked for on the page and never came to the program.
+        const computer = await mount(s, editor);
+        await mount(s, editor, db, computer);
+        const paid = days =>
+          db.query(
+            'update public.space_tariffs set ends_on = current_date + $2::int where team_id = $1',
+            [s.team, days]
+          );
+        const enable = on =>
+          db.query('select public.service_space_folder_enable($1, $2)', [s.team, on]);
+        for (const [what, happens, expected] of [
+          ['with the right', () => null, 'REPLACED'],
+          ['a space that is not paid for', () => paid(-10), 'REPLACED'],
+          ['the folder switched off', () => paid(30).then(() => enable(false)), 'FOLDER_OFF'],
+          ['switched on again', () => enable(true), 'REPLACED'],
+          ['the person removed', () => removeMember(s, editor), 'RIGHT_LOST'],
+          ['90 days later', () => setTerm(computer, '-1 day'), 'RIGHT_LOST']
+        ]) {
+          await happens();
+          const problem = others(await told(computer), `closed ${expected}`);
+          if (problem) return `${what}: ${problem}`;
+        }
+        return null;
+      }
+    }
+  );
+
   const signedOut = async () => {
     const s = await space({ members: { first: { role: 'editor' }, second: { role: 'editor' } } });
     const { first, second } = s.people;
@@ -281,8 +325,8 @@ export async function passProofs() {
       old: {
         functions: {
           'private.space_folder_closed_meanwhile(uuid)': swap(
-            `'reason', m.reason`,
-            `'reason', 'RIGHT_LOST'`
+            'private.space_folder_closed(m)',
+            `jsonb_build_object('kind', 'closed', 'reason', 'RIGHT_LOST')`
           )
         }
       },

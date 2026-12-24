@@ -8,6 +8,10 @@ import { isRecord } from '../_shared/validation.ts';
  *
  * Every refusal has `{error}`. A gateway or a proxy on the way answers without it, and the program takes
  * such an answer for a broken connection.
+ *
+ * The three that take the files away, `MOUNT_CLOSED`, `RIGHT_LOST` and `FOLDER_OFF`, name the `epoch` of the
+ * history they were told from, the same one as in `CURSOR_EXPIRED`: a program that knows another one puts aside
+ * what is only on its disk. A space deleted for good has none, and who has shown no pass is told none.
  */
 export interface Reply {
   status: number;
@@ -50,7 +54,7 @@ const REFUSED = new Map([
   ['CHECKSUM', 422]
 ]);
 /** What a refusal may say beside its code. */
-const DETAILS = ['item', 'need', 'free', 'max', 'have', 'files', 'catalogs', 'refused'];
+const DETAILS = ['epoch', 'item', 'need', 'free', 'max', 'have', 'files', 'catalogs', 'refused'];
 
 export const INTERNAL = refusal(500, 'INTERNAL');
 export const UNAUTHORIZED = refusal(401, 'UNAUTHORIZED');
@@ -75,7 +79,10 @@ export function replyTo(answer: unknown): Reply {
   }
   if (kind === 'unknown') return UNAUTHORIZED;
   if (kind === 'closed' && typeof reason === 'string')
-    return refusal(403, 'MOUNT_CLOSED', { reason });
+    return refusal(403, 'MOUNT_CLOSED', {
+      reason,
+      ...(typeof epoch === 'string' ? { epoch } : {})
+    });
   if (kind === 'refused' && typeof reason === 'string') {
     const status = REFUSED.get(reason);
     if (!status) return INTERNAL;

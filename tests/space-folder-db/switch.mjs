@@ -29,7 +29,7 @@ import {
   unmount,
   uuid
 } from './lib.mjs';
-import { others, STANDING, told } from './passes.mjs';
+import { CLOSED, others, STANDING, told } from './passes.mjs';
 import { content, MIB, newR2, Program, word } from './program.mjs';
 import { filesOf, leftovers, on } from './uploads.mjs';
 
@@ -291,10 +291,7 @@ export async function switchProofs() {
   await proof('ON-AGAIN', 'switched on again, no computer that was closed comes back', {
     old: {
       functions: {
-        [STANDING]: swap(
-          `when m.state = 'closed' then jsonb_build_object('kind', 'closed', 'reason', m.reason)`,
-          ''
-        )
+        [STANDING]: swap(CLOSED, '')
       }
     },
     check: async () => {

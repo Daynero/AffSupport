@@ -7850,3 +7850,17 @@ It gives every space a new epoch and its channel a new name, and answers with th
 Each computer then gets `410` with an epoch it does not know, puts aside what it has and builds its
 folder anew; nothing on a disk is deleted. Without this query a computer goes on from its old cursor:
 it deletes files that Soty has and shows files that Soty has not.
+
+After it, switch no folder off, take nobody out of a space and give nobody a lesser role until the
+computers have been heard. A computer that asks and is told `403` instead of `410` compares the `epoch` in
+that answer with the one it knows, and still puts aside what is only on its disk. One that asks nobody
+cannot: signing out without a network trusts the mirror of the computer, which believes that Soty has files
+the copy has not, and deletes them. How many have not asked yet:
+
+```sql
+select count(*) from private.space_folder_mounts m
+  join private.space_folder_streams s on s.team_id = m.team_id
+ where m.state = 'active' and m.asleep_at is null and m.channel_epoch < s.channel_epoch;
+```
+
+It never reaches zero while a computer is switched off, so settle on a day and not on the number.

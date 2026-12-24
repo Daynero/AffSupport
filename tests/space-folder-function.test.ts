@@ -150,6 +150,23 @@ describe('space-folder: the answers of the database in HTTP', () => {
       403,
       { error: 'MOUNT_CLOSED', reason: 'RIGHT_LOST' }
     ],
+    // Of which history it was told: after a database was restored from a copy it is another one.
+    [
+      { kind: 'closed', reason: 'RIGHT_LOST', epoch: EPOCH },
+      403,
+      { error: 'MOUNT_CLOSED', reason: 'RIGHT_LOST', epoch: EPOCH }
+    ],
+    [
+      { kind: 'refused', reason: 'RIGHT_LOST', epoch: EPOCH },
+      403,
+      { error: 'RIGHT_LOST', epoch: EPOCH }
+    ],
+    [
+      { kind: 'refused', reason: 'FOLDER_OFF', epoch: EPOCH },
+      403,
+      { error: 'FOLDER_OFF', epoch: EPOCH }
+    ],
+    [{ kind: 'unknown', epoch: EPOCH }, 401, { error: 'UNAUTHORIZED' }],
     [{ kind: 'refused', reason: 'RIGHT_LOST' }, 403, { error: 'RIGHT_LOST' }],
     [{ kind: 'refused', reason: 'FOLDER_OFF' }, 403, { error: 'FOLDER_OFF' }],
     [{ kind: 'refused', reason: 'SPACE_BLOCKED' }, 409, { error: 'SPACE_BLOCKED' }],
@@ -245,13 +262,15 @@ describe('space-folder: the answers of the database in HTTP', () => {
   });
 
   it('says that the computer has left with a 200, and all the others with a 403', async () => {
-    const closed = { kind: 'closed', reason: 'UNMOUNTED' };
+    const closed = { kind: 'closed', reason: 'UNMOUNTED', epoch: EPOCH };
     for (const [route, request] of REQUESTS) {
       const response = await setup(closed).ask(request());
       const left = route === '/unmount';
       expect(response.status, route).toBe(left ? 200 : 403);
       expect(await response.json()).toEqual(
-        left ? { reason: 'UNMOUNTED' } : { error: 'MOUNT_CLOSED', reason: 'UNMOUNTED' }
+        left
+          ? { reason: 'UNMOUNTED' }
+          : { error: 'MOUNT_CLOSED', reason: 'UNMOUNTED', epoch: EPOCH }
       );
     }
   });
@@ -920,7 +939,7 @@ describe('space-folder: the rare check', () => {
   it('names the spaces by their place, with the errors of a request about one space', async () => {
     const { ask } = setup([
       { place: 0, kind: 'behind', epoch: EPOCH },
-      { place: 2, kind: 'closed', reason: 'FOLDER_OFF' },
+      { place: 2, kind: 'closed', reason: 'FOLDER_OFF', epoch: EPOCH },
       { place: 3, kind: 'unknown' }
     ]);
     const response = await ask(post('/check', { spaces: [asked, asked, asked, asked] }));
@@ -928,7 +947,7 @@ describe('space-folder: the rare check', () => {
     expect(await response.json()).toEqual({
       spaces: [
         { place: 0, epoch: EPOCH },
-        { place: 2, error: 'MOUNT_CLOSED', reason: 'FOLDER_OFF' },
+        { place: 2, error: 'MOUNT_CLOSED', reason: 'FOLDER_OFF', epoch: EPOCH },
         { place: 3, error: 'UNAUTHORIZED' }
       ]
     });

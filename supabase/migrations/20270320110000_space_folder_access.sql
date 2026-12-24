@@ -121,11 +121,32 @@ language sql stable security definer set search_path = '' as $$
     else 'ok' end;
 $$;
 
+-- "It is over", as every 403 of the folder says it: why, and the epoch that the history of the space has now.
+-- A database restored from a copy may have forgotten a person or a switch, and such an answer would cost the
+-- person the files that are only on their disk. A computer that knows another epoch puts them aside first. Without
+-- `epoch` there is no stream: the space was deleted for good. Only who brought a pass that we know hears it.
+create function private.space_folder_over(p_team uuid, p_kind text, p_reason text) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_strip_nulls(jsonb_build_object('kind', p_kind, 'reason', p_reason, 'epoch',
+    (select s.epoch from private.space_folder_streams s where s.team_id = p_team)));
+$$;
+
+-- What a closed computer hears. The first reason stays, except REPLACED: with it the files stay as well, until
+-- the person signs in there again. Who has lost the right since then hears that, or they would stay for ever.
+create function private.space_folder_closed(m private.space_folder_mounts) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select private.space_folder_over(m.team_id, 'closed', case when m.reason = 'REPLACED' then (
+      select case when rule.answer in ('RIGHT_LOST', 'FOLDER_OFF') then rule.answer else m.reason end
+        from (select private.space_folder_allowed(m.team_id, m.user_id) as answer) rule)
+    else m.reason end);
+$$;
+
 -- What the pass of a request is worth; the only place that says so. The request brings the token and the
 -- hardware it runs on, both as hashes. A closed computer is `closed` first of all, also after its term
 -- and on other hardware: its files have to go either way.
 --   unknown {expired}  told apart only because a computer past its term may still leave
---   closed {reason}    also for a computer past its term whose person has no right any more. Nobody has
+--   closed {reason, epoch}
+--                      also for a computer past its term whose person has no right any more. Nobody has
 --                      closed it when the space had no other computers left and was not watched.
 create function private.space_folder_standing(
   m private.space_folder_mounts, p_host_hash text, p_token_hash text
@@ -133,13 +154,13 @@ create function private.space_folder_standing(
 language sql stable set search_path = '' as $$
   select case
     when m.id is null then jsonb_build_object('kind', 'unknown')
-    when m.state = 'closed' then jsonb_build_object('kind', 'closed', 'reason', m.reason)
+    when m.state = 'closed' then private.space_folder_closed(m)
     when m.host_hash is distinct from p_host_hash then jsonb_build_object('kind', 'unknown')
     when m.token_hash <> p_token_hash and m.old_token_until <= now() then jsonb_build_object('kind', 'unknown')
     when m.expires_at > now() then jsonb_build_object('kind', 'ok')
     else (
       select case when rule.answer in ('RIGHT_LOST', 'FOLDER_OFF')
-        then jsonb_build_object('kind', 'closed', 'reason', rule.answer)
+        then private.space_folder_over(m.team_id, 'closed', rule.answer)
         else jsonb_build_object('kind', 'unknown', 'expired', true) end
       from (select private.space_folder_allowed(m.team_id, m.user_id) as answer) rule) end;
 $$;
@@ -158,7 +179,10 @@ begin
   refusal := private.space_folder_standing(mount, p_host_hash, p_token_hash);
   if refusal ->> 'kind' <> 'ok' then return; end if;
   v_answer := private.space_folder_allowed(mount.team_id, mount.user_id);
-  refusal := case when v_answer <> 'ok' then jsonb_build_object('kind', 'refused', 'reason', v_answer) end;
+  -- An unpaid space takes no files away, so its answer names no epoch.
+  refusal := case v_answer when 'ok' then null
+    when 'SPACE_BLOCKED' then jsonb_build_object('kind', 'refused', 'reason', v_answer)
+    else private.space_folder_over(mount.team_id, 'refused', v_answer) end;
 end;
 $$;
 
@@ -373,8 +397,7 @@ begin
   v_standing := private.space_folder_standing(m, p_host_hash, p_token_hash);
   if v_standing ->> 'kind' = 'unknown' and not v_standing ? 'expired' then return v_standing; end if;
   if m.state = 'active' then perform private.space_folder_leave(m.team_id, m.id, 'UNMOUNTED'); end if;
-  return (select jsonb_build_object('kind', 'closed', 'reason', x.reason)
-    from private.space_folder_mounts x where x.id = m.id);
+  return (select private.space_folder_closed(x) from private.space_folder_mounts x where x.id = m.id);
 end;
 $$;
 
@@ -410,7 +433,7 @@ $$;
 create function private.space_folder_closed_meanwhile(p_mount uuid) returns jsonb
 language sql volatile security definer set search_path = '' as $$
   select coalesce((
-    select jsonb_build_object('kind', 'closed', 'reason', m.reason)
+    select private.space_folder_closed(m)
       from private.space_folder_mounts m where m.id = p_mount and m.state = 'closed'),
     jsonb_build_object('kind', 'unknown'));
 $$;
@@ -425,8 +448,9 @@ $$;
 
 -- The changes after a cursor of an epoch, with the current name of the channel. Answers:
 --   unknown                     401
---   closed {reason}             403 MOUNT_CLOSED
---   refused {reason}            403 RIGHT_LOST or FOLDER_OFF, 409 SPACE_BLOCKED: the computer is still open
+--   closed {reason, epoch}      403 MOUNT_CLOSED
+--   refused {reason, epoch}     403 RIGHT_LOST or FOLDER_OFF, and without `epoch` 409 SPACE_BLOCKED: the
+--                               computer is still open
 --   expired {epoch}, ok         private.space_folder_changes
 create function public.service_space_folder_changes(
   p_token_hash text, p_host_hash text, p_epoch uuid, p_since bigint,
@@ -472,7 +496,7 @@ $$;
 -- something out, each by its place in the question, from 0. An empty answer is 204. No names, no tokens
 -- and no numbers leave here:
 --   behind {epoch}    ask for changes. Another epoch is behind also when the number is the same
---   closed {reason}   what 403 MOUNT_CLOSED is to a request about one space
+--   closed {reason, epoch}   what 403 MOUNT_CLOSED is to a request about one space
 --   unknown           what 401 is
 create function public.service_space_folder_check(p_host_hash text, p_spaces jsonb) returns jsonb
 language sql volatile security definer set search_path = '' as $$
@@ -519,6 +543,8 @@ revoke all on function
   private.space_folder_permits(uuid, uuid, text[]),
   private.space_folder_person(uuid, uuid),
   private.space_folder_allowed(uuid, uuid),
+  private.space_folder_over(uuid, text, text),
+  private.space_folder_closed(private.space_folder_mounts),
   private.space_folder_standing(private.space_folder_mounts, text, text),
   private.space_folder_enter(text, text),
   private.space_folder_role(private.space_folder_mounts),

@@ -1,30 +1,90 @@
 // The epoch: a database restored from a copy counts on from the copy, so an old cursor points into another
 // history. What a person made after the copy is then nowhere but on their disk.
 import {
+  changes,
   channelOf,
+  connect,
+  createFolder,
   databaseCopy,
   db,
   difference,
   epochOf,
   file,
+  folder,
+  listPage,
   mount,
+  mountOnly,
+  newHost,
+  newToken,
   open,
   proof,
   rareCheck,
   Reader,
   removeMember,
   rename,
+  renew,
   seqOf,
   shownInFolder,
   shownInSoty,
+  signOut,
   space,
   swap,
+  unmount,
+  updateItem,
   uuid
 } from './lib.mjs';
 import { Computer } from './client-model.mjs';
 import { problemOf, renameDirectly, sharedSpace, until, wake } from './channel.mjs';
+import { setTerm } from './passes.mjs';
 
 const newEpoch = () => db.query('select private.space_folder_new_epoch()');
+
+/** Every request a program asks about one space with its pass; `/unmount` answers 200 and names no epoch. */
+const requests = (computer, id) => {
+  const ask = (name, more, ...values) =>
+    db.one(`select public.service_space_folder_${name}($1, $2, ${more})`, [
+      computer.hash,
+      computer.host,
+      ...values
+    ]);
+  return {
+    '/changes': () => changes(computer),
+    '/snapshot': () => listPage(computer),
+    '/token/renew': () => renew(computer, newToken()),
+    '/folders': () => createFolder(computer, 'New'),
+    '/items/update': () => updateItem(computer, id, { name: 'c.txt' }),
+    '/items/trash': () =>
+      ask('trash', '$3, $4, $3, $5', uuid(), computer.epoch, JSON.stringify([{ id, seen: 1 }])),
+    '/items/restore': () => ask('restore', '$3, $4', uuid(), JSON.stringify([id])),
+    '/uploads': () =>
+      ask(
+        'upload',
+        `$3, $4, 'new.txt', 1, repeat('a', 64), 'text/plain', null, '{}'`,
+        uuid(),
+        computer.rootId
+      ),
+    '/uploads/parts': () => ask('upload_session', '$3', uuid()),
+    '/uploads/complete': () => ask('upload_finish', `$3, '{}'`, uuid()),
+    '/uploads/abort': () => ask('upload_drop', '$3', uuid()),
+    '/download': () => ask('download', '$3', id)
+  };
+};
+
+/** As a copy made before this person came: they are not in the space, and nobody was told. */
+async function forget(s, user) {
+  const admin = await connect('supabase_admin');
+  try {
+    await admin.query('begin');
+    await admin.query('set local session_replication_role = replica');
+    await admin.query('delete from public.team_members where team_id = $1 and user_id = $2', [
+      s.team,
+      user
+    ]);
+    await admin.query('commit');
+  } finally {
+    await admin.close();
+  }
+}
 
 export async function epochProofs() {
   await proof('EPOCH', 'a cursor of the history before a restored database gets 410, not changes', {
@@ -88,6 +148,92 @@ export async function epochProofs() {
           return `asked with the epoch ${epoch}: ${JSON.stringify(answer ?? 'nothing new')}`;
       }
       return null;
+    }
+  });
+
+  await proof('EPOCH-OVER', 'a computer that loses the folder hears of which history that is', {
+    // A program believed a restored database that had forgotten its person, and deleted the files.
+    old: {
+      functions: { 'private.space_folder_over(uuid,text,text)': swap(`'epoch',`, `'was',`) }
+    },
+    check: async () => {
+      const ways = {
+        removed: ['closed RIGHT_LOST', computer => removeMember(s, computer.user)],
+        left: ['closed UNMOUNTED', computer => unmount(computer)],
+        gone: ['closed SIGNED_OUT', computer => signOut(computer)],
+        again: ['closed REPLACED', computer => mount(s, computer.user, db, computer)],
+        forgotten: ['refused RIGHT_LOST', computer => forget(s, computer.user)],
+        late: [
+          'closed RIGHT_LOST',
+          computer => forget(s, computer.user).then(() => setTerm(computer, '-1 second'))
+        ],
+        // The switch is one for all, so these two are the last.
+        off: [
+          'refused FOLDER_OFF',
+          () => db.query('delete from private.space_folder_flags where team_id = $1', [s.team])
+        ],
+        closed: [
+          'closed FOLDER_OFF',
+          () => db.query('select public.service_space_folder_enable($1, false)', [s.team])
+        ]
+      };
+      const s = await space({
+        members: Object.fromEntries(Object.keys(ways).map(who => [who, { role: 'editor' }]))
+      });
+      const id = await file(s, 'a.txt');
+      const computers = {};
+      for (const who of Object.keys(ways)) computers[who] = await mount(s, s.people[who]);
+      const putBack = await databaseCopy(s);
+      await rename(s, id, 'b.txt');
+      await putBack();
+      await newEpoch();
+      const epoch = await epochOf(s);
+
+      for (const [who, [expected, happens]] of Object.entries(ways)) {
+        const computer = computers[who];
+        if (computer.epoch === epoch) throw new Error('the computer knows the new history');
+        await happens(computer);
+        const asked = requests(computer, id);
+        // The rare check looks at the pass only, so it says nothing of a right that nobody has judged yet.
+        if (expected.startsWith('closed')) asked['/check'] = () => rareCheck(computer);
+        for (const [route, ask] of Object.entries(asked)) {
+          const answer = await ask();
+          if (`${answer?.kind} ${answer?.reason}` !== expected || answer.epoch !== epoch)
+            return `${who}, ${route}: ${JSON.stringify(answer)}, not "${expected}" of ${epoch}`;
+        }
+      }
+
+      // It goes only with these three answers, and only to who has shown a pass.
+      const other = await space();
+      const [own, secret] = [await mount(other, other.owner), newToken()];
+      const nameless = {
+        'on other hardware': () => changes(own, { host: newHost() }),
+        'to a person without a pass': () => mountOnly(other, s.owner, db, { secret }),
+        'after its term': () => setTerm(own, '-1 second').then(() => changes(own)),
+        'in a space that is not paid for': async () => {
+          await setTerm(own, '1 day');
+          await db.query(
+            'update public.space_tariffs set ends_on = current_date - 10 where team_id = $1',
+            [other.team]
+          );
+          return changes(own);
+        }
+      };
+      for (const [when, ask] of Object.entries(nameless)) {
+        const { kind, epoch: named } = await ask();
+        if (!['unknown', 'refused'].includes(kind) || named !== undefined)
+          return `${when}: ${kind}, the epoch ${named}`;
+      }
+
+      // Deleted for good, it has no history: the answer is the same without it.
+      const empty = await space();
+      await folder(empty, 'Folder');
+      const last = await mount(empty, empty.owner);
+      await db.query('delete from public.teams where id = $1', [empty.team]);
+      const answer = await changes(last);
+      return JSON.stringify(answer) === JSON.stringify({ kind: 'closed', reason: 'RIGHT_LOST' })
+        ? null
+        : `a space deleted for good: ${JSON.stringify(answer)}`;
     }
   });
 
