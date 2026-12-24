@@ -1,0 +1,26 @@
+name: landing-image-size-weight
+on:
+  push:
+    branches: ['cloud-check/landing-image-size-weight/**']
+permissions:
+  contents: read
+jobs:
+  weight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 200
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: |
+          size() { (cd apps/web/dist/assets && for f in *; do echo "$(gzip -9c "$f" | wc -c) $(echo "$f" | sed -E 's/-[A-Za-z0-9_-]{8}\.([a-z0-9]+)$/.\1/')"; done) | awk '{s[$2]+=$1; t+=$1} END {for (k in s) print k, s[k]; print "TOTAL", t}' | sort > $1; }
+          npm run build:web > /dev/null && size mine.txt
+          npx vitest run --project=unit tests/performance-budgets.test.ts --maxWorkers=1 --no-file-parallelism || true
+          git checkout -q 059d33771 -- apps/web/src
+          npm run build:web > /dev/null && size base.txt
+          join -a1 -a2 -e0 -o 0,1.2,2.2 base.txt mine.txt | awk '$2!=$3 {print "WEIGHT", $1, $2, $3, $3-$2}' | sort -k5 -n
