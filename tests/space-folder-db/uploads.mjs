@@ -30,7 +30,7 @@ const UPLOAD_OF = 'private.space_folder_upload_of(text,uuid)';
 const BEGIN = 'private.space_folder_begin(text,text,text,jsonb,text)';
 const START =
   'public.service_space_folder_upload(text,text,text,uuid,text,bigint,text,text,timestamp without time zone,jsonb,uuid,text,boolean)';
-const SESSION = 'public.service_space_folder_upload_session(text,text,uuid,integer,text,text)';
+const SESSION = 'public.service_space_folder_upload_session(text,text,uuid,integer,text,text,text)';
 const DOWNLOAD = 'public.service_space_folder_download(text,text,uuid,text)';
 
 const edits =
@@ -515,12 +515,12 @@ export async function uploadProofs() {
       left = await hours();
       if (left !== 2) return `the same part again: ${left} hours are left, not 2`;
       await db.query(
-        `update public.space_uploads set created_at = now() - interval '29 days 12 hours' where id = $1`,
+        `update public.space_uploads set created_at = now() - interval '6 days 12 hours' where id = $1`,
         [plan.id]
       );
       await computer.send(plan, bytes, [2]);
       left = await hours();
-      return left === 12 ? null : `on the thirtieth day: ${left} hours are left, not 12`;
+      return left === 12 ? null : `on the seventh day: ${left} hours are left, not 12`;
     }
   });
 

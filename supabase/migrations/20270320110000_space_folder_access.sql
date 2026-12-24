@@ -161,7 +161,8 @@ $$;
 
 -- Called by the stamp only, under the lock of the stream row. Closes the computers whose person has no
 -- right any more, and gives the channel a new name when such a person was told the current one. A
--- change that takes nothing away from anybody changes no name.
+-- change that takes nothing away from anybody changes no name. What these computers were sending is over too
+-- (private.space_folder_stop_uploads comes with the uploads, two migrations later).
 create function private.space_folder_settle_rights(p_team uuid) returns void
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -186,6 +187,7 @@ begin
   )
   select coalesce(array_agg(closed.id), '{}'), count(*) filter (where closed.awake)
     into v_closed, v_awake from closed;
+  if cardinality(v_closed) > 0 then perform private.space_folder_stop_uploads(p_team); end if;
 
   -- Closed ones count too: whoever unmounted yesterday still knows the name.
   select coalesce(array_agg(m.id), '{}') into v_told from private.space_folder_mounts m
@@ -267,6 +269,17 @@ begin
 end;
 $$;
 
+-- What the page says about the folder of this space to this person, before anybody asks for one. It changes
+-- nothing and keeps nothing. A space that is not there and one that is somebody else's are both `no_right`, as
+-- for a member who may not edit: the answer tells no stranger that there is such a space.
+create function public.service_space_folder_available(p_actor uuid, p_team uuid) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('kind', 'ok', 'folder',
+    case private.space_folder_allowed(p_team, p_actor)
+      when 'ok' then 'available' when 'FOLDER_OFF' then 'off' when 'SPACE_BLOCKED' then 'blocked'
+      else 'no_right' end);
+$$;
+
 -- `busy`: ask again in 100-300 ms, in a new transaction. `epoch`: a computer that already has files of
 -- this space under another one puts them aside first. `device` is `by` in the signals of its own changes.
 -- The same request again gets the same answer: the first one may have been lost. TOKEN_USED: this token
@@ -345,6 +358,7 @@ begin
     if v_awake = 1 then
       update private.space_folder_streams x set mounts = x.mounts - 1 where x.team_id = m.team_id;
     end if;
+    perform private.space_folder_stop_uploads(m.team_id);
   end if;
   return (select jsonb_build_object('kind', 'closed', 'reason', x.reason)
     from private.space_folder_mounts x where x.id = m.id);
@@ -475,6 +489,7 @@ revoke all on function
   private.space_folder_channel_hash(text),
   private.space_folder_channel_open(),
   public.service_space_folder_enable(uuid, boolean),
+  public.service_space_folder_available(uuid, uuid),
   public.service_space_folder_mount(uuid, uuid, text, text, text),
   public.service_space_folder_unmount(text, text),
   public.service_space_folder_changes(text, text, uuid, bigint, integer, boolean),
@@ -485,6 +500,7 @@ from public, anon, authenticated, service_role;
 grant execute on function private.space_folder_channel_open() to anon;
 grant execute on function
   public.service_space_folder_enable(uuid, boolean),
+  public.service_space_folder_available(uuid, uuid),
   public.service_space_folder_mount(uuid, uuid, text, text, text),
   public.service_space_folder_unmount(text, text),
   public.service_space_folder_changes(text, text, uuid, bigint, integer, boolean),

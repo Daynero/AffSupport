@@ -9,7 +9,8 @@
  * R2 and the database cannot change in one step, so each step here may be the last one that happened:
  *   - nothing of an upload is remembered here: every request asks the database and then R2;
  *   - R2 no longer knows the parts: either they are a whole object already, and only the row is missing, or
- *     they are lost, and the same upload starts from its first part;
+ *     its bucket has thrown them away. Then this upload is over, with its room free, and the program hears
+ *     UPLOAD_EXPIRED; asked by `/uploads` it starts from its first part instead;
  *   - a new upload in R2 counts only when the database has taken it; the other one is aborted.
  */
 import type { SpaceListedPart } from '../_shared/r2-space.ts';
@@ -172,9 +173,18 @@ async function restart(at: Work, session: Session): Promise<Standing> {
 const isWhole = async (at: Work, session: Session) =>
   (await at.bucket.head(session.key, at.signal))?.bytes === session.bytes;
 
-/** The parts R2 has; `whole` when they are one object already, `lost` when it knows nothing of them. */
-async function held(at: Work, session: Session): Promise<SpaceListedPart[] | 'whole' | 'lost'> {
-  if (!session.r2Upload) return 'lost';
+/** R2 has thrown this upload away. The program begins a new one, unless somebody has already done so here. */
+const giveUp = (at: Work, session: Session) => ask(at, session.id, { p_lost: session.r2Upload });
+
+/**
+ * The parts R2 has; `whole` when they are one object already, `none` when R2 was never asked for an upload
+ * and `lost` when it no longer knows the one it had.
+ */
+async function held(
+  at: Work,
+  session: Session
+): Promise<SpaceListedPart[] | 'whole' | 'none' | 'lost'> {
+  if (!session.r2Upload) return 'none';
   try {
     return await at.bucket.listParts(session.key, session.r2Upload, at.signal);
   } catch (error) {
@@ -193,14 +203,15 @@ const sound = (session: Session, parts: readonly SpaceListedPart[]) =>
 /** Where the upload stands in R2, and the database knows it too: a new part gives it another day. */
 async function progress(
   at: Work,
-  session: Session
+  session: Session,
+  whenLost: typeof restart
 ): Promise<{ session: Session; have: number[] } | { reply: Reply }> {
   const parts = await held(at, session);
   if (parts === 'whole') return { session, have: every(session) };
-  const have = parts === 'lost' ? [] : numbers(sound(session, parts));
+  const have = typeof parts === 'string' ? [] : numbers(sound(session, parts));
   const now =
-    parts === 'lost'
-      ? await restart(at, session)
+    typeof parts === 'string'
+      ? await (parts === 'none' ? restart : whenLost)(at, session)
       : await ask(at, session.id, { p_have: have.length });
   if ('reply' in now) return now;
   // Somebody else has started it over between the two questions, so these parts are of the old one.
@@ -229,7 +240,7 @@ export const startUpload: Route = async (request, _url, deps) => {
   const at = work(request, deps, args);
   const first = await standing(at, await deps.rpc('service_space_folder_upload', asked));
   if ('reply' in first) return first.reply;
-  const now = await progress(at, first.session);
+  const now = await progress(at, first.session, restart);
   if ('reply' in now) return now.reply;
   const { id, partBytes, partCount, expiresAt } = now.session;
   return { status: 200, body: { id, partSize: partBytes, partCount, have: now.have, expiresAt } };
@@ -250,7 +261,7 @@ export const signParts: Route = async (request, _url, deps) => {
   const first = await ask(at, id);
   if ('reply' in first) return first.reply;
   if (wanted.some(({ n }) => n < 1 || n > first.session.partCount)) throw badField('parts');
-  const now = await progress(at, first.session);
+  const now = await progress(at, first.session, giveUp);
   if ('reply' in now) return now.reply;
   const { key, r2Upload, partCount, expiresAt } = now.session;
   const { have } = now;
@@ -290,14 +301,16 @@ export const completeUpload: Route = async (request, _url, deps) => {
     // Done before, and the answer was lost: here it is again.
     return first.reply.body.error === 'UPLOAD_DONE' ? finish(null) : first.reply;
   const { session } = first;
-  const startOver = async (reply: Reply) => {
-    const now = await restart(at, session);
+  /** `reply` when the same upload goes on, from its first part. */
+  const fromTheFirst = async (how: typeof restart, reply: Reply) => {
+    const now = await how(at, session);
     return 'reply' in now ? now.reply : reply;
   };
 
   const parts = await held(at, session);
   if (parts === 'whole') return finish(session);
-  if (parts === 'lost' || !session.r2Upload) return startOver(missing([]));
+  if (parts === 'lost') return fromTheFirst(giveUp, missing([]));
+  if (parts === 'none' || !session.r2Upload) return fromTheFirst(restart, missing([]));
   const have = numbers(sound(session, parts));
   if (have.length < session.partCount) {
     const now = await ask(at, id, { p_have: have.length });
@@ -312,13 +325,13 @@ export const completeUpload: Route = async (request, _url, deps) => {
     parts
   );
   // The parts are not the file that was declared, and nobody can say which of them is wrong.
-  if (!verified.ok) return startOver(replyTo({ kind: 'refused', reason: 'CHECKSUM' }));
+  if (!verified.ok) return fromTheFirst(restart, replyTo({ kind: 'refused', reason: 'CHECKSUM' }));
   try {
     await at.bucket.completeMultipart(session.key, session.r2Upload, verified.parts, at.signal);
   } catch (error) {
     if (!(error instanceof TeamFunctionError) || error.code !== 'NOT_FOUND') throw error;
     // The same request on another connection was faster, or the parts are gone.
-    if (!(await isWhole(at, session))) return startOver(missing([]));
+    if (!(await isWhole(at, session))) return fromTheFirst(giveUp, missing([]));
   }
   // Of several parts R2 knows no MD5 of the whole file.
   return finish(session, verified.parts.length === 1 ? verified.parts[0]!.etag : null);

@@ -3,10 +3,12 @@
  * (`service_space_folder_*`); this function checks the form of a request, turns the secret into its hash
  * and the answer into HTTP (`answers.ts`).
  *
- * `/mount` is asked by a page of Soty in the session of a person. All the others are asked by the program
- * on the computer: `Authorization: Bearer <token of the folder>` and the hash of the hardware in
- * `x-soty-host-hash`. No page may read their answers, so they send no CORS header.
+ * `/available` and `/mount` are asked in the session of a person, by a page of Soty or by the program before
+ * it has a pass. All the others are asked by the program on the computer: `Authorization: Bearer <token of the
+ * folder>` and the hash of the hardware in `x-soty-host-hash`. No page may read their answers, so they send no
+ * CORS header.
  *
+ *   POST /available    {team} → `folder`: may this person have this space as a folder, or why not
  *   POST /mount        {team, installation, hostHash, tokenHash} → the pass; the token stays on the computer
  *   GET  /snapshot     ?after&cursor → a page of the list
  *   GET  /changes      ?epoch&since[&missed=true] → the changes and the name of the channel
@@ -59,9 +61,25 @@ export const MAX_CHECKED_SPACES = 100;
 /** `busy` is somebody else opening the same space; it is over in a moment. */
 export const BUSY_REPEATS = 5;
 
-const mount: Route = async (request, _url, deps) => {
+async function signedIn(request: Request, deps: SpaceFolderDeps): Promise<string> {
   const person = await deps.person(request);
   if (!person) throw new Refused(UNAUTHORIZED);
+  return person;
+}
+
+const available: Route = async (request, _url, deps) => {
+  const person = await signedIn(request, deps);
+  const { team } = await jsonBody(request);
+  return replyTo(
+    await deps.rpc('service_space_folder_available', {
+      p_actor: person,
+      p_team: text(team, UUID, 'team')
+    })
+  );
+};
+
+const mount: Route = async (request, _url, deps) => {
+  const person = await signedIn(request, deps);
   const body = await jsonBody(request);
   const reply = replyTo(
     await deps.rpc('service_space_folder_mount', {
@@ -186,8 +204,10 @@ const unmount: Route = async (request, _url, deps) => {
     : reply;
 };
 
-const ROUTES = new Map<string, { method: 'GET' | 'POST'; answer: Route }>([
-  ['/mount', { method: 'POST', answer: mount }],
+/** `page`: a page of Soty may read the answer. */
+const ROUTES = new Map<string, { method: 'GET' | 'POST'; answer: Route; page?: true }>([
+  ['/available', { method: 'POST', answer: available, page: true }],
+  ['/mount', { method: 'POST', answer: mount, page: true }],
   ['/snapshot', { method: 'GET', answer: snapshot }],
   ['/changes', { method: 'GET', answer: changes }],
   ['/check', { method: 'POST', answer: check }],
@@ -227,7 +247,7 @@ export async function handleSpaceFolder(
   const route = ROUTES.get(path);
   // A path nobody knows can be anything, a token by mistake too, so it is not repeated in the log.
   const name = route ? path : 'unknown';
-  const page = path === '/mount' && request.headers.has('origin');
+  const page = route?.page === true && request.headers.has('origin');
   const cors = page ? deps.cors(request) : {};
   let reply: Reply;
   try {

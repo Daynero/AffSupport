@@ -5,7 +5,7 @@
 --
 --   1. service_space_folder_upload         may it come at all, and is it here already? Otherwise the room is
 --                                          kept for it (public.space_uploads and its reservation);
---   2. service_space_folder_upload_session where it stands: every new part gives it another day;
+--   2. service_space_folder_upload_session where it stands: every new part gives it another day, seven at most;
 --   3. service_space_folder_upload_finish  R2 has it all: the row of the file, in one transaction;
 --      service_space_folder_upload_drop    or the person changed their mind.
 --
@@ -18,7 +18,10 @@
 -- of its own: private.space_folder_place is the only place that decides that, at the first step and again at
 -- the last one. The version that is replaced is not kept.
 --
--- The order of the locks: teams, the material, the upload, the object, and the stream row last.
+-- An upload ends with the folder it came from: whoever closes a computer calls private.space_folder_stop_uploads.
+--
+-- The order of the locks: teams, the material, the upload, the object, and the stream row last. A request that
+-- leaves an upload open takes the row of its computer at the very end and no lock after it.
 
 set local lock_timeout = '3s';
 alter table public.space_uploads drop constraint space_uploads_ingress_check;
@@ -274,6 +277,39 @@ begin
 end;
 $$;
 
+-- The computer has no folder any more, so nobody will send the rest: its uploads are over now, and not a day
+-- later. Called under the lock of the stream row by whoever has just closed a computer. Only the clock of the
+-- upload is moved. The sweeper of the spaces, which comes every minute, does the rest as for any upload past its
+-- term: R2 lets go of the parts and then the room is free. To free it here would lock the row of the space after
+-- the stream row, and close a ring with a writer that holds the first and waits for the second.
+-- `skip locked`: a request holds its upload while it waits for this stream row or for this computer. The first is
+-- the end of an upload and the second is asked in private.space_folder_upload_waits, so neither stays open.
+create function private.space_folder_stop_uploads(p_team uuid) returns void
+language sql volatile security definer set search_path = '' as $$
+  with left_alone as (
+    select u.id from public.space_uploads u
+      join private.space_folder_uploads w on w.id = u.id
+     where u.team_id = p_team and u.state = 'open' and u.expires_at > now()
+       and not exists (
+         select 1 from private.space_folder_mounts m
+          where m.team_id = p_team and m.device = w.device and m.state = 'active')
+     for update of u skip locked
+  )
+  update public.space_uploads u set expires_at = now(), updated_at = now() from left_alone where u.id = left_alone.id;
+$$;
+
+-- The last statement of a request that leaves an upload open. Whoever closes this computer at this moment either
+-- waits here and then sees the upload, or was first, and then it is over: a room nobody will fill is not kept.
+create function private.space_folder_upload_waits(p_mount uuid, u public.space_uploads) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+begin
+  perform 1 from private.space_folder_mounts m where m.id = p_mount and m.state = 'active' for share;
+  if found then return private.space_upload_session(u); end if;
+  perform private.space_folder_upload_close(u, 'aborted');
+  return private.space_folder_closed_meanwhile(p_mount);
+end;
+$$;
+
 -- 5. What the edge function calls --------------------------------------------------------------
 
 -- The first request of a new file or a new version. Answers:
@@ -317,7 +353,7 @@ begin
     if w.request_hash <> started.fingerprint then return private.space_folder_refused('OP_REUSED'); end if;
     if w.done_at is not null then return private.space_folder_upload_done(w); end if;
     select * into opened from private.space_folder_upload_open(w.id);
-    return coalesce(opened.refusal, private.space_upload_session(opened.u));
+    return coalesce(opened.refusal, private.space_folder_upload_waits(m.id, opened.u));
   end if;
 
   if p_bytes > c_max then
@@ -364,18 +400,21 @@ begin
     't/' || m.team_id::text || '/u/' || w.id::text, 'folder', m.user_id, 'folder:' || w.id::text, room.expires_at
     from room
   returning * into u;
-  return private.space_upload_session(u);
+  return private.space_folder_upload_waits(m.id, u);
 end;
 $$;
 
 -- Where an upload stands, for the edge function before it talks to R2. `session`, `close` or refused:
 -- UPLOAD_DONE when the file is there, UPLOAD_GONE for an id this computer has never been given.
---   p_have       how many parts R2 has. More than ever before: another day, up to 30 days in all.
+--   p_have       how many parts R2 has. More than ever before: another day, up to seven days in all.
 --   p_r2_upload  the upload just opened in R2, in place of p_r2_before. It is taken only if nobody has put
 --                another one there meanwhile; the answer says which one counts, and the other is to be aborted.
+--   p_lost       the upload that R2 knows no more: its bucket throws old parts away by itself. If it is still the
+--                one that counts, this upload is over, and with nothing left to abort its room is free at once.
 create function public.service_space_folder_upload_session(
   p_token_hash text, p_host_hash text, p_id uuid,
-  p_have integer default null, p_r2_upload text default null, p_r2_before text default null
+  p_have integer default null, p_r2_upload text default null, p_r2_before text default null,
+  p_lost text default null
 ) returns jsonb
 language plpgsql volatile security definer set search_path = '' as $$
 declare
@@ -395,6 +434,10 @@ begin
   if opened.refusal is not null then return opened.refusal; end if;
   u := opened.u;
 
+  if u.r2_upload_id = p_lost then
+    update public.space_uploads x set r2_upload_id = null where x.id = u.id returning * into u;
+    return private.space_folder_upload_close(u, 'expired');
+  end if;
   if p_r2_upload is not null and u.r2_upload_id is not distinct from p_r2_before then
     update public.space_uploads x set r2_upload_id = p_r2_upload, updated_at = now()
      where x.id = u.id returning * into u;
@@ -404,11 +447,11 @@ begin
   if p_have > w.parts_have then
     update private.space_folder_uploads x set parts_have = p_have where x.id = u.id;
     update public.space_uploads x set updated_at = now(),
-      expires_at = least(now() + interval '24 hours', x.created_at + interval '30 days')
+      expires_at = least(now() + interval '24 hours', x.created_at + interval '7 days')
      where x.id = u.id returning * into u;
     update public.space_storage_reservations r set expires_at = u.expires_at where r.id = u.reservation_id;
   end if;
-  return private.space_upload_session(u);
+  return private.space_folder_upload_waits((entered.mount).id, u);
 end;
 $$;
 
@@ -426,6 +469,7 @@ declare
   w private.space_folder_uploads%rowtype := private.space_folder_upload_of(p_token_hash, p_id);
   spot private.space_folder_spot;
   v_object uuid;
+  v_waits jsonb;
 begin
   select * into started from private.space_folder_begin(
     p_token_hash, p_host_hash, w.op, null, coalesce(w.request_hash, ''));
@@ -454,7 +498,8 @@ begin
       't/' || m.team_id::text || '/o/' || w.content_v)
     returning id into v_object;
   elsif not private.space_object_revive(v_object) then
-    return jsonb_build_object('kind', 'busy');
+    v_waits := private.space_folder_upload_waits(m.id, opened.u);
+    return case when v_waits ->> 'kind' = 'session' then jsonb_build_object('kind', 'busy') else v_waits end;
   end if;
   update public.space_objects x set md5 = p_md5 where x.id = v_object and x.md5 is null and p_md5 is not null;
   return private.space_folder_land(m, w, spot, v_object, p_file);
@@ -524,9 +569,11 @@ revoke all on function
   private.space_folder_upload_done(private.space_folder_uploads),
   private.space_folder_upload_close(public.space_uploads, text),
   private.space_folder_upload_open(uuid),
+  private.space_folder_stop_uploads(uuid),
+  private.space_folder_upload_waits(uuid, public.space_uploads),
   public.service_space_folder_upload(
     text, text, text, uuid, text, bigint, text, text, timestamp, jsonb, uuid, text, boolean),
-  public.service_space_folder_upload_session(text, text, uuid, integer, text, text),
+  public.service_space_folder_upload_session(text, text, uuid, integer, text, text, text),
   public.service_space_folder_upload_finish(text, text, uuid, jsonb, uuid, text),
   public.service_space_folder_upload_drop(text, text, uuid),
   public.service_space_folder_download(text, text, uuid, text)
@@ -534,7 +581,7 @@ from public, anon, authenticated, service_role;
 grant execute on function
   public.service_space_folder_upload(
     text, text, text, uuid, text, bigint, text, text, timestamp, jsonb, uuid, text, boolean),
-  public.service_space_folder_upload_session(text, text, uuid, integer, text, text),
+  public.service_space_folder_upload_session(text, text, uuid, integer, text, text, text),
   public.service_space_folder_upload_finish(text, text, uuid, jsonb, uuid, text),
   public.service_space_folder_upload_drop(text, text, uuid),
   public.service_space_folder_download(text, text, uuid, text)
