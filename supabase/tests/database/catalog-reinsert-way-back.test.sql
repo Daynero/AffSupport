@@ -1,5 +1,5 @@
 begin;
-select plan(72);
+select plan(103);
 
 -- 20270313100000: the ways back of «Replace inserts» and «Swap video». «Back as it was» after and
 -- before the catalogs are written (1, 2) and with the old version gone (3); runs nobody goes on
@@ -153,6 +153,8 @@ create function pg_temp.cancel_swap(p_catalog uuid, p_swap uuid) returns jsonb l
   select public.service_cancel_catalog_video_swap(pg_temp.team(), pg_temp.editor(), p_catalog, p_swap) $$;
 create function pg_temp.read(p_video uuid) returns jsonb language sql as $$
   select public.service_read_catalog_reinserts(pg_temp.team(), pg_temp.editor(), array[p_video])->'videos'->0 $$;
+create function pg_temp.cancelable(p_catalog uuid) returns jsonb language sql as $$
+  select e->'swap'->'cancelable' from jsonb_array_elements(pg_temp.read(pg_temp.shown(p_catalog))->'catalogs') e where e->>'catalogId'=p_catalog::text $$;
 create function pg_temp.life(p uuid) returns text language sql as $$ select lifecycle from public.team_materials where id = p $$;
 create function pg_temp.run_state(p text) returns text language sql as $$ select state from public.team_operations where id = pg_temp.op(p) $$;
 -- A run last touched that long ago: written so, for an update stamps the row with now.
@@ -208,7 +210,14 @@ select pg_temp.clear_round(pg_temp.v('feed'));
 select throws_ok($$select public.service_undo_catalog_reinsert(pg_temp.team(), pg_temp.viewer(), pg_temp.v('c1'), 'x.mp4')$$,
  'PERMISSION_DENIED', 'a member who may not process does not undo');
 select throws_ok($$select pg_temp.undo('08840000-0000-4000-8000-0000000000ff')$$, 'NOT_FOUND', 'nor is an unknown candidate undone');
+-- The space is over its limit by now: nothing comes back by hand, and the two versions trade places.
+update public.storage_r2_pilots set max_space_bytes=100 where user_id=pg_temp.owner();
+select throws_ok($$update public.team_materials set lifecycle='active', trashed_at=null where id=pg_temp.made('run1')$$,
+ 'STORAGE_QUOTA_EXCEEDED', 'over the limit a file does not come back from the trash');
 insert into seen select 'undone', pg_temp.undo(pg_temp.v('c1'));
+select throws_ok($$update public.team_materials set lifecycle='active', trashed_at=null where id=pg_temp.made('run1')$$,
+ 'STORAGE_QUOTA_EXCEEDED', 'nor after the undo, which let one file through');
+update public.storage_r2_pilots set max_space_bytes=100000 where user_id=pg_temp.owner();
 select is(pg_temp.j('undone'), jsonb_build_object('state','accepted','lanes',jsonb_build_array(
   jsonb_build_object('catalogId',pg_temp.v('feed'),'lane','round'))), 'the undo answers the lanes, as the accept');
 select is((select name||':'||size_bytes from public.team_materials where id=pg_temp.v('clip'))||':'||pg_temp.content_of(pg_temp.v('clip')),
@@ -245,6 +254,25 @@ select is((select u.targets->0->'sets' from private.catalog_reinsert_candidates 
 select is(pg_temp.life(pg_temp.v('variation')), 'active', 'which stay while the table links them');
 select is(pg_temp.written(pg_temp.v('feed'), pg_temp.v('clip'), pg_temp.cid('a')), 1, 'the catalog is written');
 select is(pg_temp.life(pg_temp.v('variation')), 'trashed', 'and then they go to the trash');
+
+-- A round of the replacement that is due is taken off by the undo; one that began is not.
+select pg_temp.run('run2b', pg_temp.v('clip'), pg_temp.cid('4'), 1300, 'Clip (reinsert 2b).mp4');
+insert into seen select 'c2b', jsonb_build_object('id', pg_temp.register('run2b', pg_temp.v('clip'), pg_temp.v('feed')));
+select is(pg_temp.accept(pg_temp.v('c2b'))->>'state', 'accepted', 'replaced once more');
+select pg_temp.earlier();
+select pg_temp.ready(pg_temp.cid('4'));
+select public.service_settle_catalog_reinserts(50);
+select ok(pg_temp.due(pg_temp.v('feed')) is not null, 'its round is open');
+update public.team_catalog_updater_items set lease_owner='worker', lease_expires_at=clock_timestamp()+interval '1 hour' where catalog_material_id=pg_temp.v('feed');
+select is(pg_temp.read(pg_temp.v('clip'))->'undo', 'null'::jsonb, 'read: no way back while a worker writes the round');
+select is(pg_temp.undo(pg_temp.v('c2b'))->>'state', 'blocked', 'and the undo is refused');
+select ok(pg_temp.due(pg_temp.v('feed')) is not null, 'with the round as it was');
+update public.team_catalog_updater_items set lease_owner=null, lease_expires_at=null where catalog_material_id=pg_temp.v('feed');
+select is(pg_temp.read(pg_temp.v('clip'))->'undo'->>'candidateId', pg_temp.v('c2b')::text, 'read: a round nobody began can be left');
+select is(pg_temp.undo(pg_temp.v('c2b'))->>'state', 'accepted', 'and the undo is taken');
+select is(pg_temp.due(pg_temp.v('feed')), null, 'the round is off');
+select is(pg_temp.content_of(pg_temp.v('clip')), pg_temp.cid('a'), 'the video has its old content once more');
+select is(pg_temp.written(pg_temp.v('feed'), pg_temp.v('clip'), pg_temp.cid('a')), 1, 'and the catalog is written');
 
 -- 3. The old version left the trash ---------------------------------------------------------------
 select pg_temp.run('run3', pg_temp.v('clip'), pg_temp.cid('d'), 1400, 'Clip (reinsert 3).mp4');
@@ -293,6 +321,29 @@ insert into seen select 'c8', jsonb_build_object('id', pg_temp.register('run8', 
 select public.service_settle_catalog_reinserts(50);
 select is((pg_temp.candidate(pg_temp.v('c8'))).state, 'declined', 'a candidate that failed a day ago is closed');
 
+-- A version closed without a file, named by the one made in its place: there is none to replace.
+select pg_temp.run('run9', pg_temp.v('clip'), pg_temp.cid('5'), 900, 'Clip 9.mp4');
+insert into seen select 'c9', jsonb_build_object('id', pg_temp.register('run9', pg_temp.v('clip'), pg_temp.v('feed'), pg_temp.v('c8')));
+select is(pg_temp.read(pg_temp.v('clip'))->'candidate'->>'id', pg_temp.v('c9')::text, 'the new version is taken');
+-- Its file goes to the trash with it, once: what a person takes out stays.
+select is(public.service_decline_catalog_reinsert(pg_temp.team(), pg_temp.editor(), pg_temp.v('c9')), '{"state":"declined"}'::jsonb, 'a version that is ready is declined');
+select is(pg_temp.life(pg_temp.made('run9')), 'trashed', 'to the trash');
+update public.team_materials set lifecycle='active', trashed_at=null where id=pg_temp.made('run9');
+select public.service_settle_catalog_reinserts(50);
+select is(pg_temp.life(pg_temp.made('run9')), 'active', 'taken out of the trash, it stays');
+select pg_temp.run('run10', pg_temp.v('clip'), pg_temp.cid('9'), 900, 'Clip 10.mp4');
+select throws_ok($$select pg_temp.register('run10', pg_temp.v('clip'), pg_temp.v('feed'), pg_temp.v('c9'))$$, 'WRONG_STATE', 'a closed version that had a file is not replaced');
+insert into seen select 'c10', jsonb_build_object('id', pg_temp.register('run10', pg_temp.v('clip'), pg_temp.v('feed')));
+select pg_temp.run('run11', pg_temp.v('clip'), pg_temp.cid('0'), 900, 'Clip 11.mp4');
+insert into seen select 'c11', jsonb_build_object('id', pg_temp.register('run11', pg_temp.v('clip'), pg_temp.v('feed'), pg_temp.v('c10')));
+select is(pg_temp.life(pg_temp.made('run10')), 'trashed', '«Make again» sends the version before to the trash');
+update public.team_materials set lifecycle='active', trashed_at=null where id=pg_temp.made('run10');
+select public.service_settle_catalog_reinserts(50);
+select is(pg_temp.life(pg_temp.made('run10')), 'active', 'and that one stays out as well');
+-- While a newer version waits, an older replacement is not taken back.
+select throws_ok($$select pg_temp.undo(pg_temp.v('c3'))$$, 'WRONG_STATE', 'a newer version waits: the undo is refused in words of its own');
+select public.service_decline_catalog_reinsert(pg_temp.team(), pg_temp.editor(), pg_temp.v('c11'));
+
 -- 5. «Cancel» of a swap ------------------------------------------------------------------------------
 insert into seen select 'x', pg_temp.upload('x-key-0000000000001', pg_temp.cid('7'), 1000, 'X.mp4');
 insert into seen select 'y', pg_temp.upload('y-key-0000000000001', pg_temp.cid('8'), 900, 'Y.mp4');
@@ -322,10 +373,14 @@ select pg_temp.earlier();
 select pg_temp.ready(pg_temp.cid('8'));
 select public.service_settle_catalog_video_swaps(50);
 select ok(pg_temp.due(pg_temp.v('s2')) is not null, 'its round is open');
-select is(pg_temp.cancel_swap(pg_temp.v('s2'), pg_temp.v('w2')), '{"state":"blocked","blocker":"updating"}'::jsonb, 'a round under way blocks the cancel');
+update public.team_catalog_updater_items set lease_owner='worker', lease_expires_at=clock_timestamp()+interval '1 hour' where catalog_material_id=pg_temp.v('s2');
+select is(pg_temp.cancelable(pg_temp.v('s2')), 'false'::jsonb, 'read: a round a worker writes cannot be cancelled');
+select is(pg_temp.cancel_swap(pg_temp.v('s2'), pg_temp.v('w2')), '{"state":"blocked","blocker":"updating"}'::jsonb, 'and it blocks the cancel');
 select ok(pg_temp.shown(pg_temp.v('s2'))=pg_temp.v('y') and (pg_temp.sw(pg_temp.v('s2'))).state='accepted', 'and the swap goes on');
-select pg_temp.clear_round(pg_temp.v('s2'));
-select is(pg_temp.cancel_swap(pg_temp.v('s2'), pg_temp.v('w2'))->>'state', 'accepted', 'when it ended with nothing written, the cancel is taken');
+update public.team_catalog_updater_items set lease_owner=null, lease_expires_at=null where catalog_material_id=pg_temp.v('s2');
+select is(pg_temp.cancelable(pg_temp.v('s2')), 'true'::jsonb, 'read: a round nobody began can');
+select is(pg_temp.cancel_swap(pg_temp.v('s2'), pg_temp.v('w2'))->>'state', 'accepted', 'and the cancel is taken');
+select is(pg_temp.due(pg_temp.v('s2')), null, 'with the round off');
 select is((select string_agg(state||':'||to_material_id::text, ',' order by accepted_at) from private.catalog_video_swaps where catalog_material_id=pg_temp.v('s2')),
  'lapsed:'||pg_temp.v('y')||',accepted:'||pg_temp.v('x'), 'and the way back waits for its own round');
 select is(pg_temp.written(pg_temp.v('s2'), pg_temp.v('x'), pg_temp.cid('7')), 1, 'which ends it');
@@ -335,6 +390,25 @@ insert into seen select 'w3', to_jsonb(pg_temp.sw(pg_temp.v('s3')));
 select is(pg_temp.written(pg_temp.v('s3'), pg_temp.v('y'), pg_temp.cid('8')), 1, 'and written');
 select throws_ok($$select pg_temp.cancel_swap(pg_temp.v('s3'), pg_temp.v('w3'))$$, 'WRONG_STATE', 'a swap that is written is not cancelled');
 select is(pg_temp.shown(pg_temp.v('s3')), pg_temp.v('y'), 'and stays');
+
+-- A catalog with a publication: one that waits is taken back, one being written is not.
+select pg_temp.catalog('s4', pg_temp.v('x'), true);
+update private.catalog_video_publication_jobs set state='published', verified_at=now() where catalog_material_id=pg_temp.v('s4');
+update private.catalog_video_publication_policies set mode='immediate', due_at=null, time_zone=null where catalog_material_id=pg_temp.v('s4');
+select is(pg_temp.swap(pg_temp.v('s4'), pg_temp.v('y'), pg_temp.v('x')), '{"state":"accepted","lane":"publication"}'::jsonb, 's4 is swapped');
+insert into seen select 'w4', to_jsonb(pg_temp.sw(pg_temp.v('s4')));
+update private.catalog_video_publication_jobs set state='applying' where catalog_material_id=pg_temp.v('s4') and state='waiting';
+select is(pg_temp.cancelable(pg_temp.v('s4')), 'false'::jsonb, 'read: a publication being written cannot be cancelled');
+select is(pg_temp.cancel_swap(pg_temp.v('s4'), pg_temp.v('w4')), '{"state":"blocked","blocker":"publication"}'::jsonb, 'and it blocks the cancel');
+update private.catalog_video_publication_jobs set state='waiting' where catalog_material_id=pg_temp.v('s4') and state='applying';
+select is(pg_temp.cancelable(pg_temp.v('s4')), 'true'::jsonb, 'read: one that waits can');
+select is(pg_temp.cancel_swap(pg_temp.v('s4'), pg_temp.v('w4')), '{"state":"accepted","lane":"publication"}'::jsonb, 'and the cancel is taken');
+select is(pg_temp.shown(pg_temp.v('s4')), pg_temp.v('x'), 'the catalog shows X again');
+select is((select string_agg(state, ',' order by revision) from private.catalog_video_publication_jobs where catalog_material_id=pg_temp.v('s4')),
+ 'published,superseded,waiting', 'its publication of Y is off, and X''s waits');
+select pg_temp.earlier();
+update private.catalog_video_publication_jobs set state='published', verified_at=now() where catalog_material_id=pg_temp.v('s4') and state='waiting';
+select is(public.service_settle_catalog_video_swaps(50), 1, 'which ends the way back');
 
 -- 6. Who may call ------------------------------------------------------------------------------------
 select ok(has_function_privilege('service_role','public.service_undo_catalog_reinsert(uuid,uuid,uuid,text)','execute')

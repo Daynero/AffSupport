@@ -3,16 +3,21 @@
 ## 20270313100000 — the way back from «Replace inserts» and «Swap video»
 
 Adds `private.catalog_reinsert_candidates.undo_of` with its indexes, two service functions (undo,
-cancel of a swap) and four private ones, and replaces the bodies of register, decline, read and
-settle of the candidates. No row changes when it is applied; the settle then closes runs nobody
-finished, which cannot be reopened. Undo, in this order: redeploy `space-storage` without
+cancel of a swap) and seven private ones, and replaces the bodies of register, decline, read and
+settle of the candidates, of `private.catalog_reinsert_catalog_blocker(uuid, uuid, uuid)` and of
+`private.space_restore_within_capacity()`. When it is applied, closed candidates get the file of
+their run written on them (`result_material_id`), which nothing before it reads; the settle then
+closes runs nobody finished, which cannot be reopened. Undo, in this order: redeploy `space-storage` without
 `/catalog-reinsert/undo` and `/catalog-reinsert/swap-cancel`; re-run
 `service_register_catalog_reinsert`, `service_decline_catalog_reinsert` and
-`service_settle_catalog_reinserts` from 20270120300000 and `service_read_catalog_reinserts` from
-20270125100000; then
+`service_settle_catalog_reinserts` from 20270120300000, `service_read_catalog_reinserts` and
+`private.catalog_reinsert_catalog_blocker` from 20270125100000 and
+`private.space_restore_within_capacity` from 20261226380000; then
 `drop function public.service_undo_catalog_reinsert(uuid, uuid, uuid, text), public.service_cancel_catalog_video_swap(uuid, uuid, uuid, uuid);`
 `drop function private.catalog_reinsert_sweep(integer), private.catalog_reinsert_undo_of(uuid, uuid),`
-`private.catalog_reinsert_stop_run(uuid), private.catalog_reinsert_run_open(text, timestamptz);`
+`private.catalog_reinsert_stop_run(uuid), private.catalog_reinsert_run_open(text, timestamptz),`
+`private.catalog_reinsert_catalog_blocker(uuid, uuid, uuid, jsonb, uuid),`
+`private.catalog_reinsert_take_off(uuid, jsonb), private.catalog_reinsert_put_away(uuid);`
 Leave `undo_of` and the partial unique index: an undo shares the run of what it undid, so the old
 unique constraint on `operation_id` cannot come back once one was made.
 

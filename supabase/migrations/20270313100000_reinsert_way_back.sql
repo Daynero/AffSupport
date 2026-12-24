@@ -15,9 +15,15 @@
 -- 6. A swap of a catalog's video that no round has written yet can be cancelled
 --    (`service_cancel_catalog_video_swap`): the catalog is on its video again, and where its table
 --    was not touched no round is opened for it.
+-- 7. Both ways back first take off what the change itself started and nobody has begun: its
+--    publication that waits, its round that is due and that no worker holds. What has begun is let
+--    finish, and meanwhile the read offers no way back it would refuse.
+-- 8. «Back as it was» works in a space over its limit: the two versions trade places, and the
+--    trash counts, so the space does not grow.
 --
--- Additive: one column, one constraint made a partial index, new functions, and four function
--- bodies of 088. A server or a page from before it goes on as it was. Reverse steps in ROLLBACK.md.
+-- Additive: one column, one constraint made a partial index, new functions, four function bodies
+-- of 088, the blockers of a catalog with a second way to ask, and one exception for point 8. A
+-- server or a page from before it goes on as it was. Reverse steps in ROLLBACK.md.
 
 begin;
 
@@ -34,6 +40,109 @@ create index if not exists catalog_reinsert_candidates_open
   on private.catalog_reinsert_candidates (created_at) where state = 'open';
 create index if not exists catalog_reinsert_candidates_closed
   on private.catalog_reinsert_candidates (closed_at) where state in ('declined', 'superseded') and result_material_id is null;
+
+-- The file of a version that is closed is written on it when the file is sent to the trash, so the
+-- sweep below sends each file once: one that a person took out of the trash stays out. The versions
+-- closed before this migration had theirs sent then.
+update private.catalog_reinsert_candidates candidate
+   set result_material_id = run.result_material_id
+  from public.team_operations run
+ where run.id = candidate.operation_id and candidate.state in ('declined', 'superseded')
+   and candidate.result_material_id is null and run.result_material_id is not null;
+
+-- As 20261226380000, and one file may come back over the limit: the one «Back as it was» names for
+-- the length of its exchange, which sends another file to the trash in its place.
+create or replace function private.space_restore_within_capacity() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if pg_trigger_depth() > 1 then return new; end if;
+  if current_setting('soty.reinsert_exchange', true) = new.id::text then return new; end if;
+  if not exists (select 1 from public.teams where id = new.team_id and storage_backend = 'r2') then
+    return new;
+  end if;
+  if private.space_used_bytes(new.team_id) + private.space_reserved_bytes(new.team_id)
+     > private.space_capacity_bytes(new.team_id) then
+    raise exception 'STORAGE_QUOTA_EXCEEDED' using errcode = '55000';
+  end if;
+  return new;
+end;
+$$;
+
+-- As the function of 20270125100000, and asked for a way back it leaves out what the change under
+-- way (`p_ours`, its target as the accept wrote it; `p_swap`, when it is a swap) can take off again:
+-- the swap itself, its publication that is not being written, its round that no worker holds.
+create function private.catalog_reinsert_catalog_blocker(
+  p_team uuid, p_catalog uuid, p_video uuid, p_ours jsonb, p_swap uuid
+) returns text
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  p private.catalog_video_publication_policies%rowtype;
+  t private.catalog_publication_targets%rowtype;
+begin
+  select * into p from private.catalog_video_publication_policies policy where policy.catalog_material_id = p_catalog;
+  select * into t from private.catalog_publication_targets target where target.id = p.target_id;
+  return case
+    when exists (select 1 from private.catalog_rename_requests rename
+                 where rename.team_id = p_team and rename.material_id = p_catalog and rename.state = 'pending')
+      then 'renaming'
+    when private.catalog_multi_creative_kind(p_catalog) is not null
+      then 'several_creatives'
+    when exists (select 1 from public.team_catalog_updater_items item where item.catalog_material_id = p_catalog
+                 and (item.reconciliation_required or item.lease_expires_at > clock_timestamp()
+                      or item.round_due_at is not null and not (coalesce(p_ours ? 'roundAskedAt', false)
+                           and (item.lease_owner is null or item.lease_expires_at <= clock_timestamp()))))
+      or exists (select 1 from private.catalog_update_reconciliations reconciliation where reconciliation.catalog_material_id = p_catalog)
+      or exists (select 1 from public.team_operations operation where operation.team_id = p_team
+                 and operation.source_material_id = p_catalog and operation.state in ('pending', 'running'))
+      or exists (select 1 from private.catalog_r2_slot_swaps swap where swap.catalog_material_id = p_catalog and swap.state <> 'confirmed')
+      or exists (select 1 from private.catalog_video_replacements replacement
+                 where replacement.team_id = p_team and replacement.catalog_material_id = p_catalog and replacement.state <> 'confirmed')
+      or exists (select 1 from private.catalog_video_swaps swap where swap.catalog_material_id = p_catalog and swap.state = 'accepted'
+                 and swap.id is distinct from p_swap)
+      then 'updating'
+    -- A lease that lapsed records its output as retired (`service_record_restitch_output`), never as a spare.
+    when exists (select 1 from private.catalog_restitch_jobs job where job.catalog_material_id = p_catalog
+                 and job.state = 'leased' and job.lease_expires_at > clock_timestamp())
+      or exists (select 1 from private.catalog_restitch_operations held join public.team_operations operation on operation.id = held.operation_id
+                 where held.catalog_material_id = p_catalog and operation.state in ('pending', 'running'))
+      or exists (select 1 from private.space_catalog_variant_sets variant_set
+                 where variant_set.round_catalog_id = p_catalog and variant_set.state = 'preparing')
+      then 'restitch'
+    when p.catalog_material_id is not null and (
+           p.mode = 'held' or t.kind is distinct from 'source' or t.source_material_id is distinct from p_video
+           or exists (select 1 from private.catalog_video_publication_jobs job
+                      where job.catalog_material_id = p_catalog and job.state not in ('published', 'superseded')
+                        and (job.command_id::text is distinct from p_ours ->> 'requestId'
+                             or job.state in ('applying', 'verifying', 'unknown', 'cancel_requested'))))
+      then 'publication'
+    else null end;
+end;
+$$;
+create or replace function private.catalog_reinsert_catalog_blocker(p_team uuid, p_catalog uuid, p_video uuid) returns text
+language sql stable security definer set search_path = '' as $$
+  select private.catalog_reinsert_catalog_blocker(p_team, p_catalog, p_video, null, null);
+$$;
+
+-- Takes off a catalog what the function above leaves out. The catalog's file is locked by the
+-- caller; the updater's row is not waited for, as the swap does not wait for it.
+create function private.catalog_reinsert_take_off(p_catalog uuid, p_ours jsonb) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  update private.catalog_video_publication_jobs
+     set state = 'superseded', worker_id = null, lease_until = null
+   where catalog_material_id = p_catalog and command_id::text = p_ours ->> 'requestId'
+     and state not in ('published', 'superseded', 'applying', 'verifying', 'unknown', 'cancel_requested');
+  if p_ours ? 'roundAskedAt' then
+    perform 1 from public.team_catalog_updater_items item where item.catalog_material_id = p_catalog for update skip locked;
+    if found then
+      update public.team_catalog_updater_items item
+         set round_due_at = null, attempts = 0, lease_owner = null, lease_expires_at = null, next_attempt_at = clock_timestamp()
+       where item.catalog_material_id = p_catalog and item.round_due_at is not null and not item.reconciliation_required
+         and (item.lease_owner is null or item.lease_expires_at <= clock_timestamp());
+    end if;
+  end if;
+end;
+$$;
 
 -- A run somebody may still finish. Six hours is far past the longest render of a finished video.
 create function private.catalog_reinsert_run_open(p_state text, p_touched timestamptz) returns boolean
@@ -53,9 +162,25 @@ begin
 end;
 $$;
 
+-- The file of a candidate closed now goes to the trash and is written on it; one that has none yet
+-- is left for the sweep.
+create function private.catalog_reinsert_put_away(p_candidate uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare r record;
+begin
+  select candidate.team_id, run.result_material_id as file into r
+    from private.catalog_reinsert_candidates candidate join public.team_operations run on run.id = candidate.operation_id
+   where candidate.id = p_candidate;
+  if r.file is null then return; end if;
+  update private.catalog_reinsert_candidates set result_material_id = r.file where id = p_candidate;
+  perform private.catalog_reinsert_trash_file(r.team_id, r.file);
+end;
+$$;
+
 -- What «Back as it was» would undo: the video's latest replacement, unless it was undone already,
 -- while the old version waits in the trash and the video has the content it was given. The old
--- version is an mp4, as the accept asks of what it puts in.
+-- version is an mp4, as the accept asks of what it puts in. A replacement still on its way is
+-- named only while every catalog of the video can leave it.
 create function private.catalog_reinsert_undo_of(p_team uuid, p_video uuid) returns jsonb
 language sql stable security definer set search_path = '' as $$
   select jsonb_build_object('candidateId', last.id, 'acceptedAt', last.accepted_at)
@@ -70,6 +195,12 @@ language sql stable security definer set search_path = '' as $$
     join public.space_objects old_in on old_in.id = y.space_object_id and old_in.state = 'committed' and old_in.content_type = 'video/mp4'
      and old_in.content_id = last.previous_content_id
    where last.undo_of is null
+     and (last.state <> 'accepted' or not exists (
+           select 1 from private.catalog_reinsert_targets(p_team, p_video) shown
+            where shown.catalog_material_id is null
+               or private.catalog_reinsert_catalog_blocker(p_team, shown.catalog_material_id, p_video,
+                    coalesce((select target.value from jsonb_array_elements(last.targets) target
+                               where target.value ->> 'catalogId' = shown.catalog_material_id::text limit 1), '{}'::jsonb), null) is not null))
      and not exists (select 1 from private.catalog_reinsert_candidates open
                       where open.team_id = p_team and open.video_material_id = p_video and open.state = 'open');
 $$;
@@ -147,11 +278,19 @@ begin
     select * into previous from private.catalog_reinsert_candidates
      where id = coalesce(p_replaces, previous.id) and team_id = p_team and video_material_id = p_video
      for update;
-    if previous.id is null or previous.state <> 'open' then raise exception 'WRONG_STATE' using errcode = '55000'; end if;
-    update private.catalog_reinsert_candidates
-       set state = 'superseded', closed_at = clock_timestamp(), updated_at = clock_timestamp()
-     where id = previous.id;
-    perform private.catalog_reinsert_stop_run(previous.operation_id);
+    if previous.id is null then raise exception 'WRONG_STATE' using errcode = '55000'; end if;
+    if previous.state in ('declined', 'superseded')
+       and (select operation.result_material_id from public.team_operations operation where operation.id = previous.operation_id) is null then
+      -- Closed while the new one was being made, and it never had a file: there is none to replace.
+      previous := null;
+    elsif previous.state <> 'open' then
+      raise exception 'WRONG_STATE' using errcode = '55000';
+    else
+      update private.catalog_reinsert_candidates
+         set state = 'superseded', closed_at = clock_timestamp(), updated_at = clock_timestamp()
+       where id = previous.id;
+      perform private.catalog_reinsert_stop_run(previous.operation_id);
+    end if;
   end if;
   if exists (select 1 from private.catalog_reinsert_candidates live
              where live.team_id = p_team and live.video_material_id = p_video and live.state in ('open', 'accepted')) then
@@ -161,8 +300,7 @@ begin
   values (p_team, p_actor, p_video, p_catalog, p_operation, v_content)
   returning id into v_id;
   if previous.id is not null then
-    perform private.catalog_reinsert_trash_file(p_team,
-      (select result_material_id from public.team_operations where id = previous.operation_id));
+    perform private.catalog_reinsert_put_away(previous.id);
   end if;
   return jsonb_build_object('candidateId', v_id);
 end;
@@ -191,8 +329,7 @@ begin
      set state = 'declined', closed_at = clock_timestamp(), updated_at = clock_timestamp()
    where id = c.id;
   perform private.catalog_reinsert_stop_run(c.operation_id);
-  perform private.catalog_reinsert_trash_file(p_team,
-    (select operation.result_material_id from public.team_operations operation where operation.id = c.operation_id));
+  perform private.catalog_reinsert_put_away(c.id);
   return jsonb_build_object('state', 'declined');
 end;
 $$;
@@ -213,6 +350,7 @@ declare
   v_id uuid;
   v_answer jsonb;
   v_detail text;
+  r record;
 begin
   if p_team is null or p_actor is null or p_candidate is null then
     raise exception 'INVALID_INPUT' using errcode = '22023';
@@ -230,6 +368,12 @@ begin
       'catalogId', t.value ->> 'catalogId', 'lane', t.value ->> 'lane')) from jsonb_array_elements(u.targets) t), '[]'::jsonb));
   end if;
   if c.undo_of is not null or c.state not in ('accepted', 'applied', 'lapsed') then
+    raise exception 'WRONG_STATE' using errcode = '55000';
+  end if;
+  -- A newer version of the video is being made, waits for a decision or is on its way.
+  if exists (select 1 from private.catalog_reinsert_candidates live
+              where live.team_id = p_team and live.video_material_id = c.video_material_id and live.id <> c.id
+                and live.state in ('open', 'accepted')) then
     raise exception 'WRONG_STATE' using errcode = '55000';
   end if;
   select * into y from public.team_materials
@@ -252,8 +396,16 @@ begin
       update private.catalog_reinsert_candidates
          set state = 'lapsed', closed_at = clock_timestamp(), updated_at = clock_timestamp()
        where id = c.id;
+      for r in select target.value as ours, (target.value ->> 'catalogId')::uuid as catalog
+                 from jsonb_array_elements(c.targets) target order by 2
+      loop
+        perform 1 from public.team_materials where id = r.catalog and team_id = p_team for update;
+        if found then perform private.catalog_reinsert_take_off(r.catalog, r.ours); end if;
+      end loop;
     end if;
+    perform set_config('soty.reinsert_exchange', y.id::text, true);
     update public.team_materials set lifecycle = 'active', trashed_at = null where id = y.id;
+    perform set_config('soty.reinsert_exchange', '', true);
     insert into private.catalog_reinsert_candidates
       (team_id, actor_id, video_material_id, origin_catalog_id, operation_id, source_content_id, undo_of)
     values (p_team, p_actor, c.video_material_id, c.origin_catalog_id, c.operation_id, c.accepted_content_id, c.id)
@@ -316,6 +468,7 @@ begin
     update private.catalog_video_swaps
        set state = 'lapsed', closed_at = clock_timestamp(), updated_at = clock_timestamp()
      where id = s.id;
+    perform private.catalog_reinsert_take_off(p_catalog, s.target);
     v_answer := public.service_swap_catalog_video(p_team, p_actor, p_catalog, s.from_material_id, s.to_material_id);
     if v_answer ->> 'state' is distinct from 'accepted' then
       raise exception 'SWAP_CANCEL_BLOCKED' using errcode = 'RU002', detail = v_answer::text;
@@ -403,7 +556,9 @@ begin
   loop
     begin
       -- Marked whether it went or is used by now: a file somebody took out of the trash stays out.
+      -- The file before its version, as «Decline» and «Back as it was» lock them.
       v_file := null;
+      perform 1 from public.team_materials where id = r.file for update;
       update private.catalog_reinsert_candidates set result_material_id = r.file, updated_at = clock_timestamp()
        where id = r.id and result_material_id is null returning result_material_id into v_file;
       if v_file is not null then perform private.catalog_reinsert_trash_file(r.team_id, v_file); end if;
@@ -452,7 +607,12 @@ begin
       perform private.note_settle_row_failure('catalog_reinsert', v, sqlstate, sqlerrm);
     end;
   end loop;
-  perform private.catalog_reinsert_sweep(p_limit);
+  begin
+    perform private.catalog_reinsert_sweep(p_limit);
+  exception when others then
+    -- What the pass has settled stays; the sweep comes back with the next one.
+    raise warning 'catalog_reinsert_sweep: % %', sqlstate, sqlerrm;
+  end;
   return n;
 end;
 $$;
@@ -511,7 +671,11 @@ begin
                                      and before.lifecycle = 'active'),
                      'toMaterialId', swap.to_material_id,
                      'acceptedAt', swap.accepted_at,
-                     'cancelable', swap.state = 'accepted' and swap.from_material_id is not null)
+                     'cancelable', swap.state = 'accepted'
+                       and exists (select 1 from public.team_materials before
+                                    where before.id = swap.from_material_id and before.team_id = p_team
+                                      and before.lifecycle = 'active' and before.mime_type = 'video/mp4')
+                       and private.catalog_reinsert_catalog_blocker(p_team, swap.catalog_material_id, v, swap.target, swap.id) is null)
                      from private.catalog_video_swaps swap
                     where swap.catalog_material_id = target.catalog_material_id and swap.team_id = p_team
                       and swap.to_material_id = v
@@ -540,6 +704,8 @@ end;
 $$;
 
 revoke all on function private.catalog_reinsert_run_open(text, timestamptz),
+  private.catalog_reinsert_catalog_blocker(uuid, uuid, uuid, jsonb, uuid),
+  private.catalog_reinsert_take_off(uuid, jsonb), private.catalog_reinsert_put_away(uuid),
   private.catalog_reinsert_stop_run(uuid), private.catalog_reinsert_undo_of(uuid, uuid),
   private.catalog_reinsert_sweep(integer) from public, anon, authenticated, service_role;
 revoke all on function public.service_undo_catalog_reinsert(uuid, uuid, uuid, text),
