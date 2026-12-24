@@ -1,9 +1,12 @@
+// @vitest-environment jsdom
+
 import { describe, expect, it } from 'vitest';
 import type { CatalogRegistryRow } from '../apps/web/src/api/team';
 import {
   catalogRowWord,
   type CatalogRowWord
 } from '../apps/web/src/team/catalog-updater/catalogRowWord';
+import { catalogWordTitle } from '../apps/web/src/team/catalog-updater/CatalogRowWordCell';
 import { needsAttention } from '../apps/web/src/team/catalog-updater/catalogRowState';
 
 /**
@@ -306,6 +309,30 @@ describe('catalogRowWord', () => {
     });
     const quiet = row({ updatePending: false, videoGeneration: generation('cancel_requested') });
     expect(catalogRowWord(quiet, NOW, { queued: false }).word).toBe('stopping');
+  });
+});
+
+describe('the sentence behind the word says one thing at a time', () => {
+  const t = ((key: string) => key) as Parameters<typeof catalogWordTitle>[2];
+  const said = (patch: Partial<CatalogRegistryRow>) => {
+    const item = round({ updateStage: 'uploading', ...patch });
+    return catalogWordTitle(item, catalogRowWord(item, NOW, { queued: false }), t, String, String);
+  };
+  const later = new Date(NOW + 60_000).toISOString();
+
+  it('a round waiting for its next try does not also say it is writing', () => {
+    expect(said({ roundNextAttemptAt: later })).toBe('catalogNextTryAt');
+  });
+
+  it('a round a worker holds names its stage and no next try', () => {
+    // As the server reports a held round: live lease, progress bound to the active attempt.
+    expect(
+      said({
+        roundNextAttemptAt: later,
+        roundWorkerLive: true,
+        progressAttemptId: '91000000-0000-4000-8000-000000000003'
+      })
+    ).toBe('catalogUpdaterStageUploading');
   });
 });
 

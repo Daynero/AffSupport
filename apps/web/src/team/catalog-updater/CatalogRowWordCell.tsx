@@ -70,6 +70,16 @@ export function catalogWordTitle(
     case 'queued':
     case 'updating':
     case 'restitching': {
+      const unknown =
+        row.videoGeneration?.state === 'unknown' ? t('catalogUpdaterVideoUnknownStop') : null;
+      /* One state at a time: a round nobody holds is waiting for its next try, and the stage it
+         last reported is where it stopped, not what happens now. Videos still being made are work
+         whoever holds the round. */
+      const held =
+        row.roundWorkerLive === true ||
+        (Boolean(row.progressAttemptId) && row.progressAttemptId === row.activeAttemptId);
+      if (nextTry && !held && word.word !== 'restitching')
+        return [nextTry, unknown].filter(Boolean).join(' · ');
       // The stage the round is at, as the row used to write it under the name; the profile's own
       // wording only stands in until the round has reported one.
       const live = catalogRowProgress(row);
@@ -85,9 +95,7 @@ export function catalogWordTitle(
         live.active && roundReportsStage(row) ? live.label : fallback,
         live.active ? live.count : null
       );
-      const tail = nextTry ?? (word.word === 'queued' ? t('catalogWorkQueued') : null) ?? null;
-      const unknown =
-        row.videoGeneration?.state === 'unknown' ? t('catalogUpdaterVideoUnknownStop') : null;
+      const tail = word.word === 'queued' ? t('catalogWorkQueued') : null;
       return [stage, tail, unknown].filter(Boolean).join(' · ');
     }
     case 'verifying':
