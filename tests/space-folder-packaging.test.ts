@@ -77,7 +77,7 @@ describe('the folder of a space in a package', () => {
 
   it('asks the system for its own lists from an empty page', async () => {
     const source = await read('packaging/FolderProvider/App/Mac/FolderSystem.swift');
-    // From a page sorted by name the system answers «nothing», and Soty would take every file for sent.
+    // NSFileProviderManager.h asks for an empty page. The pages sorted by name and by date are for an extension.
     expect(source).toContain('startingAt: NSFileProviderPage(Data())');
     expect(source).not.toContain('initialPageSorted');
   });
