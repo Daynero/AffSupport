@@ -78,7 +78,7 @@ begin
  return whole;
 end $$;
 select ok(p ~ 'catalog_generation_intents_checkpoint_material_idx' and p ~ 'catalog_generation_intents_result_material_idx'
-  and p !~ '(Seq|Index) Scan (on|using [a-z_]+ on) catalog_generation_intents','both indexes answer it') from pg_temp.plan_of() p;
+  and p !~ '(Seq Scan|Index Scan using [a-z_]+) on catalog_generation_intents','both indexes answer it') from pg_temp.plan_of() p;
 
 select * from finish();
 rollback;
