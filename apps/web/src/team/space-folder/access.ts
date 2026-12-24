@@ -36,9 +36,9 @@ async function refusalOf(error: unknown): Promise<SpaceFolderServerError> {
   );
 }
 
-/** One of the two requests a page makes in the session of the person. */
+/** One of the requests a page makes in the session of the person. */
 export async function callSpaceFolder(
-  path: 'available' | 'mount',
+  path: 'available' | 'mount' | 'sign-out',
   body: Readonly<Record<string, unknown>>
 ): Promise<unknown> {
   const invoke = async (token?: string) => {

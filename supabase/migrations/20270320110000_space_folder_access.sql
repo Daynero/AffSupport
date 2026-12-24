@@ -21,6 +21,9 @@
 --   closed   403, with the reason: this folder is over on this computer, and its files go. Never 401, or a
 --            computer that was off when its person left would keep the files.
 
+-- As in 20270320100000: five seconds of waiting, or nothing of this file, and the run is repeated.
+set local lock_timeout = '5s';
+
 -- 1. The switch and the computers --------------------------------------------------------------
 
 create table private.space_folder_flags (
@@ -71,6 +74,8 @@ create table private.space_folder_mounts (
 );
 create unique index space_folder_mounts_computer_idx
   on private.space_folder_mounts (team_id, device) where state = 'active';
+-- All the spaces of one computer: its person signs out.
+create index space_folder_mounts_device_idx on private.space_folder_mounts (device) where state = 'active';
 
 alter table private.space_folder_flags enable row level security;
 alter table private.space_folder_flags force row level security;
@@ -247,9 +252,10 @@ begin
   return null;
 end;
 $$;
-create trigger space_folder_member_rights after update or delete on public.team_members
-  for each row execute function private.space_folder_rights_changed();
+-- The space first, as those who write do: the other way round the two would wait for each other.
 create trigger space_folder_team_rights after update of owner_id, status or delete on public.teams
+  for each row execute function private.space_folder_rights_changed();
+create trigger space_folder_member_rights after update or delete on public.team_members
   for each row execute function private.space_folder_rights_changed();
 create trigger space_folder_profile_rights after update of account_status on public.profiles
   for each row when (old.account_status is distinct from new.account_status)
@@ -336,6 +342,23 @@ language sql immutable strict set search_path = '' as $$
   select pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_channel, 'UTF8')), 'hex');
 $$;
 
+-- One computer leaves one space. Whoever comes second changes nothing, so the first reason stays.
+create function private.space_folder_leave(p_team uuid, p_mount uuid, p_reason text) returns void
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_awake integer;
+begin
+  perform 1 from private.space_folder_streams x where x.team_id = p_team for update;
+  update private.space_folder_mounts x set state = 'closed', reason = p_reason, closed_at = now()
+   where x.id = p_mount and x.state = 'active'
+  returning (x.asleep_at is null)::integer into v_awake;
+  if v_awake = 1 then
+    update private.space_folder_streams x set mounts = x.mounts - 1 where x.team_id = p_team;
+  end if;
+  perform private.space_folder_stop_uploads(p_team);
+end;
+$$;
+
 -- Leaving. Answers `closed` with the reason that came first, however often it is asked, or `unknown`: other
 -- hardware cannot close the folder of the computer it was copied from. A pass past its term can still
 -- leave; otherwise that computer would count as one that has the folder for ever.
@@ -344,24 +367,41 @@ language plpgsql volatile security definer set search_path = '' as $$
 declare
   m private.space_folder_mounts%rowtype;
   v_standing jsonb;
-  v_awake integer;
 begin
   select * into m from private.space_folder_mounts x
    where x.token_hash = p_token_hash or x.old_token_hash = p_token_hash;
   v_standing := private.space_folder_standing(m, p_host_hash, p_token_hash);
   if v_standing ->> 'kind' = 'unknown' and not v_standing ? 'expired' then return v_standing; end if;
-  if m.state = 'active' then
-    perform 1 from private.space_folder_streams x where x.team_id = m.team_id for update;
-    update private.space_folder_mounts x set state = 'closed', reason = 'UNMOUNTED', closed_at = now()
-     where x.id = m.id and x.state = 'active'
-    returning (x.asleep_at is null)::integer into v_awake;
-    if v_awake = 1 then
-      update private.space_folder_streams x set mounts = x.mounts - 1 where x.team_id = m.team_id;
-    end if;
-    perform private.space_folder_stop_uploads(m.team_id);
-  end if;
+  if m.state = 'active' then perform private.space_folder_leave(m.team_id, m.id, 'UNMOUNTED'); end if;
   return (select jsonb_build_object('kind', 'closed', 'reason', x.reason)
     from private.space_folder_mounts x where x.id = m.id);
+end;
+$$;
+
+-- "Sign out" on the page: the folders of this person on this computer are over in every space, also when the
+-- program there does not answer. The page asks in the session of the person, before it ends; a session that was
+-- lost asks nothing. The number of the computer is made of the person and of the hardware, so nobody closes a
+-- folder of somebody else, nor the one on the computer this one was copied from. Asked again it finds nothing
+-- open. A program that is only cut off from the page hears it in the channel, by the same word as a lost right,
+-- and not half an hour later by its rare check; the name stays, nobody lost a right.
+create function public.service_space_folder_sign_out(
+  p_actor uuid, p_installation text, p_host_hash text
+) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  m record;
+begin
+  -- In the order of every transaction that takes the stream rows of several spaces.
+  for m in
+    select x.id, x.team_id from private.space_folder_mounts x
+     where x.device = private.space_folder_device(p_actor, p_installation, p_host_hash) and x.state = 'active'
+     order by x.team_id
+  loop
+    perform private.space_folder_leave(m.team_id, m.id, 'SIGNED_OUT');
+    perform private.space_folder_send(s.channel, 'rights', jsonb_build_object('lost', jsonb_build_array(m.id)))
+      from private.space_folder_streams s where s.team_id = m.team_id;
+  end loop;
+  return jsonb_build_object('kind', 'ok');
 end;
 $$;
 
@@ -483,6 +523,7 @@ revoke all on function
   private.space_folder_enter(text, text),
   private.space_folder_role(private.space_folder_mounts),
   private.space_folder_closed_meanwhile(uuid),
+  private.space_folder_leave(uuid, uuid, text),
   private.space_folder_settle_rights(uuid),
   private.space_folder_recheck(uuid),
   private.space_folder_rights_changed(),
@@ -492,6 +533,7 @@ revoke all on function
   public.service_space_folder_available(uuid, uuid),
   public.service_space_folder_mount(uuid, uuid, text, text, text),
   public.service_space_folder_unmount(text, text),
+  public.service_space_folder_sign_out(uuid, text, text),
   public.service_space_folder_changes(text, text, uuid, bigint, integer, boolean),
   public.service_space_folder_check(text, jsonb)
 from public, anon, authenticated, service_role;
@@ -503,6 +545,7 @@ grant execute on function
   public.service_space_folder_available(uuid, uuid),
   public.service_space_folder_mount(uuid, uuid, text, text, text),
   public.service_space_folder_unmount(text, text),
+  public.service_space_folder_sign_out(uuid, text, text),
   public.service_space_folder_changes(text, text, uuid, bigint, integer, boolean),
   public.service_space_folder_check(text, jsonb)
 to service_role;

@@ -1,5 +1,4 @@
 import { lazy, Suspense, type ComponentType, useEffect, useLayoutEffect, useState } from 'react';
-import { SPACE_FOLDER_CAPABILITY } from '@video-compressor/shared';
 import { AgentProvider, useAgent, useAgentStatus } from './AgentContext';
 import { AgentLockProvider } from './agent-lock/AgentLockProvider';
 import { Header } from './App';
@@ -27,6 +26,7 @@ import { AutoReload } from './updates/AutoReload';
 import { UpdateCenter } from './updates/UpdateCenter';
 import { TeamProvider } from './team/TeamContext';
 import { parseTeamRoute } from './team/routes';
+import { FolderSignOut } from './team/space-folder/FolderSignOut';
 import { useActiveHoliday } from './lib/holiday-gate';
 
 const teamSpace = recoverableLazy(
@@ -81,20 +81,6 @@ const WhatsNewBoot = lazy(() =>
 const BackgroundReach = lazy(() =>
   import('./team/catalog-updater/BackgroundReach').catch(() => ({ default: () => null }))
 );
-
-/** Asks before signing out when a space's folder on this Mac still has something to send. */
-const SignOutGuard = lazy(() =>
-  import('./team/space-folder/SignOutGuard').catch(() => ({ default: () => null }))
-);
-
-function FolderSignOut() {
-  const { capabilities } = useAgentStatus();
-  return capabilities.includes(SPACE_FOLDER_CAPABILITY) ? (
-    <Suspense fallback={null}>
-      <SignOutGuard />
-    </Suspense>
-  ) : null;
-}
 
 const listSpaces = (signal: AbortSignal) => teamApi.listTeams({ signal });
 

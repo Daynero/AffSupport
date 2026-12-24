@@ -12,6 +12,7 @@ import {
   type CatalogRegistryRow,
   type TeamContextSnapshot
 } from '../apps/web/src/api/team';
+import { FOLDER_COMPUTER } from '../apps/web/src/auth/sign-out-gate';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { TeamContextOverride, type TeamContextValue } from '../apps/web/src/team/TeamContext';
 import type { CatalogReinsertWindowProps } from '../apps/web/src/team/catalog-updater/reinsert/CatalogReinsertWindow';
@@ -375,6 +376,11 @@ describe('«Відкрити як папку»', () => {
         tokenHash: 'b'.repeat(64)
       }
     ]);
+    // By this the server ends the folder when the person signs out and the program is not there.
+    expect(JSON.parse(localStorage.getItem(FOLDER_COMPUTER) ?? 'null')).toEqual({
+      installation: 'mac-0001',
+      hostHash: 'a'.repeat(64)
+    });
     expect(program().connected).toEqual([
       {
         team: TEAM.id,
@@ -475,6 +481,7 @@ describe('«Відкрити як папку»', () => {
     await choose(t('teamSpaceFolderOpen'));
     expect(await screen.findByText(t('teamSpaceFolderFailed'))).toBeTruthy();
     expect(program().connected).toEqual([]);
+    expect(localStorage.getItem(FOLDER_COMPUTER)).toBeNull();
   });
 
   it('takes the row away when the server says no in the middle of it', async () => {

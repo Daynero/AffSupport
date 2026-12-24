@@ -98,6 +98,7 @@ const post = (path: string, body?: unknown, headers: Record<string, string> = pr
     body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body)
   });
 const opening = { team: TEAM, installation: 'installation-1', hostHash: HOST, tokenHash: NEXT };
+const leaving = { installation: opening.installation, hostHash: HOST };
 const OP = '00000000-0000-4000-8000-0000000000a1';
 const making = { op: OP, parent: TEAM, name: 'New folder' };
 const asked = { token: TOKEN, epoch: EPOCH, seq: 7, channelHash: sha256(CHANNEL) };
@@ -506,7 +507,9 @@ describe('space-folder: requests of the program', () => {
     [() => post('/mount', { ...opening, installation: 'a b' }), 'installation'],
     [() => post('/mount', { ...opening, team: 'x' }), 'team'],
     [() => post('/mount', { ...opening, hostHash: 1 }), 'hostHash'],
-    [() => post('/mount', { ...opening, tokenHash: null }), 'tokenHash']
+    [() => post('/mount', { ...opening, tokenHash: null }), 'tokenHash'],
+    [() => post('/sign-out', { ...leaving, installation: 'a b' }), 'installation'],
+    [() => post('/sign-out', { ...leaving, hostHash: null }), 'hostHash']
   ])('a broken field is a 400 that names it (%#)', async (request, field) => {
     const { rpc, ask } = setup({ kind: 'ok' });
     const response = await ask(request());
@@ -528,7 +531,8 @@ describe('space-folder: requests of the program', () => {
     '/uploads/complete',
     '/uploads/abort',
     '/download',
-    '/token/renew'
+    '/token/renew',
+    '/sign-out'
   ])('%s without JSON is a 400', async path => {
     const response = await setup({ kind: 'ok' }).ask(post(path, '{broken'));
     expect(response.status).toBe(400);
@@ -549,7 +553,8 @@ describe('space-folder: requests of the program', () => {
       [post('/changes'), 'GET'],
       [get('/uploads'), 'POST'],
       [get('/download'), 'POST'],
-      [get('/unmount'), 'POST']
+      [get('/unmount'), 'POST'],
+      [get('/sign-out'), 'POST']
     ] as const) {
       const response = await ask(request);
       expect(response.status).toBe(405);
@@ -1073,6 +1078,47 @@ describe('space-folder: /mount', () => {
   });
 });
 
+describe('space-folder: /sign-out', () => {
+  const page = { authorization: 'Bearer session', origin: PAGE };
+
+  it('closes for the person of the session, not for one named in the body', async () => {
+    const { rpc, ask } = setup({ kind: 'ok' });
+    const response = await ask(post('/sign-out', { ...leaving, actor: TEAM, p_actor: TEAM }, page));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('access-control-allow-origin')).toBe(PAGE);
+    expect(await response.json()).toEqual({});
+    expect(rpc.mock.calls).toEqual([
+      [
+        'service_space_folder_sign_out',
+        { p_actor: PERSON, p_installation: 'installation-1', p_host_hash: HOST }
+      ]
+    ]);
+  });
+
+  it('is a 401 without a session, before the body is read: the pass of a computer is none', async () => {
+    const { rpc, ask } = setup({ kind: 'ok' }, { person: async () => null });
+    for (const headers of [page, program]) {
+      const response = await ask(post('/sign-out', '{broken', headers));
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual({ error: 'UNAUTHORIZED' });
+    }
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('answers a page of Soty and no other page', async () => {
+    const preflight = (origin: string) =>
+      new Request(url('/sign-out'), { method: 'OPTIONS', headers: { origin } });
+    const { rpc, ask } = setup({ kind: 'ok' });
+    expect((await ask(preflight(PAGE))).status).toBe(204);
+    for (const request of [
+      preflight('https://elsewhere.example'),
+      post('/sign-out', leaving, { ...page, origin: 'https://elsewhere.example' })
+    ])
+      expect((await ask(request)).status).toBe(403);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+});
+
 describe('space-folder: a space that is being opened by somebody else', () => {
   it('asks again after 100-300 ms and gives the answer', async () => {
     const answers = [{ kind: 'busy' }, { kind: 'busy' }, { kind: 'refused', reason: 'FOLDER_OFF' }];
@@ -1103,6 +1149,7 @@ describe('space-folder: secrets', () => {
     () => post('/check', { spaces: [asked] }),
     () => post('/available', { team: TEAM }),
     () => post('/mount', opening),
+    () => post('/sign-out', leaving),
     // In a place where nobody expects them.
     () => get(`/${TOKEN}`),
     () => get(`/changes?epoch=${TOKEN}&since=${TOKEN}`),

@@ -1,16 +1,17 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AgentContextOverride } from '../apps/web/src/AgentContext';
 import { analytics } from '../apps/web/src/analytics/service';
-import { signOutGate } from '../apps/web/src/auth/sign-out-gate';
+import { FOLDER_COMPUTER, signOutGate } from '../apps/web/src/auth/sign-out-gate';
 import { translateFolder, type FolderKey } from '../apps/web/src/team/space-folder/folder-copy';
+import { FolderSignOut } from '../apps/web/src/team/space-folder/FolderSignOut';
 import SignOutGuard from '../apps/web/src/team/space-folder/SignOutGuard';
 import { SPACE_FOLDER_CAPABILITY, type SpaceFolder } from '../packages/shared/src/index';
 import { fakeAgentValue } from './support/fake-agent';
-import { aFolder, FakeProgram, played } from './support/fake-space-folder';
+import { aFolder, FakeProgram, FakeServer, played } from './support/fake-space-folder';
 
 /** «Вийти» with files that are only on this Mac: nothing is lost without a word. */
 
@@ -22,6 +23,10 @@ vi.mock(
   '../apps/web/src/api/useAgentEventStream',
   async () => (await import('./support/fake-space-folder')).programStream
 );
+vi.mock('../apps/web/src/lib/supabase', async original => ({
+  ...(await original<typeof import('../apps/web/src/lib/supabase')>()),
+  ...(await import('./support/fake-space-folder')).serverRequests
+}));
 
 const t = (key: FolderKey) => translateFolder('uk', key);
 const PERSON = 'b2b0a3d4-91c7-4f0e-8d55-0a9e7c3f2b22';
@@ -53,9 +58,16 @@ function signOut() {
 }
 const outs = () => played.program.asked('sign-out');
 
+/** What the page keeps of this computer once a folder has been here. */
+const COMPUTER = { installation: 'mac-0001', hostHash: 'a'.repeat(64) };
+const remember = () => localStorage.setItem(FOLDER_COMPUTER, JSON.stringify(COMPUTER));
+const never = () => new Promise<never>(() => undefined);
+
 beforeEach(() => {
+  localStorage.clear();
   localStorage.setItem('language', 'uk');
   played.program = new FakeProgram();
+  played.server = new FakeServer(PERSON);
   vi.spyOn(analytics, 'track').mockImplementation(() => undefined);
 });
 afterEach(() => {
@@ -154,5 +166,124 @@ describe('signing out with a folder on this Mac', () => {
     await settle();
     expect(said.go).toBe(false);
     expect(signOutGate(PERSON)).toBeNull();
+  });
+});
+
+describe('the server ends the folders of whoever signs out', () => {
+  /** As the page draws it: with the program out of reach, the guard stands only for what is remembered. */
+  const page = () =>
+    render(
+      <AgentContextOverride value={fakeAgentValue({ capabilities: [] })}>
+        <FolderSignOut />
+      </AgentContextOverride>
+    );
+
+  it('is asked with no program to be heard of', async () => {
+    remember();
+    page();
+    const said = { go: null as boolean | null };
+    await waitFor(() => {
+      const gate = signOutGate(PERSON);
+      if (!gate) throw new Error('nothing stands in the way yet');
+      void gate.then(go => {
+        said.go = go;
+      });
+    });
+    await settle();
+    expect(said.go).toBe(true);
+    expect(played.server.signOuts).toEqual([COMPUTER]);
+    expect(outs()).toEqual([]);
+  });
+
+  it('is not asked where no folder has been', async () => {
+    page();
+    await settle();
+    expect(signOutGate(PERSON)).toBeNull();
+    guard();
+    const said = signOut();
+    await settle();
+    expect(said.go).toBe(true);
+    expect(played.server.signOuts).toEqual([]);
+  });
+
+  it('is asked after the program has put aside what has not gone up', async () => {
+    remember();
+    played.program.folders = [mine()];
+    const order: string[] = [];
+    const { request } = played.program;
+    vi.spyOn(played.program, 'request').mockImplementation(async (route, body) => {
+      const answer = await request.call(played.program, route, body);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      order.push(`program, ${played.server.signOuts.length}`);
+      return answer;
+    });
+    guard();
+    const said = signOut();
+    await waitFor(() => expect(said.go).toBe(true));
+    expect(order).toEqual(['program, 0']);
+    expect(played.server.signOuts).toEqual([COMPUTER]);
+  });
+
+  it('is asked also when the program knows of no folder of this person', async () => {
+    remember();
+    played.program.folders = [mine({ unsent: 4, files: [file('a')] }, OTHER)];
+    guard();
+    const said = signOut();
+    await settle();
+    expect(said.go).toBe(true);
+    expect(outs()).toEqual([]);
+    expect(played.server.signOuts).toEqual([COMPUTER]);
+  });
+
+  it('is not kept waiting by a program that is silent', async () => {
+    vi.useFakeTimers();
+    remember();
+    played.program.silent = true;
+    vi.spyOn(played.program, 'request').mockImplementation(never);
+    guard();
+    const said = signOut();
+    await act(() => vi.advanceTimersByTimeAsync(3_900));
+    expect(played.server.signOuts).toEqual([]);
+    expect(said.go).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(played.server.signOuts).toEqual([COMPUTER]);
+    expect(said.go).toBe(true);
+  });
+
+  it('holds a person no longer than four seconds', async () => {
+    vi.useFakeTimers();
+    remember();
+    played.program.folders = [mine()];
+    played.server.answersAfter = never();
+    guard();
+    const said = signOut();
+    await act(() => vi.advanceTimersByTimeAsync(3_900));
+    expect(played.server.signOuts).toEqual([COMPUTER]);
+    expect(said.go).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(said.go).toBe(true);
+  });
+
+  it('lets a person go when it refuses', async () => {
+    remember();
+    played.program.folders = [mine()];
+    played.server.refuses.push({ code: 'INTERNAL', status: 500 });
+    guard();
+    const said = signOut();
+    await settle();
+    expect(said.go).toBe(true);
+    expect(outs()).toHaveLength(1);
+  });
+
+  it('is not asked when the person stays', async () => {
+    remember();
+    played.program.folders = [mine({ unsent: 1, files: [file('a')] })];
+    guard();
+    const said = signOut();
+    await screen.findByRole('dialog');
+    await userEvent.click(screen.getByRole('button', { name: t('teamClose') }));
+    await settle();
+    expect(said.go).toBe(false);
+    expect(played.server.signOuts).toEqual([]);
   });
 });

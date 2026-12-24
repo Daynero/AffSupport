@@ -2,10 +2,12 @@
 // mistake between the two loses files, or leaves them with somebody who may no longer have them.
 import {
   changes,
+  channelOf,
   connect,
   db,
   file,
   folder,
+  messagesIn,
   mount,
   mountState,
   newHost,
@@ -13,6 +15,7 @@ import {
   proof,
   rareCheck,
   removeMember,
+  signOut,
   space,
   swap,
   unmount,
@@ -20,6 +23,7 @@ import {
 } from './lib.mjs';
 
 export const STANDING = 'private.space_folder_standing(private.space_folder_mounts,text,text)';
+const SIGN_OUT = 'public.service_space_folder_sign_out(uuid,text,text)';
 const CLOSED = `when m.state = 'closed' then jsonb_build_object('kind', 'closed', 'reason', m.reason)`;
 const HOST = 'when m.host_hash is distinct from p_host_hash then';
 const TERM = `when m.expires_at > now() then jsonb_build_object('kind', 'ok')`;
@@ -139,6 +143,11 @@ export async function passProofs() {
         await removeMember(s, s.people.second);
         return computer;
       },
+      SIGNED_OUT: async () => {
+        const computer = await mount(s, s.people.first);
+        await signOut(computer);
+        return computer;
+      },
       FOLDER_OFF: async () => {
         const computer = await mount(s, s.owner);
         await db.query('select public.service_space_folder_enable($1, false)', [s.team]);
@@ -178,6 +187,68 @@ export async function passProofs() {
       }
     },
     check: closed
+  });
+
+  const signedOut = async () => {
+    const s = await space({ members: { first: { role: 'editor' }, second: { role: 'editor' } } });
+    const { first, second } = s.people;
+    const another = await space({ owner: first });
+    await file(s, 'plan.txt');
+    const here = await mount(s, first);
+    const { installation, host } = here;
+    const same = { installation, host };
+    const gone = {
+      'the folder of this space': here,
+      'the folder of another space': await mount(another, first, db, same)
+    };
+    const kept = {
+      'another person on this computer': await mount(s, second, db, same),
+      'this person on another computer': await mount(s, first),
+      'the computer this one was copied from': await mount(s, first, db, { installation })
+    };
+    // The program there does not answer the page, so nobody but the server can end it. The answer to the
+    // page may be lost, and it asks again.
+    for (const time of ['once', 'again']) {
+      const answer = await signOut(here);
+      if (answer.kind !== 'ok') return `asked ${time}: ${JSON.stringify(answer)}`;
+    }
+    for (const [which, computer] of Object.entries(gone)) {
+      const problem = others(await told(computer), 'closed SIGNED_OUT');
+      if (problem) return `${which}: ${problem}`;
+      const words = (await messagesIn(computer.channel)).filter(({ event }) => event === 'rights');
+      if (words.length !== 1 || words[0].payload.lost?.join() !== computer.mountId)
+        return `${which}: the channel says ${JSON.stringify(words)}`;
+    }
+    for (const [who, computer] of Object.entries(kept)) {
+      const { kind, reason = '' } = await changes(computer);
+      if (kind !== 'ok') return `${who} hears "${kind} ${reason}"`;
+    }
+    if ((await channelOf(s)) !== here.channel) return 'the channel has another name now';
+    const counted = [await openMounts(s), await openMounts(another)].join();
+    if (counted !== '3,0') return `${counted} computers are counted, not 3,0`;
+    const again = await mount(s, first, db, same);
+    if (again.device !== here.device) return 'signed in again, it is another computer';
+    return (await changes(again)).kind === 'ok' ? null : 'signed in again, it has no folder';
+  };
+  await proof('SIGNED-OUT', '"sign out" ends the folders here, though the program is silent', {
+    // Before it only the program could leave, by its token.
+    old: { functions: { [SIGN_OUT]: swap(`x.state = 'active'`, 'false') } },
+    check: signedOut
+  });
+  await proof('SIGNED-OUT-OWN', 'it ends the folders of this person on this computer only', {
+    old: {
+      functions: {
+        [SIGN_OUT]: swap(
+          'x.device = private.space_folder_device(p_actor, p_installation, p_host_hash)',
+          'x.installation = p_installation'
+        )
+      }
+    },
+    check: signedOut
+  });
+  await proof('SIGNED-OUT-HEARD', 'a program cut off from the page hears it in the channel', {
+    old: { functions: { [SIGN_OUT]: swap('jsonb_build_array(m.id)', `'[]'::jsonb`) } },
+    check: signedOut
   });
 
   await proof(

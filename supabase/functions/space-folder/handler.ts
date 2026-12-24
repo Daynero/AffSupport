@@ -3,8 +3,8 @@
  * (`service_space_folder_*`); this function checks the form of a request, turns the secret into its hash
  * and the answer into HTTP (`answers.ts`).
  *
- * `/available` and `/mount` are asked in the session of a person, by a page of Soty or by the program before
- * it has a pass. All the others are asked by the program on the computer: `Authorization: Bearer <token of the
+ * `/available`, `/mount` and `/sign-out` are asked in the session of a person, by a page of Soty or by the
+ * program before it has a pass. All the others are asked by the program on the computer: `Authorization: Bearer <token of the
  * folder>` and the hash of the hardware in `x-soty-host-hash`. No page may read their answers, so they send no
  * CORS header.
  *
@@ -26,6 +26,7 @@
  *   POST /download     {id, contentV?} → the row and an address for ten minutes
  *   POST /token/renew  {tokenHash} → the new term of the pass
  *   POST /unmount      → the computer has left
+ *   POST /sign-out     {installation, hostHash} → the folders of this person on this computer are over
  *
  * A request that changes something brings `op`, made once for one intent of the person. The same one again
  * is answered with `repeat: true` and changes nothing. Whatever is null in a body is not there.
@@ -208,6 +209,22 @@ const unmount: Route = async (request, _url, deps) => {
     : reply;
 };
 
+/**
+ * «Вийти» on the page: whatever the program there says, its next request about any space of this person
+ * hears `MOUNT_CLOSED {reason: SIGNED_OUT}`. Nothing open is a success too.
+ */
+const signOut: Route = async (request, _url, deps) => {
+  const person = await signedIn(request, deps);
+  const body = await jsonBody(request);
+  return replyTo(
+    await deps.rpc('service_space_folder_sign_out', {
+      p_actor: person,
+      p_installation: text(body.installation, INSTALLATION, 'installation'),
+      p_host_hash: text(body.hostHash, HASH, 'hostHash')
+    })
+  );
+};
+
 /** `page`: a page of Soty may read the answer. */
 const ROUTES = new Map<string, { method: 'GET' | 'POST'; answer: Route; page?: true }>([
   ['/available', { method: 'POST', answer: available, page: true }],
@@ -225,7 +242,8 @@ const ROUTES = new Map<string, { method: 'GET' | 'POST'; answer: Route; page?: t
   ['/uploads/abort', { method: 'POST', answer: abortUpload }],
   ['/download', { method: 'POST', answer: download }],
   ['/token/renew', { method: 'POST', answer: renew }],
-  ['/unmount', { method: 'POST', answer: unmount }]
+  ['/unmount', { method: 'POST', answer: unmount }],
+  ['/sign-out', { method: 'POST', answer: signOut, page: true }]
 ]);
 
 export function spaceFolderPath(url: URL): string {

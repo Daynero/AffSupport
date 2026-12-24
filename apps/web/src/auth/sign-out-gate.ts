@@ -5,6 +5,12 @@
  */
 type SignOutGate = (person: string) => Promise<boolean>;
 
+/**
+ * In the browser's storage since the first folder here: what the server knows this computer by. It is
+ * the same for whoever signs in, and the server ends only the folders of the one who signs out.
+ */
+export const FOLDER_COMPUTER = 'soty.folder-computer';
+
 let gate: SignOutGate | null = null;
 
 export function registerSignOutGate(next: SignOutGate): () => void {

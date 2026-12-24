@@ -451,6 +451,25 @@ export async function httpProofs() {
         );
         if (JSON.stringify(last) !== JSON.stringify({ spaces: [{ place: 0, ...over }] }))
           return `/check after it: ${JSON.stringify(last)}`;
+
+        // -- The person comes back, and signs out on the page while the program there is silent ------
+        const back = newToken();
+        for (const value of [back.token, back.hash]) secrets.add(value);
+        const reopening = { ...asPage(owner.jwt), body: { ...opening, tokenHash: back.hash } };
+        expect('/mount once more', await ask('POST', '/mount', reopening), 200);
+        const { installation, hostHash } = opening;
+        const leaving = headers =>
+          ask('POST', '/sign-out', { headers, body: { installation, hostHash } });
+        const here = program({ token: back.token });
+        expect('/sign-out with the token of a folder', await leaving(here), 401);
+        expect('/sign-out of somebody else', await leaving(asPage(passerBy.jwt).headers), 200);
+        expect('/changes after these two', await read(cursor, list.epoch, here), 200);
+        for (const time of ['', ' again'])
+          expect(`/sign-out${time}`, await leaving(asPage(owner.jwt).headers), 200);
+        expect('/changes after it', await read(cursor, list.epoch, here), 403, {
+          error: 'MOUNT_CLOSED',
+          reason: 'SIGNED_OUT'
+        });
       } catch (error) {
         throw new Error(`After "${step}": ${error.message}`, { cause: error });
       } finally {

@@ -19,6 +19,7 @@ import {
   removeMember,
   rename,
   seqOf,
+  signOut,
   space,
   swap,
   timed,
@@ -30,7 +31,7 @@ import { others, setTerm, STANDING, told } from './passes.mjs';
 const CLEAN = 'private.space_folder_clean(integer)';
 const CLEAN_SPACE = 'private.space_folder_clean_space(uuid,integer)';
 const MOUNT = 'public.service_space_folder_mount(uuid,uuid,text,text,text)';
-const UNMOUNT = 'public.service_space_folder_unmount(text,text)';
+const LEAVE = 'private.space_folder_leave(uuid,uuid,text)';
 const PURGE = 'private.space_folder_purge(uuid,timestamptz,integer)';
 const RETIRE = 'private.space_folder_retire(uuid)';
 const RIGHTS = 'private.space_folder_settle_rights(uuid)';
@@ -136,7 +137,7 @@ export async function upkeepProofs() {
     {
       old: {
         functions: {
-          [UNMOUNT]: swap('(x.asleep_at is null)::integer', '1'),
+          [LEAVE]: swap('(x.asleep_at is null)::integer', '1'),
           [MOUNT]: swap('count(*) filter (where replaced.awake)', 'count(*)'),
           [RIGHTS]: swap('count(*) filter (where closed.awake)', 'count(*)')
         }
@@ -144,6 +145,7 @@ export async function upkeepProofs() {
       check: async () => {
         const ways = {
           'it leaves': (s, sleeping) => unmount(sleeping),
+          'its person signs out': (s, sleeping) => signOut(sleeping),
           'its person loses the right': s => removeMember(s, s.people.sleeper),
           'it signs in again and leaves': async (s, sleeping) =>
             unmount(await mount(s, s.people.sleeper, db, sleeping))

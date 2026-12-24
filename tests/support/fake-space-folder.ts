@@ -230,10 +230,13 @@ export class FakeProgram {
 export class FakeServer {
   /** The answer to `/available`; an error is no answer at all. */
   folder: unknown = 'available';
-  /** The code the next `/mount` is refused with. */
+  /** The code the next `/mount` or `/sign-out` is refused with. */
   readonly refuses: { code: string; status: number }[] = [];
   asked = 0;
   readonly mounts: Record<string, unknown>[] = [];
+  readonly signOuts: Record<string, unknown>[] = [];
+  /** Holds back the answer to `/sign-out`. */
+  answersAfter: Promise<void> | null = null;
 
   constructor(readonly person: string) {}
 
@@ -243,8 +246,10 @@ export class FakeServer {
       if (this.folder instanceof Error) return { data: null, error: this.folder };
       return { data: { folder: this.folder }, error: null };
     }
-    if (path !== 'space-folder/mount') throw new Error(`NOT_A_PATH ${path}`);
-    this.mounts.push(body);
+    const leaving = path === 'space-folder/sign-out';
+    if (!leaving && path !== 'space-folder/mount') throw new Error(`NOT_A_PATH ${path}`);
+    (leaving ? this.signOuts : this.mounts).push(body);
+    if (leaving && this.answersAfter) await this.answersAfter;
     const no = this.refuses.shift();
     if (no)
       return {
@@ -253,6 +258,7 @@ export class FakeServer {
           new Response(JSON.stringify({ error: no.code }), { status: no.status })
         )
       };
+    if (leaving) return { data: { ok: true }, error: null };
     return {
       data: { person: this.person, expiresAt: '2030-01-01T00:00:00.000Z', mountId: 'm' },
       error: null

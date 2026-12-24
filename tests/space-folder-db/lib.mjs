@@ -689,6 +689,9 @@ export const openMounts = s =>
   db.one('select mounts from private.space_folder_streams where team_id = $1', [s.team]);
 export const unmount = (mounted, { host = mounted.host } = {}, client = db) =>
   client.one('select public.service_space_folder_unmount($1, $2)', [mounted.hash, host]);
+/** `/sign-out`: the person of that computer signs out on the page there. */
+export const signOut = ({ user, installation, host }, client = db) =>
+  client.one('select public.service_space_folder_sign_out($1, $2, $3)', [user, installation, host]);
 export const mountState = async mounted =>
   (
     await db.rows('select state, reason from private.space_folder_mounts where id = $1', [

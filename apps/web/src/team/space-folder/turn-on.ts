@@ -1,4 +1,5 @@
 import type { SpaceFolderPrepare } from '@video-compressor/shared';
+import { FOLDER_COMPUTER } from '../../auth/sign-out-gate';
 import { callSpaceFolder, SpaceFolderServerError } from './access';
 import { codeOf, connectFolder, prepareFolder } from './program';
 
@@ -26,6 +27,11 @@ async function mount(
       if (answer?.person !== person) throw new SpaceFolderServerError('PERSON_CHANGED', null);
       if (typeof answer.expiresAt !== 'string')
         throw new SpaceFolderServerError('INVALID_RESPONSE', null);
+      try {
+        localStorage.setItem(FOLDER_COMPUTER, JSON.stringify({ installation, hostHash }));
+      } catch {
+        // No room to remember it: only the program can then end the folder when the person signs out.
+      }
       return answer.expiresAt;
     } catch (error) {
       const code = codeOf(error);
