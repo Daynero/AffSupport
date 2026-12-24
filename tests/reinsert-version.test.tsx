@@ -8,6 +8,7 @@ import {
   type InsertsRunOptions
 } from '@video-compressor/shared';
 import type { ReinsertAsking, ReinsertScanHandlers } from '../apps/web/src/inserts/api';
+import { TeamApiError } from '../apps/web/src/api/team';
 import { translate } from '../apps/web/src/i18n';
 import { INITIAL_SETUP, readJournal, type InsertsRoot } from '../apps/web/src/inserts/job';
 import { blankDoc } from '../apps/web/src/inserts/plan';
@@ -173,22 +174,39 @@ function program(found: FoundInserts = FOUND) {
   );
 }
 
-/** A server that charges a key once and gives what it kept for it afterwards. */
+/** A server that charges for the same pictures once, whatever the key, and gives what it kept. */
 const paidKeys: string[] = [];
 function server() {
   const kept = new Set<string>();
-  mocks.invoke.mockImplementation(async (_fn: string, body: { jobKey: string }) => {
-    paidKeys.push(body.jobKey);
-    const reused = kept.has(body.jobKey);
-    kept.add(body.jobKey);
-    return {
-      labels: LABELS,
-      presenter: 'a woman',
-      price: reused ? 0 : reinsertFindPrice(ASKING.durationMs),
-      reused
-    };
-  });
+  mocks.invoke.mockImplementation(
+    async (_fn: string, body: { jobKey: string; frames: unknown }) => {
+      paidKeys.push(body.jobKey);
+      const about = JSON.stringify(body.frames);
+      const reused = kept.has(about);
+      kept.add(about);
+      return {
+        labels: LABELS,
+        presenter: 'a woman',
+        price: reused ? 0 : reinsertFindPrice(ASKING.durationMs),
+        reused
+      };
+    }
+  );
 }
+
+/** A server that was paid for nothing yet: a button without a price is refused, uncharged. */
+const refusesFree = () => {
+  const answer = mocks.invoke.getMockImplementation()!;
+  mocks.invoke.mockImplementation(async (fn: string, body: { expectedPrice: number }) => {
+    if (body.expectedPrice === 0)
+      throw new TeamApiError('PRICE_CHANGED', false, {
+        price: reinsertFindPrice(ASKING.durationMs)
+      });
+    return answer(fn, body);
+  });
+};
+/** The prices the server was asked at. */
+const askedAt = () => mocks.invoke.mock.calls.map(([, body]) => body.expectedPrice);
 
 /** What was handed to the app to render, last. */
 const handedRun = (): InsertsRunOptions =>
@@ -445,7 +463,7 @@ describe('the search kept on this device', () => {
     expect(recalledFound(SPACE, 'video', 'c1')).toEqual(FOUND);
   });
 
-  it('does not keep a search that found no places', async () => {
+  it('does not keep a search that found no places, only that it was paid for', async () => {
     program({ ...FOUND, slots: [], doubtful: [] });
     await findInserts({
       teamId: SPACE,
@@ -454,7 +472,21 @@ describe('the search kept on this device', () => {
       ask: async () => LABELS as never,
       signal: new AbortController().signal
     });
-    expect(foundKnown(SPACE, 'video')).toBe(false);
+    expect(recalledFound(SPACE, 'video', 'c1')).toBeNull();
+    expect(foundKnown(SPACE, 'video')).toBe(true);
+  });
+
+  it('a search that was paid for and did not end is made again at price 0', async () => {
+    // The answer came, and then the disk was full.
+    mocks.scan.mockImplementationOnce(async (_input: unknown, handlers: ReinsertScanHandlers) => {
+      await handlers.ask(ASKING);
+      throw new Error('INSERTS_DISK_FULL');
+    });
+    await failureOf(makeReinsertVersion(input({ expectedPrice: TRUE_PRICE })));
+    expect(foundKnown(SPACE, 'video')).toBe(true);
+    const made = await makeReinsertVersion(input({ expectedPrice: 0 }));
+    expect(made).toMatchObject({ places: 3, price: 0, reused: true });
+    expect(askedAt()).toEqual([TRUE_PRICE, 0]);
   });
 
   it('makes a version at price 0 from the kept search: no scan, no paid step', async () => {
@@ -476,19 +508,23 @@ describe('the search kept on this device', () => {
   });
 
   it('charges nothing when the button showed no price but nothing is kept', async () => {
+    refusesFree();
     const error = await failureOf(makeReinsertVersion(input({ expectedPrice: 0 })));
     expect(error.failure).toBe('price_changed');
     expect(error.price).toBe(TRUE_PRICE);
-    expect(mocks.invoke).not.toHaveBeenCalled();
+    // Asked once, at the price the button showed, and refused: never at the true one.
+    expect(askedAt()).toEqual([0]);
     expect(mocks.start).not.toHaveBeenCalled();
   });
 
   it('charges nothing when what is kept is of another content (the video was replaced)', async () => {
+    refusesFree();
     rememberFound(SPACE, 'video', 'c0', FOUND);
     const error = await failureOf(makeReinsertVersion(input({ expectedPrice: 0 })));
     expect(error.failure).toBe('price_changed');
     expect(error.price).toBe(TRUE_PRICE);
-    expect(mocks.invoke).not.toHaveBeenCalled();
+    // Asked once, at the price the button showed, and refused: never at the true one.
+    expect(askedAt()).toEqual([0]);
     expect(mocks.start).not.toHaveBeenCalled();
     // The stale memory is gone: the next button shows the price.
     expect(foundKnown(SPACE, 'video')).toBe(false);

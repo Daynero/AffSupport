@@ -61,7 +61,10 @@ function model(reply: Partial<ClaudeRawResult> | Error) {
 
 /** The four service functions and the debit, as the migration behaves; enough to follow the money. */
 function ledger(options: { refuse?: string } = {}) {
-  const jobs = new Map<string, { user: string; state: string; result?: unknown; price: number }>();
+  const jobs = new Map<
+    string,
+    { user: string; state: string; result?: unknown; price: number; subject: unknown }
+  >();
   const debits = new Map<string, number>();
   const calls: string[] = [];
   let balance = 100;
@@ -69,17 +72,29 @@ function ledger(options: { refuse?: string } = {}) {
     calls.push(name);
     const key = String(args.p_op_key);
     switch (name) {
-      case 'service_ai_job_claim': {
+      case 'service_ai_job_claim_units': {
         const row = jobs.get(key);
         if (!row) {
+          const same = [...jobs.values()].filter(
+            entry => entry.user === args.p_user && entry.subject === args.p_subject
+          );
+          if (same.some(entry => entry.state === 'running'))
+            return { data: { state: 'running' }, error: null };
+          const paid = same.find(entry => entry.state === 'done');
+          if (paid) return { data: { state: 'done', result: paid.result }, error: null };
+          const price = Number(args.p_full_price);
+          if (price > Number(args.p_expected_price))
+            return { data: { state: 'price', price }, error: null };
           jobs.set(key, {
             user: String(args.p_user),
             state: 'running',
-            price: Number(args.p_price)
+            price,
+            subject: args.p_subject
           });
-          return { data: { state: 'claimed' }, error: null };
+          return { data: { state: 'claimed', price, result: null }, error: null };
         }
-        if (row.user !== args.p_user) return { data: null, error: { message: 'KEY_REUSED' } };
+        if (row.user !== args.p_user || row.subject !== args.p_subject)
+          return { data: null, error: { message: 'KEY_REUSED' } };
         if (row.state === 'done')
           return { data: { state: 'done', result: row.result }, error: null };
         return { data: { state: row.state === 'running' ? 'running' : 'spent' }, error: null };
@@ -177,6 +192,27 @@ describe('reinsert-find paid in чарунки', () => {
     expect(money.balance()).toBe(97);
   });
 
+  it('answers the same pictures again for nothing under another key, and charges for others', async () => {
+    const { client, calls } = model({});
+    const money = ledger();
+    const deps = { userId: USER, callerRpc: access(true), serviceRpc: money.rpc, client };
+    // The button may say «no price» only of what was paid for: here nothing was.
+    expect(await code(findInsertsJob(job({ expectedPrice: 0 }), deps))).toBe('PRICE_CHANGED');
+    expect(money.balance()).toBe(100);
+    await findInsertsJob(job(), deps);
+    const again = await findInsertsJob(job({ jobKey: 'find-00000002', expectedPrice: 0 }), deps);
+    expect(again).toMatchObject({ price: 0, reused: true, presenter: 'a man at a desk' });
+    expect(calls).toHaveLength(1);
+    expect(money.balance()).toBe(97);
+    // One picture of another content is another search, and so is another person's.
+    const frames = [...body.frames.slice(0, 2), { n: 9, jpeg: 'RERE' }];
+    const other = { jobKey: 'find-00000003', expectedPrice: 0 };
+    expect(await code(findInsertsJob(job({ ...other, frames }), deps))).toBe('PRICE_CHANGED');
+    const stranger = { ...deps, userId: '64900000-0000-4000-8000-000000000003' };
+    expect(await code(findInsertsJob(job(other), stranger))).toBe('PRICE_CHANGED');
+    expect(money.balance()).toBe(97);
+  });
+
   it('refuses a stale label, an old client and a missing model before charging', async () => {
     const money = ledger();
     const { client } = model({});
@@ -187,7 +223,10 @@ describe('reinsert-find paid in чарунки', () => {
       'CLIENT_UPGRADE'
     );
     expect(await code(findInsertsJob(job(), { ...deps, client: null }))).toBe('MODEL_UNAVAILABLE');
-    expect(money.calls).toEqual([]);
+    // Only the stale label reached the journal, which names the price; it wrote nothing.
+    expect(money.calls).toEqual(['service_ai_job_claim_units']);
+    expect(money.jobs.size).toBe(0);
+    expect(money.balance()).toBe(100);
   });
 
   it('keeps the key free when there are not enough credits', async () => {

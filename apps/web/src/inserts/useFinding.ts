@@ -99,12 +99,10 @@ export function useFinding(options: FindingOptions): FindModel {
         // The price of the press, not of the screen now: a button that showed no price (a kept
         // search that turned out to be of another content) must not pay the one drawn since.
         const agreed = agreedJob(job, press.price);
-        const moved = () => {
-          setMeasured({ videoId: file.id, durationMs: asking.durationMs });
-          setError(live.current.t('reinsertPriceMoved'));
-        };
+        const measure = () => setMeasured({ videoId: file.id, durationMs: asking.durationMs });
         if (!agreed) {
-          moved();
+          measure();
+          setError(live.current.t('reinsertPriceMoved'));
           reject(new FindingStopped());
           return;
         }
@@ -114,10 +112,11 @@ export function useFinding(options: FindingOptions): FindModel {
           stands,
           done: resolve,
           failed: () => reject(new FindingStopped()),
-          // «Paid for» was not true: nothing was charged, and the button shows the price.
+          // «Paid for» was not true: nothing was charged, the button shows the price, and the
+          // paid step says that it changed (not by the length, so not in the words above).
           repriced: () => {
             forgetPaid(press.teamId, file.id);
-            moved();
+            measure();
           }
         });
         if (!started) reject(new FindingStopped());
