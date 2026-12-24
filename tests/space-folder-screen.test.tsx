@@ -17,7 +17,7 @@ import { TeamContextOverride, type TeamContextValue } from '../apps/web/src/team
 import type { CatalogReinsertWindowProps } from '../apps/web/src/team/catalog-updater/reinsert/CatalogReinsertWindow';
 import { translateFolder, type FolderKey } from '../apps/web/src/team/space-folder/folder-copy';
 import { SpaceFolderEntry } from '../apps/web/src/team/space-folder/SpaceFolderEntry';
-import type { SpaceFolderMenu } from '../apps/web/src/team/space-folder/useSpaceFolderEntry';
+import type { SpaceFolderMenu } from '../apps/web/src/team/space-folder/folder-menu';
 import { SpaceHeader } from '../apps/web/src/team/workspace/SpaceHeader';
 import {
   SPACE_FOLDER_CAPABILITY,

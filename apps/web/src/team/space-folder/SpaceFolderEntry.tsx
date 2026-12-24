@@ -1,22 +1,22 @@
-import { useLayoutEffect } from 'react';
+import { useLayoutEffect, useMemo } from 'react';
+import { useI18n } from '../../i18n';
+import { folderMenu, type SpaceFolderMenu } from './folder-menu';
 import { LazySpaceFolderLayer } from './LazySpaceFolderLayer';
-import {
-  useSpaceFolderEntry,
-  type SpaceFolderEntryInput,
-  type SpaceFolderMenu
-} from './useSpaceFolderEntry';
+import { useSpaceFolderEntry, type SpaceFolderEntryInput } from './useSpaceFolderEntry';
 
 export interface SpaceFolderEntryProps extends SpaceFolderEntryInput {
-  /** What the menu «Простір» may say of the folder now; nothing once this has gone. */
+  /** What the header shows of the folder now; nothing once this has gone. */
   onMenu: (menu: SpaceFolderMenu | undefined) => void;
 }
 
 /**
- * «Відкрити як папку» in a space, all of it but the rows of the menu: it draws nothing until there
- * is a window to draw, and tells the page around it what the menu may say.
+ * «Відкрити як папку» in a space. It draws nothing until there is a window to draw; the rows of the
+ * menu «Простір» and the number on it are handed to the header.
  */
 export function SpaceFolderEntry({ onMenu, ...input }: SpaceFolderEntryProps) {
-  const { menu, layer } = useSpaceFolderEntry(input);
+  const { t, language } = useI18n();
+  const { offer, layer } = useSpaceFolderEntry(input);
+  const menu = useMemo(() => folderMenu(offer, t, language), [language, offer, t]);
   // Before the paint: a space that was just left does not lend its rows to the next one.
   useLayoutEffect(() => onMenu(menu), [menu, onMenu]);
   useLayoutEffect(() => () => onMenu(undefined), [onMenu]);

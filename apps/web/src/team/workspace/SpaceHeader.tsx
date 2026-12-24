@@ -2,8 +2,6 @@ import { useRef, useState } from 'react';
 import {
   ChevronDown,
   Compass,
-  FolderOpen,
-  HardDrive,
   History as HistoryIcon,
   Keyboard,
   MoreHorizontal,
@@ -15,18 +13,17 @@ import {
 import type { TeamContextSnapshot } from '../../api/team';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Button, DropdownMenu, IconButton, type MenuEntry } from '../../components/ui/index';
-import { fileCountKey, useI18n } from '../../i18n';
+import { useI18n } from '../../i18n';
 import { NARROW_SM_QUERY, useMediaQuery } from '../../lib/useMediaQuery';
 import { CatalogUpdaterChip } from '../catalog-updater/CatalogUpdaterChip';
 import { PALETTE_KEYS, SHEET_KEYS, formatShortcut } from '../palette/keys';
-import { SpaceFolderCount } from '../space-folder/SpaceFolderCount';
-import type { SpaceFolderMenu } from '../space-folder/useSpaceFolderEntry';
+import type { SpaceFolderMenu } from '../space-folder/folder-menu';
 import { SpaceHealth, type SpaceHealthProps } from './SpaceHealth';
 import { SpaceSwitcher } from './SpaceSwitcher';
 
 export interface SpaceHeaderMenu {
   onSettings: () => void;
-  /** Present only when the server says this person may have the space as a folder. */
+  /** Has rows only when the server says this person may have the space as a folder. */
   folder?: SpaceFolderMenu;
   onUpdater: () => void;
   /** Present when the reader may process and the space can be browsed. */
@@ -70,7 +67,7 @@ export function SpaceHeader({
   /** The space's settings are open (the route says so); the switcher stays shut meanwhile. */
   settingsOpen?: boolean;
 }) {
-  const { t, language } = useI18n();
+  const { t } = useI18n();
   const narrow = useMediaQuery(NARROW_SM_QUERY);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuTrigger = useRef<HTMLButtonElement>(null);
@@ -80,15 +77,8 @@ export function SpaceHeader({
   );
 
   const { folder } = menu;
-  const stuck = folder?.stuck ?? 0;
-  /** A name with the number beside it said aloud. */
-  const counted = (name: string) =>
-    stuck
-      ? t('teamSpaceFolderStuck', {
-          name,
-          files: t(fileCountKey(language, stuck), { count: stuck })
-        })
-      : name;
+  /** With the number of the folder's stuck files said aloud, when there are any. */
+  const counted = folder?.counted?.(t('teamSpaceMenu'));
 
   const items: MenuEntry[] = [
     {
@@ -97,28 +87,7 @@ export function SpaceHeader({
       icon: icon(Settings),
       onSelect: menu.onSettings
     },
-    ...(folder
-      ? [
-          {
-            id: 'folder',
-            label: t('teamSpaceFolderOpen'),
-            icon: icon(FolderOpen),
-            onSelect: folder.onOpen
-          } satisfies MenuEntry
-        ]
-      : []),
-    ...(folder?.onStatus
-      ? [
-          {
-            id: 'folder-status',
-            label: t('teamSpaceFolderTitle'),
-            ariaLabel: counted(t('teamSpaceFolderTitle')),
-            icon: icon(HardDrive),
-            trailing: stuck ? <SpaceFolderCount value={stuck} /> : undefined,
-            onSelect: folder.onStatus
-          } satisfies MenuEntry
-        ]
-      : []),
+    ...(folder?.rows ?? []),
     /* Grouped by what they are about (024): the space itself, the work it runs, its record and
        its bin, then help. */
     'separator',
@@ -228,7 +197,7 @@ export function SpaceHeader({
               size="sm"
               variant="ghost"
               className="team-space-shell-menu"
-              label={counted(t('teamSpaceMenu'))}
+              label={counted ?? t('teamSpaceMenu')}
               title=""
               aria-haspopup="menu"
               aria-expanded={menuOpen}
@@ -243,7 +212,7 @@ export function SpaceHeader({
               variant="outline"
               color="neutral"
               className="team-space-shell-menu team-space-shell-pill"
-              aria-label={stuck ? counted(t('teamSpaceMenu')) : undefined}
+              aria-label={counted}
               aria-haspopup="menu"
               aria-expanded={menuOpen}
               trailing={<ChevronDown size={14} strokeWidth={ICON_STROKE} />}
@@ -252,7 +221,7 @@ export function SpaceHeader({
               {t('teamSpaceMenu')}
             </Button>
           )}
-          <SpaceFolderCount value={stuck} />
+          {folder?.count}
         </span>
         <DropdownMenu
           open={menuOpen}

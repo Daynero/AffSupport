@@ -8,8 +8,8 @@ import { askSpaceFolder, type SpaceFolderAccess } from './access';
 import { folderAddress, mayShowFolder, NOTHING_HERE, type SpaceFolderHere } from './entry';
 import { useFolderMac } from './useFolderMac';
 
-/** The folder's rows in the menu «Простір», and the number beside it. */
-export interface SpaceFolderMenu {
+/** What the menu «Простір» may offer of the folder, and how many files are stuck. */
+export interface SpaceFolderOffer {
   onOpen: () => void;
   /** Once the folder is on this Mac: its state and the room it takes. */
   onStatus?: () => void;
@@ -116,7 +116,7 @@ export function useSpaceFolderEntry({
   onSpaceStorage,
   onGo
 }: SpaceFolderEntryInput): {
-  menu: SpaceFolderMenu | undefined;
+  offer: SpaceFolderOffer | undefined;
   layer: SpaceFolderLayerProps | null;
 } {
   const { t } = useI18n();
@@ -180,7 +180,7 @@ export function useSpaceFolderEntry({
     if (shown) askIfOld();
   }, [askIfOld, shown]);
 
-  const menu = useMemo<SpaceFolderMenu | undefined>(
+  const offer = useMemo<SpaceFolderOffer | undefined>(
     () =>
       allowed
         ? {
@@ -198,7 +198,7 @@ export function useSpaceFolderEntry({
     onGo: (path: string) => shell.current.onGo(path)
   }));
   return {
-    menu,
+    offer,
     layer:
       held && mac && team && person
         ? {
