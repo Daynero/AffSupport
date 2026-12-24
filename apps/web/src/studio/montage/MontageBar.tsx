@@ -11,13 +11,8 @@ import { CreditsButton } from '../../credits/CreditsButton';
 import { useI18n } from '../../i18n';
 import { leaveCopy } from '../../lib/auto-crossfade';
 import { BeforeChange } from '../../lib/before-change';
-import {
-  holdEdge,
-  moveEdgeFrom,
-  moveFromPlaces,
-  rememberPlaces,
-  seenWidth
-} from '../../lib/layout-move';
+import { moveFromPlaces, rememberPlaces } from '../../lib/layout-move';
+import { holdEdge, moveEdgeFrom, seenWidth } from './frame-move';
 
 /** More than this many variations are told by their numbers alone: the words would not fit. */
 const NAMED_VARIATIONS = 4;

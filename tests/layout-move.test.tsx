@@ -3,13 +3,8 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BeforeChange } from '../apps/web/src/lib/before-change';
-import {
-  holdEdge,
-  moveEdgeFrom,
-  moveFromPlaces,
-  rememberPlaces,
-  seenWidth
-} from '../apps/web/src/lib/layout-move';
+import { moveFromPlaces, rememberPlaces } from '../apps/web/src/lib/layout-move';
+import { holdEdge, moveEdgeFrom, seenWidth } from '../apps/web/src/studio/montage/frame-move';
 
 type Move = { node: Element; from: string; to: string };
 const moves: Move[] = [];
