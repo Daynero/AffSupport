@@ -1,0 +1,332 @@
+import Foundation
+
+/// What this computer has not told the server yet, and which version of each file lies on its disk. Neither can be
+/// asked from anybody, so this is a file of its own: a new list, an expired cursor and a rebuilt mirror never
+/// touch it, and a version this program does not know is left alone.
+///
+/// When the file itself is ruined, the system still offers every file that was not sent. What is lost for good is
+/// which version lay under a change, and nobody may guess it: see `base(of:)`.
+final class Outbox {
+  static let version = 1
+  static func file(in folder: URL) -> URL { folder.appendingPathComponent("outbox.sqlite") }
+
+  /// Written by a newer Soty: this one must be updated before it sends anything.
+  struct UnknownVersion: Error, Equatable {
+    let version: Int
+  }
+
+  enum Route: String {
+    case folder = "/folders"
+    case update = "/items/update"
+    case upload = "/uploads"
+    case trash = "/items/trash"
+  }
+
+  /// One action of the person, on the disk before the first attempt.
+  struct Intent: Equatable {
+    let key: String
+    let route: Route
+    let op: String
+    /// The request, byte for byte the same at every attempt: under one `op` the server takes one content only.
+    let body: Data
+    let item: String?
+    let epoch: String
+    let madeAt: Date
+    /// Refusals that count.
+    let refusals: Int
+    /// Not before this moment.
+    let nextAt: Date
+    /// The person sees an error at the file.
+    let isTold: Bool
+  }
+
+  /// After as many the person is told, and then it is tried once an hour.
+  static let mostRefusals = 10
+  static let hour: TimeInterval = 3600
+  /// The server remembers an `op` no longer than this.
+  static let memory: TimeInterval = 30 * 86_400
+
+  private let database: Database
+
+  init(folder: URL) throws {
+    let file = Self.file(in: folder)
+    switch try Database.content(of: file) {
+    case .nothing, .version(Self.version): break
+    case .version(let other): throw UnknownVersion(version: other)
+    case .ruined: try Database.setAside(file)
+    }
+    database = try Database(file)
+    try database.makeDurable()
+    try database.transaction {
+      try database.run(
+        """
+        create table if not exists intents(
+          key text primary key, route text not null, op text not null, body blob not null, about text not null,
+          item text, epoch text not null, made_at real not null, refusals integer not null default 0,
+          waits integer not null default 0, renewals integer not null default 0, next_at real not null default 0,
+          told integer not null default 0
+        ) without rowid
+        """)
+      try database.run("create table if not exists bases(item text primary key, version text not null) without rowid")
+      try database.run(
+        """
+        create table if not exists created(template text primary key, item text not null, at real not null)
+        without rowid
+        """)
+      try database.setVersion(Self.version)
+    }
+  }
+
+  // Intents --------------------------------------------------------------------------------------
+
+  /// The system names a new file by a number of its own, and by the same one when it asks again after a crash.
+  static func creation(_ template: String) -> String { "create:\(template)" }
+
+  /// The intent under `key`: the one that is there, or a new one with a random `op`, on the disk when this returns.
+  /// `about` says what it is for, the `content_id` of a file or the new name and place. When that is another one, so
+  /// is the intent.
+  func intent(
+    _ key: String, _ route: Route, about: String, item: String? = nil, epoch: String, now: Date,
+    body: () throws -> Encodable
+  ) throws -> Intent {
+    try database.transaction {
+      let same = try database.rows("select 1 from intents where key = ? and about = ?", key, about) { _ in }
+      if !same.isEmpty, let intent = try intent(key) { return intent }
+      let op = UUID().uuidString.lowercased()
+      try database.run("delete from intents where key = ?", key)
+      try database.run(
+        "insert into intents(key, route, op, body, about, item, epoch, made_at) values(?, ?, ?, ?, ?, ?, ?, ?)",
+        key, route.rawValue, op, try Self.request(try body(), op: op), about, item, epoch,
+        now.timeIntervalSince1970)
+      return try intent(key)!
+    }
+  }
+
+  func intent(_ key: String) throws -> Intent? { try intents("where key = ?", key).first }
+
+  /// What may be sent now, the oldest first. An intent of another history of the space is never sent: its bases
+  /// and its folders mean nothing there.
+  func due(epoch: String, now: Date) throws -> [Intent] {
+    try intents("where epoch = ? and next_at <= ? order by made_at, key", epoch, now.timeIntervalSince1970)
+  }
+
+  /// For «Увійдіть у Soty» and for the window before a sign-out.
+  func count() throws -> Int { try database.rows("select count(*) from intents") { $0.int(0) }.first ?? 0 }
+
+  private func intents(_ which: String, _ values: SQLValue...) throws -> [Intent] {
+    try database.rows(
+      "select key, route, op, body, item, epoch, made_at, refusals, next_at, told from intents \(which)", all: values
+    ) { row -> Intent? in
+      guard let key = row.text(0), let route = row.text(1).flatMap({ Route(rawValue: $0) }), let op = row.text(2),
+        let body = row.data(3), let epoch = row.text(5)
+      else { return nil }
+      return Intent(
+        key: key, route: route, op: op, body: body, item: row.text(4), epoch: epoch,
+        madeAt: Date(timeIntervalSince1970: row.double(6)), refusals: row.int(7),
+        nextAt: Date(timeIntervalSince1970: row.double(8)), isTold: row.int(9) == 1)
+    }.compactMap { $0 }
+  }
+
+  private static func request(_ body: Encodable, op: String) throws -> Data {
+    guard var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(body)) as? [String: Any] else {
+      throw EncodingError.invalidValue(body, .init(codingPath: [], debugDescription: "Not an object"))
+    }
+    fields["op"] = op
+    return try JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys, .withoutEscapingSlashes])
+  }
+
+  // How an attempt ends ---------------------------------------------------------------------------
+
+  enum Next: Equatable {
+    /// The same request at this moment.
+    case again(Date)
+    /// The person sees an error at the file. nil: nothing is repeated by itself.
+    case tell(again: Date?)
+    /// The same action under a new `op`.
+    case anew(Intent)
+    /// It is over, and the step says what happens to the file.
+    case closed
+    /// Not about this intent: the whole queue stands until the pass, the space or the program changes.
+    case stop
+  }
+
+  /// The server did it. The number the system gave to a new file leads to its id from now on: the system may ask
+  /// for the same creation again, and must get the same file.
+  func done(_ key: String, item: String?, now: Date) throws {
+    try database.transaction {
+      if let item, key.hasPrefix(Self.creation("")) {
+        try database.run(
+          """
+          insert into created values(?, ?, ?) on conflict(template) do update set item = excluded.item,
+            at = excluded.at
+          """,
+          String(key.dropFirst(Self.creation("").count)), item, now.timeIntervalSince1970)
+      }
+      try database.run("delete from created where at < ?", now.timeIntervalSince1970 - Self.memory)
+      try database.run("delete from intents where key = ?", key)
+    }
+  }
+  func created(_ template: String) throws -> String? {
+    try database.rows("select item from created where template = ?", template) { $0.text(0) }.first ?? nil
+  }
+
+  func failed(_ key: String, _ error: Error, now: Date) throws -> Next {
+    let verdict = Verdict.of(error)
+    return try database.transaction {
+      switch verdict.step {
+      case .signIn, .removeFolder, .hold, .updateSoty, .rebuild, .anotherToken: return .stop
+      case .sendAnew:
+        // The lid was closed for a day. Twice in a row it would go round for ever.
+        let renewals = try database.rows("select renewals from intents where key = ?", key) { $0.int(0) }.first
+        if renewals == 0 { return .anew(try renew(key, now: now) { _ in }) }
+        try close(key)
+        return .tell(again: nil)
+      case .needRoom:
+        if verdict.closes { try close(key) } else { try tell(key, again: nil) }
+        return .tell(again: nil)
+      case .tellPerson where verdict.closes:
+        try close(key)
+        return .tell(again: nil)
+      default: break
+      }
+      if verdict.closes {
+        try close(key)
+        return .closed
+      }
+      let counter = verdict.counts ? "refusals" : "waits"
+      try database.run("update intents set \(counter) = \(counter) + 1 where key = ?", key)
+      let tries = try database.rows("select \(counter) from intents where key = ?", key) { $0.int(0) }.first ?? 1
+      if verdict.step == .tellPerson || (verdict.counts && tries >= Self.mostRefusals) {
+        let next = now.addingTimeInterval(Self.hour)
+        try tell(key, again: next)
+        return .tell(again: next)
+      }
+      let next = now.addingTimeInterval(max(Self.pause(tries), (error as? Refusal)?.retryAfter ?? 0))
+      try database.run("update intents set next_at = ? where key = ?", next.timeIntervalSince1970, key)
+      return .again(next)
+    }
+  }
+
+  /// 1, 2, 4 … 60 seconds.
+  static func pause(_ tries: Int) -> TimeInterval { min(60, pow(2, Double(max(1, min(tries, 7)) - 1))) }
+
+  /// The person pressed «Повторити», or the file or the room has changed.
+  func retryNow(_ key: String) throws {
+    try database.run("update intents set next_at = 0, told = 0, refusals = 0, waits = 0 where key = ?", key)
+  }
+
+  func close(_ key: String) throws { try database.run("delete from intents where key = ?", key) }
+
+  private func tell(_ key: String, again: Date?) throws {
+    let next = again ?? .distantFuture
+    try database.run("update intents set told = 1, next_at = ? where key = ?", next.timeIntervalSince1970, key)
+  }
+
+  private func renew(_ key: String, now: Date, _ edit: (inout [String: Any]) -> Void) throws -> Intent {
+    guard let old = try intent(key), var fields = try JSONSerialization.jsonObject(with: old.body) as? [String: Any]
+    else { throw Database.Failure(code: 0, message: "No such intent") }
+    let op = UUID().uuidString.lowercased()
+    edit(&fields)
+    fields["op"] = op
+    let body = try JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys, .withoutEscapingSlashes])
+    try database.run(
+      """
+      update intents set op = ?, body = ?, made_at = ?, renewals = renewals + 1, refusals = 0, waits = 0, next_at = 0
+      where key = ?
+      """, op, body, now.timeIntervalSince1970, key)
+    return try intent(key)!
+  }
+
+  /// An intent the server may have forgotten: its `op` no longer protects from doing the same twice. Asked with a
+  /// fresh journal in `mirror`. nil: somebody has changed the row since, and the old wish is dropped.
+  func revived(_ intent: Intent, mirror: Mirror, now: Date) throws -> Intent? {
+    guard now.timeIntervalSince(intent.madeAt) >= Self.memory else { return intent }
+    return try database.transaction {
+      switch intent.route {
+      case .folder: return try renew(intent.key, now: now) { _ in }
+      case .upload:
+        let base = try intent.item.flatMap { try self.base(of: $0) }
+        return try renew(intent.key, now: now) { $0["baseContentV"] = base }
+      case .update:
+        let asked = try JSONSerialization.jsonObject(with: intent.body) as? [String: Any]
+        let item = try intent.item.flatMap { try mirror.item($0) }
+        guard let item, item.metaV == asked?["baseMetaV"] as? Int else {
+          try close(intent.key)
+          return nil
+        }
+        return try renew(intent.key, now: now) { _ in }
+      case .trash:
+        // A month later nobody remembers what they threw away: the files return.
+        try close(intent.key)
+        return nil
+      }
+    }
+  }
+
+  // The version on the disk -----------------------------------------------------------------------
+
+  /// What this computer holds, and never what the mirror says: the mirror already knows the version of somebody else
+  /// while the person still edits the old one. nil → the file is sent without a base and the server lays it beside.
+  /// The version of the mirror in its place would lay the old text over the new one, in silence.
+  func base(of item: String) throws -> String? {
+    try database.rows("select version from bases where item = ?", item) { $0.text(0) }.first ?? nil
+  }
+  func setBase(of item: String, to version: String?) throws {
+    guard let version else { return try database.run("delete from bases where item = ?", item) }
+    try database.run(
+      "insert into bases values(?, ?) on conflict(item) do update set version = excluded.version", item, version)
+  }
+}
+
+// What a person does in the folder, as intents ------------------------------------------------------
+
+extension Outbox {
+  func newFolder(_ template: String, in parent: String, named name: String, epoch: String, now: Date) throws -> Intent {
+    let name = ItemName.forServer(name)
+    return try intent(Self.creation(template), .folder, about: "\(parent)/\(name)", epoch: epoch, now: now) {
+      NewFolder(parent: parent, name: name)
+    }
+  }
+
+  func newFile(
+    _ template: String, in parent: String, named name: String, content: FileContent, savedAt: String,
+    mayAlreadyExist: Bool = false, epoch: String, now: Date
+  ) throws -> Intent {
+    let name = ItemName.forServer(name)
+    return try intent(
+      Self.creation(template), .upload, about: "\(content.id) \(parent)/\(name)", epoch: epoch, now: now
+    ) {
+      NewUpload(
+        parent: parent, name: name, size: content.size, contentId: content.id, savedAt: savedAt,
+        mayAlreadyExist: mayAlreadyExist ? true : nil)
+    }
+  }
+
+  func newVersion(
+    of item: SpaceItem, in parent: String, content: FileContent, savedAt: String, epoch: String, now: Date
+  ) throws -> Intent {
+    try intent("content:\(item.id)", .upload, about: content.id, item: item.id, epoch: epoch, now: now) {
+      NewUpload(
+        parent: parent, name: item.name, size: content.size, contentId: content.id, savedAt: savedAt,
+        itemId: item.id, baseContentV: try base(of: item.id))
+    }
+  }
+
+  /// A new name, a new place, or both; nil when neither is new.
+  func change(_ item: SpaceItem, name: String?, parent: String?, epoch: String, now: Date) throws -> Intent? {
+    let name = name.flatMap { ItemName.renamed(item, to: $0) }
+    let parent = parent == item.parentId ? nil : parent
+    guard name != nil || parent != nil else { return nil }
+    return try intent(
+      "update:\(item.id)", .update, about: "\(parent ?? "")/\(name ?? "")", item: item.id, epoch: epoch, now: now
+    ) {
+      ItemUpdate(id: item.id, name: name, parent: parent, baseMetaV: item.metaV)
+    }
+  }
+
+  func trash(_ request: TrashRequest, now: Date) throws -> Intent {
+    try intent(
+      "trash:\(request.group)", .trash, about: "\(request.confirmed ?? 0)", epoch: request.epoch, now: now
+    ) { request }
+  }
+}
