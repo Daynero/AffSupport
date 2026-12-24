@@ -155,14 +155,12 @@ describe('leave_team', () => {
 
 describe('delete_draft_team', () => {
   it('is closed: a space goes only through its week in the bin', async () => {
-    const teamId = await makeSpace('draft-delete');
-    for (const who of [OWNER, MEMBER, STRANGER]) {
-      await expect(
-        harness.asUser(who, 'select * from public.delete_draft_team($1)', [teamId])
-      ).rejects.toThrow(/permission denied for function delete_draft_team/);
-    }
-    const teams = await harness.root(`select id from public.teams where id = $1`, [teamId]);
-    expect(teams).toHaveLength(1);
+    const roles = await harness.root<{ role: string; allowed: boolean }>(
+      `select role, has_function_privilege(role, 'public.delete_draft_team(uuid)', 'execute') as allowed
+         from unnest(array['anon', 'authenticated', 'service_role']) as role`
+    );
+    expect(roles.filter(row => row.allowed)).toEqual([]);
+    expect(roles).toHaveLength(3);
   });
 });
 
