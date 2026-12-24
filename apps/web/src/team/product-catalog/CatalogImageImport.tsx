@@ -75,7 +75,7 @@ const stageKeys: Record<CatalogImageEntryState | CatalogImageImportState, Transl
   enumerating: 'catalogImagesStageEnumerating',
   sealed: 'catalogImagesStageSealed',
   running: 'catalogImagesStageRunning',
-  completed: 'catalogImagesStageCompleted',
+  completed: 'statusCompleted',
   partial: 'catalogImagesStagePartial',
   failed: 'catalogImagesStageFailed',
   cancelled: 'catalogImagesStageCancelled',
@@ -95,7 +95,7 @@ const stageKeys: Record<CatalogImageEntryState | CatalogImageImportState, Transl
 
 type Surface = 'upload' | 'help' | 'storage' | 'history' | 'status';
 const surfaceTitles: Record<Surface, TranslationKey> = {
-  upload: 'catalogImagesAdd',
+  upload: 'productCatalogImagesAddFiles',
   help: 'catalogImagesHelpTitle',
   storage: 'catalogImagesStorageHeading',
   history: 'catalogImagesRecentImports',
@@ -576,20 +576,20 @@ export function CatalogImageImport({
           >
             {t(
               statusJob.state === 'awaiting_reconciliation'
-                ? 'catalogImagesReconcile'
+                ? 'catalogPublicationCheck'
                 : 'catalogImagesRetry'
             )}
           </Button>
         )}
         {jobDone && enabled && !state.busy && (
           <Button variant="secondary" onClick={() => setSurface('upload')}>
-            {t('catalogImagesAdd')}
+            {t('productCatalogImagesAddFiles')}
           </Button>
         )}
       </>
     ) : surface === 'status' && statusJob && jobDone && enabled && !state.busy ? (
       <Button variant="secondary" onClick={() => setSurface('upload')}>
-        {t('catalogImagesAdd')}
+        {t('productCatalogImagesAddFiles')}
       </Button>
     ) : undefined;
   const revocationLabel = t(
@@ -639,7 +639,7 @@ export function CatalogImageImport({
                   disabled={state.busy}
                   onClick={() => setSurface('upload')}
                 >
-                  {t('catalogImagesAdd')}
+                  {t('productCatalogImagesAddFiles')}
                 </Button>
               )}
               <span ref={menuAnchor} className="catalog-image-menu">
@@ -757,7 +757,7 @@ export function CatalogImageImport({
                 loading={state.refreshing}
                 onClick={() => void checkStatus()}
               >
-                {t('catalogImagesReconcile')}
+                {t('catalogPublicationCheck')}
               </Button>
             </div>
           )}
@@ -766,7 +766,7 @@ export function CatalogImageImport({
             <div className="catalog-image-status" role="status">
               <span>{t('catalogImagesLibraryDeleting')}</span>
               <Button variant="ghost" onClick={openStorage}>
-                {t('catalogImagesDetails')}
+                {t('teamExplorerDetails')}
               </Button>
             </div>
           )}
@@ -794,7 +794,7 @@ export function CatalogImageImport({
                   loading={state.refreshing}
                   onClick={() => void checkStatus()}
                 >
-                  {t('catalogImagesReconcile')}
+                  {t('catalogPublicationCheck')}
                 </Button>
                 <Button
                   variant="ghost"
@@ -804,7 +804,7 @@ export function CatalogImageImport({
                     setSurface('status');
                   }}
                 >
-                  {t('catalogImagesDetails')}
+                  {t('teamExplorerDetails')}
                 </Button>
               </div>
             ))}
@@ -827,7 +827,7 @@ export function CatalogImageImport({
                 {t('catalogImagesKeepOpen')}
               </span>
               <Button variant="ghost" onClick={() => setSurface('status')}>
-                {t('catalogImagesDetails')}
+                {t('teamExplorerDetails')}
               </Button>
               <Progress
                 size="sm"
@@ -850,7 +850,7 @@ export function CatalogImageImport({
                   loading={state.refreshing}
                   onClick={() => void checkStatus()}
                 >
-                  {t('catalogImagesReconcile')}
+                  {t('catalogPublicationCheck')}
                 </Button>
               )}
               {state.waitingUploads > 0 && <span>{t('catalogImagesWaitingCapacity')}</span>}
@@ -868,7 +868,7 @@ export function CatalogImageImport({
                   </Button>
                 )}
               <Button variant="ghost" onClick={() => setSurface('status')}>
-                {t('catalogImagesDetails')}
+                {t('teamExplorerDetails')}
               </Button>
             </div>
           )}
@@ -891,8 +891,8 @@ export function CatalogImageImport({
             <>
               <div className="catalog-image-search">
                 <Input
-                  aria-label={t('catalogImagesSearch')}
-                  placeholder={t('catalogImagesSearch')}
+                  aria-label={t('launchesSearch')}
+                  placeholder={t('launchesSearch')}
                   value={galleryQuery}
                   onChange={event => {
                     setGalleryQuery(event.target.value);
@@ -1010,7 +1010,7 @@ export function CatalogImageImport({
                       loading={state.refreshing}
                       onClick={() => void checkStatus()}
                     >
-                      {t('catalogImagesReconcile')}
+                      {t('catalogPublicationCheck')}
                     </Button>
                   </div>
                 )}
@@ -1115,7 +1115,7 @@ export function CatalogImageImport({
                       disabled={state.loading || state.refreshing || state.busy}
                       onClick={() => void checkStatus()}
                     >
-                      {t('catalogImagesReconcile')}
+                      {t('catalogPublicationCheck')}
                     </Button>
                   </div>
                 )}
@@ -1403,7 +1403,7 @@ export function CatalogImageImport({
                         <div className="catalog-image-search">
                           <Input
                             aria-label={t('catalogImagesSearchStored')}
-                            placeholder={t('catalogImagesSearch')}
+                            placeholder={t('launchesSearch')}
                             value={libraryQuery}
                             onChange={event => {
                               setLibraryQuery(event.target.value);
@@ -1513,7 +1513,7 @@ export function CatalogImageImport({
                                 void state.refresh();
                               }}
                             >
-                              {t('catalogImagesReconcile')}
+                              {t('catalogPublicationCheck')}
                             </Button>
                           </div>
                         )}

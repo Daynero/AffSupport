@@ -264,7 +264,6 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesOwnerLimit: 'Спільне сховище просторів власника.',
   catalogImagesManage: 'Керувати зображеннями',
   catalogImagesManageShort: 'Керувати',
-  catalogImagesSearch: 'Пошук',
   catalogImagesSearchStored: 'Пошук збережених зображень',
   catalogImagesSearchCoverage: 'Знайдено {found} серед {loaded} завантажених із {total} зображень',
   catalogImagesNoMatches: 'Серед завантажених зображень збігів немає.',
@@ -293,13 +292,11 @@ export const uk: Record<keyof typeof en, string> = {
 
   catalogImagesBackToUpload: 'Назад до додавання',
   catalogImagesQuickFormats: 'JPEG, PNG або WebP · від 500 × 500',
-  catalogImagesAdd: 'Додати зображення',
   catalogImagesActions: 'Дії із зображеннями',
   catalogImagesHelpTitle: 'Отримати промпт для ШІ',
   catalogImagesGalleryEmpty: 'Зображень поки немає',
   catalogImagesGalleryEmptyWithDrive:
     'Тут з’являться зображення, завантажені в Soty. Каталоги й далі беруть картинки з джерел Google Drive вище.',
-  catalogImagesDetails: 'Деталі',
   catalogImagesHistoryEmpty: 'Завантажень поки немає',
   catalogImagesStillUnconfirmed:
     'Стан перевірено. Сервер досі не підтвердив завершення завантаження. Повторно завантажувати файли не потрібно.',
@@ -307,7 +304,6 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesDeleteSpaceHint: 'Місце звільниться після завершення видалення.',
   catalogImagesSelectionSize: 'Вибрано: {count} · {size}',
   catalogImagesDeleteLinksWarning: 'Ці зображення зникнуть із каталогів, які їх використовують.',
-  catalogImagesReconcile: 'Перевірити стан',
   catalogImagesCapacityFull: 'Сховище заповнене. Звільніть місце, щоб додати зображення.',
 
   catalogImagesOptimizationNotice:
@@ -415,7 +411,6 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesStageEnumerating: 'Переглядаємо папку',
   catalogImagesStageSealed: 'Список готовий',
   catalogImagesStageRunning: 'Обробляємо зображення',
-  catalogImagesStageCompleted: 'Завершено',
   catalogImagesStagePartial: 'Завершено частково',
   catalogImagesStageFailed: 'Не вдалося завершити',
   catalogImagesStageCancelled: 'Скасовано',

@@ -270,7 +270,6 @@ export const en = {
   catalogImagesOwnerLimit: 'Shared storage across the owner’s spaces.',
   catalogImagesManage: 'Manage images',
   catalogImagesManageShort: 'Manage',
-  catalogImagesSearch: 'Search',
   catalogImagesSearchStored: 'Search stored images',
   catalogImagesSearchCoverage: 'Found {found} among {loaded} loaded of {total} images',
   catalogImagesNoMatches: 'No matching images in the loaded results.',
@@ -299,13 +298,11 @@ export const en = {
 
   catalogImagesBackToUpload: 'Back to adding images',
   catalogImagesQuickFormats: 'JPEG, PNG or WebP · at least 500 × 500',
-  catalogImagesAdd: 'Add images',
   catalogImagesActions: 'Image actions',
   catalogImagesHelpTitle: 'Get an AI prompt',
   catalogImagesGalleryEmpty: 'No images yet',
   catalogImagesGalleryEmptyWithDrive:
     'Images uploaded to Soty appear here. Catalogs keep using the pictures from the Google Drive sources above.',
-  catalogImagesDetails: 'Details',
   catalogImagesHistoryEmpty: 'No uploads yet',
   catalogImagesStillUnconfirmed:
     'Status checked. The server has not confirmed upload completion yet. You do not need to upload the files again.',
@@ -313,7 +310,6 @@ export const en = {
   catalogImagesDeleteSpaceHint: 'Space will be freed once deletion finishes.',
   catalogImagesSelectionSize: 'Selected: {count} · {size}',
   catalogImagesDeleteLinksWarning: 'These images will disappear from catalogs that use them.',
-  catalogImagesReconcile: 'Check status',
   catalogImagesCapacityFull: 'Storage is full. Free up space to add images.',
 
   catalogImagesOptimizationNotice:
@@ -420,7 +416,6 @@ export const en = {
   catalogImagesStageEnumerating: 'Reading folder',
   catalogImagesStageSealed: 'File list ready',
   catalogImagesStageRunning: 'Processing pictures',
-  catalogImagesStageCompleted: 'Completed',
   catalogImagesStagePartial: 'Partly completed',
   catalogImagesStageFailed: 'Could not complete',
   catalogImagesStageCancelled: 'Cancelled',
