@@ -25,7 +25,7 @@ import {
   storageText,
   termsText
 } from './format';
-import type { BillingOrder, BillingRoute } from './route';
+import type { BillingRoute } from './route';
 import { renewal, Row } from './Row';
 
 type ExpansionCards = typeof import('./expansion/Expansion').default;

@@ -500,6 +500,8 @@ describe('team auto-expansion: when money and people cross', () => {
     expect(await rebuy(t, 3, 0)).toBe('later');
     await sweep();
     expect((await seatNeeds(t)).map(n => n.state)).toEqual(['waiting']);
-    expect(await failure(accept(waits))).toContain('SEAT_AWAITS_PAYMENT');
+    // The plan does not grow while other terms are bought ahead: there is nothing to wait for.
+    expect(await failure(accept(waits))).toContain('SEATS_FULL');
+    expect(await seatOf(t, waits.who)).toBeUndefined();
   });
 });
