@@ -7504,7 +7504,9 @@ Forward: the database, then `space-storage-sweeper`, then the website, then `spa
 wait until `npm run analytics -- space-storage` shows `public_links.queued` = 0, and only then the
 files host (Worker). The website goes before `space-storage` because the former one takes the answer
 `preparing` for a failure; a tab that stayed open says so until it is reloaded. Back: the Worker
-first, then `space-storage`, the website, the sweeper, and the database last. The former Worker asks
+first, then `space-storage` and the website, then the first statements below; the sweeper only when
+no copy is left, and the rest of the database last. The former sweeper does not know the address of
+a clean copy and refuses to delete it (`INVALID_INPUT`, seen on the beta). The former Worker asks
 `service_space_share_resolve`, which is still there, and cleans on the way out by itself.
 
 First stop the new work, and let the copies go while the new `service_claim_space_object_purges`
@@ -7528,7 +7530,8 @@ select id, team_id, r2_key, now(), 'orphan', 1 from gone
 on conflict (object_id) do update set state = 'due', due_at = now(), next_attempt_at = now(), attempts = 1;
 ```
 
-`attempts = 1` says that a deletion has begun, so nothing takes the copy back. Go on when this is 0:
+`attempts = 1` says that a deletion has begun, so nothing takes the copy back. When this
+is 0, put the former sweeper back and go on:
 
 ```sql
 select count(*) from public.space_objects where variant = 'clean' and state <> 'purged';
