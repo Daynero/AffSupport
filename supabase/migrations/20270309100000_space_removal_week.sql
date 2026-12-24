@@ -26,6 +26,9 @@ create table private.space_removals (
   erased_rows bigint not null default 0 check (erased_rows >= 0),
   -- The tables that would not let their rows go, with the code: what to look at if it never ends.
   last_refusal text,
+  -- Where the erasing stopped, and how many tables in a row had nothing left to go.
+  next_target integer not null default 1 check (next_target > 0),
+  quiet_targets integer not null default 0 check (quiet_targets >= 0),
   check (purge_after > removed_at),
   check (restored_at is null or erasing_at is null),
   check (erased_at is null or erasing_at is not null)
@@ -41,6 +44,36 @@ revoke all on private.space_removals from public, anon, authenticated, service_r
 create function private.space_removal_term() returns interval
 language sql immutable set search_path = '' as $$ select interval '7 days' $$;
 revoke all on function private.space_removal_term() from public, anon, authenticated;
+
+-- A plan no longer burns with its space. Only one could wait for a space, so deleting a second space
+-- while another plan waited stopped its own at once, paid days and all, though the window promised
+-- it would wait. Now a plan that had a space waits beside the other one. The index and the body are
+-- word for word those of 20270225200000 (payments), so either migration may come first.
+drop index if exists public.space_tariffs_unbound_email_idx;
+create unique index space_tariffs_unbound_email_idx
+  on public.space_tariffs (lower(owner_email::text))
+  where revoked_at is null and team_id is null and bound_at is null;
+
+create or replace function private.space_tariff_reference_lost()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if old.owner_id is not null and new.owner_id is null and new.revoked_at is null then
+    new.revoked_at := private.tariff_now();
+    new.updated_at := clock_timestamp();
+    insert into public.space_tariff_events (tariff_id, team_id, kind, before, after)
+    values (new.id, new.team_id, 'owner_deleted',
+            jsonb_build_object('revokedAt', null), jsonb_build_object('revokedAt', new.revoked_at));
+  end if;
+  if old.team_id is not null and new.team_id is null and new.bound_at is null then
+    new.bound_at := coalesce(old.bound_at, clock_timestamp());
+  end if;
+  return new;
+end;
+$$;
 
 -- ---------------------------------------------------------------------------------------------
 -- 2. Deleting. The checks are those of 20261224340000.
@@ -58,6 +91,15 @@ declare
 begin
   if actor is null then
     raise exception 'AUTH_REQUIRED' using errcode = '28000';
+  end if;
+  -- Pressed again after an answer that got lost: it is deleted already.
+  perform 1 from public.teams as team where team.id = p_team and team.owner_id = actor for update;
+  if exists (
+    select 1 from private.space_removals as r
+    where r.team_ref = p_team and r.owner_ref = actor and r.restored_at is null
+  ) then
+    return query select true;
+    return;
   end if;
   -- Membership first, as `leave_team` does: a stranger cannot tell an existing space from none.
   if private.team_role(p_team, actor) is null then
@@ -89,27 +131,28 @@ begin
   -- The gate is closed now: a catalog the updater was keeping on a schedule is paused.
   perform private.apply_tariff_pauses(p_team);
 
-  -- A live paid tariff goes back to its owner, for the next space they create.
+  -- Its tariff goes back to its owner, for the next space they create. One that has just ended too:
+  -- left here, it would take the days a code or a renewal adds, and open nothing with them.
   update public.space_tariffs as tariff
      set team_id = null, updated_at = clock_timestamp()
    where tariff.team_id = p_team and tariff.revoked_at is null
-     and tariff.ends_on >= private.kyiv_today()
   returning tariff.id into bound_tariff;
 
   insert into private.space_removals (team_ref, owner_ref, tariff_ref, removed_at, purge_after)
   values (p_team, actor, bound_tariff, removed, removed + private.space_removal_term())
   on conflict (team_ref) do update set
     owner_ref = excluded.owner_ref, tariff_ref = excluded.tariff_ref, removed_at = excluded.removed_at,
-    purge_after = excluded.purge_after, restored_at = null;
+    purge_after = excluded.purge_after, restored_at = null, next_target = 1, quiet_targets = 0;
 
   return query select true;
 end;
 $$;
 
 -- ---------------------------------------------------------------------------------------------
--- 3. Coming back, whole. Only the owner, only while the seven days last.
+-- 3. Coming back, whole. Only the owner, only while the seven days last. A space whose plan went to
+--    another one meanwhile comes back closed, and `workspace_open` says so.
 create function public.restore_space(p_team uuid)
-returns table (ok boolean)
+returns table (ok boolean, workspace_open boolean)
 language plpgsql
 security definer
 set search_path = ''
@@ -134,6 +177,15 @@ begin
    where team.id = p_team and team.owner_id = actor and team.status = 'archived'
    for update;
   if is_r2 is null then
+    -- Pressed again after an answer that got lost: it is back already.
+    if exists (
+      select 1 from public.teams as team join private.space_removals as r on r.team_ref = team.id
+      where team.id = p_team and team.owner_id = actor and team.status = 'active'
+        and r.owner_ref = actor and r.restored_at is not null
+    ) then
+      return query select true, private.team_workspace_allowed(p_team);
+      return;
+    end if;
     raise exception 'NOT_FOUND' using errcode = 'P0002';
   end if;
   select * into removal from private.space_removals as r
@@ -184,7 +236,7 @@ begin
 
   perform private.restore_tariff_catalog_schedules(p_team);
   perform private.record_team_audit(p_team, actor, 'team.restored', '{}'::jsonb, 'succeeded', null);
-  return query select true;
+  return query select true, private.team_workspace_allowed(p_team);
 end;
 $$;
 revoke all on function public.restore_space(uuid) from public, anon;
@@ -209,13 +261,22 @@ revoke all on function public.list_removed_spaces() from public, anon;
 grant execute on function public.list_removed_spaces() to authenticated;
 
 -- ---------------------------------------------------------------------------------------------
--- 4. The window says until when, so the preview does. A space in the trash keeps its own trash:
---    expiring it would take from a space that may come back.
+-- 4. The window says until when, and whether Facebook reads pictures of the space's own, so the
+--    preview does. A space in the trash keeps its own trash: expiring it would take from a space that
+--    may come back. Its weekly texts wait too: the claim read «closed» as «no right» and switched
+--    them off for good.
+create or replace function private.catalog_text_schedule_due() returns boolean
+language sql stable security definer set search_path='' as $$
+ select exists(select 1 from private.catalog_text_schedule s where s.enabled
+ and s.next_attempt_at<=clock_timestamp() and (s.lease_until is null or s.lease_until<=clock_timestamp())
+ and private.team_workspace_allowed(s.team_id))
+$$;
 do $bodies$
 declare
   d text := pg_catalog.pg_get_functiondef('public.get_space_removal_preview(uuid)'::regprocedure);
   mark text := '''role'', actor_role,
     ''otherMembers''';
+  texts text := 'where enabled and next_attempt_at<=at';
   r2_trash text := 'where team.storage_backend = ''r2'' and material.connection_id is null and material.lifecycle = ''trashed''';
   fn regprocedure;
 begin
@@ -224,7 +285,19 @@ begin
   end if;
   execute pg_catalog.replace(d, mark, '''role'', actor_role,
     ''purgeAfter'', clock_timestamp() + private.space_removal_term(),
+    ''storedPictures'', (
+      select count(*) from private.catalog_image_publications as picture
+      where picture.team_id = p_team and picture.state = ''ready''
+    ) + (
+      select count(*) from private.launch_creative_images as picture
+      where picture.team_id = p_team and picture.state = ''ready''
+    ),
     ''otherMembers''');
+  d := pg_catalog.pg_get_functiondef('public.service_claim_catalog_text_schedule(integer)'::regprocedure);
+  if pg_catalog.array_length(pg_catalog.string_to_array(d, texts), 1) <> 2 then
+    raise exception 'service_claim_catalog_text_schedule is not the body this migration knows';
+  end if;
+  execute pg_catalog.replace(d, texts, texts || ' and private.team_workspace_allowed(team_id)');
   foreach fn in array array['public.service_expire_space_trash(integer)'::regprocedure,
                             'private.space_storage_sweeper_has_work()'::regprocedure] loop
     d := pg_catalog.pg_get_functiondef(fn);

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { RemovedSpace } from '../../api/team';
+import { TeamApiError, type RemovedSpace } from '../../api/team';
 import { Button } from '../../components/ui/index';
 import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
@@ -9,7 +9,7 @@ import { dayAndMonth } from './day-and-month';
 
 export interface RemovedSpaceClient {
   listRemovedSpaces: (options?: { signal?: AbortSignal }) => Promise<RemovedSpace[]>;
-  restoreSpace: (teamId: string) => Promise<true>;
+  restoreSpace: (teamId: string) => Promise<{ open: boolean }>;
 }
 
 /**
@@ -24,7 +24,8 @@ export function RemovedSpaceList({
   client: RemovedSpaceClient;
   /** The spaces the lobby shows: when they change, one may have been deleted or come back. */
   spaces: string;
-  onRestored: () => void;
+  /** `open` is false for a space that came back with no plan to open it. */
+  onRestored: (teamId: string, open: boolean) => void;
 }) {
   const { t, language } = useI18n();
   const { push } = useToasts();
@@ -46,16 +47,24 @@ export function RemovedSpaceList({
   const restore = async (space: RemovedSpace) => {
     setBusy(space.id);
     try {
-      await client.restoreSpace(space.id);
+      const { open } = await client.restoreSpace(space.id);
       push({ tone: 'success', text: t('removedSpaceRestoredToast', { name: space.name }) });
       // The row goes and a card comes: the page dissolves into that instead of jumping to it.
       crossfadePart(section.current?.closest<HTMLElement>('.page-container') ?? section.current, {
         brief: true
       });
       setRemoved(current => current.filter(item => item.id !== space.id));
-      onRestored();
+      onRestored(space.id, open);
     } catch (cause) {
-      push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+      const full = cause instanceof TeamApiError && cause.code === 'SPACE_LIMIT_REACHED';
+      push({
+        tone: 'error',
+        text: full ? t('removedSpaceLimit') : teamErrorMessageFor(cause, t)
+      });
+      // It may have come back though the answer got lost: then the list no longer has it.
+      const list = await client.listRemovedSpaces().catch(() => null);
+      if (list) setRemoved(list);
+      if (list && !list.some(item => item.id === space.id)) onRestored(space.id, true);
     } finally {
       setBusy(null);
     }

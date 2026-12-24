@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(43);
+select plan(46);
 
 -- 20270309110000: seven days after its deletion a space is erased in portions. Everything of it goes
 -- or is queued to go, nothing of another space moves by a byte, and a failure costs one portion.
@@ -164,6 +164,21 @@ select throws_ok(format('select * from public.restore_space(%L)', pg_temp.space(
 select ok(not pg_temp.erase(pg_temp.space(1), -1), 'out of time, the space waits for its next turn');
 select is((select erasing_at is not null and erased_at is null and erased_rows=0 from private.space_removals where team_ref=pg_temp.space(1)), true,
   'which has begun and taken nothing yet');
+-- One slow table takes the whole turn: the next turn goes on after it, not from the beginning.
+savepoint slow;
+create function pg_temp.slow() returns trigger language plpgsql as $$ begin perform pg_sleep(3.2); return old; end $$;
+create trigger a_erasure_slow before delete on public.team_product_catalogs for each row
+  when (old.team_id is not null) execute function pg_temp.slow();
+select ok(not pg_temp.erase(pg_temp.space(1), 3), 'a slow table takes the whole turn');
+select is((select next_target > 1 and erased_rows > 0 from private.space_removals where team_ref=pg_temp.space(1)), true,
+  'and where it stopped is written down');
+drop trigger a_erasure_slow on public.team_product_catalogs;
+-- As if everything but the last table had been met and found empty.
+update private.space_removals set next_target = (select count(*) from private.space_erasure_targets()),
+  quiet_targets = (select count(*) from private.space_erasure_targets()) - 1, erased_rows = 0 where team_ref=pg_temp.space(1);
+select ok(not pg_temp.erase(pg_temp.space(1), -1) and (select quiet_targets > 0 and next_target > 1 from private.space_removals
+  where team_ref=pg_temp.space(1)), 'a turn with no time loses nothing of it');
+rollback to slow;
 create function pg_temp.refuse() returns trigger language plpgsql as $$ begin raise exception 'SYNTHETIC_FAILURE'; end $$;
 create trigger a_erasure_refuses before delete on public.team_product_catalogs for each row
   when (old.team_id is not null) execute function pg_temp.refuse();

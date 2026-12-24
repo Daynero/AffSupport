@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(36);
+select plan(51);
 
 -- 20261224340000: every space has a way out. A member leaves; an owner with people in the space
 -- hands it over first; an owner alone deletes it. 20270309100000: for seven days nothing it held is
@@ -41,6 +41,15 @@ insert into private.catalog_video_r2_copies(id,team_id,source_material_id,source
 values ('c0710000-0000-4000-8000-000000000061','c0710000-0000-4000-8000-000000000011',
  'c0710000-0000-4000-8000-000000000051','v1','v/removal-pgtap.mp4','ready',1048576,5242880);
 
+insert into private.catalog_image_publications(team_id,sha256,size_bytes,mime,width,height,classification,state)
+select 'c0710000-0000-4000-8000-000000000011',repeat(n::text,64),10,'image/png',1,1,'{}',case n when 1 then 'ready' else 'revoked' end
+  from generate_series(1,2) n;
+insert into private.launch_creative_images(id,team_id,material_id,source_version,source_checksum,object_key,mime,size_bytes,state,attempt_id,url)
+values (gen_random_uuid(),'c0710000-0000-4000-8000-000000000011','c0710000-0000-4000-8000-000000000051','1',repeat('d',32),
+ 'c1/c0710000-0000-4000-8000-0000000000a1','image/png',50,'ready',gen_random_uuid(),'https://images.test/c1/c0710000-0000-4000-8000-0000000000a1');
+insert into private.catalog_text_schedule(team_id,enabled,text_count,configured_by,next_run_at,next_attempt_at)
+values ('c0710000-0000-4000-8000-000000000011',true,1,'c0710000-0000-4000-8000-000000000001',now() - interval '1 hour',now() - interval '1 hour');
+
 create function pg_temp.as_user(p_user uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated')::text, true);
 $$;
@@ -55,6 +64,8 @@ select is(public.get_space_removal_preview('c0710000-0000-4000-8000-000000000011
   'the preview counts the files the space indexed');
 select is(public.get_space_removal_preview('c0710000-0000-4000-8000-000000000011')->>'storedVideos', '1',
   'the preview counts catalog videos stored in R2');
+select is(public.get_space_removal_preview('c0710000-0000-4000-8000-000000000011')->>'storedPictures', '2',
+  'and the pictures of its own that Facebook reads, not the withdrawn ones');
 select is(public.get_space_removal_preview('c0710000-0000-4000-8000-000000000011')->>'tariff', 'true',
   'the preview says a paid tariff is bound');
 select is(public.get_space_removal_preview('c0710000-0000-4000-8000-000000000011')->>'driveFolder', 'Матеріали',
@@ -83,8 +94,8 @@ select pg_temp.as_user('c0710000-0000-4000-8000-000000000001');
 select ok((select ok from public.delete_space('c0710000-0000-4000-8000-000000000011')), 'an owner alone deletes the space');
 select ok(not exists(select 1 from public.list_my_teams() where id = 'c0710000-0000-4000-8000-000000000011'),
   'the deleted space leaves the owner''s list');
-select throws_ok($$select * from public.delete_space('c0710000-0000-4000-8000-000000000011')$$,
-  'P0002', 'NOT_FOUND', 'a deleted space cannot be deleted again');
+select ok((select ok from public.delete_space('c0710000-0000-4000-8000-000000000011')),
+  'pressed again after a lost answer, it is deleted already');
 
 reset role;
 select is((select status from public.teams where id = 'c0710000-0000-4000-8000-000000000011'), 'archived',
@@ -114,11 +125,21 @@ select is((select count(*)::int from public.list_removed_spaces()), 0, 'a strang
 select throws_ok($$select * from public.restore_space('c0710000-0000-4000-8000-000000000011')$$,
   'P0002', 'NOT_FOUND', 'and cannot bring it back');
 select pg_temp.as_user('c0710000-0000-4000-8000-000000000001');
-select ok((select ok from public.restore_space('c0710000-0000-4000-8000-000000000011')), 'its owner can');
+reset role;
+select ok(not private.catalog_text_schedule_due(), 'weekly texts that fell due wake nobody meanwhile');
+select is(public.service_claim_catalog_text_schedule(2), '[]'::jsonb, 'nor are they written');
+select ok((select enabled from private.catalog_text_schedule where team_id = 'c0710000-0000-4000-8000-000000000011'),
+  'and stay switched on');
+set local role authenticated;
+select results_eq($$select ok, workspace_open from public.restore_space('c0710000-0000-4000-8000-000000000011')$$,
+  $$values (true, true)$$, 'its owner can, and it is open');
+select results_eq($$select ok, workspace_open from public.restore_space('c0710000-0000-4000-8000-000000000011')$$,
+  $$values (true, true)$$, 'pressed again after a lost answer, it is back already');
 select ok(exists(select 1 from public.list_my_teams() where id = 'c0710000-0000-4000-8000-000000000011'),
   'and it is in their list again');
 select is((select count(*)::int from public.list_removed_spaces()), 0, 'no longer among the deleted');
 reset role;
+select ok(private.catalog_text_schedule_due(), 'its weekly texts go on');
 select is((select team_id from public.space_tariffs where id = 'c0710000-0000-4000-8000-000000000021'),
   'c0710000-0000-4000-8000-000000000011'::uuid, 'with its tariff');
 select is((select state from public.team_invitations where id = 'c0710000-0000-4000-8000-000000000031'), 'pending',
@@ -144,6 +165,33 @@ select is((select team_id from public.space_tariffs where id = 'c0710000-0000-40
   'c0710000-0000-4000-8000-000000000011'::uuid, 'the waiting one opens the space');
 select is((select state from public.team_invitations where id = 'c0710000-0000-4000-8000-000000000031'), 'revoked',
   'and an invitation it has no seat for is withdrawn');
+
+-- Two paid spaces, both deleted: both plans wait, and each space takes its own back.
+set local role authenticated;
+select ok((select ok from public.delete_space('c0710000-0000-4000-8000-000000000011')), 'one paid space is deleted');
+select ok((select ok from public.delete_space('c0710000-0000-4000-8000-000000000013')), 'and the other one after it');
+reset role;
+select is((select count(*)::int from public.space_tariffs where owner_id = 'c0710000-0000-4000-8000-000000000001'
+  and team_id is null and revoked_at is null), 2, 'both plans wait, none burns');
+set local role authenticated;
+select ok((select workspace_open from public.restore_space('c0710000-0000-4000-8000-000000000013')), 'the second comes back open');
+select ok((select workspace_open from public.restore_space('c0710000-0000-4000-8000-000000000011')), 'so does the first');
+reset role;
+select results_eq($$select id, team_id from public.space_tariffs where owner_id = 'c0710000-0000-4000-8000-000000000001' order by id$$,
+  $$values ('c0710000-0000-4000-8000-000000000021'::uuid, 'c0710000-0000-4000-8000-000000000013'::uuid),
+           ('c0710000-0000-4000-8000-000000000022'::uuid, 'c0710000-0000-4000-8000-000000000011'::uuid)$$, 'each with its own plan');
+
+-- A plan that ended yesterday does not stay behind on a deleted space; without one it comes back closed.
+update public.space_tariffs set ends_on = private.kyiv_today() - 1 where id = 'c0710000-0000-4000-8000-000000000022';
+set local role authenticated;
+select ok((select ok from public.delete_space('c0710000-0000-4000-8000-000000000011')), 'a space in its days of grace is deleted');
+reset role;
+select is((select team_id from public.space_tariffs where id = 'c0710000-0000-4000-8000-000000000022'), null::uuid,
+  'its plan waits for a renewal without it');
+update public.space_tariffs set revoked_at = now() where id = 'c0710000-0000-4000-8000-000000000022';
+set local role authenticated;
+select results_eq($$select ok, workspace_open from public.restore_space('c0710000-0000-4000-8000-000000000011')$$,
+  $$values (true, false)$$, 'with no plan left it comes back closed, and says so');
 
 select * from finish();
 rollback;

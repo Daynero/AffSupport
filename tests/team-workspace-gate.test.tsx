@@ -191,7 +191,7 @@ describe('a deleted space can be brought back from wherever its owner lands', ()
       restoreSpace: vi
         .fn()
         .mockRejectedValueOnce(new TeamApiError('SPACE_LIMIT_REACHED', false))
-        .mockResolvedValue(true)
+        .mockResolvedValue({ open: true })
     });
     const user = userEvent.setup();
     show(client);
@@ -201,7 +201,7 @@ describe('a deleted space can be brought back from wherever its owner lands', ()
     const back = within(list).getByRole('button', { name: 'Bring back' });
     // A refusal is said, and the space stays where it can be brought back.
     await user.click(back);
-    expect(await screen.findByText(/as many spaces on Soty storage/)).toBeTruthy();
+    expect(await screen.findByText(/delete another one on Soty storage first/)).toBeTruthy();
     const reads = vi.mocked(client.listTeams).mock.calls.length;
     const asked = calls('get_my_space_access');
     await user.click(back);
@@ -212,6 +212,37 @@ describe('a deleted space can be brought back from wherever its owner lands', ()
       expect(vi.mocked(client.listTeams).mock.calls.length).toBeGreaterThan(reads);
       expect(calls('get_my_space_access')).toBeGreaterThan(asked);
     });
+  });
+
+  it('opens the address of a space that came back with no plan', async () => {
+    history.replaceState(null, '', '/team?all=1');
+    rpc.mockImplementation(answer(workspaceAccess));
+    const client = makeClient({
+      listTeams: vi.fn().mockResolvedValue([]),
+      listRemovedSpaces: vi.fn().mockResolvedValue([removed]),
+      restoreSpace: vi.fn().mockResolvedValue({ open: false })
+    });
+    show(client);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Bring back' }));
+    await waitFor(() => expect(location.pathname).toContain(removed.id));
+  });
+
+  it('believes the list when the answer to bringing back got lost', async () => {
+    history.replaceState(null, '', '/team?all=1');
+    rpc.mockImplementation(answer(workspaceAccess));
+    const client = makeClient({
+      listTeams: vi.fn().mockResolvedValue([]),
+      listRemovedSpaces: vi.fn().mockResolvedValueOnce([removed]).mockResolvedValue([]),
+      restoreSpace: vi.fn().mockRejectedValue(new TeamApiError('DRIVE_UNAVAILABLE', true))
+    });
+    show(client);
+    const back = await screen.findByRole('button', { name: 'Bring back' });
+    const reads = vi.mocked(client.listTeams).mock.calls.length;
+    await userEvent.setup().click(back);
+    await waitFor(() => expect(screen.queryByText('Old buyers')).toBeNull());
+    await waitFor(() =>
+      expect(vi.mocked(client.listTeams).mock.calls.length).toBeGreaterThan(reads)
+    );
   });
 
   it('says nothing when the question gets no answer', async () => {

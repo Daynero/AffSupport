@@ -490,9 +490,12 @@ export function TeamSpace({
     );
   }
 
-  const onRestored = () => {
-    void refreshTeams();
-    void spaceAccess.recheck();
+  const onRestored = (teamId: string, open: boolean) => {
+    void Promise.all([refreshTeams(), spaceAccess.recheck()]).then(() => {
+      // The lobby lists only what is open. A space whose plan went elsewhere says at its own
+      // address what it needs.
+      if (!open) navigateTo(buildTeamRoute({ spaceId: teamId }));
+    });
   };
   // Whoever deleted their only space lands on one of the screens below instead of the lobby, and the
   // week to bring it back runs there too.

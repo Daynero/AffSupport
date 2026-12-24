@@ -8422,6 +8422,7 @@ export type GeneratedDatabase = {
         Args: { p_team: string };
         Returns: {
           ok: boolean;
+          workspace_open: boolean;
         }[];
       };
       restore_team_label: {

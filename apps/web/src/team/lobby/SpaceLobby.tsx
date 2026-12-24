@@ -35,7 +35,7 @@ export function SpaceLobby({
   /** Leaves a space, or deletes one its owner is alone in (2026-11-25). */
   onRemove?: (space: TeamContextSnapshot) => void;
   /** A deleted space came back. */
-  onRestored?: () => void;
+  onRestored?: (teamId: string, open: boolean) => void;
   removedClient?: RemovedSpaceClient;
   /** Reads and answers invitations; falls back to the live API. */
   invitationClient?: InvitationListClient;

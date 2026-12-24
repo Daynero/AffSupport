@@ -112,6 +112,7 @@ describe('team space lobby', () => {
         launches: 0,
         accounts: 0,
         storedVideos: 0,
+        storedPictures: 0,
         tariff: false,
         driveFolder: 'Media',
         purgeAfter: '2026-12-31T12:00:00Z'
@@ -140,6 +141,7 @@ describe('team space lobby', () => {
         launches: 0,
         accounts: 0,
         storedVideos: 0,
+        storedPictures: 0,
         tariff: true,
         driveFolder: 'Media',
         purgeAfter: '2026-12-31T12:00:00Z'
@@ -165,12 +167,16 @@ describe('team space lobby', () => {
     expect(client.deleteSpace).not.toHaveBeenCalled();
   });
 
-  it('says until when Facebook reads the catalogs of a space on Soty storage', async () => {
+  it.each([
+    ['on Soty storage', 'r2', 2, 0],
+    ['on Drive whose catalogs show pictures from Soty', 'drive', 0, 3]
+  ] as const)('says until when Facebook reads the catalogs of a space %s', async (...at) => {
+    const [, storageBackend, storedVideos, storedPictures] = at;
     history.replaceState(null, '', '/team?all=1');
     const client = makeClient({
       listTeams: vi
         .fn()
-        .mockResolvedValue([makeTeam({ connectionState: 'needs_reauth', storageBackend: 'r2' })]),
+        .mockResolvedValue([makeTeam({ connectionState: 'needs_reauth', storageBackend })]),
       getSpaceRemovalPreview: vi.fn().mockResolvedValue({
         role: 'owner',
         otherMembers: 0,
@@ -180,7 +186,8 @@ describe('team space lobby', () => {
         tasks: 0,
         launches: 0,
         accounts: 0,
-        storedVideos: 2,
+        storedVideos,
+        storedPictures,
         tariff: false,
         driveFolder: null,
         purgeAfter: '2026-12-31T12:00:00Z'
@@ -192,7 +199,7 @@ describe('team space lobby', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Delete space…' }));
     const dialog = await screen.findByRole('dialog', { name: 'Delete “Media buyers”?' });
     expect(dialog.textContent).toContain('keep working in Facebook until December 31.');
-    expect(dialog.textContent).not.toContain('Google Drive');
+    expect(dialog.textContent?.includes('Google Drive')).toBe(storageBackend !== 'r2');
   });
 
   it('lets the owner enter an existing space with a missing Drive root for recovery', async () => {

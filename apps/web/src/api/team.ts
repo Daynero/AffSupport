@@ -1495,6 +1495,8 @@ export interface SpaceRemovalPreview {
   launches: number;
   accounts: number;
   storedVideos: number;
+  /** Pictures of its own that Facebook reads from Soty, whatever the space keeps its files in. */
+  storedPictures: number;
   tariff: boolean;
   driveFolder: string | null;
   /** Until when the deleted space can be brought back; its owner always gets it. */
@@ -1531,6 +1533,7 @@ export function parseSpaceRemovalPreview(value: unknown): SpaceRemovalPreview | 
     launches: count('launches'),
     accounts: count('accounts'),
     storedVideos: count('storedVideos'),
+    storedPictures: count('storedPictures'),
     tariff: row.tariff === true,
     driveFolder: typeof row.driveFolder === 'string' ? row.driveFolder : null,
     purgeAfter
@@ -6833,13 +6836,12 @@ export const teamApi = {
     return parseRemovedSpaces(await invokeTeamRpc('list_removed_spaces', {}, options));
   },
 
-  /** Bring a deleted space back as it was, within its seven days. */
-  async restoreSpace(teamId: string): Promise<true> {
+  /** Bring a deleted space back as it was, within its seven days: closed, if no plan waits for it. */
+  async restoreSpace(teamId: string): Promise<{ open: boolean }> {
     const data = await invokeTeamRpc('restore_space', { p_team: teamId });
-    if (!Array.isArray(data) || asRecord(data[0])?.ok !== true) {
-      throw new TeamApiError('INVALID_RESPONSE', false);
-    }
-    return true;
+    const row = Array.isArray(data) ? asRecord(data[0]) : null;
+    if (row?.ok !== true) throw new TeamApiError('INVALID_RESPONSE', false);
+    return { open: row.workspace_open === true };
   },
 
   /** Delete a saved task. Attachment links go with it; the materials do not. */

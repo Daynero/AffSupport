@@ -14,9 +14,15 @@ the guard's body from 20261207159000. A space already erased cannot be brought b
 Adds `private.space_removals`, `private.space_removal_term`, `public.restore_space` and
 `public.list_removed_spaces`; replaces the body of `public.delete_space` and patches
 `public.get_space_removal_preview`, `public.service_expire_space_trash` and
-`private.space_storage_sweeper_has_work`. Undo after 20270309110000: re-run the four bodies as they
+`private.space_storage_sweeper_has_work`, `private.catalog_text_schedule_due` and
+`public.service_claim_catalog_text_schedule`. Undo after 20270309110000: re-run the six bodies as they
 stood before, drop the two public functions, then the table. Dropping the table forgets which spaces
 were waiting: they stay archived, like those deleted before it.
+
+`private.space_tariff_reference_lost` and `space_tariffs_unbound_email_idx` are those of
+20270225200000: leave them if payments are out. Otherwise the body is in 20261206141000 and the index
+in 20261130100000; the old index refuses while one person has two plans waiting, so give each of them
+a space first.
 
 ## 20270221105000 — a trashed folder leaves empty
 

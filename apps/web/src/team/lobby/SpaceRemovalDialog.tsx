@@ -208,7 +208,8 @@ export function SpaceRemovalDialog({
             </li>
           </ul>
           {(preview.storedVideos > 0 ||
-            (space.storageBackend === 'r2' && preview.catalogs > 0)) && (
+            (preview.catalogs > 0 &&
+              (space.storageBackend === 'r2' || preview.storedPictures > 0))) && (
             <p className="space-removal-stays">{t('spaceRemovalFacebookUntil', { date })}</p>
           )}
           {space.storageBackend !== 'r2' && (

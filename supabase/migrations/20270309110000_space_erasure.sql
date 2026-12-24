@@ -109,7 +109,8 @@ revoke all on function private.space_erasure_targets() from public, anon, authen
 -- 3. One space, as far as the deadline allows. True when nothing of it is left.
 --
 -- Every portion is its own subtransaction: one that fails takes nothing back but itself. A table
--- whose rows are still held by another is met again on the next pass, after that other one.
+-- whose rows are still held by another is met again on the next round, after that other one. Where the
+-- time ran out is written down, so a round longer than one turn still ends.
 create function private.erase_removed_space(p_team uuid, p_deadline timestamptz)
 returns boolean
 language plpgsql
@@ -121,15 +122,12 @@ declare
   item private.space_removals;
   targets regclass[];
   predicates text[];
-  everything integer[];
-  waiting integer[] := '{}';
-  still integer[];
   nth integer;
+  quiet integer;
+  taken boolean;
   todo_table regclass;
   portion integer;
   gone integer;
-  pass bigint;
-  since_all bigint;
   total bigint := 0;
   refused text;
   credentials uuid[];
@@ -179,59 +177,61 @@ begin
     from private.settle_row_failures as f where f.scope = 'space_erase' and f.row_id = p_team;
   portion := coalesce(portion, 100);
 
-  select array_agg(t.target order by t.n), array_agg(t.predicate order by t.n), array_agg(t.n::integer order by t.n)
-    into targets, predicates, everything
+  select array_agg(t.target order by t.n), array_agg(t.predicate order by t.n) into targets, predicates
     from private.space_erasure_targets() with ordinality as t(target, predicate, n);
 
-  -- Every table, then again those that refused, while that helps; until a pass over every table
-  -- finds nothing, since a row's removal may write another.
-  loop
-    if cardinality(waiting) = 0 then
-      waiting := everything;
-      since_all := 0;
-    end if;
-    pass := 0;
-    still := '{}';
-    refused := null;
-    foreach nth in array waiting loop
-      todo_table := targets[nth];
-      loop
-        if clock_timestamp() >= p_deadline then
-          update private.space_removals as r set erased_rows = r.erased_rows + total where r.team_ref = p_team;
+  -- Table after table, round after round, until a whole round takes nothing: a row's removal may
+  -- write another, or free one that was held.
+  nth := item.next_target;
+  quiet := item.quiet_targets;
+  refused := case when quiet > 0 then item.last_refusal end;
+  while quiet < cardinality(targets) loop
+    if nth > cardinality(targets) then nth := 1; end if;
+    todo_table := targets[nth];
+    taken := false;
+    loop
+      if clock_timestamp() >= p_deadline then
+        update private.space_removals as r set erased_rows = r.erased_rows + total, last_refusal = refused,
+          next_target = nth, quiet_targets = case when taken then 0 else quiet end where r.team_ref = p_team;
+        return false;
+      end if;
+      begin
+        execute pg_catalog.format(
+          'with doomed as materialized (select t.ctid as at from %1$s t where %2$s limit %3$s), '
+          'gone as (delete from %1$s t where t.ctid = any(array(select doomed.at from doomed)) returning t.*)%4$s '
+          'select count(*) from gone',
+          todo_table, predicates[nth], portion,
+          -- Pictures of launches lie in the public bucket under names only their rows know.
+          case when todo_table = 'private.launch_creative_images'::regclass then
+            ', queued as (insert into private.catalog_image_purges (scope_id, bucket_kind, object_key, reason) '
+            'select gone.team_id, ''public'', gone.object_key, ''team_deleted'' from gone '
+            'where gone.state <> ''purged'' on conflict (bucket_kind, object_key) do nothing)' else '' end)
+          into gone using p_team;
+        total := total + gone;
+        taken := taken or gone > 0;
+        exit when gone < portion;
+      exception
+        when query_canceled then
+          perform private.note_settle_row_failure('space_erase', p_team, sqlstate, sqlerrm);
+          update private.space_removals as r set erased_rows = r.erased_rows + total, last_refusal = refused,
+            next_target = nth, quiet_targets = case when taken then 0 else quiet end where r.team_ref = p_team;
           return false;
-        end if;
-        begin
-          execute pg_catalog.format(
-            'with doomed as materialized (select t.ctid as at from %1$s t where %2$s limit %3$s), '
-            'gone as (delete from %1$s t where t.ctid = any(array(select doomed.at from doomed)) returning t.*)%4$s '
-            'select count(*) from gone',
-            todo_table, predicates[nth], portion,
-            -- Pictures of launches lie in the public bucket under names only their rows know.
-            case when todo_table = 'private.launch_creative_images'::regclass then
-              ', queued as (insert into private.catalog_image_purges (scope_id, bucket_kind, object_key, reason) '
-              'select gone.team_id, ''public'', gone.object_key, ''team_deleted'' from gone '
-              'where gone.state <> ''purged'' on conflict (bucket_kind, object_key) do nothing)' else '' end)
-            into gone using p_team;
-          pass := pass + gone;
-          total := total + gone;
-          exit when gone < portion;
-        exception
-          when query_canceled then
-            perform private.note_settle_row_failure('space_erase', p_team, sqlstate, sqlerrm);
-            update private.space_removals as r set erased_rows = r.erased_rows + total where r.team_ref = p_team;
-            return false;
-          when others then
-            refused := pg_catalog.left(pg_catalog.concat_ws(', ', refused, todo_table::text || ' ' || sqlstate), 500);
-            still := still || nth;
-            exit;
-        end;
-      end loop;
+        when others then
+          refused := pg_catalog.left(pg_catalog.concat_ws(', ', refused, todo_table::text || ' ' || sqlstate), 500);
+          exit;
+      end;
     end loop;
-    since_all := since_all + pass;
-    waiting := still;
-    exit when pass = 0 and cardinality(still) > 0 or cardinality(still) = 0 and since_all = 0;
+    if taken then
+      quiet := 0;
+      refused := null;
+    else
+      quiet := quiet + 1;
+    end if;
+    nth := nth + 1;
   end loop;
-  update private.space_removals as r set erased_rows = r.erased_rows + total where r.team_ref = p_team;
+  -- If the last step fails, the next turn begins a new round.
+  update private.space_removals as r set erased_rows = r.erased_rows + total, next_target = 1, quiet_targets = 0
+   where r.team_ref = p_team;
 
   -- Only what goes with the space itself is left.
   begin

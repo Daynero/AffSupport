@@ -85,6 +85,7 @@ export const ACTION_LABEL: Readonly<Record<string, TranslationKey>> = {
   'task.deleted': 'teamAuditTaskDeleted',
   'team.created': 'teamAuditTeamCreated',
   'team.renamed': 'teamAuditTeamRenamed',
+  'team.deleted': 'teamAuditTeamDeleted',
   'team.restored': 'teamAuditTeamRestored',
   'team.draft_deleted': 'teamAuditTeamDraftDeleted'
 };
