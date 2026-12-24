@@ -272,7 +272,8 @@ final class FakeSpace: Transport {
     for item in items {
       let id = item["id"] as! String
       guard let row = rows[id], isLive(row) else { continue }
-      let inside = rows.values.filter { isIn($0, id) && isLive($0) }
+      let isFolder = row["kind"] as? String == "folder"
+      let inside = isFolder ? rows.values.filter { isIn($0, id) && isLive($0) } : [row]
       let kept = inside.compactMap { $0["kind"] as? String == "catalog" ? $0 : held($0["id"] as! String) }
       let base = item["baseContentV"] as? String
       if !mayDelete {

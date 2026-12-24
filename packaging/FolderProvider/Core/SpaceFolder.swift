@@ -641,7 +641,8 @@ final class SpaceFolder {
     guard let given = Stillness.Look(file) else { throw ContentId.Failure.fileChanged }
     let live = await look(at: item, in: parent, named: name)
     var watched = Unfinished(item: item, parent: parent, name: name, look: live ?? given, since: now)
-    if let known = try outbox.unfinished().first(where: { $0.item == item }), known.parent == parent, known.name == name {
+    let known = try outbox.unfinished().first { $0.item == item && $0.parent == parent && $0.name == name }
+    if let known {
       watched = known
       watched.see(live ?? given, at: now)
     }

@@ -88,7 +88,9 @@ final class PassStore {
 
   func read() throws -> Pass? {
     guard FileManager.default.fileExists(atPath: file.path) else { return nil }
-    return try JSONDecoder().decode(Pass.self, from: Data(contentsOf: file))
+    // Half of a pass lets nobody in: the person signs in again, and the folder stays as it is.
+    let bytes = try Data(contentsOf: file)
+    return try? JSONDecoder().decode(Pass.self, from: bytes)
   }
 
   private func change(_ edit: (inout Pass) -> Void) throws {

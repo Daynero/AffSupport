@@ -1,0 +1,463 @@
+import Foundation
+
+/// Gives bytes as the storage does, in turn, and remembers what it was asked.
+final class Storage: Loader {
+  typealias Answer = (URLRequest, URL) throws -> Int
+  private var answers: [Answer]
+  private(set) var asked: [URLRequest] = []
+  init(_ answers: [Answer]) { self.answers = answers }
+
+  static func add(_ text: String, to file: URL) throws -> Int {
+    if !FileManager.default.fileExists(atPath: file.path) { try Data().write(to: file) }
+    let handle = try FileHandle(forWritingTo: file)
+    defer { try? handle.close() }
+    try handle.seekToEnd()
+    try handle.write(contentsOf: Data(text.utf8))
+    return 206
+  }
+  func load(_ request: URLRequest, into file: URL, progress: @escaping (Int64) -> Void) async throws -> Int {
+    asked.append(request)
+    if answers.isEmpty { throw Broken(description: "one request too many") }
+    return try answers.removeFirst()(request, file)
+  }
+  var ranges: [String?] { asked.map { $0.value(forHTTPHeaderField: "range") } }
+}
+
+private let ukrainian = Phrases("uk-UA")
+private let english = Phrases("en")
+
+func boardTests() {
+  appTests()
+  faceTests()
+  bellTests()
+  loadTests()
+}
+
+// What the app shows -----------------------------------------------------------------------------------
+
+private func appTests() {
+  test("one notice for each kind, and it is new with every entry") { place in
+    let board = try Board(folder: place.file("board"))
+    let one = Board.Entry(item: "a", name: "a.mp4", reason: .catalog)
+    try board.add(.returned, one)
+    try board.add(.returned, .init(item: "b", name: "b.mp4", reason: .noRight))
+    try board.add(.returned, one)
+    try same(try board.event(.returned)?.number, 2, "the same once more is nothing new")
+    try board.add(.returned, .init(item: "a", name: "a.mp4", reason: .noRight))
+    let event = try board.event(.returned)
+    try same(event?.number, 3)
+    try same(event?.entries.map(\.item), ["b", "a"], "one for each file")
+    try same(try board.event(.launched), nil)
+    try board.dismiss(.returned, item: "b")
+    try same(try board.event(.returned)?.entries.map(\.item), ["a"])
+    try board.dismiss(.returned)
+    try same(try board.event(.returned), nil)
+  }
+  test("a board that is only half there is an empty one") { place in
+    let board = try Board(folder: place.file("board"))
+    try board.change { $0.waiting = 3 }
+    try board.add(.returned, .init(item: "a", name: "a.mp4", reason: .catalog))
+    for name in ["state", "returned"] {
+      let file = place.file("board/\(name).json")
+      try Data(contentsOf: file).dropLast(5).write(to: file)
+    }
+    try same(try board.state(), Board.State())
+    try same(try board.event(.returned), nil)
+    try board.add(.returned, .init(item: "b", name: "b.mp4", reason: .catalog))
+    try same(try board.event(.returned)?.entries.map(\.item), ["b"])
+  }
+  test("the app reads the board in the form it is described in") { place in
+    let board = try Board(folder: place.file("board"))
+    try board.change { state in
+      state.questions = [.init(group: "g", files: 60, gone: 50, until: 1.5, folder: "Films", catalogs: 2)]
+      state.left = [.init(group: "h", files: 50, until: 2.5)]
+      state.problems = [.init(item: "a", name: "a.mp4", code: "QUOTA", at: 3.5)]
+    }
+    let state = String(decoding: try Data(contentsOf: place.file("board/state.json")), as: UTF8.self)
+    try same(
+      state,
+      #"{"connection":"good","left":[{"files":50,"group":"h","until":2.5}],"#
+        + #""problems":[{"at":3.5,"code":"QUOTA","item":"a","name":"a.mp4"}],"#
+        + #""questions":[{"catalogs":2,"files":60,"folder":"Films","gone":50,"group":"g","until":1.5}],"#
+        + #""version":1,"waiting":0}"#)
+    try board.add(.replaced, .init(item: "a", name: "a/b", reason: .inUse(["C"]), newItem: "n", newName: "a 2"))
+    let event = String(decoding: try Data(contentsOf: place.file("board/replaced.json")), as: UTF8.self)
+    try same(
+      event,
+      #"{"entries":[{"item":"a","name":"a/b","newItem":"n","newName":"a 2","offline":false,"#
+        + #""reason":{"code":"inUse","names":["C"]}}],"kind":"replaced","number":1,"version":1}"#)
+  }
+  test("a reason of a newer version is no reason to read nothing") { _ in
+    let all: [Reason] = [
+      .catalog, .inUse(["A", "B"]), .noRight, .changed, .person, .kept, .launched(["L"])
+    ]
+    for reason in all {
+      try same(try JSONDecoder().decode(Reason.self, from: JSONEncoder().encode(reason)), reason)
+    }
+    let newer: Reason = try decode(["code": "eaten", "names": [1]] as Fields)
+    try same(newer, .kept)
+  }
+  test("the windows of the Finder say what the design says") { _ in
+    try same(ukrainian.held(by: ["А"]), "Відео потрібне каталогу „А“. Каталог видаляють у Soty")
+    try same(ukrainian.held(by: ["А", "Б", "В"]), "Відео потрібне каталогам „А“, „Б“ і ще 1. Каталоги видаляють у Soty")
+    try same(ukrainian.catalog, "Каталог видаляють у Soty")
+    try same(
+      ukrainian.folder(10, first: ["А", "Б"]), "У теці 10 каталогів: „А“, „Б“ і ще 8. Вони та їхні відео лишаться")
+    try same(ukrainian.folder(1, first: ["А"]), "У теці каталог „А“. Він і його відео лишаться")
+    try same(ukrainian.folder(2, first: ["А", "Б"]), "У теці 2 каталоги: „А“, „Б“. Вони та їхні відео лишаться")
+    try same(english.held(by: ["A"]), "Catalogue “A” needs this video. Catalogues are deleted in Soty")
+    try same(
+      english.folder(10, first: ["A", "B"]), "The folder has 10 catalogues: “A”, “B” and 8 more. They stay with their videos")
+    try same(Phrases(nil).catalog, english.catalog)
+    let words = [0, 1, 2, 4, 5, 11, 12, 14, 21, 22, 111, 112].map { Phrases.plural($0, "1", "2", "5") }
+    try same(words, ["5", "1", "2", "2", "5", "5", "5", "5", "1", "2", "5", "5"])
+  }
+  test("the folder of one space is found by what the system calls it") { place in
+    for domain in ["", "..", "a/b", "../x", "a b", "é"] {
+      try check(Shelf(group: place.folder, domain: domain) == nil, domain)
+    }
+    guard let shelf = Shelf(group: place.folder, domain: "Space-1") else { throw Broken(description: "no shelf") }
+    try same(shelf.settings(), nil)
+    let settings = Shelf.Settings(
+      base: FakeServer.base, site: URL(string: "https://soty.test/team/s")!, name: "Space")
+    try shelf.save(settings)
+    try same(shelf.settings(), settings)
+    let file = place.file("Folders/Space-1/folder.json")
+    let whole = try Data(contentsOf: file)
+    try whole.dropLast(4).write(to: file)
+    try same(shelf.settings(), nil, "half of it")
+    var newer = settings
+    newer.version = 2
+    try shelf.save(newer)
+    try same(shelf.settings(), nil, "of a newer Soty")
+  }
+  test("without a pass nobody is let in, and a damaged one is none") { place in
+    guard let shelf = Shelf(group: place.folder, domain: "s") else { throw Broken(description: "no shelf") }
+    try shelf.save(.init(base: FakeServer.base, site: URL(string: "https://soty.test/team/s")!, name: "Space"))
+    try check(try shelf.open(.init(), transport: FakeSpace()) == nil)
+    _ = try shelf.passes.create()
+    try check(try shelf.open(.init(), transport: FakeSpace()) != nil)
+    let file = place.file("Folders/s/pass.json")
+    try Data(contentsOf: file).dropLast(4).write(to: file)
+    try check(try shelf.open(.init(), transport: FakeSpace()) == nil)
+    _ = try shelf.passes.create()
+    try check(try shelf.open(.init(), transport: FakeSpace()) != nil, "the person has signed in again")
+  }
+  test("a file is finished when the copy is the file and it is quiet") { _ in
+    func look(_ size: Int64, _ changed: TimeInterval) -> Stillness.Look {
+      .init(size: size, changed: start.addingTimeInterval(changed))
+    }
+    func isFinished(
+      _ given: Stillness.Look, _ live: Stillness.Look?, since: TimeInterval = 0, at now: TimeInterval
+    ) -> Bool {
+      Stillness.isFinished(
+        given: given, live: live, since: start.addingTimeInterval(since), now: start.addingTimeInterval(now))
+    }
+    let megabyte: Int64 = 1 << 20
+    try check(!isFinished(look(megabyte, -60), look(16 * megabyte, 0), at: 15), "the program has it open")
+    try check(!isFinished(look(megabyte, -60), look(megabyte, -30), at: 15), "written over")
+    try check(!isFinished(look(megabyte, 0), look(megabyte, 0), at: 9))
+    try check(isFinished(look(megabyte, 0), look(megabyte, 0), at: 10))
+    try check(isFinished(look(megabyte, 0), look(megabyte, 0.0001), at: 11), "the last digits of a time")
+    try check(!isFinished(look(megabyte, 0), nil, at: 9), "it cannot be seen, and the copy is all there is")
+    try check(isFinished(look(megabyte, 0), nil, at: 10))
+    try check(!isFinished(look(megabyte, 900), look(megabyte, 900), since: 1, at: 10), "from the future")
+    try check(isFinished(look(megabyte, 900), look(megabyte, 900), since: 1, at: 11))
+  }
+}
+
+// What the Finder shows --------------------------------------------------------------------------------
+
+private func faceTests() {
+  test("a catalogue and its videos are held, and a folder says how many it has") { place in
+    let rows = [
+      row("d", "folder"), row("e", in: "d", "folder"), row("c", in: "e", "catalog", name: "A"), row("v", in: "d"),
+      row("w", in: "d")
+    ]
+    let desk = try await Desk(place, rows)
+    func face(_ id: String) async throws -> Face {
+      guard let face = try await desk.folder.face(of: id, english) else { throw Broken(description: "no \(id)") }
+      return face
+    }
+    let before = try await face("v")
+    try check(!before.isHeld)
+    guard let anchor = try desk.folder.anchor() else { throw Broken(description: "no anchor") }
+    desk.space.catalogs = ["c": ["v"]]
+    desk.space.change("c", [:])
+    try await desk.hear()
+    let video = try await face("v")
+    try check(video.isHeld)
+    try check(video.version != before.version, "the system must see that it is another")
+    try same(video.warning, english.held(by: ["A"]))
+    let free = try await face("w")
+    try check(!free.isHeld)
+    try same(free.warning, nil)
+    let catalog = try await face("c")
+    try check(catalog.isHeld)
+    try same(catalog.warning, english.catalog)
+    let folder = try await face("d")
+    try check(!folder.isHeld)
+    try same(folder.catalogs, 1)
+    try same(folder.warning, english.folder(1, first: ["A"]))
+    let news = try desk.folder.news(since: anchor.text, english)
+    try same(news?.changed.map(\.item.id).sorted(), ["c", "d", "e", "v"])
+    try same([folder, catalog, free].map(\.contentVersion), ["folder", "catalog", "v1"])
+  }
+  test("the trash of this Mac has what was thrown away here") { place in
+    let desk = try await Desk(place, files(9))
+    guard let anchor = try desk.folder.anchor() else { throw Broken(description: "no anchor") }
+    try await desk.remove(["f0"])
+    try await desk.settle()
+    _ = try await desk.folder.remove("f0", named: "f0 08.00.00", .trash, base: nil)
+    desk.space.change("f1", ["state": "trashed"])
+    try await desk.hear()
+    let bin = try desk.folder.trash(english)
+    try same(bin.map(\.item.id), ["f0"])
+    try same(bin.map(\.nameInBin), ["f0 08.00.00"], "the name the system has given it")
+    try check(Face.isFromTrash(bin[0].version))
+    let live = try await desk.folder.face(of: "f2", english)
+    try same(live.map { Face.isFromTrash($0.version) }, false)
+    try same(try await desk.folder.face(of: "f1", english), nil)
+    let news = try desk.folder.news(since: anchor.text, english)
+    try same(news?.changed.map(\.item.id), ["f0"])
+    try same(news?.gone, ["f1"])
+    try same(try desk.folder.children(of: "root", after: "", english).faces.count, 7)
+  }
+  test("the pages of the news do not stand inside one change") { place in
+    let desk = try await Desk(place, files(5) + [row("c", "catalog")])
+    guard let anchor = try desk.folder.anchor() else { throw Broken(description: "no anchor") }
+    desk.space.change("f4", ["name": "new"])
+    desk.space.catalogs = ["c": ["f0", "f1", "f2"]]
+    desk.space.change("c", [:])
+    try await desk.hear()
+    guard let one = try desk.folder.news(since: anchor.text, english, limit: 2) else {
+      throw Broken(description: "no news")
+    }
+    try same(one.changed.map(\.item.id), ["f4"])
+    try check(one.isMore)
+    let two = try desk.folder.news(since: one.next.text, english, limit: 2)
+    try same(two?.changed.map(\.item.id).sorted(), ["c", "f0", "f1", "f2"])
+    try same(two?.isMore, false)
+    try same(two?.next, try desk.folder.anchor())
+    try same(try desk.folder.news(since: anchor.text, english)?.changed.count, 5)
+  }
+  test("from an anchor nobody knows everything is read anew") { place in
+    let desk = try await Desk(place, files(2))
+    guard let now = try desk.folder.anchor() else { throw Broken(description: "no anchor") }
+    let strange = [
+      "", "x", "\(epoch):x:0", Anchor(epoch: otherEpoch, seq: now.seq, pins: 0).text,
+      Anchor(epoch: epoch, seq: now.seq + 1, pins: 0).text, Anchor(epoch: epoch, seq: now.seq - 1, pins: 0).text
+    ]
+    for text in strange { try same(try desk.folder.news(since: text, english), nil, text) }
+    try same(try desk.folder.news(since: now.text, english), News(next: now, isMore: false))
+  }
+  test("what is chosen on this computer is news for this computer") { place in
+    let desk = try await Desk(place, files(3))
+    guard let anchor = try desk.folder.anchor() else { throw Broken(description: "no anchor") }
+    let before = try await desk.folder.face(of: "f1", english)
+    try desk.folder.outbox.pin(["f1"], keep: true)
+    let news = try desk.folder.news(since: anchor.text, english)
+    try same(news?.changed.map(\.item.id), ["f1"])
+    try same(news?.changed.first?.keep, true)
+    try check(news?.changed.first?.version != before?.version)
+    try same(try desk.folder.news(since: news?.next.text ?? "", english)?.changed, [])
+    try same(desk.space.count("/items/update"), 0)
+    try desk.folder.outbox.pin(["f1"], keep: false)
+    try same(try desk.folder.news(since: news?.next.text ?? "", english)?.changed.map(\.keep), [false])
+  }
+  test("a large folder comes in pages") { place in
+    let desk = try await Desk(place, files(SpaceFolder.page + 1))
+    let one = try desk.folder.children(of: "root", after: "", english)
+    try same(one.faces.count, SpaceFolder.page)
+    let two = try desk.folder.children(of: "root", after: one.next ?? "", english)
+    try same(two.faces.count, 1)
+    try same(two.next, nil)
+    try check(!one.faces.contains(two.faces[0]))
+  }
+  test("what lies on this disk is kept up to date") { place in
+    let desk = try await Desk(place, files(4))
+    for id in ["f0", "f1"] { try desk.folder.outbox.setBase(of: id, to: "v1") }
+    desk.space.change("f1", ["state": "trashed"])
+    try await desk.hear()
+    try same(try desk.folder.workingSet(after: "", english).faces.map(\.item.id), ["f0"])
+  }
+  test("a file the list does not have yet is asked about") { place in
+    let desk = try await Desk(place, files(1))
+    desk.space.change("new", ["name": "new.mp4"])
+    try same(try await desk.folder.face(of: "new", english)?.item.name, "new.mp4")
+    try same(try await desk.folder.face(of: "nobody", english), nil)
+  }
+}
+
+// The bell ---------------------------------------------------------------------------------------------
+
+private final class Ear {
+  var heard: [String] = []
+  var bell: Bell?
+  var onSleep: (Int) -> Void = { _ in }
+  var onRing: (Int) async -> Void = { _ in }
+  private var slept = 0
+  private var rung = 0
+
+  init() {
+    bell = Bell(
+      sleep: { [unowned self] seconds in
+        self.heard.append(seconds == Bell.again ? "again" : "sleep")
+        self.slept += 1
+        self.onSleep(self.slept)
+      },
+      ring: { [unowned self] in
+        self.heard.append("ring")
+        self.rung += 1
+        await self.onRing(self.rung)
+      })
+  }
+}
+
+private func bellTests() {
+  test("the system is told when it asks nothing, and once more") { _ in
+    let ear = Ear()
+    ear.bell?.begins()
+    ear.bell?.begins()
+    ear.onSleep = { n in if n <= 2 { ear.bell?.ends() } }
+    await ear.bell?.call()
+    try same(ear.heard, ["sleep", "sleep", "ring", "again", "ring"])
+  }
+  test("a call that never ends does not keep the bell quiet") { _ in
+    let ear = Ear()
+    ear.bell?.begins()
+    await ear.bell?.call()
+    let waited = ear.heard.prefix { $0 == "sleep" }.count
+    try check((99...101).contains(waited), "\(waited)")
+    try same(Array(ear.heard.dropFirst(waited)), ["ring", "again", "ring"])
+  }
+  test("who asks while it rings is heard") { _ in
+    let ear = Ear()
+    ear.onRing = { n in
+      if n == 1 {
+        await ear.bell?.call()
+        await ear.bell?.call()
+      }
+    }
+    await ear.bell?.call()
+    try same(ear.heard, ["ring", "again", "ring", "ring", "again", "ring"])
+    await ear.bell?.call()
+    try same(ear.heard.count, 9, "it can ring again")
+  }
+}
+
+// Bytes ------------------------------------------------------------------------------------------------
+
+private func loadTests() {
+  /// What is brought, and how many addresses it took.
+  func bring(_ place: Place, _ storage: Storage, _ text: String = "whole") async throws -> (String, Int) {
+    let clock = Clock()
+    var addresses = 0
+    let file = try await Download(folder: place.folder, loader: storage, sleep: { clock.sleep($0) }).bring(
+      "f", version: place.content(text).id,
+      address: {
+        addresses += 1
+        return URL(string: "https://storage.test/\(addresses)")!
+      }, progress: { _ in })
+    return (try String(contentsOf: file, encoding: .utf8), addresses)
+  }
+  test("a download goes on where the line was cut") { place in
+    let storage = Storage([
+      { _, file in
+        _ = try Storage.add("who", to: file)
+        throw URLError(.networkConnectionLost)
+      }, { _, file in try Storage.add("le", to: file) }
+    ])
+    let (text, _) = try await bring(place, storage)
+    try same(text, "whole")
+    try same(storage.ranges, [nil, "bytes=3-"])
+    try check(try !place.names().contains { $0.hasSuffix(".part") })
+  }
+  test("a piece of another version is not gone on with") { place in
+    let cut = Storage(
+      Array(
+        repeating: { _, file in
+          _ = try Storage.add("o", to: file)
+          throw URLError(.networkConnectionLost)
+        }, count: Download.attempts))
+    _ = try await failure { _ = try await bring(place, cut, "old one") }
+    let storage = Storage([{ _, file in try Storage.add("whole", to: file) }])
+    let (text, _) = try await bring(place, storage)
+    try same(text, "whole")
+    try same(storage.ranges, [nil])
+  }
+  test("a content that is not the one asked for is not taken") { place in
+    let storage = Storage([
+      { _, file in try Storage.add("wrong", to: file) }, { _, file in try Storage.add("whole", to: file) }
+    ])
+    let (text, _) = try await bring(place, storage)
+    try same(text, "whole")
+    try same(storage.ranges, [nil, nil], "and nothing of it is kept")
+    let never = Storage(Array(repeating: { _, file in try Storage.add("wrong", to: file) }, count: Download.attempts))
+    _ = try await failure { _ = try await bring(place, never) }
+    try same(never.asked.count, Download.attempts)
+  }
+  test("a download that has everything already is done") { place in
+    let storage = Storage([
+      { _, file in
+        _ = try Storage.add("whole", to: file)
+        throw URLError(.networkConnectionLost)
+      }, { _, _ in 416 }
+    ])
+    let (text, _) = try await bring(place, storage)
+    try same(text, "whole")
+    try same(storage.ranges, [nil, "bytes=5-"])
+  }
+  test("an address that has run out is asked for again") { place in
+    let storage = Storage([{ _, _ in 403 }, { _, file in try Storage.add("whole", to: file) }])
+    let (text, addresses) = try await bring(place, storage)
+    try same(text, "whole")
+    try same(addresses, 2)
+    try same(storage.asked.map { $0.url?.lastPathComponent }, ["1", "2"])
+  }
+  test("a file that is gone is not asked for four times") { place in
+    for (refusal, wanted) in [(Refusal(status: 404, code: "GONE"), 1), (Refusal(status: 503, code: nil), 4)] {
+      var asked = 0
+      let error = try await failure {
+        _ = try await Download(folder: place.folder, loader: Storage([]), sleep: { _ in }).bring(
+          "f", version: "v",
+          address: {
+            asked += 1
+            throw refusal
+          }, progress: { _ in })
+      }
+      try same(error as? Refusal, refusal)
+      try same(asked, wanted)
+    }
+  }
+  test("pieces nobody asks about go after a week") { place in
+    for (name, age) in [("old.part", 8 * day), ("new.part", 6 * day)] {
+      try Data("x".utf8).write(to: place.file(name))
+      try FileManager.default.setAttributes(
+        [.modificationDate: start.addingTimeInterval(-age)], ofItemAtPath: place.file(name).path)
+    }
+    Download(folder: place.folder, loader: Storage([]), sleep: { _ in }).sweep(now: start)
+    try same(try place.names(), ["new.part"])
+  }
+  test("only the content itself is written to the disk") { place in
+    let file = place.file("f.part")
+    func load(_ head: String, _ body: String, over old: String) async throws -> (Int, String) {
+      try Data(old.utf8).write(to: file)
+      let server = try Loopback { _ in "HTTP/1.1 \(head)\r\nConnection: close\r\n\r\n\(body)" }
+      let request = URLRequest(url: URL(string: "http://127.0.0.1:\(server.port)/f")!)
+      let status = try await WebLoader().load(request, into: file, progress: { _ in })
+      return (status, try String(contentsOf: file, encoding: .utf8))
+    }
+    let anew = try await load("200 OK\r\nContent-Length: 5", "whole", over: "old and long")
+    try same(anew.0, 200)
+    try same(anew.1, "whole")
+    let more = try await load("206 Partial Content\r\nContent-Length: 3", "ole", over: "wh")
+    try same(more.0, 206)
+    try same(more.1, "whole")
+    let none = try await load("404 Not Found\r\nContent-Length: 5", "error", over: "wh")
+    try same(none.0, 404)
+    try same(none.1, "wh")
+    _ = try await failure { _ = try await load("206 Partial Content\r\nContent-Length: 9", "ole", over: "wh") }
+    try same(try String(contentsOf: file, encoding: .utf8), "whole", "what has come stays")
+  }
+}

@@ -244,7 +244,7 @@ private func requestTests() {
 }
 
 /// Answers everybody on the loopback with the same bytes.
-private final class Loopback {
+final class Loopback {
   let port: UInt16
   private let lock = NSLock()
   private var requests: [String] = []

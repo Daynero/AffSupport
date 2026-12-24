@@ -41,7 +41,7 @@ extension Reason: Codable {
   }
   init(from decoder: Decoder) throws {
     let fields = try decoder.container(keyedBy: Key.self)
-    let names = try fields.decodeIfPresent([String].self, forKey: .names) ?? []
+    let names = (try? fields.decode([String].self, forKey: .names)) ?? []
     switch try fields.decode(String.self, forKey: .code) {
     case "catalog": self = .catalog
     case "inUse": self = .inUse(names)

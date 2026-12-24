@@ -394,6 +394,17 @@ func deletionTests() {
     }
     try same(try only(place.deletions(mirror).decide(now: end)).stage, .ask(files: 13))
   }
+  test("a file that vanishes while the server asks about few joins the question") { place in
+    let deletions = try place.deletions(place.mirror(files(1000)))
+    try deletions.add(vanished(["f0"]), now: start)
+    let group = try only(deletions.decide(now: start.addingTimeInterval(3))).id
+    try deletions.add(vanished(["f1"]), now: start.addingTimeInterval(3.5))
+    let many = Refusal(status: 409, code: "CONFIRM_MANY", body: Data(#"{"files":60}"#.utf8))
+    try deletions.serverAsks(group, many, now: start.addingTimeInterval(4))
+    guard case .ask = try only(deletions.decide(now: start.addingTimeInterval(7))).stage else {
+      throw Broken(description: "it was sent without a question")
+    }
+  }
   test("a question cut off from what has joined it is still one") { place in
     let torn = try Torn(place, files(1000))
     _ = try torn.part(30)

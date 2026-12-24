@@ -250,6 +250,17 @@
     "tests": ["a new token that belongs to somebody is replaced by another"]
   },
   {
+    "rule": "A damaged pass is no pass",
+    "file": "Pass.swift",
+    "edits": [
+      {
+        "find": "    return try? JSONDecoder().decode(Pass.self, from: bytes)\n",
+        "replace": "    return try JSONDecoder().decode(Pass.self, from: bytes)\n"
+      }
+    ],
+    "tests": ["without a pass nobody is let in, and a damaged one is none"]
+  },
+  {
     "rule": "A secret file is for this person only",
     "file": "Durable.swift",
     "edits": [
@@ -1517,7 +1528,7 @@
     "edits": [
       {
         "find": "Self.isMany(files, of: all) || isUnknown ||",
-        "replace": "_ = isUnknown == Self.isMany(files, of: all) ||"
+        "replace": "Self.isMany(files, of: all) ||"
       }
     ],
     "tests": ["after a part that cannot be read the next file is asked about"]
@@ -1553,7 +1564,7 @@
         "replace": ""
       }
     ],
-    "tests": ["a file that was under way when the question came joins it"]
+    "tests": ["a file that vanishes while the server asks about few joins the question"]
   },
   {
     "rule": "A question that has joined another one is gone",
@@ -1890,5 +1901,1325 @@
       }
     ],
     "tests": ["what the server refuses comes back the way it went"]
+  },
+  {
+    "rule": "A copy that is not the file is not sent",
+    "file": "Stillness.swift",
+    "edits": [
+      {
+        "find": "    if let live, !live.isSame(as: given) { return false }\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "a file is finished when the copy is the file and it is quiet",
+      "a file that is still written does not come"
+    ]
+  },
+  {
+    "rule": "The time of the copy counts too",
+    "file": "Stillness.swift",
+    "edits": [
+      {
+        "find": "      size == other.size && abs(changed.timeIntervalSince(other.changed)) < 0.001\n",
+        "replace": "      size == other.size\n"
+      }
+    ],
+    "tests": [
+      "a file is finished when the copy is the file and it is quiet",
+      "a file that is still written does not come"
+    ]
+  },
+  {
+    "rule": "A file is quiet for ten seconds",
+    "file": "Stillness.swift",
+    "edits": [
+      {
+        "find": "  static let still: TimeInterval = 10\n",
+        "replace": "  static let still: TimeInterval = 9\n"
+      }
+    ],
+    "tests": [
+      "a file is finished when the copy is the file and it is quiet",
+      "ten seconds without a change finish a file"
+    ]
+  },
+  {
+    "rule": "Ten seconds are enough",
+    "file": "Stillness.swift",
+    "edits": [
+      {
+        "find": "Bool { now >= quietAt(look, since: since) }",
+        "replace": "Bool { now > quietAt(look, since: since) }"
+      }
+    ],
+    "tests": [
+      "a file is finished when the copy is the file and it is quiet",
+      "ten seconds without a change finish a file"
+    ]
+  },
+  {
+    "rule": "A time from the future does not count",
+    "file": "Stillness.swift",
+    "edits": [
+      {
+        "find": "    (look.changed <= since ? look.changed : since).addingTimeInterval(still)\n",
+        "replace": "    look.changed.addingTimeInterval(still)\n"
+      }
+    ],
+    "tests": [
+      "a file is finished when the copy is the file and it is quiet",
+      "a file with a time from the future is watched from the first look on"
+    ]
+  },
+  {
+    "rule": "What changes is watched anew",
+    "file": "Stillness.swift",
+    "edits": [
+      {
+        "find": "    if look.isSame(as: now), since <= time, rung <= time { return }\n",
+        "replace": "    if since <= time, rung <= time { return }\n"
+      }
+    ],
+    "tests": ["the system is told when a file is finished, also after a restart"]
+  },
+  {
+    "rule": "A file from after the clock was set back is watched anew",
+    "file": "Stillness.swift",
+    "edits": [
+      {
+        "find": "    if look.isSame(as: now), since <= time, rung <= time { return }\n",
+        "replace": "    if look.isSame(as: now) { return }\n"
+      }
+    ],
+    "tests": ["a clock that was set back does not keep a file waiting"]
+  },
+  {
+    "rule": "The bell for one file gets quieter",
+    "file": "Stillness.swift",
+    "edits": [
+      {
+        "find": "Stillness.still * pow(2, Double(min(rings, 10) - 1))",
+        "replace": "Stillness.still"
+      }
+    ],
+    "tests": ["the system is told when a file is finished, also after a restart"]
+  },
+  {
+    "rule": "But not quieter than once a minute",
+    "file": "Stillness.swift",
+    "edits": [
+      {
+        "find": "  static let longestPause: TimeInterval = 60\n",
+        "replace": "  static let longestPause: TimeInterval = 600\n"
+      }
+    ],
+    "tests": ["the system is told when a file is finished, also after a restart"]
+  },
+  {
+    "rule": "The first look at a file is kept",
+    "file": "Stillness.swift",
+    "edits": [
+      {
+        "find": "      Int(file.look.size), file.look.changed.timeIntervalSince1970, file.since.timeIntervalSince1970, file.rings,\n",
+        "replace": "      Int(file.look.size), file.look.changed.timeIntervalSince1970, 0.0, file.rings,\n"
+      }
+    ],
+    "tests": ["the system is told when a file is finished, also after a restart"]
+  },
+  {
+    "rule": "A file that has to wait is on the list",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      try outbox.watch(watched)\n      throw Trouble.unfinished\n",
+        "replace": "      throw Trouble.unfinished\n"
+      }
+    ],
+    "tests": ["the system is told when a file is finished, also after a restart"]
+  },
+  {
+    "rule": "A file that was sent is off the list",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    let content = try FileContent(of: file)\n    try outbox.unwatch(item)\n    return content\n",
+        "replace": "    return try FileContent(of: file)\n"
+      }
+    ],
+    "tests": ["a file that is still written does not come"]
+  },
+  {
+    "rule": "A new process always tells the system that it may ask",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "Settled(isNews: !self.hasSettled)",
+        "replace": "Settled()"
+      }
+    ],
+    "tests": [
+      "the system is told when a file is finished, also after a restart",
+      "a list of unfinished files that is ruined keeps none of them back"
+    ]
+  },
+  {
+    "rule": "But it tells it once",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      self.hasSettled = true\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["the system is told when a file is finished, also after a restart"]
+  },
+  {
+    "rule": "The system is told when a file is finished",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "          (file.rings, file.rung) = (file.rings + 1, now)\n          settled.isNews = true\n",
+        "replace": "          (file.rings, file.rung) = (file.rings + 1, now)\n"
+      }
+    ],
+    "tests": ["the system is told when a file is finished, also after a restart"]
+  },
+  {
+    "rule": "Nobody waits for a file that is gone",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "          try self.outbox.unwatch(file.item)\n          settled.isNews = true\n          continue\n",
+        "replace": "          continue\n"
+      }
+    ],
+    "tests": ["the system is told when a file is finished, also after a restart"]
+  },
+  {
+    "rule": "A creation asked for again is the same file",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "try self.outbox.created(new.template)",
+        "replace": "try self.outbox.created(\"\")"
+      }
+    ],
+    "tests": ["a new file comes once, however often the system asks"]
+  },
+  {
+    "rule": "Service files stay on this computer",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    if isLink || [\".ds_store\", \"desktop.ini\", \"thumbs.db\", \"icon\\r\"].contains(key) || key.hasPrefix(\"~$\")\n",
+        "replace": "    if isLink || key.hasPrefix(\"~$\")\n"
+      }
+    ],
+    "tests": ["what programs leave beside the files stays on this computer"]
+  },
+  {
+    "rule": "The locks of office programs stay on this computer",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      || key.hasPrefix(\".~lock.\")\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["what programs leave beside the files stays on this computer"]
+  },
+  {
+    "rule": "A link stays on this computer",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    if isLink || [",
+        "replace": "    if ["
+      }
+    ],
+    "tests": ["what programs leave beside the files stays on this computer"]
+  },
+  {
+    "rule": "A program stays on this computer, and the person hears it",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        if unwanted == .program { try self.trouble(at: new.template, new.name, \"PROGRAM\") }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["what programs leave beside the files stays on this computer"]
+  },
+  {
+    "rule": "A copy of the file of a catalogue is not a catalogue",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    } else if !isFolder, key.hasSuffix(CatalogFile.ending) {\n      self = .catalog\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["what programs leave beside the files stays on this computer"]
+  },
+  {
+    "rule": "What the system finds again is not new",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      if new.mayExist, new.kind == .folder || new.file == nil || unwanted == .catalog {\n",
+        "replace": "      if new.mayExist, new.kind == .link {\n"
+      }
+    ],
+    "tests": ["what the system offers after it has forgotten everything is not taken twice"]
+  },
+  {
+    "rule": "A file the system finds again is offered as one that may be there",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        mayAlreadyExist: new.mayExist, epoch",
+        "replace": "        mayAlreadyExist: false, epoch"
+      }
+    ],
+    "tests": ["what the system offers after it has forgotten everything is not taken twice"]
+  },
+  {
+    "rule": "No connection is told about",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      case .unreachable: try show(.offline)\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["without a connection a new file waits, and then it comes once"]
+  },
+  {
+    "rule": "A connection that is back is told about",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    case .done(let change):\n      try show(.good)\n      return change\n",
+        "replace": "    case .done(let change): return change\n"
+      }
+    ],
+    "tests": ["an answer about the whole folder is not an error at the file"]
+  },
+  {
+    "rule": "An error at a file stays named the same",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      let code = heard ?? known?.code\n",
+        "replace": "      let code = known == nil ? nil : heard\n"
+      }
+    ],
+    "tests": ["without room the file says so until there is some"]
+  },
+  {
+    "rule": "An error goes when the file has come",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      default: try board.change { state in state.problems.removeAll { $0.item == item } }\n",
+        "replace": "      default: break\n"
+      }
+    ],
+    "tests": ["without room the file says so until there is some"]
+  },
+  {
+    "rule": "Once an hour it is tried again",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "  func tidy() async throws {\n    try outbox.retry()\n",
+        "replace": "  func tidy() async throws {\n"
+      }
+    ],
+    "tests": ["without room the file says so until there is some"]
+  },
+  {
+    "rule": "A pass that has ended is not a broken connection",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    case .signIn:\n      try show(.signIn)\n      return .signIn\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["an answer about the whole folder is not an error at the file"]
+  },
+  {
+    "rule": "A folder that was taken away says so",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      try show(.removed)\n",
+        "replace": "      try show(.offline)\n"
+      }
+    ],
+    "tests": ["an answer about the whole folder is not an error at the file"]
+  },
+  {
+    "rule": "A space that is closed for a while says so",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      try show(.hold)\n",
+        "replace": "      try show(.offline)\n"
+      }
+    ],
+    "tests": ["an answer about the whole folder is not an error at the file"]
+  },
+  {
+    "rule": "An old Soty says so",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      try show(.updateSoty)\n      return .waits\n",
+        "replace": "      return .waits\n"
+      }
+    ],
+    "tests": ["an answer about the whole folder is not an error at the file"]
+  },
+  {
+    "rule": "Another history says so",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      try show(.otherHistory)\n",
+        "replace": "      try show(.offline)\n"
+      }
+    ],
+    "tests": ["in another history of the space nothing is sent"]
+  },
+  {
+    "rule": "Before a deletion the space is asked what it has now",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "          try await self.journal.catchUp()\n          _ = try await decide(send: true)\n",
+        "replace": "          _ = try await decide(send: true)\n"
+      }
+    ],
+    "tests": ["in another history of the space nothing is sent"]
+  },
+  {
+    "rule": "A version the disk did not have is not the base",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "          try self.outbox.setBase(of: row.id, to: nil)\n        }\n        let parent",
+        "replace": "        }\n        let parent"
+      }
+    ],
+    "tests": ["after an unknown base a change lies beside"]
+  },
+  {
+    "rule": "After a conflict nobody knows the base",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    if !isOurs { try outbox.setBase(of: row.id, to: nil) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a change made from an old version comes beside the new one"]
+  },
+  {
+    "rule": "The new one is brought after a conflict",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    return .item(now, fetch: !isOurs)\n",
+        "replace": "    return .item(now, fetch: false)\n"
+      }
+    ],
+    "tests": ["a change made from an old version comes beside the new one"]
+  },
+  {
+    "rule": "A catalogue that stays on the old video is told about",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      if !catalogs.isEmpty {\n        try board.add(\n",
+        "replace": "      if catalogs.count > 9 {\n        try board.add(\n"
+      }
+    ],
+    "tests": ["a change made from an old version comes beside the new one"]
+  },
+  {
+    "rule": "The same bytes are not sent",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    if row.state == .active, row.contentV == content.id {\n",
+        "replace": "    if row.state == .active, row.contentV == \"\" {\n"
+      }
+    ],
+    "tests": ["the same bytes are not a change"]
+  },
+  {
+    "rule": "What was only opened is not a change",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    if row.state == .active, try outbox.base(of: row.id) == content.id { return .item(row, fetch: true) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["the same bytes are not a change"]
+  },
+  {
+    "rule": "What was written into an erased file is not lost",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        guard let file = edit.file else { return .noSuchItem }\n",
+        "replace": "        guard let file = edit.file, file.path.isEmpty else { return .noSuchItem }\n"
+      }
+    ],
+    "tests": ["what was written into an erased file comes as a new one"]
+  },
+  {
+    "rule": "The name of whoever was faster stays",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "          guard let theirs = try self.mirror.item(row.id) else { return .noSuchItem }\n          row = theirs\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["of two new names the one that came first stays"]
+  },
+  {
+    "rule": "A file waits for the one it replaces",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      try await world.sleep(Self.look)\n    }\n",
+        "replace": "      return\n    }\n"
+      }
+    ],
+    "tests": ["a file moved onto another one takes its name when that one is gone"]
+  },
+  {
+    "rule": "A pair is told about when both have their place",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "          try self.outbox.landed(row.id, as: row.id)\n          try self.tellOfReplaced()\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a new file in the place of the video of a catalogue is told about once"]
+  },
+  {
+    "rule": "A pair is one notice",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    if case .inUse = reason, try outbox.hasNewcomer(id) { return try tellOfReplaced() }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a new file in the place of the video of a catalogue is told about once"]
+  },
+  {
+    "rule": "Without the new file the old one is told about alone",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    for key in [item, Outbox.creation(item)] {\n",
+        "replace": "    for key in [item] {\n"
+      }
+    ],
+    "tests": ["when the new file does not come after all, the old one is told about alone"]
+  },
+  {
+    "rule": "The version of a file is on the disk before the file",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      try outbox.setBase(of: id, to: version)\n      return (file, first.item)\n",
+        "replace": "      return (file, first.item)\n"
+      }
+    ],
+    "tests": ["the content of a file comes with the version it is"]
+  },
+  {
+    "rule": "The file of a catalogue is made here",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    if let row = try mirror.item(id), row.kind == .catalog {\n",
+        "replace": "    if let row = try mirror.item(id), row.kind == .folder {\n"
+      }
+    ],
+    "tests": ["the content of a file comes with the version it is"]
+  },
+  {
+    "rule": "A file that is gone is looked for in the journal",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      try await journal.catchUp()\n      throw Ending.gone\n    }\n  }\n\n  /// Asks the server",
+        "replace": "      throw Ending.gone\n    }\n  }\n\n  /// Asks the server"
+      }
+    ],
+    "tests": ["the content of a file comes with the version it is"]
+  },
+  {
+    "rule": "A deletion waits until it is decided",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "[Vanished(id: id, seen: try self.mirror.told, baseContentV: version)], now: now)\n      return .trouble(.waits)\n",
+        "replace": "[Vanished(id: id, seen: try self.mirror.told, baseContentV: version)], now: now)\n      return .removed\n"
+      }
+    ],
+    "tests": ["a few files go in one request, and the system hears it when it asks again"]
+  },
+  {
+    "rule": "A deletion that went through is told to the system",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "            if let date = try await self.throwAway(group, request) { later(date) } else { settled.isNews = true }\n",
+        "replace": "            if let date = try await self.throwAway(group, request) { later(date) }\n"
+      }
+    ],
+    "tests": ["a few files go in one request, and the system hears it when it asks again"]
+  },
+  {
+    "rule": "What was thrown away here lies in the trash of this Mac",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        try self.outbox.bin(id, as: name)\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "a few files go in one request, and the system hears it when it asks again",
+      "the trash of this Mac has what was thrown away here"
+    ]
+  },
+  {
+    "rule": "A refused deletion comes back",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        try self.outbox.paid(id)\n        return .back(row, how.comesBack)\n",
+        "replace": "        try self.outbox.paid(id)\n        return .removed\n"
+      }
+    ],
+    "tests": ["a file the server keeps comes back the way it went"]
+  },
+  {
+    "rule": "A refused deletion is over when the system has heard it",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        try self.outbox.paid(id)\n        return",
+        "replace": "        return"
+      }
+    ],
+    "tests": ["a file the server keeps comes back the way it went"]
+  },
+  {
+    "rule": "The person hears why it came back",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    try board.add(.returned, .init(item: id, name: row.name, reason: reason))\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "a file the server keeps comes back the way it went",
+      "what lay in a refused folder comes back with its reason"
+    ]
+  },
+  {
+    "rule": "A video of a folder comes back for the reason of its folder",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "try above(id).lazy.compactMap { why[$0] }.first ?? .kept",
+        "replace": "why[id] ?? .kept"
+      }
+    ],
+    "tests": ["a file in a refused folder has the reason of the folder"]
+  },
+  {
+    "rule": "A folder with catalogues is not an event",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    if reason == .person || row.kind == .folder && reason != .noRight { return }\n",
+        "replace": "    if reason == .person { return }\n"
+      }
+    ],
+    "tests": ["what lay in a refused folder comes back with its reason"]
+  },
+  {
+    "rule": "A catalogue is not deleted from the folder",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      if row.kind == .catalog {\n        try self.board.add",
+        "replace": "      if row.kind == .catalog, name.isEmpty {\n        try self.board.add"
+      }
+    ],
+    "tests": ["a catalogue is never thrown away from the folder"]
+  },
+  {
+    "rule": "The trash of the Mac is emptied on this Mac only",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      if fromTrash {\n",
+        "replace": "      if fromTrash, name.isEmpty {\n"
+      }
+    ],
+    "tests": ["emptying the trash of the Mac deletes nothing in the space"]
+  },
+  {
+    "rule": "What is back in its place was not deleted",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      try await self.takeBackWhatIsInPlace()\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["what the person has put back at once never reaches the server"]
+  },
+  {
+    "rule": "What lies in the trash of the Mac is not back",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "!place.pathComponents.contains(\".Trash\"),\n",
+        "replace": "!place.path.isEmpty,\n"
+      }
+    ],
+    "tests": ["what the person has put back at once never reaches the server"]
+  },
+  {
+    "rule": "What was put back is not deleted any more",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        try self.deletions.returned([row.id])\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["of two files the one that was put back stays, whatever was lost"]
+  },
+  {
+    "rule": "A deletion without an answer is looked up before a file is put back",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        if row.state == .active, try self.outbox.mayBeGone(row.id) {\n",
+        "replace": "        if row.state == .trashed, try self.outbox.mayBeGone(row.id) {\n"
+      }
+    ],
+    "tests": ["of two files the one that was put back stays, whatever was lost"]
+  },
+  {
+    "rule": "Launches that used a deleted file are named",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        try tellOfLaunches(change.usedIn ?? [])\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a deleted file that a launch has used is told about"]
+  },
+  {
+    "rule": "The person sees the question",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      (state.connection, state.waiting, state.questions) = (connection, waiting, questions)\n",
+        "replace": "      (state.connection, state.waiting) = (connection, waiting)\n"
+      }
+    ],
+    "tests": ["sixty files wait for the person, over a restart and as long as it takes"]
+  },
+  {
+    "rule": "«Put back» brings back what had gone before the question",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "            if gone.isEmpty {\n",
+        "replace": "            if !gone.isEmpty || gone.isEmpty {\n"
+      }
+    ],
+    "tests": ["«put back» brings back what had gone before the question too"]
+  },
+  {
+    "rule": "What was held back returns without a connection",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "            for id in ids { try self.comesBack(id, reason) }\n",
+        "replace": "            if send { for id in ids { try self.comesBack(id, reason) } }\n"
+      }
+    ],
+    "tests": ["«put back» brings back what had gone before the question too"]
+  },
+  {
+    "rule": "What is back is no longer in the trash of this Mac",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      for id in try outbox.binned() where try mirror.isLive(id) { try outbox.unbin(id) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["«put back» brings back what had gone before the question too"]
+  },
+  {
+    "rule": "The question names the day until which the trash holds the rest",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "gone > 0 ? before.map { $0.at + Self.trash }.min() : nil",
+        "replace": "gone > 0 ? before.map { $0.at }.min() : nil"
+      }
+    ],
+    "tests": ["«put back» brings back what had gone before the question too"]
+  },
+  {
+    "rule": "The person hears what could not be brought back",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        if left > 0 { state.left.append(.init(group: one.group, files: left, until: until)) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["what cannot be brought back is named with its day"]
+  },
+  {
+    "rule": "The number of the server is asked about",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        try deletions.serverAsks(group, refusal, now: world.clock())\n        return .distantFuture\n",
+        "replace": "        return .distantFuture\n"
+      }
+    ],
+    "tests": ["a question of the server is asked with its number"]
+  },
+  {
+    "rule": "Every part of a large deletion is sent",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    for (n, part) in request.parts.enumerated() {\n",
+        "replace": "    for (n, part) in request.parts.prefix(1).enumerated() {\n"
+      }
+    ],
+    "tests": ["more files than one request takes go in several"]
+  },
+  {
+    "rule": "A group that cannot be read deletes nothing",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "            try self.deletions.finish(group, now: now)\n            settled.isNews = true\n          case .putBack",
+        "replace": "            break\n          case .putBack"
+      }
+    ],
+    "tests": ["a group that cannot be read is counted anew, and the person is asked"]
+  },
+  {
+    "rule": "Only what comes at once replaces",
+    "file": "Vanishing.swift",
+    "edits": [
+      {
+        "find": "        and at >= ? and at <= ?\n",
+        "replace": "        and ? > 0 and at <= ?\n"
+      }
+    ],
+    "tests": ["a file that comes later is not the one that replaces"]
+  },
+  {
+    "rule": "A reason that is not known is still an answer",
+    "file": "Vanishing.swift",
+    "edits": [
+      {
+        "find": "    let names = (try? fields.decode([String].self, forKey: .names)) ?? []\n",
+        "replace": "    let names = try fields.decodeIfPresent([String].self, forKey: .names) ?? []\n"
+      }
+    ],
+    "tests": ["a reason of a newer version is no reason to read nothing"]
+  },
+  {
+    "rule": "The same entry is one",
+    "file": "Board.swift",
+    "edits": [
+      {
+        "find": "      if event.entries.contains(entry) { return }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["one notice for each kind, and it is new with every entry"]
+  },
+  {
+    "rule": "A file has one entry",
+    "file": "Board.swift",
+    "edits": [
+      {
+        "find": "      event.entries.removeAll { $0.item == entry.item }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["one notice for each kind, and it is new with every entry"]
+  },
+  {
+    "rule": "A notice with a new entry is a new one",
+    "file": "Board.swift",
+    "edits": [
+      {
+        "find": "      event.number += 1\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "one notice for each kind, and it is new with every entry",
+      "the app reads the board in the form it is described in"
+    ]
+  },
+  {
+    "rule": "A notice about nothing is none",
+    "file": "Board.swift",
+    "edits": [
+      {
+        "find": "      try event.entries.isEmpty ? erase(kind.rawValue) : write(event, kind.rawValue)\n",
+        "replace": "      try write(event, kind.rawValue)\n"
+      }
+    ],
+    "tests": ["one notice for each kind, and it is new with every entry"]
+  },
+  {
+    "rule": "A board that cannot be read stops nothing",
+    "file": "Board.swift",
+    "edits": [
+      {
+        "find": "    return try? JSONDecoder().decode(T.self, from: bytes)\n",
+        "replace": "    return try JSONDecoder().decode(T.self, from: bytes)\n"
+      }
+    ],
+    "tests": [
+      "a board that is only half there is an empty one",
+      "whatever file of the core is ruined, nothing is deleted and nothing is lost"
+    ]
+  },
+  {
+    "rule": "The form of the board does not change by itself",
+    "file": "Board.swift",
+    "edits": [
+      {
+        "find": "[.sortedKeys, .withoutEscapingSlashes]",
+        "replace": "[.sortedKeys]"
+      }
+    ],
+    "tests": ["the app reads the board in the form it is described in"]
+  },
+  {
+    "rule": "Two names and a number",
+    "file": "Phrases.swift",
+    "edits": [
+      {
+        "find": "    let rest = count - min(names.count, 2)\n",
+        "replace": "    let rest = count - names.count\n"
+      }
+    ],
+    "tests": ["the windows of the Finder say what the design says"]
+  },
+  {
+    "rule": "Eleven is not one",
+    "file": "Phrases.swift",
+    "edits": [
+      {
+        "find": "    case (1, let tens) where tens != 11: return one\n",
+        "replace": "    case (1, _): return one\n"
+      }
+    ],
+    "tests": ["the windows of the Finder say what the design says"]
+  },
+  {
+    "rule": "Twelve is not two",
+    "file": "Phrases.swift",
+    "edits": [
+      {
+        "find": "    case (2...4, let tens) where !(12...14).contains(tens): return few\n",
+        "replace": "    case (2...4, _): return few\n"
+      }
+    ],
+    "tests": ["the windows of the Finder say what the design says"]
+  },
+  {
+    "rule": "The name of a folder does not lead out of its place",
+    "file": "Shelf.swift",
+    "edits": [
+      {
+        "find": "    guard isPlain else { return nil }\n",
+        "replace": "    guard isPlain || !domain.isEmpty else { return nil }\n"
+      }
+    ],
+    "tests": ["the folder of one space is found by what the system calls it"]
+  },
+  {
+    "rule": "A folder of a newer Soty is left alone",
+    "file": "Shelf.swift",
+    "edits": [
+      {
+        "find": "    return settings?.version == Settings.version ? settings : nil\n",
+        "replace": "    return settings\n"
+      }
+    ],
+    "tests": ["the folder of one space is found by what the system calls it"]
+  },
+  {
+    "rule": "Without a pass the folder is not opened",
+    "file": "Shelf.swift",
+    "edits": [
+      {
+        "find": "settings(), try passes.token() != nil else",
+        "replace": "settings() else"
+      }
+    ],
+    "tests": ["without a pass nobody is let in, and a damaged one is none"]
+  },
+  {
+    "rule": "A video of a catalogue is held",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "made(isHeld: !holders.isEmpty, catalogs: 0",
+        "replace": "made(isHeld: false, catalogs: 0"
+      }
+    ],
+    "tests": ["a catalogue and its videos are held, and a folder says how many it has"]
+  },
+  {
+    "rule": "The version has what the catalogues change",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "\"\\(try mirror.mark(of: row.id)).\\(pin?.at ?? 0)",
+        "replace": "\"\\(row.seq).\\(pin?.at ?? 0)"
+      }
+    ],
+    "tests": ["a catalogue and its videos are held, and a folder says how many it has"]
+  },
+  {
+    "rule": "The version has what this computer has chosen",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": ".\\(pin?.at ?? 0)\\(bin",
+        "replace": ".0\\(bin"
+      }
+    ],
+    "tests": ["what is chosen on this computer is news for this computer"]
+  },
+  {
+    "rule": "The version says that it lay in the trash",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "\\(bin == nil ? \"\" : \"t\")\"",
+        "replace": "\""
+      }
+    ],
+    "tests": ["the trash of this Mac has what was thrown away here"]
+  },
+  {
+    "rule": "What others have thrown away is not in the trash of this Mac",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "row.state == .trashed ? outbox.nameInBin(row.id) != nil : mirror.isLive(row.id)",
+        "replace": "row.state == .trashed || mirror.isLive(row.id)"
+      }
+    ],
+    "tests": ["the trash of this Mac has what was thrown away here"]
+  },
+  {
+    "rule": "The anchor does not stand inside one change",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "      let whole = rows.filter { $0.mark < last }\n",
+        "replace": "      let whole = rows.filter { $0.mark <= last }\n"
+      }
+    ],
+    "tests": ["the pages of the news do not stand inside one change"]
+  },
+  {
+    "rule": "A change larger than a page comes whole",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "        rows = try mirror.news(after: since.seq, limit: Int(Int32.max))\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["the pages of the news do not stand inside one change"]
+  },
+  {
+    "rule": "An anchor of another history is not known",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "since.epoch == now.epoch, since.seq",
+        "replace": "since.seq"
+      }
+    ],
+    "tests": ["from an anchor nobody knows everything is read anew"]
+  },
+  {
+    "rule": "An anchor older than the list is not known",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "since.seq <= now.seq,\n      since.seq >= (try mirror.floor)\n",
+        "replace": "since.seq <= now.seq\n"
+      }
+    ],
+    "tests": ["from an anchor nobody knows everything is read anew"]
+  },
+  {
+    "rule": "An anchor from the future is not known",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "since.seq <= now.seq,\n",
+        "replace": "since.seq >= 0,\n"
+      }
+    ],
+    "tests": ["from an anchor nobody knows everything is read anew"]
+  },
+  {
+    "rule": "A choice is news",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "      for id in try outbox.pinned(after: since.pins) where",
+        "replace": "      for id in try outbox.pinned(after: now.pins) where"
+      }
+    ],
+    "tests": ["what is chosen on this computer is news for this computer"]
+  },
+  {
+    "rule": "A page ends with the way to the next one",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "rows.count == Self.page ? rows.last?.id : nil)\n  }\n  func trash",
+        "replace": "nil)\n  }\n  func trash"
+      }
+    ],
+    "tests": ["a large folder comes in pages"]
+  },
+  {
+    "rule": "What is no longer in the space is not kept up to date",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": ".filter { try mirror.isLive($0.id) }\n",
+        "replace": "\n"
+      }
+    ],
+    "tests": ["what lies on this disk is kept up to date"]
+  },
+  {
+    "rule": "A file that is not in the list yet is asked about",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "    if try mirror.cursor == nil || mirror.item(id) == nil { _ = try await refresh() }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a file the list does not have yet is asked about"]
+  },
+  {
+    "rule": "The bell waits until nothing is under way",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "      while lock.withLock({ calls > 0 }), waited < Self.patience {\n",
+        "replace": "      while lock.withLock({ calls > 9 }), waited < Self.patience {\n"
+      }
+    ],
+    "tests": ["the system is told when it asks nothing, and once more"]
+  },
+  {
+    "rule": "The bell rings twice",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "      try? await sleep(Self.again)\n      await ring()\n",
+        "replace": "      try? await sleep(Self.again)\n"
+      }
+    ],
+    "tests": ["the system is told when it asks nothing, and once more"]
+  },
+  {
+    "rule": "The bell does not wait for ever",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "  static let patience: TimeInterval = 20\n",
+        "replace": "  static let patience: TimeInterval = 200\n"
+      }
+    ],
+    "tests": ["a call that never ends does not keep the bell quiet"]
+  },
+  {
+    "rule": "Who asks while the bell rings is heard",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "      isAsked = true\n      defer",
+        "replace": "      isAsked = !isRinging\n      defer"
+      }
+    ],
+    "tests": ["who asks while it rings is heard"]
+  },
+  {
+    "rule": "What has come is not asked for again",
+    "file": "Download.swift",
+    "edits": [
+      {
+        "find": "        if there > 0 { request.setValue(\"bytes=\\(there)-\", forHTTPHeaderField: \"range\") }\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "a download goes on where the line was cut",
+      "a download that has everything already is done"
+    ]
+  },
+  {
+    "rule": "A piece belongs to one version",
+    "file": "Download.swift",
+    "edits": [
+      {
+        "find": "\"\\(item).\\(version.prefix(16)).part\"",
+        "replace": "\"\\(item).part\""
+      }
+    ],
+    "tests": ["a piece of another version is not gone on with"]
+  },
+  {
+    "rule": "A content is looked at before it is given",
+    "file": "Download.swift",
+    "edits": [
+      {
+        "find": "        if try FileContent(of: part).id == version {\n",
+        "replace": "        if status == 206 {\n"
+      }
+    ],
+    "tests": ["a content that is not the one asked for is not taken"]
+  },
+  {
+    "rule": "Nothing is kept of a wrong content",
+    "file": "Download.swift",
+    "edits": [
+      {
+        "find": "        try FileManager.default.removeItem(at: part)\n        failure",
+        "replace": "        failure"
+      }
+    ],
+    "tests": ["a content that is not the one asked for is not taken"]
+  },
+  {
+    "rule": "A download that has everything is not an error",
+    "file": "Download.swift",
+    "edits": [
+      {
+        "find": " || status == 416 else",
+        "replace": "  else"
+      }
+    ],
+    "tests": ["a download that has everything already is done"]
+  },
+  {
+    "rule": "An address that has run out is not the end",
+    "file": "Download.swift",
+    "edits": [
+      {
+        "find": "        if status == 403 { throw PartRefused(status: status) }\n",
+        "replace": "        if status == 403 { throw Refusal(status: 404, code: \"GONE\") }\n"
+      }
+    ],
+    "tests": ["an address that has run out is asked for again"]
+  },
+  {
+    "rule": "A refusal is not asked about again",
+    "file": "Download.swift",
+    "edits": [
+      {
+        "find": "        if let refusal = error as? Refusal, refusal.verdict.step != .wait { throw refusal }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a file that is gone is not asked for four times"]
+  },
+  {
+    "rule": "Old pieces go",
+    "file": "Download.swift",
+    "edits": [
+      {
+        "find": "now.timeIntervalSince(look.changed) > 7 * 86_400",
+        "replace": "now.timeIntervalSince(look.changed) > 9 * 86_400"
+      }
+    ],
+    "tests": ["pieces nobody asks about go after a week"]
+  },
+  {
+    "rule": "New pieces stay",
+    "file": "Download.swift",
+    "edits": [
+      {
+        "find": "now.timeIntervalSince(look.changed) > 7 * 86_400",
+        "replace": "now.timeIntervalSince(look.changed) > 0"
+      }
+    ],
+    "tests": ["pieces nobody asks about go after a week"]
+  },
+  {
+    "rule": "The text of an error is not the file",
+    "file": "Download.swift",
+    "edits": [
+      {
+        "find": "      guard status == 200 || status == 206 else { return completionHandler(.allow) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["only the content itself is written to the disk"]
+  },
+  {
+    "rule": "A whole answer begins the file anew",
+    "file": "Download.swift",
+    "edits": [
+      {
+        "find": "        if status == 200 { try handle.truncate(atOffset: 0) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["only the content itself is written to the disk"]
   }
 ]
