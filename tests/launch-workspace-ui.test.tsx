@@ -24,6 +24,8 @@ function mockClipboard(writeText: (value: string) => Promise<void>) {
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
 }
 const seams = vi.hoisted(() => ({
+  assistantRun: null as
+    null | ((rows: Array<{ launchId: string; version: string }>, key: string) => Promise<void>),
   batchRead: vi.fn(),
   batchSubmit: vi.fn(),
   batchList: vi.fn(),
@@ -61,6 +63,13 @@ const seams = vi.hoisted(() => ({
   accounts: [] as unknown[],
   offers: [] as unknown[],
   buyers: [] as unknown[]
+}));
+vi.mock('../apps/web/src/team/assistant/bridge.js', async original => ({
+  ...(await original<typeof import('../apps/web/src/team/assistant/bridge.js')>()),
+  registerLaunchRunner: (_team: string, run: NonNullable<typeof seams.assistantRun>) => {
+    seams.assistantRun = run;
+    return () => undefined;
+  }
 }));
 vi.mock('../apps/web/src/api/launch-batches.js', async original => ({
   ...(await original<typeof import('../apps/web/src/api/launch-batches.js')>()),
@@ -1171,7 +1180,7 @@ it('stages an old date and budget in the draft while keeping the current result 
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discard and restore' }));
   });
-  expect(seams.keepDraft).toHaveBeenCalledWith(TEAM, LAUNCH);
+  expect(seams.keepDraft).toHaveBeenCalledWith(TEAM, LAUNCH, false);
   expect(screen.getByText('Date: 2025-02-03')).toBeTruthy();
   expect(screen.getByText('Max budget: 90')).toBeTruthy();
   await act(async () => {
@@ -3222,7 +3231,72 @@ it('says that a creative was lost after its launch was closed', async () => {
   view.rerender(at({ launchId: undefined }));
   await act(async () => reject(new Error('offline')));
   expect(await screen.findByText(/^Not every creative was added to the launch\./u)).toBeTruthy();
+  // Which launch it was is one press away.
+  expect(screen.getByRole('button', { name: 'Open' })).toBeTruthy();
   expect(seams.save).not.toHaveBeenCalled();
+});
+
+it('says nothing of a creative whose launch was deleted meanwhile', async () => {
+  const { TeamApiError } = await import('../apps/web/src/api/team');
+  const { resolve, at, view } = await dropIntoLaunch();
+  view.rerender(at({ launchId: undefined }));
+  seams.detail.mockClear().mockRejectedValue(new TeamApiError('NOT_FOUND', false));
+  await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+  await waitFor(() => expect(seams.detail).toHaveBeenCalledOnce());
+  await act(async () => {});
+  expect(screen.queryByText(/^Not every creative was added to the launch\./u)).toBeNull();
+  expect(seams.save).not.toHaveBeenCalled();
+});
+
+/** The assistant starts a launch whose creative is still on its way. */
+async function assistantStartsWhileUploading() {
+  seams.actor = batchUuid(2);
+  setPrivateCacheScope(seams.actor, 'team');
+  seams.list.mockResolvedValue({
+    items: [{ ...listLaunch(), method: 'other', hasResult: false }],
+    nextCursor: null
+  });
+  const dropped = await dropIntoLaunch();
+  dropped.view.rerender(dropped.at({ launchId: undefined }));
+  await screen.findAllByRole('checkbox', { name: 'Select launch' });
+  const said = vi.fn();
+  const refused = vi.fn();
+  await act(async () => {
+    void seams.assistantRun!([{ launchId: LAUNCH, version: '1' }], batchUuid(9)).then(
+      said,
+      refused
+    );
+  });
+  expect(seams.batchSubmit).not.toHaveBeenCalled();
+  return { ...dropped, said, refused };
+}
+
+it('starts the assistant’s launch at the version its creative arrived in', async () => {
+  const { resolve, said } = await assistantStartsWhileUploading();
+  const before = await seams.detail();
+  seams.save.mockImplementation(async ({ config }: { config: LaunchDraft }) => {
+    seams.detail.mockImplementation(async () => ({ ...before, draft: config, version: '7' }));
+    return { id: LAUNCH, version: '7' };
+  });
+  await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+  await waitFor(() => expect(seams.batchSubmit).toHaveBeenCalledOnce());
+  expect(seams.batchSubmit.mock.calls[0]![0].items).toEqual([
+    expect.objectContaining({ launchId: LAUNCH, expectedVersion: '7' })
+  ]);
+  await waitFor(() => expect(said).toHaveBeenCalledOnce());
+});
+
+it('does not tell the assistant a launch was started when the section was left first', async () => {
+  const { resolve, view, said, refused } = await assistantStartsWhileUploading();
+  view.rerender(
+    <ToastProvider>
+      <p>Tasks</p>
+    </ToastProvider>
+  );
+  await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+  await waitFor(() => expect(refused).toHaveBeenCalledOnce());
+  expect(said).not.toHaveBeenCalled();
+  expect(seams.batchSubmit).not.toHaveBeenCalled();
 });
 
 it('gives the creative to the reopened form instead of writing under it', async () => {
@@ -3408,4 +3482,53 @@ it('a restore keeps the note a colleague saved meanwhile', async () => {
   fireEvent.click(screen.getAllByRole('button', { name: 'Restore configuration' })[1]!);
   await screen.findByText('Age: 20');
   expect(screen.getByText('Notes: COLLEAGUE_NOTE')).toBeTruthy();
+});
+
+it('a restore over a colleague’s newer note keeps that note in the history too', async () => {
+  seams.edit = true;
+  const note = (text: string) => [
+    { id: '79999999-0000-4000-8000-0000000000e2', title: 'Pixel', text }
+  ];
+  const current = detail('https://example.invalid/current');
+  const old = {
+    ...current,
+    activeRevision: { config: { ...current.draft, age: 20, notes: note('OLD_NOTE') } }
+  };
+  seams.detail
+    .mockResolvedValueOnce(current)
+    .mockResolvedValueOnce(old)
+    .mockResolvedValue({
+      ...current,
+      version: '2',
+      draft: { ...current.draft, notes: note('COLLEAGUE_NOTE') }
+    });
+  seams.history.mockResolvedValue([
+    {
+      id: 'old-revision',
+      revisionNo: 1,
+      createdAt: '2025-02-03T10:00:00Z',
+      kind: 'generated',
+      state: 'succeeded'
+    }
+  ]);
+  render(<LaunchSpace teamId={TEAM} query={query} />);
+  await screen.findByText('Age: 45');
+  const add = await screen.findByRole('button', { name: 'Add note' });
+  await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
+  // Before the real 500ms autosave: the page's own note is not saved yet.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  fireEvent.click(add);
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Discard and restore' }));
+  });
+  expect(seams.keepDraft).toHaveBeenCalledWith(TEAM, LAUNCH, true);
+  expect(screen.getByText('Age: 20')).toBeTruthy();
+  expect(screen.getByText('Notes: SYNTHETIC_NOTE')).toBeTruthy();
+  vi.useRealTimers();
 });

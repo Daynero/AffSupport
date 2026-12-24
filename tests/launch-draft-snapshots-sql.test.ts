@@ -13,12 +13,13 @@ const draft = (config: Record<string, unknown>) =>
     launch,
     JSON.stringify(config)
   ]);
-const keep = async (actor = ACTOR) =>
+const keep = async (actor = ACTOR, notes = false) =>
   (
-    await db.asUser<{ v: { kept: boolean } }>(actor, 'select public.keep_launch_draft($1,$2) v', [
-      team,
-      launch
-    ])
+    await db.asUser<{ v: { kept: boolean } }>(
+      actor,
+      'select public.keep_launch_draft($1,$2,$3) v',
+      [team, launch, notes]
+    )
   )[0]!.v.kept;
 const list = async (actor = ACTOR) =>
   (
@@ -76,6 +77,14 @@ it('keeps no copy of settings a version already holds', async () => {
   });
   expect(await keep()).toBe(false);
   expect((await list()).map(row => row.config.age)).toEqual([21, 22]);
+  // One that writes the person's own notes over them does: they are kept, once.
+  expect(await keep(ACTOR, true)).toBe(true);
+  expect(await keep(ACTOR, true)).toBe(true);
+  expect((await list()).map(row => row.config.age)).toEqual([30, 21, 22]);
+  await db.root('delete from private.launch_draft_snapshots where launch_id=$1 and config ? $2', [
+    launch,
+    'notes'
+  ]);
 });
 
 it('keeps a copy of settings whose version the history no longer lists', async () => {

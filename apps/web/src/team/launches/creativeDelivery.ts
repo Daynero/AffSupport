@@ -118,7 +118,8 @@ function announce(teamId: string, delivery: CreativeDelivery) {
 
 /**
  * Writes the files into the saved launch, asking again until the server answers: a lost connection
- * does not end what is already uploaded. null: the launch was opened again and its form has them.
+ * does not end what is already uploaded. null: the launch was opened again and its form has them,
+ * or it is gone.
  */
 async function write(
   { teamId, launchId, ...unsaved }: CreativeTarget,
@@ -173,6 +174,8 @@ async function write(
       return { launchId: (await launchApi.save(sent)).id, added: picked.length, error: null };
     } catch (error) {
       if (!(error instanceof TeamApiError)) throw error;
+      // The launch was deleted meanwhile: nothing is owed to it, and nothing is said.
+      if (launchId && error.code === 'NOT_FOUND') return null;
       if (launchId && error.code === 'LAUNCH_VERSION_CONFLICT' && ++moved < MOVED_ATTEMPTS)
         continue;
       if (!error.retryable || attempt >= RETRY_ATTEMPTS) throw error;

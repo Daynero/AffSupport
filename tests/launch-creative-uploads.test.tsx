@@ -26,6 +26,7 @@ vi.mock('../apps/web/src/team/tasks/TaskAttachmentPicker', () => ({
 }));
 import { LaunchCreativePicker } from '../apps/web/src/team/launches/LaunchCreativePicker';
 import { useCreativeUploads } from '../apps/web/src/team/launches/useCreativeUploads';
+import { carryCreatives } from '../apps/web/src/team/launches/creativeDelivery';
 import { addPickedCreatives, draftCreatives } from '../apps/web/src/team/launches/launchCreatives';
 
 afterEach(() => {
@@ -176,4 +177,37 @@ it('never adds one file twice, and judges the draft as it is when the files arri
   expect(addPickedCreatives({ method: 'other' }, [video('a'), video('b')]).refusal).toBe(
     'selection'
   );
+});
+
+it('takes only what the launch does not have yet from an upload that outlived its window', async () => {
+  const arrived = vi.fn(() => null);
+  const picked = ['m-a', 'm-b'].map(id => ({ id, name: `${id}.mp4`, kind: 'video' as const }));
+  // The first was written in by a request whose answer was lost.
+  const config = {
+    method: 'catalog',
+    catalog: { productCount: 100 },
+    ...addPickedCreatives(
+      { method: 'catalog', catalog: { productCount: 100 } } as LaunchDraft,
+      picked.slice(0, 1)
+    ).patch
+  } as LaunchDraft;
+  function Reopened() {
+    const uploads = useCreativeUploads({
+      teamId: 'team',
+      scope: 'person:team',
+      ready: true,
+      launch: { launchId: 'launch', config, sources: null, receives: true },
+      onArrived: arrived
+    });
+    return <output>{uploads.error?.kind ?? 'fine'}</output>;
+  }
+  render(<Reopened />);
+  await act(async () =>
+    carryCreatives(
+      { teamId: 'team', launchId: 'launch', config, sources: null },
+      Promise.resolve({ picked, error: null })
+    )
+  );
+  await waitFor(() => expect(arrived).toHaveBeenCalledWith([picked[1]]));
+  expect(state()).toBe('fine');
 });

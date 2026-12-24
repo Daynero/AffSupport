@@ -13,7 +13,7 @@ import {
 } from '../../analytics/file-attempt-errors.js';
 import { uploadTeamFile } from '../catalog/material-actions-client.js';
 import { privateCacheActorEpoch } from '../private-cache-scope.js';
-import type { CreativeRefusal, PickedCreative } from './launchCreatives.js';
+import { draftCreatives, type CreativeRefusal, type PickedCreative } from './launchCreatives.js';
 import {
   carryCreatives,
   creativesCarried,
@@ -123,7 +123,15 @@ export function useCreativeUploads({
     }
   }, []);
   useEffect(
-    () => (receivedFor ? receiveCarriedCreatives(teamId, receivedFor, settle) : undefined),
+    () =>
+      receivedFor
+        ? receiveCarriedCreatives(teamId, receivedFor, result => {
+            // Written in already, by a request whose answer was lost: that is what was wanted.
+            const config = left.current.launch?.config;
+            const there = new Set(config && draftCreatives(config).map(item => item.materialId));
+            settle({ ...result, picked: result.picked.filter(item => !there.has(item.id)) });
+          })
+        : undefined,
     [teamId, receivedFor, settle]
   );
   useEffect(() => {

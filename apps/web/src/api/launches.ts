@@ -655,9 +655,13 @@ export const launchApi = {
     });
   },
   /** Keeps the saved draft in the history before a restore writes over it. */
-  async keepDraft(teamId: string, id: string) {
+  async keepDraft(teamId: string, id: string, notes: boolean) {
     const { error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('keep_launch_draft', { p_team: teamId, p_launch: id })
+      requireSupabaseClient().rpc('keep_launch_draft', {
+        p_team: teamId,
+        p_launch: id,
+        p_notes: notes
+      })
     );
     throwRpc(error);
   },

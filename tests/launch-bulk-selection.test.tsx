@@ -9,6 +9,7 @@ import {
   launchSelectionRange,
   launchShortcutBlocked
 } from '../apps/web/src/team/launches/useLaunchListSelection.js';
+import { carryCreatives } from '../apps/web/src/team/launches/creativeDelivery.js';
 afterEach(() => {
   cleanup();
   document.body.innerHTML = '';
@@ -33,7 +34,8 @@ const seams = vi.hoisted(() => ({
   detail: vi.fn(),
   changed: vi.fn(),
   error: vi.fn(),
-  remove: vi.fn()
+  remove: vi.fn(),
+  unsettled: vi.fn()
 }));
 vi.mock('../apps/web/src/api/team.js', async original => ({
   ...(await original<typeof import('../apps/web/src/api/team.js')>()),
@@ -52,7 +54,8 @@ function Host({ editable = true }: { editable?: boolean }) {
     onDelete: seams.remove,
     onChanged: seams.changed,
     onError: seams.error,
-    onCopied: () => {}
+    onCopied: () => {},
+    onUnsettled: seams.unsettled
   });
   return (
     <>
@@ -81,6 +84,20 @@ it('supports list select, copy and paste while preserving native text editing', 
   expect(seams.remove).toHaveBeenCalledOnce();
   fireEvent.keyDown(document.body, { key: 'Escape' });
   expect(screen.getByRole('status').textContent).toBe('');
+});
+it('does not copy a launch whose creative is still on its way', async () => {
+  let arrive!: (value: null) => void;
+  carryCreatives(
+    { teamId: 'team', launchId: 'b', config: {}, sources: null },
+    new Promise(resolve => (arrive = resolve))
+  );
+  render(<Host />);
+  for (const key of ['a', 'c', 'v']) fireEvent.keyDown(document.body, { key, metaKey: true });
+  expect(seams.unsettled).toHaveBeenCalledOnce();
+  await act(async () => arrive(null));
+  expect(seams.copy).not.toHaveBeenCalled();
+  for (const key of ['c', 'v']) fireEvent.keyDown(document.body, { key, metaKey: true });
+  await waitFor(() => expect(seams.copy).toHaveBeenCalledTimes(2));
 });
 it('resumes uncertain paste with the same mutation key and does not duplicate completed siblings', async () => {
   seams.copy.mockRejectedValueOnce(new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true));

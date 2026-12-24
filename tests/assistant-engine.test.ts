@@ -1480,6 +1480,22 @@ describe('064 assistant — freeing ad accounts', () => {
     );
   });
 
+  it('a draft from defaults whose re-stitch was turned off names no end', async () => {
+    const world = space({ endKind: 'video' });
+    const saved = restitched('video');
+    world.setProfile({ ...saved, catalog: { ...saved.catalog, restitchEnabled: false } });
+    await world.send(
+      '1 запуск ProCaps на G2',
+      model({
+        reply: 'ok',
+        actions: [action({ offer: 'ProCaps', accounts: ['G2'], count: 1, base: 'offer_defaults' })]
+      })
+    );
+    const [launch] = [...world.launches.values()];
+    expect(launch!.draft.catalog).toMatchObject({ restitchEnabled: false });
+    expect(launch!.draft.catalog).not.toHaveProperty('restitchTail');
+  });
+
   it.each([
     [false, 'video'],
     [true, undefined]

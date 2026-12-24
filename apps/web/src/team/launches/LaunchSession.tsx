@@ -1244,7 +1244,7 @@ export function LaunchSession({
     setError(current => (current === shown ? next : current));
   }, [draft.config, draft.sources]);
   const generate = async (silent = false) => {
-    if (generationClick.current || generation.busy || offerDefaults.loading) return;
+    if (generationClick.current || generation.busy || offerDefaults.loading || endPending) return;
     if (!silent) silentRegenerations.current = 1;
     generationClick.current = true;
     const preflight = new AbortController();
@@ -1759,8 +1759,15 @@ export function LaunchSession({
           workingCopyIntent.current = null;
           onChange(latest);
         }
+        // The saved ones, a colleague's included, unless this page has its own not saved yet.
+        const ownNotes = !saveEdits && !launchValuesEqual(draft.config.notes, detail.draft.notes);
         // What stands there now goes to the history first: without it nothing is written over.
-        await launchApi.keepDraft(teamId, detail.id);
+        await launchApi.keepDraft(
+          teamId,
+          detail.id,
+          // Its notes too, when they are newer than the ones this page's own were written over.
+          ownNotes && !launchValuesEqual(latest.draft.notes, detail.draft.notes)
+        );
         if (!inputAuthority.current.mounted || !inputAuthority.current.editable)
           throw new TeamApiError('PERMISSION_DENIED', false);
         if (
@@ -1774,8 +1781,6 @@ export function LaunchSession({
         lastIds.current = null;
         // Notes are said about the launch, not about a version of its settings.
         const restored: LaunchDraft = { ...target.config };
-        // The saved ones, a colleague's included, unless this page has its own not saved yet.
-        const ownNotes = !saveEdits && !launchValuesEqual(draft.config.notes, detail.draft.notes);
         const { notes } = ownNotes ? draft.config : latest.draft;
         if (notes === undefined) delete restored.notes;
         else restored.notes = notes;
@@ -1960,6 +1965,8 @@ export function LaunchSession({
     historical ||
     working ||
     dictionaryBusy ||
+    // Until the person's own end is known, neither is named for them.
+    endPending ||
     Boolean(defaultsConflict) ||
     generation.busy ||
     (scope === 'offer' &&
@@ -2664,6 +2671,7 @@ export function LaunchSession({
                     disabled={
                       locked ||
                       offerDefaults.loading ||
+                      endPending ||
                       historical ||
                       uploading ||
                       creativeUploads.held ||

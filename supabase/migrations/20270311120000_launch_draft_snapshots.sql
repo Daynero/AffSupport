@@ -30,7 +30,7 @@ create trigger task_cleanup_reference_fence
   before insert or update on private.launch_draft_snapshots
   for each row execute function private.guard_task_cleanup_reference();
 
-create function public.keep_launch_draft(p_team uuid, p_launch uuid)
+create function public.keep_launch_draft(p_team uuid, p_launch uuid, p_notes boolean default false)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare l public.team_launches%rowtype; settings jsonb;
 begin
@@ -39,18 +39,19 @@ begin
    where id = p_launch and team_id = p_team and archived_at is null for update;
   if not found then raise exception 'NOT_FOUND' using errcode = 'P0002'; end if;
   -- A restore leaves the notes alone, so a draft that differs in notes only is the same settings.
-  settings := l.draft_config - 'notes';
+  -- p_notes: this one writes over them too, so they have to be in the history as they are.
+  settings := case when p_notes then l.draft_config else l.draft_config - 'notes' end;
   if settings = '{}'::jsonb or exists (
     select 1 from (
       select v.config from public.team_launch_revisions v
        where v.team_id = p_team and v.launch_id = p_launch
        order by v.revision_no desc limit 50) r
-     where r.config - 'notes' = settings
+     where case when p_notes then r.config else r.config - 'notes' end = settings
   ) then
     return jsonb_build_object('kept', false);
   end if;
   delete from private.launch_draft_snapshots s
-   where s.launch_id = p_launch and s.config - 'notes' = settings;
+   where s.launch_id = p_launch and s.config = l.draft_config;
   insert into private.launch_draft_snapshots (team_id, launch_id, config)
   values (p_team, p_launch, l.draft_config);
   delete from private.launch_draft_snapshots s
@@ -74,9 +75,9 @@ begin
      where s.team_id = p_team and s.launch_id = p_launch), '[]'::jsonb);
 end $$;
 
-revoke all on function public.keep_launch_draft(uuid, uuid),
+revoke all on function public.keep_launch_draft(uuid, uuid, boolean),
   public.list_launch_draft_snapshots(uuid, uuid) from public, anon;
-grant execute on function public.keep_launch_draft(uuid, uuid),
+grant execute on function public.keep_launch_draft(uuid, uuid, boolean),
   public.list_launch_draft_snapshots(uuid, uuid) to authenticated;
 
 commit;

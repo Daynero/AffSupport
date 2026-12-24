@@ -848,7 +848,8 @@ function LaunchSpaceContent({
     onDelete: deleteSelected,
     onChanged: refreshOrFail,
     onError: fail,
-    onCopied: () => toasts?.push({ tone: 'success', text: t('launchesBulkSelectedCopied') })
+    onCopied: () => toasts?.push({ tone: 'success', text: t('launchesBulkSelectedCopied') }),
+    onUnsettled: () => toasts?.push({ tone: 'info', text: t('launchesCopySavedNotice') })
   });
   const eligible = items.filter(i => selectedIds.has(i.id) && batchEligible(i));
   // A creative still on its way belongs to the launch: generating waits for it.
@@ -889,12 +890,13 @@ function LaunchSpaceContent({
   /**
    * The one way a batch starts: the selection's «Згенерувати» and the assistant's «Запустити N»
    * (064) both hand over exact rows with the versions they showed; the batch refuses a changed one.
+   * Answers whether the batch was handed over.
    */
   const submitBatch = async (
     selected: Array<{ id: string; version: string; method: 'catalog' | 'other' }>,
     id: string
-  ) => {
-    if (batchRunning.current || batchSubmissionPending || !can('edit') || !actorId) return;
+  ): Promise<boolean> => {
+    if (batchRunning.current || batchSubmissionPending || !can('edit') || !actorId) return false;
     const ownerEpoch = privateCacheActorEpoch();
     const current = () =>
       scope.current.mounted && scope.current.canEdit && ownerEpoch === privateCacheActorEpoch();
@@ -902,9 +904,13 @@ function LaunchSpaceContent({
     setBatchLoading(true);
     launchBatchLoading(id, 'started');
     try {
-      await creativesSettled(
-        teamId,
-        selected.map(row => row.id)
+      // A creative written in meanwhile moves its launch on: that version is the one to start.
+      const rows = await Promise.all(
+        selected.map(async row => {
+          if (!creativesCarried(teamId, row.id)) return row;
+          await creativesSettled(teamId, [row.id]);
+          return { ...row, version: (await launchApi.detail(teamId, row.id)).version };
+        })
       );
       let executorId = recoveryInstallation();
       if (selected.some(row => row.method === 'catalog')) {
@@ -926,14 +932,14 @@ function LaunchSpaceContent({
       if (!current()) {
         launchBatchLoading(id, 'cancelled');
         batchRunning.current = false;
-        return;
+        return false;
       }
       setBatchComponent(() => module.LaunchBatch);
       const command: LaunchBatchCommand = {
         teamId,
         expectedActorId: actorId,
         requestKey: id,
-        items: selected.map(row => ({
+        items: rows.map(row => ({
           launchId: row.id,
           expectedVersion: row.version,
           childRequestKey: crypto.randomUUID()
@@ -943,10 +949,12 @@ function LaunchSpaceContent({
       // The member's own catalog name template, chosen once with the batch (1.8.2).
       setBatch({ ...command, ...personalCatalogTemplateFor(actorId, teamId) });
       launchBatchLoading(id, 'loaded');
+      return true;
     } catch {
       launchBatchLoading(id, 'failed');
       batchRunning.current = false;
       if (current()) setError(t('genericError'));
+      return false;
     } finally {
       if (scope.current.mounted) setBatchLoading(false);
     }
@@ -957,20 +965,23 @@ function LaunchSpaceContent({
   delivered.current = ({ launchId, added, error: failure }) => {
     const here = scope.current.mounted;
     const openHere = here && launchId !== null && launchId === open;
+    const action =
+      launchId && !(openHere && !query.revisionId)
+        ? { action: { label: t('materialActionOpen'), run: () => route(launchId, 'settings') } }
+        : {};
     let said: number | undefined;
     if (failure)
       said = toasts?.push({
         tone: 'error',
         sticky: true,
-        text: t('launchCreativeUploadFailed', { reason: creativeErrorText(failure, t) })
+        text: t('launchCreativeUploadFailed', { reason: creativeErrorText(failure, t) }),
+        ...action
       });
     else if (added)
       said = toasts?.push({
         tone: 'success',
         text: t('launchCreativesDelivered', { count: added }),
-        ...(launchId && !(openHere && !query.revisionId)
-          ? { action: { label: t('materialActionOpen'), run: () => route(launchId, 'settings') } }
-          : {})
+        ...action
       });
     if (added && here) {
       if (openHere) setDetailRetry(n => n + 1);
@@ -995,7 +1006,7 @@ function LaunchSpaceContent({
   >(async () => {});
   assistantRun.current = async (rows, batchKey) => {
     const known = new Map(items.map(item => [item.id, item.method]));
-    await submitBatch(
+    const accepted = await submitBatch(
       rows.map(row => ({
         id: row.launchId,
         version: row.version,
@@ -1003,6 +1014,8 @@ function LaunchSpaceContent({
       })),
       batchKey
     );
+    // Its card says «handed over» only of a batch that was.
+    if (!accepted) throw new Error('LAUNCH_BATCH_NOT_STARTED');
   };
   useEffect(
     () => registerLaunchRunner(teamId, (rows, key) => assistantRun.current(rows, key)),

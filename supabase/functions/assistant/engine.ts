@@ -1198,6 +1198,9 @@ async function createDrafts(
         });
     }
   }
+  // Defaults or a row whose re-stitch was turned off may still name its end; the parser reads none.
+  const catalog = base.catalog;
+  if (isRecord(catalog) && !catalog.restitchEnabled) delete catalog.restitchTail;
   if (offerId) base.offerId = offerId;
   const ownEnd = ownEndOf(deps);
   let campaigns = 0;
