@@ -846,7 +846,7 @@ describe('what has happened in the folder', () => {
     );
   });
 
-  it('puts files that were in launches back from the trash', async () => {
+  it('puts files that were in use back from the trash', async () => {
     const restore = vi
       .spyOn(spaceStorageApi, 'mutate')
       .mockResolvedValue({ materials: [] } as never);
@@ -858,7 +858,7 @@ describe('what has happened in the folder', () => {
         entry({ item: NEW_ITEM, name: 'b.mp4', reason: 'launched' })
       ]
     });
-    expect(within(window_).getByText('2 файли у кошику були в запусках')).toBeTruthy();
+    expect(within(window_).getByText('2 файли у кошику були в роботі')).toBeTruthy();
     await press(t('teamSpaceFolderPutBack'), screen.getByRole('list', { name: 'Події' }));
     expect(restore).toHaveBeenCalledWith({
       teamId: TEAM.id,
