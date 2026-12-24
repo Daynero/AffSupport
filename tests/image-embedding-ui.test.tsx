@@ -218,7 +218,7 @@ describe('image embedding settings UI', () => {
     render(<SettingsHarness enabled endImage={asset('end.webp')} onPatch={update} />);
     // The stored preset shows as the range it is.
     expect(screen.getByText('40–50 minutes')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Exact' }));
+    await user.click(screen.getByRole('radio', { name: 'Exact' }));
     expect(screen.getByText('45 minutes')).toBeTruthy();
     expect(update).toHaveBeenLastCalledWith({
       imageEmbedding: { finalDurationMode: 'custom', customFinalDurationSeconds: 45 * 60 }
@@ -246,8 +246,8 @@ describe('image embedding settings UI', () => {
           onPatch={update}
         />
       );
-      await user.click(screen.getByRole('button', { name: 'Exact' }));
-      await user.click(screen.getByRole('button', { name: 'Random' }));
+      await user.click(screen.getByRole('radio', { name: 'Exact' }));
+      await user.click(screen.getByRole('radio', { name: 'Random' }));
       expect(update).toHaveBeenLastCalledWith({
         imageEmbedding: {
           finalDurationMode: 'random-centered',
@@ -264,6 +264,10 @@ describe('image embedding settings UI', () => {
     const validity = vi.fn();
     render(<SettingsHarness enabled startImage={asset('opening.png')} onValidity={validity} />);
     expect(screen.getByRole('radio', { name: '1 frame', checked: true })).toBeTruthy();
+    // A preset says its numbers in its tip, beside the word on it.
+    expect(screen.getByRole('radio', { name: 'Optimal' }).getAttribute('title')).toBe(
+      'Original FPS · original resolution · CRF 26'
+    );
     await user.click(screen.getByRole('radio', { name: 'Custom duration' }));
     const custom = screen.getByLabelText('Custom duration in milliseconds');
     await user.clear(custom);
@@ -309,7 +313,7 @@ describe('image embedding settings UI', () => {
       />
     );
     expect(await screen.findByAltText('opening.png')).toBeTruthy();
-    expect(screen.getByRole('radio', { name: 'Вмістити повністю' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /Вмістити повністю/u })).toBeTruthy();
     expect(settings.imageEmbedding.startImages[0]?.id).toBe('asset-1');
   });
 
@@ -505,7 +509,7 @@ describe('embedding image activity toggle (013 A2)', () => {
     expect(update).toHaveBeenCalledWith({ disabledImageIds: ['img-1'] });
   });
 });
-it('shows explicit image choice only when supported and sends the selected slot ID', async () => {
+it('pins one picture only when supported, and lets it go when it is switched off', async () => {
   const update = vi.fn();
   const props = {
     settings: makeEmbeddingSettings({
@@ -520,11 +524,18 @@ it('shows explicit image choice only when supported and sends the selected slot 
     t: t('en')
   };
   const view = render(<ImageEmbeddingSection {...props} explicitChoiceAllowed={false} />);
-  expect(document.querySelectorAll('.ui-select')).toHaveLength(0);
+  expect(screen.queryByRole('button', { name: /^Always use this one/u })).toBeNull();
   view.rerender(<ImageEmbeddingSection {...props} explicitChoiceAllowed />);
-  expect(document.querySelectorAll('.ui-select')).toHaveLength(2);
-  const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: /choose.*opening/i }));
-  await user.click(screen.getByRole('option', { name: 'second.png' }));
-  expect(update).toHaveBeenCalledWith({ selectedStartImageId: 'second' });
+  fireEvent.click(screen.getAllByRole('button', { name: /^Always use this one: /u })[1]!);
+  expect(update).toHaveBeenLastCalledWith({ selectedStartImageId: 'second' });
+
+  const settings = { ...props.settings, selectedStartImageId: 'second' };
+  view.rerender(<ImageEmbeddingSection {...props} settings={settings} explicitChoiceAllowed />);
+  fireEvent.click(document.querySelectorAll('.selected-image-tile')[1]!);
+  expect(update).toHaveBeenLastCalledWith({
+    disabledImageIds: ['second'],
+    selectedStartImageId: null
+  });
+  fireEvent.click(screen.getByRole('button', { name: /^Always use this one: /u, pressed: true }));
+  expect(update).toHaveBeenLastCalledWith({ selectedStartImageId: null });
 });

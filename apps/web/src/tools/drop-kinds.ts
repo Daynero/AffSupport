@@ -88,16 +88,22 @@ export const DROP_KINDS: Record<DropTool, DropKind> = {
 
 export interface HeldFiles {
   count: number;
-  /** Every type is known and none fits. One unknown type is a maybe, answered after the drop. */
+  /** Every type is plainly another kind. One the browser cannot place is a maybe, answered after the drop. */
   refused: boolean;
 }
+
+/** Types that leave no doubt. A browser may call a good `.mts` or `.mkv` by a name of its own. */
+const PLAIN_TYPES =
+  /^(audio|font|image|text|video)\/|^application\/(json|msword|pdf|rtf|vnd\.|x?-?zip|x-zip)/iu;
 
 /** All a browser says before the drop: how many files, and the types of some. */
 export function heldFiles(data: DataTransfer | null, kind: DropKind): HeldFiles {
   const files = Array.from(data?.items ?? []).filter(item => item.kind === 'file');
   return {
     count: files.length,
-    refused: files.length > 0 && files.every(item => item.type !== '' && !kind.mime.test(item.type))
+    refused:
+      files.length > 0 &&
+      files.every(item => PLAIN_TYPES.test(item.type) && !kind.mime.test(item.type))
   };
 }
 

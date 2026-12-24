@@ -13,6 +13,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import {
   INSERTS_RUN_MAX_BODY_BYTES,
   LIBRARY_JOB_KINDS,
+  PROCESS_INTERRUPTED,
   STITCH_ERROR_CODES,
   TEAM_ERROR_CODES,
   parseTeamTransferGrant,
@@ -372,7 +373,7 @@ export function registerTeamBridgeRoutes(
        */
       request.raw.once('close', () => process.resume(input.operationId));
       try {
-        return await process.process(input);
+        return await process.process(input, { page: true });
       } catch (error) {
         return routeFailure(reply, error, 'PROCESS_FAILED');
       }
@@ -644,8 +645,16 @@ function processRequest(value: unknown): TeamProcessRequest | null {
     transferUrl: value.transferUrl,
     cloudBaseUrl: value.cloudBaseUrl,
     sourceGrant,
-    finalizeGrant
+    finalizeGrant,
+    ...retryOf(value)
   };
+}
+
+/** Absent, null (a first run) or the run this one repeats; anything else reads as absent. */
+function retryOf(value: Record<string, unknown>): { retryOf?: string | null } {
+  return value.retryOf === null || typeof value.retryOf === 'string'
+    ? { retryOf: value.retryOf }
+    : {};
 }
 
 function libraryProcessRequest(value: unknown): CreativeLibraryProcessRequest | null {
@@ -752,7 +761,8 @@ function downloadRequest(value: unknown): TeamAgentDownloadRequest | null {
     compress,
     // 073: a download is clean unless the caller asks for the original by name.
     metadata: value.metadata === 'keep' ? 'keep' : 'strip',
-    ...(value.reveal === false ? { reveal: false } : {})
+    ...(value.reveal === false ? { reveal: false } : {}),
+    ...retryOf(value)
   };
 }
 
@@ -865,6 +875,7 @@ function routeFailure(
         : code === 'FEATURE_RETIRED' ||
             code === 'WRONG_STATE' ||
             code === 'UPDATE_PENDING' ||
+            code === PROCESS_INTERRUPTED ||
             code === 'AGENT_UPDATE_REQUIRED' ||
             code === 'RENDER_FAILED' ||
             code === 'SOURCE_CHANGED'
@@ -897,6 +908,9 @@ function safeErrorCode(
     (TEAM_ERROR_CODES as readonly string[]).includes(value) ||
     [
       'FEATURE_RETIRED',
+      // Soty is quitting: the next one takes the work, and the page waits for it.
+      'UPDATE_PENDING',
+      PROCESS_INTERRUPTED,
       'INVALID_INPUT',
       'PERMISSION_DENIED',
       'TOO_LARGE',

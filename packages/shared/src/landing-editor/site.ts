@@ -252,9 +252,19 @@ const FILES = new Set(
 export type LandingAddress =
   { href: string; refused?: never } | { href?: never; refused: 'outside' | 'address' };
 
+/** `https//site.com`, `https:/site.com`, `http:site.com`, `http://site .com`: a slip of the hand. */
+function mended(typed: string): string {
+  const slip = /^(https?)(?:\s*:[\s/\\]*|\s*\/\/\s*)(?=[\p{L}\p{N}{])/iu.exec(typed);
+  if (!slip) return typed;
+  const rest = typed.slice(slip[0].length);
+  const end = rest.search(/[/?#]/u);
+  const host = end < 0 ? rest : rest.slice(0, end);
+  return `${slip[1]}://${host.replace(/\s*\.\s*/gu, '.')}${rest.slice(host.length)}`;
+}
+
 /** What an address typed into a link of `page` is written as. */
 export function landingAddress(site: LandingSite, page: string, typed: string): LandingAddress {
-  const text = typed.trim();
+  const text = mended(typed.trim());
   const ending = DOMAIN.exec(text)?.[2]?.toLowerCase();
   if (ending !== undefined && !FILES.has(ending)) {
     const aim = leadsTo(site.pages, page, text);

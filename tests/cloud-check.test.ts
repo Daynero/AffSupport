@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baseRef, checkBranchName } from '../scripts/cloud-check.mjs';
+import { baseRef, checkBranchName, pollDelay } from '../scripts/cloud-check.mjs';
 import { planRunners, relatedTests } from '../scripts/lib/related-tests.mjs';
 
 /*
@@ -64,6 +64,27 @@ describe('the tests that answer for a change', () => {
     const { tests, everything } = pick('package-lock.json');
     expect(everything).toBe('package-lock.json');
     expect(tests).toHaveLength(7);
+  });
+});
+
+describe('how often GitHub is asked', () => {
+  const now = Date.UTC(2026, 11, 23, 20, 0, 0);
+  const quota = (remaining: number, resetInSeconds = 1_200) => ({
+    limit: 5_000,
+    remaining,
+    reset: now / 1000 + resetInSeconds
+  });
+
+  it('asks every minute and a half, and less often when little of the limit is left', () => {
+    expect(pollDelay(quota(4_000), now)).toEqual({ ms: 90_000, exhausted: false });
+    expect(pollDelay(quota(999), now)).toEqual({ ms: 300_000, exhausted: false });
+    // Not told how much is left: no reason to stop.
+    expect(pollDelay(null, now)).toEqual({ ms: 90_000, exhausted: false });
+  });
+
+  it('waits for the reset when nothing is left, and never a negative time', () => {
+    expect(pollDelay(quota(0), now)).toEqual({ ms: 1_205_000, exhausted: true });
+    expect(pollDelay(quota(0, -30), now)).toEqual({ ms: 5_000, exhausted: true });
   });
 });
 

@@ -6,6 +6,7 @@ import {
   type LandingAsk,
   type LandingTextAnswers
 } from '../../../packages/shared/dist/landing-editor/ask.js';
+import { requireBoughtSpace, requireSpaceMember } from '../_shared/bought-space.ts';
 import type { ClaudeModel, ClaudeRequest } from '../_shared/claude.ts';
 import { TeamFunctionError } from '../_shared/errors.ts';
 import { runPaidStep, type PaidStepDeps } from '../_shared/paid-step.ts';
@@ -34,16 +35,21 @@ export const LANDING_MODEL: ClaudeModel = 'claude-haiku-5-5';
 const CALLS = {
   // `maxInput` bounds the prompt for the month's hold: a character is at worst about a token.
   analyze: { feature: 'landing_analyze', effort: 'medium', maxTokens: 8_000, maxInput: 30_000 },
-  translate: { feature: 'landing_translate', effort: 'high', maxTokens: 16_000, maxInput: 16_000 },
-  forms: { feature: 'landing_analyze', effort: 'medium', maxTokens: 16_000, maxInput: 4_000 },
+  // Answers have taken up to four tokens a character, thinking included: 16 000 of a full part.
+  translate: { feature: 'landing_translate', effort: 'high', maxTokens: 20_000, maxInput: 16_000 },
+  // Twenty languages with six cases of three names are about 7 000 tokens, and thinking as many.
+  forms: { feature: 'landing_analyze', effort: 'medium', maxTokens: 20_000, maxInput: 4_000 },
   // 24 pictures of at most 640 px are about 13 000 tokens; the hold has room for a dearer count.
   pictures: { feature: 'landing_analyze', effort: 'medium', maxTokens: 8_000, maxInput: 40_000 }
 } as const;
 
 const JOB_KEY = /^[A-Za-z0-9_-]{8,100}$/u;
+const TEAM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 export interface LandingTextJob {
   ask: LandingAsk;
+  /** The space the editor is open in; the caller has to be its member. */
+  teamId: string;
   jobKey: string;
   /** The price the button showed; null when the client named none. */
   expectedPrice: number | null;
@@ -58,10 +64,12 @@ function invalid(): never {
 export function parseLandingTextJob(body: unknown): LandingTextJob {
   const ask = readLandingAsk(body);
   if (!ask) invalid();
-  const { jobKey, expectedPrice, priceVersion } = body as Record<string, unknown>;
+  const { teamId, jobKey, expectedPrice, priceVersion } = body as Record<string, unknown>;
+  if (typeof teamId !== 'string' || !TEAM_ID.test(teamId)) invalid();
   if (typeof jobKey !== 'string' || !JOB_KEY.test(jobKey)) invalid();
   return {
     ask,
+    teamId,
     jobKey,
     expectedPrice: Number.isInteger(expectedPrice) ? (expectedPrice as number) : null,
     priceVersion: typeof priceVersion === 'string' ? priceVersion : null
@@ -102,6 +110,10 @@ export async function landingTextJob(
   job: LandingTextJob,
   deps: PaidStepDeps
 ): Promise<LandingAnswer & { price: number; reused: boolean; credits: unknown }> {
+  // Only a bought space has the AI of the editor, and only from a space the caller belongs to:
+  // nothing is reserved or asked without both.
+  await requireBoughtSpace(deps.callerRpc);
+  await requireSpaceMember(deps.callerRpc, job.teamId);
   const { ask } = job;
   const price = landingAskPrice(ask);
   if (price === null) invalid();

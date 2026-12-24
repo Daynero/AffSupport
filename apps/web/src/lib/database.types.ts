@@ -8392,7 +8392,29 @@ export type GeneratedDatabase = {
       };
       assistant_launch_marks: { Args: { p_team: string; p_ids: string[] }; Returns: string[] };
       assistant_review_launched: { Args: { p_card: string; p_batch_key: string }; Returns: Json };
+      erase_removed_team_label: {
+        Args: { p_label: string; p_team: string };
+        Returns: {
+          ok: boolean;
+        }[];
+      };
       get_catalog_publication_time: { Args: Record<PropertyKey, never>; Returns: Json };
+      list_removed_team_labels: {
+        Args: { p_scope?: string; p_team: string };
+        Returns: {
+          color: string;
+          id: string;
+          name: string;
+          removed_at: string;
+          usage_count: number;
+        }[];
+      };
+      restore_team_label: {
+        Args: { p_label: string; p_team: string };
+        Returns: {
+          ok: boolean;
+        }[];
+      };
       save_launch_offer_defaults_masked: {
         Args: {
           p_team: string;
@@ -8418,6 +8440,10 @@ export type GeneratedDatabase = {
       };
       add_team_agent_run: {
         Args: { p_agent: string; p_note: string; p_team: string };
+        Returns: Json;
+      };
+      add_team_agent_run_once: {
+        Args: { p_agent: string; p_note: string; p_request: string; p_team: string };
         Returns: Json;
       };
       add_team_drive_selection: {
@@ -9052,6 +9078,39 @@ export type GeneratedDatabase = {
           isSetofReturn: false;
         };
       };
+      create_team_task_once: {
+        Args: {
+          p_assignee?: string;
+          p_initial_material?: string;
+          p_note?: string;
+          p_request: string;
+          p_team: string;
+          p_title: string;
+        };
+        Returns: {
+          assignee_id: string | null;
+          assignee_label_snapshot: string | null;
+          completed_at: string | null;
+          created_at: string;
+          created_by: string;
+          id: string;
+          note: string | null;
+          progress_manually_set: boolean;
+          progress_max: number;
+          progress_value: number;
+          status: string;
+          task_date: string | null;
+          team_id: string;
+          title: string;
+          updated_at: string;
+        };
+        SetofOptions: {
+          from: '*';
+          to: 'team_tasks';
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
       create_two_factor_entry: {
         Args: { p_name: string; p_secret: string };
         Returns: {
@@ -9422,6 +9481,17 @@ export type GeneratedDatabase = {
         Returns: Json;
       };
       get_team_account_mutation: { Args: { p_request_id: string; p_team: string }; Returns: Json };
+      get_team_account_two_factor_code: {
+        Args: { p_account: string; p_team: string };
+        Returns: {
+          code: string;
+          expires_in_ms: number;
+        }[];
+      };
+      get_team_account_two_factor_seed: {
+        Args: { p_account: string; p_team: string };
+        Returns: string;
+      };
       get_team_accounts_overview: {
         Args: { p_from: string; p_team: string; p_timezone: string; p_to: string };
         Returns: Json;
@@ -9775,6 +9845,12 @@ export type GeneratedDatabase = {
       list_team_account_archive: {
         Args: { p_cursor?: string; p_limit?: number; p_query?: string; p_team: string };
         Returns: Json;
+      };
+      list_team_account_two_factor_accounts: {
+        Args: { p_team: string };
+        Returns: {
+          account_id: string;
+        }[];
       };
       list_team_account_two_factor_seeds: {
         Args: { p_team: string };
@@ -10188,6 +10264,14 @@ export type GeneratedDatabase = {
           p_token: string;
         };
         Returns: string;
+      };
+      read_linked_invitation: {
+        Args: { p_invitation: string };
+        Returns: {
+          state: string;
+          team_id: string;
+          team_name: string;
+        }[];
       };
       read_google_drive_credential: {
         Args: { p_credential: string };

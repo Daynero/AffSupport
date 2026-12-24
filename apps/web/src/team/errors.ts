@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { cellsCopy } from '../credits/access';
 import type { StorageBackend, TeamErrorCode } from '@video-compressor/shared';
-import { TEAM_ERROR_CODES } from '@video-compressor/shared';
+import { PROCESS_INTERRUPTED, TEAM_ERROR_CODES } from '@video-compressor/shared';
 import type { TranslationKey } from '../i18n';
 import type { UnavailableReason } from './materials/actions';
 
@@ -332,6 +332,7 @@ export function teamErrorMessage(
   if (r2Copy && (syncErrorCopy(code!) || isTeamErrorCode(code!))) return t(r2Copy);
   const syncCopy = code ? syncErrorCopy(code) : undefined;
   if (syncCopy) return t(syncCopy);
+  if (code === PROCESS_INTERRUPTED) return t('teamErrorProcessInterrupted');
   if (!code || !isTeamErrorCode(code)) return t('teamErrorUnknown');
   return t(cellsCopy(COPY[code]));
 }
@@ -375,6 +376,8 @@ export function teamErrorMessageFor(
 const LOCAL_RUN: Record<string, TranslationKey> = {
   PROCESS_FAILED: 'teamErrorProcessFailed',
   PROCESS_CANCELED: 'teamErrorProcessCanceled',
+  // Soty ended with the file in its hands, and a repeat (where there is one) ended the same way.
+  [PROCESS_INTERRUPTED]: 'teamErrorProcessInterrupted',
   // The app took the download and then said nothing (a folder picker unseen, an app that hung).
   DOWNLOAD_STALLED: 'teamErrorDownloadStalled',
   // The local app refuses new work while an installed update waits for its restart

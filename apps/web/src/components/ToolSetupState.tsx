@@ -39,7 +39,7 @@ export function ToolSetupState({
   // The dialog's own rule (032 FR-013): "update" only for an app that answered
   // and is too old, never for a link that dropped.
   // Only a tool that runs in the local app reaches this screen: `ToolRoute`
-  // returns a browser tool (2FA) before it asks about the app at all.
+  // returns a browser tool before it asks about the app at all.
   const toolId = tool.id as SotyToolId;
   const needsUpdate =
     connection === 'agent_update_required' || toolAvailability(toolId) === 'too_old';

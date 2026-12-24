@@ -74,18 +74,20 @@ export function StartScreen({
   };
 
   return (
-    <main className={`workspace landing-editor-start${entering ? ' page-enter' : ''}`}>
+    <div className={`workspace landing-editor-start${entering ? ' page-enter' : ''}`}>
       <section className="add-files-section" aria-label={t('landingEditorDropTitle')}>
         <DropZone
           tool="landingEditor"
           disabled={!connected || opening}
           importing={opening}
+          spacious
           chooseFiles={() => void open(() => pickLanding('zip'))}
           addDroppedFiles={() => {}}
           onDropData={drop}
           title={t('landingEditorDropTitle')}
           formats={t('landingEditorDropFormats')}
           importingLabel={t('landingEditorOpening')}
+          chooseLabel={t('landingEditorChooseZip')}
           secondaryAction={{
             label: t('landingEditorChooseFolder'),
             run: chooseFolder,
@@ -129,6 +131,6 @@ export function StartScreen({
           </ul>
         </Card>
       )}
-    </main>
+    </div>
   );
 }

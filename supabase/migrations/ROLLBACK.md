@@ -6922,6 +6922,20 @@ to every ten seconds, idle but for one run a minute while nothing is accepted. N
 that function from 20270125100000 as `create or replace`, and `cron.schedule` both jobs with `* * * * *` and their
 old commands (20270120200000, 20270125100000).
 
+## 20270215100000 — a task and a launch on an agent are made once per request
+
+Adds `create_team_task_once` and `add_team_agent_run_once` beside the functions they call, and their receipts. A web
+that does not find them calls `create_team_task` and `add_team_agent_run` as before, so leaving them is harmless and
+no web has to go back first. To go back:
+
+```sql
+drop function if exists public.create_team_task_once(uuid, uuid, text, text, uuid, uuid);
+drop function if exists public.add_team_agent_run_once(uuid, uuid, uuid, text);
+drop function if exists private.write_once_begin(uuid, uuid, uuid, text);
+drop function if exists private.write_once_end(uuid, uuid, uuid, text, uuid);
+drop table if exists private.write_once_receipts;
+```
+
 ## 20270218100000 — the tariff reply says whether a paid tariff is current
 
 Re-creates `private.team_tariff_json(uuid, uuid)` with one more key, `current`. A web without it
@@ -7197,3 +7211,91 @@ and the index `private.ai_jobs_subject` to `private.ai_jobs`, and
 No existing function is changed, so the `inserts-plan` deployed before it keeps working. Undo: deploy the
 previous `inserts-plan` first, then drop the function, the index, the check and the two columns. What was
 charged stays charged; one variation more is again priced as a new job.
+
+## 20270303100000 — a computer busy in one space is not silent in the person's others
+
+Stores nothing. Put the function back as 20261231934500 made it (its grants stay):
+
+```sql
+create or replace function private.catalog_executor_last_seen(
+  p_team uuid, p_actor uuid, p_installation uuid
+) returns timestamptz
+language sql stable security definer set search_path = '' as $$
+  select greatest(
+    (select max(greatest(coalesce(d.last_claim_at, '-infinity'), coalesce(d.last_probe_at, '-infinity'),
+                         coalesce(d.last_rotation_at, '-infinity'), d.created_at))
+       from private.team_recovery_delegations as d
+      where d.team_id = p_team and d.actor_id = p_actor and d.revoked_at is null
+        and (p_installation is null or d.installation_id = p_installation)),
+    (select max(v.heartbeat_at)
+       from private.catalog_video_sets as s
+       join private.catalog_video_variants as v on v.video_set_id = s.id and v.state = 'working'
+      where s.team_id = p_team and s.actor_id = p_actor
+        and s.state in ('accepted', 'preparing', 'unknown')
+        and (p_installation is null or s.executor_id = p_installation)))
+$$;
+```
+
+## 20270228100000 — nobody gives in a space more than they hold
+
+Reverse steps, in this order, inside one transaction. They bring back the hole: anyone with
+"Manage members" can make themselves an admin. Reverse 20270228110000 first: it calls the rule.
+
+1. Run again the previous bodies of the ten functions, from the files that own them:
+   `public.update_membership` and `public.remove_member` from 20260801100000,
+   `public.resend_invitation` from 20261130100000, `public.create_invitation`,
+   `public.service_direct_add_registered_member` and `private.revoke_departed_inviter_links` from
+   20261207110000 (each as `create or replace`), `public.accept_invitation` from 20261228000000,
+   `private.team_invitation_identity_matches`, `public.revoke_invitation` and
+   `public.decline_invitation` from 20260801095000.
+2. Only then drop what is new, the rule they called last:
+
+```sql
+drop trigger if exists revoke_former_owner_links on public.teams;
+drop function if exists private.revoke_former_owner_links();
+drop function if exists private.membership_only_lowers(uuid, uuid, text, jsonb);
+drop function if exists private.member_authority_covers(uuid, uuid, text, jsonb);
+drop function if exists private.member_role_within(uuid, uuid, text);
+```
+
+The migration revokes, once, the pending invitations their inviter could not write under the rule.
+Those, and the ones revoked since because their inviter was lowered or handed the space over, stay
+revoked; send them again.
+
+## 20270228110000 — what an invitation link means to the person who opened it
+
+```sql
+drop function if exists public.read_linked_invitation(uuid);
+```
+
+Reads only, no data. A page that asks for it and does not find it says one general sentence.
+
+## 20270228120000 — keys stay on the server, a link takes "Download", erasing takes "Delete"
+
+Roll the web back first, the database second (and forward the other way round: the database, then
+the web). The new page reads `list_team_account_two_factor_accounts` together with the accounts:
+without it the Accounts page, the account picker in tasks and the account search in the palette
+fail for everybody.
+
+Reverse steps, inside one transaction. They hand every 2FA key of a space to all its members again.
+
+1. Run again the previous bodies (each as `create or replace`):
+   `public.list_team_account_two_factor_seeds` from 20260929100000,
+   `public.space_share_link_get_or_create` from 20270105100000, `public.delete_team_account` and
+   `public.delete_team_account_agent` from 20260905100000 with
+   `perform private.account_workspace_lock(p_team, auth.uid());` first in the body (20261202142000),
+   `public.delete_team_label` from 20260906220000.
+2. Drop what is new, once no page of the new web is served:
+
+```sql
+drop function if exists public.list_team_account_two_factor_accounts(uuid);
+drop function if exists public.get_team_account_two_factor_code(uuid, uuid);
+drop function if exists public.get_team_account_two_factor_seed(uuid, uuid);
+drop function if exists private.totp_code(text, timestamptz);
+drop function if exists public.list_removed_team_labels(uuid, text);
+drop function if exists public.restore_team_label(uuid, uuid);
+drop function if exists public.erase_removed_team_label(uuid, uuid);
+```
+
+Leave `private.removed_labels`: it is the only copy of the tags removed since. Stored keys and
+issued links are not touched either way.

@@ -24,6 +24,7 @@ import { useI18n, type TranslationKey } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 import { spaceOnR2 } from '../storage/spaceSignals';
 import { useOptionalTeam } from '../TeamContext';
+import { holdsPermission, roleWithinReach, withinReach } from './authority';
 
 export const PERMISSION_COPY: Record<TeamPermissionFlag, TranslationKey> = {
   view: 'teamPermissionView',
@@ -78,7 +79,25 @@ export function MemberPermissionsDialog({
   const onR2 = spaceOnR2(team?.activeTeamId, team?.activeTeam);
   const [baseRole, setBaseRole] = useState(member.baseRole);
   const [overrides, setOverrides] = useState<TeamPermissionOverrides>(member.permissionOverrides);
-  const permissions = { ...ROLE_PERMISSIONS[baseRole], ...overrides };
+  // A permission the person saving does not hold cannot be given: it stays off, whatever the
+  // role would bring, so choosing a role never builds a set the server refuses. From somebody
+  // who holds one the person saving lacks, rights can only be taken away.
+  const actor = team?.activeTeam;
+  const onlyLowers = !withinReach(actor, member.baseRole, member.effectivePermissions);
+  const givable = (flag: TeamPermissionFlag) =>
+    onlyLowers ? member.effectivePermissions[flag] : holdsPermission(actor, flag);
+  const roles = TEAM_BASE_ROLES.filter(role =>
+    onlyLowers
+      ? roleWithinReach({ role: member.baseRole, permissions: member.effectivePermissions }, role)
+      : roleWithinReach(actor, role)
+  );
+  const wanted = { ...ROLE_PERMISSIONS[baseRole], ...overrides };
+  const permissions = Object.fromEntries(
+    TEAM_PERMISSION_FLAGS.map(flag => [flag, wanted[flag] && givable(flag)])
+  ) as TeamPermissions;
+  const resettable = TEAM_PERMISSION_FLAGS.some(
+    flag => givable(flag) && permissions[flag] !== ROLE_PERMISSIONS[baseRole][flag]
+  );
   const customCount = TEAM_PERMISSION_FLAGS.filter(
     flag => permissions[flag] !== ROLE_PERMISSIONS[baseRole][flag]
   ).length;
@@ -135,7 +154,7 @@ export function MemberPermissionsDialog({
                 disabled={busy}
                 value={baseRole}
                 onChange={role => setBaseRole(role as TeamBaseRole)}
-                options={TEAM_BASE_ROLES.map(role => ({
+                options={roles.map(role => ({
                   value: role,
                   label: t(
                     role === 'admin'
@@ -157,7 +176,7 @@ export function MemberPermissionsDialog({
                 type="button"
                 size="sm"
                 variant="ghost"
-                disabled={busy || customCount === 0}
+                disabled={busy || !resettable}
                 onClick={() => setOverrides({})}
               >
                 {t('teamMemberReset')}
@@ -176,7 +195,7 @@ export function MemberPermissionsDialog({
                   {flags.map(flag => (
                     <div className="team-member-permission-row" key={flag}>
                       <Checkbox
-                        disabled={busy}
+                        disabled={busy || !givable(flag)}
                         label={t(PERMISSION_COPY[flag])}
                         checked={permissions[flag]}
                         onChange={checked =>

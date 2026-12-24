@@ -2,7 +2,7 @@ import { useToolActive, useToolOpened } from './tools/tool-active';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useIntakeHeight } from './components/useIntakeHeight';
 import { openNativeAppUpdate } from './updates/openNativeAppUpdate';
-import { UpdateButton, useUpdateSpeaksForLink } from './updates/UpdateButton';
+import { SotyPill } from './components/SotyPill';
 import { Ban, FolderOpen, Pause, Play, RefreshCw } from 'lucide-react';
 import {
   COMPRESSION_LIFECYCLE,
@@ -32,7 +32,6 @@ import { InstallerDownload } from './components/InstallerDownload';
 import { InstallStepsMac } from './components/InstallStepsMac';
 import { type ConnectionState } from './connection';
 import { formatSize } from './format';
-import { useAgentLock } from './agent-lock/AgentLockProvider';
 import { fileCountKey, type TranslationKey, useI18n, type Translate } from './i18n';
 import { mergeSettingsPatches } from './settings-patch';
 import {
@@ -910,18 +909,8 @@ export default function CompressorPage() {
  * number, and the theme and language move into the account menu. The beta
  * badge sits beside the mark in every width rather than floating over content.
  */
-export function Header({
-  connection,
-  t,
-  reconnect = true
-}: {
-  connection: ConnectionState;
-  t: Translate;
-  /** False where the page beside it already offers the reconnect (a space's header). */
-  reconnect?: boolean;
-}) {
+export function Header({ connection, t }: { connection: ConnectionState; t: Translate }) {
   const narrow = useMediaQuery(NARROW_SM_QUERY);
-  const updateSpeaks = useUpdateSpeaksForLink();
   return (
     <header className="topbar">
       <div className="topbar-lead">
@@ -938,98 +927,16 @@ export function Header({
         </h1>
         <EnvironmentBadge placement="bar" />
       </div>
-      <div className="topbar-actions">
+      {/* One control, four facts (`StatusPill`): what one of them says moves the others. */}
+      <div className="topbar-actions" data-pill-row="">
         <CreditsButton compact={narrow} />
         <PowerThrottle />
-        {!updateSpeaks && (
-          <ConnectionBadge state={connection} t={t} narrow={narrow} reconnect={reconnect} />
-        )}
-        <UpdateButton />
+        <SotyPill connection={connection} />
         <UserMenu />
       </div>
     </header>
   );
 }
-
-export function ConnectionBadge({
-  state,
-  t,
-  narrow = false,
-  reconnect = true
-}: {
-  state: ConnectionState;
-  t: Translate;
-  /** A phone's bar: the reconnect is its arrow, not its word. */
-  narrow?: boolean;
-  /** False where the page already shows the same reconnect (070 T069). */
-  reconnect?: boolean;
-}) {
-  const keys: Record<ConnectionState, TranslationKey> = {
-    checking: 'connectingAgent',
-    connecting: 'lookingForAgent',
-    connected: 'agentConnected',
-    // Not a fault to report (077): the site works without the app, and says which way it is.
-    not_installed_or_not_running: 'agentChipNone',
-    pairing_required: 'agentReady',
-    agent_update_required: 'agentUpdateRequired',
-    web_update_required: 'webUpdateRequired',
-    connection_blocked: 'linkBrowserBlocked',
-    entitlement_blocked: 'entitlementBlocked',
-    disconnected: 'agentDisconnected'
-  };
-  // 077: with no Soty the badge is the one place that says so, and the way to what it means.
-  // The page finds the app by itself once it runs, so the fact needs no "reconnect" beside it.
-  const { explain } = useAgentLock();
-  const without = state === 'not_installed_or_not_running';
-  // Its own element, so a phone can keep the dot and drop the words from sight without
-  // dropping them from the page (024): cut to fit, the chip read "підк".
-  const words = <span className="connection-badge-text">{t(keys[state])}</span>;
-  return (
-    <>
-      {without ? (
-        // The inventory's button wearing the badge's skin: the press, the focus ring and the
-        // keyboard come from the one place every other control takes them from.
-        <Button
-          color="neutral"
-          variant="soft"
-          size="sm"
-          className={`connection-badge connection-badge-action connection-${state}`}
-          aria-label={t('agentChipNoneLabel')}
-          aria-haspopup="dialog"
-          leading={<i />}
-          onClick={() => explain()}
-        >
-          {words}
-        </Button>
-      ) : (
-        <span className={`connection-badge connection-${state}`} title={t(keys[state])}>
-          <i aria-hidden="true" />
-          {words}
-        </span>
-      )}
-      {/* The way out, beside the fact (032, FR-010). A browser that blocks
-          loopback blocks every retry, so there the one action is the Agent's
-          own copy of this page. */}
-      {reconnect && RECONNECTABLE.has(state) && (
-        <ReconnectAction surface="header_badge" compact iconOnly={narrow} />
-      )}
-      {state === 'connection_blocked' && (
-        <a
-          className={uiClasses('button', { color: 'neutral', variant: 'outline', size: 'xs' })}
-          href={agentLocalUrl()}
-        >
-          {t('linkOpenInSoty')}
-        </a>
-      )}
-    </>
-  );
-}
-
-/** The states the header offers to reconnect from: Soty is, or was, reachable. */
-const RECONNECTABLE: ReadonlySet<ConnectionState> = new Set<ConnectionState>([
-  'disconnected',
-  'pairing_required'
-]);
 
 export function Onboarding({
   state,

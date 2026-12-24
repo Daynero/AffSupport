@@ -254,6 +254,11 @@
   несуть власний перемикач у кутку (`role="switch"`); вимкнений кліп пунктирний і порожній.
   Кліп відео — не контрол. Стилі — `styles/restitch-timeline.css`.
 
+- `StatusPill` — єдина плашка правої частини шапки (чарунки, потужність, Soty, акаунт):
+  знак, кілька слів, одна висота й форма. `tone`: `calm` (факт, без кольору),
+  `attention`, `action`, `error`. Зміна стану не міняє елемент: та сама плашка
+  перетікає в нову ширину, колір і слова разом із сусідами в `[data-pill-row]`
+  (`lib/pill-morph.ts`). Без `onClick` — факт, який не натискається.
 - `Button`, `IconButton` — `color` × `variant` (`solid`/`outline`/`soft`/
   `subtle`/`ghost`/`link`) × `size` (`xs`–`xl`).
 - `Badge`, `Chip`, `Card`, `Separator`, `Alert`.
