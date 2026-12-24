@@ -43,6 +43,8 @@ export interface CatalogPublicationSnapshot {
       | 'clock_unavailable'
       | 'invalid_due'
       | null;
+    /** Why a waiting job waits: the space has no room for the video's copy. It goes on by itself. */
+    waitReason?: 'no_room';
   }> | null;
   readonly active: CatalogActiveVideoDelivery | null;
 }
@@ -143,7 +145,8 @@ export function parseCatalogPublicationSnapshot(raw: unknown): CatalogPublicatio
         writerFence: j.writerFence as string | null,
         blockedReason: (j.blockedReason ?? null) as NonNullable<
           CatalogPublicationSnapshot['job']
-        >['blockedReason']
+        >['blockedReason'],
+        ...(j.waitReason === 'no_room' ? { waitReason: 'no_room' as const } : {})
       });
     }
     let active: CatalogPublicationSnapshot['active'] = null;

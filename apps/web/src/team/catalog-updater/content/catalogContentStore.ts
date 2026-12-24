@@ -6,10 +6,15 @@
  * `apply` call a catalog, two at a time — because the server writes one catalog per call. Each
  * catalog keeps its own `changeId`: the call is repeated with it after a break, and the server
  * answers the repeat from its journal. «Revert» is the same queue over the `undo` calls.
+ *
+ * The batch is also written to this browser before each call (`catalogContentRecord`), so a closed
+ * or reloaded page finds it again: `paused`, with what the server already made counted as made.
+ * One tab runs it — the others follow its record, and take it over when that tab is gone.
  */
 
 import { useSyncExternalStore } from 'react';
 import {
+  CATALOG_CONTENT_GROUP_MAX,
   CATALOG_CONTENT_PREVIEW_LIMITS,
   type CatalogContentAction,
   type CatalogContentBusyReason,
@@ -21,6 +26,7 @@ import { TeamApiError } from '../../../api/team';
 import { TEAM_ERROR_CODES, type TeamErrorCode } from '@video-compressor/shared';
 import { beginCatalogUiFlow, type CatalogUiFailure } from '../analytics';
 import { privateCacheActor, registerPrivateCache } from '../../private-cache-scope';
+import { catalogContentRecordFor, type CatalogContentRecord } from './catalogContentRecord';
 
 /** Calls in the air at once. */
 export const CONTENT_PARALLEL = 2;
@@ -68,8 +74,13 @@ export interface CatalogContentBatch {
   id: string;
   action: CatalogContentAction;
   items: CatalogContentItem[];
-  /** `applying`: the queue runs; `done`: it ended; `undoing` and `undone`: the same for the way back. */
-  stage: 'applying' | 'done' | 'undoing' | 'undone';
+  /**
+   * `applying`: the queue runs; `done`: it ended; `undoing` and `undone`: the same for the way
+   * back; `paused`: the page that ran it is gone, and a person says how it goes on.
+   */
+  stage: 'applying' | 'done' | 'undoing' | 'undone' | 'paused';
+  /** What a paused batch was in the middle of. */
+  resume?: 'apply' | 'undo';
   /** How many changes a revert covers, once one has begun. */
   undoTotal: number;
 }
@@ -95,6 +106,10 @@ export interface CatalogContentStoreDeps {
   wait?: (ms: number) => Promise<void>;
   /** Told once when a queue (apply or revert) has ended, with what became of it. */
   onSettled?: (event: CatalogContentSettled) => void;
+  /** Where the batch is kept between pages; without it the store lives as long as the page. */
+  record?: CatalogContentRecord | null;
+  /** One tab at a time; without it every page works by itself (the ids still make it safe). */
+  locks?: Pick<LockManager, 'request'> | null;
 }
 
 export interface CatalogContentSettled {
@@ -136,6 +151,8 @@ export function catalogContentNote(action: CatalogContentAction): string {
 }
 
 const NONE: ReadonlySet<string> = new Set();
+const running = (batch: CatalogContentBatch | null) =>
+  batch?.stage === 'applying' || batch?.stage === 'undoing';
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const SKIPS = new Set<string>([
   'updating',
@@ -183,13 +200,16 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
   const actorId = deps.actorId ?? privateCacheActor;
   const newId = deps.newId ?? (() => crypto.randomUUID());
   const wait = deps.wait ?? sleep;
+  const record = deps.record ?? null;
+  const locks = record ? (deps.locks ?? null) : null;
   const listeners = new Set<() => void>();
   let snapshot: CatalogContentSnapshot = { batch: null, changing: NONE };
   let generation = 0;
 
   const publish = (batch: CatalogContentBatch | null) => {
     const changing = new Set<string>();
-    batch?.items.forEach(item => {
+    const moving = batch?.stage === 'paused' ? [] : (batch?.items ?? []);
+    moving.forEach(item => {
       if (item.phase === 'waiting' || item.phase === 'applying' || item.phase === 'undoing')
         changing.add(item.catalogId);
     });
@@ -202,7 +222,29 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
 
   /** The one place the working copy changes: it is copied out for readers each time. */
   let work: CatalogContentBatch | null = null;
-  const touch = () => publish(work);
+  /** This page runs the queue now, so the record is its own to write. */
+  let leading = false;
+  /** Whether another tab runs the stored batch is not known yet. */
+  let looking = false;
+  /** Another tab runs it: this page shows its record. */
+  let following = false;
+  /** The queue was cut by a refresh of this person's access: it goes on without being asked. */
+  let carryOn = false;
+  let begun = false;
+  const touch = () => {
+    // Before the call it is about: an id the server may have seen is never only in memory.
+    if (leading && work) record?.save(work);
+    publish(work);
+  };
+  const leaving = (event: BeforeUnloadEvent) => {
+    event.preventDefault();
+    event.returnValue = '';
+  };
+  const holdPage = (held: boolean) => {
+    if (typeof window === 'undefined') return;
+    if (held) window.addEventListener('beforeunload', leaving);
+    else window.removeEventListener('beforeunload', leaving);
+  };
 
   const scope = () => {
     const expectedActorId = actorId();
@@ -236,6 +278,8 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
       } catch (error) {
         if (!transient(error) || attempt >= CONTENT_RETRIES || owner !== generation) throw error;
         await wait(CONTENT_RETRY_MS * 2 ** attempt);
+        // The page may belong to another person by now.
+        if (owner !== generation) throw error;
       }
     }
   }
@@ -270,6 +314,7 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
         }
         return;
       } catch (error) {
+        if (owner !== generation) return;
         const code = errorCode(error);
         if (code === 'SOURCE_CHANGED') {
           // Someone changed the catalog between the preview and now: read it again, once, and
@@ -292,10 +337,13 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
                 }),
               owner
             );
+            if (owner !== generation) return;
             const entry = fresh.catalogs.find(catalog => catalog.catalogId === item.catalogId);
             if (entry?.state === 'ready' && entry.problems === 0) {
               item.revision = entry.revision;
               item.changeId = newId();
+              notes.set(item.changeId, catalogContentNote(batch.action));
+              touch();
               continue;
             }
             item.phase = 'skipped';
@@ -347,6 +395,8 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
   }
 
   async function undoOne(item: CatalogContentItem, owner: number) {
+    /** Its answer never came: there may be nothing to give back. */
+    const unsure = item.phase === 'applying' || item.phase === 'waiting';
     item.phase = 'undoing';
     item.skip = null;
     touch();
@@ -365,7 +415,12 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
       item.skip = skipOfReceipt(receipt);
       item.code = receipt.code ?? receipt.reason ?? null;
     } catch (error) {
+      if (owner !== generation) return;
       const code = errorCode(error);
+      if (unsure && code === 'NOT_FOUND') {
+        item.phase = 'skipped';
+        return;
+      }
       item.phase = 'changed';
       item.code = code;
       if (code === 'SOURCE_CHANGED') {
@@ -394,17 +449,232 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
 
   const notes = new Map<string, string>();
 
-  async function run(batch: CatalogContentBatch, owner: number) {
-    await pool(batch.items, item => applyOne(batch, item, owner), owner);
+  /** Runs a queue as the one tab that does; when another tab has it, follows that one instead. */
+  function lead(queue: () => Promise<void>) {
+    const owner = (generation += 1);
+    following = false;
+    holdPage(true);
+    publish(work);
+    const go = async () => {
+      leading = true;
+      touch();
+      try {
+        await queue();
+      } finally {
+        if (owner === generation) {
+          leading = false;
+          holdPage(false);
+        }
+      }
+    };
+    if (!locks || !record) {
+      void go();
+      return;
+    }
+    let entered = false;
+    locks
+      .request(record.key, { ifAvailable: true }, async lock => {
+        entered = true;
+        if (owner !== generation) return;
+        if (lock) await go();
+        else follow();
+      })
+      .catch(() => {
+        // The browser refused the lock itself: the ids alone keep the work safe.
+        if (!entered && owner === generation) void go();
+      });
+  }
+
+  /** Another tab runs the batch: show its record, and look again when it lets go. */
+  function follow() {
+    if (!locks || !record) return;
+    const owner = (generation += 1);
+    looking = false;
+    following = true;
+    holdPage(false);
+    work = record.load();
+    publish(work);
+    locks
+      .request(record.key, () => undefined)
+      .then(() => {
+        if (owner === generation) restore();
+      })
+      .catch(() => undefined);
+  }
+
+  /** Takes the stored batch as it stands: nobody runs it, so one in the middle is paused. */
+  function restore() {
+    const stored = record?.load() ?? null;
+    generation += 1;
+    looking = false;
+    following = false;
+    adopt(stored);
+    publish(work);
+    const again = carryOn;
+    carryOn = false;
+    if (work?.stage !== 'paused') return;
+    if (again) resume();
+    else void reconcile(work, generation);
+  }
+
+  /** A stored batch nobody runs: one in the middle waits for a person's word. */
+  function adopt(stored: CatalogContentBatch | null) {
+    work =
+      stored && running(stored)
+        ? { ...stored, stage: 'paused', resume: stored.stage === 'undoing' ? 'undo' : 'apply' }
+        : stored;
+    const batch = work;
+    batch?.items.forEach(item => notes.set(item.changeId, catalogContentNote(batch.action)));
+  }
+
+  function look() {
+    if (!locks || !record) {
+      restore();
+      return;
+    }
+    const owner = generation;
+    locks
+      .request(record.key, { ifAvailable: true }, lock => Boolean(lock))
+      .then(
+        free => {
+          if (owner !== generation) return;
+          if (free) restore();
+          else follow();
+        },
+        () => {
+          if (owner === generation) restore();
+        }
+      );
+  }
+
+  /** The server's journal says which of the calls that were on their way were made. */
+  async function reconcile(batch: CatalogContentBatch, owner: number) {
+    const undoing = batch.resume === 'undo';
+    const asked = batch.items.filter(item =>
+      undoing
+        ? item.phase === 'undoing'
+        : item.phase === 'applying' || (item.phase === 'waiting' && item.uncertain)
+    );
+    for (let from = 0; from < asked.length; from += CATALOG_CONTENT_GROUP_MAX) {
+      const chunk = asked.slice(from, from + CATALOG_CONTENT_GROUP_MAX);
+      try {
+        const known = await client.status({
+          ...scope(),
+          changeIds: chunk.map(item => item.changeId)
+        });
+        if (owner !== generation) return;
+        const receipts = new Map(known.receipts.map(receipt => [receipt.changeId, receipt]));
+        chunk.forEach(item => {
+          const receipt = receipts.get(item.changeId);
+          if (!receipt) return;
+          if (receipt.state === 'undone') {
+            item.phase = 'reverted';
+            item.undoable = false;
+          } else if (undoing) return;
+          else if (written(receipt)) {
+            item.phase = 'changed';
+            item.undoable = receipt.undoable;
+            item.undoUntil = receipt.undoUntil;
+            item.uncertain = false;
+          } else {
+            item.phase = 'skipped';
+            item.skip = skipOfReceipt(receipt);
+            item.code = receipt.code ?? receipt.reason ?? null;
+          }
+        });
+      } catch {
+        // Not known now: «Continue» asks for each with its own id.
+        return;
+      }
+    }
     if (owner !== generation) return;
-    batch.stage = 'done';
-    touch();
-    settle('apply', batch.items);
+    if (!batch.items.some(undoing ? toGiveBack : toApply)) {
+      batch.stage = undoing ? 'undone' : 'done';
+      delete batch.resume;
+      record?.save(batch);
+    }
+    publish(work);
+  }
+
+  const toApply = (item: CatalogContentItem) =>
+    item.phase === 'waiting' || item.phase === 'applying';
+  const toGiveBack = (item: CatalogContentItem) =>
+    item.phase === 'undoing' || (item.phase === 'changed' && undoOpen(item));
+
+  function applyRest(batch: CatalogContentBatch) {
+    batch.stage = 'applying';
+    delete batch.resume;
+    lead(async () => {
+      const owner = generation;
+      await pool(batch.items.filter(toApply), item => applyOne(batch, item, owner), owner);
+      if (owner !== generation) return;
+      batch.stage = 'done';
+      touch();
+      settle('apply', batch.items);
+    });
+  }
+
+  function giveBack(batch: CatalogContentBatch, items: CatalogContentItem[], total: number) {
+    batch.stage = 'undoing';
+    delete batch.resume;
+    batch.undoTotal = total;
+    lead(async () => {
+      const owner = generation;
+      await pool(items, item => undoOne(item, owner), owner);
+      if (owner !== generation) return;
+      batch.stage = 'undone';
+      touch();
+      settle('undo', items);
+    });
+  }
+
+  function resume(): boolean {
+    const batch = work;
+    if (batch?.stage !== 'paused') return false;
+    if (batch.resume === 'undo') {
+      const items = batch.items.filter(toGiveBack);
+      const back = batch.items.filter(item => item.phase === 'reverted').length;
+      giveBack(batch, items, Math.max(batch.undoTotal, back + items.length));
+    } else applyRest(batch);
+    return true;
+  }
+
+  const onStorage = (event: StorageEvent) => {
+    if (!record || leading || looking || event.key !== record.key) return;
+    // A press here that waits for its turn is answered by the lock, not by the record.
+    if (running(work) && !following) return;
+    const stored = record.load();
+    if (!following) {
+      if (running(stored)) {
+        follow();
+        return;
+      }
+      generation += 1;
+    }
+    work = stored;
+    publish(work);
+  };
+
+  /** Once somebody looks: what the stored batch is, and what became of its last calls. */
+  function begin() {
+    if (begun || !record) return;
+    begun = true;
+    if (locks) window.addEventListener('storage', onStorage);
+    if (looking || carryOn) look();
+    else if (work?.stage === 'paused') void reconcile(work, generation);
+  }
+
+  const stored = record?.load() ?? null;
+  if (locks && running(stored)) looking = true;
+  else {
+    adopt(stored);
+    publish(work);
   }
 
   return {
     subscribe(listener: () => void) {
       listeners.add(listener);
+      begin();
       return () => {
         listeners.delete(listener);
       };
@@ -413,10 +683,18 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
     /** What a change of this session wrote (its new value), for the history line; none for older ones. */
     noteOf: (changeId: string) => notes.get(changeId) ?? null,
     /** True while a queue runs: one group action at a time in a space. */
-    busy: () => work?.stage === 'applying' || work?.stage === 'undoing',
+    busy: () => looking || running(work),
+    /** This page is the one that runs a queue, or is about to go on with one. */
+    leads: () => leading || carryOn,
+    /** Goes on with the stored batch as soon as nobody runs it. */
+    goOn() {
+      carryOn = true;
+      begin();
+    },
     /** Starts a group action over the catalogs the preview found ready. */
     start(input: CatalogContentStart): boolean {
-      if (work?.stage === 'applying' || work?.stage === 'undoing' || input.catalogs.length === 0)
+      // A paused batch is somebody's unfinished work: it is continued, given back or put away first.
+      if (looking || running(work) || work?.stage === 'paused' || input.catalogs.length === 0)
         return false;
       const batch: CatalogContentBatch = {
         id: input.batchId ?? newId(),
@@ -439,29 +717,29 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
         }))
       };
       work = batch;
-      generation += 1;
-      touch();
-      void run(batch, generation);
+      applyRest(batch);
       return true;
     },
+    /** Goes on with a batch the page was closed in: what is done is not done again. */
+    resume,
     /** Gives back every change of the batch that can still be given back. */
     undo(): boolean {
       const batch = work;
-      if (!batch || (batch.stage !== 'done' && batch.stage !== 'undone')) return false;
+      if (!batch || running(batch)) return false;
+      if (batch.stage === 'paused') {
+        if (batch.resume === 'undo') return resume();
+        // Of the calls that were on their way, some may have been made: each is asked for too.
+        const sent = batch.items.filter(item => item.phase !== 'waiting' || item.uncertain);
+        const items = sent.filter(item => toApply(item) || toGiveBack(item));
+        if (items.length === 0) return false;
+        // A change that was never sent is not a part of what is given back.
+        batch.items = sent;
+        giveBack(batch, items, items.length);
+        return true;
+      }
       const items = batch.items.filter(item => item.phase === 'changed' && undoOpen(item));
       if (items.length === 0) return false;
-      batch.stage = 'undoing';
-      batch.undoTotal = items.length;
-      generation += 1;
-      const owner = generation;
-      touch();
-      void (async () => {
-        await pool(items, item => undoOne(item, owner), owner);
-        if (owner !== generation) return;
-        batch.stage = 'undone';
-        touch();
-        settle('undo', items);
-      })();
+      giveBack(batch, items, items.length);
       return true;
     },
     /** Takes the catalogs that were skipped through a fresh preview, and applies what is ready. */
@@ -481,10 +759,8 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
         item.rechecked = false;
       });
       batch.stage = 'applying';
-      generation += 1;
-      const owner = generation;
-      touch();
-      void (async () => {
+      lead(async () => {
+        const owner = generation;
         // Each catalog is read again first: its old revision is the one that was refused.
         // A change whose answer was lost is not read again: the journal answers for its own key.
         const toRead = retried.filter(item => !item.uncertain);
@@ -505,12 +781,14 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
               owner
             );
           } catch (error) {
+            if (owner !== generation) return;
             chunk.forEach(item => {
               item.phase = 'skipped';
               item.skip = 'failed';
               item.code = errorCode(error);
             });
           }
+          if (owner !== generation) return;
           if (!preview) continue;
           for (const item of chunk) {
             const entry = preview.catalogs.find(catalog => catalog.catalogId === item.catalogId);
@@ -540,20 +818,29 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
         batch.stage = 'done';
         touch();
         settle('apply', retried);
-      })();
+      });
       return true;
     },
     /** The summary was seen and put away. */
     dismiss() {
-      if (work?.stage === 'applying' || work?.stage === 'undoing') return;
+      if (looking || running(work)) return;
+      generation += 1;
+      following = false;
       work = null;
-      touch();
+      record?.clear();
+      publish(null);
     },
-    /** Forgets everything: another person is signed in. */
+    /** Forgets everything here: another person is signed in. Their own record stays theirs. */
     reset() {
       generation += 1;
       work = null;
-      touch();
+      leading = false;
+      looking = false;
+      following = false;
+      carryOn = false;
+      holdPage(false);
+      if (typeof window !== 'undefined') window.removeEventListener('storage', onStorage);
+      publish(null);
     }
   };
 }
@@ -587,19 +874,36 @@ export function trackCatalogContentSettled(event: CatalogContentSettled) {
   flow.complete();
 }
 
-const stores = new Map<string, CatalogContentStore>();
+const stores = new Map<string, { store: CatalogContentStore; actor: string | null }>();
 registerPrivateCache(() => {
-  stores.forEach(store => store.reset());
+  // A refresh of the same person's access drops what was read, not the work they started.
+  const goingOn = [...stores]
+    .filter(([, entry]) => entry.store.leads() && entry.actor === privateCacheActor())
+    .map(([teamId]) => teamId);
+  stores.forEach(entry => entry.store.reset());
   stores.clear();
+  if (goingOn.length > 0)
+    queueMicrotask(() => goingOn.forEach(teamId => catalogContentStoreFor(teamId).goOn()));
 });
 
-/** The one store of a space; its summary outlives the window that started it. */
+/** The one store of a space; its summary outlives the window, and the page, that started it. */
 export function catalogContentStoreFor(teamId: string): CatalogContentStore {
-  let store = stores.get(teamId);
-  if (!store) {
-    store = createCatalogContentStore({ teamId, onSettled: trackCatalogContentSettled });
-    stores.set(teamId, store);
+  const known = stores.get(teamId);
+  if (known) return known.store;
+  const actor = privateCacheActor();
+  let storage: Storage | null = null;
+  try {
+    storage = window.localStorage;
+  } catch {
+    // Without storage the change lives as long as the page.
   }
+  const store = createCatalogContentStore({
+    teamId,
+    onSettled: trackCatalogContentSettled,
+    record: actor && storage ? catalogContentRecordFor(actor, teamId, storage) : null,
+    locks: typeof navigator === 'undefined' ? null : (navigator.locks ?? null)
+  });
+  stores.set(teamId, { store, actor });
   return store;
 }
 

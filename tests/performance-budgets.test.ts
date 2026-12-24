@@ -440,6 +440,16 @@ const FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE = 4_000;
 // chunk stays off the screen before sign-in. The orchestrator allowed 1 700 B on 2026-12-23, the
 // measured total and 384 B for a build's own spread.
 const FEATURE_HEADER_STATUS_SHARED_ALLOWANCE = 1_700;
+// launches-fix, 2026-12-24: edits made by hand are shown and carried over an update of the Launch, a
+// restore says what it will change, creatives outlive the window they were dropped into and are
+// written once the server answers, and the end of a re-stitched video is the one that was chosen.
+// MEASURED in CI, gzip: 345c0e7a9 against line 596210500, the exclusive Launch graph
+// 99 464 -> 103 596 = +4 132 B, shared/existing 1 839 119 -> 1 840 294 = +1 175 B (its words, the
+// API it calls, the toast that stays), total 1 956 835 -> 1 962 142 = +5 307 B. Allowed by the
+// orchestrator on 2026-12-24: what is measured and up to 384 B for a build's own spread, no more
+// than 4 200 B in the Launch graph and 1 700 B outside it. To be cut at the next re-baseline.
+const FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE = 4_200;
+const FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE = 1_550;
 // The space's pictures screen and its upload window (images-ui): the shared drop zone, the chosen
 // pictures shown before they are sent, progress and a partial result, and a chosen set that waits
 // while the window is closed. No new dependency.
@@ -454,6 +464,14 @@ const FEATURE_IMAGES_UI = 4_300;
 // the ratchet. The orchestrator (t10k) allowed 3 750 B on 2026-12-24, that and a build's own
 // spread. To be cut to the measure when the window and the catalog names load lazily.
 const FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE = 3_750;
+// catalogs-bulk, 2026-12-24: the quick launch's table and a bulk change of the catalogs outlive a
+// closed window, a reload, a lost answer and a space that was not paid for. No new dependency.
+// MEASURED in CI, gzip: 47773445d against f2554847e, total 1 974 865 -> 1 984 577 = +9 712 B, the
+// exclusive Launch graph 104 185 -> 108 005 = +3 820 B, the rest +5 892 B: nearly all of it lazy,
+// in the catalogs window; first screen +255 B. Allowed by the orchestrator (t10k) on 2026-12-24:
+// the measure and up to 384 B for a build's own spread, 10 100 B at most.
+const FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE = 4_000;
+const FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE = 6_090;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -677,8 +695,10 @@ describeRequiring(
         FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
         FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE +
         FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
+        FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE +
         FEATURE_IMAGES_UI +
         FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
+        FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -691,7 +711,9 @@ describeRequiring(
         // 1 815 085 B (Windows) against 1 813 555 B on 692660575, 1 410-1 530 B over.
         FEATURE_091_LAUNCH_ALLOWANCE +
         // And what 096 was allowed in the Launch graph, for the same reason.
-        FEATURE_096_LAUNCH_ALLOWANCE;
+        FEATURE_096_LAUNCH_ALLOWANCE +
+        FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE +
+        FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE;
       const manifest: unknown = JSON.parse(readFileSync(MANIFEST, 'utf8'));
       const accounts = exclusiveLazyRouteAssets(manifest, ACCOUNT_ROUTE);
       const launches = exclusiveLazyRouteAssets(manifest, LAUNCH_ROUTE);
@@ -757,7 +779,9 @@ describeRequiring(
             FEATURE_087_LAUNCH_ALLOWANCE +
             FEATURE_089_LAUNCH_ALLOWANCE +
             FEATURE_091_LAUNCH_ALLOWANCE +
-            FEATURE_096_LAUNCH_ALLOWANCE
+            FEATURE_096_LAUNCH_ALLOWANCE +
+            FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE +
+            FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE
         );
       const feature053 = JSON.parse(readFileSync(FEATURE_053_COMPARISON, 'utf8')) as {
         base_source: string;
@@ -788,7 +812,9 @@ describeRequiring(
             FEATURE_087_LAUNCH_ALLOWANCE +
             FEATURE_089_LAUNCH_ALLOWANCE +
             FEATURE_091_LAUNCH_ALLOWANCE +
-            FEATURE_096_LAUNCH_ALLOWANCE
+            FEATURE_096_LAUNCH_ALLOWANCE +
+            FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE +
+            FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE
         );
       expect
         .soft(
@@ -829,8 +855,10 @@ describeRequiring(
             FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
             FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE +
             FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
+            FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE +
             FEATURE_IMAGES_UI +
             FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
+            FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -900,8 +928,10 @@ describeRequiring(
             FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
             FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE +
             FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
+            FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE +
             FEATURE_IMAGES_UI +
             FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
+            FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -937,8 +967,10 @@ describeRequiring(
         FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
         FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE +
         FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
+        FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE +
         FEATURE_IMAGES_UI +
         FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
+        FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +

@@ -7,7 +7,17 @@ import type { CatalogSnapshot } from './useCatalogInlineChanges';
 export type CatalogSaveOutcome =
   | { kind: 'confirmed'; snapshot: CatalogSnapshot }
   | { kind: 'rejected'; error: TeamApiError }
+  /** The server still has the version the write was made on: nothing arrived, so nothing is lost. */
+  | { kind: 'not_saved'; snapshot: CatalogSnapshot; error: TeamApiError }
   | { kind: 'conflict' | 'unknown'; snapshot?: CatalogSnapshot; error: unknown };
+
+/** Why a write that never arrived did not: what the server said, or no connection to it. */
+const notSaved = (cause: unknown) =>
+  cause instanceof TeamApiError &&
+  cause.code !== 'PROCESS_RESULT_UNCERTAIN' &&
+  cause.code !== 'INVALID_RESPONSE'
+    ? cause
+    : new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true);
 
 /** Bound waiting for a reply, without implying that an accepted write was cancelled. */
 function writeAcknowledgement(
@@ -90,7 +100,11 @@ export async function saveCatalogProfile(input: {
           snapshot: latest,
           error: new TeamApiError('STALE_RESULT', false)
         };
-      return { kind: 'unknown', snapshot: latest, error };
+      // Writing again on this version is safe: the server takes one write a version, so a first
+      // one that is still on its way makes the second a STALE_RESULT, never a double change.
+      if (latest.profile.version === input.base.profile.version)
+        return { kind: 'not_saved', snapshot: latest, error: notSaved(error) };
+      return unknown(new TeamApiError('INVALID_RESPONSE', false));
     } catch (cause) {
       return conflict ? { kind: 'conflict', error } : unknown(cause);
     }
