@@ -1,0 +1,876 @@
+import Foundation
+
+/// One space as a folder: every question of the system is answered here, and the extension only translates it.
+///
+/// What holds for all of it: a success is never said about something the server does not have, a file is never
+/// called gone unless the journal says so, and a deletion reaches the server only through `settle`.
+final class SpaceFolder {
+  /// What the core cannot do by itself.
+  struct World {
+    var clock: () -> Date = Date.init
+    var sleep: (TimeInterval) async throws -> Void = { try await Task.sleep(nanoseconds: UInt64($0 * 1e9)) }
+    /// The file in the folder; nil when it cannot be found or seen.
+    var place: (String) async -> URL? = { _ in nil }
+  }
+
+  enum Trouble: Error, Equatable {
+    /// No connection, or the server is not well. It goes on by itself.
+    case unreachable
+    case signIn
+    case room
+    /// It waits for the person, or for `settle`. The system is quiet about it until it is told that it may ask again.
+    case waits
+    /// Somebody is still writing into it. The same as `waits`, and `settle` looks when it is finished.
+    case unfinished
+    /// An error at the file.
+    case refused(String?)
+  }
+
+  enum Reply: Equatable {
+    /// `fetch`: the content on the disk is not that of the row.
+    case item(SpaceItem, fetch: Bool)
+    /// It is no longer in the folder, and that is right.
+    case removed
+    /// The deletion was refused, and so it comes back.
+    case back(SpaceItem, Removal.Return)
+    case noSuchItem
+    /// It stays on this computer only.
+    case excluded
+    case trouble(Trouble)
+  }
+
+  struct Newcomer {
+    enum Kind: Equatable { case folder, file, link }
+    /// The number of the system for a file that has no id yet.
+    let template: String
+    var parent: String
+    let name: String
+    let kind: Kind
+    /// nil: a folder, or a file whose content is not on this disk.
+    var file: URL?
+    var savedAt: Date
+    var mayExist = false
+  }
+  struct Edit {
+    let id: String
+    /// Only what the person has changed.
+    var name: String?
+    var parent: String?
+    var file: URL?
+    /// The version the system had on the disk before.
+    var base: String?
+    var savedAt: Date
+    /// Where it lies and how it is called now, for a file the space has lost meanwhile. Empty: in the trash.
+    var home: (parent: String, name: String)
+  }
+
+  /// How long a file waits for the one it replaces to go, before it takes another name.
+  static let courtesy: TimeInterval = 10
+  static let look: TimeInterval = 0.25
+  /// The trash of Soty keeps a file so long.
+  static let trash: TimeInterval = 7 * 86_400
+
+  let mirror: Mirror
+  let outbox: Outbox
+  let deletions: Deletions
+  let board: Board
+  private let client: SpaceFolderClient
+  private let journal: Journal
+  private let courier: Courier
+  private let world: World
+  private let tidied: URL
+  private let uploads = Gate(2)
+  private let settling = Gate(1)
+  /// Of this process.
+  private var hasSettled = false
+
+  /// `folder` belongs to this space alone and is shared by the app and the extension.
+  init(folder: URL, client: SpaceFolderClient, world: World = World()) throws {
+    mirror = try Mirror(folder: folder)
+    outbox = try Outbox(folder: folder)
+    deletions = try Deletions(folder: folder.appendingPathComponent("deletions"), mirror: mirror)
+    board = try Board(folder: folder.appendingPathComponent("board"))
+    (self.client, self.world, tidied) = (client, world, folder.appendingPathComponent("tidied"))
+    journal = Journal(client: client, mirror: mirror)
+    courier = Courier(client: client, outbox: outbox, mirror: mirror, clock: world.clock, sleep: world.sleep)
+  }
+
+  // New --------------------------------------------------------------------------------------------
+
+  func create(_ new: Newcomer, progress: @escaping (Int64) -> Void = { _ in }) async throws -> Reply {
+    try await answer(new.template, new.name) {
+      let unwanted = Unwanted(new.name, isLink: new.kind == .link, isFolder: new.kind == .folder)
+      if let unwanted, !(new.mayExist && unwanted == .catalog) {
+        if unwanted == .program { try self.trouble(at: new.template, new.name, "PROGRAM") }
+        return .excluded
+      }
+      let epoch = try await self.epoch()
+      let key = Outbox.creation(new.template)
+      // The system asks for the same creation again when it has not heard the answer.
+      if let id = try self.outbox.created(new.template), let row = try await self.known(id), try self.mirror.isLive(id)
+      {
+        guard let file = new.file else { return .item(row, fetch: false) }
+        return try await self.write(row, file, savedAt: new.savedAt, in: new.parent, progress)
+      }
+      if new.mayExist, new.kind == .folder || new.file == nil || unwanted == .catalog {
+        // The system has lost its state and offers what it finds. A folder is known by its name. A file without its
+        // content came from the space or is nothing, and so is the file of a catalogue.
+        let twin = try self.mirror.child(of: new.parent, named: ItemName.forServer(new.name))
+        if let twin, (twin.kind == .folder) == (new.kind == .folder) { return .item(twin, fetch: false) }
+        if new.kind == .file { return .removed }
+      }
+      guard new.kind == .file, let file = new.file else {
+        try await self.waitForPlace(key, in: new.parent, named: new.name)
+        let intent = try self.outbox.newFolder(
+          new.template, in: new.parent, named: new.name, epoch: epoch, now: self.world.clock())
+        let row = try await self.finish(try await self.deliver(intent), of: intent)
+        return .item(row, fetch: false)
+      }
+      try self.outbox.takesPlace(
+        key, in: new.parent, named: ItemName.forServer(new.name), now: self.world.clock())
+      let content = try await self.finished(file, of: new.template, in: new.parent, named: new.name)
+      try await self.waitForPlace(key, in: new.parent, named: new.name)
+      let intent = try self.outbox.newFile(
+        new.template, in: new.parent, named: new.name, content: content, savedAt: WallClock.text(new.savedAt),
+        mayAlreadyExist: new.mayExist, epoch: epoch, now: self.world.clock())
+      let change = try await self.deliver(intent, Cargo(file: file, content: content), progress)
+      let row = try await self.finish(change, of: intent, content: content)
+      return .item(row, fetch: row.contentV != content.id)
+    }
+  }
+
+  // Changed ----------------------------------------------------------------------------------------
+
+  func modify(_ edit: Edit, progress: @escaping (Int64) -> Void = { _ in }) async throws -> Reply {
+    try await answer(edit.id, edit.home.name) {
+      _ = try await self.epoch()
+      guard var row = try await self.known(edit.id) else {
+        guard let file = edit.file else { return .noSuchItem }
+        // Erased by somebody while this computer was away. What the person has written lies in the nearest folder.
+        return try await self.create(
+          Newcomer(
+            template: "lost:\(edit.id)", parent: edit.parent ?? edit.home.parent, name: edit.name ?? edit.home.name,
+            kind: .file, file: file, savedAt: edit.savedAt), progress: progress)
+      }
+      if edit.parent != nil {
+        // ⌘Z, and the server may not have heard of the deletion at all.
+        try self.deletions.returned([row.id])
+        try self.outbox.undone(row.id)
+        if row.state == .active, try self.outbox.mayBeGone(row.id) {
+          try await self.journal.catchUp()
+          row = try self.mirror.item(row.id) ?? row
+        }
+        if row.state == .trashed { row = try await self.restore(row) }
+      } else if row.state == .trashed, edit.file == nil {
+        // The system gives files in its trash names of its own. What somebody else has thrown away goes from here.
+        return try self.outbox.nameInBin(row.id) == nil ? .noSuchItem : .item(row, fetch: false)
+      }
+
+      var fetch = false
+      if let file = edit.file, row.kind == .file {
+        if let base = edit.base, try self.outbox.base(of: row.id) != base {
+          try self.outbox.setBase(of: row.id, to: nil)
+        }
+        let parent = edit.parent ?? (edit.home.parent.isEmpty ? row.parentId ?? "" : edit.home.parent)
+        let reply = try await self.write(row, file, savedAt: edit.savedAt, in: parent, progress)
+        guard case .item(let now, let other) = reply, now.id == row.id else { return reply }
+        (row, fetch) = (now, other)
+      }
+
+      // A catalogue goes with its video and not by itself.
+      let parent = row.kind == .catalog ? nil : edit.parent
+      let name = edit.name.map(ItemName.forServer)
+      if parent != nil && parent != row.parentId || name != nil && name != row.name {
+        let place = (parent: parent ?? row.parentId ?? "", name: name ?? row.name)
+        try self.outbox.takesPlace(row.id, in: place.parent, named: place.name, now: self.world.clock())
+        try await self.waitForPlace(row.id, in: place.parent, named: place.name)
+      }
+      let epoch = try await self.epoch()
+      if let intent = try self.outbox.change(row, name: name, parent: parent, epoch: epoch, now: self.world.clock()) {
+        do {
+          row = try await self.finish(try await self.deliver(intent), of: intent)
+          try self.outbox.landed(row.id, as: row.id)
+          try self.tellOfReplaced()
+        } catch Ending.takeItem {
+          // Somebody was faster, and theirs stays.
+          try await self.journal.catchUp()
+          guard let theirs = try self.mirror.item(row.id) else { return .noSuchItem }
+          row = theirs
+        }
+      }
+      return .item(row, fetch: fetch)
+    }
+  }
+
+  /// It went into the trash of the Mac, perhaps before what was written last had left. That goes first, or the trash
+  /// of Soty would have the file without it.
+  func bin(_ edit: Edit, progress: @escaping (Int64) -> Void = { _ in }) async throws -> Reply {
+    var base = edit.base
+    if edit.file != nil, try mirror.isLive(edit.id) {
+      let reply = try await modify(edit, progress: progress)
+      guard case .item(let row, let isOther) = reply, row.id == edit.id else { return reply }
+      // The content of somebody else is not what the person threw away.
+      if !isOther { base = row.contentV }
+    }
+    return try await remove(edit.id, named: edit.home.name, .trash, base: base)
+  }
+
+  private func write(
+    _ row: SpaceItem, _ file: URL, savedAt: Date, in parent: String, _ progress: @escaping (Int64) -> Void
+  ) async throws -> Reply {
+    let content = try await finished(file, of: row.id)
+    // The answer to this very content was lost, or a program has saved the same bytes.
+    if row.state == .active, row.contentV == content.id {
+      try outbox.setBase(of: row.id, to: content.id)
+      return .item(row, fetch: false)
+    }
+    // Nothing was written here since the server gave or took this content. The new one is of somebody else.
+    if row.state == .active, try outbox.base(of: row.id) == content.id { return .item(row, fetch: true) }
+    let intent = try outbox.newVersion(
+      of: row, in: parent, content: content, savedAt: WallClock.text(savedAt), epoch: try await epoch(),
+      now: world.clock())
+    let change = try await deliver(intent, Cargo(file: file, content: content), progress)
+    let now = try await finish(change, of: intent, content: content)
+    let isOurs = now.contentV == content.id
+    // Until the content of somebody else has come, nobody knows what the next change on this disk is made from.
+    if !isOurs { try outbox.setBase(of: row.id, to: nil) }
+    if case .item(let copy)? = change.conflict {
+      let catalogs = try mirror.holders(of: row.id).map(\.title)
+      if !catalogs.isEmpty {
+        try board.add(
+          .replaced,
+          .init(item: row.id, name: now.name, reason: .inUse(catalogs), newItem: copy.id, newName: copy.name))
+      }
+    }
+    return .item(now, fetch: !isOurs)
+  }
+
+  // Deleted ----------------------------------------------------------------------------------------
+
+  /// Nothing goes to the server from here. The system holds at most some twenty calls at once, so whether a file is
+  /// one of five or one of five hundred can only be seen after every call has had its answer.
+  ///
+  /// `fromTrash`: it lay in the trash of this Mac before, whatever has become of it in the space since.
+  func remove(
+    _ id: String, named name: String, _ how: Removal, base: String?, fromTrash: Bool = false
+  ) async throws -> Reply {
+    try await answer(id, name) {
+      if fromTrash {
+        // In Soty it has its seven days. Were it brought back there meanwhile, the journal brings it here again.
+        try self.outbox.unbin(id)
+        return .removed
+      }
+      _ = try await self.epoch()
+      guard let row = try self.mirror.item(id) else {
+        try self.outbox.forget(vanished: id)
+        return .removed
+      }
+      if try row.state == .trashed || !self.mirror.isLive(id) {
+        try self.outbox.forget(vanished: id)
+        if how == .erase || row.state == .active { return .removed }
+        try self.outbox.bin(id, as: name)
+        return .item(row, fetch: false)
+      }
+      if row.kind == .catalog {
+        try self.board.add(.returned, .init(item: id, name: row.name, reason: .catalog))
+        return .back(row, how.comesBack)
+      }
+      if try self.outbox.owed(id) != nil {
+        try self.outbox.paid(id)
+        return .back(row, how.comesBack)
+      }
+      let now = self.world.clock()
+      try self.outbox.vanishes(row, now: now)
+      let version = try row.kind == .file ? self.outbox.base(of: id) ?? base : nil
+      try self.deletions.add([Vanished(id: id, seen: try self.mirror.told, baseContentV: version)], now: now)
+      try self.wakes(now.addingTimeInterval(Deletions.quiet))
+      return .trouble(.waits)
+    }
+  }
+
+  struct Settled: Equatable {
+    /// Something has been decided: the system is to ask again.
+    var isNews = false
+    /// When to come back.
+    var again: Date?
+  }
+
+  /// Decides about everything that has vanished. After a deletion, at the start and whenever the app has an answer
+  /// of the person.
+  func settle() async throws -> Settled {
+    try await settling.pass {
+      // Whoever told the system to wait may have been killed before it could say that it is over, and a list that
+      // cannot be read names nobody. So a new process always says it once.
+      var settled = Settled(isNews: !self.hasSettled)
+      self.hasSettled = true
+      try await self.takeBackWhatIsInPlace()
+      let now = self.world.clock()
+      func later(_ date: Date) {
+        if date < .distantFuture { settled.again = min(settled.again ?? date, date) }
+      }
+      for var file in try self.outbox.unfinished() {
+        guard let look = await self.look(at: file.item, in: file.parent, named: file.name) else {
+          // It is not there any more, or under another name: the system knows.
+          try self.outbox.unwatch(file.item)
+          settled.isNews = true
+          continue
+        }
+        file.see(look, at: now)
+        if file.next <= now {
+          (file.rings, file.rung) = (file.rings + 1, now)
+          settled.isNews = true
+        }
+        try self.outbox.watch(file)
+        later(file.next)
+      }
+      func decide(send: Bool) async throws -> Bool {
+        var isToSend = false
+        for (group, _) in try self.deletions.decide(now: now) {
+          // One that was sent before it may have become a question, and taken this one in.
+          switch try self.deletions.stages(now: now)[group] {
+          case nil, .ask: break
+          case .wait: later(now.addingTimeInterval(Deletions.quiet))
+          case .unreadable:
+            // Nobody knows what was in it. The system asks about each again, and they are counted anew.
+            try self.deletions.finish(group, now: now)
+            settled.isNews = true
+          case .putBack(let ids, let gone):
+            let reason: Reason = try self.mirror.mayDelete ? .person : .noRight
+            for id in ids { try self.comesBack(id, reason) }
+            settled.isNews = settled.isNews || !ids.isEmpty
+            if gone.isEmpty {
+              try self.deletions.finish(group, now: now)
+              continue
+            }
+            // Said once: a later deletion of the same file is a new one.
+            try self.deletions.returned(Set(ids))
+            guard send else {
+              isToSend = true
+              continue
+            }
+            if let date = try await self.bringBack(gone, of: group) { later(date) } else { settled.isNews = true }
+          case .send(let request):
+            guard send else {
+              isToSend = true
+              continue
+            }
+            if let date = try await self.throwAway(group, request) { later(date) } else { settled.isNews = true }
+          }
+        }
+        return isToSend
+      }
+      do {
+        // What the person has put back returns without a connection too. What is to be deleted is looked at with the
+        // rights and the catalogues of this minute.
+        if try await decide(send: false) {
+          try await self.journal.catchUp()
+          _ = try await decide(send: true)
+          try self.show(.good)
+        }
+      } catch {
+        try self.failed(error)
+        try self.outbox.waited(try self.deletions.entries().values.flatMap { $0 })
+        later(now.addingTimeInterval(60))
+      }
+      try self.outbox.closeTrash(but: Array(self.deletions.entries().keys))
+      try self.outbox.sweep(now: self.world.clock())
+      try self.show(nil)
+      let again = settled.again?.timeIntervalSince1970
+      try self.board.change { $0.wake = again }
+      return settled
+    }
+  }
+  private func wakes(_ date: Date) throws {
+    let at = date.timeIntervalSince1970
+    try board.change { $0.wake = min($0.wake ?? at, at) }
+  }
+
+  /// nil: it is decided. A date: not yet.
+  private func throwAway(_ group: String, _ request: TrashRequest) async throws -> Date? {
+    let ids = try deletions.entries()[group] ?? []
+    var why: [String: Reason] = [:]
+    for (n, part) in request.parts.enumerated() {
+      let intent = try outbox.trash(part, part: n, now: world.clock())
+      var refused: [RefusedRow]
+      switch try await courier.send(intent) {
+      case .done(let change):
+        refused = change.refused ?? []
+        try await journal.absorb(change)
+        try tellOfLaunches(change.usedIn ?? [])
+        try outbox.close(intent.key)
+      case .closed(.askPerson, let refusal?):
+        // The number of the server is about the files of this minute.
+        try await journal.catchUp()
+        try deletions.serverAsks(group, refusal, now: world.clock())
+        return .distantFuture
+      case .closed(_, let refusal):
+        refused = refusal?.refused ?? []
+        try await journal.catchUp()
+        for item in part.items { why[item.id] = Reason(refusal?.code) }
+      case .told(let code, let again): return try wait(for: ids, until: again, code)
+      case .later(let date): return try wait(for: ids, until: date)
+      case .stopped(let refusal): throw refusal ?? Refusal.unauthorized
+      }
+      for row in refused { why[row.id] = Reason(row.error, row.catalogs?.map(\.name) ?? []) }
+    }
+    for id in ids {
+      if try mirror.isLive(id) {
+        // What lay in a folder that was named is refused with it.
+        try comesBack(id, try above(id).lazy.compactMap { why[$0] }.first ?? .kept)
+      } else {
+        try outbox.forget(vanished: id)
+        try outbox.close("content:\(id)")
+        try outbox.close("update:\(id)")
+      }
+    }
+    try deletions.finish(group, now: world.clock())
+    return nil
+  }
+  /// The row and every folder it lies in, from the inside out.
+  func above(_ id: String) throws -> [String] {
+    var places = [id]
+    while places.count < Mirror.deepest, let next = try mirror.item(places.last!)?.parentId { places.append(next) }
+    return places
+  }
+  private func tellOfLaunches(_ uses: [Use]) throws {
+    var names: [String: [String]] = [:]
+    for use in uses where use.kind == "launch" { for item in use.items { names[item, default: []].append(use.name) } }
+    for (item, launches) in names.sorted(by: { $0.key < $1.key }) {
+      guard let row = try mirror.item(item) else { continue }
+      try board.add(.launched, .init(item: item, name: row.name, reason: .launched(launches)))
+    }
+  }
+
+  /// «Повернути» is about all that the question named, and a part of it had left before. nil: it is over, also when
+  /// the server did not give it back, and then the person hears how much lies in the trash of Soty.
+  private func bringBack(_ gone: [Deletions.Gone], of question: String) async throws -> Date? {
+    for one in gone {
+      let intent = try outbox.restore(group: one.group, epoch: try await epoch(), now: world.clock())
+      switch try await courier.send(intent) {
+      case .done(let change): try await journal.absorb(change)
+      case .closed, .told: try await journal.catchUp()
+      case .later(let date): return date
+      case .stopped(let refusal): throw refusal ?? Refusal.unauthorized
+      }
+      try outbox.close(intent.key)
+      var left = 0
+      for (id, files) in one.files ?? [:] {
+        if try mirror.item(id)?.state == .trashed { left += files }
+      }
+      for id in try outbox.binned() where try mirror.isLive(id) { try outbox.unbin(id) }
+      let until = one.at + Self.trash
+      try board.change { state in
+        state.left.removeAll { $0.group == one.group }
+        if left > 0 { state.left.append(.init(group: one.group, files: left, until: until)) }
+      }
+    }
+    try deletions.finish(question, now: world.clock())
+    return nil
+  }
+  /// `code`: the server answers with something nobody expects here, and the person must not wonder why nothing goes.
+  private func wait(for ids: [String], until date: Date?, _ code: String? = nil) throws -> Date {
+    try outbox.waited(ids)
+    guard let date else {
+      if let id = ids.first { try trouble(at: id, mirror.item(id)?.name ?? "", code ?? "UNKNOWN") }
+      return world.clock().addingTimeInterval(Outbox.hour)
+    }
+    return date
+  }
+
+  private func comesBack(_ id: String, _ reason: Reason) throws {
+    guard let row = try mirror.item(id), try mirror.isLive(id) else { return try outbox.forget(vanished: id) }
+    try outbox.returns(id, reason)
+    // The person has just decided it, or was told before that the catalogues of a folder stay.
+    if reason == .person || row.kind == .folder && reason != .noRight { return }
+    // A pair is told about when the new file has its place too.
+    if case .inUse = reason, try outbox.hasNewcomer(id) { return try tellOfReplaced() }
+    try board.add(.returned, .init(item: id, name: row.name, reason: reason))
+  }
+
+  private func tellOfReplaced() throws {
+    for pair in try outbox.replaced() {
+      guard let old = try mirror.item(pair.old), let new = try mirror.item(pair.new) else {
+        try outbox.told(replaced: pair.old)
+        continue
+      }
+      try board.add(
+        .replaced,
+        .init(
+          item: old.id, name: old.name, reason: .inUse(pair.catalogs), newItem: new.id, newName: new.name,
+          offline: pair.offline))
+      try board.dismiss(.returned, item: old.id)
+      try outbox.told(replaced: pair.old)
+    }
+  }
+
+  /// ⌘Z before the server has heard anything: for the system nothing has happened then, and it says nothing.
+  private func takeBackWhatIsInPlace() async throws {
+    var back = Set<String>()
+    for id in try deletions.entries().values.flatMap({ $0 }) {
+      if let place = await world.place(id), !place.pathComponents.contains(".Trash"),
+        Stillness.Look(place) != nil
+      {
+        back.insert(id)
+      }
+    }
+    if back.isEmpty { return }
+    try deletions.returned(back)
+    for id in back { try outbox.forget(vanished: id) }
+  }
+
+  private func restore(_ row: SpaceItem) async throws -> SpaceItem {
+    let intent = try outbox.restore(row, epoch: try await epoch(), now: world.clock())
+    let change: SpaceChange
+    do {
+      change = try await deliver(intent)
+    } catch Ending.gone {
+      // Its seven days are over. The file is on this disk only, and the person must know that.
+      throw Trouble.refused("GONE")
+    }
+    try outbox.close(intent.key)
+    try await journal.absorb(change)
+    try outbox.unbin(row.id)
+    try outbox.forget(vanished: row.id)
+    guard let now = try mirror.item(row.id), now.state == .active else { throw Trouble.unreachable }
+    return now
+  }
+
+  // Read -------------------------------------------------------------------------------------------
+
+  /// The content of a file, and the row it belongs to. Its version is on the disk before the content is.
+  func content(
+    of id: String, into folder: URL, loader: Loader, site: URL?, progress: @escaping (Int64) -> Void = { _ in }
+  ) async throws -> (URL, SpaceItem) {
+    if let row = try mirror.item(id), row.kind == .catalog {
+      let file = folder.appendingPathComponent(UUID().uuidString)
+      try CatalogFile.content(id, site: site).write(to: file)
+      return (file, row)
+    }
+    do {
+      let first = try await client.download(id)
+      guard let version = first.item.contentV else { throw Trouble.refused(nil) }
+      var address: URL? = first.url
+      let file = try await Download(folder: folder, loader: loader, sleep: world.sleep).bring(
+        id, version: version,
+        address: {
+          defer { address = nil }
+          if let address { return address }
+          return try await self.client.download(id, contentV: version).url
+        }, progress: progress)
+      try outbox.setBase(of: id, to: version)
+      return (file, first.item)
+    } catch let refusal as Refusal where refusal.verdict.step == .noSuchItem {
+      try await journal.catchUp()
+      throw Ending.gone
+    }
+  }
+
+  /// Asks the server what is new. Whatever the system or the app is told next, it comes from the mirror.
+  func refresh(missed: Bool = false) async throws -> Journal.Channel {
+    do {
+      let channel = try await journal.catchUp(missed: missed)
+      try show(.good)
+      return channel
+    } catch {
+      try failed(error)
+      throw error
+    }
+  }
+
+  static let tidying: TimeInterval = 3600
+  /// Once an hour, however often the extension is started: what is no longer wanted. The system is to ask again after
+  /// it, for there may be room now.
+  @discardableResult
+  func tidy() async throws -> Settled {
+    let now = world.clock().timeIntervalSince1970
+    let last = (try? String(contentsOf: tidied, encoding: .utf8)).flatMap(TimeInterval.init)
+    if let last, (0..<Self.tidying).contains(now - last) {
+      return Settled(again: Date(timeIntervalSince1970: last + Self.tidying))
+    }
+    try Durable.replace(tidied, with: Data("\(now)".utf8))
+    try outbox.retry()
+    let yesterday = now - 86_400
+    // Its file may be gone from the folder, and then nobody asks about it again.
+    try board.change { state in state.problems.removeAll { $0.at < yesterday } }
+    // Without a connection there is another hour for both.
+    do {
+      try await client.renewIfDue(now: world.clock())
+      try await courier.letGo()
+    } catch {
+      try failed(error)
+    }
+    return Settled(isNews: true, again: Date(timeIntervalSince1970: now + Self.tidying))
+  }
+  var now: Date { world.clock() }
+
+  // ----------------------------------------------------------------------------------------------
+
+  /// How a request ended that the server did not do.
+  enum Ending: Error, Equatable {
+    case gone
+    case takeItem
+  }
+
+  private func epoch() async throws -> String {
+    if try mirror.cursor == nil { try await journal.catchUp() }
+    guard let epoch = try mirror.epoch else { throw Trouble.unreachable }
+    return epoch
+  }
+  /// nil: the journal has no such file. The mirror alone may only be late.
+  private func known(_ id: String) async throws -> SpaceItem? {
+    if let row = try mirror.item(id) { return row }
+    try await journal.catchUp()
+    return try mirror.item(id)
+  }
+
+  private func deliver(
+    _ intent: Outbox.Intent, _ cargo: Cargo? = nil, _ progress: @escaping (Int64) -> Void = { _ in }
+  ) async throws -> SpaceChange {
+    let end: Courier.End
+    if cargo == nil {
+      end = try await courier.send(intent)
+    } else {
+      end = try await uploads.pass { try await self.courier.send(intent, cargo: cargo, progress: progress) }
+    }
+    switch end {
+    case .done(let change):
+      try show(.good)
+      return change
+    case .later: throw Trouble.unreachable
+    case .told(let heard, _):
+      // It is not asked again before its time, and what was wrong then is still on the board.
+      let known = try board.state().problems.first {
+        intent.key == Outbox.creation($0.item) || intent.item == $0.item
+      }
+      let code = heard ?? known?.code
+      throw code == "QUOTA" || code == "TOO_LARGE" ? Trouble.room : .refused(code)
+    case .closed(.noSuchItem, _):
+      try await journal.catchUp()
+      throw Ending.gone
+    case .closed(.takeItem, _): throw Ending.takeItem
+    case .closed(let step, let refusal):
+      if step == .needRoom { throw Trouble.room }
+      throw Trouble.refused(refusal?.code)
+    case .stopped(let refusal): throw refusal ?? Refusal.unauthorized
+    }
+  }
+
+  /// The order matters: first what lies on the disk, then that it is done, and then the news. Whichever of them is
+  /// cut off, the system asks again and the server answers with the same.
+  private func finish(
+    _ change: SpaceChange, of intent: Outbox.Intent, content: FileContent? = nil
+  ) async throws -> SpaceItem {
+    guard case .item(let row)? = change.item else { throw Trouble.unreachable }
+    if let content, row.contentV == content.id { try outbox.setBase(of: row.id, to: content.id) }
+    try outbox.done(intent.key, item: row.id, now: world.clock())
+    try await journal.absorb(change)
+    try outbox.landed(intent.key, as: row.id)
+    try tellOfReplaced()
+    return row
+  }
+
+  /// The content of a file nobody writes into any more. Any other is put on a list, and the system is told to wait:
+  /// a call that is held open until then would take one of its twenty places for the hour of a render.
+  private func finished(
+    _ file: URL, of item: String, in parent: String? = nil, named name: String = ""
+  ) async throws -> FileContent {
+    let now = world.clock()
+    guard let given = Stillness.Look(file) else { throw ContentId.Failure.fileChanged }
+    let live = await look(at: item, in: parent, named: name)
+    var watched = Unfinished(item: item, parent: parent, name: name, look: live ?? given, since: now)
+    let known = try outbox.unfinished().first { $0.item == item && $0.parent == parent && $0.name == name }
+    if let known {
+      watched = known
+      watched.see(live ?? given, at: now)
+    }
+    guard Stillness.isFinished(given: given, live: live, since: watched.since, now: now) else {
+      try outbox.watch(watched)
+      try wakes(now.addingTimeInterval(Stillness.still))
+      throw Trouble.unfinished
+    }
+    let content = try FileContent(of: file)
+    try outbox.unwatch(item)
+    return content
+  }
+  /// The file as it lies in the folder now.
+  private func look(at item: String, in parent: String?, named name: String) async -> Stillness.Look? {
+    guard let parent else { return await world.place(item).flatMap(Stillness.Look.init) }
+    return await world.place(parent).flatMap { Stillness.Look($0.appendingPathComponent(name)) }
+  }
+
+  /// A file that is moved onto another one replaces it: the system says so with a deletion and a new name, a moment
+  /// apart. The name is free only when the deletion is through. Until then the server would call the new file «… 2».
+  private func waitForPlace(_ newcomer: String, in parent: String, named name: String) async throws {
+    let end = world.clock().addingTimeInterval(Self.courtesy)
+    while world.clock() < end {
+      guard let holder = try mirror.child(of: parent, named: ItemName.forServer(name)), holder.id != newcomer,
+        try deletions.isOnItsWay(holder.id, now: world.clock())
+      else { return }
+      try await world.sleep(Self.look)
+    }
+  }
+
+  /// Every answer goes through here: what can be thrown becomes what the system understands, and the app sees it.
+  private func answer(_ item: String, _ name: String, _ body: () async throws -> Reply) async throws -> Reply {
+    do {
+      let reply = try await body()
+      try show(nil)
+      switch reply {
+      case .trouble, .excluded: break
+      default: try board.change { state in state.problems.removeAll { $0.item == item } }
+      }
+      return reply
+    } catch {
+      return try explain(error, at: item, name)
+    }
+  }
+
+  /// Throws only what says that nobody waits for an answer any more.
+  func explain(_ error: Error, at item: String, _ name: String) throws -> Reply {
+    switch error {
+    case Ending.gone: return .noSuchItem
+    // The system sees that itself, and brings the new one.
+    case ContentId.Failure.fileChanged: return .trouble(.unreachable)
+    case ContentId.Failure.size:
+      try trouble(at: item, name, "TOO_LARGE")
+      return .trouble(.room)
+    case let trouble as Trouble:
+      switch trouble {
+      case .refused(let code): try self.trouble(at: item, name, code ?? "UNKNOWN")
+      case .room: try self.trouble(at: item, name, "QUOTA")
+      case .unreachable: try show(.offline)
+      default: break
+      }
+      return .trouble(trouble)
+    default:
+      if Task.isCancelled || error is CancellationError { throw CancellationError() }
+      return .trouble(try failed(error))
+    }
+  }
+
+  private func trouble(at item: String, _ name: String, _ code: String) throws {
+    let now = world.clock().timeIntervalSince1970
+    try board.change { state in
+      state.problems.removeAll { $0.item == item }
+      state.problems.append(.init(item: item, name: name, code: code, at: now))
+    }
+    // The file that was to be told about with this one is told about alone.
+    for key in [item, Outbox.creation(item)] {
+      for old in try outbox.gaveUp(key) {
+        guard let row = try mirror.item(old.item) else { continue }
+        try board.add(.returned, .init(item: row.id, name: row.name, reason: old.reason))
+      }
+    }
+  }
+
+  @discardableResult
+  private func failed(_ error: Error) throws -> Trouble {
+    if error is Journal.OtherHistory {
+      try show(.otherHistory)
+      return .unreachable
+    }
+    switch Verdict.of(error).step {
+    case .signIn:
+      try show(.signIn)
+      return .signIn
+    case .removeFolder:
+      try show(.removed)
+      return .unreachable
+    case .hold:
+      try show(.hold)
+      return .unreachable
+    case .updateSoty:
+      try show(.updateSoty)
+      return .waits
+    default:
+      try show(.offline)
+      return .unreachable
+    }
+  }
+
+  /// nil: nobody has asked the server.
+  private func show(_ heard: Board.Connection?) throws {
+    let now = world.clock()
+    let connection = try heard ?? board.state().connection
+    let stages = try deletions.stages(now: now)
+    let entries = try deletions.entries()
+    var questions: [Board.Question] = []
+    var waiting = try outbox.waiting(now: now)
+    for (group, stage) in stages.sorted(by: { $0.key < $1.key }) {
+      let ids = entries[group] ?? []
+      switch stage {
+      case .ask(let files, let gone):
+        let before = try deletions.gone(before: group)
+        let folder = try mirror.commonFolder(of: ids, gone: before.flatMap { ($0.files ?? [:]).keys })
+        questions.append(
+          .init(
+            group: group, files: files, gone: gone,
+            until: gone > 0 ? before.map { $0.at + Self.trash }.min() : nil, folder: folder?.name,
+            catalogs: try mirror.catalogs(leavingWith: ids)))
+      case .send where connection != .good: waiting += ids.count
+      case .putBack(_, let gone) where connection != .good: waiting += gone.count
+      default: break
+      }
+    }
+    try board.change { state in
+      (state.connection, state.waiting, state.questions) = (connection, waiting, questions)
+    }
+  }
+}
+
+extension Reason {
+  init(_ code: String?, _ catalogs: [String] = []) {
+    switch code {
+    case "IN_USE": self = .inUse(catalogs)
+    case "NO_DELETE": self = .noRight
+    case "CHANGED_SINCE": self = .changed
+    default: self = .kept
+    }
+  }
+}
+
+/// What programs and systems leave beside the files of a person.
+enum Unwanted: Equatable {
+  case service
+  /// A program for the Mac is a folder of thousands of files.
+  case program
+  /// The file of a catalogue is made here, and a copy of it is not another catalogue.
+  case catalog
+
+  init?(_ name: String, isLink: Bool, isFolder: Bool) {
+    let key = ItemName.key(name)
+    if isLink || [".ds_store", "desktop.ini", "thumbs.db", "icon\r"].contains(key) || key.hasPrefix("~$")
+      || key.hasPrefix(".~lock.")
+    {
+      self = .service
+    } else if isFolder, key.hasSuffix(".app") {
+      self = .program
+    } else if !isFolder, key.hasSuffix(CatalogFile.ending) {
+      self = .catalog
+    } else {
+      return nil
+    }
+  }
+}
+
+extension SpaceItem {
+  /// Where it is shown in Soty. `site` is the space there, `https://…/team/<space>`.
+  func address(_ site: URL) -> URL {
+    switch kind {
+    case .catalog: return URL(string: CatalogFile.address(id, site: site)) ?? site
+    case .folder: return URL(string: "\(site.absoluteString)?folder=\(id)") ?? site
+    case .file: return URL(string: "\(site.absoluteString)?item=\(id)") ?? site
+    }
+  }
+}
+
+/// «Назва.sotycatalog»: the address of the catalogue in Soty and nothing else. Nothing is downloaded for it.
+enum CatalogFile {
+  static let ending = ".sotycatalog"
+  /// `site` is the space in Soty, `https://…/team/<space>`. The query is that of `catalogManagerRoute`.
+  static func address(_ id: String, site: URL?) -> String {
+    guard let site else { return "" }
+    return "\(site.absoluteString)?updater=1&catalog=\(id)"
+  }
+  static func content(_ id: String, site: URL?) -> Data { Data((address(id, site: site) + "\n").utf8) }
+}

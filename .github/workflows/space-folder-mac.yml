@@ -1,0 +1,63 @@
+# The space folder on a Mac: its core and its extension are built and tested here and not on a laptop.
+#
+# It signs nothing, publishes nothing and has no secrets. The examples in
+# packaging/FolderProvider/Examples are shared by every client of the folder, so
+# the second job holds packages/shared against the same numbers.
+name: space-folder-mac
+
+on:
+  push:
+    branches: ['feat/space-folder*']
+    paths:
+      - 'packaging/FolderProvider/**'
+      - 'tests/space-folder-examples.test.ts'
+      - '.github/workflows/space-folder-mac.yml'
+
+concurrency:
+  group: space-folder-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: core
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+      - run: uname -m && xcrun swiftc --version
+      - name: The core stands by itself
+        run: xcrun swiftc -typecheck -swift-version 5 -target arm64-apple-macos13.0 packaging/FolderProvider/Core/*.swift
+      # Machines with macOS are few: one run says all that is wrong, also when the core is.
+      - name: The extension is built, unsigned
+        if: ${{ !cancelled() }}
+        run: |
+          packaging/FolderProvider/build.sh "$RUNNER_TEMP" test.app.folder-provider test.app.folders 1.2.3 45
+          built="$RUNNER_TEMP/SotyFolderProvider.appex/Contents"
+          plutil -lint packaging/FolderProvider/Extension/FolderProvider.entitlements
+          if grep -n local.video "$built/Info.plist"; then exit 1; fi
+          vtool -show-build "$built/MacOS/SotyFolderProvider" | grep 'minos 13.0'
+          nm "$built/MacOS/SotyFolderProvider" | grep -F 'OBJC_CLASS_$_FolderProvider'
+      - name: The tests, and every rule taken away
+        if: ${{ !cancelled() }}
+        run: node packaging/FolderProvider/Tests/prove-rules.mjs
+
+  examples:
+    name: examples
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run --project=unit tests/space-folder-examples.test.ts tests/workflow-contract.test.ts
+      - run: npx eslint packaging/FolderProvider tests/space-folder-examples.test.ts
+      - run: npx prettier --check packaging/FolderProvider tests/space-folder-examples.test.ts .github/workflows/space-folder-mac.yml

@@ -1,0 +1,57 @@
+{
+  "about": "Names. `same`: is it one name of one file. `server`: a name of the disk as it is sent. `person`: a name of the disk as the Finder shows it. `together`: may the two lie in one folder.",
+  "same": [
+    {
+      "one": "café.mp4",
+      "other": "cafe\u0301.mp4",
+      "same": true
+    },
+    {
+      "one": "їжак.mp4",
+      "other": "і\u0308жак.mp4",
+      "same": true
+    },
+    {
+      "one": "a.txt",
+      "other": "A.txt",
+      "same": false
+    },
+    {
+      "one": "a.txt",
+      "other": "a.txt ",
+      "same": false
+    }
+  ],
+  "server": [
+    {
+      "disk": "cafe\u0301.mp4",
+      "server": "café.mp4"
+    },
+    {
+      "disk": "23/12.mp4",
+      "server": "23:12.mp4"
+    },
+    {
+      "disk": "23:12.mp4",
+      "server": "23:12.mp4"
+    }
+  ],
+  "person": [
+    {
+      "disk": "23:12.mp4",
+      "person": "23/12.mp4"
+    }
+  ],
+  "together": [
+    {
+      "one": "ЇЖАК É.MP4",
+      "other": "їжак e\u0301.mp4",
+      "may": false
+    },
+    {
+      "one": "a.txt",
+      "other": "b.txt",
+      "may": true
+    }
+  ]
+}

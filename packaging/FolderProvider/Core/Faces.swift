@@ -1,0 +1,284 @@
+import Foundation
+
+/// A row as the Finder shows it.
+struct Face: Equatable {
+  let item: SpaceItem
+  /// The version of all that is here beside the content.
+  let version: String
+  /// It cannot be deleted from the folder: a catalogue, or a video one stands on.
+  let isHeld: Bool
+  /// The person may throw it away: everybody who has the right to delete, and within the hour who has brought it.
+  let mayGo: Bool
+  /// Of a folder: the catalogues in it.
+  let catalogs: Int
+  /// What the window before the deletion says; nil when there is none.
+  let warning: String?
+  /// Its name in the trash of this Mac; nil when it is not there.
+  let nameInBin: String?
+  /// Whether its content is to stay on this computer, by its own choice or by that of a folder it lies in; nil:
+  /// nobody has chosen.
+  let keep: Bool?
+
+  /// Of the content. A folder has none, and the address of a catalogue never changes.
+  var contentVersion: String { item.contentV ?? item.kind.rawValue }
+  /// The end of `version` says that it lay in the trash when the system saw it last.
+  static func isFromTrash(_ version: String) -> Bool { version.hasSuffix("t") }
+
+  /// What the conditions of the windows and of the menu in Info.plist read.
+  var facts: [String: Any] {
+    // What happens is the heading of the window, and what to do or what stays is the line under it.
+    let text = warning ?? ""
+    let end = text.range(of: ". ", options: .backwards)
+    let isInBin = nameInBin != nil
+    return [
+      "isCatalog": item.kind == .catalog, "isFolder": item.kind == .folder, "isInBin": isInBin,
+      "isHeld": isHeld, "catalogs": catalogs, "isKept": keep == true,
+      // Out of the trash of this Mac everybody may throw what they like: in Soty it has its seven days.
+      "mayGo": mayGo || isInBin,
+      "warning": end.map { String(text[..<$0.lowerBound]) } ?? text,
+      "warningMore": end.map { String(text[$0.upperBound...]) } ?? "",
+    ]
+  }
+}
+
+/// From where the system asks for changes: a number of one history of the space, and one of this computer. The right to
+/// delete is a part of it, for it is shown at every file and changes no row.
+struct Anchor: Equatable {
+  let epoch: String
+  let seq: Int
+  let pins: Int
+  let mayDelete: Bool
+  var text: String { "\(epoch):\(seq):\(pins):\(mayDelete ? 1 : 0)" }
+  init(epoch: String, seq: Int, pins: Int, mayDelete: Bool = true) {
+    (self.epoch, self.seq, self.pins, self.mayDelete) = (epoch, seq, pins, mayDelete)
+  }
+  init?(_ text: String) {
+    let parts = text.split(separator: ":")
+    guard parts.count == 4, let seq = Int(parts[1]), let pins = Int(parts[2]) else { return nil }
+    self.init(epoch: String(parts[0]), seq: seq, pins: pins, mayDelete: parts[3] == "1")
+  }
+  func at(_ seq: Int, pins: Int) -> Anchor { Anchor(epoch: epoch, seq: seq, pins: pins, mayDelete: mayDelete) }
+}
+
+struct News: Equatable {
+  var changed: [Face] = []
+  var gone: [String] = []
+  let next: Anchor
+  let isMore: Bool
+}
+
+extension SpaceFolder {
+  static let page = 1000
+
+  func face(_ row: SpaceItem, _ phrases: Phrases) throws -> Face {
+    let bin = try row.state == .trashed ? outbox.nameInBin(row.id) ?? row.name : nil
+    let pin = try nearestPin(above(row.id))
+    let version = "\(try mirror.mark(of: row.id)).\(pin?.at ?? 0)\(bin == nil ? "" : "t")"
+    let mayGo = try mirror.mayDelete || mirror.mayTakeAway([row.id], now: now)
+    func made(isHeld: Bool, catalogs: Int, warning: String?) -> Face {
+      Face(
+        item: row, version: mayGo ? version : "r\(version)", isHeld: isHeld, mayGo: mayGo, catalogs: catalogs,
+        warning: warning, nameInBin: bin, keep: pin?.keep)
+    }
+    switch row.kind {
+    case .catalog: return made(isHeld: true, catalogs: 0, warning: phrases.catalog)
+    case .file:
+      let holders = try mirror.holders(of: row.id).map(\.title)
+      return made(isHeld: !holders.isEmpty, catalogs: 0, warning: holders.isEmpty ? nil : phrases.held(by: holders))
+    case .folder:
+      let (count, first) = try mirror.catalogs(in: row.id)
+      let names = first.map(\.title)
+      return made(isHeld: false, catalogs: count, warning: count == 0 ? nil : phrases.folder(count, first: names))
+    }
+  }
+
+  /// nil: the space has no such file. Asked from the journal when the mirror does not know it.
+  func face(of id: String, _ phrases: Phrases) async throws -> Face? {
+    if try mirror.cursor == nil || mirror.item(id) == nil { _ = try await refresh() }
+    guard let row = try mirror.item(id), try isShown(row) else { return nil }
+    return try face(row, phrases)
+  }
+
+  /// In its folder, or in the trash of this Mac: by itself, or with a folder. What somebody else has thrown away is
+  /// not here at all.
+  private func isShown(_ row: SpaceItem) throws -> Bool {
+    if try row.id == mirror.root || mirror.isLive(row.id) { return true }
+    // What lies in a folder goes with it and stays `active`. The nearest one that was thrown away says where to.
+    guard let top = try above(row.id).first(where: { try mirror.item($0)?.state == .trashed }) else { return false }
+    return try outbox.nameInBin(top) != nil
+  }
+  private func nearestPin(_ places: [String]) throws -> (keep: Bool, at: Int)? {
+    for place in places { if let pin = try outbox.pin(of: place) { return pin } }
+    return nil
+  }
+
+  /// One page of a folder; the last id leads to the next one.
+  func children(of folder: String, after id: String, _ phrases: Phrases) throws -> (faces: [Face], next: String?) {
+    let rows = try mirror.children(of: folder, after: id, limit: Self.page)
+    return (try rows.map { try face($0, phrases) }, rows.count == Self.page ? rows.last?.id : nil)
+  }
+  func trash(_ phrases: Phrases) throws -> [Face] {
+    try outbox.binned().compactMap { try mirror.item($0) }.filter { $0.state == .trashed }
+      .map { try face($0, phrases) }
+  }
+  /// What lies on this disk: the system keeps it up to date without a window that shows it.
+  func workingSet(after id: String, _ phrases: Phrases) throws -> (faces: [Face], next: String?) {
+    let ids = try outbox.downloaded(after: id, limit: Self.page)
+    let rows = try ids.compactMap { try mirror.item($0) }.filter { try mirror.isLive($0.id) }
+    return (try rows.map { try face($0, phrases) }, ids.count == Self.page ? ids.last : nil)
+  }
+
+  enum Shelved {
+    /// nil: the space itself.
+    case folder(String?)
+    case trash
+    case workingSet
+  }
+  /// One page of what the system reads from the beginning.
+  func list(_ shelved: Shelved, after id: String, _ phrases: Phrases) async throws -> (faces: [Face], next: String?) {
+    if try anchor() == nil { _ = try await refresh() }
+    guard let now = try anchor() else { throw Trouble.unreachable }
+    let page: (faces: [Face], next: String?)
+    switch shelved {
+    case .trash: page = (try trash(phrases), nil)
+    case .workingSet: page = try workingSet(after: id, phrases)
+    case .folder(let folder):
+      guard let place = try folder ?? mirror.root else { throw Trouble.unreachable }
+      // An empty page would say that the folder is empty.
+      if place != (try mirror.root), try await face(of: place, phrases) == nil { throw Ending.gone }
+      page = try children(of: place, after: id, phrases)
+    }
+    // The server lets nobody throw away what they have not seen. Until something changes this list is all they have.
+    if try mirror.told == 0 { try heard(now) }
+    return page
+  }
+
+  /// «Зберігати на комп'ютері» or not, for these and for all that lies in them. The files that lie on this disk now
+  /// are the answer: after a «not» they are to go from it.
+  func keep(_ ids: [String], _ keep: Bool) throws -> [String] {
+    let named = Set(ids)
+    // The nearest choice holds, and an older one inside the folder would stay.
+    let inside = try outbox.pinned(after: 0).filter { try above($0).contains(where: named.contains) }
+    try outbox.pin(Array(named.union(inside)), keep: keep)
+    return try onDisk(in: ids)
+  }
+
+  /// The files among these, and in the folders among these, that lie on this disk.
+  func onDisk(in ids: [String]) throws -> [String] {
+    let named = Set(ids)
+    var found: [String] = []
+    var last = ""
+    while true {
+      let some = try outbox.downloaded(after: last, limit: Self.page)
+      found += try some.filter { try above($0).contains(where: named.contains) }
+      guard some.count == Self.page, let next = some.last else { return found }
+      last = next
+    }
+  }
+
+  /// nil: there is no list yet.
+  func anchor() throws -> Anchor? {
+    guard let epoch = try mirror.epoch, let seq = try mirror.cursor else { return nil }
+    return Anchor(epoch: epoch, seq: seq, pins: try outbox.pins(), mayDelete: try mirror.mayDelete)
+  }
+
+  /// What the system asks for, after a look at the server. Without a connection the person still sees what was chosen
+  /// here and what came with the answers to their own changes; without a pass the folder says so.
+  func changes(since text: String, _ phrases: Phrases) async throws -> News? {
+    do {
+      _ = try await refresh()
+    } catch {
+      if Task.isCancelled || Verdict.of(error).step == .signIn { throw error }
+    }
+    return try news(since: text, phrases)
+  }
+
+  /// nil: the anchor is of another history, or older than the list, and the system must read everything anew.
+  func news(since text: String, _ phrases: Phrases, limit: Int = SpaceFolder.page) throws -> News? {
+    guard let now = try anchor(), let since = Anchor(text), since.mayDelete == now.mayDelete,
+      since.epoch == now.epoch, since.seq <= now.seq,
+      since.seq >= (try mirror.floor)
+    else { return nil }
+    var rows = try mirror.news(after: since.seq, limit: limit)
+    var isMore = rows.count == limit
+    if isMore, let last = rows.last?.mark {
+      // One change of a catalogue is news of many files under one number, and the anchor cannot stand between them.
+      let whole = rows.filter { $0.mark < last }
+      if whole.isEmpty {
+        rows = try mirror.news(after: since.seq, limit: Int(Int32.max))
+        isMore = false
+      } else {
+        rows = whole
+      }
+    }
+    let next = isMore ? now.at(rows.last?.mark ?? now.seq, pins: since.pins) : now
+    var news = News(next: next, isMore: isMore)
+    for (row, _) in rows {
+      if case .item(let item) = row, try isShown(item) {
+        news.changed.append(try face(item, phrases))
+      } else {
+        news.gone.append(row.id)
+      }
+    }
+    if !isMore {
+      let known = Set(news.changed.map(\.item.id))
+      let chosen = try outbox.pinned(after: since.pins)
+      // What lies in such a folder and on this disk wears the badge too.
+      for id in try Set(chosen + (chosen.isEmpty ? [] : onDisk(in: chosen))).sorted() where !known.contains(id) {
+        if let item = try mirror.item(id), try isShown(item) { news.changed.append(try face(item, phrases)) }
+      }
+    }
+    return news
+  }
+  /// The system has these changes, and so the person can see them.
+  func heard(_ anchor: Anchor) throws {
+    if try mirror.epoch == anchor.epoch { try mirror.tell(anchor.seq) }
+  }
+}
+
+/// Tells the system that what stood in the way is gone. It must not hear that while its own calls are still being
+/// answered: those that end afterwards would sleep until the next time. So it is told when nothing is under way, and
+/// once more a little later.
+final class Bell {
+  static let again: TimeInterval = 4
+  static let patience: TimeInterval = 20
+
+  private let lock = NSLock()
+  private var calls = 0
+  private var isRinging = false
+  private var isAsked = false
+  private let ring: () async -> Void
+  private let sleep: (TimeInterval) async throws -> Void
+
+  init(
+    sleep: @escaping (TimeInterval) async throws -> Void = { try await Task.sleep(nanoseconds: UInt64($0 * 1e9)) },
+    ring: @escaping () async -> Void
+  ) { (self.sleep, self.ring) = (sleep, ring) }
+
+  func begins() { lock.withLock { calls += 1 } }
+  func ends() { lock.withLock { calls -= 1 } }
+
+  /// One at a time: who asks while it rings is heard with the next round.
+  func call() async {
+    let isFirst = lock.withLock { () -> Bool in
+      isAsked = true
+      defer { isRinging = true }
+      return !isRinging
+    }
+    guard isFirst else { return }
+    while lock.withLock({
+      defer { isAsked = false }
+      if !isAsked { isRinging = false }
+      return isAsked
+    }) {
+      var waited: TimeInterval = 0
+      while lock.withLock({ calls > 0 }), waited < Self.patience {
+        try? await sleep(0.2)
+        waited += 0.2
+      }
+      await ring()
+      try? await sleep(Self.again)
+      await ring()
+    }
+  }
+}

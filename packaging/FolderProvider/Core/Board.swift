@@ -1,0 +1,147 @@
+import Foundation
+
+/// What the app shows about a folder: it lies in files, for the app may start after everything has happened. The
+/// form is described in `../README.md`.
+final class Board {
+  static let version = 1
+
+  enum Connection: String, Codable {
+    case good, offline, signIn, hold, removed, updateSoty, otherHistory
+  }
+  struct Question: Codable, Equatable {
+    let group: String
+    let files: Int
+    /// So many of them have left before the question. The trash of Soty holds them until this day, in seconds since
+    /// 1970; nil when there are none.
+    let gone: Int
+    let until: Double?
+    /// nil: the files lay in several folders, or in the space itself.
+    let folder: String?
+    let catalogs: Int
+  }
+  /// An error at a file.
+  struct Problem: Codable, Equatable {
+    let item: String
+    let name: String
+    let code: String
+    /// In seconds since 1970, when it was said last.
+    let at: Double
+  }
+  /// «Повернути» could not bring these back: they lie in the trash of Soty until this day.
+  struct Left: Codable, Equatable {
+    let group: String
+    let files: Int
+    let until: Double
+  }
+  struct State: Codable, Equatable {
+    var version = Board.version
+    var connection = Connection.good
+    var waiting = 0
+    var questions: [Question] = []
+    var problems: [Problem] = []
+    /// Until the app has shown it.
+    var left: [Left] = []
+    /// The extension has something to do then, in seconds since 1970. The system may have ended it meanwhile, and the
+    /// app has it started again.
+    var wake: Double?
+  }
+
+  enum Kind: String, Codable, CaseIterable {
+    /// A catalogue stays on the old video, and the new one lies beside it.
+    case replaced
+    /// The server did not let a file go.
+    case returned
+    /// The deleted files were in launches.
+    case launched
+  }
+  struct Entry: Codable, Equatable {
+    let item: String
+    let name: String
+    let reason: Reason
+    var newItem: String?
+    var newName: String?
+    /// The person did it without a connection.
+    var offline = false
+  }
+  /// One for each kind, however much has happened: ten notices about ten files are nine too many.
+  struct Event: Codable, Equatable {
+    var version = Board.version
+    let kind: Kind
+    /// Grows with every entry: the app shows its notice anew when it knows a smaller one.
+    var number = 0
+    var entries: [Entry] = []
+  }
+
+  private let folder: URL
+  init(folder: URL) throws {
+    self.folder = folder
+    try FileManager.default.createDirectory(
+      at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+  }
+
+  func state() throws -> State { try read("state") ?? State() }
+  func change(_ edit: (inout State) -> Void) throws {
+    try locked {
+      let old: State? = try read("state")
+      var new = old ?? State()
+      edit(&new)
+      if new != old { try write(new, "state") }
+    }
+  }
+
+  func event(_ kind: Kind) throws -> Event? { try read(kind.rawValue) }
+  func add(_ kind: Kind, _ entry: Entry) throws {
+    try locked {
+      var event: Event = try read(kind.rawValue) ?? Event(kind: kind)
+      if event.entries.contains(entry) { return }
+      event.entries.removeAll { $0.item == entry.item }
+      event.entries.append(entry)
+      event.number += 1
+      try write(event, kind.rawValue)
+    }
+  }
+  /// The person has answered or closed it. `item`: only this entry.
+  func dismiss(_ kind: Kind, item: String? = nil) throws {
+    try locked {
+      guard var event: Event = try read(kind.rawValue) else { return }
+      event.entries.removeAll { item == nil || $0.item == item }
+      try event.entries.isEmpty ? erase(kind.rawValue) : write(event, kind.rawValue)
+    }
+  }
+
+  private struct Wish: Codable {
+    let address: URL
+    let at: Double
+  }
+  /// The extension can open nothing itself, and the app does it at once or not at all.
+  static let wish: TimeInterval = 10
+  func open(_ address: URL, now: Date) throws {
+    try locked { try write(Wish(address: address, at: now.timeIntervalSince1970), "open") }
+  }
+  /// What the app is to open. Every wish is given out once.
+  func toOpen(now: Date) throws -> URL? {
+    try locked {
+      guard let wish: Wish = try read("open") else { return nil }
+      try erase("open")
+      return (0...Self.wish).contains(now.timeIntervalSince1970 - wish.at) ? wish.address : nil
+    }
+  }
+
+  private func file(_ name: String) -> URL { folder.appendingPathComponent("\(name).json") }
+  /// What cannot be read was written by another version, and nothing here is needed for the files of the person.
+  private func read<T: Decodable>(_ name: String) throws -> T? {
+    guard let bytes = try? Data(contentsOf: file(name)) else { return nil }
+    return try? JSONDecoder().decode(T.self, from: bytes)
+  }
+  private func write(_ value: some Encodable, _ name: String) throws {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    try Durable.replace(file(name), with: encoder.encode(value))
+  }
+  private func erase(_ name: String) throws {
+    guard unlink(file(name).path) == 0 || errno == ENOENT else { throw Durable.Failure(step: "erase", code: errno) }
+  }
+  private func locked<T>(_ body: () throws -> T) throws -> T {
+    try Durable.locked(folder.appendingPathComponent("lock"), body)
+  }
+}
