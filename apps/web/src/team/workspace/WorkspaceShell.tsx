@@ -645,7 +645,11 @@ export function WorkspaceShell({
           const code = SECTION_PRELOAD[next]?.();
           if (code) {
             setLoadingSection(next);
-            const done = () => setLoadingSection(current => (current === next ? null : current));
+            const done = () => {
+              // Nobody is left to tell once the workspace has closed.
+              if (!sectionWaits.current) return;
+              setLoadingSection(current => (current === next ? null : current));
+            };
             Promise.resolve(code).then(done, done);
           }
           const panel = () =>
