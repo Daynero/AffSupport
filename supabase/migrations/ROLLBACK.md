@@ -7291,6 +7291,14 @@ drop function if exists public.erase_removed_team_label(uuid, uuid);
 Leave `private.removed_labels`: it is the only copy of the tags removed since. Stored keys and
 issued links are not touched either way.
 
+## 20270305130000 — a quick batch waits for its space
+
+Undo in one transaction: reverse the seven pieces its `$patch$` block lists (each `new` text back to
+its `old`; the claim has its piece three times), then
+`drop function if exists private.wake_space_quick_catalogs(uuid);`. No row changed when it was applied.
+Rows admitted meanwhile keep the sender's day in `nameSnapshot.date`, which every worker reads. Undone,
+a row made while its space is closed ends `failed` with PERMISSION_DENIED again.
+
 ## 20270305120000 — picture catalogs are live
 
 Undo first of the three. Re-run the bodies of `private.live_product_catalogs`,
