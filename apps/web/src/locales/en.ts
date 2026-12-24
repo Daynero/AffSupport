@@ -1622,7 +1622,6 @@ export const en = {
   // from "Soty is running and the browser will not let me look", and it is the
   // second one whenever someone has the app open on another tab. Claiming the
   // app is off sends people to download one they already have.
-  agentNotRunning: 'Soty not connected',
   agentReady: 'Soty found',
   agentUpdateRequired: 'Soty update required',
   webUpdateRequired: 'Page update required',

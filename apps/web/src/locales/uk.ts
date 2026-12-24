@@ -1610,7 +1610,6 @@ export const uk: Record<keyof typeof en, string> = {
   sotyPillConnected: 'Soty {version} підключено',
   sotyPillUpdating: 'Soty оновлюється',
   agentDisconnected: 'Soty від’єднано',
-  agentNotRunning: 'Soty не підключено',
   agentReady: 'Soty знайдено',
   agentUpdateRequired: 'Потрібне оновлення Soty',
   webUpdateRequired: 'Потрібне оновлення сторінки',
