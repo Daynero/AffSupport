@@ -967,7 +967,10 @@ select (at at time zone 'Europe/Kyiv')::date, 'model_usd', sum(cost_usd) from pr
 
 create view public.analytics_support_state with (security_invoker = false) as
 select enabled, ai_enabled, work_from::text as work_from, work_to::text as work_to, answer_after_seconds,
-       monthly_cap_usd, private.support_spent(statement_timestamp()) as month_usd
+       monthly_cap_usd,
+       -- support_spent written out: a view calls a function with the reader's rights, not its own.
+       (select coalesce(sum(u.cost_usd), 0) from private.support_usage as u
+         where u.at >= pg_catalog.date_trunc('month', statement_timestamp() at time zone 'UTC') at time zone 'UTC') as month_usd
   from private.support_settings where id;
 
 revoke all on public.analytics_support_conversations, public.analytics_support_days,
