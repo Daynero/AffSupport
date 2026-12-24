@@ -8376,6 +8376,10 @@ export type GeneratedDatabase = {
       admin_ai_assistant_spaces: { Args: Record<PropertyKey, never>; Returns: Json };
       admin_ai_set_assistant_space: { Args: { p_team: string; p_enabled: boolean }; Returns: Json };
       app_update_policy: { Args: Record<PropertyKey, never>; Returns: Json };
+      ask_team_pool: {
+        Args: { p_amount: number; p_kind: string; p_team: string };
+        Returns: Json;
+      };
       assistant_open: { Args: { p_team: string }; Returns: Json };
       assistant_open_dialog: { Args: { p_team: string; p_dialog: string | null }; Returns: Json };
       assistant_new_dialog: { Args: { p_team: string }; Returns: Json };
@@ -8997,6 +9001,27 @@ export type GeneratedDatabase = {
         Args: { p_request: string; p_tasks: string[]; p_team: string };
         Returns: string[];
       };
+      create_helper_invitation: {
+        Args: {
+          p_buyer: string;
+          p_email: string;
+          p_initial_role: string;
+          p_team: string;
+          p_token_hash: string;
+        };
+        Returns: {
+          delivery_error_code: string;
+          delivery_state: string;
+          expires_at: string;
+          id: string;
+          initial_role: string;
+          inviter_name: string;
+          state: string;
+          target_email: string;
+          target_user_id: string;
+          team_name: string;
+        }[];
+      };
       create_invitation: {
         Args: { p_email: string; p_initial_role: string; p_team: string; p_token_hash: string };
         Returns: {
@@ -9157,6 +9182,10 @@ export type GeneratedDatabase = {
       decline_invitation: {
         Args: { p_invitation: string; p_plain_token?: string };
         Returns: boolean;
+      };
+      decline_pool_ask: {
+        Args: { p_kind: string; p_person: string; p_team: string };
+        Returns: Json;
       };
       delete_draft_team: {
         Args: { p_team: string };
@@ -9570,6 +9599,7 @@ export type GeneratedDatabase = {
         }[];
       };
       get_team_material_note: { Args: { p_material: string; p_team: string }; Returns: string };
+      get_team_pool: { Args: { p_team: string }; Returns: Json };
       get_team_product_catalog_settings: {
         Args: { p_team: string };
         Returns: {
@@ -10226,6 +10256,17 @@ export type GeneratedDatabase = {
       mark_team_bulk_trash_request: {
         Args: { p_error?: string; p_group: string; p_material: string; p_team: string };
         Returns: undefined;
+      };
+      move_pool_share: {
+        Args: {
+          p_buyer: string;
+          p_from: number;
+          p_kind: string;
+          p_team: string;
+          p_undo?: boolean;
+          p_value: number;
+        };
+        Returns: Json;
       };
       move_team_account_agent: {
         Args: {
@@ -14057,6 +14098,11 @@ export type GeneratedDatabase = {
         Args: { p_team: string; p_use_owner: boolean };
         Returns: Json;
       };
+      set_pool_helper: {
+        Args: { p_buyer: string; p_invitation?: string; p_team: string; p_user?: string };
+        Returns: Json;
+      };
+      set_pool_manager: { Args: { p_team: string; p_user?: string }; Returns: Json };
       set_restitch_defaults: {
         Args: { p_defaults: Json; p_team: string };
         Returns: {
