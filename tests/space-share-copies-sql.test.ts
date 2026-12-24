@@ -304,6 +304,20 @@ describe('closing and deleting', () => {
     expect((await purges()).map(item => item.key)).toEqual([file.copy]);
   });
 
+  it('takes up a file that came back from the trash before it was ready', async () => {
+    const file = await shared();
+    const lifecycle = (to: string) =>
+      db.root(
+        `update public.team_materials set lifecycle=$2,
+           trashed_at=case when $2='trashed' then now() end where id=$1`,
+        [file.material, to]
+      );
+    await lifecycle('trashed');
+    expect(await claim()).toBeNull();
+    await lifecycle('active');
+    expect(await claim()).toMatchObject({ objectId: file.id });
+  });
+
   it('drops the work of an original deleted meanwhile', async () => {
     const file = await shared();
     const work = (await claim())!;

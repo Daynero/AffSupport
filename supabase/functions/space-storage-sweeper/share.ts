@@ -37,7 +37,7 @@ export type ShareCopyBucket = Pick<
 export interface ShareCopyDeps {
   rpc(name: string, parameters: Record<string, unknown>): Promise<unknown>;
   space: ShareCopyBucket;
-  /** No new file and no new part after this long. */
+  /** No new part after this long, but for the first ones of a file whose reading took it all. */
   budgetMs?: number;
   now?: () => number;
 }
@@ -56,10 +56,12 @@ export interface ShareCopySummary {
 const MiB = 1024 * 1024;
 export const SHARE_PART_BYTES = 8 * MiB;
 const MAX_PARTS = 10_000;
-/** Parts that pass through one call; the ones R2 copies by itself are not counted. */
+/** What passes through one call, in parts; the ones R2 copies by itself are not counted. */
 export const SHARE_CHANGED_PARTS_PER_CALL = 24;
 const PARALLEL_PARTS = 3;
-const DEFAULT_BUDGET_MS = 40_000;
+const DEFAULT_BUDGET_MS = 50_000;
+/** A new file is begun only in this part of the time: the rest is for finishing it. */
+const NEW_FILE_SHARE = 0.4;
 const ORIGINAL_KEY = /^t\/([0-9a-f-]{36})\/o\/([0-9a-f]{64})$/u;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 
@@ -110,11 +112,13 @@ export async function runShareCopies(
   signal: AbortSignal
 ): Promise<ShareCopySummary> {
   const now = deps.now ?? Date.now;
-  const deadline = now() + (deps.budgetMs ?? DEFAULT_BUDGET_MS);
-  const open = () => !signal.aborted && now() < deadline;
+  const budgetMs = deps.budgetMs ?? DEFAULT_BUDGET_MS;
+  const started = now();
+  const open = () => !signal.aborted && now() - started < budgetMs;
+  const early = () => !signal.aborted && now() - started < budgetMs * NEW_FILE_SHARE;
   const summary: ShareCopySummary = { ready: 0, copied: 0, continued: 0, dropped: 0, failed: 0 };
   const budget = { changedParts: SHARE_CHANGED_PARTS_PER_CALL };
-  while (open() && budget.changedParts > 0) {
+  while (early() && budget.changedParts > 0) {
     const row = await deps.rpc('service_claim_space_share_file', {});
     if (row === null || row === undefined) break;
     const claim = parseClaim(row);
@@ -154,6 +158,8 @@ async function prepare(
 ): Promise<Outcome> {
   const { space } = deps;
   const read = async (offset: number, length: number): Promise<Uint8Array> => {
+    // Whatever is read is also worked through: a picture costs the call as much as a part does.
+    budget.changedParts -= length / SHARE_PART_BYTES;
     if (length <= SHARE_PART_BYTES)
       return space.rangeGet(claim.key, offset, offset + length - 1, signal);
     const out = new Uint8Array(length);
@@ -178,7 +184,6 @@ async function prepare(
   if (claim.bytes <= SHARE_PART_BYTES) {
     const clean = applyMediaMetadataPatchesToWindow(await read(0, claim.bytes), 0, plan.patches);
     await space.put(claim.cleanKey, clean, claim.contentType, signal);
-    budget.changedParts -= 1;
     return { verdict: 'copy', bytes: claim.bytes };
   }
   return copyInParts(deps, claim, plan.patches, read, open, budget, signal);
@@ -245,12 +250,16 @@ async function copyInParts(
   let made = 0;
   let failure: unknown = null;
   const lane = async () => {
-    while (failure === null && open()) {
+    // One part each whatever is left: a file that is slow to look through would never get anywhere.
+    for (
+      let first = true;
+      failure === null && !signal.aborted && (first || open());
+      first = false
+    ) {
       // Past the budget of changed parts the ones R2 copies by itself still go.
-      const index = waiting.findIndex(part => !part.changed || budget.changedParts > 0);
+      const index = waiting.findIndex(part => !part.changed || first || budget.changedParts > 0);
       if (index < 0) return;
       const [part] = waiting.splice(index, 1);
-      if (part!.changed) budget.changedParts -= 1;
       try {
         etags.set(part!.partNumber, await onePart(part!));
         made += 1;

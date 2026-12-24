@@ -22,6 +22,8 @@ import {
 } from '../../../packages/shared/dist/team/space-storage.js';
 // @deno-types="../../../packages/shared/dist/team/space-share-read.d.ts"
 import { parseSpaceShareRows } from '../../../packages/shared/dist/team/space-share-read.js';
+// @deno-types="../../../packages/shared/dist/team/space-share-clean.d.ts"
+import { isShareRefused } from '../../../packages/shared/dist/team/space-share-clean.js';
 import { TeamFunctionError } from '../_shared/errors.ts';
 import type { SpaceStorageJournalEntry } from '../_shared/space-storage-journal.ts';
 import { requireSpaceRequest, type Rpc } from './handler.ts';
@@ -196,7 +198,12 @@ export async function issueShareLink(
       // Closed or deleted this very moment.
       if (!target) throw new TeamFunctionError('NOT_FOUND');
       if (target.state === 'later') throw new TeamFunctionError('STORAGE_UNAVAILABLE');
-      if (target.state === 'ready') break;
+      if (target.state === 'ready') {
+        // Its bytes are not what its name says: the address would answer 415 to everybody.
+        if (isShareRefused(target.verdict, target.fileName, target.contentType ?? ''))
+          throw new TeamFunctionError('UNSUPPORTED_MEDIA', { retryable: false });
+        break;
+      }
       if (waited >= SHARE_WAIT_MS) {
         await record('ok', 'PREPARING');
         return { preparing: true };

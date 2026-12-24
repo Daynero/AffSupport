@@ -30,11 +30,11 @@ const TOKEN = 'T'.repeat(43);
 const URL_READY = `https://files-beta.soty.pp.ua/s/${TOKEN}`;
 
 describe('the server', () => {
-  const row = (state: string) => [
+  const row = (state: string, verdict = 'copy') => [
     {
       team_id: TEAM,
       state,
-      verdict: state === 'ready' ? 'copy' : null,
+      verdict: state === 'ready' ? verdict : null,
       r2_key: state === 'ready' ? `t/${TEAM}/d/${'a'.repeat(64)}/9001/clean` : null,
       file_name: 'Кліп.mp4',
       content_type: 'video/mp4',
@@ -97,6 +97,17 @@ describe('the server', () => {
       p_outcome: 'ok',
       p_code: 'PREPARING'
     });
+  });
+
+  it('gives no address of a file that everybody would be refused', async () => {
+    for (const verdict of ['refused', 'foreign', 'unknown']) {
+      const { result, journal } = ask([row('preparing'), row('ready', verdict)]);
+      await expect(result).rejects.toMatchObject({ code: 'UNSUPPORTED_MEDIA', retryable: false });
+      expect(spaceStorageJournalParams(journal[0])).toMatchObject({
+        p_outcome: 'rejected',
+        p_code: 'UNSUPPORTED_MEDIA'
+      });
+    }
   });
 
   it('says so when the file fails again and again, or the link was closed meanwhile', async () => {
@@ -172,10 +183,13 @@ describe('the page', () => {
   const text = (key: Parameters<typeof translate>[1]) => translate('en', key);
   function press() {
     vi.useFakeTimers();
-    let settle!: { ok: (url: string) => void; fail: () => void };
+    let settle!: { ok: (url: string) => void; fail: (cause?: Error) => void };
     vi.spyOn(spaceStorageApi, 'shareLink').mockReturnValue(
       new Promise((resolve, reject) => {
-        settle = { ok: url => resolve({ url }), fail: () => reject(new Error('later')) };
+        settle = {
+          ok: url => resolve({ url }),
+          fail: (cause = new Error('later')) => reject(cause)
+        };
       })
     );
     const writeText = vi.fn(async (_text: string) => undefined);
@@ -214,6 +228,15 @@ describe('the page', () => {
     await pass(10);
     expect(screen.queryByText(text('materialShareLinkPreparing'))).toBeNull();
     expect(screen.getByText(text('quickCatalogCopyAllFailed'))).toBeTruthy();
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it('names the reason when only the server saw that the file can have no link', async () => {
+    const { settle, writeText } = press();
+    const { TeamApiError } = await import('../apps/web/src/api/team');
+    settle.fail(new TeamApiError('UNSUPPORTED_MEDIA', false));
+    await pass(10);
+    expect(screen.getByText(text('materialReasonNoLinkForFormat'))).toBeTruthy();
     expect(writeText).not.toHaveBeenCalled();
   });
 });

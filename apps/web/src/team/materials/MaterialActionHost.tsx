@@ -20,7 +20,7 @@ import { useI18n } from '../../i18n';
 import { isR2Space, spaceStorageApi } from '../../api/space-storage';
 import { DeleteItemsDialog } from '../DeleteItemsDialog';
 import { buildTeamRoute, emptyTeamRouteQuery } from '../routes';
-import { teamApi } from '../../api/team';
+import { TeamApiError, teamApi } from '../../api/team';
 import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
 import { copyPromised } from '../../two-factor/clipboard';
@@ -296,10 +296,21 @@ export function useMaterialActionHost({
       });
     }, 1_000);
     const copied = await copyPromised(address);
+    // Only the server saw the bytes: a WebM named .mp4 has no link either.
+    const refused =
+      !copied &&
+      (await address.then(
+        () => false,
+        (cause: unknown) => cause instanceof TeamApiError && cause.code === 'UNSUPPORTED_MEDIA'
+      ));
     window.clearTimeout(slow);
     if (waiting !== null) dismiss(waiting);
     if (copied) push({ tone: 'success', text: t('materialShareLinkCopied') });
-    else push({ tone: 'error', text: t('quickCatalogCopyAllFailed') });
+    else
+      push({
+        tone: 'error',
+        text: t(refused ? 'materialReasonNoLinkForFormat' : 'quickCatalogCopyAllFailed')
+      });
     // The link is open once the server gave it, whatever became of the clipboard.
     refreshOpenLinks(teamId);
   };

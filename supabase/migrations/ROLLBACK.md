@@ -7287,10 +7287,15 @@ people were told are dead.
 
 ## 20270314100000 — public links give a ready clean copy
 
-Forward: the database, then `space-storage-sweeper` and `space-storage`, then wait until
-`npm run analytics -- space-storage` shows `public_links.queued` = 0, and only then the files host
-(Worker). Back: the Worker first, then the functions, then the database. The former Worker asks
+Forward: the database, then `space-storage-sweeper`, then the website, then `space-storage`, then
+wait until `npm run analytics -- space-storage` shows `public_links.queued` = 0, and only then the
+files host (Worker). The website goes before `space-storage` because the former one takes the answer
+`preparing` for a failure; a tab that stayed open says so until it is reloaded. Back: the Worker
+first, then `space-storage`, the website, the sweeper, and the database last. The former Worker asks
 `service_space_share_resolve`, which is still there, and cleans on the way out by itself.
+
+First stop the new work, and let the copies go while the new `service_claim_space_object_purges`
+still stands: the former one takes a copy of a living file for wanted and keeps it.
 
 ```sql
 select cron.unschedule('soty-space-share-copies');
@@ -7299,6 +7304,25 @@ drop trigger if exists space_share_links_closed on public.space_share_links;
 drop trigger if exists space_share_links_gone on public.space_share_links;
 drop trigger if exists space_share_content_changed on public.team_materials;
 drop trigger if exists space_share_content_gone on public.team_materials;
+drop trigger if exists space_share_file_restored on public.team_materials;
+delete from private.space_share_files;
+with gone as (
+  update public.space_objects set state = 'purge_pending'
+  where variant = 'clean' and state <> 'purged' returning id, team_id, r2_key)
+insert into public.space_object_purges (object_id, team_id, r2_key, due_at, reason, attempts)
+select id, team_id, r2_key, now(), 'orphan', 1 from gone
+on conflict (object_id) do update set state = 'due', due_at = now(), next_attempt_at = now(), attempts = 1;
+```
+
+`attempts = 1` says that a deletion has begun, so nothing takes the copy back. Go on when this is 0:
+
+```sql
+select count(*) from public.space_objects where variant = 'clean' and state <> 'purged';
+```
+
+Then:
+
+```sql
 drop view if exists public.analytics_space_share_files;
 drop function if exists public.service_space_share_open(text);
 drop function if exists public.service_claim_space_share_file();
@@ -7310,21 +7334,12 @@ Then run again the bodies of `public.service_claim_space_object_purges` and
 `private.invoke_space_storage_sweeper` from 20261226380000 as `create or replace`, and drop
 `private.space_share_tick()`, `private.space_share_link_issued()`,
 `private.space_share_links_closed()`, `private.space_share_content_changed()`,
+`private.space_share_file_restored()`,
 `private.space_share_settled(uuid)`, `private.space_share_release(uuid[])`,
 `private.space_share_ask(uuid, integer)`, `private.space_share_wake()`,
 `private.space_share_has_work()`, `private.space_share_pause(integer)`,
 `private.space_share_copy(uuid)`, `private.space_share_held(uuid)`.
 
-The copies are no person's files and may go, through the purge queue and not by hand:
-
-```sql
-with gone as (
-  update public.space_objects set state = 'purge_pending'
-  where variant = 'clean' and state = 'committed' returning id, team_id, r2_key)
-insert into public.space_object_purges (object_id, team_id, r2_key, due_at, reason)
-select id, team_id, r2_key, now(), 'orphan' from gone
-on conflict (object_id) do update set state = 'due', due_at = now(), next_attempt_at = now(), attempts = 0;
-```
-
-Keep the variant `clean` in the check, the column `previous_object_id` and both private tables: rows
-use them, and running the migration's code again goes on from there.
+Keep the variant `clean` in the check and the column `previous_object_id`: rows use them. The private
+tables `space_share_files` and `space_share_unranked` may stay or go; before the migration is run
+again they have to go, for it creates them.

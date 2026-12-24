@@ -264,6 +264,18 @@ describe('a copy that is broken off', () => {
     expect(half.done).toEqual([]);
   });
 
+  it('makes some parts even when looking through the file took all the time', async () => {
+    const w = world(everywhere);
+    // As in a film of many fragments: hundreds of headers, one after another.
+    let clock = 0;
+    w.breakAt(call => void (call === 'read' && (clock += 30_000)));
+    for (const parts of [3, 6]) {
+      expect(await w.run({ now: () => clock })).toMatchObject({ continued: 1, failed: 0 });
+      expect([...w.uploads.values()][0]!.size).toBe(parts);
+    }
+    expect(w.errors).toEqual([]);
+  });
+
   it('starts no file when its time is over', async () => {
     const w = world(long);
     expect(await w.run({ budgetMs: 0 })).toMatchObject({ ready: 0, failed: 0 });

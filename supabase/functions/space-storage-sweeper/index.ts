@@ -60,7 +60,7 @@ Deno.serve(request =>
     share: async () => {
       const space = spaceBucket();
       if (!space) throw new TeamFunctionError('STORAGE_UNAVAILABLE', { retryable: true });
-      return runShareCopies({ rpc: service(), space }, AbortSignal.timeout(55_000));
+      return runShareCopies({ rpc: service(), space }, AbortSignal.timeout(62_000));
     },
     run: async route => {
       const catalogConfig = readCatalogVideoR2Config(env);

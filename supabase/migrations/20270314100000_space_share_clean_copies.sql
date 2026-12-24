@@ -69,6 +69,8 @@ create index if not exists space_share_links_previous_idx
   on public.space_share_links (previous_object_id) where previous_object_id is not null;
 
 -- 3. Asking and letting go ------------------------------------------------------------------------
+--
+-- Everything below locks in one order: links by id, then the object, then its row in the queue.
 
 -- An open link needs this object: it is the file's content, or what the link gives meanwhile. A file
 -- in the trash counts, because it may come back.
@@ -148,6 +150,11 @@ create function private.space_share_release(p_objects uuid[]) returns void
 language plpgsql security definer set search_path = '' as $$
 declare v_idle uuid[];
 begin
+  -- Two people closing the last two links of the same content: the second sees what the first did.
+  perform 1 from public.space_objects object
+   where object.id = any (p_objects)
+     and exists (select 1 from private.space_share_files f where f.object_id = object.id)
+   order by object.id for no key update;
   select array_agg(distinct f.object_id) into v_idle from private.space_share_files f
   where f.object_id = any (p_objects) and not private.space_share_held(f.object_id);
   if v_idle is null then return; end if;
@@ -196,9 +203,15 @@ create trigger space_share_links_gone after delete on public.space_share_links
 -- The file got other content, or is gone for good.
 create function private.space_share_content_changed() returns trigger
 language plpgsql security definer set search_path = '' as $$
+declare v_linked boolean := false;
 begin
-  if tg_op = 'UPDATE' and exists (
-    select 1 from public.space_share_links where material_id = new.id and revoked_at is null) then
+  if tg_op = 'UPDATE' then
+    -- The former content may be getting ready this very moment: wait for it, then look.
+    perform 1 from public.space_share_links where material_id = new.id and revoked_at is null
+     order by id for no key update;
+    v_linked := found;
+  end if;
+  if v_linked then
     -- Only a content that was ready is worth giving meanwhile; else what was given before it stays.
     update public.space_share_links set previous_object_id = old.space_object_id
      where material_id = new.id and revoked_at is null
@@ -217,6 +230,21 @@ create trigger space_share_content_changed after update of space_object_id on pu
 create trigger space_share_content_gone after delete on public.team_materials
   for each row when (old.space_object_id is not null)
   execute function private.space_share_content_changed();
+
+-- Back from the trash: the queue let go of a file that was not ready when it went there.
+create function private.space_share_file_restored() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if exists (select 1 from public.space_share_links where material_id = new.id and revoked_at is null) then
+    perform private.space_share_ask(new.space_object_id, 0);
+  end if;
+  return null;
+end;
+$$;
+create trigger space_share_file_restored after update of lifecycle on public.team_materials
+  for each row when (new.space_object_id is not null and new.lifecycle = 'active'
+    and old.lifecycle is distinct from new.lifecycle)
+  execute function private.space_share_file_restored();
 
 -- The content is ready: its links need nothing from before.
 create function private.space_share_settled(p_object uuid) returns void
@@ -342,6 +370,9 @@ begin
         where copy.derivative_of = o.id and copy.variant = 'clean' and copy.state <> 'purged') then
       update private.space_share_files set next_attempt_at = v_at + interval '15 seconds'
        where object_id = f.object_id;
+      -- The queue row is held already, so the object is taken only if nobody has it.
+      perform 1 from public.space_objects where id = o.id for no key update skip locked;
+      if not found then continue; end if;
       perform private.space_share_ask(o.id, f.priority);
       continue;
     end if;
@@ -398,6 +429,10 @@ begin
      or (p_verdict = 'copy') <> (p_bytes is not null) then
     raise exception 'INVALID_INPUT' using errcode = '22023';
   end if;
+  perform 1 from public.space_share_links link
+   where link.revoked_at is null
+     and link.material_id in (select id from public.team_materials where space_object_id = p_object)
+   order by link.id for no key update;
   select * into o from public.space_objects where id = p_object and kind = 'original' for no key update;
   if not found then return false; end if;
   select * into f from private.space_share_files where object_id = p_object for update;
@@ -613,8 +648,8 @@ begin
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
      where (n.nspname = 'private' and p.proname in ('space_share_held', 'space_share_copy', 'space_share_wake',
          'space_share_ask', 'space_share_release', 'space_share_link_issued', 'space_share_links_closed',
-         'space_share_content_changed', 'space_share_settled', 'space_share_has_work', 'space_share_pause',
-         'space_share_tick'))
+         'space_share_content_changed', 'space_share_file_restored', 'space_share_settled',
+         'space_share_has_work', 'space_share_pause', 'space_share_tick'))
         or (n.nspname = 'public' and p.proname in ('service_space_share_open', 'service_claim_space_share_file',
          'service_space_share_file_progress', 'service_finish_space_share_file'))
   loop

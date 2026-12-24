@@ -412,9 +412,11 @@ describe('ads', () => {
       // What a link gives (20270314100000): its clean copy, and when that copy may go.
       'service_claim_space_object_purges',
       'service_claim_space_share_file',
+      'service_finish_space_share_file',
       'service_space_share_open',
       'service_space_share_resolve',
       'space_share_content_changed',
+      'space_share_file_restored',
       'space_share_held',
       'space_share_link_get_or_create',
       'space_share_links_close',
