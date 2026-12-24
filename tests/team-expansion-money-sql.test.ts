@@ -18,9 +18,11 @@ import {
   pay,
   payDue,
   person,
+  rooted,
   settings,
   sized,
   store,
+  team,
   useExpansionDb,
   view,
   type Person,
@@ -249,7 +251,7 @@ const perSeat = () =>
   one<number>(`select storage_gb_per_seat as r from public.tariff_plans where code = 'lead'`);
 
 describe('team auto-expansion: a smaller renewal', () => {
-  it('leaves out the gigabytes it added once nobody uses them, and only when asked to', async () => {
+  it('leaves out the gigabytes it added once nobody uses them, and every empty seat', async () => {
     const t = await sized(150);
     const extra = 150 - 3 * (await perSeat());
     await settings(t, RICH, { shrink: true });
@@ -266,7 +268,8 @@ describe('team auto-expansion: a smaller renewal', () => {
 
     await remove(big);
     const terms = (await renewal(t))!;
-    // The two empty seats were bought the ordinary way: they are the owner's business.
+    // 145 GB are in use: an empty seat's gigabytes are, so the seat stays while the packs it would
+    // take instead were not added by the growing.
     expect(terms).toEqual({
       buyers: 3,
       helpers: 0,
@@ -282,8 +285,9 @@ describe('team auto-expansion: a smaller renewal', () => {
     expect(await capacity(t)).toBe(170 * GB);
     expect(await failure(renewal(t, (await person()).id))).toContain('PERMISSION_DENIED');
 
+    // It is only offered: the old switch says nothing.
     await settings(t, RICH, { shrink: false });
-    expect(await renewal(t)).toBeNull();
+    expect(await renewal(t)).toEqual(terms);
   });
 
   it('keeps a part of the gigabytes when a part is in use', async () => {
@@ -332,6 +336,17 @@ describe('team auto-expansion: a smaller renewal', () => {
     // Somebody was invited to that seat meanwhile: it is taken.
     await invite(t);
     expect(await renewal(t)).toBeNull();
+  });
+
+  it('offers the empty seats that were bought by hand, also to a team that never grew', async () => {
+    const t = await team(6, 3);
+    await rooted(t);
+    await member(t, 'buyer');
+    await member(t, 'helper');
+    const terms = (await renewal(t))!;
+    expect(terms).toMatchObject({ buyers: 2, helpers: 1, fewerBuyers: 4, fewerHelpers: 2 });
+    expect(terms.monthCents).toBe(await month(2, 1));
+    expect(await refusal(t, terms)).toBeNull();
   });
 });
 

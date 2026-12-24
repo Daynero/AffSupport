@@ -7102,6 +7102,14 @@ Before applying 099 anywhere, save the bodies that database has of the eleven fu
 line's, and that database may be ahead of the line. After a real payment leave everything in place: the rows are the
 record of money.
 
+## 20270325100000 — what the owner's screen of auto-expansion needs, still switched off (099)
+
+Edits functions of 20270324* in place (each piece occurs once, or it refuses) and adds `private.expansion_lifts`.
+Widens seven checks and adds the storage price point 2 000 000 GB; `team_buyers_max` 500 → 9000. No table or job.
+To stop it: `update private.billing_settings set expansion_enabled = false`. It is taken back only together with
+20270324*, by `supabase/rollback/20270324_team_expansion.sql`, which refuses while a plan or an invoice is past the
+old ceilings.
+
 ## 20270324110000, 120000, 200000, 300000 — a team's auto-expansion, switched off (099)
 
 Adds `private.billing_expansion_spaces|needs|log|groups|limits`, `billing_settings.expansion_enabled` (false),

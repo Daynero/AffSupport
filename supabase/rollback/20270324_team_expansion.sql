@@ -1,4 +1,4 @@
--- Team auto-expansion: takes 20270324110000, 120000, 200000 and 300000 back, to the database as it
+-- Team auto-expansion: takes 20270324110000, 120000, 200000, 300000 and 20270325100000 back, to the database as it
 -- stood before them. Before supabase/rollback/20270225_billing.sql: this feature is built on 099.
 -- tests/billing-rollback.test.ts applies them, runs this file and compares.
 --
@@ -366,6 +366,34 @@ begin
   end loop;
 end $functions$;
 drop index public.space_uploads_object_idx, public.space_uploads_reservation_idx;
+
+-- 20270325100000: the ceilings of 20270225100000. Each refuses while a plan or an invoice is past it.
+delete from private.billing_storage_points where gb = 2000000;
+set constraints all immediate;
+alter table private.billing_storage_points drop constraint billing_storage_points_gb_check;
+alter table private.billing_storage_points add constraint billing_storage_points_gb_check
+  check (gb between 10 and 10000 and gb % 10 = 0);
+alter table public.space_tariffs drop constraint space_tariffs_extra_storage_check;
+alter table public.space_tariffs add constraint space_tariffs_extra_storage_check
+  check (extra_storage_gb between 0 and 10000 and extra_storage_gb % 10 = 0);
+alter table public.space_tariffs drop constraint space_tariffs_extra_check;
+alter table public.space_tariffs add constraint space_tariffs_extra_check check (extra_seats between 0 and 1999);
+alter table private.billing_invoices drop constraint billing_invoices_storage_check;
+alter table private.billing_invoices add constraint billing_invoices_storage_check check (storage_gb between 0 and 10000);
+alter table private.billing_invoices drop constraint billing_invoices_seats_check;
+alter table private.billing_invoices add constraint billing_invoices_seats_check check (extra_seats between 0 and 1999);
+alter table private.billing_invoices drop constraint billing_invoices_amount_check;
+alter table private.billing_invoices add constraint billing_invoices_amount_check check (
+  amount_cents between 0 and 100000000 and (amount_cents > 0 or credit_cents > 0));
+alter table private.billing_invoices drop constraint billing_invoices_price_check;
+alter table private.billing_invoices add constraint billing_invoices_price_check check (
+  price_cents between amount_cents and 100000000 and price_cents > 0);
+update private.billing_price_rules set team_buyers_max = 500 where team_buyers_max = 9000;
+alter table private.billing_price_rules drop constraint billing_price_rules_limits_check;
+alter table private.billing_price_rules add constraint billing_price_rules_limits_check check (
+  solo_helpers_max between 0 and 900 and team_buyers_max between 2 and 900
+  and team_helpers_max between 0 and 900 and helper_storage_gb >= 0 and helper_cells >= 0
+  and round_cents between 1 and 1000 and year_months between 1 and 12 and storage_full_cents_per_gb > 0);
 alter table private.billing_settings drop column expansion_enabled;
 alter table public.space_tariff_notices drop constraint space_tariff_notices_kind_check;
 alter table public.space_tariff_notices add constraint space_tariff_notices_kind_check check (kind in (
@@ -389,7 +417,7 @@ do $history$
 begin
   if to_regclass('supabase_migrations.schema_migrations') is not null then
     delete from supabase_migrations.schema_migrations
-     where version in ('20270324110000', '20270324120000', '20270324200000', '20270324300000');
+     where version in ('20270324110000', '20270324120000', '20270324200000', '20270324300000', '20270325100000');
   end if;
 end $history$;
 

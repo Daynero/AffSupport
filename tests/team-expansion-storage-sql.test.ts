@@ -594,8 +594,9 @@ describe('team auto-expansion: a buyer with their helpers', () => {
     // The owner's own files are not that buyer's.
     expect((await admit(t, t.owner, 50, freshHex())).kind).toBe('session');
 
+    // Raised so that the one who waits longest fits: there is room, and the other asks again.
     await limit(t, buyer, 60);
-    expect((await needs(t)).every(n => n.state === 'canceled')).toBe(true);
+    expect(await needs(t)).toMatchObject([{ state: 'ready', held: false }, { state: 'canceled' }]);
     expect((await admit(t, helper, 25, content)).kind).toBe('session');
   });
 
@@ -639,7 +640,195 @@ describe('team auto-expansion: a buyer with their helpers', () => {
     expect(await call(t.owner, setGroup, [t.id, stranger.id, buyer.id])).toMatch('INVALID_INPUT');
     expect(await call(t.owner, setGroup, [t.id, buyer.id, t.owner.id])).toMatch('INVALID_INPUT');
     expect(await call(t.owner, setGroup, [t.id, helper.id, helper.id])).toMatch('INVALID_INPUT');
+    // Whether the team may grow is another matter.
     await settings(t, RICH, { on: false });
+    expect(await call(t.owner, setLimit, [t.id, buyer.id])).toBe('ok');
+    await harness.root('update private.billing_settings set expansion_enabled = false');
     expect(await call(t.owner, setLimit, [t.id, buyer.id])).toMatch('WRONG_STATE');
+  });
+
+  it('holds a limit and shows who takes how much for a team that never grew', async () => {
+    const small = await sized(150);
+    const who = await member(small, 'buyer');
+    await store(small, who, 20);
+    expect((await people(small)).groups[0]).toMatchObject({ id: who.id, limitGb: null });
+    await limit(small, who, 30);
+    // Nothing else changed: the settings were never saved.
+    expect(await view(small)).toMatchObject({ enabled: false, revision: 0, budgetCents: 0 });
+    expect(await admit(small, who, 15, freshHex())).toMatchObject({ expansion: 'group_limit' });
+    expect((await view(small)).lifts).toMatchObject([{ id: who.id, room: true, order: null }]);
+    // Turned on and off, the growing says nothing about the limit.
+    await settings(small, RICH);
+    await settings(small, RICH, { on: false });
+    expect((await view(small)).lifts).toHaveLength(1);
+    expect((await people(small)).groups[0]).toMatchObject({ limitGb: 30 });
+    // No room and nothing may be asked for: raised, it leaves no request behind.
+    await store(small, small.owner, 100);
+    await store(small, small.owner, 25);
+    await limit(small, who, null);
+    expect((await needs(small)).every(n => n.state === 'canceled')).toBe(true);
+    // Everybody without a limit goes on as before.
+    expect((await admit(small, small.owner, 4, freshHex())).kind).toBe('session');
+  });
+
+  it("does not take the former owner's limits and budget over", async () => {
+    await limit(t, buyer, 30);
+    // The space came from somebody else: what was saved here is theirs.
+    await harness.root(
+      'update private.billing_expansion_spaces set owner_id = $2 where team_id = $1',
+      [t.id, (await person()).id]
+    );
+    expect((await people(t)).groups.every(g => g.limitGb === null)).toBe(true);
+    expect((await admit(t, buyer, 40, freshHex())).kind).toBe('session');
+    await limit(t, t.owner, 90);
+    expect((await people(t)).groups.map(g => g.limitGb).filter(Boolean)).toEqual([90]);
+    expect(await view(t)).toMatchObject({ enabled: false, budgetCents: 0 });
+  });
+
+  it('stops every new file with a limit of nothing', async () => {
+    await store(t, buyer, 20);
+    await limit(t, buyer, 0);
+    expect(await admit(t, buyer, 1, freshHex())).toMatchObject({
+      kind: 'quota',
+      expansion: 'group_limit',
+      freeBytes: '0'
+    });
+    expect((await people(t)).groups.find(g => g.id === buyer.id)).toMatchObject({ limitGb: 0 });
+    expect((await admit(t, t.owner, 1, freshHex())).kind).toBe('session');
+  });
+
+  it('takes back what waits and no longer fits a new limit, the newest first', async () => {
+    await store(t, t.owner, 100);
+    await store(t, t.owner, 40);
+    const first = freshHex();
+    expect(await admit(t, buyer, 20, first)).toMatchObject({ expansion: 'waiting' });
+    expect(await admit(t, helper, 15, freshHex())).toMatchObject({ expansion: 'waiting' });
+    expect(await admit(t, buyer, 12, freshHex())).toMatchObject({ expansion: 'waiting' });
+    await limit(t, buyer, 25);
+    expect((await needs(t)).map(n => n.state)).toEqual(['waiting', 'waiting', 'canceled']);
+    expect((await view(t)).due).toMatchObject({ addStorageGb: 30 });
+    // Their helper joins, and there is no place for the helper's file.
+    await group(t, helper, buyer);
+    expect((await needs(t)).map(n => n.state)).toEqual(['waiting', 'canceled', 'canceled']);
+    expect((await notes(t)).filter(n => n === 'canceled:limit')).toHaveLength(2);
+    await payDue(t);
+    expect((await admit(t, buyer, 20, first)).kind).toBe('session');
+  });
+
+  it('says what a raised limit costs, and lets the file ask for exactly that', async () => {
+    await store(t, t.owner, 100);
+    await store(t, buyer, 40);
+    await limit(t, buyer, 45);
+    expect(await admit(t, helper, 14, freshHex())).toMatchObject({ expansion: 'waiting' });
+    const alone = (await view(t)).due!;
+    const content = freshHex();
+    expect(await admit(t, buyer, 58, content)).toMatchObject({ expansion: 'group_limit' });
+    const { lifts, due } = await view(t);
+    expect(due).toEqual(alone);
+    expect(lifts).toEqual([
+      expect.objectContaining({
+        id: buyer.id,
+        limitGb: 45,
+        bytes: String(58 * GB),
+        files: 1,
+        toGb: 100,
+        room: false
+      })
+    ]);
+    // Both together, in one payment.
+    expect(lifts[0]!.order).toMatchObject({ addStorageGb: 70, over: null, reason: null });
+    expect(lifts[0]!.order!.amountCents).toBeGreaterThan(alone.amountCents);
+    await limit(t, buyer, lifts[0]!.toGb);
+    const after = await view(t);
+    expect(after.lifts).toEqual([]);
+    expect(after.due).toEqual(lifts[0]!.order);
+    await payDue(t);
+    expect((await admit(t, buyer, 58, content)).kind).toBe('session');
+  });
+
+  it('names the budget a raised limit needs, and asks for nothing past it', async () => {
+    await store(t, t.owner, 100);
+    await store(t, buyer, 40);
+    await limit(t, buyer, 45);
+    const now = await view(t);
+    await settings(t, now.monthCents + 100);
+    await admit(t, buyer, 58, freshHex());
+    const lift = (await view(t)).lifts[0]!;
+    expect(lift.order).toMatchObject({ over: 'over_budget' });
+    await limit(t, buyer, lift.toGb);
+    expect(await needs(t)).toMatchObject([{ state: 'refused', reason: 'over_budget' }]);
+    await settings(t, lift.order!.budgetCents);
+    expect(await needs(t)).toMatchObject([{ state: 'waiting' }]);
+    expect((await view(t)).due).toMatchObject({ amountCents: lift.order!.amountCents, over: null });
+  });
+
+  it('lets in the file that was paid for, past a smaller one that came meanwhile', async () => {
+    await store(t, t.owner, 60);
+    await store(t, buyer, 85);
+    await limit(t, buyer, 100);
+    const content = freshHex();
+    expect(await admit(t, buyer, 14, content)).toMatchObject({ expansion: 'waiting' });
+    await store(t, buyer, 5);
+    await payDue(t);
+    expect((await admit(t, buyer, 14, content)).kind).toBe('session');
+    // Only that file, and no larger one in its name.
+    expect(await admit(t, buyer, 2, freshHex())).toMatchObject({ expansion: 'group_limit' });
+  });
+
+  it('takes a paid file up from another computer, and keeps its room a day past the upload', async () => {
+    await store(t, t.owner, 100);
+    await store(t, t.owner, 45);
+    const content = freshHex();
+    await admit(t, buyer, 14, content);
+    await payDue(t);
+    const left = await admit(t, buyer, 14, content);
+    expect(left.kind).toBe('session');
+    const taken = await one<string>('select private.expansion_taken($1)::text as r', [t.id]);
+    const again = await admit(t, buyer, 14, content);
+    expect(again.kind).toBe('session');
+    expect(again.uploadId).not.toBe(left.uploadId);
+    // The room is taken once, and nobody is asked to buy more.
+    expect(await one<string>('select private.expansion_taken($1)::text as r', [t.id])).toBe(taken);
+    expect(
+      await one('select state as r from public.space_uploads where id = $1', [left.uploadId])
+    ).toBe('aborted');
+    expect((await view(t)).due).toBeNull();
+    expect(
+      await one(
+        `select bool_and(n.expires_at > u.expires_at + interval '23 hours') as r
+           from private.billing_expansion_needs n, public.space_uploads u
+          where n.team_id = $1 and n.state = 'ready' and u.id = $2`,
+        [t.id, again.uploadId]
+      )
+    ).toBe(true);
+    await finish(t, buyer, again.uploadId!, content);
+    expect(await needs(t)).toMatchObject([{ state: 'done' }]);
+  });
+});
+
+describe('team auto-expansion: no ceiling', () => {
+  it('prices storage and buyers past what one plan was allowed, never dearer per unit', async () => {
+    const at = (gb: number) => one<number>('select private.billing_storage_cents($1) as r', [gb]);
+    expect(await at(6000)).toBe(34000);
+    expect(await at(6010)).toBe(34045);
+    expect(await at(50_000)).toBe(34000 + 44_000 * 4.5);
+    expect(await month(900, 0)).toBeGreaterThan(1_000_000);
+    const t = await sized(150);
+    expect(await settings(t, 10_000_000)).toMatchObject({ budgetCents: 10_000_000 });
+  });
+
+  it('sells and gives a plan past the old ceilings', async () => {
+    const t = await sized(150);
+    const order = { buyers: 1200, helpers: 0, storageGb: 12_000 };
+    const quote = (
+      await harness.asUser<{ r: { amountCents: number; reason: string | null } }>(
+        t.owner.id,
+        `select public.billing_quote($1, 'adjust', null, $2, $3, $4, null) as r`,
+        [t.id, order.buyers, order.helpers, order.storageGb]
+      )
+    )[0]!.r;
+    const invoice = await pay(t.owner.id, t.id, 'adjust', order, quote.amountCents);
+    expect(await paid(invoice, quote.amountCents)).toBe('paid');
+    expect(await view(t)).toMatchObject({ buyers: { total: 1200 } });
   });
 });

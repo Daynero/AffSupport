@@ -55,6 +55,17 @@ export interface View {
   paying: boolean;
   due: Order | null;
   asked: Order | null;
+  yearly: boolean;
+  lifts: {
+    id: string;
+    name: string | null;
+    limitGb: number;
+    bytes: string;
+    files: number;
+    toGb: number;
+    room: boolean;
+    order: Order | null;
+  }[];
   needs: { id: string; resource: string; state: string; reason: string | null; due: boolean }[];
   log: { kind: string; outcome: string }[];
 }

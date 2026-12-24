@@ -2069,7 +2069,9 @@ describe('one price list', () => {
     const list = await catalog();
     const max = list.storage.at(-1)![0];
     const storage = await harness.root<{ gb: number; cents: number }>(
-      `select gb, private.billing_storage_cents(gb) as cents from generate_series(0, $1::integer, 10) as gb`,
+      `select gb, private.billing_storage_cents(gb) as cents
+         from (select generate_series(0, 8000, 10) union select generate_series(8000, $1::integer, 4990)
+               union select $1::integer) as s(gb)`,
       [max]
     );
     expect(storage.filter(row => billingStorageCents(list, row.gb) !== row.cents)).toEqual([]);

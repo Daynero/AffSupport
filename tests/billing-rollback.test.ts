@@ -22,7 +22,7 @@ const BILLING = [
   '20270225300000_billing_analytics.sql'
 ];
 const ROLLBACK = readFileSync('supabase/rollback/20270225_billing.sql', 'utf8');
-const AFTER_EXPANSION = '20270324300001';
+const AFTER_EXPANSION = '20270325100001';
 const EXPANSION_ROLLBACK = readFileSync('supabase/rollback/20270324_team_expansion.sql', 'utf8');
 
 const OWNER = '99000000-0000-4000-8000-000000000001';
