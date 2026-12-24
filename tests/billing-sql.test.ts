@@ -1858,12 +1858,10 @@ describe('the terms change', () => {
     ])('%s: one sum stands for both months', async (_name, before) => {
       const { user, team, id, days } = await given('solo', 1, 20);
       await passGiven(team, days - 3);
-      const had = await lastDay(team);
       if (before) await record(id, 40);
       await extend(id, 1);
       await extend(id, 1);
-      // The window offers the month of the last press; the administrator says both.
-      if (!before) await recordFor(id, 40, had, 2);
+      if (!before) await record(id, 40);
       expect(await quote(user, team, 'lead')).toMatchObject({ lostDays: 0 });
       const total = ((await plan(team)) as { days: number }).days;
       await passGiven(team, 35);
@@ -1911,6 +1909,14 @@ describe('the terms change', () => {
       const year = { period: 'year' };
       const shareLeft = (cents: number, days: number, gone: number) =>
         Math.floor((cents * (days - gone)) / days);
+      const code = (tariff: string, days: number) =>
+        harness.root(
+          `with t as (update public.space_tariffs set ends_on = ends_on + $2::integer where id = $1 returning *)
+           insert into public.space_tariff_events (tariff_id, team_id, actor_id, kind, before, after)
+           select id, team_id, owner_id, 'extended', jsonb_build_object('endsOn', (ends_on - $2::integer)::text),
+                  jsonb_build_object('endsOn', ends_on::text, 'promo', 'WEEK') from t`,
+          [tariff, days]
+        );
 
       it('a second year paid twenty days before the plan is extended is whole', async () => {
         const { user, team, id, days } = await given('solo', 12, 200);
@@ -1950,13 +1956,7 @@ describe('the terms change', () => {
         const { user, team, id, days } = await given('solo', 1, 20);
         await recordFor(id, 20.5, await lastDay(team), 1);
         await passGiven(team, 5);
-        await harness.root(
-          `with t as (update public.space_tariffs set ends_on = ends_on + 7 where id = $1 returning *)
-           insert into public.space_tariff_events (tariff_id, team_id, actor_id, kind, before, after)
-           select id, team_id, owner_id, 'extended', jsonb_build_object('endsOn', (ends_on - 7)::text),
-                  jsonb_build_object('endsOn', ends_on::text, 'promo', 'WEEK') from t`,
-          [id]
-        );
+        await code(id, 7);
         expect(await quote(user, team, 'lead', year)).toMatchObject({
           creditCents: shareLeft(2000, days, 5) + 2050,
           lostDays: 7
@@ -1970,9 +1970,120 @@ describe('the terms change', () => {
         await recordFor(id, 200.01, had, 12);
         await passGiven(team, 10);
         await edit(id, 'solo', 100);
+        expect(await quote(user, team, 'lead', year)).toMatchObject({
+          creditCents: shareLeft(20000, days, days - 100),
+          creditDays: 100
+        });
+      });
+
+      it('days taken away come back with the edit that puts them back, not with an extension', async () => {
+        const { user, team, id, days } = await given('solo', 3, 60);
+        await edit(id, 'solo', 10);
+        await edit(id, 'solo', days);
+        const whole = { creditCents: 6000, creditDays: days };
+        expect(await quote(user, team, 'lead', year)).toMatchObject(whole);
+      });
+
+      it('an advance is used up by the days that follow it, also after a cut left a gap', async () => {
+        const { user, team, id } = await given('solo', 12, 200);
+        await edit(id, 'solo', 30);
+        await passGiven(team, 28);
+        // The window offers the month after the year that was cut.
+        await record(id, 20);
+        await extend(id, 1);
+        const left = ((await plan(team)) as { days: number }).days;
+        await passGiven(team, left - 1);
         const now = await quote(user, team, 'lead', year);
         if (!now.ok) throw new Error(now.code);
-        expect(now.creditCents).toBeLessThanOrEqual(shareLeft(20000, days, days - 110));
+        expect(now.creditCents).toBeLessThan(200);
+      });
+
+      it('an extension by an edit that approves a Google account uses the advance up too', async () => {
+        const { user, team, id, days } = await given('solo', 1, 20);
+        await recordFor(id, 200.01, await lastDay(team), 12);
+        await edit(id, 'solo', days + 365);
+        await harness.root('alter table public.space_tariff_events disable trigger user');
+        await harness.root(
+          `update public.space_tariff_events set before = null where tariff_id = $1 and kind = 'updated'`,
+          [id]
+        );
+        await harness.root('alter table public.space_tariff_events enable trigger user');
+        await passGiven(team, days + 265);
+        const now = await quote(user, team, 'lead', year);
+        if (!now.ok) throw new Error(now.code);
+        expect(now.creditCents).toBeGreaterThan(5400);
+        expect(now.creditCents).toBeLessThan(5500);
+      });
+
+      it('days of a code between the money and the extension are not the ones paid for', async () => {
+        const { user, team, id } = await given('solo', 1, 20);
+        await recordFor(id, 20.5, await lastDay(team), 1);
+        await code(id, 30);
+        await extend(id, 1);
+        const left = ((await plan(team)) as { days: number }).days;
+        const month = left - (await monthDays(1)) - 30;
+        await passGiven(team, left - month);
+        expect(await quote(user, team, 'lead', year)).toMatchObject({
+          creditCents: 2050,
+          creditDays: month,
+          lostDays: 0
+        });
+      });
+
+      it('a year in two sums, each for its half, is one year', async () => {
+        const { user, team, id, days } = await granted('solo', 12);
+        const half = await monthDays(6);
+        await recordFor(id, 100, await lastDay(team, -days), 6);
+        await recordFor(id, 100.01, await lastDay(team, half - days), 6);
+        await passGiven(team, half);
+        const now = await quote(user, team, 'lead', year);
+        if (!now.ok) throw new Error(now.code);
+        expect(now.creditCents).toBeGreaterThanOrEqual(10001);
+        expect(now.creditCents).toBeLessThan(10200);
+      });
+
+      it('two sums for the same days ahead are used up together', async () => {
+        const { user, team, id } = await given('solo', 1, 20);
+        const from = await lastDay(team);
+        await recordFor(id, 10, from, 1);
+        await recordFor(id, 10.01, from, 1);
+        await extend(id, 1);
+        const left = ((await plan(team)) as { days: number }).days;
+        await passGiven(team, left - 1);
+        const now = await quote(user, team, 'lead', year);
+        if (!now.ok) throw new Error(now.code);
+        expect(now.creditCents).toBeLessThan(100);
+      });
+
+      it('an advance waits through an extension undone, a card month and a stop that was undone', async () => {
+        const { user, team, id } = await given('solo', 1, 20);
+        const { eventId } = await extend(id, 12);
+        await asAdmin('public.admin_undo_space_tariff_event($1)', [eventId]);
+        await recordFor(id, 200.01, await lastDay(team), 12);
+        const later = await extend(id, 12);
+        await asAdmin('public.admin_undo_space_tariff_event($1)', [later.eventId]);
+        expect(await quote(user, team, 'lead', year)).toMatchObject({ creditCents: 22001 });
+        await pay(user, { team, plan: 'solo' });
+        expect(await quote(user, team, 'lead', year)).toMatchObject({ creditCents: 24001 });
+      });
+
+      it('a plan an administrator ended keeps no money waiting', async () => {
+        const { user, team, id } = await given('solo', 1, 20);
+        await recordFor(id, 200.01, await lastDay(team), 12);
+        await passGiven(team, 5);
+        await asAdmin('public.admin_end_space_tariff($1, false)', [id]);
+        const now = await quote(user, team, 'lead', year);
+        expect(now).toMatchObject({ creditCents: 0 });
+      });
+
+      it('no day before the money came is paid for by it', async () => {
+        const { user, team, id, days } = await granted('solo', 3);
+        await passGiven(team, 60);
+        await recordFor(id, 60, await lastDay(team, -days), 3);
+        expect(await quote(user, team, 'lead', year)).toMatchObject({
+          creditCents: 6000,
+          creditDays: days - 60
+        });
       });
 
       it('they never give less than the history of the plan did', async () => {

@@ -104,5 +104,7 @@ begin
 end;
 $$;
 
+drop function private.tariff_payment_left(uuid);
+
 delete from supabase_migrations.schema_migrations where version = '20270329100000';
 commit;

@@ -6,10 +6,133 @@
 -- was gone from the second one too.
 --
 -- * A payment without days is counted as before, to the cent.
--- * One with days is worth its unused days, and never less than before: the guess stays as the floor.
+-- * Those with days are worth their unused days, and together never less than before: the guess is the floor.
 -- * It does not depend on `referral_settings.cash_open`: the days are kept with the switch off too.
 --
 -- Rollback: supabase/rollback/20270329_credit_by_the_days_paid_for.sql, before the one of 20270326.
+
+-- What is left of the payments whose days are known: the money, the days, and which days ahead they are.
+--
+-- The journal is walked in its order. A paid day the plan had when the money came stands where it is. One it
+-- did not have yet waits, and does not go by: the next days an administrator gives are the first ones that
+-- wait, wherever they fall (days of a code or of a card may be between). The same day paid by two sums is one
+-- day. Days taken away are gone; an edit that puts the last day back returns them, an extension gives new
+-- ones. A plan an administrator ended keeps nothing waiting, as in `tariff_payment_days`.
+--
+-- The window offers the days of the last press only. A sum of twice its days or more was for the presses
+-- before it too: its days count at the price of the plan.
+create function private.tariff_payment_left(p_tariff uuid)
+returns table (payment_id uuid, cents integer, unused integer, ahead date[])
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  today date := private.kyiv_today();
+  tariff public.space_tariffs%rowtype;
+  -- One entry for each paid day of each payment: whose, which, and where it fell. Null waits,
+  -- '-infinity' is gone.
+  whose uuid[] := '{}';
+  paid_day date[] := '{}';
+  fell date[] := '{}';
+  -- The plan as the journal has it so far.
+  had date;
+  plan text;
+  seats integer;
+  prices jsonb := '{}';
+  first_day date;
+  room integer;
+  given integer;
+  gives boolean;
+  returns_days boolean;
+  step record;
+begin
+  select * into tariff from public.space_tariffs as t where t.id = p_tariff;
+  for step in
+    select e.created_at as happened, 0 as turn, row_number() over (order by e.created_at, e.id) as place,
+           e.kind, e.after ? 'promo' as promo, (e.before ->> 'endsOn')::date as was,
+           (e.after ->> 'endsOn')::date as until, e.after ->> 'planCode' as plan_code,
+           (e.after ->> 'extraSeats')::integer as extra_seats,
+           null::uuid as payment, null::date as covers_from, null::date as covers_until
+    from public.space_tariff_events as e
+    where e.tariff_id = p_tariff and e.undone_at is null and e.after ? 'endsOn'
+    union all
+    select p.created_at, 1, row_number() over (order by p.created_at, p.id), null, null, null, null, null, null,
+           p.id,
+           -- No term begins before its money; money for days that were over by then is for those days.
+           case when p.paid_on < p.covers_until then greatest(p.covers_from, p.paid_on) else p.covers_from end,
+           p.covers_until
+    from public.tariff_payments as p
+    where p.tariff_id = p_tariff and p.billing_payment_id is null and p.voided_at is null
+      and p.covers_until is not null
+      -- Already a part of a later purchase.
+      and not exists (select 1 from private.billing_credits as c
+                      where c.from_payment = p.id and c.closed_at is null)
+    order by happened, turn, place
+  loop
+    if step.payment is not null then
+      select whose || array_agg(step.payment order by d), paid_day || array_agg(d order by d),
+             fell || array_agg(case when d < coalesce(had, tariff.ends_on) then d end order by d)
+      into whose, paid_day, fell
+      from (select step.covers_from + n as d
+            from generate_series(0, step.covers_until - step.covers_from - 1) as n) as x;
+      prices := prices || jsonb_build_object(step.payment::text, private.billing_month_cents(
+        coalesce(plan, tariff.plan_code), coalesce(seats, tariff.extra_seats),
+        tariff.helper_seats, tariff.extra_storage_gb));
+      continue;
+    end if;
+
+    if step.kind in ('ended_now', 'ended_today') then
+      first_day := least(step.until, private.kyiv_today(step.happened));
+      select array_agg(case when d is null or d >= first_day then '-infinity' else d end order by i)
+      into fell from unnest(fell) with ordinality as x(d, i);
+    else
+      -- Approving a Google account leaves its event without `before`: the event ahead of it knows the day.
+      first_day := coalesce(step.was, had);
+      -- As an extension does: a plan that is over by more than its three extra days goes on from today.
+      if first_day + 3 < private.kyiv_today(step.happened) then
+        first_day := private.kyiv_today(step.happened);
+      end if;
+      room := step.until - first_day;
+      if room > 0 then
+        gives := step.kind in ('granted', 'extended', 'updated') and not step.promo;
+        returns_days := step.kind not in ('granted', 'extended', 'paid') and not step.promo;
+        select least(room, count(distinct x.day)) into given
+        from unnest(paid_day, fell) as x(day, d) where gives and x.d is null;
+        select array_agg(
+          case when x.d is null then case when gives and x.turn <= room then first_day + x.turn - 1 end
+               when x.d >= first_day and (not returns_days or x.d < first_day + given) then '-infinity'
+               else x.d end order by x.i)
+        into fell
+        from (select w.d, w.i, dense_rank() over (partition by w.d is null order by w.day)::integer as turn
+              from unnest(paid_day, fell) with ordinality as w(day, d, i)) as x;
+      end if;
+    end if;
+    fell := coalesce(fell, '{}');
+    had := step.until;
+    plan := coalesce(step.plan_code, plan);
+    seats := coalesce(step.extra_seats, seats);
+  end loop;
+
+  return query
+  select p.id,
+         floor(case when round(p.amount_usd * 100 / nullif(m.price, 0)) >= 2 * m.months
+           then m.price * m.months else round(p.amount_usd * 100) end * s.unused / s.total)::integer,
+         s.unused, s.ahead
+  from (
+    select x.id, count(*) as total,
+           (count(*) filter (where x.d is null or (x.d >= today and x.d < tariff.ends_on)))::integer as unused,
+           coalesce(array_agg(x.d) filter (where x.d >= today and x.d < tariff.ends_on), '{}') as ahead
+    from unnest(whose, fell) as x(id, d) group by x.id) as s
+  join public.tariff_payments as p on p.id = s.id
+  cross join lateral (
+    select greatest(1, round((p.covers_until - p.covers_from) / 30.4375)) as months,
+           greatest((prices ->> p.id::text)::integer, private.billing_month_cents(
+             tariff.plan_code, tariff.extra_seats, tariff.helper_seats, tariff.extra_storage_gb)) as price) as m;
+end;
+$$;
+revoke all on function private.tariff_payment_left(uuid) from public, anon, authenticated, service_role;
 
 -- 20270225200000, and the days a payment is for.
 --
@@ -20,9 +143,8 @@
 -- reaches as many months as its money is worth; five months' money or more on eleven months or more
 -- is a year. Money that went back is not counted. Days of a code are in no row.
 --
--- Of the days a payment is known to be for, unused are the ones ahead that the plan still has, and the
--- ones no administrator has given yet: those do not go by. The ones an administrator gave and took away
--- are neither, as before.
+-- The payments whose days are known are worth what `tariff_payment_left` says, when that is more for all of
+-- them together: the term guessed for one takes days from another, so the two are not mixed.
 create or replace function private.billing_unused(p_tariff uuid)
 returns table (
   invoice_id uuid, payment_id uuid, cents integer, days integer, of_term boolean,
@@ -45,11 +167,15 @@ declare
   reach integer;
   starts_on date;
   worth integer;
-  -- The same for the days that were told.
-  told_until date;
-  told_covered date;
-  ahead integer;
-  unused integer;
+  -- The recorded payments, in their order: the guess for each, and what its days say (null without days).
+  ids uuid[] := '{}';
+  guessed integer[] := '{}';
+  told integer[] := '{}';
+  day_counts integer[] := '{}';
+  of_terms boolean[] := '{}';
+  seen date[] := '{}';
+  more integer;
+  by_days boolean;
   src record;
 begin
   select * into tariff from public.space_tariffs as t where t.id = p_tariff;
@@ -88,19 +214,10 @@ begin
   for src in
     select p.id, p.paid_on, round(p.amount_usd * 100)::integer as amount,
            term.starts_on as term_from, term.ends_on as term_to,
-           p.covers_from, p.covers_until,
-           -- The furthest day an administrator has given since the money came.
-           greatest(
-             (select (e.after ->> 'endsOn')::date from public.space_tariff_events as e
-              where e.tariff_id = p.tariff_id and e.created_at <= p.created_at and e.undone_at is null
-                and e.after ? 'endsOn'
-              order by e.created_at desc, e.id desc limit 1),
-             (select max((e.after ->> 'endsOn')::date) from public.space_tariff_events as e
-              where e.tariff_id = p.tariff_id and e.created_at > p.created_at and e.undone_at is null
-                and e.kind in ('granted', 'extended', 'updated') and not (e.after ? 'promo')
-                and (e.after ->> 'endsOn')::date > (e.before ->> 'endsOn')::date)) as given_until
+           t.cents as told, coalesce(t.unused, 0) as unused, t.ahead
     from public.tariff_payments as p
     left join private.billing_recorded_terms(p_tariff) as term on term.payment_id = p.id
+    left join private.tariff_payment_left(p_tariff) as t on t.payment_id = p.id
     where p.tariff_id = p_tariff and p.billing_payment_id is null and p.voided_at is null
       -- Already a part of a later purchase.
       and not exists (select 1 from private.billing_credits as c
@@ -120,31 +237,30 @@ begin
     days := greatest(0, least(days_left, least(starts_on + span, tariff.ends_on) - greatest(starts_on, today, covered)));
     covered := greatest(covered, starts_on + span);
     days_left := days_left - days;
-    cents := case when own > 0 then floor(src.amount::numeric * own / span)::integer else 0 end;
+    -- The days it is known to be for, and nothing above stands for.
+    select least(days_left, count(distinct x.d))::integer into more
+    from unnest(src.ahead) as x(d) where (covered is null or x.d >= covered) and x.d <> all (seen);
+    seen := seen || src.ahead;
+    days := days + more;
+    days_left := days_left - more;
+    continue when own = 0 and src.unused = 0;
+    ids := ids || src.id;
+    guessed := guessed || case when own > 0 then floor(src.amount::numeric * own / span)::integer else 0 end;
+    told := told || src.told;
+    of_terms := of_terms || (days > 0);
+    day_counts := day_counts || case when days > 0 then days else greatest(own, src.unused) end;
+  end loop;
 
-    unused := 0;
-    if src.covers_until is not null then
-      -- As above, no term begins before its money; money for days that were over by then is for those days.
-      starts_on := case when src.paid_on < src.covers_until
-        then greatest(src.covers_from, src.paid_on) else src.covers_from end;
-      told_until := least(src.covers_until, src.given_until, tariff.ends_on);
-      unused := greatest(0, told_until - greatest(starts_on, today))
-        + greatest(0, src.covers_until - greatest(starts_on, coalesce(src.given_until, tariff.ends_on)));
-      cents := greatest(cents, floor(src.amount::numeric * unused / (src.covers_until - starts_on))::integer);
-      ahead := greatest(0, least(days_left, told_until - greatest(starts_on, today, covered, told_covered)));
-      days := days + ahead;
-      days_left := days_left - ahead;
-      told_covered := greatest(told_covered, told_until);
-    end if;
-    continue when own = 0 and unused = 0;
-    invoice_id := null;
-    payment_id := src.id;
-    of_term := days > 0;
-    if not of_term then
-      days := greatest(own, unused);
-    end if;
-    period_from := null;
-    period_to := null;
+  select coalesce(sum(x.told) >= sum(x.guess), false) into by_days
+  from unnest(told, guessed) as x(told, guess) where x.told is not null;
+  invoice_id := null;
+  period_from := null;
+  period_to := null;
+  for i in 1 .. cardinality(ids) loop
+    payment_id := ids[i];
+    cents := case when by_days then coalesce(told[i], guessed[i]) else guessed[i] end;
+    days := day_counts[i];
+    of_term := of_terms[i];
     return next;
   end loop;
 end;
