@@ -1,5 +1,67 @@
 # Rollback notes
 
+## 20270221120000 — a canceled quick catalog waits in the trash
+
+Replaces `service_clean_canceled_quick_r2_catalogs` (it erases nothing now) and
+`private.quick_catalog_cleanup_due`; adds `public.cancel_quick_catalog_unfinished`,
+`private.quick_catalog_delete_refused`, `private.quick_catalogs_in_trash_are_away` with their lines in
+`cancel_quick_catalog_row` and `cancel_quick_catalog_attempt`, the column
+`private.quick_catalog_rows.put_away_at`, and `and r.put_away_at is null` in the view
+`private.meta_ready_catalogs`.
+
+Undo this one first, then 20270221110000, then 20270221106000:
+
+0. Put the older web and the older `space-storage` back first: the new ones call functions that go
+   away here.
+1. Look for catalogs somebody brought back (`put_away_at is not null` and an active catalog). The
+   old clean-up erases them at once and for good. While there is one, do not undo this migration:
+   20270221110000 cannot be undone without it either.
+2. In one transaction: re-run the first body from 20261226650000 and the second from
+   20270220110000; take the added lines out of the two cancels; take the condition out of the view
+   (`create or replace view … with (security_invoker = true)`); drop the three new functions; drop
+   the column.
+
+## 20270221110000 — a catalog waits seven days in the R2 trash with its video
+
+Replaces whole `service_purge_trashed_space_catalogs` (it erases nothing now),
+`service_delete_space_materials_for_good` and `service_empty_space_trash(uuid, uuid, uuid[])` (both
+need `withCatalogs` to erase a catalog). Patches, one place each:
+`private.catalog_video_r2_release_removed` and `service_catalog_video_r2_retire_orphans` (the
+condition of a trashed catalog), `private.queue_orphan_cleanups`,
+`service_sweep_launch_creative_images`, `private.space_catalog_publication_claimable`,
+`public.mark_team_bulk_trash_request`; two places of
+`private.space_trash_delete_until`; three lines of `service_mutate_space_materials`. Adds
+`private.space_trash_companions`, `private.space_restore_companions`,
+`private.space_restore_transcripts_apart`, `private.space_trash_catalogs_along`,
+`private.retire_catalog_creative_images`, `service_empty_space_trash(uuid, uuid, uuid[], uuid[])`,
+`public.space_deletion_effect`, `public.space_trash_catalogs`. No row changes when it is applied.
+
+Undo, after the older web and `space-storage` are back and 20270221120000 is undone. Steps 2–5 are
+one transaction:
+
+1. Bring back what must live: after an undo a catalog that lies in the trash loses its public videos
+   within a minute and comes back without an address.
+2. What lies in the trash under a video would be seen by nobody and erased by nothing. Give it rows
+   of its own:
+   `update public.team_materials c set folder_trash_root = null from public.team_materials r
+where c.folder_trash_root = r.id and r.kind = 'file' and c.connection_id is null and
+c.lifecycle = 'trashed';`
+3. Turn every patch round in the live body (`pg_get_functiondef` and `replace`), do not re-run an old
+   migration: in the first two functions `(m.lifecycle='trashed' and m.connection_id is not null)`
+   goes back to `m.lifecycle='trashed'`. Their files (20261207400200 for the first, 20261207193000
+   and later ones up to 20261231500000 for the second) lack later patches, which a re-run would lose.
+4. Re-run the three whole bodies as `create or replace function`, the bodies only:
+   `service_purge_trashed_space_catalogs` from 20261227220000,
+   `service_delete_space_materials_for_good` from 20270101300000, the three-argument
+   `service_empty_space_trash` from 20270221100000.
+5. Drop the eight new functions.
+
+## 20270221106000 — a twin confirms the shared video
+
+Patches four places in `service_catalog_video_r2_confirm_use` and one condition in
+`service_catalog_video_r2_resolve`, for R2 spaces only. Undo: run the five replacements of the
+migration the other way round. No row changes when it is applied.
+
 ## 20270312110000 — a quick look for references
 
 Replaces the body of `private.task_cleanup_has_reference`; adds `private.uuids_in` and five indexes.
@@ -7218,6 +7280,99 @@ drop index concurrently if exists private.space_catalog_variant_sets_preparing_i
 drop index concurrently if exists private.catalog_video_sets_cancel_requested_idx;
 drop index concurrently if exists private.process_upload_ownership_unpublished_idx;
 ```
+
+## 20270311100000_launch_video_end_choice.sql
+
+Roll the web, drive-ops and space-storage back first: all three call functions dropped here, and with the comparison below, a drive-ops that reads an absent
+`restitchTail` as a picture has its Launches refused in a space whose end is a video. After this a
+Launch with «Зашити відео» stops starting again in a space whose end is a picture, and a profile
+with a video end cannot be saved. Profiles already saved with `restitchTail` keep it; the next save
+of such a profile is refused until the key is taken out.
+
+An older drive-ops drops a named picture when it reads a Launch, and then every start from the list
+is refused with `LAUNCH_VERSION_CONFLICT`: run this as soon as drive-ops is back. Its first
+statement takes the name out of the drafts; without it a picture is what they mean anyway. A page
+opened before the web went back can still write one: run that statement again a day later.
+
+```sql
+update public.team_launches set draft_config = draft_config #- '{catalog,restitchTail}'
+ where draft_config #>> '{catalog,restitchTail}' = 'image';
+do $rollback$
+declare
+  d text;
+begin
+  d := pg_get_functiondef('public.service_accept_launch_catalog_video_generation(uuid,uuid,uuid,text,text,text,jsonb,jsonb,jsonb,jsonb)'::regprocedure);
+  if strpos(d, 'launch_video_end_allowed') = 0 then raise exception 'LAUNCH_VIDEO_END_NOT_APPLIED'; end if;
+  d := replace(d,
+    $s$base:=private.effective_restitch_defaults_json(p_team,p_actor,coalesce(settings->>'endKind','image'));$s$,
+    $r$base:=private.effective_restitch_defaults_json(p_team,p_actor);$r$);
+  execute replace(d,
+    $s$(settings-'updatedAt'-'updatedBy'-'builtin'-'endKind') is distinct from (base-'updatedAt'-'updatedBy'-'builtin'-'endKind') or not private.launch_video_end_allowed(p_team,settings->'endKind',private.effective_restitch_defaults_json(p_team,p_actor)->'endKind',p_config#>'{catalog,restitchTail}')$s$,
+    $r$(settings-'updatedAt'-'updatedBy'-'builtin') is distinct from (base-'updatedAt'-'updatedBy'-'builtin')$r$);
+  d := pg_get_functiondef('private.validate_launch_defaults_row()'::regprocedure);
+  execute replace(d,
+    $s$'videoPublication','restitchTail')) or (c ? 'restitchTail' and c->'restitchTail' not in ('"image"'::jsonb,'"video"'::jsonb)) or not private.launch_profile_catalog_video_valid(c)$s$,
+    $r$'videoPublication')) or not private.launch_profile_catalog_video_valid(c)$r$);
+  d := pg_get_functiondef('private.effective_restitch_defaults_json(uuid,uuid,text)'::regprocedure);
+  d := private.restitch_patch_once(d, 'p_actor uuid, p_end text)', 'p_actor uuid)');
+  execute private.restitch_patch_once(d,
+    $s$  -- The end chosen for this video, over the member's own; null keeps theirs.
+  if p_end = 'image' then
+    base := base - 'endKind';
+  elsif p_end = 'video' and private.space_is_r2(p_team) then
+    base := base || jsonb_build_object('endKind', 'video');
+  end if;
+$s$, '');
+end
+$rollback$;
+drop function private.launch_video_end_allowed(uuid, jsonb, jsonb, jsonb);
+drop function private.effective_restitch_defaults_json(uuid, uuid, text);
+drop function public.service_restitch_settings_for_end(uuid, uuid, text);
+drop function public.service_draw_restitch_screens_for_settings(uuid, uuid, jsonb, uuid[]);
+drop function public.draw_restitch_screens_for_end(uuid, text, uuid[]);
+drop function private.restitch_pool_user(uuid, uuid);
+```
+
+## 20270311110000_launch_carries_manual_edits.sql
+
+Roll the web back first, or its «Перенести» is accepted and does nothing. Revisions already written
+with carried edits stay as they are: every reader takes `result_overrides` from any revision.
+
+```sql
+do $rollback$
+declare
+  d text := pg_get_functiondef('public.service_accept_launch_generation_unfenced(uuid,uuid,uuid,text,text,text,jsonb,jsonb,jsonb)'::regprocedure);
+begin
+  if strpos(d, 'launch_carried_overrides') = 0 then raise exception 'LAUNCH_CARRY_NOT_APPLIED'; end if;
+  execute replace(replace(d,
+    'config,sources,original_url,generated_url,sub_values,result_overrides,created_by)',
+    'config,sources,original_url,generated_url,sub_values,created_by)'),
+    $s$p_preview->'subValues',private.launch_carried_overrides(p_preview->'carryOverrides',(p_config->>'campaignCount')::integer),p_actor);$s$,
+    $r$p_preview->'subValues',p_actor);$r$);
+end
+$rollback$;
+drop function private.launch_carried_overrides(jsonb, integer);
+```
+
+## 20270311120000_launch_draft_snapshots.sql
+
+Roll the web back first: its «History» and «Restore» call both functions. The kept drafts are lost;
+launches, their versions and their current settings are not touched.
+
+```sql
+drop function public.keep_launch_draft(uuid, uuid);
+drop function public.list_launch_draft_snapshots(uuid, uuid);
+drop table private.launch_draft_snapshots;
+```
+
+## 20270301100000 — a paid AI job charges only for the units not paid for yet
+
+Adds the columns `subject` and `units` (both empty in every existing row), the check `ai_jobs_units_check`
+and the index `private.ai_jobs_subject` to `private.ai_jobs`, and
+`public.service_ai_job_claim_units(uuid,text,text,text,integer,integer,integer,integer)` (service role only).
+No existing function is changed, so the `inserts-plan` deployed before it keeps working. Undo: deploy the
+previous `inserts-plan` first, then drop the function, the index, the check and the two columns. What was
+charged stays charged; one variation more is again priced as a new job.
 
 ## 20270303100000 — a computer busy in one space is not silent in the person's others
 

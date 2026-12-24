@@ -177,7 +177,8 @@ export function remembered(history: unknown, revision: string) {
 export const SCREENS_REFUSED = 'RESTITCH_SCREEN_UNSUPPORTED';
 
 /**
- * One picture per enabled slot from the space's pools, each with a ticket this member's agent
+ * One picture per enabled slot of `settings` (what the variation's set froze; null: the space's
+ * own, for the updater's spare copy), from the space's pools, each with a ticket this member's agent
  * trades at `/agent/source`; null when none can be drawn or granted now (an empty pool, the
  * database or a ticket out of reach: worth another try later); {@link SCREENS_REFUSED} when a
  * pool's every picture is one this computer refused.
@@ -185,6 +186,7 @@ export const SCREENS_REFUSED = 'RESTITCH_SCREEN_UNSUPPORTED';
 export async function drawScreens(
   deps: SpaceVariantRecoveryDeps,
   teamId: string,
+  settings: TeamRestitchDefaults | null,
   refusals: Array<{ slot: string; materialId: string; checksum: string }>
 ): Promise<unknown[] | null | typeof SCREENS_REFUSED> {
   const excluded: string[] = [];
@@ -196,11 +198,13 @@ export async function drawScreens(
   for (let round = 0; round < SCREEN_ROUNDS; round++) {
     let drawn: unknown;
     try {
-      drawn = await call(deps, 'service_draw_restitch_screens', {
-        p_team: teamId,
-        p_actor: deps.actorId,
-        p_exclude: [...excluded]
-      });
+      const draw = { p_team: teamId, p_actor: deps.actorId, p_exclude: [...excluded] };
+      drawn = settings
+        ? await call(deps, 'service_draw_restitch_screens_for_settings', {
+            ...draw,
+            p_settings: settings
+          })
+        : await call(deps, 'service_draw_restitch_screens', draw);
     } catch (cause) {
       // Nothing left once the refused pictures are left out; anything else is passing.
       return cause instanceof TeamFunctionError &&
@@ -372,6 +376,7 @@ export async function claimSpaceCatalogVariantJob(
     const drawn = await drawScreens(
       deps,
       body.teamId,
+      leased.settings,
       remembered(body.screenRefusals, leased.settings.updatedAt ?? '')
     );
     if (drawn === SCREENS_REFUSED) {

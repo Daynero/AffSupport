@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { restitchEndKind, type LaunchCatalogConfig } from '@video-compressor/shared';
 import { isR2Space } from '../../api/space-storage';
+import { teamApi } from '../../api/team';
 import { SegmentedControl } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { registerPrivateCache } from '../private-cache-scope';
-import { readRestitchRow } from '../workspace/restitch/restitch-row';
 
 /**
  * What follows a catalog's video (086), as the one three-way choice that replaces the re-stitch
@@ -19,15 +19,14 @@ export function restitchModeOf(
   return catalog.restitchTail === 'video' ? 'video' : 'image';
 }
 
-/** The two fields a mode writes; the tail is present only for a video, never a stored 'image'. */
+/** The two fields a mode writes; the end is named either way, so a picture is a choice too. */
 export function restitchFieldsOf(mode: RestitchMode): {
   restitchEnabled: boolean;
-  restitchTail?: 'video';
+  restitchTail?: 'image' | 'video';
 } {
-  return {
-    restitchEnabled: mode !== 'off',
-    ...(mode === 'video' ? { restitchTail: 'video' as const } : {})
-  };
+  return mode === 'off'
+    ? { restitchEnabled: false }
+    : { restitchEnabled: true, restitchTail: mode };
 }
 
 /** `catalog` with its re-stitch mode changed and nothing else touched. */
@@ -35,33 +34,48 @@ export function withRestitchMode<T extends Pick<LaunchCatalogConfig, 'restitchEn
   catalog: T,
   mode: RestitchMode
 ): T {
-  const rest: T & { restitchTail?: 'video' } = { ...catalog };
+  const rest: T & { restitchTail?: 'image' | 'video' } = { ...catalog };
   delete rest.restitchTail;
   return { ...rest, ...restitchFieldsOf(mode) } as T;
 }
 
-// The space's own end kind, read once per space and visit; a failed read means the picture.
-let kinds = new Map<string, Promise<'image' | 'video'>>();
+// The end this person's re-stitching takes: their own settings, else the space's, as the server
+// reads them. Asked again every time, because the settings change during a visit; the last answer
+// is only what is shown until the next one comes, and a failed read is never remembered.
+let lastKinds = new Map<string, 'image' | 'video'>();
 registerPrivateCache(() => {
-  kinds = new Map();
+  lastKinds = new Map();
 });
 
-function spaceEndKind(teamId: string): Promise<'image' | 'video'> {
-  let known = kinds.get(teamId);
-  if (!known) {
-    known = readRestitchRow(teamId).then(
-      row => restitchEndKind(row),
-      () => 'image' as const
-    );
-    kinds.set(teamId, known);
+/** null: never read yet, and this read failed. */
+async function ownEndKind(teamId: string): Promise<'image' | 'video' | null> {
+  const kinds = lastKinds;
+  try {
+    const kind = restitchEndKind(await teamApi.getRestitchDefaults(teamId));
+    kinds.set(teamId, kind);
+    return kind;
+  } catch {
+    return kinds.get(teamId) ?? null;
   }
-  return known;
+}
+
+const END_KIND_RETRY_MS = [2_000, 5_000, 15_000, 30_000];
+
+/** The same, asking again after a failed read while it is `wanted`. */
+async function patientEndKind(teamId: string, wanted: () => boolean = () => true) {
+  for (let attempt = 0; ; attempt++) {
+    const kind = await ownEndKind(teamId);
+    const delay = END_KIND_RETRY_MS[attempt];
+    if (kind || delay === undefined || !wanted()) return kind;
+    await new Promise(resolve => setTimeout(resolve, delay));
+  }
 }
 
 /**
- * A NEW draft whose re-stitch came on by default (FR-003): the tail follows the space's own end,
- * so a space set to a video starts its catalogs on a video. Resolves to the same object when
- * nothing applies; a saved draft is never passed here, and a tail already written is kept.
+ * Defaults that turn re-stitch on without naming its end (FR-003): it follows the person's
+ * effective settings, so a space (or a member) set to a video starts its catalogs on a video.
+ * Resolves to the same object when nothing applies; a saved draft is never passed here, and an
+ * end already written is kept.
  */
 export async function withSpaceEndKind<T extends { catalog?: LaunchCatalogConfig | null }>(
   teamId: string,
@@ -69,23 +83,41 @@ export async function withSpaceEndKind<T extends { catalog?: LaunchCatalogConfig
 ): Promise<T> {
   const catalog = draft.catalog;
   if (!catalog?.restitchEnabled || catalog.restitchTail || !isR2Space(teamId)) return draft;
-  return (await spaceEndKind(teamId)) === 'video'
+  return (await patientEndKind(teamId)) === 'video'
     ? { ...draft, catalog: { ...catalog, restitchTail: 'video' as const } }
     : draft;
 }
 
-/** What a new re-stitch starts as: the video when the space's end is a video, else the picture. */
-export function useDefaultRestitchMode(teamId: string): 'image' | 'video' {
-  const [kind, setKind] = useState<'image' | 'video'>('image');
+/** `draft` with an unnamed end written out as `kind`: for comparing what two of them make. */
+export function withNamedEnd<T extends { catalog?: LaunchCatalogConfig | null }>(
+  draft: T,
+  kind: 'image' | 'video'
+): T {
+  const catalog = draft.catalog;
+  return catalog?.restitchEnabled && !catalog.restitchTail
+    ? { ...draft, catalog: { ...catalog, restitchTail: kind } }
+    : draft;
+}
+
+/**
+ * What a new re-stitch starts as: the end the person's effective settings name. null while it is
+ * not known; a failed read is tried again, and until then nothing is claimed or sent as a choice.
+ */
+export function useDefaultRestitchMode(teamId: string): 'image' | 'video' | null {
+  const r2 = isR2Space(teamId);
+  const [found, setFound] = useState<{ teamId: string; kind: 'image' | 'video' } | null>(null);
   useEffect(() => {
-    if (isR2Space(teamId) === false) return;
+    if (!r2) return;
     let live = true;
-    void spaceEndKind(teamId).then(found => live && setKind(found));
+    void patientEndKind(teamId, () => live).then(kind => {
+      if (live && kind) setFound({ teamId, kind });
+    });
     return () => {
       live = false;
     };
-  }, [teamId]);
-  return isR2Space(teamId) ? kind : 'image';
+  }, [teamId, r2]);
+  if (!r2) return 'image';
+  return found?.teamId === teamId ? found.kind : (lastKinds.get(teamId) ?? null);
 }
 
 export function RestitchModeControl({
@@ -96,7 +128,8 @@ export function RestitchModeControl({
   label
 }: {
   teamId: string;
-  value: RestitchMode;
+  /** null: re-stitch is on and its end is not known yet. */
+  value: RestitchMode | null;
   onChange: (mode: RestitchMode) => void;
   disabled?: boolean;
   label?: string;

@@ -15,6 +15,10 @@
     opacity var(--motion-base) var(--ease-out-curve),
     visibility 0s linear var(--motion-base);
 }
+/* The zone of a dialog: the effect covers the dialog as well. */
+.page-drop.is-over-dialog {
+  z-index: var(--layer-work);
+}
 .page-drop.is-on {
   opacity: 1;
   visibility: visible;

@@ -406,6 +406,33 @@ const FEATURE_SIDE_PANEL_SHARED_ALLOWANCE = 1_677;
 // Cut before asking, from 14 828 over: the styles and words of the old file cards, small chunks
 // joined. Allowed by the orchestrator on 2026-12-23. To be cut at the next re-baseline.
 const FEATURE_FREE_TOOLS_SHARED_ALLOWANCE = 14_260;
+// The start page (the accepted page a guest sees), 2026-12-23. Two builds of one job on GitHub's
+// Linux runner, gzip, the line b8f56b69d without this branch and with it: +37 589 B in all.
+//   lazy, ~36.9 kB — fetched only when its block comes on screen: SpaceScenes 10 341 + css 4 953,
+//     Showcase 8 517 + css 2 947, what the two share 2 662; and the public pages' own files, which
+//     a signed-in person does not open: PublicHomePage +5 547 + css 2 737, PricingPage +2 188,
+//     PublicFaq -1 866, the shell's css -544; the rest is code moving between shared files
+//   first screen, +675 B
+// The orchestrator's rule for this page: the worst measure plus 384 B, and never over 38 400.
+// With the review's fixes, the product's words and two more buttons the same job measured +37 989 B
+// (bac877f7b against line 4a8a0fff0, first screen +736 B). The number was not raised with it: the
+// 16 B over are held by the line's own room under the ceiling.
+const FEATURE_START_PAGE_SHARED_ALLOWANCE = 37_973;
+// "What's new" (whats-new/): six live scenes after an update, off until a build turns them on.
+// Measured in Linux CI (run 51458418780), two builds on each side, on the line with the start page:
+// shared 1,810,407 -> 1,838,387 = +27,980. The first screen pays 462 B of it:
+// the lazy seam, the menu's row, the press that waits and the watcher's "does the page hold work".
+// The other 27,518 B come only when the news open, a scene at a time, none over 5 KB.
+// 384 B over the measure is the room for a compiler's or a neighbour's shift.
+const FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE = 462 + 384;
+const FEATURE_WHATS_NEW_LAZY_ALLOWANCE = 27_518;
+// Studio limits (a long video is exported, one variation more is not a new montage), 2026-12-24.
+// MEASURED in CI (run 51470196545), five builds on each side, gzip: the candidate 596210500 without
+// this branch and with it, shared/existing 1 839 082 -> 1 842 705 = +3 623 B, launches unchanged.
+// Nearly all of it is lazy, in the studio; the frame's move (frame-move.ts) was then taken off the
+// first screen. Allowed by the orchestrator (t10k) on 2026-12-24: the measure and up to 384 B for
+// a build's own spread, 5 000 at most, 300 B of it on the first screen.
+const FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE = 4_000;
 // The header's right side as one pill that flows between its states (StatusPill, pill-morph).
 // MEASURED in CI, two builds side by side, gzip: d047a089b against line 4a45eb2c1, total
 // 1 886 311 -> 1 887 627 = +1 316 B, shared/existing 1 768 615 -> 1 769 976 = +1 361 B. Cut before
@@ -413,6 +440,30 @@ const FEATURE_FREE_TOOLS_SHARED_ALLOWANCE = 14_260;
 // chunk stays off the screen before sign-in. The orchestrator allowed 1 700 B on 2026-12-23, the
 // measured total and 384 B for a build's own spread.
 const FEATURE_HEADER_STATUS_SHARED_ALLOWANCE = 1_700;
+// launches-fix, 2026-12-24: edits made by hand are shown and carried over an update of the Launch, a
+// restore says what it will change, creatives outlive the window they were dropped into and are
+// written once the server answers, and the end of a re-stitched video is the one that was chosen.
+// MEASURED in CI, gzip: 345c0e7a9 against line 596210500, the exclusive Launch graph
+// 99 464 -> 103 596 = +4 132 B, shared/existing 1 839 119 -> 1 840 294 = +1 175 B (its words, the
+// API it calls, the toast that stays), total 1 956 835 -> 1 962 142 = +5 307 B. Allowed by the
+// orchestrator on 2026-12-24: what is measured and up to 384 B for a build's own spread, no more
+// than 4 200 B in the Launch graph and 1 700 B outside it. To be cut at the next re-baseline.
+const FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE = 4_200;
+const FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE = 1_550;
+// The space's pictures screen and its upload window (images-ui): the shared drop zone, the chosen
+// pictures shown before they are sent, progress and a partial result, and a chosen set that waits
+// while the window is closed. No new dependency.
+// MEASURED in CI, gzip: 6faca0565 against line 0a8a53e04, total 1 890 546 -> 1 894 698 = +4 152 B;
+// first screen +284 B (PageDrop, icons), the rest in the lazy pictures window. The orchestrator
+// allowed 4 300 B on 2026-12-24, the measured total and a build's own spread.
+const FEATURE_IMAGES_UI = 4_300;
+// One delete window for every way a catalog can be deleted: it names the catalogs that go along,
+// and the trash keeps them for seven days. No new dependency.
+// MEASURED in CI, two builds side by side, gzip: b3329d7a1 against line ce523af87, total
+// 1 964 526 -> 1 969 690 = +5 164 B, first screen +2 162 B, launches +670 B; 3 340 B of it is over
+// the ratchet. The orchestrator (t10k) allowed 3 750 B on 2026-12-24, that and a build's own
+// spread. To be cut to the measure when the window and the catalog names load lazily.
+const FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE = 3_750;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -631,7 +682,14 @@ describeRequiring(
         FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
+        FEATURE_START_PAGE_SHARED_ALLOWANCE +
+        FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
+        FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE +
         FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
+        FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE +
+        FEATURE_IMAGES_UI +
+        FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -644,7 +702,8 @@ describeRequiring(
         // 1 815 085 B (Windows) against 1 813 555 B on 692660575, 1 410-1 530 B over.
         FEATURE_091_LAUNCH_ALLOWANCE +
         // And what 096 was allowed in the Launch graph, for the same reason.
-        FEATURE_096_LAUNCH_ALLOWANCE;
+        FEATURE_096_LAUNCH_ALLOWANCE +
+        FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE;
       const manifest: unknown = JSON.parse(readFileSync(MANIFEST, 'utf8'));
       const accounts = exclusiveLazyRouteAssets(manifest, ACCOUNT_ROUTE);
       const launches = exclusiveLazyRouteAssets(manifest, LAUNCH_ROUTE);
@@ -710,7 +769,8 @@ describeRequiring(
             FEATURE_087_LAUNCH_ALLOWANCE +
             FEATURE_089_LAUNCH_ALLOWANCE +
             FEATURE_091_LAUNCH_ALLOWANCE +
-            FEATURE_096_LAUNCH_ALLOWANCE
+            FEATURE_096_LAUNCH_ALLOWANCE +
+            FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE
         );
       const feature053 = JSON.parse(readFileSync(FEATURE_053_COMPARISON, 'utf8')) as {
         base_source: string;
@@ -741,7 +801,8 @@ describeRequiring(
             FEATURE_087_LAUNCH_ALLOWANCE +
             FEATURE_089_LAUNCH_ALLOWANCE +
             FEATURE_091_LAUNCH_ALLOWANCE +
-            FEATURE_096_LAUNCH_ALLOWANCE
+            FEATURE_096_LAUNCH_ALLOWANCE +
+            FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE
         );
       expect
         .soft(
@@ -777,7 +838,14 @@ describeRequiring(
             FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
+            FEATURE_START_PAGE_SHARED_ALLOWANCE +
+            FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
+            FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE +
             FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
+            FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE +
+            FEATURE_IMAGES_UI +
+            FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -842,7 +910,14 @@ describeRequiring(
             FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
+            FEATURE_START_PAGE_SHARED_ALLOWANCE +
+            FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
+            FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE +
             FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
+            FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE +
+            FEATURE_IMAGES_UI +
+            FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -873,7 +948,14 @@ describeRequiring(
         FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
+        FEATURE_START_PAGE_SHARED_ALLOWANCE +
+        FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
+        FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE +
         FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
+        FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE +
+        FEATURE_IMAGES_UI +
+        FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -901,6 +983,21 @@ describeRequiring(
         measured.entry,
         `entry chunk grew from ${baseline.entry_gzip_bytes} to ${measured.entry} bytes`
       ).toBeLessThanOrEqual(ceiling);
+    });
+
+    it('keeps the demos of the start page out of reach of a person who is signed in', () => {
+      // Nothing but the guests' page leads to them: their files are exclusive to that lazy route.
+      const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8')) as Record<
+        string,
+        { file: string; css?: string[]; imports?: string[]; dynamicImports?: string[] }
+      >;
+      const guests = exclusiveLazyRouteAssets(manifest, 'src/PublicHomePage.tsx').files;
+      for (const demo of ['src/start/Showcase.tsx', 'src/start/SpaceScenes.tsx']) {
+        const chunk = manifest[demo];
+        expect(chunk, `${demo} is a chunk of its own`).toBeDefined();
+        expect(guests).toEqual(expect.arrayContaining([chunk!.file, ...(chunk!.css ?? [])]));
+        expect(manifest['src/PublicHomePage.tsx']?.imports ?? []).not.toContain(demo);
+      }
     });
 
     it("names the entry's static chunks in index.html, so the browser fetches them in parallel", () => {

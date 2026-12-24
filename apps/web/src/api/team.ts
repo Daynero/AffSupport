@@ -240,9 +240,12 @@ import {
   spaceRootOf,
   spaceStorageApi,
   spaceStorageRequestHeaders,
+  SPACE_DELETION_MAX,
+  type SpaceDeletionCounts,
   type SpaceMutationInput
 } from './space-storage';
 import { readSpaceText } from './space-text';
+import { emptyTrashFully } from '../team/deletionEffect';
 import { rememberSpaceRun, spaceStorageAgentEndpoints } from './space-operations';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
 import { spaceRead } from './space-reads';
@@ -2110,6 +2113,59 @@ async function mutateR2(
     materialId: made?.id ?? input.materialIds[0] ?? null,
     reused: false
   };
+}
+
+/** A trash operation; `deletion` is there when a delete for good was answered with counts. */
+export type TrashMaterialResult = TeamFileOperationResult & { deletion?: SpaceDeletionCounts };
+
+/**
+ * A trash in an R2 space. For good, the counts come back with it: a file the server kept must
+ * never be reported as erased. The server cuts the erasing by time, so what it did not reach is
+ * finished here, through the trash.
+ */
+async function trashInSpace(input: {
+  teamId: string;
+  materialId: string;
+  idempotencyKey: string;
+  permanent?: boolean;
+  withCatalogs?: readonly string[];
+}): Promise<TrashMaterialResult> {
+  // What was chosen is named even by a caller that names nothing: a catalog chosen itself counts.
+  const all = [...new Set([...(input.withCatalogs ?? []), input.materialId])];
+  const withCatalogs = all.length <= SPACE_DELETION_MAX ? all : [...(input.withCatalogs ?? [])];
+  const result = await spaceStorageApi.mutate({
+    teamId: input.teamId,
+    action: 'trash',
+    materialIds: [input.materialId],
+    ...(input.permanent ? { permanent: true as const, withCatalogs } : {})
+  });
+  const receipt: TrashMaterialResult = {
+    operationId: input.idempotencyKey,
+    state: 'succeeded',
+    materialId: result.materials[0]?.id ?? input.materialId,
+    reused: false
+  };
+  const { deleted, held, remaining, untoldCatalogs } = result;
+  if (!input.permanent || (deleted === undefined && untoldCatalogs === undefined)) return receipt;
+  const counts = {
+    deleted: deleted ?? 0,
+    held: held ?? 0,
+    remaining: remaining ?? 0,
+    ...(untoldCatalogs === undefined ? {} : { untoldCatalogs })
+  };
+  if (counts.remaining > 0) {
+    // The rest is erased through the trash, where the same files are still lying.
+    const rest = await emptyTrashFully(() =>
+      spaceStorageApi.emptyTrash(input.teamId, [input.materialId], withCatalogs)
+    ).catch(() => null);
+    if (rest) {
+      counts.deleted += rest.deleted ?? 0;
+      counts.held = rest.held;
+      counts.remaining = rest.remaining;
+      if (rest.untoldCatalogs) counts.untoldCatalogs = rest.untoldCatalogs;
+    }
+  }
+  return { ...receipt, deletion: counts };
 }
 
 /** An R2 folder, made or (with `ensure`) found, in the shape the Drive ensure routes answer. */
@@ -5688,18 +5744,11 @@ export const teamApi = {
     receiptProtocol?: 2;
     /** R2 spaces only: delete for good at once, without the trash. */
     permanent?: boolean;
-  }): Promise<TeamFileOperationResult> {
+    /** With `permanent`: the catalogs the person was shown (20270221110000). */
+    withCatalogs?: readonly string[];
+  }): Promise<TrashMaterialResult> {
     // 057: the server takes the actor from the session; an R2 trash has no Drive receipt.
-    if (isR2Space(input.teamId))
-      return mutateR2(
-        {
-          teamId: input.teamId,
-          action: 'trash',
-          materialIds: [input.materialId],
-          ...(input.permanent ? { permanent: true as const } : {})
-        },
-        input.idempotencyKey
-      );
+    if (isR2Space(input.teamId)) return trashInSpace(input);
     const actor = catalogMutationActor(
       input.expectedActorId === undefined ? undefined : { expectedActorId: input.expectedActorId }
     );
@@ -7753,17 +7802,21 @@ export const teamApi = {
 
   /**
    * One picture per enabled slot for a job, drawn by the server from the caller's effective
-   * pools (030). `exclude` is the one picture a failed grant said not to try again.
+   * pools (030). `exclude` is the one picture a failed grant said not to try again; `end` is what
+   * the job was frozen with, when that need not be the caller's own.
    */
   async drawRestitchScreens(
     teamId: string,
-    options: { exclude?: readonly string[] } = {}
+    options: { exclude?: readonly string[]; end?: 'image' | 'video' } = {}
   ): Promise<RestitchDrawResult> {
+    const args = { p_team: teamId, p_exclude: [...(options.exclude ?? [])] };
     const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('draw_restitch_screens', {
-        p_team: teamId,
-        p_exclude: [...(options.exclude ?? [])]
-      })
+      options.end
+        ? requireSupabaseClient().rpc('draw_restitch_screens_for_end', {
+            ...args,
+            p_end: options.end
+          })
+        : requireSupabaseClient().rpc('draw_restitch_screens', args)
     );
     throwRpc(error);
     const parsed = parseRestitchDrawResult(data);

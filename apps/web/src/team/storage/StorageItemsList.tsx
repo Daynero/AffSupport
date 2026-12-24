@@ -7,10 +7,11 @@ import type {
   SpaceStorageItemSort,
   SpaceStorageItemsPage
 } from '@video-compressor/shared';
-import { spaceStorageApi } from '../../api/space-storage';
+import { spaceStorageApi, type SpaceDeletionCounts } from '../../api/space-storage';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useOptionalToasts } from '../../components/toast';
 import {
+  Badge,
   Button,
   ConfirmDialog,
   EmptyState,
@@ -20,7 +21,10 @@ import {
   SegmentedControl
 } from '../../components/ui/index';
 import { teamErrorMessageFor } from '../errors';
-import { useDeleteForever } from '../deleteForeverPreference';
+import { DeleteItemsDialog } from '../DeleteItemsDialog';
+import { trackMaterialAction } from '../materials/materialActionAnalytics';
+import { emptyTrashFully, keptInTrash, keptMessage, type DeletionTold } from '../deletionEffect';
+import { useErasedAlong } from '../useErasedAlong';
 import { STORAGE_CATEGORY_LABEL, useStorageWords } from './useSpaceStorage';
 
 /** What the list reads and changes; the tests hand in a fake. */
@@ -28,10 +32,16 @@ export interface StorageItemsClient {
   storageItems: (typeof spaceStorageApi)['storageItems'];
   mutate(input: {
     teamId: string;
-    action: Extract<SpaceMutationAction, 'trash'>;
+    action: Extract<SpaceMutationAction, 'trash' | 'restore'>;
     materialIds: string[];
+    permanent?: true;
+    withCatalogs?: string[];
   }): Promise<unknown>;
-  emptyTrash(teamId: string, materialIds?: readonly string[]): Promise<unknown>;
+  emptyTrash(
+    teamId: string,
+    materialIds?: readonly string[],
+    withCatalogs?: readonly string[]
+  ): Promise<unknown>;
 }
 
 /** Where a thing of the list lives, for the screen that opens it. */
@@ -54,12 +64,11 @@ const SEARCH_SETTLE_MS = 250;
  * numbers — what it takes, what is shared and stays, what deleting it frees. Re-read whenever the
  * space's usage moves (`revision`), so a delete in another window shows here too.
  *
- * 057 T124: everything a person can free is freed from here (US9.2, US10). A catalog is deleted
- * at once and for good (owner, 2026-12-05: its videos stop the moment it is trashed, so a catalog
- * waiting in the trash was one nobody could bring back): the question says so, names what is
- * freed, and says in words — not in megabytes — that what other catalogs use stays. The trash
- * itself is emptied with one confirmation. `onChanged` redraws the scale at once, without
- * waiting for the `usage` signal. A task's attachment and the shared picture library only open.
+ * 057 T124: everything a person can free is freed from here (US9.2, US10). A file or a catalog is
+ * deleted through the one delete window (20270221110000): to the trash, with a way back, or for
+ * good when the tick says so. The trash itself is emptied with one confirmation. `onChanged`
+ * redraws the scale at once, without waiting for the `usage` signal. A task's attachment and the
+ * shared picture library only open.
  */
 export function StorageItemsList({
   teamId,
@@ -95,10 +104,14 @@ export function StorageItemsList({
   const [loadingMore, setLoadingMore] = useState(false);
   const [asked, setAsked] = useState(0);
   const [confirming, setConfirming] = useState<SpaceStorageItem | 'trash' | null>(null);
-  const forever = useDeleteForever(teamId);
-  /** The tick is for what is not yet in the trash and is not a catalog (a catalog never waits there). */
-  const offerForever = (item: SpaceStorageItem) =>
-    forever.available && !item.trashed && item.kind !== 'catalog';
+  const erasing =
+    confirming && confirming !== 'trash' && confirming.trashed && confirming.id
+      ? [confirming.id]
+      : [];
+  const { withCatalogs: erasedIds, ...erasedAlong } = useErasedAlong(
+    teamId,
+    confirming === 'trash' ? null : erasing
+  );
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const latest = useRef(0);
@@ -153,47 +166,78 @@ export function StorageItemsList({
     }
   };
 
-  const remove = async (item: SpaceStorageItem, permanent = false) => {
-    if (!item.id) return;
-    setBusy(true);
-    // Whether anything moved: a catalog that reached the trash but not its end is re-read too.
-    let changed = false;
+  const reread = () => {
+    setAsked(value => value + 1);
+    onChanged?.();
+  };
+
+  const restore = async (id: string) => {
     try {
-      if (item.trashed) await client.emptyTrash(teamId, [item.id]);
-      else {
-        await client.mutate({
+      await client.mutate({ teamId, action: 'restore', materialIds: [id] });
+      toasts?.push({ tone: 'success', text: t('teamToastRestored') });
+      reread();
+    } catch (cause) {
+      toasts?.push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+    }
+  };
+
+  const remove = async (item: SpaceStorageItem, permanent = false, told?: DeletionTold) => {
+    const id = item.id;
+    if (!id) return;
+    setBusy(true);
+    try {
+      // What stayed in the trash although it was to be erased.
+      let kept: string | null = null;
+      if (item.trashed) {
+        const emptied = await emptyTrashFully(() => client.emptyTrash(teamId, [id], erasedIds));
+        if (emptied.untoldCatalogs) kept = t('deleteEraseRefused');
+        else if (keptInTrash(emptied)) kept = keptMessage(t, emptied);
+      } else {
+        const counts = (await client.mutate({
           teamId,
           action: 'trash',
-          materialIds: [item.id],
-          ...(permanent ? { permanent: true as const } : {})
-        });
-        changed = true;
-        // The server deletes a trashed catalog for good by itself (20261227220000); asking again
-        // costs nothing and covers a server that does not yet.
-        if (item.kind === 'catalog') await client.emptyTrash(teamId, [item.id]);
+          materialIds: [id],
+          ...(permanent
+            ? {
+                permanent: true as const,
+                ...(told?.withCatalogs?.length ? { withCatalogs: told.withCatalogs } : {})
+              }
+            : {})
+        })) as SpaceDeletionCounts | null | undefined;
+        trackMaterialAction({ action: 'trash', surface: 'inline', count: 1, teamId });
+        if (permanent && keptInTrash(counts ?? undefined))
+          kept = keptMessage(t, counts ?? undefined, told?.standing);
       }
-      changed = true;
-      toasts?.push({ tone: 'success', text: t('spaceStorageDeleted', { name: item.name ?? '' }) });
+      if (kept) toasts?.push({ tone: 'info', text: kept });
+      else
+        toasts?.push({
+          tone: 'success',
+          text: t('spaceStorageDeleted', { name: item.name ?? '' }),
+          ...(item.trashed || permanent
+            ? {}
+            : { action: { label: t('teamUndo'), run: () => void restore(id) } })
+        });
+      setConfirming(null);
+      reread();
     } catch (cause) {
       toasts?.push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
     } finally {
       setBusy(false);
-      if (changed) {
-        setConfirming(null);
-        setAsked(value => value + 1);
-        onChanged?.();
-      }
     }
   };
 
   const emptyTrash = async () => {
     setBusy(true);
     try {
-      await client.emptyTrash(teamId);
-      toasts?.push({ tone: 'success', text: t('spaceStorageTrashEmptied') });
+      const emptied = await emptyTrashFully(() => client.emptyTrash(teamId));
+      const left = emptied.held + emptied.remaining;
+      toasts?.push(
+        left > 0
+          ? { tone: 'info', text: t('spaceStorageTrashKept', { count: left }) }
+          : { tone: 'success', text: t('spaceStorageTrashEmptied') }
+      );
       setConfirming(null);
-      setAsked(value => value + 1);
-      onChanged?.();
+      reread();
     } catch (cause) {
       toasts?.push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
     } finally {
@@ -208,34 +252,7 @@ export function StorageItemsList({
     item.id !== null &&
     (item.kind === 'catalog' || (item.kind === 'file' && category !== 'attachments'));
   const deleteLabel = (item: SpaceStorageItem) =>
-    item.trashed
-      ? t('spaceStorageDeleteForever')
-      : item.kind === 'catalog'
-        ? t('spaceStorageDeleteCatalog')
-        : t('spaceStorageDelete');
-  const confirmText = (item: SpaceStorageItem) => {
-    const name = item.name ?? '';
-    const size = words.bytes(item.freedBytes);
-    if (item.kind === 'catalog')
-      return {
-        title: t('spaceStorageDeleteCatalogTitle', { name }),
-        body: [
-          t('spaceStorageDeleteCatalogBody', { size }),
-          item.sharedBytes > 0n ? t('spaceStorageDeleteCatalogSharedNote') : null
-        ]
-          .filter(Boolean)
-          .join(' ')
-      };
-    return item.trashed || forever.checked
-      ? {
-          title: t('spaceStorageDeleteForeverTitle', { name }),
-          body: t('spaceStorageDeleteForeverBody', { size })
-        }
-      : {
-          title: t('spaceStorageDeleteTitle', { name }),
-          body: t('spaceStorageDeleteBody', { size })
-        };
-  };
+    item.trashed ? t('spaceStorageDeleteForever') : t('spaceStorageDelete');
   const canEmptyTrash = canDelete && category === 'trash' && !!page && page.total > 0;
 
   return (
@@ -324,6 +341,12 @@ export function StorageItemsList({
                     <strong title={name}>{name}</strong>
                   )}
                   {meta.length > 0 && <span>{meta.join(' · ')}</span>}
+                  {/* Under «Кошик» every row is there; elsewhere the row has to say it. */}
+                  {item.trashed && category !== 'trash' && (
+                    <Badge size="xs" className="space-storage-row-trashed">
+                      {t('spaceStorageInTrash')}
+                    </Badge>
+                  )}
                   {item.kind === 'catalog' && expanded && (
                     <dl className="space-storage-breakdown" data-testid="catalog-storage-breakdown">
                       <div>
@@ -406,30 +429,29 @@ export function StorageItemsList({
           onConfirm={() => void emptyTrash()}
           title={t('spaceStorageEmptyTrashTitle')}
           body={t('spaceStorageEmptyTrashBody', { size: words.bytes(categoryBytes ?? 0n) })}
+          {...erasedAlong}
           confirmLabel={t('spaceStorageEmptyTrash')}
           cancelLabel={t('cancel')}
         />
-      ) : confirming ? (
+      ) : confirming?.trashed ? (
         <ConfirmDialog
           busy={busy}
           onCancel={() => setConfirming(null)}
-          onConfirm={() => void remove(confirming, offerForever(confirming) && forever.checked)}
-          {...confirmText(confirming)}
-          confirmLabel={
-            confirming.kind === 'catalog' || (offerForever(confirming) && forever.checked)
-              ? t('spaceStorageDeleteForever')
-              : deleteLabel(confirming)
-          }
+          onConfirm={() => void remove(confirming)}
+          title={t('spaceStorageDeleteForeverTitle', { name: confirming.name ?? '' })}
+          {...erasedAlong}
+          body={t('spaceStorageDeleteForeverBody', { size: words.bytes(confirming.freedBytes) })}
+          confirmLabel={t('spaceStorageDeleteForever')}
           cancelLabel={t('cancel')}
-          forever={
-            offerForever(confirming)
-              ? {
-                  label: t('deleteForeverCheckbox'),
-                  checked: forever.checked,
-                  onChange: forever.setChecked
-                }
-              : undefined
-          }
+        />
+      ) : confirming?.id ? (
+        <DeleteItemsDialog
+          teamId={teamId}
+          ids={[confirming.id]}
+          names={[confirming.name ?? '']}
+          busy={busy}
+          onCancel={() => setConfirming(null)}
+          onConfirm={(permanent, told) => void remove(confirming, permanent, told)}
         />
       ) : null}
     </section>

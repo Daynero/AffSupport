@@ -54,12 +54,17 @@ describe('Soty brand identity', () => {
 
   it('brands the web document metadata', () => {
     const html = readFileSync('apps/web/index.html', 'utf8');
-    expect(html).toContain('<title>Soty — Твій помічник у медіабаїнгу</title>');
-    expect(html).toContain('content="Твій помічник у медіабаїнгу."');
+    expect(html).toContain('<title>Soty — безкоштовні інструменти для медіабаєрів</title>');
+    expect(html).toContain('content="Безкоштовні інструменти для медіабаєрів."');
+    // The script that turns the head English before the app runs says the app's own words.
+    expect(html).toContain(`document.title = '${translate('en', 'pageTitleHome')}'`);
+    expect(html).toContain(`'content', '${translate('en', 'publicHomeTitle')}'`);
     expect(html).toContain('href="/icon-192.png"');
     expect(html).toContain('rel="apple-touch-icon"');
     expect(html).toContain('rel="manifest"');
-    expect(html).toMatch(/property="og:title" content="Soty — Твій помічник у медіабаїнгу"/);
+    expect(html).toMatch(
+      /property="og:title" content="Soty — безкоштовні інструменти для медіабаєрів"/
+    );
     expect(html).toContain('content="%SITE_ORIGIN%/soty-share-preview-v2.png"');
     expect(html).toContain('property="og:image:width" content="1200"');
     expect(html).toContain('property="og:image:height" content="630"');

@@ -61,7 +61,14 @@ export function defaultStatePath() {
   return process.env.AGENT_STATE_PATH ?? path.join(applicationSupportRoot(), 'state.json');
 }
 
-export async function loadState(file = defaultStatePath()): Promise<PersistedState> {
+/**
+ * `awaited` are the jobs that go on after a crash: they stay in the list even when their source
+ * cannot be reached, because the drive it is on may only be late (crash-resume.ts).
+ */
+export async function loadState(
+  file = defaultStatePath(),
+  awaited: readonly string[] = []
+): Promise<PersistedState> {
   try {
     const data = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
     const settings = migrateSettings(data.settings);
@@ -75,7 +82,7 @@ export async function loadState(file = defaultStatePath()): Promise<PersistedSta
           try {
             await access(pathToCheck);
           } catch {
-            return null;
+            return job.status !== 'completed' && awaited.includes(job.id) ? job : null;
           }
           // A2(ii). A record still saying `processing` is one whose agent died mid-encode:
           // nothing got the chance to clean up, so a truncated file is sitting next to the

@@ -50,9 +50,12 @@ const pool = (overrides: Partial<RestitchPoolSummary> = {}): RestitchPoolSummary
 });
 
 describe('the re-stitch mode', () => {
-  it('writes the tail only for a video', () => {
+  it('names the end it writes, a picture too', () => {
     expect(mode.restitchFieldsOf('off')).toEqual({ restitchEnabled: false });
-    expect(mode.restitchFieldsOf('image')).toEqual({ restitchEnabled: true });
+    expect(mode.restitchFieldsOf('image')).toEqual({
+      restitchEnabled: true,
+      restitchTail: 'image'
+    });
     expect(mode.restitchFieldsOf('video')).toEqual({
       restitchEnabled: true,
       restitchTail: 'video'
@@ -71,7 +74,7 @@ describe('the re-stitch mode', () => {
     ).toEqual({ restitchEnabled: false, productCount: 5 });
   });
 
-  it('keeps the tail in a launch draft only with re-stitch on, and only as video', () => {
+  it('keeps the tail in a launch draft only with re-stitch on, and only one there is', () => {
     const base = {
       productCount: 5,
       finalDurationMode: 'random-30-40',
@@ -86,7 +89,10 @@ describe('the re-stitch mode', () => {
     expect(parse({ ...base, restitchEnabled: true, restitchTail: 'video' })?.restitchTail).toBe(
       'video'
     );
-    expect(parse({ ...base, restitchEnabled: true, restitchTail: 'image' })).not.toHaveProperty(
+    expect(parse({ ...base, restitchEnabled: true, restitchTail: 'image' })?.restitchTail).toBe(
+      'image'
+    );
+    expect(parse({ ...base, restitchEnabled: true, restitchTail: 'film' })).not.toHaveProperty(
       'restitchTail'
     );
     expect(parse({ ...base, restitchEnabled: false, restitchTail: 'video' })).not.toHaveProperty(

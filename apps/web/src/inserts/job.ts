@@ -199,9 +199,12 @@ export const INSERTS_EXPORT_CRF = 23;
  */
 export const REINSERT_EXPORT_CRF = 18;
 
-/** x264 wants even sides; the captions are drawn at the size the render will have. */
+/**
+ * x264 wants even sides; the captions are drawn at the size the render will have, which rounds
+ * the same way (`even` in the app's render): drawn otherwise, an odd-sized video is refused.
+ */
 export function evenSide(value: number): number {
-  return Math.max(2, Math.floor(value / 2) * 2);
+  return Math.max(2, Math.round(value / 2) * 2);
 }
 
 /** A row the inserts can use as a picture: any video file. */
@@ -311,7 +314,8 @@ export function exportRunOptions(input: {
     return { key, transfer: { transferUrl: transfer.transferUrl, grant: transfer.grant } };
   });
   const candidate = {
-    placements: input.placements.map(placement => ({ ...placement })),
+    // Whose hand put it there is the editor's own business.
+    placements: input.placements.map(({ byHand: _, ...placement }) => placement),
     clips,
     hook: input.hook,
     music: input.music ? { clipKey: input.music.clipKey, offsetMs: input.music.offsetMs } : null,

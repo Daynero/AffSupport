@@ -6,9 +6,8 @@ import type { BulkTrashGroup } from '@video-compressor/shared';
 import { BulkTrashPanel } from '../apps/web/src/team/explorer/BulkTrashPanel';
 
 /**
- * Owner, 2026-12-05: a catalog of a space on Soty storage is deleted at once and for good
- * (20261227220000). The catalog manager's panel said «Перенесення файлів до кошика» and «У
- * кошику» about catalogs that never wait in a trash; a Drive space keeps those words.
+ * 20270221110000: a deleted catalog waits in the trash for seven days, on Soty storage as on
+ * Drive, so the panel of a plain delete says the trash. A delete for good does not use it.
  */
 
 const group: BulkTrashGroup = {
@@ -32,18 +31,13 @@ afterEach(() => {
   localStorage.clear();
 });
 
-it('speaks of deleting for good in a space on Soty storage, and of the trash on Drive', () => {
+it('speaks of the trash, and never of deleting for good', () => {
   const view = render(
-    <BulkTrashPanel group={group} rows={rows} uncertain={false} forever onVisible={vi.fn()} />
+    <BulkTrashPanel group={group} rows={rows} uncertain={false} onVisible={vi.fn()} />
   );
-  expect(screen.getByText('Deleting catalogs')).toBeTruthy();
-  expect(screen.getByText('Deleted forever')).toBeTruthy();
-  expect(view.container.textContent).not.toMatch(/trash/iu);
-  cleanup();
-
-  render(<BulkTrashPanel group={group} rows={rows} uncertain={false} onVisible={vi.fn()} />);
   expect(screen.getByText('Move files to trash')).toBeTruthy();
   expect(screen.getByText('Moved to trash')).toBeTruthy();
+  expect(view.container.textContent).not.toMatch(/forever/iu);
 });
 
 it('says the outcome, not «0 of 0», once the deleted catalogs took their lines with them', () => {
@@ -52,10 +46,8 @@ it('says the outcome, not «0 of 0», once the deleted catalogs took their lines
       group={{ ...group, items: [] }}
       rows={[]}
       uncertain={false}
-      forever
       onVisible={vi.fn()}
     />
   );
-  expect(screen.getByText('Deleted forever')).toBeTruthy();
   expect(view.container.textContent).not.toMatch(/0 of 0|0 \/ 0/u);
 });

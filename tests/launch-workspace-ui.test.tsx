@@ -2,12 +2,17 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { ToastProvider } from '../apps/web/src/components/toast';
 import { LaunchSpace } from '../apps/web/src/team/launches/LaunchSpace';
 import { teamApi } from '../apps/web/src/api/team';
 import { emptyTeamRouteQuery } from '../apps/web/src/team/routes';
 import { quickRangeValue } from '../apps/web/src/team/tasks/useTasks';
 import { launchConfig, launchSources } from './fixtures/launches';
-import { launchPreview, type LaunchDetail } from '../packages/shared/src/team/launches';
+import {
+  launchPreview,
+  type LaunchDetail,
+  type LaunchDraft
+} from '../packages/shared/src/team/launches';
 import { setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope.js';
 import { batchReceipt, batchUuid } from './fixtures/launch-batches.js';
 import { launchAction } from '../apps/web/src/team/launches/analytics';
@@ -19,6 +24,8 @@ function mockClipboard(writeText: (value: string) => Promise<void>) {
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
 }
 const seams = vi.hoisted(() => ({
+  assistantRun: null as
+    null | ((rows: Array<{ launchId: string; version: string }>, key: string) => Promise<void>),
   batchRead: vi.fn(),
   batchSubmit: vi.fn(),
   batchList: vi.fn(),
@@ -40,18 +47,29 @@ const seams = vi.hoisted(() => ({
   editorMounts: 0,
   detail: vi.fn(),
   history: vi.fn(),
+  keepDraft: vi.fn(async () => undefined),
+  draftSnapshots: vi.fn(async (): Promise<unknown[]> => []),
   save: vi.fn(),
   saveWorkingCopy: vi.fn(),
   draftOtherWriters: vi.fn(),
   generate: vi.fn(),
+  originalVideo: vi.fn(),
   selection: vi.fn(),
   refreshSources: vi.fn(),
+  upload: vi.fn(),
   list: vi.fn(),
   metadata: vi.fn(),
   members: [] as Array<{ userId: string; displayName: string }>,
   accounts: [] as unknown[],
   offers: [] as unknown[],
   buyers: [] as unknown[]
+}));
+vi.mock('../apps/web/src/team/assistant/bridge.js', async original => ({
+  ...(await original<typeof import('../apps/web/src/team/assistant/bridge.js')>()),
+  registerLaunchRunner: (_team: string, run: NonNullable<typeof seams.assistantRun>) => {
+    seams.assistantRun = run;
+    return () => undefined;
+  }
 }));
 vi.mock('../apps/web/src/api/launch-batches.js', async original => ({
   ...(await original<typeof import('../apps/web/src/api/launch-batches.js')>()),
@@ -98,6 +116,8 @@ vi.mock('../apps/web/src/api/team', () => ({
     metadata: seams.metadata,
     detail: seams.detail,
     history: seams.history,
+    keepDraft: seams.keepDraft,
+    draftSnapshots: seams.draftSnapshots,
     save: seams.save,
     saveWorkingCopy: seams.saveWorkingCopy,
     draftOtherWriters: seams.draftOtherWriters,
@@ -109,6 +129,7 @@ vi.mock('../apps/web/src/api/team', () => ({
     refreshSources: seams.refreshSources
   },
   teamApi: {
+    ensureTaskDropFolder: async () => ({ materialId: 'drops' }),
     listMembers: vi.fn(async () => seams.members),
     listAssignees: vi.fn(async () => seams.members),
     createTask: vi.fn(),
@@ -123,6 +144,10 @@ vi.mock('../apps/web/src/api/team', () => ({
       super(code);
     }
   }
+}));
+vi.mock('../apps/web/src/team/catalog/material-actions-client', async original => ({
+  ...(await original<typeof import('../apps/web/src/team/catalog/material-actions-client')>()),
+  uploadTeamFile: seams.upload
 }));
 vi.mock('../apps/web/src/api/team-launch-assignments', async importOriginal => {
   const actual =
@@ -154,8 +179,13 @@ vi.mock('../apps/web/src/team/launches/LaunchEditor', () => ({
     disabled,
     accountAssignment,
     sourceNotice,
-    keptFields
+    keptFields,
+    creativeUploads
   }: {
+    creativeUploads?: {
+      transferring: boolean;
+      start: (files: Array<{ file: File; kind: 'video' }>) => void;
+    };
     keptFields?: ReadonlySet<string>;
     accountAssignment?: React.ReactNode;
     sourceNotice?: React.ReactNode;
@@ -209,6 +239,14 @@ vi.mock('../apps/web/src/team/launches/LaunchEditor', () => ({
         >
           Add note
         </button>
+        <button
+          onClick={() =>
+            creativeUploads?.start([{ file: new File(['v'], 'new.mp4'), kind: 'video' }])
+          }
+        >
+          Drop creative
+        </button>
+        {creativeUploads?.transferring && <span>Creative on its way</span>}
         <button disabled={disabled} onClick={() => onChange({ age: 50 })}>
           Age 50
         </button>
@@ -231,8 +269,10 @@ vi.mock('../apps/web/src/team/launches/LaunchGenerationProgress', () => ({
   LaunchGenerationProgress: ({
     generation,
     onOpenRestitchSettings,
+    onUseOriginalVideo,
     retryActions
   }: {
+    onUseOriginalVideo?: () => void;
     generation: { errorCode?: string } | null;
     onOpenRestitchSettings: () => void;
     retryActions?: React.ReactNode;
@@ -241,9 +281,13 @@ vi.mock('../apps/web/src/team/launches/LaunchGenerationProgress', () => ({
       {generation?.errorCode === 'RESTITCH_POOL_EMPTY' && (
         <button onClick={onOpenRestitchSettings}>Choose re-stitching images</button>
       )}
+      {onUseOriginalVideo && <button onClick={onUseOriginalVideo}>Original instead</button>}
       {retryActions}
     </section>
   )
+}));
+vi.mock('../apps/web/src/team/launches/originalVideo', () => ({
+  prepareOriginalVideo: seams.originalVideo
 }));
 vi.mock('../apps/web/src/team/launches/analytics', () => ({
   launchIntent: vi.fn(),
@@ -312,6 +356,7 @@ function resetSeams() {
   seams.detail.mockReset();
   seams.history.mockReset();
   seams.save.mockReset();
+  seams.upload.mockReset();
   seams.saveWorkingCopy.mockReset().mockResolvedValue({ id: LAUNCH, version: '2' });
   seams.draftOtherWriters.mockReset().mockResolvedValue(null);
   seams.generate.mockReset();
@@ -1090,7 +1135,7 @@ it('stages an old date and budget in the draft while keeping the current result 
   };
   seams.detail
     .mockResolvedValueOnce(current)
-    .mockResolvedValueOnce(current)
+    .mockResolvedValueOnce(historical)
     .mockResolvedValueOnce(historical)
     .mockResolvedValue(current);
   seams.history.mockResolvedValue([
@@ -1116,7 +1161,11 @@ it('stages an old date and budget in the draft while keeping the current result 
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'History' }));
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  });
+  // The person's own «Age 50» is among what the old version would take away.
+  expect(screen.getByText(/^Will change: .*Maximum budget per campaign/u)).toBeTruthy();
   const cancelRestore = screen
     .getAllByRole('button', { name: 'Cancel' })
     .find(button => !(button as HTMLButtonElement).disabled);
@@ -1124,11 +1173,14 @@ it('stages an old date and budget in the draft while keeping the current result 
   fireEvent.click(cancelRestore);
   expect(screen.getByText('Age: 50')).toBeTruthy();
   expect(screen.getByText('Date: 2026-10-20')).toBeTruthy();
-  expect(seams.detail).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  expect(seams.keepDraft).not.toHaveBeenCalled();
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  });
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discard and restore' }));
   });
+  expect(seams.keepDraft).toHaveBeenCalledWith(TEAM, LAUNCH);
   expect(screen.getByText('Date: 2025-02-03')).toBeTruthy();
   expect(screen.getByText('Max budget: 90')).toBeTruthy();
   await act(async () => {
@@ -1208,7 +1260,10 @@ it('keeps the current result when a restored historical material is unavailable'
   fireEvent.click(screen.getByRole('button', { name: 'History' }));
   await waitFor(() => expect(seams.selection).toHaveBeenCalled());
   fireEvent.click(await screen.findByRole('button', { name: 'Restore configuration' }));
+  await screen.findByText(/^Will change: /u);
   expect(screen.queryByRole('button', { name: 'Discard and restore' })).toBeNull();
+  // The row's own button comes first; the one that confirms stands under the row.
+  fireEvent.click(screen.getAllByRole('button', { name: 'Restore configuration' })[1]!);
   await waitFor(() =>
     expect(seams.selection).toHaveBeenCalledWith(
       TEAM,
@@ -1377,7 +1432,9 @@ it('keeps unsaved edits and the current result when a save before historical res
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'History' }));
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  });
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save and restore' }));
   });
@@ -1389,21 +1446,24 @@ it('keeps unsaved edits and the current result when a save before historical res
   expect(screen.getByText('Age: 50')).toBeTruthy();
   expect(screen.getByText('Date: 2026-10-20')).toBeTruthy();
   expect(seams.saveWorkingCopy).toHaveBeenCalledTimes(4);
-  expect(seams.detail).toHaveBeenCalledTimes(4);
+  expect(seams.detail).toHaveBeenCalledTimes(5);
+  expect(seams.keepDraft).not.toHaveBeenCalled();
   vi.useRealTimers();
   view.rerender(<LaunchSpace teamId={TEAM} query={{ ...query, launchTab: 'result' }} />);
   expect(await screen.findByText(currentPreview.value.advertisingUrl)).toBeTruthy();
 });
 
-it('acknowledges a saved working copy when the historical read fails afterward', async () => {
+it('writes nothing over the settings when they could not be kept in the history first', async () => {
   const { TeamApiError } = await import('../apps/web/src/api/team');
   seams.edit = true;
   const current = detail('https://example.invalid/current');
   const saved = { ...current, version: '2', draft: { ...current.draft, age: 50 } };
+  const old = { ...current, activeRevision: { config: { ...current.draft, age: 20 } } };
   seams.detail
     .mockResolvedValueOnce(current)
-    .mockResolvedValueOnce(saved)
-    .mockRejectedValueOnce(new TeamApiError('NOT_FOUND', false));
+    .mockResolvedValueOnce(old)
+    .mockResolvedValueOnce(saved);
+  seams.keepDraft.mockRejectedValueOnce(new TeamApiError('BACKEND_UNREACHABLE', true));
   seams.history.mockResolvedValue([
     {
       id: 'old-revision',
@@ -1427,7 +1487,9 @@ it('acknowledges a saved working copy when the historical read fails afterward',
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'History' }));
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  });
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save and restore' }));
   });
@@ -1436,6 +1498,15 @@ it('acknowledges a saved working copy when the historical read fails afterward',
   expect(screen.getByText('Age: 50')).toBeTruthy();
   expect(seams.saveWorkingCopy).toHaveBeenCalledOnce();
   expect(screen.queryByRole('button', { name: 'Save and restore' })).toBeNull();
+  // The edits are saved, so the same press again only keeps and restores.
+  seams.detail.mockResolvedValue(saved);
+  await act(async () => {
+    // The row's own button comes first; the one that confirms stands under the row.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Restore configuration' })[1]!);
+  });
+  expect(seams.saveWorkingCopy).toHaveBeenCalledOnce();
+  expect(seams.keepDraft).toHaveBeenCalledTimes(2);
+  expect(screen.getByText('Age: 20')).toBeTruthy();
   vi.useRealTimers();
 });
 
@@ -3172,4 +3243,377 @@ it('takes quick=1 away quietly, by a replacement, from someone who may not make 
   } finally {
     window.history.replaceState({}, '', '/');
   }
+});
+
+/* О14: the upload belongs to the launch, not to its window. */
+const NEW_CREATIVE = '79999999-0000-4000-8000-0000000000c1';
+async function dropIntoLaunch() {
+  seams.edit = true;
+  let settle!: { resolve: (value: unknown) => void; reject: (reason: unknown) => void };
+  seams.upload.mockImplementationOnce(
+    () => new Promise((resolve, reject) => (settle = { resolve, reject }))
+  );
+  const saved: LaunchDetail = {
+    ...detail('https://example.invalid/creative'),
+    workStatus: 'todo',
+    draft: launchConfig({ method: 'catalog', originalUrl: 'https://example.invalid/creative' })
+  };
+  seams.detail.mockImplementation(async () => saved);
+  seams.save.mockImplementation(async () => ({ id: LAUNCH, version: '2' }));
+  const at = (next: Partial<typeof query>) => (
+    <ToastProvider>
+      <LaunchSpace teamId={TEAM} query={{ ...query, ...next }} />
+    </ToastProvider>
+  );
+  const view = render(at({}));
+  fireEvent.click(await screen.findByRole('button', { name: 'Drop creative' }));
+  await screen.findByText('Creative on its way');
+  await waitFor(() => expect(seams.upload).toHaveBeenCalledOnce());
+  seams.save.mockClear();
+  return { ...settle, at, view };
+}
+const savedCreatives = () =>
+  seams.save.mock.calls.map(([input]) => JSON.stringify((input as { config: unknown }).config));
+
+it('adds a creative to the launch although an old version was opened meanwhile', async () => {
+  const { resolve, at, view } = await dropIntoLaunch();
+  seams.detail.mockImplementationOnce(() => new Promise(() => {}));
+  view.rerender(at({ revisionId: 'old-revision' }));
+  await waitFor(() => expect(screen.queryByText('Creative on its way')).toBeNull());
+  await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+  await waitFor(() =>
+    expect(savedCreatives().some(config => config.includes(NEW_CREATIVE))).toBe(true)
+  );
+});
+
+it('adds a creative to the launch closed while it was uploading, and says so', async () => {
+  const { resolve, at, view } = await dropIntoLaunch();
+  view.rerender(at({ launchId: undefined }));
+  await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+  await waitFor(() =>
+    expect(savedCreatives().some(config => config.includes(NEW_CREATIVE))).toBe(true)
+  );
+  expect(await screen.findByText('Creatives added to the launch: 1')).toBeTruthy();
+});
+
+it('says that a creative was lost after its launch was closed', async () => {
+  const { reject, at, view } = await dropIntoLaunch();
+  view.rerender(at({ launchId: undefined }));
+  await act(async () => reject(new Error('offline')));
+  expect(await screen.findByText(/^Not every creative was added to the launch\./u)).toBeTruthy();
+  // Which launch it was is one press away.
+  expect(screen.getByRole('button', { name: 'Open' })).toBeTruthy();
+  expect(seams.save).not.toHaveBeenCalled();
+});
+
+it('says nothing of a creative whose launch was deleted meanwhile', async () => {
+  const { TeamApiError } = await import('../apps/web/src/api/team');
+  const { resolve, at, view } = await dropIntoLaunch();
+  view.rerender(at({ launchId: undefined }));
+  seams.detail.mockClear().mockRejectedValue(new TeamApiError('NOT_FOUND', false));
+  await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+  await waitFor(() => expect(seams.detail).toHaveBeenCalledOnce());
+  await act(async () => {});
+  expect(screen.queryByText(/^Not every creative was added to the launch\./u)).toBeNull();
+  expect(seams.save).not.toHaveBeenCalled();
+});
+
+/** The assistant starts a launch whose creative is still on its way. */
+async function assistantStartsWhileUploading() {
+  seams.actor = batchUuid(2);
+  setPrivateCacheScope(seams.actor, 'team');
+  seams.list.mockResolvedValue({
+    items: [{ ...listLaunch(), method: 'other', hasResult: false }],
+    nextCursor: null
+  });
+  const dropped = await dropIntoLaunch();
+  dropped.view.rerender(dropped.at({ launchId: undefined }));
+  await screen.findAllByRole('checkbox', { name: 'Select launch' });
+  const said = vi.fn();
+  const refused = vi.fn();
+  await act(async () => {
+    void seams.assistantRun!([{ launchId: LAUNCH, version: '1' }], batchUuid(9)).then(
+      said,
+      refused
+    );
+  });
+  expect(seams.batchSubmit).not.toHaveBeenCalled();
+  return { ...dropped, said, refused };
+}
+
+it('starts the assistant’s launch at the version its creative arrived in', async () => {
+  const { resolve, said } = await assistantStartsWhileUploading();
+  const before = await seams.detail();
+  seams.save.mockImplementation(async ({ config }: { config: LaunchDraft }) => {
+    seams.detail.mockImplementation(async () => ({ ...before, draft: config, version: '7' }));
+    return { id: LAUNCH, version: '7' };
+  });
+  await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+  await waitFor(() => expect(seams.batchSubmit).toHaveBeenCalledOnce());
+  expect(seams.batchSubmit.mock.calls[0]![0].items).toEqual([
+    expect.objectContaining({ launchId: LAUNCH, expectedVersion: '7' })
+  ]);
+  await waitFor(() => expect(said).toHaveBeenCalledOnce());
+});
+
+it('does not tell the assistant a launch was started when the section was left first', async () => {
+  const { resolve, view, said, refused } = await assistantStartsWhileUploading();
+  view.rerender(
+    <ToastProvider>
+      <p>Tasks</p>
+    </ToastProvider>
+  );
+  await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+  await waitFor(() => expect(refused).toHaveBeenCalledOnce());
+  expect(said).not.toHaveBeenCalled();
+  expect(seams.batchSubmit).not.toHaveBeenCalled();
+});
+
+it('gives the creative to the reopened form instead of writing under it', async () => {
+  const { resolve, at, view } = await dropIntoLaunch();
+  view.rerender(at({ launchId: undefined }));
+  await waitFor(() => expect(screen.queryByText('Creative on its way')).toBeNull());
+  view.rerender(at({}));
+  // Still on its way, so «Generate» waits for it here too.
+  await screen.findByText('Creative on its way');
+  await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+  await waitFor(() => expect(screen.queryByText('Creative on its way')).toBeNull());
+  await waitFor(() =>
+    expect(savedCreatives().some(config => config.includes(NEW_CREATIVE))).toBe(true)
+  );
+  expect(screen.queryByText('Creatives added to the launch: 1')).toBeNull();
+});
+
+it('saves the picture a launch without a named end makes, whatever the person’s own end is', async () => {
+  seams.edit = true;
+  seams.manage = true;
+  seams.detail.mockResolvedValue({
+    ...detail('SYNTHETIC_UNNAMED_END'),
+    draft: launchConfig({
+      method: 'catalog',
+      catalog: {
+        productCount: 5,
+        restitchEnabled: true,
+        finalDurationMode: 'random-30-40',
+        customFinalDurationSeconds: null
+      }
+    })
+  });
+  seams.setDefaults.mockResolvedValue({ version: '1' });
+  render(<LaunchSpace teamId={TEAM} query={query} />);
+  const save = await screen.findByRole('button', { name: 'Save for offer' });
+  await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(save);
+  await waitFor(() => expect(seams.setDefaults).toHaveBeenCalledOnce());
+  expect(seams.setDefaults.mock.calls[0]![3]).toMatchObject({ catalog: { restitchTail: 'image' } });
+});
+
+it('writes the creative once the server answers again, although the save landed unanswered', async () => {
+  const { TeamApiError } = await import('../apps/web/src/api/team');
+  const { resolve, at, view } = await dropIntoLaunch();
+  view.rerender(at({ launchId: undefined }));
+  seams.detail.mockRejectedValueOnce(new TeamApiError('BACKEND_UNREACHABLE', true));
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+    expect(savedCreatives()).toEqual([]);
+    seams.save.mockImplementationOnce(async ({ config }: { config: LaunchDraft }) => {
+      // It was written, and the answer was lost.
+      const written = { ...(await seams.detail()), draft: config, version: '9' };
+      seams.detail.mockImplementation(async () => written);
+      throw new TeamApiError('BACKEND_UNREACHABLE', true);
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(await screen.findByText('Creatives added to the launch: 1')).toBeTruthy();
+  expect(savedCreatives().filter(config => config.includes(NEW_CREATIVE))).toHaveLength(1);
+});
+
+it('writes the creative once the launch being generated takes changes again', async () => {
+  const { TeamApiError } = await import('../apps/web/src/api/team');
+  const { resolve, at, view } = await dropIntoLaunch();
+  view.rerender(at({ launchId: undefined }));
+  seams.save.mockRejectedValueOnce(new TeamApiError('LAUNCH_BUSY', false));
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(await screen.findByText('Creatives added to the launch: 1')).toBeTruthy();
+  expect(savedCreatives()).toHaveLength(2);
+});
+
+it('says what came of an upload in another section of the space', async () => {
+  const { reject, view } = await dropIntoLaunch();
+  view.rerender(
+    <ToastProvider>
+      <p>Tasks</p>
+    </ToastProvider>
+  );
+  await act(async () => reject(new Error('offline')));
+  expect(await screen.findByText(/^Not every creative was added to the launch\./u)).toBeTruthy();
+});
+
+it('does not generate a launch from the list while its creative is on the way', async () => {
+  seams.list.mockResolvedValue({
+    items: [{ ...listLaunch(), hasResult: false }],
+    nextCursor: null
+  });
+  const { resolve, at, view } = await dropIntoLaunch();
+  view.rerender(at({ launchId: undefined }));
+  fireEvent.click((await screen.findAllByRole('checkbox', { name: 'Select launch' }))[0]!);
+  const generate = () =>
+    screen.getByRole('button', { name: /Generate selected \(1\)/u }) as HTMLButtonElement;
+  const closed = () => generate().disabled || generate().getAttribute('aria-disabled') === 'true';
+  expect(closed()).toBe(true);
+  await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+  await waitFor(() => expect(closed()).toBe(false));
+});
+
+it('creating with the original video keeps the edits made by hand', async () => {
+  seams.edit = true;
+  seams.realGeneration = true;
+  const config = launchConfig({
+    method: 'catalog',
+    catalog: {
+      productCount: 5,
+      restitchEnabled: true,
+      finalDurationMode: 'random-30-40',
+      customFinalDurationSeconds: null
+    }
+  });
+  const preview = launchPreview(config, launchSources);
+  if (!preview.ok) throw new Error('fixture');
+  const generation = {
+    id: 'generation',
+    requestKey: 'request',
+    inputVersion: '1',
+    state: 'failed' as const,
+    stage: 'restitching' as const,
+    stateVersion: '2',
+    progress: null,
+    errorCode: 'RESTITCH_SOURCE_READ_FAILED',
+    childOperationIds: []
+  };
+  const byHand = 'https://example.invalid/by-hand';
+  const current = {
+    ...detail(config.originalUrl),
+    draft: config,
+    generation,
+    activeRevision: {
+      id: 'made-before',
+      revisionNo: 1,
+      kind: 'generated' as const,
+      config,
+      sources: launchSources,
+      baselineRevisionId: null,
+      baseline: preview.value,
+      overrides: { advertisingUrl: byHand },
+      catalog: null,
+      createdAt: '2026-12-15T00:00:00Z'
+    }
+  };
+  seams.detail.mockResolvedValue(current);
+  seams.save.mockResolvedValue({ id: LAUNCH, version: '2' });
+  seams.generate.mockResolvedValue({});
+  seams.originalVideo.mockResolvedValue({
+    detail: { ...current, generation: { ...generation, state: 'canceled' } },
+    config: { ...config, catalog: { ...config.catalog!, restitchEnabled: false } },
+    sources: launchSources
+  });
+  render(<LaunchSpace teamId={TEAM} query={query} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Original instead' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Create with original video' }));
+  await waitFor(() => expect(seams.generate).toHaveBeenCalled());
+  expect(JSON.stringify(seams.generate.mock.calls[0])).toContain(byHand);
+});
+
+it('a restore keeps the note a colleague saved meanwhile', async () => {
+  seams.edit = true;
+  const note = (text: string) => [
+    { id: '79999999-0000-4000-8000-0000000000e2', title: 'Pixel', text }
+  ];
+  const current = detail('https://example.invalid/current');
+  const old = {
+    ...current,
+    activeRevision: { config: { ...current.draft, age: 20, notes: note('OLD_NOTE') } }
+  };
+  seams.detail
+    .mockResolvedValueOnce(current)
+    .mockResolvedValueOnce(old)
+    .mockResolvedValue({
+      ...current,
+      version: '2',
+      draft: { ...current.draft, notes: note('COLLEAGUE_NOTE') }
+    });
+  seams.history.mockResolvedValue([
+    {
+      id: 'old-revision',
+      revisionNo: 1,
+      createdAt: '2025-02-03T10:00:00Z',
+      kind: 'generated',
+      state: 'succeeded'
+    }
+  ]);
+  render(<LaunchSpace teamId={TEAM} query={query} />);
+  await screen.findByText('Age: 45');
+  fireEvent.click(screen.getByRole('button', { name: 'History' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Restore configuration' }));
+  await screen.findByText(/^Will change: /u);
+  // The row's own button comes first; the one that confirms stands under the row.
+  fireEvent.click(screen.getAllByRole('button', { name: 'Restore configuration' })[1]!);
+  await screen.findByText('Age: 20');
+  expect(screen.getByText('Notes: COLLEAGUE_NOTE')).toBeTruthy();
+});
+
+it('a restore keeps a colleague’s newer note next to the one not saved yet', async () => {
+  seams.edit = true;
+  const note = (text: string) => [
+    { id: '79999999-0000-4000-8000-0000000000e2', title: 'Pixel', text }
+  ];
+  const current = detail('https://example.invalid/current');
+  const old = {
+    ...current,
+    activeRevision: { config: { ...current.draft, age: 20, notes: note('OLD_NOTE') } }
+  };
+  seams.detail
+    .mockResolvedValueOnce(current)
+    .mockResolvedValueOnce(old)
+    .mockResolvedValue({
+      ...current,
+      version: '2',
+      draft: { ...current.draft, notes: note('COLLEAGUE_NOTE') }
+    });
+  seams.history.mockResolvedValue([
+    {
+      id: 'old-revision',
+      revisionNo: 1,
+      createdAt: '2025-02-03T10:00:00Z',
+      kind: 'generated',
+      state: 'succeeded'
+    }
+  ]);
+  render(<LaunchSpace teamId={TEAM} query={query} />);
+  await screen.findByText('Age: 45');
+  const add = await screen.findByRole('button', { name: 'Add note' });
+  await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
+  // Before the real 500ms autosave: the page's own note is not saved yet.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  fireEvent.click(add);
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Discard and restore' }));
+  });
+  expect(screen.getByText('Age: 20')).toBeTruthy();
+  expect(screen.getByText(/^Notes: .*COLLEAGUE_NOTE/u).textContent).toContain('SYNTHETIC_NOTE');
+  vi.useRealTimers();
 });
