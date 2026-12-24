@@ -101,6 +101,7 @@ One file for each kind and one notice for each file, however many entries it has
       "reason": { "code": "inUse", "names": ["А"] },
       "newItem": "4c1d…",
       "newName": "Реклама 2.mp4",
+      "number": 7,
       "offline": false
     }
   ]
@@ -108,8 +109,8 @@ One file for each kind and one notice for each file, however many entries it has
 ```
 
 `number` grows with every entry. The app remembers the last one it has shown for each kind: a greater one is a new
-notice in the place of the old. With the last entry the file goes, and then the app forgets its number: the next one
-begins at 1. `newItem` and `newName` are only in `replaced`. The same rows stand in the window of the folder, for those
+notice in the place of the old. It never goes back, also when all entries are gone. The `number` of an entry is that of
+the notice when it came. `newItem` and `newName` are only in `replaced`, `group` is only in `launched`. The same rows stand in the window of the folder, for those
 who have forbidden notices.
 
 | `kind`     | `reason.code`                                       | Text                                                                                       | Button                  |
@@ -146,8 +147,11 @@ let stage = try deletions.answer(.delete, to: question.group, shown: question.fi
   `group` with which `files` it has answered. The same `group` with another number is a new question: the server may
   count more than this computer.
 - **«Повторити»**: `Outbox(folder: folder).retry(problem.item)`; without an argument, everything.
-- **A notice** that was closed or answered: `board.dismiss(.returned, item: entry.item)`; without `item`, all of it.
-- **«Повернути» of `launched`** has nothing in the core yet: until then the button opens the trash of the space in Soty.
+- **A notice** that was closed or answered: `board.dismiss(.returned, item: entry.item, upTo: event.number)`; without
+  `item`, all that the person has seen of it. What came later stays.
+- **«Повернути» of `launched`**: `Outbox(folder: folder).wantBack(party: entry.group)`. The extension brings back all
+  that was deleted together with the file, also after a restart and as soon as there is a connection, and the notice
+  goes then. `false`: it is older than the trash of Soty.
 - **After each answer** `signalEnumerator(for: .workingSet)`, and after «Повторити» also `signalErrorResolved` with
   `.cannotSynchronize` and `.insufficientQuota`.
 
@@ -165,7 +169,8 @@ delete.
    saved document: the time of change of the copy that the system hands over, that of the file in the folder, and their
    difference in milliseconds; and how long after its end each file left. A difference of 1 ms and more means that this
    Mac does not keep the time in the copy: such files leave only after 60 s of silence, and the rule has to change.
-   Then keep a file open for 11 minutes: the window of the folder names it, and there is no notice.
+   Then keep a file open for 11 minutes without writing: the window of the folder names it, and there is no notice. A
+   render that grows for 11 minutes is not named. A call to the extension lasts up to 43 s: does the system bear it?
 4. Rename, move, and save a document from its program five times in a row. The id in Soty stays the same.
 5. Delete a file and a folder; ⌘Z. The trash of the Mac shows what lies in the folder; after ⌘Z all is in its place in
    Soty. Then empty the trash: in Soty it stays for seven days.

@@ -53,6 +53,19 @@ private func appTests() {
     try board.dismiss(.returned)
     try same(try board.event(.returned), nil)
   }
+  test("closing a notice closes what the person has seen of it") { place in
+    let board = try Board(folder: place.file("board"))
+    try board.add(.returned, .init(item: "a", name: "a.mp4", reason: .catalog))
+    try board.add(.returned, .init(item: "b", name: "b.mp4", reason: .catalog))
+    try board.dismiss(.returned, upTo: 1)
+    try same(try board.event(.returned)?.entries.map(\.item), ["b"])
+    try board.dismiss(.returned, upTo: 2)
+    try same(try board.event(.returned), nil)
+    // The same press comes once more, and by now there is something else.
+    try board.add(.returned, .init(item: "c", name: "c.mp4", reason: .catalog))
+    try board.dismiss(.returned, upTo: 2)
+    try same(try board.event(.returned)?.entries.map(\.number), [3])
+  }
   test("the app opens what was asked for just now, and once") { place in
     let board = try Board(folder: place.file("board"))
     let address = URL(string: "https://soty.test/team/one?item=f")!
@@ -95,8 +108,8 @@ private func appTests() {
     let event = String(decoding: try Data(contentsOf: place.file("board/replaced.json")), as: UTF8.self)
     try same(
       event,
-      #"{"entries":[{"item":"a","name":"a/b","newItem":"n","newName":"a 2","offline":false,"#
-        + #""reason":{"code":"inUse","names":["C"]}}],"kind":"replaced","number":1,"version":1}"#)
+      #"{"entries":[{"item":"a","name":"a/b","newItem":"n","newName":"a 2","number":1,"#
+        + #""offline":false,"reason":{"code":"inUse","names":["C"]}}],"kind":"replaced","number":1,"version":1}"#)
   }
   test("a reason of a newer version is no reason to read nothing") { _ in
     let all: [Reason] = [

@@ -62,9 +62,8 @@ struct Unfinished: Equatable {
   let parent: String?
   let name: String
   var look: Stillness.Look
+  /// When it was first seen like this, and so the last time that it was seen to change.
   var since: Date
-  /// When the system was told to wait with it for the first time, however often it has changed since.
-  var asked: Date
   /// How often the system was told that it may ask again, while the file looked like this, and when it was last.
   var rings = 0
   var rung = Date.distantPast
@@ -72,8 +71,10 @@ struct Unfinished: Equatable {
   /// It may bring an old copy even then, for the program still has the file open. So it is told again, less and
   /// less often.
   static let longestPause: TimeInterval = 60
-  /// After this the window of the folder says why the file does not leave.
+  /// The window of the folder says why the file does not leave when it has not changed for so long: its program has
+  /// forgotten to close it. A film that is rendered for an hour grows all that time, and that is no trouble.
   static let silence: TimeInterval = 600
+  func isForgotten(at time: Date) -> Bool { time.timeIntervalSince(since) >= Self.silence }
   var next: Date {
     let quiet = Stillness.quietAt(look, since: since)
     if rings == 0 { return quiet }
@@ -83,7 +84,6 @@ struct Unfinished: Equatable {
   /// It looks like this now.
   mutating func see(_ now: Stillness.Look, at time: Date) {
     // A clock that was set back must not keep it waiting until it has gone round again.
-    asked = min(asked, time)
     if look.isSame(as: now), since <= time, rung <= time { return }
     (look, since, rings, rung) = (now, time, 0, .distantPast)
   }
@@ -93,26 +93,26 @@ extension Outbox {
   static let unfinishedTable = """
     create table if not exists unfinished(
       item text primary key, parent text, name text not null, size integer not null, changed real not null,
-      since real not null, asked real not null, rings integer not null, rung real not null
+      since real not null, rings integer not null, rung real not null
     ) without rowid
     """
 
   func unfinished() throws -> [Unfinished] {
     try database.rows(
-      "select item, parent, name, size, changed, since, asked, rings, rung from unfinished order by since, item"
+      "select item, parent, name, size, changed, since, rings, rung from unfinished order by since, item"
     ) { row -> Unfinished in
       func date(_ column: Int32) -> Date { Date(timeIntervalSince1970: row.double(column)) }
       return Unfinished(
         item: row.text(0) ?? "", parent: row.text(1), name: row.text(2) ?? "",
-        look: .init(size: Int64(row.int(3)), changed: date(4)), since: date(5), asked: date(6),
-        rings: row.int(7), rung: date(8))
+        look: .init(size: Int64(row.int(3)), changed: date(4)), since: date(5),
+        rings: row.int(6), rung: date(7))
     }
   }
   func watch(_ file: Unfinished) throws {
     try database.run(
-      "insert or replace into unfinished values(?, ?, ?, ?, ?, ?, ?, ?, ?)", file.item, file.parent, file.name,
+      "insert or replace into unfinished values(?, ?, ?, ?, ?, ?, ?, ?)", file.item, file.parent, file.name,
       Int(file.look.size), file.look.changed.timeIntervalSince1970, file.since.timeIntervalSince1970,
-      file.asked.timeIntervalSince1970, file.rings, file.rung.timeIntervalSince1970)
+      file.rings, file.rung.timeIntervalSince1970)
   }
   func unwatch(_ item: String) throws { try database.run("delete from unfinished where item = ?", item) }
 }

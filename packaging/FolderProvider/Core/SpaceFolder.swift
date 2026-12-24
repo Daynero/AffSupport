@@ -323,7 +323,7 @@ final class SpaceFolder {
           settled.isNews = true
         }
         try self.outbox.watch(file)
-        if now.timeIntervalSince(file.asked) >= Unfinished.silence { try self.stillOpen(file, true) }
+        try self.stillOpen(file, file.isForgotten(at: now))
         later(file.next)
       }
       func decide(send: Bool) async throws -> Bool {
@@ -351,7 +351,12 @@ final class SpaceFolder {
               isToSend = true
               continue
             }
-            if let date = try await self.bringBack(gone, of: group) { later(date) } else { settled.isNews = true }
+            if let date = try await self.bringBack(gone) {
+              later(date)
+            } else {
+              try self.deletions.finish(group, now: self.world.clock())
+              settled.isNews = true
+            }
           case .send(let request):
             guard send else {
               isToSend = true
@@ -365,9 +370,11 @@ final class SpaceFolder {
       do {
         // What the person has put back returns without a connection too. What is to be deleted is looked at with the
         // rights and the catalogues of this minute.
-        if try await decide(send: false) {
+        let wanted = try self.outbox.wantedBack()
+        if try await decide(send: false) || !wanted.isEmpty {
           try await self.journal.catchUp()
           _ = try await decide(send: true)
+          if let date = try await self.bringBack(wanted) { later(date) } else if !wanted.isEmpty { settled.isNews = true }
           try self.show(.good)
         }
       } catch {
@@ -391,6 +398,11 @@ final class SpaceFolder {
   /// nil: it is decided. A date: not yet.
   private func throwAway(_ group: String, _ request: TrashRequest) async throws -> Date? {
     let ids = try deletions.entries()[group] ?? []
+    // Before the first answer: afterwards nobody can say how many files a folder had.
+    let known = try deletions.gone(before: group).first { $0.group == group }?.files
+    let party = Deletions.Gone(
+      group: group, at: world.clock().timeIntervalSince1970, all: 0,
+      files: try known ?? mirror.files(ofEach: mirror.tops(of: ids)))
     var why: [String: Reason] = [:]
     for (n, part) in request.parts.enumerated() {
       let intent = try outbox.trash(part, part: n, now: world.clock())
@@ -399,7 +411,7 @@ final class SpaceFolder {
       case .done(let change):
         refused = change.refused ?? []
         try await journal.absorb(change)
-        try tellOfLaunches(change.usedIn ?? [])
+        try tellOfLaunches(change.usedIn ?? [], party)
         try outbox.close(intent.key)
       case .closed(.askPerson, let refusal?):
         // The number of the server is about the files of this minute.
@@ -440,18 +452,20 @@ final class SpaceFolder {
     while places.count < Mirror.deepest, let next = try mirror.item(places.last!)?.parentId { places.append(next) }
     return places
   }
-  private func tellOfLaunches(_ uses: [Use]) throws {
+  private func tellOfLaunches(_ uses: [Use], _ party: Deletions.Gone) throws {
     var names: [String: [String]] = [:]
     for use in uses where use.kind == "launch" { for item in use.items { names[item, default: []].append(use.name) } }
+    // The notice may come after the process has ended, and its button is about all that went with the file.
+    if !names.isEmpty { try outbox.remember(party) }
     for (item, launches) in names.sorted(by: { $0.key < $1.key }) {
       guard let row = try mirror.item(item) else { continue }
-      try board.add(.launched, .init(item: item, name: row.name, reason: .launched(launches)))
+      try board.add(.launched, .init(item: item, name: row.name, reason: .launched(launches), group: party.group))
     }
   }
 
-  /// «Повернути» is about all that the question named, and a part of it had left before. nil: it is over, also when
-  /// the server did not give it back, and then the person hears how much lies in the trash of Soty.
-  private func bringBack(_ gone: [Deletions.Gone], of question: String) async throws -> Date? {
+  /// «Повернути» is about all that the question or the notice named, and it has left before. nil: it is over, also
+  /// when the server did not give it back, and then the person hears how much lies in the trash of Soty.
+  private func bringBack(_ gone: [Deletions.Gone]) async throws -> Date? {
     for one in gone {
       let intent = try outbox.restore(group: one.group, epoch: try await epoch(), now: world.clock())
       switch try await courier.send(intent) {
@@ -471,8 +485,9 @@ final class SpaceFolder {
         state.left.removeAll { $0.group == one.group }
         if left > 0 { state.left.append(.init(group: one.group, files: left, until: until)) }
       }
+      try board.dismiss(party: one.group)
+      try outbox.forget(party: one.group)
     }
-    try deletions.finish(question, now: world.clock())
     return nil
   }
   private func wait(for ids: [String], until date: Date) throws -> Date {
@@ -680,7 +695,7 @@ final class SpaceFolder {
     let now = world.clock()
     guard let given = Stillness.Look(file) else { throw ContentId.Failure.fileChanged }
     let live = await look(at: item, in: parent, named: name)
-    var watched = Unfinished(item: item, parent: parent, name: name, look: live ?? given, since: now, asked: now)
+    var watched = Unfinished(item: item, parent: parent, name: name, look: live ?? given, since: now)
     let known = try outbox.unfinished().first { $0.item == item && $0.parent == parent && $0.name == name }
     if let known {
       watched = known
@@ -827,6 +842,7 @@ final class SpaceFolder {
       default: break
       }
     }
+    if connection != .good { waiting += try outbox.wantedBack().count }
     try board.change { state in
       (state.connection, state.waiting, state.questions) = (connection, waiting, questions)
     }

@@ -263,7 +263,7 @@ private func newTests() {
     try check(desk.clock.now >= start.addingTimeInterval(60), "too early")
     try check(desk.clock.now <= start.addingTimeInterval(120), "too late")
   }
-  test("a file that stays open is named in the window after ten minutes") { place in
+  test("a file that nobody writes into any more is named in the window after ten minutes") { place in
     let desk = try await Desk(place, [row("f", name: "old.mp4")])
     try desk.folder.outbox.setBase(of: "f", to: "v1")
     func said() throws -> [String] {
@@ -273,23 +273,39 @@ private func newTests() {
     desk.live["f"] = try desk.lies("a.mp4", "half and more", changed: start)
     try same(try await desk.add("a.mp4", half), .trouble(.unfinished))
     try same(try await desk.edit("f", file: half), .trouble(.unfinished))
-    // It grows all the time.
-    desk.clock.now = start.addingTimeInterval(599)
-    let live = try desk.lies("a.mp4", "half and much more", changed: desk.clock.now)
-    try same(try await desk.add("a.mp4", half), .trouble(.unfinished))
+    // A film grows for an hour, and the other one has been forgotten.
+    var live = half
+    var grown = start
+    for minute in 1...60 {
+      grown = start.addingTimeInterval(TimeInterval(60 * minute))
+      desk.clock.now = grown
+      live = try desk.lies("a.mp4", String(repeating: "more", count: minute + 9), changed: grown)
+      desk.live["f"] = live
+      _ = try await desk.folder.settle()
+      try same(try said(), [], "minute \(minute)")
+    }
+    desk.live["f"] = try desk.lies("old.mp4", "half and more", changed: grown)
+    _ = try await desk.folder.settle()
+    try await desk.open()
+    desk.clock.now = grown.addingTimeInterval(599)
     _ = try await desk.folder.settle()
     try same(try said(), [])
-    try await desk.open()
-    desk.clock.now = start.addingTimeInterval(600)
+    desk.clock.now = grown.addingTimeInterval(600)
     _ = try await desk.folder.settle()
     try same(try said(), ["a.mp4 STILL_OPEN", "old.mp4 STILL_OPEN"])
     for kind in Board.Kind.allCases { try same(try desk.folder.board.event(kind), nil, "no notice") }
     // It is closed, and now it waits for something else.
-    desk.clock.now = start.addingTimeInterval(620)
     desk.space.lose = cut
     try same(try await desk.add("a.mp4", live), .trouble(.unreachable))
     try same(try said(), ["old.mp4 STILL_OPEN"])
-    // The other one is no longer there.
+    // The program of the other one goes on, and forgets it again.
+    desk.live["f"] = try desk.lies("old.mp4", "all of it", changed: desk.clock.now)
+    _ = try await desk.folder.settle()
+    try same(try said(), [])
+    desk.clock.now.addTimeInterval(600)
+    _ = try await desk.folder.settle()
+    try same(try said(), ["old.mp4 STILL_OPEN"])
+    // It is no longer there.
     desk.live["f"] = nil
     _ = try await desk.folder.settle()
     try same(try said(), [])
@@ -356,7 +372,7 @@ private func newTests() {
     try same(try await desk.add("a.mp4", live), .trouble(.unfinished))
     desk.clock.now = start.addingTimeInterval(-day)
     try same(try await desk.add("a.mp4", live), .trouble(.unfinished))
-    try same(try desk.folder.outbox.unfinished().map(\.asked), [desk.clock.now])
+    try same(try desk.folder.outbox.unfinished().map(\.since), [desk.clock.now])
     desk.clock.now = start.addingTimeInterval(10 - day)
     _ = try shown(try await desk.add("a.mp4", live))
   }
@@ -674,6 +690,58 @@ private func vanishTests() {
     try same(told?.map(\.item), ["f0", "f1"])
     try same(told?.map(\.reason), [.launched(["Launch 1", "Launch 2"]), .launched(["Launch 2"])])
     try same(try desk.folder.board.event(.returned), nil)
+  }
+  test("«put back» at the notice of a launch brings back all that went with the file") { place in
+    let desk = try await Desk(place, files(9))
+    desk.space.launches = ["Launch": ["f0"]]
+    try await desk.remove(ids(0..<3))
+    try await desk.settle()
+    try await desk.remove(["f5"])
+    try await desk.settle()
+    guard let group = try desk.folder.board.event(.launched)?.entries.first?.group else {
+      throw Broken(description: "the button is about nothing")
+    }
+    // The app writes it down, the extension does it, and there is no connection yet.
+    desk.space.lose = cut
+    try check(try Outbox(folder: place.folder).wantBack(party: group))
+    _ = try await desk.settle()
+    try same(try desk.folder.board.state().waiting, 1)
+    try same(try desk.folder.board.event(.launched)?.entries.count, 1, "it is not back yet")
+    try await desk.open()
+    desk.space.lose = { _, _ in nil }
+    desk.clock.sleep(120)
+    try check(try await desk.settle().isNews)
+    try check(desk.isLive(ids(0..<3)))
+    try same(desk.space.state("f5"), "trashed", "it went by itself")
+    try same(try desk.folder.board.event(.launched), nil)
+    try same(try desk.folder.board.state(), Board.State())
+    try check(try !desk.folder.outbox.wantBack(party: group), "it is over")
+  }
+  test("what the notice of a launch cannot bring back is named with its day") { place in
+    let desk = try await Desk(place, files(70))
+    desk.space.launches = ["Launch": ["f0"]]
+    try await desk.remove(ids(0..<60))
+    try await desk.settle()
+    try await desk.answer(.delete)
+    let went = desk.clock.now
+    let group = try desk.folder.board.event(.launched)?.entries.first?.group ?? ""
+    desk.space.isFull = true
+    try check(try desk.folder.outbox.wantBack(party: group))
+    try await desk.settle()
+    let until = went.addingTimeInterval(SpaceFolder.trash).timeIntervalSince1970
+    try same(try desk.folder.board.state().left, [.init(group: group, files: 60, until: until)])
+    try same(try desk.folder.board.event(.launched), nil)
+  }
+  test("nobody remembers a deletion longer than the trash does") { place in
+    let outbox = try Outbox(folder: place.folder)
+    func party(_ group: String, _ at: Date) -> Deletions.Gone {
+      .init(group: group, at: at.timeIntervalSince1970, all: 0, files: ["f": 1])
+    }
+    try outbox.remember(party("old", start))
+    try outbox.remember(party("new", start.addingTimeInterval(SpaceFolder.trash + 1)))
+    try check(try !outbox.wantBack(party: "old"))
+    try check(try outbox.wantBack(party: "new"))
+    try same(try outbox.wantedBack().map(\.group), ["new"])
   }
 }
 

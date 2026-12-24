@@ -2101,37 +2101,26 @@
     "tests": ["a file is finished when the copy is the file and it is quiet"]
   },
   {
-    "rule": "The ten minutes of an open file count from the first call",
+    "rule": "The ten minutes of an open file count from its last change",
     "file": "Stillness.swift",
     "edits": [
       {
         "find": "    (look, since, rings, rung) = (now, time, 0, .distantPast)\n",
-        "replace": "    (look, since, asked, rings, rung) = (now, time, time, 0, .distantPast)\n"
+        "replace": "    (look, rings, rung) = (now, 0, .distantPast)\n"
       }
     ],
-    "tests": ["a file that stays open is named in the window after ten minutes"]
+    "tests": ["a file that nobody writes into any more is named in the window after ten minutes"]
   },
   {
-    "rule": "The first call is on the disk",
-    "file": "Stillness.swift",
+    "rule": "A file that is written into again is no longer called forgotten",
+    "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "      file.asked.timeIntervalSince1970, file.rings,",
-        "replace": "      file.since.timeIntervalSince1970, file.rings,"
+        "find": "        try self.stillOpen(file, file.isForgotten(at: now))\n",
+        "replace": "        if file.isForgotten(at: now) { try self.stillOpen(file, true) }\n"
       }
     ],
-    "tests": ["a file that stays open is named in the window after ten minutes"]
-  },
-  {
-    "rule": "After the clock was set back they count from there",
-    "file": "Stillness.swift",
-    "edits": [
-      {
-        "find": "    asked = min(asked, time)\n",
-        "replace": ""
-      }
-    ],
-    "tests": ["a clock that was set back does not keep a file waiting"]
+    "tests": ["a file that nobody writes into any more is named in the window after ten minutes"]
   },
   {
     "rule": "Nobody hears of an open file before ten minutes",
@@ -2142,7 +2131,7 @@
         "replace": "  static let silence: TimeInterval = 590\n"
       }
     ],
-    "tests": ["a file that stays open is named in the window after ten minutes"]
+    "tests": ["a file that nobody writes into any more is named in the window after ten minutes"]
   },
   {
     "rule": "A file that has to wait is on the list",
@@ -2752,11 +2741,122 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "        try tellOfLaunches(change.usedIn ?? [])\n",
+        "find": "        try tellOfLaunches(change.usedIn ?? [], party)\n",
         "replace": ""
       }
     ],
     "tests": ["a deleted file that a launch has used is told about"]
+  },
+  {
+    "rule": "The notice of a launch knows what went with the file",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "reason: .launched(launches), group: party.group)",
+        "replace": "reason: .launched(launches))"
+      }
+    ],
+    "tests": [
+      "«put back» at the notice of a launch brings back all that went with the file",
+      "what the notice of a launch cannot bring back is named with its day"
+    ]
+  },
+  {
+    "rule": "What went together is written down with the notice",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    if !names.isEmpty { try outbox.remember(party) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "«put back» at the notice of a launch brings back all that went with the file",
+      "what the notice of a launch cannot bring back is named with its day"
+    ]
+  },
+  {
+    "rule": "«Put back» at a notice is done by the extension",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        if try await decide(send: false) || !wanted.isEmpty {\n",
+        "replace": "        if try await decide(send: false) {\n"
+      }
+    ],
+    "tests": [
+      "«put back» at the notice of a launch brings back all that went with the file",
+      "what the notice of a launch cannot bring back is named with its day"
+    ]
+  },
+  {
+    "rule": "A notice whose files are back goes",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      try board.dismiss(party: one.group)\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "«put back» at the notice of a launch brings back all that went with the file",
+      "what the notice of a launch cannot bring back is named with its day"
+    ]
+  },
+  {
+    "rule": "What was brought back once is not brought back for ever",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      try outbox.forget(party: one.group)\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["«put back» at the notice of a launch brings back all that went with the file"]
+  },
+  {
+    "rule": "The person sees that what they want back still waits",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    if connection != .good { waiting += try outbox.wantedBack().count }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["«put back» at the notice of a launch brings back all that went with the file"]
+  },
+  {
+    "rule": "The notice says how many files could not be brought back",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      files: try known ?? mirror.files(ofEach: mirror.tops(of: ids)))\n",
+        "replace": "      files: known)\n"
+      }
+    ],
+    "tests": ["what the notice of a launch cannot bring back is named with its day"]
+  },
+  {
+    "rule": "A deletion is remembered as long as the trash holds it",
+    "file": "Vanishing.swift",
+    "edits": [
+      {
+        "find": "      try database.run(\"delete from parties where at < ?\", party.at - SpaceFolder.trash)\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["nobody remembers a deletion longer than the trash does"]
+  },
+  {
+    "rule": "Only what the person wants back comes back",
+    "file": "Vanishing.swift",
+    "edits": [
+      {
+        "find": "select body from parties where wanted = 1 order",
+        "replace": "select body from parties order"
+      }
+    ],
+    "tests": ["«put back» at the notice of a launch brings back all that went with the file"]
   },
   {
     "rule": "The person sees the question",
@@ -2965,7 +3065,7 @@
         "replace": "_ = file"
       }
     ],
-    "tests": ["a file that stays open is named in the window after ten minutes"]
+    "tests": ["a file that nobody writes into any more is named in the window after ten minutes"]
   },
   {
     "rule": "A closed file is no longer named",
@@ -2976,7 +3076,7 @@
         "replace": ""
       }
     ],
-    "tests": ["a file that stays open is named in the window after ten minutes"]
+    "tests": ["a file that nobody writes into any more is named in the window after ten minutes"]
   },
   {
     "rule": "Nor is one that is gone",
@@ -2987,7 +3087,7 @@
         "replace": ""
       }
     ],
-    "tests": ["a file that stays open is named in the window after ten minutes"]
+    "tests": ["a file that nobody writes into any more is named in the window after ten minutes"]
   },
   {
     "rule": "A file waits as long as the server may take for the old one",
@@ -3074,11 +3174,36 @@
     "file": "Board.swift",
     "edits": [
       {
-        "find": "      try event.entries.isEmpty ? erase(kind.rawValue) : write(event, kind.rawValue)\n",
-        "replace": "      try write(event, kind.rawValue)\n"
+        "find": "    return event?.entries.isEmpty == false ? event : nil\n",
+        "replace": "    return event\n"
       }
     ],
-    "tests": ["one notice for each kind, and it is new with every entry"]
+    "tests": [
+      "one notice for each kind, and it is new with every entry",
+      "closing a notice closes what the person has seen of it"
+    ]
+  },
+  {
+    "rule": "Closing a notice leaves what came after it",
+    "file": "Board.swift",
+    "edits": [
+      {
+        "find": " && ($0.number ?? 0) <= number }",
+        "replace": " }"
+      }
+    ],
+    "tests": ["closing a notice closes what the person has seen of it"]
+  },
+  {
+    "rule": "The number of a notice never goes back",
+    "file": "Board.swift",
+    "edits": [
+      {
+        "find": "      event.entries.removeAll(where: isOver)\n      try write(event, kind.rawValue)\n",
+        "replace": "      event.entries.removeAll(where: isOver)\n      try event.entries.isEmpty ? erase(kind.rawValue) : write(event, kind.rawValue)\n"
+      }
+    ],
+    "tests": ["closing a notice closes what the person has seen of it"]
   },
   {
     "rule": "A board that cannot be read stops nothing",
