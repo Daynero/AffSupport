@@ -450,6 +450,35 @@
   flex: none;
 }
 
+/* On a narrow stage the slider gives way, never the buttons. */
+.landing-editor-tools[data-place='beside'] .landing-editor-plate {
+  max-width: 100%;
+}
+
+.landing-editor-tools[data-place='beside'] .landing-editor-size {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.landing-editor-tools[data-place='beside'] .ui-slider {
+  min-width: var(--space-12);
+  flex: 0 1 110px;
+}
+
+@media (pointer: coarse) {
+  .landing-editor-plate :is(.ui-icon-button, .ui-button) {
+    min-width: var(--control-height-lg);
+    min-height: var(--control-height-lg);
+  }
+
+  /* As tall as the buttons beside it for a finger, and as thin as ever for the eye. */
+  .landing-editor-size .ui-slider-thumb::before {
+    position: absolute;
+    inset: calc((100% - var(--control-height-lg)) / 2);
+    content: '';
+  }
+}
+
 /* A picture narrower than the row: a shorter slider, and the row may stand out on both sides. */
 .landing-editor-tools[data-tight] .ui-slider {
   width: 64px;

@@ -340,11 +340,12 @@ export function LandingEditor({
   useEffect(() => () => window.clearTimeout(measureTimer.current), [page]);
   const measure = () => {
     const missing = media.some(
-      // One box is what the stage itself told: the twin knows more.
+      // One box is what the stage itself told: the twin knows more. Before 1.8.6 it did not tell
+      // how far a picture may grow.
       item =>
         !item.sprite &&
         item.kind !== 'background' &&
-        (boxes[item.id]?.filter(hasSize).length ?? 0) < 2
+        (boxes[item.id]?.filter(box => hasSize(box) && box.m !== undefined).length ?? 0) < 2
     );
     if (!missing || (tried.current.get(page) ?? 0) >= MEASURE_TRIES) return;
     window.clearTimeout(measureTimer.current);

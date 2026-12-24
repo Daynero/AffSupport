@@ -1,4 +1,4 @@
-import { LANDING_SCALE_MAX, LANDING_SCALE_MIN, type LandingBox } from './size.js';
+import { LANDING_SCALE_MAX, LANDING_SCALE_MIN, readLandingRoom, type LandingBox } from './size.js';
 import { landingHref } from './site.js';
 import {
   LANDING_CASES,
@@ -280,13 +280,13 @@ export function readLandingBoxes(value: unknown): Record<string, LandingBox[]> |
     if (!Array.isArray(item) || item.length > 10) return null;
     const boxes: LandingBox[] = [];
     for (const one of item) {
-      const box = dict(one, 4);
+      const box = dict(one, 6);
       const numbers = [box?.v, box?.w, box?.h, box?.x];
       if (!numbers.every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e6))
         return null;
       const [v, w, h, x] = numbers as [number, number, number, number];
       if (v <= 0 || w < 0 || h < 0) return null;
-      boxes.push({ v, w, h, x });
+      boxes.push({ v, w, h, x, ...readLandingRoom(box!) });
     }
     return boxes;
   });

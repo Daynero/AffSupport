@@ -5,12 +5,13 @@ import { ICON_STROKE } from '../components/icons';
 import { Badge, Button, IconButton, Spinner } from '../components/ui/index';
 import { useI18n } from '../i18n';
 import { isRoomy, useVideoDuration, WORDS_WIDTH, type ScreenRect } from './media';
-import { SizeSlider } from './SizeSlider';
+import { SizeSlider, type SeenSize } from './SizeSlider';
 
 const ICON = { size: 18, strokeWidth: ICON_STROKE, 'aria-hidden': true } as const;
 /** Room for the buttons that stand beside a small picture. */
 const BESIDE_WIDTH = 340;
-const BESIDE_HEIGHT = 48;
+/** As high as a row a finger can press. */
+export const OUTSIDE_HEIGHT = 56;
 /** «Reset» joins the row once something is changed, and its word needs room too. */
 const RESET_WIDTH = 120;
 
@@ -38,7 +39,9 @@ export function MediaTools({
   stage,
   hidden,
   selected,
-  quiet,
+  outside,
+  limit,
+  seen,
   busy,
   drawnWords,
   over,
@@ -55,8 +58,12 @@ export function MediaTools({
   /** The page moves under the buttons. */
   hidden: boolean;
   selected: boolean;
-  /** The stage is small: the buttons wait until the picture is chosen. */
-  quiet: boolean;
+  /** The stage is a phone's: over a picture this small the buttons would cover it. */
+  outside: boolean;
+  /** How far this picture can grow on this screen, per cent; not known before it is measured. */
+  limit: number | undefined;
+  /** Its width now and the original one, when a size is set. */
+  seen: SeenSize | null;
   busy: boolean;
   /** Text is drawn on the picture itself: no translation reaches it. */
   drawnWords: boolean;
@@ -97,22 +104,28 @@ export function MediaTools({
 
   // A press on a player does not choose it, so its buttons cannot wait for that.
   const player = media.kind === 'embed' && !change?.file;
-  if ((!roomy || quiet) && !selected && !held && !busy && !focused && !player) return frame || null;
+  if (!roomy && !selected && !held && !busy && !focused && !player) return frame || null;
 
   // Text usually stands on a background: its buttons take as little of it as they can.
   const words =
-    roomy && place.width >= WORDS_WIDTH + (change ? RESET_WIDTH : 0) && media.kind !== 'background';
+    !outside &&
+    roomy &&
+    place.width >= WORDS_WIDTH + (change ? RESET_WIDTH : 0) &&
+    media.kind !== 'background';
+  const under = !roomy || (outside && media.kind === 'image');
   const beside = {
     left: Math.max(
       0,
       Math.min(place.left + place.width / 2 - BESIDE_WIDTH / 2, stage.width - BESIDE_WIDTH)
     ),
     top:
-      place.top + place.height + BESIDE_HEIGHT <= stage.height
+      place.top + place.height + OUTSIDE_HEIGHT <= stage.height
         ? place.top + place.height
-        : Math.max(0, place.top - BESIDE_HEIGHT),
+        : roomy
+          ? stage.height - OUTSIDE_HEIGHT
+          : Math.max(0, place.top - OUTSIDE_HEIGHT),
     width: Math.min(BESIDE_WIDTH, stage.width),
-    height: BESIDE_HEIGHT
+    height: OUTSIDE_HEIGHT
   };
   const button = (label: string, icon: React.ReactNode, run: () => void) =>
     words ? (
@@ -153,7 +166,7 @@ export function MediaTools({
               : 'landingEditorPicture'
         )}
         data-place={
-          !roomy
+          under
             ? 'beside'
             : media.kind === 'background'
               ? 'corner'
@@ -161,15 +174,15 @@ export function MediaTools({
                 ? 'bottom'
                 : 'top'
         }
-        data-tight={(roomy && place.width < BESIDE_WIDTH) || undefined}
+        data-tight={(!under && place.width < BESIDE_WIDTH) || undefined}
         onFocus={() => setFocused(true)}
         onBlur={event => {
           if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
         }}
         style={
-          roomy
-            ? { left: place.left, top: place.top, width: place.width, height: place.height }
-            : beside
+          under
+            ? beside
+            : { left: place.left, top: place.top, width: place.width, height: place.height }
         }
       >
         {media.kind !== 'image' && media.kind !== 'background' && (
@@ -198,6 +211,8 @@ export function MediaTools({
           {(media.kind === 'image' || video) && (
             <SizeSlider
               scale={change?.scale ?? 100}
+              limit={limit}
+              seen={seen}
               disabled={busy}
               onLive={scale => actions.live(media, scale)}
               onCommit={(scale, run) => actions.scale(media, scale, run)}

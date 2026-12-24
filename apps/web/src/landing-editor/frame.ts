@@ -1,5 +1,6 @@
 import {
   blockPieces,
+  hasSize,
   LANDING_BRIDGE_VERSION,
   readFrameMessage,
   scaleCss,
@@ -60,13 +61,23 @@ export interface FrameContent {
 
 type Replaced = { url: string; poster: string | null };
 
+/** The size of one picture while its slider moves. */
+export interface SizeTrial {
+  id: string;
+  scale: number;
+  /** Its original box here, when the unseen frame has not measured it yet. */
+  box: LandingBox | null;
+}
+
+const sizeOf = (id: string, scale: number, boxes: readonly LandingBox[], replaced: boolean) =>
+  scaleCss(`[data-soty-media="${id}"]`, scale, boxes, replaced);
+
 /** Remembers what the frame shows and says only what differs from it. */
 export class FrameDiff {
   private blocks = new Map<string, string>();
   private media = new Map<string, string>();
   private css = '';
   private language = '';
-  private touched = false;
 
   /** The frame loaded anew: it shows the landing as it came. */
   reset(): void {
@@ -81,12 +92,11 @@ export class FrameDiff {
     this.blocks.delete(blockId);
   }
 
-  /** A size was tried on: the next message goes even if it says nothing new, and clears it. */
-  touch(): void {
-    this.touched = true;
-  }
-
-  next(content: FrameContent): Extract<LandingPageMessage, { type: 'render' }> | null {
+  /** `trial`: the size under a moving slider, drawn by the very rules it will be written with. */
+  next(
+    content: FrameContent,
+    trial: SizeTrial | null = null
+  ): Extract<LandingPageMessage, { type: 'render' }> | null {
     const { state, language, previewUrl, files, boxes } = content;
     const blocks: Extract<LandingPageMessage, { type: 'render' }>['blocks'] = {};
     for (const block of content.blocks) {
@@ -111,20 +121,24 @@ export class FrameDiff {
         replaced.set(id, JSON.stringify(change));
         if (this.media.get(id) !== replaced.get(id)) media[id] = change;
       }
-      if (scale)
-        css += scaleCss(`[data-soty-media="${id}"]`, scale, boxes[id] ?? [], Boolean(file));
+      if (scale && id !== trial?.id) css += sizeOf(id, scale, boxes[id] ?? [], Boolean(file));
     }
+    if (trial)
+      css += sizeOf(
+        trial.id,
+        trial.scale,
+        boxes[trial.id]?.some(hasSize) ? boxes[trial.id]! : trial.box ? [trial.box] : [],
+        Boolean(state.media[trial.id]?.file)
+      );
     for (const id of this.media.keys()) if (!replaced.has(id)) media[id] = null;
     this.media = replaced;
 
     const same =
-      !this.touched &&
       css === this.css &&
       language === this.language &&
       !Object.keys(blocks).length &&
       !Object.keys(media).length;
     if (same) return null;
-    this.touched = false;
     this.css = css;
     this.language = language;
     return { type: 'render', blocks, media, css, language };

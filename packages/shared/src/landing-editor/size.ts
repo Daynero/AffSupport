@@ -27,8 +27,10 @@ export function stepScale(scale: number, direction: 1 | -1, step = STEP): number
   return clampScale((direction > 0 ? Math.floor(steps) + 1 : Math.ceil(steps) - 1) * step);
 }
 
-/** Screen widths a landing's pictures are measured at. */
-export const LANDING_MEASURE_WIDTHS = [360, 390, 720, 768, 1024, 1280, 1920] as const;
+/** Screen widths a landing's pictures are measured at; the three of the stage are among them. */
+export const LANDING_MEASURE_WIDTHS = [
+  320, 360, 390, 720, 768, 834, 1024, 1280, 1440, 1920
+] as const;
 
 /** One picture's original box on a screen `v` wide: its size and the middle of it, in pixels. */
 export interface LandingBox {
@@ -37,19 +39,54 @@ export interface LandingBox {
   h: number;
   /** The middle of the box from the left edge of the page. */
   x: number;
+  /** The widest it gets whole: nothing cuts it and it lies over nothing. Unknown to an old agent. */
+  m?: number;
+  /** What stays in place as it changes: 0 what the page itself keeps, 1 its middle, 2 its right. */
+  a?: number;
+}
+
+/** How far a picture may grow, if it is told and makes sense: it comes from the landing's frame. */
+export function readLandingRoom({ m, a }: { m?: unknown; a?: unknown }): {
+  m?: number;
+  a?: number;
+} {
+  if (typeof m !== 'number' || !(m >= 0 && m <= 1e6) || (a !== 0 && a !== 1 && a !== 2)) return {};
+  return { m, a };
 }
 
 /** A picture not loaded or not shown yet has no size to start from; one pixel is a stand-in. */
 export const hasSize = ({ w, h }: { w: number; h: number }) => w > 1 && h > 1;
 
 /**
- * The box at this scale on that screen. It grows around its own middle and stops where it would
- * leave the screen, so an enlarged picture never makes the page scroll sideways.
+ * The rules of a size, one text for the CSS and for the unseen twin that tries the sizes on.
+ * `flex`: a slide has a basis of its own, or grows to fill the row, and would win over the width.
  */
-export function scaledBox(box: LandingBox, scale: number): { w: number; h: number } {
+export const LANDING_SIZE_RULES =
+  'box-sizing:border-box;width:{w};height:{h};min-width:0;max-width:none;min-height:0;' +
+  'max-height:none;flex:0 0 auto;';
+/** By `a` of the box. The two margins and the width are always the width of the column. */
+export const LANDING_SIZE_MARGINS = [
+  '',
+  'margin-left:calc((100% - {w}) / 2);margin-right:calc((100% - {w}) / 2);',
+  'margin-left:calc(100% - {w});margin-right:0;'
+] as const;
+
+/** The widest a picture gets on this screen. */
+function widest(box: LandingBox): number {
+  if (box.m !== undefined) return Math.max(box.w, box.m);
   const room = Math.max(0, 2 * Math.min(box.x, box.v - box.x));
-  const w = Math.min((box.w * scale) / 100, Math.max(room, Math.min(box.w, box.v)));
+  return Math.max(room, Math.min(box.w, box.v));
+}
+
+/** The box at this scale on that screen: no wider than there is room for, in the same proportions. */
+export function scaledBox(box: LandingBox, scale: number): { w: number; h: number } {
+  const w = Math.min((box.w * scale) / 100, widest(box));
   return { w, h: box.w > 0 ? (box.h * w) / box.w : 0 };
+}
+
+/** The largest per cent that still changes something on that screen. */
+export function scaleLimit(box: LandingBox): number {
+  return Math.min(LANDING_SCALE_MAX, Math.max(100, Math.floor((widest(box) / box.w) * 100)));
 }
 
 const round = (value: number) => Number(value.toFixed(3));
@@ -81,22 +118,31 @@ export function scaleCss(
     .slice()
     .sort((a, b) => a.v - b.v);
   if (scale === 100 || !boxes.length) return '';
-  const sized = boxes.map(box => ({ v: box.v, ...scaledBox(box, scale) }));
+  const sized = boxes.map(box => ({ v: box.v, a: box.a, ...scaledBox(box, scale) }));
+  // A landing's own `!important` under its ids must not win: no page has an element with this one.
+  const strong = selector + ':not(#_)'.repeat(4);
   const rule = (a: (typeof sized)[number], b: (typeof sized)[number]) => {
     // Known on one screen only: a narrower one keeps the share of itself and the proportions.
     const alone = a === b;
     const share = alone ? round(Math.min(100, Math.max(scale, (a.w / a.v) * 100))) : 100;
     const width = `min(${between(a.w, b.w, a.v, b.v)}, ${share}vw)`;
     const height = replaced || alone ? 'auto' : between(a.h, b.h, a.v, b.v);
-    return (
-      `${selector}{width:${width}!important;height:${height}!important;` +
-      `min-width:0!important;max-width:none!important;min-height:0!important;` +
-      `max-height:none!important;flex-shrink:0!important;flex-basis:auto!important;` +
-      (alone && !replaced ? `aspect-ratio:${round(a.w)}/${round(a.h)}!important;` : '') +
-      // Wider than its own column: step out evenly on both sides instead of to the right.
-      (scale > 100 ? `margin-left:min(0px, calc((100% - ${width}) / 2))!important` : '') +
-      '}'
-    );
+    const margins =
+      a.a !== undefined
+        ? (LANDING_SIZE_MARGINS[a.a] ?? '')
+        : // Told by an old agent: only that it is wider than its own column.
+          scale > 100
+          ? 'margin-left:min(0px, calc((100% - {w}) / 2));'
+          : '';
+    const rules =
+      LANDING_SIZE_RULES +
+      (alone && !replaced ? `aspect-ratio:${round(a.w)}/${round(a.h)};` : '') +
+      margins;
+    const text = rules
+      .replaceAll('{w}', width)
+      .replaceAll('{h}', height)
+      .replaceAll(';', '!important;');
+    return `${strong}{${text}}`;
   };
   const first = sized[0]!;
   if (sized.length === 1) return rule(first, first);

@@ -3,6 +3,7 @@ import {
   hasSize,
   linkHref,
   linkTarget,
+  scaleLimit,
   type LandingBox,
   type LandingLink,
   type LandingMedia,
@@ -11,9 +12,9 @@ import {
 import { Alert, Button, FileTrigger, type FileTriggerHandle } from '../components/ui/index';
 import { useI18n } from '../i18n';
 import { leaveCopy } from '../lib/auto-crossfade';
-import { sourceUrl, mediaUrl, type FrameContent, type FrameMode } from './frame';
-import { acceptedTypes, fits, mediaAt, screenRects, type ScreenRect } from './media';
-import { MediaTools, type MediaActions } from './MediaTools';
+import { sourceUrl, mediaUrl, type FrameContent, type FrameMode, type SizeTrial } from './frame';
+import { acceptedTypes, fits, isRoomy, mediaAt, screenRects, type ScreenRect } from './media';
+import { MediaTools, OUTSIDE_HEIGHT, type MediaActions } from './MediaTools';
 import { hasDrawnWords } from './pictures';
 import { LinkTools, useLinger, type ShownLink } from './LinkTools';
 import { usePreview, type StageControl } from './usePreview';
@@ -141,8 +142,10 @@ export function Preview({
     () => new Map(site.links.filter(link => link.page === page).map(link => [link.id, link])),
     [site.links, page]
   );
+  const [trial, setTrial] = useState<SizeTrial | null>(null);
   const preview = usePreview({
     content,
+    trial,
     page,
     mode,
     onEdit,
@@ -154,7 +157,7 @@ export function Preview({
     },
     returnFocus: () => stage.current?.focus({ preventScroll: true })
   });
-  const { ready, send, editing, finish, redraw } = preview;
+  const { ready, send, editing, finish } = preview;
   useImperativeHandle(control, () => ({ editing, finish }), [editing, finish]);
   const shown = preview.drawn || preview.stuck;
   const told = useRef({ onReady, onShown, onTarget });
@@ -263,6 +266,36 @@ export function Preview({
     if (rect)
       own.current = { id, box: { v: natural, w: rect.w, h: rect.h, x: rect.x + rect.w / 2 } };
   };
+  /** What the slider must know of this screen: how far it goes, and what the picture really is. */
+  const sizeOf = (id: string) => {
+    const original =
+      boxes[id]?.find(one => one.v === natural && hasSize(one)) ??
+      (own.current?.id === id ? own.current.box : undefined);
+    if (!original) return { limit: undefined, seen: null };
+    const now = preview.rects.find(one => one.id === id && one.visible && hasSize(one));
+    const sized = trial?.id === id || state.media[id]?.scale !== undefined;
+    return {
+      limit: scaleLimit(original),
+      seen: now && sized ? { width: now.own ?? now.w, of: original.w } : null
+    };
+  };
+  const phone = device === 'phone';
+  /** The buttons of a picture inside the link stand under it, where those of the link would be. */
+  const linkRoom = (at: ScreenRect): ScreenRect => {
+    const taken =
+      mode.outline &&
+      media.some(item => {
+        const rect = item.kind === 'image' ? rects.get(item.id) : undefined;
+        const outside = rect && (isRoomy(rect) ? phone : selected === item.id);
+        return (
+          outside &&
+          rect.left + rect.width > at.left &&
+          rect.left < at.left + at.width &&
+          Math.abs(rect.top + rect.height - at.top - at.height) < OUTSIDE_HEIGHT
+        );
+      });
+    return taken ? { ...at, height: at.height + OUTSIDE_HEIGHT } : at;
+  };
   const videoUrl = (item: LandingMedia) => {
     const file = state.media[item.id]?.file;
     if (file) return files[file]?.kind === 'video' ? mediaUrl(previewUrl, file) : null;
@@ -320,12 +353,13 @@ export function Preview({
                     held={held}
                     onSizing={on => {
                       setSizing(on ? { id: item.id, rect } : null);
-                      if (!on) redraw();
+                      if (!on) setTrial(null);
                     }}
                     stage={box}
                     hidden={preview.moving.has(item.id)}
                     selected={selected === item.id}
-                    quiet={device === 'phone'}
+                    outside={phone}
+                    {...sizeOf(item.id)}
                     busy={busyMedia.has(item.id)}
                     drawnWords={hasDrawnWords(state, item.id)}
                     over={over === item.id}
@@ -336,7 +370,8 @@ export function Preview({
                       pick: one => setPicking({ ...one }),
                       live: (one, next) => {
                         readOwn(one.id);
-                        send({ type: 'scale', mediaId: one.id, scale: next });
+                        const box = own.current?.id === one.id ? own.current.box : null;
+                        setTrial({ id: one.id, scale: next, box });
                       },
                       scale: (one, next, run) => {
                         readOwn(one.id);
@@ -361,12 +396,12 @@ export function Preview({
                 key={link.id}
                 site={site}
                 shown={shownLink(link)}
-                rect={{
+                rect={linkRoom({
                   left: linkRect.x * scale,
                   top: linkRect.y * scale,
                   width: linkRect.w * scale,
                   height: linkRect.h * scale
-                }}
+                })}
                 stage={box}
                 onHeld={setLinkHeld}
                 onOpen={() => onOpenLink(link)}

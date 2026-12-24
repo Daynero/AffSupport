@@ -1,5 +1,6 @@
 import { blockLanguage, blockNodes } from './edits.js';
 import { ownPattern } from './own.js';
+import { readLandingRoom, type LandingBox } from './size.js';
 import { tokenValue, type LandingNode } from './template.js';
 import {
   LANDING_ENTITY_KEYS,
@@ -68,6 +69,8 @@ export interface LandingRect {
   w: number;
   h: number;
   visible: boolean;
+  /** A picture's width as it is laid out, without what an animation makes of it. */
+  own?: number;
 }
 
 export type LandingFrameMessage =
@@ -80,7 +83,10 @@ export type LandingFrameMessage =
   /** Opening a link was asked for with Ctrl or ⌘; Soty decides where it leads by its own list. */
   | { type: 'go'; linkId: string }
   /** The answer to `measure`: original boxes on a screen `width` wide. */
-  | { type: 'measured'; width: number; boxes: { id: string; w: number; h: number; x: number }[] };
+  | { type: 'measured'; width: number; boxes: LandingMeasured[] };
+
+/** One picture on the screen just measured. */
+export type LandingMeasured = Omit<LandingBox, 'v'> & { id: string };
 
 export type LandingPageMessage =
   | {
@@ -93,7 +99,6 @@ export type LandingPageMessage =
       css: string;
       language: string;
     }
-  | { type: 'scale'; mediaId: string; scale: number }
   | { type: 'mode'; outline: boolean; highlight: LandingHighlight[] }
   | { type: 'scrollTo'; id: string }
   | { type: 'measure' };
@@ -123,7 +128,8 @@ function readRect(value: unknown): LandingRect | null {
   if (!rect || !isLandingId(rect.id)) return null;
   const { id, x, y, w, h } = rect;
   if (!length(x, -1_000_000) || !length(y, -1_000_000) || !length(w) || !length(h)) return null;
-  return { id, x, y, w, h, visible: rect.visible === true };
+  const own = length(rect.own) ? { own: rect.own } : {};
+  return { id, x, y, w, h, visible: rect.visible === true, ...own };
 }
 
 export function readFrameMessage(value: unknown, channel: string): LandingFrameMessage | null {
@@ -161,13 +167,13 @@ export function readFrameMessage(value: unknown, channel: string): LandingFrameM
   if (data.type === 'measured') {
     if (!length(data.width, 1) || !Array.isArray(data.boxes)) return null;
     if (data.boxes.length > LANDING_MAX_MEDIA) return null;
-    const boxes: { id: string; w: number; h: number; x: number }[] = [];
+    const boxes: LandingMeasured[] = [];
     for (const item of data.boxes) {
       const box = record(item);
       if (!box || !isLandingId(box.id)) return null;
       const { id, w, h, x } = box;
       if (!length(w) || !length(h) || !length(x, -1_000_000)) return null;
-      boxes.push({ id, w, h, x });
+      boxes.push({ id, w, h, x, ...readLandingRoom(box) });
     }
     return { type: 'measured', width: data.width, boxes };
   }

@@ -3,6 +3,7 @@ import {
   hasSize,
   LANDING_MEASURE_WIDTHS,
   type LandingBox,
+  type LandingMeasured,
   type LandingMedia
 } from '@video-compressor/shared';
 import { pageUrl, postToFrame, takeFrameMessage } from './frame';
@@ -13,8 +14,8 @@ const HEIGHT = 900;
 /** Some landings never finish loading; their pictures are measured as they stand by then. */
 const LOAD_MS = 10_000;
 const SETTLE_MS = 150;
-/** The first answer waits up to two seconds for pictures that load late. */
-const ANSWER_MS = 4_000;
+/** The first answer waits up to two seconds for pictures that load late, and then tries sizes on. */
+const ANSWER_MS = 6_000;
 
 /**
  * A second, unseen copy of the page, measured at a few screen widths (097): "per cent of the
@@ -49,7 +50,7 @@ export function MeasureFrame({
     let live = true;
     let ready = () => {};
     let loaded = () => {};
-    let answer: ((boxes: { id: string; w: number; h: number; x: number }[]) => void) | null = null;
+    let answer: ((boxes: LandingMeasured[]) => void) | null = null;
     let expected = 0;
     const isReady = new Promise<void>(resolve => (ready = resolve));
     const isLoaded = new Promise<void>(resolve => (loaded = resolve));
@@ -76,7 +77,7 @@ export function MeasureFrame({
         await pause(SETTLE_MS);
         expected = width;
         const boxes = await Promise.race([
-          new Promise<{ id: string; w: number; h: number; x: number }[]>(resolve => {
+          new Promise<LandingMeasured[]>(resolve => {
             answer = resolve;
             postToFrame(node, channel, { type: 'measure' });
           }),
@@ -87,9 +88,8 @@ export function MeasureFrame({
         if (!boxes) return done.current(null);
         const wanted = new Set(known.current.map(item => item.id));
         // One box for a picture at each width: of its copies, the first that is drawn.
-        for (const { id, w, h, x } of boxes)
-          if (hasSize({ w, h }) && wanted.delete(id))
-            (result[id] ??= []).push({ v: width, w, h, x });
+        for (const { id, ...box } of boxes)
+          if (hasSize(box) && wanted.delete(id)) (result[id] ??= []).push({ v: width, ...box });
       }
       done.current(result);
     })();

@@ -1,7 +1,9 @@
 import {
   LANDING_BRIDGE_VERSION,
   LANDING_MAX_BLOCK_CHARS,
-  LANDING_MAX_RECTS
+  LANDING_MAX_RECTS,
+  LANDING_SIZE_MARGINS,
+  LANDING_SIZE_RULES
 } from '@video-compressor/shared';
 import { PLAYER, PLAYER_STYLE } from './css.js';
 import { LAZY_SOURCES } from './parse.js';
@@ -79,8 +81,6 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
   let applying = false;
 
   const find = (attribute, id) => document.querySelector('[' + attribute + '="' + id + '"]');
-  /** Every copy of a picture: a carousel puts clones around, and the first may be out of sight. */
-  const copies = id => [...document.querySelectorAll('[data-soty-media="' + id + '"]')];
   /** Without a doctype the root is as wide as its own style says, not as the screen. */
   const screenWidth = () =>
     document.compatMode === 'BackCompat' ? innerWidth : document.documentElement.clientWidth;
@@ -161,8 +161,6 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       else node.setAttribute(name, value);
   };
   const backgrounds = new Map();
-  /** Media with a person's file in place: as high as that file's own proportions make them. */
-  const replaced = new Set();
   const readBackgrounds = () => {
     let list = {};
     try { list = JSON.parse(document.querySelector('script[data-soty-backgrounds]').textContent); } catch {}
@@ -185,8 +183,6 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
   };
 
   const swap = (id, change) => {
-    if (change) replaced.add(id);
-    else replaced.delete(id);
     for (const node of backgrounds.get(id) || []) {
       remember(node);
       if (change) node.style.setProperty('background-image', 'url("' + change.url + '")', 'important');
@@ -241,6 +237,10 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     if (next && next !== node) node.replaceWith(next);
   };
 
+  /** As laid out: a picture that grows on its way into view is drawn smaller for a while. */
+  const ownWidth = (node, box) =>
+    Math.abs(box.width - node.offsetWidth) < 1 ? box.width : node.offsetWidth || box.width;
+
   const drawn = (node, mediaId) => {
     const box = node.getBoundingClientRect();
     const css = getComputedStyle(node);
@@ -288,7 +288,9 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     const list = [];
     for (const node of document.querySelectorAll('[data-soty-media],[data-soty-bg]')) {
       const one = drawn(node, node.getAttribute('data-soty-media') || node.getAttribute('data-soty-bg'));
-      if (one.visible && list.length < ${LANDING_MAX_RECTS}) list.push(one);
+      if (!one.visible || list.length >= ${LANDING_MAX_RECTS}) continue;
+      if (node.hasAttribute('data-soty-media')) one.own = ownWidth(node, { width: one.w });
+      list.push(one);
     }
     const text = JSON.stringify(list);
     if (text === last) return;
@@ -301,46 +303,20 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     requestAnimationFrame(rects);
   };
 
-  const live = new Map();
-  /** The size under a moving slider: the same rule as scaledBox, for this one screen. */
-  const scale = (id, percent) => {
-    let box = live.get(id);
-    if (!box) {
-      const nodes = copies(id);
-      const css = sizes.textContent;
-      sizes.textContent = '';
-      const now = nodes.map(node => node.getBoundingClientRect()).find(one => one.width > 0 && one.height > 0);
-      sizes.textContent = css;
-      if (!now) return;
-      const styles = nodes.map(node => [node, node.getAttribute('style')]);
-      box = { w: now.width, h: now.height, x: now.x + now.width / 2, styles };
-      live.set(id, box);
+  /** An important word in the page's own style attribute would win over any rule of ours. */
+  const strict = new Map();
+  const loosen = css => {
+    for (const [node, style] of strict) {
+      if (css.includes('"' + node.getAttribute('data-soty-media') + '"')) continue;
+      node.setAttribute('style', style);
+      strict.delete(node);
     }
-    const view = screenWidth();
-    const room = Math.max(0, 2 * Math.min(box.x, view - box.x));
-    const w = Math.min(box.w * percent / 100, Math.max(room, Math.min(box.w, view)));
-    const rules = {
-      width: w + 'px',
-      height: replaced.has(id) ? 'auto' : box.h * w / box.w + 'px',
-      'max-width': 'none',
-      'max-height': 'none',
-      'min-width': '0',
-      'min-height': '0',
-      // A carousel gives its slides a basis, and that would win over the width.
-      'flex-basis': 'auto',
-      'flex-shrink': '0'
-    };
-    if (percent > 100) rules['margin-left'] = 'min(0px, calc((100% - ' + w + 'px) / 2))';
-    for (const [node] of box.styles)
-      for (const [name, value] of Object.entries(rules)) node.style.setProperty(name, value, 'important');
-    queue();
-  };
-  const settle = () => {
-    for (const { styles } of live.values())
-      for (const [node, style] of styles)
-        if (style === null) node.removeAttribute('style');
-        else node.setAttribute('style', style);
-    live.clear();
+    for (const node of document.querySelectorAll('[data-soty-media][style*="important" i]')) {
+      if (!css.includes('"' + node.getAttribute('data-soty-media') + '"')) continue;
+      const style = node.getAttribute('style');
+      strict.set(node, style);
+      node.setAttribute('style', style.replace(/!\s*important/gi, ''));
+    }
   };
 
   /**
@@ -363,14 +339,169 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     }
     return Promise.race([Promise.all(waits), new Promise(resolve => setTimeout(resolve, 2000))]);
   };
+
+  const RULES = ${JSON.stringify(LANDING_SIZE_RULES)};
+  const MARGINS = ${JSON.stringify(LANDING_SIZE_MARGINS)};
+  /** What the size would be with the rules of scaleCss: the picture stands in them until put back. */
+  const tryOn = (node, style, w, h, a) => {
+    const rules = (RULES + MARGINS[a]).replaceAll('{w}', w + 'px').replaceAll('{h}', h + 'px');
+    node.setAttribute('style', (style || '') + ';' + rules.replaceAll(';', '!important;'));
+    return node.getBoundingClientRect();
+  };
+  /** The part of the screen where nothing cuts the picture. */
+  const bandOf = node => {
+    const band = { left: -scrollX, right: screenWidth() - scrollX, top: -Infinity, bottom: Infinity };
+    const absolute = getComputedStyle(node).position;
+    for (let up = node.parentElement; up && up !== document.body && up !== document.documentElement; up = up.parentElement) {
+      const css = getComputedStyle(up);
+      if (css.display === 'inline' || css.display === 'contents') continue;
+      // A picture hung on something further up is not cut by what lies between.
+      if (absolute === 'absolute' && css.position === 'static' && css.transform === 'none') continue;
+      const box = up.getBoundingClientRect();
+      const all = /paint|strict|content/.test(css.contain) || css.clipPath !== 'none';
+      if (all || css.overflowX !== 'visible') {
+        band.left = Math.max(band.left, box.left + up.clientLeft);
+        band.right = Math.min(band.right, box.right - parseFloat(css.borderRightWidth));
+      }
+      if (all || css.overflowY !== 'visible') {
+        band.top = Math.max(band.top, box.top + up.clientTop);
+        band.bottom = Math.min(band.bottom, box.bottom - parseFloat(css.borderBottomWidth));
+      }
+    }
+    return band;
+  };
+  /** The room on both sides in the first box around that is wider than the picture; null: none is. */
+  const sidesOf = (node, box) => {
+    for (let up = node.parentElement; up; up = up.parentElement) {
+      const css = getComputedStyle(up);
+      if (css.display === 'inline' || css.display === 'contents') continue;
+      const around = up.getBoundingClientRect();
+      const left = box.left - around.left - up.clientLeft - parseFloat(css.paddingLeft);
+      const right = around.right - box.right - parseFloat(css.borderRightWidth) - parseFloat(css.paddingRight);
+      if (left + right > 1) return { left, right, first: up === blockOf(node) };
+    }
+    return null;
+  };
+  const blockOf = node => {
+    let up = node.parentElement;
+    while (up && /^(?:inline|contents)$/.test(getComputedStyle(up).display)) up = up.parentElement;
+    return up;
+  };
+  const beside = (one, box) => Math.min(one.bottom, box.bottom) - Math.max(one.top, box.top) > 2;
+  const covers = (one, box) => beside(one, box) && Math.min(one.right, box.right) - Math.max(one.left, box.left) > 1;
+  /** Something else stands on the picture's own line. */
+  const inCompany = (node, box) => {
+    const block = blockOf(node);
+    for (let inner = node; inner && inner !== block; inner = inner.parentElement)
+      for (const other of inner.parentElement.childNodes) {
+        if (other === inner || (other.nodeType === 3 && !other.data.trim())) continue;
+        if (other.nodeType !== 1 && other.nodeType !== 3) continue;
+        const range = document.createRange();
+        range.selectNode(other);
+        for (const one of other.nodeType === 1 ? [other.getBoundingClientRect()] : range.getClientRects())
+          if (one.width > 0 && beside(one, box)) return true;
+      }
+    return false;
+  };
+
+  /**
+   * How a picture may change on this screen: what stays in place, and how wide it gets before it
+   * is cut, lies over something, or squeezes what stands next to it. Tried on, not worked out:
+   * a foreign page has more ways to lay a picture out than there are rules to write.
+   */
+  const roomOf = (node, w, h, box, until) => {
+    const style = node.getAttribute('style');
+    const drawn = w > 0 ? box.width / w : 1;
+    const band = bandOf(node);
+    const middle = one => one.left + one.width / 2;
+    const near = (one, other) => Math.abs(one - other) < 1.5;
+    let a = 0;
+    const sides = sidesOf(node, box);
+    const even = !sides || Math.abs(sides.left - sides.right) <= 2;
+    // One that fills its place alone in it keeps the place: a slide stays the size of a slide.
+    const fills = !sides || !sides.first;
+    if (getComputedStyle(node).float === 'none' && (fills || !inCompany(node, box))) {
+      const small = tryOn(node, style, w / 2, h / 2, 0);
+      if (near(middle(small), middle(box))) a = 1;
+      else if (even) a = 1;
+      else if (near(small.right, box.right)) a = 2;
+      if (a) {
+        const now = tryOn(node, style, w / 2, h / 2, a);
+        if (!(a === 1 ? near(middle(now), middle(box)) : near(now.right, box.right))) a = 0;
+      }
+    }
+    const left = box.left - band.left;
+    const right = band.right - box.right;
+    const free = a === 1 ? 2 * Math.min(left, right) : left + right;
+    const most = Math.min(3 * w, w + Math.max(0, free) / drawn);
+    let good = w;
+    if (most > w * 1.01) {
+      node.setAttribute('style', style || '');
+      const others = [];
+      for (let inner = node; inner.parentElement && inner !== document.body; inner = inner.parentElement)
+        for (const other of inner.parentElement.children) {
+          if (other === inner || others.length > 300) continue;
+          const one = other.getBoundingClientRect();
+          if (one.width > 1 && one.height > 1 && !covers(one, box)) others.push([other, one, beside(one, box)]);
+        }
+      const page = document.documentElement.scrollWidth;
+      const fits = width => {
+        const now = tryOn(node, style, width, h * width / w, a);
+        if (Math.abs(now.width - width * drawn) > 1) return false;
+        if (now.left < Math.min(band.left, box.left) - 1 || now.right > Math.max(band.right, box.right) + 1) return false;
+        const cut = bandOf(node);
+        if (now.top < cut.top - 1 && box.top >= band.top - 1) return false;
+        if (now.bottom > cut.bottom + 1 && now.bottom - cut.bottom > box.bottom - band.bottom + 1) return false;
+        if (a === 1 && !near(middle(now), middle(box))) return false;
+        if (document.documentElement.scrollWidth > page + 1) return false;
+        return others.every(([other, was, next]) => {
+          const one = other.getBoundingClientRect();
+          return !covers(one, now) &&
+            (!next || (one.width >= was.width * .6 && one.right <= Math.max(band.right, was.right) + 1 && one.left >= Math.min(band.left, was.left) - 1));
+        });
+      };
+      if (performance.now() > until || fits(most)) good = most;
+      else {
+        let bad = most;
+        while (bad - good > w * .01) {
+          const next = (good + bad) / 2;
+          if (fits(next)) good = next;
+          else bad = next;
+        }
+      }
+    }
+    if (style === null) node.removeAttribute('style');
+    else node.setAttribute('style', style);
+    return { m: Math.floor(good * 10) / 10, a };
+  };
+
+  /** On a page of hundreds of pictures the last ones are told their room without trying it on. */
+  const TRY_MS = 1500;
+  const BREATH_MS = 12;
   const measure = async () => {
     await (fetched ||= fetchAll());
     const css = sizes.textContent;
-    sizes.textContent = '';
-    const boxes = [...document.querySelectorAll('[data-soty-media]')].map(node => {
+    // A page's own transition would keep every size at what it was before.
+    sizes.textContent = '[data-soty-media]{transition:none!important}';
+    const until = performance.now() + TRY_MS;
+    const known = new Set();
+    const boxes = [];
+    let breath = performance.now();
+    for (const node of document.querySelectorAll('[data-soty-media]')) {
+      const id = node.getAttribute('data-soty-media');
       const box = node.getBoundingClientRect();
-      return { id: node.getAttribute('data-soty-media'), w: box.width, h: box.height, x: box.x + scrollX + box.width / 2 };
-    });
+      const w = ownWidth(node, box);
+      const h = box.width > 0 ? box.height * w / box.width : 0;
+      const one = { id, w, h, x: box.x + scrollX + box.width / 2 };
+      if (w > 1 && h > 1 && !known.has(id)) {
+        known.add(id);
+        Object.assign(one, roomOf(node, w, h, box, until));
+      }
+      boxes.push(one);
+      if (performance.now() - breath < BREATH_MS) continue;
+      await new Promise(resolve => setTimeout(resolve));
+      breath = performance.now();
+    }
     sizes.textContent = css;
     send({ type: 'measured', width: screenWidth(), boxes });
   };
@@ -435,7 +566,8 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     send({ type: 'focus', blockId: id, mediaId: null });
   }, true);
   addEventListener('pointerover', event => point(linkAt(target(event))), true);
-  addEventListener('pointerout', event => { if (!event.relatedTarget) point(null); }, true);
+  // A finger lifted from a link has not gone away from it.
+  addEventListener('pointerout', event => { if (!event.relatedTarget && event.pointerType !== 'touch') point(null); }, true);
   addEventListener('focusin', event => point(linkAt(target(event))), true);
   addEventListener('focusout', () => point(null), true);
   addEventListener('submit', event => event.preventDefault(), true);
@@ -511,11 +643,11 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     event.stopImmediatePropagation();
     flush();
     const render = () => quietly(() => {
-      settle();
       document.documentElement.lang = message.language;
       sizes.textContent = message.css;
       for (const [id, pieces] of Object.entries(message.blocks)) { shown.set(id, pieces); draw(id); }
       for (const [id, change] of Object.entries(message.media)) swap(id, change);
+      loosen(message.css);
       queue();
     });
     if (message.type === 'render') {
@@ -523,8 +655,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       language = message.language;
       if (other) dissolve(render);
       else render();
-    } else if (message.type === 'scale') quietly(() => scale(message.mediaId, message.scale));
-    else if (message.type === 'mode') {
+    } else if (message.type === 'mode') {
       const mark = () => {
         const list = document.documentElement.classList;
         list.toggle('soty-outline', Boolean(message.outline));
