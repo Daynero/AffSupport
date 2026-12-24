@@ -4,6 +4,7 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Button, Card, Collapse, ShareBar } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { counted, storageText } from '../format';
+import { Kept } from './Kept';
 import type { ExpansionGroup, ExpansionPeople, TeamExpansion } from './replies';
 import { sizeText, useExpansionWords } from './words';
 
@@ -155,6 +156,8 @@ function Person({
   const hot = share > 0 && used >= HOT * share && !held;
   const beyond = Math.max(0, used - share);
   const limitable = group.buyer && group.member;
+  /** Stands out from the rest, and has more air around it. */
+  const raised = hot || held;
   const opens = helpers.length > 0 || limitable;
   const acts = limitable && (hot || held || editing || open);
   // What was being picked stays in the closing fold.
@@ -163,10 +166,10 @@ function Person({
   const left = picked.current * GB - used;
 
   const picking = (
-    <>
+    <div className="expansion-acts">
       <Button
         color="primary"
-        size="lg"
+        size="md"
         disabled={busy}
         loading={busy}
         onClick={() => void onLimit(picked.current)}
@@ -178,7 +181,7 @@ function Person({
       <Button
         variant="ghost"
         color="neutral"
-        size="lg"
+        size="md"
         disabled={busy}
         onClick={() => onSetting(null)}
       >
@@ -194,7 +197,7 @@ function Person({
             ? w('noneNew')
             : w('noneUntil', { size: size(-left) })}
       </span>
-    </>
+    </div>
   );
   const start = () =>
     onSetting(
@@ -216,8 +219,11 @@ function Person({
         .filter(Boolean)
         .join(' ')}
     >
-      <Collapse open={editing}>
-        <div className="expansion-grip-room" />
+      <Collapse open={raised}>
+        <div className="expansion-air" />
+      </Collapse>
+      <Collapse open={editing} className="expansion-grip-room">
+        <div />
       </Collapse>
       <div className="expansion-row">
         {opens && (
@@ -239,6 +245,14 @@ function Person({
             {helpers.length > 0 && <small>{counted(language, 'helper', helpers.length)}</small>}
           </span>
         </span>
+        <div className="expansion-bar-room">
+          <Collapse open={raised || editing}>
+            <div />
+          </Collapse>
+          <Collapse open={editing} className="expansion-grip-room">
+            <div />
+          </Collapse>
+        </div>
         <ShareBar
           scale={scale / GB}
           used={drawn ? used / GB : 0}
@@ -247,7 +261,13 @@ function Person({
           limit={limitGb || null}
           tone={waiting > 0 || stopped ? 'stopped' : hot ? 'over' : 'plain'}
           size={hot || editing || waiting > 0 ? 'lg' : 'md'}
-          note={waiting > 0 ? `+${size(waiting)}` : beyond > 0 ? `+${size(beyond)}` : null}
+          note={
+            waiting > 0
+              ? `+${size(waiting)}`
+              : beyond > 0
+                ? `+${size(beyond >= GB ? Math.round(beyond / GB) * GB : beyond)}`
+                : null
+          }
           editing={
             editing
               ? {
@@ -279,67 +299,67 @@ function Person({
           </div>
         </Collapse>
       )}
-      <Collapse open={acts}>
+      <Collapse open={editing}>{picking}</Collapse>
+      <Collapse open={acts && !editing && stopped}>
         <div className="expansion-acts">
-          {editing ? (
-            picking
-          ) : stopped ? (
-            <>
-              <span className="expansion-chip">
-                {w(helpers.length > 0 ? 'stoppedAll' : 'stopped')}
-              </span>
-              <Button
-                variant="outline"
-                color="neutral"
-                size="lg"
-                disabled={busy}
-                onClick={() => void onLimit(null)}
-              >
-                {w('allow')}
-              </Button>
-            </>
-          ) : held ? (
-            <>
-              <span className="expansion-chip">
-                {w('atMost', { size: storageText(language, limitGb) })}
-              </span>
-              <Button variant="outline" color="neutral" size="lg" disabled={busy} onClick={start}>
-                {w('change')}
-              </Button>
-              <Button
-                variant="ghost"
-                color="neutral"
-                size="lg"
-                disabled={busy}
-                onClick={() => void onLimit(null)}
-              >
-                {w('unlimit')}
-              </Button>
-              {(waiting > 0 || used > limitGb * GB) && (
-                <span className="billing-quiet">
-                  {waiting > 0
-                    ? w('notFits', { size: size(waiting) })
-                    : w('noneUntil', { size: size(used - limitGb * GB) })}
-                </span>
-              )}
-            </>
-          ) : (
-            <>
-              <Button variant="outline" color="neutral" size="lg" disabled={busy} onClick={start}>
-                {w('limit')}
-              </Button>
-              <Button
-                variant="ghost"
-                color="neutral"
-                size="lg"
-                disabled={busy}
-                onClick={() => void onLimit(0)}
-              >
-                {w('stop')}
-              </Button>
-            </>
-          )}
+          <span className="expansion-chip">{w(helpers.length > 0 ? 'stoppedAll' : 'stopped')}</span>
+          <Button
+            variant="outline"
+            color="neutral"
+            size="md"
+            disabled={busy}
+            onClick={() => void onLimit(null)}
+          >
+            {w('allow')}
+          </Button>
         </div>
+      </Collapse>
+      <Kept value={acts && !editing && limitGb ? { atMost: limitGb, waiting } : null}>
+        {({ atMost, waiting }) => (
+          <div className="expansion-acts">
+            <span className="expansion-chip">
+              {w('atMost', { size: storageText(language, atMost) })}
+            </span>
+            <Button variant="outline" color="neutral" size="md" disabled={busy} onClick={start}>
+              {w('change')}
+            </Button>
+            <Button
+              variant="ghost"
+              color="neutral"
+              size="md"
+              disabled={busy}
+              onClick={() => void onLimit(null)}
+            >
+              {w('unlimit')}
+            </Button>
+            {(waiting > 0 || used > atMost * GB) && (
+              <span className="billing-quiet">
+                {waiting > 0
+                  ? w('notFits', { size: size(waiting) })
+                  : w('noneUntil', { size: size(used - atMost * GB) })}
+              </span>
+            )}
+          </div>
+        )}
+      </Kept>
+      <Collapse open={acts && !editing && !held}>
+        <div className="expansion-acts">
+          <Button variant="outline" color="neutral" size="md" disabled={busy} onClick={start}>
+            {w('limit')}
+          </Button>
+          <Button
+            variant="ghost"
+            color="neutral"
+            size="md"
+            disabled={busy}
+            onClick={() => void onLimit(0)}
+          >
+            {w('stop')}
+          </Button>
+        </div>
+      </Collapse>
+      <Collapse open={raised}>
+        <div className="expansion-air is-under" />
       </Collapse>
     </div>
   );

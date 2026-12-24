@@ -183,6 +183,10 @@
   font-weight: var(--weight-label);
 }
 
+.expansion .billing-subtitle {
+  font-size: var(--text-section);
+}
+
 .expansion-trim {
   display: inline-flex;
   align-items: center;
@@ -620,9 +624,17 @@
   box-shadow: inset 0 0 0 1px var(--color-primary-border);
 }
 
-.expansion-person:is(.is-hot, .is-held) {
-  margin-bottom: var(--space-2);
-  padding-block: var(--space-3);
+.expansion-person:is(.is-hot, .is-held)::before {
+  inset-block-end: var(--space-2);
+}
+
+/* The air folds open: nobody below is thrown down. */
+.expansion-air {
+  height: 10px;
+}
+
+.expansion-air.is-under {
+  height: 18px;
 }
 
 .expansion-row {
@@ -687,8 +699,17 @@
   white-space: nowrap;
 }
 
-.expansion-grip-room {
+.expansion-grip-room > .ui-collapse-body > div {
   height: 34px;
+}
+
+/* On a phone the bar stands under the name, and what makes room for its hand stands between. */
+.expansion-bar-room {
+  display: none;
+}
+
+.expansion-acts .ui-button--ghost:not(:hover) {
+  color: var(--color-neutral-text-muted);
 }
 
 .expansion-acts {
@@ -797,6 +818,8 @@
   }
 
   .expansion-ask .ui-button {
+    padding-inline: var(--space-2);
+    font-size: var(--text-body);
     width: 100%;
     height: auto;
     white-space: normal;
@@ -817,10 +840,20 @@
   }
 
   .expansion-side .ui-button {
-    flex: 1;
+    flex: 1 1 auto;
+    padding-inline: var(--space-2);
+    font-size: var(--text-label);
+  }
+
+  .expansion-top > div {
+    width: 100%;
   }
 
   .expansion-trim {
+    gap: var(--space-2);
+    width: 100%;
+    justify-content: space-between;
+    padding-inline-start: 14px;
     border-radius: var(--radius-lg);
   }
 
@@ -871,8 +904,13 @@
     text-align: center;
   }
 
+  .expansion-foot {
+    gap: 0;
+  }
+
   .expansion-foot-actions {
     flex-direction: column-reverse;
+    padding-top: var(--space-3);
   }
 
   .expansion-dash {
@@ -894,6 +932,30 @@
     order: 5;
   }
 
+  /* An ordinary bar is thinner than its box. */
+  .expansion-person > .expansion-row > .ui-share-bar {
+    margin-block: calc(var(--space-2) * -1);
+  }
+
+  .expansion-bar-room {
+    display: block;
+    grid-column: 1 / -1;
+    order: 4;
+    margin-bottom: calc(var(--space-1-5) * -1);
+  }
+
+  .expansion-bar-room > .ui-collapse:first-child > .ui-collapse-body > div {
+    height: var(--space-2);
+  }
+
+  .expansion-bar-room > .expansion-grip-room > .ui-collapse-body > div {
+    height: 40px;
+  }
+
+  .expansion-person > .expansion-grip-room {
+    display: none;
+  }
+
   .expansion-axis {
     grid-template-columns: minmax(0, 1fr);
     padding-inline: 14px;
@@ -903,22 +965,15 @@
     grid-column: 1;
   }
 
-  /* The name of the limit stands between the person and their bar. */
-  .expansion-grip-room {
-    height: 0;
-  }
-
-  .expansion-row:has(> .is-editing) {
-    row-gap: 46px;
-  }
-
   .expansion-acts {
     gap: var(--space-2);
+    padding-block-start: var(--space-4);
     padding-inline: 14px;
   }
 
   .expansion-acts .ui-button {
     flex: 1 1 auto;
+    padding-inline: 10px;
   }
 
   .expansion-helpers .expansion-name {

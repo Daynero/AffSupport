@@ -8,7 +8,8 @@
 -- 4. What a file stopped by a limit would cost is said before the limit is raised.
 -- 5. A limit of nothing stops the uploads of a buyer.
 -- 6. A renewal offers to leave out every empty seat, whoever bought it.
--- 7. A file that was paid for comes in: past the limit of its buyer, and from another computer.
+-- 7. A file that was paid for comes in: past the limit of its buyer, also one set while the invoice
+--    was open, and from another computer.
 
 -- ---------------------------------------------------------------------------------------------
 -- 1. No ceiling.
@@ -173,10 +174,47 @@ select pg_temp.edit('public.set_team_expansion(uuid,integer,boolean,integer,bool
   $a$x.resource = 'storage' and not (p_enabled and p_storage)$a$,
   $b$x.resource = 'storage' and x.reason is distinct from 'group_limit' and not (p_enabled and p_storage)$b$);
 
--- The limits of these buyers changed. What waits for money and no longer fits is taken back, the
--- newest first, so that nothing is bought for it. What a limit stopped and fits now goes the usual
--- way: the room there is, or the budget. The rest is asked for again by whoever needs it.
--- What was paid for already stays.
+-- What this buyer's group waits for past its limit is taken back, the newest first, so that nothing
+-- is bought for it. Returns what is left of the limit; null without one.
+create function private.expansion_over_limit(p_team uuid, p_head uuid)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  room bigint;
+  file record;
+  n private.billing_expansion_needs%rowtype;
+begin
+  -- With everything they wait for in it; null without a limit.
+  room := private.expansion_group_room(p_team, p_head, null, true);
+  for file in
+    select w.content_id, greatest(0, max(w.bytes) - private.expansion_uploading(p_team, w.content_id)) as bytes
+    from private.expansion_live(p_team, 'held') as w
+    where w.resource = 'storage' and private.expansion_head(p_team, w.actor_id) = p_head
+    group by w.content_id order by max(w.created_at) desc, w.content_id desc
+  loop
+    exit when room is null or room >= 0;
+    for n in
+      update private.billing_expansion_needs as x
+         set state = 'canceled', reason = null, settled_at = clock_timestamp()
+       where x.team_id = p_team and x.state = 'waiting' and x.content_id = file.content_id
+         and private.expansion_head(p_team, x.actor_id) = p_head
+      returning x.*
+    loop
+      perform private.expansion_note(p_team, 'canceled', 'limit', n);
+    end loop;
+    room := room + file.bytes;
+  end loop;
+  return room;
+end;
+$$;
+
+-- The limits of these buyers changed. What waits for money and no longer fits is taken back: also
+-- what an open invoice was made for, which `expansion_let_paid` returns if it is paid. What a limit
+-- stopped and fits now goes the usual way: the room there is, or the budget. The rest is asked for
+-- again by whoever needs it. What was paid for already stays.
 drop function private.expansion_limits_changed(uuid);
 create function private.expansion_limits_changed(p_team uuid, p_heads uuid[])
 returns void
@@ -192,27 +230,7 @@ declare
   let uuid[] := '{}';
 begin
   for h in select distinct x from unnest(p_heads) as x where x is not null loop
-    -- With everything they wait for in it; null without a limit.
-    room := private.expansion_group_room(p_team, h, null, true);
-    for file in
-      select w.content_id, greatest(0, max(w.bytes) - private.expansion_uploading(p_team, w.content_id)) as bytes
-      from private.expansion_live(p_team, 'held') as w
-      where w.resource = 'storage' and private.expansion_head(p_team, w.actor_id) = h
-      group by w.content_id order by max(w.created_at) desc, w.content_id desc
-    loop
-      exit when room is null or room >= 0;
-      for n in
-        update private.billing_expansion_needs as x
-           set state = 'canceled', reason = null, settled_at = clock_timestamp()
-         where x.team_id = p_team and x.state = 'waiting' and x.content_id = file.content_id
-           and private.expansion_head(p_team, x.actor_id) = h
-        returning x.*
-      loop
-        perform private.expansion_note(p_team, 'canceled', 'limit', n);
-      end loop;
-      room := room + file.bytes;
-    end loop;
-
+    room := private.expansion_over_limit(p_team, h);
     for file in
       select w.content_id, greatest(0, max(w.bytes) - private.expansion_uploading(p_team, w.content_id)) as bytes
       from private.expansion_live(p_team, 'open') as w
@@ -341,6 +359,112 @@ begin$b$,
 
 -- ---------------------------------------------------------------------------------------------
 -- 7. A file that was paid for comes in.
+
+-- The addition that is being given or taken back now, by what it holds; of several alike, the one
+-- the money came for. A change made by hand has none.
+create function private.expansion_invoice(
+  p_tariff uuid, p_seats integer, p_helpers integer, p_storage_gb integer, p_given boolean
+)
+returns uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select i.id from private.billing_invoices as i
+  where current_setting('soty.billing', true) = 'on' and i.tariff_id = p_tariff and i.kind = 'adjust'
+    and (i.given_at is not null) = p_given and i.extra_seats = abs(p_seats)
+    and i.helper_seats = abs(p_helpers) and i.storage_gb = abs(p_storage_gb)
+  order by not p_given and exists (
+      select 1 from private.billing_payments as p where p.invoice_id = i.id and p.kept_cents > 0) desc,
+    not p_given and i.status in ('open', 'processing') desc, i.updated_at desc
+  limit 1;
+$$;
+
+-- The files this invoice was made for and a limit shut out before the money came wait again: the
+-- owner paid for them, and they come in as they would have a minute earlier. Returns their buyers.
+create function private.expansion_let_paid(p_team uuid, p_invoice uuid)
+returns uuid[]
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  billed constant timestamptz := (select i.created_at from private.billing_invoices as i where i.id = p_invoice);
+  n private.billing_expansion_needs%rowtype;
+  again private.billing_expansion_needs%rowtype;
+  heads uuid[] := '{}';
+begin
+  for n in
+    with told as (
+      select l.need_id, l.id, l.kind, l.outcome, l.created_at < billed as before
+      from private.billing_expansion_log as l
+      where l.team_id = p_team and l.need_id is not null and l.resource = 'storage'
+    ), last as (
+      select distinct on (t.need_id, t.before) t.* from told as t order by t.need_id, t.before, t.id desc
+    )
+    select x.* from private.billing_expansion_needs as x
+    -- It waited for this payment, and it was a limit that ended the waiting.
+    join last as was on was.need_id = x.id and was.before
+      -- `granted`: the money for it went back, and it waits again.
+      and (was.kind in ('reserved', 'allowed') or (was.kind, was.outcome) = ('granted', 'paid'))
+    join last as shut on shut.need_id = x.id and not shut.before
+      and (shut.kind, shut.outcome) in (('canceled', 'limit'), ('refused', 'group_limit'))
+    where x.team_id = p_team and (x.state = 'canceled' or (x.state = 'refused' and x.reason = 'group_limit'))
+    order by x.created_at, x.id
+  loop
+    -- Asked for once more since, and refused: that request goes on, in the place of the first one.
+    select * into again from private.billing_expansion_needs as x
+    where x.team_id = p_team and x.operation_key = n.operation_key and x.id <> n.id
+      and x.state in ('waiting', 'refused', 'ready');
+    if again.id is null then
+      update private.billing_expansion_needs as x
+         set state = 'waiting', reason = null, settled_at = null,
+             expires_at = clock_timestamp() + interval '14 days' where x.id = n.id;
+    elsif again.state = 'refused' then
+      update private.billing_expansion_needs as x
+         set state = 'waiting', reason = null, created_at = n.created_at where x.id = again.id;
+    else
+      continue;
+    end if;
+    heads := heads || private.expansion_head(p_team, n.actor_id);
+  end loop;
+  return heads;
+end;
+$$;
+
+select pg_temp.edit('private.expansion_plan_changed()',
+  $a$  asked record;
+$a$,
+  $b$  asked record;
+  shut_out uuid[] := '{}';
+$b$,
+  $a$          -- The addition that is being given or taken back now, by what it holds. A change made by
+          -- hand has none.
+          null, (select i.id from private.billing_invoices as i
+                 where current_setting('soty.billing', true) = 'on' and i.tariff_id = new.id and i.kind = 'adjust'
+                   and (i.given_at is null) = grew and i.extra_seats = abs(new.extra_seats - old.extra_seats)
+                   and i.helper_seats = abs(grown_helpers) and i.storage_gb = abs(grown_gb)
+                 order by i.updated_at desc limit 1));$a$,
+  $b$          null, private.expansion_invoice(new.id, new.extra_seats - old.extra_seats, grown_helpers, grown_gb, not grew));$b$,
+  $a$  begin
+    perform private.expansion_settle(new.team_id);
+$a$,
+  $b$  begin
+    if grown_gb > 0 then
+      shut_out := private.expansion_let_paid(new.team_id,
+        private.expansion_invoice(new.id, new.extra_seats - old.extra_seats, grown_helpers, grown_gb, false));
+    end if;
+  exception when query_canceled or others then
+    raise warning 'expansion_plan_changed (paid) %: %', new.id, sqlerrm;
+  end;
+  begin
+    perform private.expansion_settle(new.team_id);
+    -- What the payment did not reach after all is the limit's business again.
+    perform private.expansion_over_limit(new.team_id, x.head) from (select distinct unnest(shut_out) as head) as x;
+$b$);
+-- What a browser left of a file it sent in parts is not counted here and costs nothing for long: the
+-- bucket drops unfinished uploads after a day (config/space-storage/r2-lifecycle.json).
 
 select pg_temp.edit('private.expansion_admit_upload(uuid,uuid,text,bigint,bigint,bigint,text)',
   $a$  answer text;

@@ -7,6 +7,7 @@ import { pluralRules } from '../../lib/plural-rules';
 import { counted, money, numberText, storageText, termsText } from '../format';
 import { Tween } from '../Tween';
 import { Flow } from './Flow';
+import { Kept } from './Kept';
 import { growthAt, TOP_CENTS } from './growth';
 import type { ExpansionRenewal, SeatCount, TeamExpansion } from './replies';
 import { longDay, sizeText, useExpansionWords } from './words';
@@ -109,6 +110,8 @@ export function TeamCard({
       <Seats taken={count.used} total={total} wanted={wanted} />
     </div>
   );
+  /** «350 із 360 ГБ»: the unit is said once where it is the same. */
+  const inGb = capacity < 1e12 && view.space.usedBytes < 1e12 && view.space.usedBytes >= 1e9;
   const wantedGb = order ? gbOf(order.addBuyers, order.addHelpers, order.addStorageGb) : 0;
   const emptySeats = renewal ? renewal.fewerBuyers + renewal.fewerHelpers : 0;
   const plural = pluralRules(language).select(emptySeats);
@@ -134,6 +137,23 @@ export function TeamCard({
               </>
             )}
           </p>
+          <Collapse open={ending && renewal !== null}>
+            {renewal && (
+              <button
+                type="button"
+                className="expansion-trim"
+                aria-pressed={trimmed}
+                data-crossfade="off"
+                onClick={() => onTrim(!trimmed)}
+              >
+                <span>
+                  {empty.length > 1 ? w('and', { a: empty[0]!, b: empty[1]! }) : empty[0]}{' '}
+                  <em>−{money(language, renewal.beforeCents - renewal.monthCents)}</em>
+                </span>
+                <i>{w(trimmed ? 'untrim' : 'trim')}</i>
+              </button>
+            )}
+          </Collapse>
         </div>
         <div className="expansion-side">
           <span className={ending ? 'expansion-ending' : 'billing-quiet'}>
@@ -174,23 +194,6 @@ export function TeamCard({
           </div>
         </div>
       </div>
-      <Collapse open={ending && renewal !== null}>
-        {renewal && (
-          <button
-            type="button"
-            className="expansion-trim"
-            aria-pressed={trimmed}
-            data-crossfade="off"
-            onClick={() => onTrim(!trimmed)}
-          >
-            <span>
-              {empty.length > 1 ? w('and', { a: empty[0]!, b: empty[1]! }) : empty[0]}{' '}
-              <em>−{money(language, renewal.beforeCents - renewal.monthCents)}</em>
-            </span>
-            <i>{w(trimmed ? 'untrim' : 'trim')}</i>
-          </button>
-        )}
-      </Collapse>
       <div className="expansion-tiles">
         {seats(w('buyers'), view.buyers, buyers, order?.addBuyers ?? 0)}
         {seats(w('helpers'), view.helpers, helpers, order?.addHelpers ?? 0)}
@@ -200,11 +203,19 @@ export function TeamCard({
             <b>
               <Flow
                 text={w('ofAll', {
-                  used: sizeText(language, view.space.usedBytes),
+                  used: inGb
+                    ? numberText(language, Math.round(view.space.usedBytes / 1e9))
+                    : sizeText(language, view.space.usedBytes),
                   total: sizeText(language, capacity)
                 })}
               />
-              <More text={wantedGb > 0 ? `+${storageText(language, wantedGb)}` : ''} />
+              <More
+                text={
+                  wantedGb > 0
+                    ? `+${inGb && wantedGb < 1000 ? wantedGb : storageText(language, wantedGb)}`
+                    : ''
+                }
+              />
             </b>
           </div>
           <Meter part={capacity > 0 ? view.space.usedBytes / capacity : 0} />
@@ -269,6 +280,11 @@ function Grow({
   const who = names.slice(0, 2).join(', ') + (names.length > 2 ? ` +${names.length - 2}` : '');
   const wanted = view.asked?.budgetCents ?? view.due?.monthCents ?? null;
   const short = names.length > 0 && view.asked?.over === 'over_budget' && wanted! > sum;
+  const bill = (
+    <>
+      {w('bill')} <span className="billing-quiet">{w('noCharge')}</span>
+    </>
+  );
   const pick = (dollars: number) => {
     const cents = Math.max(now, Math.min(TOP_CENTS, Math.round(dollars * 100)));
     setDraft(cents === saved ? null : cents);
@@ -369,32 +385,36 @@ function Grow({
             ? { at: wanted / 100, label: `${who} · ${usd(wanted)}` }
             : null
         }
-        minLabel={w('now', { sum: usd(now) })}
+        minLabel={w(plan.daysLeft <= 0 ? 'perMonth' : 'now', { sum: usd(now) })}
         markLabel={value => usd(value * 100)}
         valueText={off ? w('still') : w('perMonth', { sum: usd(sum) })}
       />
       <Collapse open={!(off && same)}>
         <div className="expansion-foot">
-          <span>
-            {off ? (
+          <div className="expansion-foot-says">
+            <Collapse open={off}>
               <span className="billing-quiet">{w('onlyPlan')}</span>
-            ) : short ? (
-              <>
-                <b>
-                  <Flow live={live} text={w('short', { sum: usd(wanted! - sum) })} />
-                </b>{' '}
-                <span className="billing-quiet">
-                  {w(names.length > 1 ? 'waitsMany' : 'waitsOne', { who })}
-                </span>
-              </>
-            ) : (
-              <>
-                {same ? <span className="expansion-ok">✓</span> : <b>{w('today')}</b>} {w('bill')}{' '}
-                <span className="billing-quiet">{w('noCharge')}</span>
-              </>
-            )}
-          </span>
-          {!same && (
+            </Collapse>
+            <Kept value={!off && short ? wanted! - sum : null}>
+              {cents => (
+                <>
+                  <b>
+                    <Flow live={live} text={w('short', { sum: usd(cents) })} />
+                  </b>{' '}
+                  <span className="billing-quiet">
+                    {w(names.length > 1 ? 'waitsMany' : 'waitsOne', { who })}
+                  </span>
+                </>
+              )}
+            </Kept>
+            <Collapse open={!off && !short && same}>
+              <span className="expansion-ok">✓</span> {bill}
+            </Collapse>
+            <Collapse open={!off && !short && !same}>
+              <b>{w('today')}</b> {bill}
+            </Collapse>
+          </div>
+          <Collapse open={!same}>
             <span className="expansion-foot-actions">
               <Button
                 variant="ghost"
@@ -417,7 +437,7 @@ function Grow({
                 {off ? w('off') : <Flow live={live} text={w('accept', { sum: usd(sum) })} />}
               </Button>
             </span>
-          )}
+          </Collapse>
         </div>
       </Collapse>
     </div>

@@ -28,7 +28,7 @@ import type { BillingRoute } from './route';
 import { renewal, Row } from './Row';
 
 type ExpansionCards = typeof import('./expansion/Expansion').default;
-const nothing: ExpansionCards = ({ fallback }) => fallback;
+const nothing: ExpansionCards = ({ fallback = null }) => fallback;
 /** Growing by itself: a chunk of its own; where it does not load, the plan is shown without it. */
 const Expansion = lazy(() =>
   quietImport(() => import('./expansion/Expansion')).catch(() => ({ default: nothing }))

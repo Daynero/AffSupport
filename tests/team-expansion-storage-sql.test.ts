@@ -715,6 +715,65 @@ describe('team auto-expansion: a buyer with their helpers', () => {
     expect((await admit(t, buyer, 20, first)).kind).toBe('session');
   });
 
+  /** 20 GB of a buyer in an open invoice. */
+  const billed = async () => {
+    await store(t, t.owner, 100);
+    await store(t, t.owner, 45);
+    await limit(t, buyer, 100);
+    const content = freshHex();
+    expect(await admit(t, buyer, 20, content)).toMatchObject({ expansion: 'waiting' });
+    const due = (await view(t)).due!;
+    const cents = due.amountCents;
+    return { content, cents, invoice: await pay(t.owner.id, t.id, 'adjust', due, cents) };
+  };
+
+  it('lets the file in when its invoice is paid after the limit went down', async () => {
+    const { content, cents, invoice } = await billed();
+    await limit(t, buyer, 10);
+    // At once off the owner's screen, and out of the next invoice.
+    expect((await view(t)).due).toBeNull();
+    expect(await needs(t)).toMatchObject([{ state: 'canceled' }]);
+    await paid(invoice, cents);
+    expect(await needs(t)).toMatchObject([{ state: 'ready', held: true }]);
+    expect((await admit(t, buyer, 20, content)).kind).toBe('session');
+    // The limit is the same for everything else.
+    expect(await admit(t, buyer, 11, freshHex())).toMatchObject({ expansion: 'group_limit' });
+  });
+
+  it('lets it in also when it was tried again in between, and nothing beside it', async () => {
+    const { content, cents, invoice } = await billed();
+    await limit(t, buyer, 10);
+    expect(await admit(t, buyer, 20, content)).toMatchObject({ expansion: 'group_limit' });
+    expect(await admit(t, buyer, 12, freshHex())).toMatchObject({ expansion: 'group_limit' });
+    await paid(invoice, cents);
+    expect((await needs(t)).map(n => `${n.state} ${n.held}`).toSorted()).toEqual([
+      'canceled false',
+      'ready true',
+      'refused false'
+    ]);
+    expect((await admit(t, buyer, 20, content)).kind).toBe('session');
+  });
+
+  it('does not return a file the paid invoice was not made for', async () => {
+    const { invoice: first } = await billed();
+    await limit(t, buyer, 10);
+    // Somebody else's file of the same size, in an invoice of its own: the first one closes.
+    const theirs = freshHex();
+    expect(await admit(t, t.owner, 20, theirs)).toMatchObject({ expansion: 'waiting' });
+    const due = (await view(t)).due!;
+    const second = await pay(t.owner.id, t.id, 'adjust', due, due.amountCents);
+    expect(second).not.toBe(first);
+    await paid(second, due.amountCents);
+    expect(await needs(t)).toMatchObject([{ state: 'canceled' }, { state: 'ready', held: true }]);
+    expect((await admit(t, t.owner, 20, theirs)).kind).toBe('session');
+    expect(
+      await harness.root(
+        `select invoice_id from private.billing_expansion_log where team_id = $1 and kind = 'plan' and outcome = 'grown' order by id desc limit 1`,
+        [t.id]
+      )
+    ).toEqual([{ invoice_id: second }]);
+  });
+
   it('says what a raised limit costs, and lets the file ask for exactly that', async () => {
     await store(t, t.owner, 100);
     await store(t, buyer, 40);

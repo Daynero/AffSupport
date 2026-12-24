@@ -4,10 +4,11 @@ import {
   type BillingCatalog,
   type BillingRefusal
 } from '@video-compressor/shared';
-import { Button, Collapse } from '../../components/ui/index';
+import { Button } from '../../components/ui/index';
 import { useI18n, type Language } from '../../i18n';
 import { counted, money, refusalKey, storageText } from '../format';
 import { Flow } from './Flow';
+import { Kept } from './Kept';
 import type { ExpansionLift, ExpansionNeed, ExpansionOrder, TeamExpansion } from './replies';
 import { longDay, sizeText, useExpansionWords, type Words } from './words';
 
@@ -58,16 +59,6 @@ function Say({ lines, w, after }: { lines: Line[]; w: Words; after?: string }) {
       {after}
     </>
   );
-}
-
-/** Keeps what it last showed while it closes: a card does not empty on its way out. */
-function Kept<T>({ value, children }: { value: T | null; children: (value: T) => ReactNode }) {
-  const [last, setLast] = useState(value);
-  useEffect(() => {
-    if (value !== null) setLast(value);
-  }, [value]);
-  const shown = value ?? last;
-  return <Collapse open={value !== null}>{shown !== null && children(shown)}</Collapse>;
 }
 
 function Ask({
@@ -216,6 +207,13 @@ export function Asks({
   };
 
   const lifts = view.lifts.filter(lift => lift.limitGb > 0 && !hidden.has(lift.id));
+  /** Every buyer whose card has stood here: it folds away when it is over, and a new one folds open. */
+  const [stood, setStood] = useState(() => lifts.map(lift => lift.id));
+  const fresh = lifts.map(lift => lift.id).filter(id => !stood.includes(id));
+  const arrived = fresh.join();
+  useEffect(() => {
+    if (arrived) setStood(was => [...new Set([...was, ...arrived.split(',')])]);
+  }, [arrived]);
   return (
     <div className="expansion-asks">
       <Kept value={came}>
@@ -244,15 +242,17 @@ export function Asks({
       <Kept value={refused.length > 0 ? { order: view.asked, needs: refused } : null}>
         {({ order, needs }) => card('asked', order, needs)}
       </Kept>
-      {lifts.map(lift => (
-        <Kept key={lift.id} value={lift}>
-          {({ name, limitGb, bytes, toGb, room, order }) => {
+      {[...stood, ...fresh].map(id => (
+        <Kept key={id} value={(stood.includes(id) && lifts.find(lift => lift.id === id)) || null}>
+          {lift => {
+            const { name, limitGb, bytes, toGb, room, order } = lift;
             const who = name ?? w('noName');
             const limit = storageText(language, toGb);
             const stop = order ? obstacle(order) : null;
             const cents = order?.amountCents ?? 0;
             const sum = money(language, cents);
             const others = waiting.length + refused.length > 0;
+            const paid = new Set([...waiting, ...refused].map(need => need.who)).add(name).size;
             const more =
               order?.over === 'over_budget'
                 ? `, ${w('overMine', { mine: money(language, view.budgetCents) })}`
@@ -288,13 +288,13 @@ export function Asks({
                     variant="outline"
                     size="xl"
                     disabled={busy}
-                    loading={busy && pressed.current === lift.id}
-                    onClick={press(lift.id, () => onLift(lift))}
+                    loading={busy && pressed.current === id}
+                    onClick={press(id, () => onLift(lift))}
                   >
                     {cents === 0
                       ? w('liftTo', { size: limit })
                       : others
-                        ? w('liftBoth', { sum })
+                        ? w(paid > 2 ? 'liftAll' : 'liftBoth', { sum })
                         : w('liftPay', { limit, sum })}
                   </Button>
                 )}
