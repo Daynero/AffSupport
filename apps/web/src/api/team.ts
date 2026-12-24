@@ -237,6 +237,7 @@ import {
   rememberSpaceRoot,
   spaceMaterialOf,
   spaceMaterialUrl,
+  spaceDeletion,
   spaceRootOf,
   spaceStorageApi,
   spaceStorageRequestHeaders,
@@ -5698,7 +5699,7 @@ export const teamApi = {
     // 057: the server takes the actor from the session; an R2 trash has no Drive receipt.
     if (isR2Space(input.teamId))
       return input.permanent
-        ? (await import('./space-deletion')).eraseInSpace(input)
+        ? (await spaceDeletion()).eraseInSpace(input)
         : mutateR2(
             { teamId: input.teamId, action: 'trash', materialIds: [input.materialId] },
             input.idempotencyKey

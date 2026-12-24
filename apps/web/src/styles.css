@@ -9054,26 +9054,6 @@ body {
   color: var(--color-text-muted);
 }
 
-/* Trash view (010 US5). */
-.team-trash-note {
-  margin: 0 0 var(--space-4);
-  font-size: var(--text-label);
-  color: var(--color-text-muted);
-}
-
-/* The trash borrows the explorer's row wholesale; all it adds is the icon cell
-   the list gets from its name button, and a restore control sized like the
-   row's own actions. */
-.team-trash-list {
-  margin: 0 0 var(--space-4);
-}
-.team-trash-row-glyph {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  color: var(--color-text-muted);
-}
-
 /* The background-work chip is a control, so it needs a pointer and a hover
    state that a plain status chip does not. */
 .team-background-chip {

@@ -360,12 +360,13 @@ export default defineConfig(({ mode }) => ({
             },
             /*
              * Everything a deletion needs, one chunk that comes when a file's menu opens: the
-             * window, the catalogs it names, the erasing for good. The windows that ask it and
+             * window, the catalogs it names, the erasing for good, a result taking the original's
+             * place. The windows that ask it and
              * the trash each want a different part. Only these modules, not what they import.
              */
             {
               name: 'delete-window',
-              test: /[\\/]src[\\/](?:api[\\/]space-deletion|team[\\/](?:DeleteItemsDialog|deleteForeverPreference|deletionEffect|useErasedAlong))\.tsx?$/u,
+              test: /[\\/]src[\\/](?:api[\\/]space-deletion|team[\\/](?:DeleteItemsDialog|deleteForeverPreference|deletionEffect|explorer[\\/]originalsPlace|useErasedAlong))\.tsx?$/u,
               includeDependenciesRecursively: false,
               priority: 1
             },

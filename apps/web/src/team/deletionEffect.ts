@@ -7,9 +7,9 @@ import {
   type SpaceEffectCatalog
 } from '../api/space-storage';
 import type { useI18n } from '../i18n';
-import { DELETION_EFFECT_WAIT_MS, type DeletionTold } from './deletionAnswer';
+import type { DeletionTold, Erased, EraseReport } from './deletionAnswer';
 
-export { keptInTrash, type DeletionTold } from './deletionAnswer';
+export type { DeletionTold } from './deletionAnswer';
 
 /*
  * What a deletion takes along, and what it could not erase — said the same way by the delete
@@ -34,6 +34,9 @@ export function toldBy(
     .find(list => list.length > 0 && list.length <= SPACE_DELETION_MAX);
   return { ...(withCatalogs ? { withCatalogs } : {}), standing: effect?.standing ?? [] };
 }
+
+/** How long a delete for good waits for the names before it goes on without naming any. */
+export const DELETION_EFFECT_WAIT_MS = 5_000;
 
 /**
  * The effect of deleting these, read once per set of ids. `pending` ends with the answer, a
@@ -167,6 +170,17 @@ export function standingSentence(t: Translate, standing: readonly SpaceEffectCat
   });
 }
 
+/** Whether a delete for good left anything in the trash. Without counts nothing says it did. */
+export function keptInTrash(counts: SpaceDeletionCounts | undefined): boolean {
+  if (!counts) return false;
+  return (
+    (counts.untoldCatalogs ?? 0) > 0 ||
+    (counts.held ?? 0) > 0 ||
+    (counts.remaining ?? 0) > 0 ||
+    counts.deleted === 0
+  );
+}
+
 /** What is said instead of «Видалено назавжди» when something stayed. */
 export function keptMessage(
   t: Translate,
@@ -181,6 +195,26 @@ export function keptMessage(
       names: catalogNames(t, standing)
     });
   return t('deleteKeptInTrash');
+}
+
+/** Several deletes for good, told as one: only what the server says is gone counts as erased. */
+export function reportOf(
+  t: Translate,
+  answers: readonly Erased[],
+  standing?: readonly SpaceEffectCatalog[]
+): EraseReport {
+  const left = answers.filter(answer => answer === 'trashed' || keptInTrash(answer));
+  const gone = answers.length - left.length;
+  if (left.length === 0) return { gone, kept: null };
+  // «Nothing was erased» is said only when nothing was, a part of a folder included.
+  const counts = { deleted: gone, held: 0, untoldCatalogs: 0 };
+  for (const answer of left) {
+    if (!answer || answer === 'trashed') continue;
+    counts.deleted += answer.deleted ?? 0;
+    counts.held += answer.held ?? 0;
+    counts.untoldCatalogs += answer.untoldCatalogs ?? 0;
+  }
+  return { gone, kept: keptMessage(t, counts, standing) };
 }
 
 /** Portions «empty the trash» goes on with before it says what is left. */

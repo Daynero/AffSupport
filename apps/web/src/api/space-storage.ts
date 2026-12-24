@@ -62,6 +62,9 @@ import {
   type TeamProcessStartInput
 } from './team';
 
+/** The catalogs a deletion touches and the erasing for good, a file of their own. */
+export const spaceDeletion = () => import('./space-deletion');
+
 /** A read through PostgREST, parsed or refused as INVALID_RESPONSE (never a guess). */
 export async function readRpc<T>(
   name: string,
@@ -1150,7 +1153,7 @@ export const spaceStorageApi = {
     teamId: string,
     materialIds: readonly string[] | null
   ): Promise<SpaceDeletionEffect> {
-    return (await import('./space-deletion')).readDeletionEffect(teamId, materialIds);
+    return (await spaceDeletion()).readDeletionEffect(teamId, materialIds);
   },
 
   /** The catalogs rows of the trash hold without showing them (`space_trash_catalogs`). */
@@ -1158,7 +1161,7 @@ export const spaceStorageApi = {
     teamId: string,
     materialIds: readonly string[]
   ): Promise<SpaceTrashCatalog[]> {
-    return (await import('./space-deletion')).readTrashCatalogs(teamId, materialIds);
+    return (await spaceDeletion()).readTrashCatalogs(teamId, materialIds);
   },
 
   emptyTrash(

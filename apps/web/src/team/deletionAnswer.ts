@@ -2,12 +2,9 @@ import type { SpaceDeletionCounts, SpaceEffectCatalog } from '../api/space-stora
 import type { useI18n } from '../i18n';
 
 /*
- * The little of a deletion the first screen keeps: what the window hands over, and whether the
- * answer left anything. The words and the names come with the window (`deletionEffect.ts`).
+ * The little of a deletion the first screen keeps: what the window hands over, and the way to the
+ * words about what an erasing left (`deletionEffect.ts`, which comes with the window).
  */
-
-/** How long a delete for good waits for the names before it goes on without naming any. */
-export const DELETION_EFFECT_WAIT_MS = 5_000;
 
 /** What the person was shown when they pressed «Видалити». */
 export interface DeletionTold {
@@ -21,28 +18,26 @@ export interface DeletionTold {
   standing: SpaceEffectCatalog[];
 }
 
-/** Whether a delete for good left anything in the trash. Without counts nothing says it did. */
-export function keptInTrash(counts: SpaceDeletionCounts | undefined): boolean {
-  if (!counts) return false;
-  return (
-    (counts.untoldCatalogs ?? 0) > 0 ||
-    (counts.held ?? 0) > 0 ||
-    (counts.remaining ?? 0) > 0 ||
-    counts.deleted === 0
-  );
+/** One delete for good: its counts, or `trashed` when only a later read showed it in the trash. */
+export type Erased = SpaceDeletionCounts | 'trashed' | undefined;
+
+/** How many are gone for good, and the words for what stayed in the trash, if anything did. */
+export interface EraseReport {
+  gone: number;
+  kept: string | null;
 }
 
 /**
- * `keptMessage`, its code fetched if the delete window did not bring it already. The erasing is
- * over by now: a file that will not load must not turn its answer into an error.
+ * `reportOf`, its code fetched if the delete window did not bring it already. The erasing is over
+ * by now: a file that will not load must not turn its answer into an error.
  */
-export async function keptWords(
+export function eraseReport(
   t: ReturnType<typeof useI18n>['t'],
-  counts: SpaceDeletionCounts | undefined,
+  answers: readonly Erased[],
   standing?: readonly SpaceEffectCatalog[]
-): Promise<string> {
+): Promise<EraseReport> {
   return import('./deletionEffect').then(
-    words => words.keptMessage(t, counts, standing),
-    () => t('deleteKeptInTrash')
+    words => words.reportOf(t, answers, standing),
+    () => ({ gone: 0, kept: t('deleteKeptInTrash') })
   );
 }

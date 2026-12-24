@@ -22,9 +22,8 @@ import { LabeledSkeleton } from '../../components/LabeledSkeleton';
 import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../errors';
-import { emptyTrashFully } from '../deletionEffect';
+import { catalogNames, emptyTrashFully } from '../deletionEffect';
 import { useErasedAlong } from '../useErasedAlong';
-import { catalogNames } from '../deletionEffect';
 import { useTrashCatalogs } from '../useTrashCatalogs';
 import {
   beginWorkspaceOperation,
@@ -33,6 +32,7 @@ import {
 import { formatMoment } from '../../format';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { RotateCcw, Trash2 } from 'lucide-react';
+import '../../styles/trash.lazy.css';
 import { useKnowledgeAnchor } from '../../knowledge/useKnowledgePlace';
 import { KindIcon } from '../explorer/KindIcon';
 import { suppressShiftTextSelection } from '../explorer/useSelectionGestures';

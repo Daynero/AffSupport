@@ -1,8 +1,7 @@
-import { spaceStorageApi } from '../../api/space-storage';
 import { teamApi } from '../../api/team';
 import type { useToasts } from '../../components/toast';
 import type { useI18n } from '../../i18n';
-import { DELETION_EFFECT_WAIT_MS } from '../deletionAnswer';
+import type { KeptOriginal } from './originalsPlace';
 import { announceTaskAttachmentsChanged } from '../tasks/taskAttachmentEvents';
 import type { CutOffRun } from '../processing/interrupted-run';
 import type { AgentQueue } from './useAgentQueue';
@@ -235,57 +234,6 @@ export async function attachResultToTask({
   });
 }
 
-/** `catalog`: a catalog uses the original; `unread`: nobody could say whether one does. */
-export type OriginalsPlace = 'taken' | 'catalog' | 'unread';
-
-/** A queue does not stand behind this read for longer than a person would. */
-async function catalogsAllow(teamId: string, original: string): Promise<OriginalsPlace> {
-  let timer: number | undefined;
-  try {
-    const effect = await Promise.race([
-      spaceStorageApi.deletionEffect(teamId, [original]),
-      new Promise<never>((_, reject) => {
-        timer = window.setTimeout(() => reject(new Error('TIMEOUT')), DELETION_EFFECT_WAIT_MS);
-      })
-    ]);
-    return effect.leaving.length + effect.standing.length > 0 ? 'catalog' : 'taken';
-  } catch {
-    return 'unread';
-  } finally {
-    window.clearTimeout(timer);
-  }
-}
-
-/**
- * The original goes to the trash, where it can be restored, and the result takes its name. A video
- * a catalog uses stays as it is (as under the compressor, 2026-12-08): the trash would take the
- * catalog with it. One that could not be checked stays too.
- */
-export async function takeOriginalsPlace(
-  teamId: string,
-  original: string,
-  materialId: string,
-  name: string
-): Promise<OriginalsPlace> {
-  const allowed = await catalogsAllow(teamId, original);
-  if (allowed !== 'taken') return allowed;
-  await teamApi.trashMaterial({
-    teamId,
-    materialId: original,
-    idempotencyKey: crypto.randomUUID()
-  });
-  await teamApi
-    .renameMaterial({
-      teamId,
-      materialId,
-      newName: name,
-      conflictMode: 'cancel',
-      idempotencyKey: crypto.randomUUID()
-    })
-    .catch(() => undefined);
-  return 'taken';
-}
-
 /**
  * What became of the original once the run made its result: the words to say when it stayed as it
  * was and the result lies beside it, or null. `replaces` puts the result in its place (a space
@@ -296,17 +244,14 @@ export async function settleOriginal(
   teamId: string,
   item: AgentQueueItem,
   materialId: string | null | undefined
-): Promise<
-  | 'teamUnstitchKeptBesideCatalog'
-  | 'teamUnstitchKeptUnchecked'
-  | 'teamCompressKeptBesideCatalog'
-  | null
-> {
+): Promise<KeptOriginal | 'teamCompressKeptBesideCatalog' | null> {
   if (!materialId) return null;
-  if (item.replaces) {
-    const place = await takeOriginalsPlace(teamId, item.replaces, materialId, item.name);
-    if (place === 'taken') return null;
-    return place === 'catalog' ? 'teamUnstitchKeptBesideCatalog' : 'teamUnstitchKeptUnchecked';
-  }
-  return item.versionOf && materialId !== item.versionOf ? 'teamCompressKeptBesideCatalog' : null;
+  const { replaces, name, versionOf } = item;
+  if (replaces)
+    return import('./originalsPlace').then(
+      place => place.takeOriginalsPlace(teamId, replaces, materialId, name),
+      // Without the code that asks about catalogs the original is not touched.
+      () => 'teamUnstitchKeptUnchecked'
+    );
+  return versionOf && materialId !== versionOf ? 'teamCompressKeptBesideCatalog' : null;
 }

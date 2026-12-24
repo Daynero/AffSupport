@@ -9,7 +9,7 @@ import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
 import { isR2Space, spaceStorageApi } from '../../api/space-storage';
 import { trashAppliedDespite } from './trashTruth';
-import { keptInTrash, keptWords, type DeletionTold } from '../deletionAnswer';
+import { eraseReport, type DeletionTold, type Erased } from '../deletionAnswer';
 import { downloadMaterial } from '../materials/download-material';
 import { createRestoreBatch } from '../materials/restore-batch';
 import { captureCatalogMutationOwner } from '../catalog-updater/captureCatalogMutationOwner';
@@ -297,8 +297,7 @@ export function useExplorerFileOps({
       const trashed: string[] = [];
       const failures: unknown[] = [];
       // Deleted for good is only what the server says is gone (20270221110000).
-      let kept = 0;
-      const keptCounts = { held: 0, untoldCatalogs: 0 };
+      const erased: Erased[] = [];
       const progressToast = push({
         tone: 'info',
         sticky: true,
@@ -337,16 +336,12 @@ export function useExplorerFileOps({
               client: tailClient,
               ...(permanent ? { permanent: true, withCatalogs: options?.withCatalogs } : {})
             });
-            if (permanent && keptInTrash(counts)) {
-              kept += 1;
-              keptCounts.held += counts?.held ?? 0;
-              keptCounts.untoldCatalogs += counts?.untoldCatalogs ?? 0;
-            }
+            erased.push(counts);
           } catch (cause) {
             // A timeout whose write went through is a delete (FR-023).
             const applied = await trashAppliedDespite(teamId, [row.id], cause, { permanent });
             if (!applied) throw cause;
-            if (permanent && applied === 'trashed') kept += 1;
+            erased.push(applied === 'trashed' ? applied : undefined);
           }
           if (!owner.current()) {
             dismiss(progressToast);
@@ -371,14 +366,9 @@ export function useExplorerFileOps({
       clearSelection();
       changed();
       if (permanent) {
-        if (trashed.length > kept) {
-          push({ tone: 'success', text: deletedText(trashed.length - kept, true) });
-        }
-        if (kept > 0) {
-          // «Nothing was erased» is said only when nothing was.
-          const counts = { ...keptCounts, deleted: trashed.length - kept };
-          push({ tone: 'info', text: await keptWords(t, counts, options?.standing) });
-        }
+        const { gone, kept } = await eraseReport(t, erased, options?.standing);
+        if (gone > 0) push({ tone: 'success', text: deletedText(gone, true) });
+        if (kept) push({ tone: 'info', text: kept });
         return;
       }
       const restore = createRestoreBatch({
