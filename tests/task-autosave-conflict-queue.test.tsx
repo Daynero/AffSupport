@@ -99,12 +99,15 @@ it('drops all unsent typing timers when taking the reviewed server version', asy
 });
 it('ignores a conflict read that finishes after the user dismissed that decision', async () => {
   let resolve!: (value: TeamTaskSummary) => void;
-  const read = vi.fn(
-    () =>
-      new Promise<TeamTaskSummary>(yes => {
-        resolve = yes;
-      })
-  );
+  const read = vi
+    .fn<() => Promise<TeamTaskSummary>>()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockImplementation(
+      () =>
+        new Promise(yes => {
+          resolve = yes;
+        })
+    );
   const { result } = renderHook(() =>
     useTaskAutosave({
       write: vi.fn().mockRejectedValue(new Error('SOURCE_CHANGED')),
@@ -114,6 +117,9 @@ it('ignores a conflict read that finishes after the user dismissed that decision
   );
   await act(async () => result.current.save({ title: 'Local' }));
   expect(result.current.state).toBe('conflict');
+  // The newer task could not be read, and is being read again.
+  act(() => void result.current.review());
+  expect(read).toHaveBeenCalledTimes(2);
   act(() => result.current.takeNewer());
   await act(async () => {
     resolve(task());

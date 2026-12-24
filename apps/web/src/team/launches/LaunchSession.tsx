@@ -190,7 +190,7 @@ export function LaunchSession({
   historical: boolean;
   onChange: (detail: LaunchDetail, tab?: 'result' | 'settings') => void;
   onClose: () => void;
-  closeRequestRef: { current: () => void };
+  closeRequestRef: { current: (() => void) | null };
   onDictionaries: () => Promise<void>;
   /**
    * Why a batch did not start this launch, when it refused it (070, 9и). The card says
@@ -770,7 +770,8 @@ export function LaunchSession({
         route.spaceId !== teamId ||
         route.section !== 'launches' ||
         route.query.launchId !== (detail?.id ?? 'new');
-      if (leavingSection && (copying.busy || copying.hasUnresolvedRequest)) {
+      // A copy whose answer was lost holds nobody: made after all, it is in the list.
+      if (leavingSection && copying.busy) {
         event.preventDefault();
         return;
       }
@@ -805,8 +806,7 @@ export function LaunchSession({
     t,
     autosaving,
     creativeUploads.held,
-    copying.busy,
-    copying.hasUnresolvedRequest
+    copying.busy
   ]);
   // The selection key whose sources this session last resolved. When unchanged ids lose
   // their sources (a re-read of a never-generated draft, which the server holds without a
@@ -1618,15 +1618,12 @@ export function LaunchSession({
   exitAction.current = saveAndLeave;
   // The press that was held back came from the list: what holds it is brought into view.
   // An autosave that goes on failing holds it just the same, and tries again by itself.
-  // A window over the list has no list to press in, and a build without the panel no such notice.
   const exitNamed =
-    import.meta.env.VITE_SIDE_PANEL &&
-    (exitHeld ||
-      (pendingExit !== null && autosaving && error !== null && error === autosaveError.current));
+    exitHeld ||
+    (pendingExit !== null && autosaving && error !== null && error === autosaveError.current);
   const exitNotice = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (import.meta.env.VITE_SIDE_PANEL && exitNamed)
-      exitNotice.current?.scrollIntoView?.({ block: 'nearest' });
+    if (exitNamed) exitNotice.current?.scrollIntoView?.({ block: 'nearest' });
   }, [exitNamed]);
   /**
    * Every way out — the close button, a click beside the dialog, Escape — keeps the
@@ -1646,7 +1643,6 @@ export function LaunchSession({
       !autosaving &&
       !workingRef.current &&
       !copying.busy &&
-      !copying.hasUnresolvedRequest &&
       !exitInFlight.current
     )
       leave();
@@ -1656,17 +1652,18 @@ export function LaunchSession({
     exitTo.current = null;
     requestExit(() => followExit.current());
   };
-  closeRequestRef.current = close;
+  const closeNow = useRef(close);
+  closeNow.current = close;
+  useLayoutEffect(() => {
+    const own = () => closeNow.current();
+    closeRequestRef.current = own;
+    return () => {
+      // The next session may have put its own there already.
+      if (closeRequestRef.current === own) closeRequestRef.current = null;
+    };
+  }, [closeRequestRef]);
   useEffect(() => {
-    if (
-      !pendingExit ||
-      autosaving ||
-      working ||
-      sourcesPending ||
-      copying.busy ||
-      copying.hasUnresolvedRequest
-    )
-      return;
+    if (!pendingExit || autosaving || working || sourcesPending || copying.busy) return;
     if (creativeUploads.held) {
       // What arrived while the form was closed goes with the launch; the next pass saves it.
       creativeUploads.flush();
@@ -1682,8 +1679,7 @@ export function LaunchSession({
     autosaving,
     working,
     sourcesPending,
-    copying.busy,
-    copying.hasUnresolvedRequest
+    copying.busy
   ]);
   const readHistory = async (launchId: string): Promise<LaunchHistoryRow[]> => {
     const [revisions, drafts] = await Promise.all([
@@ -2208,7 +2204,7 @@ export function LaunchSession({
           {t('retry')}
         </Button>
       )}
-      {import.meta.env.VITE_SIDE_PANEL && exitNamed && (
+      {exitNamed && (
         <div ref={exitNotice}>
           <Alert
             color="error"

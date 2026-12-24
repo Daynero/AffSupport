@@ -4072,6 +4072,7 @@ export const en = {
   materialNotePlaceholder: 'What this file is for, what to watch out for…',
   materialNoteSave: 'Save',
   materialNoteSaveHint: '⌘↵ saves',
+  materialNoteConflict: 'Somebody else changed this note',
   materialNoteSaved: 'Note saved',
   materialNoteRemoved: 'Note removed',
   materialNoteEmpty: 'No note yet',
