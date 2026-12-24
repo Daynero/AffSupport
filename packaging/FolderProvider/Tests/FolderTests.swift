@@ -910,6 +910,56 @@ private func vanishTests() {
     try same(try desk.question().files, 120)
     try same(desk.sought, ["root", "root"], "they went with their folder")
   }
+  test("the files of a new folder in the place of a deleted one are not those that have vanished") { place in
+    let desk = try await Desk(place, [row("d", "folder")] + files(60, in: "d") + files(60, prefix: "g"))
+    let new = try desk.lies("else", "x").deletingLastPathComponent().appendingPathComponent("d")
+    try FileManager.default.createDirectory(at: new, withIntermediateDirectories: true)
+    for id in ids(0..<60) { try Data("x".utf8).write(to: new.appendingPathComponent(id)) }
+    desk.holders["d"] = "another"
+    try await desk.remove(ids(0..<60) + ["d"], .erase)
+    try await desk.settle()
+    try same(try desk.question().files, 60)
+    try same(desk.sought, ["root", "d"], "only the folder itself")
+  }
+  test("two deleted folders that lie in each other here are looked for once") { place in
+    let desk = try await Desk(place, [row("a", "folder"), row("b", in: "a", "folder")] + files(9))
+    _ = try desk.lies("else", "x")
+    // The colleague has taken b out of a and laid a into it. Only the second is known here.
+    try await desk.remove(["a", "b"], .erase)
+    desk.space.change("a", ["parentId": "b", "metaV": 2])
+    try await desk.hear()
+    try same(try desk.folder.mirror.item("a")?.parentId, "b")
+    try same(try desk.folder.mirror.item("b")?.parentId, "a")
+    try await desk.settle()
+    try same(desk.live["a"], nil)
+  }
+  test("a file that was taken out of a deleted folder does not go with it") { place in
+    let desk = try await Desk(place, [row("d", "folder"), row("e", "folder")] + files(2, in: "d") + files(9, prefix: "g"))
+    desk.space.lose = { _, asked in asked.path.hasSuffix("/items/update") ? .request : nil }
+    try same(try await desk.edit("f0", parent: "e"), .trouble(.unreachable))
+    desk.live["f0"] = try desk.lies("f0", "x")
+    try await desk.remove(["d"], .erase)
+    desk.space.lose = { _, _ in nil }
+    let settled = try await desk.settle()
+    try same(desk.space.trashed, [])
+    try same(settled.again, desk.clock.now.addingTimeInterval(60))
+    // The server has refused the move, and the person sees why.
+    try desk.folder.outbox.close("update:f0")
+    try desk.folder.board.change { $0.problems = [.init(item: "f0", name: "f0", code: "INTERNAL", at: 0)] }
+    desk.clock.sleep(60)
+    try await desk.settle()
+    try same(desk.space.trashed, [])
+    try desk.folder.board.change { $0.problems = [] }
+    _ = try await desk.edit("f0", parent: "e")
+    // Another file that waits has nothing to do with it.
+    desk.space.lose = { _, asked in asked.path.hasSuffix("/items/update") ? .request : nil }
+    try same(try await desk.edit("g0", name: "g0 2"), .trouble(.unreachable))
+    desk.live["g0"] = try desk.lies("g0 2", "x")
+    desk.clock.sleep(60)
+    try await desk.settle()
+    try same(desk.space.trashed, [["d"]])
+    try same(desk.space.state("f0"), "active")
+  }
   test("a folder that is back in its place is found with its files without a connection") { place in
     let desk = try await Desk(place, [row("d", "folder")] + files(60, in: "d"))
     try await desk.remove(ids(0..<60) + ["d"], .erase)
@@ -957,6 +1007,26 @@ private func vanishTests() {
     try same(try desk.folder.board.event(.returned), nil, "the person has done it, and is not told")
     try same(try desk.folder.board.state().questions, [])
   }
+  test("a folder that is put back between two requests comes back with its files, and nobody is told") { place in
+    let desk = try await Desk(place, files(2_000) + [row("z", "folder")] + files(3, in: "z", prefix: "g"))
+    let folder = try desk.lies("else", "x").deletingLastPathComponent().appendingPathComponent("z")
+    try await desk.remove(ids(0..<600) + ["g0", "g1", "g2", "z"], .erase)
+    try await desk.settle()
+    desk.space.meanwhile = { asked in
+      guard asked.path == "/items/trash", desk.live["z"] == nil else { return }
+      try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      desk.live["z"] = folder
+      for id in ["g0", "g1", "g2"] {
+        desk.live[id] = folder.appendingPathComponent(id)
+        try? Data("x".utf8).write(to: folder.appendingPathComponent(id))
+      }
+    }
+    try await desk.answer(.delete)
+    try same(desk.space.trashed.map(\.count), [500, 100])
+    try check(desk.isLive(["z", "g0", "g1", "g2"]))
+    try same(try desk.folder.board.event(.returned), nil)
+    try same(try await desk.remove(["g0"]), [.trouble(.waits)], "a new deletion is not taken for the old one")
+  }
   test("a question that is answered during the look waits for its own") { place in
     let desk = try await Desk(place, files(300))
     _ = try desk.lies("else", "x")
@@ -993,6 +1063,24 @@ private func vanishTests() {
     try same(desk.space.state("f0"), "active")
     try await desk.settle()
     try same(desk.space.state("f0"), "trashed")
+  }
+  test("what was found, deleted and put back during one look is looked for again") { place in
+    let desk = try await Desk(place, files(90))
+    try await desk.remove(ids(0..<20))
+    desk.live["f0"] = try desk.lies("f0 2", "x")
+    desk.seeks = { id in
+      guard id == "f19", desk.live["f0"] != nil else { return }
+      desk.live["f0"] = nil
+      _ = try? await desk.remove(["f0"])
+      desk.clock.now.addTimeInterval(Deletions.quiet + 1)
+      desk.live["f0"] = try? desk.lies("f0 3", "x")
+      desk.seeks = { _ in }
+    }
+    try await desk.settle()
+    try same(desk.space.state("f0"), "active", "nobody has looked for it since")
+    try await desk.settle()
+    try same(desk.space.state("f0"), "active")
+    try same(desk.space.trashed.map(\.count), [19])
   }
   test("a file that was put back is found when Soty has renamed it meanwhile") { place in
     let desk = try await Desk(place, files(9))

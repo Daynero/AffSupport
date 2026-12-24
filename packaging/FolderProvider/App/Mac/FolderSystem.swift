@@ -70,9 +70,7 @@ final class FolderSystem: NSObject, FolderMac {
       self.progress[domain] = known
       return known
     }
-    // At its two ends it is that of the files before.
-    let part = progress.fractionCompleted
-    return progress.isIndeterminate || progress.totalUnitCount <= 0 || part <= 0 || part >= 1 ? nil : part
+    return progress.isIndeterminate || progress.totalUnitCount <= 0 ? nil : progress.fractionCompleted
   }
   func onDisk(_ domain: String) async throws -> [MacFile] {
     do {

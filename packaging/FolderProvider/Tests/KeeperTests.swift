@@ -691,6 +691,29 @@ private func livingTests() {
     await home.settle()
     try same(try await home.folder().files, [])
   }
+  test("a file that was taken out of a deleted folder stays in the window") { place in
+    let home = Home(place, [row("d", "folder"), row("e", "folder")] + files(9, in: "d"))
+    try await home.turnOn()
+    home.mac.pending[domain] = [.init(id: "f0", name: "f0", parent: "e"), .init(id: "f1", name: "f1", parent: "d")]
+    let shelf = home.shelf()
+    let deletions = try Deletions(folder: shelf.appendingPathComponent("deletions"), mirror: Mirror(folder: shelf))
+    try deletions.add([Vanished(id: "d", seen: 1, baseContentV: nil)], now: home.clock.now)
+    try home.board().change {
+      $0.questions = [.init(group: "q", files: 9, gone: 0, until: nil, folder: "d", catalogs: 0)]
+    }
+    await home.later(60)
+    try same(try await home.folder().files.map(\.id), ["f0"])
+  }
+  test("one file shows how far it is, and not that of the files before it") { place in
+    let home = Home(place, [row("a")])
+    try await home.turnOn()
+    home.mac.pending[domain] = [.init(id: "a", name: "a")]
+    for (part, shown) in [(0.4, 0.4), (0, nil), (1, nil)] as [(Double, Double?)] {
+      home.mac.part = part
+      await home.later(60)
+      try same(try await home.folder().files.map(\.fraction), [shown])
+    }
+  }
   test("the page sees the files that are not sent, those with a problem first") { place in
     let home = Home(place, [row("a")])
     try await home.turnOn()

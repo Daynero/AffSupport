@@ -436,6 +436,10 @@ final class SpaceFolder {
               later(now)
               continue
             }
+            if try await self.hasTakenOut(of: group) {
+              later(self.world.clock().addingTimeInterval(60))
+              continue
+            }
             if let date = try await self.throwAway(group, request) { later(date) } else { settled.isNews = true }
           }
         }
@@ -482,7 +486,7 @@ final class SpaceFolder {
     for (n, whole) in request.parts.enumerated() {
       var part = whole
       if n > 0 {
-        try await takeBackWhatIsInPlace(of: group, Set(whole.items.map(\.id)))
+        try await takeBackWhatIsInPlace(of: group, mirror.inside(Set(whole.items.map(\.id))))
         ids = try deletions.entries()[group] ?? []
         part = whole.only(Set(ids))
         if part.items.isEmpty { continue }
@@ -627,10 +631,14 @@ final class SpaceFolder {
     /// The system is not asked about a folder that has vanished too: it would look for each of them as long.
     func place(_ id: String) async throws -> URL? {
       if let known = folders[id] { return known }
+      // Two folders lie in each other here while the news of a move is still on its way.
+      folders.updateValue(nil, forKey: id)
       var found: URL?
       if vanished.contains(id), let row = try mirror.item(id), let parent = row.parentId {
         if let above = try await place(parent), !Stillness.isGone(row.name, from: above) {
-          found = above.appendingPathComponent(row.name, isDirectory: true)
+          let there = above.appendingPathComponent(row.name, isDirectory: true)
+          // A new folder may have come into its place, under its name.
+          if await world.holder(there) ?? id == id { found = there }
         }
       } else {
         found = await world.place(id)
@@ -657,11 +665,13 @@ final class SpaceFolder {
     for (group, stage) in try deletions.stages(now: now) {
       if case .send = stage { going += entries[group] ?? [] }
     }
-    try await takeBack(going)
-    return Set(going)
+    // What was found may be deleted again before the look is over, and then nobody has looked for it since.
+    return Set(going).subtracting(try await takeBack(going))
   }
 
-  private func takeBack(_ ids: [String]) async throws {
+  @discardableResult
+  private func takeBack(_ ids: [String]) async throws -> Set<String> {
+    var all: Set<String> = []
     for start in stride(from: 0, to: ids.count, by: Self.looks) {
       let back = await withTaskGroup(of: String?.self) { group in
         for id in ids[start..<min(start + Self.looks, ids.count)] {
@@ -670,10 +680,24 @@ final class SpaceFolder {
         return await group.reduce(into: Set<String>()) { if let id = $1 { $0.insert(id) } }
       }
       if back.isEmpty { continue }
+      all.formUnion(back)
       // At once: who deletes it again during the rest of the look has deleted it anew.
       try deletions.returned(back)
       for id in back { try outbox.forget(vanished: id) }
     }
+    return all
+  }
+
+  /// A file was taken out of a folder before that was deleted, and the space has not taken the move yet. It would go
+  /// to the trash with the folder, for everybody.
+  private func hasTakenOut(of group: String) async throws -> Bool {
+    let named = Set(try deletions.entries()[group] ?? [])
+    let inside = try mirror.inside(named).subtracting(named)
+    if inside.isEmpty { return false }
+    for id in try outbox.changing().union(board.state().problems.map(\.item)) where inside.contains(id) {
+      if await isInPlace(id) { return true }
+    }
+    return false
   }
   /// So many files are looked for at once.
   private static let looks = 16
@@ -1000,7 +1024,7 @@ final class SpaceFolder {
     let stages = try deletions.stages(now: now)
     let entries = try deletions.entries()
     var questions: [Board.Question] = []
-    var waiting = try outbox.waiting(now: now)
+    var waiting = try outbox.waiting(now: now, but: leaving())
     for (group, stage) in stages.sorted(by: { $0.key < $1.key }) {
       let ids = entries[group] ?? []
       switch stage {

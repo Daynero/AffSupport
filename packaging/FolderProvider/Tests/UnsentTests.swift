@@ -153,6 +153,28 @@ private func countTests() {
     try await desk.remove(["d"])
     try same(try await desk.folder.unsent(pending: ["e": start, "f0": start, "f1": start]), [])
   }
+  test("a new file of a deleted folder is not counted while the question stands") { place in
+    let desk = try await Desk(place, [row("d", "folder")] + files(60, in: "d") + files(60, prefix: "g"))
+    desk.space.lose = cut
+    _ = try await desk.add("new.mp4", desk.file("new"), in: "d")
+    _ = try await desk.add("other.mp4", desk.lies("other.mp4", "other"), as: "t2")
+    _ = try await desk.edit("f0", file: desk.file("changed"), base: "v1")
+    try same(try desk.folder.outbox.waiting(now: desk.clock.now), 3)
+    try await desk.remove(["d"], .erase)
+    desk.space.lose = { _, asked in asked.path == "/uploads" ? .request : nil }
+    desk.clock.sleep(120)
+    try await desk.settle()
+    try same(try desk.question().files, 60)
+    try same(try await desk.folder.unsent(pending: [:]).map(\.item), ["t2"])
+    try same(try desk.folder.board.state().waiting, 1)
+  }
+  test("a file that was taken out of a deleted folder is counted") { place in
+    let desk = try await Desk(place, [row("d", "folder"), row("e", "folder")] + files(3, in: "d"))
+    try await desk.remove(["d", "f2"])
+    let pending = ["f0": start, "f1": start, "f2": start]
+    let places = ["f0": "e", "f1": "d", "f2": "e"]
+    try same(try await desk.folder.unsent(pending: pending, in: places).map(\.item), ["f0"])
+  }
   test("a new file is counted while the old one of its name waits for an answer") { place in
     let desk = try await Desk(place, files(70))
     try await desk.remove((0..<60).map { "f\($0)" })
@@ -325,6 +347,19 @@ private func noticeTests() {
     home.mac.pending[domain] = []
     await home.later(60)
     try same(home.mac.standing, [:])
+  }
+  test("the person is told of a file that was taken out of a deleted folder, and of none that lay in it") { place in
+    let home = Home(place, [row("d", "folder"), row("e", "folder")] + files(3, in: "d"))
+    try await home.turnOn()
+    home.mac.pending[domain] = [.init(id: "f0", name: "f0", parent: "e"), .init(id: "f1", name: "f1", parent: "d")]
+    let shelf = home.shelf()
+    let deletions = try Deletions(folder: shelf.appendingPathComponent("deletions"), mirror: Mirror(folder: shelf))
+    try deletions.add([Vanished(id: "d", seen: 1, baseContentV: nil)], now: home.clock.now)
+    try home.board().change { $0.connection = .offline }
+    home.space.lose = cut
+    await home.later(60)
+    await home.later(3600)
+    try same(home.told, ["1 файл не надіслано"])
   }
   test("a list that the system does not give is not a sign that all is sent") { place in
     let home = Home(place, files(1))

@@ -412,6 +412,10 @@ actor FolderKeeper {
     if connection == live[domain]?.record.connection { return }
     try? edit(domain) { ($0.connection, $0.since) = (connection, self.now.timeIntervalSince1970) }
   }
+  /// The folder of each, as the system has it.
+  private static func places(_ files: [MacFile]) -> [String: String] {
+    Dictionary(files.compactMap { file in file.parent.map { (file.id, $0) } }) { one, _ in one }
+  }
   private func askUnsent(_ domain: String, isBusy: Bool) async {
     guard let one = live[domain], isBusy || now.timeIntervalSince(one.unsentAt) >= Self.looking else { return }
     if let unsent = try? await mac.unsent(domain) {
@@ -430,7 +434,7 @@ actor FolderKeeper {
     let asked = one.state.questions.map(\.files)
     let queue = Queue(waiting: try? one.core?.outbox.waiting(now: now), asked: asked)
     let isDue = now.timeIntervalSince(one.newAt) >= Self.looking || one.newOf != queue
-    if isDue, let core = one.core, let vanished = try? core.leaving(),
+    if isDue, let core = one.core, let vanished = try? core.leaving(Self.places(live[domain]?.unsent ?? [])),
       let rows = try? core.board.state().problems, let new = try? await core.uploading(but: vanished, rows)
     {
       let known = Set(live[domain]?.unsent.map(\.id) ?? [])
@@ -924,7 +928,8 @@ actor FolderKeeper {
   private static func unsent(_ domain: String) -> String { "\(domain).unsent" }
   /// One notice for all the files that do not leave, and it goes when they have left.
   private func watch(_ domain: String, _ core: SpaceFolder) async {
-    guard let pending = live[domain]?.pending, let files = try? await core.unsent(pending: pending),
+    guard let one = live[domain], let pending = one.pending,
+      let files = try? await core.unsent(pending: pending, in: Self.places(one.unsent)),
       let record = live[domain]?.record, record.leaving == nil
     else { return }
     live[domain]?.queued = files.filter { $0.code == nil }.count
@@ -977,7 +982,9 @@ actor FolderKeeper {
     let asked = state.questions.isEmpty ? [] : one.vanished
     let others = (one.unsent + one.new).filter { !troubled.contains($0.id) && !asked.contains($0.id) }
     // The system tells how far all of it is, and so it is known of one file only.
-    let sent = others.count == 1 && troubled.isEmpty ? mac.sent(record.domain) : nil
+    // At its two ends it is that of the files before.
+    let part = others.count == 1 && troubled.isEmpty ? mac.sent(record.domain) : nil
+    let sent = part.flatMap { $0 > 0 && $0 < 1 ? $0 : nil }
     var files = state.problems.map { FolderBoard.File(id: $0.item, name: $0.name, fraction: nil, problem: $0.code) }
     for one in others {
       let fraction = (one.fraction ?? sent).map { min(1, max(0, $0)) }

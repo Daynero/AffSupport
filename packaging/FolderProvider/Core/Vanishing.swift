@@ -258,10 +258,23 @@ extension Outbox {
 
   /// Changes that wait for the server, without the deletions. A creation the system no longer asks about has no end of
   /// its own, and after a day it is not counted.
-  func waiting(now: Date) throws -> Int {
+  /// `leaving`: what goes with its deletion, or with that of its folder, is not on its way any more.
+  func waiting(now: Date, but leaving: Set<String> = []) throws -> Int {
     try database.rows(
-      "select count(*) from intents where max(made_at, next_at) > ? and told = 0 and route not in (?, ?)",
-      now.timeIntervalSince1970 - 86_400, Route.trash.rawValue, Route.restore.rawValue
+      """
+      select count(*) from intents where max(made_at, next_at) > ? and told = 0 and route not in (?, ?)
+        and coalesce(item, json_extract(cast(body as text), '$.parent'), '') not in (select value from json_each(?))
+      """, now.timeIntervalSince1970 - 86_400, Route.trash.rawValue, Route.restore.rawValue,
+      String(decoding: try JSONEncoder().encode(leaving), as: UTF8.self)
     ) { $0.int(0) }.first ?? 0
+  }
+
+  /// The files of the space that somebody has changed, renamed or moved here, and the space does not know it.
+  func changing() throws -> Set<String> {
+    Set(
+      try database.rows(
+        "select distinct item from intents where item is not null and route not in (?, ?)", Route.trash.rawValue,
+        Route.restore.rawValue
+      ) { $0.text(0) }.compactMap { $0 })
   }
 }

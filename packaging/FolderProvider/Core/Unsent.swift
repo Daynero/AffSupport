@@ -27,10 +27,10 @@ extension SpaceFolder {
 
   /// All that is known here. `pending`: the list of the system with the time each file was first seen in it. It has
   /// no file that has never been sent, and the queue has none that the system has not asked about yet.
-  func unsent(pending: [String: Date]) async throws -> [Unsent] {
+  func unsent(pending: [String: Date], in places: [String: String] = [:]) async throws -> [Unsent] {
     try await forgetGone()
     // A deletion that was refused has a row too, and its file is in the space.
-    let leaving = try self.leaving()
+    let leaving = try self.leaving(places)
     let rows = try board.state().problems.filter { !leaving.contains($0.item) }
     var all = rows.map { Unsent(item: $0.item, code: $0.code, since: Date(timeIntervalSince1970: $0.since ?? $0.at)) }
     for file in try await uploading(but: leaving, rows) {
@@ -43,8 +43,13 @@ extension SpaceFolder {
     return all
   }
 
-  /// All that is being deleted, or waits for the answer of the person.
-  func leaving() throws -> Set<String> { try mirror.inside(Set(deletions.entries().values.flatMap { $0 })) }
+  /// All that is being deleted, or waits for the answer of the person. `places`: the folder in which the system has a
+  /// file. One that was taken out of its folder before that was deleted stays, though the space has not heard of it.
+  func leaving(_ places: [String: String] = [:]) throws -> Set<String> {
+    let named = Set(try deletions.entries().values.flatMap { $0 })
+    let all = try mirror.inside(named)
+    return all.filter { id in named.contains(id) || places[id].map(all.contains) ?? true }
+  }
 
   /// The queue without what was refused (`rows`) and what does not lie in the folder any more.
   func uploading(but leaving: Set<String>, _ rows: [Board.Problem]) async throws -> [Outbox.Upload] {
@@ -58,7 +63,7 @@ extension SpaceFolder {
     for file in try outbox.uploads(now: world.clock()) where !leaving.contains(file.item) {
       if refused.contains(file.item) { continue }
       if let parent = file.parent {
-        if refusedNames.contains(key(parent, file.name)) { continue }
+        if leaving.contains(parent) || refusedNames.contains(key(parent, file.name)) { continue }
         // One file under two numbers.
         if !taken.insert("\(parent)/\(file.name)").inserted { continue }
         // It has come under another number.
