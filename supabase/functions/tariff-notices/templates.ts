@@ -1,4 +1,4 @@
-import { escapeHtml, safePlainText, type EmailMessage } from '../_shared/email.ts';
+import { emailLetterHtml, escapeHtml, safePlainText, type EmailMessage } from '../_shared/email.ts';
 
 /**
  * The tariff letters (feature 034, US1/US5/US6): one owner, one event, one language.
@@ -464,19 +464,18 @@ export function buildTariffNoticeEmail(
       : null
   ].filter((item): item is string => item !== null);
 
-  const html = `<!doctype html>
-<html lang="${uk ? 'uk' : 'en'}">
-  <body style="font-family:system-ui,-apple-system,sans-serif;color:#171717;line-height:1.5">
-    <p>${escapeHtml(greeting)}</p>
-${copy.paragraphs.map(paragraph => `    <p>${escapeHtml(paragraph)}</p>`).join('\n')}
-    <p><a href="${escapeHtml(link)}">${escapeHtml(copy.action)}</a></p>${
+  const html = emailLetterHtml({
+    lang: uk ? 'uk' : 'en',
+    greeting,
+    paragraphs: copy.paragraphs,
+    link,
+    action: copy.action,
+    footerHtml:
       contactItems.length > 0
         ? `
     <p>${escapeHtml(contactLead)} ${contactItems.join(' · ')}</p>`
         : ''
-    }
-  </body>
-</html>`;
+  });
 
   return { subject, text: textLines.join('\n'), html };
 }

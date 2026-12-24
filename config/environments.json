@@ -348,6 +348,22 @@
       "note": "The verified sender address invitations and tariff letters come from."
     },
     {
+      "name": "SUPPORT_TELEGRAM_BOT_TOKEN",
+      "surface": "functions",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "The bot that tells support about a payout request (referral-notices). Absent, the request still works and shows in the admin page; only the Telegram message is skipped."
+    },
+    {
+      "name": "SUPPORT_TELEGRAM_CHAT_ID",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "The support chat those messages go to. Needed together with SUPPORT_TELEGRAM_BOT_TOKEN; without either the request is only in the admin page."
+    },
+    {
       "name": "CATALOG_SYNC_SECRET",
       "surface": "functions",
       "required": ["production"],

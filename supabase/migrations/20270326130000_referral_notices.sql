@@ -101,7 +101,8 @@ begin
       -- Support hears of a request that is still open; the person gets their letter anyway.
       where r.id = notice.request_id and (notice.kind = 'request_letter' or r.status = 'requested');
     else
-      select jsonb_build_object('cells', l.left_amount, 'expiresOn', l.expires_on::text, 'userId', b.user_id)
+      select jsonb_build_object('cells', case when notice.kind = 'cells_given' then b.amount else l.left_amount end,
+               'expiresOn', l.expires_on::text, 'userId', b.user_id)
         into item
       from private.ai_credit_bonuses as b
       cross join lateral private.ai_bonus_lots(b.user_id) as l

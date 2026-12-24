@@ -47,6 +47,10 @@ verify_jwt = false
 [functions.tariff-notices]
 verify_jwt = false
 
+# Referral messages (099): payout requests and bonus cells; called like the tariff letters.
+[functions.referral-notices]
+verify_jwt = false
+
 # Vady (detector of silent failures): each route checks its own caller. /tick: the catalog-sync
 # secret; /telegram: the webhook's secret header; /agent: the agent's token; /connect: an admin's JWT.
 [functions.vady]
