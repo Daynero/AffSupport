@@ -1,5 +1,16 @@
 #!/bin/zsh
 set -euo pipefail
+# `--space-folder` packs the folder of a space too and signs with the Developer ID: the folder shares a group with the
+# app, and a group belongs to a team. Without the flag beta is packed ad-hoc and has no folder.
+space_folder=false
+if (( ${argv[(I)--space-folder]} )); then
+  space_folder=true
+  argv=("${(@)argv:#--space-folder}")
+  [[ -n "${SOTY_FOLDER_TEAM_ID:-}" && "${SOTY_SIGNING_IDENTITY:--}" != "-" ]] || {
+    print -u2 "--space-folder needs SOTY_FOLDER_TEAM_ID and the Developer ID of that team in SOTY_SIGNING_IDENTITY."
+    exit 1
+  }
+fi
 # Validate before any builds, admission, cleanup or listener changes.
 arch=$(node scripts/lib/macos-target.mjs arch beta "$@")
 macho=$(node scripts/lib/macos-target.mjs macho beta "$@")
@@ -207,6 +218,10 @@ zsh scripts/build-finder-extension.sh \
   "$root/FinderSync.generated.swift" \
   " — Soty Beta" \
   "$arch"
+if [[ "$space_folder" == true ]]; then
+  zsh scripts/add-folder-provider.sh "$app" "$bundle_id" "$SOTY_FOLDER_TEAM_ID" \
+    "$beta_supabase_publishable_key" "$bundle_version" "$build_number" "$arch"
+fi
 node scripts/dev-release-meta.mjs "$version" "$bundle_version" "$build_number" "$build_id" "$api_version" "$source_revision" "$archive_name" "$arch" > "$app/Contents/Resources/release.json"
 /usr/bin/sed -i '' 's/"channel": "development"/"channel": "beta"/' "$app/Contents/Resources/release.json"
 node scripts/verify-macos-payload.mjs "$app" --arch="$arch"
@@ -225,6 +240,9 @@ finished_elsewhere=false
 [[ "${SOTY_MACOS_FINAL_SIGNER:-}" == release-machine && "${GITHUB_ACTIONS:-}" == true ]] && finished_elsewhere=true
 if [[ -n "${SOTY_UPDATE_FIXTURE_ORIGIN:-}" && "$finished_elsewhere" == false ]]; then
   zsh scripts/sign-mac-app.sh "$app" > "$root/signing.json"
+elif [[ "$space_folder" == true ]]; then
+  # It stays on this Mac, so Apple is not asked to notarize it.
+  SOTY_SKIP_NOTARIZATION=1 zsh scripts/sign-mac-app.sh "$app" > "$root/signing.json"
 else
   SOTY_SIGNING_IDENTITY=- SOTY_SKIP_NOTARIZATION=1 zsh scripts/sign-mac-app.sh "$app" > "$root/signing.json"
 fi

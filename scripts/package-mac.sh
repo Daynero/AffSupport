@@ -98,6 +98,12 @@ zsh scripts/build-finder-extension.sh \
   "$root/FinderSync.generated.swift" \
   "" \
   "$arch"
+# The folder of a space shares a group with the app, and a group belongs to the team that signs. This repository names
+# no team: a build that is not told one is the app without the folder.
+if [[ -n "${SOTY_FOLDER_TEAM_ID:-}" ]]; then
+  zsh scripts/add-folder-provider.sh "$app" "$bundle_id" "$SOTY_FOLDER_TEAM_ID" \
+    "$(sed -n 's/^VITE_SUPABASE_PUBLISHABLE_KEY=//p' apps/web/.env.production)" "$bundle_version" "$build_number" "$arch"
+fi
 node scripts/release-meta.mjs --json "$source_revision" --arch="$arch" > "$app/Contents/Resources/release.json"
 if [[ -n "${MACOS_RUNTIME_INPUT_ROOT:-}" ]]; then
   cp "$MACOS_RUNTIME_INPUT_ROOT/approved-inputs.json" "$app/Contents/Resources/runtime-inputs.json"

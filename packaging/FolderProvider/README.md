@@ -49,6 +49,22 @@ The agent is a child of the launcher and has no way to the system. They speak th
 A session that is over is not «Вийти». The agent says who is signed in, and says nothing when nobody is: only `sign-out`,
 which the page sends for the button, and another person take the folders away.
 
+## In a package
+
+`scripts/add-folder-provider.sh` puts the extension into `Contents/PlugIns` and the group, the public key and the type
+`.sotycatalog` into the Info.plist of the app; `scripts/sign-mac-app.sh` signs both for the group. It happens only when the
+packager is told the team: `SOTY_FOLDER_TEAM_ID`, for the hosted build a variable of the repository, and the same on the
+release machine. Without it the package is what it was before there were folders. Beta has a folder with `--space-folder`
+and the Developer ID in `SOTY_SIGNING_IDENTITY`; dev has none.
+
+**These names never change**: another name is another folder, and what was not sent yet lies in the old one.
+
+| What      | Name                                                          |
+| --------- | ------------------------------------------------------------- |
+| extension | `<bundle id>.folder-provider`                                 |
+| group     | `<Team ID>.<bundle id>`                                       |
+| domain    | `<id of the space>-<id of the person>`, both in small letters |
+
 ## The files the app shows
 
 All in `Folders/<domain>/board/`, UTF-8 JSON, replaced whole, so a watcher of the folder never reads a half. The app
