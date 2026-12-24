@@ -65,19 +65,30 @@ $$;
 
 -- 3. The two halves of a request ---------------------------------------------------------------
 
+-- One row by its number, also when nothing is left of it.
+create function private.space_folder_item_now(p_team uuid, p_material uuid) returns jsonb
+language sql volatile security definer set search_path = '' as $$
+  select coalesce(
+    (select private.space_folder_item(e) from private.space_folder_entries e
+      where e.team_id = p_team and e.material_id = p_material),
+    jsonb_build_object('id', p_material, 'state', 'gone'));
+$$;
+
 -- What a computer hears after a change: the rows with the numbers prev+1 ... seq, as they are now, and
--- `item`, the row it asked about. `complete`: these are all of them, so a cursor that has reached `prev`
--- may go to `seq`. A repeat that comes after somebody else's change of the same rows is not complete: their
--- numbers are newer, and /changes brings them. Without numbers nothing was changed.
-create function private.space_folder_answer(p_team uuid, p_material uuid, p_from bigint, p_to bigint) returns jsonb
+-- `item`, the row it asked about; `conflict` is the copy that was put beside it. `complete`: these are all
+-- of them, so a cursor that has reached `prev` may go to `seq`. A repeat that comes after somebody else's
+-- change of the same rows is not complete: their numbers are newer, and /changes brings them. Without
+-- numbers nothing was changed.
+create function private.space_folder_answer(
+  p_team uuid, p_material uuid, p_from bigint, p_to bigint, p_conflict uuid default null
+) returns jsonb
 language sql volatile security definer set search_path = '' as $$
   select jsonb_build_object('kind', 'ok', 'epoch', s.epoch,
       'prev', coalesce(p_from, s.seq), 'seq', coalesce(p_to, s.seq),
       'complete', told.count = coalesce(p_to - p_from, 0), 'items', told.items,
-      'item', coalesce(
-        (select private.space_folder_item(e) from private.space_folder_entries e
-          where e.team_id = p_team and e.material_id = p_material),
-        jsonb_build_object('id', p_material, 'state', 'gone')))
+      'item', private.space_folder_item_now(p_team, p_material))
+      || case when p_conflict is null then '{}'::jsonb
+         else jsonb_build_object('conflict', private.space_folder_item_now(p_team, p_conflict)) end
     from private.space_folder_streams s
     cross join lateral (
       select count(*) as count, coalesce(jsonb_agg(private.space_folder_item(e) order by e.seq), '[]'::jsonb) as items
@@ -93,9 +104,10 @@ $$;
 
 -- The first half: the pass, the lock of the space, and whether this was already done. `answer` is the whole
 -- answer when there is one. The pass and the right are judged again under the lock, and only there is it
--- certain that the same request is not running at this moment on another connection.
+-- certain that the same request is not running at this moment on another connection. The second request of an
+-- upload has the fingerprint of the first one instead of a request.
 create function private.space_folder_begin(
-  p_token_hash text, p_host_hash text, p_op text, p_request jsonb,
+  p_token_hash text, p_host_hash text, p_op text, p_request jsonb, p_fingerprint text default null,
   out answer jsonb, out mount private.space_folder_mounts, out fingerprint text
 )
 language plpgsql volatile security definer set search_path = '' as $$
@@ -119,12 +131,13 @@ begin
   end if;
 
   -- jsonb has one order of the fields, so the order in the request means nothing.
-  fingerprint := pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_request::text, 'UTF8')), 'hex');
+  fingerprint := coalesce(p_fingerprint,
+    pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_request::text, 'UTF8')), 'hex'));
   select * into o from private.space_folder_ops x
    where x.team_id = mount.team_id and x.device = mount.device and x.op = p_op;
   if found then
     answer := case when o.request_hash = fingerprint
-      then private.space_folder_answer(o.team_id, o.material_id, o.from_seq, o.to_seq)
+      then private.space_folder_answer(o.team_id, o.material_id, o.from_seq, o.to_seq, o.conflict_id)
         || jsonb_build_object('repeat', true)
       else private.space_folder_refused('OP_REUSED') end;
     return;
@@ -137,7 +150,7 @@ $$;
 -- The second half: the numbers, and the memory of the request. What changed nothing is not remembered: the
 -- same wish may have a meaning tomorrow, when the name is free. The last statement of a request.
 create function private.space_folder_end(
-  m private.space_folder_mounts, p_op text, p_fingerprint text, p_material uuid
+  m private.space_folder_mounts, p_op text, p_fingerprint text, p_material uuid, p_conflict uuid default null
 ) returns jsonb
 language plpgsql volatile security definer set search_path = '' as $$
 declare
@@ -146,10 +159,11 @@ declare
 begin
   select done.from_seq, done.to_seq into v_from, v_to from private.space_folder_finish(m.team_id) done;
   if v_from is not null then
-    insert into private.space_folder_ops (team_id, device, op, request_hash, material_id, from_seq, to_seq)
-    values (m.team_id, m.device, p_op, p_fingerprint, p_material, v_from, v_to);
+    insert into private.space_folder_ops (
+      team_id, device, op, request_hash, material_id, conflict_id, from_seq, to_seq)
+    values (m.team_id, m.device, p_op, p_fingerprint, p_material, p_conflict, v_from, v_to);
   end if;
-  return private.space_folder_answer(m.team_id, p_material, v_from, v_to);
+  return private.space_folder_answer(m.team_id, p_material, v_from, v_to, p_conflict);
 end;
 $$;
 
@@ -317,10 +331,11 @@ revoke all on function
   private.space_folder_transcript_name(text),
   private.space_folder_catalog_name(text, text, text),
   private.space_folder_fits(uuid, uuid, uuid),
-  private.space_folder_answer(uuid, uuid, bigint, bigint),
+  private.space_folder_item_now(uuid, uuid),
+  private.space_folder_answer(uuid, uuid, bigint, bigint, uuid),
   private.space_folder_refused(text),
-  private.space_folder_begin(text, text, text, jsonb),
-  private.space_folder_end(private.space_folder_mounts, text, text, uuid),
+  private.space_folder_begin(text, text, text, jsonb, text),
+  private.space_folder_end(private.space_folder_mounts, text, text, uuid, uuid),
   public.service_space_folder_create(text, text, text, uuid, text),
   public.service_space_folder_update(text, text, text, uuid, text, uuid, bigint)
 from public, anon, authenticated, service_role;

@@ -117,13 +117,14 @@ $$;
 -- One space, under the lock of its stream row, which the caller has. True when there is nothing left to
 -- do today.
 --   * a computer 30 days past its term falls asleep: it stays `active`, but nobody sends a signal for it;
---   * tombstones and remembered requests older than 30 days go, a portion of each at a time;
+--   * tombstones, remembered requests and uploads older than 30 days go, a portion of each at a time;
 --   * a space that nobody has had as a folder for 30 days gives its copy of the tree back.
 create function private.space_folder_clean_space(p_team uuid, p_portion integer) returns boolean
 language plpgsql volatile security definer set search_path = '' as $$
 declare
   v_asleep integer;
   v_forgotten integer;
+  v_sent integer;
 begin
   update private.space_folder_mounts m set asleep_at = now()
    where m.team_id = p_team and m.state = 'active' and m.asleep_at is null
@@ -138,7 +139,12 @@ begin
      where old.team_id = p_team and old.created_at < now() - interval '30 days'
      order by old.created_at limit p_portion);
   get diagnostics v_forgotten = row_count;
-  if greatest(v_forgotten,
+  delete from private.space_folder_uploads u where u.id in (
+    select old.id from private.space_folder_uploads old
+     where old.team_id = p_team and old.started_at < now() - interval '30 days'
+     order by old.started_at limit p_portion);
+  get diagnostics v_sent = row_count;
+  if greatest(v_forgotten, v_sent,
       private.space_folder_purge(p_team, now() - interval '30 days', p_portion)) >= p_portion then
     return false;
   end if;

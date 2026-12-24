@@ -164,6 +164,8 @@ create table private.space_folder_ops (
   -- Of the whole request without its `op`: another request under the same one is a fault of the program.
   request_hash text not null check (request_hash ~ '^[0-9a-f]{64}$'),
   material_id uuid not null,
+  -- The copy that was put beside `material_id`, when the change could not go into it.
+  conflict_id uuid,
   from_seq bigint not null,
   to_seq bigint not null,
   created_at timestamptz not null default now(),
@@ -171,6 +173,41 @@ create table private.space_folder_ops (
   constraint space_folder_ops_seq_check check (to_seq > from_seq)
 );
 create index space_folder_ops_age_idx on private.space_folder_ops (team_id, created_at);
+
+-- A file on its way from a computer, and what became of it. While its bytes are awaited there is a row of
+-- public.space_uploads under the same id: it holds the room and the open upload of R2, and the sweeper of
+-- the spaces closes it like any other. This one says what the person wanted. Once it is done it stays, to
+-- answer a repeat and to know the own work of a computer again (private.space_folder_own_line).
+create table private.space_folder_uploads (
+  id uuid primary key default gen_random_uuid(),
+  team_id uuid not null,
+  device text not null,
+  op text not null,
+  request_hash text not null check (request_hash ~ '^[0-9a-f]{64}$'),
+  parent_id uuid not null,
+  name text not null,
+  content_v text not null check (content_v ~ '^[0-9a-f]{64}$'),
+  -- A new version of this file, made from that one. Without a base the computer does not know what it had.
+  item_id uuid,
+  base_v text,
+  -- The system gave the whole disk as new: a file with this name may be there already.
+  may_exist boolean not null default false,
+  -- When the person saved it, by the clock on the wall beside them: it goes into the name of a copy.
+  saved_at timestamp not null,
+  -- The most parts R2 has ever had for it: each new one gives the upload another day.
+  parts_have integer not null default 0,
+  started_at timestamptz not null default now(),
+  done_at timestamptz,
+  material_id uuid,
+  conflict_id uuid,
+  -- The content that this one took the place of.
+  replaced_v text,
+  unique (team_id, device, op),
+  constraint space_folder_uploads_done_check check ((done_at is null) = (material_id is null))
+);
+create index space_folder_uploads_line_idx on private.space_folder_uploads (team_id, material_id, device)
+  where done_at is not null;
+create index space_folder_uploads_age_idx on private.space_folder_uploads (team_id, started_at);
 
 alter table private.space_folder_streams enable row level security;
 alter table private.space_folder_streams force row level security;
@@ -180,8 +217,10 @@ alter table private.space_folder_entries enable row level security;
 alter table private.space_folder_entries force row level security;
 alter table private.space_folder_ops enable row level security;
 alter table private.space_folder_ops force row level security;
+alter table private.space_folder_uploads enable row level security;
+alter table private.space_folder_uploads force row level security;
 revoke all on table private.space_folder_streams, private.space_folder_commits, private.space_folder_entries,
-  private.space_folder_ops
+  private.space_folder_ops, private.space_folder_uploads
   from public, anon, authenticated, service_role;
 
 -- 3. Who may open a stream while others write --------------------------------------------------
@@ -575,6 +614,7 @@ begin
       -- Its computers stay, closed: one that wakes up later must hear why, or it would keep the files.
       delete from private.space_folder_entries e where e.team_id = p_team;
       delete from private.space_folder_ops o where o.team_id = p_team;
+      delete from private.space_folder_uploads u where u.team_id = p_team;
       delete from private.space_folder_flags f where f.team_id = p_team;
       delete from private.space_folder_streams x where x.team_id = p_team;
       return;
@@ -705,6 +745,7 @@ begin
   if not found then return 'kept'; end if;
   delete from private.space_folder_entries e where e.team_id = p_team;
   delete from private.space_folder_ops o where o.team_id = p_team;
+  delete from private.space_folder_uploads u where u.team_id = p_team;
   return 'retired';
 end;
 $$;
