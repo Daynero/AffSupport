@@ -460,6 +460,7 @@ describe('space-folder: requests of the program', () => {
     [() => post('/items/trash', { ...throwing, group: 'a b' }), 'group'],
     [() => post('/items/trash', { ...throwing, confirmed: true }), 'confirmed'],
     [() => post('/items/trash', { ...throwing, confirmed: -1 }), 'confirmed'],
+    [() => post('/items/trash', { ...throwing, confirmed: 2 ** 31 }), 'confirmed'],
     [() => post('/items/trash', { ...throwing, items: undefined }), 'items'],
     [() => post('/items/trash', { ...throwing, items: [] }), 'items'],
     [() => post('/items/trash', { ...throwing, items: [null] }), 'items'],

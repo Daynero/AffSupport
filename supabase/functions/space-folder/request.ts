@@ -59,8 +59,9 @@ export function text(value: unknown, form: RegExp, field: string): string {
   if (typeof value !== 'string' || !form.test(value)) throw badField(field);
   return value;
 }
-export function count(value: unknown, field: string): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw badField(field);
+export function count(value: unknown, field: string, most = Number.MAX_SAFE_INTEGER): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > most)
+    throw badField(field);
   return value;
 }
 export function flag(value: unknown, field: string): boolean {

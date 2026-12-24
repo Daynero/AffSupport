@@ -23,6 +23,9 @@ export const MAX_TRASHED_ITEMS = 500;
 /** That many items with their versions are more than a usual body. */
 const MAX_BODY_BYTES = 128 * 1024;
 
+/** The database takes an `integer` here, and would answer a larger number with an error of its own. */
+const MOST_CONFIRMED = 2 ** 31 - 1;
+
 const few = (value: unknown, field: string): unknown[] => {
   if (!Array.isArray(value) || !value.length || value.length > MAX_TRASHED_ITEMS)
     throw badField(field);
@@ -57,7 +60,7 @@ export const trashItems: Route = async (request, _url, deps) => {
       p_epoch: text(body.epoch, UUID, 'epoch'),
       p_group: group(body.group),
       p_items: items,
-      p_confirmed: optional(body.confirmed, value => count(value, 'confirmed'))
+      p_confirmed: optional(body.confirmed, value => count(value, 'confirmed', MOST_CONFIRMED))
     })
   );
 };
