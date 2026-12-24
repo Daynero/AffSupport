@@ -409,6 +409,8 @@ describe('ads', () => {
     );
     // A catalog or launch function here would mean ads that die with a closed link.
     expect(users.map(row => row.proname)).toEqual([
+      // 20270309100000: the window that deletes a space says how many links close; it only counts.
+      'get_space_removal_preview',
       // What a link gives (20270314100000): its clean copy, and when that copy may go.
       'service_claim_space_object_purges',
       'service_claim_space_share_file',
