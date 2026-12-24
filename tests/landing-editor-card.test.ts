@@ -3,7 +3,6 @@ import path from 'node:path';
 import { readdir, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { chromium } from 'playwright-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   emptyLandingState,
@@ -11,11 +10,10 @@ import {
   type LandingRecentProject
 } from '../packages/shared/src/index.js';
 import { startEditorAgent, writeLandingFolder } from './support/landing-editor.js';
-import { itRequiring, requireChromiumSandbox, requirePath } from './support/requires.js';
+import { itRequiring, requireChromiumSandbox } from './support/requires.js';
 import { temporaryDirectory } from './support/temp-dir.js';
 import { waitForValue } from './support/wait.js';
 
-const browser = { ...requirePath(chromium.executablePath()), names: ['chromium'] };
 const sandboxedBrowser = await requireChromiumSandbox();
 
 let root = '';
