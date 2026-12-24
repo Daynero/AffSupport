@@ -880,8 +880,8 @@
     "file": "Outbox.swift",
     "edits": [
       {
-        "find": "where key = ? and about = ?\", key, about)",
-        "replace": "where key = ?\", key)"
+        "find": "where key = ? and about = ? and epoch = ?\", key, about, epoch)",
+        "replace": "where key = ? and epoch = ?\", key, epoch)"
       }
     ],
     "tests": [
@@ -1362,5 +1362,330 @@
       }
     ],
     "tests": ["the thresholds are those of the examples"]
+  },
+  {
+    "rule": "An intent belongs to one history of the space",
+    "file": "Outbox.swift",
+    "edits": [
+      {
+        "find": "where key = ? and about = ? and epoch = ?\", key, about, epoch)",
+        "replace": "where key = ? and about = ?\", key, about)"
+      }
+    ],
+    "tests": ["an intent of another history of the space gets another op"]
+  },
+  {
+    "rule": "A lost answer is asked about under the same op",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "          tries += 1\n",
+        "replace": "          return .told(code: nil, again: date)\n"
+      }
+    ],
+    "tests": [
+      "whatever request or answer is lost, the file comes once",
+      "a damaged part is sent again with all the others"
+    ]
+  },
+  {
+    "rule": "A part the server has is not sent again",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "!have.contains($0)",
+        "replace": "!have.contains(-$0)"
+      }
+    ],
+    "tests": ["a process killed at any moment goes on from there"]
+  },
+  {
+    "rule": "What has come before a crash is not sent twice",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": ".done(let change): return change",
+        "replace": ".done: throw Refusal(status: 500, code: nil)"
+      }
+    ],
+    "tests": ["a process killed at any moment goes on from there"]
+  },
+  {
+    "rule": "A failed part does not stop those on their way",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "failure = failure ?? error\n",
+        "replace": "(failure, _) = (failure ?? error, group.cancelAll())\n"
+      }
+    ],
+    "tests": ["a part that is on its way still comes when another one fails"]
+  },
+  {
+    "rule": "Patience is counted from the last part that came",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "            tries = 0\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a part that has come gives the patience back"]
+  },
+  {
+    "rule": "Refusals are counted in a row",
+    "file": "Outbox.swift",
+    "edits": [
+      {
+        "find": "set refusals = 0, waits = 0 where key = ?\", key)\n  }\n\n  /// The same wish",
+        "replace": "set waits = 0 where key = ?\", key)\n  }\n\n  /// The same wish"
+      }
+    ],
+    "tests": ["refusals before a part that has come do not count"]
+  },
+  {
+    "rule": "A call ends when its patience does",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "guard tries <= patience, pause",
+        "replace": "guard tries <= patience + 1, pause"
+      }
+    ],
+    "tests": ["a call has only so much patience, and the next one waits for its time"]
+  },
+  {
+    "rule": "Nothing is asked before its time",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "guard intent.nextAt <= clock() else",
+        "replace": "guard intent.nextAt <= .distantFuture else"
+      }
+    ],
+    "tests": ["a call has only so much patience, and the next one waits for its time"]
+  },
+  {
+    "rule": "Addresses are asked for when they are needed",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "static let signedAtOnce = 9",
+        "replace": "static let signedAtOnce = 100"
+      }
+    ],
+    "tests": ["not more than nine addresses and three parts at once"]
+  },
+  {
+    "rule": "Three parts at once",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "static let partsAtOnce = 3",
+        "replace": "static let partsAtOnce = 4"
+      }
+    ],
+    "tests": ["not more than nine addresses and three parts at once"]
+  },
+  {
+    "rule": "An upload that ran out begins under a new op",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "          intent = new\n",
+        "replace": "          return .later(new.madeAt)\n"
+      }
+    ],
+    "tests": ["an upload the server has let go begins again once"]
+  },
+  {
+    "rule": "A damaged upload is not the end",
+    "file": "Refusal.swift",
+    "edits": [
+      {
+        "find": "\"CHECKSUM\": Verdict(step: .sendAllParts, counts: true)",
+        "replace": "\"CHECKSUM\": closing(.tellPerson)"
+      }
+    ],
+    "tests": ["a damaged part is sent again with all the others"]
+  },
+  {
+    "rule": "A file is not lost with its folder",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "moves < Self.mostMoves &&",
+        "replace": "moves < 0 &&"
+      }
+    ],
+    "tests": [
+      "a file whose folder is gone lies in the nearest one that is alive",
+      "a folder that dies again and again does not go round for ever"
+    ]
+  },
+  {
+    "rule": "A moved wish keeps its name for the system",
+    "file": "Outbox.swift",
+    "edits": [
+      {
+        "find": "try renew(key, now: now, counts: false) { $0[\"parent\"] = parent } }",
+        "replace": "try { let new = try renew(key, now: now, counts: false) { $0[\"parent\"] = parent }; try database.run(\"update intents set about = ? where key = ?\", parent, key); return new }() }"
+      }
+    ],
+    "tests": ["a file whose folder is gone lies in the nearest one that is alive"]
+  },
+  {
+    "rule": "Parts outlive their folder",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "return try await client.complete(plan.id, parent: living(intent.asksFor(\"parent\") ?? \"\"))",
+        "replace": "throw refusal"
+      }
+    ],
+    "tests": ["when the folder goes at the last moment no part is sent again"]
+  },
+  {
+    "rule": "A search for a folder has an end",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "static let mostMoves = 3",
+        "replace": "static let mostMoves = 4000"
+      }
+    ],
+    "tests": ["a folder that dies again and again does not go round for ever"]
+  },
+  {
+    "rule": "A folder the server has called gone is not the answer",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "guard let nearest, nearest != folder else",
+        "replace": "guard let nearest else"
+      }
+    ],
+    "tests": ["a folder that dies again and again does not go round for ever"]
+  },
+  {
+    "rule": "Every part is counted again before it goes",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "== content.md5s[n - 1] else {",
+        "replace": "== content.md5s[n - 1] || !bytes.isEmpty else {"
+      }
+    ],
+    "tests": ["a file that changes while it is being sent is not put together"]
+  },
+  {
+    "rule": "The parts are ours or none",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "guard plan.partCount == content.md5s.count, Int64(plan.partSize) == (try ContentId.partSize(content.size)) else {",
+        "replace": "guard plan.partCount > 0 else {"
+      }
+    ],
+    "tests": ["a plan with parts of another size is not followed"]
+  },
+  {
+    "rule": "A cancelled call is not a refused one",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "if Task.isCancelled { throw CancellationError() }",
+        "replace": "if Task.isCancelled { _ = try outbox.failed(intent.key, error, now: clock()); throw CancellationError() }"
+      }
+    ],
+    "tests": ["a cancelled call lets nothing go"]
+  },
+  {
+    "rule": "An upload whose wish is alive stays",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "where op not in (select op from intents)",
+        "replace": "where op not in (select key from intents)"
+      }
+    ],
+    "tests": ["a cancelled call lets nothing go"]
+  },
+  {
+    "rule": "An upload nobody wants is let go",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "        try await client.abort(upload)\n",
+        "replace": "        guard upload.isEmpty else { throw Refusal(status: 404, code: \"UPLOAD_GONE\") }\n"
+      }
+    ],
+    "tests": ["an upload nobody wants any more is let go"]
+  },
+  {
+    "rule": "The server is told until it has heard",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "    for upload in try outbox.abandoned() {\n",
+        "replace": "    for upload in try outbox.abandoned() {\n      try outbox.forget(upload: upload)\n"
+      }
+    ],
+    "tests": ["an upload nobody wants any more is let go"]
+  },
+  {
+    "rule": "What the server has forgotten is not asked about for ever",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "where [.sendAnew, .askUploadAgain].contains(refusal.verdict.step)",
+        "replace": "where refusal.status == 0"
+      }
+    ],
+    "tests": ["an upload nobody wants any more is let go"]
+  },
+  {
+    "rule": "An old wish is compared with the journal first",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "guard clock().timeIntervalSince(intent.madeAt) >= Outbox.memory else { return intent }",
+        "replace": "guard intent.madeAt == .distantFuture else { return intent }"
+      }
+    ],
+    "tests": ["a wish older than the memory of the server is looked at first"]
+  },
+  {
+    "rule": "Only so many files at once",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "    if free > 0 { return free -= 1 }",
+        "replace": "    if free > -9 { return free -= 1 }"
+      }
+    ],
+    "tests": ["the gate lets two in and does not lose a place"]
+  },
+  {
+    "rule": "After the trash the old row brings the file back",
+    "file": "Removal.swift",
+    "edits": [
+      {
+        "find": "case .trash: return .oldItem",
+        "replace": "case .trash: return .rejection"
+      }
+    ],
+    "tests": ["what the server refuses comes back the way it went"]
+  },
+  {
+    "rule": "After rm only the rejection brings the file back",
+    "file": "Removal.swift",
+    "edits": [
+      {
+        "find": "case .erase: return .rejection",
+        "replace": "case .erase: return .oldItem"
+      }
+    ],
+    "tests": ["what the server refuses comes back the way it went"]
   }
 ]

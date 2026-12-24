@@ -20,6 +20,7 @@ final class Outbox {
     case update = "/items/update"
     case upload = "/uploads"
     case trash = "/items/trash"
+    case restore = "/items/restore"
   }
 
   /// One action of the person, on the disk before the first attempt.
@@ -46,7 +47,8 @@ final class Outbox {
   /// The server remembers an `op` no longer than this.
   static let memory: TimeInterval = 30 * 86_400
 
-  private let database: Database
+  /// The other parts of the outbox have files of their own.
+  let database: Database
 
   init(folder: URL) throws {
     let file = Self.file(in: folder)
@@ -73,6 +75,7 @@ final class Outbox {
         create table if not exists created(template text primary key, item text not null, at real not null)
         without rowid
         """)
+      try database.run("create table if not exists uploads(op text primary key, id text not null) without rowid")
       try database.setVersion(Self.version)
     }
   }
@@ -90,7 +93,8 @@ final class Outbox {
     body: () throws -> Encodable
   ) throws -> Intent {
     try database.transaction {
-      let same = try database.rows("select 1 from intents where key = ? and about = ?", key, about) { _ in }
+      let same = try database.rows(
+        "select 1 from intents where key = ? and about = ? and epoch = ?", key, about, epoch) { _ in }
       if !same.isEmpty, let intent = try intent(key) { return intent }
       let op = UUID().uuidString.lowercased()
       try database.run("delete from intents where key = ?", key)
@@ -222,7 +226,20 @@ final class Outbox {
     try database.run("update intents set told = 1, next_at = ? where key = ?", next.timeIntervalSince1970, key)
   }
 
-  private func renew(_ key: String, now: Date, _ edit: (inout [String: Any]) -> Void) throws -> Intent {
+  /// The server has taken something since, so what was refused before is not «in a row».
+  func goesOn(_ key: String) throws {
+    try database.run("update intents set refusals = 0, waits = 0 where key = ?", key)
+  }
+
+  /// The same wish in another folder, for its own is gone. `about` stays as the system asked: when it asks for the
+  /// old folder again, it gets this intent and not a second file.
+  func redirect(_ key: String, to parent: String, now: Date) throws -> Intent {
+    try database.transaction { try renew(key, now: now, counts: false) { $0["parent"] = parent } }
+  }
+
+  private func renew(
+    _ key: String, now: Date, counts: Bool = true, _ edit: (inout [String: Any]) -> Void
+  ) throws -> Intent {
     guard let old = try intent(key), var fields = try JSONSerialization.jsonObject(with: old.body) as? [String: Any]
     else { throw Database.Failure(code: 0, message: "No such intent") }
     let op = UUID().uuidString.lowercased()
@@ -231,9 +248,10 @@ final class Outbox {
     let body = try JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys, .withoutEscapingSlashes])
     try database.run(
       """
-      update intents set op = ?, body = ?, made_at = ?, renewals = renewals + 1, refusals = 0, waits = 0, next_at = 0
+      update intents set op = ?, body = ?, made_at = ?, renewals = renewals + ?, refusals = 0, waits = 0,
+        next_at = 0
       where key = ?
-      """, op, body, now.timeIntervalSince1970, key)
+      """, op, body, now.timeIntervalSince1970, counts ? 1 : 0, key)
     return try intent(key)!
   }
 
@@ -255,7 +273,7 @@ final class Outbox {
           return nil
         }
         return try renew(intent.key, now: now) { _ in }
-      case .trash:
+      case .trash, .restore:
         // A month later nobody remembers what they threw away: the files return.
         try close(intent.key)
         return nil

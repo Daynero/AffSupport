@@ -180,6 +180,7 @@ struct CoreTests {
     journalTests()
     outboxTests()
     deletionTests()
+    courierTests()
     guard Set(tests.map(\.name)).count == tests.count else {
       print("Two tests have one name")
       exit(1)
