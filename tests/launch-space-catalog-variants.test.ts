@@ -122,7 +122,7 @@ const foregroundExecutor = {
 /** The admission's reads of an R2 space: the member's defaults and the clock, nothing of Drive. */
 function admissionRpc() {
   return vi.fn(async (name: string, _parameters?: Record<string, unknown>) =>
-    name === 'service_space_catalog_variant_defaults'
+    name === 'service_restitch_settings_for_end'
       ? { data: defaults, error: null }
       : name === 'service_catalog_publication_clock'
         ? { data: Date.now(), error: null }
@@ -138,10 +138,10 @@ describe('the admission of a re-stitched R2 Launch', () => {
       { teamId: TEAM, actorId: ACTOR, launchId: id(7), config: catalog(), spaceStorage: true }
     );
     expect(rpc.mock.calls.map(([name]) => name)).toEqual([
-      'service_space_catalog_variant_defaults',
+      'service_restitch_settings_for_end',
       'service_catalog_publication_clock'
     ]);
-    expect(rpc.mock.calls[0]![1]).toEqual({ p_team: TEAM, p_actor: ACTOR });
+    expect(rpc.mock.calls[0]![1]).toEqual({ p_team: TEAM, p_actor: ACTOR, p_end: 'image' });
     expect(admitted.executorId).toBeNull();
     expect(admitted.settings).toMatchObject({ ...duration, sourceMode: 'drive', configured: true });
     expect(admitted.settingsDigest).toMatch(/^[0-9a-f]{64}$/u);
@@ -438,9 +438,7 @@ describe('the video authority of a Launch of several R2 videos', () => {
       p_settings: { ...defaults, ...duration }
     });
     // The member's current settings are not read: the Launch froze its own.
-    expect(rpc.mock.calls.map(([name]) => name)).not.toContain(
-      'service_space_catalog_variant_defaults'
-    );
+    expect(rpc.mock.calls.map(([name]) => name)).not.toContain('service_restitch_settings_for_end');
   });
 
   it('gives each video’s rows its own variations by its segment’s seed, and binds every set', async () => {

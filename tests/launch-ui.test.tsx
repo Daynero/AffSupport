@@ -18,7 +18,12 @@ it('reviews only affected outputs and lets the user return before confirming', a
   const props = {
     impact: { namesChanged: false, urlChanged: false, catalogChanged: false, mediaChanged: true },
     restitch: true,
-    unsavedOutputs: true,
+    edits: {
+      link: { value: 'https://offer.test/?mine=1', moved: false, fits: true },
+      names: [{ ordinal: 2, value: 'My second', moved: false }],
+      fits: true,
+      catalogUrl: null
+    },
     disabled: false,
     onConfirm,
     onCancel
@@ -27,20 +32,93 @@ it('reviews only affected outputs and lets the user return before confirming', a
   expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual([
     'Reprocess video'
   ]);
-  expect(screen.getByRole('status').textContent).toContain('Unsaved manual edits');
+  expect(screen.getByText('https://offer.test/?mine=1')).toBeTruthy();
+  expect(screen.getByText('2. My second')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Back to editing' }));
   expect(onCancel).toHaveBeenCalledOnce();
   expect(onConfirm).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Update launch' }));
   expect(onConfirm).toHaveBeenCalledOnce();
+  expect(onConfirm).toHaveBeenCalledWith({
+    advertisingUrl: 'https://offer.test/?mine=1',
+    campaigns: { 2: { name: 'My second' } }
+  });
   view.rerender(<LaunchChangeReview {...props} disabled />);
   fireEvent.click(screen.getByRole('button', { name: 'Update launch' }));
   expect(onConfirm).toHaveBeenCalledOnce();
-  view.rerender(<LaunchChangeReview {...props} restitch={false} unsavedOutputs={false} />);
+  view.rerender(<LaunchChangeReview {...props} restitch={false} edits={null} />);
   expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual([
     'Configuration only — same results'
   ]);
   expect(screen.queryByRole('status')).toBeNull();
+});
+it('keeps only the manual edits left ticked, and says which cannot be kept', () => {
+  const onConfirm = vi.fn();
+  const props = {
+    impact: { namesChanged: true, urlChanged: true, catalogChanged: true, mediaChanged: false },
+    restitch: false,
+    disabled: false,
+    onConfirm,
+    onCancel: vi.fn()
+  };
+  const edits = {
+    link: { value: 'https://offer.test/?mine=1', moved: true, fits: true },
+    names: [
+      { ordinal: 1, value: 'Mine', moved: false },
+      { ordinal: 2, value: 'Old date', moved: true }
+    ],
+    fits: true,
+    catalogUrl: null
+  };
+  render(<LaunchChangeReview {...props} edits={edits} />);
+  const box = (name: string) => screen.getByRole<HTMLInputElement>('checkbox', { name });
+  // The settings now give another link, so the old one is kept only when asked.
+  expect(box('Keep the advertising URL').checked).toBe(false);
+  expect(box('1. Mine').checked).toBe(true);
+  expect(box('2. Old date').checked).toBe(false);
+  fireEvent.click(box('1. Mine'));
+  fireEvent.click(screen.getByRole('button', { name: 'Update launch' }));
+  expect(onConfirm).toHaveBeenLastCalledWith(undefined);
+  cleanup();
+  render(
+    <LaunchChangeReview
+      {...props}
+      edits={{ ...edits, link: null, fits: false, catalogUrl: 'https://sheet.test/1' }}
+    />
+  );
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(screen.getByText('1. Mine')).toBeTruthy();
+  expect(screen.getByText(/number of campaigns changed/u)).toBeTruthy();
+  expect(screen.getByText(/catalog will be new/u)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Update launch' }));
+  expect(onConfirm).toHaveBeenLastCalledWith(undefined);
+});
+it('does not offer a hand-made link that is no address', () => {
+  const onConfirm = vi.fn();
+  render(
+    <LaunchChangeReview
+      impact={{
+        namesChanged: false,
+        urlChanged: false,
+        catalogChanged: false,
+        mediaChanged: false
+      }}
+      restitch={false}
+      edits={{
+        link: { value: 'mine.test/ a', moved: false, fits: false },
+        names: [],
+        fits: true,
+        catalogUrl: null
+      }}
+      disabled={false}
+      onConfirm={onConfirm}
+      onCancel={vi.fn()}
+    />
+  );
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(screen.getByText('mine.test/ a')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Update launch' }));
+  expect(onConfirm).toHaveBeenCalledWith(undefined);
 });
 it('shows stopped and failed generation without confusing workflow status', () => {
   const value: LaunchSummary = {

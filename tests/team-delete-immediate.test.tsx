@@ -56,7 +56,8 @@ function Harness({
     clearSelection,
     select,
     nodeOf: () => null,
-    pathTo: () => []
+    pathTo: () => [],
+    inTrash: false
   });
   return (
     <>

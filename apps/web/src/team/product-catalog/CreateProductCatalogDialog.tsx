@@ -206,8 +206,8 @@ interface PendingCreationForm {
   link: string;
   count: string;
   restitch: boolean;
-  /** Present only as 'video' (086). */
-  tail?: 'video';
+  /** The end it was sent with (086); absent when none was. */
+  tail?: 'image' | 'video';
   copyVideoToR2: boolean;
   videoDraft: CatalogCreationVideoDraft;
   duration?: RestitchDurationValue;
@@ -237,7 +237,7 @@ function readPendingCreationForm(storageKey: string, key: string): PendingCreati
       link: value.link,
       count: value.count,
       restitch: value.restitch,
-      ...(value.tail === 'video' ? { tail: 'video' as const } : {}),
+      ...(value.tail === 'image' || value.tail === 'video' ? { tail: value.tail } : {}),
       copyVideoToR2: value.copyVideoToR2 === true,
       videoDraft: value.videoDraft,
       ...(typeof value.duration?.finalDurationMode === 'string'
@@ -397,7 +397,7 @@ export function CreateProductCatalogDialog({
   // 086: what follows the video once re-stitch is on. A Drive space has no video pool.
   const spaceTail = useDefaultRestitchMode(teamId);
   const [tailChoice, setTailChoice] = useState<'image' | 'video' | null>(null);
-  const tail: 'image' | 'video' = isR2Space(teamId) ? (tailChoice ?? spaceTail) : 'image';
+  const tail: 'image' | 'video' | null = isR2Space(teamId) ? (tailChoice ?? spaceTail) : 'image';
   /* 057: an R2 space's catalog is its feed, published at once, its video always the R2 copy:
      a later publication and the copy option have no path there yet. Re-stitched variations do
      (T100): the member's own agent makes them, handed over from this page. */
@@ -788,7 +788,8 @@ export function CreateProductCatalogDialog({
           idempotencyKey: `product-catalog:${crypto.randomUUID()}`,
           catalogVideoProtocolVersion: 1,
           restitchEnabled: restitch,
-          ...(restitch && tail === 'video' ? { restitchTail: 'video' as const } : {}),
+          // Not known yet: the server takes the person's own end.
+          ...(restitch && tail && isR2Space(teamId) ? { restitchTail: tail } : {}),
           ...(copyVideoToR2 ? { copyVideoToR2: true } : {}),
           ...(nameSnapshot ? { nameTemplate: nameSnapshot } : {}),
           ...(restitch ? { expectedExecutorId: recoveryInstallation() ?? undefined } : {}),
@@ -816,7 +817,7 @@ export function CreateProductCatalogDialog({
             link,
             count,
             restitch,
-            ...(restitch && tail === 'video' ? { tail: 'video' as const } : {}),
+            ...(restitch && tail ? { tail } : {}),
             copyVideoToR2,
             videoDraft,
             ...(restitch ? { duration } : {}),
@@ -1190,7 +1191,7 @@ export function CreateProductCatalogDialog({
             if (form.duration)
               durationPreference.current = { key: preferenceKey, value: form.duration };
             setRestitch(true);
-            if (form.tail === 'video') setTailChoice('video');
+            if (form.tail) setTailChoice(form.tail);
             setRestitchRequested(true);
           }
         }

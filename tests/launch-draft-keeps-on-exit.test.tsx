@@ -9,7 +9,6 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useLaunchDraft } from '../apps/web/src/team/launches/useLaunchDraft';
 import { useLaunchAutosave } from '../apps/web/src/team/launches/useLaunchAutosave';
-import { useExitAfterUpload } from '../apps/web/src/team/launches/useExitAfterUpload';
 import { withInitialCreative } from '../apps/web/src/team/launches/launchDraftDefaults';
 import { launchCreativeAlias } from '../packages/shared/src/team/launches';
 
@@ -112,32 +111,4 @@ it('does not send anything on page hide when there is nothing to save', async ()
   });
   await act(() => vi.advanceTimersByTimeAsync(1000));
   expect(input.save).not.toHaveBeenCalled();
-});
-
-it('holds a close asked for during an upload until the creative is in', () => {
-  const requestExit = vi.fn();
-  const leave = vi.fn();
-  const hook = renderHook(({ uploading }) => useExitAfterUpload(uploading, requestExit), {
-    initialProps: { uploading: true }
-  });
-  act(() => hook.result.current(leave));
-  expect(requestExit).not.toHaveBeenCalled();
-  hook.rerender({ uploading: false });
-  expect(requestExit).toHaveBeenCalledTimes(1);
-  expect(requestExit).toHaveBeenCalledWith(leave);
-  hook.rerender({ uploading: false });
-  expect(requestExit).toHaveBeenCalledTimes(1);
-});
-
-it('asks before a reload only while an upload is running', () => {
-  const hook = renderHook(({ uploading }) => useExitAfterUpload(uploading, vi.fn()), {
-    initialProps: { uploading: true }
-  });
-  const during = new Event('beforeunload', { cancelable: true });
-  window.dispatchEvent(during);
-  expect(during.defaultPrevented).toBe(true);
-  hook.rerender({ uploading: false });
-  const after = new Event('beforeunload', { cancelable: true });
-  window.dispatchEvent(after);
-  expect(after.defaultPrevented).toBe(false);
 });

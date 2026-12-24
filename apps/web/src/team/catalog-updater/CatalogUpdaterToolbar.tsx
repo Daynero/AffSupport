@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { MoreHorizontal, Settings, X } from 'lucide-react';
 import {
   Button,
@@ -11,8 +11,12 @@ import {
 } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { catalogSelectedCountKey, useI18n, type TranslationKey } from '../../i18n';
+import { BeforeChange } from '../../lib/before-change';
+import { moveFromPlaces, rememberPlaces } from '../../lib/layout-move';
 import { CatalogCreatedFilter } from './CatalogCreatedFilter';
 import { CATALOG_STATUS_FILTERS, asCatalogSort, type CatalogStatusFilter } from './catalogRowState';
+import { leavingStrip } from './leavingStrip';
+import './catalog-strips.css';
 
 /**
  * The catalog manager's head and its bottom strip (070, T056; 091): one row — the window's name,
@@ -165,10 +169,11 @@ export function CatalogUpdaterFooter({
   onDelete,
   onClear,
   content,
+  bulkUndo,
   undo
 }: {
   selected: number;
-  /** Ticked, and hidden by the filters now. */
+  /** Ticked, and hidden by the filters now: they stay ticked, and no action here takes them. */
   hidden: number;
   mayRun: boolean;
   canConfigure: boolean;
@@ -185,12 +190,18 @@ export function CatalogUpdaterFooter({
   content?: {
     line: string;
     working: boolean;
+    /** The batch stopped with its page: go on with what is left. */
+    onResume?: () => void;
     onRevert?: () => void;
     onRetry?: () => void;
     onDismiss: () => void;
   } | null;
+  /** The way back of the last settings saved for many, a row of its own like the content's. */
+  bulkUndo?: ReactNode;
   undo?: {
     name: string;
+    /** What was switched, when the server switched more than was asked. */
+    detail?: string;
     disabled: boolean;
     saving: boolean;
     more: number;
@@ -204,10 +215,25 @@ export function CatalogUpdaterFooter({
   const [menuOpen, setMenuOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const waitingId = useId();
+  // The strips stand one on another: when one comes or goes, those above it glide to their place.
+  const live = useRef<HTMLSpanElement>(null);
+  const standing = [content, bulkUndo, selected > 0, undo].map(Boolean).join();
+  useLayoutEffect(() => {
+    moveFromPlaces(live.current?.parentElement);
+  }, [standing]);
   // The result of a content change is a row of its own: the selection's actions stay beside it.
-  const strip = content ? (
-    <footer className="team-updater-footer catalog-undo-notice catalog-content-strip" role="group">
+  const contentStrip = content ? (
+    <footer
+      ref={leavingStrip}
+      className="team-updater-footer catalog-undo-notice catalog-content-strip"
+      role="group"
+    >
       <span>{content.line}</span>
+      {content.onResume && (
+        <Button size="sm" variant="ghost" onClick={content.onResume}>
+          {t('catalogContentResume')}
+        </Button>
+      )}
       {content.onRevert && (
         <Button size="sm" variant="ghost" disabled={content.working} onClick={content.onRevert}>
           {t('catalogContentRevert')}
@@ -235,11 +261,26 @@ export function CatalogUpdaterFooter({
       </IconButton>
     </footer>
   ) : null;
+  const strip = (
+    <>
+      <BeforeChange
+        of={standing}
+        run={() =>
+          rememberPlaces(live.current?.parentElement, '.catalog-undo-notice:not(.is-leaving)')
+        }
+      />
+      {contentStrip}
+      {bulkUndo}
+    </>
+  );
+  const undoLine = undo
+    ? [undo.name, t('catalogIconsSaved'), undo.detail].filter(Boolean).join(' · ')
+    : '';
   // The live region is always in the tree, empty until there is something to say: a region that
   // appears together with its text is often not read at all.
-  const live = (
-    <span className="sr-only" role="status">
-      {content ? content.line : undo ? `${undo.name} · ${t('catalogIconsSaved')}` : ''}
+  const liveLine = (
+    <span ref={live} className="sr-only" role="status">
+      {content ? content.line : undoLine}
     </span>
   );
   if (selected === 0) {
@@ -247,23 +288,23 @@ export function CatalogUpdaterFooter({
       return (
         <>
           {strip}
-          {live}
+          {liveLine}
         </>
       );
     return (
       <>
         {strip}
-        {live}
+        {liveLine}
         <footer
+          key="undo"
+          ref={leavingStrip}
           className="team-updater-footer catalog-undo-notice"
           onMouseEnter={() => undo.onHold?.(true)}
           onMouseLeave={() => undo.onHold?.(false)}
           onFocus={() => undo.onHold?.(true)}
           onBlur={() => undo.onHold?.(false)}
         >
-          <span>
-            {undo.name} · {t('catalogIconsSaved')}
-          </span>
+          <span>{undoLine}</span>
           <Button
             size="sm"
             variant="ghost"
@@ -288,8 +329,9 @@ export function CatalogUpdaterFooter({
   return (
     <>
       {strip}
-      {live}
+      {liveLine}
       <footer
+        key="selection"
         className="team-updater-footer"
         role="group"
         aria-label={t('catalogUpdaterBulkLabel')}

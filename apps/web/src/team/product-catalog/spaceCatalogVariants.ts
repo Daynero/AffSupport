@@ -3,6 +3,7 @@ import {
   PROCESS_INTERRUPTED,
   RESTITCH_CONTRACT_VERSION,
   RESTITCH_TAIL_VIDEO_CAPABILITY,
+  restitchEndKind,
   type TeamAgentProcessRequest
 } from '@video-compressor/shared';
 import { onAgentLinked } from '../../api/agent-link';
@@ -16,7 +17,7 @@ import { rememberSpaceRun } from '../../api/space-operations';
 import { spaceStorageApi, type SpaceCatalogVariantRun } from '../../api/space-storage';
 import { teamApi } from '../../api/team';
 import { ensureRestitchImages } from '../restitch/images';
-import { prepareRestitchScreens } from '../restitch/screens';
+import { prepareRestitchScreens, restitchScreensFor } from '../restitch/screens';
 
 /**
  * 057 T100 (research.md R15): the re-stitched variations of a catalog being created in an R2
@@ -63,7 +64,8 @@ export interface SpaceCatalogVariantsDeps {
 const defaultDeps: SpaceCatalogVariantsDeps = {
   run: input => spaceStorageApi.runCatalogVariant(input),
   agent: () => spaceVariantAgent(),
-  prepareScreens: (teamId, defaults) => prepareRestitchScreens(teamId, defaults),
+  prepareScreens: (teamId, defaults) =>
+    prepareRestitchScreens(teamId, defaults, restitchScreensFor(restitchEndKind(defaults))),
   ensureImages: (teamId, defaults) => ensureRestitchImages(teamId, defaults),
   process: request => startTeamAgentProcess(request),
   cancel: (teamId, operationId) => teamApi.cancelOperation(teamId, operationId),

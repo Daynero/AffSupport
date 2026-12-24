@@ -16,6 +16,7 @@ import {
   type LaunchDetail,
   type LaunchDraft,
   type LaunchSourceSnapshot,
+  type LaunchCarriedOverrides,
   type LaunchOverrides,
   parseTeamAccount,
   parseTeamRestitchDefaults,
@@ -549,7 +550,7 @@ export const launchApi = {
     expectedExecutorId?: string,
     foregroundExecutor?: CatalogForegroundExecutor,
     /** 057 T119: an R2 space's page hands its variations to the member's open Soty itself. */
-    options?: { spaceForeground?: boolean },
+    options?: { spaceForeground?: boolean; carryOverrides?: LaunchCarriedOverrides },
     signal?: AbortSignal
   ) {
     return invokeTeamFunction(
@@ -565,6 +566,8 @@ export const launchApi = {
             ? { expectedExecutorId }
             : {}),
         ...(options?.spaceForeground ? { spaceForeground: true } : {}),
+        // The result edits the person kept in «Update launch»; the new result is written with them.
+        ...(options?.carryOverrides ? { carryOverrides: options.carryOverrides } : {}),
         // The member's own catalog name template, when they keep one (1.8.2).
         ...personalCatalogTemplateFor(privateCacheActor(), teamId)
       },
@@ -642,7 +645,40 @@ export const launchApi = {
       const state =
         r.state === null ? null : LAUNCH_GENERATION_STATES.find(state => state === r.state);
       if (state === undefined) throw new TeamApiError('INVALID_RESPONSE', false);
-      return { id: r.id, revisionNo: r.revisionNo, createdAt: r.createdAt, kind: r.kind, state };
+      return {
+        id: r.id,
+        revisionNo: r.revisionNo,
+        createdAt: r.createdAt,
+        kind: r.kind as 'manual' | 'generated',
+        state
+      };
+    });
+  },
+  /** Keeps the saved draft in the history before a restore writes over it. */
+  async keepDraft(teamId: string, id: string) {
+    const { error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('keep_launch_draft', { p_team: teamId, p_launch: id })
+    );
+    throwRpc(error);
+  },
+  async draftSnapshots(teamId: string, id: string) {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('list_launch_draft_snapshots', { p_team: teamId, p_launch: id })
+    );
+    throwRpc(error);
+    if (!Array.isArray(data)) throw new TeamApiError('INVALID_RESPONSE', false);
+    // One copy that cannot be read must not close the whole history.
+    return data.flatMap(r => {
+      const config = isRecord(r) ? parseLaunchDraft(r.config) : null;
+      if (
+        !isRecord(r) ||
+        !config ||
+        typeof r.id !== 'string' ||
+        typeof r.createdAt !== 'string' ||
+        !Number.isFinite(new Date(r.createdAt).getTime())
+      )
+        return [];
+      return [{ id: r.id, createdAt: r.createdAt, kind: 'draft' as const, config }];
     });
   },
   async saveWorkingCopy(input: {
