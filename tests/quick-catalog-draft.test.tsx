@@ -194,13 +194,15 @@ describe('the table of the quick launch', () => {
     expect(readQuickCatalogDraft(TEAM, ACTOR).rows).toHaveLength(1);
   });
 
-  it('waits beside a form opened for files from Explorer, and joins it on a press', () => {
+  it('waits beside a form opened for files from Explorer, and joins it on a press', async () => {
     const first = open();
     paste('https://one.example https://two.example');
     first.unmount();
     // Only looked at: the earlier table is the form again.
     const looked = open({ seed });
     expect(links()).toEqual(['']);
+    // The window opens on the link, not on the strip's «Remove».
+    await waitFor(() => expect(document.activeElement).toBe(link(1)));
     expect(screen.getByText('Unfinished rows: 2')).toBeTruthy();
     looked.unmount();
     const second = open({ seed });

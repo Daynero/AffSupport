@@ -1478,6 +1478,8 @@ export function QuickCatalogs({
       }
       className="launch-name-modal quick-catalogs-modal"
       size="xl"
+      // Not the strip above the table: Enter on its first button let the kept rows go.
+      initialFocus=".quick-catalog-list input"
       onClose={closeWindow}
       // Videos brought from Explorer, a typed link, a batch being sent: a click beside the
       // window closed it and all of that was gone (owner, 2026-12-05).
