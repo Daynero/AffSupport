@@ -220,8 +220,9 @@ private final class Listing: NSObject, NSFileProviderEnumerationObserver, @unche
       DispatchQueue.global().asyncAfter(deadline: .now() + FolderSystem.patience) { [weak listing] in
         listing?.finish(.failure(CocoaError(.fileReadUnknown)))
       }
-      enumerator.enumerateItems(
-        for: listing, startingAt: NSFileProviderPage(NSFileProviderPage.initialPageSortedByName as Data))
+      // The lists of the system begin with an empty page. For a page of the Finder, sorted by name or by date, it
+      // answers with an empty list and no error: nothing is on this disk, and nothing waits (seen on macOS 27).
+      enumerator.enumerateItems(for: listing, startingAt: NSFileProviderPage(Data()))
     }
   }
 

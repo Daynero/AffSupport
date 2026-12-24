@@ -75,6 +75,13 @@ describe('the folder of a space in a package', () => {
     );
   });
 
+  it('asks the system for its own lists from an empty page', async () => {
+    const source = await read('packaging/FolderProvider/App/Mac/FolderSystem.swift');
+    // From a page sorted by name the system answers «nothing», and Soty would take every file for sent.
+    expect(source).toContain('startingAt: NSFileProviderPage(Data())');
+    expect(source).not.toContain('initialPageSorted');
+  });
+
   it('names no team: this repository is public', async () => {
     for (const file of [
       ADD,
