@@ -1,11 +1,13 @@
 # Rollback notes
 
-## 20270323100000 — a registered creation keeps no open set
+## 20270323100000 — an ended creation keeps no open set
 
 ```sql
-drop trigger if exists registered_creation_settles_its_sets on private.catalog_generation_intents;
-drop function if exists private.registered_creation_settles_its_sets();
-drop function if exists private.settle_registered_creation_sets(uuid);
+select cron.unschedule('soty-ended-creation-sets');
+drop trigger if exists ended_creation_settles_its_sets on private.catalog_generation_intents;
+drop function if exists private.ended_creation_settles_its_sets();
+drop function if exists private.sweep_ended_creation_sets(integer);
+drop function if exists private.settle_ended_creation_sets(uuid);
 ```
 
 Nothing before it is replaced. The sets it settled stay `ready` or `canceled`: no work was waiting on

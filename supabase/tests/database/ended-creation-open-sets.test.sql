@@ -1,7 +1,7 @@
 begin;
-select plan(20);
+select plan(29);
 
--- 20270323100000: a creation that registered leaves no set of variations open. An open set reads as
+-- 20270323100000: a creation that ended leaves no set of variations open. An open set reads as
 -- «Re-stitching…» for «Swap video» and «Replace inserts» of its video (private.catalog_reinsert_targets).
 
 insert into auth.users(id,aud,role,email,raw_app_meta_data,raw_user_meta_data) values
@@ -104,15 +104,17 @@ create function pg_temp.sets(p_label text) returns text language sql as $$
 create function pg_temp.stops(p_video uuid) returns text language sql as $$
   select string_agg(blocker, ',' order by blocker) from private.catalog_reinsert_targets(pg_temp.team(), p_video) where catalog_material_id is null $$;
 create function pg_temp.settle(p_label text) returns integer language sql as $$
-  select private.settle_registered_creation_sets(pg_temp.v(p_label)) $$;
+  select private.settle_ended_creation_sets(pg_temp.v(p_label)) $$;
 
 insert into seen select 'space', public.service_create_r2_space(pg_temp.owner(),'Open sets','registered-open-sets-1');
 insert into public.team_members(team_id,user_id,base_role,permission_overrides) values (pg_temp.team(),pg_temp.editor(),'editor','{}');
-insert into seen select 'v'||n, pg_temp.upload('open-set-video-'||lpad(n::text,6,'0'), md5('open'||n)||md5('set'||n), 100+n, 'V'||n||'.mp4') from generate_series(1,12) n;
+insert into seen select 'v'||n, pg_temp.upload('open-set-video-'||lpad(n::text,6,'0'), md5('open'||n)||md5('set'||n), 100+n, 'V'||n||'.mp4') from generate_series(1,24) n;
 
 -- 1. A catalog of two videos whose link was not told of the sets (before 1.8.2) -------------------
 select pg_temp.catalog('c1', pg_temp.v('v1'), false);
 select public.service_space_catalog_video_link(pg_temp.team(),pg_temp.editor(),pg_temp.v(x)) from unnest(array['v3','v4']) x;
+update public.team_product_catalogs set settings_snapshot = settings_snapshot || jsonb_build_object('_catalogCreatives',
+  jsonb_build_array(jsonb_build_object('materialId',pg_temp.v('v1')),jsonb_build_object('materialId',pg_temp.v('v2')))) where material_id=pg_temp.v('c1');
 select pg_temp.creation('two', array[pg_temp.v('v1'),pg_temp.v('v2')], array[pg_temp.v('v3'),pg_temp.v('v4')]);
 select is(pg_temp.stops(pg_temp.v('v1')), 'creating,restitch', 'a creation under way stops a swap of its video');
 select pg_temp.registers('two', 'created', pg_temp.v('c1'));
@@ -130,7 +132,7 @@ select is(pg_temp.stops(pg_temp.v('v5')), null, 'its video is free');
 select is((select lifecycle from public.team_materials where id=pg_temp.v('v6')), 'active', 'the file it made stays a file of the space');
 
 -- 3. Left behind before this migration, its public copy erased since -------------------------------
-alter table private.catalog_generation_intents disable trigger registered_creation_settles_its_sets;
+alter table private.catalog_generation_intents disable trigger ended_creation_settles_its_sets;
 select pg_temp.catalog('c3', pg_temp.v('v7'), false);
 select pg_temp.creation('old', array[pg_temp.v('v7')], array[pg_temp.v('v8')]);
 select pg_temp.registers('old', 'created', pg_temp.v('c3'));
@@ -162,12 +164,47 @@ select pg_temp.creation('round', array[pg_temp.v('v12')], array[null::uuid]);
 update private.space_catalog_variant_sets set round_catalog_id=pg_temp.v('c3'), round_segment=0 where catalog_intent_id=pg_temp.v('round');
 select pg_temp.registers('round', 'created', pg_temp.v('c3'));
 select is(pg_temp.settle('round')||' '||pg_temp.sets('round'), '0 preparing:-', 'a set of a catalog''s round belongs to the round');
-alter table private.catalog_generation_intents enable trigger registered_creation_settles_its_sets;
 
--- 5. Nobody but the database settles ---------------------------------------------------------------
-select is(has_function_privilege('authenticated','private.settle_registered_creation_sets(uuid)','execute')
-  or has_function_privilege('service_role','private.settle_registered_creation_sets(uuid)','execute'), false, 'no role calls the settle');
-select has_trigger('private','catalog_generation_intents','registered_creation_settles_its_sets','the end of a creation settles its sets');
+-- 5. The pass of every five minutes ----------------------------------------------------------------
+select is(private.sweep_ended_creation_sets(), 0, 'the pass leaves the same ones alone');
+update public.team_operations set state='failed', finished_at=now() where id=(select operation_id from private.space_catalog_variants
+  where set_id in (select id from private.space_catalog_variant_sets where catalog_intent_id=pg_temp.v('leased')));
+select is(private.sweep_ended_creation_sets(), 1, 'the run over, the pass takes its set');
+select is(pg_temp.sets('leased')||' '||pg_temp.sets('waiting')||' '||pg_temp.sets('round'), 'canceled:- preparing:- preparing:-', 'and only that one');
+alter table private.catalog_generation_intents enable trigger ended_creation_settles_its_sets;
+
+-- 6. More ends -------------------------------------------------------------------------------------
+select pg_temp.creation('made', array[pg_temp.v('v13')], array[pg_temp.v('v14')]);
+update private.space_catalog_variants set job_id=gen_random_uuid(), lease_hash=decode(repeat('ab',32),'hex'), lease_expires_at=clock_timestamp()+interval '2 minutes'
+ where set_id in (select id from private.space_catalog_variant_sets where catalog_intent_id=pg_temp.v('made'));
+select pg_temp.registers('made', 'existing', pg_temp.v('c1'));
+select is(pg_temp.sets('made'), 'canceled:-', 'a file already made is no work under way, its lease given back or not');
+
+select pg_temp.creation('stopped', array[pg_temp.v('v15'),pg_temp.v('v16')], array[pg_temp.v('v17'),null]);
+update private.catalog_generation_intents set state='canceled' where id=pg_temp.v('stopped');
+select is(pg_temp.sets('stopped'), 'canceled:-,canceled:-', 'a canceled creation closes every set it had');
+
+select pg_temp.catalog('c4', pg_temp.v('v18'), false);
+select public.service_space_catalog_video_link(pg_temp.team(),pg_temp.editor(),pg_temp.v(x)) from unnest(array['v20','v21']) x;
+select pg_temp.creation('other', array[pg_temp.v('v19')], array[pg_temp.v('v20')]);
+select pg_temp.registers('other', 'created', pg_temp.v('c4'));
+select is(pg_temp.sets('other'), 'canceled:-', 'a set of a video the catalog does not show is not bound to it');
+select pg_temp.creation('again', array[pg_temp.v('v18')], array[pg_temp.v('v21')]);
+select pg_temp.registers('again', 'recreated', pg_temp.v('c4'));
+select is(pg_temp.sets('again'), 'ready:c4', 'a catalog made again takes its set');
+
+create or replace function private.space_catalog_variant_progress(p_set uuid) returns jsonb language plpgsql stable security definer set search_path='' as
+$$ begin raise exception 'TEST_FAILURE' using errcode='55000'; end $$;
+select pg_temp.catalog('c5', pg_temp.v('v22'), false);
+select pg_temp.creation('broken', array[pg_temp.v('v22')], array[pg_temp.v('v23')]);
+select pg_temp.registers('broken', 'created', pg_temp.v('c5'));
+select is((select state from private.catalog_generation_intents where id=pg_temp.v('broken')), 'registered', 'an error in the settle does not undo the registration');
+select is((select count(*)::int from private.settle_row_failures where scope='ended_creation_sets' and row_id=pg_temp.v('broken')), 1, 'it is written down, for the pass to come back');
+
+-- 7. Nobody but the database settles ---------------------------------------------------------------
+select is(has_function_privilege('authenticated','private.settle_ended_creation_sets(uuid)','execute')
+  or has_function_privilege('service_role','private.settle_ended_creation_sets(uuid)','execute'), false, 'no role calls the settle');
+select has_trigger('private','catalog_generation_intents','ended_creation_settles_its_sets','the end of a creation settles its sets');
 
 select * from finish();
 rollback;
