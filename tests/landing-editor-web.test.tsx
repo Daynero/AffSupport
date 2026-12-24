@@ -583,6 +583,19 @@ describe('pictures', () => {
     expect(Number(slider().getAttribute('max'))).toBeCloseTo(0.28);
   });
 
+  it('keeps the larger size of another screen where this one has no room for it', async () => {
+    const own = changeMedia(analysed(), 'm1', { scale: 200 });
+    const boxes = { m1: [{ v: 1440, w: 800, h: 400, x: 400, m: 880, a: 0 }] };
+    const { load, say } = open(own, vi.fn(), { ...projectView(own), boxes });
+    await load();
+    drawn(say, 880);
+    const undo = () => screen.getByRole('button', { name: word('landingEditorUndo') });
+    for (const key of ['ArrowRight', 'End']) fireEvent.keyDown(slider(), { key });
+    expect((undo() as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(slider(), { key: 'ArrowLeft' });
+    expect((undo() as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it('gives a player no download and no size until a video takes its place', async () => {
     const { load } = open();
     await load();

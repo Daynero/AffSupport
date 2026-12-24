@@ -352,6 +352,23 @@ describe('what the archive and the preview must agree on', () => {
     expect(html).toContain(`<img src="b.png" style="${style}">`);
   });
 
+  it('writes the new background and the size into one style', async () => {
+    const landing = await read({
+      'index.html': '<p>One</p><img src="a.png" style="background:url(b.png);width:9px!important">',
+      'a.png': 'a',
+      'b.png': 'b'
+    });
+    const picture = landing.media.find(({ kind }) => kind === 'image')!;
+    const behind = landing.media.find(({ kind }) => kind === 'background')!;
+    const boxes = { [picture.id]: [{ v: 1280, w: 200, h: 100, x: 180 }] };
+    const sized = changeMedia(emptyLandingState(), picture.id, { scale: 50 });
+    const state = changeMedia(sized, behind.id, { file: 'new.png' });
+    const html = build(landing, state, false, { boxes }).texts.get('index.html')!;
+    expect(html).not.toContain('b.png');
+    expect(html).not.toContain('9px!important');
+    expect(html).toContain('width:9px');
+  });
+
   it('says of a script now in UTF-8 that it is', async () => {
     const landing = await read({
       'index.html':
@@ -613,6 +630,71 @@ describe('the script inside the preview', () => {
     },
     60_000
   );
+
+  it('tells how far a picture may grow by trying it on', async () => {
+    const channel = 'c'.repeat(16);
+    const img = (id: string, style = '') =>
+      `<img data-soty-media="${id}" src="/a.svg" style="width:200px;height:100px;${style}">`;
+    const slide = (id: string) => `<div style="flex:0 0 600px;text-align:center">${img(id)}</div>`;
+    const html = `<!doctype html><html><head><style>body{margin:0}img{display:block}section{width:600px;margin:auto}</style>
+        <script>${LANDING_BRIDGE_SOURCE}</script></head><body>
+        <section>${img('turned', 'margin:60px auto;transform:rotate(90deg)')}</section>
+        <section style="overflow:hidden"><div style="position:relative;height:400px">${img('hung', 'position:absolute;left:100px')}</div></section>
+        <section style="display:flex">${img('one')}${img('two')}</section>
+        <section style="text-align:center"><div style="display:inline-block;overflow:hidden">${img('framed')}</div></section>
+        <section style="overflow:hidden"><div style="display:flex">${slide('first')}${slide('second')}</div></section>
+        <section style="overflow:hidden;height:160px">${img('card')}<p style="margin:0;height:20px">Words</p></section>
+        <section>${img('coming', 'margin:auto;opacity:0;transform:translateX(-300px)')}</section></body></html>`;
+    type Box = { id: string; w: number; h: number; m: number; a: number };
+    const chrome = await chromium.launch();
+    try {
+      const page = await chrome.newPage();
+      await page.route('**/*', route =>
+        route.fulfill(
+          route.request().url().includes('.svg')
+            ? { contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }
+            : {
+                contentType: 'text/html',
+                body: route.request().url().includes('/frame')
+                  ? html
+                  : `<script>window.said=[];addEventListener('message',e=>said.push(e.data))</script>
+                      <iframe sandbox="allow-scripts" width="1000" height="900" src="/frame?soty-channel=${channel}"></iframe>`
+              }
+        )
+      );
+      await page.goto('http://preview.test/');
+      await page.evaluate(
+        data => document.querySelector('iframe')!.contentWindow!.postMessage(data, '*'),
+        { v: LANDING_BRIDGE_VERSION, channel, type: 'measure' }
+      );
+      const measured = () =>
+        page.evaluate(
+          () =>
+            (window as unknown as { said: { type: string; boxes: Box[] }[] }).said.find(
+              one => one.type === 'measured'
+            )?.boxes
+        );
+      await waitFor(async () => Boolean(await measured()), { describe: 'the sizes' });
+      const boxes = Object.fromEntries((await measured())!.map(({ id, ...box }) => [id, box]));
+      const room = (id: string) => boxes[id]!.m;
+      expect(boxes.turned).toMatchObject({ w: 200, h: 100, m: 600 });
+      // Cut by the block outside of the one it hangs on.
+      expect(room('hung')).toBeGreaterThan(495);
+      expect(room('hung')).toBeLessThanOrEqual(501);
+      // Two on one line may both be made as large as they can be.
+      expect(room('one') + room('two')).toBeLessThanOrEqual(802);
+      expect(room('one')).toBeGreaterThan(300);
+      // A frame as wide as its picture widens with it.
+      expect(room('framed')).toBe(600);
+      expect([room('first'), room('second')]).toEqual([600, 600]);
+      // The words under it stay in the card.
+      expect(room('card')).toBeGreaterThan(260);
+      expect(room('card')).toBeLessThanOrEqual(283);
+      expect(room('coming')).toBe(600);
+    } finally {
+      await chrome.close();
+    }
+  }, 60_000);
 
   it('is one that a browser can read, and tells of links', () => {
     expect(() => new Function(LANDING_BRIDGE_SOURCE)).not.toThrow();

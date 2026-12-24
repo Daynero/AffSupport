@@ -240,6 +240,12 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
   /** As laid out: a picture that grows on its way into view is drawn smaller for a while. */
   const ownWidth = (node, box) =>
     Math.abs(box.width - node.offsetWidth) < 1 ? box.width : node.offsetWidth || box.width;
+  /** The height that goes with it: a turned picture is drawn in a box of other proportions. */
+  const ownHeight = (node, box) => {
+    const wide = Math.abs(box.width - node.offsetWidth) < 1;
+    if (wide && Math.abs(box.height - node.offsetHeight) < 1) return box.height;
+    return node.offsetHeight || (box.width > 0 ? box.height * ownWidth(node, box) / box.width : 0);
+  };
 
   const drawn = (node, mediaId) => {
     const box = node.getBoundingClientRect();
@@ -348,18 +354,30 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     node.setAttribute('style', (style || '') + ';' + rules.replaceAll(';', '!important;'));
     return node.getBoundingClientRect();
   };
-  /** The part of the screen where nothing cuts the picture. */
-  const bandOf = node => {
+  /**
+   * The part of the screen where nothing cuts the picture. One that waits aside of what cuts it (the
+   * next slide) has the room of its own slide: it will be seen when that one comes.
+   */
+  const bandOf = (node, own = node.getBoundingClientRect()) => {
     const band = { left: -scrollX, right: screenWidth() - scrollX, top: -Infinity, bottom: Infinity };
-    const absolute = getComputedStyle(node).position;
+    let hung = getComputedStyle(node).position;
+    let slide = null;
+    let aside = false;
     for (let up = node.parentElement; up && up !== document.body && up !== document.documentElement; up = up.parentElement) {
       const css = getComputedStyle(up);
       if (css.display === 'inline' || css.display === 'contents') continue;
       // A picture hung on something further up is not cut by what lies between.
-      if (absolute === 'absolute' && css.position === 'static' && css.transform === 'none') continue;
+      if (css.transform === 'none' && (hung === 'fixed' || (hung === 'absolute' && css.position === 'static'))) continue;
+      hung = css.position;
       const box = up.getBoundingClientRect();
       const all = /paint|strict|content/.test(css.contain) || css.clipPath !== 'none';
-      if (all || css.overflowX !== 'visible') {
+      if (aside) {
+        // Its own slide is the narrower of the two already.
+      } else if ((all || css.overflowX !== 'visible') && slide && (own.left < box.left - 1 || own.right > box.right + 1) && slide.width <= box.width + 1) {
+        aside = true;
+        band.left = slide.left;
+        band.right = slide.right;
+      } else if (all || css.overflowX !== 'visible') {
         band.left = Math.max(band.left, box.left + up.clientLeft);
         band.right = Math.min(band.right, box.right - parseFloat(css.borderRightWidth));
       }
@@ -367,6 +385,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
         band.top = Math.max(band.top, box.top + up.clientTop);
         band.bottom = Math.min(band.bottom, box.bottom - parseFloat(css.borderBottomWidth));
       }
+      if (box.left <= own.left + 1 && box.right >= own.right - 1) slide = box;
     }
     return band;
   };
@@ -409,20 +428,41 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
    * is cut, lies over something, or squeezes what stands next to it. Tried on, not worked out:
    * a foreign page has more ways to lay a picture out than there are rules to write.
    */
-  const roomOf = (node, w, h, box, until) => {
+  const middle = one => one.left + one.width / 2;
+  const near = (one, other) => Math.abs(one - other) < 1.5;
+  const putBack = (node, style) => {
+    if (style === null) node.removeAttribute('style');
+    else node.setAttribute('style', style);
+  };
+  const shutsWith = (node, now, box) => {
+    const cut = bandOf(node, box);
+    if (now.left < cut.left - 1 || now.right > cut.right + 1) return true;
+    for (let inner = node; inner.parentElement && inner !== document.body; inner = inner.parentElement)
+      for (const other of inner.parentElement.children)
+        if (other !== inner && other.getBoundingClientRect().width > 1) {
+          const picture = other.matches('[data-soty-media]') ? other : other.querySelector('[data-soty-media]');
+          if (covers((picture || other).getBoundingClientRect(), now)) return true;
+        }
+    return false;
+  };
+  /** What of the picture stays in place as it changes: the \`a\` of its box. */
+  const keepsOf = (node, w, h, box) => {
     const style = node.getAttribute('style');
-    const drawn = w > 0 ? box.width / w : 1;
-    const band = bandOf(node);
-    const middle = one => one.left + one.width / 2;
-    const near = (one, other) => Math.abs(one - other) < 1.5;
     let a = 0;
     const sides = sidesOf(node, box);
     const even = !sides || Math.abs(sides.left - sides.right) <= 2;
     // One that fills its place alone in it keeps the place: a slide stays the size of a slide.
     const fills = !sides || !sides.first;
     if (getComputedStyle(node).float === 'none' && (fills || !inCompany(node, box))) {
+      const block = blockOf(node);
+      const wide = block.getBoundingClientRect().width;
       const small = tryOn(node, style, w / 2, h / 2, 0);
-      if (near(middle(small), middle(box))) a = 1;
+      // A column as wide as its picture goes with it; margins told in its per cents shut it, and
+      // that is seen where the column cuts, or has something beside it.
+      const goes = Math.abs(block.getBoundingClientRect().width - wide) > 1 &&
+        (near(middle(small), middle(box)) || near(small.left, box.left) || near(small.right, box.right));
+      if (goes && shutsWith(node, tryOn(node, style, w / 2, h / 2, 1), box)) a = 0;
+      else if (near(middle(small), middle(box))) a = 1;
       else if (even) a = 1;
       else if (near(small.right, box.right)) a = 2;
       if (a) {
@@ -430,77 +470,132 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
         if (!(a === 1 ? near(middle(now), middle(box)) : near(now.right, box.right))) a = 0;
       }
     }
+    putBack(node, style);
+    return a;
+  };
+  /** The other pictures of its line that a person may make larger too: there is room for them all. */
+  const matesOf = (one, all) =>
+    all.filter(
+      other =>
+        other !== one && other.w * 3 > one.w && beside(other.box, one.box) &&
+        (other.box.left >= one.box.right - 1 || other.box.right <= one.box.left + 1)
+    ).slice(0, 8);
+  const roomOf = (picture, all, until, late) => {
+    const { node, w, h, box, a } = picture;
+    const style = node.getAttribute('style');
+    const drawn = w > 0 ? box.width / w : 1;
+    const band = bandOf(node, box);
+    const mates = matesOf(picture, all)
+      .filter(({ box: other }) => other.left >= band.left - 1 && other.right <= band.right + 1)
+      .map(one => ({ ...one, style: one.node.getAttribute('style') }));
     const left = box.left - band.left;
     const right = band.right - box.right;
     const free = a === 1 ? 2 * Math.min(left, right) : left + right;
-    const most = Math.min(3 * w, w + Math.max(0, free) / drawn);
+    let most = Math.min(3 * w, w + Math.max(0, free) / drawn);
     let good = w;
-    if (most > w * 1.01) {
-      node.setAttribute('style', style || '');
+    // In the middle by the page's own rules: it stops where they no longer keep it there.
+    const central = a === 0 && near(middle(tryOn(node, style, w / 2, h / 2, 0)), middle(box));
+    putBack(node, style);
+    if (performance.now() < late) {
       const others = [];
       for (let inner = node; inner.parentElement && inner !== document.body; inner = inner.parentElement)
         for (const other of inner.parentElement.children) {
           if (other === inner || others.length > 300) continue;
           const one = other.getBoundingClientRect();
-          if (one.width > 1 && one.height > 1 && !covers(one, box)) others.push([other, one, beside(one, box)]);
+          if (one.width <= 1 || one.height <= 1 || covers(one, box)) continue;
+          others.push([other, one, beside(one, box), one.top >= band.top - 1 && one.bottom <= band.bottom + 1]);
         }
       const page = document.documentElement.scrollWidth;
       const fits = width => {
+        for (const one of mates) tryOn(one.node, one.style, one.w * width / w, one.h * width / w, one.a);
         const now = tryOn(node, style, width, h * width / w, a);
-        if (Math.abs(now.width - width * drawn) > 1) return false;
-        if (now.left < Math.min(band.left, box.left) - 1 || now.right > Math.max(band.right, box.right) + 1) return false;
-        const cut = bandOf(node);
+        if (Math.abs(ownWidth(node, now) - width) > 1) return false;
+        // What cuts it may itself grow with it.
+        const cut = bandOf(node, box);
+        if (now.left < Math.min(cut.left, box.left) - 1 || now.right > Math.max(cut.right, box.right) + 1) return false;
         if (now.top < cut.top - 1 && box.top >= band.top - 1) return false;
         if (now.bottom > cut.bottom + 1 && now.bottom - cut.bottom > box.bottom - band.bottom + 1) return false;
-        if (a === 1 && !near(middle(now), middle(box))) return false;
+        if ((a === 1 || (central && !mates.length)) && !near(middle(now), middle(box))) return false;
         if (document.documentElement.scrollWidth > page + 1) return false;
-        return others.every(([other, was, next]) => {
+        if (mates.some(one => covers(one.node.getBoundingClientRect(), now))) return false;
+        return others.every(([other, was, next, whole]) => {
           const one = other.getBoundingClientRect();
-          return !covers(one, now) &&
+          // Nor may the words under it be pushed out of a card of a set height.
+          return !covers(one, now) && !(whole && one.bottom > cut.bottom + 1) &&
             (!next || (one.width >= was.width * .6 && one.right <= Math.max(band.right, was.right) + 1 && one.left >= Math.min(band.left, was.left) - 1));
         });
       };
-      if (performance.now() > until || fits(most)) good = most;
-      else {
+      // A frame that is as wide as its picture widens with it, and only a trial tells.
+      if (most < w * 1.25 && fits(w * 1.25)) {
+        good = w * 1.25;
+        most = 3 * w;
+      }
+      if (most > w * 1.01 && most > good && fits(most)) good = most;
+      else if (most > good) {
         let bad = most;
-        while (bad - good > w * .01) {
+        const step = performance.now() > until ? .15 : .01;
+        while (bad - good > w * step) {
           const next = (good + bad) / 2;
           if (fits(next)) good = next;
           else bad = next;
         }
       }
     }
-    if (style === null) node.removeAttribute('style');
-    else node.setAttribute('style', style);
+    putBack(node, style);
+    for (const one of mates) putBack(one.node, one.style);
     return { m: Math.floor(good * 10) / 10, a };
   };
+  /**
+   * One that has not come into view yet stands aside of its place, unseen. In the unseen twin it
+   * may stand there at once. Not a window hung in the middle: its place is made by the same words.
+   */
+  const settle = node => {
+    for (let up = node; up && up !== document.body; up = up.parentElement) {
+      const css = getComputedStyle(up);
+      if (css.opacity !== '0' || css.transform === 'none' || /absolute|fixed/.test(css.position)) continue;
+      up.style.setProperty('transition', 'none', 'important');
+      up.style.setProperty('animation', 'none', 'important');
+      up.style.setProperty('transform', 'none', 'important');
+    }
+  };
 
-  /** On a page of hundreds of pictures the last ones are told their room without trying it on. */
+  /** On a page of hundreds of pictures the later ones are tried on roughly, and the last not at all. */
   const TRY_MS = 1500;
+  const LATE_MS = 3000;
   const BREATH_MS = 12;
   const measure = async () => {
     await (fetched ||= fetchAll());
     const css = sizes.textContent;
     // A page's own transition would keep every size at what it was before.
     sizes.textContent = '[data-soty-media]{transition:none!important}';
-    const until = performance.now() + TRY_MS;
+    const started = performance.now();
+    const nodes = [...document.querySelectorAll('[data-soty-media]')];
+    nodes.forEach(settle);
+    let breath = started;
+    const pause = async () => {
+      if (performance.now() - breath < BREATH_MS) return;
+      await new Promise(resolve => setTimeout(resolve));
+      breath = performance.now();
+    };
     const known = new Set();
+    const pictures = [];
     const boxes = [];
-    let breath = performance.now();
-    for (const node of document.querySelectorAll('[data-soty-media]')) {
+    for (const node of nodes) {
       const id = node.getAttribute('data-soty-media');
       const box = node.getBoundingClientRect();
       const w = ownWidth(node, box);
-      const h = box.width > 0 ? box.height * w / box.width : 0;
+      const h = ownHeight(node, box);
       const one = { id, w, h, x: box.x + scrollX + box.width / 2 };
-      if (w > 1 && h > 1 && !known.has(id)) {
-        known.add(id);
-        Object.assign(one, roomOf(node, w, h, box, until));
-      }
       boxes.push(one);
-      if (performance.now() - breath < BREATH_MS) continue;
-      await new Promise(resolve => setTimeout(resolve));
-      breath = performance.now();
+      if (!(w > 1 && h > 1)) continue;
+      pictures.push({ node, w, h, box, a: keepsOf(node, w, h, box), one, first: !known.has(id) });
+      known.add(id);
+      await pause();
+    }
+    for (const picture of pictures) {
+      if (!picture.first) continue;
+      Object.assign(picture.one, roomOf(picture, pictures, started + TRY_MS, started + LATE_MS));
+      await pause();
     }
     sizes.textContent = css;
     send({ type: 'measured', width: screenWidth(), boxes });

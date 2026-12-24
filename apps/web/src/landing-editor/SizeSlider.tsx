@@ -73,7 +73,9 @@ export function SizeSlider({
     []
   );
 
-  const write = (next: number, within: number) => {
+  const write = (next: number, within: number, reset = false) => {
+    // No more room here: the larger size another screen was given stays its own.
+    if (!reset && written > limit && next === limit) return;
     const now = performance.now();
     if (now - run.current.at > within) run.current.id = crypto.randomUUID();
     run.current.at = now;
@@ -94,7 +96,7 @@ export function SizeSlider({
       onDoubleClick={() => {
         setPosition(null);
         onDragging(false);
-        write(100, DOUBLE_MS);
+        write(100, DOUBLE_MS, true);
       }}
     >
       <Slider

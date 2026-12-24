@@ -84,6 +84,25 @@ export function scaledBox(box: LandingBox, scale: number): { w: number; h: numbe
   return { w, h: box.w > 0 ? (box.h * w) / box.w : 0 };
 }
 
+/** The original on a screen of any width: as the sizes do, it goes evenly between the measured. */
+export function boxAt(boxes: readonly LandingBox[], v: number): LandingBox | undefined {
+  const known = boxes.filter(hasSize).sort((a, b) => a.v - b.v);
+  const after = known.find(box => box.v >= v);
+  const before = known.filter(box => box.v <= v).at(-1);
+  if (!after || !before) return undefined;
+  if (after.v === before.v) return after;
+  const t = (v - before.v) / (after.v - before.v);
+  const mix = (a: number, b: number) => a + (b - a) * t;
+  return {
+    ...before,
+    v,
+    w: mix(before.w, after.w),
+    h: mix(before.h, after.h),
+    x: mix(before.x, after.x),
+    ...(before.m !== undefined && after.m !== undefined ? { m: mix(before.m, after.m) } : {})
+  };
+}
+
 /** The largest per cent that still changes something on that screen. */
 export function scaleLimit(box: LandingBox): number {
   return Math.min(LANDING_SCALE_MAX, Math.max(100, Math.floor((widest(box) / box.w) * 100)));

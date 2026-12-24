@@ -29,6 +29,7 @@ import {
   scaleCss,
   scaledBox,
   scaleLimit,
+  boxAt,
   scaleToSlider,
   sliderToScale,
   startHistory,
@@ -325,6 +326,16 @@ describe('size', () => {
     expect(scaleLimit({ ...box, m: 480 })).toBe(100);
     // An old agent tells no room: the edge of the screen is all that is known.
     expect(scaleLimit({ v: 390, w: 300, h: 150, x: 195 })).toBe(130);
+  });
+
+  it('knows the original between two measured screens, and not outside of them', () => {
+    const boxes = [
+      { v: 400, w: 300, h: 150, x: 200, m: 400, a: 1 },
+      { v: 800, w: 500, h: 250, x: 400, m: 800, a: 1 }
+    ];
+    expect(boxAt(boxes, 600)).toEqual({ v: 600, w: 400, h: 200, x: 300, m: 600, a: 1 });
+    expect(boxAt(boxes, 800)).toEqual(boxes[1]);
+    expect(boxAt(boxes, 1000)).toBeUndefined();
   });
 
   it('keeps in place what the landing keeps: nothing, the middle or the right side', () => {

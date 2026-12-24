@@ -1,5 +1,6 @@
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
+  boxAt,
   hasSize,
   linkHref,
   linkTarget,
@@ -261,7 +262,9 @@ export function Preview({
   const own = useRef<{ id: string; box: LandingBox } | null>(null);
   const readOwn = (id: string) => {
     const kept = own.current;
-    if ((kept?.id === id && kept.box.v === natural) || boxes[id]?.some(hasSize)) return;
+    if ((kept?.id === id && kept.box.v === natural) || boxAt(boxes[id] ?? [], natural)) return;
+    // Changed already: what is seen is not the original.
+    if (state.media[id]?.scale !== undefined) return;
     const rect = preview.rects.find(one => one.id === id && one.visible && hasSize(one));
     if (rect)
       own.current = { id, box: { v: natural, w: rect.w, h: rect.h, x: rect.x + rect.w / 2 } };
@@ -269,8 +272,7 @@ export function Preview({
   /** What the slider must know of this screen: how far it goes, and what the picture really is. */
   const sizeOf = (id: string) => {
     const original =
-      boxes[id]?.find(one => one.v === natural && hasSize(one)) ??
-      (own.current?.id === id ? own.current.box : undefined);
+      boxAt(boxes[id] ?? [], natural) ?? (own.current?.id === id ? own.current.box : undefined);
     if (!original) return { limit: undefined, seen: null };
     const now = preview.rects.find(one => one.id === id && one.visible && hasSize(one));
     const sized = trial?.id === id || state.media[id]?.scale !== undefined;

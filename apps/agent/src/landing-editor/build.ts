@@ -303,8 +303,14 @@ export function buildLanding(
     const replace = free
       ? (address: string) => local(address) ?? wholeAddress(page, landing.files, address)
       : local;
+    // One place, one edit: a style that lost its important words above gets its addresses here.
+    const loose = new Set(edits.filter(({ text }) => text.startsWith('style="')).map(e => e.start));
     for (const css of page.css) {
-      edits.push(...inlineCssEdits(css, replace, attributeText, free));
+      if (css.attribute && loose.has(css.span.start))
+        edits.unshift(
+          ...inlineCssEdits({ ...css, css: looseStyle(css.css) }, replace, attributeText, free)
+        );
+      else edits.push(...inlineCssEdits(css, replace, attributeText, free));
       if (players && !css.attribute)
         for (const { start, end, text } of playerCss(css.css))
           edits.push({ start: start + css.span.start, end: end + css.span.start, text });

@@ -131,6 +131,8 @@
 }
 
 .landing-editor-alert {
+  /* The library's alert is as wide as its parent, and the margins would push it out. */
+  width: auto;
   flex: 0 0 auto;
   margin: var(--space-2) var(--space-3) 0;
 }
@@ -461,7 +463,7 @@
 }
 
 .landing-editor-tools[data-place='beside'] .ui-slider {
-  min-width: var(--space-12);
+  min-width: var(--control-height-lg);
   flex: 0 1 110px;
 }
 
