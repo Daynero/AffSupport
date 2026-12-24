@@ -3252,8 +3252,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "    for (n, part) in request.parts.enumerated() {\n",
-        "replace": "    for (n, part) in request.parts.prefix(1).enumerated() {\n"
+        "find": "    for (n, whole) in request.parts.enumerated() {\n",
+        "replace": "    for (n, whole) in request.parts.prefix(1).enumerated() {\n"
       }
     ],
     "tests": ["more files than one request takes go in several"]
@@ -6409,6 +6409,42 @@
     "tests": ["the notice goes when the new file it was about is deleted"]
   },
   {
+    "rule": "What lies in a folder that is being deleted is being deleted",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": "try mirror.inside(Set(deletions.entries().values.flatMap { $0 }))",
+        "replace": "Set(try deletions.entries().values.flatMap { $0 })"
+      }
+    ],
+    "tests": [
+      "the files of a folder that is being deleted are not counted, however deep",
+      "what a question is about leaves the window at once"
+    ]
+  },
+  {
+    "rule": "A folder in a deleted folder goes with all of its files",
+    "file": "Mirror.swift",
+    "edits": [
+      {
+        "find": "union select i.id from items i join inside on i.parent = inside.id where",
+        "replace": "union select i.id from items i join json_each(?1) top on i.parent = top.value where"
+      }
+    ],
+    "tests": ["the files of a folder that is being deleted are not counted, however deep"]
+  },
+  {
+    "rule": "The window leaves out every file of a deleted folder",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "let vanished = try? core.leaving(),",
+        "replace": "let vanished = try? Set(core.deletions.entries().values.flatMap { $0 }),"
+      }
+    ],
+    "tests": ["what a question is about leaves the window at once"]
+  },
+  {
     "rule": "The app finds the ground of the space by its id",
     "file": "App/FolderKeeper.swift",
     "edits": [
@@ -6667,8 +6703,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "guard let folder = folders[parent] ?? nil, !Stillness.isGone(name, from: folder) else { continue }",
-        "replace": "if let folder = folders[parent] ?? nil, Stillness.isGone(name, from: folder) { continue }"
+        "find": "guard let folder = try await place(parent), !Stillness.isGone(name, from: folder) else { continue }",
+        "replace": "if let folder = try await place(parent), Stillness.isGone(name, from: folder) { continue }"
       }
     ],
     "tests": ["the system is not asked about every file that has vanished"]
@@ -6678,8 +6714,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "if folders[parent] == nil { folders",
-        "replace": "if true { folders"
+        "find": "      if let known = folders[id] { return known }\n",
+        "replace": ""
       }
     ],
     "tests": ["the system is not asked about every file that has vanished"]
@@ -6802,8 +6838,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "            guard try looked.isSuperset(of: self.deletions.entries()[group] ?? []) else {\n",
-        "replace": "            guard looked.count >= 0 else {\n"
+        "find": "              try looked.isSuperset(of: self.deletions.entries()[group] ?? [])\n",
+        "replace": "              looked.count >= 0\n"
       },
       {
         "find": "decide(looked, now: self.world.clock())",
@@ -6839,5 +6875,123 @@
       }
     ],
     "tests": ["a file that was put back under another name was not deleted"]
+  },
+  {
+    "rule": "An answer that comes during the look waits for its own look",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "              try looked.isSuperset(of: self.deletions.entries()[group] ?? [])\n",
+        "replace": "              looked.count >= 0\n"
+      }
+    ],
+    "tests": ["a question that is answered during the look waits for its own"]
+  },
+  {
+    "rule": "Before each group is sent its files are looked for in their places",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "            try await self.takeBackWhatIsInPlace(of: group)\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["what is put back while the server hears of the deletion before it does not go"]
+  },
+  {
+    "rule": "Before each request of a large deletion its files are looked for",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        try await takeBackWhatIsInPlace(of: group, Set(whole.items.map(\\.id)))\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["what is put back between two requests of one deletion does not go"]
+  },
+  {
+    "rule": "What was put back between two requests is not in the next one",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "part = whole.only(Set(ids))",
+        "replace": "part = whole"
+      }
+    ],
+    "tests": ["what is put back between two requests of one deletion does not go"]
+  },
+  {
+    "rule": "A folder that has vanished is not looked for by the system",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if vanished.contains(id), let row",
+        "replace": "if id.isEmpty, let row"
+      }
+    ],
+    "tests": ["the system is not asked about every file that has vanished"]
+  },
+  {
+    "rule": "A folder that is back is found by its name",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "found = above.appendingPathComponent(row.name, isDirectory: true)",
+        "replace": "_ = above"
+      }
+    ],
+    "tests": ["a folder that is back in its place is found with its files without a connection"]
+  },
+  {
+    "rule": "What is deleted again during the look is a new deletion",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    for start in stride(from: 0, to: ids.count, by: Self.looks) {\n",
+        "replace": "    var all = Set<String>()\n    for start in stride(from: 0, to: ids.count, by: Self.looks) {\n"
+      },
+      {
+        "find": "let back = await withTaskGroup",
+        "replace": "let some = await withTaskGroup"
+      },
+      {
+        "find": "      if back.isEmpty { continue }\n",
+        "replace": "      all.formUnion(some)\n      if start + Self.looks < ids.count { continue }\n      let back = all\n"
+      }
+    ],
+    "tests": ["what is deleted again during the look is deleted"]
+  },
+  {
+    "rule": "The file of an older catalogue is not taken for a file with its name",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": ",\n        try self.mirror.child(of: new.parent, onDisk: new.name)?.kind != .file\n",
+        "replace": "\n"
+      }
+    ],
+    "tests": ["a catalogue that an older Soty laid here without its ending is not a new file"]
+  },
+  {
+    "rule": "A note with the address of a catalogue is a file",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "parts[0].hasPrefix(\"http\"), !parts[0].contains(\"\\n\"), ",
+        "replace": ""
+      }
+    ],
+    "tests": ["a catalogue that an older Soty laid here without its ending is not a new file"]
+  },
+  {
+    "rule": "A new question takes its files out of the window at once",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "waiting(now: now), asked: asked)",
+        "replace": "waiting(now: now), asked: [])"
+      }
+    ],
+    "tests": ["what a question is about leaves the window at once"]
   }
 ]

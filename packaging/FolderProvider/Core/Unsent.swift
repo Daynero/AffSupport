@@ -30,7 +30,7 @@ extension SpaceFolder {
   func unsent(pending: [String: Date]) async throws -> [Unsent] {
     try await forgetGone()
     // A deletion that was refused has a row too, and its file is in the space.
-    let leaving = Set(try deletions.entries().values.flatMap { $0 })
+    let leaving = try self.leaving()
     let rows = try board.state().problems.filter { !leaving.contains($0.item) }
     var all = rows.map { Unsent(item: $0.item, code: $0.code, since: Date(timeIntervalSince1970: $0.since ?? $0.at)) }
     for file in try await uploading(but: leaving, rows) {
@@ -42,6 +42,9 @@ extension SpaceFolder {
     }
     return all
   }
+
+  /// All that is being deleted, or waits for the answer of the person.
+  func leaving() throws -> Set<String> { try mirror.inside(Set(deletions.entries().values.flatMap { $0 })) }
 
   /// The queue without what was refused (`rows`) and what does not lie in the folder any more.
   func uploading(but leaving: Set<String>, _ rows: [Board.Problem]) async throws -> [Outbox.Upload] {

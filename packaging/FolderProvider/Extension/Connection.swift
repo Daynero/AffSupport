@@ -12,6 +12,7 @@ final class Connection {
   private let settling: Round
   private let tidying: Round
   private static let journal = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Soty", category: "system")
+  private static let absences = Tally()
 
   /// What the app and the extension can both open. The name is that of the build, and no file here knows it.
   private static var group: URL? {
@@ -33,7 +34,9 @@ final class Connection {
         } catch {
           // Numbers only: what the system says of a file that is not there, and what it says when it is busy.
           let known = error as NSError
-          Self.journal.info("no place: \(known.domain, privacy: .public) \(known.code, privacy: .public)")
+          if let times = Self.absences.add("\(known.domain) \(known.code)") {
+            Self.journal.info("no place: \(known.domain, privacy: .public) \(known.code, privacy: .public) × \(times)")
+          }
           return nil
         }
       },
@@ -161,6 +164,19 @@ final class Connection {
     case .waits, .unfinished:
       settling.call(at: Date().addingTimeInterval(Deletions.quiet))
       return NSFileProviderError(.cannotSynchronize)
+    }
+  }
+}
+
+/// 3,000 deleted files are 3,000 equal answers. The 1st, 2nd, 4th, 8th… of them is worth a line.
+private final class Tally {
+  private let lock = NSLock()
+  private var counts: [String: Int] = [:]
+  func add(_ name: String) -> Int? {
+    lock.withLock {
+      let count = (counts[name] ?? 0) + 1
+      counts[name] = count
+      return count & (count - 1) == 0 ? count : nil
     }
   }
 }

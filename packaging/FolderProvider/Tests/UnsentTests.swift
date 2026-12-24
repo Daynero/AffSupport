@@ -148,6 +148,11 @@ private func countTests() {
     try await desk.remove(["f0", "f2"])
     try same(try await desk.folder.unsent(pending: ["f0": start]), [])
   }
+  test("the files of a folder that is being deleted are not counted, however deep") { place in
+    let desk = try await Desk(place, [row("d", "folder"), row("e", in: "d", "folder")] + files(2, in: "e"))
+    try await desk.remove(["d"])
+    try same(try await desk.folder.unsent(pending: ["e": start, "f0": start, "f1": start]), [])
+  }
   test("a new file is counted while the old one of its name waits for an answer") { place in
     let desk = try await Desk(place, files(70))
     try await desk.remove((0..<60).map { "f\($0)" })

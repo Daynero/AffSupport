@@ -356,6 +356,19 @@ final class Mirror {
     ) { $0.int(0) }.first ?? 0
   }
 
+  /// `ids` with all that lies in them: a folder is deleted as one row, and the system names every file of it.
+  func inside(_ ids: Set<String>) throws -> Set<String> {
+    if ids.isEmpty { return [] }
+    return Set(
+      try database.rows(
+        """
+        with recursive inside(id) as (select value from json_each(?1)
+          union select i.id from items i join inside on i.parent = inside.id where i.state = 'active')
+        select id from inside
+        """, String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
+      ) { $0.text(0) }.compactMap { $0 })
+  }
+
   /// The same for each of `tops` by itself.
   func files(ofEach tops: Set<String>) throws -> [String: Int] {
     var files: [String: Int] = [:]

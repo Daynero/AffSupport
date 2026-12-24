@@ -311,6 +311,9 @@ struct TrashRequest: Encodable, Equatable {
         epoch: epoch, group: group, confirmed: confirmed, items: Array(items[$0..<min($0 + Self.most, items.count)]))
     }
   }
+  func only(_ ids: Set<String>) -> TrashRequest {
+    TrashRequest(epoch: epoch, group: group, confirmed: confirmed, items: items.filter { ids.contains($0.id) })
+  }
 }
 
 /// A moment as Postgres writes it, with any number of digits after the second.

@@ -676,6 +676,21 @@ private func livingTests() {
     try same(folder.unsent, 0)
     try same(folder.files, [])
   }
+  test("what a question is about leaves the window at once") { place in
+    let home = Home(place, [row("d", "folder")] + files(60, in: "d"))
+    try await home.turnOn()
+    home.mac.pending[domain] = (0..<60).map { .init(id: "f\($0)", name: "f\($0)", parent: "d") }
+    await home.later(60)
+    try same(try await home.folder().files.count, 50)
+    let shelf = home.shelf()
+    let deletions = try Deletions(folder: shelf.appendingPathComponent("deletions"), mirror: Mirror(folder: shelf))
+    try deletions.add([Vanished(id: "d", seen: 1, baseContentV: nil)], now: home.clock.now)
+    try home.board().change {
+      $0.questions = [.init(group: "q", files: 60, gone: 0, until: nil, folder: "d", catalogs: 0)]
+    }
+    await home.settle()
+    try same(try await home.folder().files, [])
+  }
   test("the page sees the files that are not sent, those with a problem first") { place in
     let home = Home(place, [row("a")])
     try await home.turnOn()

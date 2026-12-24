@@ -411,13 +411,17 @@ final class SpaceFolder {
               try self.deletions.finish(group, now: self.world.clock())
               settled.isNews = true
             }
-          case .send(let request):
+          case .send:
             guard let looked else {
               isToSend = true
               continue
             }
+            // The look may have taken minutes, and so may the group before this one.
+            try await self.takeBackWhatIsInPlace(of: group)
             // Deleted, or answered about, during the look.
-            guard try looked.isSuperset(of: self.deletions.entries()[group] ?? []) else {
+            guard case .send(let request)? = try self.deletions.stages(now: now)[group],
+              try looked.isSuperset(of: self.deletions.entries()[group] ?? [])
+            else {
               later(now)
               continue
             }
@@ -433,8 +437,6 @@ final class SpaceFolder {
         if try await decide(nil, now: now) || !wanted.isEmpty {
           try await self.journal.catchUp()
           let looked = try await self.takeBackWhatWouldGo(now)
-          // That may have taken minutes.
-          try await self.takeBackWhatIsInPlace()
           _ = try await decide(looked, now: self.world.clock())
           if let date = try await self.bringBack(wanted) { later(date) } else if !wanted.isEmpty { settled.isNews = true }
           try self.show(.good)
@@ -459,14 +461,21 @@ final class SpaceFolder {
 
   /// nil: it is decided. A date: not yet.
   private func throwAway(_ group: String, _ request: TrashRequest) async throws -> Date? {
-    let ids = try deletions.entries()[group] ?? []
+    var ids = try deletions.entries()[group] ?? []
     // Before the first answer: afterwards nobody can say how many files a folder had.
     let known = try deletions.gone(before: group).first { $0.group == group }?.files
     let party = Deletions.Gone(
       group: group, at: world.clock().timeIntervalSince1970, all: 0,
       files: try known ?? mirror.files(ofEach: mirror.tops(of: ids)))
     var why: [String: Reason] = [:]
-    for (n, part) in request.parts.enumerated() {
+    for (n, whole) in request.parts.enumerated() {
+      var part = whole
+      if n > 0 {
+        try await takeBackWhatIsInPlace(of: group, Set(whole.items.map(\.id)))
+        ids = try deletions.entries()[group] ?? []
+        part = whole.only(Set(ids))
+        if part.items.isEmpty { continue }
+      }
       let intent = try outbox.trash(part, part: n, now: world.clock())
       var refused: [RefusedRow]
       switch try await courier.send(intent) {
@@ -600,14 +609,29 @@ final class SpaceFolder {
   /// The system names the place of a file at once, and looks for one that is not there for most of a second: after
   /// 200 files the question came 2 min 24 s late (measured). So their folders are looked into first, and what is not
   /// under its name there is asked about by `takeBackWhatWouldGo`.
-  private func takeBackWhatIsInPlace() async throws {
+  private func takeBackWhatIsInPlace(of group: String? = nil, _ some: Set<String>? = nil) async throws {
+    let entries = try deletions.entries()
+    let vanished = Set(entries.values.flatMap { $0 })
     var folders: [String: URL?] = [:]
+    /// The system is not asked about a folder that has vanished too: it would look for each of them as long.
+    func place(_ id: String) async throws -> URL? {
+      if let known = folders[id] { return known }
+      var found: URL?
+      if vanished.contains(id), let row = try mirror.item(id), let parent = row.parentId {
+        if let above = try await place(parent), !Stillness.isGone(row.name, from: above) {
+          found = above.appendingPathComponent(row.name, isDirectory: true)
+        }
+      } else {
+        found = await world.place(id)
+      }
+      folders.updateValue(found, forKey: id)
+      return found
+    }
     var there: [String] = []
-    for id in try deletions.entries().values.flatMap({ $0 }) {
+    for id in group.map({ entries[$0] ?? [] }) ?? entries.values.flatMap({ $0 }) where some?.contains(id) ?? true {
       if let row = try mirror.item(id), let parent = row.parentId {
-        if folders[parent] == nil { folders.updateValue(await world.place(parent), forKey: parent) }
         let name = row.kind == .catalog ? CatalogFile.onDisk(row.name) : row.name
-        guard let folder = folders[parent] ?? nil, !Stillness.isGone(name, from: folder) else { continue }
+        guard let folder = try await place(parent), !Stillness.isGone(name, from: folder) else { continue }
       }
       there.append(id)
     }
@@ -627,18 +651,18 @@ final class SpaceFolder {
   }
 
   private func takeBack(_ ids: [String]) async throws {
-    var back = Set<String>()
     for start in stride(from: 0, to: ids.count, by: Self.looks) {
-      await withTaskGroup(of: String?.self) { group in
+      let back = await withTaskGroup(of: String?.self) { group in
         for id in ids[start..<min(start + Self.looks, ids.count)] {
           group.addTask { await self.isInPlace(id) ? id : nil }
         }
-        for await id in group { if let id { back.insert(id) } }
+        return await group.reduce(into: Set<String>()) { if let id = $1 { $0.insert(id) } }
       }
+      if back.isEmpty { continue }
+      // At once: who deletes it again during the rest of the look has deleted it anew.
+      try deletions.returned(back)
+      for id in back { try outbox.forget(vanished: id) }
     }
-    if back.isEmpty { return }
-    try deletions.returned(back)
-    for id in back { try outbox.forget(vanished: id) }
   }
   /// So many files are looked for at once.
   private static let looks = 16
@@ -1056,7 +1080,10 @@ enum CatalogFile {
       let line = String(bytes: content, encoding: .utf8)
     else { return nil }
     let parts = line.components(separatedBy: "?updater=1&catalog=")
-    guard parts.count == 2, parts[1].hasSuffix("\n") else { return nil }
+    // One line and nothing else: a note of the person may end with such an address.
+    guard parts.count == 2, parts[0].hasPrefix("http"), !parts[0].contains("\n"), parts[1].hasSuffix("\n") else {
+      return nil
+    }
     return String(parts[1].dropLast())
   }
 }

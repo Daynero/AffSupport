@@ -430,7 +430,7 @@ actor FolderKeeper {
     let asked = one.state.questions.map(\.files)
     let queue = Queue(waiting: try? one.core?.outbox.waiting(now: now), asked: asked)
     let isDue = now.timeIntervalSince(one.newAt) >= Self.looking || one.newOf != queue
-    if isDue, let core = one.core, let vanished = try? Set(core.deletions.entries().values.flatMap { $0 }),
+    if isDue, let core = one.core, let vanished = try? core.leaving(),
       let rows = try? core.board.state().problems, let new = try? await core.uploading(but: vanished, rows)
     {
       let known = Set(live[domain]?.unsent.map(\.id) ?? [])

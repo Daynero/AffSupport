@@ -13,6 +13,8 @@ final class Desk {
   var distant: Set<String> = []
   /// Whose file lies under this name, when it is not that of `live`.
   var holders: [String: String] = [:]
+  /// Happens while the system looks for something.
+  var seeks: (String) async -> Void = { _ in }
   /// What the system was asked the place of.
   private(set) var sought: [String] = []
   private let seeking = NSLock()
@@ -42,6 +44,7 @@ final class Desk {
       },
       place: { [unowned self] id in
         self.seeking.withLock { self.sought.append(id) }
+        await self.seeks(id)
         return self.live[id]
       },
       isHere: { [unowned self] file in !self.distant.contains(file.lastPathComponent) && Stillness.isHere(file) },
@@ -189,7 +192,8 @@ private func newTests() {
     try same(desk.space.live().count, 1)
   }
   test("a catalogue that an older Soty laid here without its ending is not a new file") { place in
-    let desk = try await Desk(place, [row("c", "catalog", name: "C"), row("d", "folder")])
+    let desk = try await Desk(
+      place, [row("c", "catalog", name: "C"), row("d", "folder"), row("e", "folder"), row("f", in: "e", name: "C")])
     let old = try desk.file("https://soty.test/team/1?updater=1&catalog=c\n")
     try same(try shown(try await desk.add("C", old, mayExist: true)).id, "c")
     try same(desk.space.count("/uploads"), 0)
@@ -200,6 +204,10 @@ private func newTests() {
     let own = try shown(try await desk.add("C", desk.file("mine"), mayExist: true))
     try check(own.id != "c", "a file of its own under the same name is sent")
     try same(desk.space.count("/uploads"), 1)
+    let other = try shown(try await desk.add("C", old, as: "t2", in: "e", mayExist: true))
+    try check(other.id != "c", "a file has this name there")
+    let note = try desk.file("Our catalogue:\nhttps://soty.test/team/1?updater=1&catalog=c\n")
+    try check(try shown(try await desk.add("N", note, as: "t3", mayExist: true)).id != "c", "a note is not a catalogue")
   }
   test("without a connection a new file waits, and then it comes once") { place in
     let desk = try await Desk(place)
@@ -900,7 +908,91 @@ private func vanishTests() {
     try await desk.remove((0..<60).map { "g\($0)" } + ["d"], .erase)
     try await desk.settle()
     try same(try desk.question().files, 120)
-    try same(Set(desk.sought), ["root", "d"], "they went with their folder")
+    try same(desk.sought, ["root", "root"], "they went with their folder")
+  }
+  test("a folder that is back in its place is found with its files without a connection") { place in
+    let desk = try await Desk(place, [row("d", "folder")] + files(60, in: "d"))
+    try await desk.remove(ids(0..<60) + ["d"], .erase)
+    try await desk.settle()
+    try same(try desk.question().files, 60)
+    let folder = try desk.lies("else", "x").deletingLastPathComponent().appendingPathComponent("d")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    desk.live["d"] = folder
+    for id in ids(0..<60) {
+      try Data("x".utf8).write(to: folder.appendingPathComponent(id))
+      desk.live[id] = folder.appendingPathComponent(id)
+    }
+    desk.space.lose = cut
+    try await desk.settle()
+    try same(try desk.folder.board.state().questions, [])
+  }
+  test("what is put back while the server hears of the deletion before it does not go") { place in
+    let desk = try await Desk(place, files(9))
+    _ = try desk.lies("else", "x")
+    desk.space.lose = cut
+    for id in ["f0", "f1"] {
+      try await desk.remove([id])
+      try await desk.settle()
+    }
+    desk.space.lose = { _, _ in nil }
+    desk.space.meanwhile = { asked in
+      if asked.path == "/items/trash" { desk.live["f1"] = try? desk.lies("f1", "x") }
+    }
+    desk.clock.sleep(120)
+    try await desk.settle()
+    try await desk.settle()
+    try same(desk.space.trashed, [["f0"]])
+  }
+  test("what is put back between two requests of one deletion does not go") { place in
+    let desk = try await Desk(place, files(2_000))
+    _ = try desk.lies("else", "x")
+    try await desk.remove(ids(0..<600), .erase)
+    try await desk.settle()
+    desk.space.meanwhile = { asked in
+      if asked.path == "/items/trash" { desk.live["f599"] = try? desk.lies("f599", "x") }
+    }
+    try await desk.answer(.delete)
+    try same(desk.space.trashed.map(\.count), [500, 99])
+    try same(desk.space.state("f599"), "active")
+    try same(try desk.folder.board.event(.returned), nil, "the person has done it, and is not told")
+    try same(try desk.folder.board.state().questions, [])
+  }
+  test("a question that is answered during the look waits for its own") { place in
+    let desk = try await Desk(place, files(300))
+    _ = try desk.lies("else", "x")
+    try await desk.remove(ids(0..<60), .erase)
+    try await desk.settle()
+    desk.space.lose = cut
+    try await desk.answer(.delete)
+    try await desk.remove(ids(60..<130), .erase)
+    try await desk.settle()
+    let asked = try desk.question()
+    let deletions = try Deletions(folder: place.file("deletions"), mirror: Mirror(folder: place.folder))
+    desk.seeks = { id in
+      if id == "f0" { _ = try? deletions.answer(.delete, to: asked.group, shown: asked.files, now: desk.clock.now) }
+    }
+    desk.space.lose = { _, _ in nil }
+    desk.clock.sleep(120)
+    try await desk.settle()
+    try same(desk.space.trashed.map(\.count), [60], "nobody has looked for the others yet")
+    desk.live["f60"] = try desk.lies("f60 2", "x")
+    try await desk.settle()
+    try same(desk.space.trashed.map(\.count), [60, 69])
+    try same(desk.space.state("f60"), "active")
+  }
+  test("what is deleted again during the look is deleted") { place in
+    let desk = try await Desk(place, files(90))
+    try await desk.remove(ids(0..<20))
+    desk.live["f0"] = try desk.lies("f0 2", "x")
+    desk.seeks = { id in
+      guard id == "f19", desk.live["f0"] != nil else { return }
+      desk.live["f0"] = nil
+      _ = try? await desk.remove(["f0"])
+    }
+    try await desk.settle()
+    try same(desk.space.state("f0"), "active")
+    try await desk.settle()
+    try same(desk.space.state("f0"), "trashed")
   }
   test("a file that was put back is found when Soty has renamed it meanwhile") { place in
     let desk = try await Desk(place, files(9))
