@@ -227,25 +227,27 @@ it('counts the open window’s upload as on its way to the launch, until it is t
   view.unmount();
 });
 
-it('drops no note written on either side', () => {
+it('keeps the notes of both sides, and of one changed on both the text here', () => {
+  const clash = vi.fn();
   const note = (id: string, text: string) => ({ id, title: '', text });
   const read = [note('1', 'a'), note('2', 'b')];
   // Nothing of one's own: the saved ones.
-  expect(mergedNotes(read, read, [note('1', 'z')])).toEqual([note('1', 'z')]);
-  expect(mergedNotes([note('1', 'mine')], undefined, undefined)).toEqual([note('1', 'mine')]);
-  expect(
-    mergedNotes([note('1', 'mine'), note('2', 'b'), note('3', 'new')], read, [
-      note('1', 'theirs'),
-      note('2', 'B'),
-      note('4', 'added')
-    ])
-  ).toEqual([
-    note('1', 'mine'),
-    note('2', 'B'),
-    note('3', 'new'),
-    { ...note('', 'theirs'), id: expect.any(String) },
-    note('4', 'added')
+  expect(mergedNotes(read, read, [note('1', 'z')], clash)).toEqual([note('1', 'z')]);
+  expect(mergedNotes([note('1', 'mine')], undefined, undefined, clash)).toEqual([
+    note('1', 'mine')
   ]);
+  expect(clash).not.toHaveBeenCalled();
+  expect(
+    mergedNotes(
+      [note('1', 'mine'), note('2', 'b'), note('3', 'new')],
+      read,
+      [note('1', 'theirs'), note('2', 'B'), note('4', 'added')],
+      clash
+    )
+  ).toEqual([note('1', 'mine'), note('2', 'B'), note('3', 'new'), note('4', 'added')]);
+  expect(clash).toHaveBeenCalledTimes(1);
   // One deleted elsewhere stays deleted, unless it was written in here meanwhile.
-  expect(mergedNotes([note('1', 'mine'), note('2', 'b')], read, [])).toEqual([note('1', 'mine')]);
+  expect(mergedNotes([note('1', 'mine'), note('2', 'b')], read, [], clash)).toEqual([
+    note('1', 'mine')
+  ]);
 });

@@ -92,12 +92,7 @@ import { addPickedCreatives } from './launchCreatives';
 import { useCreativeUploads } from './useCreativeUploads';
 import type { CreativePickError } from './creativeDelivery';
 import { creativeErrorText } from './creativeErrorText';
-import {
-  LAUNCH_FIELD_LABELS,
-  launchDraftChanges,
-  mergedNotes,
-  undoLaunchRestore
-} from './launchFieldLabels';
+import { LAUNCH_FIELD_LABELS, launchDraftChanges, undoLaunchRestore } from './launchFieldLabels';
 import { privateCacheActorEpoch } from '../private-cache-scope';
 import { LaunchAssignmentControls } from './LaunchAssignmentControls';
 import { applyProfileValues, profileValues } from './profileValues';
@@ -1633,7 +1628,14 @@ export function LaunchSession({
    * on without it and is added to the saved launch.
    */
   const requestExit = (leave: () => void) => {
-    if (exitFailed.current && !exitInFlight.current && !workingRef.current) {
+    // An autosave that goes on failing has held one press on a window already: the next one leaves.
+    // The panel names it instead, with «Leave without saving» beside.
+    if (
+      (exitFailed.current ||
+        (!import.meta.env.VITE_SIDE_PANEL && pendingExit && autosaveError.current)) &&
+      !exitInFlight.current &&
+      !workingRef.current
+    ) {
       leavingUnsaved.current = true;
       leave();
       return;
@@ -1774,16 +1776,13 @@ export function LaunchSession({
           throw new TeamApiError('LAUNCH_BUSY', true);
         if (!saved) manual.discard();
         workingCopyIntent.current = null;
+        // Notes are said about the launch, not about a version of its settings: the saved ones, a
+        // colleague's included, with what this page has not saved yet. What is saved now is the
+        // base from here on, so the restored settings are not merged with it once more.
+        const { notes } = draft.rebase(latest).config;
         onChange(latest);
         lastIds.current = null;
-        // Notes are said about the launch, not about a version of its settings.
-        const restored: LaunchDraft = { ...target.config };
-        // The saved ones, a colleague's included, with what this page has not saved yet.
-        const notes = saveEdits
-          ? latest.draft.notes
-          : mergedNotes(draft.config.notes, detail.draft.notes, latest.draft.notes);
-        if (notes === undefined) delete restored.notes;
-        else restored.notes = notes;
+        const restored: LaunchDraft = { ...target.config, notes };
         draft.setConfig(restored);
         draft.setSources(null);
         setRestoreTarget(null);

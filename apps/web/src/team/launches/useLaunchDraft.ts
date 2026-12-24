@@ -62,6 +62,9 @@ export function useLaunchDraft(
         setConfig(next);
         setSources(detail?.expectedSourceSnapshot ?? null);
       }
+    } else if (detail && baseVersion !== null && newer(baseVersion, detail.version)) {
+      // The page has not read again what a save here already merged with: taking its older copy
+      // would write everything saved since back over it.
     } else if (detail && !dirty) {
       setBaseVersion(detail.version);
       // A Launch that was never generated (and every fresh copy of one) has no saved

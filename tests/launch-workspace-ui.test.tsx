@@ -1549,6 +1549,41 @@ it('keeps an existing draft unchanged when workspace defaults are refreshed', as
   expect(seams.save).not.toHaveBeenCalled();
 });
 
+it('lets a second press out of the window while an autosave goes on failing', async () => {
+  const { TeamApiError } = await import('../apps/web/src/api/team');
+  seams.edit = true;
+  seams.selection.mockResolvedValue(launchSources);
+  const original = detail('SYNTHETIC_OFFLINE_URL');
+  seams.accounts = [
+    {
+      id: launchSources.accountId,
+      name: launchSources.social,
+      agents: [{ id: original.draft.agentRowId, agentId: launchSources.agentId }]
+    }
+  ];
+  seams.offers = [{ id: original.draft.offerId, value: launchSources.offer }];
+  seams.buyers = [{ id: original.draft.buyerId, value: launchSources.buyer }];
+  seams.detail.mockResolvedValue(original);
+  seams.save.mockRejectedValue(new TeamApiError('BACKEND_UNREACHABLE', true));
+  const here = window.location.pathname + window.location.search;
+  window.history.replaceState({}, '', `/?launch=${LAUNCH}`);
+  try {
+    render(<LaunchSpace teamId={TEAM} query={query} />);
+    const age = await screen.findByRole('button', { name: 'Age 50' });
+    await waitFor(() => expect(age).toHaveProperty('disabled', false));
+    fireEvent.click(age);
+    await waitFor(() => expect(seams.save).toHaveBeenCalled(), { timeout: 5000 });
+    await screen.findAllByRole('alert');
+    // The first press waits for the save that tries again by itself.
+    await act(async () => clickLaunchClose());
+    expect(window.location.search).toContain('launch=');
+    await act(async () => clickLaunchClose());
+    await waitFor(() => expect(window.location.search).not.toContain('launch='));
+  } finally {
+    window.history.replaceState({}, '', here);
+  }
+});
+
 it('rebases local settings onto a newer version and closes, with no conflict to resolve', async () => {
   const { TeamApiError } = await import('../apps/web/src/api/team');
   seams.edit = true;

@@ -86,15 +86,15 @@ export function undoLaunchRestore(
 }
 
 /**
- * This page's notes together with what was saved elsewhere since it read them. A note changed on
- * both sides stands twice; with `onClash` this page's text stands and the clash is told instead.
- * That is for a merge that repeats with every save: a copy each time would never stop growing.
+ * This page's notes together with what was saved elsewhere since it read them. Of a note changed
+ * on both sides this page's text stands and the clash is told: the merge repeats with every save,
+ * so a copy each time would never stop growing.
  */
 export function mergedNotes(
   own: LaunchDraft['notes'],
   read: LaunchDraft['notes'],
   saved: LaunchDraft['notes'],
-  onClash?: () => void
+  onClash: () => void
 ): LaunchDraft['notes'] {
   if (launchValuesEqual(own, read)) return saved;
   type Note = NonNullable<LaunchDraft['notes']>[number];
@@ -109,10 +109,7 @@ export function mergedNotes(
     const at = next.findIndex(item => item.id === note.id);
     if (at < 0) next.push(note);
     else if (launchValuesEqual(next[at], was)) next[at] = note;
-    else if (!launchValuesEqual(next[at], note)) {
-      if (onClash) onClash();
-      else next.push({ ...note, id: crypto.randomUUID() });
-    }
+    else if (!launchValuesEqual(next[at], note)) onClash();
   }
   return next;
 }
