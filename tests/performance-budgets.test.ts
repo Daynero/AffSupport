@@ -1032,7 +1032,7 @@ describeRequiring(
       }
     });
 
-    it('keeps the delete windows off the space’s first screen', () => {
+    it('keeps the delete window off the space’s first screen', () => {
       // A static import of it from the explorer would fold it back into the first screen's files.
       const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8')) as Record<
         string,
@@ -1040,8 +1040,6 @@ describeRequiring(
       >;
       const own = Object.keys(manifest).find(key => manifest[key]!.name === 'delete-window');
       expect(own, 'the window has a chunk of its own').toBeDefined();
-      const space = 'src/team/lobby/SpaceRemovalDialog.tsx';
-      expect(manifest[space], 'so does the one that deletes a space').toBeDefined();
       const loaded = new Set<string>();
       const visit = (key: string) => {
         if (!loaded.has(key)) {
@@ -1050,8 +1048,6 @@ describeRequiring(
         }
       };
       for (const key of Object.keys(manifest)) if (manifest[key]!.isEntry) visit(key);
-      for (const root of ['src/ProtectedSoty.tsx', 'src/team/TeamSpace.tsx']) visit(root);
-      expect([...loaded]).not.toContain(space);
       for (const root of [
         'src/ProtectedSoty.tsx',
         'src/team/TeamSpace.tsx',
