@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { analytics } from '../../analytics/service';
-import { REFERRAL_BOUND, redeemPromoCode, type PromoErrorCode } from '../../api/promo-redeem';
-import { useToasts } from '../../components/toast';
+import { redeemPromoCode, type PromoErrorCode } from '../../api/promo-redeem';
 import { Alert, Button, Input } from '../../components/ui/index';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { pendingFieldCode, takePromoFlash } from '../../lib/acquisition';
-import { PROMO_FAILURE_COPY, PROMO_FAILURE_REASON } from '../../lib/promo-copy';
+import { PROMO_FAILURE_COPY } from '../../lib/promo-copy';
 import { useReferralUi } from '../../lib/referral-flag';
+import { useRedeemCode } from '../../lib/use-redeem-code';
 
 /**
  * «Маю код» — a person types a promo code and the plan it carries is switched on (093, W5).
@@ -14,10 +13,9 @@ import { useReferralUi } from '../../lib/referral-flag';
  */
 
 const FAILURE_COPY = PROMO_FAILURE_COPY;
-const FAILURE_REASON = PROMO_FAILURE_REASON;
 
 export function PromoCodeRow({
-  redeem = redeemPromoCode,
+  redeem,
   defaultOpen = false,
   onPlanGranted
 }: {
@@ -28,7 +26,7 @@ export function PromoCodeRow({
   defaultOpen?: boolean;
 }) {
   const { t } = useI18n();
-  const { push } = useToasts();
+  const activate = useRedeemCode(redeem);
   const referralUi = useReferralUi();
   const codeLabel = referralUi ? 'publicCodeLabel' : 'publicCodeLabelPromo';
   const [code, setCode] = useState(() => pendingFieldCode() ?? '');
@@ -59,32 +57,13 @@ export function PromoCodeRow({
     running.current = true;
     setBusy(true);
     setFailure(null);
-    try {
-      const result = await redeem(value);
-      if (result.ok) {
-        if (result.outcome === REFERRAL_BOUND) {
-          analytics.track('referral_code_bound', {});
-          push({
-            tone: 'success',
-            text: t(referralUi ? 'referralBoundApp' : 'codeAccepted')
-          });
-        } else {
-          analytics.track('promo_code_redeemed', { feature_identifier: result.planCode });
-          push({ tone: 'success', text: t('promoCodeSuccess') });
-          onPlanGranted?.();
-        }
-        setCode('');
-        setOpen(false);
-        return;
-      }
-      analytics.track('promo_code_rejected', { action_identifier: FAILURE_REASON[result.code] });
-      setFailure(FAILURE_COPY[result.code]);
-    } catch {
-      setFailure(FAILURE_COPY.FAILED);
-    } finally {
-      running.current = false;
-      setBusy(false);
-    }
+    const outcome = await activate(value);
+    running.current = false;
+    setBusy(false);
+    if (typeof outcome === 'object') return setFailure(FAILURE_COPY[outcome.refused]);
+    if (outcome === 'plan') onPlanGranted?.();
+    setCode('');
+    setOpen(false);
   };
 
   if (!open) {

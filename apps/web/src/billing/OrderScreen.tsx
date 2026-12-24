@@ -76,7 +76,7 @@ export function OrderScreen({
   client: BillingClient;
   onBack: () => void;
   onInvoice: (invoice: BillingInvoice) => void;
-  /** Something about the account changed: a price moved. */
+  /** Something about the account changed: a code turned a plan on, a price moved. */
   onChanged: () => void;
 }) {
   const { t, language } = useI18n();
@@ -230,17 +230,26 @@ export function OrderScreen({
   const usd = (cents: number) => money(language, cents);
   const day = (value: string) => formatTariffDay(value, language);
 
+  /** What this order is and costs has changed. */
+  const askAgain = () => {
+    setAsking(n => n + 1);
+    onChanged();
+  };
   const pay = async () => {
     if (pressing.current || !fresh) return;
-    // The code goes with the payment, so a wrong one is read first; read, it stops nothing.
-    const referral = codeField.current?.take() ?? null;
-    setRefused(null);
-    if (referral === false) return;
     pressing.current = true;
     setBusy(true);
+    setRefused(null);
+    // The code goes with the payment, so a wrong one is read first; read, it stops nothing.
+    const referral = (await codeField.current?.take()) ?? null;
+    const leaving = referral !== false && (await send(referral));
+    pressing.current = false;
+    if (!leaving) setBusy(false);
+  };
+  /** Whether the person is on their way to the invoice. */
+  const send = async (referral: string | null): Promise<boolean> => {
     const key = JSON.stringify([orderKey, chosen, sold.seen, due, referral]);
     if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID() };
-    let leaving = false;
     try {
       const reply = await client.create({
         requestId: request.current.id,
@@ -255,25 +264,20 @@ export function OrderScreen({
       });
       if (reply.ok) {
         request.current = null;
-        leaving = true;
         onInvoice(reply.invoice);
-      } else {
-        // Said again under the same id, a refusal would be asked again under it too: only a page
-        // that did not open goes on from the invoice that is already there.
-        if (reply.code !== 'PROVIDER_UNAVAILABLE') request.current = null;
-        if (codeField.current && isCodeRefusal(reply.code)) codeField.current.refuse(reply.code);
-        else setRefused(reply.code);
-        if (reply.code === 'PRICE_CHANGED') {
-          setAsking(n => n + 1);
-          onChanged();
-        }
+        return true;
       }
+      // Said again under the same id, a refusal would be asked again under it too: only a page
+      // that did not open goes on from the invoice that is already there.
+      if (reply.code !== 'PROVIDER_UNAVAILABLE') request.current = null;
+      if (referral && codeField.current && isCodeRefusal(reply.code))
+        return (await codeField.current.refuse(reply.code)) && (await send(null));
+      setRefused(reply.code);
+      if (reply.code === 'PRICE_CHANGED') askAgain();
     } catch {
       setRefused('UNKNOWN');
-    } finally {
-      pressing.current = false;
-      if (!leaving) setBusy(false);
     }
+    return false;
   };
 
   const what =
@@ -350,6 +354,7 @@ export function OrderScreen({
               gives={gives}
               disabled={busy}
               onGift={setGift}
+              onPlan={askAgain}
             />
           )}
           {due > 0 && overview.methods.length > 0 && (

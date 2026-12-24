@@ -448,6 +448,10 @@ begin
   end if;
   refusal := private.referral_code_refusal(p_user, p_code);
   if refusal = 'PROMO_NOT_FOUND' then
+    if exists (select 1 from public.promo_codes as c where private.code_look(c.code) = private.code_look(p_code)) then
+      -- A code with a plan in it is not a wrong one: `redeem_promo_code` takes it, and counts it.
+      return jsonb_build_object('ok', false, 'code', 'CODE_IS_PLAN');
+    end if;
     return private.promo_reject(p_user, refusal);
   end if;
   return case when refusal is not null then jsonb_build_object('ok', false, 'code', refusal) end;

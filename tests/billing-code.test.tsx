@@ -156,7 +156,6 @@ describe('a code on the order', () => {
 const REFUSALS: [BillingRefusal, string][] = [
   ['PROMO_NOT_FOUND', 'Код не знайдено'],
   ['PROMO_RATE_LIMITED', 'Забагато спроб. Спробуйте за годину: код діє лише з першою оплатою.'],
-  ['REFERRAL_OFF', 'Коди зараз не діють'],
   ['REFERRAL_SELF', 'Це ваш власний код'],
   ['REFERRAL_MUTUAL', 'Цей друг уже ввів ваш код'],
   ['REFERRAL_ALREADY_BOUND', 'Ви вже ввели код друга'],
@@ -228,13 +227,110 @@ describe('a code that is refused', () => {
   });
 });
 
-describe('a code typed before the sign-in', () => {
-  /** What the server says to the code; everything else it is asked is empty. */
-  const answers = (reply: unknown) =>
-    rpc.mockImplementation((name: string) =>
-      Promise.resolve({ data: name === 'redeem_promo_code' ? reply : null, error: null })
-    );
+/** What the server says to an activated code; everything else it is asked is empty. */
+const answers = (reply: unknown) =>
+  rpc.mockImplementation((name: string) =>
+    Promise.resolve({ data: name === 'redeem_promo_code' ? reply : null, error: null })
+  );
+const activated = () => rpc.mock.calls.filter(([name]) => name === 'redeem_promo_code');
 
+describe('a code the program does not take', () => {
+  const GIFT = 'GIFT14D';
+  const granted = { ok: true, planCode: 'start', endsOn: '2027-01-06', outcome: 'granted' };
+  /** Neither the check nor a payment that goes with the code takes it. */
+  const refusing = (code: BillingRefusal) => {
+    const client = fakeBilling();
+    const { create } = client;
+    client.checkCode = async () => ({ ok: false, code });
+    client.create = async request =>
+      request.referral ? { ok: false, code, amountCents: null } : create(request);
+    return client;
+  };
+
+  it('with a plan in it turns the plan on, and the price is asked again', async () => {
+    answers(granted);
+    const client = refusing('CODE_IS_PLAN');
+    const quote = vi.spyOn(client, 'quote');
+    const overview = vi.spyOn(client, 'overview');
+    open(client, ORDER);
+    await type('gift 14d');
+    const [quotes, overviews] = [quote.mock.calls.length, overview.mock.calls.length];
+    apply();
+    expect(await screen.findByText('Тариф підключено')).toBeTruthy();
+    expect(activated()).toEqual([['redeem_promo_code', { p_code: GIFT }]]);
+    expect((await field()).value).toBe('');
+    await waitFor(() => expect(quote.mock.calls.length).toBeGreaterThan(quotes));
+    expect(overview.mock.calls.length).toBeGreaterThan(overviews);
+    expect(client.requests).toHaveLength(0);
+  });
+
+  it('with a plan in it stops the payment it was left for: the price is another now', async () => {
+    answers(granted);
+    const client = refusing('CODE_IS_PLAN');
+    open(client, ORDER);
+    await type(GIFT);
+    await pay();
+    expect(await screen.findByText('Тариф підключено')).toBeTruthy();
+    expect(client.requests).toHaveLength(0);
+    expect(location.pathname + location.search).toBe(ORDER);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /^Оплатити/u }).hasAttribute('disabled')).toBe(
+        false
+      )
+    );
+    await pay();
+    await waitFor(() => expect(client.requests).toHaveLength(1));
+    expect(client.requests[0]!.referral ?? null).toBeNull();
+  });
+
+  it('is bound by itself until the program is open, and the same press pays', async () => {
+    answers({ ok: true, outcome: 'referral_bound' });
+    const client = refusing('REFERRAL_OFF');
+    open(client, ORDER);
+    await type(FRIEND_CODE);
+    await pay();
+    await waitFor(() => expect(client.requests).toHaveLength(1));
+    expect(client.requests[0]!.referral ?? null).toBeNull();
+    expect(activated()).toEqual([['redeem_promo_code', { p_code: FRIEND_CODE }]]);
+  });
+
+  it('is sent once when the payment is pressed before its answer', async () => {
+    let say: (reply: unknown) => void = () => undefined;
+    rpc.mockImplementation((name: string) =>
+      name === 'redeem_promo_code'
+        ? new Promise(done => {
+            say = data => done({ data, error: null });
+          })
+        : Promise.resolve({ data: null, error: null })
+    );
+    const client = refusing('REFERRAL_OFF');
+    open(client, ORDER);
+    await type(FRIEND_CODE);
+    apply();
+    await waitFor(() => expect(activated()).toHaveLength(1));
+    await pay();
+    expect(client.requests).toHaveLength(0);
+    say({ ok: true, outcome: 'referral_bound' });
+    await waitFor(() => expect(client.requests).toHaveLength(1));
+    expect(activated()).toHaveLength(1);
+  });
+
+  it('says beside the field why it was not activated; read, it stops nothing', async () => {
+    answers({ ok: false, code: 'PROMO_EXPIRED' });
+    const client = refusing('CODE_IS_PLAN');
+    open(client, ORDER);
+    await type(GIFT);
+    await pay();
+    expect((await screen.findByRole('alert')).textContent).toBe('Код уже не діє');
+    expect((await field()).value).toBe(GIFT);
+    expect(client.requests).toHaveLength(0);
+    await pay();
+    await waitFor(() => expect(client.requests).toHaveLength(1));
+    expect(activated()).toHaveLength(1);
+  });
+});
+
+describe('a code typed before the sign-in', () => {
   it('that belongs to the order waits in its field without an error', async () => {
     rememberPromoCode(FRIEND_CODE);
     answers({ ok: false, code: 'CODE_AT_PAYMENT' });

@@ -3,6 +3,7 @@ import { CircleAlert, CircleCheck, X } from 'lucide-react';
 import type { BillingRefusal } from '@video-compressor/shared';
 import { analytics } from '../analytics/service';
 import type { BillingClient, ReferralCheck } from '../api/billing';
+import type { PromoErrorCode } from '../api/promo-redeem';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { Button, Collapse, IconButton, Input } from '../components/ui/index';
 import { useI18n, type TranslationKey } from '../i18n';
@@ -15,6 +16,7 @@ import {
   takePromoFlash
 } from '../lib/acquisition';
 import { PROMO_FAILURE_COPY, PROMO_FAILURE_REASON } from '../lib/promo-copy';
+import { useRedeemCode, type RedeemOutcome } from '../lib/use-redeem-code';
 import { refusalKey } from './format';
 
 /** What a code that was taken gives. */
@@ -24,41 +26,55 @@ export type OrderGift = Extract<ReferralCheck, { ok: true }>;
 const REASONS: Partial<Record<BillingRefusal, string>> = {
   PROMO_NOT_FOUND: PROMO_FAILURE_REASON.PROMO_NOT_FOUND,
   PROMO_RATE_LIMITED: PROMO_FAILURE_REASON.PROMO_RATE_LIMITED,
-  REFERRAL_OFF: 'referral-off',
   REFERRAL_SELF: PROMO_FAILURE_REASON.REFERRAL_SELF,
   REFERRAL_MUTUAL: PROMO_FAILURE_REASON.REFERRAL_MUTUAL,
   REFERRAL_ALREADY_BOUND: PROMO_FAILURE_REASON.REFERRAL_ALREADY_BOUND,
   REFERRAL_NOT_FIRST: 'referral-not-first'
 };
-export const isCodeRefusal = (why: BillingRefusal) => why in REASONS;
+/**
+ * Not the program's to take, but not wrong either: a code with a plan in it, and any code until the
+ * program is open. It is activated the way it was before the program.
+ */
+const ACTIVATED: BillingRefusal[] = ['CODE_IS_PLAN', 'REFERRAL_OFF'];
+export const isCodeRefusal = (why: BillingRefusal) => why in REASONS || ACTIVATED.includes(why);
 
 /** Refusals that say nothing about the code itself: it may be taken later. */
-const LATER: BillingRefusal[] = ['PROMO_RATE_LIMITED', 'REFERRAL_OFF', 'UNKNOWN'];
+const LATER: (BillingRefusal | PromoErrorCode | 'FAILED')[] = [
+  'PROMO_RATE_LIMITED',
+  'CODE_AT_PAYMENT',
+  'UNKNOWN',
+  'FAILED'
+];
 /** Nobody has answered for the code yet: the next press sends it again. */
 const UNANSWERED: TranslationKey[] = [refusalKey('UNKNOWN'), PROMO_FAILURE_COPY.FAILED];
 
 export interface OrderCodeHandle {
   /**
    * The code this payment goes with. Null: without one — the field is empty, or the person has read
-   * why their code is refused. False: the field has to be looked at first.
+   * why their code is refused. False: the field or the new price has to be looked at first.
    */
-  take: () => string | null | false;
-  /** The payment was refused for the code: it is said here, with the code back in the field. */
-  refuse: (why: BillingRefusal) => void;
+  take: () => Promise<string | null | false>;
+  /**
+   * The payment was refused for the code: it is said here, with the code back in the field. True:
+   * the code is bound without the payment, which goes on.
+   */
+  refuse: (why: BillingRefusal) => Promise<boolean>;
 }
+
+/** Said beside the field when the activation refuses. */
+const activationWords = (why: string): TranslationKey =>
+  why === 'PROMO_RATE_LIMITED'
+    ? refusalKey(why)
+    : PROMO_FAILURE_COPY[
+        why in PROMO_FAILURE_COPY && why !== 'CODE_AT_PAYMENT' ? (why as PromoErrorCode) : 'FAILED'
+      ];
 
 /** What the sign-in left: its refusal with the code in the field, else the code of a link. */
 function startingField(): { value: string; failure: TranslationKey | null } {
   const why = takePromoFlash('failed')?.failed;
   if (!why || why === 'CODE_AT_PAYMENT')
     return { value: pendingReferralCode() ?? '', failure: null };
-  return {
-    value: pendingFieldCode() ?? '',
-    failure:
-      why === 'PROMO_RATE_LIMITED'
-        ? refusalKey(why)
-        : PROMO_FAILURE_COPY[why in PROMO_FAILURE_COPY ? (why as 'FAILED') : 'FAILED']
-  };
+  return { value: pendingFieldCode() ?? '', failure: activationWords(why) };
 }
 
 /** The code of whoever brought the payer (screen 5): it is taken with a plan's first payment. */
@@ -68,6 +84,7 @@ export function OrderCode({
   gives,
   disabled,
   onGift,
+  onPlan,
   ref
 }: {
   client: Pick<BillingClient, 'checkCode'>;
@@ -76,9 +93,12 @@ export function OrderCode({
   gives: string;
   disabled: boolean;
   onGift: (gift: OrderGift | null) => void;
+  /** A code turned a plan on: what this order is and costs is another now. */
+  onPlan: () => void;
   ref?: Ref<OrderCodeHandle>;
 }) {
   const { t } = useI18n();
+  const redeem = useRedeemCode();
   const id = useId();
   const [start] = useState(startingField);
   const [value, setValue] = useState(start.value);
@@ -105,15 +125,43 @@ export function OrderCode({
     setBusy(false);
     setFailure(null);
   };
-  const refuse = (why: BillingRefusal, code = gift?.code ?? value) => {
-    forget();
-    setFailure(refusalKey(why));
-    focus.current = 'input';
-    if (!LATER.includes(why) && pendingReferralCode() === cleanReferralCode(code))
-      clearPendingReferralCode();
+  const backToField = () => {
     if (!gift) return;
     setValue(gift.code);
     onGift(null);
+  };
+  const refuse = (
+    why: BillingRefusal | PromoErrorCode | 'FAILED',
+    words = refusalKey(why as BillingRefusal),
+    code = gift?.code ?? value
+  ) => {
+    forget();
+    setFailure(words);
+    focus.current = 'input';
+    if (!LATER.includes(why) && pendingReferralCode() === cleanReferralCode(code))
+      clearPendingReferralCode();
+    backToField();
+  };
+  /** One activation at a time: the payment pressed meanwhile waits for its answer. */
+  const activating = useRef<Promise<RedeemOutcome> | null>(null);
+  const activate = async (code: string): Promise<RedeemOutcome> => {
+    forget();
+    backToField();
+    setBusy(true);
+    const mine = turn.current;
+    const sent = redeem(code);
+    activating.current = sent;
+    const outcome = await sent;
+    if (activating.current === sent) activating.current = null;
+    if (outcome === 'plan') onPlan();
+    if (mine !== turn.current) return outcome;
+    if (typeof outcome === 'object')
+      refuse(outcome.refused, activationWords(outcome.refused), code);
+    else {
+      forget();
+      setValue('');
+    }
+    return outcome;
   };
   const answered = (why: BillingRefusal) =>
     analytics.track('promo_code_rejected', {
@@ -135,8 +183,9 @@ export function OrderCode({
       .catch((): ReferralCheck => ({ ok: false, code: 'UNKNOWN' }));
     if (mine !== turn.current) return;
     if (!reply.ok) {
+      if (ACTIVATED.includes(reply.code)) return void activate(code);
       answered(reply.code);
-      return refuse(reply.code, code);
+      return refuse(reply.code, undefined, code);
     }
     forget();
     // Another plan chosen on the way back starts with the same code.
@@ -146,7 +195,8 @@ export function OrderCode({
   };
 
   useImperativeHandle(ref, () => ({
-    take: () => {
+    take: async () => {
+      if (activating.current) return (await activating.current) === 'bound' ? null : false;
       if (gift) return gift.code;
       if (!value.trim() || (failure && !UNANSWERED.includes(failure))) return null;
       const code = cleanReferralCode(value);
@@ -158,9 +208,12 @@ export function OrderCode({
       forget();
       return code;
     },
-    refuse: why => {
+    refuse: async why => {
+      const code = cleanReferralCode(gift?.code ?? value);
+      if (code && ACTIVATED.includes(why)) return (await activate(code)) === 'bound';
       answered(why);
       refuse(why);
+      return false;
     }
   }));
 

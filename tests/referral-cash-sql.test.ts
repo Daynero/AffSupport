@@ -747,6 +747,33 @@ describe('codes', () => {
     expect(await source(byPromo)).toEqual([{ kind: 'code', value: 'SUMMER26' }]);
   });
 
+  it('10d: a code with a plan in it is told apart at the payment, and is not a wrong try', async () => {
+    const school = await partner();
+    const student = (
+      await call<{ codes: string[] }>(school.user, 'public.create_referral_student_codes()')
+    ).codes[0]!;
+    await harness.root(
+      `insert into public.promo_codes (code, plan_code, days, max_redemptions)
+       values ('PLANGIFT', 'solo', 14, 5)`
+    );
+    const { user, team } = await buyer();
+    const tries = () =>
+      value('select count(*)::int as v from public.promo_attempts where user_id = $1', [user]);
+    const isPlan = { ok: false, code: 'CODE_IS_PLAN' };
+    for (const code of ['PLANGIFT', 'plan gift', student])
+      expect(await call(user, 'public.referral_code_check($1)', [code])).toEqual(isPlan);
+    expect(await create(user, solo(team, { referral: 'PLANGIFT' }))).toMatchObject(isPlan);
+    expect(await tries()).toBe(0);
+    expect(await call(user, 'public.referral_code_check($1)', ['NOSUCH99'])).toMatchObject({
+      code: 'PROMO_NOT_FOUND'
+    });
+    expect(await tries()).toBe(1);
+    expect(await call(user, 'public.redeem_promo_code($1)', ['PLANGIFT'])).toMatchObject({
+      ok: true,
+      planCode: 'solo'
+    });
+  });
+
   it('11: a personal code doubles the day for 60 days; a partner’s gives 1 000 cells once', async () => {
     const boosts = (user: string) =>
       harness.root<{ days: number }>(

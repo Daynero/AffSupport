@@ -5216,7 +5216,6 @@ export const uk: Record<keyof typeof en, string> = {
   referralSelf: 'Це ваш власний код',
   referralAlreadyBound: 'Ви вже ввели код друга',
   referralMutual: 'Цей друг уже ввів ваш код',
-  referralOff: 'Коди зараз не діють',
   referralNotFirst: 'Код діє лише з першою оплатою',
   referralTitle: 'Реферальна програма',
   referralCodeLabel: 'Ваш код',

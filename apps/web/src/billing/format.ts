@@ -97,7 +97,6 @@ const REFUSALS: Partial<Record<BillingRefusal, TranslationKey>> = {
   PROMO_NOT_FOUND: 'promoCodeNotFound',
   // Paying now would leave the code out for good, so it says more than the field of the showcase.
   PROMO_RATE_LIMITED: 'billingCodeLater',
-  REFERRAL_OFF: 'referralOff',
   REFERRAL_SELF: 'referralSelf',
   REFERRAL_MUTUAL: 'referralMutual',
   REFERRAL_ALREADY_BOUND: 'referralAlreadyBound',

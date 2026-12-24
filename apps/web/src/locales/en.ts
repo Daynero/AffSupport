@@ -5248,7 +5248,6 @@ export const en = {
   referralSelf: 'This is your own code',
   referralAlreadyBound: 'You have already entered a friend’s code',
   referralMutual: 'This friend has already entered your code',
-  referralOff: 'Codes do not work right now',
   referralNotFirst: 'A code works with the first payment only',
   referralTitle: 'Referral program',
   referralCodeLabel: 'Your code',

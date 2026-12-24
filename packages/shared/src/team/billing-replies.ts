@@ -53,6 +53,8 @@ export const BILLING_REFUSALS = [
   // The code of the person who brought the payer: it is taken with the first payment for a plan.
   'PROMO_NOT_FOUND',
   'PROMO_RATE_LIMITED',
+  // These two are activated on their own: a code with a plan in it, any code while the program is off.
+  'CODE_IS_PLAN',
   'REFERRAL_OFF',
   'REFERRAL_SELF',
   'REFERRAL_MUTUAL',
