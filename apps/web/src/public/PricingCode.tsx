@@ -7,6 +7,7 @@ import { useI18n, type TranslationKey } from '../i18n';
 import {
   cleanPromoCode,
   cleanReferralCode,
+  isPersonalCode,
   pendingFieldCode,
   pendingReferralCode,
   rememberPromoCode
@@ -24,6 +25,8 @@ type Outcome =
   | { kind: 'saved'; code: string }
   /** Signed in: a friend's code was accepted by the server. */
   | { kind: 'bound' }
+  /** Signed in: a friend's or a partner's code, kept for the order. */
+  | { kind: 'payment'; code: string }
   /** Signed in: a promo code switched a plan on. */
   | { kind: 'plan' }
   | { kind: 'failed'; copy: TranslationKey };
@@ -56,12 +59,12 @@ export function PricingCode({
 
   const friendCode =
     outcome?.kind === 'bound' ||
-    (outcome?.kind === 'saved' && cleanReferralCode(outcome.code) !== null);
+    ((outcome?.kind === 'saved' || outcome?.kind === 'payment') && isPersonalCode(outcome.code));
   useEffect(() => onFriendCode(friendCode), [friendCode, onFriendCode]);
 
   const submit = async () => {
     if (busy) return;
-    const code = cleanPromoCode(value);
+    const code = cleanPromoCode(value) ?? cleanReferralCode(value);
     if (!code) {
       setOutcome({ kind: 'failed', copy: 'publicCodeShape' });
       return;
@@ -74,7 +77,9 @@ export function PricingCode({
     setBusy(true);
     try {
       const result = await redeem(code);
-      if (!result.ok) {
+      if (!result.ok && result.code === 'CODE_AT_PAYMENT') {
+        setOutcome({ kind: 'payment', code });
+      } else if (!result.ok) {
         analytics.track('promo_code_rejected', {
           action_identifier: PROMO_FAILURE_REASON[result.code]
         });
@@ -137,6 +142,7 @@ export function PricingCode({
       ) : outcome ? (
         <p className="public-code-note is-applied" role="status">
           {outcome.kind === 'saved' && t('publicCodeSaved', { code: outcome.code })}
+          {outcome.kind === 'payment' && t('promoCodeAtPayment')}
           {outcome.kind === 'bound' && t(referralUi ? 'referralBound' : 'codeAccepted')}
           {outcome.kind === 'plan' && (
             <>

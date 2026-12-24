@@ -21,7 +21,6 @@ import {
   TableHeaderCell,
   TableRow
 } from '../../components/ui/index';
-import { ReferralsBlock } from './ReferralsBlock';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { TARIFF_PLANS, tariffPlanSpec, type TariffPlanCode } from '../../lib/tariff-plans';
 
@@ -301,8 +300,6 @@ export function PromoCodesPanel({ client = promoCodesApi }: { client?: PromoCode
           ))}
         </ul>
       )}
-
-      <ReferralsBlock />
     </Card>
   );
 }

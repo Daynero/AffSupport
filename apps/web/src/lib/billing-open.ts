@@ -18,7 +18,20 @@ const KEY = 'soty.billing-open.v1';
 let catalog: BillingCatalog | null = null;
 let read = false;
 let asked = false;
+/** The server has answered, or could not: what is known now is all there is to know. */
+let settled = false;
 const listeners = new Set<() => void>();
+const listen = (tell: () => void) => {
+  listeners.add(tell);
+  return () => {
+    listeners.delete(tell);
+  };
+};
+function settle(): void {
+  if (settled) return;
+  settled = true;
+  listeners.forEach(tell => tell());
+}
 
 function current(): BillingCatalog | null {
   if (!read) {
@@ -62,7 +75,8 @@ function ask(): void {
     })
     .catch(() => {
       asked = false;
-    });
+    })
+    .finally(settle);
 }
 
 /** The switch as it is known now, for code outside React. */
@@ -71,14 +85,7 @@ export const billingOpen = (): boolean => current() !== null;
 /** The price list while paying is open, else null. */
 export function useBillingCatalog(): BillingCatalog | null {
   useEffect(ask, []);
-  return useSyncExternalStore(
-    tell => {
-      listeners.add(tell);
-      return () => listeners.delete(tell);
-    },
-    current,
-    () => null
-  );
+  return useSyncExternalStore(listen, current, () => null);
 }
 
 /** Dollars a month a plan is sold from; null while the list has no such plan. */
@@ -96,8 +103,17 @@ export function planFromUsd(list: BillingCatalog | null, code: string): number |
 
 export const useBillingOpen = (): boolean => useBillingCatalog() !== null;
 
+/** Whether «closed» can be believed: before the first answer it only means «not known yet». */
+export const useBillingSettled = (): boolean =>
+  useSyncExternalStore(
+    listen,
+    () => settled || current() !== null,
+    () => false
+  );
+
 export function setBillingOpenForTests(reply: unknown): void {
   read = true;
   asked = true;
+  settled = true;
   take(reply);
 }

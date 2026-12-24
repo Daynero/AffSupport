@@ -26,9 +26,7 @@ import { useI18n } from '../i18n';
 import { navigateTo, useBrowserRoute } from '../lib/navigation';
 import { useHolidayEnabled } from '../lib/holiday-switch';
 import { analytics } from '../analytics/service';
-import { useCellsKnown } from '../credits/access';
 import { REFERRAL } from '../lib/tariff-plans';
-import { LazyReferralInfoDialog } from './LazyReferralInfoDialog';
 import { useReferralUi } from '../lib/referral-flag';
 import { SupportDialog } from './SupportDialog';
 import { UserAvatar } from './UserAvatar';
@@ -66,7 +64,6 @@ import { KNOWLEDGE_UI_ENABLED } from '../lib/knowledge-flag';
  *   narrow bar only the avatar remains.
  */
 export function UserMenu() {
-  const cells = useCellsKnown();
   const referralUi = useReferralUi();
   const { user, profile, isAdmin, signOut, status } = useAuth();
   const { t, language, setLanguage } = useI18n();
@@ -82,7 +79,6 @@ export function UserMenu() {
     agent.agentRuntime?.nativeAppUpdateStatus !== 'unsupported';
   const [open, setOpen] = useState(false);
   const [technicalSupportOpen, setTechnicalSupportOpen] = useState(false);
-  const [referralOpen, setReferralOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const email = profile?.email || user?.email || '';
   const fullName = profile?.display_name || '';
@@ -151,13 +147,17 @@ export function UserMenu() {
     ...(referralUi
       ? [
           {
-            // «Приведи друга · 15 %» (093): the rules window, the same one the pricing page opens.
+            // «Приведи друга · 15 %» (093): the person's own code and account.
             id: 'referral',
             label: t('referralBannerTitle'),
             icon: icon(Gift),
-            trailing: language === 'uk' ? `${REFERRAL.percent} %` : `${REFERRAL.percent}%`,
-            onSelect: () => setReferralOpen(true)
-          }
+            trailing: here('/referral')
+              ? hereMark
+              : language === 'uk'
+                ? `${REFERRAL.percent} %`
+                : `${REFERRAL.percent}%`,
+            onSelect: () => navigateTo('/referral')
+          } satisfies MenuEntry
         ]
       : []),
     'separator',
@@ -295,9 +295,6 @@ export function UserMenu() {
           onClose={() => setTechnicalSupportOpen(false)}
           returnFocus={trigger.current}
         />
-      )}
-      {referralOpen && (
-        <LazyReferralInfoDialog cells={cells} onClose={() => setReferralOpen(false)} />
       )}
     </div>
   );

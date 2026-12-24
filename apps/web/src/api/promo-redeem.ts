@@ -4,7 +4,8 @@ import {
   clearPendingPromoCode,
   clearPendingReferralCode,
   markAcquisitionSent,
-  pendingPromoCode
+  pendingPromoCode,
+  rememberReferralCode
 } from '../lib/acquisition';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
 
@@ -26,7 +27,9 @@ export const PROMO_ERROR_CODES = [
   'PROMO_SEATS_IN_USE',
   'REFERRAL_SELF',
   'REFERRAL_ALREADY_BOUND',
-  'REFERRAL_MUTUAL'
+  'REFERRAL_MUTUAL',
+  // A friend's or a partner's code: it counts with the first payment and is entered there.
+  'CODE_AT_PAYMENT'
 ] as const;
 export type PromoErrorCode = (typeof PROMO_ERROR_CODES)[number];
 
@@ -88,6 +91,10 @@ export async function redeemPromoCode(code: string): Promise<PromoRedeemResult> 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(SPACE_ACCESS_RECHECK));
     }
+  } else if (result.code === 'CODE_AT_PAYMENT') {
+    // Kept for the order, whose field starts with it.
+    rememberReferralCode(code);
+    if (pendingPromoCode() === cleanPromoCode(code)) clearPendingPromoCode();
   }
   return result;
 }

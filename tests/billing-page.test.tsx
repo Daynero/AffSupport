@@ -14,12 +14,6 @@ import {
   type FakeBilling
 } from './fixtures/billing';
 
-vi.mock('../apps/web/src/team/tariffs/PromoCodeRow', () => ({
-  PromoCodeRow: ({ onPlanGranted }: { onPlanGranted?: () => void }) => (
-    <button data-testid="promo" onClick={onPlanGranted} />
-  )
-}));
-
 const ORDER = billingRoute({
   screen: 'order',
   space: BILLING_SPACE,
@@ -223,7 +217,7 @@ describe('the order', () => {
 
   it('asks for a friend’s code at the first payment only', async () => {
     open(fakeBilling(), ORDER);
-    expect(await screen.findByTestId('promo')).toBeTruthy();
+    expect(await screen.findByRole('textbox', { name: 'Код' })).toBeTruthy();
     cleanup();
     open(
       fakeBilling(
@@ -236,7 +230,7 @@ describe('the order', () => {
       ORDER
     );
     await screen.findByRole('button', { name: /^Оплатити/u });
-    expect(screen.queryByTestId('promo')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Код' })).toBeNull();
   });
 
   it('is a change of the plan one has when it comes from the pricing page, or a new space', async () => {
@@ -291,12 +285,21 @@ describe('the order', () => {
       await waitFor(() => expect(asked).toHaveLength(turn));
       await act(async () => asked[turn - 1]!());
     };
+    const { create } = client;
+    const changed = vi.fn<FakeBilling['create']>(async () => ({
+      ok: false,
+      code: 'PRICE_CHANGED',
+      amountCents: null
+    }));
+    client.create = changed;
     open(client, ORDER);
     await answer(1);
-    // A plan came with the code: the order is asked for anew, and waits for the answer.
-    fireEvent.click(await screen.findByTestId('promo'));
-    const pay = screen.getByRole('button', { name: /^Оплатити/u });
-    fireEvent.click(pay);
+    // The price has moved: the order is asked for anew, and waits for the answer.
+    fireEvent.click(await screen.findByRole('button', { name: /^Оплатити/u }));
+    await waitFor(() => expect(asked).toHaveLength(2));
+    client.create = create;
+    fireEvent.click(screen.getByRole('button', { name: /^Оплатити/u }));
+    expect(changed).toHaveBeenCalledTimes(1);
     expect(client.requests).toHaveLength(0);
     await answer(2);
     fireEvent.click(await screen.findByRole('button', { name: /^Оплатити/u }));

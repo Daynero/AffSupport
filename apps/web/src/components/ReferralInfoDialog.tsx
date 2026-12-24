@@ -7,8 +7,8 @@ import { internalLink } from '../lib/navigation';
 import { loginUrl } from '../lib/redirects';
 import { ReferralRules } from './ReferralRules';
 
-/** Where the referral section of the account starts. */
-export const REFERRAL_ACCOUNT_PATH = '/account#account-referral-title';
+/** Where a person's own code and account are. */
+export const REFERRAL_ACCOUNT_PATH = '/referral';
 
 /**
  * What the referral program gives, in a window of its own (one level, nothing nested). Loaded
@@ -25,7 +25,7 @@ export default function ReferralInfoDialog({
   const { t } = useI18n();
   const { session } = useAuth();
   const target = session ? REFERRAL_ACCOUNT_PATH : loginUrl(REFERRAL_ACCOUNT_PATH);
-  // Once per opening, from whichever place opened it (the pricing banner, the profile menu).
+  // Once per opening.
   useEffect(() => {
     analytics.track('feature_help_opened', { feature_identifier: 'referral-rules' });
   }, []);

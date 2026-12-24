@@ -270,6 +270,106 @@
   border-top: 1px solid var(--color-neutral-border);
 }
 
+/* What the plan is, with the cells a friend's code doubles (screen 5). */
+.billing-spec {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.billing-spec > div {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  background: var(--color-neutral-surface-subtle);
+  transition:
+    border-color var(--motion-slow) var(--ease-fade),
+    background-color var(--motion-slow) var(--ease-fade);
+}
+
+.billing-spec dt,
+.billing-code-form > label {
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-label);
+}
+
+.billing-spec dd {
+  margin: 0;
+  font-size: var(--text-title);
+  font-weight: var(--weight-heading);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-heading);
+  transition: color var(--motion-slow) var(--ease-fade);
+}
+
+.billing-spec > .is-gift {
+  border-color: var(--color-success-border);
+  background: var(--color-success-soft);
+}
+
+.billing-spec > .is-gift dd {
+  color: var(--color-success-text);
+}
+
+/* The field and what it turned into fold into one another on one place. */
+.billing-code-form {
+  display: grid;
+  gap: var(--space-1-5);
+}
+
+.billing-code-apply {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+}
+
+.billing-code-input input,
+.billing-code-gives strong {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.billing-code-input input {
+  text-transform: uppercase;
+}
+
+.billing-code-why {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin: 0;
+  color: var(--color-error-text);
+  font-size: var(--text-label);
+}
+
+.billing-code-got {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 64px;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border: 1px solid var(--color-success-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-success-soft);
+}
+
+.billing-code-got > svg {
+  flex: none;
+  color: var(--color-success-text);
+}
+
+.billing-code-gives {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.billing-code-gives strong {
+  overflow-wrap: anywhere;
+}
+
 .billing-methods .ui-radio {
   align-items: center;
   padding: var(--space-3) var(--space-4);

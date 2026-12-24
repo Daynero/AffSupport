@@ -21,6 +21,7 @@ vi.mock('../apps/web/src/lib/referral-flag', () => ({
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { PromoCodeRow } from '../apps/web/src/team/tariffs/PromoCodeRow';
 import { parsePromoRedeem } from '../apps/web/src/api/promo-codes';
+import { en } from '../apps/web/src/locales/en';
 
 afterEach(() => {
   cleanup();
@@ -113,6 +114,14 @@ describe('PromoCodeRow with a friend’s code (093 W6)', () => {
     expect(track).toHaveBeenCalledWith('promo_code_rejected', {
       action_identifier: 'referral-self'
     });
+  });
+
+  it('sends a code that counts at the payment there', async () => {
+    row(vi.fn().mockResolvedValue({ ok: false, code: 'CODE_AT_PAYMENT' }));
+    type('K7M2PQ9X');
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(await screen.findByText(en.promoCodeAtPayment)).toBeTruthy();
+    expect(track).toHaveBeenCalledWith('promo_code_rejected', { action_identifier: 'at-payment' });
   });
 
   it('fills the field from ?ref= without activating anything', () => {

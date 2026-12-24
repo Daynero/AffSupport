@@ -1,0 +1,1129 @@
+/*
+ * The referral program: a person's account, code and people, a partner's codes, a withdrawal.
+ * Loaded with the page only. Its dialogs stand outside the page, so nothing here hangs on it.
+ */
+.referral-page {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  width: min(calc(100% - 32px), 1000px);
+}
+
+.referral-page :is(h1, h2, p),
+.referral-dialog :is(h2, p) {
+  margin: 0;
+}
+
+.referral-page h1 {
+  margin-bottom: var(--space-2);
+  font-size: var(--text-display);
+  font-weight: var(--weight-heading);
+  line-height: var(--leading-heading);
+}
+
+.referral-page h2,
+.referral-dialog h2 {
+  font-size: var(--text-section);
+  font-weight: var(--weight-heading);
+  line-height: var(--leading-heading);
+}
+
+/* ---- Words and sums ------------------------------------------------------- */
+
+.referral-caption {
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-label);
+  font-weight: var(--weight-body);
+}
+
+.referral-muted {
+  color: var(--color-neutral-text-muted);
+  font-weight: var(--weight-body);
+}
+
+h2 > .referral-muted {
+  font-weight: inherit;
+}
+
+.referral-strong,
+.referral-gain {
+  font-weight: var(--weight-label);
+}
+
+.referral-gain {
+  color: var(--color-success-text);
+}
+
+.referral-loss {
+  color: var(--color-error-text);
+}
+
+.referral-debt {
+  color: var(--color-warning-text);
+  font-weight: var(--weight-label);
+}
+
+.referral-big,
+.referral-mid,
+.referral-sum {
+  font-weight: var(--weight-heading);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.referral-big {
+  font-size: var(--text-showcase-title);
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.referral-mid {
+  font-size: var(--text-display);
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.referral-sum {
+  font-size: var(--text-title);
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+}
+
+:is(.referral-mid, .referral-sum) small {
+  margin-left: var(--space-1);
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-label);
+  font-weight: var(--weight-body);
+  letter-spacing: 0;
+}
+
+.referral-mono,
+.referral-mono input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.referral-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.referral-inline > svg,
+.referral-error > svg,
+.referral-tile-state > svg {
+  flex: none;
+}
+
+.referral-head,
+.referral-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-4);
+}
+
+.referral-head {
+  flex-wrap: wrap;
+}
+
+.referral-pill.ui-chip {
+  min-height: var(--control-height-sm);
+  gap: var(--space-1-5);
+  padding: 0 var(--space-3);
+  border-color: transparent;
+  background: var(--ui-soft);
+  color: var(--ui-text);
+  font-size: var(--text-label);
+  font-weight: var(--weight-label);
+}
+
+.referral-pill.ui-color-neutral {
+  background: var(--color-neutral-surface-raised);
+}
+
+.referral-pill > .ui-chip-leading {
+  display: inline-flex;
+}
+
+/* Two labels in one place: one dissolves upward, the other comes up under it. */
+.referral-two {
+  display: inline-grid;
+  align-items: center;
+  justify-items: center;
+}
+
+.referral-two > * {
+  display: inline-flex;
+  grid-area: 1 / 1;
+  align-items: center;
+  gap: var(--space-2);
+  transition:
+    opacity var(--motion-base) var(--ease-fade),
+    transform var(--motion-slow) var(--ease-tab);
+}
+
+.referral-two > :last-child {
+  opacity: 0;
+  transform: translateY(5px);
+}
+
+.referral-two[data-on] > :first-child {
+  opacity: 0;
+  transform: translateY(-5px);
+}
+
+.referral-two[data-on] > :last-child {
+  opacity: 1;
+  transform: none;
+}
+
+/* One state at a time (`Swap`): the leaving one dissolves where it stood. */
+.referral-swap {
+  position: relative;
+  min-width: 0;
+}
+
+.referral-leaving {
+  animation: referral-leave var(--motion-base) var(--ease-fade) both;
+}
+
+@keyframes referral-leave {
+  to {
+    opacity: 0;
+  }
+}
+
+/* ---- Cards ---------------------------------------------------------------- */
+
+.referral-card.ui-card {
+  gap: var(--space-5);
+  padding: var(--space-6);
+}
+
+.referral-money,
+.referral-top {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.referral-top {
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+}
+
+.referral-hero.ui-card {
+  display: grid;
+  align-content: stretch;
+}
+
+.referral-hero > .referral-swap {
+  height: 100%;
+}
+
+.referral-hero .referral-state {
+  display: grid;
+  align-content: space-between;
+  gap: var(--space-5);
+  height: 100%;
+}
+
+.referral-amount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.referral-amount > div {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.referral-amount > .ui-button {
+  min-width: 132px;
+}
+
+/* ---- The bar of the money ------------------------------------------------- */
+
+[data-part='have'] {
+  --referral-part: var(--task-tag-green);
+}
+
+[data-part='paid'] {
+  --referral-part: var(--task-tag-purple);
+}
+
+[data-part='wait'] {
+  --referral-part: var(--task-tag-honey);
+}
+
+[data-part='used'] {
+  --referral-part: var(--task-tag-slate);
+}
+
+.referral-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-full);
+  background: var(--referral-part, var(--color-neutral-border-strong));
+}
+
+.referral-split {
+  position: relative;
+  height: 12px;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+}
+
+/* Each part is as wide as the bar and is moved to where it begins; the fill inside it is scaled
+   to its share. The next one lies over the end of it, so nothing is resized on the way. */
+.referral-split > i {
+  position: absolute;
+  inset: 0;
+  border-left: 2px solid var(--color-neutral-surface);
+  background: var(--color-neutral-surface);
+  transform: translateX(calc(var(--from, 0) * 100%));
+  transition: transform var(--motion-progress) var(--ease-tab);
+}
+
+.referral-split > i[data-first] {
+  border-left-color: transparent;
+  margin-left: -2px;
+}
+
+.referral-split b {
+  display: block;
+  height: 100%;
+  background: var(--referral-part);
+  transform: scaleX(var(--share, 0));
+  transform-origin: left center;
+  transition:
+    transform var(--motion-progress) var(--ease-tab),
+    opacity var(--motion-base) var(--ease-fade);
+}
+
+@media (hover: hover) {
+  .referral-money:has(:is(.referral-split > i, .referral-tile)[data-part='have']:hover)
+    .referral-split
+    > i:not([data-part='have'])
+    b,
+  .referral-money:has(:is(.referral-split > i, .referral-tile)[data-part='paid']:hover)
+    .referral-split
+    > i:not([data-part='paid'])
+    b,
+  .referral-money:has(:is(.referral-split > i, .referral-tile)[data-part='wait']:hover)
+    .referral-split
+    > i:not([data-part='wait'])
+    b,
+  .referral-money:has(:is(.referral-split > i, .referral-tile)[data-part='used']:hover)
+    .referral-split
+    > i:not([data-part='used'])
+    b {
+    opacity: 0.3;
+  }
+
+  .referral-tile.ui-card:hover {
+    border-color: var(--color-neutral-border-strong);
+  }
+}
+
+.referral-scale {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.referral-meter.ui-progress {
+  height: 10px;
+  background: color-mix(in srgb, var(--ui-solid) 18%, transparent);
+}
+
+/* Moved, not scaled: a scaled bar loses the round end it stops with. */
+.referral-meter .ui-progress-fill {
+  border-radius: var(--radius-full);
+  transform: translateX(calc((var(--ui-progress-ratio, 0) - 1) * 100%));
+  transition: transform var(--motion-progress) var(--ease-tab);
+}
+
+.referral-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.referral-tile.ui-card {
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5);
+  transition: border-color var(--motion-base) var(--ease-fade);
+}
+
+/* ---- Codes ---------------------------------------------------------------- */
+
+.referral-codes.ui-card {
+  align-content: space-between;
+  gap: var(--space-4);
+}
+
+.referral-block {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.referral-block + .referral-block {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-neutral-border);
+}
+
+.referral-code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--text-display);
+  font-weight: var(--weight-heading);
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+}
+
+.referral-code[data-lead] {
+  font-size: var(--text-showcase-title);
+  letter-spacing: 0;
+  line-height: 1;
+}
+
+.referral-code[data-long] {
+  font-size: var(--text-section);
+  letter-spacing: 0;
+}
+
+.referral-code[data-long='very'] {
+  font-size: var(--text-body);
+}
+
+.referral-tools {
+  display: inline-flex;
+  flex: none;
+}
+
+.referral-icon.ui-icon-button {
+  flex: none;
+  border-radius: var(--radius-md);
+}
+
+.referral-icon.ui-color-neutral {
+  color: var(--color-neutral-text-muted);
+}
+
+.referral-icon.ui-color-success:hover:not(:disabled) {
+  color: var(--color-success-text);
+}
+
+.referral-fold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--control-height-lg);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-neutral-text);
+  font-size: var(--text-label);
+  text-align: start;
+  cursor: pointer;
+}
+
+.referral-fold > svg {
+  flex: none;
+  /* On one line with the glyphs of the plates under it. */
+  margin-right: var(--space-3);
+  color: var(--color-neutral-text-muted);
+  transition: transform var(--motion-tab) var(--ease-tab);
+}
+
+.referral-fold[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+}
+
+/* Four rows and a half: the half says the list goes on. */
+.referral-old-codes {
+  display: grid;
+  max-height: 198px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.referral-old-codes > li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: var(--control-height-lg);
+}
+
+.referral-old-codes .referral-mono {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.referral-old-codes > li[data-off] .referral-mono {
+  color: var(--color-neutral-text-muted);
+  text-decoration: line-through;
+}
+
+.referral-came {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.referral-again {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: var(--control-height-lg);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--color-neutral-text);
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-fade);
+}
+
+.referral-again:hover:not(:disabled) {
+  background: var(--color-neutral-surface-raised);
+}
+
+.referral-dialog .referral-old-codes > li[data-off] {
+  padding: 0 var(--space-3);
+}
+
+/* ---- Codes for students --------------------------------------------------- */
+
+.referral-section {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-width: 0;
+  margin-top: var(--space-4);
+}
+
+.referral-limit {
+  display: grid;
+  flex: 1;
+  gap: var(--space-2);
+  min-width: 200px;
+  max-width: 340px;
+}
+
+.referral-make {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.referral-count .ui-input-number-group {
+  gap: var(--space-1);
+  border-color: transparent;
+  background: none;
+}
+
+.referral-count .ui-input-number-group input {
+  width: 56px;
+  min-height: var(--control-height-lg);
+  font-size: var(--text-body);
+  font-weight: var(--weight-heading);
+  font-variant-numeric: tabular-nums;
+}
+
+.referral-count .ui-input-step {
+  width: var(--control-height-lg);
+  height: var(--control-height-lg);
+  border-color: var(--color-neutral-border-strong);
+  border-radius: var(--radius-md);
+  color: var(--color-neutral-text);
+  font-size: var(--text-section);
+}
+
+.referral-flow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.referral-flow > svg {
+  color: var(--color-neutral-text-muted);
+}
+
+.referral-flow > div {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.referral-step {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.referral-code-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.referral-code-tile {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: 70px;
+  padding: var(--space-3) var(--space-2) var(--space-3) var(--space-4);
+  border: 1px solid var(--color-neutral-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-neutral-surface-subtle);
+}
+
+.referral-code-tile > div {
+  min-width: 0;
+}
+
+.referral-code-tile .referral-mono {
+  font-weight: var(--weight-label);
+  letter-spacing: 0.02em;
+}
+
+.referral-tile-state {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-caption);
+  white-space: nowrap;
+}
+
+.referral-tile-state > svg {
+  width: 16px;
+  height: 16px;
+}
+
+.referral-code-tile[data-state='free'] {
+  border-color: var(--color-success-border);
+  background: var(--color-success-soft);
+}
+
+.referral-code-tile[data-state='free'] .referral-tile-state {
+  color: var(--color-success-text);
+}
+
+.referral-code-tile[data-state='expired'] .referral-mono {
+  color: var(--color-neutral-text-muted);
+  text-decoration: line-through;
+}
+
+.referral-code-tile[data-fresh],
+.referral-person[data-fresh] {
+  animation: referral-in var(--motion-slow) var(--ease-soft-out)
+    calc(var(--stagger-step) * var(--stagger-i, 0)) both;
+}
+
+@keyframes referral-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+
+.referral-all.ui-button {
+  justify-self: center;
+}
+
+/* ---- People --------------------------------------------------------------- */
+
+.referral-people {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.referral-person.ui-card {
+  align-content: space-between;
+  padding: var(--space-4) var(--space-5);
+}
+
+.referral-who {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.referral-who > div {
+  display: grid;
+  min-width: 0;
+}
+
+.referral-who b {
+  overflow: hidden;
+  font-weight: var(--weight-heading);
+  line-height: 1.25;
+  text-overflow: ellipsis;
+}
+
+.referral-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  background: var(--color-secondary-soft);
+  color: var(--color-secondary-text);
+  font-weight: var(--weight-heading);
+}
+
+.referral-avatar[data-none] {
+  border: 1px dashed var(--color-neutral-border-strong);
+  background: none;
+  color: var(--color-neutral-text-muted);
+}
+
+.referral-value {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 34px;
+}
+
+.referral-year {
+  display: grid;
+  gap: var(--space-1);
+  width: 112px;
+  margin-left: auto;
+  text-align: end;
+}
+
+.referral-pips {
+  display: grid;
+  grid-template-columns: repeat(var(--pips, 12), minmax(0, 1fr));
+  gap: 2px;
+}
+
+.referral-pips > i {
+  height: 8px;
+  background: color-mix(in srgb, var(--color-success-solid) 18%, transparent);
+}
+
+.referral-pips > i[data-on] {
+  background: var(--color-success-solid);
+}
+
+.referral-invite {
+  display: grid;
+  min-height: 96px;
+  border: 1px dashed var(--color-neutral-border-strong);
+  border-radius: var(--radius-xl);
+}
+
+.referral-invite > .ui-button {
+  height: 100%;
+  border-color: transparent;
+  border-radius: inherit;
+  background: none;
+  color: var(--color-neutral-text-muted);
+}
+
+.referral-invite > .ui-button:hover {
+  background: var(--color-neutral-surface);
+  color: var(--color-neutral-text);
+}
+
+.referral-invite > .ui-button:active:not(:disabled) {
+  transform: scale(var(--press-scale-surface));
+}
+
+.referral-nobody {
+  display: grid;
+  min-height: 96px;
+  place-items: center;
+  border: 1px dashed var(--color-neutral-border-strong);
+  border-radius: var(--radius-xl);
+  color: var(--color-neutral-text-muted);
+  font-weight: var(--weight-label);
+}
+
+.referral-examples {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+/* ---- What has been paid and what was taken back --------------------------- */
+
+.referral-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.referral-pair[data-one] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.referral-list.ui-card {
+  gap: 0;
+  padding: 0;
+}
+
+.referral-payout,
+.referral-removed {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+  min-height: 78px;
+  padding: var(--space-4) var(--space-5);
+}
+
+.referral-payout {
+  flex-wrap: wrap;
+}
+
+.referral-removed {
+  justify-content: space-between;
+}
+
+.referral-list > div + div {
+  border-top: 1px solid var(--color-neutral-border);
+}
+
+.referral-hash {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+
+.referral-scan {
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-height-lg);
+  height: var(--control-height-lg);
+  border-radius: var(--radius-md);
+  color: var(--color-neutral-text-muted);
+  transition:
+    background-color var(--motion-fast) var(--ease-fade),
+    color var(--motion-fast) var(--ease-fade);
+}
+
+.referral-scan:hover {
+  background: var(--color-neutral-surface-raised);
+  color: var(--color-neutral-text);
+}
+
+/* ---- Dialogs -------------------------------------------------------------- */
+
+.referral-form {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.referral-dialog .referral-mono input {
+  font-size: var(--text-label);
+}
+
+.referral-dialog .referral-upper input {
+  font-size: var(--text-body);
+  text-transform: uppercase;
+}
+
+.referral-error {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding-top: var(--space-2);
+  color: var(--color-error-text);
+  font-size: var(--text-label);
+}
+
+.referral-lines {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.referral-lines > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.referral-lines dt {
+  color: var(--color-neutral-text-muted);
+}
+
+.referral-lines dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.referral-lines > .referral-get {
+  align-items: flex-end;
+  margin-top: var(--space-2);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-neutral-border);
+}
+
+.referral-get > dt {
+  color: var(--color-neutral-text);
+}
+
+.referral-fees {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.referral-fees > div {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-neutral-surface-subtle);
+}
+
+.referral-share {
+  font-weight: var(--weight-heading);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.referral-fees > [data-tone='warning'] .referral-share {
+  color: var(--color-warning-text);
+}
+
+.referral-fees > [data-tone='success'] .referral-share {
+  color: var(--color-success-text);
+}
+
+.referral-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.referral-acts > .ui-button {
+  flex: 1 1 auto;
+}
+
+/* What the server refused stands over the buttons, not under a field. */
+.referral-refusal .referral-error {
+  padding: 0 0 var(--space-4);
+}
+
+.referral-done {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-4);
+  padding-top: var(--space-2);
+  text-align: center;
+}
+
+.referral-mark {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-full);
+  background: var(--color-success-soft);
+  color: var(--color-success-text);
+}
+
+.referral-mark svg {
+  width: 32px;
+  height: 32px;
+  stroke-dasharray: 30;
+  animation: referral-draw var(--motion-spring) var(--ease-soft-out) var(--motion-fast) both;
+}
+
+@keyframes referral-draw {
+  from {
+    stroke-dashoffset: 30;
+  }
+}
+
+/* ---- Narrow --------------------------------------------------------------- */
+
+@media (max-width: 768px) {
+  .referral-top,
+  .referral-pair,
+  .referral-people,
+  .referral-examples {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .referral-people {
+    gap: var(--space-3);
+  }
+
+  .referral-code-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .referral-card.ui-card {
+    padding: var(--space-5);
+  }
+
+  .referral-amount {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .referral-amount > :is(.referral-pill, .referral-inline) {
+    align-self: flex-start;
+  }
+
+  .referral-tiles {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+
+  .referral-amount > .ui-button,
+  .referral-make > .ui-button {
+    width: 100%;
+  }
+
+  .referral-tile.ui-card {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 56px;
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .referral-person.ui-card {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .referral-value {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--space-1-5);
+  }
+
+  .referral-year {
+    width: 96px;
+  }
+
+  .referral-invite,
+  .referral-nobody {
+    min-height: 64px;
+  }
+
+  .referral-payout,
+  .referral-removed {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .referral-hash {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .referral-hash > :first-child {
+    margin-right: auto;
+  }
+
+  .referral-limit {
+    min-width: 100%;
+    max-width: none;
+  }
+
+  .referral-make {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    width: 100%;
+  }
+
+  .referral-make > .referral-copy-free {
+    grid-column: 1 / -1;
+  }
+
+  .referral-flow {
+    gap: var(--space-2);
+  }
+
+  .referral-flow > svg {
+    width: 16px;
+  }
+
+  .referral-step {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .referral-code-tiles {
+    gap: var(--space-2);
+  }
+
+  .referral-code-tile {
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  }
+
+  .referral-code-tile[data-state='free'] {
+    padding-right: 0;
+  }
+
+  .referral-code-tile[data-state='free'] .referral-tile-state > svg {
+    display: none;
+  }
+
+  .referral-old-codes .referral-mono {
+    font-size: var(--text-label);
+  }
+
+  .referral-dialog .referral-mono:not(.referral-upper) input {
+    font-size: var(--text-caption);
+  }
+
+  .referral-acts > .ui-button {
+    padding: var(--control-padding-md);
+  }
+}
+
+/* The short motion tokens are already still here; the long ones are not. */
+@media (prefers-reduced-motion: reduce) {
+  .referral-split > i,
+  .referral-split b,
+  .referral-meter .ui-progress-fill,
+  .referral-fold > svg {
+    transition: none;
+  }
+
+  .referral-mark svg {
+    animation: none;
+  }
+}

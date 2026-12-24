@@ -1,4 +1,5 @@
 import {
+  BILLING_REFUSALS,
   parseBillingCreated,
   parseBillingInvoice,
   parseBillingOverview,
@@ -9,6 +10,7 @@ import {
   type BillingMethod,
   type BillingOverview,
   type BillingQuote,
+  type BillingRefusal,
   type SeatKind,
   type TeamSeats
 } from '@video-compressor/shared';
@@ -47,6 +49,38 @@ export function orderTerms(order: BillingOrder): OrderTerms {
     : { ...none, ...people, plan: order.planCode, period: order.period };
 }
 
+/** What a code gives with the first payment, or why it cannot be taken. */
+export type ReferralCheck =
+  | {
+      ok: true;
+      /** As its owner has it written. */
+      code: string;
+      source: 'personal' | 'partner';
+      /** A friend's code: for how many days the plan's cells come twice. */
+      bonusDays: number;
+      /** A partner's code: how many cells come at once. */
+      cells: number;
+    }
+  | { ok: false; code: BillingRefusal };
+
+export function parseReferralCheck(value: unknown): ReferralCheck {
+  const row = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+  const whole = (item: unknown) => (typeof item === 'number' && item > 0 ? Math.floor(item) : 0);
+  if (
+    row.ok === true &&
+    typeof row.code === 'string' &&
+    (row.source === 'personal' || row.source === 'partner')
+  )
+    return {
+      ok: true,
+      code: row.code,
+      source: row.source,
+      bonusDays: whole(row.bonusDays),
+      cells: whole(row.cells)
+    };
+  return { ok: false, code: BILLING_REFUSALS.find(known => known === row.code) ?? 'UNKNOWN' };
+}
+
 export interface BillingClient {
   overview: () => Promise<BillingOverview>;
   quote: (space: string | null, order: BillingOrder) => Promise<BillingQuote>;
@@ -62,7 +96,10 @@ export interface BillingClient {
     dueCents: number;
     method: BillingMethod;
     useBonus: boolean;
+    /** The code that goes with a plan's first payment. */
+    referral?: string | null;
   }) => Promise<BillingCreated>;
+  checkCode: (code: string) => Promise<ReferralCheck>;
 }
 
 const invoiceOf = (reply: unknown): BillingInvoice => {
@@ -90,7 +127,19 @@ export const billingApi: BillingClient = {
   },
   invoice: async id => invoiceOf(await untypedTeamRpc('billing_invoice', { p_invoice: id })),
   cancel: async id => invoiceOf(await untypedTeamRpc('billing_cancel', { p_invoice: id })),
-  create: async ({ requestId, space, order, expectedCents, seen, dueCents, method, useBonus }) => {
+  checkCode: async code =>
+    parseReferralCheck(await untypedTeamRpc('referral_code_check', { p_code: code })),
+  create: async ({
+    requestId,
+    space,
+    order,
+    expectedCents,
+    seen,
+    dueCents,
+    method,
+    useBonus,
+    referral
+  }) => {
     const { data, error } = await withFreshSession(() =>
       requireSupabaseClient().functions.invoke<unknown>('billing', {
         body: {
@@ -102,7 +151,8 @@ export const billingApi: BillingClient = {
           seen,
           dueCents,
           method,
-          useBonus
+          useBonus,
+          ...(referral ? { referral } : {})
         }
       })
     );

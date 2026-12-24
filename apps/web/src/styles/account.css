@@ -214,8 +214,7 @@
   margin: 0;
 }
 
-/* The referral program's rules. One list for the cabinet, the profile menu's window and the open
-   pricing page, so it lives here, in the sheet every page has, and not with the open pages. */
+/* The referral program's rules, in the window the banner opens on the pricing page and in the app. */
 .referral-rules {
   display: grid;
   gap: var(--space-2);
@@ -226,33 +225,6 @@
 
 .referral-rules li::marker {
   color: var(--color-accent-text);
-}
-
-/* The bonus account's four sums: a label over its value, four in a row, two on a phone. */
-.account-referral-totals {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-3);
-  margin: 0;
-}
-
-.account-referral-totals dt {
-  color: var(--color-neutral-text-muted);
-  font-size: var(--text-caption);
-}
-
-.account-referral-totals dd {
-  margin: 0;
-  color: var(--color-neutral-text);
-  font-size: var(--text-body);
-  font-weight: var(--weight-emphasis);
-  font-variant-numeric: tabular-nums;
-}
-
-@media (max-width: 640px) {
-  .account-referral-totals {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 .account-version dt {
@@ -323,6 +295,12 @@
   flex: none;
   font-size: var(--text-label);
   font-weight: var(--weight-label);
+}
+
+/* Alone in its card: a finger's height, taken from the card's own padding. */
+.account-referral-open {
+  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-2));
+  padding: var(--space-3) var(--space-2);
 }
 
 /* ---- Invitations ---------------------------------------------------------- */

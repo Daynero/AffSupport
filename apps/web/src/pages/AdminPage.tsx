@@ -21,6 +21,7 @@ import {
 } from '../components/ui/index';
 import { ToastProvider } from '../components/toast';
 import { PromoCodesPanel } from './admin/PromoCodesPanel';
+import { ReferralsAdmin } from './admin/ReferralsAdmin';
 import { TariffsPanel } from './admin/TariffsPanel';
 import { ReleaseTestersCard } from './admin/ReleaseTestersCard';
 import { UpdatePolicyCard } from './admin/UpdatePolicyCard';
@@ -375,7 +376,9 @@ export default function AdminPage() {
         </div>
       ) : tab === 'codes' ? (
         <div role="tabpanel" id="admin-panel-codes" aria-labelledby="tab-codes">
-          <PromoCodesPanel />
+          <ReferralsAdmin>
+            <PromoCodesPanel />
+          </ReferralsAdmin>
         </div>
       ) : tab === 'imagePool' ? (
         <div role="tabpanel" id="admin-panel-imagePool" aria-labelledby="tab-imagePool">

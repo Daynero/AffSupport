@@ -6,6 +6,8 @@ import { ProfileOnboarding } from './auth/AuthScreens';
 import HomePage from './HomePage';
 import FeatureLockDialog, { FeatureLockQuestion } from './components/FeatureLockDialog';
 import { behaviourFlag, isInBuild, useFeatureLock, type FeatureId } from './lib/feature-flags';
+import { useBillingSettled } from './lib/billing-open';
+import { useReferralUi } from './lib/referral-flag';
 import { isOffered, toolByPath, type WebTool } from './lib/tool-registry';
 import { toolTabIndex } from './lib/motion-registry';
 import { ToolDeck } from './tools/ToolDeck';
@@ -52,9 +54,16 @@ const billingPage = recoverableLazy(
 );
 const BillingPage = billingPage.Component;
 
+const referralPage = recoverableLazy(
+  () => import('./referral/ReferralPage'),
+  module => module.default
+);
+const ReferralPage = referralPage.Component;
+
 registerRoutePreparer(path => {
   const pathname = path.split(/[?#]/u, 1)[0] ?? path;
   if (pathname === '/billing') return billingPage.preload();
+  if (pathname === '/referral') return referralPage.preload();
   const tool = toolByPath(pathname);
   if (tool) return tool.preload();
   if (pathname !== '/team' && !pathname.startsWith('/team/')) return;
@@ -193,6 +202,7 @@ function ProtectedApplication({ path, route }: { path: string; route: string }) 
         <BillingPage route={route} />
       </Suspense>
     );
+  if (path === '/referral') return <ReferralRoute />;
   if (path === '/admin')
     return (
       <Suspense
@@ -337,6 +347,25 @@ function ToolSetupGate({
 function useToolLock(feature: FeatureId | null): boolean {
   const locked = useFeatureLock(feature ?? 'videoCompressor');
   return feature !== null && locked;
+}
+
+/** The referral program is behind the paying switch; a link followed before it has answered waits. */
+function ReferralRoute() {
+  const open = useReferralUi();
+  const settled = useBillingSettled();
+  if (settled && !open) return <RedirectHome />;
+  const waiting = (
+    <main className="page-container">
+      <RouteSkeleton variant="lobby" />
+    </main>
+  );
+  return open ? (
+    <Suspense fallback={waiting}>
+      <ReferralPage />
+    </Suspense>
+  ) : (
+    waiting
+  );
 }
 
 function RedirectHome() {
