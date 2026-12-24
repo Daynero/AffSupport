@@ -448,7 +448,9 @@ describe('«Відкрити як папку»', () => {
     expect(await screen.findByText(t('teamSpaceFolderFailed'))).toBeTruthy();
     answer();
     await settle();
-    expect(screen.getByRole('button', { name: t('teamSpaceFolderOpen') })).toBeTruthy();
+    // `inert` and not absence: the button keeps its place while the steps are shown.
+    const again = screen.getByRole('button', { name: t('teamSpaceFolderOpen') });
+    expect(again.closest('[inert]')).toBeNull();
   });
 
   it('makes another secret once when the server has seen the first', async () => {
