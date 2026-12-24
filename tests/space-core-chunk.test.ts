@@ -39,7 +39,9 @@ const LAZY_PIECES = [
   'src/team/explorer/ExplorerSelection.tsx',
   'src/team/explorer/ExplorerBackgroundMenu.tsx',
   'src/team/explorer/UploadConflictDialog.tsx',
-  'src/team/explorer/UploadVideoQuestion.tsx'
+  'src/team/explorer/UploadVideoQuestion.tsx',
+  // The cleaner of files (073), wanted by a clean download alone.
+  'src/team/materials/clean-bytes.ts'
 ];
 
 /** What the space draws at once: the shell and the explorer inside it. */

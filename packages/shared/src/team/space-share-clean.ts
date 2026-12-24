@@ -1,11 +1,12 @@
+import { isMetadataBearingFileName } from '../media-file-names.js';
 import {
   applyMediaMetadataPatchesToWindow,
   detectMediaMetadataFormat,
-  isMetadataBearingFileName,
   planIsoBmffMetadataPatchesRemote,
   stripMediaMetadata,
   type MediaMetadataPatch
 } from '../media-metadata.js';
+import { SHARE_MAX_IMAGE_BYTES } from './space-share-refusal.js';
 
 /**
  * A public link gives the file the way «Download» does (073): pictures and sound, and nothing
@@ -51,8 +52,6 @@ export type SharePlan =
 
 const KiB = 1024;
 const MiB = 1024 * KiB;
-/** A picture is held whole, twice, while it is cleaned. */
-export const SHARE_MAX_IMAGE_BYTES = 32 * MiB;
 /** All headers of one video read while planning; an hour of 60 fps needs about 4 MB. */
 const MAX_HEADER_BYTES = 32 * MiB;
 /** A fragmented video takes a read per fragment: 400 are a quarter of an hour at 2 s each. */
@@ -63,21 +62,6 @@ const JOIN_BYTES = 256 * KiB;
 const WINDOW_BYTES = 4 * MiB;
 /** Reads spent on showing that a video is clean already; past them it is copied anyway. */
 const MAX_COMPARED_WINDOWS = 40;
-
-/** Extensions «Download» sends to Soty on the computer, because only FFmpeg can clean them. */
-const NEEDS_FFMPEG =
-  /\.(?:mkv|webm|avi|flv|wmv|asf|mpe?g|ts|m2ts|mts|ogv|tiff?|dng|cr2|nef|nrw|arw|srw|pef|orf|rw2|raf)$/iu;
-const CLEANED_IN_MEMORY = /\.(?:jpe?g|jfif|a?png|webp|gif)$/iu;
-
-/** Why a file has no public address, asked before the press: its kind, or its size. */
-export function shareLinkRefusal(
-  fileName: string,
-  sizeBytes: number | null | undefined
-): 'format' | 'size' | null {
-  if (NEEDS_FFMPEG.test(fileName)) return 'format';
-  if (CLEANED_IN_MEMORY.test(fileName) && (sizeBytes ?? 0) > SHARE_MAX_IMAGE_BYTES) return 'size';
-  return null;
-}
 
 /** Sound in the containers of video: «Download» gives it as it is. */
 const FOREIGN_SOUND = /\.(?:wma|mka|weba)$/iu;

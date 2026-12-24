@@ -7,10 +7,12 @@ import {
 import {
   isShareRefused,
   planShare,
-  SHARE_MAX_IMAGE_BYTES,
-  shareLinkRefusal,
   type SharePlan
 } from '../packages/shared/src/team/space-share-clean.js';
+import {
+  SHARE_MAX_IMAGE_BYTES,
+  shareLinkRefusal
+} from '../packages/shared/src/team/space-share-refusal.js';
 import {
   box,
   concat,
