@@ -387,7 +387,7 @@ describe('Finder action refused for lack of a subscription', () => {
     expect(show).toContain('showFinderActionFailure(message, headline: message)');
     expect(show).toContain('openInterface()');
     expect(show).not.toContain('widget');
-    expect(between(launcher, '@objc private func openInterface()', '\n  }\n')).toContain(
+    expect(between(launcher, 'private func openInterfaceIfAsked()', '\n  }\n')).toContain(
       'agentBaseURL.appendingPathComponent("local")'
     );
     const details = between(

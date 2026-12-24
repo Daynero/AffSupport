@@ -2149,6 +2149,26 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     note: '094: knowledge_almanac_opened per opening (source_kind = menu, popover, palette, help or link; feature_identifier = the place it opened on, when one). knowledge_guides_toggled when the account switch is turned (success = the new state).'
   },
   {
+    id: 'onboarding.whats_new',
+    tool: 'onboarding',
+    title: 'What’s new · the news of a release',
+    stages: ['show', 'try', 'close'],
+    stageEvents: {
+      show: ['whats_new_shown'],
+      try: ['whats_new_tried'],
+      close: ['whats_new_closed']
+    },
+    start: [{ event: 'whats_new_shown', correlate: 'none' }],
+    terminal: [{ event: 'whats_new_closed', correlate: 'none' }],
+    platforms: BOTH,
+    unobservable: [
+      'which scenes were watched; a screen left by closing the tab (no close event); news not shown because the page was never free'
+    ],
+    producerStatus: 'emitted',
+    source: 'events',
+    note: 'whats_new_shown once per opening (source_kind = update when it opened by itself, menu or window). whats_new_tried when «Try it» leads to a feature (feature_identifier = the news id, a closed list in the code), always followed by whats_new_closed (duration_ms = the time the screen stood).'
+  },
+  {
     id: 'team.explorer.actions',
     tool: 'team',
     title: 'Team · explorer · action chosen',

@@ -1,5 +1,21 @@
 # Rollback notes
 
+## 20270312110000 — a quick look for references
+
+Replaces the body of `private.task_cleanup_has_reference`; adds `private.uuids_in` and five indexes.
+No row changes. Undo: re-run the body from 20261226180000, then
+`drop index private.catalog_generation_intent_parts_uuids_idx, private.catalog_generation_intents_uuids_idx,`
+`private.catalog_image_selections_uuids_idx, public.team_product_catalogs_uuids_idx,`
+`public.agent_journal_records_received_brin;` and `drop function private.uuids_in(jsonb);`
+
+## 20270312100000 — a kept task file stays
+
+Adds the trigger `space_task_upload_kept` on `public.team_materials` and replaces the body of
+`public.service_claim_task_cleanup`. No row changes when it is applied. Undo:
+`drop trigger space_task_upload_kept on public.team_materials;`
+`drop function private.space_task_upload_kept();` and re-run the body from 20261226180000. Files
+moved or renamed meanwhile stay out of the clean-up: their `private.task_owned_uploads` rows are gone.
+
 ## 20270309110000 — a deleted space is erased after its week
 
 Adds `private.space_erasure_targets`, `private.erase_removed_space`, `private.erase_removed_spaces`

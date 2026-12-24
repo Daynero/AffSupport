@@ -102,6 +102,15 @@ function parseJob(value: unknown): StitchJob | null {
   };
 }
 
+/** The limit is on history. A row still waiting for its run is work, however many there are. */
+function remembered(jobs: readonly StitchJob[]): StitchJob[] {
+  const settled = jobs.filter(
+    ({ status }) => status === 'done' || status === 'failed' || status === 'cancelled'
+  );
+  const forgotten = new Set(settled.slice(0, -MAX_REMEMBERED_JOBS));
+  return jobs.filter(job => !forgotten.has(job));
+}
+
 export async function loadStitcherState(
   root = applicationSupportRoot()
 ): Promise<StitcherPersistedState> {
@@ -122,7 +131,7 @@ export async function loadStitcherState(
         ...(patch.ok ? patch.value : {}),
         ...storedFinalChoice(saved)
       },
-      jobs: jobs.slice(-MAX_REMEMBERED_JOBS)
+      jobs: remembered(jobs)
     };
   } catch {
     return { settings: defaultStitchSettings(), jobs: [] };
@@ -141,7 +150,7 @@ export async function saveStitcherState(
   const target = stitcherStatePath(root);
   const staging = `${target}.tmp`;
   const payload = JSON.stringify(
-    { settings: state.settings, jobs: state.jobs.slice(-MAX_REMEMBERED_JOBS) },
+    { settings: state.settings, jobs: remembered(state.jobs) },
     null,
     2
   );
