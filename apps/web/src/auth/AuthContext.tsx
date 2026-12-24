@@ -29,6 +29,7 @@ import { beginGoogleSignIn, finishGoogleSignIn, isDirectGoogleCallback } from '.
 import { observeSessionLogout } from './session-mutation-analytics';
 import { confirmSessionAlive, SESSION_LIVENESS_ACTIVATION_MS } from './session-liveness';
 import { trustRefreshToken } from './refresh-guard';
+import { signOutGate } from './sign-out-gate';
 import { beginReadProbe, readProbeClock } from '../lib/read-probe';
 import { observeProfileSync, seeProfileRead, type ProfileReadSeen } from './profile-sync-analytics';
 import { subscribeProfileInvalidation, type ProfileRefreshSource } from './profile-invalidation';
@@ -658,6 +659,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const supabase = getSupabaseClient();
     if (!supabase) return;
     const actorId = snapshotRef.current.user?.id;
+    const gate = signOutGate(actorId);
+    if (gate && (!(await gate) || snapshotRef.current.user?.id !== actorId)) return;
     const observation = observeSessionLogout(actorId);
     let expectedOwner: ReturnType<typeof captureAuthSessionOwner>;
     try {

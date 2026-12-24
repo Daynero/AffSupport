@@ -94,7 +94,8 @@ export interface CapabilitySignal {
     | 'member_remove'
     | 'member_access_refresh'
     | `catalog_manager_${'list' | 'filter' | 'profile' | 'bulk' | 'template' | 'run' | 'retry' | 'stop' | 'restitch_claim' | 'publication' | 'video_create' | 'replace_video' | 'content' | 'search' | 'copy_link' | 'menu' | 'card' | 'history' | 'create'}`
-    | `material_link_${'get_link' | 'share' | 'confirm' | 'readback' | 'clipboard' | 'close'}`;
+    | `material_link_${'get_link' | 'share' | 'confirm' | 'readback' | 'clipboard' | 'close'}`
+    | `space_folder_${'turn_on' | 'renew' | 'turn_off' | 'sign_out' | 'answer' | 'command' | 'file'}`;
 }
 
 export interface Capability {
@@ -609,6 +610,62 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     ],
     note: 'Typed material-link flows distinguish URL availability, visibility, explicit/remembered consent, permission observation, preference persistence and clipboard outcome. Close is one press on a file, a folder or a selection: links_closed when the server closed all it was asked to, links_partly_closed on a failure after some were. Get-link never creates permission or saves consent. Permission uncertainty retains its immutable request and a per-file hold; Check is read-only. A URL-visible stage does not prove public access or clipboard success. The restricted analytics_material_share_intents projection adds server evidence without provider IDs, URLs or content. Its current state is not reconstructed history. UI producer-to-ingestion-to-SELECT-only diagnosis is verified separately from manual provider acceptance.'
   })),
+  ...(['turn_on', 'renew', 'turn_off', 'sign_out', 'answer'] as const).map(step => ({
+    id: `team.space_folder_${step}`,
+    tool: 'team' as const,
+    title: `Space as a Mac folder · ${step}`,
+    stages: ['requested', 'observed_stage', 'terminal'],
+    stageEvents: {
+      requested: ['operation_started' as const],
+      observed_stage: ['operation_stage_completed' as const],
+      terminal: [
+        'operation_completed' as const,
+        'operation_failed' as const,
+        'operation_cancelled' as const
+      ]
+    },
+    start: [
+      {
+        event: 'operation_started' as const,
+        correlate: 'attempt_id' as const,
+        flowStep: `space_folder_${step}` as const
+      }
+    ],
+    terminal: (['operation_completed', 'operation_failed', 'operation_cancelled'] as const).map(
+      event => ({
+        event,
+        correlate: 'attempt_id' as const,
+        flowStep: `space_folder_${step}` as const
+      })
+    ),
+    platforms: ['macos' as const],
+    producerStatus: 'emitted' as const,
+    source: 'events' as const,
+    unobservable: [
+      'What a person does with files in Finder itself, and anything while no page of the space is open.',
+      'A folder that waits for its files before it is switched off may finish after the page has closed; that attempt has no terminal event.',
+      'Beta disables event delivery; a manual walkthrough is fallback evidence, not a production telemetry proof.'
+    ],
+    note: 'Turning on passes requested, prepared, allowed, connected (the page), then enable and listing (the state the program tells), and ends as working; already_here is a folder whose pass still works; window_closed only marks the moment the window was shut. Cancelled means the page was left or the folder vanished before it worked. renew is the page asking for a new pass by itself; a row of failures is told once. turn_off and sign_out carry file_count, the files not sent yet, and the choice made: when_sent, files_aside or called_off. answer is the question about files that left the folder: file_count and delete or put_back. No file, folder or space is ever named.'
+  })),
+  {
+    id: 'team.space_folder_problems',
+    tool: 'team',
+    title: 'Space as a Mac folder · files and commands that failed',
+    stages: ['reported'],
+    stageEvents: { reported: ['error_occurred'] },
+    start: [],
+    terminal: [],
+    error: { event: 'error_occurred', correlate: 'none', flowStep: 'space_folder_file' },
+    platforms: ['macos'],
+    producerStatus: 'emitted',
+    source: 'events',
+    unobservable: [
+      'A problem that came and went while no page of the space was open.',
+      'Files past the first fifty the program names.'
+    ],
+    note: 'flow_step space_folder_file: error_code is the refusal of the server for a file, file_count how many files met it; each file with its problem is told once in the life of a page. flow_step space_folder_command: action_identifier is the command the program did not take.'
+  },
   {
     id: 'team.material_sharing',
     tool: 'team',

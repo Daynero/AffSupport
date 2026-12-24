@@ -1,4 +1,5 @@
 import { lazy, Suspense, type ComponentType, useEffect, useLayoutEffect, useState } from 'react';
+import { SPACE_FOLDER_CAPABILITY } from '@video-compressor/shared';
 import { AgentProvider, useAgent, useAgentStatus } from './AgentContext';
 import { AgentLockProvider } from './agent-lock/AgentLockProvider';
 import { Header } from './App';
@@ -81,6 +82,20 @@ const BackgroundReach = lazy(() =>
   import('./team/catalog-updater/BackgroundReach').catch(() => ({ default: () => null }))
 );
 
+/** Asks before signing out when a space's folder on this Mac still has something to send. */
+const SignOutGuard = lazy(() =>
+  import('./team/space-folder/SignOutGuard').catch(() => ({ default: () => null }))
+);
+
+function FolderSignOut() {
+  const { capabilities } = useAgentStatus();
+  return capabilities.includes(SPACE_FOLDER_CAPABILITY) ? (
+    <Suspense fallback={null}>
+      <SignOutGuard />
+    </Suspense>
+  ) : null;
+}
+
 const listSpaces = (signal: AbortSignal) => teamApi.listTeams({ signal });
 
 function HolidayDecorations() {
@@ -105,6 +120,7 @@ export default function ProtectedSoty({ path, route = path }: { path: string; ro
                 <Suspense fallback={null}>
                   <BackgroundReach listSpaces={listSpaces} />
                 </Suspense>
+                <FolderSignOut />
                 <ApplicationShell path={path} route={route} />
               </TeamProvider>
             </AgentLockProvider>

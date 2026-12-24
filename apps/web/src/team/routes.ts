@@ -141,6 +141,8 @@ export interface TeamRouteQuery {
    * articles inside it replaces the address, closing it steps back.
    */
   knowledge?: string | null;
+  /** «Папка на цьому комп’ютері» is open: the space as a folder of this Mac. */
+  spaceFolder?: boolean;
 }
 
 export type TeamRoute =
@@ -396,7 +398,8 @@ export function parseTeamRoute(route: string): TeamRoute | null {
     process: params.get('process') === '1',
     storage: params.get('storage') === '1',
     back: trimmedParam(params, 'back'),
-    ...readKnowledge(params)
+    ...readKnowledge(params),
+    ...(params.get('spaceFolder') === '1' ? { spaceFolder: true } : {})
   };
   const { section, query } = aliasSection(rawSection, base);
   /*
@@ -512,6 +515,7 @@ export function buildTeamRoute(input: TeamRouteInput): string {
   if (query.palette) params.set('palette', '1');
   if (query.process) params.set('process', '1');
   if (query.storage) params.set('storage', '1');
+  if (query.spaceFolder) params.set('spaceFolder', '1');
   if (query.knowledge) params.set('knowledge', query.knowledge);
   if (section === 'launches') {
     if (query.launchId) params.set('launch', query.launchId);

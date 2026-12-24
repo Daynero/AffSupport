@@ -56,6 +56,8 @@ import type { CatalogMaterialItem } from '@video-compressor/shared';
 import type { TaskAccountScope } from '../tasks/useTasks';
 import type { StorageChipClient } from '../storage/StorageChip';
 import { useStorageHealth, type StorageHealthClient } from '../storage/useStorageHealth';
+import { LazySpaceFolderLayer } from '../space-folder/LazySpaceFolderLayer';
+import { useSpaceFolderEntry } from '../space-folder/useSpaceFolderEntry';
 import { spaceOnR2 } from '../storage/spaceSignals';
 import { useSpriteRebuilder } from '../storage/useSpriteRebuilder';
 import type { SpaceSettingsClient } from './SpaceSettings';
@@ -1043,6 +1045,14 @@ export function WorkspaceShell({
     },
     [query, section, teamId]
   );
+  const spaceFolder = useSpaceFolderEntry({
+    team: activeTeam?.id === teamId ? activeTeam : null,
+    person: user?.id ?? null,
+    open: Boolean(query?.spaceFolder),
+    onOpenChange: next => moveTo(hereRoute({ spaceFolder: next })),
+    onSpaceStorage: () => moveTo(hereRoute({ spaceFolder: false, storage: true })),
+    onGo: moveTo
+  });
 
   /*
    * The preview is in the address too (024, FR-050): `item` names the file and
@@ -1507,7 +1517,8 @@ export function WorkspaceShell({
                           ? () => moveTo(explorerRoute({ history: true }))
                           : undefined,
                       onTrash: () => moveTo(explorerRoute({ trash: true })),
-                      onShortcuts: () => setShortcutsOpen(true)
+                      onShortcuts: () => setShortcutsOpen(true),
+                      folder: spaceFolder.menu
                     }}
                   />
 
@@ -1527,6 +1538,7 @@ export function WorkspaceShell({
                     errorCode={restitchPreparer.setupErrorCode}
                     onR2={spaceOnR2(teamId, activeTeam)}
                   />
+                  {spaceFolder.layer && <LazySpaceFolderLayer {...spaceFolder.layer} />}
 
                   {/* Real links, not toggles: middle-click, copy-link and Back all work,
           and the active one is announced rather than merely coloured. The strip

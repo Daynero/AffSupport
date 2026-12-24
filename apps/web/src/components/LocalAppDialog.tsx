@@ -37,6 +37,7 @@ export default function LocalAppDialog({
   tool,
   connection,
   subject,
+  capability,
   onClose
 }: {
   tool: SotyToolId;
@@ -46,6 +47,8 @@ export default function LocalAppDialog({
    * then starts by saying that Soty on a computer does it, before it says how to get Soty.
    */
   subject?: string;
+  /** What the act needs of the program, where one that is otherwise ready may lack it. */
+  capability?: string;
   onClose?: () => void;
 }) {
   const { t } = useI18n();
@@ -56,7 +59,9 @@ export default function LocalAppDialog({
   // tool (032 FR-013). A lost link is `disconnected`, never `too_old`, so a
   // dropped connection cannot send anyone to download what they already have.
   const needsUpdate =
-    toolAvailability(tool) === 'too_old' || connection === 'agent_update_required';
+    toolAvailability(tool) === 'too_old' ||
+    connection === 'agent_update_required' ||
+    (connection === 'connected' && capability !== undefined && !capabilities.includes(capability));
   const nativeUpdate = capabilities.includes('native-app-updates-v1');
   const macDownloadUrl = macAppleSiliconDownloadUrl(releaseManifest.manifest);
   const intelDownload = downloadUrlForPlatform(releaseManifest.manifest, 'macos-x64');

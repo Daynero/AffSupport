@@ -971,3 +971,34 @@
   align-items: center;
   gap: inherit;
 }
+
+/* How many files of the folder on this Mac are stuck (`SpaceFolderCount`): on the corner of
+   «Простір», over it and out of the row's way. */
+.sf-counted {
+  position: relative;
+  display: inline-flex;
+}
+.sf-counted > .sf-count {
+  position: absolute;
+  top: -12px;
+  right: -10px;
+  pointer-events: none;
+}
+.sf-count {
+  display: inline-flex;
+  font-variant-numeric: tabular-nums;
+  transition:
+    opacity var(--motion-base) var(--ease-fade),
+    transform var(--motion-base) var(--ease-in-out-curve);
+  animation: sf-count-in var(--motion-slow) var(--ease-soft-out);
+}
+.sf-count[data-leaving='true'] {
+  opacity: 0;
+  transform: scale(0.6);
+}
+@keyframes sf-count-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}

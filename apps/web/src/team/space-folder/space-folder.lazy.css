@@ -1,0 +1,708 @@
+/* «Папка на цьому комп’ютері»: the window's own look, loaded with the window. The number beside
+   «Простір» is the header's and lives in styles/space-shell.css. */
+
+@layer soty {
+  /* ── One thing turning into another in the same place ─────────────────────────────── */
+
+  .sf-swap {
+    display: inline-grid;
+    align-items: center;
+    min-width: 0;
+  }
+  .sf-swap > * {
+    display: inline-flex;
+    grid-area: 1 / 1;
+    align-items: center;
+    min-width: 0;
+  }
+  .sf-swap > .sf-swap-in:not(:only-child) {
+    animation: sf-appear var(--motion-base) var(--ease-fade);
+  }
+  .sf-swap > .sf-swap-out {
+    pointer-events: none;
+    animation: sf-vanish var(--motion-fast) var(--ease-fade) both;
+  }
+  @keyframes sf-appear {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes sf-vanish {
+    to {
+      opacity: 0;
+    }
+  }
+
+  /* ── The window ───────────────────────────────────────────────────────────────────── */
+
+  /* The tallest of its everyday states stands in the middle of the screen, and its top edge
+     stays there while the window grows and shrinks under it. */
+  .ui-overlay:has(> .sf-dialog) {
+    --sf-top: max(var(--space-6), calc((100vh - 464px) / 2));
+    align-items: start;
+    padding-top: var(--sf-top);
+  }
+  .sf-dialog {
+    max-height: calc(100vh - var(--sf-top) - var(--space-6));
+  }
+  .sf-dialog .ui-modal-header h2 {
+    font-size: var(--text-section);
+  }
+  .sf-dialog-doors {
+    display: inline-flex;
+    gap: var(--space-1);
+    align-items: center;
+  }
+  .sf-dialog-back {
+    display: inline-flex;
+    opacity: 0;
+    transition: opacity var(--motion-base) var(--ease-fade);
+  }
+  .sf-dialog-back[data-on='true'] {
+    opacity: 1;
+  }
+  .sf-dialog-body {
+    display: grid;
+    min-width: 0;
+  }
+  /* Everything in the window moves on one clock: a part that opens as another closes trades
+     its height with it, and the folder travels in step. */
+  .sf-dialog-body .ui-collapse {
+    transition:
+      grid-template-rows var(--motion-slow) var(--ease-in-out-curve),
+      opacity var(--motion-slow) var(--ease-in-out-curve);
+  }
+
+  /* ── The folder and the space's name ──────────────────────────────────────────────── */
+
+  .sf-hero {
+    position: relative;
+    display: grid;
+    min-width: 0;
+    container-type: inline-size;
+  }
+  .sf-hero-art {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform: translate(0, 2px) scale(0.38);
+    transform-origin: left top;
+    transition: transform var(--motion-slow) var(--ease-in-out-curve);
+  }
+  .sf-hero[data-size='big'] .sf-hero-art {
+    transform: translate(calc(50cqw - 74px), var(--space-3)) scale(1);
+  }
+  .sf-hero-room {
+    height: 148px;
+  }
+  .sf-hero-name {
+    overflow: hidden;
+    justify-self: start;
+    max-width: calc(100cqw - 72px);
+    height: 26px;
+    font-size: var(--text-body);
+    font-weight: var(--weight-heading);
+    line-height: 26px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    transform: translate(72px, 0);
+    transition: transform var(--motion-slow) var(--ease-in-out-curve);
+  }
+  .sf-hero[data-size='big'] .sf-hero-name {
+    transform: translate(calc(50cqw - 50%), 0);
+  }
+  /* Alone beside the folder the name stands at its middle. */
+  .sf-hero[data-size='small'][data-said='false'] .sf-hero-name {
+    transform: translate(72px, 11px);
+  }
+  .sf-hero-line {
+    display: flex;
+    align-items: center;
+    height: 22px;
+    padding-left: 72px;
+    color: var(--color-neutral-text-muted);
+    font-size: var(--text-caption);
+  }
+  .sf-hero-status {
+    display: inline-flex;
+    gap: var(--space-1-5);
+    align-items: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .sf-hero-status svg {
+    width: 18px;
+    height: 18px;
+  }
+  .sf-dialog [data-tone='success'] {
+    color: var(--color-success-text);
+  }
+  .sf-dialog [data-tone='warning'] {
+    color: var(--color-warning-text);
+  }
+
+  /* ── The folder itself ────────────────────────────────────────────────────────────── */
+
+  .sf-folder {
+    position: relative;
+    display: block;
+    width: 148px;
+    height: 116px;
+  }
+  .sf-folder > span {
+    position: absolute;
+  }
+  .sf-folder-tab {
+    top: 0;
+    left: 0;
+    width: 66px;
+    height: 32px;
+    border-radius: var(--radius-md) var(--radius-lg) 0 0;
+    background: var(--purple-600);
+  }
+  .sf-folder-back {
+    inset: 12px 0 0;
+    border-radius: 0 var(--radius-lg) var(--radius-lg) var(--radius-lg);
+    background: linear-gradient(180deg, var(--purple-600), var(--purple-800));
+  }
+  .sf-folder-front {
+    inset: 40px 0 0;
+    display: grid;
+    place-items: center;
+    border-radius: var(--radius-lg);
+    background: linear-gradient(165deg, var(--purple-400), var(--purple-600) 85%);
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, var(--color-white) 34%, transparent),
+      0 -5px 14px color-mix(in srgb, var(--color-black) 26%, transparent);
+  }
+  .sf-folder-card {
+    --sf-x: 0px;
+    --sf-y: 0px;
+    --sf-turn: 0deg;
+    bottom: 34px;
+    left: 45px;
+    display: grid;
+    place-items: center start;
+    align-items: start;
+    width: 58px;
+    height: 66px;
+    padding: var(--space-1-5);
+    border-radius: var(--radius-md);
+    color: color-mix(in srgb, var(--color-black) 62%, transparent);
+    box-shadow: var(--shadow-sm);
+    transform: translate(var(--sf-x), var(--sf-y)) rotate(var(--sf-turn));
+    transition: transform var(--motion-slow) var(--ease-soft-out);
+  }
+  .sf-folder-card svg {
+    width: 16px;
+    height: 16px;
+  }
+  .sf-folder-card[data-card='sound'] {
+    --sf-x: -31px;
+    --sf-y: 8px;
+    --sf-turn: -7deg;
+    background: linear-gradient(160deg, var(--sky-300), var(--blue-500));
+  }
+  .sf-folder-card[data-card='picture'] {
+    --sf-x: 31px;
+    --sf-y: 6px;
+    --sf-turn: 7deg;
+    background: linear-gradient(160deg, var(--purple-100), var(--purple-300));
+  }
+  .sf-folder-card[data-card='video'] {
+    --sf-y: -4px;
+    background: linear-gradient(160deg, var(--honey-200), var(--honey-400));
+  }
+  /* The files rise to meet the hand over the button. */
+  .sf-dialog-body:has(.sf-start-button[data-on='true'] .ui-button:hover) .sf-folder-card {
+    transform: translate(var(--sf-x), calc(var(--sf-y) - 9px)) rotate(var(--sf-turn));
+  }
+  /* The files go into the pocket one after another for as long as the folder is being filled,
+     and new ones come down in their places. */
+  .sf-folder-card[data-motion='filling'] {
+    animation: sf-fill calc(var(--motion-slow) * 6) var(--ease-in-out-curve) infinite;
+  }
+  .sf-folder-card[data-motion='filling'][data-card='sound'] {
+    animation-delay: var(--motion-slow);
+  }
+  .sf-folder-card[data-motion='filling'][data-card='picture'] {
+    animation-delay: calc(var(--motion-slow) * 2);
+  }
+  @keyframes sf-fill {
+    0%,
+    80%,
+    100% {
+      opacity: 1;
+      transform: translate(var(--sf-x), var(--sf-y)) rotate(var(--sf-turn));
+    }
+    30% {
+      opacity: 1;
+      transform: translate(calc(var(--sf-x) * 0.5), 34px);
+    }
+    31% {
+      opacity: 0;
+      transform: translate(calc(var(--sf-x) * 0.5), 34px);
+    }
+    40% {
+      opacity: 0;
+      transform: translate(var(--sf-x), -38px) rotate(var(--sf-turn));
+    }
+    55% {
+      opacity: 1;
+    }
+  }
+  .sf-folder-card[data-motion='sending'] {
+    animation: sf-send calc(var(--motion-slow) * 6) var(--ease-in-out-curve) infinite;
+  }
+  @keyframes sf-send {
+    0%,
+    85%,
+    100% {
+      opacity: 1;
+      transform: translate(var(--sf-x), var(--sf-y));
+    }
+    25% {
+      opacity: 1;
+    }
+    45% {
+      opacity: 0;
+      transform: translate(var(--sf-x), -48px);
+    }
+    46% {
+      opacity: 0;
+      transform: translate(var(--sf-x), 34px);
+    }
+    47% {
+      opacity: 1;
+      transform: translate(var(--sf-x), 34px);
+    }
+  }
+
+  /* ── Switching on ─────────────────────────────────────────────────────────────────── */
+
+  .sf-start {
+    display: grid;
+    align-items: center;
+    padding-top: var(--space-5);
+  }
+  .sf-start > * {
+    grid-area: 1 / 1;
+    min-width: 0;
+    transition:
+      opacity var(--motion-slow) var(--ease-fade),
+      transform var(--motion-slow) var(--ease-in-out-curve);
+  }
+  .sf-start-button {
+    display: block;
+  }
+  .sf-start-button .ui-button-label {
+    transition: opacity var(--motion-press) var(--ease-fade);
+  }
+  .sf-start-button[data-on='false'] .ui-button-label {
+    opacity: 0;
+  }
+  /* The button thins into the line of steps that takes its place. */
+  .sf-start-button[data-on='false'] {
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(var(--space-2)) scale(1, 0.1);
+  }
+  .sf-start-steps {
+    display: block;
+    min-height: 58px;
+  }
+  /* The words come once the button's own have gone. */
+  .sf-start-steps[data-on='true'] {
+    transition-delay: var(--motion-press);
+  }
+  .sf-start-steps[data-on='false'] {
+    opacity: 0;
+    pointer-events: none;
+    transform: scale(0.86, 1);
+  }
+  .sf-start-steps .ui-stage-progress-heading {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ── Where to press ───────────────────────────────────────────────────────────────── */
+
+  .sf-where {
+    display: grid;
+    gap: var(--space-3);
+    padding-top: var(--space-4);
+  }
+  .sf-lights {
+    display: inline-flex;
+    gap: var(--space-1-5);
+  }
+  .sf-lights i {
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-full);
+    background: color-mix(in srgb, var(--color-white) 26%, transparent);
+  }
+  .sf-enable {
+    --sf-line: color-mix(in srgb, var(--color-white) 12%, transparent);
+    display: grid;
+    grid-template-columns: 104px minmax(0, 1fr);
+    overflow: hidden;
+    height: 178px;
+    border: 1px solid var(--sf-line);
+    border-radius: var(--radius-lg);
+    background: color-mix(in srgb, var(--color-black) 86%, var(--color-white));
+    color: var(--color-white);
+    font-size: var(--text-micro);
+  }
+  .sf-enable-side {
+    display: grid;
+    align-content: start;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border-right: 1px solid var(--sf-line);
+  }
+  .sf-enable-side b,
+  .sf-enable-rows b {
+    display: block;
+    height: 7px;
+    border-radius: var(--radius-full);
+    background: color-mix(in srgb, var(--color-white) 14%, transparent);
+  }
+  .sf-enable-side .sf-lights {
+    margin-bottom: var(--space-2);
+  }
+  .sf-enable-side b.is-soty {
+    display: flex;
+    gap: var(--space-1-5);
+    align-items: center;
+    height: 20px;
+    padding: 0 var(--space-1);
+    margin: 0 calc(var(--space-1) * -1);
+    border-radius: var(--radius-sm);
+  }
+  .sf-enable-side b.is-soty i {
+    flex: 1;
+    height: 7px;
+    border-radius: var(--radius-full);
+    background: color-mix(in srgb, var(--color-white) 40%, transparent);
+  }
+  .sf-enable-main {
+    position: relative;
+    min-width: 0;
+  }
+  .sf-enable-bar {
+    position: relative;
+    z-index: var(--layer-raised);
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+    padding: 0 var(--space-3);
+    border-bottom: 1px solid var(--sf-line);
+    background: color-mix(in srgb, var(--color-black) 80%, var(--color-white));
+    transition:
+      opacity var(--motion-base) var(--ease-fade),
+      transform var(--motion-slow) var(--ease-in-out-curve);
+  }
+  .sf-enable-button {
+    flex: none;
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--blue-500);
+    font-weight: var(--weight-label);
+  }
+  .sf-enable-pointer {
+    position: absolute;
+    top: 24px;
+    right: 26px;
+    width: 20px;
+    height: 20px;
+    fill: var(--color-white);
+    color: var(--color-black);
+    animation: sf-point calc(var(--motion-slow) * 7) var(--ease-in-out-curve) infinite;
+  }
+  @keyframes sf-point {
+    0% {
+      opacity: 0;
+      transform: translate(-46px, 62px);
+    }
+    20% {
+      opacity: 1;
+    }
+    50%,
+    62% {
+      transform: translate(0, 0) scale(1);
+    }
+    56% {
+      transform: translate(0, 0) scale(0.84);
+    }
+    80% {
+      opacity: 1;
+      transform: translate(0, 0);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(0, 0);
+    }
+  }
+  .sf-enable-rows {
+    display: grid;
+    gap: 14px;
+    padding: 14px var(--space-3) 0;
+    transition: transform var(--motion-slow) var(--ease-in-out-curve);
+  }
+  .sf-enable-rows span {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    opacity: 0.16;
+    transition: opacity var(--motion-slow) var(--ease-fade);
+    transition-delay: calc(var(--stagger-step) * var(--sf-at) * 5);
+  }
+  .sf-enable-rows i {
+    width: 10px;
+    height: 10px;
+    border-radius: calc(var(--radius-sm) / 2);
+    background: var(--sky-300);
+  }
+  .sf-enable-rows b {
+    width: var(--sf-width);
+    background: color-mix(in srgb, var(--color-white) 46%, transparent);
+  }
+  .sf-enable[data-on='true'] .sf-enable-bar {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
+  .sf-enable[data-on='true'] .sf-enable-pointer {
+    animation: none;
+  }
+  .sf-enable[data-on='true'] .sf-enable-rows {
+    transform: translateY(-40px);
+  }
+  .sf-enable[data-on='true'] .sf-enable-rows span {
+    opacity: 1;
+  }
+
+  /* ── Files that did not go up ─────────────────────────────────────────────────────── */
+
+  .sf-on {
+    display: grid;
+    padding-top: var(--space-4);
+  }
+  .sf-files {
+    padding: 0;
+    margin: 0;
+    list-style: none;
+  }
+  /* The question about files that have left: words over their two answers. */
+  .sf-ask {
+    display: grid;
+    gap: var(--space-3);
+    padding-bottom: var(--space-4);
+  }
+  .sf-ask-acts {
+    display: flex;
+    gap: var(--space-2);
+    justify-content: flex-end;
+  }
+  .sf-failed {
+    padding-top: var(--space-4);
+  }
+  /* Files kept on this Mac after the folder has gone: a line over the space, not in the window. */
+  .sf-aside {
+    padding-bottom: var(--space-4);
+  }
+  .sf-aside .ui-alert {
+    align-items: center;
+  }
+  .sf-problem {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    min-height: calc(var(--control-height-lg) + var(--space-4));
+    padding: var(--space-2) 0;
+    border-top: 1px solid var(--color-neutral-border);
+  }
+  .sf-problem > :is(.ui-button, .ui-icon-button) {
+    flex: none;
+  }
+  .sf-problem-said {
+    display: grid;
+    flex: 1;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    min-width: 0;
+    line-height: var(--leading-caption);
+  }
+  .sf-problem-who {
+    color: var(--color-neutral-text-muted);
+    font-size: var(--text-caption);
+  }
+  .sf-problem-why {
+    display: flex;
+    gap: var(--space-1);
+    align-items: center;
+    color: var(--color-warning-text);
+    font-size: var(--text-caption);
+  }
+  .sf-problem-why svg {
+    width: 14px;
+    height: 14px;
+  }
+  .sf-unsent {
+    display: flex;
+    gap: var(--space-3);
+    align-items: center;
+    justify-content: space-between;
+    min-height: var(--control-height-lg);
+    border-top: 1px solid var(--color-neutral-border);
+  }
+  .sf-unsent > .file-name {
+    flex: 1;
+  }
+  .sf-stopped {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    padding-bottom: var(--space-3);
+    margin: 0;
+    color: var(--color-neutral-text-muted);
+  }
+  .sf-unsent svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    color: var(--color-neutral-text-muted);
+  }
+  .sf-unsent svg.is-stopped {
+    color: var(--color-warning-text);
+  }
+
+  /* ── Room on this computer ────────────────────────────────────────────────────────── */
+
+  .sf-storage {
+    display: grid;
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--color-neutral-border);
+    font-variant-numeric: tabular-nums;
+  }
+  .sf-storage-head,
+  .sf-storage-legend,
+  .sf-storage-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-3);
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sf-storage-head {
+    min-height: var(--control-height-sm);
+  }
+  .sf-storage-head b {
+    font-size: var(--text-section);
+    font-weight: var(--weight-heading);
+  }
+  .sf-storage-act {
+    transition: opacity var(--motion-base) var(--ease-fade);
+  }
+  .sf-storage-act[data-on='false'] {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .sf-meter {
+    position: relative;
+    overflow: hidden;
+    height: 10px;
+    margin-top: var(--space-3);
+    border-radius: var(--radius-full);
+    background: var(--color-neutral-surface-muted);
+  }
+  .sf-meter > span {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    transition: transform var(--motion-slow) var(--ease-out-curve);
+  }
+  .sf-meter-used {
+    background: var(--purple-300);
+    transform: translateX(calc((var(--sf-used) - 1) * 100%));
+  }
+  .sf-meter-kept {
+    background: var(--color-secondary-solid);
+    transform: translateX(calc((var(--sf-kept) - 1) * 100%));
+  }
+  .sf-storage-legend {
+    margin-top: var(--space-2);
+    color: var(--color-neutral-text-muted);
+    font-size: var(--text-caption);
+  }
+  .sf-storage-legend > [data-mark='kept'] {
+    display: inline-flex;
+    gap: var(--space-1-5);
+    align-items: center;
+  }
+  .sf-storage-legend > [data-mark='kept']::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-full);
+    background: var(--color-secondary-solid);
+  }
+  .sf-storage-row {
+    min-height: var(--control-height-lg);
+    padding-top: var(--space-3);
+  }
+  /* One width for every answer: choosing another moves nothing. */
+  .sf-limit {
+    justify-content: space-between;
+    min-width: 152px;
+  }
+  .sf-storage-whole .ui-switch {
+    width: 100%;
+  }
+  .sf-storage-whole .ui-switch-label {
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+  }
+  .sf-storage-switch > span {
+    margin-left: var(--space-1);
+    color: var(--color-neutral-text-muted);
+  }
+  .sf-storage-refused {
+    padding-top: var(--space-3);
+  }
+  .sf-acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    align-items: center;
+    justify-content: space-between;
+    padding-top: var(--space-5);
+  }
+  /* The way on stands on the right, alone or beside another. */
+  .sf-acts > :only-child {
+    margin-left: auto;
+  }
+  /* The quiet button has no edge of its own: its words stand on the window's line. */
+  .sf-acts > .ui-button--ghost {
+    margin-left: -14px;
+  }
+
+  @media (max-width: 480px) {
+    .ui-overlay:has(> .sf-dialog) {
+      --sf-top: var(--space-6);
+    }
+    .sf-acts > .ui-button {
+      flex: 1 1 auto;
+      margin-left: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sf-folder-card[data-motion][data-card],
+    .sf-enable .sf-enable-pointer {
+      animation: none;
+    }
+  }
+}

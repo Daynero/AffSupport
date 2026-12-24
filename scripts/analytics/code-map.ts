@@ -4,6 +4,10 @@ import { STITCH_ERROR_CODES } from '../../packages/shared/src/stitch-errors.js';
 import { GLOBAL_CATALOG_IMAGE_ERROR_CODES } from '../../packages/shared/src/team/catalog-global-images.js';
 import { CATALOG_IMAGE_ERROR_CODES } from '../../packages/shared/src/team/catalog-images.js';
 import { CATALOG_VIDEO_R2_REASONS } from '../../packages/shared/src/team/catalog-video-r2.js';
+import {
+  SPACE_FOLDER_DIAGNOSTIC_CODES,
+  type SpaceFolderDiagnosticCode
+} from '../../packages/shared/src/space-folder.js';
 import { SPACE_STORAGE_ERROR_CODES } from '../../packages/shared/src/team/space-storage.js';
 import {
   AUTH_SESSION_MUTATION_CODES,
@@ -1092,6 +1096,91 @@ function unique(files: string[]): string[] {
   return [...new Set(files)];
 }
 
+/**
+ * «Відкрити як папку»: `space_folder:<step>:<code>` for every step a page tells of. The same code
+ * means the same trouble whichever step met it.
+ */
+function spaceFolderLocations(): Record<string, CodeLocation> {
+  const web = (name: string) => `apps/web/src/team/space-folder/${name}`;
+  const shared = 'packages/shared/src/space-folder.ts';
+  const server = ['supabase/functions/space-folder/handler.ts', web('access.ts')];
+  const program = [shared, web('program.ts')];
+  const file = ['supabase/functions/space-folder/answers.ts', web('model.ts')];
+  const at = (files: string[], check: string): CodeLocation => ({ files, check });
+  const refused = at(
+    server,
+    'The server refused this computer. Compare the right, the plan and the switch of the feature for the space with the answer the menu was built from; the page asks again after such a refusal.'
+  );
+  const lost = at(
+    [...server, web('turn-on.ts')],
+    'No usable answer came back. The request may have been taken all the same: the next attempt is then told so and makes another secret, once.'
+  );
+  const host = at(
+    program,
+    'The local app or its launcher did not carry out the request. Check that the installed version announces the folder, and what the command was (action_identifier).'
+  );
+  const added = at(
+    [web('useFolder.ts'), shared],
+    'The program took the folder in and the system or the server did not let it stand. ADD_NO_ROOM is the disk of the computer, ADD_SILENT is no word for half a minute after connect.'
+  );
+  const content = at(
+    file,
+    'The file stays on the computer and the row in the window says why. Look at the rule of the server for this code before the client.'
+  );
+  const room = at(
+    [...file, 'supabase/functions/space-folder/transfer.ts'],
+    'The space has no room for the file. The owner or an administrator frees it in the storage of the space; the program then sends the file by itself.'
+  );
+  const odd = at(
+    [web('analytics.ts'), web('program.ts'), ...file],
+    'A code outside the closed list, or one the server keeps for its own faults. Find it in the logs of the function by time before adding it to the list.'
+  );
+  const codes: Record<SpaceFolderDiagnosticCode, CodeLocation> = {
+    SPACE_FOLDER_INVALID: host,
+    SPACE_FOLDER_NOT_FOUND: host,
+    SPACE_FOLDER_CONNECTED: host,
+    SPACE_FOLDER_UNSUPPORTED: host,
+    SPACE_FOLDER_NO_ANSWER: host,
+    SPACE_FOLDER_FAILED: host,
+    UNAUTHORIZED: refused,
+    RIGHT_LOST: refused,
+    FOLDER_OFF: refused,
+    SPACE_BLOCKED: refused,
+    PERSON_CHANGED: refused,
+    TOKEN_USED: lost,
+    BUSY: lost,
+    BAD_FIELD: lost,
+    NO_ANSWER: lost,
+    CONNECTION_FAILED: lost,
+    TIMEOUT: lost,
+    INVALID_RESPONSE: lost,
+    ADD_SYSTEM: added,
+    ADD_SERVER: added,
+    ADD_NO_ROOM: added,
+    ADD_UNKNOWN: added,
+    ADD_SILENT: added,
+    QUOTA: room,
+    TOO_LARGE: content,
+    BAD_NAME: content,
+    TOO_DEEP: content,
+    PROGRAM: content,
+    GONE: content,
+    STILL_OPEN: content,
+    CHECKSUM: content,
+    PARENT_GONE: content,
+    CYCLE: content,
+    STORAGE_UNAVAILABLE: odd,
+    REFUSED: odd,
+    INTERNAL: odd,
+    UNKNOWN: odd
+  };
+  return Object.fromEntries(
+    ['turn_on', 'renew', 'turn_off', 'sign_out', 'answer', 'command', 'file'].flatMap(step =>
+      SPACE_FOLDER_DIAGNOSTIC_CODES.map(code => [`space_folder:${step}:${code}`, codes[code]])
+    )
+  );
+}
+
 function build(): Record<string, CodeLocation> {
   const map: Record<string, CodeLocation> = {};
   for (const [code, source] of Object.entries(STITCH_CODES)) {
@@ -1191,6 +1280,7 @@ function build(): Record<string, CodeLocation> {
     check:
       'Inspect the exact file operation receipt and its accepted generation. Historical success does not confirm the material is still in that state. A fulfilled request with a non-success state does not confirm trash or restore, permit companion mutation or establish quiescence. A replacement bulk group cannot bypass unresolved overlapping files, folders or frozen members; reconcile the original group.'
   };
+  Object.assign(map, spaceFolderLocations());
   map['team:library:CLIPBOARD_UNAVAILABLE'] = {
     files: [
       'apps/web/src/team/materials/useMaterialLink.ts',

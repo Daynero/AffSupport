@@ -33,6 +33,7 @@ export const SPACE_HISTORY_RULES: Record<keyof TeamRouteQuery, SpaceHistoryRule>
   history: 'open',
   palette: 'open',
   storage: 'open',
+  spaceFolder: 'open',
   process: 'open',
   trash: 'open',
   knowledge: 'surface',

@@ -7,6 +7,7 @@ import { AuthSessionMissingError, type Session, type User } from '@supabase/supa
 import type { Profile } from '../apps/web/src/lib/database.types';
 import { createTestAuthLocks } from './support/auth-mutation-locks';
 import { analytics } from '../apps/web/src/analytics/service';
+import { registerSignOutGate } from '../apps/web/src/auth/sign-out-gate';
 import { WorkspaceOperationJournal } from '../apps/web/src/team/explorer/workspaceOperationJournal';
 
 const testState = vi.hoisted(() => ({
@@ -307,6 +308,33 @@ describe('global Supabase auth provider', () => {
       later.mockRestore();
     }
     expect(testState.signOut).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['stays signed in when the person decides to stay', () => Promise.resolve(false), 0],
+    ['signs out once the answer is yes', () => Promise.resolve(true), 1],
+    ['signs out when the question itself broke', () => Promise.reject(new Error('broken')), 1]
+  ] as const)('%s before signing out', async (_, answer, times) => {
+    testState.session = session;
+    testState.profile = profile;
+    const gate = vi.fn(answer);
+    const forget = registerSignOutGate(gate);
+    try {
+      render(
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      );
+      await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('authenticated'));
+      await userEvent.click(screen.getByRole('button', { name: 'logout' }));
+      await act(async () => {
+        await testState.pendingSignOut;
+      });
+      expect(gate).toHaveBeenCalledExactlyOnceWith(user.id);
+      expect(testState.signOut).toHaveBeenCalledTimes(times);
+    } finally {
+      forget();
+    }
   });
 
   it('still finishes owned logout cleanup when the SDK emits SIGNED_OUT before resolving', async () => {
