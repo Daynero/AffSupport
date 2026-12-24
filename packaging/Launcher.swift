@@ -505,6 +505,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     )
   }()
   private weak var loginItemMenuItem: NSMenuItem?
+  /// The folders of the spaces (packaging/FolderProvider/App); nil in a Soty without their extension.
+  private lazy var spaceFolders = FolderService(
+    support: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent(effectiveSupportDirectoryName, isDirectory: true),
+    build: expectedBuildID)
   /// The first start opens the site; the Finder offer, 1.5 s after readiness, landed on
   /// top of the page the person came for and took its focus (070 T069). On that start it
   /// waits: the offer is not marked as made, so the next start of Soty makes it.
@@ -583,6 +588,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       openSiteWhenReady = decideFirstLaunch()
       finderOfferDeferred = openSiteWhenReady
       loginItem?.reconcileAtStart()
+      spaceFolders?.start()
       initializeNativeUpdates()
       startAgentWhenPortIsFree()
     } else if ProcessInfo.processInfo.environment["AGENT_UPDATE_HANDOFF"] == "1" {
@@ -599,6 +605,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     endRestartPause()
     return true
   }
+
+  /// Only a Soty with the folder of a space says in its Info.plist that it opens anything.
+  func application(_ application: NSApplication, open urls: [URL]) { spaceFolders?.openFiles(urls) }
 
   func applicationDidBecomeActive(_ notification: Notification) {
     updateFinderIntegrationItem()
@@ -1078,6 +1087,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       handoffTimer?.invalidate()
       handoffTimer = nil
       loginItem?.reconcileAtStart()
+      spaceFolders?.start()
       portWaitAttempts = 0
       startAgentWhenPortIsFree()
     } else if handoffAttempts >= 48 {
@@ -1175,6 +1185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       self.clearUpdateStatus()
       if self.acquireInstanceLock() {
         self.loginItem?.reconcileAtStart()
+        self.spaceFolders?.start()
         self.startAgentWhenPortIsFree()
       } else {
         self.beginHandoff()
@@ -1378,6 +1389,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       // how it was started: login, manual or update, and restart for an agent that replaces
       // one that stopped by itself (packages/shared/src/login-item.ts).
       "AGENT_LOGIN_ITEM": loginItem == nil ? "0" : "1",
+      "AGENT_SPACE_FOLDER": spaceFolders == nil ? "0" : "1",
       "AGENT_START_REASON": restartingAgent ? "restart" : startReason,
     ]
     if let updater = nativeUpdates {

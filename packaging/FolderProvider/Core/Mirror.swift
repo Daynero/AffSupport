@@ -60,6 +60,8 @@ final class Mirror {
   var person: String? { get throws { try fact("person") } }
   /// The number the server knows this computer by.
   var device: String? { get throws { try fact("device") } }
+  /// And the folder on this computer, when the list came: `rights` names it.
+  var mount: String? { get throws { try fact("mount") } }
   var mayDelete: Bool { get throws { try fact("mayDelete") == "true" } }
 
   /// A list leaves no marks of what has gone, so the changes can be told only from here on.
@@ -122,6 +124,7 @@ final class Mirror {
       try set("root", page.rootId)
       try set("person", page.person)
       try set("device", page.device)
+      try set("mount", page.mountId)
       try note(mayDelete: page.mayDelete)
       try set("cursor", String(page.cursor))
       try set("floor", String(page.cursor))

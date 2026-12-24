@@ -54,6 +54,8 @@ final class FakeSpace: Transport {
   var instead: [String: [FakeServer.Answer]] = [:]
   /// The parts of the next upload that is put together turn out to be damaged.
   var isSpoiled = false
+  /// What happens on the computer while the server thinks.
+  var meanwhile: (FakeServer.Asked) async -> Void = { _ in }
   /// How long a part is on its way.
   var slowness: TimeInterval = 0
 
@@ -99,6 +101,7 @@ final class FakeSpace: Transport {
     }
     defer { if isPart { locked { atOnce -= 1 } } }
     if loss == .request { throw URLError(.networkConnectionLost) }
+    await meanwhile(question)
     if isPart, slowness > 0 { try await Task.sleep(nanoseconds: UInt64(slowness * 1e9)) }
     let answer = locked { self.answer(question) }
     if loss == .answer { throw URLError(.networkConnectionLost) }
@@ -126,6 +129,8 @@ final class FakeSpace: Transport {
         return .refused(404, "GONE")
       }
       return .ok(["item": row, "url": "https://storage.test/file", "expiresAt": "2027-01-15T10:00:00.123456+00:00"])
+    case "/unmount": return .ok([:])
+    case "/check": return FakeServer.Answer(status: 204)
     case "/uploads/parts": return sign(body)
     case "/uploads/complete": return complete(body)
     case "/uploads/abort":

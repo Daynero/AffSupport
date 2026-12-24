@@ -20,7 +20,7 @@ enum Reason: Equatable {
 /// `{"code": "inUse", "names": ["…"]}`: the app shows it, and it may be of another version.
 extension Reason: Codable {
   private enum Key: String, CodingKey { case code, names }
-  private var code: String {
+  var code: String {
     switch self {
     case .catalog: return "catalog"
     case .inUse: return "inUse"

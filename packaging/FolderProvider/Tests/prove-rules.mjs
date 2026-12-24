@@ -1,6 +1,6 @@
-// Builds the core with its tests and runs them. Then it takes the rules of `rules.json` away, one at a time, in a
-// copy: the tests named beside a rule must fall without it. A test that no rule names is an error too, for nothing
-// says that it can fall.
+// Builds the core and the app's side of the folders with their tests and runs them. Then it takes the rules of
+// `rules.json` away, one at a time, in a copy: the tests named beside a rule must fall without it. A test that no rule
+// names is an error too, for nothing says that it can fall.
 //
 //   node prove-rules.mjs            macOS with the Xcode tools; CI runs it, see space-folder-mac.yml
 import { execFile } from 'node:child_process';
@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const work = mkdtempSync(path.join(os.tmpdir(), 'soty-rules-'));
 const rules = JSON.parse(readFileSync(path.join(source, 'Tests/rules.json'), 'utf8'));
-const files = ['Core', 'Tests'].flatMap(folder =>
+const files = ['Core', 'App', 'Tests'].flatMap(folder =>
   readdirSync(path.join(source, folder))
     .filter(name => name.endsWith('.swift'))
     .map(name => `${folder}/${name}`)
@@ -90,7 +90,7 @@ async function main() {
   const all = path.join(work, 'all');
   mkdirSync(path.join(all, 'objects'), { recursive: true });
   // Of the extension only what the system reads without its code: the conditions of the windows, and their texts.
-  for (const folder of ['Core', 'Tests', 'Extension'])
+  for (const folder of ['Core', 'App', 'Tests', 'Extension'])
     cpSync(path.join(source, folder), path.join(all, folder), { recursive: true });
   writeFileSync(path.join(all, 'objects.json'), JSON.stringify(objects));
 

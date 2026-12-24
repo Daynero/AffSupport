@@ -466,7 +466,7 @@ private func changeTests() {
     try same(early, [], "not even until the new one has its name")
     try same(desk.space.state("old"), "active")
     let entry = Board.Entry(
-      item: "old", name: "a.mp4", reason: .inUse(["Catalogue"]), newItem: "new", newName: "a 2.mp4")
+      item: "old", name: "a.mp4", reason: .inUse(["Catalogue"]), newItem: "new", newName: "a 2.mp4", number: 1)
     try same(try desk.folder.board.event(.replaced)?.entries, [entry])
     try same(try desk.folder.board.event(.returned), nil, "one notice and not two")
     let reply = try await desk.remove(["old"], .erase)[0]

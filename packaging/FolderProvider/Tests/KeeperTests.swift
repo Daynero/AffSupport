@@ -1,0 +1,504 @@
+import Foundation
+
+private let domain = Home.domain()
+private let site = "https://soty.test/team/\(studio)"
+private let window = "\(site)?spaceFolder=1"
+
+private extension Dictionary where Key == String, Value == String {
+  /// The day and the minute are left out: the tests run in every time zone.
+  var short: [String: String] {
+    Dictionary(uniqueKeysWithValues: map { path, text in
+      let parts = path.components(separatedBy: "/")
+      return ("\(parts[0].prefix { $0 != "," })/\(parts.dropFirst().joined(separator: "/"))", text)
+    })
+  }
+}
+
+func keeperTests() {
+  turningOnTests()
+  leavingTests()
+  livingTests()
+  roomTests()
+}
+
+// Turning on -------------------------------------------------------------------------------------------
+
+private func turningOnTests() {
+  test("until the page asks for a folder nothing is asked of the Mac and of the server") { place in
+    let home = Home(place, key: "key")
+    await home.settle()
+    await home.keeper.awoke()
+    try same(await home.ask(.signedIn, anna, nil), FolderReply())
+    try same(await home.ask(.signOut, anna, nil), FolderReply())
+    try same(await home.ask(.turnOff) { $0.when = "aside" }, FolderReply(error: .notFound))
+    try same(await home.ask(.limit) { $0.limit = "10" }, FolderReply(error: .notFound))
+    await home.later(7200)
+    try same(home.mac.did, [])
+    try same(home.mac.notices, [])
+    try same(home.space.asked.count, 0)
+    try same(home.wire.said, [])
+    try same(await home.keeper.board(), FolderBoard())
+    try same(FileManager.default.fileExists(atPath: place.file("group").path), false)
+  }
+  test("a folder is turned on, shown once, and only then may Soty ask about notices") { place in
+    let home = Home(place, [row("a"), row("b")])
+    home.mac.isLetIn = false
+    let pass = await home.ask(.prepare).pass
+    try same(pass?.hostHash, host)
+    try same(await home.ask(.prepare).pass, pass, "the page asks again when it has not heard")
+    try check(await home.ask(.prepare) { $0.fresh = true }.pass?.tokenHash != pass?.tokenHash)
+    try same(await home.keeper.board().folders, [], "the server has not said yes")
+    try same(await home.connect(), FolderReply())
+    try check([.connecting, .enable].contains(try await home.folder().phase))
+    await home.keeper.rest()
+    await home.settle()
+    let waiting = try await home.folder()
+    try same(waiting.phase, .enable)
+    try same(waiting.name, "Студія")
+    try same(home.mac.count("notices"), 0)
+    home.mac.set(domain, isEnabled: true)
+    await home.settle()
+    let folder = try await home.folder()
+    try same(folder.phase, .on)
+    try same(folder.total, 2)
+    try same(folder.connection, "good")
+    try same(home.mac.count("add Студія"), 1)
+    try same(home.mac.count("show \(domain)"), 1)
+    try same(home.mac.count("notices"), 1)
+    try same(await home.ask(.prepare), FolderReply(error: .connected))
+    home.open()
+    await home.settle()
+    try same(home.mac.count("show \(domain)"), 1)
+    try same(home.mac.count("add Студія"), 1)
+  }
+  test("a new extension is waited for, and what the system refuses leaves nothing behind") { place in
+    let home = Home(place)
+    home.mac.early = 3
+    try await home.turnOn()
+    try same(home.mac.count("add Студія"), 4)
+    try same(try await home.folder().phase, .on)
+
+    home.mac.early = 1000
+    try await home.turnOn(anna, archive, name: "Архів")
+    let failed = await home.keeper.board()
+    try same(failed.failed, .init(team: archive, person: anna, why: .system))
+    try same(failed.folders.map(\.team), [studio])
+    try same(FileManager.default.fileExists(atPath: home.shelf(Home.domain(archive)).path), false)
+    try same(home.space.count("/unmount"), 1)
+    (home.mac.early, home.mac.addTrouble) = (0, CocoaError(.fileWriteOutOfSpace))
+    try await home.turnOn(anna, archive, name: "Архів")
+    try same(await home.keeper.board().failed?.why, .noRoom)
+    home.mac.addTrouble = nil
+    _ = await home.ask(.prepare, anna, archive)
+    try same(await home.keeper.board().failed, nil)
+  }
+  test("without the yes of the server there is no folder") { place in
+    let home = Home(place)
+    try same(await home.connect(), FolderReply(error: .notFound), "nothing was prepared")
+    _ = await home.ask(.prepare)
+    home.clock.now.addTimeInterval(3601)
+    try same(await home.connect(), FolderReply(error: .notFound), "it was too long ago")
+    try same(await home.connect("ANNA"), FolderReply(error: .invalid))
+    await home.settle()
+    try same(await home.keeper.board().folders, [])
+    try same(home.mac.count("add Студія"), 0)
+  }
+  test("a pass that is over is replaced, and the folder and its queue stay") { place in
+    let home = Home(place, [row("a")])
+    try await home.turnOn()
+    home.mac.pending[domain] = [.init(id: "new", name: "new.mp4")]
+    try home.board().change { $0.connection = .signIn }
+    await home.later(11)
+    try same(try await home.folder().connection, "sign-in")
+    let old = try home.cupboard.passes(domain)?.token()
+    try check(await home.ask(.prepare).pass != nil)
+    try same(try home.cupboard.passes(domain)?.token(), old, "the server may still say no")
+    try same(await home.connect(name: "Нова студія"), FolderReply())
+    await home.settle()
+    let folder = try await home.folder()
+    try same(folder.connection, "good")
+    try same(folder.name, "Студія", "as the Finder calls it")
+    try same(folder.unsent, 1)
+    try check(try home.cupboard.passes(domain)?.token() != old)
+    try same(home.mac.count("resolved signIn"), 1)
+    try same(home.mac.did.filter { $0.hasPrefix("add") || $0.hasPrefix("remove") }.count, 1)
+  }
+}
+
+// The way out ------------------------------------------------------------------------------------------
+
+private func leavingTests() {
+  test("whatever takes a folder away, what was not sent is put aside before it") { place in
+    let ways: [(name: String, reason: String, go: (Home) async throws -> Void)] = [
+      ("turned off", "вимкнули", { home in _ = await home.ask(.turnOff) { $0.when = "aside" } }),
+      ("signed out", "вийшли", { home in _ = await home.ask(.signOut, anna, nil) }),
+      ("another person", "інша людина", { home in _ = await home.ask(.signedIn, boris, nil) }),
+      ("another person's folder", "інша людина", { home in try await home.turnOn(boris, archive, name: "Архів") }),
+      ("the folders are switched off", "Доступу", { home in
+        try home.board().change { $0.connection = .removed }
+      })
+    ]
+    for (number, way) in ways.enumerated() {
+      let inner = try Place()
+      let home = Home(inner, [row("sent.txt", contentV: try inner.content("sent").id), row("edited.txt")])
+      try await home.turnOn()
+      try home.put("sent.txt", "sent")
+      try home.put("edited.txt", "edited")
+      try home.put("Нова/new.txt", "new")
+      let wanted = ["Студія/edited.txt": "edited", "Студія/Нова/new.txt": "new"]
+      var before: [String: String] = [:]
+      home.mac.beforeRemoval = { _ in before = home.aside().short }
+      try await way.go(home)
+      await home.keeper.rest()
+      await home.settle()
+      try same(before, wanted, "\(way.name): not there before the folder went")
+      try same(home.aside().short, wanted, way.name)
+      try check(home.note()?.contains(way.reason) == true, "\(way.name): \(home.note() ?? "no note")")
+      try same(home.mac.isKnown(domain), false, way.name)
+      try same(home.space.count("/unmount"), 1, way.name)
+      try same(FileManager.default.fileExists(atPath: home.shelf().path), false, way.name)
+      let board = await home.keeper.board()
+      try same(board.folders.filter { $0.person == anna }, [], way.name)
+      try same(board.aside, [.init(team: studio, person: anna, files: 2)], way.name)
+      // Who has turned it off sees the files; the others hear about them.
+      let shown = home.mac.did.filter { $0.hasPrefix("show Студія") }.count
+      try same(shown, number == 0 ? 1 : 0, way.name)
+      try same(home.mac.notices.filter { $0.id == "\(domain).leaving" }.count, number == 0 ? 0 : 1, way.name)
+    }
+  }
+  test("the server switches the folders off, and they go with what was not sent beside") { place in
+    for code in ["FOLDER_OFF", "RIGHT_LOST", "MOUNT_CLOSED"] {
+      let home = Home(try Place(), [row("a")])
+      try await home.turnOn()
+      try home.put("new.txt", "new")
+      home.space.instead["/changes"] = [.refused(403, code)]
+      await home.keeper.awoke()
+      await home.settle()
+      try same(home.aside().short, ["Студія/new.txt": "new"], code)
+      try same(home.mac.isKnown(domain), false, code)
+    }
+  }
+  test("a folder that cannot be put aside stays until it can") { place in
+    let home = Home(place)
+    try await home.turnOn()
+    try home.put("new.txt", "new")
+    try home.block(true)
+    try same(await home.ask(.turnOff) { $0.when = "aside" }, FolderReply())
+    await home.later(300)
+    try check(home.mac.isKnown(domain))
+    try same(try await home.folder().phase, .leaving)
+    try same(home.space.count("/unmount"), 0)
+    try check(try home.cupboard.passes(domain)?.token() != nil)
+    try same(await home.ask(.turnOff) { $0.when = "aside" }, FolderReply(), "pressed again")
+    try same(await home.ask(.stay), FolderReply(error: .notFound))
+    try home.block(false)
+    await home.later(60)
+    try same(home.aside().short, ["Студія/new.txt": "new"])
+    try same(home.mac.isKnown(domain), false)
+    try check(FolderKeeper.isRoom(FolderAside.Unfinished(isRoom: true)))
+    try check(!FolderKeeper.isRoom(FolderAside.Unfinished(isRoom: false)))
+  }
+  test("Soty was ended in the middle of it, and goes on in the same place") { place in
+    let home = Home(place)
+    try await home.turnOn()
+    try home.put("new.txt", "new")
+    home.mac.removeTrouble = Broken(description: "ended")
+    _ = await home.ask(.turnOff) { $0.when = "aside" }
+    await home.settle()
+    try same(home.aside().short, ["Студія/new.txt": "new"])
+    try check(home.mac.isKnown(domain))
+    // The person has gone on working in it.
+    try home.put("more.txt", "more")
+    home.mac.removeTrouble = nil
+    home.open()
+    await home.later(3600)
+    try same(home.aside().short, ["Студія/new.txt": "new", "Студія/more.txt": "more"])
+    try same(Set(home.aside().keys.compactMap { $0.components(separatedBy: "/").first }).count, 1)
+    try same(home.mac.isKnown(domain), false)
+    try same(await home.keeper.board().folders, [])
+  }
+  test("a folder that waits goes when everything is sent, and stays when it is told to") { place in
+    let home = Home(place, [row("a")])
+    try await home.turnOn()
+    home.mac.pending[domain] = [.init(id: "new", name: "new.mp4", fraction: 0.5)]
+    _ = await home.ask(.turnOff) { $0.when = "sent" }
+    await home.later(60)
+    try same(try await home.folder().phase, .waiting)
+    _ = await home.ask(.stay)
+    home.mac.pending[domain] = []
+    await home.later(60)
+    try same(try await home.folder().phase, .on)
+    home.mac.pending[domain] = [.init(id: "new", name: "new.mp4")]
+    _ = await home.ask(.turnOff) { $0.when = "sent" }
+    try home.board().change { $0.problems = [.init(item: "big", name: "big.mp4", code: "TOO_LARGE", at: 0)] }
+    home.mac.pending[domain] = []
+    await home.settle()
+    try same(try await home.folder().phase, .waiting, "one file has not been sent")
+    try home.board().change { $0.problems = [] }
+    await home.settle()
+    try same(await home.keeper.board().folders, [])
+    try same(home.aside(), [:])
+    try same(home.note(), nil, "there is nothing to say")
+  }
+  test("a folder of the system that Soty knows nothing about is not simply taken away") { place in
+    let home = Home(place)
+    try await home.turnOn()
+    try home.put("new.txt", "new")
+    try FileManager.default.removeItem(at: home.shelf())
+    home.open()
+    await home.settle()
+    try same(home.mac.isKnown(domain), false)
+    try same(home.aside().short, ["Soty/new.txt": "new"])
+  }
+  test("a folder that the person has taken away in the settings is forgotten, but not at once") { place in
+    let home = Home(place)
+    try await home.turnOn()
+    home.mac.lose(domain)
+    await home.settle()
+    try same(try await home.folder().phase, .on, "the system may only have lost sight of it")
+    await home.later(60)
+    try same(await home.keeper.board().folders, [])
+    try same(home.space.count("/unmount"), 1)
+    try same(FileManager.default.fileExists(atPath: home.shelf().path), false)
+  }
+  test("what the system has laid aside by itself is told about") { place in
+    let home = Home(place)
+    try await home.turnOn()
+    home.mac.set(domain, isEnabled: false)
+    home.mac.kept = place.file("Kept")
+    _ = await home.ask(.signOut, anna, nil)
+    await home.settle()
+    let notice = home.mac.notices.first { $0.id == "\(domain).leaving" }
+    try same(notice?.click, .folder(place.file("Kept")))
+    try check(home.note()?.contains(place.file("Kept").path) == true)
+    try same(home.mac.isKnown(domain), false)
+  }
+  test("a space with a new history gets a new folder with the same pass") { place in
+    let home = Home(place, [row("a")])
+    try await home.turnOn()
+    try home.put("new.txt", "new")
+    let pass = try home.cupboard.passes(domain)?.token()
+    try home.board().change { $0.connection = .otherHistory }
+    await home.settle(8)
+    try same(home.aside().short, ["Студія/new.txt": "new"])
+    try same(home.mac.count("add Студія"), 2)
+    try same(try await home.folder().phase, .on)
+    try same(try home.cupboard.passes(domain)?.token(), pass)
+    try same(home.space.count("/unmount"), 0)
+  }
+}
+
+// Day by day -------------------------------------------------------------------------------------------
+
+private func livingTests() {
+  test("the extension is started when its time has come, and offered everything after an update") { place in
+    let home = Home(place, [row("a")])
+    try await home.turnOn()
+    func signals() -> Int { home.mac.count("signal \(domain)") }
+    let before = signals()
+    try home.board().change { $0.wake = home.clock.now.timeIntervalSince1970 + 100 }
+    await home.later(110)
+    try same(signals(), before, "the extension may still do it by itself")
+    await home.later(30)
+    try same(signals(), before + 1)
+    await home.later(1)
+    try same(signals(), before + 1)
+    try home.board().change { $0.wake = nil }
+    try same(home.mac.count("offer \(domain)"), 0)
+    home.open(build: "2")
+    await home.settle()
+    try same(home.mac.count("offer \(domain)"), 1)
+    home.open(build: "2")
+    await home.settle()
+    try same(home.mac.count("offer \(domain)"), 1)
+  }
+  test("what is decided while the server is being asked stays decided") { place in
+    let home = Home(place, [row("a")])
+    try await home.turnOn()
+    let before = home.space.count("/changes")
+    home.space.meanwhile = { asked in
+      if asked.path == "/changes" { _ = await home.ask(.limit) { $0.limit = "50" } }
+    }
+    await home.keeper.awoke()
+    await home.settle()
+    home.space.meanwhile = { _ in }
+    try same(home.space.count("/changes"), before + 1)
+    try same(try await home.folder().storage.limit, "50")
+  }
+  test("what the extension wants opened is opened only in the space itself") { place in
+    let home = Home(place)
+    try await home.turnOn()
+    try home.board().open(URL(string: "\(site)?item=a")!, now: home.clock.now)
+    await home.settle()
+    try same(home.mac.count("open \(site)?item=a"), 1)
+    try home.board().open(URL(string: "https://evil.test/")!, now: home.clock.now)
+    await home.settle()
+    try same(home.mac.did.filter { $0.hasPrefix("open") }.count, 1)
+  }
+  test("a file of a catalogue opens its page, and only in a space that has its folder here") { place in
+    let home = Home(place)
+    try await home.turnOn()
+    await home.keeper.openCatalog(CatalogFile.content("a", site: URL(string: site)))
+    try same(home.mac.count("open \(CatalogFile.address("a", site: URL(string: site)))"), 1)
+    for text in ["https://evil.test/", "\(site)0?updater=1&catalog=a", "file:///Applications", "", "два слова"] {
+      await home.keeper.openCatalog(Data(text.utf8))
+    }
+    try same(home.mac.did.filter { $0.hasPrefix("open") }.count, 1)
+  }
+  test("each thing is told once, and a deletion can be called back from its notice") { place in
+    let home = Home(place)
+    try await home.turnOn()
+    let gone = Deletions.Gone(group: "g", at: start.timeIntervalSince1970, all: 9, files: ["x": 1])
+    try home.outbox().remember(gone)
+    try home.board().add(.launched, .init(item: "x", name: "x.mp4", reason: .launched(["Осінь"]), group: "g"))
+    try home.board().add(.returned, .init(item: "y", name: "y.mp4", reason: .noRight))
+    try home.board().change {
+      $0.questions = [.init(group: "q", files: 40, gone: 0, until: nil, folder: "Старе", catalogs: 0)]
+      $0.left = [.init(group: "l", files: 2, until: start.timeIntervalSince1970)]
+    }
+    await home.settle()
+    home.open()
+    await home.settle()
+    let notices = home.mac.notices
+    try same(
+      notices.map(\.id).sorted(), ["launched", "left", "question", "returned"].map { "\(domain).\($0)" })
+    try check(notices.allSatisfy { $0.click == .address(URL(string: window)!) })
+    let launched = notices.first { $0.id.hasSuffix("launched") }
+    try same(launched?.button?.click, .bringBack(domain: domain, group: "g"))
+    try same(try home.outbox().wantedBack(), [])
+    let before = home.mac.count("signal \(domain)")
+    await home.keeper.pressed(launched!.button!.click)
+    await home.keeper.rest()
+    try same(try home.outbox().wantedBack().map(\.group), ["g"])
+    try same(home.mac.count("signal \(domain)"), before + 1)
+    try home.board().add(.returned, .init(item: "z", name: "z.mp4", reason: .noRight))
+    await home.settle()
+    try same(home.mac.notices.count, 5)
+    try same(home.mac.notices.last?.title, "2 файли")
+  }
+  test("the page sees the files that are not sent, those with a problem first") { place in
+    let home = Home(place, [row("a")])
+    try await home.turnOn()
+    var pending = [MacFile(id: "folder", name: "Нова", isFolder: true), MacFile(id: "big", name: "big.mp4")]
+    for n in 0..<60 { pending.append(MacFile(id: "f\(n)", name: "\(n).mp4", fraction: n == 0 ? 1.5 : nil)) }
+    home.mac.pending[domain] = pending
+    try home.board().change { $0.problems = [.init(item: "big", name: "big.mp4", code: "TOO_LARGE", at: 0)] }
+    await home.settle()
+    let folder = try await home.folder()
+    try same(folder.unsent, 61)
+    try same(folder.files.count, 50)
+    try same(folder.files[0], .init(id: "big", name: "big.mp4", fraction: nil, problem: "TOO_LARGE"))
+    try same(folder.files[1].fraction, 1)
+    try check(home.mac.count("awake") > 0)
+    _ = await home.ask(.show) { $0.file = "f1" }
+    try same(home.mac.count("show f1"), 1)
+    try same(await home.ask(.retry) { $0.file = "big" }, FolderReply())
+    try same(home.mac.count("resolved held"), 1)
+    try same(await home.ask(.dismiss) { ($0.kind, $0.number) = ("gossip", 1) }, FolderReply(error: .invalid))
+    try same(await home.ask(.showAside), FolderReply(error: .notFound))
+  }
+  test("a space that went on without a signal is asked about after ten seconds, and it is counted") { place in
+    let home = Home(place, [row("a")])
+    try await home.turnOn()
+    await home.later(1)
+    let (before, checks) = (home.space.count("/changes"), home.space.count("/check"))
+    func missed() -> Int { home.space.asked.filter { $0.path == "/changes" && $0.query["missed"] == "true" }.count }
+    home.space.instead["/check"] = [.ok(["spaces": [["place": 0]]])]
+    await home.later(1800)
+    try same(home.space.count("/check"), checks + 1)
+    try same(missed(), 1)
+    try same(home.space.count("/changes"), before + 1)
+    await home.later(1000)
+    try same(home.space.count("/check"), checks + 1, "twice an hour")
+    await home.later(1000)
+    try same(home.space.count("/check"), checks + 2)
+    try same(missed(), 1)
+    home.space.instead["/check"] = [.ok(["spaces": [["place": 0, "error": "UNAUTHORIZED"]]])]
+    await home.later(1800)
+    try same(home.space.count("/changes"), before + 2, "the journal says what it is")
+    try same(missed(), 1)
+  }
+  test("a signal starts the extension, and an old one does not") { place in
+    let home = Home(place, [row("a")], key: "key")
+    try await home.turnOn()
+    try same(home.wire.said.count, 1)
+    await home.keeper.wireOpened()
+    await home.settle()
+    let join = fields(Data((home.wire.said.last ?? "").utf8))
+    try same(join["topic"] as? String, "realtime:space-folder:name")
+    func say(_ event: String, _ payload: Fields) async {
+      let message: Fields = [
+        "topic": "realtime:space-folder:name", "event": event, "payload": payload, "ref": orNull(join["ref"])
+      ]
+      let bytes = try! JSONSerialization.data(withJSONObject: message)
+      await home.keeper.wireSaid(String(decoding: bytes, as: UTF8.self))
+      await home.keeper.rest()
+    }
+    await say("phx_reply", ["status": "ok"])
+    await home.settle()
+    let before = home.mac.count("signal \(domain)")
+    func news(_ seq: Int) -> Fields { ["event": "change", "payload": change([], prev: seq - 1, seq: seq)] }
+    await say("broadcast", news(10))
+    try same(home.mac.count("signal \(domain)"), before)
+    await say("broadcast", news(11))
+    try same(home.mac.count("signal \(domain)"), before + 1)
+    let asked = home.space.count("/changes")
+    home.space.instead["/changes"] = [.refused(403, "RIGHT_LOST")]
+    await say("broadcast", ["event": "rights", "payload": ["lost": ["mount"]]])
+    await home.settle()
+    try same(home.space.count("/changes"), asked + 1)
+    try same(home.mac.isKnown(domain), false)
+  }
+}
+
+// Room -------------------------------------------------------------------------------------------------
+
+private func roomTests() {
+  test("the whole space is kept when there is room for it, two files at a time and not on a low battery") { place in
+    func file(_ id: String, _ size: Int64, in parent: String = "root") -> Fields {
+      row(id, in: parent).merging(["size": size]) { $1 }
+    }
+    let home = Home(place, [file("a", 1 << 30), row("sub", "folder"), file("b", 2 << 30, in: "sub"), file("c", 1 << 30)])
+    try await home.turnOn()
+    home.mac.here[domain] = [.init(id: "a", name: "a", size: 1 << 30)]
+    home.mac.room = 6 << 30
+    try same(await home.ask(.keepWhole) { $0.on = true }, FolderReply())
+    try same(try await home.folder().storage.refused, .init(need: 3 << 30, free: 1 << 30))
+    try same(try await home.folder().storage.whole, false)
+    (home.mac.room, home.mac.isLow) = (100 << 30, true)
+    try same(await home.ask(.keepWhole) { $0.on = true }, FolderReply())
+    await home.settle()
+    let folder = try await home.folder()
+    try same(folder.storage.refused, nil)
+    try same(folder.storage.whole, true)
+    try same(folder.storage.space, 4 << 30)
+    try same(folder.storage.kept, 1 << 30)
+    try same(folder.power, true)
+    try same(home.mac.did.filter { $0.hasPrefix("fetch") }, [])
+    home.mac.isLow = false
+    await home.later(120)
+    try same(home.mac.did.filter { $0.hasPrefix("fetch") }.sorted(), ["fetch b", "fetch c"])
+    try same(await home.ask(.keepWhole) { $0.on = false }, FolderReply())
+    await home.settle()
+    try same(try await home.folder().storage.whole, false)
+    try same(home.mac.did.filter { $0.hasPrefix("evict") }, [], "what is here stays here")
+  }
+  test("a limit lets the oldest go, and room is made of everything that is not kept") { place in
+    let home = Home(place, ["a", "b", "c", "d"].map { row($0).merging(["size": 1]) { $1 } })
+    try await home.turnOn()
+    let size: Int64 = 4_000_000_000
+    home.mac.here[domain] = ["a", "b", "c", "d"].map { .init(id: $0, name: $0, size: size) }
+    home.mac.dates = ["a": start, "b": start.addingTimeInterval(-day), "d": start.addingTimeInterval(-9 * day)]
+    try home.outbox().pin(["c"], keep: true)
+    try same(await home.ask(.limit) { $0.limit = "10" }, FolderReply())
+    await home.settle()
+    try same(home.mac.did.filter { $0.hasPrefix("evict") }, ["evict d", "evict b"])
+    let folder = try await home.folder()
+    try same(folder.storage.limit, "10")
+    try same(folder.storage.used, 2 * size)
+    try same(await home.ask(.limit) { $0.limit = "11" }, FolderReply(error: .invalid))
+    _ = await home.ask(.freeUp)
+    await home.settle()
+    try same(home.mac.did.filter { $0.hasPrefix("evict") }, ["evict d", "evict b", "evict a"])
+  }
+}

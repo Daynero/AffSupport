@@ -6,28 +6,53 @@ falls without it; it runs only in the cloud (`space-folder-mac.yml`). `build.sh`
 
 ## What the app does
 
-The app compiles `Core/*.swift` too. Each folder has its place in the group of both: `Folders/<domain>/`.
+`App` is this side of the folders. The launcher compiles `Core/*.swift`, `App/*.swift` and `App/Mac/*.swift` and calls
+only `FolderService(support:build:)` and `start()`. `FolderKeeper` decides and is tested; `App/Mac` asks the system and is
+only compiled. Each folder has its place in the group of app and extension: `Folders/<domain>/`, with the record of the app
+in `app.json`. The record is on the disk before anything is done about it, so an app that was ended goes on from there.
 
-1. **Build.** `build.sh <App>/Contents/PlugIns <id>.folder-provider <group> <version> <build>`, then sign it with
-   `Extension/FolderProvider.entitlements`, the placeholder group replaced by the same one. The app declares the type
-   `.sotycatalog`.
-2. **Turn on.** `Shelf(group:domain:)`: `passes`, then `save(settings)`, then add the domain. A new domain may be
-   switched off by the system, and right after an installation −2001 and −2014 want another try.
+1. **Nothing before the page asks.** `FolderService` is nil in a Soty without the extension, without the right to the
+   group, or signed by another team than the one the group is named after. Then `AGENT_SPACE_FOLDER=0`, and the page has no
+   such button. And until the first `prepare` the app asks neither the system nor the server anything.
+2. **Turn on.** `prepare` makes a secret and gives out its hash; `connect` comes when the server has said yes: record,
+   settings, pass, domain. Right after an installation the system does not know the extension (−2001, −2014): it is asked
+   again for a minute. A new domain may be switched off, and the page shows how to let it in.
 3. **Show** what lies in `board/`: the state, the questions, the problems and the notices. See «The files the app shows».
 4. **Answer** as in «How the app answers». Only the extension calls `settle`.
-5. **Wake.** `state.wake` is when the extension has something to do. Later than 30 s after it: signal the working set,
-   which starts the extension again. The same for a message of the realtime channel, and after sleep.
-6. **Sign in.** `connection == signIn`: after the new pass, `signalErrorResolved(.notAuthenticated)`.
-7. **Open.** Watch `board/open.json`, take `Board.toOpen(now:)`, and open only an address that begins with `site`.
-8. **Keep on this computer.** Walk the kept folders and ask for what is not there. What is not to be kept and is still
-   on the disk (it was open): `evictItem` again, later.
-9. **Turn off.** First what has not been sent, then the domain, then `Folders/<domain>`.
+5. **Wake.** `state.wake` is when the extension has something to do. 30 s after it, and with a message of the realtime
+   channel: the working set is signalled, which starts the extension. After sleep, and when a channel has nothing to say,
+   the server is asked: `/check` twice an hour for all the folders at once.
+6. **Sign in.** `connection == signIn`: after the new pass, `signalErrorResolved(.notAuthenticated)`. A pass lasts 90
+   days and is renewed in its last 30, by the extension or by the app.
+7. **Open.** `board/open.json`, taken with `Board.toOpen(now:)`, and a `.sotycatalog` that was opened in the Finder. Only
+   an address inside `site` is opened, for anybody can write such a file.
+8. **Keep on this computer.** What is to be kept and is not here is asked for, two files at a time, not on a low battery
+   and not beyond the room there is. Over the limit of room the files go that nobody has opened longest. A file that was
+   open while the room was being made stays until the limit or «Звільнити» comes to it again.
+9. **After an update** everything is offered to the system once more, for a new version may show it in another way.
+10. **Turn off.** What has not been sent is copied to `~/Soty – не надіслано/<space>, <day> <time>`, compared, and only
+    then does the domain go, with `.preserveDirtyUserData`, and after it `Folders/<domain>`. The same for «Вийти», another
+    person, a right that was taken away and a space of another history. What fails is begun again after a minute, and until
+    then the folder stays.
+
+### The agent and the app
+
+The agent is a child of the launcher and has no way to the system. They speak through `<support>/space-folder`, 0700:
+
+- `asks/<uuid>.json`, 0600, from the agent. The app answers in `answers/<uuid>.json`: `{}`, `{"error": "…"}`, or for
+  `prepare` `{"pass": {…}}` with the hash. The secret never leaves the group. A question older than 10 s is thrown away, and
+  so is an answer that nobody has taken for a minute.
+- `board.json` from the app: what the page shows, `SpaceFolderBoard` of `packages/shared/src/space-folder.ts`.
+
+`Examples/app.json` has every question, every answer and a full board. The tests of both sides hold themselves against it.
+
+A session that is over is not «Вийти». The agent says who is signed in, and says nothing when nobody is: only `sign-out`,
+which the page sends for the button, and another person take the folders away.
 
 ## The files the app shows
 
 All in `Folders/<domain>/board/`, UTF-8 JSON, replaced whole, so a watcher of the folder never reads a half. The app
-compiles `Core/Board.swift` and reads them with `Board(folder:)`: `state()`, `event(_:)`. Times are seconds since 1970
-with a fraction. A key without a value is absent and never `null`. No file, or one that cannot be read, means the
+reads them with `Board(folder:)`: `state()`, `event(_:)`. Times are seconds since 1970 with a fraction. A key without a value is absent and never `null`. No file, or one that cannot be read, means the
 defaults: nothing to show. Codes the app does not know may come: they have a text too.
 
 ### `state.json`, always the whole truth
@@ -184,3 +209,22 @@ delete.
    folder says that one must sign in, and after it everything goes on.
 10. «Зберігати на комп'ютері» for a folder: everything comes, the badge is there, also at the files. «Не зберігати»:
     the room is free again. «Відкрити в Soty» opens the file, and with several chosen the line is not there.
+
+What the app adds to look at:
+
+11. A Soty just installed or updated: no window, no question of the system and no icon before the page has turned the
+    folder on. In particular nothing about the files of other programs.
+12. Turn off with files that are still being sent, with the network and without; «Вийти»; sign in as another person. The
+    folder in the home folder has them all, with the note. The same for a folder that was switched off in the settings of
+    the Mac: **write down** where the system lays what was not sent, and whether it tells.
+13. Take the folder away in the settings of the Mac: after a minute the page offers to turn it on.
+14. The notices: the first one is asked for only after the folder is there; «Повернути» and «Показати» work, also when the
+    click has started Soty.
+15. The names of files that are being sent and how far they are, in the window of the folder.
+16. A limit of 10 GB with 12 GB opened: what was opened last stays. Is the time of opening true, also after Spotlight has
+    gone over the files?
+17. A change in Soty is in the Finder within seconds, after the Mac has slept too.
+18. A catalogue in the folder: its icon, no ending in its name, and a double click opens it in the browser of the person,
+    also when Soty was not running.
+19. The actions of Soty in the Finder are not there in the folder, and are there everywhere else.
+20. An older Soty over a folder, and a newer one over that.
