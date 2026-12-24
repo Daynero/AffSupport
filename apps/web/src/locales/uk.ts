@@ -4324,6 +4324,8 @@ export const uk: Record<keyof typeof en, string> = {
     'Завдання та його нотатки зникнуть для всіх. Прикріплені до нього файли не видаляються.',
   teamToastTaskDeleted: 'Завдання видалено',
   teamToastAttachmentDetached: '«{name}» відкріплено від завдання',
+  teamToastAttachmentDetachedTrash:
+    '«{name}» відкріплено. Якщо файл більше ніде не потрібен, він піде в кошик.',
   teamDriveDetachConfirmTitle: 'Відключити Google Drive?',
   teamDriveDetachConfirmBody:
     'Усі учасники простору втратять доступ до його файлів тут. З Google Drive нічого не видаляється, а повторне підключення тієї ж папки поверне каталог.',
