@@ -273,6 +273,9 @@ button.ui-storage-meter-item.is-selected {
   color: var(--color-neutral-text-muted);
   font-size: var(--text-caption);
 }
+.space-storage-row-title > .space-storage-row-trashed {
+  align-self: flex-start;
+}
 .space-storage-row-size {
   display: flex;
   flex-direction: column;

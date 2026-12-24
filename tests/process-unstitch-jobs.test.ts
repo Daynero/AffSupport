@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { spaceStorageApi } from '../apps/web/src/api/space-storage';
+import { teamApi } from '../apps/web/src/api/team';
+import { takeOriginalsPlace } from '../apps/web/src/team/explorer/agentQueueParts';
 import {
   DEFAULT_UNSTITCH_PREFIX,
   unstitchJobs
@@ -43,5 +46,46 @@ describe('unstitch jobs', () => {
       `${DEFAULT_UNSTITCH_PREFIX}BD_1.mp4`
     );
     expect(unstitchJobs(videos, 'beside', 'x_', true)[0]).not.toHaveProperty('replaces');
+  });
+});
+
+describe('«instead of the originals» where the trash takes catalogs along', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const catalog = { id: 'c1', name: 'C' };
+
+  function watch() {
+    return {
+      trash: vi.spyOn(teamApi, 'trashMaterial').mockResolvedValue({} as never),
+      rename: vi.spyOn(teamApi, 'renameMaterial').mockResolvedValue({} as never)
+    };
+  }
+
+  it.each([
+    ['goes with the video', { leaving: [catalog], standing: [] }],
+    ['goes on using the video', { leaving: [], standing: [catalog] }]
+  ])('leaves the original alone when a catalog %s', async (_, effect) => {
+    const calls = watch();
+    vi.spyOn(spaceStorageApi, 'deletionEffect').mockResolvedValue(effect);
+    await expect(takeOriginalsPlace('t1', 'v1', 'clean', 'BD_1.mp4')).resolves.toBe('catalog');
+    expect(calls.trash).not.toHaveBeenCalled();
+    expect(calls.rename).not.toHaveBeenCalled();
+  });
+
+  it('leaves the original alone when the catalogs could not be read', async () => {
+    const calls = watch();
+    vi.spyOn(spaceStorageApi, 'deletionEffect').mockRejectedValue(new Error('NETWORK'));
+    await expect(takeOriginalsPlace('t1', 'v1', 'clean', 'BD_1.mp4')).resolves.toBe('unread');
+    expect(calls.trash).not.toHaveBeenCalled();
+  });
+
+  it('takes the place of a video no catalog uses', async () => {
+    const calls = watch();
+    vi.spyOn(spaceStorageApi, 'deletionEffect').mockResolvedValue({ leaving: [], standing: [] });
+    await expect(takeOriginalsPlace('t1', 'v1', 'clean', 'BD_1.mp4')).resolves.toBe('taken');
+    expect(calls.trash).toHaveBeenCalledWith(expect.objectContaining({ materialId: 'v1' }));
+    expect(calls.rename).toHaveBeenCalledWith(
+      expect.objectContaining({ materialId: 'clean', newName: 'BD_1.mp4' })
+    );
   });
 });

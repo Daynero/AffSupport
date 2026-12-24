@@ -2,7 +2,7 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { TeamApiError } from '../apps/web/src/api/team';
+import { TeamApiError, teamApi } from '../apps/web/src/api/team';
 import { analytics } from '../apps/web/src/analytics/service';
 import { catalogManagerRoute } from '../apps/web/src/team/routes';
 
@@ -14,6 +14,7 @@ import { catalogManagerRoute } from '../apps/web/src/team/routes';
 const api = vi.hoisted(() => ({
   submit: vi.fn(),
   cancel: vi.fn(),
+  cancelUnfinished: vi.fn(),
   read: vi.fn(),
   cancelRow: vi.fn(),
   retryRow: vi.fn(),
@@ -26,6 +27,12 @@ vi.mock('../apps/web/src/lib/navigation', async importOriginal => {
   return { ...real, navigateTo: nav.navigateTo };
 });
 vi.mock('../apps/web/src/api/quick-catalogs', () => ({ quickCatalogApi: api }));
+/** The member's rights; null is no team context, which hides nothing. */
+const rights = vi.hoisted(() => ({ can: null as null | ((permission: string) => boolean) }));
+vi.mock('../apps/web/src/team/TeamContext', async importOriginal => {
+  const actual = await importOriginal<typeof import('../apps/web/src/team/TeamContext')>();
+  return { ...actual, useOptionalTeam: () => (rights.can ? { can: rights.can, teams: [] } : null) };
+});
 const names = vi.hoisted(() => ({ nameTemplates: vi.fn(), restitch: vi.fn() }));
 vi.mock('../apps/web/src/api/team', async importOriginal => {
   const actual = await importOriginal<typeof import('../apps/web/src/api/team')>();
@@ -100,7 +107,7 @@ const { QuickCatalogs, quickRowProgress, quickRowStatus } =
 const { useQuickCatalogCancellation } =
   await import('../apps/web/src/team/launches/quickCatalogCancel');
 const { QuickCatalogList } = await import('../apps/web/src/team/launches/QuickCatalogList');
-const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
+const { rememberSpaceBackend, spaceStorageApi } = await import('../apps/web/src/api/space-storage');
 
 const TEAM = 'c0790000-0000-4000-8000-000000000001';
 const ACTOR = 'c0790000-0000-4000-8000-000000000002';
@@ -124,6 +131,8 @@ beforeEach(() => {
   localStorage.setItem('language', 'en');
   api.submit.mockReset();
   api.cancel.mockReset();
+  api.cancelUnfinished.mockReset();
+  rights.can = null;
   api.read.mockReset();
   api.cancelRow.mockReset();
   api.retryRow.mockReset();
@@ -405,7 +414,8 @@ it('removes one row at once, before the server answers (US2.6)', async () => {
   api.cancelRow.mockReturnValue(new Promise(resolve => (answer = resolve)));
   renderCatalogs();
   expect(await screen.findByText('A_v1_catalog')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Cancel all (ready: 1)' })).toBeTruthy();
+  // The footer stops what is not made: it promises nothing about the ready catalog.
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
   const deleteButton = screen.getByRole('button', { name: 'Delete catalog 2' });
   // Deleting, not dismissing: a trash can, never a cross.
   expect(deleteButton.querySelector('svg.lucide-trash-2')).toBeTruthy();
@@ -417,6 +427,74 @@ it('removes one row at once, before the server answers (US2.6)', async () => {
   expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
   await act(async () => answer(twoRows('canceled')));
   expect(screen.queryByRole('button', { name: 'Delete catalog 2' })).toBeNull();
+  rememberSpaceBackend(TEAM, 'drive');
+});
+
+it('without the right to delete there is no bin on a ready catalog; an unmade row keeps it', async () => {
+  rememberSpaceBackend(TEAM, 'r2');
+  rights.can = permission => permission !== 'delete';
+  localStorage.setItem(storageKey, KEY);
+  api.read.mockResolvedValue(twoRows('running'));
+  renderCatalogs();
+  expect(await screen.findByText('A_v1_catalog')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Delete catalog 1' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Delete catalog 2' })).toBeTruthy();
+  rememberSpaceBackend(TEAM, 'drive');
+});
+
+it('a ready catalog’s bin asks by its name and trashes the material, not the row', async () => {
+  rememberSpaceBackend(TEAM, 'r2');
+  rights.can = () => true;
+  localStorage.setItem(storageKey, KEY);
+  api.read.mockResolvedValue(twoRows('running'));
+  const effect = vi
+    .spyOn(spaceStorageApi, 'deletionEffect')
+    .mockResolvedValue({ leaving: [], standing: [] });
+  const trash = vi.spyOn(teamApi, 'trashMaterial').mockResolvedValue({
+    operationId: 'op-1',
+    state: 'succeeded',
+    materialId: 'c0790000-0000-4000-8000-0000000000c1',
+    reused: false
+  });
+  renderCatalogs();
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete catalog 1' }));
+  expect(await screen.findByText(/A_v1_catalog.*\?/)).toBeTruthy();
+  expect(trash).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  await waitFor(() =>
+    expect(trash).toHaveBeenCalledWith(
+      expect.objectContaining({
+        teamId: TEAM,
+        materialId: 'c0790000-0000-4000-8000-0000000000c1'
+      })
+    )
+  );
+  expect(api.cancelRow).not.toHaveBeenCalled();
+  trash.mockRestore();
+  effect.mockRestore();
+  rememberSpaceBackend(TEAM, 'drive');
+});
+
+it('keeps the batch with ready catalogs from someone who may not delete', async () => {
+  rememberSpaceBackend(TEAM, 'r2');
+  rights.can = permission => permission !== 'delete';
+  const batch = (id: string, total: number, ready: number) => ({
+    id,
+    attemptKey: id,
+    createdAt: '2026-12-02T09:00:00Z',
+    total,
+    ready,
+    failed: 0,
+    active: 0,
+    names: []
+  });
+  api.list.mockResolvedValue({
+    items: [batch('c0790000-0000-4000-8000-0000000000d2', 8, 4)],
+    next: null
+  });
+  render(<QuickCatalogList teamId={TEAM} actorId={ACTOR} epoch={0} onOpen={vi.fn()} />);
+  expect(await screen.findByRole('button', { name: /Quick catalogs · 8/ })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Launch actions' })).toBeNull();
   rememberSpaceBackend(TEAM, 'drive');
 });
 
@@ -548,7 +626,7 @@ it('drops a cancel fence the server refuses for good, keeps one that may still s
   const prefix = `soty.quick-catalog-cancel.${TEAM}.${ACTOR}.`;
   localStorage.setItem(prefix + 'refused', '1');
   localStorage.setItem(prefix + 'offline', '1');
-  api.cancel.mockImplementation(async (_team: string, _actor: string, key: string) => {
+  api.cancelUnfinished.mockImplementation(async (_team: string, _actor: string, key: string) => {
     throw new TeamApiError(
       key === 'refused' ? 'PERMISSION_DENIED' : 'TEAM_TRANSPORT_UNAVAILABLE',
       key !== 'refused'
@@ -560,7 +638,7 @@ it('drops a cancel fence the server refuses for good, keeps one that may still s
   });
   expect(localStorage.getItem(prefix + 'refused')).toBeNull();
   expect(localStorage.getItem(prefix + 'offline')).toBe('1');
-  const refusedCalls = api.cancel.mock.calls.filter(call => call[2] === 'refused').length;
+  const refusedCalls = api.cancelUnfinished.mock.calls.filter(call => call[2] === 'refused').length;
   expect(refusedCalls).toBe(1);
 });
 

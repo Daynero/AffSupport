@@ -86,6 +86,10 @@ export const DROP_KINDS: Record<DropTool, DropKind> = {
   }
 };
 
+/** A tool goes by its name; a place outside the tools brings a kind of its own. */
+export const kindOf = (tool: DropTool | DropKind): DropKind =>
+  typeof tool === 'string' ? DROP_KINDS[tool] : tool;
+
 export interface HeldFiles {
   count: number;
   /** Every type is plainly another kind. One the browser cannot place is a maybe, answered after the drop. */

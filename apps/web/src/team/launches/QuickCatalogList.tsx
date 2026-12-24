@@ -19,6 +19,7 @@ import {
 } from '../../components/ui/index';
 import { useOptionalToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
+import { useOptionalTeam } from '../TeamContext';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { teamErrorMessageFor } from '../errors';
 import { launchAction } from './analytics';
@@ -77,9 +78,17 @@ export function QuickCatalogList({
   const words = search.trim().toLocaleLowerCase();
   /** Batches deleted here whose cancel is still on its way: a read meanwhile does not bring them back. */
   const leaving = useRef(new Set<string>());
+  // A cancel from the window stops only what is not made: a batch with ready catalogs stays.
   const canceled = (item: QuickCatalogAttemptSummary) =>
     leaving.current.has(item.id) ||
-    localStorage.getItem(cancelPrefix(teamId, actorId) + item.attemptKey) !== null;
+    (item.ready === 0 &&
+      localStorage.getItem(cancelPrefix(teamId, actorId) + item.attemptKey) !== null);
+  // Deleting a batch takes its ready catalogs with it in an R2 space, which needs the right to
+  // delete; the server refuses it otherwise.
+  const canDelete = useOptionalTeam()?.can('delete') !== false;
+  const deletable = (item: QuickCatalogAttemptSummary | undefined) =>
+    Boolean(item) && (canDelete || !isR2Space(teamId) || item!.ready === 0);
+  const hasMenu = (item: QuickCatalogAttemptSummary) => tasks.has(item.id) || deletable(item);
   const items = readItems.filter(
     item =>
       !canceled(item) &&
@@ -99,7 +108,7 @@ export function QuickCatalogList({
   /**
    * The whole batch at once (owner, 2026-12-05: «щоб просто взяти і видалити … весь цей масовий
    * запуск», not row by row). The batch is canceled: what is still to make is not made, it
-   * leaves the list, and in an R2 space the catalogs it made are deleted by the cleanup.
+   * leaves the list, and in an R2 space the catalogs it made go to the trash for seven days.
    */
   // Gone from the list at the click (096): the answer took 1–3 s, with the dialog held open.
   // A refusal puts the batch back where it stood.
@@ -285,21 +294,23 @@ export function QuickCatalogList({
                   )}
                 </span>
               </Button>
-              <IconButton
-                ref={menuFor === item.id ? menuAnchor : undefined}
-                title=""
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                className="quick-catalog-batch-menu"
-                label={t('launchesCardActions')}
-                onClick={event => {
-                  menuAnchor.current = event.currentTarget;
-                  setMenuFor(current => (current === item.id ? null : item.id));
-                }}
-              >
-                <MoreHorizontal size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-              </IconButton>
+              {hasMenu(item) && (
+                <IconButton
+                  ref={menuFor === item.id ? menuAnchor : undefined}
+                  title=""
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  className="quick-catalog-batch-menu"
+                  label={t('launchesCardActions')}
+                  onClick={event => {
+                    menuAnchor.current = event.currentTarget;
+                    setMenuFor(current => (current === item.id ? null : item.id));
+                  }}
+                >
+                  <MoreHorizontal size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                </IconButton>
+              )}
             </li>
           );
         })}
@@ -332,16 +343,20 @@ export function QuickCatalogList({
                 }
               ]
             : []),
-          {
-            id: 'delete',
-            label: t('quickCatalogBatchDelete'),
-            icon: <Trash2 size={ICON_SIZE} />,
-            destructive: true,
-            onSelect: () => {
-              setDeleting(items.find(item => item.id === menuFor) ?? null);
-              setMenuFor(null);
-            }
-          }
+          ...(deletable(items.find(item => item.id === menuFor))
+            ? [
+                {
+                  id: 'delete',
+                  label: t('quickCatalogBatchDelete'),
+                  icon: <Trash2 size={ICON_SIZE} />,
+                  destructive: true,
+                  onSelect: () => {
+                    setDeleting(items.find(item => item.id === menuFor) ?? null);
+                    setMenuFor(null);
+                  }
+                }
+              ]
+            : [])
         ]}
       />
       {deleting && (

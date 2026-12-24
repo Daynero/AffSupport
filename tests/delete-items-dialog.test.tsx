@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DeleteItemsDialog } from '../apps/web/src/team/DeleteItemsDialog';
 import { resetDeleteForeverForTests } from '../apps/web/src/team/deleteForeverPreference';
-import { rememberSpaceBackend } from '../apps/web/src/api/space-storage';
+import { rememberSpaceBackend, spaceStorageApi } from '../apps/web/src/api/space-storage';
 import { deleteItemsManyTitleKey, translate } from '../apps/web/src/i18n';
 
 /**
@@ -19,11 +19,23 @@ beforeEach(() => {
   window.localStorage.clear();
   resetDeleteForeverForTests();
   rememberSpaceBackend(R2, 'r2');
+  vi.spyOn(spaceStorageApi, 'deletionEffect').mockResolvedValue({ leaving: [], standing: [] });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const open = (names: string[], onConfirm = vi.fn(), onCancel = vi.fn()) =>
-  render(<DeleteItemsDialog teamId={R2} names={names} onCancel={onCancel} onConfirm={onConfirm} />);
+  render(
+    <DeleteItemsDialog
+      teamId={R2}
+      ids={names.map((_, index) => `item-${index}`)}
+      names={names}
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+    />
+  );
 
 describe('the delete dialog', () => {
   it('puts Cancel before Delete and opens with the focus on Cancel, not on the tick', async () => {
@@ -59,8 +71,10 @@ describe('the delete dialog', () => {
     const onConfirm = vi.fn();
     open(['a.mp4'], onConfirm);
     await user.click(screen.getByRole('checkbox'));
+    await vi.waitFor(() => expect(spaceStorageApi.deletionEffect).toHaveBeenCalled());
     await user.click(screen.getByRole('button', { name: translate('en', 'deleteItemsConfirm') }));
-    expect(onConfirm).toHaveBeenCalledWith(true);
+    // A delete for good waits for the names, then says which catalogs were shown.
+    expect(onConfirm).toHaveBeenCalledWith(true, { withCatalogs: ['item-0'], standing: [] });
   });
 
   it('names one item and counts several', () => {
@@ -81,5 +95,70 @@ describe('the delete dialog', () => {
     ] as const) {
       expect(translate('uk', deleteItemsManyTitleKey('uk', count), { count })).toBe(title);
     }
+  });
+});
+
+describe('«Delete» pressed before the names of what goes along have come', () => {
+  const effect = (leaving: { id: string; name: string }[]) => ({ leaving, standing: [] });
+
+  function pressEarly() {
+    let answer!: (value: ReturnType<typeof effect>) => void;
+    vi.mocked(spaceStorageApi.deletionEffect).mockReturnValue(
+      new Promise(resolve => {
+        answer = resolve;
+      })
+    );
+    const onConfirm = vi.fn();
+    open(['a.mp4'], onConfirm);
+    const button = () =>
+      screen.getByRole('button', { name: translate('en', 'deleteItemsConfirm') });
+    return { onConfirm, button, answer: (value: ReturnType<typeof effect>) => answer(value) };
+  }
+
+  it('shows a catalog that turns out to go, and deletes only on a second press', async () => {
+    const user = userEvent.setup();
+    const dialog = pressEarly();
+    await vi.waitFor(() => expect(spaceStorageApi.deletionEffect).toHaveBeenCalled());
+    await user.click(dialog.button());
+    expect(dialog.onConfirm).not.toHaveBeenCalled();
+    dialog.answer(effect([{ id: 'c1', name: 'TR 1' }]));
+    expect(await screen.findByText(/TR 1/u)).toBeTruthy();
+    expect(dialog.onConfirm).not.toHaveBeenCalled();
+    await user.click(dialog.button());
+    expect(dialog.onConfirm).toHaveBeenCalledWith(false, {
+      withCatalogs: ['c1', 'item-0'],
+      standing: []
+    });
+  });
+
+  it('goes through as pressed when nothing goes along', async () => {
+    const user = userEvent.setup();
+    const dialog = pressEarly();
+    await vi.waitFor(() => expect(spaceStorageApi.deletionEffect).toHaveBeenCalled());
+    await user.click(dialog.button());
+    dialog.answer(effect([]));
+    await vi.waitFor(() => expect(dialog.onConfirm).toHaveBeenCalledTimes(1));
+  });
+
+  it('forgets the press when the tick is set and taken off again', async () => {
+    const user = userEvent.setup();
+    const dialog = pressEarly();
+    await vi.waitFor(() => expect(spaceStorageApi.deletionEffect).toHaveBeenCalled());
+    await user.click(dialog.button());
+    await user.click(screen.getByRole('checkbox'));
+    await user.click(screen.getByRole('checkbox'));
+    // The names are in when this is over: the press below acts at once instead of waiting.
+    await act(async () => dialog.answer(effect([])));
+    expect(dialog.onConfirm).not.toHaveBeenCalled();
+    await user.click(dialog.button());
+    expect(dialog.onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not wait past two seconds for an answer', async () => {
+    const user = userEvent.setup();
+    const dialog = pressEarly();
+    await user.click(dialog.button());
+    expect(dialog.onConfirm).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(dialog.onConfirm).toHaveBeenCalledTimes(1), { timeout: 4_000 });
   });
 });

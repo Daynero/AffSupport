@@ -450,6 +450,13 @@ const FEATURE_HEADER_STATUS_SHARED_ALLOWANCE = 1_700;
 // than 4 200 B in the Launch graph and 1 700 B outside it. To be cut at the next re-baseline.
 const FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE = 4_200;
 const FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE = 1_550;
+// The space's pictures screen and its upload window (images-ui): the shared drop zone, the chosen
+// pictures shown before they are sent, progress and a partial result, and a chosen set that waits
+// while the window is closed. No new dependency.
+// MEASURED in CI, gzip: 6faca0565 against line 0a8a53e04, total 1 890 546 -> 1 894 698 = +4 152 B;
+// first screen +284 B (PageDrop, icons), the rest in the lazy pictures window. The orchestrator
+// allowed 4 300 B on 2026-12-24, the measured total and a build's own spread.
+const FEATURE_IMAGES_UI = 4_300;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -674,6 +681,7 @@ describeRequiring(
         FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE +
         FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
         FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE +
+        FEATURE_IMAGES_UI +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -828,6 +836,7 @@ describeRequiring(
             FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE +
             FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
             FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE +
+            FEATURE_IMAGES_UI +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -898,6 +907,7 @@ describeRequiring(
             FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE +
             FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
             FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE +
+            FEATURE_IMAGES_UI +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -934,6 +944,7 @@ describeRequiring(
         FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE +
         FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
         FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE +
+        FEATURE_IMAGES_UI +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
