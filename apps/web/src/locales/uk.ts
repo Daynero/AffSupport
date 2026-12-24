@@ -4205,6 +4205,8 @@ export const uk: Record<keyof typeof en, string> = {
   teamRealtimeConnecting: 'Живих оновлень ще немає',
   teamRealtimeReconnecting: 'Перепідключаємось',
   teamMembershipLost: 'Вас видалили з цього простору, тому він більше не відкритий.',
+  teamRightsNarrowed:
+    'Ваші права в цьому просторі змінили: частина дій тепер недоступна. Введене на екрані лишилося.',
   teamInvitationFromAs: 'Від {inviter} · роль: {role}',
   teamInvitationUnknownSpace: 'Простір',
   teamInvitationUnknownInviter: 'учасника простору',

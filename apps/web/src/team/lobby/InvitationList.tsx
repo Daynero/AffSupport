@@ -104,7 +104,8 @@ export function InvitationList({
       ({ pending, link }) => {
         if (!active) return;
         // Arriving above what is already read: the page dissolves into it rather than jumping down.
-        if (pending.length > 0) crossfadePart(anchor.current?.closest<HTMLElement>('.page-container'));
+        if (pending.length > 0)
+          crossfadePart(anchor.current?.closest<HTMLElement>('.page-container'));
         setInvitations(pending);
         setLinked(link);
         setStatus('ready');

@@ -4229,6 +4229,8 @@ export const en = {
   teamRealtimeConnecting: 'No live updates yet',
   teamRealtimeReconnecting: 'Reconnecting',
   teamMembershipLost: 'You were removed from this space, so it is no longer open.',
+  teamRightsNarrowed:
+    'Your rights in this space changed: some actions are no longer available. What you typed is still here.',
   teamInvitationFromAs: 'From {inviter} · joining as {role}',
   teamInvitationUnknownSpace: 'A space',
   teamInvitationUnknownInviter: 'a member of the space',

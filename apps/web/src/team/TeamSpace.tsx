@@ -437,6 +437,7 @@ export function TeamSpace({
       <SpaceAccessContext.Provider value={authPresent && !authIsAdmin ? spaceAccess : null}>
         <ToastProvider>
           <MembershipLostNotice />
+          <RightsNarrowedNotice />
           <TariffToastNotice />
           <PromoFlashNotice />
           <Suspense
@@ -684,7 +685,9 @@ export function TeamSpace({
     }
     return wrap(
       <WorkspaceShell
-        key={JSON.stringify(['shell', auth?.user?.id, entry.teamId, activeTeam.permissions])}
+        /* Not the rights: a change of them redraws what they rule and keeps what is being typed.
+           Losing «view» takes the branch above, which unmounts the workspace all the same. */
+        key={JSON.stringify(['shell', auth?.user?.id, entry.teamId])}
         teamId={entry.teamId}
         client={client}
         directAddMode={directAddMode}
@@ -761,6 +764,31 @@ export function MembershipLostNotice() {
     acknowledgeMembershipLoss();
     navigateTo(teamResolverRoute(), true);
   }, [acknowledgeMembershipLoss, membershipLostTeamId, push, t]);
+
+  return null;
+}
+
+/**
+ * Somebody narrowed this person's rights while they were in the space. What they had open stays,
+ * so it has to be said why an action is now missing or refused.
+ */
+export function RightsNarrowedNotice() {
+  const { t } = useI18n();
+  const { push } = useToasts();
+  const { activeTeam } = useTeam();
+  const seen = useRef<Pick<TeamContextSnapshot, 'id' | 'permissions'> | null>(null);
+
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = activeTeam && { id: activeTeam.id, permissions: activeTeam.permissions };
+    if (!activeTeam || before?.id !== activeTeam.id) return;
+    // Without «view» the whole space gives way to the screen that says so.
+    if (!activeTeam.permissions.view) return;
+    const narrowed = Object.entries(before.permissions).some(
+      ([flag, held]) => held && !activeTeam.permissions[flag as keyof typeof before.permissions]
+    );
+    if (narrowed) push({ tone: 'info', text: t('teamRightsNarrowed'), sticky: true });
+  }, [activeTeam, push, t]);
 
   return null;
 }
