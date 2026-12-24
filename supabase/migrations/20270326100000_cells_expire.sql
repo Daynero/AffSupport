@@ -139,7 +139,8 @@ create trigger ai_credit_bonuses_settle_debt after insert on private.ai_credit_b
   for each row execute function private.ai_bonus_settle_debt();
 
 -- The one way bonus cells are given: by an administrator, by a promo code, by a partner's code.
--- Cells that were bought do not come here.
+-- Cells that were bought do not come here. A partner's welcome burns with the switch off too: its code was
+-- taken while the switch was on, and only what is spent of cells that burn is known when it is taken back.
 create function private.ai_grant_bonus_cells(
   p_user uuid, p_amount integer, p_note text, p_actor uuid default null, p_source text default null
 )
@@ -154,7 +155,8 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('ai_credits:' || p_user::text, 0));
   insert into private.ai_credit_bonuses (user_id, amount, note, granted_by, source, expires_on)
   select p_user, p_amount, p_note, p_actor, p_source,
-         case when s.cash_open then (private.kyiv_today() + make_interval(months => s.cells_months))::date end
+         case when s.cash_open or p_source = 'partner'
+           then (private.kyiv_today() + make_interval(months => s.cells_months))::date end
   from public.referral_settings as s where s.id
   on conflict do nothing
   returning id into given;

@@ -1788,6 +1788,24 @@ describe('codes', () => {
     expect(await amounts(user)).toEqual([3]);
   });
 
+  it('10e: a partner’s welcome that came after the switch went off leaves no debt when it is taken back', async () => {
+    const school = await partner();
+    const { user, team } = await buyer();
+    const made = await create(user, solo(team, { referral: school.code }));
+    await cashOpen(false);
+    try {
+      await event('paid', made.invoice!.id, { cents: 2000 });
+      expect(await balance(user)).toBe(1000);
+      await debit(user, (await dailyOf(user)) + 100);
+      await event('refunded', made.invoice!.id);
+      expect(await balance(user)).toBe(0);
+      await grant(user, 100, 'a gift of later');
+      expect(await balance(user)).toBe(100);
+    } finally {
+      await cashOpen(true);
+    }
+  });
+
   it('10c: the source of an account never holds a person’s code', async () => {
     const school = await partner();
     const [byLink, byPayment, byPromo] = [await person(), await buyer(), await person()];
