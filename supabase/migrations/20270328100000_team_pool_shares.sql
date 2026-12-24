@@ -788,8 +788,9 @@ select pg_temp.edit('private.scheduled_restitch_stays(uuid,text)'::regprocedure,
 -- 6. People come and go --------------------------------------------------------------------------
 
 -- Whose helper a person who comes will be, if a helper: the invitation says, and `live` is whether it
--- still holds their seat. Whoever is added without one is helped by the buyer of who adds them
--- (`soty.pool_added_by`, 20270328110000).
+-- still holds their seat. It is theirs by account or by address, as `accept_invitation` reads it: an
+-- address changed since the invitation still holds the seat. Whoever is added without one is helped by
+-- the buyer of who adds them (`soty.pool_added_by`, 20270328110000).
 create function private.pool_asked(p_team uuid, p_user uuid)
 returns table (buyer uuid, live boolean)
 language sql
@@ -804,7 +805,8 @@ as $$
     select coalesce(x.helper_of, x.inviter_id) as buyer, x.state = 'pending' and x.expires_at > now() as live
     from public.team_invitations as x
     where x.team_id = p_team
-      and lower(x.target_email::text) = lower(private.team_confirmed_email(p_user)::text)
+      and (x.target_user_id = p_user
+        or lower(x.target_email::text) = lower(private.team_confirmed_email(p_user)::text))
     order by x.created_at desc limit 1) as i on true;
 $$;
 
@@ -841,8 +843,13 @@ begin
   end if;
   delete from private.space_pool_shares as s where s.team_id = new.team_id and s.buyer_id = new.user_id;
   if found and boss is not null then
-    select ceil(coalesce(sum(a.bytes), 0) / 1000000000)::bigint into held
-      from private.space_author_usage as a where a.team_id = new.team_id and a.user_id = new.user_id;
+    -- With the uploads on their way, as `set_pool_helper` counts them (20270328110000).
+    select ceil((
+        coalesce((select sum(a.bytes) from private.space_author_usage as a
+          where a.team_id = new.team_id and a.user_id = new.user_id), 0)
+        + coalesce((select sum(r.bytes) from public.space_storage_reservations as r
+          where r.team_id = new.team_id and r.charged_to = new.user_id and r.state in ('reserved', 'uncertain')), 0)
+      ) / 1000000000)::bigint into held;
     update private.space_pool_shares as s set gb = s.gb + held, updated_at = clock_timestamp()
      where s.team_id = new.team_id and s.buyer_id = boss and held > 0;
   end if;

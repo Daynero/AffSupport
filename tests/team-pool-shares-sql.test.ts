@@ -399,11 +399,13 @@ describe('people come and go', () => {
     const buyer = await p.member(t, 'buyer');
     await p.give(t, { [t.owner]: 30, [buyer]: 40 });
     await p.store(t, buyer, 12);
+    // An upload on its way comes too.
+    expect((await p.admit(t, buyer, 5)).kind).toBe('session');
     await db.root(
       `update public.team_members set seat_kind = 'helper' where team_id = $1 and user_id = $2`,
       [t.id, buyer]
     );
-    expect(await p.shares(t)).toMatchObject({ [t.owner]: { used: 12, gb: 42 } });
+    expect(await p.shares(t)).toMatchObject({ [t.owner]: { gb: 47 } });
     expect(Object.keys(await p.shares(t))).toHaveLength(1);
   });
 });

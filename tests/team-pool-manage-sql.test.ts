@@ -375,6 +375,23 @@ describe('seats', () => {
     expect((await read<Mine>(t, who)).buyerId).toBe(t.owner);
   });
 
+  it('an address changed since the invitation still comes to its seat', async () => {
+    const own = await p.team(2, 1);
+    const buyer = await p.member(own, 'buyer');
+    await move(own, own.owner, own.owner, 0, 1, 'seats');
+    await move(own, own.owner, buyer, 1, 0, 'seats');
+    const who = await p.person();
+    const id = await invite(own, own.owner, buyer, await email(who));
+    await db.root(`update auth.users set email = $2, email_confirmed_at = now() where id = $1`, [
+      who,
+      `moved-${p.hex().slice(-6)}@pool.test`
+    ]);
+    await db.asUser(who, 'select * from public.accept_invitation($1)', [id]);
+    const view = whole(await read(own, own.owner));
+    expect(of(view, buyer).helpers.map(one => one.id)).toEqual([who]);
+    expect((await read<Mine>(own, who)).buyerId).toBe(buyer);
+  });
+
   it('an expired invitation needs a seat again to be sent again', async () => {
     const [waiting] = of(await read(t, t.owner), b).invited;
     await db.root(

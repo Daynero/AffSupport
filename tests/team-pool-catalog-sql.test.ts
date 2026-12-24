@@ -127,6 +127,27 @@ it('counts a variation that is made by its file and by the copy still to come', 
     [t.id, t.owner, intent, set, video, p.hex()]
   );
   expect(await promised()).toBe(24);
+  // The upload of one holds its file already: what is left to promise is its public copy.
+  const operation = await p.one<string>(
+    `insert into public.team_operations (team_id, actor_id, kind, state, source_material_id, idempotency_key, request_nonce)
+     values ($1, $2, 'process', 'running', $3, $4, $4) returning id::text as r`,
+    [t.id, t.owner, video, p.hex()]
+  );
+  await db.root(
+    'update private.space_catalog_variants set operation_id = $2 where set_id = $1 and ordinal = 2',
+    [set, operation]
+  );
+  const upload = await p.admit(t, t.owner, 4, p.hex(), {
+    ingress: 'agent_output',
+    idempotencyKey: `process_output_${operation}`
+  });
+  expect(upload.kind).toBe('session');
+  expect(await promised()).toBe(20);
+  await db.root(
+    `update public.space_storage_reservations set state = 'released', settled_at = now() where team_id = $1`,
+    [t.id]
+  );
+  expect(await promised()).toBe(24);
   // The first is ready: its file is in the ledger now, its public copy is not.
   const made = await p.store(t, t.owner, 5);
   await db.root(

@@ -12,8 +12,9 @@ import { removeTemporaryDirectory } from './temp-dir';
  * A PostgreSQL server of this suite's own, for what one connection cannot show: two people at the
  * same moment. PGlite has a single backend, so nothing ever waits for a lock in it.
  *
- * Linux runners carry the server's programs; a computer without them skips the suite. It listens on
- * a socket in its own directory and on no port, so it cannot meet another server, nor be met.
+ * Linux runners carry the server's programs, and one that does not is an error there: a green run
+ * says the suite ran. A person's computer without them skips it. It listens on a socket in its own
+ * directory and on no port, so it cannot meet another server, nor be met.
  */
 
 const run = promisify(execFile);
@@ -32,6 +33,7 @@ function programs(): string | null {
 }
 
 const bin = programs();
+if (!bin && process.env.CI && process.platform === 'linux') throw new Error('POSTGRES_MISSING');
 /** For `describeRequiring`. */
 export const localPostgres: Requirement = { names: ['postgres'], missing: bin === null };
 

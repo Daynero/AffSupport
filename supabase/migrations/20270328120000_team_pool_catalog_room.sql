@@ -79,7 +79,12 @@ as $$
           select 1 from private.catalog_video_r2_copies as copy
           where copy.team_id = p_team and copy.source_version = made.content_id
             and copy.state not in ('deleted', 'failed')) then 0 else coalesce(made.byte_size, 0) end
-        else 2 * source.byte_size end) as bytes
+        -- Its upload, once begun, holds the bytes of the file itself.
+        else source.byte_size * case when exists (
+          select 1 from public.space_uploads as u
+          join public.space_storage_reservations as r on r.id = u.reservation_id and r.state in ('reserved', 'uncertain')
+          where u.team_id = p_team and u.ingress = 'agent_output'
+            and u.idempotency_key = 'process_output_' || v.operation_id::text) then 1 else 2 end end) as bytes
     from started
     join private.space_catalog_variant_sets as s on s.catalog_intent_id = started.id and s.team_id = p_team
       and s.state <> 'canceled'
