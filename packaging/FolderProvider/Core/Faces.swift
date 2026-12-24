@@ -7,6 +7,8 @@ struct Face: Equatable {
   let version: String
   /// It cannot be deleted from the folder: a catalogue, or a video one stands on.
   let isHeld: Bool
+  /// The person may throw it away: everybody who has the right to delete, and within the hour who has brought it.
+  let mayGo: Bool
   /// Of a folder: the catalogues in it.
   let catalogs: Int
   /// What the window before the deletion says; nil when there is none.
@@ -22,18 +24,23 @@ struct Face: Equatable {
   static func isFromTrash(_ version: String) -> Bool { version.hasSuffix("t") }
 }
 
-/// From where the system asks for changes: a number of one history of the space, and one of this computer.
+/// From where the system asks for changes: a number of one history of the space, and one of this computer. The right to
+/// delete is a part of it, for it is shown at every file and changes no row.
 struct Anchor: Equatable {
   let epoch: String
   let seq: Int
   let pins: Int
-  var text: String { "\(epoch):\(seq):\(pins)" }
-  init(epoch: String, seq: Int, pins: Int) { (self.epoch, self.seq, self.pins) = (epoch, seq, pins) }
+  let mayDelete: Bool
+  var text: String { "\(epoch):\(seq):\(pins):\(mayDelete ? 1 : 0)" }
+  init(epoch: String, seq: Int, pins: Int, mayDelete: Bool = true) {
+    (self.epoch, self.seq, self.pins, self.mayDelete) = (epoch, seq, pins, mayDelete)
+  }
   init?(_ text: String) {
     let parts = text.split(separator: ":")
-    guard parts.count == 3, let seq = Int(parts[1]), let pins = Int(parts[2]) else { return nil }
-    self.init(epoch: String(parts[0]), seq: seq, pins: pins)
+    guard parts.count == 4, let seq = Int(parts[1]), let pins = Int(parts[2]) else { return nil }
+    self.init(epoch: String(parts[0]), seq: seq, pins: pins, mayDelete: parts[3] == "1")
   }
+  func at(_ seq: Int, pins: Int) -> Anchor { Anchor(epoch: epoch, seq: seq, pins: pins, mayDelete: mayDelete) }
 }
 
 struct News: Equatable {
@@ -47,13 +54,16 @@ extension SpaceFolder {
   static let page = 1000
 
   func face(_ row: SpaceItem, _ phrases: Phrases) throws -> Face {
-    let bin = try row.state == .trashed ? outbox.nameInBin(row.id) ?? row.name : nil
+    // What went with its folder lies under it there too.
+    let isUnder = try above(row.id).dropFirst().contains(where: isInBin)
+    let bin = try row.state == .trashed ? outbox.nameInBin(row.id) ?? (isUnder ? nil : row.name) : nil
     let pin = try outbox.pin(of: row.id)
     let version = "\(try mirror.mark(of: row.id)).\(pin?.at ?? 0)\(bin == nil ? "" : "t")"
+    let mayGo = try mirror.mayDelete || mirror.mayTakeAway([row.id], now: now)
     func made(isHeld: Bool, catalogs: Int, warning: String?) -> Face {
       Face(
-        item: row, version: version, isHeld: isHeld, catalogs: catalogs, warning: warning, nameInBin: bin,
-        keep: pin?.keep)
+        item: row, version: mayGo ? version : "r\(version)", isHeld: isHeld, mayGo: mayGo, catalogs: catalogs,
+        warning: warning, nameInBin: bin, keep: pin?.keep)
     }
     switch row.kind {
     case .catalog: return made(isHeld: true, catalogs: 0, warning: phrases.catalog)
@@ -74,15 +84,22 @@ extension SpaceFolder {
     return try face(row, phrases)
   }
 
-  /// In its folder, or in the trash of this Mac. What somebody else has thrown away is not here at all.
+  /// In its folder, or in the trash of this Mac: by itself, or with a folder. What somebody else has thrown away is
+  /// not here at all.
   private func isShown(_ row: SpaceItem) throws -> Bool {
-    try row.id == mirror.root || (row.state == .trashed ? outbox.nameInBin(row.id) != nil : mirror.isLive(row.id))
+    if try row.id == mirror.root || mirror.isLive(row.id) { return true }
+    return try above(row.id).contains(where: isInBin)
+  }
+  private func isInBin(_ id: String) throws -> Bool {
+    try mirror.item(id)?.state == .trashed && outbox.nameInBin(id) != nil
   }
 
   /// One page of a folder; the last id leads to the next one.
   func children(of folder: String, after id: String, _ phrases: Phrases) throws -> (faces: [Face], next: String?) {
-    let rows = try mirror.children(of: folder, after: id, limit: Self.page)
-    return (try rows.map { try face($0, phrases) }, rows.count == Self.page ? rows.last?.id : nil)
+    let isInBin = try mirror.item(folder)?.state == .trashed
+    let rows = try mirror.children(of: folder, after: id, limit: Self.page, isInBin: isInBin)
+    let faces = try rows.filter { try !isInBin || outbox.nameInBin($0.id) == nil }.map { try face($0, phrases) }
+    return (faces, rows.count == Self.page ? rows.last?.id : nil)
   }
   func trash(_ phrases: Phrases) throws -> [Face] {
     try outbox.binned().compactMap { try mirror.item($0) }.filter { $0.state == .trashed }
@@ -95,15 +112,65 @@ extension SpaceFolder {
     return (try rows.map { try face($0, phrases) }, ids.count == Self.page ? ids.last : nil)
   }
 
+  enum Shelved {
+    /// nil: the space itself.
+    case folder(String?)
+    case trash
+    case workingSet
+  }
+  /// One page of what the system reads from the beginning.
+  func list(_ shelved: Shelved, after id: String, _ phrases: Phrases) async throws -> (faces: [Face], next: String?) {
+    if try anchor() == nil { _ = try await refresh() }
+    guard let now = try anchor() else { throw Trouble.unreachable }
+    let page: (faces: [Face], next: String?)
+    switch shelved {
+    case .trash: page = (try trash(phrases), nil)
+    case .workingSet: page = try workingSet(after: id, phrases)
+    case .folder(let folder):
+      guard let place = try folder ?? mirror.root else { throw Trouble.unreachable }
+      // An empty page would say that the folder is empty.
+      if place != (try mirror.root), try await face(of: place, phrases) == nil { throw Ending.gone }
+      page = try children(of: place, after: id, phrases)
+    }
+    // The server lets nobody throw away what they have not seen. Until something changes this list is all they have.
+    if try mirror.told == 0 { try heard(now) }
+    return page
+  }
+
+  /// The files among these, and in the folders among these, that lie on this disk.
+  func onDisk(in ids: [String]) throws -> [String] {
+    let named = Set(ids)
+    var found: [String] = []
+    var last = ""
+    while true {
+      let some = try outbox.downloaded(after: last, limit: Self.page)
+      found += try some.filter { try above($0).contains(where: named.contains) }
+      guard some.count == Self.page, let next = some.last else { return found }
+      last = next
+    }
+  }
+
   /// nil: there is no list yet.
   func anchor() throws -> Anchor? {
     guard let epoch = try mirror.epoch, let seq = try mirror.cursor else { return nil }
-    return Anchor(epoch: epoch, seq: seq, pins: try outbox.pins())
+    return Anchor(epoch: epoch, seq: seq, pins: try outbox.pins(), mayDelete: try mirror.mayDelete)
+  }
+
+  /// What the system asks for, after a look at the server. Without a connection the person still sees what was chosen
+  /// here and what came with the answers to their own changes; without a pass the folder says so.
+  func changes(since text: String, _ phrases: Phrases) async throws -> News? {
+    do {
+      _ = try await refresh()
+    } catch {
+      if Task.isCancelled || Verdict.of(error).step == .signIn { throw error }
+    }
+    return try news(since: text, phrases)
   }
 
   /// nil: the anchor is of another history, or older than the list, and the system must read everything anew.
   func news(since text: String, _ phrases: Phrases, limit: Int = SpaceFolder.page) throws -> News? {
-    guard let now = try anchor(), let since = Anchor(text), since.epoch == now.epoch, since.seq <= now.seq,
+    guard let now = try anchor(), let since = Anchor(text), since.mayDelete == now.mayDelete,
+      since.epoch == now.epoch, since.seq <= now.seq,
       since.seq >= (try mirror.floor)
     else { return nil }
     var rows = try mirror.news(after: since.seq, limit: limit)
@@ -118,7 +185,7 @@ extension SpaceFolder {
         rows = whole
       }
     }
-    let next = isMore ? Anchor(epoch: now.epoch, seq: rows.last?.mark ?? now.seq, pins: since.pins) : now
+    let next = isMore ? now.at(rows.last?.mark ?? now.seq, pins: since.pins) : now
     var news = News(next: next, isMore: isMore)
     for (row, _) in rows {
       if case .item(let item) = row, try isShown(item) {

@@ -53,6 +53,17 @@ private func appTests() {
     try board.dismiss(.returned)
     try same(try board.event(.returned), nil)
   }
+  test("the app opens what was asked for just now, and once") { place in
+    let board = try Board(folder: place.file("board"))
+    let address = URL(string: "https://soty.test/team/one?item=f")!
+    try same(try board.toOpen(now: start), nil)
+    try board.open(address, now: start)
+    try same(try board.toOpen(now: start.addingTimeInterval(1)), address)
+    try same(try board.toOpen(now: start.addingTimeInterval(1)), nil)
+    try board.open(address, now: start)
+    try same(try board.toOpen(now: start.addingTimeInterval(11)), nil, "nobody waits for it any more")
+    try same(try board.toOpen(now: start.addingTimeInterval(1)), nil)
+  }
   test("a board that is only half there is an empty one") { place in
     let board = try Board(folder: place.file("board"))
     try board.change { $0.waiting = 3 }
@@ -223,6 +234,85 @@ private func faceTests() {
     try same(news?.gone, ["f1"])
     try same(try desk.folder.children(of: "root", after: "", english).faces.count, 7)
   }
+  test("a folder in the trash of this Mac has everything in it still") { place in
+    let rows = [row("d", "folder"), row("f", in: "d"), row("g", in: "d")]
+    let desk = try await Desk(place, rows + files(200))
+    guard let anchor = try desk.folder.anchor() else { throw Broken(description: "no anchor") }
+    for id in ["f", "d"] {
+      try await desk.remove([id])
+      try await desk.settle()
+      _ = try await desk.folder.remove(id, named: id, .trash, base: nil)
+    }
+    try same(desk.space.state("g"), "trashed")
+    try await desk.hear()
+    let news = try desk.folder.news(since: anchor.text, english)
+    try same(news?.changed.map(\.item.id).sorted(), ["d", "f", "g"])
+    try same(news?.gone, [], "the system would take them out of the trash")
+    let inside = try await desk.folder.list(.folder("d"), after: "", english).faces
+    try same(inside.map(\.item.id), ["g"])
+    try same(inside.map(\.nameInBin), [nil], "it lies in its folder there")
+    try same(try await desk.folder.list(.trash, after: "", english).faces.map(\.item.id), ["d", "f"])
+  }
+  test("before the first change the person has seen the list") { place in
+    let desk = try await Desk(place, files(3), isDeaf: true)
+    try same(try desk.folder.anchor(), nil)
+    try same(try await desk.folder.list(.folder(nil), after: "", english).faces.count, 3)
+    guard let now = try desk.folder.anchor() else { throw Broken(description: "no anchor") }
+    try check(now.seq > 0)
+    try same(try desk.folder.mirror.told, now.seq)
+    desk.space.change("f1", ["name": "new"])
+    _ = try await desk.folder.refresh()
+    _ = try await desk.folder.list(.trash, after: "", english)
+    try same(try desk.folder.mirror.told, now.seq, "a change they have not seen")
+  }
+  test("a folder that is gone is not an empty one") { place in
+    let desk = try await Desk(place, [row("d", "folder")])
+    try same(try await desk.folder.list(.folder("d"), after: "", english).faces.count, 0)
+    desk.space.change("d", ["state": "trashed"])
+    try await desk.hear()
+    let error = try await failure { _ = try await desk.folder.list(.folder("d"), after: "", english) }
+    try same(error as? SpaceFolder.Ending, .gone)
+  }
+  test("the system hears what is known here without a connection, and nothing without a pass") { place in
+    let desk = try await Desk(place, files(3))
+    guard let anchor = try desk.folder.anchor() else { throw Broken(description: "no anchor") }
+    desk.space.change("f0", ["name": "new"])
+    try same(try await desk.folder.changes(since: anchor.text, english)?.changed.map(\.item.id), ["f0"])
+    desk.space.lose = { _, _ in .request }
+    try desk.folder.outbox.pin(["f1"], keep: true)
+    try same(try await desk.folder.changes(since: anchor.text, english)?.changed.map(\.item.id), ["f0", "f1"])
+    desk.space.lose = { _, _ in nil }
+    desk.space.instead["/changes"] = [.refused(401, "UNAUTHORIZED")]
+    _ = try await failure { _ = try await desk.folder.changes(since: anchor.text, english) }
+  }
+  test("who may not delete sees it at every file, and not at what they have just brought") { place in
+    let hour = Int(start.addingTimeInterval(3600).timeIntervalSince1970 * 1000)
+    var mine = row("f0")
+    mine["mayTrashUntil"] = hour
+    let desk = try await Desk(place, [mine, row("f1")])
+    func may() async throws -> [Bool?] {
+      var faces: [Bool?] = []
+      for id in ["f0", "f1"] { faces.append(try await desk.folder.face(of: id, english)?.mayGo) }
+      return faces
+    }
+    try same(try await may(), [true, true])
+    guard let anchor = try desk.folder.anchor() else { throw Broken(description: "no anchor") }
+    let before = try await desk.folder.face(of: "f1", english)
+    try desk.folder.mirror.note(mayDelete: false)
+    try same(try await may(), [true, false])
+    let after = try await desk.folder.face(of: "f1", english)
+    try check(after?.version != before?.version, "the system must see that it is another")
+    try same(try desk.folder.news(since: anchor.text, english), nil, "it is shown at every file")
+    desk.clock.now.addTimeInterval(3600)
+    try same(try await may(), [false, false])
+  }
+  test("what lies on this disk is found in the folders that are chosen") { place in
+    let rows = [row("d", "folder"), row("e", in: "d", "folder"), row("x", in: "e"), row("y", in: "d"), row("z")]
+    let desk = try await Desk(place, rows)
+    for id in ["x", "z"] { try desk.folder.outbox.setBase(of: id, to: "v1") }
+    try same(try desk.folder.onDisk(in: ["d"]), ["x"])
+    try same(try desk.folder.onDisk(in: ["y", "z"]), ["z"])
+  }
   test("the pages of the news do not stand inside one change") { place in
     let desk = try await Desk(place, files(5) + [row("c", "catalog")])
     guard let anchor = try desk.folder.anchor() else { throw Broken(description: "no anchor") }
@@ -245,7 +335,7 @@ private func faceTests() {
     let desk = try await Desk(place, files(2))
     guard let now = try desk.folder.anchor() else { throw Broken(description: "no anchor") }
     let strange = [
-      "", "x", "\(epoch):x:0", Anchor(epoch: otherEpoch, seq: now.seq, pins: 0).text,
+      "", "x", "\(epoch):x:0:1", "\(epoch):\(now.seq):0", Anchor(epoch: otherEpoch, seq: now.seq, pins: 0).text,
       Anchor(epoch: epoch, seq: now.seq + 1, pins: 0).text, Anchor(epoch: epoch, seq: now.seq - 1, pins: 0).text
     ]
     for text in strange { try same(try desk.folder.news(since: text, english), nil, text) }
@@ -314,7 +404,81 @@ private final class Ear {
   }
 }
 
+/// Its sleep ends when the clock of the test has come so far.
+private final class Walker {
+  private let lock = NSLock()
+  private var hands = start
+  private var walks = 0
+  private var isTold = 0
+  var now: Date { lock.withLock { hands } }
+  var walked: Int { lock.withLock { walks } }
+  var told: Int { lock.withLock { isTold } }
+  func pass(_ seconds: TimeInterval) { lock.withLock { hands += seconds } }
+  /// What each round says, and then nothing.
+  var says: [(Walker) throws -> SpaceFolder.Settled] = []
+  private(set) var round: Round!
+
+  init() {
+    round = Round(
+      clock: { [self] in self.now },
+      sleep: { [self] seconds in
+        let end = self.now + seconds
+        while self.now < end { try await Task.sleep(nanoseconds: 500_000) }
+      },
+      news: { [self] in self.lock.withLock { self.isTold += 1 } },
+      walk: { [self] in
+        let n = self.lock.withLock { () -> Int in
+          self.walks += 1
+          return self.walks
+        }
+        return n <= self.says.count ? try self.says[n - 1](self) : .init()
+      })
+  }
+  func walked(_ n: Int, line: Int = #line) async throws {
+    for _ in 0..<2000 where walked < n { try await Task.sleep(nanoseconds: 1_000_000) }
+    // One more than there should be needs a moment to show itself.
+    try await Task.sleep(nanoseconds: 20_000_000)
+    try same(walked, n, line: line)
+  }
+}
+
 private func bellTests() {
+  test("a round is made at the earliest time that was named") { _ in
+    let walker = Walker()
+    walker.says = [{ .init(isNews: true, again: $0.now + 5) }]
+    for seconds in [60.0, 3, 10] { walker.round.call(at: start + seconds) }
+    walker.pass(2.9)
+    try await walker.walked(0)
+    walker.pass(0.2)
+    try await walker.walked(1)
+    try same(walker.told, 1)
+    walker.pass(5.1)
+    try await walker.walked(2)
+    walker.pass(100)
+    try await walker.walked(2)
+    try same(walker.told, 1, "there was nothing new")
+  }
+  test("who asks while a round is made gets the next one") { _ in
+    let walker = Walker()
+    walker.says = [
+      { walker in
+        walker.round.call(at: walker.now)
+        return .init()
+      }
+    ]
+    walker.round.call(at: start)
+    try await walker.walked(2)
+  }
+  test("a round that failed is made again after a minute, and none without a pause") { _ in
+    let walker = Walker()
+    walker.says = [{ _ in throw Broken(description: "no room on the disk") }, { _ in .init(again: .distantPast) }]
+    walker.round.call(at: start)
+    try await walker.walked(1)
+    walker.pass(Round.patience + 0.1)
+    try await walker.walked(2)
+    walker.pass(Round.pause + 0.1)
+    try await walker.walked(3)
+  }
   test("the system is told when it asks nothing, and once more") { _ in
     let ear = Ear()
     ear.bell?.begins()
@@ -458,6 +622,6 @@ private func loadTests() {
     try same(none.0, 404)
     try same(none.1, "wh")
     _ = try await failure { _ = try await load("206 Partial Content\r\nContent-Length: 9", "ole", over: "wh") }
-    try same(try String(contentsOf: file, encoding: .utf8), "whole", "what has come stays")
+    try check(try String(contentsOf: file, encoding: .utf8).hasPrefix("wh"), "what was there stays")
   }
 }

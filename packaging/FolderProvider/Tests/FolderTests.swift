@@ -11,9 +11,11 @@ final class Desk {
   var live: [String: URL] = [:]
   /// Happens while the core sleeps.
   var meanwhile: () async throws -> Void = {}
+  /// Nobody has asked for anything yet.
+  private let isDeaf: Bool
 
-  init(_ place: Place, _ rows: [Fields] = []) async throws {
-    self.place = place
+  init(_ place: Place, _ rows: [Fields] = [], isDeaf: Bool = false) async throws {
+    (self.place, self.isDeaf) = (place, isDeaf)
     space = FakeSpace(rows)
     passes = try place.signedIn()
     let clock = self.clock
@@ -34,7 +36,7 @@ final class Desk {
       place: { [unowned self] id in self.live[id] })
     close()
     folder = try SpaceFolder(folder: place.folder, client: client, world: world)
-    try await hear()
+    if !isDeaf { try await hear() }
   }
   func close() { folder = nil }
   /// The system has everything the space has.
@@ -187,6 +189,17 @@ private func newTests() {
     try await desk.folder.tidy()
     _ = try shown(try await desk.add("a.mp4", desk.file("one")))
     try same(try desk.folder.board.state().problems, [])
+  }
+  test("what is no longer wanted is let go once an hour, however often the extension starts") { place in
+    let desk = try await Desk(place)
+    try same(try await desk.folder.tidy(), .init(isNews: true, again: start + 3600))
+    try await desk.open()
+    desk.clock.now += 600
+    try same(try await desk.folder.tidy(), .init(isNews: false, again: start + 3600))
+    desk.clock.now = start - 600
+    try check(try await desk.folder.tidy().isNews, "the clock was set back")
+    desk.clock.now += 3600
+    try check(try await desk.folder.tidy().isNews)
   }
   test("an answer about the whole folder is not an error at the file") { _ in
     let table: [(Int, String?, SpaceFolder.Trouble, Board.Connection)] = [
@@ -430,6 +443,65 @@ private func changeTests() {
 // What goes --------------------------------------------------------------------------------------------
 
 private func vanishTests() {
+  test("what was written last goes to the server before the file goes to the trash") { place in
+    let desk = try await Desk(place, files(200))
+    func bin(_ text: String) async throws -> SpaceFolder.Reply {
+      try await desk.folder.bin(
+        .init(id: "f0", file: desk.file(text), base: "v1", savedAt: start, home: (parent: "", name: "f0")))
+    }
+    try desk.folder.outbox.setBase(of: "f0", to: "v1")
+    try same(try await bin("last"), .trouble(.waits))
+    try same(desk.space.rows["f0"]?["contentV"] as? String, try place.content("last").id)
+    try check(desk.isLive(["f0"]))
+    try await desk.settle()
+    try same(desk.space.state("f0"), "trashed")
+    // The system asks again with all it had to say.
+    let uploads = desk.space.count("/uploads")
+    _ = try shown(try await bin("last"))
+    try same(desk.space.count("/uploads"), uploads)
+    try same(desk.space.state("f0"), "trashed")
+  }
+  test("the version of somebody else does not go to the trash with the person's own") { place in
+    let desk = try await Desk(place, files(200))
+    try desk.folder.outbox.setBase(of: "f0", to: "v1")
+    desk.space.change("f0", ["contentV": "v2"])
+    try await desk.hear()
+    let edit = SpaceFolder.Edit(
+      id: "f0", file: try desk.file("mine"), base: "v1", savedAt: start, home: (parent: "", name: "f0"))
+    try same(try await desk.folder.bin(edit), .trouble(.waits))
+    try await desk.settle()
+    try check(desk.isLive(["f0"]))
+    try same(desk.space.rows["f0"]?["contentV"] as? String, "v2")
+  }
+  test("a file is not thrown away before its last content has left") { place in
+    let desk = try await Desk(place, files(200))
+    desk.space.lose = cut
+    let edit = SpaceFolder.Edit(
+      id: "f0", file: try desk.file("last"), base: "v1", savedAt: start, home: (parent: "", name: "f0"))
+    try same(try await desk.folder.bin(edit), .trouble(.unreachable))
+    try same(try desk.folder.deletions.entries().count, 0)
+  }
+  test("the app knows when there is something to do") { place in
+    let desk = try await Desk(place, files(200))
+    func wake() throws -> TimeInterval? { try desk.folder.board.state().wake.map { $0 - start.timeIntervalSince1970 } }
+    try await desk.settle()
+    desk.clock.now = start
+    try same(try wake(), nil)
+    try await desk.remove(["f0"])
+    try same(try wake(), Deletions.quiet)
+    desk.space.lose = cut
+    try await desk.settle()
+    let later = try wake() ?? 0
+    try check(later > Deletions.quiet, "\(later)")
+    desk.space.lose = { _, _ in nil }
+    desk.clock.now += 3600
+    try await desk.settle()
+    try same(try wake(), nil)
+    let file = try desk.lies("new.mp4", "x", changed: desk.clock.now)
+    desk.live["f1"] = file
+    try same(try await desk.edit("f1", file: file), .trouble(.unfinished))
+    try check(try wake() != nil)
+  }
   test("a few files go in one request, and the system hears it when it asks again") { place in
     let desk = try await Desk(place, files(9))
     try check(isWaiting(try await desk.remove(ids(0..<3))))

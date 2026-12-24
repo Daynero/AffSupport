@@ -41,6 +41,9 @@ final class Board {
     var problems: [Problem] = []
     /// Until the app has shown it.
     var left: [Left] = []
+    /// The extension has something to do then, in seconds since 1970. The system may have ended it meanwhile, and the
+    /// app has it started again.
+    var wake: Double?
   }
 
   enum Kind: String, Codable, CaseIterable {
@@ -103,6 +106,24 @@ final class Board {
       guard var event: Event = try read(kind.rawValue) else { return }
       event.entries.removeAll { item == nil || $0.item == item }
       try event.entries.isEmpty ? erase(kind.rawValue) : write(event, kind.rawValue)
+    }
+  }
+
+  private struct Wish: Codable {
+    let address: URL
+    let at: Double
+  }
+  /// The extension can open nothing itself, and the app does it at once or not at all.
+  static let wish: TimeInterval = 10
+  func open(_ address: URL, now: Date) throws {
+    try locked { try write(Wish(address: address, at: now.timeIntervalSince1970), "open") }
+  }
+  /// What the app is to open. Every wish is given out once.
+  func toOpen(now: Date) throws -> URL? {
+    try locked {
+      guard let wish: Wish = try read("open") else { return nil }
+      try erase("open")
+      return (0...Self.wish).contains(now.timeIntervalSince1970 - wish.at) ? wish.address : nil
     }
   }
 

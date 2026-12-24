@@ -2032,8 +2032,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "      try outbox.watch(watched)\n      throw Trouble.unfinished\n",
-        "replace": "      throw Trouble.unfinished\n"
+        "find": "      try outbox.watch(watched)\n      try wakes",
+        "replace": "      try wakes"
       }
     ],
     "tests": ["the system is told when a file is finished, also after a restart"]
@@ -2233,8 +2233,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "  func tidy() async throws {\n    try outbox.retry()\n",
-        "replace": "  func tidy() async throws {\n"
+        "find": "    try outbox.retry()\n    let yesterday",
+        "replace": "    let yesterday"
       }
     ],
     "tests": ["without room the file says so until there is some"]
@@ -2475,8 +2475,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "[Vanished(id: id, seen: try self.mirror.told, baseContentV: version)], now: now)\n      return .trouble(.waits)\n",
-        "replace": "[Vanished(id: id, seen: try self.mirror.told, baseContentV: version)], now: now)\n      return .removed\n"
+        "find": "      try self.wakes(now.addingTimeInterval(Deletions.quiet))\n      return .trouble(.waits)\n",
+        "replace": "      try self.wakes(now.addingTimeInterval(Deletions.quiet))\n      return .removed\n"
       }
     ],
     "tests": ["a few files go in one request, and the system hears it when it asks again"]
@@ -2741,6 +2741,105 @@
     "tests": ["a group that cannot be read is counted anew, and the person is asked"]
   },
   {
+    "rule": "What was written last goes before the deletion",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if edit.file != nil, try mirror.isLive(edit.id) {",
+        "replace": "if false {"
+      }
+    ],
+    "tests": ["what was written last goes to the server before the file goes to the trash"]
+  },
+  {
+    "rule": "What is in the trash already is not sent again",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if edit.file != nil, try mirror.isLive(edit.id) {",
+        "replace": "if edit.file != nil {"
+      }
+    ],
+    "tests": ["what was written last goes to the server before the file goes to the trash"]
+  },
+  {
+    "rule": "A file whose last content has not left stays",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "let isOther) = reply, row.id == edit.id else { return reply }",
+        "replace": "let isOther) = reply else {\n        return try await remove(edit.id, named: edit.home.name, .trash, base: base)\n      }"
+      }
+    ],
+    "tests": ["a file is not thrown away before its last content has left"]
+  },
+  {
+    "rule": "The person throws away what they had and not what somebody else wrote",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if !isOther { base = row.contentV }",
+        "replace": "base = isOther ? row.contentV : row.contentV"
+      }
+    ],
+    "tests": ["the version of somebody else does not go to the trash with the person's own"]
+  },
+  {
+    "rule": "The app knows when a deletion is due",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      try self.wakes(now.addingTimeInterval(Deletions.quiet))\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["the app knows when there is something to do"]
+  },
+  {
+    "rule": "The app knows when the next round is due",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      try self.board.change { $0.wake = again }\n",
+        "replace": "      _ = again\n"
+      }
+    ],
+    "tests": ["the app knows when there is something to do"]
+  },
+  {
+    "rule": "The app knows when to look at a file somebody writes into",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      try wakes(now.addingTimeInterval(Stillness.still))\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["the app knows when there is something to do"]
+  },
+  {
+    "rule": "An hour is an hour for the next process too",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if let last, (0..<Self.tidying).contains(now - last) {",
+        "replace": "if let last, last < 0 {"
+      }
+    ],
+    "tests": ["what is no longer wanted is let go once an hour, however often the extension starts"]
+  },
+  {
+    "rule": "A clock that was set back does not put it off",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "(0..<Self.tidying)",
+        "replace": "(-TimeInterval.infinity..<Self.tidying)"
+      }
+    ],
+    "tests": ["what is no longer wanted is let go once an hour, however often the extension starts"]
+  },
+  {
     "rule": "Only what comes at once replaces",
     "file": "Vanishing.swift",
     "edits": [
@@ -2833,6 +2932,28 @@
       }
     ],
     "tests": ["the app reads the board in the form it is described in"]
+  },
+  {
+    "rule": "An old wish to open something is not carried out",
+    "file": "Board.swift",
+    "edits": [
+      {
+        "find": "(0...Self.wish).contains(now.timeIntervalSince1970 - wish.at) ? wish.address : nil",
+        "replace": "wish.address"
+      }
+    ],
+    "tests": ["the app opens what was asked for just now, and once"]
+  },
+  {
+    "rule": "A wish is carried out once",
+    "file": "Board.swift",
+    "edits": [
+      {
+        "find": "      try erase(\"open\")\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["the app opens what was asked for just now, and once"]
   },
   {
     "rule": "Two names and a number",
@@ -2949,8 +3070,8 @@
     "file": "Faces.swift",
     "edits": [
       {
-        "find": "row.state == .trashed ? outbox.nameInBin(row.id) != nil : mirror.isLive(row.id)",
-        "replace": "row.state == .trashed || mirror.isLive(row.id)"
+        "find": "return try above(row.id).contains(where: isInBin)",
+        "replace": "return true"
       }
     ],
     "tests": ["the trash of this Mac has what was thrown away here"]
@@ -3099,6 +3220,153 @@
     "tests": ["who asks while it rings is heard"]
   },
   {
+    "rule": "Until something changes the list is what the person has seen",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "    if try mirror.told == 0 { try heard(now) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["before the first change the person has seen the list"]
+  },
+  {
+    "rule": "A later list does not say that everything was seen",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "    if try mirror.told == 0 { try heard(now) }\n",
+        "replace": "    try heard(now)\n"
+      }
+    ],
+    "tests": ["before the first change the person has seen the list"]
+  },
+  {
+    "rule": "A folder that is gone is not an empty one",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "      if place != (try mirror.root), try await face(of: place, phrases) == nil { throw Ending.gone }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a folder that is gone is not an empty one"]
+  },
+  {
+    "rule": "Without a connection the system hears what is known here",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "if Task.isCancelled || Verdict.of(error).step == .signIn { throw error }",
+        "replace": "throw error"
+      }
+    ],
+    "tests": [
+      "the system hears what is known here without a connection, and nothing without a pass"
+    ]
+  },
+  {
+    "rule": "Without a pass the folder says so",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "Task.isCancelled || Verdict.of(error).step == .signIn",
+        "replace": "Task.isCancelled"
+      }
+    ],
+    "tests": [
+      "the system hears what is known here without a connection, and nothing without a pass"
+    ]
+  },
+  {
+    "rule": "Another right is news at every file",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "since.mayDelete == now.mayDelete,\n      ",
+        "replace": ""
+      }
+    ],
+    "tests": ["who may not delete sees it at every file, and not at what they have just brought"]
+  },
+  {
+    "rule": "What was brought within the hour may go",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "mirror.mayDelete || mirror.mayTakeAway([row.id], now: now)",
+        "replace": "mirror.mayDelete"
+      }
+    ],
+    "tests": ["who may not delete sees it at every file, and not at what they have just brought"]
+  },
+  {
+    "rule": "Another right is another version",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "version: mayGo ? version : \"r\\(version)\"",
+        "replace": "version: version"
+      }
+    ],
+    "tests": ["who may not delete sees it at every file, and not at what they have just brought"]
+  },
+  {
+    "rule": "What went with its folder is in the trash of this Mac too",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "return try above(row.id).contains(where: isInBin)",
+        "replace": "return try isInBin(row.id)"
+      }
+    ],
+    "tests": ["a folder in the trash of this Mac has everything in it still"]
+  },
+  {
+    "rule": "What lies in a folder in the trash has its place there",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "(isUnder ? nil : row.name)",
+        "replace": "row.name"
+      }
+    ],
+    "tests": ["a folder in the trash of this Mac has everything in it still"]
+  },
+  {
+    "rule": "A folder in the trash is not empty",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "isInBin: isInBin)",
+        "replace": "isInBin: false)"
+      }
+    ],
+    "tests": ["a folder in the trash of this Mac has everything in it still"]
+  },
+  {
+    "rule": "What went to the trash before its folder lies beside it",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "try !isInBin || outbox.nameInBin($0.id) == nil",
+        "replace": "_ in true"
+      }
+    ],
+    "tests": ["a folder in the trash of this Mac has everything in it still"]
+  },
+  {
+    "rule": "What lies on this disk is looked for in the folders that were chosen",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "try above($0).contains(where: named.contains)",
+        "replace": "named.contains($0)"
+      }
+    ],
+    "tests": ["what lies on this disk is found in the folders that are chosen"]
+  },
+  {
     "rule": "What has come is not asked for again",
     "file": "Download.swift",
     "edits": [
@@ -3221,5 +3489,60 @@
       }
     ],
     "tests": ["only the content itself is written to the disk"]
+  },
+  {
+    "rule": "A later time does not put a round off",
+    "file": "Round.swift",
+    "edits": [
+      {
+        "find": "      if let due, due <= date { return }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a round is made at the earliest time that was named"]
+  },
+  {
+    "rule": "An earlier time brings a round forward",
+    "file": "Round.swift",
+    "edits": [
+      {
+        "find": "if let due, due <= date { return }",
+        "replace": "if due != nil { return }"
+      }
+    ],
+    "tests": ["a round is made at the earliest time that was named"]
+  },
+  {
+    "rule": "Who asks while a round is made gets the next one",
+    "file": "Round.swift",
+    "edits": [
+      {
+        "find": "      due = nil\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["who asks while a round is made gets the next one"]
+  },
+  {
+    "rule": "A round that failed is made again",
+    "file": "Round.swift",
+    "edits": [
+      {
+        "find": "      call(at: clock().addingTimeInterval(Self.patience))\n",
+        "replace": "      _ = error\n"
+      }
+    ],
+    "tests": ["a round that failed is made again after a minute, and none without a pause"]
+  },
+  {
+    "rule": "There is a pause between two rounds",
+    "file": "Round.swift",
+    "edits": [
+      {
+        "find": "max(again, clock().addingTimeInterval(Self.pause))",
+        "replace": "again"
+      }
+    ],
+    "tests": ["a round that failed is made again after a minute, and none without a pause"]
   }
 ]

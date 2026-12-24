@@ -78,6 +78,7 @@ final class SpaceFolder {
   private let journal: Journal
   private let courier: Courier
   private let world: World
+  private let tidied: URL
   private let uploads = Gate(2)
   private let settling = Gate(1)
   /// Of this process.
@@ -89,7 +90,7 @@ final class SpaceFolder {
     outbox = try Outbox(folder: folder)
     deletions = try Deletions(folder: folder.appendingPathComponent("deletions"), mirror: mirror)
     board = try Board(folder: folder.appendingPathComponent("board"))
-    (self.client, self.world) = (client, world)
+    (self.client, self.world, tidied) = (client, world, folder.appendingPathComponent("tidied"))
     journal = Journal(client: client, mirror: mirror)
     courier = Courier(client: client, outbox: outbox, mirror: mirror, clock: world.clock, sleep: world.sleep)
   }
@@ -201,6 +202,19 @@ final class SpaceFolder {
     }
   }
 
+  /// It went into the trash of the Mac, perhaps before what was written last had left. That goes first, or the trash
+  /// of Soty would have the file without it.
+  func bin(_ edit: Edit, progress: @escaping (Int64) -> Void = { _ in }) async throws -> Reply {
+    var base = edit.base
+    if edit.file != nil, try mirror.isLive(edit.id) {
+      let reply = try await modify(edit, progress: progress)
+      guard case .item(let row, let isOther) = reply, row.id == edit.id else { return reply }
+      // The content of somebody else is not what the person threw away.
+      if !isOther { base = row.contentV }
+    }
+    return try await remove(edit.id, named: edit.home.name, .trash, base: base)
+  }
+
   private func write(
     _ row: SpaceItem, _ file: URL, savedAt: Date, in parent: String, _ progress: @escaping (Int64) -> Void
   ) async throws -> Reply {
@@ -269,6 +283,7 @@ final class SpaceFolder {
       try self.outbox.vanishes(row, now: now)
       let version = try row.kind == .file ? self.outbox.base(of: id) ?? base : nil
       try self.deletions.add([Vanished(id: id, seen: try self.mirror.told, baseContentV: version)], now: now)
+      try self.wakes(now.addingTimeInterval(Deletions.quiet))
       return .trouble(.waits)
     }
   }
@@ -360,8 +375,14 @@ final class SpaceFolder {
       try self.outbox.closeTrash(but: Array(self.deletions.entries().keys))
       try self.outbox.sweep(now: self.world.clock())
       try self.show(nil)
+      let again = settled.again?.timeIntervalSince1970
+      try self.board.change { $0.wake = again }
       return settled
     }
+  }
+  private func wakes(_ date: Date) throws {
+    let at = date.timeIntervalSince1970
+    try board.change { $0.wake = min($0.wake ?? at, at) }
   }
 
   /// nil: it is decided. A date: not yet.
@@ -406,7 +427,7 @@ final class SpaceFolder {
     return nil
   }
   /// The row and every folder it lies in, from the inside out.
-  private func above(_ id: String) throws -> [String] {
+  func above(_ id: String) throws -> [String] {
     var places = [id]
     while places.count < Mirror.deepest, let next = try mirror.item(places.last!)?.parentId { places.append(next) }
     return places
@@ -556,15 +577,31 @@ final class SpaceFolder {
     }
   }
 
-  /// Once an hour or so: what is no longer wanted. The system is to ask again after it, for there may be room now.
-  func tidy() async throws {
+  static let tidying: TimeInterval = 3600
+  /// Once an hour, however often the extension is started: what is no longer wanted. The system is to ask again after
+  /// it, for there may be room now.
+  @discardableResult
+  func tidy() async throws -> Settled {
+    let now = world.clock().timeIntervalSince1970
+    let last = (try? String(contentsOf: tidied, encoding: .utf8)).flatMap(TimeInterval.init)
+    if let last, (0..<Self.tidying).contains(now - last) {
+      return Settled(again: Date(timeIntervalSince1970: last + Self.tidying))
+    }
+    try Durable.replace(tidied, with: Data("\(now)".utf8))
     try outbox.retry()
-    let yesterday = world.clock().timeIntervalSince1970 - 86_400
+    let yesterday = now - 86_400
     // Its file may be gone from the folder, and then nobody asks about it again.
     try board.change { state in state.problems.removeAll { $0.at < yesterday } }
-    try await client.renewIfDue(now: world.clock())
-    try await courier.letGo()
+    // Without a connection there is another hour for both.
+    do {
+      try await client.renewIfDue(now: world.clock())
+      try await courier.letGo()
+    } catch {
+      try failed(error)
+    }
+    return Settled(isNews: true, again: Date(timeIntervalSince1970: now + Self.tidying))
   }
+  var now: Date { world.clock() }
 
   // ----------------------------------------------------------------------------------------------
 
@@ -648,6 +685,7 @@ final class SpaceFolder {
     }
     guard Stillness.isFinished(given: given, live: live, since: watched.since, now: now) else {
       try outbox.watch(watched)
+      try wakes(now.addingTimeInterval(Stillness.still))
       throw Trouble.unfinished
     }
     let content = try FileContent(of: file)
