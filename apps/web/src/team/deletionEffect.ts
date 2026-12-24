@@ -7,31 +7,19 @@ import {
   type SpaceEffectCatalog
 } from '../api/space-storage';
 import type { useI18n } from '../i18n';
+import type { DeletionTold, Erased, EraseReport } from './deletionAnswer';
+
+export type { DeletionTold } from './deletionAnswer';
 
 /*
  * What a deletion takes along, and what it could not erase — said the same way by the delete
  * window, the toasts and the assistant's card.
  */
 
-/** How long a delete for good waits for the names before it goes on without naming any. */
-export const DELETION_EFFECT_WAIT_MS = 5_000;
-
 /** Names spelled out in one sentence; the rest are counted. */
 const NAMED = 2;
 
 type Translate = ReturnType<typeof useI18n>['t'];
-
-/** What the person was shown when they pressed «Видалити». */
-export interface DeletionTold {
-  /**
-   * The catalogs that go along, with those already in the trash that only a delete for good
-   * erases, and what was chosen (a catalog chosen itself has to be named too); the server ignores
-   * an id it has no use for. Only the chosen ones when the names could not be read.
-   */
-  withCatalogs?: string[];
-  /** The catalogs that stay and keep a file from being erased. */
-  standing: SpaceEffectCatalog[];
-}
 
 export function toldBy(
   effect: SpaceDeletionEffect | null,
@@ -46,6 +34,9 @@ export function toldBy(
     .find(list => list.length > 0 && list.length <= SPACE_DELETION_MAX);
   return { ...(withCatalogs ? { withCatalogs } : {}), standing: effect?.standing ?? [] };
 }
+
+/** How long a delete for good waits for the names before it goes on without naming any. */
+export const DELETION_EFFECT_WAIT_MS = 5_000;
 
 /**
  * The effect of deleting these, read once per set of ids. `pending` ends with the answer, a
@@ -204,6 +195,26 @@ export function keptMessage(
       names: catalogNames(t, standing)
     });
   return t('deleteKeptInTrash');
+}
+
+/** Several deletes for good, told as one: only what the server says is gone counts as erased. */
+export function reportOf(
+  t: Translate,
+  answers: readonly Erased[],
+  standing?: readonly SpaceEffectCatalog[]
+): EraseReport {
+  const left = answers.filter(answer => answer === 'trashed' || keptInTrash(answer));
+  const gone = answers.length - left.length;
+  if (left.length === 0) return { gone, kept: null };
+  // «Nothing was erased» is said only when nothing was, a part of a folder included.
+  const counts = { deleted: gone, held: 0, untoldCatalogs: 0 };
+  for (const answer of left) {
+    if (!answer || answer === 'trashed') continue;
+    counts.deleted += answer.deleted ?? 0;
+    counts.held += answer.held ?? 0;
+    counts.untoldCatalogs += answer.untoldCatalogs ?? 0;
+  }
+  return { gone, kept: keptMessage(t, counts, standing) };
 }
 
 /** Portions «empty the trash» goes on with before it says what is left. */

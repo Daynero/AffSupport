@@ -399,7 +399,11 @@ describe.skipIf(!hasFfmpeg)('a long video, really made', () => {
       captions: { frames: [blank], segments: [{ startMs: 1000, endMs: 200_000, frame: 0 }] },
       totalMs
     });
-    expect(result.result.stderr).not.toMatch(/DTS|timestamps|error/i);
+    // The lines themselves: a report cuts a long value, and a failure in the cloud was left unread.
+    const complaints = result.result.stderr
+      .split('\n')
+      .filter(line => /DTS|timestamps|error/i.test(line));
+    expect(complaints, complaints.slice(0, 5).join('\n')).toEqual([]);
     expect(result.ok).toBe(true);
     // Nothing of the pieces is left beside the result.
     expect((await readdir(dir)).sort()).toEqual(['clips', 'long.mp4', 'main.mp4']);
