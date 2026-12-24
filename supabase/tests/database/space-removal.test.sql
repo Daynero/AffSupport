@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(68);
+select plan(71);
 
 -- 20261224340000: every space has a way out. A member leaves; an owner with people in the space
 -- hands it over first; an owner alone deletes it. 20270309100000: for seven days nothing it held is
@@ -47,6 +47,13 @@ select 'c0710000-0000-4000-8000-000000000011',repeat(n::text,64),10,'image/png',
 insert into private.launch_creative_images(id,team_id,material_id,source_version,source_checksum,object_key,mime,size_bytes,state,attempt_id,url)
 values (gen_random_uuid(),'c0710000-0000-4000-8000-000000000011','c0710000-0000-4000-8000-000000000051','1',repeat('d',32),
  'c1/c0710000-0000-4000-8000-0000000000a1','image/png',50,'ready',gen_random_uuid(),'https://images.test/c1/c0710000-0000-4000-8000-0000000000a1');
+insert into public.team_materials(id,team_id,connection_id,drive_file_id,name,kind,lifecycle,trashed_at) values
+ ('c0710000-0000-4000-8000-000000000052','c0710000-0000-4000-8000-000000000011',
+  'c0710000-0000-4000-8000-000000000042','drive-trashed','old.mp4','file','trashed',now());
+insert into public.space_share_links(team_id,material_id,token,revoked_at)
+select 'c0710000-0000-4000-8000-000000000011',id::uuid,repeat(n::text,43),revoked
+  from (values (1,'c0710000-0000-4000-8000-000000000051',null),(2,'c0710000-0000-4000-8000-000000000051',now()),
+        (3,'c0710000-0000-4000-8000-000000000052',null)) links(n,id,revoked);
 insert into private.catalog_text_schedule(team_id,enabled,text_count,configured_by,next_run_at,next_attempt_at)
 values ('c0710000-0000-4000-8000-000000000011',true,1,'c0710000-0000-4000-8000-000000000001',now() - interval '1 hour',now() - interval '1 hour');
 
@@ -66,6 +73,8 @@ select is(public.get_space_removal_preview('c0710000-0000-4000-8000-000000000011
   'the preview counts catalog videos stored in R2');
 select is(public.get_space_removal_preview('c0710000-0000-4000-8000-000000000011')->>'storedPictures', '2',
   'and the pictures of its own that Facebook reads, not the withdrawn ones');
+select is(public.get_space_removal_preview('c0710000-0000-4000-8000-000000000011')->>'sharedLinks', '1',
+  'the links to files that open now, not the withdrawn one nor the one to a trashed file');
 select is(public.get_space_removal_preview('c0710000-0000-4000-8000-000000000011')->>'tariff', 'true',
   'the preview says a paid tariff is bound');
 select is(public.get_space_removal_preview('c0710000-0000-4000-8000-000000000011')->>'driveFolder', 'Матеріали',

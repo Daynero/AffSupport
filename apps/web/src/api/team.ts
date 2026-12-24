@@ -1500,6 +1500,8 @@ export interface SpaceRemovalPreview {
   storedVideos: number;
   /** Pictures of its own that Facebook reads from Soty, whatever the space keeps its files in. */
   storedPictures: number;
+  /** Links to single files, open to anyone who has one. */
+  sharedLinks: number;
   tariff: boolean;
   driveFolder: string | null;
   /** Until when the deleted space can be brought back; its owner always gets it. */
@@ -1537,6 +1539,7 @@ export function parseSpaceRemovalPreview(value: unknown): SpaceRemovalPreview | 
     accounts: count('accounts'),
     storedVideos: count('storedVideos'),
     storedPictures: count('storedPictures'),
+    sharedLinks: count('sharedLinks'),
     tariff: row.tariff === true,
     driveFolder: typeof row.driveFolder === 'string' ? row.driveFolder : null,
     purgeAfter
@@ -6867,22 +6870,6 @@ export const teamApi = {
       throw new TeamApiError('INVALID_RESPONSE', false);
     }
     return { ok: true, warningCode: row.warning_code };
-  },
-
-  /**
-   * Delete a space that never completed setup. The server decides what "draft"
-   * means (a space that has never had a drive connection) and answers
-   * `TEAM_NOT_DRAFT` when the lobby's presentation was out of date.
-   */
-  async deleteDraftTeam(teamId: string): Promise<true> {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('delete_draft_team', {
-        p_team: teamId
-      })
-    );
-    throwRpc(error);
-    if (data?.[0]?.ok !== true) throw new TeamApiError('INVALID_RESPONSE', false);
-    return true;
   },
 
   /**

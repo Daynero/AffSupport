@@ -78,13 +78,19 @@ Adds the trigger `space_task_upload_kept` on `public.team_materials` and replace
 `drop function private.space_task_upload_kept();` and re-run the body from 20261226180000. Files
 moved or renamed meanwhile stay out of the clean-up: their `private.task_owned_uploads` rows are gone.
 
+## 20270309120000 — a draft space is deleted like any other
+
+Takes `execute` on `public.delete_draft_team(uuid)` from everyone; nothing calls it. Undo:
+`grant execute on function public.delete_draft_team(uuid) to authenticated;` — it then erases a space
+without connected storage at once, past the week of 20270309100000.
+
 ## 20270309110000 — a deleted space is erased after its week
 
-Adds `private.space_erasure_targets`, `private.erase_removed_space`, `private.erase_removed_spaces`
-and the job `soty-space-erasure`; replaces the body of `private.guard_restitch_selection_deletion`.
-Undo, the job first: `select cron.unschedule('soty-space-erasure');`, drop the view
-`public.analytics_space_removals` and the three functions, re-run
-the guard's body from 20261207159000. A space already erased cannot be brought back; one half erased
+Adds `private.space_erasure_targets`, `private.erase_removed_space`, `private.erase_next_portion`, the
+procedure `private.run_space_erasure` and the job `soty-space-erasure`; replaces the body of
+`private.guard_restitch_selection_deletion`. Undo, the job first:
+`select cron.unschedule('soty-space-erasure');`, drop the view `public.analytics_space_removals`, the
+procedure and the three functions, re-run the guard's body from 20261207159000. A space already erased cannot be brought back; one half erased
 (`erasing_at` set, `erased_at` null) stays archived and incomplete.
 
 ## 20270309100000 — a deleted space waits a week

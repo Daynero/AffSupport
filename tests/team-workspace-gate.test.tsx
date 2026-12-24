@@ -330,6 +330,7 @@ describe('a deleted space can be brought back from wherever its owner lands', ()
           accounts: 0,
           storedVideos: 0,
           storedPictures: 0,
+          sharedLinks: 0,
           tariff: true,
           driveFolder: null,
           purgeAfter: removed.purgeAfter

@@ -2970,6 +2970,8 @@ export const uk: Record<keyof typeof en, string> = {
   spaceRemovalStaysDrive:
     'Папка «{folder}» і всі файли у вашому Google Drive залишаться. Таблиці каталогів теж лишаються у вашому Drive.',
   spaceRemovalFacebookUntil: 'Каталоги простору працюватимуть у Facebook до {date}.',
+  spaceRemovalLinksClose:
+    'Посилання на файли закриються одразу. Якщо повернете простір, вони знову працюватимуть.',
   spaceRemovalStaysDriveNoFolder: 'Файли у вашому Google Drive Soty не видаляє.',
   spaceRemovalTariffMoves: 'Оплачений тариф не згорить: він чекатиме на цей або новий простір.',
   spaceRemovalHoldHint: 'Утримуйте 5 секунд, щоб видалити',

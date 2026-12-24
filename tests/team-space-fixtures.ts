@@ -43,6 +43,7 @@ export function makeClient(overrides: Partial<TeamSpaceClient> = {}): TeamSpaceC
       accounts: 0,
       storedVideos: 0,
       storedPictures: 0,
+      sharedLinks: 0,
       tariff: false,
       driveFolder: null,
       purgeAfter: '2026-12-31T12:00:00Z'

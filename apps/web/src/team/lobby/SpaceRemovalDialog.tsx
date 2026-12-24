@@ -222,6 +222,9 @@ export function SpaceRemovalDialog({
               (space.storageBackend === 'r2' || preview.storedPictures > 0))) && (
             <p className="space-removal-stays">{t('spaceRemovalFacebookUntil', { date })}</p>
           )}
+          {preview.sharedLinks > 0 && (
+            <p className="space-removal-stays">{t('spaceRemovalLinksClose')}</p>
+          )}
           {space.storageBackend !== 'r2' && (
             <p className="space-removal-stays">
               {preview.driveFolder

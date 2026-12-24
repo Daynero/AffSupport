@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(48);
+select plan(50);
 
 -- 20270309110000: seven days after its deletion a space is erased in portions. Everything of it goes
 -- or is queued to go, nothing of another space moves by a byte, and a failure costs one portion.
@@ -58,6 +58,7 @@ begin
   insert into private.launch_creative_images(id,team_id,material_id,source_version,source_checksum,object_key,mime,size_bytes,state,attempt_id,url)
     values (gen_random_uuid(),pg_temp.space(n),v_used,'1',repeat('d',32),'c1/c0930000-0000-4000-8000-0000000000a'||n,'image/png',50,'ready',gen_random_uuid(),
             'https://images.test/c1/c0930000-0000-4000-8000-0000000000a'||n);
+  insert into public.space_share_links(team_id,material_id,token) values (pg_temp.space(n),v_video,repeat(n::text,43));
 end $$;
 select pg_temp.build(1), pg_temp.build(2);
 
@@ -104,8 +105,20 @@ begin
 end $$;
 create function pg_temp.lose(p_team uuid) returns void language sql as $$
   update private.space_removals set removed_at=removed_at-interval '8 days', purge_after=purge_after-interval '8 days' where team_ref=p_team $$;
-create function pg_temp.erase(p_team uuid, p_seconds integer) returns boolean language sql as $$
+-- One portion, as the job's procedure asks for it, and a whole turn of them. The commits between are
+-- the procedure's own: this file keeps everything in one transaction.
+create function pg_temp.portion(p_team uuid, p_seconds numeric) returns text language sql as $$
   select private.erase_removed_space(p_team, clock_timestamp()+make_interval(secs=>p_seconds)) $$;
+create function pg_temp.turn() returns integer language plpgsql as $$
+declare answer text; done integer := 0;
+begin
+  for i in 1..5000 loop
+    answer := private.erase_next_portion(clock_timestamp()+interval '500 milliseconds');
+    if answer is null then return done; end if;
+    done := done + (answer='erased')::integer;
+  end loop;
+  raise exception 'the turn never ends';
+end $$;
 
 -- What the fixture left for its commit happens now, or the first erasure would seem to do it.
 set constraints all immediate;
@@ -114,8 +127,9 @@ create temporary table before as select s.n, r.* from space s, pg_temp.rows_of(s
 select cmp_ok((select count(*) from before where n=1), '>', 15::bigint, 'the space holds rows in many tables');
 select is((select count(*) from before where n=1), (select count(*) from before where n=2), 'and its neighbour in the same ones');
 select ok(private.task_cleanup_coverage_verified(), 'the new table leaves the task cleanup inventory whole');
-select ok(not has_function_privilege('authenticated','private.erase_removed_spaces()','execute')
+select ok(not has_function_privilege('authenticated','private.erase_next_portion(timestamptz)','execute')
   and not has_function_privilege('service_role','private.erase_removed_space(uuid,timestamptz)','execute')
+  and not has_function_privilege('service_role','private.run_space_erasure()','execute')
   and not has_function_privilege('anon','public.restore_space(uuid)','execute'), 'nobody outside the database can erase');
 select ok(not has_table_privilege('authenticated','public.analytics_space_removals','select')
   and not has_table_privilege('anon','public.analytics_space_removals','select'), 'nor read who deleted what');
@@ -123,14 +137,16 @@ select ok(not has_table_privilege('authenticated','public.analytics_space_remova
 -- 3. The week --------------------------------------------------------------------------------------
 select pg_temp.as_user(1);
 select ok((select ok from public.delete_space(pg_temp.space(1))), 'the owner deletes the space');
-select is(private.erase_removed_spaces(), 0, 'nothing is erased while the week lasts');
-select ok(not pg_temp.erase(pg_temp.space(1), 5), 'nor when asked for by name');
+select is(pg_temp.turn(), 0, 'nothing is erased while the week lasts');
+select is(pg_temp.portion(pg_temp.space(1), 5), 'held', 'nor when asked for by name');
 select results_eq($$select name from pg_temp.rows_of(pg_temp.space(1)) where name not in
    ('private.space_removals.team_ref') order by 1$$,
   $$select name from before where n=1 order by 1$$, 'every table still holds what it held');
 select is((select count(*) from private.catalog_video_r2_purges where team_ref=pg_temp.space(1))
   + (select count(*) from private.catalog_feed_removals where team_ref=pg_temp.space(1))
   + (select count(*) from private.catalog_image_purges where scope_id=pg_temp.space(1)), 0::bigint, 'and Facebook loses nothing');
+select is((select count(*) from public.service_space_share_resolve(repeat('1',43)))::text||' '||
+  (select count(*) from public.service_space_share_resolve(repeat('2',43))), '0 1', 'a link to its file closes at once, the neighbour''s stays open');
 savepoint week;
 update public.team_materials set trashed_at=now()-interval '30 days' where team_id=pg_temp.space(1) and lifecycle='trashed';
 select count(public.service_expire_space_trash(100)) as asked \gset
@@ -152,8 +168,9 @@ rollback to waiting;
 select ok((select ok from public.restore_space(pg_temp.space(1))), 'within the week it returns');
 select results_eq($$select name from pg_temp.rows_of(pg_temp.space(1)) where name <> 'private.space_removals.team_ref' order by 1$$,
   $$select name from before where n=1 order by 1$$, 'with everything it had');
+select is((select count(*) from public.service_space_share_resolve(repeat('1',43))), 1::bigint, 'and the link opens again');
 select pg_temp.lose(pg_temp.space(1));
-select is(private.erase_removed_spaces(), 0, 'a returned space is never erased');
+select is(pg_temp.turn(), 0, 'a returned space is never erased');
 select ok((select ok from public.delete_space(pg_temp.space(1))), 'and can be deleted again, for a new week');
 select is((select restored_at is null and purge_after > clock_timestamp()+interval '6 days' from private.space_removals where team_ref=pg_temp.space(1)),
   true, 'counted from the second deletion');
@@ -161,50 +178,64 @@ select pg_temp.lose(pg_temp.space(1));
 select throws_ok(format('select * from public.restore_space(%L)', pg_temp.space(1)), 'P0002', 'NOT_FOUND', 'after the week it cannot return');
 
 -- 4. Portions, a failure in the middle, and the next try ------------------------------------------
-select ok(not pg_temp.erase(pg_temp.space(1), -1), 'out of time, the space waits for its next turn');
+select is(pg_temp.portion(pg_temp.space(1), -1), 'more', 'out of time, the space waits for its next turn');
 select is((select erasing_at is not null and erased_at is null and erased_rows=0 from private.space_removals where team_ref=pg_temp.space(1)), true,
   'which has begun and taken nothing yet');
--- One slow table takes the whole turn: the next turn goes on after it, not from the beginning.
 savepoint slow;
-create function pg_temp.slow() returns trigger language plpgsql as $$ begin perform pg_sleep(3.2); return old; end $$;
-create trigger a_erasure_slow before delete on public.team_product_catalogs for each row
+-- A slow table: the portion after it takes fewer rows, so nothing is held for long.
+create function pg_temp.slow() returns trigger language plpgsql as $$ begin perform pg_sleep(0.4); return old; end $$;
+create trigger a_erasure_slow before delete on private.catalog_video_r2_copies for each row
   when (old.team_id is not null) execute function pg_temp.slow();
-select ok(not pg_temp.erase(pg_temp.space(1), 3), 'a slow table takes the whole turn');
-select is((select next_target > 1 and erased_rows > 0 from private.space_removals where team_ref=pg_temp.space(1)), true,
-  'and where it stopped is written down');
-drop trigger a_erasure_slow on public.team_product_catalogs;
+do $$ begin
+  for i in 1..500 loop
+    update private.space_removals set portion=2 where team_ref=pg_temp.space(1);
+    perform pg_temp.portion(pg_temp.space(1), 0.5);
+    exit when (select portion=1 from private.space_removals where team_ref=pg_temp.space(1));
+  end loop;
+end $$;
+select is((select portion=1 and next_target > 1 and erased_rows > 0 and quiet_targets=0 from private.space_removals where team_ref=pg_temp.space(1)), true,
+  'after a slow portion the next one is smaller, and where it stopped is written down');
+drop trigger a_erasure_slow on private.catalog_video_r2_copies;
 -- As if everything but the last table had been met and found empty.
 update private.space_removals set next_target = (select count(*) from private.space_erasure_targets()),
   quiet_targets = (select count(*) from private.space_erasure_targets()) - 1, erased_rows = 0 where team_ref=pg_temp.space(1);
-select pg_temp.erase(pg_temp.space(1), -1) as done \gset
-select ok(not :'done'::boolean and (select quiet_targets > 0 and next_target > 1 from private.space_removals
+select pg_temp.portion(pg_temp.space(1), -1) as answer \gset
+select ok(:'answer'='more' and (select quiet_targets > 0 and next_target > 1 from private.space_removals
   where team_ref=pg_temp.space(1)), 'a turn with no time loses nothing of it');
--- As if a whole round had met nothing: the last step takes a turn of its own, and begins a new round if it fails.
+-- As if a whole round had met nothing: the last step begins a new round if it fails.
 update private.space_removals set next_target = 1, last_refusal = null, quiet_targets = (select count(*) from private.space_erasure_targets())
  where team_ref=pg_temp.space(1);
-select pg_temp.erase(pg_temp.space(1), 3) as done \gset
-select ok(not :'done'::boolean and (select quiet_targets = (select count(*) from private.space_erasure_targets())
-  from private.space_removals where team_ref=pg_temp.space(1)), 'the last step does not begin at the end of a turn');
+savepoint last_step;
 create function pg_temp.keep() returns trigger language plpgsql as $$ begin raise exception 'SYNTHETIC_KEPT'; end $$;
 create trigger a_erasure_keeps before delete on public.teams for each row execute function pg_temp.keep();
-select pg_temp.erase(pg_temp.space(1), 30) as done \gset
-select ok(not :'done'::boolean and (select quiet_targets = 0 and next_target = 1 and last_refusal like 'public.teams %'
-  from private.space_removals where team_ref=pg_temp.space(1)), 'and after a failure of it the round begins anew');
+select pg_temp.portion(pg_temp.space(1), 0.5) as answer \gset
+select ok(:'answer'='failed' and (select quiet_targets = 0 and next_target = 1 and last_refusal like 'public.teams %'
+  from private.space_removals where team_ref=pg_temp.space(1)), 'after a failure of the last step the round begins anew');
+rollback to last_step;
+-- Somebody works with what is left: not a failure, the next turn looks again.
+create function pg_temp.busy() returns trigger language plpgsql as $$ begin raise exception 'busy' using errcode='55P03'; end $$;
+create trigger a_erasure_waits before delete on public.teams for each row execute function pg_temp.busy();
+select pg_temp.portion(pg_temp.space(1), 0.5) as answer \gset
+select ok(:'answer'='held' and not exists (select 1 from private.settle_row_failures where scope='space_erase')
+  and exists (select 1 from public.teams where id=pg_temp.space(1)), 'a space somebody still holds waits without a mark against it');
 rollback to slow;
 create function pg_temp.refuse() returns trigger language plpgsql as $$ begin raise exception 'SYNTHETIC_FAILURE'; end $$;
 create trigger a_erasure_refuses before delete on public.team_product_catalogs for each row
   when (old.team_id is not null) execute function pg_temp.refuse();
-select is(private.erase_removed_spaces(), 0, 'a table that refuses keeps the space');
+select is(pg_temp.turn(), 0, 'a table that refuses keeps the space');
 select ok((select erased_rows > 0 and erased_at is null and last_refusal like '%team_product_catalogs P0001%' from private.space_removals
   where team_ref=pg_temp.space(1)), 'what went before it stays gone, and the journal names the table');
 select is((select state||' '||last_error from public.analytics_space_removals where team_id=pg_temp.space(1)), 'erasing SYNTHETIC_FAILURE',
   'an agent can read where it stands');
 select is((select last_code from private.settle_row_failures where scope='space_erase' and row_id=pg_temp.space(1)), 'SYNTHETIC_FAILURE',
   'the failure is noted');
-select is(private.erase_removed_spaces(), 0, 'and the next minute leaves it alone');
+select is(private.erase_next_portion(clock_timestamp()+interval '1 second'), null, 'and the next minute leaves it alone');
 drop trigger a_erasure_refuses on public.team_product_catalogs;
 update private.settle_row_failures set retry_after=clock_timestamp()-interval '1 second' where scope='space_erase';
-select is(private.erase_removed_spaces(), 1, 'the retry finishes');
+select is(pg_temp.turn(), 1, 'the retry finishes');
+
+select is((select command from cron.job where jobname='soty-space-erasure'), 'call private.run_space_erasure()',
+  'the job is one statement: only so may the procedure commit after each portion');
 
 -- 5. What is left ---------------------------------------------------------------------------------
 select is((select count(*) from public.teams where id=pg_temp.space(1)), 0::bigint, 'the space is gone');
@@ -218,7 +249,7 @@ select is((select count(*) from private.catalog_video_r2_purges where team_ref=p
 select is((select count(*) from private.catalog_feed_removals where team_ref=pg_temp.space(1)), 1::bigint, 'the table Facebook read');
 select is((select array_agg(object_key) from private.catalog_image_purges where scope_id=pg_temp.space(1) and reason='team_deleted'),
   array['c1/c0930000-0000-4000-8000-0000000000a1'], 'and the picture of the launch');
-select is(private.erase_removed_spaces(), 0, 'a second run finds nothing to do');
+select is(pg_temp.turn(), 0, 'a second run finds nothing to do');
 select set_eq($$select name, digest from pg_temp.rows_of(pg_temp.space(2))$$, $$select name, digest from before where n=2$$,
   'its neighbour is the same to the byte');
 
@@ -227,7 +258,7 @@ update public.teams set status='archived' where id=pg_temp.space(5);
 select pg_temp.as_user(3);
 select ok from public.delete_space(pg_temp.space(3)) \gset
 select pg_temp.lose(pg_temp.space(3));
-select is(private.erase_removed_spaces(), 1, 'a Drive space goes with its re-stitch ledger');
+select is(pg_temp.turn(), 1, 'a Drive space goes with its re-stitch ledger');
 select is((select array_agg(name order by name) from vault.secrets where name like 'erasure-%'), array['erasure-google','erasure-other'],
   'its key leaves the vault, the account of the other space stays');
 -- One counter tells every space of an account that the account holds less now.

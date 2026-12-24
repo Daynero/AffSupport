@@ -2984,6 +2984,8 @@ export const en = {
   spaceRemovalStaysDrive:
     'The “{folder}” folder and every file in your Google Drive stay. Catalog sheets stay in your Drive too.',
   spaceRemovalFacebookUntil: 'The space’s catalogs keep working in Facebook until {date}.',
+  spaceRemovalLinksClose:
+    'Links to files close at once. If you bring the space back, they work again.',
   spaceRemovalStaysDriveNoFolder: 'Soty does not delete files in your Google Drive.',
   spaceRemovalTariffMoves: 'Your paid plan is not lost: it waits for this space or a new one.',
   spaceRemovalHoldHint: 'Hold for 5 seconds to delete',

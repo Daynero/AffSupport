@@ -160,7 +160,7 @@ it('imports legacy metrics independently, retains the originals and rejects occu
     expect(rows[0]).toEqual({ balance_units: 70, requested_topup_units: 200 });
     await expect(
       f.db.asUser(FINANCE_OWNER, 'select public.delete_draft_team($1)', [f.team])
-    ).rejects.toThrow(/FINANCE_HISTORY_PROTECTED/);
+    ).rejects.toThrow(/permission denied/);
     await f.db.root('delete from public.teams where id=$1', [f.team]);
     expect(
       await f.db.root('select id from public.team_agent_finance_values where team_id=$1', [f.team])

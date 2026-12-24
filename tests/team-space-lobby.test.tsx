@@ -113,6 +113,7 @@ describe('team space lobby', () => {
         accounts: 0,
         storedVideos: 0,
         storedPictures: 0,
+        sharedLinks: 0,
         tariff: false,
         driveFolder: 'Media',
         purgeAfter: '2026-12-31T12:00:00Z'
@@ -142,6 +143,7 @@ describe('team space lobby', () => {
         accounts: 0,
         storedVideos: 0,
         storedPictures: 0,
+        sharedLinks: 0,
         tariff: true,
         driveFolder: 'Media',
         purgeAfter: '2026-12-31T12:00:00Z'
@@ -188,6 +190,7 @@ describe('team space lobby', () => {
         accounts: 0,
         storedVideos,
         storedPictures,
+        sharedLinks: storageBackend === 'r2' ? 1 : 0,
         tariff: false,
         driveFolder: null,
         purgeAfter: '2026-12-31T12:00:00Z'
@@ -200,6 +203,9 @@ describe('team space lobby', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Delete “Media buyers”?' });
     expect(dialog.textContent).toContain('keep working in Facebook until December 31.');
     expect(dialog.textContent?.includes('Google Drive')).toBe(storageBackend !== 'r2');
+    expect(dialog.textContent?.includes('Links to files close at once.')).toBe(
+      storageBackend === 'r2'
+    );
   });
 
   it('lets the owner enter an existing space with a missing Drive root for recovery', async () => {

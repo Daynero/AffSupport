@@ -29,6 +29,8 @@ create table private.space_removals (
   -- Where the erasing stopped, and how many tables in a row had nothing left to go.
   next_target integer not null default 1 check (next_target > 0),
   quiet_targets integer not null default 0 check (quiet_targets >= 0),
+  -- How many rows go at once: fewer when a portion turned out slow.
+  portion integer not null default 10 check (portion between 1 and 100),
   check (purge_after > removed_at),
   check (restored_at is null or erasing_at is null),
   check (erased_at is null or erasing_at is not null)
@@ -142,7 +144,7 @@ begin
   values (p_team, actor, bound_tariff, removed, removed + private.space_removal_term())
   on conflict (team_ref) do update set
     owner_ref = excluded.owner_ref, tariff_ref = excluded.tariff_ref, removed_at = excluded.removed_at,
-    purge_after = excluded.purge_after, restored_at = null, next_target = 1, quiet_targets = 0;
+    purge_after = excluded.purge_after, restored_at = null, next_target = 1, quiet_targets = 0, portion = 10;
 
   return query select true;
 end;
@@ -316,6 +318,11 @@ begin
     ) + (
       select count(*) from private.launch_creative_images as picture
       where picture.team_id = p_team and picture.state = ''ready''
+    ),
+    ''sharedLinks'', (
+      select count(*) from public.space_share_links as link
+      join public.team_materials as file on file.id = link.material_id and file.lifecycle = ''active''
+      where link.team_id = p_team and link.revoked_at is null
     ),
     ''otherMembers''');
   d := pg_catalog.pg_get_functiondef('public.service_claim_catalog_text_schedule(integer)'::regprocedure);
