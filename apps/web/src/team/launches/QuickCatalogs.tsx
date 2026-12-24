@@ -1523,7 +1523,7 @@ export function QuickCatalogs({
       terminal && receipt && brief === attempt && rowsSentAs === attempt
         ? latestRows.current
             .filter(filled)
-            .filter((_, index) => unmade(index + 1) && !retryableRows(receipt).has(index + 1))
+            .filter((_, index) => unmade(index + 1) && !retryableRows(receipt)(index + 1))
             .map(keep)
         : [];
     // A send with no answer yet, and what was wrong with it, are the old batch's.

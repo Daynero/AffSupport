@@ -651,33 +651,64 @@ describe('what the first round left', () => {
     expect(api.submit.mock.calls[0]![2]).toBe(stored(R2_TEAM).sent[0]?.key);
   });
 
-  it('with room for the marks alone, a refused table stays in the form with its warning', async () => {
-    api.submit.mockRejectedValue(new TeamApiError('PERMISSION_DENIED', false));
+  /** Room for the marks of a table, not for its rows. */
+  const tightStorage = () => {
     const write = Storage.prototype.setItem;
-    const tight = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+    let refused = 0;
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
       this: Storage,
       key: string,
       value: string
     ) {
-      if (key.includes('quick-catalog-draft') && value.includes('sourceLink":"http'))
+      if (key.includes('quick-catalog-draft') && value.includes('sourceLink":"http')) {
+        refused += 1;
         throw new DOMException('full', 'QuotaExceededError');
+      }
       write.call(this, key, value);
     });
+    return { refused: () => refused, restore: () => spy.mockRestore() };
+  };
+
+  it('with room for the marks alone, a refused table stays in the form with its warning', async () => {
+    api.submit.mockRejectedValue(new TeamApiError('PERMISSION_DENIED', false));
+    const tight = tightStorage();
     try {
       open();
       fillOne();
       await waitFor(() => expect(api.submit).toHaveBeenCalledTimes(1));
       await waitFor(() => expect(links()).toEqual(['https://one.example']));
       expect(stored().sent).toEqual([]);
-      // Past the form's own write, a quarter of a second later.
-      await act(() => new Promise(resolve => setTimeout(resolve, 400)));
+      // The form's own write comes a quarter of a second later, and has no room either.
+      const before = tight.refused();
+      await waitFor(() => expect(tight.refused()).toBeGreaterThan(before));
       expect(
         screen.getByText(/Your browser has no room/u).closest('[aria-hidden="true"], [inert]')
       ).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
       await waitFor(() => expect(api.submit).toHaveBeenCalledTimes(2));
     } finally {
-      tight.mockRestore();
+      tight.restore();
+    }
+  });
+
+  it('with room for the marks alone, «New batch» keeps what was not made', async () => {
+    const answer = async (_team: string, keyOrActor: string, key?: string) =>
+      states(key ?? keyOrActor, 'ready', 'failed');
+    api.submit.mockImplementation(answer);
+    api.read.mockImplementation(answer);
+    write({ rows: [kept('one'), kept('two')] });
+    const tight = tightStorage();
+    try {
+      open();
+      fireEvent.click(screen.getByRole('button', { name: 'Create 2 catalogs' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'New batch' }));
+      expect(await screen.findByText('Unfinished rows: 1')).toBeTruthy();
+      expect(links()).toEqual(['']);
+      fireEvent.click(screen.getByRole('button', { name: 'Add to the table' }));
+      await waitFor(() => expect(links()).toContain('https://two.example'));
+      expect(links()).not.toContain('https://one.example');
+    } finally {
+      tight.restore();
     }
   });
 
