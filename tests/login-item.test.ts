@@ -252,7 +252,7 @@ describe('the macOS launcher registers itself as a login item', () => {
       'enabledByDefault: releaseChannel == "stable" && effectiveSupportDirectoryName == supportDirectoryName'
     );
     expect(launcher).toContain('"AGENT_LOGIN_ITEM": loginItem == nil ? "0" : "1"');
-    expect(launcher).toContain('"AGENT_START_REASON": startReason');
+    expect(launcher).toContain('"AGENT_START_REASON": restartingAgent ? "restart" : startReason');
     expect(launcher).toContain(
       'if let self, self.lockFD >= 0, !self.isTerminating { self.loginItem?.poll() }'
     );

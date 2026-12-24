@@ -174,7 +174,7 @@ async function pair() {
 }
 
 /** Builds a tiny synthetic clip with the bundled FFmpeg, like the macOS harness. */
-function makeClip(ffmpeg, output, { audio = true } = {}) {
+function makeClip(ffmpeg, output, { audio = true, size = '320x180', seconds = 1 } = {}) {
   const args = [
     '-hide_banner',
     '-loglevel',
@@ -183,10 +183,10 @@ function makeClip(ffmpeg, output, { audio = true } = {}) {
     '-f',
     'lavfi',
     '-i',
-    'testsrc2=size=320x180:rate=24'
+    `testsrc2=size=${size}:rate=24`
   ];
   if (audio) args.push('-f', 'lavfi', '-i', 'sine=frequency=440');
-  args.push('-t', '1', '-c:v', 'libx264');
+  args.push('-t', String(seconds), '-c:v', 'libx264');
   args.push(...(audio ? ['-c:a', 'aac'] : ['-an']));
   args.push(output);
   execFileSync(ffmpeg, args, { shell: false });
@@ -659,18 +659,99 @@ try {
     return 'one instance holds the port';
   });
 
+  // The agent is killed as a crash would do it: alone, in the middle of an encode, and then
+  // twice more. The host used to give up on the third stop with a window (AgentRestart.cs).
   await check('crash-restart', async () => {
-    const installedNode = path.join(installDir, 'runtime', 'node.exe').replaceAll("'", "''");
-    const agentPid = powershell(
-      '(Get-CimInstance Win32_Process -Filter "Name=\'node.exe\'" |' +
-        ` Where-Object { $_.ExecutablePath -eq '${installedNode}' } |` +
-        ' Select-Object -First 1).ProcessId'
+    const own = file => path.join(installDir, 'runtime', file).replaceAll("'", "''");
+    const running = file =>
+      powershell(
+        `(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq '${own(file)}' }).ProcessId`
+      )
+        .split(/\s+/u)
+        .filter(Boolean);
+    const listener = () =>
+      powershell(
+        `(Get-NetTCPConnection -LocalPort ${AGENT_PORT} -State Listen -ErrorAction SilentlyContinue).OwningProcess`
+      );
+    const crash = async (meanwhile = async () => {}) => {
+      const agentPid = listener();
+      if (!/^\d+$/u.test(agentPid)) throw new Error(`one listener expected, got «${agentPid}»`);
+      execFileSync('taskkill', ['/PID', agentPid, '/F'], { shell: false });
+      await meanwhile();
+      // The third pause is 30 seconds, and the start itself comes after it.
+      const health = await agentHealth({ retries: 120, delayMs: 1000 });
+      if (!health.ready) throw new Error('agent came back but is not ready');
+      const now = listener();
+      if (!/^\d+$/u.test(now) || now === agentPid) {
+        throw new Error(`the port is held by «${now}» after ${agentPid} was killed`);
+      }
+      // Every start has its own session token.
+      api = await pair();
+      const { startReason } = await api('/api/login-item');
+      if (startReason !== 'restart') throw new Error(`the agent was told «${startReason}»`);
+    };
+
+    const clip = makeClip(
+      path.join(installDir, 'runtime', 'bin', 'ffmpeg.exe'),
+      path.join(workDir, 'crash.mp4'),
+      { size: '1920x1080', seconds: 60 }
     );
-    if (!agentPid) throw new Error('could not find the agent process');
-    execFileSync('taskkill', ['/PID', String(agentPid), '/F'], { shell: false });
-    const health = await agentHealth({ retries: 40, delayMs: 1000 });
-    if (!health.ready) throw new Error('agent came back but is not ready');
-    return 'host restarted the agent after it died';
+    const bytes = readFileSync(clip);
+    const form = new FormData();
+    form.append('signature', `crash.mp4:${bytes.length}:3`);
+    form.append('file', new Blob([bytes], { type: 'video/mp4' }), 'crash.mp4');
+    const upload = await api('/api/files/upload', { method: 'POST', body: form });
+    const { id } = upload.state.jobs.find(candidate => candidate.fileName === 'crash.mp4');
+    const job = async () => (await api('/api/queue')).jobs.find(candidate => candidate.id === id);
+    await api('/api/queue/start', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ids: [id] })
+    });
+    const encoders = await waitFor(
+      async () => {
+        const { status } = await job();
+        if (status === 'completed' || status === 'failed') {
+          throw new Error(`the encode was ${status} before the agent could be killed`);
+        }
+        const found = status === 'processing' ? running('bin\\ffmpeg.exe') : [];
+        return found.length ? found : null;
+      },
+      { timeoutMs: 60_000, everyMs: 200 }
+    );
+
+    await crash();
+    const left = running('bin\\ffmpeg.exe').filter(pid => encoders.includes(pid));
+    if (left.length) throw new Error(`the dead agent's encoder ${left} still runs`);
+    // Nobody presses Compress again.
+    const done = await waitFor(
+      async () => {
+        const current = await job();
+        if (!current) throw new Error('the job left the list after the restart');
+        return ['completed', 'failed'].includes(current.status) ? current : null;
+      },
+      { timeoutMs: 300_000 }
+    );
+    if (done.status !== 'completed') throw new Error(`resumed encode failed: ${done.error ?? ''}`);
+    if (!done.outputPath || !existsSync(done.outputPath)) throw new Error('no resumed output');
+
+    await crash();
+    // Somebody opens Soty during the 30-second pause: that copy goes away without a window,
+    // and the running one starts its agent at once.
+    let waitedMs = 0;
+    await crash(async () => {
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      const since = Date.now();
+      const opened = spawnSync(path.join(installDir, 'SotyAgentHost.exe'), [], {
+        shell: false,
+        timeout: 20_000
+      });
+      if (opened.status === null) throw new Error('Soty opened during the pause kept running');
+      await agentHealth({ retries: 40, delayMs: 500 });
+      waitedMs = Date.now() - since;
+      if (waitedMs > 22_000) throw new Error(`opening Soty did not end the pause: ${waitedMs} ms`);
+    });
+    return `three crashes in a row, the interrupted encode went on by itself, opening Soty brought it back in ${waitedMs} ms`;
   });
 
   await check('update-over-install', async () => {

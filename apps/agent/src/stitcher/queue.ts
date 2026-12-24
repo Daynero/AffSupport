@@ -552,7 +552,16 @@ async function moveInto(from: string, to: string): Promise<void> {
     await rename(from, to);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error;
-    await copyFile(from, to);
+    // Beside the target and then renamed: `to` can be the original being replaced, and a
+    // process that dies half-way through a copy must not leave half a video in its place.
+    const copy = path.join(path.dirname(to), `.${randomUUID()}.soty-part`);
+    try {
+      await copyFile(from, copy);
+      await rename(copy, to);
+    } catch (failure) {
+      await unlink(copy).catch(() => {});
+      throw failure;
+    }
     await unlink(from).catch(() => {});
   }
 }

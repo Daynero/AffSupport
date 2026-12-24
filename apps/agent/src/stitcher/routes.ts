@@ -260,21 +260,7 @@ export function registerStitcherRoutes(app: FastifyInstance, ctx: StitcherContex
     if (!job) return reply.code(404).send({ error: 'STITCH_JOB_UNKNOWN' });
     if (!grant(job.sourcePath)) return reply.code(403).send({ error: 'PATH_NOT_GRANTED' });
 
-    // A repeat keeps what the first run found, so it costs the search only once.
-    // Unless the final itself failed: its message says to choose another one.
-    const final =
-      (job.errorCode === 'STITCH_VIDEO_UNAVAILABLE' ? null : job.final) ??
-      finalOf(queue.currentSettings());
-    const screens = screensFromEmbedding(ctx.embedding(), { final });
-    queue.start(job.id, {
-      profile: queue.profileOf(job.id) ?? placeholderProfile(job),
-      detected: job.detected,
-      screens,
-      operation: job.operation,
-      destination: job.destination,
-      outputSuffix: job.outputSuffix,
-      final
-    });
+    runStitchAgain(queue, job, ctx.embedding());
     return reply.code(202).send({ state: queue.state() });
   });
 
@@ -385,6 +371,28 @@ function screensFor(
     startImageId: 'startImageId' in (body ?? {}) ? pinned(body?.startImageId) : undefined,
     endImageId: 'endImageId' in (body ?? {}) ? pinned(body?.endImageId) : undefined,
     endDurationSeconds: Number.isFinite(chosen) && chosen > 0 ? chosen : null,
+    final
+  });
+}
+
+/** The same row again, as it was asked for: a person's repeat, or a run an agent crash cut off. */
+export function runStitchAgain(
+  queue: StitchQueue,
+  job: StitchJob,
+  embedding: ImageEmbeddingSettings
+): boolean {
+  // A repeat keeps what the first run found, so it costs the search only once.
+  // Unless the final itself failed: its message says to choose another one.
+  const final =
+    (job.errorCode === 'STITCH_VIDEO_UNAVAILABLE' ? null : job.final) ??
+    finalOf(queue.currentSettings());
+  return queue.start(job.id, {
+    profile: queue.profileOf(job.id) ?? placeholderProfile(job),
+    detected: job.detected,
+    screens: screensFromEmbedding(embedding, { final }),
+    operation: job.operation,
+    destination: job.destination,
+    outputSuffix: job.outputSuffix,
     final
   });
 }
