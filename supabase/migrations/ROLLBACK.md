@@ -2,9 +2,11 @@
 
 ## 20270321100000 — what payment brings back in an R2 space
 
-Turn the two pieces its `$patch$` block lists back, each `new` text to its `old`, in the live bodies
-(`pg_get_functiondef` and `replace`) of `private.dispatch_workspace_recovery` and
-`service_settle_quick_catalog_row`. The migration changes no row itself; the minute's sweep then
+Turn the four pieces its `$patch$` block lists back, each `new` text to its `old`, in the live bodies
+(`pg_get_functiondef` and `replace`) of `private.dispatch_workspace_recovery`,
+`service_settle_quick_catalog_row`, `private.wake_space_quick_catalogs` and
+`cancel_quick_catalog_unfinished`, then `drop table private.space_openings;` (it holds only when each
+space was last opened). The migration changes no row itself; the minute's sweep then
 completes the preview, archive and clean-up items of R2 spaces that stood `waiting_drive`, and they
 stay completed. Undone, such items of the next pause wait for a Drive for good again.
 

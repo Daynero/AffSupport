@@ -1,5 +1,5 @@
 begin;
-select plan(64);
+select plan(67);
 
 -- catalog-flow 2.2 (20261231939600, owner's decision of 2026-12-10): the videos of a launch and of
 -- a quick catalog in an R2 space are closed after thirty minutes without a word from the computer
@@ -322,6 +322,24 @@ select is(pg_temp.settle_late(), 1, 'the job settles it');
 select is((pg_temp.row(18)).state, 'ready', 'and the row is ready');
 select ok(exists (select 1 from cron.job where jobname='soty-quick-late-registered' and schedule='*/2 * * * *'
   and command='select private.settle_late_registered_quick_rows()'), 'the job runs every two minutes');
+
+-- 7. «Cancel» of the batch takes the stopped row too (20270321100000) ------------------------------
+-- The form has it back by then: «Retry» left at it made the same catalog twice.
+select pg_temp.stopped(19);
+insert into private.quick_catalog_rows(attempt_id,team_id,ordinal,request,state,error_code)
+  select attempt_id,team_id,v.ordinal,request,v.state,v.code from private.quick_catalog_rows,
+    (values (2,'ready',null),(3,'failed','PROCESS_FAILED')) v(ordinal,state,code)
+   where attempt_id = pg_temp.id(3,19) and ordinal = 1;
+set local role authenticated;
+set local "request.jwt.claim.sub" = 'c0939500-0000-4000-8000-000000000001';
+select is((select string_agg(r->>'state', ':' order by r->>'ordinal') from jsonb_array_elements(
+    public.cancel_quick_catalog_unfinished(pg_temp.team(), pg_temp.id(4,19), pg_temp.owner())->'rows') r),
+  'canceled:ready:failed', 'the stopped row is canceled; what is ready and what failed for good stay');
+select throws_ok($$select public.retry_quick_catalog_row(pg_temp.team(), pg_temp.id(4,19), 1, pg_temp.owner())$$,
+  '55000', 'WRONG_STATE', 'and it cannot be taken up again');
+reset role;
+set local "request.jwt.claim.sub" = '';
+select isnt(pg_temp.set_state(19), 'preparing', 'its videos are not made for nobody');
 
 -- 5. The jobs --------------------------------------------------------------------------------------
 select ok(exists (select 1 from cron.job where jobname='soty-creation-videos-silent' and schedule='*/5 * * * *'
