@@ -961,7 +961,6 @@ export function CatalogImageImport({
           size="lg"
           className="catalog-image-window"
           title={t(surfaceTitles[surface])}
-          knowledgePlace={surface === 'upload' ? 'catalog-images' : undefined}
           initialFocus={
             surface !== 'upload' ? undefined : chosen ? '.catalog-image-send' : '.drop-zone button'
           }

@@ -13,6 +13,7 @@ import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { Button, Checkbox, IconButton, Modal, Popover, SearchField } from '../components/ui';
 import { YouTubePlayer } from '../components/ui/YouTubePlayer';
 import { useI18n, type TranslationKey } from '../i18n';
+import { isInBuild } from '../lib/feature-flags';
 import { navigateTo } from '../lib/navigation';
 import { buildTeamRoute, type TeamRouteQuery, type TeamSection } from '../team/routes';
 import {
@@ -41,9 +42,14 @@ import './knowledge-surface.css';
  * - The atlas: a reference, not a wall of videos. Contents on the left — search, «Нове» first,
  *   then the product's sections with their places, a quiet tick on what was watched to the
  *   end; on the right the place's article: the path to it, its name, what it is, its video
- *   when there is one, and the places next to it. All 24 places; an article without a video
+ *   when there is one, and the places next to it. Every place this build has; an article without a video
  *   is text alone.
  */
+
+/** The places this build has: the landing editor is only in some builds. */
+const PLACES = KNOWLEDGE_PLACES.filter(
+  place => place.id !== 'landing-editor' || isInBuild('landingEditor')
+);
 
 type Translate = ReturnType<typeof useI18n>['t'];
 
@@ -54,11 +60,13 @@ const pathKey = (place: KnowledgePlaceId) =>
   `${knowledgePlace(place).labelKey}Path` as TranslationKey;
 
 const GROUP_KEY: Record<KnowledgeGroup, TranslationKey> = {
+  start: 'knowledgeGroupStart',
   space: 'knowledgeGroupSpace',
   launches: 'knowledgeGroupLaunches',
   studio: 'knowledgeGroupStudio',
   team: 'knowledgeGroupTeam',
-  tools: 'knowledgeGroupTools'
+  tools: 'knowledgeGroupTools',
+  help: 'knowledgeGroupHelp'
 };
 
 /** Where a place is, as an address — only for places one press can open. */
@@ -66,7 +74,11 @@ function placeRoute(place: KnowledgePlaceId, spaceId: string | null): string | n
   const tools: Partial<Record<KnowledgePlaceId, string>> = {
     compressor: '/compressor',
     transcription: '/transcription',
-    stitcher: '/stitcher'
+    stitcher: '/stitcher',
+    'landing-optimizer': '/landing-optimizer',
+    'landing-preview': '/landing-preview',
+    start: '/',
+    'two-factor': '/'
   };
   if (tools[place]) return tools[place]!;
   if (!spaceId) return null;
@@ -82,6 +94,11 @@ function placeRoute(place: KnowledgePlaceId, spaceId: string | null): string | n
       return inSpace('explorer', { palette: true });
     case 'catalogs':
       return inSpace('explorer', { updater: true });
+    case 'space-storage':
+      return inSpace('explorer', { storage: true });
+    case 'space-history':
+      return inSpace('explorer', { history: true });
+    case 'tariff':
     case 'settings':
       return inSpace('explorer', { settings: true });
     case 'tasks':
@@ -202,20 +219,18 @@ export function KnowledgeAtlas({ request }: { request: AtlasRequest }) {
   }, [userId]);
 
   const needle = search.trim().toLocaleLowerCase();
-  const fresh = KNOWLEDGE_PLACES.filter(
+  const fresh = PLACES.filter(
     place => isNewVideo(snapshot, place.id) && matchesSearch(t, place.id, needle)
   );
-  const withVideo = KNOWLEDGE_PLACES.filter(place => snapshot.videos.has(place.id));
+  const withVideo = PLACES.filter(place => snapshot.videos.has(place.id));
   const watched = withVideo.filter(place => watchedToEnd(snapshot, place.id)).length;
-  const selected: KnowledgePlaceId = request.place ?? fresh[0]?.id ?? KNOWLEDGE_PLACES[0].id;
+  const selected: KnowledgePlaceId = request.place ?? fresh[0]?.id ?? PLACES[0].id;
 
   const groups = useMemo(
     () =>
       KNOWLEDGE_GROUPS.map(group => ({
         group,
-        places: KNOWLEDGE_PLACES.filter(
-          place => place.group === group && matchesSearch(t, place.id, needle)
-        )
+        places: PLACES.filter(place => place.group === group && matchesSearch(t, place.id, needle))
       })).filter(entry => entry.places.length > 0),
     [needle, t]
   );
@@ -345,7 +360,7 @@ function AtlasArticle({
       {segment}
     </span>
   ));
-  const nearby = KNOWLEDGE_PLACES.filter(
+  const nearby = PLACES.filter(
     other => other.group === knowledgePlace(place).group && other.id !== place
   ).slice(0, NEARBY);
   return (
