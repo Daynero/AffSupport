@@ -75,6 +75,19 @@ describe('team auto-expansion: the letter to the owner', () => {
     expect(await letters(t)).toEqual([{ state: 'pending' }]);
   });
 
+  it('is written by the sweep when the plan was being changed as somebody asked', async () => {
+    const t = await full();
+    await settings(t, RICH);
+    await knock(await invite(t));
+    await harness.root(
+      `delete from public.space_tariff_notices
+        where kind = 'expansion' and tariff_id in (select id from public.space_tariffs where team_id = $1)`,
+      [t.id]
+    );
+    await harness.root('select private.expansion_sweep()');
+    expect(await letters(t)).toEqual([{ state: 'pending' }]);
+  });
+
   it('is not sent once it is paid, turned off, or a day old', async () => {
     const waiting = async () => {
       const t = await full();

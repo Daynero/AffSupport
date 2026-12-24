@@ -54,6 +54,30 @@ begin
 $new$ || mark);
 end $due$;
 
+-- Whoever asks holds the space already, and a payment takes the plan first and the space after it:
+-- waiting for the plan here would stop them both. A plan that is being changed gets its letter from
+-- the sweep, if anybody still waits then.
+create function private.expansion_tell(p_team uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  tariff uuid := (private.expansion_tariff(p_team)).id;
+begin
+  if tariff is null or not private.expansion_asks_owner(p_team) then
+    return;
+  end if;
+  perform 1 from public.space_tariffs as t where t.id = tariff for key share skip locked;
+  if found then
+    insert into public.space_tariff_notices (tariff_id, kind, period_end)
+    values (tariff, 'expansion', private.kyiv_today())
+    on conflict (tariff_id, kind, period_end) do nothing;
+  end if;
+end;
+$$;
+
 create function private.expansion_need_told()
 returns trigger
 language plpgsql
@@ -63,12 +87,7 @@ as $$
 begin
   -- A letter is never a reason to refuse an invitation or a file.
   begin
-    if private.expansion_asks_owner(new.team_id) then
-      insert into public.space_tariff_notices (tariff_id, kind, period_end)
-      select t.id, 'expansion', private.kyiv_today()
-      from private.expansion_tariff(new.team_id) as t where t.id is not null
-      on conflict (tariff_id, kind, period_end) do nothing;
-    end if;
+    perform private.expansion_tell(new.team_id);
   exception when others then
     raise warning 'expansion_need_told %: %', new.id, sqlerrm;
   end;
@@ -79,6 +98,50 @@ create trigger billing_expansion_needs_told
   after insert or update of state, reason, due on private.billing_expansion_needs
   for each row when ((new.state = 'waiting' and new.due) or (new.state = 'refused' and new.reason = 'over_budget'))
   execute function private.expansion_need_told();
+
+-- ---------------------------------------------------------------------------------------------
+-- What time changes: seats and room that got free, what ran out, a letter not written yet.
+
+-- A seat left, a file deleted, an invitation run out: nobody has to come for the next in line.
+create function private.expansion_sweep()
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  space record;
+  moved integer := 0;
+begin
+  for space in
+    -- In no order on purpose: teams that wait for weeks must not keep the others out of the 200.
+    select n.team_id from private.billing_expansion_needs as n
+    where n.state in ('waiting', 'refused', 'ready') group by n.team_id order by random() limit 200
+  loop
+    -- It holds many teams at once, so it waits for none: a busy one has its turn in five minutes.
+    perform 1 from public.teams as tm where tm.id = space.team_id for no key update skip locked;
+    continue when not found;
+    begin
+      moved := moved + private.expansion_settle(space.team_id) + private.expansion_trim(space.team_id);
+      perform private.expansion_tell(space.team_id);
+    exception when others then
+      raise warning 'expansion_sweep %: %', space.team_id, sqlerrm;
+    end;
+  end loop;
+  return moved;
+end;
+$$;
+
+do $cron$
+begin
+  if exists (select 1 from pg_namespace where nspname = 'cron') then
+    if exists (select 1 from cron.job where jobname = 'soty-expansion') then
+      perform cron.unschedule('soty-expansion');
+    end if;
+    perform cron.schedule('soty-expansion', '*/5 * * * *',
+      $job$set statement_timeout = '30s'; select private.expansion_sweep()$job$);
+  end if;
+end $cron$;
 
 -- ---------------------------------------------------------------------------------------------
 -- What a renewal can do without.

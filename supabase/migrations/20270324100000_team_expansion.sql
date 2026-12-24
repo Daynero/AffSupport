@@ -1003,43 +1003,6 @@ create trigger space_tariffs_expansion
   after update of plan_code, extra_seats, helper_seats, extra_storage_gb, ends_on, revoked_at, team_id on public.space_tariffs
   for each row when (old.* is distinct from new.*) execute function private.expansion_plan_changed();
 
--- A seat left, a file deleted, an invitation run out: nobody has to come for the next in line.
-create function private.expansion_sweep()
-returns integer
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  space record;
-  moved integer := 0;
-begin
-  for space in
-    -- In no order on purpose: teams that wait for weeks must not keep the others out of the 200.
-    select n.team_id from private.billing_expansion_needs as n
-    where n.state in ('waiting', 'refused', 'ready') group by n.team_id order by random() limit 200
-  loop
-    begin
-      moved := moved + private.expansion_settle(space.team_id) + private.expansion_trim(space.team_id);
-    exception when others then
-      raise warning 'expansion_sweep %: %', space.team_id, sqlerrm;
-    end;
-  end loop;
-  return moved;
-end;
-$$;
-
-do $cron$
-begin
-  if exists (select 1 from pg_namespace where nspname = 'cron') then
-    if exists (select 1 from cron.job where jobname = 'soty-expansion') then
-      perform cron.unschedule('soty-expansion');
-    end if;
-    perform cron.schedule('soty-expansion', '*/5 * * * *',
-      $job$set statement_timeout = '30s'; select private.expansion_sweep()$job$);
-  end if;
-end $cron$;
-
 -- ---------------------------------------------------------------------------------------------
 -- The owner's settings and what they see.
 

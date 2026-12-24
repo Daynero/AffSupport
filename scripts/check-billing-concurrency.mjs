@@ -275,8 +275,9 @@ const teamTrace = async w => {
           s as (select c.* from t, private.expansion_seats(t) as c)
      select jsonb_build_object(
        'seats', (select to_jsonb(s) from s),
-       'broken', (select s.buyers_used > s.buyers or s.buyers_used + s.helpers_used > s.buyers + s.helpers from s)
-         or private.space_used_bytes($1) + private.space_reserved_bytes($1) > private.space_capacity_bytes($1),
+       -- With no plan there is nothing to be over.
+       'broken', (select s.buyers_used > s.buyers or s.buyers_used + s.helpers_used > s.buyers + s.helpers
+           or private.space_used_bytes($1) + private.space_reserved_bytes($1) > private.space_capacity_bytes($1) from s),
        'members', (select jsonb_agg(m order by m::text) from (
           select m.seat_kind, count(*) from public.team_members as m
            where m.team_id = $1 and m.status = 'active' group by 1) as m),
