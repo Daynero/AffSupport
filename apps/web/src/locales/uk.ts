@@ -2666,7 +2666,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamMemberRemoveDescription: '{name} втратить доступ до цього простору.',
   teamMemberRemoveAction: 'Вилучити',
   teamMemberExternalDriveWarning:
-    'Прямий доступ до Google Drive керується окремо й може залишитися після видалення з Soty.',
+    'Прямий доступ до Google Drive керується окремо й може залишитися після вилучення з Soty.',
   teamMemberActionsFor: 'Ще для {name}',
   teamOwnershipTransferTitle: 'Передати володіння простором',
   teamOwnershipTransferDescription:
