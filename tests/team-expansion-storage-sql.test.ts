@@ -566,6 +566,40 @@ describe('team auto-expansion: gigabytes', () => {
     expect((await needs(t)).every(n => n.state === 'ready' && n.held)).toBe(true);
   }, 120_000);
 
+  it('lets five hundred stopped files wait at once when their limit is raised, in one letter', async () => {
+    const t = await sized(150);
+    await settings(t, RICH);
+    await store(t, t.owner, 100);
+    await store(t, t.owner, 45);
+    const buyer = await member(t, 'buyer');
+    await limit(t, buyer, 100);
+    // The last one is small: the budget has room for it after the big ones are refused.
+    await harness.root(
+      `insert into private.billing_expansion_needs
+         (team_id, resource, actor_id, operation_key, bytes, content_id, state, reason, created_at, expires_at)
+       select $1, 'storage', $2::uuid, 'file:' || c || ':' || $2::uuid,
+              case when n = 500 then 20000000000 else 150000000000 end + n * 1000,
+              c, 'refused', 'group_limit', now() + n * interval '1 millisecond', now() + interval '14 days'
+       from (select n, lpad(to_hex(n + 3000000), 64, 'e') as c from generate_series(1, 500) as n) as files`,
+      [t.id, buyer.id]
+    );
+    const started = performance.now();
+    await limit(t, buyer, 2_000_000);
+    console.info(`500 files: a limit raised in ${Math.round(performance.now() - started)} ms`);
+    const all = (await needs(t)).map(n => n.state);
+    const waiting = all.filter(state => state === 'waiting').length;
+    expect(all).toHaveLength(500);
+    expect(waiting).toBeGreaterThan(50);
+    expect(all.filter(state => state === 'refused')).toHaveLength(500 - waiting);
+    // In the order they came, up to the budget, and then the small one.
+    expect(all.slice(0, waiting - 1).every(state => state === 'waiting')).toBe(true);
+    expect(all.at(-1)).toBe('waiting');
+    expect(
+      await one(`select count(*)::integer as r from public.space_tariff_notices as x
+                 where x.kind = 'expansion' and x.tariff_id = (private.expansion_tariff('${t.id}')).id`)
+    ).toBe(1);
+  }, 120_000);
+
   it('gives freed room to a waiting file without a purchase, and forgets an old request', async () => {
     const t = await sized(150);
     await settings(t, RICH);

@@ -32,8 +32,6 @@ import {
   Popover,
   Progress,
   StageProgress,
-  OpenSlider,
-  ShareBar,
   StorageMeter,
   RadioGroup,
   SegmentedControl,
@@ -68,6 +66,8 @@ import {
   type UiSize,
   type UiVariant
 } from '../components/ui/index';
+import { OpenSlider } from '../components/ui/OpenSlider';
+import { ShareBar } from '../components/ui/ShareBar';
 import { SidePanel } from '../components/ui/SidePanel';
 import { useInnerWidth, useSidePanelWidth } from '../components/ui/useSidePanelWidth';
 import { useI18n } from '../i18n';

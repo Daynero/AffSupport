@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Folder } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { Button, Card, Collapse, ShareBar } from '../../components/ui/index';
+import { Button, Card, Collapse } from '../../components/ui/index';
+import { ShareBar } from '../../components/ui/ShareBar';
 import { useI18n } from '../../i18n';
 import { counted, storageText } from '../format';
 import { Kept } from './Kept';

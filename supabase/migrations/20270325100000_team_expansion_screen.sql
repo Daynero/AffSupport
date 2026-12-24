@@ -223,6 +223,8 @@ declare
   n private.billing_expansion_needs%rowtype;
   let uuid[] := '{}';
 begin
+  -- The settling below writes to the owner, once.
+  perform set_config('soty.expansion_quiet', 'on', true);
   for h in select distinct x from unnest(p_heads) as x where x is not null loop
     room := private.expansion_over_limit(p_team, h);
     for file in
@@ -252,6 +254,7 @@ begin
     end loop;
   end loop;
 
+  perform set_config('soty.expansion_quiet', '', true);
   -- The room there is, else the budget, as for anything the budget did not let through.
   perform private.expansion_settle(p_team);
   if not private.expansion_active(p_team, 'storage') then
@@ -392,10 +395,78 @@ select pg_temp.edit('private.expansion_need_told()',
   $a$begin
   -- A letter$a$,
   $b$begin
-  if private.expansion_uuid('soty.billing_invoice') is not null then
+  if private.expansion_uuid('soty.billing_invoice') is not null or current_setting('soty.expansion_quiet', true) = 'on' then
     return null;
   end if;
   -- A letter$b$);
+
+-- A folder is hundreds of files, and the owner who raises a limit or the budget waits for all of
+-- them: one letter for the lot, and a file no smaller than one the budget has just refused is
+-- refused without counting the plan again.
+select pg_temp.edit('private.expansion_settle(uuid)',
+  $a$  moved integer := 0;
+begin$a$,
+  $b$  moved integer := 0;
+  -- The smallest file refused since something last got its room, and why.
+  over bigint;
+  over_reason text;
+  changed boolean := false;
+begin$b$,
+  $a$  taken := private.expansion_taken(p_team);
+  for n in$a$,
+  $b$  taken := private.expansion_taken(p_team);
+  perform set_config('soty.expansion_quiet', 'on', true);
+  for n in$b$,
+  $a$        perform private.expansion_note(p_team, 'granted', case when paid then 'paid' else 'free' end, n);
+        moved := moved + 1;
+        continue;
+      end if;
+    else$a$,
+  $b$        perform private.expansion_note(p_team, 'granted', case when paid then 'paid' else 'free' end, n);
+        moved := moved + 1;
+        over := null;
+        continue;
+      end if;
+    else$b$,
+  $a$          taken := taken + greatest(0, wants - kept);
+        end if;$a$,
+  $b$          taken := taken + greatest(0, wants - kept);
+        end if;
+        over := null;$b$,
+  $a$      else
+        update private.billing_expansion_needs as x set state = 'waiting', reason = null where x.id = n.id;
+        select * into target from private.expansion_target(tariff, 'held');
+        if target.reason is not null then$a$,
+  $b$      elsif n.resource = 'storage' and wants >= over and not exists (
+          -- Not for a file somebody waits for already: it costs nothing more.
+          select 1 from private.billing_expansion_needs as x
+          where x.team_id = p_team and x.state = 'waiting' and x.content_id = n.content_id) then
+        target.reason := over_reason;
+        update private.billing_expansion_needs as x set reason = over_reason
+         where x.id = n.id and x.reason is distinct from over_reason;
+      else
+        changed := true;
+        update private.billing_expansion_needs as x set state = 'waiting', reason = null where x.id = n.id;
+        select * into target from private.expansion_target(tariff, 'held');
+        if target.reason is not null then
+          if n.resource = 'storage' then
+            over := least(over, wants);
+            over_reason := target.reason;
+          end if;$b$,
+  $a$  end loop;
+  return moved;
+end;$a$,
+  $b$  end loop;
+  perform set_config('soty.expansion_quiet', '', true);
+  if changed and private.expansion_uuid('soty.billing_invoice') is null then
+    begin
+      perform private.expansion_tell(p_team);
+    exception when others then
+      raise warning 'expansion_settle (letter) %: %', p_team, sqlerrm;
+    end;
+  end if;
+  return moved;
+end;$b$);
 
 -- The files this invoice was made for and a limit shut out before the money came wait again: the
 -- owner paid for them, and they come in as they would have a minute earlier. Returns their buyers.

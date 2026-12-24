@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { User } from 'lucide-react';
 import type { BillingCatalog, BillingSubscription } from '@video-compressor/shared';
-import { Button, Card, Collapse, OpenSlider } from '../../components/ui/index';
+import { Button, Card, Collapse } from '../../components/ui/index';
+import { OpenSlider } from '../../components/ui/OpenSlider';
 import { useI18n } from '../../i18n';
 import { pluralRules } from '../../lib/plural-rules';
 import { counted, money, numberText, storageText, termsText } from '../format';
