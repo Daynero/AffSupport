@@ -78,16 +78,8 @@ function SignOutQuestion({ person, answer }: Ask) {
           <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
         </IconButton>
       }
-    >
-      <div className="sf-dialog-body" data-crossfade="off">
-        {stopped && (
-          <p className="sf-stopped">
-            <StoppedIcon why={stopped} />
-            {t(stopped === 'plan' ? 'teamSpaceFolderPlan' : 'teamSpaceFolderOffline')}
-          </p>
-        )}
-        <UnsentFiles files={folders.flatMap(folder => folder.files)} />
-        <div className="sf-acts">
+      footer={
+        <div className="sf-acts" data-crossfade="off">
           <Button
             variant={moving ? 'ghost' : undefined}
             color={moving ? 'neutral' : 'primary'}
@@ -112,6 +104,16 @@ function SignOutQuestion({ person, answer }: Ask) {
             </Button>
           )}
         </div>
+      }
+    >
+      <div className="sf-dialog-body" data-crossfade="off">
+        {stopped && (
+          <p className="sf-stopped">
+            <StoppedIcon why={stopped} />
+            {t(stopped === 'plan' ? 'teamSpaceFolderPlan' : 'teamSpaceFolderOffline')}
+          </p>
+        )}
+        <UnsentFiles files={folders.flatMap(folder => folder.files)} />
       </div>
     </Modal>
   );

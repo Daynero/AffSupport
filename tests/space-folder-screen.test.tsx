@@ -13,14 +13,15 @@ import {
   type TeamContextSnapshot
 } from '../apps/web/src/api/team';
 import { ToastProvider } from '../apps/web/src/components/toast';
-import { translate } from '../apps/web/src/i18n';
 import { TeamContextOverride, type TeamContextValue } from '../apps/web/src/team/TeamContext';
 import type { CatalogReinsertWindowProps } from '../apps/web/src/team/catalog-updater/reinsert/CatalogReinsertWindow';
-import { LazySpaceFolderLayer } from '../apps/web/src/team/space-folder/LazySpaceFolderLayer';
-import { useSpaceFolderEntry } from '../apps/web/src/team/space-folder/useSpaceFolderEntry';
+import { translateFolder, type FolderKey } from '../apps/web/src/team/space-folder/folder-copy';
+import { SpaceFolderEntry } from '../apps/web/src/team/space-folder/SpaceFolderEntry';
+import type { SpaceFolderMenu } from '../apps/web/src/team/space-folder/folder-menu';
 import { SpaceHeader } from '../apps/web/src/team/workspace/SpaceHeader';
 import {
   SPACE_FOLDER_CAPABILITY,
+  SPACE_FOLDER_FILES,
   type SpaceFolder,
   type SpaceFolderNoticeEntry
 } from '../packages/shared/src/index';
@@ -62,8 +63,8 @@ vi.mock('../apps/web/src/team/catalog-updater/reinsert/LazyCatalogReinsertWindow
   )
 }));
 
-const t = (key: Parameters<typeof translate>[1], params?: Parameters<typeof translate>[2]) =>
-  translate('uk', key, params);
+const t = (key: FolderKey, params?: Record<string, string | number>) =>
+  translateFolder('uk', key, params);
 
 const PERSON = 'b2b0a3d4-91c7-4f0e-8d55-0a9e7c3f2b22';
 const OTHER = 'c3c1b4e5-a2d8-4a1f-9e66-1bae8d4a3c33';
@@ -137,14 +138,7 @@ const storage = vi.fn();
 
 function Space({ team, address }: { team: TeamContextSnapshot; address: boolean }) {
   const [open, setOpen] = useState(address);
-  const { menu, layer } = useSpaceFolderEntry({
-    team,
-    person: PERSON,
-    open,
-    onOpenChange: setOpen,
-    onSpaceStorage: storage,
-    onGo: went
-  });
+  const [menu, setMenu] = useState<SpaceFolderMenu>();
   return (
     <>
       <SpaceHeader
@@ -160,7 +154,15 @@ function Space({ team, address }: { team: TeamContextSnapshot; address: boolean 
           folder: menu
         }}
       />
-      {layer && <LazySpaceFolderLayer {...layer} />}
+      <SpaceFolderEntry
+        team={team}
+        person={PERSON}
+        open={open}
+        onOpenChange={setOpen}
+        onSpaceStorage={storage}
+        onGo={went}
+        onMenu={setMenu}
+      />
       <output aria-label="address">{open ? 'spaceFolder=1' : ''}</output>
     </>
   );
@@ -515,6 +517,15 @@ describe('the number beside «Простір»', () => {
     expect(menuButton().getAttribute('aria-label')).toBe('Простір, не надіслано 3 файли');
   });
 
+  it('counts the files with a problem past the rows the program sends', async () => {
+    const files = Array.from({ length: SPACE_FOLDER_FILES }, (_, at) => file(`f${at}`, 'GONE'));
+    program().folders = [mine({ unsent: 80, problems: 73, files })];
+    enter({ address: true });
+    await screen.findByRole('dialog', { name: t('teamSpaceFolderTitle') });
+    expect(menuButton().getAttribute('aria-label')).toBe('Простір, не надіслано 73 файли');
+    expect(within(dialog()).getByText('Не надіслано 73 файли')).toBeTruthy();
+  });
+
   it('counts files without a connection only after an hour', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     program().folders = [mine({ connection: 'offline', unsent: 3, files: [file('a')] })];
@@ -548,6 +559,20 @@ describe('the window of a folder that works', () => {
     server().refuses.push({ code: 'INTERNAL', status: 500 });
     const window_ = await open(about);
     expect(within(window_).getAllByText(text).length).toBeGreaterThan(0);
+  });
+
+  it('keeps what to do under everything there is to tell', async () => {
+    const window_ = await open({ unsent: 2, files: [file('a'), file('b', 'TOO_LARGE')] });
+    const scrolls = window_.querySelector<HTMLElement>('.ui-modal-body');
+    expect(within(scrolls!).getAllByText('b.mp4').length).toBeGreaterThan(0);
+    const under = (name: string) => {
+      const buttons = within(window_).getAllByRole('button', { name });
+      return buttons.filter(button => !scrolls?.contains(button) && !button.closest('[inert]'));
+    };
+    expect(under(t('teamSpaceFolderShow'))).toHaveLength(1);
+    await userEvent.click(under(t('teamSpaceFolderTurnOff'))[0]);
+    expect(under(t('teamSpaceFolderWait'))).toHaveLength(1);
+    expect(under(t('teamSpaceFolderKeepHere'))).toHaveLength(1);
   });
 
   it('gives each problem its reason and the one thing that helps', async () => {
@@ -768,6 +793,42 @@ describe('what has happened in the folder', () => {
       { team: TEAM.id, person: PERSON, action: 'dismiss', kind: 'replaced', number: 4 }
     ]);
   });
+
+  const eventButton = (name: string) =>
+    within(screen.getByRole('list', { name: t('teamSpaceFolderEvents') })).getByRole('button', {
+      name
+    });
+
+  it('leads to the new file from the catalogue that stayed on the old one', async () => {
+    const window_ = await open({
+      kind: 'replaced',
+      number: 4,
+      entries: [entry({ names: ['Сукні'], newItem: NEW_ITEM, newName: 'new.mp4' })]
+    });
+    expect(within(window_).getByText('new.mp4')).toBeTruthy();
+    expect(eventButton(t('teamSpaceFolderSwap'))).toBeTruthy();
+    await userEvent.click(eventButton(t('teamSpaceFolderShow')));
+    expect(program().commands).toEqual([
+      { team: TEAM.id, person: PERSON, action: 'show', item: NEW_ITEM }
+    ]);
+    expect(eventButton(t('teamSpaceFolderSwap'))).toBeTruthy();
+  });
+
+  it.each([{ reason: 'changed' }, { reason: 'kept' }, { reason: 'noRight' }] as const)(
+    'shows the file that came back in the Finder: $reason',
+    async ({ reason }) => {
+      await open({ kind: 'returned', number: 1, entries: [entry({ reason })] });
+      program().refuses.set('show', 'SPACE_FOLDER_NOT_FOUND');
+      await userEvent.click(eventButton(t('teamSpaceFolderShow')));
+      expect(await screen.findByText(t('teamSpaceFolderFileGone'))).toBeTruthy();
+      expect(screen.queryByText(t('teamSpaceFolderActFailed'))).toBeNull();
+      await userEvent.click(eventButton(t('teamSpaceFolderShow')));
+      expect(program().asked('show')).toEqual([
+        { team: TEAM.id, person: PERSON, action: 'show', item: ITEM },
+        { team: TEAM.id, person: PERSON, action: 'show', item: ITEM }
+      ]);
+    }
+  );
 
   it('leads to the catalogue that needs the video', async () => {
     catalogs({ catalogId: CATALOG, name: 'Сукні', videoId: ITEM, videoName: 'old.mp4' });

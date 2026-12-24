@@ -101,7 +101,8 @@ export function useFolder({
   }, []);
 
   const failedToAct = useCallback(
-    () => push({ tone: 'error', text: t('teamSpaceFolderActFailed') }),
+    (why: 'teamSpaceFolderActFailed' | 'teamSpaceFolderFileGone' = 'teamSpaceFolderActFailed') =>
+      push({ tone: 'error', text: t(why) }),
     [push, t]
   );
   /** The code of the refusal, `null` when the program took it. */
@@ -114,7 +115,9 @@ export function useFolder({
         const code = codeOf(error);
         reportFolderCommand(act.action, code);
         const about = act.action === 'answer' || act.action === 'dismiss' || act.action === 'retry';
-        if (alive.current && !(about && code === GONE)) failedToAct();
+        if (!alive.current || (about && code === GONE)) return code;
+        const file = act.action === 'show' && 'item' in act;
+        failedToAct(file && code === GONE ? 'teamSpaceFolderFileGone' : undefined);
         return code;
       }
     },

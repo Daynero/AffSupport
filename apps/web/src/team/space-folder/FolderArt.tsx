@@ -1,7 +1,7 @@
 import { AudioLines, Image, MousePointer2, Play } from 'lucide-react';
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { SotyMark } from '../../components/SotyLogo';
-import { useI18n } from '../../i18n';
+import { useFolderWords } from './words';
 
 /** What the folder is doing: resting, taking the files in, or sending one up. */
 export type FolderMood = 'rest' | 'filling' | 'sending';
@@ -63,7 +63,7 @@ const ROWS = [62, 78, 54, 70, 46];
  * pressed the same window fills with files.
  */
 export function EnableArt({ folder, on }: { folder: string; on: boolean }) {
-  const { t } = useI18n();
+  const { t } = useFolderWords();
   return (
     <div className="sf-enable" data-on={on} aria-hidden="true">
       <div className="sf-enable-side">

@@ -13,8 +13,6 @@
  * Both sides parse what they get: the page and the program are updated apart.
  */
 
-/** Advertised only where the native host really serves this. */
-export const SPACE_FOLDER_CAPABILITY = 'space-folder-v1';
 export const SPACE_FOLDER_CHANNEL = 'space-folder';
 export const SPACE_FOLDER_ROUTES = {
   prepare: '/api/space-folder/prepare',

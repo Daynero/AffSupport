@@ -4,16 +4,12 @@ import { useOptionalAgentStatus } from '../../AgentContext';
 import type { TeamContextSnapshot } from '../../api/team';
 import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { useI18n } from '../../i18n';
-import {
-  canInstallAgentHere,
-  currentBrowserPlatform,
-  platformFromAgentCapabilities
-} from '../../lib/platform';
 import { askSpaceFolder, type SpaceFolderAccess } from './access';
 import { folderAddress, mayShowFolder, NOTHING_HERE, type SpaceFolderHere } from './entry';
+import { useFolderMac } from './useFolderMac';
 
-/** The folder's rows in the menu «Простір», and the number beside it. */
-export interface SpaceFolderMenu {
+/** What the menu «Простір» may offer of the folder, and how many files are stuck. */
+export interface SpaceFolderOffer {
   onOpen: () => void;
   /** Once the folder is on this Mac: its state and the room it takes. */
   onStatus?: () => void;
@@ -40,6 +36,17 @@ export interface SpaceFolderLayerProps {
   onSpaceStorage: () => void;
   /** To another place of the space, by its address. */
   onGo: (path: string) => void;
+}
+
+/** What the page around knows and does. */
+export interface SpaceFolderEntryInput extends Pick<
+  SpaceFolderLayerProps,
+  'onOpenChange' | 'onSpaceStorage' | 'onGo'
+> {
+  team: TeamContextSnapshot | null;
+  person: string | null;
+  /** `?spaceFolder=1`. */
+  open: boolean;
 }
 
 /** Coming back to the tab asks again, but not more often than this. */
@@ -108,22 +115,15 @@ export function useSpaceFolderEntry({
   onOpenChange,
   onSpaceStorage,
   onGo
-}: {
-  team: TeamContextSnapshot | null;
-  person: string | null;
-  /** `?spaceFolder=1`. */
-  open: boolean;
-} & Pick<SpaceFolderLayerProps, 'onOpenChange' | 'onSpaceStorage' | 'onGo'>): {
-  menu: SpaceFolderMenu | undefined;
+}: SpaceFolderEntryInput): {
+  offer: SpaceFolderOffer | undefined;
   layer: SpaceFolderLayerProps | null;
 } {
   const { t } = useI18n();
   const agent = useOptionalAgentStatus();
   const { mode, explain } = useAgentLock();
   const capabilities = agent?.capabilities;
-  const mac =
-    (platformFromAgentCapabilities(capabilities) ?? currentBrowserPlatform()) === 'macos' &&
-    canInstallAgentHere();
+  const mac = useFolderMac();
   const serves = mode === 'ready' && Boolean(capabilities?.includes(SPACE_FOLDER_CAPABILITY));
   const held = useHeld(serves, LINK_GRACE_MS);
   const { access, ask, askIfOld } = useAccess(team, person, mac);
@@ -180,7 +180,7 @@ export function useSpaceFolderEntry({
     if (shown) askIfOld();
   }, [askIfOld, shown]);
 
-  const menu = useMemo<SpaceFolderMenu | undefined>(
+  const offer = useMemo<SpaceFolderOffer | undefined>(
     () =>
       allowed
         ? {
@@ -198,7 +198,7 @@ export function useSpaceFolderEntry({
     onGo: (path: string) => shell.current.onGo(path)
   }));
   return {
-    menu,
+    offer,
     layer:
       held && mac && team && person
         ? {

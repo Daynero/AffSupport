@@ -8,7 +8,7 @@ import { AgentContextOverride } from '../apps/web/src/AgentContext';
 import { AgentLockProvider } from '../apps/web/src/agent-lock/AgentLockProvider';
 import { AuthContextOverride } from '../apps/web/src/auth/AuthContext';
 import { ToastProvider } from '../apps/web/src/components/toast';
-import { translate } from '../apps/web/src/i18n';
+import { translateFolder, type FolderKey } from '../apps/web/src/team/space-folder/folder-copy';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { TeamSpace } from '../apps/web/src/team/TeamSpace';
 import { SPACE_FOLDER_CAPABILITY } from '../packages/shared/src/index';
@@ -19,6 +19,7 @@ import { makeClient, makeTeam } from './team-space-fixtures';
 // Loaded here: the first test does not wait for the first transform of the lazy chunks.
 import '../apps/web/src/team/workspace/WorkspaceShell';
 import '../apps/web/src/team/explorer/ExplorerShell';
+import '../apps/web/src/team/space-folder/SpaceFolderEntry';
 import '../apps/web/src/team/space-folder/SpaceFolderLayer';
 
 /** The folder in the real shell of a space: its row in «Простір» and its window at the address. */
@@ -36,7 +37,7 @@ vi.mock('../apps/web/src/lib/supabase', async original => ({
   ...(await import('./support/fake-space-folder')).serverRequests
 }));
 
-const t = (key: Parameters<typeof translate>[1]) => translate('uk', key);
+const t = (key: FolderKey) => translateFolder('uk', key);
 const PERSON = 'b2b0a3d4-91c7-4f0e-8d55-0a9e7c3f2b22';
 const TEAM = makeTeam({ storageBackend: 'r2' });
 

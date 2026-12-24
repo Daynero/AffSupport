@@ -42,8 +42,28 @@
     align-items: start;
     padding-top: var(--sf-top);
   }
+  /* What is told scrolls between the title and the buttons, and thins out where it goes under them:
+     the thinning lies on empty room, so nothing is dimmed while everything fits. */
   .sf-dialog {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    gap: 0;
     max-height: calc(100vh - var(--sf-top) - var(--space-6));
+    overflow: hidden;
+  }
+  .sf-dialog > .ui-modal-body {
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    padding: var(--space-4) var(--space-5);
+    margin: 0 calc(var(--space-5) * -1) calc(var(--space-4) * -1);
+    mask-image: linear-gradient(
+      transparent,
+      var(--color-black) var(--space-4) calc(100% - var(--space-4)),
+      transparent
+    );
+  }
+  .sf-dialog > .ui-modal-footer {
+    display: grid;
+    gap: 0;
   }
   .sf-dialog .ui-modal-header h2 {
     font-size: var(--text-section);
@@ -67,7 +87,7 @@
   }
   /* Everything in the window moves on one clock: a part that opens as another closes trades
      its height with it, and the folder travels in step. */
-  .sf-dialog-body .ui-collapse {
+  .sf-dialog .ui-collapse {
     transition:
       grid-template-rows var(--motion-slow) var(--ease-in-out-curve),
       opacity var(--motion-slow) var(--ease-in-out-curve);
@@ -118,16 +138,20 @@
   .sf-hero-line {
     display: flex;
     align-items: center;
-    height: 22px;
+    min-height: 22px;
     padding-left: 72px;
     color: var(--color-neutral-text-muted);
     font-size: var(--text-caption);
+    line-height: var(--leading-caption);
   }
   .sf-hero-status {
     display: inline-flex;
     gap: var(--space-1-5);
-    align-items: center;
+    align-items: start;
     font-variant-numeric: tabular-nums;
+  }
+  .sf-hero-status > * {
+    flex: none;
   }
   .sf-hero-status svg {
     width: 18px;
@@ -525,6 +549,22 @@
   .sf-problem > :is(.ui-button, .ui-icon-button) {
     flex: none;
   }
+  .sf-event-acts {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  /* A sentence beside two buttons would be one word wide: they go under it. */
+  .sf-problem[data-acts='2'] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+  .sf-problem[data-acts='2'] > .sf-event-acts {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
   .sf-problem-said {
     display: grid;
     flex: 1;
@@ -697,9 +737,24 @@
       grid-template-columns: minmax(0, 1fr) auto;
       align-items: start;
     }
-    .sf-problem.is-event > .ui-button {
+    .sf-problem.is-event > .sf-event-acts {
       grid-row: 2;
-      justify-self: start;
+      grid-column: 1 / -1;
+    }
+    .sf-problem[data-acts='2'] .ui-button {
+      flex: 1 1 auto;
+    }
+    /* A long state takes two lines. Their room is always there: the window does not jump as one
+       state gives way to another. */
+    .sf-hero-line,
+    .sf-hero-line .sf-swap {
+      align-items: start;
+    }
+    .sf-hero-line {
+      min-height: calc(var(--text-caption) * var(--leading-caption) * 2);
+    }
+    .sf-on {
+      padding-top: var(--space-2);
     }
     .ui-overlay:has(> .sf-dialog) {
       --sf-top: var(--space-6);

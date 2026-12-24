@@ -902,6 +902,12 @@ export interface HealthResponse {
 }
 
 /**
+ * A space as a folder of this computer. Here and not beside its contract (space-folder.ts): every
+ * page asks whether it is served, and only the window has to read what the program answers.
+ */
+export const SPACE_FOLDER_CAPABILITY = 'space-folder-v1';
+
+/**
  * Closed set of capabilities an agent may advertise. A given agent publishes a
  * *subset*: entries gated on what the host operating system can actually do are
  * omitted where it cannot (the agent derives its list from its platform layer),
@@ -967,7 +973,7 @@ export const AGENT_CAPABILITIES = [
    * A space as a folder of this computer (packages/shared/src/space-folder.ts). Advertised only
    * where the native host has said that it serves folders.
    */
-  'space-folder-v1',
+  SPACE_FOLDER_CAPABILITY,
   'transcription',
   /**
    * The compressor's final frame can be a video (086): the agent takes `/api/end-videos` and the

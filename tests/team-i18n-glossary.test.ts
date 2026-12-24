@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { translate, type TranslationKey } from '../apps/web/src/i18n';
+import { translate } from '../apps/web/src/i18n';
+import {
+  folderCopy,
+  translateFolder,
+  type FolderKey
+} from '../apps/web/src/team/space-folder/folder-copy';
 import { translationKeys } from './support/translation-keys';
 
 /**
@@ -12,11 +17,19 @@ import { translationKeys } from './support/translation-keys';
 
 const LOCALES = ['en', 'uk'] as const;
 
-/** Every user-visible string in team mode, per locale. */
-function teamStrings(locale: (typeof LOCALES)[number]): { key: TranslationKey; value: string }[] {
-  return translationKeys
-    .filter(key => key.startsWith('team') || key.startsWith('creativeLibrary'))
-    .map(key => ({ key, value: translate(locale, key) }));
+/** The window of a space's folder keeps its words in its own chunk. */
+const KEYS = [...translationKeys, ...Object.keys(folderCopy.en)] as FolderKey[];
+
+/** Every user-visible string, per locale. */
+function everyString(locale: (typeof LOCALES)[number]) {
+  return KEYS.map(key => ({ key, value: translateFolder(locale, key) }));
+}
+
+/** Those of team mode. */
+function teamStrings(locale: (typeof LOCALES)[number]) {
+  return everyString(locale).filter(
+    ({ key }) => key.startsWith('team') || key.startsWith('creativeLibrary')
+  );
 }
 
 describe('forbidden vocabulary', () => {
@@ -59,8 +72,6 @@ describe('the object noun', () => {
    * separately names a commercial plan "Team" and describes a group of people. Only its three
    * reviewed keys have that meaning; product objects and all other strings retain this rule.
    */
-  const everyString = (locale: (typeof LOCALES)[number]) =>
-    translationKeys.map(key => ({ key, value: translate(locale, key) }));
   const commercialContexts: ReadonlySet<string> = new Set([
     'tariffShowcaseLead',
     'tariffShowcaseTeam',
@@ -173,7 +184,8 @@ describe('loading strings', () => {
 describe('both bundles stay in step', () => {
   it('translates every team key in Ukrainian', () => {
     const untranslated = teamStrings('uk').filter(
-      ({ key, value }) => value === translate('en', key) && !/^(Soty|GEO|Drive|BETA)/u.test(value)
+      ({ key, value }) =>
+        value === translateFolder('en', key) && !/^(Soty|GEO|Drive|BETA)/u.test(value)
     );
     // A handful of proper nouns are identical in both; anything else is a
     // string someone forgot to translate.

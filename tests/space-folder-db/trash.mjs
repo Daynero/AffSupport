@@ -1710,7 +1710,10 @@ async function recordProofs() {
             'thrown in the web': inWeb.ms
           });
           const is = asked.ms / inWeb.ms;
-          return is > 0.5 ? `the judge takes ${is.toFixed(2)} of the trash of the web` : null;
+          // Measured in CI on 24.12.2026, this rule and the old one: 0.46 and 1.39 on a fast machine
+          // (run 51520146356), 0.58 and 1.60, 0.59 and 1.59 on slow ones (51540735989, 51543737907).
+          // The limit stands between the two rules, away from both, so it tells a fault from a machine.
+          return is > 0.9 ? `the judge takes ${is.toFixed(2)} of the trash of the web` : null;
         } finally {
           await client.close();
         }

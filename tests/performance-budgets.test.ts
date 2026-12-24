@@ -318,6 +318,20 @@ const FEATURE_098_LAZY_ALLOWANCE = 14_100;
 // the exact number after the cut (2026-12-21). To be cut when the dictionaries are split.
 const FEATURE_093_LAZY_ALLOWANCE = 12_800;
 const FEATURE_093_FIRST_SCREEN_ALLOWANCE = 9_100;
+// «Відкрити як папку» (a space as a folder of a Mac), 2026-12-24. Allowed the same day by the
+// coordinator of this work; the 416 B the base had to spare under the ceiling stay to it. MEASURED in CI (run
+// 51543737907, job «web budget» of space-folder-db.yml), this branch at 48097fa75 against f14b0f3cb of
+// the line it grew from, gzip: +25 876 B in all, 2 004 009 -> 2 029 885. Make-up:
+//   lazy, 24 043 B:
+//     SpaceFolderEntry 2 920, on a Mac only, after the first screen: it asks the server;
+//     SpaceFolderLayer 19 932 with css 3 228 and the words of both languages, fetched only where a
+//     program serves folders; SignOutGuard 1 188, the same
+//   not lazy, 1 833 B: code 1 706 (the lazy seams, the address, the room in the header, what a
+//     program must be able to do for an act, the gate of signing out), space-shell.css 100,
+//     locale-uk 27. It was 3 303 before the words, the contract and the menu's rows left it.
+// tests/space-folder-db/web-size.mjs prints this table in every run of the job.
+const FEATURE_SPACE_FOLDER_LAZY_ALLOWANCE = 24_300;
+const FEATURE_SPACE_FOLDER_FIRST_SCREEN_ALLOWANCE = 2_000;
 // Holiday themes (seasonal decorations, switchable), 2026-12-21, measured by their author on the
 // line (8b3dd626e -> 7808e6035), gzip:
 //   lazy, fetched only when the theme is on and the date is inside its window:
@@ -693,7 +707,7 @@ interface Feature045Comparison {
   };
 }
 
-/** The window, its styles and what comes with them, over the first screen of a space. */
+/** The window, its styles and what comes with them, over what a Mac already has of a space. */
 const SPACE_FOLDER_WINDOW_GZIP = 20_000;
 
 /** Gzipped size of every built asset, plus the entry the document loads first. */
@@ -782,6 +796,8 @@ describeRequiring(
         FEATURE_098_LAZY_ALLOWANCE +
         FEATURE_093_LAZY_ALLOWANCE +
         FEATURE_093_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_SPACE_FOLDER_LAZY_ALLOWANCE +
+        FEATURE_SPACE_FOLDER_FIRST_SCREEN_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
         // The total holds the Launch graph too, so what 091 was allowed there is allowed here:
         // the same bytes, not a second allowance. Without it CI read 1 814 965 B (macOS) and
@@ -952,6 +968,8 @@ describeRequiring(
             FEATURE_098_LAZY_ALLOWANCE +
             FEATURE_093_LAZY_ALLOWANCE +
             FEATURE_093_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_SPACE_FOLDER_LAZY_ALLOWANCE +
+            FEATURE_SPACE_FOLDER_FIRST_SCREEN_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
       if (
@@ -1031,6 +1049,8 @@ describeRequiring(
             FEATURE_098_LAZY_ALLOWANCE +
             FEATURE_093_LAZY_ALLOWANCE +
             FEATURE_093_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_SPACE_FOLDER_LAZY_ALLOWANCE +
+            FEATURE_SPACE_FOLDER_FIRST_SCREEN_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
@@ -1076,6 +1096,8 @@ describeRequiring(
         FEATURE_098_LAZY_ALLOWANCE +
         FEATURE_093_LAZY_ALLOWANCE +
         FEATURE_093_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_SPACE_FOLDER_LAZY_ALLOWANCE +
+        FEATURE_SPACE_FOLDER_FIRST_SCREEN_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
       expect
         .soft(
@@ -1165,13 +1187,16 @@ describeRequiring(
         'src/team/workspace/WorkspaceShell.tsx',
         'src/team/explorer/ExplorerShell.tsx'
       ]);
+      const entry = 'src/team/space-folder/SpaceFolderEntry.tsx';
       const layer = 'src/team/space-folder/SpaceFolderLayer.tsx';
-      for (const part of [layer, 'src/team/space-folder/SignOutGuard.tsx']) {
+      for (const part of [entry, layer, 'src/team/space-folder/SignOutGuard.tsx']) {
         expect(manifest[part], `${part} is a chunk of its own`).toBeDefined();
         expect([...firstScreen]).not.toContain(part);
       }
+      const onMac = reach([entry], firstScreen);
+      expect([...onMac], 'the window waits for a program').not.toContain(layer);
       const files = new Set(
-        [...reach([layer], firstScreen)].flatMap(key => [
+        [...reach([layer], new Set([...firstScreen, ...onMac]))].flatMap(key => [
           manifest[key]!.file,
           ...(manifest[key]!.css ?? [])
         ])
