@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(51);
+select plan(54);
 
 -- 20270309110000: seven days after its deletion a space is erased in portions. Everything of it goes
 -- or is queued to go, nothing of another space moves by a byte, and a failure costs one portion.
@@ -130,6 +130,17 @@ set constraints all deferred;
 create temporary table before as select s.n, r.* from space s, pg_temp.rows_of(s.id) r;
 select cmp_ok((select count(*) from before where n=1), '>', 15::bigint, 'the space holds rows in many tables');
 select is((select count(*) from before where n=1), (select count(*) from before where n=2), 'and its neighbour in the same ones');
+-- A file in R2 is two rows, and the file's row holds its object's (`on delete restrict`): neither the
+-- space nor its objects go in one stroke. The erasing has to come round to the objects a second time.
+create function pg_temp.refused(p_sql text) returns boolean language plpgsql as $$
+begin
+  execute p_sql; return false;
+exception when foreign_key_violation or restrict_violation then return true;
+end $$;
+select is((select count(*) from public.team_materials m join public.space_objects o on o.id=m.space_object_id where m.team_id=pg_temp.space(1)),
+  3::bigint, 'three of its files lie in R2');
+select ok(pg_temp.refused(format('delete from public.space_objects where team_id=%L', pg_temp.space(1)))
+  and pg_temp.refused(format('delete from public.teams where id=%L', pg_temp.space(1))), 'a plain delete of such a space is refused');
 select ok(private.task_cleanup_coverage_verified(), 'the new table leaves the task cleanup inventory whole');
 select ok(not has_function_privilege('authenticated','private.erase_next_portion(timestamptz)','execute')
   and not has_function_privilege('service_role','private.erase_removed_space(uuid,timestamptz)','execute')
@@ -245,6 +256,9 @@ select is((select command from cron.job where jobname='soty-space-erasure'), 'ca
 select is((select count(*) from public.teams where id=pg_temp.space(1)), 0::bigint, 'the space is gone');
 select is((select array_agg(name order by name) from pg_temp.rows_of(pg_temp.space(1))
   where name !~ '(journal|purges|removals|removed_spaces|staging_cleanup|catalog_global_identities)\.'), null, 'with every row of it');
+select is((select count(*) from public.space_objects where team_id=pg_temp.space(1))||' '||
+  (select count(*) from public.space_object_purges where team_id=pg_temp.space(1))||' '||
+  (select count(*) from public.space_objects where team_id=pg_temp.space(2)), '0 0 3', 'the objects of its files too, and the neighbour keeps its three');
 select ok((select erased_at is not null and last_refusal is null from private.space_removals where team_ref=pg_temp.space(1)), 'the journal says when');
 select is((select count(*) from private.settle_row_failures where scope='space_erase'), 0::bigint, 'and the failure is forgotten');
 select is((select finished_at from private.space_storage_removed_spaces where team_ref=pg_temp.space(1)), null, 'its files are queued by their prefix');
