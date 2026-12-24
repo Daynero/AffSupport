@@ -51,6 +51,18 @@ export function lookBatches(folder: FolderSights): Batch[] {
 const unsorted = (folder: FolderSights) =>
   folder.clips.some(clip => clip.state === 'seen' && !clip.sorted);
 
+/** What is left to do in the folders that were begun, as one word to compare. */
+const leftIn = (folders: readonly { id: string }[] | null, known: Known | null) =>
+  (folders ?? [])
+    .flatMap(({ id }) => {
+      const folder = known?.get(id);
+      return folder?.started ? folder.clips : [];
+    })
+    .filter(clip => clip.state === 'waiting' || (clip.state === 'seen' && !clip.sorted))
+    .map(clip => clip.contentId + clip.state)
+    .sort()
+    .join();
+
 export interface SightsHandle extends SightsModel {
   /** What is known of each folder, by its id; null before it was read, or when it cannot be. */
   known: Known | null;
@@ -77,6 +89,11 @@ export function useSights(options: {
   const live = useRef({ teamId, asked, known, t });
   live.current = { teamId, asked, known, t };
   const running = useRef<AbortController | null>(null);
+  // What was begun goes on by itself, once for each thing there is to do: a day without чарунки
+  // or a clip that cannot be read is not asked about in a circle.
+  const tried = useRef('');
+  /** The person stopped it: it goes on when they press again. */
+  const halted = useRef(false);
 
   useEffect(() => {
     if (!asked) return setKnown(null);
@@ -184,6 +201,7 @@ export function useSights(options: {
         }
       } finally {
         running.current = null;
+        tried.current = leftIn(live.current.asked, live.current.known);
         void refreshCredits();
         setProgress(null);
         if (failure) {
@@ -200,23 +218,10 @@ export function useSights(options: {
     [teamId, flow]
   );
 
-  // What was begun goes on by itself, once for each thing there is to do: a day without чарунки
-  // or a clip that cannot be read is not asked about in a circle.
-  const tried = useRef('');
   useEffect(() => {
-    if (!known || !asked || answered !== asked || running.current) return;
-    const left = asked
-      .map(({ id }) => known.get(id))
-      .filter(folder => folder?.started)
-      .flatMap(folder =>
-        folder!.clips
-          .filter(clip => clip.state === 'waiting' || (clip.state === 'seen' && !clip.sorted))
-          .map(clip => clip.contentId + clip.state)
-      );
-    const todo = left.sort().join();
-    if (!todo || tried.current === todo) return;
-    tried.current = todo;
-    void work(true);
+    if (!known || !asked || answered !== asked || running.current || halted.current) return;
+    const left = leftIn(asked, known);
+    if (left && tried.current !== left) void work(true);
   }, [known, asked, answered, work]);
 
   const batches = useMemo(
@@ -250,15 +255,22 @@ export function useSights(options: {
 
   return {
     known: asked ? known : null,
-    loading: asked !== null && answered !== asked && known === null,
+    loading: asked !== null && answered !== asked && !asked.every(({ id }) => known?.has(id)),
     waiting: batches.reduce((sum, { contentIds }) => sum + contentIds.length, 0),
+    unsorted: (asked ?? []).some(({ id }) => known?.has(id) && unsorted(known.get(id)!)),
     begun: (asked ?? []).some(({ id }) => known?.get(id)?.started),
     price,
     missing,
     progress,
     error,
-    look: useCallback(() => void work(false), [work]),
-    stop: useCallback(() => running.current?.abort(), []),
+    look: useCallback(() => {
+      halted.current = false;
+      void work(false);
+    }, [work]),
+    stop: useCallback(() => {
+      halted.current = true;
+      running.current?.abort();
+    }, []),
     move
   };
 }

@@ -1,0 +1,249 @@
+// @vitest-environment jsdom
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ClipSight, FolderSights } from '@video-compressor/shared';
+import { useSights } from '../apps/web/src/inserts/useSights';
+import { TeamApiError } from '../apps/web/src/api/team';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
+
+/*
+ * The clips of the folders looked at in paid batches and sorted into themes, against a server
+ * that remembers what was done: what is asked for, what goes on by itself, and what does not.
+ */
+
+const mocks = vi.hoisted(() => ({
+  invoke: vi.fn(),
+  read: vi.fn(),
+  sort: vi.fn(),
+  move: vi.fn()
+}));
+
+vi.mock('../apps/web/src/i18n', () => ({
+  useI18n: () => ({ t: (key: string) => key, language: 'uk' }),
+  creditsCountKey: () => 'x'
+}));
+vi.mock('../apps/web/src/studio/diagnostics', () => ({ studioAttempt: () => () => undefined }));
+vi.mock('../apps/web/src/credits/store', () => ({
+  useCredits: () => ({ status: { available: 1000 } }),
+  refreshCredits: vi.fn(async () => undefined)
+}));
+vi.mock('../apps/web/src/api/clip-looks', () => ({
+  readClipSights: (...args: unknown[]) => mocks.read(...args),
+  sortClips: (...args: unknown[]) => mocks.sort(...args),
+  moveSpaceClip: (...args: unknown[]) => mocks.move(...args)
+}));
+vi.mock('../apps/web/src/api/team', () => ({
+  TeamApiError: class extends Error {
+    constructor(
+      readonly code: string,
+      readonly retryable: boolean,
+      readonly details?: object
+    ) {
+      super(code);
+    }
+  },
+  invokeTeamFunction: (...args: unknown[]) => mocks.invoke(...args)
+}));
+
+const clip = (n: number, over: Partial<ClipSight> = {}): ClipSight => ({
+  materialId: `m${n}`,
+  contentId: String(n).padStart(64, '0'),
+  state: 'waiting',
+  theme: null,
+  sorted: false,
+  ...over
+});
+const THEME = { id: 't1', name: 'Капсули', family: 'Ліки', about: '' };
+
+/** The server: `folder` is what it knows, changed by what it is asked. */
+let folder: FolderSights;
+interface Asked {
+  op: string;
+  contentIds: string[];
+  jobKey: string;
+  expectedPrice: number;
+}
+const looks = () => mocks.invoke.mock.calls.map(call => call[1] as Asked);
+
+beforeEach(() => {
+  primeCellsVisible(true);
+  folder = { id: 'f', started: false, themes: [], clips: [] };
+  mocks.read.mockImplementation(async () => [structuredClone(folder)]);
+  mocks.invoke.mockImplementation(async (_fn: string, body: Asked) => {
+    folder.started = true;
+    for (const entry of folder.clips)
+      if (body.contentIds.includes(entry.contentId)) entry.state = 'seen';
+    return { looked: body.contentIds.length, price: body.expectedPrice, reused: false };
+  });
+  mocks.sort.mockImplementation(async () => {
+    folder.themes = [THEME];
+    for (const entry of folder.clips)
+      if (entry.state === 'seen' && !entry.sorted)
+        Object.assign(entry, { sorted: true, theme: THEME.id });
+  });
+  mocks.move.mockResolvedValue(undefined);
+});
+afterEach(() => {
+  cleanup();
+  for (const mock of [mocks.invoke, mocks.read, mocks.sort, mocks.move]) mock.mockReset();
+});
+
+const FOLDERS = [{ id: 'f' }];
+const open = async (folders = FOLDERS) => {
+  const view = renderHook(
+    (props: { folders: { id: string }[] }) =>
+      useSights({ teamId: 'team', flow: 'flow', folders: props.folders }),
+    { initialProps: { folders } }
+  );
+  await waitFor(() => expect(view.result.current.loading).toBe(false));
+  return view;
+};
+const quiet = async (view: Awaited<ReturnType<typeof open>>) => {
+  await waitFor(() => expect(view.result.current.progress).toBeNull());
+  // What would go on by itself starts in an effect of the last answer.
+  await act(async () => undefined);
+  await waitFor(() => expect(view.result.current.progress).toBeNull());
+};
+
+describe('the clips looked at', () => {
+  it('wait for the press, with the price of every batch on it', async () => {
+    folder.clips = Array.from({ length: 20 }, (_, n) => clip(n));
+    const view = await open();
+    expect(view.result.current).toMatchObject({ waiting: 20, price: 7, begun: false });
+    expect(mocks.invoke).not.toHaveBeenCalled();
+
+    act(() => view.result.current.look());
+    await quiet(view);
+    expect(looks().map(({ contentIds }) => contentIds.length)).toEqual([9, 9, 2]);
+    expect(looks().map(({ expectedPrice }) => expectedPrice)).toEqual([3, 3, 1]);
+    expect(mocks.sort).toHaveBeenCalledTimes(1);
+    expect(view.result.current).toMatchObject({ waiting: 0, unsorted: false, error: null });
+    expect(view.result.current.known?.get('f')?.themes).toEqual([THEME]);
+  });
+
+  it('go on by themselves in a folder that was begun', async () => {
+    folder.started = true;
+    folder.clips = [clip(1, { state: 'seen', sorted: true }), clip(2), clip(3)];
+    const view = await open();
+    await waitFor(() => expect(view.result.current.waiting).toBe(0));
+    await quiet(view);
+    expect(looks()).toHaveLength(1);
+    expect(looks()[0]!.contentIds).toHaveLength(2);
+  });
+
+  it('stop at the press, and stay so until the next one', async () => {
+    folder.clips = Array.from({ length: 60 }, (_, n) => clip(n));
+    const view = await open();
+    const answer = mocks.invoke.getMockImplementation()!;
+    let letGo = () => {};
+    const held = new Promise<void>(resolve => (letGo = resolve));
+    mocks.invoke.mockImplementation(async (...args: unknown[]) => {
+      await held;
+      return answer(...args);
+    });
+    act(() => view.result.current.look());
+    await waitFor(() => expect(looks()).toHaveLength(4));
+    act(() => view.result.current.stop());
+    await act(async () => letGo());
+    await quiet(view);
+    // The four on their way were paid for and are kept; nothing else was asked.
+    expect(looks()).toHaveLength(4);
+    expect(mocks.sort).not.toHaveBeenCalled();
+    expect(view.result.current).toMatchObject({ waiting: 24, begun: true });
+
+    act(() => view.result.current.look());
+    await quiet(view);
+    expect(view.result.current.waiting).toBe(0);
+    expect(looks()).toHaveLength(7);
+  });
+
+  it('say why they stopped, and do not try again by themselves', async () => {
+    folder.clips = Array.from({ length: 12 }, (_, n) => clip(n));
+    const view = await open();
+    const answer = mocks.invoke.getMockImplementation()!;
+    mocks.invoke.mockImplementation(async (fn: string, body: Asked) => {
+      if (body.contentIds.length === 9) return answer(fn, body);
+      throw new TeamApiError('INSUFFICIENT_CREDITS', false);
+    });
+    act(() => view.result.current.look());
+    await quiet(view);
+    expect(looks()).toHaveLength(2);
+    expect(view.result.current.error).not.toBeNull();
+    expect(view.result.current.waiting).toBe(3);
+  });
+
+  it('take another key once, when the money of the first came back', async () => {
+    folder.clips = [clip(1)];
+    const view = await open();
+    mocks.invoke.mockRejectedValueOnce(
+      new TeamApiError('MODEL_UNAVAILABLE', true, { refunded: true })
+    );
+    act(() => view.result.current.look());
+    await quiet(view);
+    expect(looks()).toHaveLength(2);
+    expect(looks()[0]!.jobKey).not.toBe(looks()[1]!.jobKey);
+    expect(view.result.current).toMatchObject({ waiting: 0, error: null });
+  });
+
+  it('can be sorted by another press when only that did not work', async () => {
+    folder.clips = [clip(1), clip(2), clip(3)];
+    const view = await open();
+    mocks.sort.mockRejectedValueOnce(new TeamApiError('MODEL_UNAVAILABLE', true));
+    act(() => view.result.current.look());
+    await quiet(view);
+    expect(view.result.current).toMatchObject({ waiting: 0, unsorted: true, price: 0 });
+    expect(view.result.current.error).not.toBeNull();
+    act(() => view.result.current.look());
+    await quiet(view);
+    expect(view.result.current).toMatchObject({ unsorted: false, error: null });
+    expect(looks()).toHaveLength(1);
+  });
+
+  it('are not read or offered to a person without a paid space', async () => {
+    primeCellsVisible(false);
+    folder.started = true;
+    folder.clips = [clip(1)];
+    const view = await open();
+    expect(view.result.current).toMatchObject({ known: null, waiting: 0, price: 0 });
+    expect(mocks.read).not.toHaveBeenCalled();
+    expect(mocks.invoke).not.toHaveBeenCalled();
+  });
+
+  it('are waited for again when another folder is added', async () => {
+    const view = await open();
+    let answer: (folders: FolderSights[]) => void = () => {};
+    mocks.read.mockReturnValueOnce(new Promise(resolve => (answer = resolve)));
+    view.rerender({ folders: [{ id: 'f' }, { id: 'g' }] });
+    expect(view.result.current.loading).toBe(true);
+    await act(async () => answer([folder, { ...folder, id: 'g' }]));
+    expect(view.result.current.loading).toBe(false);
+  });
+});
+
+describe('a clip put into another theme', () => {
+  const themeOf = (view: Awaited<ReturnType<typeof open>>) =>
+    view.result.current.known?.get('f')?.clips[0]?.theme;
+
+  it('is there at once, and goes back when the server refuses', async () => {
+    folder = {
+      id: 'f',
+      started: true,
+      themes: [THEME],
+      clips: [clip(1, { state: 'seen', sorted: true })]
+    };
+    const view = await open();
+    act(() => view.result.current.move('f', 'm1', THEME.id));
+    expect(themeOf(view)).toBe(THEME.id);
+    expect(mocks.move).toHaveBeenCalledWith({
+      teamId: 'team',
+      folderId: 'f',
+      contentId: clip(1).contentId,
+      themeId: THEME.id
+    });
+
+    mocks.move.mockRejectedValueOnce(new TeamApiError('PERMISSION_DENIED', false));
+    await act(async () => view.result.current.move('f', 'm1', null));
+    expect(themeOf(view)).toBe(THEME.id);
+    expect(view.result.current.error).not.toBeNull();
+  });
+});

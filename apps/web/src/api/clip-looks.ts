@@ -40,7 +40,7 @@ export async function moveSpaceClip(input: {
     p_content: input.contentId,
     p_theme: input.themeId
   });
-  if (!answer.present) throw new TeamApiError('SERVER_ERROR', true);
+  if (!answer.present) throw new TeamApiError('INVALID_RESPONSE', true);
 }
 
 /** Names the themes of a folder and sorts what was looked at into them. */

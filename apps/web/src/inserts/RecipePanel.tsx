@@ -421,14 +421,14 @@ function Sights({ sights, root }: { sights: SightsModel; root: RefObject<HTMLEle
   const { t } = useI18n();
   const withheld = useAiWithheld();
   const box = useRef<HTMLDivElement>(null);
-  const { waiting, price, missing, progress, error } = sights;
+  const { waiting, unsorted, price, missing, progress, error } = sights;
   const kind = withheld
     ? null
     : progress
       ? progress.sorting && progress.done >= progress.total
         ? 'sorting'
         : 'looking'
-      : waiting > 0
+      : waiting > 0 || unsorted
         ? 'offer'
         : error
           ? 'error'
@@ -476,12 +476,13 @@ function Sights({ sights, root }: { sights: SightsModel; root: RefObject<HTMLEle
             <>
               <PaidButton
                 label="insertsLook"
+                free="insertsSort"
                 price={price}
                 missing={missing}
                 quiet
                 onPress={sights.look}
               />
-              {sights.begun && (
+              {sights.begun && waiting > 0 && (
                 <p className="montage-muted">{t('insertsLookLeft', { count: waiting })}</p>
               )}
             </>

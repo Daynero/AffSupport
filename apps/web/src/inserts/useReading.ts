@@ -553,11 +553,12 @@ export function useReading(options: ReadingOptions): ReadingHandle {
             words,
             facts: key => media.facts(key),
             clips: library.clips,
+            read: clips.value?.clips ?? [],
             hooks: { folderId: hooksFolder, clips: library.hooks },
             music: { folderId: musicFolder, clips: library.music }
           }
     );
-  }, [free, media, totalMs, words, library, hooksFolder, musicFolder]);
+  }, [free, media, totalMs, words, library, clips.value, hooksFolder, musicFolder]);
 
   const pools = [clips, hooks, music];
   const libraryStatus: ReadingModel['clips'] =

@@ -5,6 +5,7 @@ import {
   type ClipLooksDeps
 } from '../supabase/functions/clip-looks/handler';
 import type { ClaudeClient, ClaudeRequest } from '../supabase/functions/_shared/claude';
+import { TeamFunctionError } from '../supabase/functions/_shared/errors';
 
 const TEAM = '64900000-0000-4000-8000-000000000001';
 const USER = '64900000-0000-4000-8000-000000000002';
@@ -166,9 +167,31 @@ describe('clip-looks: look', () => {
   it('charges nothing when no clip is waiting', async () => {
     const { client, calls } = model(described);
     const w = world({ waiting: [] }, client);
-    await expect(look([1], w.deps)).resolves.toEqual({ looked: 0, price: 0 });
+    await expect(look([1], w.deps)).resolves.toEqual({
+      looked: 0,
+      price: 0,
+      reused: false,
+      credits: null
+    });
     expect(calls).toHaveLength(0);
     expect(w.sent('service_ai_job_claim_units')).toHaveLength(0);
+  });
+
+  it('keeps a clip whose picture is gone as refused, and does not charge for it', async () => {
+    const { client, calls } = model(described);
+    const w = world({ waiting: [1, 2, 3, 4] }, client);
+    const { rangeGet } = w.deps.bucket!;
+    w.deps.bucket = {
+      rangeGet: async (key, ...rest) => {
+        if (key === '2') throw new TeamFunctionError('NOT_FOUND', { retryable: false });
+        return rangeGet(key, ...rest);
+      }
+    };
+    // Three are left, which is another price than the page counted: it asks again without it.
+    await expect(look([1, 2, 3, 4], w.deps)).rejects.toMatchObject({ code: 'PRICE_CHANGED' });
+    expect(saved(w)).toEqual([null]);
+    expect(calls).toHaveLength(0);
+    expect(w.balance()).toBe(100);
   });
 
   it('writes and charges nothing without a model, a bucket or a bought space', async () => {

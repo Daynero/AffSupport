@@ -584,6 +584,7 @@ describe('useFreeChanges', () => {
     words: null,
     facts: () => null,
     clips: [fact('clip-0')],
+    read: [fact('clip-0')],
     hooks: { folderId: null, clips: [] as ClipFacts[] },
     music: { folderId: null, clips: [] as ClipFacts[] },
     ...over

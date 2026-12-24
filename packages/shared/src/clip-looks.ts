@@ -78,8 +78,11 @@ const recordOf = (value: unknown): Record<string, unknown> =>
     : {};
 const rowsOf = (value: unknown): Record<string, unknown>[] =>
   Array.isArray(value) ? value.map(recordOf) : [];
+/** Cut by whole characters: the database refuses half of an emoji, and control characters. */
 const words = (value: unknown, max: number): string =>
-  typeof value === 'string' ? value.replace(/\s+/gu, ' ').trim().slice(0, max).trim() : '';
+  typeof value === 'string'
+    ? [...value.replace(/[\s\p{Cc}\p{Cs}]+/gu, ' ').trim()].slice(0, max).join('').trim()
+    : '';
 
 // ---------------------------------------------------------------- look
 

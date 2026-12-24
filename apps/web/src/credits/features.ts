@@ -8,7 +8,8 @@ const FEATURE_NAME: Record<AiCreditFeature, TranslationKey> = {
   video_inserts: 'creditsFeatureVideoInserts',
   reinsert_find: 'creditsFeatureReinsertFind',
   landing_analyze: 'creditsFeatureLandingAnalyze',
-  landing_translate: 'creditsFeatureLandingTranslate'
+  landing_translate: 'creditsFeatureLandingTranslate',
+  clip_looks: 'creditsFeatureClipLooks'
 };
 
 /** A feature the server has and this page does not yet know is shown by its id, not by another's name. */

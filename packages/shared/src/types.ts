@@ -131,6 +131,7 @@ export * from './inserts-captions.js';
 export * from './inserts-plan.js';
 export * from './inserts-run.js';
 export * from './inserts-zoom.js';
+export * from './clip-looks.js';
 export * from './reinsert-ask.js';
 export * from './reinsert/index.js';
 export * from './landing-editor/index.js';

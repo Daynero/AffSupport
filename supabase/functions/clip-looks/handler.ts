@@ -149,31 +149,38 @@ function base64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-/** The sprites of the clips that can be looked at; one whose object is gone is left out. */
+/**
+ * The sprites of the clips that can be looked at, and the clips that cannot: the picture is gone
+ * from the bucket, or is of a kind the model does not take.
+ */
 async function readSprites(
   data: unknown,
   bucket: Pick<SpaceR2, 'rangeGet'>,
   signal: AbortSignal
-): Promise<Sprite[]> {
+): Promise<{ sprites: Sprite[]; blind: Looked[] }> {
   const { clips } = (data ?? {}) as {
     clips?: { contentId: string; key: string; contentType: string; bytes: number }[];
   };
   const read = await Promise.all(
-    (clips ?? []).map(async ({ contentId, key, contentType, bytes }): Promise<Sprite | null> => {
-      if (contentType !== 'image/jpeg' && contentType !== 'image/webp') return null;
+    (clips ?? []).map(async ({ contentId, key, contentType, bytes }): Promise<Sprite | Looked> => {
+      const blind = { contentId, look: null };
+      if (contentType !== 'image/jpeg' && contentType !== 'image/webp') return blind;
       try {
         const picture = await bucket.rangeGet(key, 0, bytes - 1, signal);
         return { contentId, mediaType: contentType, data: base64(picture) };
       } catch (error) {
-        if (error instanceof TeamFunctionError && error.code === 'NOT_FOUND') return null;
+        if (error instanceof TeamFunctionError && error.code === 'NOT_FOUND') return blind;
         throw error;
       }
     })
   );
-  // In a fixed order: the same clips are then the same paid job.
-  return read
-    .filter(sprite => sprite !== null)
-    .sort((a, b) => a.contentId.localeCompare(b.contentId));
+  return {
+    // In a fixed order: the same clips are then the same paid job.
+    sprites: read
+      .filter(found => 'data' in found)
+      .sort((a, b) => a.contentId.localeCompare(b.contentId)),
+    blind: read.filter(found => 'look' in found)
+  };
 }
 
 export function clipLooksCall(sprites: readonly Sprite[]): ClaudeRequest {
@@ -238,15 +245,17 @@ async function look(job: Extract<ClipLooksJob, { op: 'look' }>, deps: ClipLooksD
     p_contents: job.contentIds
   });
   const signal = deps.signal ?? new AbortController().signal;
-  const sprites = await readSprites(batch, bucket, signal);
-  if (!sprites.length) return { looked: 0, price: 0 };
-  const contentIds = sprites.map(sprite => sprite.contentId);
+  const { sprites, blind } = await readSprites(batch, bucket, signal);
   const save = (looks: readonly Looked[]) =>
     call(deps, 'service_space_clip_looks_save', {
       p_team: job.teamId,
       p_version: CLIP_LOOKS_VERSION,
       p_looks: looks
     });
+  // Kept as refused: they would otherwise change the price of their batch every time.
+  if (blind.length) await save(blind);
+  if (!sprites.length) return { looked: 0, price: 0, reused: false, credits: null };
+  const contentIds = sprites.map(sprite => sprite.contentId);
   /** Every clip refused: kept, so they are not asked again, and not paid for. */
   let refused: Looked[] | null = null;
   const read = (value: unknown): { looks: Looked[] } => {

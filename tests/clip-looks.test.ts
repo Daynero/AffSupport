@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CLIP_LOOKS_BATCH,
   clipLooksPrice,
+  parseClipLook,
   parseClipLooks,
   parseClipSights,
   parseClipSort,
@@ -187,5 +188,13 @@ describe('what is known of a folder', () => {
     expect(known?.[0].themes[0].family).toBe('Море');
     expect(known?.[0].clips.map(({ state }) => state)).toEqual(['seen', 'no_picture']);
     expect(parseClipSights({})).toBeNull();
+  });
+});
+
+describe('the words of a look', () => {
+  it('are cut between characters, so the database takes them', () => {
+    const look = parseClipLook({ shows: `${'a'.repeat(159)}💊💊`, text: 'one\u0000two\ud83d' });
+    expect(look?.shows).toBe(`${'a'.repeat(159)}💊`);
+    expect(look?.text).toBe('one two');
   });
 });

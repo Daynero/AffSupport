@@ -888,6 +888,7 @@ describe('useExportNotice', () => {
 
 const NO_SIGHTS: SightsModel = {
   waiting: 0,
+  unsorted: false,
   begun: false,
   price: 0,
   missing: 0,

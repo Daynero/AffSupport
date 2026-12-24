@@ -79,6 +79,8 @@ export interface ReadingModel {
 export interface SightsModel {
   /** Clips of the folders that are on nobody has looked at yet. */
   waiting: number;
+  /** Clips that were looked at and are not in their themes yet: that costs nothing more. */
+  unsorted: boolean;
   /** Some folder that is on was begun: `waiting` is what is left of it. */
   begun: boolean;
   /** In чарунки, for all of them; 0 when there are none. */
