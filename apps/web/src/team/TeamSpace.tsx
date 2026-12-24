@@ -17,7 +17,8 @@ import { readRememberedSpaceId, useTeam } from './TeamContext';
 import { readDriveAuthorization, type DriveAuthorizationTarget } from './drive/authorizationReturn';
 import { SpaceLobby } from './lobby/SpaceLobby';
 import { RemovedSpaceList, type RemovedSpaceClient } from './lobby/RemovedSpaceList';
-import { SpaceRemovalDialog, type SpaceRemovalClient } from './lobby/SpaceRemovalDialog';
+import { LazySpaceRemovalDialog } from './lobby/LazySpaceRemovalDialog';
+import type { SpaceRemovalClient } from './lobby/SpaceRemovalDialog';
 import {
   buildTeamRoute,
   parseTeamRoute,
@@ -763,7 +764,7 @@ export function TeamSpace({
         removedClient={client}
       />
       {removing && (
-        <SpaceRemovalDialog
+        <LazySpaceRemovalDialog
           space={removing}
           client={client}
           onClose={() => {

@@ -5,6 +5,7 @@ import { Card } from '../../components/Card';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { DropdownMenu, IconButton, type MenuEntry } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
+import { preloadSpaceRemovalWindow } from './LazySpaceRemovalDialog';
 
 export type SpaceReadiness = 'ready' | 'setup_incomplete' | 'preparing';
 
@@ -169,7 +170,10 @@ export function SpaceCard({
             label={t('spaceCardMenu')}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
-            onClick={() => setMenuOpen(value => !value)}
+            onClick={() => {
+              preloadSpaceRemovalWindow();
+              setMenuOpen(value => !value);
+            }}
           >
             <MoreHorizontal size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
           </IconButton>

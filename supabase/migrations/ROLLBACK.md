@@ -99,7 +99,9 @@ Adds `private.space_removals`, `private.space_removal_term`, `private.take_waiti
 `public.restore_space` and `public.list_removed_spaces`; replaces the body of `public.delete_space` and patches
 `public.get_space_removal_preview`, `public.service_expire_space_trash` and
 `private.space_storage_sweeper_has_work`, `private.catalog_text_schedule_due` and
-`public.service_claim_catalog_text_schedule`. Undo after 20270309110000: re-run the six bodies as they
+`public.service_claim_catalog_text_schedule`. The web of before goes back first: the one that came with
+this asks a server that names no day nothing, so an owner could not delete a space at all. Undo after
+20270309110000: re-run the six bodies as they
 stood before, drop the two public functions, `take_waiting_tariff` and `space_removal_term` (left
 behind, it stops the migration from being applied again), then the table. Dropping the table forgets
 which spaces were waiting: they stay archived, like those deleted before it.
