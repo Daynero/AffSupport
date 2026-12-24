@@ -18,6 +18,7 @@ import {
   type NewsSpace,
   type NewsWorld
 } from '../apps/web/src/updates/whats-new/news';
+import { AutoReload } from '../apps/web/src/updates/AutoReload';
 import { openWhatsNew } from '../apps/web/src/updates/whats-new/open';
 import {
   appHasNews,
@@ -211,6 +212,21 @@ describe('the screen by itself', () => {
     expect(localStorage.getItem(SEEN)).toBeNull();
     vi.stubEnv('VITE_WHATS_NEW', 'on');
     expect(behaviourFlag('whatsNew')).toBe(true);
+  }, 20_000);
+
+  // Before the showings below: nothing has been seen on this page yet.
+  it('does not open over a person who has already pressed, and keeps the news unseen', async () => {
+    render(
+      <AgentContextOverride value={app()}>
+        <AutoReload />
+        <WhatsNewBoot />
+      </AgentContextOverride>
+    );
+    fireEvent.pointerDown(document.body);
+    fireEvent.pointerUp(document.body);
+    await quiet();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(localStorage.getItem(SEEN)).toBeNull();
   }, 20_000);
 
   it('waits for the page to be free, opens once, and stays closed after that', async () => {

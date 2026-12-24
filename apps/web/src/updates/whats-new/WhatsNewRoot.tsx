@@ -7,14 +7,14 @@ import { navigateTo } from '../../lib/navigation';
 import { quietImport } from '../../lib/quiet-import';
 import { readRememberedSpaceId, useTeam } from '../../team/TeamContext';
 import { useUpdateCenter } from '../UpdateCenter';
-import { pageHoldsWork } from '../webAutoReload';
+import { pageActedOn, pageHoldsWork } from '../webAutoReload';
 import { alsoFor, newsFor, spaceFor, type NewsItem, type NewsWorld } from './news';
 import { newsVersion } from './news-version';
 import type { NewsPress } from './open';
 import { appHasNews, claimNews, keepSeen, newAccount, unseen } from './seen';
 import type { WhatsNewProps } from './WhatsNew';
 
-/** How often a page with news to show looks for a free moment. */
+/** How often a page with news to show, and nobody acting on it yet, looks again. */
 export const NEWS_LOOK_MS = 3_000;
 
 export interface WhatsNewRootProps {
@@ -32,7 +32,10 @@ interface Showing {
 
 const loadScreen = () => import('./WhatsNew').then(module => module.WhatsNew);
 
-/** Decides when the news are shown: once after an update in a free moment, and on a press. */
+/**
+ * Decides when the news are shown: once after an update, at once and only to a person who has
+ * not begun anything on the page (otherwise a later visit offers them), and on a press.
+ */
 export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
   const { connection, agentVersion, capabilities } = useAgentStatus();
   const { user, status } = useAuth();
@@ -65,7 +68,7 @@ export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
       const ids = items.map(item => item.id);
       if (!pressed.current) {
         // The code took its time: the person may have begun something, or another tab was first.
-        if (pageHoldsWork()) return;
+        if (pageActedOn() || pageHoldsWork()) return;
         const mine = await claimNews(ids);
         if (!pressed.current) {
           if (mine.length === 0) return;
@@ -110,8 +113,10 @@ export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
     const look = () => {
       if (failed.current || unseen(newsFor(latest.current).map(item => item.id)).length === 0)
         return;
-      if (!pageHoldsWork()) void show(null);
+      // Not marked as seen: they wait in the menu and for the next visit.
+      if (!pageActedOn() && !pageHoldsWork()) void show(null);
     };
+    look();
     const timer = window.setInterval(look, NEWS_LOOK_MS);
     return () => window.clearInterval(timer);
   }, [born, due, show]);

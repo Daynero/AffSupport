@@ -131,7 +131,7 @@ export function noteUpdateRequested(value = true): void {
 }
 
 /** The mounted watcher's answers: it alone hears the page's typing and dragging. */
-let watching: Record<'busy' | 'holds', () => boolean> | null = null;
+let watching: Record<'busy' | 'holds' | 'acted', () => boolean> | null = null;
 
 /** Whether a window opening by itself would interrupt the person right now (098). */
 export function pageBusy(): boolean {
@@ -144,6 +144,15 @@ export function pageBusy(): boolean {
  */
 export function pageHoldsWork(): boolean {
   return watching?.holds() ?? true;
+}
+
+/**
+ * Whether the person has already pressed, typed or scrolled on this page. From then on they are
+ * in the middle of something of their own, however long they pause: nothing opens over it by
+ * itself. The browser's own memory covers what was pressed before anyone listened here.
+ */
+export function pageActedOn(): boolean {
+  return Boolean(navigator.userActivation?.hasBeenActive) || (watching?.acted() ?? false);
 }
 
 export interface WebReloadOptions {
@@ -161,6 +170,9 @@ export function watchForUpdates({
   let agentTarget: string | null = null;
   let webTarget: string | null = null;
   let touchedAt = Date.now();
+  // Unlike `touchedAt`, not set by the page's arrival: a hand that never moved holds nothing.
+  let movedAt = Number.NEGATIVE_INFINITY;
+  let acted = false;
   let draggedAt = 0;
   let typedAt = Number.NEGATIVE_INFINITY;
   let pressed = false;
@@ -225,9 +237,9 @@ export function watchForUpdates({
   };
   const holds = () => {
     const page = facts(false);
-    return page.hidden || page.idleMs < STILL_MS || busy() || !isSafeToReload(page, true);
+    return page.hidden || Date.now() - movedAt < STILL_MS || busy() || !isSafeToReload(page, true);
   };
-  const mine = (watching = { busy, holds });
+  const mine = (watching = { busy, holds, acted: () => acted });
 
   const attempt = async () => {
     if (stopped || confirming || (!agentTarget && !webTarget) || Date.now() < retryAt) return;
@@ -286,13 +298,17 @@ export function watchForUpdates({
       signal: listeners.signal
     });
   const touched = () => {
-    touchedAt = Date.now();
+    touchedAt = movedAt = Date.now();
   };
   for (const type of ['keydown', 'pointermove', 'wheel', 'touchstart']) on(type, touched);
   on('pointerdown', () => {
     pressed = true;
     touched();
   });
+  for (const type of ['keydown', 'pointerdown', 'wheel', 'touchstart'])
+    on(type, () => {
+      acted = true;
+    });
   for (const type of ['pointerup', 'pointercancel', 'blur'])
     on(type, event => {
       // A field losing focus passes through here too; only the window's own blur releases.
