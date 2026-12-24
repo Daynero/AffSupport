@@ -1,6 +1,8 @@
 import {
   createElement,
   lazy,
+  useLayoutEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type ComponentType,
@@ -45,18 +47,17 @@ export function failedChunkUrl(error: unknown): string | null {
 const broken = new Set<string>();
 
 /**
- * Reloads the page with those chunks fetched again past the browser's cache: a bad copy it keeps
- * (`healModuleCache.ts`) outlives a plain reload, and the button would lead back to itself. When
- * no address is known, everything the page's own script names is fetched. The page reloads anyway.
+ * Fetches those chunks again past the browser's cache: a bad copy it keeps (`healModuleCache.ts`)
+ * outlives a plain reload, and the button would lead back to itself. When no address is known,
+ * everything the page's own script names is fetched. Never fails, and never takes long.
  */
-async function reloadPastCache(): Promise<void> {
+async function refetchBroken(): Promise<void> {
   const entry = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.src;
   const starts = broken.size ? [...broken] : entry ? [entry] : [];
   await Promise.race([
     Promise.allSettled(starts.map(start => healModuleGraph(start))),
     new Promise(resolve => window.setTimeout(resolve, HEAL_TIME_LIMIT_MS))
   ]);
-  window.location.reload();
 }
 
 /**
@@ -172,6 +173,21 @@ export function recoverableLazy<Module, Props extends object>(
 export function ChunkFailedActions({ onRetry }: { onRetry: (() => void) | null }) {
   const { t } = useI18n();
   const [reloading, setReloading] = useState(false);
+  // Closed, or tried again, while the files were coming: the person is at something else by now.
+  // A layout effect, because one that is only hidden (a retry on its way) counts as gone too.
+  const shown = useRef(false);
+  useLayoutEffect(() => {
+    shown.current = true;
+    return () => void (shown.current = false);
+  }, []);
+  const reload = async () => {
+    setReloading(true);
+    await refetchBroken();
+    if (!shown.current) return;
+    window.location.reload();
+    // Still here when the browser asked about unsaved work and the person stayed.
+    setReloading(false);
+  };
   return (
     <div className="chunk-failed-actions">
       {onRetry && (
@@ -183,10 +199,7 @@ export function ChunkFailedActions({ onRetry }: { onRetry: (() => void) | null }
         color={onRetry ? undefined : 'primary'}
         variant={onRetry ? 'ghost' : undefined}
         loading={reloading}
-        onClick={() => {
-          setReloading(true);
-          void reloadPastCache();
-        }}
+        onClick={() => void reload()}
       >
         {t('reloadPage')}
       </Button>

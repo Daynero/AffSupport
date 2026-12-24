@@ -43,13 +43,16 @@ it('offers the reload, not a retry, and deletes nothing', async () => {
   expect(onConfirm).not.toHaveBeenCalled();
 });
 
-it('fetches the file again past the cache before the page reloads', async () => {
-  // The browser may keep a bad copy of the file for hours: a plain reload leads back here.
+/** The files asked for and the page's reload, in order. The file comes when `arrive` is called. */
+function pressReload() {
   const steps: string[] = [];
+  let arrive = () => {};
+  const file = new Promise<void>(resolve => (arrive = resolve));
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       steps.push(`${init?.cache} ${new URL(url).pathname}`);
+      await file;
       throw new TypeError('offline');
     })
   );
@@ -57,7 +60,7 @@ it('fetches the file again past the cache before the page reloads', async () => 
   vi.spyOn(console, 'error').mockImplementation(message => {
     if (/navigation/u.test(String(message))) steps.push('page reload');
   });
-  render(
+  const view = render(
     <LazyDeleteItemsDialog
       teamId="space"
       ids={['clip']}
@@ -66,6 +69,26 @@ it('fetches the file again past the cache before the page reloads', async () => 
       onConfirm={() => {}}
     />
   );
-  await userEvent.click(await screen.findByRole('button', { name: 'Reload page' }));
+  return { steps, arrive, view };
+}
+const button = () => screen.findByRole('button', { name: 'Reload page' });
+
+it('fetches the file again past the cache before the page reloads', async () => {
+  // The browser may keep a bad copy of the file for hours: a plain reload leads back here.
+  const { steps, arrive } = pressReload();
+  await userEvent.click(await button());
+  expect(steps).toEqual(['reload /assets/delete-window.js']);
+  arrive();
   await waitFor(() => expect(steps).toEqual(['reload /assets/delete-window.js', 'page reload']));
+  // The browser may ask about unsaved work and the person may stay: the button works again.
+  await waitFor(async () => expect((await button()).hasAttribute('aria-busy')).toBe(false));
+});
+
+it('does not reload the page over a person who closed the window meanwhile', async () => {
+  const { steps, arrive, view } = pressReload();
+  await userEvent.click(await button());
+  view.unmount();
+  arrive();
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(steps).toEqual(['reload /assets/delete-window.js']);
 });
