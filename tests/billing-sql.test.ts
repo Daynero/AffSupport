@@ -2137,12 +2137,69 @@ describe('the terms change', () => {
         expect(now.creditCents).toBeGreaterThanOrEqual(20001);
       });
 
+      it('a year paid ahead goes by its own days when the plan is extended by one month', async () => {
+        const { user, team, id, days } = await given('solo', 1, 20);
+        await record(id, 200.01);
+        await extend(id, 1);
+        await passGiven(team, days + 10);
+        const now = await quote(user, team, 'lead', year);
+        if (!now.ok) throw new Error(now.code);
+        // Ten days of twelve months.
+        expect(now.creditCents).toBeGreaterThanOrEqual(shareLeft(20001, 365, 11));
+        expect(now.creditCents).toBeLessThanOrEqual(shareLeft(20001, 366, 9));
+      });
+
+      it('money for more than the days just given: those days first, the rest waits', async () => {
+        const { user, team, id, days } = await granted('solo', 1);
+        await record(id, 40);
+        await passGiven(team, 10);
+        const now = await quote(user, team, 'lead', year);
+        if (!now.ok) throw new Error(now.code);
+        expect(now.creditCents).toBeGreaterThanOrEqual(shareLeft(4000, days + 28, 10));
+        expect(now.creditCents).toBeLessThanOrEqual(shareLeft(4000, days + 31, 10));
+      });
+
+      it('a plan that was cut is no debt for the money that comes after', async () => {
+        const { user, team, id } = await granted('solo', 12);
+        await edit(id, 'solo', 30);
+        await record(id, 200.01);
+        await passGiven(team, 10);
+        const now = await quote(user, team, 'lead', year);
+        if (!now.ok) throw new Error(now.code);
+        expect(now.creditCents).toBeGreaterThanOrEqual(shareLeft(20001, 365, 11));
+        expect(now.creditCents).toBeLessThanOrEqual(shareLeft(20001, 366, 9));
+      });
+
+      it('the days of a big sum that nobody named wait behind the days another sum named', async () => {
+        const { user, team, id, days } = await given('solo', 1, 20);
+        const from = await lastDay(team);
+        await recordFor(id, 200.01, from, 1);
+        const next = (
+          await harness.root<{ d: string }>(
+            "select ($1::date + interval '1 month')::date::text as d",
+            [from]
+          )
+        )[0]!.d;
+        await recordFor(id, 20.02, next, 1);
+        await extend(id, 1);
+        await extend(id, 1);
+        const given3 = ((await plan(team)) as { days: number }).days;
+        await passGiven(team, given3 - 1);
+        const now = await quote(user, team, 'lead', year);
+        if (!now.ok) throw new Error(now.code);
+        // Of the year, only the first of the two months is gone.
+        expect(given3).toBeGreaterThan(days);
+        expect(now.creditCents).toBeGreaterThanOrEqual(shareLeft(20001, 365, 31));
+      });
+
       it('a year typed wrong is read as if no days were told, and quickly', async () => {
-        const { user, team, id } = await given('solo', 3, 60);
+        const { user, team, id, days } = await given('solo', 3, 60);
         await asAdmin(
           `public.admin_record_tariff_payment($1, $2, private.kyiv_today(), null, $3::date, ($3::date + 36000))`,
           [id, 20.01, await lastDay(team)]
         );
+        await extend(id, 1);
+        await passGiven(team, days + 10);
         const typed = await quote(user, team, 'lead', year);
         await harness.root(
           'update public.tariff_payments set covers_from = null, covers_until = null where tariff_id = $1 and amount_usd = 20.01',
