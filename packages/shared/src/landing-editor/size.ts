@@ -39,6 +39,9 @@ export interface LandingBox {
   x: number;
 }
 
+/** A picture not loaded or not shown yet has no size to start from; one pixel is a stand-in. */
+export const hasSize = ({ w, h }: { w: number; h: number }) => w > 1 && h > 1;
+
 /**
  * The box at this scale on that screen. It grows around its own middle and stops where it would
  * leave the screen, so an enlarged picture never makes the page scroll sideways.
@@ -74,18 +77,22 @@ export function scaleCss(
   replaced = false
 ): string {
   const boxes = measured
-    .filter(box => box.w > 0 && box.h > 0 && box.v > 0)
+    .filter(box => hasSize(box) && box.v > 0)
     .slice()
     .sort((a, b) => a.v - b.v);
   if (scale === 100 || !boxes.length) return '';
   const sized = boxes.map(box => ({ v: box.v, ...scaledBox(box, scale) }));
   const rule = (a: (typeof sized)[number], b: (typeof sized)[number]) => {
-    const width = `min(${between(a.w, b.w, a.v, b.v)}, 100vw)`;
-    const height = replaced ? 'auto' : between(a.h, b.h, a.v, b.v);
+    // Known on one screen only: a narrower one keeps the share of itself and the proportions.
+    const alone = a === b;
+    const share = alone ? round(Math.min(100, Math.max(scale, (a.w / a.v) * 100))) : 100;
+    const width = `min(${between(a.w, b.w, a.v, b.v)}, ${share}vw)`;
+    const height = replaced || alone ? 'auto' : between(a.h, b.h, a.v, b.v);
     return (
       `${selector}{width:${width}!important;height:${height}!important;` +
       `min-width:0!important;max-width:none!important;min-height:0!important;` +
       `max-height:none!important;flex-shrink:0!important;` +
+      (alone && !replaced ? `aspect-ratio:${round(a.w)}/${round(a.h)}!important;` : '') +
       // Wider than its own column: step out evenly on both sides instead of to the right.
       (scale > 100 ? `margin-left:min(0px, calc((100% - ${width}) / 2))!important` : '') +
       '}'

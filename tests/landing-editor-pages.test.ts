@@ -428,6 +428,59 @@ describe('the script inside the preview', () => {
     60_000
   );
 
+  itRequiring(
+    browser,
+    'measures pictures that never come into view, and the drawn copy of a clone',
+    async () => {
+      const svg = (color: string) =>
+        `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="${color}"/></svg>`;
+      const channel = 'c'.repeat(16);
+      // No doctype, and a root narrower than the screen: its width is not the screen's.
+      const html = `<html style="max-width:300px"><head><script>${LANDING_BRIDGE_SOURCE}</script></head><body>
+        <img data-soty-media="m3" src="/a.svg" style="display:none"><img data-soty-media="m3" src="/a.svg">
+        <div style="height:9000px"></div><img data-soty-media="m1" loading="lazy" src="/b.svg">
+        <img data-soty-media="m2" data-src="/c.svg"></body></html>`;
+      const chrome = await chromium.launch();
+      try {
+        const page = await chrome.newPage();
+        await page.route('**/*', route => {
+          const url = route.request().url();
+          if (url.includes('.svg'))
+            return route.fulfill({ contentType: 'image/svg+xml', body: svg('red') });
+          return route.fulfill({
+            contentType: 'text/html',
+            body: url.includes('/frame')
+              ? html
+              : `<script>window.said=[];addEventListener('message',e=>said.push(e.data))</script>
+                <iframe sandbox="allow-scripts" width="600" height="300" src="/frame?soty-channel=${channel}"></iframe>`
+          });
+        });
+        await page.goto('http://preview.test/');
+        await page.evaluate(
+          message => document.querySelector('iframe')!.contentWindow!.postMessage(message, '*'),
+          { v: LANDING_BRIDGE_VERSION, channel, type: 'measure' }
+        );
+        type Said = { type: string; width: number; boxes: { id: string; w: number; h: number }[] };
+        const measured = () =>
+          page.evaluate(() =>
+            (window as unknown as { said: Said[] }).said.find(one => one.type === 'measured')
+          );
+        await waitFor(async () => Boolean(await measured()), { describe: 'the sizes' });
+        const { width, boxes } = (await measured())!;
+        expect(width).toBe(600);
+        expect(boxes.map(({ id, w, h }) => [id, w, h])).toEqual([
+          ['m3', 0, 0],
+          ['m3', 200, 100],
+          ['m1', 200, 100],
+          ['m2', 200, 100]
+        ]);
+      } finally {
+        await chrome.close();
+      }
+    },
+    60_000
+  );
+
   it('is one that a browser can read, and tells of links', () => {
     expect(() => new Function(LANDING_BRIDGE_SOURCE)).not.toThrow();
     expect(LANDING_BRIDGE_SOURCE).toContain(`const V = ${LANDING_BRIDGE_VERSION};`);

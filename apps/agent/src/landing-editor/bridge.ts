@@ -79,6 +79,11 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
   let applying = false;
 
   const find = (attribute, id) => document.querySelector('[' + attribute + '="' + id + '"]');
+  /** Every copy of a picture: a carousel puts clones around, and the first may be out of sight. */
+  const copies = id => [...document.querySelectorAll('[data-soty-media="' + id + '"]')];
+  /** Without a doctype the root is as wide as its own style says, not as the screen. */
+  const screenWidth = () =>
+    document.compatMode === 'BackCompat' ? innerWidth : document.documentElement.clientWidth;
 
   /** The landing's own nodes for the marks of a block, kept so its handlers keep working. */
   const nodesOf = id => {
@@ -299,43 +304,65 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
   const live = new Map();
   /** The size under a moving slider: the same rule as scaledBox, for this one screen. */
   const scale = (id, percent) => {
-    const node = find('data-soty-media', id);
-    if (!node) return;
     let box = live.get(id);
     if (!box) {
+      const nodes = copies(id);
       const css = sizes.textContent;
       sizes.textContent = '';
-      const now = node.getBoundingClientRect();
-      box = { w: now.width, h: now.height, x: now.x + now.width / 2, style: node.getAttribute('style') };
+      const now = nodes.map(node => node.getBoundingClientRect()).find(one => one.width > 0 && one.height > 0);
       sizes.textContent = css;
+      if (!now) return;
+      const styles = nodes.map(node => [node, node.getAttribute('style')]);
+      box = { w: now.width, h: now.height, x: now.x + now.width / 2, styles };
       live.set(id, box);
     }
-    if (!box.w) return;
-    const view = document.documentElement.clientWidth;
+    const view = screenWidth();
     const room = Math.max(0, 2 * Math.min(box.x, view - box.x));
     const w = Math.min(box.w * percent / 100, Math.max(room, Math.min(box.w, view)));
-    const set = (name, value) => node.style.setProperty(name, value, 'important');
-    set('width', w + 'px');
-    set('height', replaced.has(id) ? 'auto' : box.h * w / box.w + 'px');
-    set('max-width', 'none');
-    set('max-height', 'none');
-    set('min-width', '0');
-    set('min-height', '0');
-    set('flex-shrink', '0');
-    if (percent > 100) set('margin-left', 'min(0px, calc((100% - ' + w + 'px) / 2))');
+    const rules = {
+      width: w + 'px',
+      height: replaced.has(id) ? 'auto' : box.h * w / box.w + 'px',
+      'max-width': 'none',
+      'max-height': 'none',
+      'min-width': '0',
+      'min-height': '0',
+      'flex-shrink': '0'
+    };
+    if (percent > 100) rules['margin-left'] = 'min(0px, calc((100% - ' + w + 'px) / 2))';
+    for (const [node] of box.styles)
+      for (const [name, value] of Object.entries(rules)) node.style.setProperty(name, value, 'important');
     queue();
   };
   const settle = () => {
-    for (const [id, box] of live) {
-      const node = find('data-soty-media', id);
-      if (!node) continue;
-      if (box.style === null) node.removeAttribute('style');
-      else node.setAttribute('style', box.style);
-    }
+    for (const { styles } of live.values())
+      for (const [node, style] of styles)
+        if (style === null) node.removeAttribute('style');
+        else node.setAttribute('style', style);
     live.clear();
   };
 
-  const measure = () => {
+  /**
+   * Only the unseen twin is measured, and there nothing ever comes into view: a picture that
+   * waits for that is fetched at once, or its box would be empty.
+   */
+  let fetched = null;
+  const fetchAll = () => {
+    const waits = [];
+    for (const node of document.querySelectorAll('img[data-soty-media]')) {
+      const late = LAZY.map(name => (name === 'data-srcset' ? '' : node.getAttribute(name) || ''))
+        .find(address => /[./]/.test(address));
+      if (node.loading !== 'lazy' && !late) continue;
+      node.loading = 'eager';
+      if (late) {
+        node.removeAttribute('srcset');
+        node.src = late;
+      }
+      waits.push(node.decode().catch(() => {}));
+    }
+    return Promise.race([Promise.all(waits), new Promise(resolve => setTimeout(resolve, 2000))]);
+  };
+  const measure = async () => {
+    await (fetched ||= fetchAll());
     const css = sizes.textContent;
     sizes.textContent = '';
     const boxes = [...document.querySelectorAll('[data-soty-media]')].map(node => {
@@ -343,7 +370,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       return { id: node.getAttribute('data-soty-media'), w: box.width, h: box.height, x: box.x + scrollX + box.width / 2 };
     });
     sizes.textContent = css;
-    send({ type: 'measured', width: document.documentElement.clientWidth, boxes });
+    send({ type: 'measured', width: screenWidth(), boxes });
   };
 
   const stop = keep => {

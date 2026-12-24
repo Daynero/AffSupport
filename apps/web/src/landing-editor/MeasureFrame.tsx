@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  hasSize,
   LANDING_MEASURE_WIDTHS,
   type LandingBox,
   type LandingMedia
@@ -12,7 +13,8 @@ const HEIGHT = 900;
 /** Some landings never finish loading; their pictures are measured as they stand by then. */
 const LOAD_MS = 10_000;
 const SETTLE_MS = 150;
-const ANSWER_MS = 3_000;
+/** The first answer waits up to two seconds for pictures that load late. */
+const ANSWER_MS = 4_000;
 
 /**
  * A second, unseen copy of the page, measured at a few screen widths (097): "per cent of the
@@ -84,9 +86,10 @@ export function MeasureFrame({
         if (!live) return;
         if (!boxes) return done.current(null);
         const wanted = new Set(known.current.map(item => item.id));
-        // One box for a picture at each width, the first of them.
+        // One box for a picture at each width: of its copies, the first that is drawn.
         for (const { id, w, h, x } of boxes)
-          if (wanted.delete(id)) (result[id] ??= []).push({ v: width, w, h, x });
+          if (hasSize({ w, h }) && wanted.delete(id))
+            (result[id] ??= []).push({ v: width, w, h, x });
       }
       done.current(result);
     })();
