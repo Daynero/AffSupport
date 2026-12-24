@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { BellRing, FolderOpen, PauseCircle } from 'lucide-react';
 import type {
   AdminContact,
-  SpaceAccess,
   SpaceAccessTeam,
   SpaceOwnerNudgeResult
 } from '@video-compressor/shared';
@@ -40,7 +39,6 @@ export function SpaceBlocked({
   contact,
   email,
   driveFolderUrl = null,
-  waitingPlan = null,
   onOpen,
   client
 }: {
@@ -49,9 +47,7 @@ export function SpaceBlocked({
   email: string;
   /** The space's Drive folder, when the page knows it; the button is left out otherwise. */
   driveFolderUrl?: string | null;
-  /** The owner's plan that no space holds. */
-  waitingPlan?: SpaceAccess['pendingTariff'];
-  /** Opens the space with that plan; false when it stayed closed. */
+  /** Opens the space with a plan of its owner's that waits; false when it stayed closed. */
   onOpen?: () => Promise<boolean>;
   client: SpaceBlockedClient;
 }) {
@@ -59,7 +55,7 @@ export function SpaceBlocked({
   const { push } = useToasts();
   const owner = team.role === 'owner' || team.tariff.isOwner;
   const noPlan = owner && team.tariff.state === 'none';
-  const waiting = noPlan && onOpen ? waitingPlan : null;
+  const canOpen = noPlan && onOpen !== undefined;
   const [opening, setOpening] = useState(false);
   const [nudging, setNudging] = useState(false);
   const [nudge, setNudge] = useState<SpaceOwnerNudgeResult | null>(null);
@@ -116,12 +112,7 @@ export function SpaceBlocked({
       >
         <p className="prose">
           {noPlan
-            ? waiting
-              ? t('tariffNoPlanWaitingBody', {
-                  plan: planName(waiting, language),
-                  date: formatTariffDay(waiting.endsOn, language)
-                })
-              : t('tariffNoPlanBody')
+            ? t(canOpen ? 'tariffNoPlanWaitingBody' : 'tariffNoPlanBody')
             : owner
               ? ended
                 ? t('tariffBlockedOwnerBody', { date: ended })
@@ -131,13 +122,15 @@ export function SpaceBlocked({
                 : t('tariffBlockedMemberBodyNoOwner')}
         </p>
         <div className="flex flex-wrap items-center gap-2">
-          {waiting ? (
+          {canOpen && (
             <Button color="primary" loading={opening} onClick={() => void openSpace()}>
               {t('tariffNoPlanOpen')}
             </Button>
-          ) : owner ? (
+          )}
+          {owner ? (
             <>
               <ContactAdminButton
+                variant={canOpen ? 'outline' : 'solid'}
                 contact={contact}
                 message={
                   plan

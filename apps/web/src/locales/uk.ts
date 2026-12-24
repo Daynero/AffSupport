@@ -5256,10 +5256,9 @@ export const uk: Record<keyof typeof en, string> = {
   tariffNoPlanTitle: 'Простір «{space}» без тарифу',
   tariffNoPlanBody:
     'Файли й завдання збережені. Один тариф відкриває один простір, цьому потрібен свій.',
-  tariffNoPlanWaitingBody:
-    'Файли й завдання збережені. Ваш тариф «{plan}» діє до {date} і чекає на простір.',
-  tariffNoPlanOpen: 'Відкрити з цим тарифом',
-  tariffNoPlanStayedClosed: 'Простір не відкрився: тариф уже зайнятий або в ньому замало місць.',
+  tariffNoPlanWaitingBody: 'Файли й завдання збережені. Ваш тариф чекає на простір.',
+  tariffNoPlanOpen: 'Відкрити зі своїм тарифом',
+  tariffNoPlanStayedClosed: 'Простір не відкрився з цим тарифом. Напишіть нам, допоможемо.',
   tariffBlockedMemberTitle: 'Простір «{space}» призупинено',
   tariffBlockedMemberBody: 'Завдання й файли збережено. Відновити доступ може власник — {owner}.',
   tariffBlockedMemberBodyNoOwner:

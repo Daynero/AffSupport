@@ -5289,10 +5289,9 @@ export const en = {
   tariffNoPlanTitle: '“{space}” has no plan',
   tariffNoPlanBody:
     'Files and tasks are kept. One plan opens one space, so this one needs its own.',
-  tariffNoPlanWaitingBody:
-    'Files and tasks are kept. Your “{plan}” plan runs until {date} and waits for a space.',
-  tariffNoPlanOpen: 'Open with this plan',
-  tariffNoPlanStayedClosed: 'The space stayed closed: the plan is taken or has too few seats.',
+  tariffNoPlanWaitingBody: 'Files and tasks are kept. Your plan waits for a space.',
+  tariffNoPlanOpen: 'Open with your plan',
+  tariffNoPlanStayedClosed: 'The space did not open with this plan. Write to us and we will help.',
   tariffBlockedMemberTitle: 'The “{space}” space is paused',
   tariffBlockedMemberBody: 'Tasks and files are kept. Its owner, {owner}, can restore access.',
   tariffBlockedMemberBodyNoOwner: 'Tasks and files are kept. The space owner can restore access.',

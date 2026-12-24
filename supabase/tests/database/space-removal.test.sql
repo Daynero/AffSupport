@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(63);
+select plan(68);
 
 -- 20261224340000: every space has a way out. A member leaves; an owner with people in the space
 -- hands it over first; an owner alone deletes it. 20270309100000: for seven days nothing it held is
@@ -233,6 +233,31 @@ select ok((select workspace_open from public.restore_space('c0710000-0000-4000-8
 reset role;
 select is((select team_id from public.space_tariffs where id = 'c0710000-0000-4000-8000-000000000024'),
   'c0710000-0000-4000-8000-000000000013'::uuid, 'and the space comes back with that one');
+
+-- Its own opens nothing any more, and the only live one waits for another deleted space.
+set local role authenticated;
+select ok((select ok from public.delete_space('c0710000-0000-4000-8000-000000000013')) and
+  (select ok from public.delete_space('c0710000-0000-4000-8000-000000000011')), 'both are deleted once more');
+reset role;
+update public.space_tariffs set ends_on = private.kyiv_today() - 10
+ where id in ('c0710000-0000-4000-8000-000000000023', 'c0710000-0000-4000-8000-000000000024');
+set local role authenticated;
+select ok((select workspace_open from public.restore_space('c0710000-0000-4000-8000-000000000013')),
+  'the space opens with the live plan, not closed with its own that ended');
+
+-- A space made by its owner's own storage limit: when the limit is gone, no plan opens it.
+select results_eq($$select ok, workspace_open from public.restore_space('c0710000-0000-4000-8000-000000000011')$$,
+  $$values (true, false)$$, 'the other one comes back closed');
+reset role;
+update public.teams set storage_pilot = true where id = 'c0710000-0000-4000-8000-000000000011';
+insert into public.space_tariffs(id,owner_email,owner_id,plan_code,ends_on) values
+ ('c0710000-0000-4000-8000-000000000025','removal-solo@test.invalid','c0710000-0000-4000-8000-000000000001','solo',private.kyiv_today() + 50);
+set local role authenticated;
+select results_eq($$select ok, workspace_open from public.restore_space('c0710000-0000-4000-8000-000000000011')$$,
+  $$values (true, false)$$, 'made by a storage limit, it stays closed');
+reset role;
+select is((select team_id from public.space_tariffs where id = 'c0710000-0000-4000-8000-000000000025'), null,
+  'and does not hold the plan that waits');
 
 select * from finish();
 rollback;

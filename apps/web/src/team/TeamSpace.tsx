@@ -501,22 +501,25 @@ export function TeamSpace({
    * A space of this person's that no plan opens: its plan opens another one. Nothing else lists it,
    * so it stands wherever a waiting plan would otherwise ask for a new space.
    */
-  const waitingPlan = access?.pendingTariff ?? null;
+  const planWaits = Boolean(access?.pendingTariff);
   const blockedSpace = (team: SpaceAccessTeam) => (
     <SpaceBlocked
       key={team.teamId}
       team={team}
       contact={access?.showcase?.contact}
       email={contactEmail}
-      waitingPlan={waitingPlan}
-      onOpen={async () => {
-        // Read anew after a failure too: the space may have opened though the answer got lost.
-        const { open } = await client
-          .restoreSpace(team.teamId)
-          .finally(() => Promise.all([refreshTeams(), spaceAccess.recheck()]));
-        if (open) navigateTo(buildTeamRoute({ spaceId: team.teamId }));
-        return open;
-      }}
+      onOpen={
+        planWaits
+          ? async () => {
+              // Read anew after a failure too: the space may have opened though the answer got lost.
+              const { open } = await client
+                .restoreSpace(team.teamId)
+                .finally(() => Promise.all([refreshTeams(), spaceAccess.recheck()]));
+              if (open) navigateTo(buildTeamRoute({ spaceId: team.teamId }));
+              return open;
+            }
+          : undefined
+      }
       client={tariffClient}
     />
   );
@@ -527,7 +530,7 @@ export function TeamSpace({
       !teams.some(known => known.id === team.teamId)
   );
   const planlessHere = planless.filter(team => team.teamId === routedSpaceId).map(blockedSpace);
-  const planlessWaiting = waitingPlan ? planless.map(blockedSpace) : [];
+  const planlessWaiting = planWaits ? planless.map(blockedSpace) : [];
   // Whoever deleted their only space lands on one of the screens below instead of the lobby, and the
   // week to bring it back runs there too.
   const removedSpaces = (
@@ -763,13 +766,18 @@ export function TeamSpace({
         <SpaceRemovalDialog
           space={removing}
           client={client}
-          onClose={() => setRemoving(null)}
+          onClose={() => {
+            setRemoving(null);
+            // The answer to a deletion may have got lost: the list read anew tells.
+            void refreshTeams();
+          }}
           onRemoved={() => {
             setRemoving(null);
             // Off the list at once: the server already said so, and a refetch racing the
             // resolver could send the person back into the space they just left.
             replaceTeams(teams.filter(team => team.id !== removing.id));
-            void refreshTeams();
+            // Its plan waits now, and may open another space of theirs.
+            void Promise.all([refreshTeams(), spaceAccess.recheck()]);
           }}
           onTransferred={() => {
             setRemoving(null);

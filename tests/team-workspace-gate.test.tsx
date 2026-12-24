@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { User } from '@supabase/supabase-js';
 
@@ -236,7 +236,7 @@ describe('a deleted space can be brought back from wherever its owner lands', ()
       listRemovedSpaces: vi.fn().mockResolvedValueOnce([removed]).mockResolvedValue([]),
       restoreSpace: vi
         .fn()
-        .mockRejectedValueOnce(new TeamApiError('SERVICE_UNAVAILABLE', true))
+        .mockRejectedValueOnce(new TeamApiError('DRIVE_UNAVAILABLE', true))
         .mockResolvedValue({ open: false })
     });
     show(client);
@@ -275,7 +275,7 @@ describe('a deleted space can be brought back from wherever its owner lands', ()
       expect(await screen.findByRole('heading', { name: '“Old buyers” has no plan' })).toBeTruthy();
       expect(screen.getByText(/One plan opens one space/)).toBeTruthy();
       expect(screen.queryByText(/The plan ended/)).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Open with this plan' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Open with your plan' })).toBeNull();
       // The plans stay below it.
       expect(screen.getAllByRole('radio')).toHaveLength(2);
     });
@@ -294,16 +294,60 @@ describe('a deleted space can be brought back from wherever its owner lands', ()
       });
       const user = userEvent.setup();
       show(client);
-      const open = await screen.findByRole('button', { name: 'Open with this plan' });
-      expect(screen.getByText(/runs until 31 January 2027 and waits for a space/)).toBeTruthy();
+      const open = await screen.findByRole('button', { name: 'Open with your plan' });
+      expect(screen.getByText(/Your plan waits for a space/)).toBeTruthy();
       await user.click(open);
-      expect(await screen.findByText(/The space stayed closed/)).toBeTruthy();
+      expect(await screen.findByText(/did not open with this plan/)).toBeTruthy();
       expect(location.pathname).not.toContain(removed.id);
       const asked = calls('get_my_space_access');
-      await user.click(await screen.findByRole('button', { name: 'Open with this plan' }));
+      await user.click(await screen.findByRole('button', { name: 'Open with your plan' }));
       expect(client.restoreSpace).toHaveBeenLastCalledWith(removed.id);
       await waitFor(() => expect(location.pathname).toContain(removed.id));
       expect(calls('get_my_space_access')).toBeGreaterThan(asked);
+    });
+
+    it('is offered once the space that held the plan is deleted', async () => {
+      history.replaceState(null, '', '/team?all=1');
+      const other = makeTeam({ name: 'New buyers', connectionState: 'pending' });
+      let deleted = false;
+      rpc.mockImplementation((name: string) =>
+        answer({
+          ...workspaceAccess,
+          teams: [closed],
+          pendingTariff: deleted ? pendingTariff : null
+        })(name)
+      );
+      const client = makeClient({
+        listTeams: vi.fn(async () => (deleted ? [] : [other])),
+        getSpaceRemovalPreview: vi.fn().mockResolvedValue({
+          role: 'owner',
+          otherMembers: 0,
+          pendingInvitations: 0,
+          files: 1,
+          catalogs: 0,
+          tasks: 0,
+          launches: 0,
+          accounts: 0,
+          storedVideos: 0,
+          storedPictures: 0,
+          tariff: true,
+          driveFolder: null,
+          purgeAfter: removed.purgeAfter
+        }),
+        deleteSpace: vi.fn(async (): Promise<true> => (deleted = true))
+      });
+      const user = userEvent.setup();
+      show(client);
+      await user.click(await screen.findByRole('button', { name: 'Space actions' }));
+      expect(screen.queryByRole('button', { name: 'Open with your plan' })).toBeNull();
+      await user.click(await screen.findByRole('menuitem', { name: 'Delete space…' }));
+      const hold = await screen.findByRole('button', { name: 'Delete space' });
+      hold.focus();
+      vi.useFakeTimers();
+      fireEvent.keyDown(hold, { key: ' ', code: 'Space' });
+      await act(() => vi.advanceTimersByTimeAsync(5000));
+      vi.useRealTimers();
+      expect(await screen.findByRole('button', { name: 'Open with your plan' })).toBeTruthy();
     });
   });
 

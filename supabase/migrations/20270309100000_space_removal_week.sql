@@ -164,16 +164,19 @@ begin
   if exists (select 1 from public.space_tariffs as t where t.team_id = p_team and t.revoked_at is null) then
     return;
   end if;
-  -- Its own plan if that still waits, or any other that does, as a new space would take. Its own
-  -- that ended meanwhile comes back too: the space then says so, as it would have here. The plan
-  -- another deleted space would come back with is the last to be taken.
+  -- Its own plan if that still waits, or any other that does, as a new space would take. The plan
+  -- another deleted space would come back with goes after those. Its own that opens nothing any more
+  -- is the last: the space then says it ended, as it would have here.
   select t.id, plan.base_seats + t.extra_seats into tariff, seats
     from public.space_tariffs as t join public.tariff_plans as plan on plan.code = t.plan_code
    where t.owner_id = p_owner and t.team_id is null and t.revoked_at is null
      and (t.id = p_own or t.ends_on >= private.kyiv_today())
-     and plan.base_seats + t.extra_seats >= (
-       select count(*) from public.team_members as member where member.team_id = p_team and member.status = 'active')
-   order by t.id is distinct from p_own and exists (
+     and plan.base_seats + t.extra_seats >= private.team_seat_members(p_team)
+     -- No plan opens a space its owner's own storage limit made.
+     and (t.id = p_own or not exists (
+       select 1 from public.teams as team where team.id = p_team and team.storage_pilot))
+   order by private.tariff_now() < private.kyiv_day_end(t.ends_on + 3) desc,
+            t.id is distinct from p_own and exists (
               select 1 from private.space_removals as other
               where other.tariff_ref = t.id and other.owner_ref = p_owner and other.team_ref <> p_team
                 and other.restored_at is null and other.erasing_at is null
@@ -211,6 +214,7 @@ declare
   removal private.space_removals;
   space_status text;
   is_r2 boolean;
+  is_pilot boolean;
 begin
   if not private.team_profile_active(actor) then
     raise exception 'AUTH_REQUIRED' using errcode = '28000';
@@ -221,7 +225,8 @@ begin
   perform pg_advisory_xact_lock(hashtextextended(actor::text, 0));
 
   -- The team before its row here: the order deleting and erasing take them in.
-  select team.status, team.storage_backend = 'r2' into space_status, is_r2 from public.teams as team
+  select team.status, team.storage_backend = 'r2', team.storage_pilot into space_status, is_r2, is_pilot
+    from public.teams as team
    where team.id = p_team and team.owner_id = actor and team.status in ('active', 'archived')
    for update;
   select * into removal from private.space_removals as r
@@ -229,7 +234,7 @@ begin
    for update;
   if space_status = 'active' then
     -- It is there: pressed again after an answer that got lost, or closed for want of a plan.
-    if not private.team_workspace_allowed(p_team) then
+    if not is_pilot and not private.team_workspace_allowed(p_team) then
       perform private.take_waiting_tariff(p_team, actor, removal.tariff_ref);
       perform private.restore_tariff_catalog_schedules(p_team);
     end if;
