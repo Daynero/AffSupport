@@ -77,9 +77,12 @@ final class FolderSystem: NSObject, FolderMac {
     try await Listing.of(manager(domain).enumeratorForMaterializedItems()).map(Self.file).filter { !$0.isFolder }
   }
   private static func file(_ item: NSFileProviderItemProtocol) -> MacFile {
-    MacFile(
+    let isGoing = item.isUploading == true || (item.uploadingError ?? nil) != nil
+    let isComing = item.isDownloading == true || (item.downloadingError ?? nil) != nil
+    return MacFile(
       id: item.itemIdentifier.rawValue, name: item.filename, parent: item.parentItemIdentifier.rawValue,
-      size: (item.documentSize ?? nil)?.int64Value ?? 0, isFolder: item.contentType?.conforms(to: .directory) ?? false)
+      size: (item.documentSize ?? nil)?.int64Value ?? 0, isFolder: item.contentType?.conforms(to: .directory) ?? false,
+      isComing: isComing && !isGoing)
   }
 
   func place(_ domain: String, _ item: String?) async -> URL? {

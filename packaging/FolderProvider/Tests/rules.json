@@ -5146,6 +5146,56 @@
     "tests": ["a folder that waits goes when everything is sent, and stays when it is told to"]
   },
   {
+    "rule": "A file that is coming down is not counted as one that is not sent",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "unsent.filter { !$0.isFolder && !$0.isComing }",
+        "replace": "unsent.filter { !$0.isFolder }"
+      }
+    ],
+    "tests": ["a file on its way down is not one that is not sent"]
+  },
+  {
+    "rule": "A folder that waits stays while its connection is not good",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "guard self.state(domain).connection == .good, let record = live[domain]?.record, record.connection == .good else {",
+        "replace": "guard let record = live[domain]?.record else {"
+      }
+    ],
+    "tests": [
+      "a folder that is to go when all is sent does not go while it stands, nor in the minute after it"
+    ]
+  },
+  {
+    "rule": "A folder that waits asks again until its connection is good",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "      if live[domain]?.askAt == nil { live[domain]?.askAt = now.addingTimeInterval(Self.again) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "a folder that is to go when all is sent does not go while it stands, nor in the minute after it"
+    ]
+  },
+  {
+    "rule": "A folder that waits gives the system a minute after the connection is back",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "    if (0..<Self.again).contains(now.timeIntervalSince1970 - record.since) { return }\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "a folder that is to go when all is sent does not go while it stands, nor in the minute after it"
+    ]
+  },
+  {
     "rule": "A folder that waits stays while a file has a problem",
     "file": "App/FolderKeeper.swift",
     "edits": [
@@ -5408,7 +5458,7 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": "unsent.filter { !$0.isFolder }",
+        "find": "unsent.filter { !$0.isFolder && !$0.isComing }",
         "replace": "unsent"
       }
     ],

@@ -405,7 +405,7 @@ actor FolderKeeper {
   private func askUnsent(_ domain: String, isBusy: Bool) async {
     guard let one = live[domain], isBusy || now.timeIntervalSince(one.unsentAt) >= Self.looking else { return }
     if let unsent = try? await mac.unsent(domain) {
-      let files = unsent.filter { !$0.isFolder }
+      let files = unsent.filter { !$0.isFolder && !$0.isComing }
       let known = live[domain]?.pending ?? [:]
       live[domain]?.unsent = files
       live[domain]?.pending = Dictionary(files.map { ($0.id, known[$0.id] ?? now) }) { one, _ in one }
@@ -548,6 +548,14 @@ actor FolderKeeper {
   }
 
   private func leaveIfSent(_ domain: String) async {
+    // A folder that stands does not know what is not sent: the queue forgets it after a day, and the system names no
+    // file that it has never offered.
+    guard self.state(domain).connection == .good, let record = live[domain]?.record, record.connection == .good else {
+      if live[domain]?.askAt == nil { live[domain]?.askAt = now.addingTimeInterval(Self.again) }
+      return
+    }
+    // It offers them when the connection is back, and not in the same second.
+    if (0..<Self.again).contains(now.timeIntervalSince1970 - record.since) { return }
     guard let core = self.core(domain), let unsent = try? await mac.unsent(domain), unsent.isEmpty else { return }
     let state = self.state(domain)
     guard live[domain]?.record.isWaiting == true, state.problems.isEmpty, state.questions.isEmpty,

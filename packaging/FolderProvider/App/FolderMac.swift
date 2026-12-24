@@ -57,6 +57,8 @@ struct MacFile: Equatable {
   var isFolder = false
   /// On its way up.
   var fraction: Double?
+  /// On its way down, and nothing of it is only here.
+  var isComing = false
 }
 /// A new one with the same `id` takes the place of the old.
 struct MacNotice: Equatable {

@@ -368,6 +368,32 @@ private func noticeTests() {
     await home.settle()
     try same(try await home.folder().unsent, 0, "the last count is a minute old")
   }
+  test("a file on its way down is not one that is not sent") { place in
+    let home = Home(place, files(1))
+    try await home.turnOn()
+    home.mac.pending[domain] = [.init(id: "f0", name: "f0", isComing: true)]
+    try home.board().change { $0.connection = .hold }
+    home.space.lose = cut
+    await home.later(60)
+    await home.later(FolderKeeper.calm)
+    try same(home.told, [])
+    try same(try await home.folder().unsent, 0)
+  }
+  test("a folder that is to go when all is sent does not go while it stands, nor in the minute after it") { place in
+    let home = Home(place, files(1))
+    try await home.turnOn()
+    try home.board().change { $0.connection = .hold }
+    home.space.lose = cut
+    _ = await home.ask(.turnOff) { $0.when = "sent" }
+    await home.later(2 * day)
+    try same(try await home.folder().phase, .waiting, "nobody names a file, and nobody knows")
+    home.space.lose = { _, _ in nil }
+    await home.later(60)
+    try same(try await home.folder().connection, "good")
+    try same(try await home.folder().phase, .waiting, "the system has not offered its files yet")
+    await home.later(60)
+    try same(await home.keeper.board().folders, [])
+  }
   test("a folder that is taken away takes its notice with it") { place in
     let home = Home(place, files(1))
     try await home.turnOn()

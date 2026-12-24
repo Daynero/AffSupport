@@ -117,7 +117,16 @@ defaults: nothing to show. Codes the app does not know may come: they have a tex
       "catalogs": 10
     }
   ],
-  "problems": [{ "item": "0b7e…", "name": "a.mp4", "code": "QUOTA", "at": 1798100000.5 }],
+  "problems": [
+    {
+      "item": "0b7e…",
+      "name": "a.mp4",
+      "code": "QUOTA",
+      "at": 1798100000.5,
+      "parent": "77c1…",
+      "since": 1798000000.5
+    }
+  ],
   "left": [{ "group": "91AF…", "files": 50, "until": 1798700000.5 }],
   "wake": 1798100003.5
 }
@@ -144,9 +153,10 @@ defaults: nothing to show. Codes the app does not know may come: they have a tex
 - `questions`: usually one. `files` is the whole sum. `gone` of them are in the trash of Soty already, until `until`;
   `until` is absent when `gone` is 0. `folder` is the name for the title; absent when the files lay in several, and
   then the title has the name of the space. `catalogs` stay with their videos; 0: no such line.
-- `problems`: one at most for each `item`, a row in the window and **never a notice**. `item` of a file that has never
-  left is a number of the system and not of Soty: hand it back as it is. A row goes by itself when the file has left,
-  and after a day.
+- `problems`: one at most for each `item`, a row in the window. None has a notice of its own: see «Files that are not
+  sent». `item` of a file that has never left is a number of the system and not of Soty: hand it back as it is. A row
+  goes by itself when the file has left, or is no longer in the folder, and never because of its age. `parent` is only at
+  a file that has never left: the folder it lies in. `since` is when it was refused first; absent when that is `at`.
 - `left`: «Повернути» could not bring these back. «50 файлів лежать у кошику Soty до 31 грудня». Shown once, then
   `board.change { $0.left.removeAll { $0.group == … } }`.
 - `wake`: see «Wake» above. Absent: nothing to do.
@@ -163,6 +173,26 @@ defaults: nothing to show. Codes the app does not know may come: they have a tex
 `GONE`: a file was taken out of the trash of this Mac after its seven days in Soty. When its content is on this Mac it
 goes to Soty as a new file, and there is no such row. The row is for a file nobody has the content of any more, and for a
 folder: what lies in it is sent when it is copied out.
+
+### Files that are not sent
+
+While the folder works, the app says «3 файли не надіслано» with «Показати», which opens the window of the folder. One
+notice for the whole folder, `<domain>.unsent`, and it goes when all the files it was about have left.
+
+| What stands in the way                                       | Told after                 |
+| ------------------------------------------------------------ | -------------------------- |
+| the plan has ended                                           | at once                    |
+| no pass, an old Soty, or a reason at the file itself         | 30 minutes                 |
+| no network, or the server is not well                        | an hour                    |
+| nothing that has a name, and the file was put off            | a day                      |
+| a program has the file open, or it leaves for the first time | never: it leaves by itself |
+
+About the same files once a day, about a new one an hour after the last notice at the earliest. For ten minutes after a
+start of Soty and after a sleep nothing is said. What was told is in `app.json`, so a restart does not say it again.
+
+The number may be too small: the system names no file that it has never offered, and without a connection it may not
+offer what is put into the folder. Such a file goes when the connection is back. For the same reason a folder that is to
+be turned off when all is sent stays until the connection has been good for a minute.
 
 ### `replaced.json`, `returned.json`, `launched.json`: the notices
 
@@ -189,7 +219,7 @@ One file for each kind and one notice for each file, however many entries it has
 
 `number` grows with every entry. The app remembers the last one it has shown for each kind: a greater one is a new
 notice in the place of the old. It never goes back, also when all entries are gone. The `number` of an entry is that of
-the notice when it came. `newItem` and `newName` are only in `replaced`, `group` is only in `launched`. The same rows stand in the window of the folder, for those
+the notice when it came. `newItem` and `newName` are only in `replaced`, `group` and `tasks` are only in `launched`. The same rows stand in the window of the folder, for those
 who have forbidden notices.
 
 | `kind`     | `reason.code`                                       | Text                                                                                       | Button                  |
@@ -202,6 +232,9 @@ who have forbidden notices.
 |            | `changed`: somebody has changed it meanwhile        | the file has come back with the new version                                                | «Показати у Finder»     |
 |            | `kept`, and every code the app does not know        | the file has come back                                                                     | «Показати у Finder»     |
 | `launched` | `launched`, `names`: the launches; the file is gone | «Файл був у запуску „Х“»                                                                   | «Повернути» (see below) |
+|            | the same with `tasks`; `names` may be empty then    | «Файл був у завданні „Y“», «Файл був у запуску „Х“ та завданні „Y“»                        | «Повернути»             |
+
+A launch or a task without a name is `""` in its list, and the text then has the word alone: «Файл був у завданні».
 
 ### `open.json`
 
@@ -248,7 +281,8 @@ delete.
    saved document: the time of change of the copy that the system hands over, that of the file in the folder, and their
    difference in milliseconds; and how long after its end each file left. A difference of 1 ms and more means that this
    Mac does not keep the time in the copy: such files leave only after 60 s of silence, and the rule has to change.
-   Then keep a file open for 11 minutes without writing: the window of the folder names it, and there is no notice. A
+   Then keep a file open for 11 minutes without writing: the window of the folder names it, and there is no notice, not
+   after half an hour either. A
    render that grows for 11 minutes is not named. A call to the extension lasts up to 43 s: does the system bear it?
 4. Rename, move, and save a document from its program five times in a row. The id in Soty stays the same.
 5. Delete a file and a folder; ⌘Z. The trash of the Mac shows what lies in the folder; after ⌘Z all is in its place in
@@ -260,7 +294,10 @@ delete.
 8. Delete 200 files, and 60 files in groups of 10: one question with the whole sum. «Повернути» brings all back. Kill
    the extension while the question stands: it is still there.
 9. No network for ten minutes: change, delete, replace. Then network: all goes once, in order. An expired pass: the
-   folder says that one must sign in, and after it everything goes on.
+   folder says that one must sign in, and after it everything goes on. Without the network for more than an hour: one
+   notice with the number of files, and it goes by itself when they are sent. **Write down** whether a new file that was
+   put in without the network is in that number, how long after the network is back it leaves, and whether a file that
+   was coming down is in it: it must not be.
 10. «Зберігати на комп'ютері» for a folder: everything comes, the badge is there, also at the files. «Не зберігати»:
     the room is free again. «Відкрити в Soty» opens the file, and with several chosen the line is not there.
 
@@ -268,12 +305,14 @@ What the app adds to look at:
 
 11. A Soty just installed or updated: no window, no question of the system and no icon before the page has turned the
     folder on. In particular nothing about the files of other programs.
-12. Turn off with files that are still being sent, with the network and without; «Вийти»; sign in as another person. The
+12. Turn off with files that are still being sent, with the network and without; «when all is sent» without the network
+    stays, and goes about a minute after all has left; «Вийти»; sign in as another person. The
     folder in the home folder has them all, with the note. The same for a folder that was switched off in the settings of
     the Mac: **write down** where the system lays what was not sent, and whether it tells.
 13. Take the folder away in the settings of the Mac: after a minute the page offers to turn it on.
 14. The notices: the first one is asked for only after the folder is there; «Повернути» and «Показати» work, also when the
-    click has started Soty.
+    click has started Soty. A file larger than the space lets in: a notice after half an hour, none after a restart, and
+    it goes when the file is taken out. A deleted file of a task: the notice names the task.
 15. The names of files that are being sent and how far they are, in the window of the folder.
 16. A limit of 10 GB with 12 GB opened: what was opened last stays. Is the time of opening true, also after Spotlight has
     gone over the files?
