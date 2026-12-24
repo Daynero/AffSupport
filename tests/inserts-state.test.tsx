@@ -1083,9 +1083,14 @@ describe('useMovieExport', () => {
     { ...blankDoc(), placements: [placement(0)] },
     { ...blankDoc(), placements: [placement(0), placement(1)] }
   ];
-  const harness = (job: MovieJob | null = null, results: MovieRecord[] = []) =>
+  const harness = (
+    job: MovieJob | null = null,
+    results: MovieRecord[] = [],
+    over: Partial<Parameters<typeof useMovieExport>[0]> = {},
+    docs = twoDocs()
+  ) =>
     renderHook(() => {
-      const montage = useMontage({ docs: twoDocs(), blank: blankDoc(), composed: true });
+      const montage = useMontage({ docs, blank: blankDoc(), composed: true });
       const [state, setState] = useState<{ job: MovieJob | null; results: MovieRecord[] }>({
         job,
         results
@@ -1102,7 +1107,8 @@ describe('useMovieExport', () => {
         setDestination: () => undefined,
         ledger,
         toolContract: 1,
-        notifyStateChanged: () => undefined
+        notifyStateChanged: () => undefined,
+        ...over
       });
       return { montage, exporting, ledger };
     });
@@ -1143,6 +1149,39 @@ describe('useMovieExport', () => {
     });
     // Both are in the journal of clips already used.
     expect(readJournal('scope').length).toBeGreaterThan(0);
+  });
+
+  it('makes a file without the words only when nothing in it is drawn from them', async () => {
+    mocks.agentProcess.mockImplementation(() => new Promise(() => undefined));
+    const plain = (): MontageDoc[] => [{ ...blankDoc('none'), placements: [placement(0)] }];
+    const reinsert = { fps: 30, captions: null };
+    // Replaced inserts, found or laid by hand: the same run with the words and without them.
+    for (const mode of [reinsert, null]) {
+      for (const heard of [analysis, null]) {
+        const { result, unmount } = harness(null, [], { analysis: heard, reinsert: mode }, plain());
+        mocks.agentProcess.mockClear();
+        act(() => result.current.exporting.start([0]));
+        await waitFor(() => expect(mocks.agentProcess).toHaveBeenCalledTimes(1), {
+          timeout: 3000
+        });
+        expect(mocks.agentProcess.mock.calls[0][0].options).toEqual({
+          placements: [expect.objectContaining({ slotIndex: 0 })],
+          captionsId: null
+        });
+        unmount();
+      }
+    }
+    // Captions are drawn from the words.
+    mocks.agentProcess.mockClear();
+    const { result } = harness(null, [], { analysis: null });
+    act(() => result.current.exporting.start([0]));
+    await waitFor(
+      () => expect(result.current.exporting.results[0]?.text).toBe('insertsErrorSource'),
+      {
+        timeout: 3000
+      }
+    );
+    expect(mocks.agentProcess).not.toHaveBeenCalled();
   });
 
   it('does not start a second export while one found in the project is still running', async () => {

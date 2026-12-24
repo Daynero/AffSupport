@@ -24,6 +24,8 @@ import { primeCellsVisible } from '../apps/web/src/credits/access';
 const mocks = vi.hoisted(() => ({
   folder: vi.fn(),
   scan: vi.fn(),
+  listen: vi.fn(),
+  render: vi.fn(),
   contracts: { inserts: 99, transcription: 7, reinsert: 99 } as Record<string, number>
 }));
 
@@ -49,6 +51,19 @@ vi.mock('../apps/web/src/inserts/library', async original => ({
   ...(await original<typeof import('../apps/web/src/inserts/library')>()),
   loadLibraryFolder: (...args: unknown[]) => mocks.folder(...args),
   scanLibraryTree: (...args: unknown[]) => mocks.scan(...args)
+}));
+vi.mock('../apps/web/src/api/space-storage', async original => ({
+  ...(await original<typeof import('../apps/web/src/api/space-storage')>()),
+  spaceMaterialUrl: async () => ({ url: 'https://files/x', expiresAt: '', facts: {} })
+}));
+vi.mock('../apps/web/src/inserts/transcript', () => ({
+  voiceTranscript: async () => null,
+  voiceAnalysis: (...args: unknown[]) => mocks.listen(...args),
+  saveVoiceTranscript: vi.fn(async () => undefined)
+}));
+vi.mock('../apps/web/src/inserts/render', async original => ({
+  ...(await original<typeof import('../apps/web/src/inserts/render')>()),
+  renderRunOf: (...args: unknown[]) => mocks.render(...args)
 }));
 
 const SPACE = 'space';
@@ -153,6 +168,8 @@ afterEach(() => {
   localStorage.clear();
   mocks.folder.mockReset();
   mocks.scan.mockReset();
+  mocks.listen.mockReset();
+  mocks.render.mockReset();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -269,6 +286,64 @@ describe('the editor in replace-inserts mode', () => {
     expect(
       screen.queryByRole('button', { name: /^(?:Compose|Find inserts|To the words|Add a var)/u })
     ).toBeNull();
+  }, 30_000);
+
+  // The clips stand on places that were paid for, and the finished video's own captions are in
+  // its picture: what is said in it changes nothing in the file.
+  it.each([
+    ['is listened to', () => new Promise(() => undefined), null],
+    ['could not be listened to', () => Promise.reject(new Error('INSERTS_LISTEN_FAILED')), null],
+    ['was not listened to the end', () => new Promise(() => undefined), 'Cancel']
+  ])(
+    'exports a filled montage while its video %s',
+    async (state, listening, stop) => {
+      mocks.listen.mockImplementation(listening);
+      mocks.render.mockImplementation(() => new Promise(() => undefined));
+      const user = userEvent.setup();
+      await open(project({ voice: null }));
+      await waitFor(() => expect(blocks()).toHaveLength(2), { timeout: 5_000 });
+      await waitFor(() => expect(mocks.listen).toHaveBeenCalled(), { timeout: 5_000 });
+      if (stop) {
+        await user.click(await screen.findByRole('button', { name: stop }));
+        await screen.findByRole('button', { name: 'Resume' });
+      } else if (state.startsWith('could')) await screen.findByRole('alert');
+      const exporting = screen.getByRole('button', { name: 'Export' }) as HTMLButtonElement;
+      expect(exporting.disabled).toBe(false);
+      // Laying the clips by the words does need them.
+      expect(screen.queryByRole('button', { name: /^To the words/u })).toBeNull();
+      await user.click(exporting);
+      const dialog = await screen.findByRole('dialog', { name: 'Export' });
+      await user.click(within(dialog).getByRole('button', { name: 'Export' }));
+      await waitFor(() => expect(mocks.render).toHaveBeenCalledTimes(1));
+      expect(mocks.render.mock.calls[0]![0]).toMatchObject({
+        analysis: null,
+        reinsert: { fps: 30, captions: null }
+      });
+    },
+    30_000
+  );
+
+  it('exports clips laid by hand on a finished video that could not be listened to', async () => {
+    primeCellsVisible(false);
+    mocks.listen.mockRejectedValue(new Error('INSERTS_LISTEN_FAILED'));
+    mocks.render.mockImplementation(() => new Promise(() => undefined));
+    const user = userEvent.setup();
+    await open(project({ found: null, voice: null }), 'Motion');
+    await screen.findByRole('alert', {}, { timeout: 5_000 });
+    await user.click(
+      await screen.findByRole('button', { name: 'Place clips' }, { timeout: 5_000 })
+    );
+    await user.click(await screen.findByRole('button', { name: 'a1.mp4' }));
+    await waitFor(() => expect(blocks()).toHaveLength(1));
+    await user.click(screen.getByRole('button', { name: 'Export' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Export' });
+    await user.click(within(dialog).getByRole('button', { name: 'Export' }));
+    await waitFor(() => expect(mocks.render).toHaveBeenCalledTimes(1));
+    expect(mocks.render.mock.calls[0]![0]).toMatchObject({
+      analysis: null,
+      reinsert: null,
+      doc: { captions: 'none', hook: null }
+    });
   }, 30_000);
 
   it('asks the person to update the app when it cannot look for inserts', async () => {

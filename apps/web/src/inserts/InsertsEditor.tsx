@@ -371,7 +371,8 @@ export function InsertsEditor({
             flow={flow}
             doing={doing}
             shown={shown}
-            disabled={!analysis || !montage.made}
+            // A finished video has its captions in the picture: its words are not in the file.
+            disabled={!(replacing || analysis) || !montage.made}
             quiet={!begun}
             agent={agentReady ? null : <AgentNote />}
             onPickFolder={() => setPicking('destination')}
