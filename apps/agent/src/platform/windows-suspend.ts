@@ -200,6 +200,11 @@ export class WindowsSuspendHelper {
     try {
       const startedAt = this.now();
       const helper = this.spawnHelper();
+      // A write to a helper that has just died arrives as an 'error' event on the pipe, which
+      // unhandled ends the agent. `close` still counts the death.
+      helper.stdin?.on('error', error =>
+        this.onError(error, 'Could not reach the Windows suspend helper')
+      );
       helper.stderr?.on('data', chunk => {
         const text = String(chunk).trim();
         if (text) this.lastStderr = text.split('\n').pop() ?? text;
