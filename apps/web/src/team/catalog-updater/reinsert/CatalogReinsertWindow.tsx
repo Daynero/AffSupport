@@ -705,7 +705,11 @@ function VideoPane({
       ) : (
         <ReinsertCompare before={before} after={review || swapped ? after : null} />
       )}
-      <div key={foot} ref={footLeaves} className="catalog-reinsert-foot">
+      <div
+        key={foot}
+        ref={footLeaves}
+        className={canUndo ? 'catalog-reinsert-foot has-back' : 'catalog-reinsert-foot'}
+      >
         {!job && !undone && Boolean(decisionError) && (
           <p className="catalog-reinsert-error" role="alert">
             {teamErrorMessageFor(decisionError, t)}

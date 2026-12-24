@@ -144,7 +144,11 @@
   gap: var(--space-1);
   min-width: 0;
   /* As tall as with a word in it: the word comes and goes, the players below do not move. */
-  min-height: var(--space-6);
+  min-height: var(--control-height-xs);
+}
+
+.catalog-reinsert-catalogs .ui-badge {
+  margin-block: calc(-1 * var(--space-1));
 }
 
 .catalog-reinsert-compare {
@@ -376,6 +380,17 @@
   .catalog-reinsert-foot {
     align-content: center;
     min-height: calc(3 * var(--space-6) + var(--space-4));
+  }
+  /* A catalog a row: the word of one, coming and going, does not move the other. */
+  .catalog-reinsert-catalogs li {
+    flex: 1 0 100%;
+  }
+  /* The way back stays at the bottom, and why it waits comes in over it. */
+  .catalog-reinsert-foot.has-back {
+    align-content: flex-end;
+  }
+  .catalog-reinsert-foot > .catalog-reinsert-word.is-why {
+    flex-basis: 100%;
   }
   .catalog-reinsert-progress li:not([data-state='active']) .ui-stage-progress-label {
     visibility: hidden;
