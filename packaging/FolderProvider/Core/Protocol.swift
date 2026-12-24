@@ -75,8 +75,8 @@ struct SpaceItem: Codable, Equatable {
 }
 
 extension SpaceItem {
-  /// The server does not send the last two yet. In another form than was agreed they are not there, and the list
-  /// is read all the same.
+  /// The last two only help to say something in time. In a form this program does not know they are not there, and
+  /// the list is read all the same.
   init(from decoder: Decoder) throws {
     let row = try decoder.container(keyedBy: CodingKeys.self)
     self.init(
@@ -140,6 +140,28 @@ struct SpaceChange: Decodable {
   let `repeat`: Bool?
   /// Nothing was created: the same thing was already there.
   let existing: Bool?
+  /// Of a deletion or a return: what the server has not done, while it has done the rest.
+  let refused: [RefusedRow]?
+  /// Of a deletion: where what has gone is used.
+  let usedIn: [Use]?
+}
+
+/// One row of a request about many, with a reason of its own. The other rows went.
+struct RefusedRow: Decodable, Equatable {
+  struct Catalog: Decodable, Equatable { let name: String }
+  let id: String
+  let error: String
+  /// In IN_USE. Empty: a catalogue is being made of it right now.
+  let catalogs: [Catalog]?
+}
+
+struct Use: Decodable, Equatable {
+  /// `launch` or `task`.
+  let kind: String
+  let id: String
+  let name: String
+  /// Of those that were named in the request.
+  let items: [String]
 }
 
 /// What is awaited of an upload.
@@ -265,9 +287,11 @@ struct NewUpload: Encodable {
   var mayAlreadyExist: Bool?
 }
 
-/// A deletion, from one file to a whole folder. The server does not have this route yet: the form is DESIGN
-/// section 6 with `confirmed` of the third portion.
+/// A deletion, from one file to a whole folder.
 struct TrashRequest: Encodable, Equatable {
+  /// The server takes no more at once. A larger action comes in several requests with one `group`.
+  static let most = 500
+
   struct Item: Encodable, Equatable {
     let id: String
     /// The greatest number the person can have seen: a newer change of somebody else saves the file.
@@ -279,6 +303,13 @@ struct TrashRequest: Encodable, Equatable {
   /// How many files the person saw in the question and agreed to; nil when nobody was asked.
   let confirmed: Int?
   let items: [Item]
+
+  var parts: [TrashRequest] {
+    stride(from: 0, to: items.count, by: Self.most).map {
+      TrashRequest(
+        epoch: epoch, group: group, confirmed: confirmed, items: Array(items[$0..<min($0 + Self.most, items.count)]))
+    }
+  }
 }
 
 /// A moment as Postgres writes it, with any number of digits after the second.

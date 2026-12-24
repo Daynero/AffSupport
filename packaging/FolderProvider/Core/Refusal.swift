@@ -6,8 +6,6 @@ import Foundation
 // The files of a person leave the disk for three answers only: `403` with RIGHT_LOST, FOLDER_OFF or
 // MOUNT_CLOSED. A proxy, a gateway or a bug on the way can produce any status, so everything that is not in the
 // table counts as a broken connection.
-//
-// NO_DELETE, IN_USE, CHANGED_SINCE and CONFIRM_MANY belong to `/items/trash`, which the server does not have yet.
 
 struct Verdict: Equatable {
   enum Step: String, Codable, CaseIterable {
@@ -98,13 +96,11 @@ struct Refusal: Error, Equatable {
       max: read("max"), files: read("files"), have: read("have"), item: read("item"))
   }
 
-  /// In IN_USE: the names of the catalogues. Whether they come alone or in rows is not agreed yet.
-  var catalogs: [String] {
-    let fields = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
-    return (fields?["catalogs"] as? [Any] ?? []).compactMap { one in
-      let row = one as? [String: Any]
-      return one as? String ?? row?["name"] as? String ?? row?["catalog_name"] as? String
-    }
+  /// When nothing of a request about many was done: every row with its reason. The answer itself is named after the
+  /// first of them.
+  var refused: [RefusedRow] {
+    struct Rows: Decodable { let refused: [RefusedRow] }
+    return (try? JSONDecoder().decode(Rows.self, from: body))?.refused ?? []
   }
 
   var verdict: Verdict {

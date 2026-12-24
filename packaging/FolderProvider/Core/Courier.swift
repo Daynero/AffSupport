@@ -275,7 +275,7 @@ actor Gate {
     if free > 0 { return free -= 1 }
     let id = UUID()
     try await withTaskCancellationHandler {
-      try await withCheckedThrowingContinuation { turn in
+      try await withCheckedThrowingContinuation { (turn: CheckedContinuation<Void, Error>) in
         if gone.remove(id) != nil { return turn.resume(throwing: CancellationError()) }
         waiting.append((id, turn))
       }

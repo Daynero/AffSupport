@@ -33,7 +33,9 @@ jobs:
       - run: uname -m && xcrun swiftc --version
       - name: The core stands by itself
         run: xcrun swiftc -typecheck -swift-version 5 -target arm64-apple-macos13.0 packaging/FolderProvider/Core/*.swift
+      # Machines with macOS are few: one run says all that is wrong, also when the core is.
       - name: The tests, and every rule taken away
+        if: ${{ !cancelled() }}
         run: node packaging/FolderProvider/Tests/prove-rules.mjs
 
   examples:

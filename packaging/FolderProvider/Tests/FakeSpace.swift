@@ -1,12 +1,16 @@
 import CryptoKit
 import Foundation
 
-/// A whole space with its storage, as DESIGN section 6 describes the server. It may lose any request on the way
+/// A whole space with its storage, as the edge function `space-folder` answers. It may lose any request on the way
 /// there and any answer on the way back.
-///
-/// `/items/trash` and `/items/restore` are not on the real server yet: what they do here is read from the document.
 final class FakeSpace: Transport {
   enum Loss { case request, answer }
+  private struct Thrown {
+    let group: String
+    let files: Int
+    let at: Date
+    var isConfirmed: Bool
+  }
   struct Upload {
     let id: String
     let op: String
@@ -32,7 +36,18 @@ final class FakeSpace: Transport {
   var epoch = FolderCore.epoch
   var mayDelete = true
   /// Which videos a catalogue holds.
-  var catalogs: [String: [String]] = [:]
+  var catalogs: [String: [String]] = [:] {
+    didSet { for (id, videos) in catalogs { rows[id]?["uses"] = videos } }
+  }
+  /// Which files a launch has.
+  var launches: [String: [String]] = [:]
+  /// There is no room for what comes back from the trash.
+  var isFull = false
+  var clock: () -> Date = { start }
+  /// What each request to the trash has named, in the order they came.
+  private(set) var trashed: [[String]] = []
+  /// By the row that was named.
+  private var thrown: [String: Thrown] = [:]
   /// By the number of the request, from 0.
   var lose: (Int, FakeServer.Asked) -> Loss? = { _, _ in nil }
   /// Instead of the answer, once each, by the path.
@@ -242,31 +257,79 @@ final class FakeSpace: Transport {
     let name = free(body["name"] as? String ?? row["name"] as! String, in: parent, but: id)
     return .ok(answer(write([id], ["parentId": parent, "name": name, "metaV": row["metaV"] as! Int + 1]), item: id))
   }
+  /// Every row is judged by itself. One that stays keeps its whole folder, but a catalogue keeps only itself, its
+  /// videos and the folders above.
   private func trash(_ body: Fields) -> FakeServer.Answer {
-    guard mayDelete else { return .refused(403, "NO_DELETE") }
     let items = body["items"] as? [Fields] ?? []
     let ids = items.compactMap { $0["id"] as? String }
-    if ids.count == 1, let holder = held(ids[0]) { return .refused(409, "IN_USE", ["catalogs": [holder]]) }
-    if items.count == 1, let row = rows[ids[0]], row["contentV"] as? String != items[0]["baseContentV"] as? String {
-      return .refused(409, "CHANGED_SINCE", ["item": row])
+    let group = body["group"] as? String ?? ""
+    guard (1...500).contains(ids.count), Set(ids).count == ids.count, !group.isEmpty else {
+      return .refused(400, "BAD_FIELD", ["field": "items"])
     }
-    var lost: [String] = []
-    for id in ids where rows[id] != nil {
-      let inside = rows.values.filter { isIn($0, id) }.map { $0["id"] as! String }
-      let kept = inside.filter { rows[$0]!["kind"] as? String == "catalog" || held($0) != nil }
-      if kept.isEmpty, held(id) == nil {
-        lost.append(id)
+    trashed.append(ids)
+    var lost: [(top: String, rows: [String], files: Int)] = []
+    var refused: [Fields] = []
+    for item in items {
+      let id = item["id"] as! String
+      guard let row = rows[id], isLive(row) else { continue }
+      let inside = rows.values.filter { isIn($0, id) && isLive($0) }
+      let kept = inside.compactMap { $0["kind"] as? String == "catalog" ? $0 : held($0["id"] as! String) }
+      let base = item["baseContentV"] as? String
+      if !mayDelete {
+        refused.append(["id": id, "error": "NO_DELETE", "item": id])
+      } else if base != nil && base != row["contentV"] as? String
+        || inside.contains(where: { $0["seq"] as! Int > item["seen"] as! Int })
+      {
+        refused.append(["id": id, "error": "CHANGED_SINCE", "item": row])
       } else {
-        lost += inside.filter { rows[$0]!["kind"] as? String == "file" && held($0) == nil }
+        let files = inside.filter { $0["kind"] as? String == "file" && held($0["id"] as! String) == nil }
+        if kept.isEmpty {
+          lost.append((id, [id], files.count))
+        } else {
+          let names = Dictionary(kept.map { ($0["id"] as! String, $0["name"] as! String) }) { one, _ in one }
+          let catalogs = names.sorted { $0.value < $1.value }.map { ["id": $0.key, "name": $0.value] }
+          refused.append(["id": id, "error": "IN_USE", "catalogs": catalogs])
+          if row["kind"] as? String == "folder" { lost += files.map { ($0["id"] as! String, [$0["id"] as! String], 1) } }
+        }
       }
     }
-    return .ok(answer(write(lost, ["state": "trashed"]), item: nil))
+    if lost.isEmpty, let first = refused.first {
+      var details = first
+      details["refused"] = refused
+      return .refused(first["error"] as? String == "NO_DELETE" ? 403 : 409, first["error"] as? String, details)
+    }
+    let now = clock()
+    let files = lost.reduce(0) { $0 + $1.files }
+    let party = thrown.filter { id, one in
+      state(id) == "trashed" && (one.group == group || !one.isConfirmed && now.timeIntervalSince(one.at) < 600)
+    }.reduce(0) { $0 + $1.value.files }
+    let confirmed = body["confirmed"] as? Int
+    if Deletions.isMany(files + party, of: live().count + party), confirmed ?? 0 < files + party {
+      return .refused(409, "CONFIRM_MANY", ["files": files + party])
+    }
+    if confirmed != nil { for id in thrown.keys { thrown[id]!.isConfirmed = true } }
+    for one in lost { thrown[one.top] = Thrown(group: group, files: one.files, at: now, isConfirmed: confirmed != nil) }
+    let used = launches.sorted { $0.key < $1.key }.compactMap { name, files -> Fields? in
+      let items = ids.filter { files.contains($0) }
+      return items.isEmpty ? nil : ["kind": "launch", "id": name, "name": name, "items": items]
+    }
+    return .ok(
+      answer(
+        write(lost.flatMap(\.rows), ["state": "trashed"]), item: nil,
+        ["group": group, "files": files, "refused": refused, "usedIn": used]))
   }
   private func restore(_ body: Fields) -> FakeServer.Answer {
-    let ids = body["ids"] as? [String] ?? []
-    guard ids.allSatisfy({ state($0) == "trashed" || state($0) == "active" }) else { return .refused(404, "GONE") }
-    for id in ids where !isFolder(rows[id]!["parentId"]) { rows[id]!["parentId"] = "root" }
-    return .ok(answer(write(ids.filter { state($0) == "trashed" }, ["state": "active"]), item: ids.first))
+    let group = body["group"] as? String
+    guard (group == nil) != (body["ids"] == nil) else { return .refused(400, "BAD_FIELD", ["field": "ids"]) }
+    let ids =
+      body["ids"] as? [String] ?? thrown.filter { $0.value.group == group && state($0.key) == "trashed" }.keys.sorted()
+    let there = ids.filter { state($0) == "trashed" || state($0) == "active" }
+    if there.isEmpty { return .refused(404, "GONE") }
+    if isFull { return .refused(409, "QUOTA", ["need": 5, "free": 0]) }
+    for id in there where !isFolder(rows[id]!["parentId"]) { rows[id]!["parentId"] = "root" }
+    let refused = ids.filter { !there.contains($0) }.map { ["id": $0, "error": "GONE"] as Fields }
+    let back = there.filter { state($0) == "trashed" }
+    return .ok(answer(write(back, ["state": "active"]), item: there.first, ["refused": refused]))
   }
 
   /// The change as the answer to the one who made it.

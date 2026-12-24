@@ -338,6 +338,15 @@ final class Mirror {
     ) { $0.int(0) }.first ?? 0
   }
 
+  /// The same for each of `tops` by itself.
+  func files(ofEach tops: Set<String>) throws -> [String: Int] {
+    var files: [String: Int] = [:]
+    for id in tops {
+      files[id] = try item(id)?.kind == .file ? (holders(of: id).isEmpty ? 1 : 0) : self.files(leavingWith: [id])
+    }
+    return files
+  }
+
   /// The catalogues that stay behind with their videos when `ids` are deleted.
   func catalogs(leavingWith ids: [String]) throws -> Int {
     try database.rows(
@@ -356,9 +365,10 @@ final class Mirror {
     return Double(until) > now.timeIntervalSince1970 * 1000
   }
 
-  /// The name of the folder all of it was in, or of the folder itself when that is what was deleted.
-  func commonFolder(of ids: [String]) throws -> SpaceItem? {
-    let tops = try tops(of: ids).compactMap { try item($0) }
+  /// The name of the folder all of it was in, or of the folder itself when that is what was deleted. `gone` has left
+  /// already.
+  func commonFolder(of ids: [String], gone: [String] = []) throws -> SpaceItem? {
+    let tops = try tops(of: ids).union(gone).compactMap { try item($0) }
     if tops.count == 1, tops[0].kind == .folder { return tops[0] }
     let parents = Set(tops.compactMap(\.parentId))
     return try parents.count == 1 ? item(parents.first!) : nil

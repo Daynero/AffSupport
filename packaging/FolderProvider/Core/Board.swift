@@ -11,6 +11,10 @@ final class Board {
   struct Question: Codable, Equatable {
     let group: String
     let files: Int
+    /// So many of them have left before the question. The trash of Soty holds them until this day, in seconds since
+    /// 1970; nil when there are none.
+    let gone: Int
+    let until: Double?
     /// nil: the files lay in several folders, or in the space itself.
     let folder: String?
     let catalogs: Int
@@ -23,12 +27,20 @@ final class Board {
     /// In seconds since 1970, when it was said last.
     let at: Double
   }
+  /// «Повернути» could not bring these back: they lie in the trash of Soty until this day.
+  struct Left: Codable, Equatable {
+    let group: String
+    let files: Int
+    let until: Double
+  }
   struct State: Codable, Equatable {
     var version = Board.version
     var connection = Connection.good
     var waiting = 0
     var questions: [Question] = []
     var problems: [Problem] = []
+    /// Until the app has shown it.
+    var left: [Left] = []
   }
 
   enum Kind: String, Codable, CaseIterable {
@@ -36,6 +48,8 @@ final class Board {
     case replaced
     /// The server did not let a file go.
     case returned
+    /// The deleted files were in launches.
+    case launched
   }
   struct Entry: Codable, Equatable {
     let item: String

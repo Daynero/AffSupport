@@ -346,12 +346,24 @@ extension Outbox {
     }
   }
 
-  /// `alone`: one of a group, when the server is asked about it by itself.
-  func trash(_ request: TrashRequest, alone: String? = nil, now: Date) throws -> Intent {
-    try intent(
-      "trash:\(request.group)\(alone.map { ":\($0)" } ?? "")", .trash, about: "\(request.confirmed ?? 0)",
-      epoch: request.epoch, now: now
+  /// `part`: a large group goes in several requests. What the person has put back meanwhile makes it another wish,
+  /// or the old request would throw it away after all.
+  func trash(_ request: TrashRequest, part: Int = 0, now: Date) throws -> Intent {
+    let about = ["\(request.confirmed ?? 0)"] + request.items.map(\.id)
+    return try intent(
+      "trash:\(request.group):\(part)", .trash, about: about.joined(separator: " "), epoch: request.epoch, now: now
     ) { request }
+  }
+  /// Has the server been asked to throw it away, with an answer that did not come?
+  func mayBeGone(_ item: String) throws -> Bool {
+    try !database.rows("select 1 from intents where route = ? and instr(about, ?) > 0", Route.trash.rawValue, item) {
+      _ in
+    }.isEmpty
+  }
+  /// The groups that are no more, for they were answered or have joined another one.
+  func closeTrash(but groups: [String]) throws {
+    let keys = try database.rows("select key from intents where route = ?", Route.trash.rawValue) { $0.text(0) }
+    for case let key? in keys where !groups.contains(where: { key.hasPrefix("trash:\($0):") }) { try close(key) }
   }
 
   /// Out of the trash. `seq` is that of the row in it: thrown away and undone once more is another wish.
@@ -359,5 +371,9 @@ extension Outbox {
     try intent(
       "restore:\(item.id)", .restore, about: String(item.seq), item: item.id, epoch: epoch, now: now
     ) { ["ids": [item.id]] as [String: [String]] }
+  }
+  /// All that went under this name.
+  func restore(group: String, epoch: String, now: Date) throws -> Intent {
+    try intent("restore-group:\(group)", .restore, about: "", epoch: epoch, now: now) { ["group": group] }
   }
 }

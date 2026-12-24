@@ -67,6 +67,8 @@ final class SpaceFolder {
   /// How long a file waits for the one it replaces to go, before it takes another name.
   static let courtesy: TimeInterval = 10
   static let look: TimeInterval = 0.25
+  /// The trash of Soty keeps a file so long.
+  static let trash: TimeInterval = 7 * 86_400
 
   let mirror: Mirror
   let outbox: Outbox
@@ -152,6 +154,10 @@ final class SpaceFolder {
         // ⌘Z, and the server may not have heard of the deletion at all.
         try self.deletions.returned([row.id])
         try self.outbox.undone(row.id)
+        if row.state == .active, try self.outbox.mayBeGone(row.id) {
+          try await self.journal.catchUp()
+          row = try self.mirror.item(row.id) ?? row
+        }
         if row.state == .trashed { row = try await self.restore(row) }
       } else if row.state == .trashed, edit.file == nil {
         // The system gives files in its trash names of its own. What somebody else has thrown away goes from here.
@@ -285,19 +291,30 @@ final class SpaceFolder {
       }
       func decide(send: Bool) async throws -> Bool {
         var isToSend = false
-        for (group, stage) in try self.deletions.stages(now: now).sorted(by: { $0.key < $1.key }) {
-          switch stage {
+        for (group, _) in try self.deletions.decide(now: now) {
+          // One that was sent before it may have become a question, and taken this one in.
+          switch try self.deletions.stages(now: now)[group] {
+          case nil, .ask: break
           case .wait: later(now.addingTimeInterval(Deletions.quiet))
-          case .ask: break
           case .unreadable:
             // Nobody knows what was in it. The system asks about each again, and they are counted anew.
-            try self.deletions.finish(group)
+            try self.deletions.finish(group, now: now)
             settled.isNews = true
-          case .putBack(let ids):
+          case .putBack(let ids, let gone):
             let reason: Reason = try self.mirror.mayDelete ? .person : .noRight
             for id in ids { try self.comesBack(id, reason) }
-            try self.deletions.finish(group)
-            settled.isNews = true
+            settled.isNews = settled.isNews || !ids.isEmpty
+            if gone.isEmpty {
+              try self.deletions.finish(group, now: now)
+              continue
+            }
+            // Said once: a later deletion of the same file is a new one.
+            try self.deletions.returned(Set(ids))
+            guard send else {
+              isToSend = true
+              continue
+            }
+            if let date = try await self.bringBack(gone, of: group) { later(date) } else { settled.isNews = true }
           case .send(let request):
             guard send else {
               isToSend = true
@@ -321,6 +338,7 @@ final class SpaceFolder {
         try self.outbox.waited(try self.deletions.entries().values.flatMap { $0 })
         later(now.addingTimeInterval(60))
       }
+      try self.outbox.closeTrash(but: Array(self.deletions.entries().keys))
       try self.outbox.sweep(now: self.world.clock())
       try self.show(nil)
       return settled
@@ -330,51 +348,83 @@ final class SpaceFolder {
   /// nil: it is decided. A date: not yet.
   private func throwAway(_ group: String, _ request: TrashRequest) async throws -> Date? {
     let ids = try deletions.entries()[group] ?? []
-    var left = request.items
     var why: [String: Reason] = [:]
-    if left.count > 1 {
-      switch try await courier.send(outbox.trash(request, now: world.clock())) {
+    for (n, part) in request.parts.enumerated() {
+      let intent = try outbox.trash(part, part: n, now: world.clock())
+      var refused: [RefusedRow]
+      switch try await courier.send(intent) {
       case .done(let change):
+        refused = change.refused ?? []
         try await journal.absorb(change)
-        try outbox.close("trash:\(group)")
+        try tellOfLaunches(change.usedIn ?? [])
+        try outbox.close(intent.key)
       case .closed(.askPerson, let refusal?):
-        try deletions.serverAsks(group, refusal)
+        // The number of the server is about the files of this minute.
+        try await journal.catchUp()
+        try deletions.serverAsks(group, refusal, now: world.clock())
         return .distantFuture
-      // One of them is refused, and nobody has said about the others.
-      case .closed: try await journal.catchUp()
+      case .closed(_, let refusal):
+        refused = refusal?.refused ?? []
+        try await journal.catchUp()
+        for item in part.items { why[item.id] = Reason(refusal?.code) }
       case .told(let code, let again): return try wait(for: ids, until: again, code)
       case .later(let date): return try wait(for: ids, until: date)
       case .stopped(let refusal): throw refusal ?? Refusal.unauthorized
       }
-      left = try left.filter { try mirror.isLive($0.id) }
+      for row in refused { why[row.id] = Reason(row.error, row.catalogs?.map(\.name) ?? []) }
     }
-    // Each by itself says why it stays.
-    for item in left {
-      let alone = TrashRequest(epoch: request.epoch, group: group, confirmed: request.confirmed, items: [item])
-      switch try await courier.send(outbox.trash(alone, alone: item.id, now: world.clock())) {
-      case .done(let change):
-        try await journal.absorb(change)
-        try outbox.close("trash:\(group):\(item.id)")
-      case .closed(.askPerson, let refusal?):
-        try deletions.serverAsks(group, refusal)
-        return .distantFuture
-      case .closed(_, let refusal): why[item.id] = Reason(refusal)
-      case .told(let code, let again): return try wait(for: ids, until: again, code)
-      case .later(let date): return try wait(for: ids, until: date)
-      case .stopped(let refusal): throw refusal ?? Refusal.unauthorized
-      }
-    }
-    if !why.isEmpty { try await journal.catchUp() }
     for id in ids {
       if try mirror.isLive(id) {
-        try comesBack(id, why[id] ?? .kept)
+        // What lay in a folder that was named is refused with it.
+        try comesBack(id, try above(id).lazy.compactMap { why[$0] }.first ?? .kept)
       } else {
         try outbox.forget(vanished: id)
         try outbox.close("content:\(id)")
         try outbox.close("update:\(id)")
       }
     }
-    try deletions.finish(group)
+    try deletions.finish(group, now: world.clock())
+    return nil
+  }
+  /// The row and every folder it lies in, from the inside out.
+  private func above(_ id: String) throws -> [String] {
+    var places = [id]
+    while places.count < Mirror.deepest, let next = try mirror.item(places.last!)?.parentId { places.append(next) }
+    return places
+  }
+  private func tellOfLaunches(_ uses: [Use]) throws {
+    var names: [String: [String]] = [:]
+    for use in uses where use.kind == "launch" { for item in use.items { names[item, default: []].append(use.name) } }
+    for (item, launches) in names.sorted(by: { $0.key < $1.key }) {
+      guard let row = try mirror.item(item) else { continue }
+      try board.add(.launched, .init(item: item, name: row.name, reason: .launched(launches)))
+    }
+  }
+
+  /// «Повернути» is about all that the question named, and a part of it had left before. nil: it is over, also when
+  /// the server did not give it back, and then the person hears how much lies in the trash of Soty.
+  private func bringBack(_ gone: [Deletions.Gone], of question: String) async throws -> Date? {
+    for one in gone {
+      let intent = try outbox.restore(group: one.group, epoch: try await epoch(), now: world.clock())
+      switch try await courier.send(intent) {
+      case .done(let change): try await journal.absorb(change)
+      case .closed, .told: try await journal.catchUp()
+      case .later(let date): return date
+      case .stopped(let refusal): throw refusal ?? Refusal.unauthorized
+      }
+      try outbox.close(intent.key)
+      var left = 0
+      for (id, files) in one.files ?? [:] {
+        if try mirror.item(id)?.state == .trashed { left += files }
+      }
+      for id in try outbox.binned() where try mirror.isLive(id) { try outbox.unbin(id) }
+      let until = one.at + Self.trash
+      try board.change { state in
+        state.left.removeAll { $0.group == one.group }
+        if left > 0 { state.left.append(.init(group: one.group, files: left, until: until)) }
+      }
+    }
+    try deletions.finish(question, now: world.clock())
     return nil
   }
   /// `code`: the server answers with something nobody expects here, and the person must not wonder why nothing goes.
@@ -681,12 +731,16 @@ final class SpaceFolder {
     for (group, stage) in stages.sorted(by: { $0.key < $1.key }) {
       let ids = entries[group] ?? []
       switch stage {
-      case .ask(let files):
+      case .ask(let files, let gone):
+        let before = try deletions.gone(before: group)
+        let folder = try mirror.commonFolder(of: ids, gone: before.flatMap { ($0.files ?? [:]).keys })
         questions.append(
           .init(
-            group: group, files: files, folder: try mirror.commonFolder(of: ids)?.name,
+            group: group, files: files, gone: gone,
+            until: gone > 0 ? before.map { $0.at + Self.trash }.min() : nil, folder: folder?.name,
             catalogs: try mirror.catalogs(leavingWith: ids)))
       case .send where connection != .good: waiting += ids.count
+      case .putBack(_, let gone) where connection != .good: waiting += gone.count
       default: break
       }
     }
@@ -697,9 +751,9 @@ final class SpaceFolder {
 }
 
 extension Reason {
-  init(_ refusal: Refusal?) {
-    switch refusal?.code {
-    case "IN_USE": self = .inUse(refusal?.catalogs ?? [])
+  init(_ code: String?, _ catalogs: [String] = []) {
+    switch code {
+    case "IN_USE": self = .inUse(catalogs)
     case "NO_DELETE": self = .noRight
     case "CHANGED_SINCE": self = .changed
     default: self = .kept

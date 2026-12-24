@@ -13,11 +13,13 @@ enum Reason: Equatable {
   case person
   /// The server has kept it and did not say why.
   case kept
+  /// It has not come back: these launches used it.
+  case launched([String])
 }
 
-/// `{"code": "inUse", "catalogs": ["…"]}`: the app shows it, and it may be of another version.
+/// `{"code": "inUse", "names": ["…"]}`: the app shows it, and it may be of another version.
 extension Reason: Codable {
-  private enum Key: String, CodingKey { case code, catalogs }
+  private enum Key: String, CodingKey { case code, names }
   private var code: String {
     switch self {
     case .catalog: return "catalog"
@@ -26,18 +28,24 @@ extension Reason: Codable {
     case .changed: return "changed"
     case .person: return "person"
     case .kept: return "kept"
+    case .launched: return "launched"
     }
   }
   func encode(to encoder: Encoder) throws {
     var fields = encoder.container(keyedBy: Key.self)
     try fields.encode(code, forKey: .code)
-    if case .inUse(let catalogs) = self { try fields.encode(catalogs, forKey: .catalogs) }
+    switch self {
+    case .inUse(let names), .launched(let names): try fields.encode(names, forKey: .names)
+    default: break
+    }
   }
   init(from decoder: Decoder) throws {
     let fields = try decoder.container(keyedBy: Key.self)
+    let names = try fields.decodeIfPresent([String].self, forKey: .names) ?? []
     switch try fields.decode(String.self, forKey: .code) {
     case "catalog": self = .catalog
-    case "inUse": self = .inUse(try fields.decodeIfPresent([String].self, forKey: .catalogs) ?? [])
+    case "inUse": self = .inUse(names)
+    case "launched": self = .launched(names)
     case "noRight": self = .noRight
     case "changed": self = .changed
     case "person": self = .person
@@ -197,11 +205,12 @@ extension Outbox {
       .compactMap { $0 }
   }
 
-  /// Changes that wait for the server. A creation the system no longer asks about has no end of its own, and after a
-  /// day it is not counted.
+  /// Changes that wait for the server, without the deletions. A creation the system no longer asks about has no end of
+  /// its own, and after a day it is not counted.
   func waiting(now: Date) throws -> Int {
     try database.rows(
-      "select count(*) from intents where max(made_at, next_at) > ? and told = 0", now.timeIntervalSince1970 - 86_400
+      "select count(*) from intents where max(made_at, next_at) > ? and told = 0 and route not in (?, ?)",
+      now.timeIntervalSince1970 - 86_400, Route.trash.rawValue, Route.restore.rawValue
     ) { $0.int(0) }.first ?? 0
   }
 }

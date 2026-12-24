@@ -1051,17 +1051,16 @@
     "file": "Deletions.swift",
     "edits": [
       {
-        "find": "    if group.isAsked { return try mayAsk ? question(group) : .putBack(group.ids) }\n",
-        "replace": ""
+        "find": "!group.isDecided && !group.isAsked && Self.isOver(",
+        "replace": "!group.isDecided && Self.isOver("
       },
       {
-        "find": "of: group.all)",
-        "replace": "of: try mirror.fileCount())"
+        "find": "    let all = gone.min { $0.at < $1.at }?.all ?? group.all\n",
+        "replace": "    let all = try mirror.fileCount()\n"
       }
     ],
     "tests": [
       "bulk 1: the question stands when a colleague adds a file",
-      "bulk 2: after a colleague's file «put back» still puts all of it back",
       "bulk 3: the question is there again after a restart",
       "bulk 4: the question is about those that are left",
       "bulk 5: a program killed in the middle of an answer deletes nothing"
@@ -1072,8 +1071,8 @@
     "file": "Deletions.swift",
     "edits": [
       {
-        "find": "of: group.all)",
-        "replace": "of: try mirror.fileCount())"
+        "find": "    let all = gone.min { $0.at < $1.at }?.all ?? group.all\n",
+        "replace": "    let all = try gone.min { $0.at < $1.at }?.all ?? mirror.fileCount()\n"
       }
     ],
     "tests": ["bulk 3: the question is there again after a restart"]
@@ -1083,8 +1082,8 @@
     "file": "Deletions.swift",
     "edits": [
       {
-        "find": "      try write([.asked], to: id)\n",
-        "replace": ""
+        "find": "(isAsked, self.gone) = (true, gone)\n      case .serverAsked",
+        "replace": "self.gone = gone\n      case .serverAsked"
       }
     ],
     "tests": ["bulk 4: the question is about those that are left"]
@@ -1123,8 +1122,8 @@
     "file": "Deletions.swift",
     "edits": [
       {
-        "find": ".ask(files: server.files + max(0, own - server.own))",
-        "replace": ".ask(files: own)"
+        "find": ".ask(files: server.files + max(0, own - server.own), gone: gone)",
+        "replace": ".ask(files: own, gone: gone)"
       }
     ],
     "tests": [
@@ -1137,7 +1136,7 @@
     "file": "Deletions.swift",
     "edits": [
       {
-        "find": "(isAsked, byServer, answer) = (true, (files, own), nil)",
+        "find": "(isAsked, byServer, answer, leaves) = (true, (files, own), nil, false)",
         "replace": "(isAsked, byServer) = (true, (files, own))"
       }
     ],
@@ -1177,11 +1176,14 @@
         "replace": "      try write(group.ids.map { _ in .answered(answer, files: shown, entries: 1) }, to: id)\n"
       },
       {
-        "find": "        guard entries == vanished.count else { return false }\n",
-        "replace": "        if vanished.count > 1 { vanished.removeFirst(); return true }\n"
+        "find": "        guard entries == vanished.count else { return false }\n        self.answer = (answer, files)\n",
+        "replace": "        if vanished.count > 1 { vanished.removeFirst(); return true }\n        self.answer = (answer, files)\n"
       }
     ],
-    "tests": ["bulk 5: a program killed in the middle of an answer deletes nothing"]
+    "tests": [
+      "bulk 2: after a colleague's file «put back» still puts all of it back",
+      "bulk 5: a program killed in the middle of an answer deletes nothing"
+    ]
   },
   {
     "rule": "An answer that was cut off is not passed over",
@@ -1203,8 +1205,8 @@
     "file": "Deletions.swift",
     "edits": [
       {
-        "find": "        guard entries == vanished.count else { return false }\n",
-        "replace": "        _ = entries\n"
+        "find": "        guard entries == vanished.count else { return false }\n        self.answer = (answer, files)\n",
+        "replace": "        _ = entries\n        self.answer = (answer, files)\n"
       }
     ],
     "tests": ["a group that cannot be read deletes nothing"]
@@ -1225,8 +1227,8 @@
     "file": "Deletions.swift",
     "edits": [
       {
-        "find": "    guard Self.isOver(group, now: now) else { return .wait }\n",
-        "replace": ""
+        "find": "!group.isAsked && Self.isOver(group, now: now)",
+        "replace": "!group.isAsked"
       }
     ],
     "tests": ["a small group is sent by itself once it is quiet"]
@@ -1291,8 +1293,8 @@
     "file": "Deletions.swift",
     "edits": [
       {
-        "find": "      guard mayAsk else { return .putBack(group.ids) }\n",
-        "replace": ""
+        "find": "    return try mayAsk ? question(group) : .putBack(group.ids)\n",
+        "replace": "    _ = mayAsk\n    return try question(group)\n"
       }
     ],
     "tests": ["nobody is asked about what they may not delete"]
@@ -1373,6 +1375,174 @@
       }
     ],
     "tests": ["the thresholds are those of the examples"]
+  },
+  {
+    "rule": "What leaves without a question is about as many files as there are",
+    "file": "Deletions.swift",
+    "edits": [
+      {
+        "find": "        guard entries == vanished.count else { return false }\n        (leaves,",
+        "replace": "        _ = entries\n        (leaves,"
+      }
+    ],
+    "tests": ["a group that cannot be read deletes nothing"]
+  },
+  {
+    "rule": "A pause does not hide the size of an action (the old rule counted each part by itself)",
+    "file": "Deletions.swift",
+    "edits": [
+      {
+        "find": "    let files = try mirror.files(leavingWith: held) + count(gone)\n",
+        "replace": "    _ = held\n    let files = try mirror.files(leavingWith: group.ids)\n"
+      }
+    ],
+    "tests": [
+      "sixty files in parts of ten become one question",
+      "a restart between the parts forgets none of them",
+      "a third of a small space in parts becomes one question",
+      "a clock that was set back forgets no part"
+    ]
+  },
+  {
+    "rule": "What has left without a question is remembered on the disk",
+    "file": "Deletions.swift",
+    "edits": [
+      {
+        "find": "      try gone.isEmpty ? remove(id) : write([.past(gone: gone)], to: id)\n",
+        "replace": "      try remove(id)\n"
+      }
+    ],
+    "tests": [
+      "a restart between the parts forgets none of them",
+      "a question that was undone gives its parts back to the window"
+    ]
+  },
+  {
+    "rule": "The question names what has left before it too",
+    "file": "Deletions.swift",
+    "edits": [
+      {
+        "find": ".ask(files: own + gone, gone: gone)",
+        "replace": ".ask(files: own)"
+      }
+    ],
+    "tests": [
+      "sixty files in parts of ten become one question",
+      "a restart between the parts forgets none of them"
+    ]
+  },
+  {
+    "rule": "The window ends",
+    "file": "Deletions.swift",
+    "edits": [
+      {
+        "find": "time(now) - gone.at < window",
+        "replace": "time(now) - gone.at < 1e9"
+      }
+    ],
+    "tests": ["ten minutes later it is another action"]
+  },
+  {
+    "rule": "What was remembered with a later clock is young",
+    "file": "Deletions.swift",
+    "edits": [
+      {
+        "find": "time(now) - gone.at < window",
+        "replace": "(0..<window).contains(time(now) - gone.at)"
+      }
+    ],
+    "tests": ["a clock that was set back forgets no part"]
+  },
+  {
+    "rule": "The space of an action in parts is that before the first of them",
+    "file": "Deletions.swift",
+    "edits": [
+      {
+        "find": "    let all = gone.min { $0.at < $1.at }?.all ?? group.all\n",
+        "replace": "    let all = group.all\n"
+      }
+    ],
+    "tests": ["the parts are measured with the space before the first of them"]
+  },
+  {
+    "rule": "After an answer the count begins at nothing",
+    "file": "Deletions.swift",
+    "edits": [
+      {
+        "find": "      if group.answer != nil { return try remove(id) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "after an answer the count begins at nothing",
+      "a question cut off from what has joined it is still one"
+    ]
+  },
+  {
+    "rule": "What has come back is not missing",
+    "file": "Deletions.swift",
+    "edits": [
+      {
+        "find": "try mirror.isLive($1.key) ? $0 : $0 + $1.value",
+        "replace": "$0 + $1.value"
+      }
+    ],
+    "tests": ["what has come back from the trash no longer counts"]
+  },
+  {
+    "rule": "A part that has not left yet waits with the question",
+    "file": "Deletions.swift",
+    "edits": [
+      {
+        "find": "    let held = before.flatMap(\\.vanished)\n    let gone",
+        "replace": "    let held = before.prefix(0).flatMap(\\.vanished)\n    let gone"
+      }
+    ],
+    "tests": ["a part that has not reached the server waits with the question"]
+  },
+  {
+    "rule": "What has joined a question is not remembered twice",
+    "file": "Deletions.swift",
+    "edits": [
+      {
+        "find": "where old.group != id && groups[old.group] != nil {",
+        "replace": "where old.group.isEmpty && groups[id] != nil {"
+      }
+    ],
+    "tests": ["a question cut off from what has joined it is still one"]
+  },
+  {
+    "rule": "What cannot be read may have been many files",
+    "file": "Deletions.swift",
+    "edits": [
+      {
+        "find": " || gone.contains(where: { $0.files == nil })",
+        "replace": ""
+      }
+    ],
+    "tests": ["after a part that cannot be read the next file is asked about"]
+  },
+  {
+    "rule": "A group that cannot be read is remembered",
+    "file": "Deletions.swift",
+    "edits": [
+      {
+        "find": "      if group.isUnreadable { return try replace(id, with: Gone(group: id, at: Self.time(now), all: 0, files: nil)) }\n",
+        "replace": "      if group.isUnreadable { return try remove(id) }\n"
+      }
+    ],
+    "tests": ["after a part that cannot be read the next file is asked about"]
+  },
+  {
+    "rule": "The question of the server takes in what has left before",
+    "file": "Deletions.swift",
+    "edits": [
+      {
+        "find": "try join(id, recent(before: id, now))",
+        "replace": "try join(id, [])"
+      }
+    ],
+    "tests": ["the server's question names what has gone before it too"]
   },
   {
     "rule": "An intent belongs to one history of the space",
