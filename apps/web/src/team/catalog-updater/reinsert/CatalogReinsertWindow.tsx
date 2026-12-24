@@ -127,7 +127,7 @@ function measuredPrice(job: ReinsertJob | undefined): number | null {
 }
 
 /** What holds a video from being replaced: its own reason, or any of its catalogs'. */
-function blockerOf(video: CatalogReinsertVideo | undefined): CatalogReinsertBlocker | null {
+function blockerOf(video: CatalogReinsertVideo | null | undefined): CatalogReinsertBlocker | null {
   if (!video) return null;
   return video.blocker ?? video.catalogs.find(catalog => catalog.blocker)?.blocker ?? null;
 }
