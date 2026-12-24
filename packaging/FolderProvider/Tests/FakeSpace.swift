@@ -100,7 +100,7 @@ final class FakeSpace: Transport {
     }
     let body = asked.body
     switch asked.path {
-    case "/list":
+    case "/snapshot":
       let all = rows.values.filter { $0["id"] as? String != "root" && $0["state"] as? String != "gone" }
       return .ok(listPage(all, cursor: seq, epoch: epoch, mayDelete: mayDelete))
     case "/changes":

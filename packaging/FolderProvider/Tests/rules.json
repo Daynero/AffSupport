@@ -668,8 +668,8 @@
     "file": "Mirror.swift",
     "edits": [
       {
-        "find": "select body, id, seq from items where seq > ?",
-        "replace": "select body, id, seq from items where body is not null and seq > ?"
+        "find": "mark <= ?2 and i.seq <= ?2",
+        "replace": "mark <= ?2 and i.seq <= ?2 and i.body is not null"
       }
     ],
     "tests": ["an erased row leaves its mark for the system"]
@@ -1051,7 +1051,7 @@
     "file": "Deletions.swift",
     "edits": [
       {
-        "find": "    if group.isAsked { return try question(group) }\n",
+        "find": "    if group.isAsked { return try mayAsk ? question(group) : .putBack(group.ids) }\n",
         "replace": ""
       },
       {
@@ -1232,6 +1232,17 @@
     "tests": ["a small group is sent by itself once it is quiet"]
   },
   {
+    "rule": "A pause of the system within one action does not cut it in two",
+    "file": "Deletions.swift",
+    "edits": [
+      {
+        "find": "quiet: TimeInterval = 3",
+        "replace": "quiet: TimeInterval = 2"
+      }
+    ],
+    "tests": ["one action stays one group when the system pauses in the middle of it"]
+  },
+  {
     "rule": "A clock that was set back ends the wait",
     "file": "Deletions.swift",
     "edits": [
@@ -1280,7 +1291,7 @@
     "file": "Deletions.swift",
     "edits": [
       {
-        "find": "    guard try mirror.mayDelete else { return .putBack(group.ids) }\n",
+        "find": "      guard mayAsk else { return .putBack(group.ids) }\n",
         "replace": ""
       }
     ],
