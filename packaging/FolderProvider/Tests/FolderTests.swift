@@ -7,14 +7,22 @@ final class Desk {
   let clock = Clock()
   private let passes: PassStore
   private(set) var folder: SpaceFolder!
-  /// Where something lies in the folder.
-  var live: [String: URL] = [:]
+  /// Where something lies in the folder. The core looks for several files at once, and a test changes this meanwhile.
+  var live: [String: URL] {
+    get { seeking.withLock { lying } }
+    set { seeking.withLock { lying = newValue } }
+  }
+  private var lying: [String: URL] = [:]
   /// Files whose content is only in the space, by the name.
   var distant: Set<String> = []
   /// Whose file lies under this name, when it is not that of `live`.
   var holders: [String: String] = [:]
   /// Happens while the system looks for something.
-  var seeks: (String) async -> Void = { _ in }
+  var seeks: (String) async -> Void {
+    get { seeking.withLock { happening } }
+    set { seeking.withLock { happening = newValue } }
+  }
+  private var happening: (String) async -> Void = { _ in }
   /// What the system was asked the place of.
   private(set) var sought: [String] = []
   private let seeking = NSLock()
