@@ -208,6 +208,15 @@ describe('finding the old inserts', () => {
     expect(onFound).not.toHaveBeenCalled();
   });
 
+  it('names a full disk, and not a video it could not read', async () => {
+    mocks.scan.mockRejectedValue(new Error('INSERTS_DISK_FULL'));
+    const { result } = renderHook(() => useFinding(options()));
+    act(() => result.current.run());
+    await waitFor(() => expect(result.current.error).toBe('errorDiskFull'));
+    expect(result.current.state).toBe('ready');
+    expect(mocks.invoke).not.toHaveBeenCalled();
+  });
+
   it('goes on by itself after a break in the link to the app', async () => {
     mocks.scan.mockRejectedValueOnce(new Error('CONNECTION_FAILED')).mockResolvedValue(FOUND);
     const onFound = vi.fn();
