@@ -34,6 +34,8 @@ export interface ExpansionNeed {
   resource: 'seat' | 'storage';
   state: 'waiting' | 'refused' | 'ready';
   reason: NeedReason | null;
+  /** To be paid now: not an invitation nobody came by yet. */
+  due: boolean;
   seatKind: SeatKind | null;
   bytes: number;
   who: string | null;
@@ -190,6 +192,7 @@ function parseNeed(value: Row): ExpansionNeed | null {
     resource,
     state,
     reason: within(NEED_REASONS, value.reason),
+    due: value.due === true,
     seatKind: within(SEATS, value.seatKind),
     bytes: size(value.bytes) ?? 0,
     who: textOrNull(value.who)

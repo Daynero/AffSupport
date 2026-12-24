@@ -285,7 +285,7 @@ describe('paying for it', () => {
         paying: true,
         due: order(),
         needs: [
-          need(),
+          need({ who: 'Вадим' }),
           need({ id: 'need-2', state: 'refused', reason: 'over_budget' }),
           // Nobody came by this invitation yet: it is not in the sum, so it is not in the list.
           need({ id: 'need-3', due: false, who: 'Ніхто' })
@@ -294,7 +294,8 @@ describe('paying for it', () => {
     );
     expect(await screen.findAllByText('Гроші йдуть')).toHaveLength(2);
     expect(screen.queryByRole('button', { name: /платити/ })).toBeNull();
-    expect(screen.queryByText('Ніхто')).toBeNull();
+    expect(screen.getByText(/Вадим/)).toBeTruthy();
+    expect(screen.queryByText(/Ніхто/)).toBeNull();
     expect(onGo).not.toHaveBeenCalled();
   });
 
