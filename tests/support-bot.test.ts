@@ -219,12 +219,21 @@ describe('the answer of the model', () => {
     });
   });
 
+  it('has its buttons in the quotes of its language', async () => {
+    const reply = 'Відкрийте “Відеокомпресор” і натисніть "Стиснути".';
+    expect(
+      await ask('Як стиснути?', { topic: 'answer', source_ids: [upload.id], reply })
+    ).toMatchObject({ text: 'Відкрийте «Відеокомпресор» і натисніть «Стиснути».' });
+  });
+
   it.each([
     ['a button that does not exist', 'Натисніть «Стиснути все».'],
     ['a figure from nowhere', 'Натисніть «Стиснути» і зачекайте 15 хвилин.'],
     ['an address from nowhere', 'Відкрийте https://evil.example.com і натисніть «Стиснути».'],
     ['a bare address', 'Напишіть на t.me/soty_help.'],
-    ['nothing at all', ' ']
+    ['nothing at all', ' '],
+    ['Russian words', 'Откройте «Відеокомпресор» и нажмите «Стиснути», чтобы файл был меньше.'],
+    ['a button named in the other language', 'Відкрийте “Video Compressor” і натисніть “Compress”.']
   ])('is replaced by the entry itself when it has %s', async (_what, reply) => {
     expect(
       await ask('Як стиснути?', { topic: 'answer', source_ids: [upload.id], reply })
@@ -338,7 +347,7 @@ describe('the answer of the model', () => {
   it('accepts every entry said word for word', () => {
     for (const entry of KNOWLEDGE)
       for (const lang of ['uk', 'en'] as const)
-        expect([entry.id, checkReply(entry[lang], [entry], '')]).toEqual([entry.id, 'ok']);
+        expect([entry.id, checkReply(entry[lang], [entry], '', lang)]).toEqual([entry.id, 'ok']);
   });
 });
 

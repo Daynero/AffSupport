@@ -167,6 +167,8 @@ const FORBIDDEN = [
   /поверне(мо|м)|відшкоду|компенсу|знижк|промокод|refund|compensat|discount|promo ?code/iu,
   /(надішл|напиш|скаж|повідом|введ|send|share|tell|give)\p{L}*.{0,40}(парол|password|токен|token|номер карт|card number|(?<!\p{L})код(и|у|а|ом)?(?!\p{L})(?! помилк)|(?<!error )\bcode\b)/iu
 ];
+/** Letters the language of the answer does not have: Russian ones, and any Cyrillic in English. */
+const FOREIGN: Record<Lang, RegExp> = { uk: /[ыэёъ]/iu, en: /\p{Script=Cyrillic}/u };
 const QUOTED = /«([^»]+)»|“([^”]+)”|"([^"]+)"/gu;
 const ADDRESS =
   /https?:\/\/[^\s)»”"]+|\bwww\.\S+|\bt\.me\/\S+|(?<![\p{L}\d@.-])[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|ua|me|ru|app|dev|info|co|site|link|xyz)(?:\/\S*)?/giu;
@@ -175,15 +177,18 @@ const ADDRESS =
 export function checkReply(
   reply: string,
   sources: readonly KnowledgeEntry[],
-  personText: string
+  personText: string,
+  lang: Lang
 ): 'ok' | 'verbatim' | 'forbidden' {
   if (FORBIDDEN.some(pattern => pattern.test(reply))) return 'forbidden';
-  if (!reply.trim() || reply.length > MAX_REPLY) return 'verbatim';
+  if (!reply.trim() || reply.length > MAX_REPLY || FOREIGN[lang].test(reply)) return 'verbatim';
   const known = plain(sources.map(entry => `${entry.uk}\n${entry.en}`).join('\n'));
   const spoken = plain(personText);
+  // A button is named as the person sees it: in the language of the answer.
+  const labels = plain(sources.map(entry => entry[lang]).join('\n'));
   for (const match of reply.matchAll(QUOTED)) {
     const quote = plain(match[1] ?? match[2] ?? match[3] ?? '').replace(/[.,!?…]+$/u, '');
-    if (!known.includes(quote) && !spoken.includes(quote)) return 'verbatim';
+    if (!labels.includes(quote) && !spoken.includes(quote)) return 'verbatim';
   }
   // An address counts only when an entry has it, whatever the person wrote.
   for (const [address] of reply.matchAll(ADDRESS)) {
@@ -195,6 +200,10 @@ export function checkReply(
   }
   return 'ok';
 }
+
+/** The model sometimes puts a Ukrainian button in English quotes. */
+const quoted = (reply: string, lang: Lang): string =>
+  lang === 'uk' ? reply.replace(/[“"]([^“”"]+)[”"]/gu, '«$1»') : reply;
 
 interface ModelReply {
   topic: Topic;
@@ -287,17 +296,18 @@ export async function answer(claim: Claim, deps: AssistantDeps): Promise<Answer>
     case 'other_people':
       return { text: TEXTS[lang].otherPeople, buttons: '', handover: null };
     case 'clarify':
-      return said.reply.includes('?') && checkReply(said.reply, KNOWLEDGE, personText) === 'ok'
-        ? { text: said.reply.trim(), buttons: 'human', handover: null }
+      return said.reply.includes('?') &&
+        checkReply(said.reply, KNOWLEDGE, personText, lang) === 'ok'
+        ? { text: quoted(said.reply.trim(), lang), buttons: 'human', handover: null }
         : hand('unknown');
     case 'answer': {
       const sources = KNOWLEDGE.filter(entry => said.source_ids.includes(entry.id));
       const [first] = sources;
       if (!first) return hand('unknown');
-      const verdict = checkReply(said.reply, sources, personText);
+      const verdict = checkReply(said.reply, sources, personText, lang);
       if (verdict === 'forbidden') return hand('unknown');
       return {
-        text: verdict === 'ok' ? said.reply.trim() : first[lang],
+        text: verdict === 'ok' ? quoted(said.reply.trim(), lang) : first[lang],
         buttons: 'answer',
         handover: null
       };
