@@ -96,20 +96,19 @@ export function mergedNotes(
   saved: LaunchDraft['notes'],
   onClash: () => void
 ): LaunchDraft['notes'] {
-  if (launchValuesEqual(own, read)) return saved;
   type Note = NonNullable<LaunchDraft['notes']>[number];
   const inside = (notes: LaunchDraft['notes'], { id }: Note) => notes?.find(item => item.id === id);
-  // Deleted elsewhere and not touched here: it stays deleted.
-  const next = (own ?? []).filter(
-    note => inside(saved, note) || !launchValuesEqual(note, inside(read, note))
-  );
-  for (const note of saved ?? []) {
+  const added = (saved ?? []).filter(note => !inside(own, note));
+  return [...(own ?? []), ...added].flatMap(note => {
     const was = inside(read, note);
-    if (launchValuesEqual(note, was)) continue;
-    const at = next.findIndex(item => item.id === note.id);
-    if (at < 0) next.push(note);
-    else if (launchValuesEqual(next[at], was)) next[at] = note;
-    else if (!launchValuesEqual(next[at], note)) onClash();
-  }
-  return next;
+    const mine = inside(own, note);
+    const theirs = inside(saved, note);
+    // Not touched here: as saved, and deleted elsewhere it stays deleted.
+    if (launchValuesEqual(mine, was)) return theirs ?? [];
+    if (!theirs || launchValuesEqual(theirs, was)) return mine ?? [];
+    // Deleted here, but written in elsewhere meanwhile: it is kept.
+    if (!mine) return theirs;
+    if (!launchValuesEqual(theirs, mine)) onClash();
+    return mine;
+  });
 }

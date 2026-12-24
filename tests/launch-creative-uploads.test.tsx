@@ -246,6 +246,14 @@ it('keeps the notes of both sides, and of one changed on both the text here', ()
     )
   ).toEqual([note('1', 'mine'), note('2', 'B'), note('3', 'new'), note('4', 'added')]);
   expect(clash).toHaveBeenCalledTimes(1);
+  // One deleted here is gone, unless it was written in elsewhere meanwhile.
+  expect(mergedNotes([note('2', 'b')], read, [note('1', 'a'), note('2', 'B')], clash)).toEqual([
+    note('2', 'B')
+  ]);
+  expect(mergedNotes([note('2', 'b')], read, [note('1', 'z'), note('2', 'b')], clash)).toEqual([
+    note('2', 'b'),
+    note('1', 'z')
+  ]);
   // One deleted elsewhere stays deleted, unless it was written in here meanwhile.
   expect(mergedNotes([note('1', 'mine'), note('2', 'b')], read, [], clash)).toEqual([
     note('1', 'mine')

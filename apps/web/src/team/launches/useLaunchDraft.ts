@@ -62,7 +62,7 @@ export function useLaunchDraft(
         setConfig(next);
         setSources(detail?.expectedSourceSnapshot ?? null);
       }
-    } else if (detail && baseVersion !== null && newer(baseVersion, detail.version)) {
+    } else if (detail && baseVersion && newer(baseVersion, detail.version)) {
       // The page has not read again what a save here already merged with: taking its older copy
       // would write everything saved since back over it.
     } else if (detail && !dirty) {
