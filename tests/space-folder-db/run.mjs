@@ -18,6 +18,7 @@ import { raceProofs } from './races.mjs';
 import { renewalProofs } from './renewal.mjs';
 import { rightsProofs } from './rights.mjs';
 import { upkeepProofs } from './upkeep.mjs';
+import { uploadProofs } from './uploads.mjs';
 import { writerProofs } from './writers.mjs';
 
 const groups = {
@@ -31,6 +32,7 @@ const groups = {
   renewal: renewalProofs,
   upkeep: upkeepProofs,
   items: itemProofs,
+  uploads: uploadProofs,
   races: raceProofs,
   price: priceProofs,
   http: httpProofs

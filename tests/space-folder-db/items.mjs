@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import ts from 'typescript';
 import {
+  atOnce,
   channelOf,
-  connect,
   createFolder,
   db,
   difference,
@@ -22,6 +22,7 @@ import {
   Reader,
   rename,
   restore,
+  said,
   seqOf,
   seqOfOthers,
   shownInFolder,
@@ -31,26 +32,15 @@ import {
   trash,
   unmount,
   updateItem,
-  uuid,
-  waitsForLock
+  uuid
 } from './lib.mjs';
 
-const BEGIN = 'private.space_folder_begin(text,text,text,jsonb)';
-const END = 'private.space_folder_end(private.space_folder_mounts,text,text,uuid)';
+const BEGIN = 'private.space_folder_begin(text,text,text,jsonb,text)';
+const END = 'private.space_folder_end(private.space_folder_mounts,text,text,uuid,uuid)';
 const CREATE = 'public.service_space_folder_create(text,text,text,uuid,text)';
 const UPDATE = 'public.service_space_folder_update(text,text,text,uuid,text,uuid,bigint)';
 const FITS = 'private.space_folder_fits(uuid,uuid,uuid)';
 
-/** One word about an answer: `ok`, the reason of a refusal, or the error that a person would see as a 500. */
-async function said(running) {
-  try {
-    const answer = await running;
-    return answer.kind === 'ok' ? 'ok' : (answer.reason ?? answer.kind);
-  } catch (error) {
-    if (!error.code) throw error;
-    return `error ${error.code}`;
-  }
-}
 const inSoty = async (s, id) =>
   (
     await db.rows(
@@ -72,27 +62,6 @@ const remembered = async s =>
     await db.one('select count(*) from private.space_folder_ops where team_id = $1', [s.team])
   );
 
-/** Two connections: `first` stays open until `second` waits for it, then both end. */
-async function atOnce(first, second) {
-  const [one, two] = [await connect(), await connect()];
-  try {
-    await one.query('begin');
-    const before = await first(one);
-    const waiting = said(second(two)).then(
-      word => ({ word }),
-      error => ({ error })
-    );
-    await waitsForLock(two);
-    await one.query('commit');
-    const { word, error } = await waiting;
-    if (error) throw error;
-    return { before, word };
-  } finally {
-    await one.close();
-    await two.close();
-  }
-}
-
 async function video(s, name, parent = s.root) {
   return db.one('select private.space_insert_file($1, $2, $3, $4, $5)', [
     s.team,
@@ -110,7 +79,7 @@ async function transcript(s, name, of, parent = s.root) {
   );
   return id;
 }
-async function catalog(s, name, of, parent = s.root) {
+export async function catalog(s, name, of, parent = s.root) {
   const id = await db.one(
     `insert into public.team_materials (team_id, parent_folder_id, name, kind, category, companion_of, companion_kind)
      values ($1, $2, $3, 'file', 'other', $4, 'product_catalog') returning id`,
@@ -152,8 +121,8 @@ export async function itemProofs() {
       functions: {
         [BEGIN]: swap('if found then\n    answer := case', 'if false then\n    answer := case'),
         [END]: swap(
-          'p_fingerprint, p_material, v_from, v_to);',
-          'p_fingerprint, p_material, v_from, v_to) on conflict do nothing;'
+          'p_fingerprint, p_material, p_conflict, v_from, v_to);',
+          'p_fingerprint, p_material, p_conflict, v_from, v_to) on conflict do nothing;'
         )
       }
     },
@@ -202,8 +171,8 @@ export async function itemProofs() {
           ''
         ),
         [END]: swap(
-          'p_fingerprint, p_material, v_from, v_to);',
-          'p_fingerprint, p_material, v_from, v_to) on conflict do nothing;'
+          'p_fingerprint, p_material, p_conflict, v_from, v_to);',
+          'p_fingerprint, p_material, p_conflict, v_from, v_to) on conflict do nothing;'
         )
       }
     },

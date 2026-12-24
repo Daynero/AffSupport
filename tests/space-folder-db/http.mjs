@@ -240,6 +240,35 @@ export async function httpProofs() {
         ])
           expect(`/items/update, ${what}`, await change('/items/update', body), status, { error });
 
+        // -- Bytes ------------------------------------------------------------------------------
+        // There is no R2 in this job, so here is only what the function does without one: it says so, and
+        // keeps no room for bytes that have nowhere to go.
+        const bytes = {
+          op: uuid(),
+          parent: s.root,
+          name: 'Never in the log.txt',
+          size: 5,
+          contentId: sha256('content'),
+          savedAt: '2026-12-23T15:04:05'
+        };
+        secrets.add(bytes.name);
+        const upload = { id: uuid() };
+        const part = { n: 1, md5: '0'.repeat(32) };
+        for (const [path, body, status, error] of [
+          ['/uploads', { ...bytes, savedAt: undefined }, 400, 'BAD_FIELD'],
+          ['/uploads', bytes, 503, 'STORAGE_UNAVAILABLE'],
+          ['/uploads/parts', { ...upload, parts: [part] }, 503, 'STORAGE_UNAVAILABLE'],
+          ['/uploads/complete', upload, 503, 'STORAGE_UNAVAILABLE'],
+          ['/uploads/abort', upload, 503, 'STORAGE_UNAVAILABLE'],
+          ['/download', { id: uuid() }, 404, 'GONE'],
+          ['/download', { id: made.item.id }, 404, 'GONE'],
+          ['/download', { id: some.id, contentV: '0'.repeat(64) }, 409, 'VERSION_CHANGED'],
+          ['/download', { id: some.id, contentV: some.contentV }, 503, 'STORAGE_UNAVAILABLE']
+        ])
+          expect(path, await change(path, body), status, { error });
+        const kept = await db.one('select private.space_reserved_bytes($1)::float8', [s.team]);
+        if (kept) problems.push(`${kept} bytes are kept for nothing`);
+
         // -- Refusals that must not be mixed up ------------------------------------------------
         const [elsewhere, other] = [uuid(), newToken().token];
         expect('a cursor of another epoch', await read(cursor, elsewhere), 410, {

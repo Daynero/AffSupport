@@ -452,7 +452,8 @@ export async function databaseCopy(s) {
     'private.space_folder_streams',
     'private.space_folder_entries',
     'private.space_folder_mounts',
-    'private.space_folder_ops'
+    'private.space_folder_ops',
+    'private.space_folder_uploads'
   ]) {
     const kept = `space_folder_copy_${tables.length}`;
     const columns = await admin.one(
@@ -491,6 +492,38 @@ export async function waitsForLock(client) {
     await sleep(25);
   }
   throw new Error('The connection never waited for a lock');
+}
+
+/** One word about an answer: `ok`, the reason of a refusal, or the error that a person would see as a 500. */
+export async function said(running) {
+  try {
+    const answer = await running;
+    return answer.kind === 'ok' ? 'ok' : (answer.reason ?? answer.kind);
+  } catch (error) {
+    if (!error.code) throw error;
+    return `error ${error.code}`;
+  }
+}
+
+/** Two connections: `first` stays open until `second` waits for it, then both end. */
+export async function atOnce(first, second) {
+  const [one, two] = [await connect(), await connect()];
+  try {
+    await one.query('begin');
+    const before = await first(one);
+    const waiting = said(second(two)).then(
+      word => ({ word }),
+      error => ({ error })
+    );
+    await waitsForLock(two);
+    await one.query('commit');
+    const { word, error } = await waiting;
+    if (error) throw error;
+    return { before, word };
+  } finally {
+    await one.close();
+    await two.close();
+  }
 }
 
 /** The opening of the folder alone, as a page asks for it: nobody has told this computer the channel. */
