@@ -35,6 +35,11 @@ const REFUSED = new Map([
   ['CYCLE', 409],
   ['OP_REUSED', 409],
   ['VERSION_CHANGED', 409],
+  // Not a plain 403: the program asks again after a refusal it does not know, and this one is the last word.
+  ['NO_DELETE', 403],
+  ['IN_USE', 409],
+  ['CHANGED_SINCE', 409],
+  ['CONFIRM_MANY', 409],
   ['BAD_UPLOAD', 400],
   ['QUOTA', 409],
   ['TOO_LARGE', 409],
@@ -45,7 +50,7 @@ const REFUSED = new Map([
   ['CHECKSUM', 422]
 ]);
 /** What a refusal may say beside its code. */
-const DETAILS = ['item', 'need', 'free', 'max', 'have'];
+const DETAILS = ['item', 'need', 'free', 'max', 'have', 'files', 'catalogs', 'refused'];
 
 export const INTERNAL = refusal(500, 'INTERNAL');
 export const UNAUTHORIZED = refusal(401, 'UNAUTHORIZED');

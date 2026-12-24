@@ -15,6 +15,9 @@
  *   POST /check        {spaces: [{token, epoch, seq, channelHash}]} → 204, or the spaces that need something
  *   POST /folders      {op, parent, name} → the new folder, or `existing: true` and the one that is there
  *   POST /items/update {op, id, name?, parent?, baseMetaV?} → the row renamed, moved, or both
+ *   POST /items/trash  {op, epoch, group, confirmed?, items: [{id, seen, baseContentV?}]} → into the trash of
+ *                      Soty, with `refused` for what stayed and `usedIn` for the open launches and tasks
+ *   POST /items/restore {op, ids | group} → back from the trash: these rows, or what one gesture threw away
  *   POST /uploads      {op, parent, name, size, contentId, savedAt, contentType?, itemId?, baseContentV?,
  *                      mayAlreadyExist?} → `done: true` with the change, or the plan of the parts
  *   POST /uploads/parts    {id, parts: [{n, md5}]} → an address for each of them
@@ -55,6 +58,7 @@ import {
   type SpaceFolderDeps
 } from './request.ts';
 import { abortUpload, completeUpload, download, signParts, startUpload } from './transfer.ts';
+import { restoreItems, trashItems } from './trash.ts';
 
 /** One computer asks about all its spaces at once. */
 export const MAX_CHECKED_SPACES = 100;
@@ -171,7 +175,7 @@ const createFolder: Route = async (request, _url, deps) => {
 const updateItem: Route = async (request, _url, deps) => {
   const args = await pass(request);
   const body = await jsonBody(request);
-  // Not here yet. A program that asked for it must not hear that all went well.
+  // That is /items/trash, which asks for more. A program that sent it here must not hear that all went well.
   if (optional(body.trash, value => value) !== null) throw badField('trash');
   return replyTo(
     await deps.rpc('service_space_folder_update', {
@@ -213,6 +217,8 @@ const ROUTES = new Map<string, { method: 'GET' | 'POST'; answer: Route; page?: t
   ['/check', { method: 'POST', answer: check }],
   ['/folders', { method: 'POST', answer: createFolder }],
   ['/items/update', { method: 'POST', answer: updateItem }],
+  ['/items/trash', { method: 'POST', answer: trashItems }],
+  ['/items/restore', { method: 'POST', answer: restoreItems }],
   ['/uploads', { method: 'POST', answer: startUpload }],
   ['/uploads/parts', { method: 'POST', answer: signParts }],
   ['/uploads/complete', { method: 'POST', answer: completeUpload }],

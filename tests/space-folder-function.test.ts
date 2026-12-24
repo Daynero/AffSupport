@@ -19,6 +19,7 @@ import {
   type SpaceFolderBucket,
   type SpaceFolderDeps
 } from '../supabase/functions/space-folder/request';
+import { MAX_TRASHED_ITEMS } from '../supabase/functions/space-folder/trash';
 import { FakeR2 } from './space-folder-db/fake-r2.mjs';
 
 /**
@@ -110,6 +111,15 @@ const uploading = {
   contentType: 'Text/Plain; charset=utf-8',
   savedAt: '2026-12-23T15:04:05'
 };
+const throwing = {
+  op: OP,
+  epoch: EPOCH,
+  group: 'gesture-1',
+  items: [{ id: FILE, seen: 7, baseContentV: CONTENT }]
+};
+/** As many rows as asked for, each with a number of its own. */
+const rows = (length: number) =>
+  Array.from({ length }, (_, index) => `${FILE.slice(0, -4)}${String(index).padStart(4, '0')}`);
 const signing = { id: UPLOAD, parts: PARTS.map(part => ({ n: part.n, md5: part.md5 })) };
 
 /** Every request of the program that can be asked with a pass. */
@@ -118,6 +128,8 @@ const REQUESTS: [string, () => Request][] = [
   ['/changes', () => get(`/changes?epoch=${EPOCH}&since=7`)],
   ['/folders', () => post('/folders', making)],
   ['/items/update', () => post('/items/update', { op: OP, id: FILE, name: 'b.txt' })],
+  ['/items/trash', () => post('/items/trash', throwing)],
+  ['/items/restore', () => post('/items/restore', { op: OP, group: 'gesture-1' })],
   ['/uploads', () => post('/uploads', uploading)],
   ['/uploads/parts', () => post('/uploads/parts', signing)],
   ['/uploads/complete', () => post('/uploads/complete', { id: UPLOAD })],
@@ -151,6 +163,31 @@ describe('space-folder: the answers of the database in HTTP', () => {
       { kind: 'refused', reason: 'VERSION_CHANGED', item: { id: FILE, metaV: 3 } },
       409,
       { error: 'VERSION_CHANGED', item: { id: FILE, metaV: 3 } }
+    ],
+    [
+      {
+        kind: 'refused',
+        reason: 'NO_DELETE',
+        item: FILE,
+        refused: [{ id: TEAM, error: 'NO_DELETE' }]
+      },
+      403,
+      { error: 'NO_DELETE', item: FILE, refused: [{ id: TEAM, error: 'NO_DELETE' }] }
+    ],
+    [
+      { kind: 'refused', reason: 'IN_USE', catalogs: [{ id: TEAM, name: 'Spring' }] },
+      409,
+      { error: 'IN_USE', catalogs: [{ id: TEAM, name: 'Spring' }] }
+    ],
+    [
+      { kind: 'refused', reason: 'CHANGED_SINCE', item: { id: FILE, seq: 9 } },
+      409,
+      { error: 'CHANGED_SINCE', item: { id: FILE, seq: 9 } }
+    ],
+    [
+      { kind: 'refused', reason: 'CONFIRM_MANY', files: 10 },
+      409,
+      { error: 'CONFIRM_MANY', files: 10 }
     ],
     [{ kind: 'refused', reason: 'BAD_UPLOAD' }, 400, { error: 'BAD_UPLOAD' }],
     [
@@ -243,6 +280,21 @@ describe('space-folder: requests of the program', () => {
           p_base_meta_v: null
         }
       ],
+      '/items/trash': [
+        'service_space_folder_trash',
+        {
+          ...pass,
+          p_op: OP,
+          p_epoch: EPOCH,
+          p_group: 'gesture-1',
+          p_items: [{ id: FILE, seen: 7, baseContentV: CONTENT }],
+          p_confirmed: null
+        }
+      ],
+      '/items/restore': [
+        'service_space_folder_restore',
+        { ...pass, p_op: OP, p_ids: null, p_group: 'gesture-1' }
+      ],
       '/uploads': [
         'service_space_folder_upload',
         {
@@ -298,7 +350,20 @@ describe('space-folder: requests of the program', () => {
     });
   });
 
+  it('takes a whole portion of rows, the number the person agreed to, and rows to bring back', async () => {
+    const { rpc, ask } = setup({ kind: 'ok' });
+    const items = rows(MAX_TRASHED_ITEMS).map(id => ({ id, seen: 7, baseContentV: CONTENT }));
+    const trashed = await ask(post('/items/trash', { ...throwing, items, confirmed: 500 }));
+    expect(trashed.status).toBe(200);
+    expect(rpc.mock.calls[0]![1]).toMatchObject({ p_items: items, p_confirmed: 500 });
+    const ids = rows(MAX_TRASHED_ITEMS);
+    expect((await ask(post('/items/restore', { op: OP, ids, group: null }))).status).toBe(200);
+    expect(rpc.mock.calls[1]![1]).toMatchObject({ p_ids: ids, p_group: null });
+  });
+
   it.each([
+    ['/items/trash', { ...throwing, op: undefined }, 'OP_REQUIRED'],
+    ['/items/restore', { ids: [FILE] }, 'OP_REQUIRED'],
     ['/folders', { ...making, op: undefined }, 'OP_REQUIRED'],
     ['/folders', { ...making, op: 'short' }, 'OP_REQUIRED'],
     ['/items/update', { id: FILE, name: 'b.txt' }, 'OP_REQUIRED'],
@@ -358,9 +423,51 @@ describe('space-folder: requests of the program', () => {
     [() => post('/items/update', { op: OP, name: 'b.txt' }), 'id'],
     [() => post('/items/update', { op: OP, id: FILE, parent: 'root' }), 'parent'],
     [() => post('/items/update', { op: OP, id: FILE, baseMetaV: '4' }), 'baseMetaV'],
-    // The trash is not here yet, and to say "done" would be a lie.
+    // The trash has a request of its own, and to say "done" here would be a lie.
     [() => post('/items/update', { op: OP, id: FILE, trash: true }), 'trash'],
     [() => post('/items/update', { op: OP, id: FILE, trash: false }), 'trash'],
+    // Without what the person saw, a file of a colleague would go with the folder.
+    [() => post('/items/trash', { ...throwing, epoch: undefined }), 'epoch'],
+    [() => post('/items/trash', { ...throwing, items: [{ id: FILE }] }), 'seen'],
+    [() => post('/items/trash', { ...throwing, items: [{ id: FILE, seen: '7' }] }), 'seen'],
+    [() => post('/items/trash', { ...throwing, items: [{ seen: 7 }] }), 'id'],
+    [
+      () =>
+        post('/items/trash', { ...throwing, items: [{ id: FILE, seen: 7, baseContentV: 'x' }] }),
+      'baseContentV'
+    ],
+    [() => post('/items/trash', { ...throwing, group: undefined }), 'group'],
+    [() => post('/items/trash', { ...throwing, group: 'a b' }), 'group'],
+    [() => post('/items/trash', { ...throwing, confirmed: true }), 'confirmed'],
+    [() => post('/items/trash', { ...throwing, confirmed: -1 }), 'confirmed'],
+    [() => post('/items/trash', { ...throwing, items: undefined }), 'items'],
+    [() => post('/items/trash', { ...throwing, items: [] }), 'items'],
+    [() => post('/items/trash', { ...throwing, items: [null] }), 'items'],
+    [
+      () =>
+        post('/items/trash', {
+          ...throwing,
+          items: [
+            { id: FILE, seen: 7 },
+            { id: FILE.toUpperCase(), seen: 8 }
+          ]
+        }),
+      'items'
+    ],
+    [
+      () =>
+        post('/items/trash', {
+          ...throwing,
+          items: rows(MAX_TRASHED_ITEMS + 1).map(id => ({ id, seen: 7 }))
+        }),
+      'items'
+    ],
+    [() => post('/items/restore', { op: OP }), 'ids'],
+    [() => post('/items/restore', { op: OP, ids: [] }), 'ids'],
+    [() => post('/items/restore', { op: OP, ids: ['x'] }), 'ids'],
+    [() => post('/items/restore', { op: OP, ids: [FILE, FILE] }), 'ids'],
+    [() => post('/items/restore', { op: OP, ids: [FILE], group: 'gesture-1' }), 'group'],
+    [() => post('/items/restore', { op: OP, group: 7 }), 'group'],
     [() => post('/uploads', { ...uploading, parent: null }), 'parent'],
     [() => post('/uploads', { ...uploading, size: -1 }), 'size'],
     [() => post('/uploads', { ...uploading, size: '40' }), 'size'],
@@ -414,6 +521,8 @@ describe('space-folder: requests of the program', () => {
     '/check',
     '/folders',
     '/items/update',
+    '/items/trash',
+    '/items/restore',
     '/uploads',
     '/uploads/parts',
     '/uploads/complete',

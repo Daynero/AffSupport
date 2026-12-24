@@ -51,7 +51,7 @@ export const TOKEN = /^[\w-]{43,128}$/u;
 export const HASH = /^[0-9a-f]{64}$/u;
 export const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
 export const INSTALLATION = /^[\w.:-]{8,128}$/u;
-const OP = INSTALLATION;
+export const OP = INSTALLATION;
 /** What a database can keep at all: no control characters, no half of a pair. The rest it judges itself. */
 const NAME = /^[^\p{Cc}\p{Cs}/]{1,4096}$/u;
 
@@ -99,8 +99,11 @@ export async function sha256(value: string): Promise<string> {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-export async function jsonBody(request: Request): Promise<Record<string, unknown>> {
-  const body = await parseJsonBody(request);
+export async function jsonBody(
+  request: Request,
+  maximumBytes?: number
+): Promise<Record<string, unknown>> {
+  const body = await parseJsonBody(request, maximumBytes);
   if (!body.ok) throw new Refused(refusal(400, 'BAD_JSON'));
   return body.value;
 }
