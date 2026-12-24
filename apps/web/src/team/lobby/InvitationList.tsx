@@ -65,6 +65,8 @@ export function InvitationList({
   const [leaving, setLeaving] = useState(false);
   const [opening, setOpening] = useState(false);
   const section = useRef<HTMLElement>(null);
+  /* Where the block will stand while there is nothing to draw yet. */
+  const anchor = useRef<HTMLSpanElement>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -101,6 +103,8 @@ export function InvitationList({
     void read().then(
       ({ pending, link }) => {
         if (!active) return;
+        // Arriving above what is already read: the page dissolves into it rather than jumping down.
+        if (pending.length > 0) crossfadePart(anchor.current?.closest<HTMLElement>('.page-container'));
         setInvitations(pending);
         setLinked(link);
         setStatus('ready');
@@ -194,7 +198,7 @@ export function InvitationList({
   };
 
   if (hideWhenEmpty && !linkedInvitationId && (status !== 'ready' || invitations.length === 0))
-    return null;
+    return <span ref={anchor} hidden />;
 
   return (
     <section ref={section} className="team-invitation-inbox" aria-labelledby={headingId}>

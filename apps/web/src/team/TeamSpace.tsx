@@ -16,6 +16,7 @@ import { configuredTeamDirectAddMode } from '../lib/config';
 import { readRememberedSpaceId, useTeam } from './TeamContext';
 import { readDriveAuthorization, type DriveAuthorizationTarget } from './drive/authorizationReturn';
 import { SpaceLobby } from './lobby/SpaceLobby';
+import { InvitationList } from './lobby/InvitationList';
 import { SpaceRemovalDialog, type SpaceRemovalClient } from './lobby/SpaceRemovalDialog';
 import {
   buildTeamRoute,
@@ -511,9 +512,29 @@ export function TeamSpace({
   }
 
   if (showsBlocked) {
+    /* A space just joined: the list knows it before the access answer does. The paused cards of
+       the other spaces must not flash at the new one's address while that answer is on its way. */
+    const joinedUnasked =
+      routedSpaceId !== null &&
+      !blockedRouteTeam &&
+      !access?.teams.some(team => team.teamId === routedSpaceId) &&
+      teams.some(team => team.id === routedSpaceId);
+    if (joinedUnasked) {
+      return wrap(<RouteSkeleton variant="workspace" label={t('teamSpaceResolving')} />);
+    }
     const shown = blockedRouteTeam ? [blockedRouteTeam] : blockedTeams;
     return wrap(
       <div className="flex flex-col gap-4">
+        {/* This screen stands where the lobby would, so it carries what only the lobby showed:
+            an invitation is the way out of having nothing but paused spaces. */}
+        <div className="tariff-page tariff-invitations">
+          <InvitationList
+            headingId="team-blocked-invitations"
+            client={client}
+            onAnswered={() => void spaceAccess.recheck()}
+            hideWhenEmpty
+          />
+        </div>
         {shown.map(team => (
           <SpaceBlocked
             key={team.teamId}
