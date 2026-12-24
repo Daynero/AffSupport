@@ -1,5 +1,5 @@
 begin;
-select plan(29);
+select plan(47);
 
 -- 20270323100000: a creation that ended leaves no set of variations open. An open set reads as
 -- «Re-stitching…» for «Swap video» and «Replace inserts» of its video (private.catalog_reinsert_targets).
@@ -108,7 +108,7 @@ create function pg_temp.settle(p_label text) returns integer language sql as $$
 
 insert into seen select 'space', public.service_create_r2_space(pg_temp.owner(),'Open sets','registered-open-sets-1');
 insert into public.team_members(team_id,user_id,base_role,permission_overrides) values (pg_temp.team(),pg_temp.editor(),'editor','{}');
-insert into seen select 'v'||n, pg_temp.upload('open-set-video-'||lpad(n::text,6,'0'), md5('open'||n)||md5('set'||n), 100+n, 'V'||n||'.mp4') from generate_series(1,24) n;
+insert into seen select 'v'||n, pg_temp.upload('open-set-video-'||lpad(n::text,6,'0'), md5('open'||n)||md5('set'||n), 100+n, 'V'||n||'.mp4') from generate_series(1,29) n;
 
 -- 1. A catalog of two videos whose link was not told of the sets (before 1.8.2) -------------------
 select pg_temp.catalog('c1', pg_temp.v('v1'), false);
@@ -173,7 +173,86 @@ select is(private.sweep_ended_creation_sets(), 1, 'the run over, the pass takes 
 select is(pg_temp.sets('leased')||' '||pg_temp.sets('waiting')||' '||pg_temp.sets('round'), 'canceled:- preparing:- preparing:-', 'and only that one');
 alter table private.catalog_generation_intents enable trigger ended_creation_settles_its_sets;
 
--- 6. More ends -------------------------------------------------------------------------------------
+-- 6. Given up (20270327100000): it holds its videos no more, and nothing of it is closed ------------
+-- Moves the creation, its sets and its variations back in time.
+create function pg_temp.aged(p_label text, p_intent interval, p_videos interval) returns void language plpgsql as $$
+begin
+  update private.catalog_generation_intents set state='interrupted', lease_expires_at=null, next_attempt_at=null,
+    created_at=now()-p_intent, updated_at=now()-p_intent where id=pg_temp.v(p_label);
+  update private.space_catalog_variants set updated_at=now()-p_videos
+   where set_id in (select id from private.space_catalog_variant_sets where catalog_intent_id=pg_temp.v(p_label));
+  update private.space_catalog_variant_sets set created_at=now()-greatest(p_intent,p_videos) where catalog_intent_id=pg_temp.v(p_label);
+end $$;
+select pg_temp.aged('waiting', '25 hours', '25 hours');
+select is(pg_temp.stops(pg_temp.v('v9')), null, 'its videos made, nobody near it for a day: the video is free');
+select is(pg_temp.sets('waiting')||' '||(select state from private.catalog_generation_intents where id=pg_temp.v('waiting')),
+  'preparing:- interrupted', 'and it can still be taken up where it stopped');
+select pg_temp.aged('waiting', '10 days', '1 hour');
+select is(pg_temp.stops(pg_temp.v('v9')), 'creating,restitch', 'a video made an hour ago: the creation is about to go on');
+select pg_temp.aged('waiting', '10 days', '10 days');
+update private.catalog_generation_intents set lease_expires_at=clock_timestamp()+interval '1 minute' where id=pg_temp.v('waiting');
+select is(pg_temp.stops(pg_temp.v('v9')), 'creating,restitch', 'held now, however old');
+update private.catalog_generation_intents set lease_expires_at=null, next_attempt_at=clock_timestamp()+interval '1 hour' where id=pg_temp.v('waiting');
+select is(pg_temp.stops(pg_temp.v('v9')), 'creating,restitch', 'its next try is ahead');
+update private.catalog_generation_intents set next_attempt_at='infinity' where id=pg_temp.v('waiting');
+select is(pg_temp.stops(pg_temp.v('v9')), null, 'parked for ever is not a next try');
+update private.catalog_generation_intents set updated_at=now() where id=pg_temp.v('waiting');
+select is(pg_temp.stops(pg_temp.v('v9')), 'creating,restitch', 'taken up again, it holds its video as before');
+
+select pg_temp.creation('asleep', array[pg_temp.v('v25'),pg_temp.v('v26')], array[pg_temp.v('v27'),null]);
+select pg_temp.aged('asleep', '7 days', '7 days');
+select is(pg_temp.stops(pg_temp.v('v25'))||' '||pg_temp.stops(pg_temp.v('v26')), 'creating,restitch restitch',
+  'a video still to be made waits a week for its computer, and so do the others of its catalog');
+select pg_temp.aged('asleep', '9 days', '9 days');
+select is(coalesce(pg_temp.stops(pg_temp.v('v25')),'')||coalesce(pg_temp.stops(pg_temp.v('v26')),''), '', 'after that nobody is coming');
+update private.space_catalog_variants set operation_id=(select operation_id from public.service_start_team_operation(pg_temp.team(),pg_temp.editor(),
+    'process','open-set-run-2','open-set-run-2',pg_temp.v('v26'),pg_temp.root(),'run',now()+interval '1 hour',null)), updated_at=now()-interval '9 days'
+ where output_material_id is null and set_id in (select id from private.space_catalog_variant_sets where catalog_intent_id=pg_temp.v('asleep'));
+select is(pg_temp.stops(pg_temp.v('v25')), 'creating,restitch', 'a run going on now is a computer at work');
+
+-- What drives it: a launch, or a row of a quick catalog.
+select pg_temp.creation('driven', array[pg_temp.v('v28')], array[pg_temp.v('v29')]);
+select pg_temp.aged('driven', '3 days', '3 days');
+alter table public.team_launch_generations disable trigger user;
+alter table private.quick_catalog_rows disable trigger user;
+do $$ declare c record; begin
+  -- Only the generation matters here, not the launch it belongs to.
+  for c in select conname from pg_constraint where conrelid='public.team_launch_generations'::regclass and contype='f' loop
+    execute format('alter table public.team_launch_generations drop constraint %I', c.conname);
+  end loop;
+end $$;
+create function pg_temp.driven(p_origin text, p_state text, p_age interval) returns text language plpgsql as $$
+declare v_id uuid := gen_random_uuid(); v_attempt uuid := gen_random_uuid();
+begin
+  if p_origin='launch' then
+    insert into public.team_launch_generations(id,team_id,launch_id,revision_id,actor_id,request_key,request_digest,input_version,state,updated_at)
+    values (v_id,pg_temp.team(),gen_random_uuid(),gen_random_uuid(),pg_temp.editor(),'generation:'||v_id,md5('g'),'1',p_state,now()-p_age);
+  else
+    insert into private.quick_catalog_attempts(id,team_id,actor_id,attempt_key) values (v_attempt,pg_temp.team(),pg_temp.editor(),gen_random_uuid());
+    insert into private.quick_catalog_rows(attempt_id,team_id,ordinal,child_key,request,state,updated_at)
+    values (v_attempt,pg_temp.team(),1,v_id,'{}',p_state,now()-p_age);
+  end if;
+  update private.catalog_generation_intents set updated_at=now()-interval '3 days',
+    request_key=case p_origin when 'launch' then 'launch:'||v_id||':catalog' else 'product-catalog:'||v_id end
+   where id=pg_temp.v('driven');
+  return coalesce(pg_temp.stops(pg_temp.v('v28')), 'free');
+end $$;
+select is(pg_temp.driven('launch','waiting_dependency','3 days'), 'creating,restitch', 'a launch still waiting drives its creation');
+select is(pg_temp.driven('launch','interrupted','3 days'), 'free', 'one that stopped does not, though it can be tried again');
+select is(pg_temp.driven('launch','waiting_dependency','9 days'), 'free', 'nor one nothing has moved for more than a week');
+select is(pg_temp.driven('quick','pending','3 days'), 'creating,restitch', 'a row still in the queue drives its creation');
+select is(pg_temp.driven('quick','failed','3 days'), 'free', 'a failed row does not');
+alter table public.team_launch_generations enable trigger user;
+alter table private.quick_catalog_rows enable trigger user;
+
+update private.space_catalog_variant_sets set state='canceled' where catalog_intent_id in (pg_temp.v('asleep'),pg_temp.v('driven'));
+update private.catalog_generation_intents set state='canceled' where id in (pg_temp.v('asleep'),pg_temp.v('driven'));
+select is(private.catalog_creation_abandoned(pg_temp.v('asleep')), false, 'an ended creation is not an abandoned one');
+select is(private.catalog_creation_abandoned(gen_random_uuid()), false, 'nor is one that never was');
+select is(has_function_privilege('authenticated','private.catalog_creation_abandoned(uuid)','execute')
+  or has_function_privilege('service_role','private.catalog_creation_abandoned(uuid)','execute'), false, 'no role asks it');
+
+-- 7. More ends -------------------------------------------------------------------------------------
 select pg_temp.creation('made', array[pg_temp.v('v13')], array[pg_temp.v('v14')]);
 update private.space_catalog_variants set job_id=gen_random_uuid(), lease_hash=decode(repeat('ab',32),'hex'), lease_expires_at=clock_timestamp()+interval '2 minutes'
  where set_id in (select id from private.space_catalog_variant_sets where catalog_intent_id=pg_temp.v('made'));
@@ -201,7 +280,7 @@ select pg_temp.registers('broken', 'created', pg_temp.v('c5'));
 select is((select state from private.catalog_generation_intents where id=pg_temp.v('broken')), 'registered', 'an error in the settle does not undo the registration');
 select is((select count(*)::int from private.settle_row_failures where scope='ended_creation_sets' and row_id=pg_temp.v('broken')), 1, 'it is written down, for the pass to come back');
 
--- 7. Nobody but the database settles ---------------------------------------------------------------
+-- 8. Nobody but the database settles ---------------------------------------------------------------
 select is(has_function_privilege('authenticated','private.settle_ended_creation_sets(uuid)','execute')
   or has_function_privilege('service_role','private.settle_ended_creation_sets(uuid)','execute'), false, 'no role calls the settle');
 select has_trigger('private','catalog_generation_intents','ended_creation_settles_its_sets','the end of a creation settles its sets');

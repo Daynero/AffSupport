@@ -1,5 +1,12 @@
 # Rollback notes
 
+## 20270327100000 — an abandoned creation frees its video
+
+Run the body of `private.catalog_reinsert_targets(uuid, uuid)` from 20270214100000 again, then
+`drop function if exists private.catalog_creation_abandoned(uuid);`. No row changed. Undone, «Swap
+video» and «Replace inserts» stay unavailable for the video of a creation given up after its videos
+were made.
+
 ## 20270324100000 — a catalog's copy is its own file
 
 Put back `service_admit_space_upload` (`20261231100000`, then its patch in `20261231400000`) and
