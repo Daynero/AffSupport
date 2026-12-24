@@ -55,6 +55,7 @@ import { LaunchCreativePicker } from './LaunchCreativePicker';
 import { spaceRouteFor } from '../SpaceSettingsLink';
 import { catalogManagerRoute } from '../routes';
 import { navigateTo } from '../../lib/navigation';
+import { crossfadePart } from '../../lib/auto-crossfade';
 import { withSeedCreatives, type LaunchSeed } from './launchSeed';
 import { creativesPatch } from './launchCreatives';
 import { QuickCatalogTimer } from './QuickCatalogTimer';
@@ -91,6 +92,8 @@ import {
   DRAFT_CHANGED,
   endSentTable,
   keepWindow,
+  madeBefore,
+  marksOf,
   noteSentTable,
   quickCatalogDraftKey,
   readQuickCatalogDraft,
@@ -98,6 +101,7 @@ import {
   retryableRows,
   sendTable,
   sendTableBriefly,
+  shortenSentTable,
   takenRows,
   unmadeRows,
   type QuickCatalogDraft,
@@ -165,6 +169,9 @@ const DRAFT_SETTLE_MS = 250;
 const RESEND_MS = [2_000, 5_000, 10_000, 30_000];
 /** A table sent this lately may still be on its way from a window that is open. */
 const SENT_FRESH_MS = 2 * 60_000;
+/** Earlier batches are asked after in this many lines, each waiting so long for one answer. */
+const SETTLE_LINES = 4;
+const SETTLE_ONE_MS = 10_000;
 
 /** `offer.com/?sub=1`: an address typed without its scheme. */
 const BARE_LINK = /^[\p{L}\d-]+(?:\.[\p{L}\d-]+)*\.\p{L}{2,}(?::\d+)?(?:[/?#]\S*)?$/u;
@@ -474,7 +481,8 @@ export function QuickCatalogs({
     const attempt = openAttempt ?? (seed ? null : localStorage.getItem(storageKey));
     const underWay = draft.sent.find(table => table.key === attempt);
     const stored = { sent: draft.sent, known: idsOf(draft.rows, draft.parked) };
-    if (underWay)
+    // Kept by its marks alone (no room), a table has no rows to show.
+    if (underWay?.rows.length)
       return {
         ...stored,
         rows: underWay.rows.map(row => keptRow(row, productCount)),
@@ -510,6 +518,9 @@ export function QuickCatalogs({
     };
   });
   const [rows, setRows] = useState<Row[]>(opened.rows);
+  /** The rows as they are now, for an answer that comes long after the press. */
+  const latestRows = useRef(rows);
+  latestRows.current = rows;
   /** Rows waiting beside the form; «Add» brings them in, as many as fit. */
   const [parked, setParked] = useState<readonly QuickCatalogDraftRow[]>(opened.parked);
   /**
@@ -618,6 +629,8 @@ export function QuickCatalogs({
     changeQuickCatalogDraft(teamId, actorId, change);
   /** The browser has no room for the draft: closing the window would lose the table. */
   const [unkept, setUnkept] = useState(false);
+  /** The batch whose table found no room: only this window can give its rows back. */
+  const [brief, setBrief] = useState<string | null>(null);
   const keepDraft = () => {
     if (draftDue.current === null) return;
     window.clearTimeout(draftDue.current);
@@ -633,7 +646,7 @@ export function QuickCatalogs({
    * The draft changed under the window. Rows another tab has sent leave the form — left there,
    * the same catalogs were made twice; rows set aside meanwhile wait here too.
    */
-  const syncDraft = (): boolean => {
+  const syncDraft = (madeHere = false): boolean => {
     const stored = readQuickCatalogDraft(teamId, actorId);
     const taken = takenRows(stored);
     const own = latestDraft.current;
@@ -647,15 +660,25 @@ export function QuickCatalogs({
     const arrived = stored.parked.filter(row => !mine.has(row.id) && !known.current.has(row.id));
     if (lost.size) {
       // The person may be typing in a row that leaves: the caret goes to one that stays.
-      const typing = [...inputs.current].some(
-        ([id, input]) => lost.has(id) && input.closest('li')?.contains(document.activeElement)
+      const ids = own.rows.map(row => row.id);
+      const typing = ids.findIndex(
+        id =>
+          lost.has(id) && inputs.current.get(id)?.closest('li')?.contains(document.activeElement)
       );
-      if (typing) window.requestAnimationFrame(() => inputs.current.values().next().value?.focus());
+      if (typing >= 0) {
+        // The next one down, else the last one above: at the first row, the list leapt to the top.
+        const stay = (id: string) => !lost.has(id);
+        const next = ids.slice(typing).find(stay) ?? ids.slice(0, typing).reverse().find(stay);
+        window.requestAnimationFrame(() =>
+          (inputs.current.get(next ?? '') ?? inputs.current.values().next().value)?.focus()
+        );
+      }
       setRows(current => {
         const left = current.filter(row => !lost.has(row.id));
         return left.length ? left : [blank(productCount)];
       });
-      setSentElsewhere(true);
+      if (madeHere) tellMade(lost.size);
+      else setSentElsewhere(true);
     }
     if (arrived.length || !own.parked.every(stays)) {
       known.current = new Set([...known.current, ...idsOf(arrived)]);
@@ -666,12 +689,17 @@ export function QuickCatalogs({
     }
     return lost.size > 0;
   };
+  /** Rows a canceled batch had made before the cancel reached it: not to be made once more. */
+  function tellMade(count: number) {
+    toasts?.push({ tone: 'info', text: t('quickCatalogAlreadyMade', { count }) });
+  }
   const latestSync = useRef(syncDraft);
   latestSync.current = syncDraft;
   useEffect(() => {
     const changed = (event: Event) => {
       const key = event instanceof StorageEvent ? event.key : null;
-      if (key === null || key === quickCatalogDraftKey(teamId, actorId)) latestSync.current();
+      if (key === null || key === quickCatalogDraftKey(teamId, actorId))
+        latestSync.current(!(event instanceof StorageEvent));
     };
     window.addEventListener('storage', changed);
     window.addEventListener(DRAFT_CHANGED, changed);
@@ -727,11 +755,19 @@ export function QuickCatalogs({
         changeDraft(stored => noteSentTable(stored, key, { accepted: true }));
       }
     };
-    // One at a time: there may be many of them, and none is urgent.
+    // A few at a time: there may be many of them, and one with no answer does not hold the rest.
     let closed = false;
-    void (async () => {
-      for (const table of opened.sent) if (!closed) await settle(table.key);
-    })();
+    const waiting = opened.sent.map(table => table.key);
+    const settleNext = async (): Promise<void> => {
+      const key = waiting.shift();
+      if (closed || key === undefined) return;
+      await Promise.race([
+        settle(key),
+        new Promise(resolve => window.setTimeout(resolve, SETTLE_ONE_MS))
+      ]);
+      return settleNext();
+    };
+    for (let line = 0; line < SETTLE_LINES; line++) void settleNext();
     return () => {
       closed = true;
       for (const timer of timers) window.clearTimeout(timer);
@@ -919,6 +955,8 @@ export function QuickCatalogs({
     };
   }, []);
   const inputs = useRef(new Map<string, HTMLInputElement>());
+  /** What dissolves when the form becomes the batch and back. */
+  const body = useRef<HTMLDivElement>(null);
   const frozen = useRef<{
     key: string;
     rows: Record<string, unknown>[];
@@ -994,6 +1032,9 @@ export function QuickCatalogs({
   // computer, and whether or not background work exists. The rows say they wait instead of
   // counting «0 of 1» (owner, 2026-12-07), until a pass reaches Soty again.
   const computerWait = sotyAway ? (quietWait ?? 'waiting') : quietWait;
+  /** The words the folding warning keeps while it closes. */
+  const waitShown = useRef(computerWait);
+  if (computerWait) waitShown.current = computerWait;
 
   useEffect(() => {
     if (!attempt || terminal) return;
@@ -1143,7 +1184,7 @@ export function QuickCatalogs({
         rows: requestRows,
         nameDate: today,
         nameTemplate: readPersonalCatalogTemplate(catalogPreferenceKey('name', actorId, teamId)),
-        tasks: tasksOf([...nonempty, ...(seed ? [seed] : [])])
+        tasks: tasksOf(nonempty)
       };
       // On disk before the request leaves: a tab closed in between still has the table.
       setRowsSentAs(sendingKey);
@@ -1153,7 +1194,10 @@ export function QuickCatalogs({
         changeDraft(stored =>
           how(keepWindow(stored, latestDraft.current, known.current), sendingKey, table)
         );
-      if (!goOut(sendTable)) goOut(sendTableBriefly);
+      if (!goOut(sendTable)) {
+        goOut(sendTableBriefly);
+        setBrief(sendingKey);
+      }
       known.current = idsOf(latestDraft.current.parked);
       setSentNames({
         key: frozen.current.key,
@@ -1182,9 +1226,21 @@ export function QuickCatalogs({
         // No room to remember it: the batch goes out all the same and is found in the list. Taken
         // for a send with no answer, it was «sent again» for ever and never left the browser.
       }
+      if (currentAttempt.current !== key) crossfadePart(body.current, { brief: true });
       setAttempt(key);
       const canceling = settleCancellations(teamId, actorId);
-      if (canceling) await canceling;
+      if (canceling) {
+        await canceling;
+        // Canceled meanwhile: nothing of it goes out.
+        if (active.current !== key) return;
+        if (leaveOutMade(key)) {
+          active.current = null;
+          // Under its new key the rest goes round again; with nothing left, the form is back.
+          if (frozen.current) return await submit();
+          setBusy(false);
+          return;
+        }
+      }
       const send = (sent: readonly Record<string, unknown>[]) =>
         quickCatalogApi.submit(teamId, actorId, key, sent, nameTemplate, nameDate);
       const confirmed = await send(submitted).catch(async cause => {
@@ -1225,7 +1281,7 @@ export function QuickCatalogs({
         if (refused && held === 'none') {
           // The rows go back to the form to be fixed rather than leaving a "pending" that no
           // server will ever answer; a send still on its way is refused when it lands.
-          if (unanswered) askCancellation(teamId, actorId, key);
+          if (unanswered) askCancellation(teamId, actorId, key, marksOf(sentTableOf(key)));
           takeBack(key, () => true);
           discardAttempt();
         } else if (refused && held === 'barred') {
@@ -1268,20 +1324,74 @@ export function QuickCatalogs({
     draftDue.current = null;
   }
 
-  /** The batch's rows that `wanted` names are the table again, on screen and in the draft. */
-  function takeBack(key: string, wanted: (ordinal: number) => boolean) {
-    if (rowsSentAs !== null && rowsSentAs !== key) return;
-    const left = rows.filter(filled).filter((_, index) => wanted(index + 1));
+  const sentTableOf = (key: string | null) =>
+    readQuickCatalogDraft(teamId, actorId).sent.find(table => table.key === key);
+
+  /**
+   * A batch canceled here may have made some of its rows by the time it heard. Sent on in this
+   * one, they were made twice: they leave it, and the rest goes out under a new key — the old one
+   * takes no other rows, if the server has it. False: there were none.
+   */
+  function leaveOutMade(key: string): boolean {
+    const batch = frozen.current;
+    const { ordinals, ids } = madeBefore(readQuickCatalogDraft(teamId, actorId), key);
+    if (!ordinals.size || batch?.key !== key) return false;
+    const newKey = crypto.randomUUID();
+    const left = (_: unknown, index: number) => !ordinals.has(index + 1);
+    if (batch.unanswered) askCancellation(teamId, actorId, key, marksOf(sentTableOf(key)));
+    changeDraft(stored => shortenSentTable(stored, key, ordinals, newKey));
+    setRows(current => {
+      const stay = current.filter(row => !ids.has(row.id));
+      return stay.length ? stay : [blank(productCount)];
+    });
+    tellMade(ordinals.size);
+    const rest = batch.rows.filter(left);
+    const flow = sentFlow.current?.key === key ? sentFlow.current.flow : null;
+    if (!rest.length) {
+      flow?.cancel();
+      sentFlow.current = null;
+      discardAttempt();
+      if (!windowClosed.current) countNewForm();
+      return true;
+    }
+    if (flow) sentFlow.current = { key: newKey, flow };
+    frozen.current = { ...batch, key: newKey, rows: rest, unanswered: false };
+    setSentNames(current =>
+      current?.key === key ? { key: newKey, names: current.names.filter(left) } : current
+    );
+    setBrief(current => (current === key ? newKey : current));
+    setRowsSentAs(newKey);
+    setUndelivered(0);
+    return true;
+  }
+
+  /**
+   * The batch's rows that `wanted` names are the table again, on screen and in the draft. False
+   * when the browser would not keep them: only this window has them then.
+   */
+  function takeBack(key: string, wanted: (ordinal: number) => boolean): boolean {
+    if (rowsSentAs !== null && rowsSentAs !== key && frozen.current?.key !== key) return true;
+    const left = latestRows.current.filter(filled).filter((_, index) => wanted(index + 1));
     setRows(left.length ? left : [blank(productCount)]);
     // Written now: «Cancel» closes the window before the form could follow.
     dropPendingDraft();
-    changeDraft(stored => endSentTable(stored, key, wanted, 'rows'));
-    known.current = idsOf(left, latestDraft.current.parked);
+    // From the window too: a table that found no room left only its marks in the draft.
+    const own = { rows: left.map(keep), parked: latestDraft.current.parked };
+    const written = changeDraft(stored =>
+      keepWindow(endSentTable(stored, key, wanted, 'rows'), own, known.current)
+    );
+    if (written) known.current = idsOf(own.rows, own.parked);
+    setUnkept(!written);
+    return written;
   }
 
-  /** Fence the attempt (R2 spaces), so a late admission makes nothing more, then forget it. */
-  function cancelAttempt() {
-    const sent = readQuickCatalogDraft(teamId, actorId).sent.find(table => table.key === attempt);
+  /**
+   * Fence the attempt (R2 spaces), so a late admission makes nothing more, then forget it. False
+   * when the rows it gives back are kept by nothing but this window.
+   */
+  function cancelAttempt(): boolean {
+    const sent = sentTableOf(attempt);
+    let written = true;
     // When people cancel a quick batch, and how far it was (096): a flow without a launch id.
     if (attempt) launchAction({ flowId: attempt }, 'cancel', 'success');
     // What this computer is making for the batch stops now, not after its 5–90 s run (096).
@@ -1298,14 +1408,15 @@ export function QuickCatalogs({
     setError(undefined);
     // What was not made is the table again; a ready catalog or a row taken out is not made twice.
     if (attempt && rowsSentAs === attempt) {
-      if (receipt || missing || !sent?.accepted)
-        takeBack(attempt, ordinal => unmade(ordinal) && !sent?.back?.includes(ordinal));
+      if (receipt || missing || !sent?.accepted || sent.marks)
+        written = takeBack(attempt, ordinal => unmade(ordinal) && !sent?.back?.includes(ordinal));
       // The server has the batch and this window has not read it yet: the answer to the cancel
       // says what was made, and the rest comes back beside the form.
       else setRows([blank(productCount)]);
     }
-    if (attempt) askCancellation(teamId, actorId, attempt, sent?.rows);
+    if (attempt) askCancellation(teamId, actorId, attempt, marksOf(sent));
     discardAttempt();
+    return written;
   }
 
   /** A row the server stopped for a silent computer: back in the queue, with what it had made. */
@@ -1376,6 +1487,7 @@ export function QuickCatalogs({
   const closeWindow = () => onClose({ unsent: attempt === null });
   /** Forget the attempt and return to the (still filled) form, where a refused batch is fixed. */
   function discardAttempt() {
+    crossfadePart(body.current, { brief: true });
     // A batch opened from the list is not the one this browser remembers.
     if (localStorage.getItem(storageKey) === currentAttempt.current)
       localStorage.removeItem(storageKey);
@@ -1428,6 +1540,27 @@ export function QuickCatalogs({
     const schedule = scheduleOf(taken);
     if (schedule && publication.mode === 'immediate') setPublication(schedule);
     setChecked(false);
+  }
+  /** The rows beside the form let go; the toast brings them back, the window open or closed. */
+  function removeParked() {
+    const gone = parked;
+    setParked([]);
+    toasts?.push({
+      tone: 'info',
+      text: t('quickCatalogParkedRemoved', { count: gone.length }),
+      action: {
+        label: t('teamUndo'),
+        run: () => {
+          const without = (rows: readonly QuickCatalogDraftRow[]) => [
+            ...gone,
+            ...rows.filter(row => !gone.some(back => back.id === row.id))
+          ];
+          if (!windowClosed.current) return setParked(without);
+          changeDraft(stored => ({ ...stored, parked: without(stored.parked) }));
+          window.dispatchEvent(new Event(DRAFT_CHANGED));
+        }
+      }
+    });
   }
   /** An empty table; what was in it waits beside the form until it is wanted or replaced. */
   function clearTable() {
@@ -1670,8 +1803,8 @@ export function QuickCatalogs({
               <Button
                 variant="ghost"
                 onClick={() => {
-                  cancelAttempt();
-                  closeWindow();
+                  if (cancelAttempt()) closeWindow();
+                  else countNewForm();
                 }}
               >
                 {t('cancel')}
@@ -1681,8 +1814,9 @@ export function QuickCatalogs({
             <Button variant="ghost" onClick={closeWindow}>
               {t('quickCatalogClose')}
             </Button>
-            {(terminal || shutOut) && (
-              <Button variant="primary" onClick={startNew}>
+            {/* Under way it goes on by itself, in the list: the next batch need not wait for it. */}
+            {(receipt || shutOut) && (
+              <Button variant={terminal || shutOut ? 'primary' : 'ghost'} onClick={startNew}>
                 {t('quickCatalogNew')}
               </Button>
             )}
@@ -1719,7 +1853,7 @@ export function QuickCatalogs({
         )
       }
     >
-      <div className="flex flex-col gap-3">
+      <div ref={body} className="flex flex-col gap-3">
         {updateChoice.notice}
         {/* A fold keeps its gap inside, so a closed one takes no room in the column. */}
         <Collapse open={problem !== undefined} className="-mb-3">
@@ -1731,17 +1865,31 @@ export function QuickCatalogs({
             </div>
           )}
         </Collapse>
+        <Collapse
+          open={unkept || (brief !== null && brief === attempt && !terminal)}
+          className="-mb-3"
+        >
+          <div className="pb-3">
+            <Alert color="warning" live="status">
+              {t('quickCatalogDraftNotKept')}
+            </Alert>
+          </div>
+        </Collapse>
         {attempt ? (
           <>
-            {computerWait && (
-              <Alert
-                color="warning"
-                live="status"
-                action={<CatalogFixButton teamId={teamId} code="AGENT_REQUIRED" />}
-              >
-                {t(computerWait === 'silent' ? 'computerSilent' : 'computerWaiting')}
-              </Alert>
-            )}
+            <Collapse open={Boolean(computerWait)} className="-mb-3">
+              {waitShown.current && (
+                <div className="pb-3">
+                  <Alert
+                    color="warning"
+                    live="status"
+                    action={<CatalogFixButton teamId={teamId} code="AGENT_REQUIRED" />}
+                  >
+                    {t(waitShown.current === 'silent' ? 'computerSilent' : 'computerWaiting')}
+                  </Alert>
+                </div>
+              )}
+            </Collapse>
             {receipt ? (
               <ol className="quick-catalog-list" aria-live="polite">
                 {receipt.rows.map(row => {
@@ -2080,13 +2228,6 @@ export function QuickCatalogs({
           </>
         ) : (
           <>
-            <Collapse open={unkept} className="-mb-3">
-              <div className="pb-3">
-                <Alert color="warning" live="status">
-                  {t('quickCatalogDraftNotKept')}
-                </Alert>
-              </div>
-            </Collapse>
             <Collapse open={sentElsewhere} className="-mb-3">
               <div className="pb-3">
                 <Alert color="info" live="status">
@@ -2101,7 +2242,7 @@ export function QuickCatalogs({
                   live="status"
                   action={
                     <>
-                      <Button variant="ghost" size="sm" onClick={() => setParked([])}>
+                      <Button variant="ghost" size="sm" onClick={removeParked}>
                         {t('quickCatalogRemove')}
                       </Button>
                       <Button

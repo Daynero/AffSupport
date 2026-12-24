@@ -836,8 +836,11 @@ export const uk: Record<keyof typeof en, string> = {
   quickCatalogNotReceivedKept: 'Сервер не отримав цей пакет.',
   quickCatalogBackToTable: 'До таблиці',
   quickCatalogResending: 'Надсилаємо ще раз…',
-  quickCatalogDraftNotKept: 'Браузеру бракує місця: закриєте вікно — ці рядки зникнуть.',
+  quickCatalogDraftNotKept:
+    'Браузер не може зберегти ці рядки: немає місця. Не закривайте вікно, доки не створите каталоги.',
   quickCatalogSentElsewhere: 'Ці рядки вже надіслано в іншій вкладці.',
+  quickCatalogAlreadyMade: 'Уже створено каталогів: {count}. Вдруге не створюємо.',
+  quickCatalogParkedRemoved: 'Прибрано рядків: {count}',
   quickCatalogParked: 'Незавершені рядки: {count}',
   quickCatalogParkedAdd: 'Додати до таблиці',
   quickCatalogClear: 'Очистити',

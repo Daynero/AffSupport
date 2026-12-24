@@ -79,8 +79,16 @@ function itemOf(value: unknown): CatalogContentItem | null {
 const startOf = (value: Record<string, unknown>) =>
   Number.isSafeInteger(value.startedAt) ? (value.startedAt as number) : (value.savedAt as number);
 
+/** The batch this page last saved: with no room in the browser its record never says when it began. */
+let begun: { id: string; at: number } | null = null;
+
 /** The start already on record for this batch, or now. */
 function startedAt(raw: string | null, batchId: string): number {
+  if (begun?.id !== batchId) begun = { id: batchId, at: startOnRecord(raw, batchId) };
+  return begun.at;
+}
+
+function startOnRecord(raw: string | null, batchId: string): number {
   try {
     const value: unknown = JSON.parse(raw ?? 'null');
     if (isRecord(value) && isRecord(value.batch) && value.batch.id === batchId)

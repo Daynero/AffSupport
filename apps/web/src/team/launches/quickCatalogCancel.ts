@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { quickCatalogApi } from '../../api/quick-catalogs';
 import { TeamApiError } from '../../api/team';
-import { releaseSentTable, type QuickCatalogDraftRow } from './quickCatalogDraft';
+import { releaseSentTable } from './quickCatalogDraft';
 
 /**
  * A cancelled batch is told to the server from the launches page itself, so closing the dialog
@@ -13,8 +13,26 @@ export const cancelPrefix = (teamId: string, actorId: string) =>
   `soty.quick-catalog-cancel.${teamId}.${actorId}.`;
 
 /** Cancels this browser would not write down (no room): they live as long as the page does. */
-const unwritten = new Map<string, number>();
-const askedAt = (key: string) => Number(localStorage.getItem(key) ?? unwritten.get(key));
+const unwritten = new Map<string, string>();
+/**
+ * When a cancel was asked, and the marks of the rows the form took back at the click: a row may
+ * be ready before the cancel lands. Kept with the cancel itself — the page may be gone by the
+ * time of the answer, and a row nobody knew to be made was made twice. An older build wrote the
+ * time alone.
+ */
+function askedOf(key: string): { at: number; rows: string[] } {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(key) ?? unwritten.get(key) ?? 'null');
+    if (typeof value === 'number') return { at: value, rows: [] };
+    const { at, rows } = value as { at?: unknown; rows?: unknown };
+    return {
+      at: Number(at),
+      rows: Array.isArray(rows) ? rows.filter(mark => typeof mark === 'string') : []
+    };
+  } catch {
+    return { at: 0, rows: [] };
+  }
+}
 const forget = (key: string) => {
   localStorage.removeItem(key);
   unwritten.delete(key);
@@ -25,22 +43,20 @@ export const cancellationAsked = (teamId: string, actorId: string, attemptKey: s
   return localStorage.getItem(key) !== null || unwritten.has(key);
 };
 
-/** Tables the form took back at the click, by batch: a row may be ready before the cancel lands. */
-const takenBack = new Map<string, QuickCatalogDraftRow[]>();
-
 /** Have the server fence the key; what it had not made comes back beside the form. */
 export function askCancellation(
   teamId: string,
   actorId: string,
   attemptKey: string,
-  rows?: QuickCatalogDraftRow[]
+  /** What the batch's rows are known by (`marksOf`), by ordinal. */
+  rows: readonly string[] = []
 ): void {
-  if (rows) takenBack.set(attemptKey, rows);
   const key = cancelPrefix(teamId, actorId) + attemptKey;
+  const asked = JSON.stringify({ at: Date.now(), rows });
   try {
-    localStorage.setItem(key, String(Date.now()));
+    localStorage.setItem(key, asked);
   } catch {
-    unwritten.set(key, Date.now());
+    unwritten.set(key, asked);
   }
   window.dispatchEvent(new Event(CANCEL_WAKE));
 }
@@ -49,17 +65,37 @@ export function askCancellation(
 const REFUSED_PAUSE_MS = 5 * 60 * 1000;
 const REFUSED_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
 const SETTLE_MAX_MS = 5_000;
+const SETTLE_AGAIN_MS = 1_000;
+/** How many cancels are asked in one go. */
+const ROUND = 10;
 const NO_ACCESS = new Set(['PERMISSION_DENIED', 'AUTH_REQUIRED']);
 
 const outstanding = (teamId: string, actorId: string) => {
   const prefix = cancelPrefix(teamId, actorId);
-  return [...new Set([...Object.keys(localStorage), ...unwritten.keys()])].filter(key =>
-    key.startsWith(prefix)
-  );
+  let written: string[] = [];
+  try {
+    written = Object.keys(localStorage);
+  } catch {
+    // Storage is closed: only what this page remembers.
+  }
+  return [...new Set([...written, ...unwritten.keys()])].filter(key => key.startsWith(prefix));
 };
 
-/** Tell the server one cancel. False: refused for want of access, to be asked again later. */
-async function tellCancellation(teamId: string, actorId: string, key: string): Promise<boolean> {
+/** `refused`: for want of access, to be asked again later. `unheard`: no answer yet. */
+type Told = 'told' | 'refused' | 'unheard';
+/** Cancels on their way: the page's own round and a table going out ask the same one once. */
+const telling = new Map<string, Promise<Told>>();
+
+/** Tell the server one cancel. */
+function tellCancellation(teamId: string, actorId: string, key: string): Promise<Told> {
+  const known = telling.get(key);
+  if (known) return known;
+  const answer = tell(teamId, actorId, key).finally(() => telling.delete(key));
+  telling.set(key, answer);
+  return answer;
+}
+
+async function tell(teamId: string, actorId: string, key: string): Promise<Told> {
   const attemptKey = key.slice(cancelPrefix(teamId, actorId).length);
   try {
     const answer = await quickCatalogApi.cancelUnfinished(teamId, actorId, attemptKey);
@@ -69,18 +105,18 @@ async function tellCancellation(teamId: string, actorId: string, key: string): P
       actorId,
       attemptKey,
       { canceled: true, rows: answer.rows },
-      takenBack.get(attemptKey)
+      askedOf(key).rows
     );
-    takenBack.delete(attemptKey);
     forget(key);
   } catch (cause) {
-    if (!(cause instanceof TeamApiError) || cause.retryable) return true;
+    if (!(cause instanceof TeamApiError) || cause.retryable) return 'unheard';
     // Forgotten at the first refusal, the batch came alive again with the access.
-    if (NO_ACCESS.has(cause.code) && Date.now() - askedAt(key) < REFUSED_KEPT_MS) return false;
+    if (NO_ACCESS.has(cause.code) && Date.now() - askedOf(key).at < REFUSED_KEPT_MS)
+      return 'refused';
     // Any other refusal is final: repeating it every two seconds helps nobody.
     forget(key);
   }
-  return true;
+  return 'told';
 }
 
 /**
@@ -88,13 +124,18 @@ async function tellCancellation(teamId: string, actorId: string, key: string): P
  * the space was closed came alive with the payment, and its rows, sent once more, were made twice.
  */
 export function settleCancellations(teamId: string, actorId: string): Promise<unknown> | null {
-  const keys = outstanding(teamId, actorId);
+  const keys = outstanding(teamId, actorId)
+    .sort((one, other) => askedOf(other).at - askedOf(one).at)
+    .slice(0, ROUND);
   if (!keys.length) return null;
   // Not for ever: with no answer to these the table goes out as it did, and they are asked again.
-  return Promise.race([
-    Promise.all(keys.map(key => tellCancellation(teamId, actorId, key))),
-    new Promise(resolve => window.setTimeout(resolve, SETTLE_MAX_MS))
-  ]);
+  const until = Date.now() + SETTLE_MAX_MS;
+  const pause = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms));
+  const heard = async (key: string) => {
+    while ((await tellCancellation(teamId, actorId, key)) === 'unheard' && Date.now() < until)
+      await pause(SETTLE_AGAIN_MS);
+  };
+  return Promise.race([Promise.all(keys.map(heard)), pause(SETTLE_MAX_MS)]);
 }
 
 export function useQuickCatalogCancellation(teamId: string, actorId: string | null) {
@@ -109,10 +150,10 @@ export function useQuickCatalogCancellation(teamId: string, actorId: string | nu
       try {
         const keys = outstanding(teamId, actorId)
           .filter(key => (paused.get(key) ?? 0) <= Date.now())
-          .slice(0, 10);
+          .slice(0, ROUND);
         for (const key of keys) {
           if (disposed) break;
-          if (!(await tellCancellation(teamId, actorId, key)))
+          if ((await tellCancellation(teamId, actorId, key)) === 'refused')
             paused.set(key, Date.now() + REFUSED_PAUSE_MS);
         }
       } finally {

@@ -842,8 +842,10 @@ export const en = {
   quickCatalogBackToTable: 'Back to the table',
   quickCatalogResending: 'Sending again…',
   quickCatalogDraftNotKept:
-    'The browser is out of space: close this window and these rows are gone.',
+    'Your browser has no room to save these rows. Keep this window open until you create the catalogs.',
   quickCatalogSentElsewhere: 'These rows were already sent from another tab.',
+  quickCatalogAlreadyMade: 'Already made: {count}. Not made again.',
+  quickCatalogParkedRemoved: 'Rows removed: {count}',
   quickCatalogParked: 'Unfinished rows: {count}',
   quickCatalogParkedAdd: 'Add to the table',
   quickCatalogClear: 'Clear',
