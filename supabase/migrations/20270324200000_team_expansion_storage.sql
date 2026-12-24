@@ -233,6 +233,36 @@ begin
 end;
 $$;
 
+-- The room that was paid for has its file. Not left to the sweep: a file deleted before it comes would
+-- leave the room kept for nobody. A need the sweep holds right now is left to it.
+create function private.expansion_file_in()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  n private.billing_expansion_needs%rowtype;
+begin
+  for n in
+    update private.billing_expansion_needs as x
+       set state = 'done', reason = null, settled_at = clock_timestamp()
+     where x.id in (
+       select o.id from private.billing_expansion_needs as o
+       where o.team_id = new.team_id and o.content_id = new.content_id and o.state = 'ready' and o.held
+       for update skip locked)
+    returning x.*
+  loop
+    perform private.expansion_note(new.team_id, 'used', 'uploading', n);
+  end loop;
+  return null;
+end;
+$$;
+create trigger space_objects_expansion_file_in
+  after insert or update of state on public.space_objects
+  for each row when (new.kind = 'original' and new.state = 'committed')
+  execute function private.expansion_file_in();
+
 -- 20261226280000: what was paid for and waits for its file is not free for a copy of a catalog.
 create or replace function private.space_free_bytes(p_team uuid) returns bigint
 language sql stable security definer set search_path = '' as $$
