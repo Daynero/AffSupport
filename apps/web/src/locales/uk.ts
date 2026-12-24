@@ -2461,6 +2461,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamMembersCountFew: '{count} учасники',
   teamMembersCountMany: '{count} учасників',
   teamInvitationResendShort: 'Надіслати ще раз',
+  teamInviteNoRight: 'Запрошення не надіслати: у вас більше немає права керувати учасниками.',
   teamInviteTitle: 'Запросити учасника',
   teamDirectAddTitle: 'Додати учасника',
   teamInviteEmail: 'Email',
@@ -2687,6 +2688,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamOwnershipNobodyFound: 'Нікого не знайдено',
   teamOwnershipConfirmChooseFirst: 'Спершу оберіть нового власника',
   teamMemberYou: 'ви',
+  teamHistoryAccessLost: 'Історію простору закрито: її бачать лише власник і адміністратори.',
   teamAuditTitle: 'Історія простору',
   historyToday: 'Сьогодні',
   historyYesterday: 'Учора',
@@ -3555,6 +3557,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogBulkSkippedRunning:
     'Пропущено каталогів, що зараз оновлюються: {count}. Їхні налаштування можна змінити після оновлення.',
   catalogNextTryAt: 'наступна спроба о {time}',
+  catalogNextTryAlone: 'Наступна спроба о {time}',
   catalogWorkQueued: 'чекає черги',
   catalogOtherFolderRunHint:
     'Не оновлюється: каталог у папці «{folder}», яку простір більше не використовує',
@@ -3949,6 +3952,11 @@ export const uk: Record<keyof typeof en, string> = {
   teamTaskProgressMaxSaved: 'Значення за замовчуванням збережено',
   teamTaskProgressScale: 'Шкала виконання',
   teamTaskProgressTitle: 'Виконання',
+  teamTaskUnsavedNoRight:
+    'Введений текст не збережено: у вас більше немає права редагувати це завдання.',
+  teamTaskUnsavedCopy: 'Скопіювати текст',
+  teamTaskUnsavedCopied: 'Текст скопійовано.',
+  teamTaskUnsavedCopyFailed: 'Не вдалося скопіювати текст.',
   teamTaskSaveFailed: 'Не вдалося зберегти останні зміни завдання.',
   teamTaskSaveLost: 'Зміни в завданні «{name}» не збережено.',
   teamTaskReadFailed: 'Не вдалося оновити завдання. Нічого з набраного не втрачено.',
@@ -3959,6 +3967,8 @@ export const uk: Record<keyof typeof en, string> = {
   teamTaskResultAttached: '{name} тепер у завданні',
   teamTaskResultTakeOff: 'Зняти',
   teamTaskEditorMenu: 'Дії із завданням',
+  teamTaskQuickAddNoRight:
+    'Завдання не додати: у вас більше немає права редагувати в цьому просторі.',
   teamTaskQuickAdd: 'Нове завдання — введіть назву',
   teamTaskQuickAddAction: 'Додати',
   teamTaskDescriptionPlaceholder: 'Додайте опис — що треба зробити і яким має бути результат',
@@ -4209,7 +4219,10 @@ export const uk: Record<keyof typeof en, string> = {
   teamRealtimeDisabled: 'Живі оновлення вимкнено',
   teamRealtimeConnecting: 'Живих оновлень ще немає',
   teamRealtimeReconnecting: 'Перепідключаємось',
+  quickCatalogsClosedNoRight:
+    'Швидкі каталоги закрито: ваші права змінили, і створювати тут каталоги ви вже не можете.',
   teamMembershipLost: 'Вас видалили з цього простору, тому він більше не відкритий.',
+  teamRightsNarrowed: 'Ваші права в цьому просторі змінили: частина дій тепер недоступна.',
   teamInvitationFromAs: 'Від {inviter} · роль: {role}',
   teamInvitationUnknownSpace: 'Простір',
   teamInvitationUnknownInviter: 'учасника простору',
@@ -4920,6 +4933,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamTaskTagNameInvalid: 'Тегу потрібна назва до 24 символів.',
   teamTaskTagNameConflict: 'Тег із такою назвою у просторі вже є.',
   teamTaskTagAdd: 'Додати тег',
+  teamTaskTagAddNoRight: 'Тег не додати: у вас більше немає права редагувати в цьому просторі.',
   teamTaskTagsFull: 'У просторі вже максимум тегів. Видаліть один, щоб створити інший.',
   teamTaskTagsLoading: 'Завантажуємо теги…',
   teamTaskTagsLoadFailed: 'Список може бути застарілим — не вдалося оновити.',

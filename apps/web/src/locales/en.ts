@@ -2472,6 +2472,8 @@ export const en = {
   teamMembersCountFew: '{count} members',
   teamMembersCountMany: '{count} members',
   teamInvitationResendShort: 'Send again',
+  teamInviteNoRight:
+    'The invitation cannot be sent: you no longer have the right to manage members.',
   teamInviteTitle: 'Invite a member',
   teamDirectAddTitle: 'Add a member',
   teamInviteEmail: 'Email',
@@ -2700,6 +2702,7 @@ export const en = {
   teamOwnershipNobodyFound: 'No one found',
   teamOwnershipConfirmChooseFirst: 'Choose the new owner first',
   teamMemberYou: 'you',
+  teamHistoryAccessLost: 'The space history was closed: only the owner and administrators see it.',
   teamAuditTitle: 'Space history',
   historyToday: 'Today',
   historyYesterday: 'Yesterday',
@@ -3569,6 +3572,7 @@ export const en = {
   catalogBulkSkippedRunning:
     'Catalogs skipped because they are updating now: {count}. Their settings can change once the update ends.',
   catalogNextTryAt: 'next try at {time}',
+  catalogNextTryAlone: 'Next try at {time}',
   catalogWorkQueued: 'waiting its turn',
   catalogOtherFolderRunHint:
     'Not updated: the catalog is in «{folder}», a folder the space no longer uses',
@@ -3967,6 +3971,11 @@ export const en = {
   teamTaskProgressMaxSaved: 'Default maximum saved',
   teamTaskProgressScale: 'Progress scale',
   teamTaskProgressTitle: 'Progress',
+  teamTaskUnsavedNoRight:
+    'What you typed is not saved: you no longer have the right to edit this task.',
+  teamTaskUnsavedCopy: 'Copy the text',
+  teamTaskUnsavedCopied: 'The text is copied.',
+  teamTaskUnsavedCopyFailed: 'The text could not be copied.',
   teamTaskSaveFailed: 'Could not save the latest task changes.',
   teamTaskSaveLost: 'Changes to “{name}” were not saved.',
   teamTaskReadFailed: 'Could not refresh this task. Nothing you typed was lost.',
@@ -3977,6 +3986,8 @@ export const en = {
   teamTaskResultAttached: '{name} is on the task',
   teamTaskResultTakeOff: 'Take off',
   teamTaskEditorMenu: 'Task actions',
+  teamTaskQuickAddNoRight:
+    'The task cannot be added: you no longer have the right to edit in this space.',
   teamTaskQuickAdd: 'New task — type its name',
   teamTaskQuickAddAction: 'Add',
   teamTaskDescriptionPlaceholder: 'Add a description — what needs doing, and what done looks like',
@@ -4233,7 +4244,10 @@ export const en = {
   teamRealtimeDisabled: 'Live updates off',
   teamRealtimeConnecting: 'No live updates yet',
   teamRealtimeReconnecting: 'Reconnecting',
+  quickCatalogsClosedNoRight:
+    'Quick catalogs closed: your rights changed, and you can no longer create catalogs here.',
   teamMembershipLost: 'You were removed from this space, so it is no longer open.',
+  teamRightsNarrowed: 'Your rights in this space changed: some actions are no longer available.',
   teamInvitationFromAs: 'From {inviter} · joining as {role}',
   teamInvitationUnknownSpace: 'A space',
   teamInvitationUnknownInviter: 'a member of the space',
@@ -4949,6 +4963,8 @@ export const en = {
   teamTaskTagNameInvalid: 'A tag needs a name of up to 24 characters.',
   teamTaskTagNameConflict: 'This space already has a tag by that name.',
   teamTaskTagAdd: 'Add tag',
+  teamTaskTagAddNoRight:
+    'The tag cannot be added: you no longer have the right to edit in this space.',
   teamTaskTagsFull: 'This space has as many tags as it can hold. Delete one to make another.',
   teamTaskTagsLoading: 'Loading tags…',
   teamTaskTagsLoadFailed: 'This list may be out of date — it could not be refreshed.',

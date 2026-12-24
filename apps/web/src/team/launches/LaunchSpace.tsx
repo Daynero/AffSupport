@@ -458,6 +458,13 @@ function LaunchSpaceContent({
     navigateTo(quickPath(), { motion: 'none' });
   };
   const quickShown = Boolean(query.quick) && !open && mayQuick;
+  // The right taken away under an open window: it closes, and that is said.
+  const couldQuick = useRef(mayQuick);
+  useEffect(() => {
+    if (couldQuick.current && !mayQuick && query.quick)
+      toasts?.push({ tone: 'info', text: t('quickCatalogsClosedNoRight'), sticky: true });
+    couldQuick.current = mayQuick;
+  }, [mayQuick, query.quick, t, toasts]);
   // Someone who may not make catalogs reached the address: it is taken away quietly.
   useEffect(() => {
     if (query.quick && !mayQuick) navigateTo(listPath(), { replace: true, motion: 'none' });

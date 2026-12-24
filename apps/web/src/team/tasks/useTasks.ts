@@ -222,12 +222,14 @@ export function useTasks({
 }) {
   const auth = useOptionalAuth();
   const team = useOptionalTeam();
+  // Whose rows these are: another account, space or a lost view empties the board at once.
   const identityScope = JSON.stringify([
     auth?.user?.id ?? null,
     teamId,
-    team?.permissions ?? null,
-    team?.accessRevision ?? 0
+    team?.permissions?.view ?? null
   ]);
+  // Rights may change the answer, not its owner: the rows stay while they are read again.
+  const rights = JSON.stringify([team?.permissions ?? null, team?.accessRevision ?? 0]);
   // Every choice below is the space's and outlives a reload (persistedView).
   const [filter, setFilter] = usePersistedState<TaskDateFilter>(
     persistedViewKey(teamId, 'tasks.date'),
@@ -413,7 +415,7 @@ export function useTasks({
 
   const refetch = useVisibleSerialRead({
     client,
-    scopeKey: identityScope + cacheKey,
+    scopeKey: identityScope + cacheKey + rights,
     revision,
     read
   });

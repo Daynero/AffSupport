@@ -10,6 +10,47 @@
   margin-inline: auto;
 }
 
+/* Invitations over the paused spaces: the same panel as the cards under them. Empty until there is
+   one to answer, and then it takes no room of its own. */
+.tariff-invitations:not(:has(.team-invitation-inbox)) {
+  display: none;
+}
+.tariff-invitations .team-invitation-inbox {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-6);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+.tariff-invitations .team-invitation-inbox > h3 {
+  margin: 0;
+  font-size: var(--text-title);
+}
+.tariff-invitations .team-invitation-rows > ul {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tariff-invitations .team-invitation-inbox li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+}
+/* The row becomes a column on a phone: stretched, so it lines up under the heading. */
+@media (max-width: 640px) {
+  .tariff-invitations .team-invitation-inbox li {
+    align-items: stretch;
+  }
+}
+
 .tariff-showcase-card,
 .tariff-blocked-card {
   display: grid;

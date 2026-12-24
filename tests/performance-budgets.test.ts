@@ -457,8 +457,12 @@ const FEATURE_HEADER_STATUS_SHARED_ALLOWANCE = 1_700;
 // API it calls, the toast that stays), total 1 956 835 -> 1 962 142 = +5 307 B. Allowed by the
 // orchestrator on 2026-12-24: what is measured and up to 384 B for a build's own spread, no more
 // than 4 200 B in the Launch graph and 1 700 B outside it. To be cut at the next re-baseline.
+// Its second part (both people's notes stay) MEASURED in CI, gzip, on the side panel's 5da160189: two
+// builds of 9ba603a53 gave shared/existing 1 861 206 and 1 861 259 B against 1 861 240 B, total
+// 1 988 093 and 1 988 161 B against 1 988 140 B, 19 and 21 B over. The orchestrator (t10k) allowed on
+// 2026-12-24 what is over and up to 150 B for a build's own spread: 165 B, in both sums at once.
 const FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE = 4_200;
-const FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE = 1_550;
+const FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE = 1_550 + 165;
 // The space's pictures screen and its upload window (images-ui): the shared drop zone, the chosen
 // pictures shown before they are sent, progress and a partial result, and a chosen set that waits
 // while the window is closed. No new dependency.
@@ -484,6 +488,13 @@ const FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE = 5_200;
 // the measure and up to 384 B for a build's own spread, 10 100 B at most.
 const FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE = 4_000;
 const FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE = 6_090;
+// small-gaps, 2026-12-24: invitations on the paused screen, typed input kept through a change of
+// rights, one state per catalog row, the news at once or not at all. No new dependency.
+// MEASURED in CI, gzip: 14ca89d77 against 01e688d9e, total 1 984 627 -> 1 986 402 = +1 775 B,
+// first screen +404 B. Measured again after the merge with the line (79819f13c against 6d38d915d):
+// total 1 988 194 -> 1 989 847 = +1 653 B, shared +1 621 B, first screen +451 B; the line had 111 B
+// left, so this needs 1 542 B and a build's own spread of up to 384 B (the orchestrator's rule).
+const FEATURE_SMALL_GAPS = 1_900;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -712,6 +723,7 @@ describeRequiring(
         FEATURE_IMAGES_UI +
         FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
         FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
+        FEATURE_SMALL_GAPS +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -874,6 +886,7 @@ describeRequiring(
             FEATURE_IMAGES_UI +
             FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
             FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
+            FEATURE_SMALL_GAPS +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -948,6 +961,7 @@ describeRequiring(
             FEATURE_IMAGES_UI +
             FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
             FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
+            FEATURE_SMALL_GAPS +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -988,6 +1002,7 @@ describeRequiring(
         FEATURE_IMAGES_UI +
         FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
         FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
+        FEATURE_SMALL_GAPS +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +

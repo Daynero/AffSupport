@@ -64,6 +64,22 @@ it('drops resolved sources when the re-read draft names other sources', () => {
   expect(hook.result.current.sources).toBeNull();
 });
 
+it('never goes back to an older copy the page still holds after a merge left nothing of its own', () => {
+  const read = detail('1');
+  const hook = renderHook(({ value }) => useLaunchDraft(value), { initialProps: { value: read } });
+  act(() => hook.result.current.setConfig({ ...config, age: 30 }));
+  // A colleague saved the same age and a budget of their own; the save here read that and merged.
+  const theirs = { ...config, age: 30, campaignCount: config.campaignCount + 1 };
+  act(() => void hook.result.current.rebase(detail('2', theirs)));
+  expect(hook.result.current.dirty).toBe(false);
+  expect(hook.result.current.config).toEqual(theirs);
+  // The page reads its older copy once more, then the newer one arrives.
+  hook.rerender({ value: { ...read } });
+  expect(hook.result.current.config).toEqual(theirs);
+  hook.rerender({ value: detail('3', { ...theirs, age: 40 }) });
+  expect(hook.result.current.config.age).toBe(40);
+});
+
 it('spells launch time zones canonically', () => {
   expect(canonicalLaunchTimezone('Europe/Kiev')).toBe('Europe/Kyiv');
   expect(canonicalLaunchTimezone('Europe/Kyiv')).toBe('Europe/Kyiv');

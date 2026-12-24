@@ -6,7 +6,7 @@ import {
   privateCacheEpoch,
   privateClientId,
   privateCacheSuperseded,
-  registerPrivateCache,
+  registerActorCache,
   usePrivateCacheEpoch
 } from '../private-cache-scope';
 import { tabDrafts } from '../tabDrafts';
@@ -137,7 +137,7 @@ export function resetMaterialNotes() {
   versions.clear();
   writes.clear();
 }
-registerPrivateCache(resetMaterialNotes);
+registerActorCache(resetMaterialNotes);
 export function useMaterialNote(
   teamId: string,
   materialId: string,

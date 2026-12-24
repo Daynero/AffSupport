@@ -73,7 +73,8 @@ function useRefreshing<T>(
   const { revision: generalRevision, updaterRevision, accessRevision, activeTeam } = useTeam();
   const revision = updaterRevision ?? generalRevision;
   return useScopedRefresh({
-    scope: JSON.stringify([scope, accessRevision, activeTeam?.permissions]),
+    scope: JSON.stringify([scope, activeTeam?.permissions?.view]),
+    refreshKey: JSON.stringify([accessRevision, activeTeam?.permissions]),
     load,
     source,
     enabled,
