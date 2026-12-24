@@ -255,8 +255,9 @@ export function TariffGrantDialog({
         notify,
         source: 'manual'
       });
-      if (!(await recordPaymentIfAny(payment, row.id, tariffToday))) {
-        toasts?.push({ tone: 'error', text: t('adminPaymentFailed') });
+      const unsaved = await recordPaymentIfAny(payment, row.id, tariffToday);
+      if (unsaved) {
+        toasts?.push({ tone: 'error', text: t(unsaved) });
       }
       onGranted(row, prefill);
     } catch (cause) {

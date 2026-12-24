@@ -509,7 +509,7 @@ begin
   -- A plan taken away and given again starts anew: what was paid before that is not for its days now.
   select coalesce(max(e.created_at), '-infinity') into reopened
   from public.space_tariff_events as e
-  where e.tariff_id = tariff.id and e.undone_at is null
+  where e.tariff_id = tariff.id and e.undone_at is null and e.kind <> 'undone'
     and e.before ->> 'revokedAt' is not null and e.after ->> 'revokedAt' is null;
 
   -- What gave the plan its last days. A code gives days nobody pays for, and a payment by card its own.
@@ -519,7 +519,7 @@ begin
   cross join lateral (
     select coalesce(e.before ->> 'endsOn', (
       select x.after ->> 'endsOn' from public.space_tariff_events as x
-      where x.tariff_id = e.tariff_id and (x.created_at, x.id) < (e.created_at, e.id)
+      where x.tariff_id = e.tariff_id and x.after ? 'endsOn' and (x.created_at, x.id) < (e.created_at, e.id)
       order by x.created_at desc, x.id desc
       limit 1))::date as day) as had
   where e.tariff_id = tariff.id and e.undone_at is null and not (e.after ? 'promo')

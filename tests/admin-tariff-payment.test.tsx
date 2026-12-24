@@ -133,8 +133,33 @@ describe('changing a plan', () => {
     rpc.mockResolvedValue({ data: { duplicate: true, payment: { id: 'p' } }, error: null });
     fireEvent.click(button('Save'));
     expect(
-      await screen.findByText('The plan is saved, but the payment was not recorded')
+      await screen.findByText('The plan is saved. This payment is already recorded')
     ).toBeTruthy();
+  });
+
+  it.each([
+    ['is this payment, when the second answer says it is there', false],
+    ['is not a payment for sure, when there is no second answer', true]
+  ])('a lost answer is asked for again with the same days: it %s', async (_name, lost) => {
+    edit();
+    put('Last day', '2031-12-31');
+    await waitFor(() => expect(field('Paid until').value).toBe('2031-12-31'));
+    put('Payment amount, $', '200');
+    let times = 0;
+    rpc.mockImplementation(async () => {
+      times += 1;
+      if (times === 1 || lost) throw new Error('offline');
+      return { data: { duplicate: true, payment: { id: 'p' } }, error: null };
+    });
+    fireEvent.click(button('Save'));
+    await waitFor(() => expect(recorded()).toHaveLength(2));
+    expect(recorded()[1]).toEqual(recorded()[0]);
+    const text = 'The plan is saved, but the payment is not confirmed. Check the payments';
+    if (lost) expect(await screen.findByText(text)).toBeTruthy();
+    else {
+      await waitFor(() => expect(button('Save').disabled).toBe(false));
+      expect(screen.queryByText(/The plan is saved/u)).toBeNull();
+    }
   });
 
   it('keeps the day the administrator put, and asks again for the other one', async () => {

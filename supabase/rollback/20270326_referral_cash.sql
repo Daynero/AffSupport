@@ -1420,7 +1420,8 @@ alter table public.referral_accruals drop column part, drop column parts, drop c
 create unique index referral_accruals_payment_idx on public.referral_accruals (payment_id);
 alter table public.tariff_payments drop column covers_from, drop column covers_until;
 -- The older rule, one sum a day, also counts what was taken back. Rows it would not have let in stay,
--- outside of it.
+-- outside of it; 20270225_billing.sql builds the same rule without exceptions, so they are to be sorted
+-- out by hand before that one is run.
 do $once$
 declare
   again uuid[];

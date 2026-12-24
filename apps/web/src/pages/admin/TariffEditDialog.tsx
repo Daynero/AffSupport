@@ -114,8 +114,9 @@ export function TariffEditDialog({
             }
           : {})
       });
-      if (!(await recordPaymentIfAny(payment, row.id, row.tariffToday))) {
-        toasts?.push({ tone: 'error', text: t('adminPaymentFailed') });
+      const unsaved = await recordPaymentIfAny(payment, row.id, row.tariffToday);
+      if (unsaved) {
+        toasts?.push({ tone: 'error', text: t(unsaved) });
       }
       onSaved(saved);
     } catch (cause) {

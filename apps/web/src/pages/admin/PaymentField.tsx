@@ -100,26 +100,35 @@ export function usePayment({ tariffId, endsOn, changed }: PaymentQuestion) {
 }
 export type Payment = ReturnType<typeof usePayment>;
 
-/** Records the payment if an amount was typed. False when it was not written down, also because the same one already is. */
+/**
+ * Records the payment if an amount was typed. What there is to say about it, or null: it is written
+ * down, or nothing was asked. An answer that got lost is asked for once more with the very same days,
+ * and then «already there» is this payment: asked anew, the server would offer the days after them.
+ */
 export async function recordPaymentIfAny(
   payment: Payment,
   tariffId: string,
   paidOn: string | undefined
-): Promise<boolean> {
-  if (!payment.amount.trim()) return true;
+): Promise<'adminPaymentFailed' | 'adminPaymentAlready' | null> {
+  if (!payment.amount.trim()) return null;
   const amountUsd = parsePaymentAmount(payment.amount);
   const { from, until } = payment.days;
-  if (amountUsd === null || !from || !until) return false;
-  try {
-    return await adminReferralsApi.recordPayment({
+  if (amountUsd === null || !from || !until) return 'adminPaymentFailed';
+  const send = () =>
+    adminReferralsApi.recordPayment({
       tariffId,
       amountUsd,
       paidOn: paidOn ?? kyivToday(),
       from,
       until
     });
+  try {
+    return (await send()) ? null : 'adminPaymentAlready';
   } catch {
-    return false;
+    return send().then(
+      () => null,
+      () => 'adminPaymentFailed' as const
+    );
   }
 }
 

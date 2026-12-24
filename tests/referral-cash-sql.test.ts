@@ -1115,6 +1115,12 @@ describe('the money of a share', () => {
     await extend(google.tariff, 11);
     const wanted = (await offer(google.tariff)).days;
     const approve = async () => {
+      // Something that says nothing of days happened in between.
+      await harness.root(
+        `insert into public.space_tariff_events (tariff_id, kind, after)
+         values ($1, 'member_removed', '{}'::jsonb)`,
+        [google.tariff]
+      );
       await edit(google.tariff, await lastDay(google.tariff));
       await harness.root(
         `update public.space_tariff_events set before = null
@@ -1130,6 +1136,20 @@ describe('the money of a share', () => {
     await takeBack(paid);
     await approve();
     expect((await offer(google.tariff)).days).toEqual(wanted);
+
+    // Taken away by mistake and put back: what was paid stays paid.
+    const back = await given(await person(), await today('1 month'));
+    await write(back.tariff, 20);
+    const next = (await offer(back.tariff)).days;
+    await mutate(back.tariff, 'end', { now: true });
+    await call(admin, 'public.admin_undo_space_tariff_event($1)', [
+      await value<string>(
+        `select id as v from public.space_tariff_events where tariff_id = $1
+          order by created_at desc, id desc limit 1`,
+        [back.tariff]
+      )
+    ]);
+    expect((await offer(back.tariff)).days).toEqual(next);
 
     // A year taken away after two months and given again for one: that month, paid for or not before.
     for (const before of [true, false]) {
