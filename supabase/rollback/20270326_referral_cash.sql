@@ -243,6 +243,41 @@ as $$
 $$;
 
 -- 20270225200000
+create or replace function public.admin_void_tariff_payment(p_payment uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  payment public.tariff_payments%rowtype;
+  voided_rows integer;
+begin
+  perform private.require_tariff_admin();
+  if p_payment is null then
+    raise exception 'INVALID_INPUT' using errcode = '22023';
+  end if;
+  if exists (select 1 from public.tariff_payments as p
+             where p.id = p_payment and p.billing_payment_id is not null) then
+    raise exception 'WRONG_STATE' using errcode = 'P0001';
+  end if;
+  update public.tariff_payments as p
+     set voided_at = coalesce(p.voided_at, now())
+   where p.id = p_payment
+  returning * into payment;
+  if payment.id is null then
+    raise exception 'NOT_FOUND' using errcode = 'P0002';
+  end if;
+  update public.referral_accruals as a
+     set voided_at = coalesce(a.voided_at, payment.voided_at)
+   where a.payment_id = payment.id and a.voided_at is null;
+  get diagnostics voided_rows = row_count;
+  return jsonb_build_object('id', payment.id, 'voidedAt', to_jsonb(payment.voided_at),
+                            'accrualVoided', voided_rows > 0);
+end;
+$$;
+
+-- 20270225200000
 create or replace function private.billing_settle(p_invoice uuid)
 returns text
 language plpgsql
@@ -1328,7 +1363,7 @@ drop view public.analytics_referral_requests, public.analytics_referral_totals;
 drop trigger referral_codes_claim_name on public.referral_codes;
 drop trigger promo_codes_claim_name on public.promo_codes;
 drop trigger promo_codes_close_student on public.promo_codes;
-drop table private.referral_notices, private.ai_credit_bonus_uses, private.referral_public_codes,
+drop table private.referral_shares, private.referral_notices, private.ai_credit_bonus_uses, private.referral_public_codes,
   private.referral_partners, private.code_names;
 drop index private.ai_credit_bonuses_expiry_idx, private.ai_credit_bonuses_partner_once_idx,
   public.referral_requests_payouts_idx, public.promo_codes_referrer_idx, public.referral_accruals_part_idx;
@@ -1344,8 +1379,10 @@ drop function private.claim_code_name();
 drop function private.referral_share(uuid);
 drop function private.referral_part(numeric, numeric, numeric, integer, integer);
 drop function private.referral_part_day(date, integer);
+drop function private.referral_months_between(date, date);
 drop function private.referral_months_paid(uuid);
 drop function private.plan_paid_since(uuid, uuid);
+drop function private.referral_lay_parts(uuid);
 drop function private.referral_code_owner(text);
 drop function private.referral_code_refusal(uuid, text);
 drop function private.referral_bind_paid(uuid);

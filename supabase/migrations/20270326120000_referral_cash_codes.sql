@@ -394,15 +394,20 @@ begin
   if p_kind is null or p_kind not in ('code', 'ref', 'src', 'direct') then
     raise exception 'INVALID_INPUT' using errcode = '22023';
   end if;
-  if p_kind in ('code', 'ref') and private.referral_cash_open() then
-    -- Whose code it was is no matter of the source: only whether a person's or a partner's.
-    clean := coalesce((select owner.source from private.referral_code_owner(clean) as owner), clean);
+  -- Whose code it was is no matter of the source: only whether a person's, a partner's or a school's.
+  -- What no source may look like is not looked up: the answer would tell whether there is such a code.
+  if p_kind in ('code', 'ref') and clean ~ '^[A-Za-z0-9_-]{1,64}$' and private.referral_cash_open() then
+    clean := coalesce(
+      (select owner.source from private.referral_code_owner(clean) as owner),
+      (select 'student' from public.promo_codes as c
+        where c.code = private.code_norm(clean) and c.referrer_id is not null),
+      clean);
   end if;
   if p_kind = 'direct' then
     clean := '';
   elsif clean !~ '^[A-Za-z0-9_-]{1,64}$' then
     raise exception 'INVALID_INPUT' using errcode = '22023';
-  elsif p_kind = 'code' and clean not in ('personal', 'partner') then
+  elsif p_kind = 'code' and clean not in ('personal', 'partner', 'student') then
     clean := upper(clean);
   end if;
   insert into public.acquisition_sources (user_id, kind, value)

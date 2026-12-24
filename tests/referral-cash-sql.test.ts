@@ -538,6 +538,137 @@ describe('the money of a share', () => {
     expect((await cabinet(referrer)).totals.monthly).toBe(0);
   });
 
+  it('7e: a year that is refunded gives its place, and its twelve months, to the year after it', async () => {
+    const referrer = await person();
+    const { user, team } = await broughtBuyer(referrer);
+    const first = await buy(user, soloYear(team));
+    await buy(user, soloYear(team));
+    expect(await amounts(user)).toEqual(Array(12).fill(2.5));
+    await event('refunded', first);
+    const left = (await parts(user)).filter(row => row.live);
+    expect(left.map(row => row.amount)).toEqual(Array(12).fill(2.5));
+    // It runs from today now, and so does the hold of its first month.
+    expect(left[0]).toMatchObject({ part: 1, parts: 12, hold: 30 });
+    expect((await cabinet(referrer)).totals.accrued).toBe(30);
+    // Told of twice, a refund changes nothing.
+    await event('refunded', first);
+    expect((await parts(user)).filter(row => row.live)).toHaveLength(12);
+
+    // A month and a year ahead: eleven months were inside, and the twelfth comes in with the refund.
+    const other = await broughtBuyer(await person());
+    const month = await buy(other.user, solo(other.team));
+    await buy(other.user, soloYear(other.team));
+    expect(await amounts(other.user)).toEqual([3, ...Array(11).fill(2.5)]);
+    await event('refunded', month);
+    const year = (await parts(other.user)).filter(row => row.live);
+    expect(year.map(row => row.amount)).toEqual(Array(12).fill(2.5));
+    expect(year[0]!.hold).toBe(30);
+  });
+
+  it('7f: a year an administrator writes down is shared by month, and the second one earns nothing', async () => {
+    const referrer = await person();
+    const user = await person();
+    await harness.root(
+      `insert into public.referral_attributions (referred_id, referrer_id, code) values ($1, $2, 'TEST')`,
+      [user, referrer]
+    );
+    await call(
+      admin,
+      `public.admin_grant_space_tariff_once(gen_random_uuid(), jsonb_build_object(
+         'email', $1::text, 'plan', 'solo', 'endsOn', $2::text, 'extraSeats', 0))`,
+      [email(user), await today('1 year')]
+    );
+    const tariff = await value<string>(
+      'select id as v from public.space_tariffs where lower(owner_email::text) = $1',
+      [email(user)]
+    );
+    // As the page does: without the number of months.
+    const write = (amount: number) =>
+      call<{ payment: { id: string } }>(
+        admin,
+        'public.admin_record_tariff_payment($1, $2, private.kyiv_today())',
+        [tariff, amount]
+      );
+    const first = await write(200);
+    expect(await amounts(user)).toEqual(Array(12).fill(2.5));
+
+    await harness.root(`select set_config('soty.tariff_mutation', 'on', false)`);
+    try {
+      await call(admin, 'public.admin_extend_space_tariff($1, 12)', [tariff]);
+    } finally {
+      await harness.root(`select set_config('soty.tariff_mutation', 'off', false)`);
+    }
+    await write(210);
+    expect(await amounts(user)).toHaveLength(12);
+
+    // The first one was a mistake: the other year is the first now.
+    await call(admin, 'public.admin_void_tariff_payment($1)', [first.payment.id]);
+    const left = (await parts(user)).filter(row => row.live);
+    expect(left).toHaveLength(12);
+    expect(Math.round(left.reduce((sum, row) => sum + row.amount * 100, 0))).toBe(3150);
+  });
+
+  it('7g: a plan first paid in its extra days still earns twelve months, not thirteen', async () => {
+    const referrer = await person();
+    const { user, team } = await broughtBuyer(referrer);
+    const invoice = await buy(user, solo(team));
+    // Paid a year ago, two days after the free plan ended.
+    const began = await today('-12 months');
+    await harness.root('update private.billing_invoices set period_from = $2 where id = $1', [
+      invoice,
+      began
+    ]);
+    const [paid] = await harness.root<{ tariff_id: string }>(
+      'update public.tariff_payments set paid_on = $2::date + 2 where payer_id = $1 returning tariff_id',
+      [user, began]
+    );
+    await harness.root(
+      `update private.referral_shares as s set starts_on = p.paid_on
+         from public.tariff_payments as p where p.id = s.payment_id and p.payer_id = $1`,
+      [user]
+    );
+    const month = (from: string, amount: number) =>
+      harness.root(
+        'select private.record_tariff_payment($1, $2, $3::date, null, null, null, 1, $3::date)',
+        [paid!.tariff_id, amount, from]
+      );
+    await month(await today('-1 month'), 20);
+    expect(await amounts(user)).toEqual([3, 3]);
+    // The thirteenth month: a term that moved from the 31st to the 28th begins a little earlier.
+    await month(await today('-2 days'), 21);
+    expect(await amounts(user)).toHaveLength(2);
+  });
+
+  it('7h: what is added to a plan shortly before the anniversary is shared up to it', async () => {
+    const referrer = await person();
+    const { user, team } = await broughtBuyer(referrer);
+    const invoice = await buy(user, soloYear(team));
+    const back = 325;
+    await harness.root(
+      `update private.billing_invoices
+          set period_from = period_from - $2::int, period_to = period_to - $2::int where id = $1`,
+      [invoice, back]
+    );
+    await harness.root(
+      'update public.tariff_payments set paid_on = paid_on - $2::int where payer_id = $1',
+      [user, back]
+    );
+    await harness.root(
+      'update public.space_tariffs set ends_on = ends_on - $2::int where team_id = $1',
+      [team, back]
+    );
+    const extra: Choice = { team, kind: 'adjust', storage: 10, period: null, cents: 1 };
+    const asked = await create(user, extra);
+    const cents = (asked as unknown as { amountCents: number }).amountCents;
+    await buy(user, { ...extra, cents });
+    // Forty days are left: two months, and both begin before the anniversary.
+    const added = (await parts(user)).filter(row => row.parts !== 12);
+    expect(added.map(row => [row.part, row.parts])).toEqual([
+      [1, 2],
+      [2, 2]
+    ]);
+  });
+
   it('7d: until the switch is on, a year is one share that ripens in 30 days', async () => {
     const referrer = await person();
     const { user, team } = await broughtBuyer(referrer);
@@ -709,6 +840,10 @@ describe('codes', () => {
          'email', $1::text, 'plan', 'solo', 'endsOn', (current_date + 5)::text, 'extraSeats', 0))`,
       [email(user)]
     );
+    await harness.root(
+      'update public.space_tariffs set owner_id = $1, team_id = $2 where owner_email = $3',
+      [user, team, email(user)]
+    );
     const pack = { team, kind: 'cells', cells: 500, period: null, cents: 500 };
     await buy(user, pack);
     const paid = await buy(user, solo(team, { referral: school.code }));
@@ -745,6 +880,18 @@ describe('codes', () => {
     expect(await source(byPayment.user)).toEqual([{ kind: 'ref', value: 'partner' }]);
     await call(byPromo, `public.record_acquisition_source('code', 'summer26')`);
     expect(await source(byPromo)).toEqual([{ kind: 'code', value: 'SUMMER26' }]);
+    const lesson = await call<{ codes: string[] }>(
+      school.user,
+      'public.create_referral_student_codes()'
+    );
+    const student = await person();
+    await call(student, `public.record_acquisition_source('code', $1)`, [lesson.codes[0]]);
+    expect(await source(student)).toEqual([{ kind: 'code', value: 'student' }]);
+    // A value no source may have is refused the same whether there is such a code or not.
+    for (const guess of [`${school.code.slice(0, 2)} ${school.code.slice(2)}`, 'NO SUCH'])
+      await expect(
+        call(student, `public.record_acquisition_source('ref', $1)`, [guess])
+      ).rejects.toThrow('INVALID_INPUT');
   });
 
   it('10d: a code with a plan in it is told apart at the payment, and is not a wrong try', async () => {
