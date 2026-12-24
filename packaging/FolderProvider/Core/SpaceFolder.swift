@@ -133,7 +133,8 @@ final class SpaceFolder {
       }
       // An older Soty laid the catalogue here without its ending.
       if new.mayExist, let file = new.file, let id = CatalogFile.id(in: file), let twin = try self.mirror.item(id),
-        twin.kind == .catalog, twin.parentId == new.parent, try self.mirror.isLive(id)
+        twin.kind == .catalog, try self.mirror.isLive(id),
+        try self.mirror.child(of: new.parent, onDisk: new.name)?.kind != .file
       {
         return .item(twin, fetch: false)
       }
@@ -168,7 +169,12 @@ final class SpaceFolder {
     ) {
       _ = try await self.epoch()
       guard var row = try await self.known(edit.id) else { throw Ending.gone }
-      if edit.parent != nil {
+      var isPutBack = edit.parent != nil
+      // Into the same folder under another name, while the deletion is on its way: the system tells only of the name.
+      if !isPutBack, edit.name != nil, try self.deletions.entries().values.contains(where: { $0.contains(row.id) }) {
+        isPutBack = await self.isInPlace(row.id)
+      }
+      if isPutBack {
         // ⌘Z, and the server may not have heard of the deletion at all.
         try self.deletions.returned([row.id])
         try self.outbox.undone(row.id)
@@ -373,7 +379,8 @@ final class SpaceFolder {
         try self.stillOpen(file, file.isForgotten(at: now))
         later(file.next)
       }
-      func decide(send: Bool) async throws -> Bool {
+      /// `looked`: the system has just said of these that they are not here. nil: nothing is sent.
+      func decide(_ looked: Set<String>?, now: Date) async throws -> Bool {
         var isToSend = false
         for (group, _) in try self.deletions.decide(now: now) {
           // One that was sent before it may have become a question, and taken this one in.
@@ -394,7 +401,7 @@ final class SpaceFolder {
             }
             // Said once: a later deletion of the same file is a new one.
             try self.deletions.returned(Set(ids))
-            guard send else {
+            guard looked != nil else {
               isToSend = true
               continue
             }
@@ -405,8 +412,13 @@ final class SpaceFolder {
               settled.isNews = true
             }
           case .send(let request):
-            guard send else {
+            guard let looked else {
               isToSend = true
+              continue
+            }
+            // Deleted, or answered about, during the look.
+            guard try looked.isSuperset(of: self.deletions.entries()[group] ?? []) else {
+              later(now)
               continue
             }
             if let date = try await self.throwAway(group, request) { later(date) } else { settled.isNews = true }
@@ -418,10 +430,12 @@ final class SpaceFolder {
         // What the person has put back returns without a connection too. What is to be deleted is looked at with the
         // rights and the catalogues of this minute.
         let wanted = try self.outbox.wantedBack()
-        if try await decide(send: false) || !wanted.isEmpty {
+        if try await decide(nil, now: now) || !wanted.isEmpty {
           try await self.journal.catchUp()
-          try await self.takeBackWhatWouldGo(now)
-          _ = try await decide(send: true)
+          let looked = try await self.takeBackWhatWouldGo(now)
+          // That may have taken minutes.
+          try await self.takeBackWhatIsInPlace()
+          _ = try await decide(looked, now: self.world.clock())
           if let date = try await self.bringBack(wanted) { later(date) } else if !wanted.isEmpty { settled.isNews = true }
           try self.show(.good)
         }
@@ -602,13 +616,14 @@ final class SpaceFolder {
 
   /// The last look before the server hears of it. The file may lie here under a name or in a folder that the server
   /// has not taken yet, or that the system has not heard of.
-  private func takeBackWhatWouldGo(_ now: Date) async throws {
+  private func takeBackWhatWouldGo(_ now: Date) async throws -> Set<String> {
     let entries = try deletions.entries()
     var going: [String] = []
     for (group, stage) in try deletions.stages(now: now) {
       if case .send = stage { going += entries[group] ?? [] }
     }
     try await takeBack(going)
+    return Set(going)
   }
 
   private func takeBack(_ ids: [String]) async throws {

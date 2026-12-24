@@ -1,5 +1,6 @@
 import FileProvider
 import Foundation
+import os
 
 /// One folder while this process lives: the core, what it needs of the system, and its clocks.
 final class Connection {
@@ -10,6 +11,7 @@ final class Connection {
   private let bell: Bell
   private let settling: Round
   private let tidying: Round
+  private static let journal = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Soty", category: "system")
 
   /// What the app and the extension can both open. The name is that of the build, and no file here knows it.
   private static var group: URL? {
@@ -25,7 +27,16 @@ final class Connection {
     }
     let ground = SpaceFolder.Ground()
     let world = SpaceFolder.World(
-      place: { id in try? await manager.getUserVisibleURL(for: ground.id == id ? .rootContainer : .init(id)) },
+      place: { id in
+        do {
+          return try await manager.getUserVisibleURL(for: ground.id == id ? .rootContainer : .init(id))
+        } catch {
+          // Numbers only: what the system says of a file that is not there, and what it says when it is busy.
+          let known = error as NSError
+          Self.journal.info("no place: \(known.domain, privacy: .public) \(known.code, privacy: .public)")
+          return nil
+        }
+      },
       holder: { place in
         await withCheckedContinuation { answer in
           NSFileProviderManager.getIdentifierForUserVisibleFile(at: place) { id, _, _ in

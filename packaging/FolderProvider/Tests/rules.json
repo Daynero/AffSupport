@@ -2492,8 +2492,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "          try await self.journal.catchUp()\n          try await self.takeBackWhatWouldGo(now)\n",
-        "replace": "          try await self.takeBackWhatWouldGo(now)\n"
+        "find": "          try await self.journal.catchUp()\n          let looked = try await self.takeBackWhatWouldGo(now)\n",
+        "replace": "          let looked = try await self.takeBackWhatWouldGo(now)\n"
       }
     ],
     "tests": ["in another history of the space nothing is sent"]
@@ -2946,11 +2946,11 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "      try await self.takeBackWhatIsInPlace()\n",
-        "replace": ""
+        "find": "      try await self.takeBackWhatIsInPlace()\n      let now = self.world.clock()\n",
+        "replace": "      let now = self.world.clock()\n"
       }
     ],
-    "tests": ["what the person has put back at once never reaches the server"]
+    "tests": ["a question goes when everything it is about is back in its place"]
   },
   {
     "rule": "Another file in the place does not take a deletion back",
@@ -3040,8 +3040,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "        if try await decide(send: false) || !wanted.isEmpty {\n",
-        "replace": "        if try await decide(send: false) {\n"
+        "find": "        if try await decide(nil, now: now) || !wanted.isEmpty {\n",
+        "replace": "        if try await decide(nil, now: now) {\n"
       }
     ],
     "tests": [
@@ -3146,7 +3146,7 @@
     "edits": [
       {
         "find": "            for id in ids { try self.comesBack(id, reason) }\n",
-        "replace": "            if send { for id in ids { try self.comesBack(id, reason) } }\n"
+        "replace": "            if looked != nil { for id in ids { try self.comesBack(id, reason) } }\n"
       }
     ],
     "tests": ["«put back» brings back what had gone before the question too"]
@@ -6722,8 +6722,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "twin.kind == .catalog, twin.parentId == new.parent, try self.mirror.isLive(id)",
-        "replace": "twin.id.isEmpty"
+        "find": "twin.kind == .catalog, try self.mirror.isLive(id),",
+        "replace": "twin.id.isEmpty,"
       }
     ],
     "tests": ["a catalogue that an older Soty laid here without its ending is not a new file"]
@@ -6777,14 +6777,13 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "          try await self.takeBackWhatWouldGo(now)\n",
-        "replace": ""
+        "find": "    try await takeBack(going)\n    return Set(going)\n",
+        "replace": "    return Set(going)\n"
       }
     ],
     "tests": [
       "a file whose new name the server has not taken is not deleted when it is put back",
-      "a file that was put back is found when Soty has renamed it meanwhile",
-      "a file that was put back under another name was not deleted"
+      "a file that was put back is found when Soty has renamed it meanwhile"
     ]
   },
   {
@@ -6797,5 +6796,48 @@
       }
     ],
     "tests": ["a file that has never been sent is named on its way, with how far it is"]
+  },
+  {
+    "rule": "Only what the system was asked about just now is sent as deleted",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "            guard try looked.isSuperset(of: self.deletions.entries()[group] ?? []) else {\n",
+        "replace": "            guard looked.count >= 0 else {\n"
+      },
+      {
+        "find": "decide(looked, now: self.world.clock())",
+        "replace": "decide(looked, now: now)"
+      }
+    ],
+    "tests": ["what is deleted while the system looks for the others is looked for too"]
+  },
+  {
+    "rule": "A new name in the same folder can be a putting back",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        isPutBack = await self.isInPlace(row.id)\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "a file that is put back under another name while its deletion is on its way comes back"
+    ]
+  },
+  {
+    "rule": "A file put back under another name is found by its news or by the look",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        isPutBack = await self.isInPlace(row.id)\n",
+        "replace": ""
+      },
+      {
+        "find": "    try await takeBack(going)\n    return Set(going)\n",
+        "replace": "    return Set(going)\n"
+      }
+    ],
+    "tests": ["a file that was put back under another name was not deleted"]
   }
 ]

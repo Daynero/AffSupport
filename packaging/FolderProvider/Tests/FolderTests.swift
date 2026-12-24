@@ -189,13 +189,14 @@ private func newTests() {
     try same(desk.space.live().count, 1)
   }
   test("a catalogue that an older Soty laid here without its ending is not a new file") { place in
-    let desk = try await Desk(place, [row("c", "catalog", name: "C")])
+    let desk = try await Desk(place, [row("c", "catalog", name: "C"), row("d", "folder")])
     let old = try desk.file("https://soty.test/team/1?updater=1&catalog=c\n")
     try same(try shown(try await desk.add("C", old, mayExist: true)).id, "c")
     try same(desk.space.count("/uploads"), 0)
     desk.space.change("c", ["name": "D", "metaV": 2])
     try await desk.hear()
     try same(try shown(try await desk.add("C", old, mayExist: true)).id, "c", "Soty has renamed it since")
+    try same(try shown(try await desk.add("C", old, in: "d", mayExist: true)).id, "c", "Soty has moved it since")
     let own = try shown(try await desk.add("C", desk.file("mine"), mayExist: true))
     try check(own.id != "c", "a file of its own under the same name is sent")
     try same(desk.space.count("/uploads"), 1)
@@ -847,6 +848,47 @@ private func vanishTests() {
     desk.live["f1"] = bin.appendingPathComponent("f1")
     try await desk.settle()
     try same(desk.space.trashed, [["f1"]])
+  }
+  test("a question goes when everything it is about is back in its place") { place in
+    let desk = try await Desk(place, files(90))
+    let ids = (0..<60).map { "f\($0)" }
+    try await desk.remove(ids, .erase)
+    try await desk.settle()
+    try same(try desk.question().files, 60)
+    for id in ids { desk.live[id] = try desk.lies(id, "x") }
+    desk.space.lose = cut
+    try await desk.settle()
+    try same(try desk.folder.board.state().questions, [])
+  }
+  test("what is deleted while the system looks for the others is looked for too") { place in
+    let desk = try await Desk(place, files(9))
+    try await desk.remove(["f0"])
+    var isFirst = true
+    desk.space.meanwhile = { asked in
+      guard isFirst, asked.path.hasSuffix("/changes") else { return }
+      isFirst = false
+      desk.clock.now.addTimeInterval(1)
+      _ = try? await desk.remove(["f1"])
+    }
+    try await desk.settle()
+    try check(!isFirst)
+    desk.live["f1"] = try desk.lies("f1 2", "x")
+    try await desk.settle()
+    try same(desk.space.trashed, [["f0"]])
+  }
+  test("a file that is put back under another name while its deletion is on its way comes back") { place in
+    let desk = try await Desk(place, files(9))
+    try await desk.remove(["f0"])
+    // The server has done it, and nobody here knows yet.
+    desk.space.lose = { _, asked in asked.path == "/items/trash" ? .answer : nil }
+    try await desk.settle()
+    try same(desk.space.state("f0"), "trashed")
+    desk.space.lose = { _, _ in nil }
+    desk.live["f0"] = try desk.lies("f0 2", "x")
+    _ = try await desk.edit("f0", name: "f0 2")
+    desk.clock.sleep(120)
+    try await desk.settle()
+    try same(desk.space.state("f0"), "active")
   }
   test("the system is not asked about every file that has vanished") { place in
     let desk = try await Desk(place, files(60) + [row("d", "folder")] + files(60, in: "d", prefix: "g"))
