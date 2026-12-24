@@ -44,6 +44,8 @@ struct FolderRecord: Codable, Equatable {
   var told: [String: Int] = [:]
   /// The questions they were told about.
   var asked: [String] = []
+  /// The files that were not sent and that they were told about, until all of these are sent.
+  var unsent: FolderUnsent?
 
   init(team: String, person: String, name: String, now: Date) {
     domain = FolderRecord.domain(team: team, person: person)

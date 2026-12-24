@@ -46,6 +46,15 @@ enum Stillness {
       && state.st_flags & UInt32(SF_DATALESS) == 0
   }
 
+  /// The folder can be seen, and nothing of this name lies in it. Whatever else goes wrong says nothing.
+  static func isGone(_ name: String, from folder: URL) -> Bool {
+    let isOpened = folder.startAccessingSecurityScopedResource()
+    defer { if isOpened { folder.stopAccessingSecurityScopedResource() } }
+    var state = stat()
+    guard lstat(folder.path, &state) == 0 else { return false }
+    return lstat(folder.appendingPathComponent(name).path, &state) != 0 && errno == ENOENT
+  }
+
   /// `since` is when it was first seen like this. A time from the future, from a camera with a wrong clock, says
   /// nothing, and then only `since` counts.
   static func isStill(_ look: Look, since: Date, now: Date, for time: TimeInterval = still) -> Bool {

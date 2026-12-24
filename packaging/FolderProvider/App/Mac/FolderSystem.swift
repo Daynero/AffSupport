@@ -177,6 +177,9 @@ extension FolderSystem: UNUserNotificationCenterDelegate {
     try? await UNUserNotificationCenter.current().add(
       UNNotificationRequest(identifier: notice.id, content: content, trigger: nil))
   }
+  func withdraw(_ notice: String) async {
+    UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [notice])
+  }
 
   func userNotificationCenter(
     _ center: UNUserNotificationCenter, willPresent notification: UNNotification,

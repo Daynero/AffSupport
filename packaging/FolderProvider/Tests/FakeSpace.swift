@@ -39,8 +39,10 @@ final class FakeSpace: Transport {
   var catalogs: [String: [String]] = [:] {
     didSet { for (id, videos) in catalogs { rows[id]?["uses"] = videos } }
   }
-  /// Which files a launch has.
+  /// Which files a launch has, by its name.
   var launches: [String: [String]] = [:]
+  /// And a task. One without a name is "".
+  var tasks: [String: [String]] = [:]
   /// There is no room for what comes back from the trash.
   var isFull = false
   var clock: () -> Date = { start }
@@ -321,9 +323,12 @@ final class FakeSpace: Transport {
     }
     if isAgreed { for id in thrown.keys { thrown[id]!.isConfirmed = true } }
     for one in lost { thrown[one.top] = Thrown(group: group, files: one.files, at: now, isConfirmed: isAgreed) }
-    let used = launches.sorted { $0.key < $1.key }.compactMap { name, files -> Fields? in
-      let items = ids.filter { files.contains($0) }
-      return items.isEmpty ? nil : ["kind": "launch", "id": name, "name": name, "items": items]
+    let used = [("launch", launches), ("task", tasks)].flatMap { kind, all in
+      all.sorted { $0.key < $1.key }.compactMap { name, files -> Fields? in
+        let items = ids.filter { files.contains($0) }
+        return items.isEmpty
+          ? nil : ["kind": kind, "id": name, "name": orNull(name.isEmpty ? nil : name), "items": items]
+      }
     }
     return .ok(
       answer(

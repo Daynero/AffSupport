@@ -38,6 +38,8 @@ protocol FolderMac: AnyObject {
   /// The system asks the person once, whether Soty may show notices.
   func askForNotices() async
   func tell(_ notice: MacNotice) async
+  /// It is no longer true.
+  func withdraw(_ notice: String) async
 }
 
 enum MacTrouble: Equatable { case signIn, held, room }

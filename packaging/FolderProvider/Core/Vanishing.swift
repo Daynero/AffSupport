@@ -13,7 +13,7 @@ enum Reason: Equatable {
   case person
   /// The server has kept it and did not say why.
   case kept
-  /// It has not come back: these launches used it.
+  /// It has not come back, and it was in use. These are the launches; none when only tasks had it.
   case launched([String])
 }
 

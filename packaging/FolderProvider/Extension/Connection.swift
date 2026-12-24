@@ -23,7 +23,7 @@ final class Connection {
     guard let group = Self.group, let manager = NSFileProviderManager(for: domain) else {
       throw NSFileProviderError(.serverUnreachable)
     }
-    let ground = Ground()
+    let ground = SpaceFolder.Ground()
     let world = SpaceFolder.World(
       place: { id in try? await manager.getUserVisibleURL(for: ground.id == id ? .rootContainer : .init(id)) },
       holder: { place in
@@ -54,11 +54,6 @@ final class Connection {
     // The process before this one may have been ended between two of them.
     settling.call(at: Date())
     tidying.call(at: Date())
-  }
-  /// The id of the space itself: the system has a name of its own for it.
-  private final class Ground {
-    weak var folder: SpaceFolder?
-    var id: String? { try? folder?.mirror.root }
   }
 
   func close() {

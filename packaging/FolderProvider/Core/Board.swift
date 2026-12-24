@@ -26,6 +26,16 @@ final class Board {
     let code: String
     /// In seconds since 1970, when it was said last.
     let at: Double
+    /// The folder of a file that has no id yet. Absent for any other, and in what an older Soty has written.
+    var parent: String?
+    /// When it was said first; absent when that is `at`.
+    var since: Double?
+
+    /// The system may offer a file again under another number, and then its place says that it is the same.
+    func isOf(_ item: String, in parent: String?, named name: String) -> Bool {
+      self.item == item
+        || parent != nil && self.parent == parent && ItemName.forServer(self.name) == ItemName.forServer(name)
+    }
   }
   /// «Повернути» could not bring these back: they lie in the trash of Soty until this day.
   struct Left: Codable, Equatable {
@@ -59,7 +69,7 @@ final class Board {
     case replaced
     /// The server did not let a file go.
     case returned
-    /// The deleted files were in launches.
+    /// The deleted files were in launches or in tasks.
     case launched
   }
   struct Entry: Codable, Equatable {
@@ -72,6 +82,8 @@ final class Board {
     var offline = false
     /// Of `launched`: all that was deleted together with it. «Повернути» is about the whole of it.
     var group: String?
+    /// Of `launched`: the tasks the file was in, by name; `reason` has the launches. One without a name is "".
+    var tasks: [String]?
     /// That of the notice when this entry came.
     var number: Int?
   }

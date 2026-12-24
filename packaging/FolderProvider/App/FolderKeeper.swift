@@ -24,6 +24,8 @@ actor FolderKeeper {
   static let checking: TimeInterval = 1800
   /// A signal may still be on its way.
   static let late: TimeInterval = 10
+  /// After a start and after a sleep: the network comes back, and what stood until then may be about to leave.
+  static let calm: TimeInterval = 600
 
   private struct Live {
     var record: FolderRecord
@@ -34,6 +36,11 @@ actor FolderKeeper {
     var listed: (cursor: Int, files: Int)?
     var unsent: [MacFile] = []
     var unsentAt = Date.distantPast
+    /// When each of these was seen first; nil until the system has given its list once.
+    var pending: [String: Date]?
+    /// Files that wait for their turn, by the last count.
+    var queued = 0
+    var watchedAt = Date.distantPast
     var storage = FolderBoard.Storage()
     var countedAt = Date.distantPast
     /// To be kept on this computer, and not here yet.
@@ -65,6 +72,8 @@ actor FolderKeeper {
   private var line: FolderLine?
   private var wire: FolderWire?
   private var checkAt: Date?
+  /// No notice about files that were not sent before this.
+  private var calmUntil: Date?
 
   /// `key`: that of the site for the signals. Without it only `/check` says what is new.
   init(
@@ -280,6 +289,7 @@ actor FolderKeeper {
     let steps = line?.awoke(now: now, chance: world.chance()) ?? []
     follow(steps)
     checkAt = now
+    calmUntil = now.addingTimeInterval(Self.calm)
     for domain in live.keys { live[domain]?.askAt = now.addingTimeInterval(Self.waking * world.chance()) }
   }
 
@@ -394,7 +404,12 @@ actor FolderKeeper {
   }
   private func askUnsent(_ domain: String, isBusy: Bool) async {
     guard let one = live[domain], isBusy || now.timeIntervalSince(one.unsentAt) >= Self.looking else { return }
-    if let unsent = try? await mac.unsent(domain) { live[domain]?.unsent = unsent.filter { !$0.isFolder } }
+    if let unsent = try? await mac.unsent(domain) {
+      let files = unsent.filter { !$0.isFolder }
+      let known = live[domain]?.pending ?? [:]
+      live[domain]?.unsent = files
+      live[domain]?.pending = Dictionary(files.map { ($0.id, known[$0.id] ?? now) }) { one, _ in one }
+    }
     live[domain]?.unsentAt = now
   }
 
@@ -448,6 +463,10 @@ actor FolderKeeper {
     await askUnsent(domain, isBusy: state.waiting > 0 || !state.problems.isEmpty || !one.unsent.isEmpty)
     if record.isWaiting { await leaveIfSent(domain) }
     await tell(domain, core, state)
+    if now.timeIntervalSince(one.watchedAt) >= Self.again {
+      live[domain]?.watchedAt = now
+      run("watch", domain) { await self.watch(domain, core) }
+    }
     if now >= one.tidyAt {
       live[domain]?.tidyAt = now.addingTimeInterval(SpaceFolder.tidying)
       run("tidy", domain) { await self.tidy(domain, core) }
@@ -655,6 +674,7 @@ actor FolderKeeper {
     }
     live[domain] = nil
     try? cupboard.erase(domain)
+    await mac.withdraw(Self.unsent(domain))
   }
 
   // Room -----------------------------------------------------------------------------------------
@@ -859,6 +879,34 @@ actor FolderKeeper {
     }
   }
 
+  private static func unsent(_ domain: String) -> String { "\(domain).unsent" }
+  /// One notice for all the files that do not leave, and it goes when they have left.
+  private func watch(_ domain: String, _ core: SpaceFolder) async {
+    guard let pending = live[domain]?.pending, let files = try? await core.unsent(pending: pending),
+      let record = live[domain]?.record, record.leaving == nil
+    else { return }
+    live[domain]?.queued = files.filter { $0.code == nil }.count
+    var told = record.unsent
+    if told?.isOver(files) == true {
+      guard (try? edit(domain, { $0.unsent = nil })) != nil else { return }
+      told = nil
+      await mac.withdraw(Self.unsent(domain))
+    }
+    let calm = calmUntil ?? now.addingTimeInterval(Self.calm)
+    calmUntil = calm
+    if now < calm { return }
+    let items = FolderUnsent.toTell(
+      files, record.connection, since: Date(timeIntervalSince1970: record.since), now: now)
+    guard FolderUnsent.isNews(items, after: told, now: now), let site = site(domain),
+      (try? edit(domain, { $0.unsent = .init(items: items, at: self.now.timeIntervalSince1970) })) != nil
+    else { return }
+    let click = MacNotice.Click.address(Self.window(site))
+    await mac.tell(
+      .init(
+        id: Self.unsent(domain), title: record.name, body: words.unsent(items.count), click: click,
+        button: .init(title: words.showButton, click: click)))
+  }
+
   // The board ------------------------------------------------------------------------------------
 
   func board() -> FolderBoard {
@@ -891,6 +939,8 @@ actor FolderKeeper {
     var storage = one.storage
     (storage.free, storage.limit, storage.refused) = (freeRoom, FolderRoom.name(record.limit), record.refused)
     func ms(_ seconds: Double) -> Int { Int(seconds * 1000) }
+    // The queue forgets after a day what nobody asks about, and a folder that stands may stand for longer.
+    let waiting = record.connection == .good ? state.waiting : max(state.waiting, one.queued)
     let connection: String
     switch record.connection {
     case .signIn: connection = "sign-in"
@@ -901,7 +951,7 @@ actor FolderKeeper {
     return .init(
       team: record.team, person: record.person, name: record.name, phase: record.phase, listed: one.listed?.files ?? 0,
       total: one.listed?.files, connection: connection, since: ms(record.since),
-      unsent: troubled.count + max(others.count, state.waiting), problems: troubled.count,
+      unsent: troubled.count + max(others.count, waiting), problems: troubled.count,
       files: Array(files.prefix(FolderBoard.files)), storage: storage, power: !one.missing.isEmpty && mac.isSparing(),
       questions: state.questions.map {
         .init(group: $0.group, files: $0.files, until: $0.until.map(ms), folder: $0.folder, catalogs: $0.catalogs)
@@ -914,7 +964,7 @@ actor FolderKeeper {
   private static func entry(_ entry: Board.Entry) -> FolderBoard.Entry {
     var names: [String] = []
     if case .inUse(let some) = entry.reason { names = some }
-    if case .launched(let some) = entry.reason { names = some }
+    if case .launched(let some) = entry.reason { names = (some + (entry.tasks ?? [])).filter { !$0.isEmpty } }
     return .init(
       item: entry.item, name: entry.name, reason: entry.reason.code, names: names, newItem: entry.newItem,
       newName: entry.newName)
@@ -950,9 +1000,13 @@ actor FolderKeeper {
     else { return nil }
     let client = SpaceFolderClient(base: base, passes: passes, hostHash: cupboard.hash, transport: transport)
     let mac = self.mac
+    let ground = SpaceFolder.Ground()
     let new = try? SpaceFolder(
       folder: shelf.folder, client: client,
-      world: .init(clock: world.clock, sleep: world.sleep, place: { await mac.place(domain, $0) }))
+      world: .init(
+        clock: world.clock, sleep: world.sleep,
+        place: { await mac.place(domain, $0 == ground.id ? nil : $0) }))
+    ground.folder = new
     live[domain]?.core = new
     return new
   }
