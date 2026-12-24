@@ -345,7 +345,11 @@ const limited = async limit => {
   await upload(w, w.user, 99);
   await upload(w, w.user, 99);
   await upload(w, w.mate, 20, control, content);
-  return { ...w, content, bill: await dueOrder(w) };
+  const before = await value(
+    'select extra_storage_gb as v from public.space_tariffs where team_id = $1 and revoked_at is null',
+    [w.team]
+  );
+  return { ...w, content, before, bill: await dueOrder(w) };
 };
 const setLimit = gb => (w, on) =>
   asUser(w.user, 'select public.set_expansion_limit($1, $2, $3)', [w.team, w.mate, gb], on);
@@ -353,13 +357,13 @@ const setLimit = gb => (w, on) =>
 const paidFileStarts = async w => {
   const told = await teamTrace(w);
   const [money] = await rows(
-    `select i.status = 'paid' as taken, t.extra_storage_gb as has, i.storage_gb as billed
+    `select i.status = 'paid' as taken, t.extra_storage_gb as has, i.storage_gb as added
        from private.billing_invoices as i join public.space_tariffs as t on t.id = i.tariff_id
       where i.id = $1`,
     [w.bill.id]
   );
   const file = await upload(w, w.mate, 20, control, w.content);
-  const broken = !money.taken || money.has !== money.billed || file.kind !== 'session';
+  const broken = !money.taken || money.has !== w.before + money.added || file.kind !== 'session';
   return `${told} ${JSON.stringify({ file: [file.kind, file.expansion ?? null] })}${
     broken ? ` "broken": true ${JSON.stringify(money)}` : ''
   }`;
