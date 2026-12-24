@@ -1,5 +1,16 @@
 # Rollback notes
 
+## 20270328110000 — who runs the team's pool
+
+The web and the `team-invitations` function go back first: they call what this one brought. Then
+`supabase/rollback/20270328110000_team_pool_manage.sql` with `psql -v ON_ERROR_STOP=1`, as the role that
+applied the migration, and before `20270328100000`. One transaction: it puts the four functions edited in
+place back word for word (`get_space_storage_summary`, `get_catalog_storage_breakdown`,
+`list_space_storage_items`, `service_direct_add_registered_member`), drops the triggers, functions, two
+tables and the index, and refuses while a function that stays names one of them. Lost: open requests and
+the journal of who gave what to whom. The shares stay and hold, and every member reads the numbers of the
+whole space again. `20270328090000` (error codes) stays: rows nobody reads.
+
 ## 20270328100000 — the team's pool
 
 `supabase/rollback/20270328100000_team_pool_shares.sql` with `psql -v ON_ERROR_STOP=1`, as the role that

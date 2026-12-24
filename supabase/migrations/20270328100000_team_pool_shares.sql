@@ -491,9 +491,11 @@ $$;
 
 -- Every buyer's share as it stands: gigabytes (1 GB = 10^9 bytes) and seats of helpers, with what is
 -- taken of each. `used` counts the uploads on their way; a seat is taken by a person or a live
--- invitation.
+-- invitation. `free_gb` and `free_seats`, the same in every row, are what the pool has left to give.
 create function private.pool_now(p_team uuid)
-returns table (buyer uuid, used bigint, share_gb bigint, seats_used bigint, seats bigint)
+returns table (
+  buyer uuid, used bigint, share_gb bigint, seats_used bigint, seats bigint, free_gb bigint, free_seats bigint
+)
 language plpgsql
 stable
 security definer
@@ -513,6 +515,7 @@ declare
   fresh integer := 0;
   gbs bigint[];
   places bigint[];
+  total_seats bigint;
 begin
   select * into plan from private.pool_plan(p_team);
   if not found then
@@ -580,12 +583,21 @@ begin
   else
     gbs := private.pool_fit(array_fill(1::bigint, array[array_length(buyers, 1)]), floors, total, false);
   end if;
-  if coalesce(pool.seats_by_hand, false) then
-    places := private.pool_fit(given_seats, sitting, plan.helper_seats, true);
-  else
-    places := private.pool_fit(array_fill(1::bigint, array[array_length(buyers, 1)]), sitting, plan.helper_seats, false);
+  if not coalesce(pool.seats_by_hand, false) then
+    given_seats := array_fill(0::bigint, array[array_length(buyers, 1)]);
   end if;
-  return query select buyers[i], bytes[i], gbs[i], sitting[i], places[i]
+  -- A helper may sit in a buyer's seat nobody has taken: it is one more, and takes none from anyone.
+  total_seats := plan.helper_seats + least(
+    greatest(0, coalesce(private.team_buyer_limit(p_team) - private.team_buyers(p_team), 0)),
+    greatest(0, (select sum(greatest(s, g)) from unnest(sitting, given_seats) as x(s, g)) - plan.helper_seats));
+  if coalesce(pool.seats_by_hand, false) then
+    places := private.pool_fit(given_seats, sitting, total_seats, true);
+  else
+    places := private.pool_fit(array_fill(1::bigint, array[array_length(buyers, 1)]), sitting, total_seats, false);
+  end if;
+  return query select buyers[i], bytes[i], gbs[i], sitting[i], places[i],
+      greatest(0, total - (select sum(x) from unnest(gbs) as x))::bigint,
+      greatest(0, total_seats - (select sum(x) from unnest(places) as x))::bigint
     from generate_subscripts(buyers, 1) as i;
 end;
 $$;
@@ -775,6 +787,27 @@ select pg_temp.edit('private.scheduled_restitch_stays(uuid,text)'::regprocedure,
 
 -- 6. People come and go --------------------------------------------------------------------------
 
+-- Whose helper a person who comes will be, if a helper: the invitation says, and `live` is whether it
+-- still holds their seat. Whoever is added without one is helped by the buyer of who adds them
+-- (`soty.pool_added_by`, 20270328110000).
+create function private.pool_asked(p_team uuid, p_user uuid)
+returns table (buyer uuid, live boolean)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case when coalesce(i.live, false) then i.buyer
+              else coalesce(private.pool_head(p_team, by.id), i.buyer) end, coalesce(i.live, false)
+  from (select nullif(current_setting('soty.pool_added_by', true), '')::uuid as id) as by
+  left join lateral (
+    select coalesce(x.helper_of, x.inviter_id) as buyer, x.state = 'pending' and x.expires_at > now() as live
+    from public.team_invitations as x
+    where x.team_id = p_team
+      and lower(x.target_email::text) = lower(private.team_confirmed_email(p_user)::text)
+    order by x.created_at desc limit 1) as i on true;
+$$;
+
 -- With shares given by hand: a new buyer's is written when they come, a gone one's goes back to the
 -- pool. A buyer who becomes a helper takes their gigabytes to their buyer.
 create function private.pool_member_changed()
@@ -784,20 +817,14 @@ security definer
 set search_path = ''
 as $$
 declare
-  asked record;
   boss uuid;
   held bigint;
 begin
   if new.status = 'active' and (tg_op = 'INSERT' or old.status <> 'active') then
     delete from private.space_pool_helpers as h where h.team_id = new.team_id and h.user_id = new.user_id;
-    select i.helper_of, i.inviter_id into asked from public.team_invitations as i
-     where i.team_id = new.team_id
-       and lower(i.target_email::text) = lower(private.team_confirmed_email(new.user_id)::text)
-     order by i.created_at desc limit 1;
-    if coalesce(asked.helper_of, asked.inviter_id) is not null then
-      insert into private.space_pool_helpers (team_id, user_id, buyer_id)
-      values (new.team_id, new.user_id, coalesce(asked.helper_of, asked.inviter_id));
-    end if;
+    insert into private.space_pool_helpers (team_id, user_id, buyer_id)
+    select new.team_id, new.user_id, a.buyer
+    from private.pool_asked(new.team_id, new.user_id) as a where a.buyer is not null;
   end if;
   if not exists (select 1 from private.space_pools as p where p.team_id = new.team_id and p.storage_by_hand) then
     if new.status <> 'active' then
@@ -836,7 +863,7 @@ begin
     'space_upload_refusal(uuid,uuid,bigint,uuid,text)',
     'pool_plan(uuid)', 'pool_people(uuid)', 'pool_head(uuid,uuid)', 'pool_fit(bigint[],bigint[],bigint,boolean)',
     'pool_now(uuid)', 'pool_room(uuid,uuid)', 'space_free_bytes_for(uuid,uuid)', 'space_reservation_payer()',
-    'pool_nearly_full(uuid,uuid)', 'pool_member_changed()'] loop
+    'pool_nearly_full(uuid,uuid)', 'pool_asked(uuid,uuid)', 'pool_member_changed()'] loop
     execute format('revoke all on function private.%s from public, anon, authenticated, service_role', f);
   end loop;
 end

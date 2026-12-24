@@ -11,6 +11,8 @@ export type InvitationCommand =
       email: string;
       initialRole: BaseRole;
       idempotencyKey: string;
+      /** The buyer whose helper the person will be: they take a helper's seat of that buyer. */
+      helperOf?: string;
     }
   | {
       action: 'direct-add';
@@ -228,12 +230,16 @@ export async function executeInvitationCommand(
   const tokenHash = await sha256Hex(token);
   const rpcResult =
     command.action === 'create'
-      ? await dependencies.rpc('create_invitation', {
-          p_team: command.teamId,
-          p_email: command.email,
-          p_initial_role: command.initialRole,
-          p_token_hash: tokenHash
-        })
+      ? await dependencies.rpc(
+          command.helperOf ? 'create_helper_invitation' : 'create_invitation',
+          {
+            p_team: command.teamId,
+            p_email: command.email,
+            p_initial_role: command.initialRole,
+            p_token_hash: tokenHash,
+            ...(command.helperOf ? { p_buyer: command.helperOf } : {})
+          }
+        )
       : await dependencies.rpc('resend_invitation', {
           p_invitation: command.invitationId,
           p_token_hash: tokenHash

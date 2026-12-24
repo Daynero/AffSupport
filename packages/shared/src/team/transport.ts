@@ -80,6 +80,17 @@ export const TEAM_BACKEND_REACH_ERROR_CODES = ['BACKEND_UNREACHABLE'] as const;
  */
 export const TEAM_SEAT_ERROR_CODES = ['HELPER_NOT_ADMIN'] as const;
 
+/**
+ * The pool of a team: a share or a seat that cannot be given or taken back, or that somebody else
+ * has just moved. Seeded by 20270328090000_team_pool_error_codes.sql.
+ */
+export const TEAM_POOL_ERROR_CODES = [
+  'HELPER_SEATS_FULL',
+  'POOL_CHANGED',
+  'POOL_EMPTY',
+  'SHARE_IN_USE'
+] as const;
+
 export const TEAM_ASSISTANT_ERROR_CODES = [
   'INSUFFICIENT_CREDITS',
   'AI_MONTH_EXHAUSTED',
@@ -261,6 +272,7 @@ export const TEAM_ERROR_CODES = [
   'SEATS_FULL',
   'SEATS_IN_USE',
   ...TEAM_SEAT_ERROR_CODES,
+  ...TEAM_POOL_ERROR_CODES,
   'SPACE_BLOCKED',
   'TARIFF_BOUND',
   'LEGACY_SPACES_REMAIN',

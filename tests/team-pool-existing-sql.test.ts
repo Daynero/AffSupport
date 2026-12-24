@@ -4,13 +4,16 @@ import { applyMigrationsAfter, createTeamTestDb, type TeamTestDb } from './suppo
 import { GB, pool, type Team } from './support/team-pool';
 
 /**
- * 20270328100000 over a database that already has teams and files, and
- * supabase/rollback/20270328100000_team_pool_shares.sql, which takes it back.
+ * 20270328100000 and 20270328110000 over a database that already has teams and files, and the files
+ * of the same names in supabase/rollback, which take them back one after the other.
  */
 const MIGRATION = '20270328100000_team_pool_shares.sql';
+const MANAGE = '20270328110000_team_pool_manage.sql';
 const BEFORE = '20270328099999';
 const AFTER = '20270328100001';
+const LAST = '20270328110001';
 const ROLLBACK = readFileSync(`supabase/rollback/${MIGRATION}`, 'utf8');
+const ROLLBACK_MANAGE = readFileSync(`supabase/rollback/${MANAGE}`, 'utf8');
 
 let db: TeamTestDb;
 let p: ReturnType<typeof pool>;
@@ -119,4 +122,43 @@ it('goes back to the database as it stood, with every file, and forward again', 
   expect(await answers()).toEqual(old);
   expect(await applyMigrationsAfter(db, BEFORE, AFTER)).toHaveLength(1);
   expect((await p.shares(t))[buyer]!.gb).toBe(53);
+});
+
+it('those who run the pool come after it and go before it, and what they gave holds', async () => {
+  const shares = await snapshot();
+  const waiting = await p.one<string>(
+    `insert into public.team_invitations (team_id, target_email, initial_role, inviter_id, accept_token_hash, expires_at)
+     values ($1, 'waits@pool.test', 'editor', $2, decode($3, 'hex'), now() + interval '1 day') returning id as r`,
+    [t.id, t.owner, p.hex()]
+  );
+  const seesAll = 'select public.get_space_storage_summary($1) as r';
+  const summary = async () => (await db.asUser<{ r: unknown }>(buyer, seesAll, [t.id]))[0]!.r;
+  const whole = await summary();
+
+  const applied = await applyMigrationsAfter(db, AFTER, LAST);
+  expect(applied.map(step => step.file)).toEqual([MANAGE]);
+  expect(
+    await p.one('select helper_of as r from public.team_invitations where id = $1', [waiting])
+  ).toBe(t.owner);
+  expect(await summary()).toMatchObject({ scope: 'share' });
+  expect(await answers()).toEqual(old);
+  await db.asUser(t.owner, `select public.move_pool_share($1, $2, 'storage', 15, 18)`, [
+    t.id,
+    t.owner
+  ]);
+  await db.asUser(buyer, `select public.ask_team_pool($1, 'storage', 3)`, [t.id]);
+
+  // Not the first one while the second stands on it.
+  await expect(db.db.exec(ROLLBACK)).rejects.toThrow('TEAM_POOL_ROLLBACK_REFUSED');
+  await db.db.exec('rollback');
+  await db.db.exec(ROLLBACK_MANAGE);
+  expect(changes(shares, await snapshot())).toEqual([]);
+  expect((await p.shares(t))[t.owner]!.gb).toBe(15);
+  expect(await summary()).toEqual(whole);
+
+  expect(await applyMigrationsAfter(db, AFTER, LAST)).toHaveLength(1);
+  await db.db.exec(ROLLBACK_MANAGE);
+  await db.db.exec(ROLLBACK);
+  expect(changes(before, await snapshot())).toEqual([]);
+  expect(await answers()).toEqual(old);
 });

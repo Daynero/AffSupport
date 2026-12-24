@@ -106,7 +106,7 @@ drop trigger space_launch_image_author_ledger on private.launch_creative_images;
 drop trigger catalog_feed_author_ledger on public.team_product_catalogs;
 
 drop function
-  private.pool_member_changed(), private.pool_nearly_full(uuid, uuid), private.space_reservation_payer(),
+  private.pool_member_changed(), private.pool_asked(uuid, uuid), private.pool_nearly_full(uuid, uuid), private.space_reservation_payer(),
   private.space_upload_refusal(uuid, uuid, bigint, uuid, text), private.space_free_bytes_for(uuid, uuid),
   private.pool_room(uuid, uuid), private.pool_now(uuid), private.pool_fit(bigint[], bigint[], bigint, boolean),
   private.pool_head(uuid, uuid), private.pool_people(uuid), private.pool_plan(uuid),
