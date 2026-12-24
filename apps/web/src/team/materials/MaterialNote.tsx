@@ -75,9 +75,11 @@ export function MaterialNoteEditor({
       shown.current = false;
     };
   }, []);
-  /** Saved or given up: nothing is held for this file, and only its own editor is closed. */
+  /** Saved or given up: these words are not held any more, and only their own editor is closed.
+      What was typed since, or in another editor of the same note, is still held. */
   const finish = () => {
-    keepNoteDraft(teamId, materialId, null);
+    if (sameNote(noteDraft(teamId, materialId)?.text ?? null, draft))
+      keepNoteDraft(teamId, materialId, null);
     if (shown.current) onDone();
   };
 
@@ -122,7 +124,8 @@ export function MaterialNoteEditor({
         onChange={event => {
           const text = event.target.value;
           setDraft(text);
-          keepNoteDraft(teamId, materialId, sameNote(text, initial) ? null : { text, over });
+          const nothing = sameNote(text, initial) || sameNote(text, over);
+          keepNoteDraft(teamId, materialId, nothing ? null : { text, over });
         }}
         onKeyDown={event => {
           if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
@@ -147,7 +150,14 @@ export function MaterialNoteEditor({
             ? `${draft.trim().length} / ${MATERIAL_NOTE_MAX}`
             : t('materialNoteSaveHint')}
         </span>
-        <Button type="button" size="sm" color="neutral" variant="ghost" onClick={finish}>
+        <Button
+          type="button"
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          disabled={busy}
+          onClick={finish}
+        >
           {t(conflict ? 'teamTaskConflictTakeNewer' : 'teamCancel')}
         </Button>
         <Button

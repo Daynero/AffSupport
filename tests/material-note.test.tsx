@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MATERIAL_NOTE_MAX, normalizeMaterialMetadataPatch } from '@video-compressor/shared';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { MaterialNoteBlock, MaterialNoteDialog } from '../apps/web/src/team/materials/MaterialNote';
-import { keepNoteDraft, resetMaterialNotes } from '../apps/web/src/team/materials/materialNotes';
+import {
+  keepNoteDraft,
+  noteDraft,
+  resetMaterialNotes
+} from '../apps/web/src/team/materials/materialNotes';
 
 /**
  * A note on a file (024): shown in the details card, edited in place or from a menu, and kept in
@@ -188,6 +192,48 @@ describe('a file’s note', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Take their version' }));
     expect(await screen.findByText('Theirs')).toBeTruthy();
     expect(notes.setMaterialNote).not.toHaveBeenCalled();
+  });
+
+  it('asks before an emptied note an earlier build kept comes back', async () => {
+    keepNoteDraft(TEAM, FILE, { text: '', over: '\0' });
+    const notes = client('Theirs');
+    render(
+      <ToastProvider>
+        <MaterialNoteBlock teamId={TEAM} materialId={FILE} canEdit client={notes} />
+      </ToastProvider>
+    );
+    expect(await screen.findByText('Somebody else changed this note')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep mine' }));
+    expect(await screen.findByRole('button', { name: 'Add a note' })).toBeTruthy();
+    expect(notes.setMaterialNote).toHaveBeenCalledWith(TEAM, FILE, '');
+  });
+
+  it('holds what was typed after the save that is still on its way', async () => {
+    const OTHER = '24000000-0000-4000-8000-000000000004';
+    const notes = client(null);
+    let saved!: () => void;
+    notes.setMaterialNote.mockImplementationOnce(
+      (_team, _file, note) => new Promise(resolve => (saved = () => resolve(note)))
+    );
+    const card = (materialId: string) => (
+      <ToastProvider>
+        <MaterialNoteBlock teamId={TEAM} materialId={materialId} canEdit client={notes} />
+      </ToastProvider>
+    );
+    const { rerender } = render(card(FILE));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a note' }));
+    fireEvent.change(field(), { target: { value: 'Half' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(saved).toBeTruthy());
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Cancel' }).disabled).toBe(true);
+    rerender(card(OTHER));
+    await screen.findByRole('button', { name: 'Add a note' });
+    rerender(card(FILE));
+    fireEvent.change(field(), { target: { value: 'Half and more' } });
+    await act(async () => saved());
+    expect(field().value).toBe('Half and more');
+    expect(noteDraft(TEAM, FILE)?.text).toBe('Half and more');
+    keepNoteDraft(TEAM, FILE, null);
   });
 
   it('asks when the note changed under an open editor, and is read only as it is saved', async () => {

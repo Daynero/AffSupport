@@ -558,40 +558,39 @@ export function TaskEditor({
       current.progressValue !== previous.progressValue
     );
   };
+  /** What nobody touched here takes the newer words; what is not saved yet stays as it is. */
   const hydrateTask = (next: TeamTaskSummary, previous = confirmedTask.current) => {
-    setTitle(current => (current === previous.title ? next.title : current));
-    setNote(current => (current === (previous.note ?? '') ? (next.note ?? '') : current));
-    setStatus(current => (current === previous.status ? next.status : current));
-    setAssigneeId(current =>
-      current === (previous.assigneeId ?? '') ? (next.assigneeId ?? '') : current
+    const held = autosave.unsaved();
+    const taken =
+      <T,>(field: keyof TeamTaskPatch, before: T, after: T) =>
+      (current: T): T =>
+        field in held || !sameTaskField(current, before) || sameTaskField(after, before)
+          ? current
+          : after;
+    setTitle(taken('title', previous.title, next.title));
+    setNote(taken('note', previous.note ?? '', next.note ?? ''));
+    setStatus(taken('status', previous.status, next.status));
+    setAssigneeId(taken('assigneeId', previous.assigneeId ?? '', next.assigneeId ?? ''));
+    setDateOn(taken('dateOn', previous.dateOn, next.dateOn));
+    setProgressMax(taken('progressMax', previous.progressMax, next.progressMax));
+    setProgressMaxInput(
+      taken('progressMax', String(previous.progressMax), String(next.progressMax))
     );
-    setDateOn(current => (current === previous.dateOn ? next.dateOn : current));
-    setProgressMax(current => (current === previous.progressMax ? next.progressMax : current));
-    setProgressMaxInput(current =>
-      current === String(previous.progressMax) ? String(next.progressMax) : current
-    );
-    setProgressValue(current =>
-      current === previous.progressValue ? next.progressValue : current
-    );
+    setProgressValue(taken('progressValue', previous.progressValue, next.progressValue));
   };
 
-  /** Whether `next` says something else than `over` in a field typed in here, or in `patch`. */
-  const clashes = (
-    next: TeamTaskSummary,
-    over: TeamTaskSummary,
-    seen: TeamTaskSummary,
-    patch?: TeamTaskPatch
-  ) =>
-    GUARDED_FIELDS.some(field => {
-      const written = patch && field in patch;
-      const here = written ? patch[field] : draft.current[field];
+  /** Whether `next` says something else than `over` in a field that is typed in or not saved. */
+  const clashes = (next: TeamTaskSummary, over: TeamTaskSummary, seen: TeamTaskSummary) => {
+    const held = autosave.unsaved();
+    return GUARDED_FIELDS.some(field => {
+      const here = field in held ? held[field] : draft.current[field];
       return (
-        (written ||
-          ((here ?? '') !== (seen[field] ?? '') && !(patch && sameTaskField(here, over[field])))) &&
+        (field in held || !sameTaskField(here, seen[field])) &&
         !sameTaskField(here, next[field]) &&
         !sameTaskField(next[field], over[field])
       );
     });
+  };
 
   /*
    * A newer copy of the task, from wherever it came. The version and the fields move together: the
@@ -1254,12 +1253,9 @@ export function TaskEditor({
       const value = await client.getTask({ teamId, taskId: task.id });
       return value?.task ?? null;
     },
-    rebase: (newer, patch) => {
+    rebase: newer => {
       const over = restoredOver.current ? sentOver.current : versionBase.current;
-      // Words on the screen that are not in this write must not pass for typed over the newer ones.
-      if (clashes(newer, over, confirmedTask.current, patch)) return false;
-      if (!('note' in patch) && sameTaskField(draft.current.note, over.note))
-        setNote(newer.note ?? '');
+      if (clashes(newer, over, confirmedTask.current)) return false;
       hydrateTask(newer);
       confirmedTask.current = newer;
       versionBase.current = newer;

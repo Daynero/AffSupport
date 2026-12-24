@@ -79,3 +79,15 @@ it('never takes words an earlier build kept for typed over what is there now', a
   expect(later.noteDraft('team', 'file')).toEqual({ text: 'half a sen', over: '' });
   expect(sessionStorage.getItem('soty.tab-drafts.material-notes.v1')).toBeNull();
 });
+
+it('keeps each field over what it was typed over when a second edit is lost behind the first', async () => {
+  const base = { id: 'task', title: 'Old', note: 'Old', updatedAt: '1' } as TeamTaskSummary;
+  const here = await page('alice');
+  here.keepUnsentTaskEdit({ patch: { note: 'Mine' }, base });
+  const now = { ...base, note: 'Theirs', updatedAt: '2' };
+  here.keepUnsentTaskEdit({ patch: { title: 'New' }, base: now });
+  const edit = here.unsentTaskEdit('task')!;
+  expect(edit.patch).toEqual({ note: 'Mine', title: 'New' });
+  expect(edit.base).toMatchObject({ title: 'Old', note: 'Old', updatedAt: '1' });
+  expect(here.unsentEditIsStale(edit, now)).toBe(true);
+});

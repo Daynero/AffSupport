@@ -20,7 +20,15 @@ const keyOf = (taskId: string) => `${privateCacheActor()}:${taskId}`;
 
 export function keepUnsentTaskEdit(edit: UnsentTaskEdit): void {
   const key = keyOf(edit.base.id);
-  unsent.set(key, { ...edit, patch: { ...unsent.get(key)?.patch, ...edit.patch } });
+  const held = unsentTaskEdit(edit.base.id);
+  let { base } = edit;
+  if (held) {
+    // Each field stays over what it was typed over, and the version is the older of the two.
+    base = { ...base, updatedAt: held.base.updatedAt };
+    for (const field of Object.keys(held.patch))
+      if (!(field in edit.patch)) Object.assign(base, { [field]: held.base[field as 'title'] });
+  }
+  unsent.set(key, { ...edit, base, patch: { ...held?.patch, ...edit.patch } });
 }
 
 export function unsentTaskEdit(taskId: string): UnsentTaskEdit | undefined {

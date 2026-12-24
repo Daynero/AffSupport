@@ -48,10 +48,11 @@ export interface NoteDraft {
   over: string;
 }
 const drafts = tabDrafts<NoteDraft>('note-drafts');
-// An earlier build kept the words alone: over any note there is now they are asked about.
+// An earlier build kept the words alone: over any note there is now they are asked about, and a
+// note that was emptied is over one nobody could have written.
 const wordsAlone = tabDrafts<string>('material-notes');
 for (const [key, text] of [...wordsAlone]) {
-  if (!drafts.has(key)) drafts.set(key, { text, over: '' });
+  if (!drafts.has(key)) drafts.set(key, { text, over: text ? '' : '\0' });
   wordsAlone.delete(key);
 }
 const draftKey = (teamId: string, materialId: string) =>

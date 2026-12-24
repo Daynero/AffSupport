@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TeamTaskPatch, TeamTaskSummary } from '@video-compressor/shared';
 import { teamErrorCodeOf } from '../errors';
+import { askBeforeUnload } from './askBeforeUnload';
 import { useCoalescedWrite } from './useCoalescedWrite';
 
 /**
@@ -56,6 +57,8 @@ export interface TaskAutosave {
   flush: () => void;
   /** Drop a field that was typed but is not worth a write: a title cleared to be retyped. */
   forget: (field: keyof TeamTaskPatch) => void;
+  /** Everything the server has not taken yet, typed or on its way. */
+  unsaved: () => TeamTaskPatch;
   state: AutosaveState;
   /** The task as the server has it, when a write was refused as stale. */
   conflict: TeamTaskSummary | null;
@@ -93,7 +96,7 @@ export function useTaskAutosave({
   /** Re-read the task, to show what the other person put there. */
   read: () => Promise<TeamTaskSummary | null>;
   /** The newer task changed nothing this write is about: it is taken, and the write goes over it. */
-  rebase?: (newer: TeamTaskSummary, patch: TeamTaskPatch) => boolean;
+  rebase?: (newer: TeamTaskSummary) => boolean;
   /** With what was written, or without it when the newer task was taken instead. */
   onSaved: (task: TeamTaskSummary, patch?: TeamTaskPatch) => void;
   /** Something was changed here, before any of it is on its way to the server. */
@@ -141,11 +144,7 @@ export function useTaskAutosave({
     setUnread(false);
     const newer = await readRef.current().catch(() => null);
     if (!live.current || readEpoch.current !== epoch || !blocked.current) return;
-    if (
-      newer &&
-      rebased.current < REBASES_MAX &&
-      rebaseRef.current?.(newer, refused.current ?? {})
-    ) {
+    if (newer && rebased.current < REBASES_MAX && rebaseRef.current?.(newer)) {
       rebased.current += 1;
       blocked.current = false;
       // Sent the way a failed write is: everything that is held.
@@ -161,7 +160,8 @@ export function useTaskAutosave({
   const writer = useCoalescedWrite<TeamTaskPatch>({
     merge: (held, next) => ({ ...held, ...next }),
     write: async patch => {
-      const updated = await writeRef.current(patch).catch((error: unknown) => {
+      // The task may be left by now: the page itself then asks before it closes over the write.
+      const updated = await askBeforeUnload(writeRef.current(patch)).catch((error: unknown) => {
         // Still on its way when the task was left: nobody is there to see the receipt fail.
         // `refused` holds everything sent and not taken, with what was typed behind this write.
         if (!live.current) lostRef.current?.({ ...patch, ...refused.current });
@@ -347,7 +347,7 @@ export function useTaskAutosave({
       refused.current = { ...refused.current, ...last };
       // Behind a write on its way: sent beside it, it would carry the version that write replaces.
       if (writing.current) queue(last);
-      else void writeRef.current(last).catch(() => lostRef.current?.(last));
+      else void askBeforeUnload(writeRef.current(last)).catch(() => lostRef.current?.(last));
     };
   }, [queue, writing]);
 
@@ -390,6 +390,7 @@ export function useTaskAutosave({
     saveSoon,
     flush,
     forget,
+    unsaved: () => ({ ...refused.current, ...pending.current }),
     state,
     conflict,
     unread,

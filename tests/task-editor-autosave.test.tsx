@@ -79,7 +79,7 @@ function client(over: Record<string, unknown> = {}) {
 
 function open(api: ReturnType<typeof client>, onClose = vi.fn(), initialTask = task()) {
   localStorage.setItem('wishly.active-team.v1', TEAM_ID);
-  render(
+  const editor = (shown: TeamTaskSummary) => (
     <ToastProvider>
       <TeamProvider
         initialTeams={[
@@ -95,7 +95,7 @@ function open(api: ReturnType<typeof client>, onClose = vi.fn(), initialTask = t
       >
         <TaskEditor
           teamId={TEAM_ID}
-          task={initialTask}
+          task={shown}
           members={[]}
           canEdit
           client={api as never}
@@ -105,7 +105,10 @@ function open(api: ReturnType<typeof client>, onClose = vi.fn(), initialTask = t
       </TeamProvider>
     </ToastProvider>
   );
-  return { onClose };
+  const { rerender } = render(editor(initialTask));
+  /** The board read the task again. */
+  const again = (newer: TeamTaskSummary) => rerender(editor(newer));
+  return { onClose, again };
 }
 
 beforeEach(() => localStorage.setItem('language', 'en'));
@@ -683,6 +686,7 @@ describe('the task editor saves itself', () => {
         throw new Error('SOURCE_CHANGED');
       const updatedAt = new Date(Date.parse(held.updatedAt) + 60_000).toISOString();
       held = { ...held, ...fields, updatedAt };
+      held.title = held.title.trim();
       if (lost.next) {
         lost.next = false;
         throw new Error('NETWORK_FAILED');
@@ -700,7 +704,11 @@ describe('the task editor saves itself', () => {
     await screen.findByRole('heading', { name: 'Task details' });
     await waitFor(() => expect(api.getTask).toHaveBeenCalledOnce());
     await act(async () => {});
-    return { updateTask, server: () => held, lost };
+    const rename = (title: string) => {
+      const updatedAt = new Date(Date.parse(held.updatedAt) + 60_000).toISOString();
+      held = { ...held, title, updatedAt };
+    };
+    return { updateTask, server: Object.assign(() => held, { rename }), lost };
   };
   const conflict = () => screen.queryByRole('heading', { name: 'Somebody else changed this task' });
 
@@ -742,6 +750,52 @@ describe('the task editor saves itself', () => {
     fireEvent.click(screen.getByRole('button', { name: 'In progress' }));
     await waitFor(() => expect(conflict()).toBeTruthy());
     expect(server()).toMatchObject({ title: 'Theirs', status: 'todo' });
+  });
+
+  it('asks when the board brought their words before the refusal was read', async () => {
+    const then = task({ title: 'Old', note: 'Brief' });
+    const theirs = { ...then, note: 'Theirs', updatedAt: '2026-09-05T11:00:00.000Z' };
+    let answer!: () => void;
+    const updateTask = vi.fn().mockRejectedValue(new Error('SOURCE_CHANGED'));
+    const api = client({
+      updateTask,
+      getTask: vi
+        .fn()
+        .mockResolvedValueOnce({ task: then, attachments: [] })
+        .mockImplementation(
+          () => new Promise(resolve => (answer = () => resolve({ task: theirs, attachments: [] })))
+        )
+    });
+    const { again } = open(api, vi.fn(), then);
+    await screen.findByRole('heading', { name: 'Task details' });
+    await act(async () => {});
+    // A letter typed and taken back: what is sent is what the task said when it was read.
+    const field = document.querySelector<HTMLElement>('#team-task-description')!;
+    for (const text of ['Briefs', 'Brief']) {
+      field.textContent = text;
+      fireEvent.input(field);
+    }
+    fireEvent.blur(field);
+    await waitFor(() => expect(answer).toBeTruthy());
+    again(theirs);
+    await act(async () => answer());
+    await waitFor(() => expect(conflict()).toBeTruthy());
+    expect(updateTask).toHaveBeenCalledOnce();
+    expect(field.textContent).toBe('Brief');
+  });
+
+  it('shows a new name in place of one that differs from the old by a space', async () => {
+    const { server } = await openOver(task({ title: 'Report' }), {});
+    fireEvent.change(titleField(), { target: { value: 'Report ' } });
+    fireEvent.blur(titleField());
+    await screen.findByText('Saved');
+    expect(titleField().value).toBe('Report ');
+    server.rename('Report for June');
+    fireEvent.click(screen.getByRole('button', { name: 'In progress' }));
+    await waitFor(() => expect(server().status).toBe('in_progress'));
+    await waitFor(() => expect(titleField().value).toBe('Report for June'));
+    expect(server().title).toBe('Report for June');
+    expect(conflict()).toBeNull();
   });
 
   it('can be closed by a button while the newer version cannot be read', async () => {
